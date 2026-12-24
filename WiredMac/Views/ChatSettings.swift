@@ -39,6 +39,7 @@ struct ChatSettings: View {
 
 					Text("\(settings.chatAppearance.textSize.formatted()) pt")
 						.monospacedDigit()
+						.fixedSize()
 						.accessibilityHidden(true)
 					Stepper("Text size", value: $settings.chatAppearance.textSize, in: 9...36)
 				}
