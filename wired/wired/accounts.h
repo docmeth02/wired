@@ -69,6 +69,7 @@ enum _wd_accounts_result {
 	WD_ACCOUNTS_EXISTS,
 	WD_ACCOUNTS_NOT_FOUND,
 	WD_ACCOUNTS_INVALID,
+	WD_ACCOUNTS_DENIED,
 	WD_ACCOUNTS_FAILED
 };
 typedef enum _wd_accounts_result	wd_accounts_result_t;
@@ -86,9 +87,6 @@ wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 wi_boolean_t						wd_accounts_clear_group(wi_string_t *);
-wi_boolean_t						wd_accounts_check_privileges(wd_account_t *);
-wi_boolean_t						wd_accounts_check_user_files(wd_account_t *);
-wi_boolean_t						wd_accounts_check_group_files(wd_account_t *);
 void								wd_accounts_upgrade_password(wd_account_t *, wi_string_t *);
 void								wd_accounts_warn_about_empty_passwords(void);
 wi_boolean_t						wd_accounts_allow_login_from_ip(wd_account_t *, wi_string_t *);
