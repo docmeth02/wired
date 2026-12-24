@@ -47,6 +47,7 @@ typedef enum WCSearchType				WCSearchType;
 	IBOutlet NSButton					*_searchButton;
 
 	NSMutableSet						*_receivedFiles;
+	id									_request;
 	
 	WCSearchType						_searchType;
 }

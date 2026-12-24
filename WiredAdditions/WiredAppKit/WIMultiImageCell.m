@@ -42,8 +42,12 @@
 	while((image = [enumerator nextObject])) {
 		size = [image size];
 		
-		[image compositeToPoint:NSMakePoint(point.x, point.y + size.height)
-					  operation:NSCompositeSourceOver];
+		[image drawInRect:NSMakeRect(point.x, point.y, size.width, size.height)
+				 fromRect:NSZeroRect
+				operation:NSCompositeSourceOver
+				 fraction:1.0
+		   respectFlipped:YES
+					hints:NULL];
 		
 		point.x += size.width + 3.0;
 	}

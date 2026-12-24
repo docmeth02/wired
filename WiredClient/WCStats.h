@@ -32,7 +32,6 @@
 	NSRecursiveLock						*_lock;
 	NSUInteger							_connections;
 	
-	EventHandlerRef						_eventHandlerRef;
 }
 
 

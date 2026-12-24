@@ -34,6 +34,9 @@ int wi_cipher_dummy = 1;
 
 #else
 
+#include <errno.h>
+#include <limits.h>
+
 #include <wired/wi-data.h>
 #include <wired/wi-cipher.h>
 #include <wired/wi-private.h>
@@ -47,8 +50,8 @@ int wi_cipher_dummy = 1;
 #endif
 
 #ifdef HAVE_OPENSSL_SHA_H
+#include <openssl/err.h>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 #endif
 
 #ifdef HAVE_COMMONCRYPTO_COMMONCRYPTOR_H
@@ -64,9 +67,9 @@ struct _wi_cipher {
 	wi_data_t							*iv;
 	
 #ifdef WI_CIPHER_OPENSSL
-	const EVP_CIPHER					*cipher;
-	EVP_CIPHER_CTX						encrypt_ctx;
-	EVP_CIPHER_CTX						decrypt_ctx;
+	EVP_CIPHER							*cipher;
+	EVP_CIPHER_CTX						*encrypt_ctx;
+	EVP_CIPHER_CTX						*decrypt_ctx;
 #endif
 	
 #ifdef WI_CIPHER_COMMONCRYPTO
@@ -82,10 +85,6 @@ static void								_wi_cipher_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					_wi_cipher_description(wi_runtime_instance_t *);
 
 static wi_boolean_t						_wi_cipher_set_type(wi_cipher_t *, wi_cipher_type_t);
-
-#ifdef WI_CIPHER_OPENSSL
-static void								_wi_cipher_configure_cipher(wi_cipher_t *);
-#endif
 
 
 static wi_runtime_id_t					_wi_cipher_runtime_id = WI_RUNTIME_ID_NULL;
@@ -166,6 +165,15 @@ static wi_cipher_t * _wi_cipher_init_with_key(wi_cipher_t *cipher, wi_data_t *ke
 #endif
 	unsigned char		*key_buffer, *iv_buffer;
 	
+	/* the libraries read as many bytes as the cipher needs */
+	if(wi_data_length(key) != wi_cipher_bits(cipher) / 8 || (iv && wi_data_length(iv) != wi_cipher_block_size(cipher))) {
+		wi_error_set_libwired_error(WI_ERROR_CIPHER_INVALIDKEY);
+		
+		wi_release(cipher);
+		
+		return NULL;
+	}
+	
 	key_buffer			= (unsigned char *) wi_data_bytes(key);
 	iv_buffer			= iv ? (unsigned char *) wi_data_bytes(iv) : NULL;
 
@@ -173,33 +181,12 @@ static wi_cipher_t * _wi_cipher_init_with_key(wi_cipher_t *cipher, wi_data_t *ke
 	cipher->iv			= wi_retain(iv);
 	
 #ifdef WI_CIPHER_OPENSSL
-	if(EVP_EncryptInit(&cipher->encrypt_ctx, cipher->cipher, NULL, NULL) != 1) {
-		wi_error_set_openssl_error();
-		
-		wi_release(cipher);
-		
-		return NULL;
-	}
+	cipher->encrypt_ctx	= EVP_CIPHER_CTX_new();
+	cipher->decrypt_ctx	= EVP_CIPHER_CTX_new();
 	
-	if(EVP_DecryptInit(&cipher->decrypt_ctx, cipher->cipher, NULL, NULL) != 1) {
-		wi_error_set_openssl_error();
-		
-		wi_release(cipher);
-		
-		return NULL;
-	}
-	
-	_wi_cipher_configure_cipher(cipher);
-	
-	if(EVP_EncryptInit(&cipher->encrypt_ctx, cipher->cipher, key_buffer, iv_buffer) != 1) {
-		wi_error_set_openssl_error();
-		
-		wi_release(cipher);
-		
-		return NULL;
-	}
-	
-	if(EVP_DecryptInit(&cipher->decrypt_ctx, cipher->cipher, key_buffer, iv_buffer) != 1) {
+	if(!cipher->encrypt_ctx || !cipher->decrypt_ctx ||
+	   EVP_EncryptInit_ex(cipher->encrypt_ctx, cipher->cipher, NULL, key_buffer, iv_buffer) != 1 ||
+	   EVP_DecryptInit_ex(cipher->decrypt_ctx, cipher->cipher, NULL, key_buffer, iv_buffer) != 1) {
 		wi_error_set_openssl_error();
 		
 		wi_release(cipher);
@@ -251,8 +238,9 @@ static void _wi_cipher_dealloc(wi_runtime_instance_t *instance) {
 	wi_cipher_t		*cipher = instance;
 
 #ifdef WI_CIPHER_OPENSSL
-	EVP_CIPHER_CTX_cleanup(&cipher->encrypt_ctx);
-	EVP_CIPHER_CTX_cleanup(&cipher->decrypt_ctx);
+	EVP_CIPHER_CTX_free(cipher->encrypt_ctx);
+	EVP_CIPHER_CTX_free(cipher->decrypt_ctx);
+	EVP_CIPHER_free(cipher->cipher);
 #endif
 	
 #ifdef WI_CIPHER_COMMONCRYPTO
@@ -283,33 +271,44 @@ static wi_string_t * _wi_cipher_description(wi_runtime_instance_t *instance) {
 #pragma mark -
 
 static wi_boolean_t _wi_cipher_set_type(wi_cipher_t *cipher, wi_cipher_type_t type) {
+#ifdef WI_CIPHER_OPENSSL
+	const char		*name;
+#endif
+	
 	cipher->type = type;
 	
 #ifdef WI_CIPHER_OPENSSL
 	switch(cipher->type) {
 		case WI_CIPHER_AES128:
-			cipher->cipher = EVP_aes_128_cbc();
-			return true;
+			name = "AES-128-CBC";
+			break;
 			
 		case WI_CIPHER_AES192:
-			cipher->cipher = EVP_aes_192_cbc();
-			return true;
+			name = "AES-192-CBC";
+			break;
 			
 		case WI_CIPHER_AES256:
-			cipher->cipher = EVP_aes_256_cbc();
-			return true;
+			name = "AES-256-CBC";
+			break;
 			
 		case WI_CIPHER_BF128:
-			cipher->cipher = EVP_bf_cbc();
-			return true;
+			name = "BF-CBC";
+			break;
 			
 		case WI_CIPHER_3DES192:
-			cipher->cipher = EVP_des_ede3_cbc();
-			return true;
+			name = "DES-EDE3-CBC";
+			break;
 			
 		default:
 			return false;
 	}
+	
+	/* fails for ciphers that OpenSSL only has in its legacy provider, such as Blowfish */
+	cipher->cipher = EVP_CIPHER_fetch(NULL, name, NULL);
+	
+	ERR_clear_error();
+	
+	return (cipher->cipher != NULL);
 #endif
 			
 #ifdef WI_CIPHER_COMMONCRYPTO
@@ -329,19 +328,6 @@ static wi_boolean_t _wi_cipher_set_type(wi_cipher_t *cipher, wi_cipher_type_t ty
 	}
 #endif
 }
-
-
-
-#ifdef WI_CIPHER_OPENSSL
-
-static void _wi_cipher_configure_cipher(wi_cipher_t *cipher) {
-	if(cipher->type == WI_CIPHER_BF128) {
-		EVP_CIPHER_CTX_set_key_length(&cipher->encrypt_ctx, 16);
-		EVP_CIPHER_CTX_set_key_length(&cipher->decrypt_ctx, 16);
-	}
-}
-
-#endif
 
 
 
@@ -386,7 +372,7 @@ wi_string_t * wi_cipher_name(wi_cipher_t *cipher) {
 
 wi_uinteger_t wi_cipher_bits(wi_cipher_t *cipher) {
 #ifdef WI_CIPHER_OPENSSL
-	return EVP_CIPHER_key_length(cipher->cipher) * 8;
+	return EVP_CIPHER_get_key_length(cipher->cipher) * 8;
 #endif
 
 #ifdef WI_CIPHER_COMMONCRYPTO
@@ -413,7 +399,7 @@ wi_uinteger_t wi_cipher_bits(wi_cipher_t *cipher) {
 
 wi_uinteger_t wi_cipher_block_size(wi_cipher_t *cipher) {
 #ifdef WI_CIPHER_OPENSSL
-	return EVP_CIPHER_block_size(cipher->cipher);
+	return EVP_CIPHER_get_block_size(cipher->cipher);
 #endif
 	
 #ifdef WI_CIPHER_COMMONCRYPTO
@@ -447,8 +433,11 @@ wi_data_t * wi_cipher_encrypt(wi_cipher_t *cipher, wi_data_t *decrypted_data) {
 	encrypted_buffer = wi_malloc(wi_cipher_block_size(cipher) + decrypted_length);
 	encrypted_length = wi_cipher_encrypt_bytes(cipher, decrypted_buffer, decrypted_length, encrypted_buffer);
 	
-	if(encrypted_length < 0)
+	if(encrypted_length < 0) {
+		wi_free(encrypted_buffer);
+		
 		return NULL;
+	}
 	
 	return wi_data_with_bytes_no_copy(encrypted_buffer, encrypted_length, true);
 }
@@ -457,31 +446,35 @@ wi_data_t * wi_cipher_encrypt(wi_cipher_t *cipher, wi_data_t *decrypted_data) {
 
 wi_integer_t wi_cipher_encrypt_bytes(wi_cipher_t *cipher, const void *decrypted_buffer, wi_uinteger_t decrypted_length, void *encrypted_buffer) {
 #ifdef WI_CIPHER_OPENSSL
-	int			encrypted_length, padded_length;
+	int				encrypted_length, padded_length;
+	wi_boolean_t	result;
 	
-	if(EVP_EncryptUpdate(&cipher->encrypt_ctx, encrypted_buffer, &encrypted_length, decrypted_buffer, decrypted_length) != 1) {
+	if(decrypted_length > INT_MAX - EVP_MAX_BLOCK_LENGTH) {
+		wi_error_set_errno(EINVAL);
+		
+		return -1;
+	}
+	
+	ERR_clear_error();
+	
+	result = (EVP_EncryptUpdate(cipher->encrypt_ctx, encrypted_buffer, &encrypted_length, decrypted_buffer, decrypted_length) == 1 &&
+			  EVP_EncryptFinal_ex(cipher->encrypt_ctx, encrypted_buffer + encrypted_length, &padded_length) == 1);
+	
+	if(!result)
+		wi_error_set_openssl_error();
+	
+	/* also after an error, or the next message would continue this one */
+	if(EVP_EncryptInit_ex(cipher->encrypt_ctx, NULL, NULL, NULL, NULL) != 1) {
 		wi_error_set_openssl_error();
 		
 		return -1;
 	}
 	
-	if(EVP_EncryptFinal_ex(&cipher->encrypt_ctx, encrypted_buffer + encrypted_length, &padded_length) != 1) {
-		wi_error_set_openssl_error();
-		
-		return -1;
-	}
-	
-	if(EVP_EncryptInit_ex(&cipher->encrypt_ctx, NULL, NULL, NULL, NULL) != 1) {
-		wi_error_set_openssl_error();
-		
-		return -1;
-	}
-	
-	return encrypted_length + padded_length;
+	return result ? encrypted_length + padded_length : -1;
 #endif
 
 #ifdef WI_CIPHER_COMMONCRYPTO
-	CCCryptorStatus		status;
+	CCCryptorStatus		status, reset_status;
 	size_t				available_length, encrypted_length, padded_length;
 	
 	available_length = wi_cipher_block_size(cipher) + decrypted_length;
@@ -493,23 +486,18 @@ wi_integer_t wi_cipher_encrypt_bytes(wi_cipher_t *cipher, const void *decrypted_
 							 available_length,
 							 &encrypted_length);
 	
-	if(status != kCCSuccess) {
-		wi_error_set_commoncrypto_error(status);
-		
-		return -1;
+	if(status == kCCSuccess) {
+		status = CCCryptorFinal(cipher->encrypt_ref,
+								encrypted_buffer + encrypted_length,
+								available_length - encrypted_length,
+								&padded_length);
 	}
-
-	status = CCCryptorFinal(cipher->encrypt_ref,
-							encrypted_buffer + encrypted_length,
-							available_length - encrypted_length,
-							&padded_length);
 	
-	if(status != kCCSuccess) {
-		wi_error_set_commoncrypto_error(status);
-		
-		return -1;
-	}
-	status = CCCryptorReset(cipher->encrypt_ref, cipher->iv ? wi_data_bytes(cipher->iv) : NULL);
+	/* also after an error, or the next message would continue this one */
+	reset_status = CCCryptorReset(cipher->encrypt_ref, cipher->iv ? wi_data_bytes(cipher->iv) : NULL);
+	
+	if(status == kCCSuccess)
+		status = reset_status;
 	
 	if(status != kCCSuccess) {
 		wi_error_set_commoncrypto_error(status);
@@ -534,8 +522,11 @@ wi_data_t * wi_cipher_decrypt(wi_cipher_t *cipher, wi_data_t *encrypted_data) {
 	decrypted_buffer = wi_malloc(wi_cipher_block_size(cipher) + encrypted_length);
 	decrypted_length = wi_cipher_decrypt_bytes(cipher, encrypted_buffer, encrypted_length, decrypted_buffer);
 	
-	if(decrypted_length < 0)
+	if(decrypted_length < 0) {
+		wi_free(decrypted_buffer);
+		
 		return NULL;
+	}
 	
 	return wi_data_with_bytes_no_copy(decrypted_buffer, decrypted_length, true);
 }
@@ -544,32 +535,43 @@ wi_data_t * wi_cipher_decrypt(wi_cipher_t *cipher, wi_data_t *encrypted_data) {
 
 wi_integer_t wi_cipher_decrypt_bytes(wi_cipher_t *cipher, const void *encrypted_buffer, wi_uinteger_t encrypted_length, void *decrypted_buffer) {
 #ifdef WI_CIPHER_OPENSSL
-	int			decrypted_length, padded_length;
+	int				decrypted_length, padded_length;
+	wi_boolean_t	result;
 	
-	if(EVP_DecryptUpdate(&cipher->decrypt_ctx, decrypted_buffer, &decrypted_length, encrypted_buffer, encrypted_length) != 1) {
+	if(encrypted_length > INT_MAX - EVP_MAX_BLOCK_LENGTH) {
+		wi_error_set_errno(EINVAL);
+		
+		return -1;
+	}
+	
+	ERR_clear_error();
+	
+	result = (EVP_DecryptUpdate(cipher->decrypt_ctx, decrypted_buffer, &decrypted_length, encrypted_buffer, encrypted_length) == 1 &&
+			  EVP_DecryptFinal_ex(cipher->decrypt_ctx, decrypted_buffer + decrypted_length, &padded_length) == 1);
+	
+	if(!result)
+		wi_error_set_openssl_error();
+	
+	/* also after an error, or the next message would continue this one */
+	if(EVP_DecryptInit_ex(cipher->decrypt_ctx, NULL, NULL, NULL, NULL) != 1) {
 		wi_error_set_openssl_error();
 		
 		return -1;
 	}
 	
-	if(EVP_DecryptFinal_ex(&cipher->decrypt_ctx, decrypted_buffer + decrypted_length, &padded_length) != 1) {
-		wi_error_set_openssl_error();
-		
-		return -1;
-	}
-	
-	if(EVP_DecryptInit_ex(&cipher->decrypt_ctx, NULL, NULL, NULL, NULL) != 1) {
-		wi_error_set_openssl_error();
-		
-		return -1;
-	}
-	
-	return decrypted_length + padded_length;
+	return result ? decrypted_length + padded_length : -1;
 #endif
 
 #ifdef WI_CIPHER_COMMONCRYPTO
-	CCCryptorStatus		status;
+	CCCryptorStatus		status, reset_status;
 	size_t				available_length, decrypted_length, padded_length;
+	
+	/* CommonCrypto does not report this as an error */
+	if(encrypted_length == 0 || encrypted_length % wi_cipher_block_size(cipher) != 0) {
+		wi_error_set_commoncrypto_error(kCCAlignmentError);
+		
+		return -1;
+	}
 	
 	available_length = wi_cipher_block_size(cipher) + encrypted_length;
 	
@@ -580,31 +582,25 @@ wi_integer_t wi_cipher_decrypt_bytes(wi_cipher_t *cipher, const void *encrypted_
 							 available_length,
 							 &decrypted_length);
 	
+	if(status == kCCSuccess) {
+		status = CCCryptorFinal(cipher->decrypt_ref,
+								decrypted_buffer + decrypted_length,
+								available_length - decrypted_length,
+								&padded_length);
+	}
+	
+	/* also after an error, or the next message would continue this one */
+	reset_status = CCCryptorReset(cipher->decrypt_ref, cipher->iv ? wi_data_bytes(cipher->iv) : NULL);
+	
+	if(status == kCCSuccess)
+		status = reset_status;
+	
 	if(status != kCCSuccess) {
 		wi_error_set_commoncrypto_error(status);
 		
 		return -1;
 	}
 
-	status = CCCryptorFinal(cipher->decrypt_ref,
-							decrypted_buffer + decrypted_length,
-							available_length - decrypted_length,
-							&padded_length);
-	
-	if(status != kCCSuccess) {
-		wi_error_set_commoncrypto_error(status);
-		
-		return -1;
-	}
-	
-	status = CCCryptorReset(cipher->decrypt_ref, cipher->iv ? wi_data_bytes(cipher->iv) : NULL);
-	
-	if(status != kCCSuccess) {
-		wi_error_set_commoncrypto_error(status);
-		
-		return -1;
-	}
-	
 	return decrypted_length + padded_length;
 #endif
 }

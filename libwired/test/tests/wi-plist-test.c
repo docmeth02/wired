@@ -30,6 +30,7 @@
 #include "test.h"
 
 WI_TEST_EXPORT void						wi_test_plist(void);
+WI_TEST_EXPORT void						wi_test_plist_invalid(void);
 
 
 void wi_test_plist(void) {
@@ -69,5 +70,24 @@ void wi_test_plist(void) {
 	string2 = wi_plist_string_for_instance(dictionary2);
 	
 	WI_TEST_ASSERT_EQUAL_INSTANCES(string1, string2, "");
+#endif
+}
+
+
+
+void wi_test_plist_invalid(void) {
+#ifdef WI_PLIST
+	static const char	*strings[] = {
+		"",
+		"<plist version=\"1.0\"></plist>",
+		"<plist version=\"1.0\"><string>a</string></plist>",
+		"<plist version=\"1.0\"><dict><string>a</string></dict></plist>",
+		"<plist version=\"1.0\"><dict><key>a</key><date>b</date></dict></plist>",
+		"<plist version=\"1.0\"><array><foo/></array></plist>"
+	};
+	wi_uinteger_t		i;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(strings); i++)
+		WI_TEST_ASSERT_NULL(wi_plist_instance_for_string(wi_string_with_cstring(strings[i])), "%s", strings[i]);
 #endif
 }

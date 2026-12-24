@@ -37,17 +37,12 @@
 
 
 + (void)playSoundNamed:(NSString *)name atVolume:(float)volume {
-	NSSound			*sound;
-	NSInvocation	*invocation;
+	NSSound		*sound;
 
 	sound = [NSSound soundNamed:name];
 
 	if(volume > 0.0) {
-		if([sound respondsToSelector:@selector(setVolume:)]) {
-			invocation = [NSInvocation invocationWithTarget:sound action:@selector(setVolume:)];
-			[invocation setArgument:&volume atIndex:2];
-			[invocation invoke];
-		}
+		[sound setVolume:volume];
 		
 		if(![sound isPlaying])
 			[sound play];

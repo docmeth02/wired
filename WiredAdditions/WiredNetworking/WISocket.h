@@ -74,7 +74,7 @@ typedef enum _WISocketEvent			WISocketEvent;
 	
 	WIAddress						*_address;
 	
-	NSMutableString					*_buffer;
+	NSMutableData					*_buffer;
 	
 	WIError							*_readTimeoutError;
 
@@ -83,10 +83,8 @@ typedef enum _WISocketEvent			WISocketEvent;
 }
 
 + (WISocket *)socketWithAddress:(WIAddress *)address type:(WISocketType)type;
-+ (WISocket *)socketWithFileDescriptor:(int)sd;
 
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type;
-- (id)initWithFileDescriptor:(int)sd;
 
 - (WIAddress *)address;
 - (int)fileDescriptor;
@@ -98,6 +96,7 @@ typedef enum _WISocketEvent			WISocketEvent;
 - (NSString *)certificateName;
 - (NSUInteger)certificateBits;
 - (NSString *)certificateHostname;
+- (NSString *)certificateFingerprint;
 
 - (void)setDelegate:(id <WISocketDelegate>)delegate;
 - (id <WISocketDelegate>)delegate;
@@ -120,7 +119,6 @@ typedef enum _WISocketEvent			WISocketEvent;
 
 - (BOOL)writeString:(NSString *)string encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 
-- (NSString *)readStringOfLength:(NSUInteger)length encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 - (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 
 - (void)scheduleInRunLoop:(NSRunLoop *)runLoop forMode:(NSString *)mode;

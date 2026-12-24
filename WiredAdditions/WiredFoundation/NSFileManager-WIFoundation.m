@@ -67,7 +67,7 @@
 #pragma mark -
 
 - (BOOL)createDirectoryAtPath:(NSString *)path {
-	return [self createDirectoryAtPath:path attributes:NULL];
+	return [self createDirectoryAtPath:path withIntermediateDirectories:NO attributes:NULL error:NULL];
 }
 
 
@@ -89,7 +89,7 @@
 - (WIFileOffset)fileSizeAtPath:(NSString *)path {
 	NSDictionary	*attributes;
 	
-	attributes = [self fileAttributesAtPath:path traverseLink:YES];
+	attributes = [self attributesOfItemAtPath:[path stringByResolvingSymlinksInPath] error:NULL];
 	
 	if(!attributes)
 		return 0;
@@ -100,7 +100,7 @@
 
 
 - (NSString *)ownerAtPath:(NSString *)path {
-	return [[self fileAttributesAtPath:path traverseLink:YES] fileOwnerAccountName];
+	return [[self attributesOfItemAtPath:[path stringByResolvingSymlinksInPath] error:NULL] fileOwnerAccountName];
 }
 
 
@@ -109,7 +109,7 @@
 	if(![self directoryExistsAtPath:path])
 		return [NSArray arrayWithObject:[path lastPathComponent]];
 	
-	return [self directoryContentsAtPath:path];
+	return [self contentsOfDirectoryAtPath:path error:NULL];
 }
 
 

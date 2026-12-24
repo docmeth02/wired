@@ -26,248 +26,118 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#import "WCDashboardController.h"
-#import "WCSettings.h"
+#import "WCServer.h"
 #import "WCStatusController.h"
-
-static WCStatusController			*sharedStatusController;
 
 
 @interface WCStatusController(Private)
 
-- (void)_update;
 - (void)_updateVersion;
-- (void)_updatePid;
-- (void)_updateStatus;
-- (void)_updateInterface;
+- (void)_updateRunning;
+- (void)_updateStatusText:(NSArray *)status;
+- (void)_updateInterface:(NSArray *)status;
 
 @end
 
 
 @implementation WCStatusController(Private)
 
-- (void)_update {
-	if([self isRunning]) {
-		[_statusTextField setStringValue:[NSString stringWithFormat:
-			WCLS(@"Wired is running since %@", @"Status"),
-			[_dateFormatter stringFromDate:_uptime]]];
-	} else {
-		if([self isAvailable])
-			[_statusTextField setStringValue:WCLS(@"Wired is not running", @"Status")];
-		else
-			[_statusTextField setStringValue:WCLS(@"Wired is not available", @"Status")];
-	}
-}
-
-
-
 - (void)_updateVersion {
-	NSTask			*task;
-	NSPipe			*pipe;
-	NSFileHandle	*fileHandle;
-	NSData			*data;
-	NSString		*path, *string;
+	NSString	*path, *version;
 	
-	path = WCExpandWiredPath(@"wired");
+	path = [[WCServer server] executablePath];
+	version = [[WCServer server] version];
+	_available = ([version length] > 0);
 	
-	if(![[NSFileManager defaultManager] fileExistsAtPath:path]) {
-		[_versionTextField setStringValue:[NSSWF:
-			WCLS(@"Wired server at %@ not found", @"Version text field error (path)"),
-			path]];
-		
-		return;
-	}
+	if(_available)
+		[_versionTextField setStringValue:version];
+	else if(![[NSFileManager defaultManager] fileExistsAtPath:path])
+		[_versionTextField setStringValue:[NSSWF:WCLS(@"Wired server at %@ not found", @"Version text field error (path)"), path]];
+	else
+		[_versionTextField setStringValue:[NSSWF:WCLS(@"Wired server at %@ is not executable", @"Version text field error (path)"), path]];
 	
-	if(![[NSFileManager defaultManager] isExecutableFileAtPath:path]) {
-		[_versionTextField setStringValue:[NSSWF:
-			WCLS(@"Wired server at %@ is not executable", @"Version text field error (path)"),
-			path]];
-		
-		return;
-	}
-	
-	pipe = [NSPipe pipe];
-	fileHandle = [pipe fileHandleForReading];
-	
-	task = [[NSTask alloc] init];
-	[task setLaunchPath:path];
-	[task setArguments:[NSArray arrayWithObject:@"-v"]];
-	[task setStandardOutput:pipe];
-	[task setStandardError:pipe];
-	[task launch];
-	
-	data = [fileHandle readDataToEndOfFile];
-	
-	if(data && [data length] > 0) {
-		string = [NSString stringWithData:data encoding:NSUTF8StringEncoding];
-		
-		if(string && [string length] > 0) {
-			[_versionTextField setStringValue:
-				[string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]];
-			_available = YES;
-			
-			[[NSNotificationCenter defaultCenter]
-				postNotificationName:WCWiredStatusDidChange
-				object:self];
-		}
-	}
-	
-	if(![self isAvailable]) {
-		[_versionTextField setStringValue:[NSSWF:
-			WCLS(@"Wired server at %@ is not executable", @"Version text field error (path)"),
-			path]];
-	}
-	
-	[task release];
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCWiredStatusDidChange object:self];
 }
 
 
 
-- (void)_updatePid {
-	NSString	*pid;
-	NSString	*command;
-	BOOL		running;
+- (void)_updateRunning {
+	BOOL	running;
 	
-	pid = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.pid")];
-	
-	if(!pid) {
-		running = NO;
-	} else {
-		command = [[NSWorkspace sharedWorkspace] commandForProcessIdentifier:[pid unsignedIntValue]];
-		
-		if([command isEqualToString:@"wired"]) {
-			running = YES;
-		} else {
-			[[WCDashboardController dashboardController] removeFileAtPath:WCExpandWiredPath(@"wired.pid")];
-			
-			running = NO;
-		}
-	}
+	running = [[WCServer server] isRunning];
 	
 	if(running != _running) {
 		_running = running;
 		
-		[[NSNotificationCenter defaultCenter]
-			postNotificationName:WCWiredStatusDidChange
-			object:self];
-		
-		[self performSelectorOnce:@selector(_update) withObject:NULL afterDelay:0.1];
+		[[NSNotificationCenter defaultCenter] postNotificationName:WCWiredStatusDidChange object:self];
 	}
 }
 
 
 
-- (void)_updateStatus {
-	NSString	*status;
-	NSDate		*date;
+- (void)_updateStatusText:(NSArray *)status {
+	NSString	*string;
 	
-	status = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.status")];
-	
-	if(!status) {
-		[_status removeAllObjects];
-	} else {
-		[_status setArray:[status componentsSeparatedByString:@" "]];
-		
-		date = [NSDate dateWithTimeIntervalSince1970:[[_status objectAtIndex:0] intValue]];
-		
-		if(![date isEqualToDate:_uptime]) {
-			[_uptime release];
-			_uptime = [date retain];
-
-			[self performSelectorOnce:@selector(_update) withObject:NULL afterDelay:0.1];
-		}
+	if(!_available) {
+		string = WCLS(@"Wired is not available", @"Status");
 	}
+	else if(!_running) {
+		string = [[WCServer server] administratorNameWithoutPassword]
+			? WCLS(@"Wired needs an administrator password before it can start", @"Status")
+			: WCLS(@"Wired is not running", @"Status");
+	}
+	else if(!status) {
+		string = WCLS(@"Wired is running", @"Status");
+	}
+	else {
+		string = [NSSWF:WCLS(@"Wired is running since %@ on port %d", @"Status (date, port)"),
+			[_dateFormatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:[[status objectAtIndex:0] doubleValue]]],
+			[[WCServer server] port]];
+	}
+	
+	if(![string isEqualToString:[_statusTextField stringValue]])
+		[_statusTextField setStringValue:string];
 }
 
 
 
-- (void)_updateInterface {
+- (void)_updateInterface:(NSArray *)status {
 	NSString			*inSpeedString, *outSpeedString;
-	NSTimeInterval		interval;
 	unsigned long long	inBytes, outBytes;
-	unsigned int		inSpeed, outSpeed;
-	int					users, downloads, uploads;
+	unsigned int		inSpeed = 0, outSpeed = 0;
 	
-	users = [[_status objectAtIndex:1] intValue];
-
-	if(_usersGraphView) {
-		[_usersData removeObjectAtIndex:0];
-		[_usersData addObject:[NSNumber numberWithInt:users]];
-		[_usersGraphView setInData:_usersData];
-		[_usersGraphView setNeedsDisplay:YES];
-		[_usersGraphView setInLabel:[NSSWF:@"%u %@",
-			users,
-			users == 1
-				? WCLS(@"user", @"User singular")
-				: WCLS(@"users", @"User plural")]];
-	}
+	inBytes = [[status objectAtIndex:8] unsignedLongLongValue];
+	outBytes = [[status objectAtIndex:7] unsignedLongLongValue];
 	
-	downloads = [[_status objectAtIndex:3] unsignedIntValue];
-	uploads = [[_status objectAtIndex:5] unsignedIntValue];
-
-	if(_transfersGraphView) {
-		[_downloadsData removeObjectAtIndex:0];
-		[_downloadsData addObject:[NSNumber numberWithUnsignedInt:downloads]];
-		[_uploadsData removeObjectAtIndex:0];
-		[_uploadsData addObject:[NSNumber numberWithUnsignedInt:uploads]];
-		[_transfersGraphView setInData:_uploadsData];
-		[_transfersGraphView setOutData:_downloadsData];
-		[_transfersGraphView setNeedsDisplay:YES];
-		[_transfersGraphView setInLabel:[NSSWF:@"%u %@",
-			uploads,
-			uploads == 1
-				? WCLS(@"ul", @"Upload singular")
-				: WCLS(@"uls", @"Upload plural")]];
-		[_transfersGraphView setOutLabel:[NSSWF:@"%u %@",
-			downloads,
-			downloads == 1
-				? WCLS(@"dl", @"Download singular")
-				: WCLS(@"dls", @"Download plural")]];
-	}
-		
-	inBytes = [[_status objectAtIndex:8] unsignedLongLongValue];
-	outBytes = [[_status objectAtIndex:7] unsignedLongLongValue];
-	inSpeed = 0;
-	outSpeed = 0;
+	if(_inBytes > 0 && inBytes > _inBytes)
+		inSpeed = (inBytes - _inBytes) / WCStatusUpdateInterval;
 	
-	if(_inBytes > 0 || _outBytes > 0) {
-		interval = [[WCSettings settings] doubleForKey:WCUpdateInterval];
-
-		if(_inBytes > 0 && inBytes > _inBytes)
-			inSpeed = (inBytes - _inBytes) / interval;
-		
-		if(_outBytes > 0 && outBytes > _outBytes)
-			outSpeed = (outBytes - _outBytes) / interval;
-	}
+	if(_outBytes > 0 && outBytes > _outBytes)
+		outSpeed = (outBytes - _outBytes) / WCStatusUpdateInterval;
 
 	_inBytes = inBytes;
 	_outBytes = outBytes;
 
 	inSpeedString = [NSSWF:@"%@/s", [NSString humanReadableStringForSizeInBytes:inSpeed]];
 	outSpeedString = [NSSWF:@"%@/s", [NSString humanReadableStringForSizeInBytes:outSpeed]];
-		
-	if(_bandwidthGraphView) {
-		[_inData removeObjectAtIndex:0];
-		[_inData addObject:[NSNumber numberWithUnsignedInt:inSpeed]];
-		[_outData removeObjectAtIndex:0];
-		[_outData addObject:[NSNumber numberWithUnsignedInt:outSpeed]];
-		[_bandwidthGraphView setInData:_inData];
-		[_bandwidthGraphView setOutData:_outData];
-		[_bandwidthGraphView setNeedsDisplay:YES];
-		[_bandwidthGraphView setInLabel:[NSSWF:@"%@ %@",
-			inSpeedString,
-			WCLS(@"in", @"Speed in")]];
-		[_bandwidthGraphView setOutLabel:[NSSWF:@"%@ %@",
-			outSpeedString,
-			WCLS(@"out", @"Speed out")]];
-	}
+	
+	[_inData removeObjectAtIndex:0];
+	[_inData addObject:[NSNumber numberWithUnsignedInt:inSpeed]];
+	[_outData removeObjectAtIndex:0];
+	[_outData addObject:[NSNumber numberWithUnsignedInt:outSpeed]];
+	[_bandwidthGraphView setInData:_inData];
+	[_bandwidthGraphView setOutData:_outData];
+	[_bandwidthGraphView setNeedsDisplay:YES];
+	[_bandwidthGraphView setInLabel:[NSSWF:@"%@ %@",
+		inSpeedString,
+		WCLS(@"in", @"Speed in")]];
+	[_bandwidthGraphView setOutLabel:[NSSWF:@"%@ %@",
+		outSpeedString,
+		WCLS(@"out", @"Speed out")]];
 
-	[_currentUsersTextField setIntValue:users];
-	[_totalUsersTextField setStringValue:[_status objectAtIndex:2]];
-	[_currentDownloadsTextField setIntValue:downloads];
-	[_totalDownloadsTextField setStringValue:[_status objectAtIndex:4]];
-	[_currentUploadsTextField setIntValue:uploads];
-	[_totalUploadsTextField setStringValue:[_status objectAtIndex:6]];
+	[_currentUsersTextField setIntValue:[[status objectAtIndex:1] intValue]];
+	[_currentDownloadsTextField setIntValue:[[status objectAtIndex:3] intValue]];
+	[_currentUploadsTextField setIntValue:[[status objectAtIndex:5] intValue]];
 	[_dataInTextField setStringValue:[NSString humanReadableStringForSizeInBytes:inBytes]];
 	[_dataOutTextField setStringValue:[NSString humanReadableStringForSizeInBytes:outBytes]];
 	[_dataInPerSecTextField setStringValue:inSpeedString];
@@ -279,16 +149,8 @@ static WCStatusController			*sharedStatusController;
 
 @implementation WCStatusController
 
-+ (WCStatusController *)statusController {
-	return sharedStatusController;
-}
-
-
-
 - (id)init {
 	self = [super init];
-	
-	sharedStatusController = self;
 	
 	_dateFormatter = [[WIDateFormatter alloc] init];
 	[_dateFormatter setTimeStyle:NSDateFormatterShortStyle];
@@ -304,17 +166,10 @@ static WCStatusController			*sharedStatusController;
 	NSNumber	*value;
 	int			i;
 	
-	_status = [[NSMutableArray alloc] init];
-	_usersData = [[NSMutableArray alloc] initWithCapacity:WCStatusDataPoints];
-	_downloadsData = [[NSMutableArray alloc] initWithCapacity:WCStatusDataPoints];
-	_uploadsData = [[NSMutableArray alloc] initWithCapacity:WCStatusDataPoints];
 	_inData = [[NSMutableArray alloc] initWithCapacity:WCStatusDataPoints];
 	_outData = [[NSMutableArray alloc] initWithCapacity:WCStatusDataPoints];
 	
 	for(i = 0, value = [NSNumber numberWithInt:0]; i < WCStatusDataPoints; i++) {
-		[_usersData addObject:value];
-		[_downloadsData addObject:value];
-		[_uploadsData addObject:value];
 		[_inData addObject:value];
 		[_outData addObject:value];
 	}
@@ -324,9 +179,8 @@ static WCStatusController			*sharedStatusController;
 
 - (void)awakeFromController {
 	[self _updateVersion];
-	[self _update];
 	
-	_timer = [[NSTimer scheduledTimerWithTimeInterval:[[WCSettings settings] doubleForKey:WCUpdateInterval]
+	_timer = [[NSTimer scheduledTimerWithTimeInterval:WCStatusUpdateInterval
 											   target:self
 											 selector:@selector(statusTimer:)
 											 userInfo:NULL
@@ -347,10 +201,6 @@ static WCStatusController			*sharedStatusController;
 	
 	[_timer release];
 
-	[_status release];
-	[_usersData release];
-	[_downloadsData release];
-	[_uploadsData release];
 	[_inData release];
 	[_outData release];
 
@@ -362,15 +212,14 @@ static WCStatusController			*sharedStatusController;
 #pragma mark -
 
 - (void)statusTimer:(NSTimer *)timer {
-	[self _updatePid];
+	NSArray		*status;
 	
-	if(_running)
-		[self _updateStatus];
+	[self _updateRunning];
 	
-	if(_running && [_status count] > 0)
-		[self _updateInterface];
+	status = _running ? [[WCServer server] status] : NULL;
 	
-	[_timer setFireDate:[NSDate dateWithTimeIntervalSinceNow:[[WCSettings settings] doubleForKey:WCUpdateInterval]]];
+	[self _updateStatusText:status];
+	[self _updateInterface:status];
 }
 
 
@@ -385,12 +234,6 @@ static WCStatusController			*sharedStatusController;
 
 - (BOOL)isAvailable {
 	return _available;
-}
-
-
-
-- (NSArray *)status {
-	return [_status count] > 0 ? _status : NULL;
 }
 
 @end

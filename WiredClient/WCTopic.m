@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCTopic.h"
 
 @interface WCTopic(Private)
@@ -100,12 +101,12 @@
 	WCTopic		*topic;
 	
 	topic = [[self alloc] init];
-	[topic _setChatID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
-	[topic _setNick:[arguments safeObjectAtIndex:1]];
-	[topic _setLogin:[arguments safeObjectAtIndex:2]];
-	[topic _setAddress:[arguments safeObjectAtIndex:3]];
-	[topic _setDate:[[WIDateFormatter dateFormatterForRFC3339] dateFromString:[arguments safeObjectAtIndex:4]]];
-	[topic _setTopic:[arguments safeObjectAtIndex:5]];
+	[topic _setChatID:[[arguments stringAtIndex:0] unsignedIntValue]];
+	[topic _setNick:[[arguments stringAtIndex:1] printableLine]];
+	[topic _setLogin:[[arguments stringAtIndex:2] printableLine]];
+	[topic _setAddress:[[arguments stringAtIndex:3] printableLine]];
+	[topic _setDate:[[WIDateFormatter dateFormatterForRFC3339] dateFromString:[arguments stringAtIndex:4]]];
+	[topic _setTopic:[[arguments stringAtIndex:5] printableLine]];
 	
 	return [topic autorelease];
 }

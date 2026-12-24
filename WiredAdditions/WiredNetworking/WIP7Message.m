@@ -281,7 +281,7 @@
 	buffer = [string UTF8String];
 	length = strlen(buffer);
 	
-	return wi_p7_message_write_binary(_message, buffer, length + 1, [_spec fieldIDForName:name]);
+	return wi_p7_message_write_binary(_message, buffer, (uint32_t) (length + 1), [_spec fieldIDForName:name]);
 }
 
 
@@ -293,13 +293,13 @@
 	if(!wi_p7_message_read_binary(_message, &binary, &length, [_spec fieldIDForName:name]))
 		return NULL;
 	
-	return [NSString stringWithUTF8String:(char *) binary];
+	return [[[NSString alloc] initWithBytes:binary length:strnlen((char *) binary, length) encoding:NSUTF8StringEncoding] autorelease];
 }
 
 
 
 - (BOOL)setData:(NSData *)data forName:(NSString *)name {
-	return wi_p7_message_write_binary(_message, [data bytes], [data length], [_spec fieldIDForName:name]);
+	return wi_p7_message_write_binary(_message, [data bytes], (uint32_t) [data length], [_spec fieldIDForName:name]);
 }
 
 

@@ -19,38 +19,28 @@
  * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
  * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
  * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-	* SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
  * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
  * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
  * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCConfig : NSObject {
-	NSMutableDictionary		*_config;
-	NSRecursiveLock			*_lock;
-	WIDateFormatter			*_dateFormatter;
+
+#import "WCTextFile.h"
+
+@interface WCConfig : WCTextFile {
+	NSMutableDictionary		*_values;
+	NSMutableSet			*_changedKeys;
 }
 
 
-- (id)initWithString:(NSString *)string;
-- (id)initWithData:(NSData *)data;
-- (id)initWithContentsOfFile:(NSString *)file;
-- (id)initWithContentsOfURL:(NSURL *)url;
-
-- (NSString *)stringForKey:(id)key;
-- (NSMutableArray *)arrayForKey:(id)key;
-- (NSString *)pathForKey:(id)key;
-- (NSImage *)imageForKey:(id)key;
-- (BOOL)boolForKey:(id)key;
-- (int)intForKey:(id)key;
-- (double)doubleForKey:(id)key;
-- (void)setString:(NSString *)string forKey:(id)key;
-- (void)setArray:(NSMutableArray *)array forKey:(id)key;
-- (void)setBool:(BOOL)value forKey:(id)key;
-- (void)setInt:(int)value forKey:(id)key;
-
-- (BOOL)writeToFile:(NSString *)file;
-- (BOOL)writeToURL:(NSURL *)url;
+- (NSString *)stringForKey:(NSString *)key;
+- (NSArray *)arrayForKey:(NSString *)key;
+- (NSString *)pathForKey:(NSString *)key;
+- (BOOL)boolForKey:(NSString *)key;
+- (int)intForKey:(NSString *)key;
+- (void)setString:(NSString *)string forKey:(NSString *)key;
+- (void)setArray:(NSArray *)array forKey:(NSString *)key;
 
 @end

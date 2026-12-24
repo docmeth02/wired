@@ -30,6 +30,7 @@
 #import "WCFile.h"
 #import "WCFilesController.h"
 #import "WCFileInfo.h"
+#import "WCFilePromiseProvider.h"
 #import "WCPreferences.h"
 #import "WCTransfers.h"
 
@@ -105,7 +106,7 @@
 #pragma mark -
 
 - (void)update {
-	[_filesTableView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCFilesFont]]];
+	[_filesTableView setFont:[[WCSettings settings] fontForKey:WCFilesFont]];
 	
 	[_filesTableView setUsesAlternatingRowBackgroundColors:[[WCSettings settings] boolForKey:WCFilesAlternateRows]];
 	[_filesTableView setNeedsDisplay:YES];
@@ -356,40 +357,35 @@
 	NSPasteboard	*pasteboard;
 
 	pasteboard = [NSPasteboard generalPasteboard];
-	[pasteboard declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:NULL];
-	[pasteboard setString:[[self selectedFile] name] forType:NSStringPboardType];
+	[pasteboard declareTypes:[NSArray arrayWithObject:NSPasteboardTypeString] owner:NULL];
+	[pasteboard setString:[[self selectedFile] name] forType:NSPasteboardTypeString];
 }
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRows:(NSArray *)items toPasteboard:(NSPasteboard *)pasteboard {
-	NSEnumerator		*enumerator;
-	NSMutableArray		*sources;
-	NSMutableString		*string;
-	WCFile				*file;
-	NSNumber			*row;
+- (id <NSPasteboardWriting>)tableView:(NSTableView *)tableView pasteboardWriterForRow:(NSInteger)row {
+	return [[[WCFilePromiseProvider alloc] initWithFile:[self fileAtIndex:row] delegate:self] autorelease];
+}
 
-	sources = [NSMutableArray array];
-	string = [NSMutableString string];
-	enumerator = [items objectEnumerator];
-	
-	while((row = [enumerator nextObject])) {
-		file = [self fileAtIndex:[row integerValue]];
-		
-		if([string length] > 0)
-			[string appendString:@"\n"];
 
-		[string appendString:[file name]];
-		[sources addObject:file];
-	}
 
-	[pasteboard declareTypes:[NSArray arrayWithObjects:
-		WCFilePboardType, NSStringPboardType, NSFilesPromisePboardType, NULL] owner:NULL];
-	[pasteboard setData:[NSArchiver archivedDataWithRootObject:sources] forType:WCFilePboardType];
-	[pasteboard setString:string forType:NSStringPboardType];
-	[pasteboard setPropertyList:[NSArray arrayWithObject:NSFileTypeForHFSTypeCode('\0\0\0\0')] forType:NSFilesPromisePboardType];
+#pragma mark -
 
-	return YES;
+- (NSString *)filePromiseProvider:(NSFilePromiseProvider *)provider fileNameForType:(NSString *)type {
+	return [[(WCFilePromiseProvider *) provider file] name];
+}
+
+
+
+- (void)filePromiseProvider:(NSFilePromiseProvider *)provider writePromiseToURL:(NSURL *)url completionHandler:(void (^)(NSError *error))completionHandler {
+	if(![[[self connection] transfers] downloadFile:[(WCFilePromiseProvider *) provider file] toPath:[url path] completionHandler:completionHandler])
+		completionHandler([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]);
+}
+
+
+
+- (NSOperationQueue *)operationQueueForFilePromiseProvider:(NSFilePromiseProvider *)provider {
+	return [NSOperationQueue mainQueue];
 }
 
 @end

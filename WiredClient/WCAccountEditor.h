@@ -71,6 +71,8 @@
 	
 	NSMutableArray						*_groups;
 	WCAccount							*_account;
+	NSUInteger							_downloadSpeedLimit;
+	NSUInteger							_uploadSpeedLimit;
 }
 
 

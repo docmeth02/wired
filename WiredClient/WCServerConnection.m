@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccounts.h"
@@ -51,7 +52,15 @@
 - (id)_initServerConnectionWithURL:(WIURL *)url bookmark:(NSDictionary *)bookmark;
 
 - (void)_connect;
+- (void)_verifyCertificate;
+- (void)_refuseCertificateWithErrorCode:(NSInteger)code;
+- (void)_rememberCertificateFingerprint:(NSString *)fingerprint;
+- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint;
+- (void)_dismissCertificateAlert;
+- (void)_trustCertificateFingerprint:(NSString *)fingerprint;
 - (void)_login;
+- (void)_sendPingForRequest:(id)request;
+- (void)_setReceivingRequest:(id)request;
 
 @end
 
@@ -79,6 +88,7 @@
 	[_server setURL:url];
 	
 	_notificationCenter = [[NSNotificationCenter alloc] init];
+	_pingRequests = [[NSMutableArray alloc] init];
 	
 	[self window];
 
@@ -185,9 +195,124 @@
 		_chat			= [[WCPublicChat publicChatWithConnection:self] retain];
 	}
 
+	[self _setReceivingRequest:NULL];
+	[_pingRequests removeAllObjects];
+
 	_link = [[WCLink alloc] initLinkWithURL:[_server URL]];
 	[_link setDelegate:self];
 	[_link connect];
+}
+
+
+
+- (void)_verifyCertificate {
+	NSString	*fingerprint, *knownFingerprint;
+	
+	fingerprint = [[self socket] certificateFingerprint];
+	
+	if(!fingerprint)
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificateMissing];
+	else if(![[WCSettings settings] getCertificateFingerprint:&knownFingerprint forURL:[_server URL]])
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificatesNotAccessible];
+	else if(!knownFingerprint)
+		[self _rememberCertificateFingerprint:fingerprint];
+	else if([fingerprint isEqualToString:knownFingerprint])
+		[self _trustCertificateFingerprint:fingerprint];
+	else
+		[self _showAlertForCertificateFingerprint:fingerprint knownFingerprint:knownFingerprint];
+}
+
+
+
+- (void)_refuseCertificateWithErrorCode:(NSInteger)code {
+	WCError		*error;
+	
+	_loginFailed = YES;
+	
+	[_link disconnect];
+	
+	error = [WCError errorWithDomain:WCWiredClientErrorDomain code:code];
+	
+	[self postNotificationName:WCConnectionReceivedError
+						object:self
+					  userInfo:[NSDictionary dictionaryWithObject:error forKey:WCErrorKey]];
+}
+
+
+
+- (void)_rememberCertificateFingerprint:(NSString *)fingerprint {
+	if(![[WCSettings settings] setCertificateFingerprint:fingerprint forURL:[_server URL]]) {
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificatesNotAccessible];
+		
+		return;
+	}
+	
+	[[self chat] printEvent:[NSSWF:NSLS(@"The certificate of %@ is trusted from now on, SHA-256 fingerprint: %@", @"New certificate chat message (server, fingerprint)"),
+		[[_server URL] hostpair], fingerprint]];
+	
+	[self _trustCertificateFingerprint:fingerprint];
+}
+
+
+
+- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint {
+	NSAlert		*alert;
+	NSWindow	*window;
+	
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"The certificate of %@ has changed", @"Changed certificate dialog title (server)"), [[_server URL] hostpair]]
+						description:[NSSWF:NSLS(@"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@", @"Changed certificate dialog description (old fingerprint, new fingerprint)"),
+										[knownFingerprint wrappedFingerprint], [fingerprint wrappedFingerprint]]
+					  defaultButton:NSLS(@"Disconnect", @"Changed certificate dialog button title")
+					   cancelButton:NSLS(@"Accept New Certificate", @"Changed certificate dialog button title")];
+	[alert setAlertStyle:NSAlertStyleCritical];
+	[[[alert buttons] objectAtIndex:0] setKeyEquivalent:@"\e"];
+	[[[alert buttons] objectAtIndex:1] setKeyEquivalent:@""];
+	[[[alert buttons] objectAtIndex:1] setHasDestructiveAction:YES];
+	
+	window = [[_chat window] isVisible] ? [_chat window] : [self window];
+	
+	if(![window isVisible])
+		[self showWindow:self];
+	
+	_certificateAlert = [alert retain];
+	
+	[alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+		[_certificateAlert release];
+		_certificateAlert = NULL;
+		
+		if(returnCode == NSAlertSecondButtonReturn) {
+			[self _rememberCertificateFingerprint:fingerprint];
+		}
+		else if(_link) {
+			_loginFailed	= YES;
+			_disconnecting	= YES;
+			
+			[_link disconnect];
+		}
+	}];
+}
+
+
+
+- (void)_dismissCertificateAlert {
+	NSWindow	*sheet;
+	
+	sheet = [_certificateAlert window];
+	
+	[[sheet sheetParent] endSheet:sheet];
+}
+
+
+
+- (void)_trustCertificateFingerprint:(NSString *)fingerprint {
+	// --- read by the transfer threads
+	@synchronized(self) {
+		[_certificateFingerprint release];
+		_certificateFingerprint = [fingerprint copy];
+	}
+	
+	[_link setTrusted:YES];
+	[_link sendCommand:WCHelloCommand];
 }
 
 
@@ -225,6 +350,25 @@
 	[_link sendCommand:WCPassCommand withArgument:password];
 }
 
+
+
+- (void)_sendPingForRequest:(id)request {
+	_sendingRequest = request;
+	
+	[_link sendCommand:WCPingCommand];
+	
+	_sendingRequest = NULL;
+}
+
+
+
+- (void)_setReceivingRequest:(id)request {
+	[request retain];
+	[_receivingRequest release];
+	
+	_receivingRequest = request;
+}
+
 @end
 
 
@@ -253,7 +397,11 @@
 	
 	[_bookmark release];
 	
+	[_pingRequests release];
+	[_receivingRequest release];
+	
 	[_server release];
+	[_certificateFingerprint release];
 	[_cache release];
 	
 	[_notificationCenter release];
@@ -365,12 +513,14 @@
 
 
 - (void)connectionDidConnect:(NSNotification *)notification {
-	[_link sendCommand:WCHelloCommand];
+	[self _verifyCertificate];
 }
 
 
 
 - (void)connectionWillTerminate:(NSNotification *)notification {
+	[self _dismissCertificateAlert];
+	
 	if(!_closingWindow)
 		[self close];
 }
@@ -378,6 +528,12 @@
 
 
 - (void)connectionShouldTerminate:(NSNotification *)notification {
+	// --- closing the window of the connection leads here again
+	if(_terminating)
+		return;
+	
+	_terminating = YES;
+	
 	[self postNotificationName:WCConnectionWillTerminate object:self];
 	
 	if(_link && [_link isReading])
@@ -410,6 +566,10 @@
 	
 	[_link release];
 	_link = NULL;
+	
+	_loggedIn = NO;
+	
+	[self _dismissCertificateAlert];
 
 	if(!_loginFailed) {
 		error = [[notification userInfo] objectForKey:WCErrorKey];
@@ -447,10 +607,10 @@
 	
 			[self performSelector:@selector(autoReconnect) afterDelay:time];
 		}
-		
-		_manuallyReconnecting = NO;
-		_autoReconnecting = NO;
 	}
+	
+	_manuallyReconnecting = NO;
+	_autoReconnecting = NO;
 	
 	[_connectButton setEnabled:YES];
 }
@@ -462,15 +622,36 @@
 	
 	error = [[notification userInfo] objectForKey:WCErrorKey];
 	
-	if([[self window] isMiniaturized])
-		[self showWindow:self];
+	if(_receivingRequest && [[error domain] isEqualToString:WCWiredErrorDomain]) {
+		[self postNotificationName:WCServerConnectionRequestFailed
+							object:self
+						  userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+							  error,				WCErrorKey,
+							  _receivingRequest,	WCRequestKey,
+							  NULL]];
+		
+		return;
+	}
 	
-	[self triggerEvent:WCEventsError info1:error];
-
-	if([[self window] isVisible])
-		[[error alert] beginSheetModalForWindow:[self window]];
-	else
-		[[error alert] runModal];
+	// --- one alert at a time, a server can send any number of errors
+	if(_showingErrorAlert || ([[self window] isVisible] && [[self window] attachedSheet])) {
+		[[self chat] printEvent:[error localizedFailureReason]];
+	} else {
+		if([[self window] isMiniaturized])
+			[self showWindow:self];
+		
+		[self triggerEvent:WCEventsError info1:error];
+		
+		if([[self window] isVisible]) {
+			[[error alert] beginSheetModalForWindow:[self window]];
+		} else {
+			_showingErrorAlert = YES;
+			
+			[[error alert] runModal];
+			
+			_showingErrorAlert = NO;
+		}
+	}
 	
 	if([error code] == 510 || [error code] == 511) {
 		_loginFailed = YES;
@@ -486,13 +667,13 @@
 	NSString	*version, *protocol, *name, *description, *started, *files, *size;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	version		= [fields safeObjectAtIndex:0];
-	protocol	= [fields safeObjectAtIndex:1];
-	name		= [fields safeObjectAtIndex:2];
-	description = [fields safeObjectAtIndex:3];
-	started		= [fields safeObjectAtIndex:4];
-	files		= [fields safeObjectAtIndex:5];
-	size		= [fields safeObjectAtIndex:6];
+	version		= [[fields stringAtIndex:0] printableLine];
+	protocol	= [fields stringAtIndex:1];
+	name		= [[fields stringAtIndex:2] printableLine];
+	description = [[fields stringAtIndex:3] printableLine];
+	started		= [fields stringAtIndex:4];
+	files		= [fields stringAtIndex:5];
+	size		= [fields stringAtIndex:6];
 
 	[_server setName:name];
 	[_server setServerDescription:description];
@@ -524,7 +705,7 @@
 	NSArray		*fields;
 	
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
-	_userID = [[fields safeObjectAtIndex:0] unsignedIntValue];
+	_userID = [[fields stringAtIndex:0] unsignedIntValue];
 
 	[_link sendCommand:WCPrivilegesCommand];
 
@@ -532,6 +713,7 @@
 	[[self window] close];
 	_dismissingWindow		= NO;
 	
+	_loggedIn				= YES;
 	_manuallyReconnecting	= NO;
 	_autoReconnecting		= NO;
 	_shouldAutoReconnect	= YES;
@@ -544,6 +726,20 @@
 
 
 - (void)serverConnectionReceivedPing:(NSNotification *)notification {
+	id		request = WCPingCommand;
+	
+	if([_pingRequests count] > 0) {
+		request = [[[_pingRequests objectAtIndex:0] retain] autorelease];
+		
+		[_pingRequests removeObjectAtIndex:0];
+	}
+	
+	if([request isEqual:WCPingCommand]) {
+		[self _setReceivingRequest:NULL];
+		[self postNotificationName:WCServerConnectionReceivedPingReply object:self];
+	} else {
+		[self _setReceivingRequest:(request == [NSNull null]) ? NULL : request];
+	}
 }
 
 
@@ -551,24 +747,17 @@
 - (void)serverConnectionReceivedBanner:(NSNotification *)notification {
 	NSString		*banner;
 	NSArray			*fields;
-	NSData			*data;
 	NSImage			*image;
-	NSSize			size;
 
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
-	banner = [fields safeObjectAtIndex:0];
+	banner = [fields stringAtIndex:0];
 
-	data = [NSData dataWithBase64EncodedString:banner];
-	image = [[NSImage alloc] initWithData:data];
+	image = [NSImage imageWithData:[NSData dataWithBase64EncodedString:banner]
+						 maxPixels:WCServerBannerMaxPixels
+					scaledToPixels:WCServerBannerMaxPixels];
 	
-	if(image) {
-		size = [image size];
-		
-		if(size.width > 0.0 && size.height > 0.0)
-			[_server setBanner:image];
-		
-		[image release];
-	}
+	if(image)
+		[_server setBanner:image];
 
 	[self postNotificationName:WCServerConnectionBannerDidChange object:self];
 }
@@ -681,6 +870,21 @@
 
 
 
+- (id)receivingRequest {
+	return _receivingRequest;
+}
+
+
+
+// --- the server replies in order, so the replies between these pings belong to the request
+- (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments forRequest:(id)request {
+	[self _sendPingForRequest:request];
+	[_link sendCommand:command withArguments:arguments];
+	[self _sendPingForRequest:[NSNull null]];
+}
+
+
+
 - (void)ignoreError:(WCProtocolMessage)error {
 	_ignoreErrorMessage	= error;
 	_ignoreErrorTime	= [NSDate timeIntervalSinceReferenceDate];
@@ -712,6 +916,9 @@
 
 
 - (void)link:(WCLink *)link sentCommand:(NSString *)command {
+	if([command isEqualToString:WCPingCommand])
+		[_pingRequests addObject:_sendingRequest ? _sendingRequest : WCPingCommand];
+	
 	[self postNotificationName:WCConnectionSentCommand object:command];
 }
 
@@ -724,7 +931,7 @@
 	
 	userInfo = [NSMutableDictionary dictionaryWithObjectsAndKeys:
 		arguments,							WCArgumentsKey,
-		[NSNumber numberWithInt:message],	WCMessageKey,
+		[NSNumber numberWithUnsignedInt:message],	WCMessageKey,
 		NULL];
 
 	switch(message) {
@@ -887,7 +1094,7 @@
 					error = [WCError errorWithDomain:WCWiredErrorDomain
 												code:message
 											userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
-												[arguments safeObjectAtIndex:0],	WIArgumentErrorKey,
+												[arguments stringAtIndex:0],	WIArgumentErrorKey,
 												NULL]];
 					
 					[userInfo setObject:error forKey:WCErrorKey];
@@ -1066,6 +1273,12 @@
 
 
 
+- (BOOL)isLoggedIn {
+	return _loggedIn;
+}
+
+
+
 - (BOOL)isReconnecting {
 	return (_manuallyReconnecting || _autoReconnecting);
 }
@@ -1140,6 +1353,18 @@
 
 - (WCServer *)server {
 	return _server;
+}
+
+
+
+- (NSString *)certificateFingerprint {
+	NSString	*fingerprint;
+	
+	@synchronized(self) {
+		fingerprint = [_certificateFingerprint retain];
+	}
+	
+	return [fingerprint autorelease];
 }
 
 

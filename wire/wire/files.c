@@ -29,21 +29,19 @@
 #include "config.h"
 
 #include <sys/stat.h>
+#include <fnmatch.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-#ifndef __GLIBC__
-#include <dirent.h>
-#include <glob.h>
-#endif
+#include <string.h>
 
 #include <readline/readline.h>
 #include <wired/wired.h>
 
 #include "client.h"
+#include "commands.h"
 #include "files.h"
 #include "main.h"
-
+#include "text.h"
 #include "windows.h"
 
 struct _wr_file {
@@ -56,33 +54,25 @@ struct _wr_file {
 	wi_string_t						*path;
 };
 
-#ifndef __GLIBC__
-struct _wr_files_glob_dir {
-	wi_string_t						*path;
-	struct dirent					**entries;
-	wi_uinteger_t					count, offset;
-};
-typedef struct _wr_files_glob_dir	wr_files_glob_dir_t;
-#endif
 
-
-static wi_array_t *					wr_files_glob(wi_string_t *);
-#ifndef __GLIBC__
-static void *						wr_files_glob_opendir(const char *);
-static struct dirent *				wr_files_glob_readdir(void *);
-static void							wr_files_glob_closedir(void *);
-static int							wr_files_glob_stat(const char *, struct stat *);
-#endif
+static wi_boolean_t					wr_files_list(wi_string_t *, wi_time_interval_t);
+static wi_array_t *					wr_files_paths_for_pattern(wi_string_t *);
+static wi_array_t *					wr_files_matching_paths(wi_string_t *, wi_string_t *);
+static wi_boolean_t					wr_files_has_wildcards(wi_string_t *);
+static wi_string_t *				wr_files_unescaped_pattern(wi_string_t *);
 
 static void							wr_file_dealloc(wi_runtime_instance_t *);
 static wi_string_t *				wr_file_description(wi_runtime_instance_t *);
 
 wi_string_t *						wr_files_cwd;
-wi_string_t *						wr_files_ld;
 wi_mutable_array_t					*wr_files;
 
-wr_ls_state_t						wr_ls_state;
-wr_stat_state_t						wr_stat_state;
+/* the listing that wire waits for */
+wr_request_t						wr_files_request = WR_REQUEST_LISTING;
+
+wi_boolean_t						wr_files_completing_directory;
+
+static wi_string_t					*wr_files_server;
 
 static wi_runtime_id_t				wr_file_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wr_file_runtime_class = {
@@ -107,9 +97,51 @@ void wr_files_init(void) {
 
 void wr_files_clear(void) {
 	wi_mutable_array_remove_all_data(wr_files);
+}
+
+
+
+wi_boolean_t wr_files_is_request(wr_request_t request) {
+	return (request == WR_REQUEST_LISTING || request == wr_files_request);
+}
+
+
+
+/* the working directory is kept when connecting to the same server again */
+void wr_files_reset_cwd(wi_string_t *host, wi_uinteger_t port) {
+	wi_string_t		*server;
 	
-	wi_release(wr_files_ld);
-	wr_files_ld = NULL;
+	server = wi_string_with_format(WI_STR("%@:%lu"), host, port);
+	
+	if(wi_is_equal(server, wr_files_server))
+		return;
+	
+	wi_release(wr_files_server);
+	wr_files_server = wi_retain(server);
+	
+	wi_release(wr_files_cwd);
+	wr_files_cwd = wi_retain(WI_STR("/"));
+}
+
+
+
+/* gets the files into wr_files while the user can't type, returns false if they did not arrive completely */
+static wi_boolean_t wr_files_list(wi_string_t *path, wi_time_interval_t timeout) {
+	wr_files_request = wr_request_number();
+	
+	wr_send_ping(wr_files_request);
+	wr_send_command(WI_STR("LIST %@"), path);
+	wr_send_ping(WR_REQUEST_NONE);
+	
+	if(!wr_runloop_run_for_message(411, timeout)) {
+		/* also drops what still arrives */
+		wr_files_request = WR_REQUEST_LISTING;
+		wr_files_clear();
+		
+		return false;
+	}
+	
+	return true;
 }
 
 
@@ -140,9 +172,8 @@ char * wr_readline_filename_generator(const char *text, int state) {
 		full_path	= wr_files_full_path(directory_path);
 		index		= 0;
 
-		wr_files_clear();
-		wr_send_command(WI_STR("LIST %@"), full_path);
-		wr_runloop_run_for_socket(wr_socket, 3.0, 411);
+		if(!wr_files_list(full_path, 3.0))
+			return NULL;
 	}
 
 	if(wi_string_has_suffix(path, WI_STR("/")))
@@ -156,7 +187,11 @@ char * wr_readline_filename_generator(const char *text, int state) {
 	while(index < count) {
 		file = WI_ARRAY(wr_files, index++);
 
-		if(file->type == WR_FILE_FILE && wr_ls_state == WR_LS_COMPLETING_DIRECTORY)
+		if(file->type == WR_FILE_FILE && wr_files_completing_directory)
+			continue;
+		
+		/* readline would write the control characters to the terminal */
+		if(!wi_is_equal(wr_text_printable_line(file->name), file->name))
 			continue;
 
 		if(root || wi_string_index_of_string(file->name, name, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
@@ -188,29 +223,192 @@ wi_string_t * wr_files_full_path(wi_string_t *path) {
 
 
 
-wi_array_t * wr_files_full_paths(wi_array_t *paths) {
-	wi_enumerator_t		*enumerator, *glob_enumerator;
+/*
+	Returns the paths on the server for patterns with the wildcards *, ? and []. A backslash
+	makes the next character literal. Returns no paths at all if a folder could not be listed,
+	so that a command never works on a part of them, or on the wrong ones.
+*/
+
+wi_array_t * wr_files_full_paths(wi_array_t *patterns) {
+	wi_enumerator_t		*enumerator;
 	wi_mutable_array_t	*array;
-	wi_array_t			*globpaths;
-	wi_string_t			*path, *globpath;
+	wi_array_t			*paths;
+	wi_string_t			*pattern;
 	
-	array		= wi_array_init_with_capacity(wi_mutable_array_alloc(), wi_array_count(paths));
-	enumerator	= wi_array_data_enumerator(paths);
+	array		= wi_mutable_array();
+	enumerator	= wi_array_data_enumerator(patterns);
 	
-	while((path = wi_enumerator_next_data(enumerator))) {
-		globpaths = wr_files_glob(path);
+	while((pattern = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_length(pattern) == 0)
+			continue;
 		
-		if(globpaths) {
-			glob_enumerator = wi_array_data_enumerator(globpaths);
+		paths = wr_files_paths_for_pattern(pattern);
+		
+		if(!paths) {
+			if(wr_connected)
+				wr_printf_prefix(WI_STR("%@: The server did not list the files for \"%@\", nothing done"), wr_last_command, pattern);
 			
-			while((globpath = wi_enumerator_next_data(glob_enumerator))) {
-				if(wi_string_length(globpath) > 0)
-					wi_mutable_array_add_data(array, wr_files_full_path(globpath));
-			}
+			return wi_array();
 		}
+		
+		wi_mutable_array_add_data_from_array(array, paths);
 	}
 	
-	return wi_autorelease(array);
+	return array;
+}
+
+
+
+static wi_array_t * wr_files_paths_for_pattern(wi_string_t *pattern) {
+	wi_enumerator_t		*enumerator, *path_enumerator;
+	wi_mutable_array_t	*paths, *next_paths;
+	wi_array_t			*matches;
+	wi_string_t			*component, *path;
+	
+	paths = wi_mutable_array();
+	wi_mutable_array_add_data(paths, wi_string_has_prefix(pattern, WI_STR("/")) ? WI_STR("/") : wr_files_cwd);
+	
+	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(pattern, WI_STR("/")));
+	
+	while((component = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_length(component) == 0)
+			continue;
+		
+		next_paths		= wi_mutable_array();
+		path_enumerator	= wi_array_data_enumerator(paths);
+		
+		while((path = wi_enumerator_next_data(path_enumerator))) {
+			if(wr_files_has_wildcards(component)) {
+				matches = wr_files_matching_paths(path, component);
+				
+				if(!matches)
+					return NULL;
+				
+				wi_mutable_array_add_data_from_array(next_paths, matches);
+			} else {
+				wi_mutable_array_add_data(next_paths, wr_files_full_path(
+					wi_string_by_appending_path_component(path, wr_files_unescaped_pattern(component))));
+			}
+		}
+		
+		paths = next_paths;
+	}
+	
+	/* let the server say that there is no such file */
+	if(wi_array_count(paths) == 0)
+		wi_mutable_array_add_data(paths, wr_files_full_path(wr_files_unescaped_pattern(pattern)));
+	
+	return paths;
+}
+
+
+
+/* a file with exactly the name that was typed takes precedence over files that match it as a pattern */
+static wi_array_t * wr_files_matching_paths(wi_string_t *directory, wi_string_t *pattern) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*paths;
+	wi_string_t			*name, *path;
+	wr_file_t			*file;
+	
+	if(!wr_files_list(directory, 15.0))
+		return NULL;
+	
+	paths		= wi_mutable_array();
+	name		= wr_files_unescaped_pattern(pattern);
+	enumerator	= wi_array_data_enumerator(wr_files);
+	
+	while((file = wi_enumerator_next_data(enumerator))) {
+		path = wi_string_by_appending_path_component(directory, file->name);
+		
+		if(wi_is_equal(file->name, name))
+			return wi_array_with_data(path, NULL);
+		
+		if(fnmatch(wi_string_cstring(pattern), wi_string_cstring(file->name), FNM_PERIOD) == 0)
+			wi_mutable_array_add_data(paths, path);
+	}
+	
+	return paths;
+}
+
+
+
+static wi_boolean_t wr_files_has_wildcards(wi_string_t *pattern) {
+	const char		*p;
+	
+	for(p = wi_string_cstring(pattern); *p; p++) {
+		if(*p == '\\' && *(p + 1))
+			p++;
+		else if(strchr(WR_FILES_WILDCARDS, *p))
+			return true;
+	}
+	
+	return false;
+}
+
+
+
+static wi_string_t * wr_files_unescaped_pattern(wi_string_t *pattern) {
+	wi_mutable_string_t		*string;
+	const char				*p;
+	
+	string = wi_mutable_string();
+	
+	for(p = wi_string_cstring(pattern); *p; p++) {
+		if(*p == '\\' && *(p + 1))
+			p++;
+		
+		wi_mutable_string_append_bytes(string, p, 1);
+	}
+	
+	return string;
+}
+
+
+
+/* for paths from the user only; expands ~ to $HOME, unlike libwired, which looks it up in the user database */
+wi_string_t * wr_files_local_path(wi_string_t *path) {
+	if(wi_is_equal(path, WI_STR("~")) || wi_string_has_prefix(path, WI_STR("~/")))
+		path = wi_string_by_appending_string(wr_files_home_path(), wi_string_substring_from_index(path, 1));
+	else
+		path = wi_string_by_expanding_tilde_in_path(path);
+	
+	return wi_string_by_normalizing_path(path);
+}
+
+
+
+wi_string_t * wr_files_home_path(void) {
+	wi_string_t		*path;
+	
+	path = wi_getenv(WI_STR("HOME"));
+	
+	if(path && wi_string_has_prefix(path, WI_STR("/")))
+		return path;
+	
+	return wi_user_home();
+}
+
+
+
+wi_string_t * wr_files_wire_path(void) {
+	return wi_string_by_appending_path_component(wr_files_home_path(), WI_STR(WR_WIRE_PATH));
+}
+
+
+
+/* opens a file for writing that only the user can read, also if it exists with other permissions */
+wi_file_t * wr_files_private_file(wi_string_t *path, wi_boolean_t append) {
+	wi_file_t		*file;
+	mode_t			mask;
+	
+	mask = umask(077);
+	file = wi_autorelease(wi_file_init_with_path(wi_file_alloc(), path, WI_FILE_WRITING | (append ? WI_FILE_UPDATING : 0)));
+	umask(mask);
+	
+	if(!file || !wi_fs_set_mode_for_path(path, 0600))
+		return NULL;
+	
+	return file;
 }
 
 
@@ -257,116 +455,12 @@ wi_string_t * wr_files_string_for_size(wi_file_offset_t size) {
 
 
 wi_string_t * wr_files_string_for_count(wi_uinteger_t count) {
-	return wi_string_with_format(WI_STR("%u %@"),
+	return wi_string_with_format(WI_STR("%lu %@"),
 		count,
 		count == 1
 			? WI_STR("item")
 			: WI_STR("items"));
 }
-
-
-
-#pragma mark -
-
-static wi_array_t * wr_files_glob(wi_string_t *pattern) {
-#ifdef __GLIBC__
-	return wi_autorelease(wi_array_init_with_data(wi_array_alloc(), pattern, NULL));
-#else
-	wi_mutable_array_t		*array;
-	glob_t					gl;
-	wi_uinteger_t			i;
-	int						status;
-	
-	gl.gl_opendir		= wr_files_glob_opendir;
-	gl.gl_readdir		= wr_files_glob_readdir;
-	gl.gl_closedir		= wr_files_glob_closedir;
-	gl.gl_lstat			= wr_files_glob_stat;
-	gl.gl_stat			= wr_files_glob_stat;
-	
-	status = glob(wi_string_cstring(pattern), GLOB_NOCHECK | GLOB_ALTDIRFUNC, NULL, &gl);
-	
-	if(status != 0) {
-		wr_printf_prefix(WI_STR("glob: %s"), strerror(errno));
-		
-		return NULL;
-	}
-	
-	array = wi_array_init_with_capacity(wi_mutable_array_alloc(), gl.gl_pathc);
-	
-	for(i = 0; i < (wi_uinteger_t) gl.gl_pathc; i++)
-		wi_mutable_array_add_data(array, wi_string_with_cstring(gl.gl_pathv[i]));
-	
-	globfree(&gl);
-	
-	return wi_autorelease(array);
-#endif
-}
-
-
-
-#ifndef __GLIBC__
-
-static void * wr_files_glob_opendir(const char *path) {
-	wr_files_glob_dir_t		*dir;
-	wr_file_t				*file;
-	wi_uinteger_t			i;
-	
-	dir = wi_malloc(sizeof(wr_files_glob_dir_t));
-	dir->path = wi_retain(wr_files_full_path(wi_string_with_cstring(path)));
-	
-	wr_ls_state = WR_LS_GLOBBING;
-	wr_files_clear();
-	wr_send_command(WI_STR("LIST %@"), dir->path);
-	wr_runloop_run_for_socket(wr_socket, 3.0, 411);
-	
-	dir->count = wi_array_count(wr_files);
-	dir->entries = wi_malloc(sizeof(struct dirent *) * (dir->count + 1));
-	
-	for(i = 0; i < dir->count; i++) {
-		file = WI_ARRAY(wr_files, i);
-		
-		dir->entries[i] = wi_malloc(sizeof(struct dirent));
-		dir->entries[i]->d_ino = random();
-		dir->entries[i]->d_reclen = sizeof(struct dirent);
-		dir->entries[i]->d_type = (file->type == WR_FILE_FILE) ? DT_REG : DT_DIR;
-		dir->entries[i]->d_namlen = wi_strlcpy(dir->entries[i]->d_name, wi_string_cstring(file->name), sizeof(dir->entries[i]->d_name));
-	}
-
-	return dir;
-}
-
-
-
-static struct dirent * wr_files_glob_readdir(void *p) {
-	wr_files_glob_dir_t		*dir = p;
-	
-	return dir->entries[dir->offset++];
-}
-
-
-
-static void wr_files_glob_closedir(void *p) {
-	wr_files_glob_dir_t		*dir = p;
-	wi_uinteger_t			i;
-	
-	wi_release(dir->path);
-	
-	for(i = 0; i < dir->count; i++)
-		wi_free(dir->entries[i]);
-	
-	wi_free(dir->entries);
-	wi_free(dir);
-}
-
-
-
-static int wr_files_glob_stat(const char *path, struct stat *sp) {
-	memset(sp, 0, sizeof(struct stat));
-	
-	return 0;
-}
-
-#endif
 
 
 
@@ -380,7 +474,7 @@ wr_file_t * wr_file_alloc(void) {
 
 wr_file_t * wr_file_init_with_arguments(wr_file_t *file, wi_array_t *arguments) {
 	file->type = wi_string_uint32(WI_ARRAY(arguments, 1));
-	file->size = wi_string_uint32(WI_ARRAY(arguments, 2));
+	file->size = wi_string_uint64(WI_ARRAY(arguments, 2));
 	file->path = wi_retain(WI_ARRAY(arguments, 0));
 	file->name = wi_retain(wi_string_last_path_component(file->path));
 

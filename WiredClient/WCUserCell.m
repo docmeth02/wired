@@ -46,9 +46,9 @@
 
 	_statusAttributes = [[NSMutableDictionary alloc] init];
 	[_statusAttributes setObject:style forKey:NSParagraphStyleAttributeName];
-	[_statusAttributes setObject:[NSColor grayColor] forKey:NSForegroundColorAttributeName];
+	[_statusAttributes setObject:[NSColor secondaryLabelColor] forKey:NSForegroundColorAttributeName];
 	
-	_filter = [[WITextFilter alloc] initWithSelectors:@selector(filterWiredSmallSmilies:), 0];
+	_filter = [[WITextFilter alloc] initWithSelectors:@selector(filterWiredSmallSmilies:), NULL];
 
 	return self;
 }
@@ -137,7 +137,7 @@
 	nick	= [(NSDictionary *) [self objectValue] objectForKey:WCUserCellNickKey];
 	status	= [(NSDictionary *) [self objectValue] objectForKey:WCUserCellStatusKey];
 
-	if([self controlSize] == NSRegularControlSize) {
+	if([self controlSize] == NSControlSizeRegular) {
 		if([status length] > 0)
 			rect = NSMakeRect(frame.origin.x, frame.origin.y + 1.0, frame.size.width, 17.0);
 		else
@@ -148,19 +148,21 @@
 	
 	string = [NSMutableAttributedString attributedStringWithString:nick attributes:_nickAttributes];
 	
-	if([self isHighlighted] && [_nickCell highlightColorWithFrame:rect inView:view] == [NSColor alternateSelectedControlColor]) {
+	if([self isHighlighted] && [self backgroundStyle] == NSBackgroundStyleEmphasized) {
 		[string addAttribute:NSForegroundColorAttributeName
-					   value:[NSColor whiteColor]
+					   value:[NSColor alternateSelectedControlTextColor]
 					   range:NSMakeRange(0, [string length])];
 	}
 		
+	[_nickCell setBackgroundStyle:[self backgroundStyle]];
 	[_nickCell setAttributedStringValue:[string attributedStringByApplyingFilter:_filter]];
 	[_nickCell drawWithFrame:rect inView:view];
 	
-	if([self controlSize] == NSRegularControlSize && [status length] > 0) {
+	if([self controlSize] == NSControlSizeRegular && [status length] > 0) {
 		rect	= NSMakeRect(frame.origin.x, frame.origin.y + 19.0, frame.size.width, 14.0);
 		string	= [NSAttributedString attributedStringWithString:status attributes:_statusAttributes];
 		
+		[_statusCell setBackgroundStyle:[self backgroundStyle]];
 		[_statusCell setAttributedStringValue:[string attributedStringByApplyingFilter:_filter]];
 		[_statusCell drawWithFrame:rect inView:view];
 	}

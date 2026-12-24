@@ -29,11 +29,13 @@
 #ifndef WR_WINDOWS_H
 #define WR_WINDOWS_H 1
 
+#include "buffers.h"
 #include "chats.h"
 #include "files.h"
 #include "users.h"
 
 #define WR_PREFIX						"[wire] "
+#define WR_INDENT						"   "
 
 #define WR_PREFIX_COLOR					"\033[32m"
 #define WR_INTERFACE_COLOR				"\033[44m"
@@ -55,7 +57,9 @@
 
 #define WR_END_COLOR					"\033[0m"
 
-#define WR_WINDOW_BUFFER_INITIAL_SIZE	10240
+
+/* windows of each type that others can open */
+#define WR_WINDOWS_MAX_COUNT			50
 
 
 enum _wr_window_type {
@@ -96,12 +100,13 @@ struct _wr_window {
 	wr_user_t							*user;
 	wr_topic_t							topic;
 	
-	wi_terminal_buffer_t				*buffer;
+	wr_buffer_t							*buffer;
 };
 typedef struct _wr_window				wr_window_t;
 
 
 void									wr_windows_init(void);
+void									wr_windows_rewrap(void);
 void									wr_windows_clear(void);
 
 void									wr_windows_set_timestamp_format(wi_string_t *);
@@ -110,6 +115,7 @@ void									wr_windows_add_window(wr_window_t *);
 void									wr_windows_close_window(wr_window_t *);
 wr_window_t *							wr_windows_window_with_chat(wr_chat_t *);
 wr_window_t *							wr_windows_window_with_user(wr_user_t *);
+wi_uinteger_t							wr_windows_count(wi_boolean_t (*)(wr_window_t *));
 void									wr_windows_show_next(void);
 void									wr_windows_show_previous(void);
 void									wr_windows_show_window(wr_window_t *);
@@ -136,13 +142,14 @@ void									wr_wprint_say(wr_window_t *, wi_string_t *, wi_string_t *);
 void									wr_wprint_me(wr_window_t *, wi_string_t *, wi_string_t *);
 void									wr_wprint_msg(wr_window_t *, wi_string_t *, wi_string_t *);
 void									wr_print_server_info(void);
-void									wr_print_topic(void);
+void									wr_print_topic(wr_window_t *);
 void									wr_print_users(wr_window_t *);
-void									wr_print_user(wr_user_t *, wi_uinteger_t);
+void									wr_print_user(wr_window_t *, wr_user_t *, wi_uinteger_t);
 void									wr_print_files(void);
 void									wr_print_file(wr_file_t *, wi_boolean_t, wi_uinteger_t);
 
 void									wr_draw_header(void);
+wi_uinteger_t							wr_visible_transfers(void);
 void									wr_draw_transfers(wi_boolean_t);
 void									wr_draw_divider(void);
 

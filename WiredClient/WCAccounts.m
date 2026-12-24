@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
+#import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccountEditor.h"
 #import "WCAccounts.h"
@@ -39,10 +41,10 @@
 - (void)_validate;
 
 - (WCAccount *)_accountAtIndex:(NSUInteger)index;
-- (WCAccount *)_selectedAccount;
 - (NSArray *)_selectedAccounts;
 - (void)_sortAccounts;
 - (void)_reloadAccounts;
+- (void)_deleteAccounts:(NSArray *)accounts;
 
 @end
 
@@ -56,8 +58,8 @@
 
 	_allAccounts	= [[NSMutableArray alloc] init];
 	_shownAccounts	= [[NSMutableArray alloc] init];
-	_userImage		= [[NSImage imageNamed:@"User"] retain];
-	_groupImage		= [[NSImage imageNamed:@"Group"] retain];
+	_userImage		= [[NSImage imageNamed:@"UserTemplate"] retain];
+	_groupImage		= [[NSImage imageNamed:@"GroupTemplate"] retain];
 
 	[self window];
 
@@ -147,19 +149,6 @@
 
 
 
-- (WCAccount *)_selectedAccount {
-	NSInteger		row;
-
-	row = [_accountsTableView selectedRow];
-
-	if(row < 0)
-		return NULL;
-
-	return [self _accountAtIndex:row];
-}
-
-
-
 - (NSArray *)_selectedAccounts {
 	NSMutableArray		*array;
 	NSIndexSet			*indexes;
@@ -200,11 +189,30 @@
 	[_shownAccounts removeAllObjects];
 
 	_users = _groups = 0;
+	_completed = NO;
 	[_statusTextField setStringValue:@""];
 	[_accountsTableView reloadData];
 
 	[[self connection] sendCommand:WCUsersCommand];
 	[[self connection] sendCommand:WCGroupsCommand];
+}
+
+
+
+- (void)_deleteAccounts:(NSArray *)accounts {
+	NSEnumerator	*enumerator;
+	NSString		*command;
+	WCAccount		*account;
+
+	enumerator = [accounts objectEnumerator];
+
+	while((account = [enumerator nextObject])) {
+		command = [account type] == WCAccountUser ? WCDeleteUserCommand : WCDeleteGroupCommand;
+	
+		[[self connection] sendCommand:command withArgument:[account name]];
+	}
+
+	[self _reloadAccounts];
 }
 
 @end
@@ -288,6 +296,7 @@
 
 	[_allAccounts removeAllObjects];
 	[_shownAccounts removeAllObjects];
+	[_accountsTableView reloadData];
 	
 	_users = _groups = 0;
 	
@@ -330,6 +339,13 @@
 
 
 - (void)accountsReceivedUser:(NSNotification *)notification {
+	// --- the reply to a second request
+	if(_completed) {
+		[_allAccounts removeAllObjects];
+		_users = _groups = 0;
+		_completed = NO;
+	}
+	
 	[_allAccounts addObject:[WCAccount userAccountWithAccountsArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]]];
 
@@ -354,6 +370,7 @@
 
 - (void)accountsCompletedGroups:(NSNotification *)notification {
 	[_shownAccounts setArray:_allAccounts];
+	_completed = YES;
 
 	[_progressIndicator stopAnimation:self];
 	[self _sortAccounts];
@@ -463,48 +480,34 @@
 
 
 - (IBAction)delete:(id)sender {
+	NSAlert		*alert;
+	NSArray		*accounts;
 	NSString	*title;
 
-	if([_accountsTableView numberOfSelectedRows] == 1) {
+	accounts = [self _selectedAccounts];
+	
+	if([accounts count] == 0)
+		return;
+
+	if([accounts count] == 1) {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (filename)"),
-			[[self _selectedAccount] name]];
+			[[[accounts objectAtIndex:0] name] printableLine]];
 	} else {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete %lu items?", @"Delete account dialog title (count)"),
-			[_accountsTableView numberOfSelectedRows]];
+			[accounts count]];
 	}
 
-	NSBeginAlertSheet(title,
-					  NSLS(@"Delete", @"Delete account dialog button title"),
-					  NSLS(@"Cancel", @"Delete account dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete account dialog description"));
-}
-
-
-
-- (void)deleteSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	NSEnumerator	*enumerator;
-	NSString		*command;
-	WCAccount		*account;
-
-	if(returnCode == NSAlertDefaultReturn) {
-		enumerator = [[self _selectedAccounts] objectEnumerator];
-
-		while((account = [enumerator nextObject])) {
-			command = [account type] == WCAccountUser ? WCDeleteUserCommand : WCDeleteGroupCommand;
-		
-			[[self connection] sendCommand:command withArgument:[account name]];
-		}
-
-		[self _reloadAccounts];
-	}
+	alert = [NSAlert alertWithTitle:title
+						description:NSLS(@"This cannot be undone.", @"Delete account dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete account dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete account dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		if(returnCode == NSAlertFirstButtonReturn && [self checkLoggedInForWindow:[self window]])
+			[self _deleteAccounts:accounts];
+	}];
 }
 
 
@@ -529,7 +532,7 @@
 	account = [self _accountAtIndex:row];
 
 	if(tableColumn == _nameTableColumn) {
-		return [account name];
+		return [[account name] printableLine];
 	}
 	else if(tableColumn == _typeTableColumn) {
 		switch([account type]) {

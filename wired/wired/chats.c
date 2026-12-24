@@ -29,12 +29,16 @@
 #include "config.h"
 
 #include <stdlib.h>
+#include <openssl/rand.h>
 #include <wired/wired.h>
 
 #include "chats.h"
 #include "server.h"
 
 #define WD_PUBLIC_CID				1
+
+/* that a user can be in at the same time */
+#define WD_CHATS_MAX_PRIVATE_CHATS		16
 
 
 struct _wd_chat {
@@ -78,6 +82,7 @@ static wd_cid_t						wd_chat_random_cid(void);
 wd_chat_t							*wd_public_chat;
 
 static wi_mutable_dictionary_t		*wd_chats;
+static wi_lock_t					*wd_chats_join_lock;
 
 static wi_runtime_id_t				wd_chat_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_chat_runtime_class = {
@@ -105,6 +110,7 @@ void wd_chats_init(void) {
 	wd_topic_runtime_id = wi_runtime_register_class(&wd_topic_runtime_class);
 
 	wd_chats = wi_dictionary_init(wi_mutable_dictionary_alloc());
+	wd_chats_join_lock = wi_lock_init(wi_lock_alloc());
 
 	wd_public_chat = wd_chat_init_public_chat(wd_chat_alloc());
 	wd_chats_add_chat(wd_public_chat);
@@ -138,6 +144,7 @@ void wd_chats_remove_user(wd_user_t *user) {
 	wi_enumerator_t	*enumerator;
 	wd_chat_t		*chat;
 	void			*key;
+	wi_boolean_t	empty;
 
 	wi_dictionary_wrlock(wd_chats);
 	
@@ -148,13 +155,35 @@ void wd_chats_remove_user(wd_user_t *user) {
 		
 		wi_array_wrlock(chat->users);
 		wi_mutable_array_remove_data(chat->users, user);
+		empty = (wi_array_count(chat->users) == 0);
 		wi_array_unlock(chat->users);
 
-		if(chat != wd_public_chat && wi_array_count(chat->users) == 0)
+		if(chat != wd_public_chat && empty)
 			wi_mutable_dictionary_remove_data_for_key(wd_chats, key);
 	}
 	
 	wi_dictionary_unlock(wd_chats);
+}
+
+
+
+wi_boolean_t wd_chats_user_may_enter_private_chat(wd_user_t *user) {
+	wi_enumerator_t	*enumerator;
+	wd_chat_t		*chat;
+	wi_uinteger_t	count = 0;
+	
+	wi_dictionary_rdlock(wd_chats);
+	
+	enumerator = wi_dictionary_data_enumerator(wd_chats);
+	
+	while((chat = wi_enumerator_next_data(enumerator))) {
+		if(chat != wd_public_chat && wd_chat_contains_user(chat, user))
+			count++;
+	}
+	
+	wi_dictionary_unlock(wd_chats);
+	
+	return (count < WD_CHATS_MAX_PRIVATE_CHATS);
 }
 
 
@@ -231,9 +260,14 @@ static wi_string_t * wd_chat_description(wi_runtime_instance_t *instance) {
 static wd_cid_t wd_chat_random_cid(void) {
 	wd_cid_t	cid;
 
+	/* knowing the id is enough to join a chat, so it must be hard to guess */
 	do {
-		cid = ((wd_cid_t) random() % UINT32_MAX) + 1;
-	} while(wd_chats_chat_with_cid(cid));
+		if(RAND_bytes((unsigned char *) &cid, sizeof(cid)) != 1)
+			wi_log_fatal(WI_STR("Could not create random bytes"));
+		
+		/* older clients read the id as a signed number */
+		cid &= INT32_MAX;
+	} while(cid <= WD_PUBLIC_CID || wd_chats_chat_with_cid(cid));
 	
 	return cid;
 }
@@ -254,7 +288,10 @@ wi_boolean_t wd_chat_contains_user(wd_chat_t *chat, wd_user_t *user) {
 
 
 
+/* Only one user joins at a time. Otherwise two could both be announced before either is added, and miss each other. */
 void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
+	wi_lock_lock(wd_chats_join_lock);
+	
 	wd_broadcast(chat, 302, WI_STR("%u%c%u%c%u%c%u%c%u%c%#@%c%#@%c%#@%c%#@%c%#@%c%#@"),
 				 chat->cid,					WD_FIELD_SEPARATOR,
 				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
@@ -271,16 +308,21 @@ void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
 	wi_array_wrlock(chat->users);
 	wi_mutable_array_add_data(chat->users, user);
 	wi_array_unlock(chat->users);
+	
+	wi_lock_unlock(wd_chats_join_lock);
 }
 
 
 
 void wd_chat_remove_user(wd_chat_t *chat, wd_user_t *user) {
+	wi_boolean_t	empty;
+	
 	wi_array_wrlock(chat->users);
 	wi_mutable_array_remove_data(chat->users, user);
+	empty = (wi_array_count(chat->users) == 0);
 	wi_array_unlock(chat->users);
 
-	if(chat != wd_public_chat && wi_array_count(chat->users) == 0) {
+	if(chat != wd_public_chat && empty) {
 		wi_dictionary_wrlock(wd_chats);
 		wi_mutable_dictionary_remove_data_for_key(wd_chats, wi_number_with_int32(chat->cid));
 		wi_dictionary_unlock(wd_chats);
@@ -293,11 +335,14 @@ void wd_chat_remove_user(wd_chat_t *chat, wd_user_t *user) {
 
 void wd_chat_reply_user_list(wd_chat_t *chat) {
 	wi_enumerator_t	*enumerator;
+	wi_array_t		*users;
 	wd_user_t		*user;
 	
 	wi_array_rdlock(chat->users);
+	users = wi_autorelease(wi_copy(chat->users));
+	wi_array_unlock(chat->users);
 	
-	enumerator = wi_array_data_enumerator(chat->users);
+	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
 		if(wd_user_state(user) == WD_USER_LOGGED_IN) {
@@ -316,8 +361,6 @@ void wd_chat_reply_user_list(wd_chat_t *chat) {
 		}
 	}
 	
-	wi_array_unlock(chat->users);
-
 	wd_reply(311, WI_STR("%u"), chat->cid);
 }
 

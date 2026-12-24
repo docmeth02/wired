@@ -115,8 +115,10 @@ path.
 .It Pa banlist
 A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0) and wildcards (192.168.*.*) are recognized.
 .It Pa etc/certificate.pem
-An OpenSSL certificate as described in
+An RSA key and an OpenSSL certificate as described in
 .Xr req 1 .
+.Nm wired
+creates the file if it does not exist.
 .It Pa etc/wired.conf
 A configuration file for
 .Nm wired .
@@ -208,6 +210,38 @@ A newline separated list of user accounts. Each line consists of the following f
 .Dl files root directory
 .Pp
 .El
+.Sh PASSWORDS
+Clients never send a password, but its SHA-1 digest in hexadecimal form. The second field of the
+.Pa users
+file is empty for an account without a password, and otherwise contains a salted hash of that digest:
+.Pp
+.Dl $pbkdf2-sha256$i=iterations$salt$hash
+.Pp
+The hash is computed with PBKDF2-HMAC-SHA-256; the salt and the hash are encoded in Base64. The plain SHA-1 digest, which older versions and other programs write, is accepted as well.
+.Nm wired
+replaces it with a salted hash when the user logs in or the account is saved. Older versions of
+.Nm wired
+can't read the salted form.
+.Pp
+Clients that read an account receive 40 asterisks instead of the password. Saving the account with these asterisks keeps the password.
+.Pp
+After 5 failed logins from an address, further ones are refused, first for 5 seconds and then for twice as long after each failure, up to 15 minutes. An account with administrative privileges, such as editing accounts or kicking users, that has no password can only be used from the computer that
+.Nm wired
+runs on.
+.Sh FILE ACCESS
+Clients can only reach files below the
+.Pa files
+directory, and with a files root directory in the account or its group only those below that directory. Paths with the component
+.Sq ..
+or
+.Sq .wired
+are refused.
+.Pp
+Links and Mac OS aliases in the
+.Pa files
+directory are followed wherever they lead, because administrators use them to publish other folders. This is safe because the protocol has no command for creating a link, and because a client cannot change where one leads: moving a relative link is refused if it would then lead somewhere else. Consequently, an administrator should only place links to folders that every user who can see the link may read, and, depending on the account, change.
+.Pp
+The contents of drop boxes, including all folders inside, are only visible to users who can view drop boxes.
 .Sh AUTHORS
 .Nm wired
 and the Wired protocol were developed by Axel Andersson, Zanka Software.

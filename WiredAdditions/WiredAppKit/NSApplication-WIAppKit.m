@@ -37,15 +37,14 @@
 
 
 - (NSUInteger)systemVersion {
-    SInt32		systemVersion;
-    OSErr		err;
+	NSOperatingSystemVersion	version;
 	
-	err = Gestalt(gestaltSystemVersion, &systemVersion);
+	version = [[NSProcessInfo processInfo] operatingSystemVersion];
 	
-	if(err == noErr)
-		return systemVersion;
-
-	return 0x1000;
+	return ((version.majorVersion / 10) << 12) |
+		((version.majorVersion % 10) << 8) |
+		(MIN(version.minorVersion, 9) << 4) |
+		MIN(version.patchVersion, 9);
 }
 
 @end

@@ -57,6 +57,8 @@
 
 
 static void						_wi_log_vlog(wi_log_level_t, wi_string_t *, va_list);
+static wi_string_t *			_wi_log_copy_escaped_string(wi_string_t *);
+static wi_uinteger_t			_wi_log_printable_character_size(const unsigned char *, wi_uinteger_t);
 static void						_wi_log_date(char *);
 static void						_wi_log_truncate(const char *);
 
@@ -77,7 +79,7 @@ wi_string_t						*wi_log_path = NULL;
 
 wi_log_callback_func_t			*wi_log_callback = NULL;
 
-static int						_wi_log_lines;
+static wi_uinteger_t			_wi_log_lines;
 static wi_boolean_t				_wi_log_in_callback;
 static wi_recursive_lock_t		*_wi_log_lock;
 
@@ -148,7 +150,7 @@ int wi_log_syslog_facility_with_name(wi_string_t *name) {
 #pragma mark -
 
 static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
-	wi_string_t		*string;
+	wi_string_t		*string, *escaped_string;
 	FILE			*fp = NULL;
 	const char		*cstring, *name, *path, *prefix;
 	char			date[_WI_LOG_DATE_SIZE];
@@ -157,9 +159,10 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 	if(_wi_log_in_callback)
 		return;
 	
-	string		= wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
-	cstring		= wi_string_cstring(string);
-	name		= wi_string_cstring(wi_process_name(wi_process()));
+	string			= wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	escaped_string	= _wi_log_copy_escaped_string(string);
+	cstring			= wi_string_cstring(escaped_string);
+	name			= wi_string_cstring(wi_process_name(wi_process()));
 	
 	_wi_log_date(date);
 	
@@ -230,7 +233,7 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 			fclose(fp);
 			
 			if(_wi_log_lines > 0 && wi_log_limit > 0) {
-				if(_wi_log_lines % (int) ((float) wi_log_limit / 10.0f) == 0) {
+				if(_wi_log_lines % WI_MAX(wi_log_limit / 10, 1) == 0) {
 					_wi_log_truncate(path);
 					
 					_wi_log_lines = wi_log_limit;
@@ -245,6 +248,7 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 		wi_recursive_lock_unlock(_wi_log_lock);
 	}
 
+	/* the callback knows the encoding and how the text is shown, so it gets the original */
 	if(wi_log_callback) {
 		_wi_log_in_callback = true;
 		(*wi_log_callback)(level, string);
@@ -254,7 +258,87 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 	if(level == WI_LOG_FATAL)
 		exit(1);
 
+	wi_release(escaped_string);
 	wi_release(string);
+}
+
+
+
+/* the text can come from a client, which must not be able to add lines or control the terminal of the reader */
+
+static wi_string_t * _wi_log_copy_escaped_string(wi_string_t *string) {
+	wi_mutable_string_t		*escaped_string;
+	const unsigned char		*bytes;
+	wi_uinteger_t			i, length, size;
+	
+	bytes			= (const unsigned char *) wi_string_cstring(string);
+	length			= wi_string_length(string);
+	escaped_string	= wi_string_init_with_capacity(wi_mutable_string_alloc(), length);
+	
+	for(i = 0; i < length; i += WI_MAX(size, 1)) {
+		size = _wi_log_printable_character_size(bytes + i, length - i);
+		
+		if(size > 0)
+			wi_mutable_string_append_bytes(escaped_string, bytes + i, size);
+		else
+			wi_mutable_string_append_format(escaped_string, WI_STR("\\x%02x"), bytes[i]);
+	}
+	
+	return escaped_string;
+}
+
+
+
+/* returns 0 for control characters and for bytes that are not valid UTF-8 */
+
+static wi_uinteger_t _wi_log_printable_character_size(const unsigned char *bytes, wi_uinteger_t length) {
+	wi_uinteger_t	i, size;
+	unsigned char	min = 0x80, max = 0xBF;
+	
+	if(bytes[0] < 0x80)
+		return (bytes[0] >= 0x20 && bytes[0] != 0x7F) ? 1 : 0;
+	
+	if(bytes[0] >= 0xC2 && bytes[0] <= 0xDF)
+		size = 2;
+	else if(bytes[0] >= 0xE0 && bytes[0] <= 0xEF)
+		size = 3;
+	else if(bytes[0] >= 0xF0 && bytes[0] <= 0xF4)
+		size = 4;
+	else
+		return 0;
+	
+	if(size > length)
+		return 0;
+	
+	/* the second byte excludes C1 control characters, overlong forms, surrogates and values beyond U+10FFFF */
+	switch(bytes[0]) {
+		case 0xC2:
+		case 0xE0:
+			min = 0xA0;
+			break;
+			
+		case 0xED:
+			max = 0x9F;
+			break;
+			
+		case 0xF0:
+			min = 0x90;
+			break;
+			
+		case 0xF4:
+			max = 0x8F;
+			break;
+	}
+	
+	if(bytes[1] < min || bytes[1] > max)
+		return 0;
+	
+	for(i = 2; i < size; i++) {
+		if((bytes[i] & 0xC0) != 0x80)
+			return 0;
+	}
+	
+	return size;
 }
 
 
@@ -271,7 +355,6 @@ static void _wi_log_date(char *string) {
 
 
 static void _wi_log_truncate(const char *path) {
-	wi_file_t		*file = NULL;
 	FILE			*fp = NULL, *tmp = NULL;
 	struct stat		sb;
 	char			buffer[BUFSIZ];
@@ -286,12 +369,7 @@ static void _wi_log_truncate(const char *path) {
 	if(!fp)
 		goto end;
 
-	file = wi_file_init_temporary_file(wi_file_alloc());
-	
-	if(!file)
-		goto end;
-	
-	tmp = fdopen(wi_file_descriptor(file), "w+");
+	tmp = wi_tmpfile();
 
 	if(!tmp)
 		goto end;
@@ -330,7 +408,8 @@ end:
 	if(fp)
 		fclose(fp);
 
-	wi_release(file);
+	if(tmp)
+		fclose(tmp);
 }
 
 

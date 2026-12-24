@@ -26,75 +26,126 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#import "WCLogController.h"
-#import "WCConfigController.h"
-#import "WCSettings.h"
 
-static WCLogController		*sharedLogController;
+#import "WCConfigController.h"
+#import "WCLogController.h"
+#import "WCSettings.h"
+#import <sys/stat.h>
+
+#define WCLogUpdateInterval			0.5
+#define WCLogInitialBytes			(64 * 1024)
+#define WCLogMaximumLength			(1024 * 1024)
 
 
 @interface WCLogController(Private)
 
-- (void)_flush;
 - (void)_openLog;
+- (void)_openFile;
+- (void)_readFile;
+- (void)_appendString:(NSString *)string;
 
 @end
 
 
 @implementation WCLogController(Private)
 
-- (void)_flush {
-	[[[_textView textStorage] mutableString] appendString:_buffer];
-	[_buffer setString:@""];
+- (void)_openLog {
+	[_path release];
+	_path = [[[WCSettings settings] logFile] copy];
 	
-	[_textView scrollToBottom];
+	[_textView setString:@""];
+	[self _appendString:[NSSWF:WCLS(@"===== Displaying %@ =====", @"Log header (log)"), _path]];
+	[self _appendString:@"\n"];
+	
+	[self _openFile];
+	[self _readFile];
 }
 
 
 
-- (void)_openLog {
-	NSPipe		*pipe;
-	NSString	*path, *mark;
-
-	if(_tail) {
-		[_tail terminate];
-		[_tail release];
+- (void)_openFile {
+	NSData				*data;
+	struct stat			sb;
+	unsigned long long	size;
+	NSRange				range;
+	
+	[_fileHandle release];
+	_fileHandle = [[NSFileHandle fileHandleForReadingAtPath:_path] retain];
+	[_buffer setLength:0];
+	
+	if(!_fileHandle || fstat([_fileHandle fileDescriptor], &sb) < 0)
+		return;
+	
+	_inode = sb.st_ino;
+	size = [_fileHandle seekToEndOfFile];
+	
+	if(size <= WCLogInitialBytes) {
+		[_fileHandle seekToFileOffset:0];
+		
+		return;
 	}
 	
-	switch([[WCSettings settings] intForKey:WCLogMethod]) {
-		case WCLogMethodSyslog:
-		default:
-			[_filter release];
-			_filter = [@"wired[" retain];
+	/* Begin with a whole line */
+	[_fileHandle seekToFileOffset:size - WCLogInitialBytes];
+	data = [_fileHandle readDataToEndOfFile];
+	range = [data rangeOfData:[NSData dataWithBytes:"\n" length:1] options:0 range:NSMakeRange(0, [data length])];
+	
+	if(range.location != NSNotFound)
+		[_fileHandle seekToFileOffset:size - WCLogInitialBytes + NSMaxRange(range)];
+}
 
-			path = [[WCSettings settings] objectForKey:WCSyslogFile];
-			break;
-			
-		case WCLogMethodFile:
-			[_filter release];
-			_filter = NULL;
-			
-			path = WCExpandWiredPath([[WCSettings settings] objectForKey:WCLogFile]);
-			break;
-	}
 
-	mark = [NSSWF:WCLS(@"===== Displaying %@ =====", @"Log header (log)"), path];
-	mark = [mark stringByAppendingString:@"\n"];
-	[_textView setString:mark];
-	[_textView setFont:[NSFont fontWithName:@"Monaco" size:9.0]];
+
+- (void)_readFile {
+	NSString	*string;
+	struct stat	sb;
+	NSRange		range;
 	
-	pipe = [NSPipe pipe];
-	_fileHandle = [pipe fileHandleForReading];
+	/* The server creates the file, and rewrites it when its length is limited */
+	if(stat([_path fileSystemRepresentation], &sb) < 0)
+		return;
 	
-	if(fcntl([_fileHandle fileDescriptor], F_SETFL, O_NONBLOCK) < 0)
-		NSLog(@"fnctl: %s", strerror(errno));
+	if(!_fileHandle || sb.st_ino != _inode || sb.st_size < (off_t) [_fileHandle offsetInFile])
+		[self _openFile];
 	
-	_tail = [[NSTask alloc] init];
-	[_tail setLaunchPath:@"/usr/bin/tail"];
-	[_tail setArguments:[NSArray arrayWithObjects:@"-100", @"-f", path, NULL]];
-	[_tail setStandardOutput:pipe];
-	[_tail setStandardError:pipe];
-	[_tail launch];
+	[_buffer appendData:[_fileHandle readDataToEndOfFile]];
+	
+	range = [_buffer rangeOfData:[NSData dataWithBytes:"\n" length:1]
+						 options:NSDataSearchBackwards
+						   range:NSMakeRange(0, [_buffer length])];
+	
+	if(range.location == NSNotFound)
+		return;
+	
+	range	= NSMakeRange(0, NSMaxRange(range));
+	string	= [[[NSString alloc] initWithData:[_buffer subdataWithRange:range] encoding:NSUTF8StringEncoding] autorelease];
+	[_buffer replaceBytesInRange:range withBytes:NULL length:0];
+	
+	if(string)
+		[self _appendString:string];
+}
+
+
+
+- (void)_appendString:(NSString *)string {
+	NSAttributedString	*attributedString;
+	NSTextStorage		*textStorage;
+	
+	attributedString = [[[NSAttributedString alloc] initWithString:string attributes:
+		[NSDictionary dictionaryWithObjectsAndKeys:
+			[NSFont monospacedSystemFontOfSize:10.0 weight:NSFontWeightRegular],
+				NSFontAttributeName,
+			[NSColor textColor],
+				NSForegroundColorAttributeName,
+			NULL]] autorelease];
+	
+	textStorage = [_textView textStorage];
+	[textStorage appendAttributedString:attributedString];
+	
+	if([textStorage length] > WCLogMaximumLength)
+		[textStorage deleteCharactersInRange:NSMakeRange(0, [textStorage length] - WCLogMaximumLength)];
+	
+	[_textView scrollRangeToVisible:NSMakeRange([textStorage length], 0)];
 }
 
 @end
@@ -102,79 +153,48 @@ static WCLogController		*sharedLogController;
 
 @implementation WCLogController
 
-+ (WCLogController *)logController {
-	return sharedLogController;
-}
-
-
-
-
 - (id)init {
 	self = [super init];
 	
-	sharedLogController = self;
-	_buffer = [[NSMutableString alloc] initWithCapacity:10000];
-	
-	_dateFormatter = [[WIDateFormatter alloc] init];
-	[_dateFormatter setTimeStyle:NSDateFormatterMediumStyle];
-	[_dateFormatter setDateStyle:NSDateFormatterMediumStyle];
+	_buffer = [[NSMutableData alloc] init];
 	
 	return self;
 }
 
 
 
-- (void)awakeFromNib {
-	[[NSNotificationCenter defaultCenter]
-		addObserver:self
-		   selector:@selector(applicationWillTerminate:)
-			   name:NSApplicationWillTerminateNotification
-			 object:NULL];
-	
+- (void)awakeFromController {
 	[[NSNotificationCenter defaultCenter]
 		addObserver:self
 		   selector:@selector(logConfigDidChange:)
 			   name:WCLogConfigDidChange
 			 object:NULL];
 	
-	_timer = [NSTimer scheduledTimerWithTimeInterval:0.33
-											  target:self
-											selector:@selector(logTimer:)
-											userInfo:NULL
-											 repeats:YES];
-	[_timer retain];
-}
-
-
-
-- (void)awakeFromController {
 	[self _openLog];
+	
+	_timer = [[NSTimer scheduledTimerWithTimeInterval:WCLogUpdateInterval
+											   target:self
+											 selector:@selector(logTimer:)
+											 userInfo:NULL
+											  repeats:YES] retain];
 }
 
 
 
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
-
-	[_path release];
-	[_filter release];
-	[_userFilter release];
 	
-	[_dateFormatter release];
+	[_timer release];
+	[_path release];
+	[_fileHandle release];
+	[_buffer release];
 	
 	[super dealloc];
 }
-	
+
 
 
 #pragma mark -
-
-- (void)applicationWillTerminate:(NSNotification *)notification {
-	[_tail terminate];
-	[_timer invalidate];
-}
-
-
 
 - (void)logConfigDidChange:(NSNotification *)notification {
 	[self _openLog];
@@ -182,83 +202,8 @@ static WCLogController		*sharedLogController;
 
 
 
-#pragma mark -
-
 - (void)logTimer:(NSTimer *)timer {
-	NSString		*string;
-	FILE			*fp;
-	char			buffer[BUFSIZ];
-	
-	if(_fileHandle) {
-		fp = fdopen([_fileHandle fileDescriptor], "r");
-		
-		if(fp) {
-			while(fgets(buffer, sizeof(buffer), fp) != NULL) {
-				string = [NSString stringWithUTF8String:buffer];
-
-				if([_filter length] == 0 && [_userFilter length] == 0) {
-					[_buffer appendString:string];
-				} else {
-					if([_filter length] > 0) {
-						if([string rangeOfString:_filter options:NSCaseInsensitiveSearch].location == NSNotFound)
-							continue;
-					}
-					
-					if([_userFilter length] > 0) {
-						if([string rangeOfString:_userFilter options:NSCaseInsensitiveSearch].location == NSNotFound)
-							continue;
-					}
-						
-					[_buffer appendString:string];
-				}
-			}
-			
-			if([_buffer length] > 0)
-				[self _flush];
-		}
-	}
-}
-
-
-
-#pragma mark -
-
-- (void)log:(NSString *)string {
-	[_buffer appendString:string];
-	
-	[self _flush];
-}
-
-
-
-#pragma mark -
-
-- (IBAction)mark:(id)sender {
-	NSString	*mark;
-	
-	mark = [NSSWF:WCLS(@"===== %@ =====", @"Log mark (date)"),
-		[_dateFormatter stringFromDate:[NSDate date]]];
-	mark = [mark stringByAppendingString:@"\n"];
-	[[[_textView textStorage] mutableString] appendString:mark];
-	
-	[_textView scrollToBottom];
-}
-
-
-
-- (IBAction)reload:(id)sender {
-	[self _openLog];
-}
-
-
-
-- (IBAction)filter:(id)sender {
-	[[sender stringValue] retain];
-	[_userFilter release];
-	
-	_userFilter = [sender stringValue];
-	
-	[self _openLog];
+	[self _readFile];
 }
 
 @end

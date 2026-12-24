@@ -89,7 +89,7 @@ static void _WITreeResizerShader(void *info, const CGFloat *in, CGFloat *out) {
 								   false,
 								   false);
 	
-	CGContextDrawShading([[NSGraphicsContext currentContext] graphicsPort], shading);
+	CGContextDrawShading([[NSGraphicsContext currentContext] CGContext], shading);
 	
 	CGShadingRelease(shading);
 	CGColorSpaceRelease(colorSpace);
@@ -139,11 +139,13 @@ static void _WITreeResizerShader(void *info, const CGFloat *in, CGFloat *out) {
 
 
 - (void)drawRect:(NSRect)rect {
-	[self _drawGradientWithStartingColor:[NSColor colorWithCalibratedWhite:203.0 / 255.0 alpha:1.0]
-							 endingColor:[NSColor colorWithCalibratedWhite:255.0 / 255.0 alpha:1.0]
-								  inRect:rect];
+	NSRectClip([self bounds]);
 	
-	[[NSColor colorWithCalibratedWhite:0.33 alpha:1.0] set];
+	[self _drawGradientWithStartingColor:[NSColor separatorColor]
+							 endingColor:[NSColor controlBackgroundColor]
+								  inRect:[self bounds]];
+	
+	[[NSColor secondaryLabelColor] set];
 
 	[[NSBezierPath bezierPathWithRect:NSMakeRect(6.0, 4.0, 1.0, 7.0)] fill];
 	[[NSBezierPath bezierPathWithRect:NSMakeRect(9.0, 4.0, 1.0, 7.0)] fill];

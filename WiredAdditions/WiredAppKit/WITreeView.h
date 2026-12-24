@@ -32,8 +32,10 @@ extern NSString * const WIFileKind;
 extern NSString * const WIFileCreationDate;
 extern NSString * const WIFileModificationDate;
 
+@class WebView;
 
-@interface WITreeView : NSControl {
+
+@interface WITreeView : NSControl <NSTableViewDataSource, NSTableViewDelegate> {
 	IBOutlet NSView					*_detailView;
 	IBOutlet NSImageView			*_iconImageView;
 	IBOutlet WebView				*_attributesWebView;
@@ -117,7 +119,6 @@ extern NSString * const WIFileModificationDate;
 - (BOOL)treeView:(WITreeView *)treeView writePaths:(NSArray *)paths toPasteboard:(NSPasteboard *)pasteboard;
 - (NSDragOperation)treeView:(WITreeView *)treeView validateDrop:(id <NSDraggingInfo>)info proposedPath:(NSString *)path;
 - (BOOL)treeView:(WITreeView *)treeView acceptDrop:(id <NSDraggingInfo>)info path:(NSString *)path;
-- (NSArray *)treeView:(WITreeView *)treeView namesOfPromisedFilesDroppedAtDestination:(NSURL *)destination forDraggedPaths:(NSArray *)paths;
 
 - (void)treeViewShouldCopyInfo:(WITreeView *)treeView;
 

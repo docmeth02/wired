@@ -62,7 +62,7 @@ wi_runtime_instance_t * wi_plist_read_instance_from_file(wi_string_t *path) {
 	wi_runtime_instance_t	*instance;
 	xmlDocPtr				doc;
 	
-	doc = xmlReadFile(wi_string_cstring(path), NULL, 0);
+	doc = xmlReadFile(wi_string_cstring(path), NULL, XML_PARSE_NONET);
 	
 	if(!doc) {
 		wi_error_set_libxml2_error();
@@ -83,7 +83,7 @@ wi_runtime_instance_t * wi_plist_instance_for_string(wi_string_t *string) {
 	wi_runtime_instance_t	*instance;
 	xmlDocPtr				doc;
 	
-	doc = xmlReadMemory(wi_string_cstring(string), wi_string_length(string), NULL, NULL, 0);
+	doc = xmlReadMemory(wi_string_cstring(string), wi_string_length(string), NULL, NULL, XML_PARSE_NONET);
 	
 	if(!doc) {
 		wi_error_set_libxml2_error();
@@ -197,7 +197,7 @@ static wi_runtime_instance_t * _wi_plist_instance_for_document(xmlDocPtr doc) {
 	
 	instance = _wi_plist_instance_for_node(content_node);
 	
-	if(!_wi_plist_read_node_to_instance(content_node, instance))
+	if(!instance || !_wi_plist_read_node_to_instance(content_node, instance))
 		return NULL;
 	
 	return instance;
@@ -233,9 +233,13 @@ static wi_boolean_t _wi_plist_read_node_to_instance(xmlNodePtr content_node, wi_
 	
 	for(node = content_node->children; node != NULL; node = node->next) {
 		if(node->type == XML_ELEMENT_NODE) {
-			if(strcmp((const char *) node->name, "key") == 0)
+			if(strcmp((const char *) node->name, "key") == 0) {
 				key = wi_xml_node_content(node);
-			else if(strcmp((const char *) node->name, "string") == 0)
+				
+				continue;
+			}
+			
+			if(strcmp((const char *) node->name, "string") == 0)
 				instance = wi_xml_node_content(node);
 			else if(strcmp((const char *) node->name, "integer") == 0)
 				instance = wi_number_with_integer(wi_string_integer(wi_xml_node_content(node)));
@@ -267,9 +271,21 @@ static wi_boolean_t _wi_plist_read_node_to_instance(xmlNodePtr content_node, wi_
 				
 				return false;
 			}
-		}
 			
-		if(instance) {
+			if(!instance) {
+				wi_error_set_libwired_error_with_format(WI_ERROR_PLIST_READFAILED,
+					WI_STR("Invalid content of \"%s\""), node->name);
+				
+				return false;
+			}
+			
+			if(dictionary && !key) {
+				wi_error_set_libwired_error_with_format(WI_ERROR_PLIST_READFAILED,
+					WI_STR("No key for \"%s\""), node->name);
+				
+				return false;
+			}
+			
 			if(dictionary)
 				wi_mutable_dictionary_set_data_for_key(collection, instance, key);
 			else
@@ -345,8 +361,6 @@ static wi_boolean_t _wi_plist_write_instance_to_node(wi_runtime_instance_t *inst
 	}
 	else if(id == wi_array_runtime_id()) {
 		child_node = wi_xml_node_new_child(node, WI_STR("array"), NULL);
-		
-		xmlAddChild(node, child_node);
 		
 		enumerator = wi_array_data_enumerator(instance);
 		

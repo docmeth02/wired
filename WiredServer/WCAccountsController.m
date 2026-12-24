@@ -28,10 +28,11 @@
 
 #import "WCAccounts.h"
 #import "WCAccountsController.h"
-#import "WCConfig.h"
-#import "WCConfigController.h"
-#import "WCDashboardController.h"
-#import "WCSettings.h"
+#import "WCApplicationController.h"
+#import "WCServer.h"
+
+/* Stands for a password in the text field; only its hash is known. Cannot be typed. */
+#define WCHiddenPassword			@"\uF8F0\uF8F0\uF8F0\uF8F0\uF8F0\uF8F0\uF8F0\uF8F0"
 
 static WCAccountsController			*sharedAccountsController;
 
@@ -40,14 +41,23 @@ static WCAccountsController			*sharedAccountsController;
 
 - (WCAccount *)_selectedAccount;
 
-- (void)_selectAccount:(WCAccount *)account;
-- (void)_unselectAccount:(WCAccount *)account;
+- (void)_showAccount:(WCAccount *)account;
+- (void)_applyShownAccount;
+- (void)_applyName;
+- (void)_refuseName:(NSString *)name;
+- (void)_applyPassword;
+- (NSString *)_stringForSpeed:(int)speed;
 - (void)_validateAccount:(WCAccount *)account;
+- (void)_setPrivilegesEnabled:(BOOL)enabled;
 
-- (void)_readUsersFromFile:(NSString *)path;
-- (void)_readGroupsFromFile:(NSString *)path;
-- (BOOL)_writeUsersToFile:(NSString *)path;
-- (BOOL)_writeGroupsToFile:(NSString *)path;
+- (WCAccounts *)_accountsFromFile:(NSString *)name type:(WCAccountType)type;
+- (void)_readFiles;
+- (void)_reloadAccounts;
+- (void)_selectAccount:(WCAccount *)account;
+- (BOOL)_save;
+- (BOOL)_askForPasswords;
+
+- (NSString *)_passwordFromDialogForAccount:(NSString *)name;
 
 @end
 
@@ -69,15 +79,16 @@ static WCAccountsController			*sharedAccountsController;
 
 #pragma mark -
 
-- (void)_selectAccount:(WCAccount *)account {
-	NSEnumerator	*enumerator;
+- (void)_showAccount:(WCAccount *)account {
 	WCAccount		*group;
 	
-	[_groupPopUpButton removeAllItems];
-	[_groupPopUpButton addItemWithTitle:WCLS(@"none", "Group menu item")];
-	enumerator = [[_groups accounts] objectEnumerator];
+	[_shownAccount autorelease];
+	_shownAccount = [account retain];
 	
-	while((group = [enumerator nextObject]))
+	[_groupPopUpButton removeAllItems];
+	[_groupPopUpButton addItemWithTitle:WCLS(@"none", @"Group menu item")];
+	
+	for(group in [_groups accounts])
 		[_groupPopUpButton addItemWithTitle:[group name]];
 	
 	[self _validateAccount:account];
@@ -86,13 +97,16 @@ static WCAccountsController			*sharedAccountsController;
 		[_typePopUpButton selectItemAtIndex:
 			[_typePopUpButton indexOfItemWithTag:[account type]]];
 		[_nameTextField setStringValue:[account name]];
-		[_passwordTextField setStringValue:[account password]];
+		[_passwordTextField setStringValue:([[account password] length] > 0) ? WCHiddenPassword : @""];
 		
 		if([[account group] length] == 0) {
 			[_groupPopUpButton selectItemAtIndex:0];
 		} else {
 			[_groupPopUpButton selectItemWithTitle:[account group]];
-			account = [_groups accountWithName:[account group]];
+			
+			/* The server ignores a group that does not exist */
+			if([_groups accountWithName:[account group]])
+				account = [_groups accountWithName:[account group]];
 		}
 		
 		[_getUserInfoButton setState:[account getUserInfo]];
@@ -115,43 +129,30 @@ static WCAccountsController			*sharedAccountsController;
 		[_cannotBeKickedButton setState:[account cannotBeKicked]];
 		[_setTopicButton setState:[account setTopic]];
 		
-/*		if([account downloads] > 0)
-			[_downloadsTextField setIntValue:[account downloads]];
-		else
-			[_downloadsTextField setStringValue:@""];*/
-		
-		if([account downloadSpeed] > 0)
-			[_downloadSpeedTextField setIntValue:[account downloadSpeed] / (float) 1024.0f];
-		else
-			[_downloadSpeedTextField setStringValue:@""];
-		
-/*		if([account uploads] > 0)
-			[_uploadsTextField setIntValue:[account uploads]];
-		else
-			[_uploadsTextField setStringValue:@""];*/
-		
-		if([account uploadSpeed] > 0)
-			[_uploadSpeedTextField setIntValue:[account uploadSpeed] / (float) 1024.0f];
-		else
-			[_uploadSpeedTextField setStringValue:@""];
+		[_downloadSpeedTextField setStringValue:[self _stringForSpeed:[account downloadSpeed]]];
+		[_uploadSpeedTextField setStringValue:[self _stringForSpeed:[account uploadSpeed]]];
+	} else {
+		[_nameTextField setStringValue:@""];
+		[_passwordTextField setStringValue:@""];
 	}
-	
-	_selected = YES;
 }
 
 
 
-- (void)_unselectAccount:(WCAccount *)account {
-	if(!_selected)
+- (void)_applyShownAccount {
+	WCAccount	*account;
+	
+	account = _shownAccount;
+	
+	if(!account)
 		return;
 	
-	[account setName:[_nameTextField stringValue]];
-	[account setPassword:[_passwordTextField stringValue]];
+	[self _applyName];
+	[self _applyPassword];
 	
-	if([_groupPopUpButton indexOfSelectedItem] == 0)
-		[account setGroup:@""];
-	else
-		[account setGroup:[_groupPopUpButton titleOfSelectedItem]];
+	/* The interface shows the privileges of the group */
+	if([[account group] length] > 0)
+		return;
 	
 	[account setGetUserInfo:[_getUserInfoButton state]];
 	[account setBroadcast:[_broadcastButton state]];
@@ -173,30 +174,97 @@ static WCAccountsController			*sharedAccountsController;
 	[account setCannotBeKicked:[_cannotBeKickedButton state]];
 	[account setSetTopic:[_setTopicButton state]];
 	
-//	[account setDownloads:[_downloadsTextField intValue]];
-	[account setDownloadSpeed:[_downloadSpeedTextField intValue] * 1024];
-//	[account setUploads:[_uploadsTextField intValue]];
-	[account setUploadSpeed:[_uploadSpeedTextField intValue] * 1024];
+	/* The interface shows rounded values */
+	if(![[_downloadSpeedTextField stringValue] isEqualToString:[self _stringForSpeed:[account downloadSpeed]]])
+		[account setDownloadSpeed:[_downloadSpeedTextField intValue] * 1024];
 	
-	_selected = NO;
+	if(![[_uploadSpeedTextField stringValue] isEqualToString:[self _stringForSpeed:[account uploadSpeed]]])
+		[account setUploadSpeed:[_uploadSpeedTextField intValue] * 1024];
+}
+
+
+
+- (void)_applyName {
+	NSString	*name;
+	
+	name = [[[_shownAccount name] retain] autorelease];
+	
+	if(!_shownAccount || [[_nameTextField stringValue] isEqualToString:name])
+		return;
+	
+	if([(([_shownAccount type] == WCAccountGroup) ? _groups : _users) renameAccount:_shownAccount toName:[_nameTextField stringValue]]) {
+		if([_shownAccount type] == WCAccountGroup)
+			[_users replaceGroup:name withGroup:[_shownAccount name]];
+		
+		[_nameTextField setStringValue:[_shownAccount name]];
+		[_tableView reloadData];
+	} else {
+		name = [[[_nameTextField stringValue] retain] autorelease];
+		[_nameTextField setStringValue:[_shownAccount name]];
+		
+		if([name length] > 0)
+			[self _refuseName:name];
+	}
+}
+
+
+
+- (void)_refuseName:(NSString *)name {
+	NSAlert		*alert;
+	
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:[NSSWF:WCLS(@"The name \"%@\" cannot be used", @"Account name dialog title (name)"), name]];
+	[alert setInformativeText:WCLS(@"There is already an account with this name.", @"Account name dialog description")];
+	[alert runModal];
+}
+
+
+
+- (void)_applyPassword {
+	NSString	*string, *password;
+	
+	if([_shownAccount type] != WCAccountUser)
+		return;
+	
+	string		= [_passwordTextField stringValue];
+	password	= [[string componentsSeparatedByCharactersInSet:
+		[NSCharacterSet characterSetWithCharactersInString:WCHiddenPassword]] componentsJoinedByString:@""];
+	
+	/* An empty field removes the password, an untouched one keeps it */
+	if([password length] > 0) {
+		[_shownAccount setPassword:password];
+		[_passwordTextField setStringValue:WCHiddenPassword];
+	}
+	else if([string length] == 0) {
+		[_shownAccount setPassword:@""];
+	}
+}
+
+
+
+- (NSString *)_stringForSpeed:(int)speed {
+	return (speed > 0) ? [NSSWF:@"%d", MAX(speed / 1024, 1)] : @"";
 }
 
 
 
 - (void)_validateAccount:(WCAccount *)account {
-	BOOL	enabled;
+	BOOL	isUser;
 	
-	enabled = [[WCDashboardController dashboardController] isAuthorized];
-	[_addButton setEnabled:enabled];
-	[_deleteButton setEnabled:enabled && (account != NULL)];
-	[_typePopUpButton setEnabled:enabled && (account != NULL)];
-	[_nameTextField setEnabled:enabled && (account != NULL)];
+	isUser = (account && [account type] == WCAccountUser);
 	
-	enabled = ([[WCDashboardController dashboardController] isAuthorized] && [account type] == WCAccountUser);
-	[_passwordTextField setEnabled:enabled];
-	[_groupPopUpButton setEnabled:enabled];
+	[_deleteButton setEnabled:(account != NULL)];
+	[_typePopUpButton setEnabled:(account != NULL)];
+	[_nameTextField setEnabled:(account != NULL)];
+	[_passwordTextField setEnabled:isUser];
+	[_groupPopUpButton setEnabled:isUser];
 	
-	enabled = ([[WCDashboardController dashboardController] isAuthorized] && [[account group] length] == 0);
+	[self _setPrivilegesEnabled:(account && (!isUser || [[account group] length] == 0))];
+}
+
+
+
+- (void)_setPrivilegesEnabled:(BOOL)enabled {
 	[_getUserInfoButton setEnabled:enabled];
 	[_broadcastButton setEnabled:enabled];
 	[_postNewsButton setEnabled:enabled];
@@ -216,9 +284,7 @@ static WCAccountsController			*sharedAccountsController;
 	[_banUsersButton setEnabled:enabled];
 	[_cannotBeKickedButton setEnabled:enabled];
 	[_setTopicButton setEnabled:enabled];
-//	[_downloadsTextField setEnabled:enabled];
 	[_downloadSpeedTextField setEnabled:enabled];
-//	[_uploadsTextField setEnabled:enabled];
 	[_uploadSpeedTextField setEnabled:enabled];
 }
 
@@ -226,90 +292,157 @@ static WCAccountsController			*sharedAccountsController;
 
 #pragma mark -
 
-- (void)_readUsersFromFile:(NSString *)path {
-	[_accounts removeObjectsInArray:[_users accounts]];
-	[_users release];
-	_users = [[WCAccounts alloc] initWithContentsOfFile:path type:WCAccountUser];
-
-	[_accounts addObjectsFromArray:[_users accounts]];
-	[_accounts sortUsingSelector:@selector(compareName:)];
-
-	[_tableView reloadData];
+- (WCAccounts *)_accountsFromFile:(NSString *)name type:(WCAccountType)type {
+	WCAccounts	*accounts;
+	NSError		*error = NULL;
 	
-	[self _selectAccount:[self _selectedAccount]];
+	accounts = [[WCAccounts alloc] initWithContentsOfFile:[[WCServer server] pathForSetting:name defaultPath:name]
+													 type:type
+													error:&error];
+	
+	if(!accounts)
+		[NSApp presentError:error];
+	
+	return accounts;
 }
 
 
 
-- (void)_readGroupsFromFile:(NSString *)path {
-	[_accounts removeObjectsInArray:[_groups accounts]];
-	[_groups release];
-	_groups = [[WCAccounts alloc] initWithContentsOfFile:path type:WCAccountGroup];
+- (void)_readFiles {
+	NSString		*name;
+	WCAccountType	type;
 	
+	name = [[[_shownAccount name] retain] autorelease];
+	type = [_shownAccount type];
+	
+	/* Forget the shown account first, or its fields would be applied to the next one */
+	[self _showAccount:NULL];
+	
+	[_users release];
+	_users = [self _accountsFromFile:@"users" type:WCAccountUser];
+	
+	[_groups release];
+	_groups = [self _accountsFromFile:@"groups" type:WCAccountGroup];
+	
+	[self _reloadAccounts];
+	[self _selectAccount:[(type == WCAccountGroup) ? _groups : _users accountWithName:name]];
+}
+
+
+
+- (void)_reloadAccounts {
+	[_accounts setArray:[_users accounts]];
 	[_accounts addObjectsFromArray:[_groups accounts]];
 	[_accounts sortUsingSelector:@selector(compareName:)];
-
+	
 	[_tableView reloadData];
-	
-	[self _selectAccount:[self _selectedAccount]];
 }
 
 
 
-- (BOOL)_writeUsersToFile:(NSString *)path {
-	NSString				*temp;
-	WCDashboardController	*controller;
-	WCConfig				*config;
+- (void)_selectAccount:(WCAccount *)account {
+	NSUInteger		index;
 	
-	[self _unselectAccount:[self _selectedAccount]];
+	index = account ? [_accounts indexOfObjectIdenticalTo:account] : NSNotFound;
 	
-	controller	= [WCDashboardController dashboardController];
-	config		= [[WCConfigController configController] config];
-	temp		= [NSFileManager temporaryPathWithPrefix:@"users" suffix:@"conf"];
-	
-	if([_users writeToFile:temp]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[config stringForKey:@"user"]
-									   group:[config stringForKey:@"group"]]) {
-				_touched = NO;
-				
-				return YES;
-			}
-		}
-		
+	if(index == NSNotFound) {
+		[_tableView deselectAll:self];
+	} else {
+		[_tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+		[_tableView scrollRowToVisible:index];
 	}
 	
-	return NO;
+	[self _showAccount:account];
 }
 
 
 
-- (BOOL)_writeGroupsToFile:(NSString *)path {
-	NSString				*temp;
-	WCDashboardController	*controller;
-	WCConfig				*config;
+- (BOOL)_save {
+	NSMutableArray	*files;
 	
-	[self _unselectAccount:[self _selectedAccount]];
+	[self _applyShownAccount];
+	
+	files = [NSMutableArray array];
+	
+	if([_users isChanged])
+		[files addObject:_users];
+	
+	if([_groups isChanged])
+		[files addObject:_groups];
+	
+	if([files count] == 0)
+		return YES;
+	
+	if(![[WCApplicationController applicationController] saveFiles:files])
+		return NO;
+	
+	[self _readFiles];
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCAccountsDidChange object:self];
+	
+	return YES;
+}
 
-	controller	= [WCDashboardController dashboardController];
-	config		= [[WCConfigController configController] config];
-	temp		= [NSFileManager temporaryPathWithPrefix:@"groups" suffix:@"conf"];
+
+
+#pragma mark -
+
+- (BOOL)_askForPasswords {
+	WCAccount	*account;
+	NSString	*password;
 	
-	if([_groups writeToFile:temp]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[config stringForKey:@"user"]
-									   group:[config stringForKey:@"group"]]) {
-				_touched = NO;
-				
-				return YES;
-			}
-		}
+	while((account = [_users administratorWithoutPasswordInGroups:_groups])) {
+		password = [self _passwordFromDialogForAccount:[account name]];
 		
+		if(!password)
+			return NO;
+		
+		[account setPassword:password];
+		
+		if(account == _shownAccount)
+			[_passwordTextField setStringValue:WCHiddenPassword];
 	}
 	
-	return NO;
+	return YES;
+}
+
+
+
+- (NSString *)_passwordFromDialogForAccount:(NSString *)name {
+	NSAlert				*alert;
+	NSView				*view;
+	NSSecureTextField	*passwordTextField, *repeatTextField;
+	
+	passwordTextField = [[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0.0, 32.0, 240.0, 24.0)] autorelease];
+	[passwordTextField setPlaceholderString:WCLS(@"Password", @"Administrator password dialog")];
+	
+	repeatTextField = [[[NSSecureTextField alloc] initWithFrame:NSMakeRect(0.0, 0.0, 240.0, 24.0)] autorelease];
+	[repeatTextField setPlaceholderString:WCLS(@"Repeat password", @"Administrator password dialog")];
+	[passwordTextField setNextKeyView:repeatTextField];
+	
+	view = [[[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 240.0, 56.0)] autorelease];
+	[view addSubview:passwordTextField];
+	[view addSubview:repeatTextField];
+	
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:WCLS(@"Choose an administrator password", @"Administrator password dialog title")];
+	[alert setInformativeText:[NSSWF:
+		WCLS(@"The account \"%@\" can administer the server and has no password. The server does not start until you set one.", @"Administrator password dialog description (account)"),
+		name]];
+	[alert addButtonWithTitle:WCLS(@"Set Password", @"Administrator password dialog button title")];
+	[alert addButtonWithTitle:WCLS(@"Cancel", @"Dialog button title")];
+	[alert setAccessoryView:view];
+	[[alert window] setInitialFirstResponder:passwordTextField];
+	
+	while([alert runModal] == NSAlertFirstButtonReturn) {
+		if([[passwordTextField stringValue] length] == 0)
+			[alert setInformativeText:WCLS(@"The password must not be empty.", @"Administrator password dialog error")];
+		else if(![[passwordTextField stringValue] isEqualToString:[repeatTextField stringValue]])
+			[alert setInformativeText:WCLS(@"The two passwords are not the same.", @"Administrator password dialog error")];
+		else
+			return [passwordTextField stringValue];
+	}
+	
+	return NULL;
 }
 
 @end
@@ -339,59 +472,58 @@ static WCAccountsController			*sharedAccountsController;
 	_accounts = [[NSMutableArray alloc] init];
 
 	cell = [[WIIconCell alloc] init];
-	[[_tableView tableColumnWithIdentifier:@"Name"] setDataCell:cell];  
+	[[_tableView tableColumnWithIdentifier:@"Name"] setDataCell:cell];
 	[cell release];
-	
-	_userImage = [[NSImage alloc] initWithContentsOfFile:
-		[[self bundle] pathForResource:@"User" ofType:@"tiff"]];
-	_groupImage = [[NSImage alloc] initWithContentsOfFile:
-		[[self bundle] pathForResource:@"Group" ofType:@"tiff"]];
-	
-	[[NSNotificationCenter defaultCenter]
-		addObserver:self
-		   selector:@selector(authorizationStatusDidChange:)
-			   name:WCAuthorizationStatusDidChange
-			 object:NULL];
 }
 
 
 
 - (void)awakeFromController {
-	[self _readUsersFromFile:WCExpandWiredPath(@"users")];
-	[self _readGroupsFromFile:WCExpandWiredPath(@"groups")];
+	[self _readFiles];
 	
-	[self _selectAccount:[self _selectedAccount]];
+	if(!_shownAccount && [_accounts count] > 0)
+		[self _selectAccount:[_accounts objectAtIndex:0]];
+}
+
+
+
+- (void)reloadFromController {
+	if(![_users isChangedOnDisk] && ![_groups isChangedOnDisk])
+		return;
+	
+	[self _applyShownAccount];
+	
+	/* Changes of the user are kept and merged when they are saved */
+	if(![_users isChanged] && ![_groups isChanged])
+		[self _readFiles];
 }
 
 
 
 - (BOOL)saveFromController {
-	if(_touched) {
-		if([self _writeUsersToFile:WCExpandWiredPath(@"users")]) {
-			if([self _writeGroupsToFile:WCExpandWiredPath(@"groups")]) {
-				[[NSNotificationCenter defaultCenter] postNotificationName:WCAccountsDidChange];
-				
-				return YES;
-			}
-		}
-		
-		return NO;
-	}
+	WCAccount	*account;
 	
-	return YES;
+	[self _applyShownAccount];
+	
+	if(![_users isChanged] && ![_groups isChanged])
+		return YES;
+	
+	/* A running server uses the file at once, so the password has to be there before it is saved */
+	account = [_users administratorWithoutPasswordInGroups:_groups];
+	
+	if(account && ![[WCServer server] administratorNameWithoutPassword] && ![self _askForPasswords])
+		return NO;
+	
+	return [self _save];
 }
 
 
 
 - (void)dealloc {
-	[[NSNotificationCenter defaultCenter] removeObserver:self];
-
 	[_accounts release];
 	[_users release];
 	[_groups release];
-	
-	[_userImage release];
-	[_groupImage release];
+	[_shownAccount release];
 	
 	[super dealloc];
 }
@@ -400,160 +532,136 @@ static WCAccountsController			*sharedAccountsController;
 
 #pragma mark -
 
-- (void)authorizationStatusDidChange:(NSNotification *)notification {
-	[self _validateAccount:[self _selectedAccount]];
-}
-
-
-
-- (void)controlTextDidChange:(NSNotification *)notification {
-	WCAccount	*account;
+- (BOOL)ensureAdministratorPassword {
+	[self reloadFromController];
+	[self _applyShownAccount];
 	
-	_touched = YES;
-	
-	if([notification object] == _nameTextField) {
-		account = [self _selectedAccount];
-		[account setName:[_nameTextField stringValue]];
-		[_tableView reloadData];
-	}
+	return ([self _askForPasswords] && [self _save] && ![[WCServer server] administratorNameWithoutPassword]);
 }
 
 
 
 #pragma mark -
 
-- (IBAction)touch:(id)sender {
-	_touched = YES;
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+	if([notification object] == _nameTextField)
+		[self _applyName];
 }
 
 
+
+#pragma mark -
 
 - (IBAction)add:(id)sender {
 	WCAccount   *account;
 	NSString	*untitled, *name;
 	int			i = 2;
 	
+	[self _applyShownAccount];
+	
 	untitled = WCLS(@"Untitled", @"New user name");
 	name = untitled;
 	
-	while(([_users accountWithName:name]))
-		name = [NSSWF:@"%@ %u", untitled, i++];
+	while([_users accountWithName:name])
+		name = [NSSWF:@"%@ %d", untitled, i++];
 	
-	account = [[WCAccount alloc] initWithName:name type:WCAccountUser];
-	[_accounts addObject:account];
+	account = [[[WCAccount alloc] initWithName:name type:WCAccountUser] autorelease];
 	[_users addAccount:account];
-	[account release];
 	
-	_touched = YES;
+	[self _reloadAccounts];
+	[self _selectAccount:account];
 	
-	[_tableView reloadData];
-	[_tableView selectRow:[_accounts count] - 1 byExtendingSelection:NO];
+	[[_nameTextField window] makeFirstResponder:_nameTextField];
 }
 
 
 
 - (IBAction)delete:(id)sender {
-	NSString		*name;
-
-	name = [[self _selectedAccount] name];
-
-	NSBeginAlertSheet([NSSWF:WCLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (account)"), name],
-					  WCLS(@"Delete", @"Delete account dialog button title"),
-					  WCLS(@"Cancel", @"Delete account dialog button title"),
-					  NULL,
-					  [_deleteButton window],
-					  self,
-					  @selector(deleteSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  WCLS(@"This cannot be undone.", @"Delete account dialog description"));
-}
-
-
-
-- (void)deleteSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	NSEnumerator	*enumerator;
-	WCAccount		*account, *user;
-	NSInteger		row;
+	NSAlert		*alert;
+	WCAccount	*account;
 	
-	if(returnCode == NSAlertDefaultReturn) {
-		account = [self _selectedAccount];
+	account = _shownAccount;
+	
+	if(!account)
+		return;
+	
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:[NSSWF:
+		WCLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (account)"), [account name]]];
+	[alert setInformativeText:WCLS(@"This cannot be undone.", @"Delete account dialog description")];
+	[alert addButtonWithTitle:WCLS(@"Delete", @"Delete account dialog button title")];
+	[alert addButtonWithTitle:WCLS(@"Cancel", @"Dialog button title")];
+	[alert beginSheetModalForWindow:[_deleteButton window] completionHandler:^(NSModalResponse response) {
+		NSInteger	row;
 		
-		if([account type] == WCAccountGroup) {
-			enumerator = [[_users accounts] objectEnumerator];
-			
-			while((user = [enumerator nextObject])) {
-				if([[user group] isEqualToString:[account name]])
-					[user setGroup:@""];
-			}
-		}
+		if(response != NSAlertFirstButtonReturn)
+			return;
 		
-		[account retain];
-		[_accounts removeObject:account];
+		if([account type] == WCAccountGroup)
+			[_users replaceGroup:[account name] withGroup:@""];
+		
+		row = MAX([_tableView selectedRow] - 1, 0);
+		
 		[_users deleteAccount:account];
 		[_groups deleteAccount:account];
-		[account release];
 		
-		_touched = YES;
-		
-		[_tableView reloadData];
-		
-		row = [_tableView selectedRow];
-		row = row == 0 ? 0 : row - 1;
-		
-		if(row != [_tableView selectedRow])
-			[_tableView selectRow:row byExtendingSelection:NO];
-		else
-			[self _selectAccount:[self _selectedAccount]];
-	}
+		[self _showAccount:NULL];
+		[self _reloadAccounts];
+		[self _selectAccount:(row < (NSInteger) [_accounts count]) ? [_accounts objectAtIndex:row] : NULL];
+	}];
 }
 
 
 
 - (IBAction)selectType:(id)sender {
-	WCAccount   *account;
+	WCAccount		*account;
+	WCAccountType	type;
 	
-	account = [self _selectedAccount];
-	[account setType:[[_typePopUpButton selectedItem] tag]];
+	account	= [[_shownAccount retain] autorelease];
+	type	= (WCAccountType) [[_typePopUpButton selectedItem] tag];
 	
-	switch([account type]) {
-		case WCAccountUser:
-			[account retain];
-			[_groups deleteAccount:account];
-			[_users addAccount:account];
-			[account release];
-			break;
-			
-		case WCAccountGroup:
-			[account retain];
-			[_users deleteAccount:account];
-			[_groups addAccount:account];
-			[account release];
-			break;
+	if(!account || type == [account type])
+		return;
+	
+	[self _applyShownAccount];
+	
+	if([((type == WCAccountGroup) ? _groups : _users) accountWithName:[account name]]) {
+		[_typePopUpButton selectItemAtIndex:[_typePopUpButton indexOfItemWithTag:[account type]]];
+		[self _refuseName:[account name]];
+		
+		return;
 	}
 	
-	_touched = YES;
+	if([account type] == WCAccountGroup)
+		[_users replaceGroup:[account name] withGroup:@""];
 	
-	[_tableView reloadData];
+	[_users deleteAccount:account];
+	[_groups deleteAccount:account];
+	[account setType:type];
 	
+	if(type == WCAccountGroup) {
+		[account setPassword:@""];
+		[account setGroup:@""];
+		[_groups addAccount:account];
+	} else {
+		[_users addAccount:account];
+	}
+	
+	[self _reloadAccounts];
 	[self _selectAccount:account];
 }
 
 
 
 - (IBAction)selectGroup:(id)sender {
-	WCAccount   *account;
-	
-	account = [self _selectedAccount];
+	[self _applyShownAccount];
 	
 	if([_groupPopUpButton indexOfSelectedItem] == 0)
-		[account setGroup:@""];
+		[_shownAccount setGroup:@""];
 	else
-		[account setGroup:[_groupPopUpButton titleOfSelectedItem]];
+		[_shownAccount setGroup:[_groupPopUpButton titleOfSelectedItem]];
 	
-	_touched = YES;
-	
-	[self _selectAccount:account];
+	[self _showAccount:_shownAccount];
 }
 
 
@@ -561,7 +669,7 @@ static WCAccountsController			*sharedAccountsController;
 #pragma mark -
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return [_accounts count];
+	return [_accounts count];
 }
 
 
@@ -573,20 +681,20 @@ static WCAccountsController			*sharedAccountsController;
 
 
 - (void)tableView:(NSTableView *)tableView willDisplayCell:(id)cell forTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
-	[cell setImage:([(WCAccount *) [_accounts objectAtIndex:row] type] == WCAccountUser) ? _userImage : _groupImage];
-}
-
-
-- (BOOL)tableView:(NSTableView *)tableView shouldSelectRow:(NSInteger)row {
-	[self _unselectAccount:[self _selectedAccount]];
+	WCAccount	*account;
 	
-	return YES;
+	account = [_accounts objectAtIndex:row];
+	[cell setImage:[NSImage imageNamed:([account type] == WCAccountUser) ? @"User" : @"Group"]];
 }
 
 
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-	[self _selectAccount:[self _selectedAccount]];
+	if([self _selectedAccount] == _shownAccount)
+		return;
+	
+	[self _applyShownAccount];
+	[self _showAccount:[self _selectedAccount]];
 }
 
 @end

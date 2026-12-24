@@ -34,8 +34,12 @@
 #include <readline/readline.h>
 #include <wired/wired.h>
 
+#include "text.h"
 #include "users.h"
 #include "windows.h"
+
+/* longer names and status messages are cut off */
+#define WR_USER_TEXT_MAX_SIZE			512
 
 struct _wr_user {
 	wi_runtime_base_t				base;
@@ -50,6 +54,8 @@ struct _wr_user {
 	wi_string_t						*ip;
 };
 
+
+static wi_string_t *				wr_user_text(wi_string_t *);
 
 static void							wr_user_dealloc(wi_runtime_instance_t *);
 static wi_boolean_t					wr_user_is_equal(wi_runtime_instance_t *, wi_runtime_instance_t *);
@@ -126,14 +132,26 @@ wr_user_t * wr_user_alloc(void) {
 
 
 
+static wi_string_t * wr_user_text(wi_string_t *string) {
+	if(!string || wi_string_length(string) <= WR_USER_TEXT_MAX_SIZE)
+		return string;
+	
+	return wi_string_substring_to_index(string, WR_USER_TEXT_MAX_SIZE);
+}
+
+
+
 wr_user_t * wr_user_init_with_arguments(wr_user_t *user, wi_array_t *arguments) {
 	user->uid		= wi_string_uint32(WI_ARRAY(arguments, 1));
 	user->idle		= wi_string_bool(WI_ARRAY(arguments, 2));
 	user->admin		= wi_string_bool(WI_ARRAY(arguments, 3));
-	user->nick		= wi_retain(WI_ARRAY(arguments, 5));
-	user->login		= wi_retain(WI_ARRAY(arguments, 6));
-	user->ip		= wi_retain(WI_ARRAY(arguments, 7));
-	user->status	= wi_retain(WI_ARRAY(arguments, 9));
+	user->nick		= wi_retain(wr_text_printable_line(wr_user_text(WI_ARRAY(arguments, 5))));
+	user->login		= wi_retain(wr_user_text(WI_ARRAY(arguments, 6)));
+	user->ip		= wi_retain(wr_user_text(WI_ARRAY(arguments, 7)));
+	
+	/* protocol 1.1 */
+	if(wi_array_count(arguments) > 9)
+		user->status = wi_retain(wr_user_text(WI_ARRAY(arguments, 9)));
 
 	return user;
 }
@@ -195,16 +213,15 @@ void wr_user_set_admin(wr_user_t *user, wi_boolean_t admin) {
 
 
 void wr_user_set_nick(wr_user_t *user, wi_string_t *nick) {
-	wi_retain(nick);
 	wi_release(user->nick);
 	
-	user->nick = nick;
+	user->nick = wi_retain(wr_text_printable_line(wr_user_text(nick)));
 }
 
 
 
 void wr_user_set_status(wr_user_t *user, wi_string_t *status) {
-	wi_retain(status);
+	status = wi_retain(wr_user_text(status));
 	wi_release(user->status);
 	
 	user->status = status;

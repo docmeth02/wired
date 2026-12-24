@@ -26,56 +26,79 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+
 #import "WCConfig.h"
 #import "WCSettings.h"
 
-@implementation WCConfig
+@interface WCConfig(Private)
 
-- (id)init {
-	self = [super init];
-	
-	_config = [[NSMutableDictionary alloc] init];
-	_lock = [[NSRecursiveLock alloc] init];
+- (NSString *)_keyOfLine:(NSString *)line;
+- (NSString *)_valueOfLine:(NSString *)line;
+- (void)_readValues;
 
-	_dateFormatter = [[WIDateFormatter alloc] init];
-	[_dateFormatter setTimeStyle:NSDateFormatterShortStyle];
-	[_dateFormatter setDateStyle:NSDateFormatterShortStyle];
+@end
+
+
+@implementation WCConfig(Private)
+
+- (NSString *)_keyOfLine:(NSString *)line {
+	NSRange		range;
 	
-	return self;
+	range = [line rangeOfString:@"="];
+	
+	if([line hasPrefix:@"#"] || range.location == NSNotFound)
+		return NULL;
+	
+	return [[[line substringToIndex:range.location]
+		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]] lowercaseString];
 }
 
 
 
-- (id)initWithString:(NSString *)string {
-	NSEnumerator	*enumerator;
-	NSArray			*pair;
-	NSString		*line, *name, *value;
+- (NSString *)_valueOfLine:(NSString *)line {
+	return [[line substringFromIndex:NSMaxRange([line rangeOfString:@"="])]
+		stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+
+
+- (void)_readValues {
+	NSMutableArray	*values;
+	NSString		*line, *key;
 	
-	self = [self init];
+	[_values removeAllObjects];
+	[_changedKeys removeAllObjects];
 	
-	enumerator = [[string componentsSeparatedByString:@"\n"] objectEnumerator];
-	
-	while((line = [enumerator nextObject])) {
-		if([line hasPrefix:@"#"])
+	for(line in [self lines]) {
+		key = [self _keyOfLine:line];
+		
+		if(!key)
 			continue;
 		
-		pair = [line componentsSeparatedByString:@"="];
+		values = [_values objectForKey:key];
 		
-		if([pair count] == 2) {
-			name = [pair objectAtIndex:0];
-			value = [pair objectAtIndex:1];
-			
-			while([name hasSuffix:@" "] || [name hasSuffix:@"\t"])
-				name = [name substringToIndex:[name length] - 1];
-			
-			while([value hasPrefix:@" "] || [value hasPrefix:@"\t"])
-				value = [value substringFromIndex:1];
-			
-			if([_config objectForKey:name])
-				[[_config objectForKey:name] addObject:value];
-			else
-				[_config setObject:[NSMutableArray arrayWithObject:value] forKey:name];
+		if(!values) {
+			values = [NSMutableArray array];
+			[_values setObject:values forKey:key];
 		}
+		
+		[values addObject:[self _valueOfLine:line]];
+	}
+}
+
+@end
+
+
+@implementation WCConfig
+
+- (id)initWithContentsOfFile:(NSString *)path error:(NSError **)error {
+	self = [super initWithContentsOfFile:path error:error];
+	
+	if(self) {
+		_values			= [[NSMutableDictionary alloc] init];
+		_changedKeys	= [[NSMutableSet alloc] init];
+		
+		[self _readValues];
 	}
 	
 	return self;
@@ -83,27 +106,9 @@
 
 
 
-- (id)initWithData:(NSData *)data {
-	return [self initWithString:[NSString stringWithData:data encoding:NSUTF8StringEncoding]];
-}
-
-
-
-- (id)initWithContentsOfFile:(NSString *)file {
-	return [self initWithString:[NSString stringWithContentsOfFile:file]];
-}
-
-
-
-- (id)initWithContentsOfURL:(NSURL *)url {
-	return [self initWithString:[NSString stringWithContentsOfURL:url]];
-}
-
-
-
 - (void)dealloc {
-	[_config release];
-	[_lock release];
+	[_values release];
+	[_changedKeys release];
 	
 	[super dealloc];
 }
@@ -112,143 +117,161 @@
 
 #pragma mark -
 
-- (NSString *)stringForKey:(id)key {
+/* What the server uses for a setting that is not in the file, see wd_wi_settings_spec in wired/wired/settings.c */
++ (NSDictionary *)_defaultValues {
+	static NSDictionary		*values;
+	static dispatch_once_t	onceToken;
+	
+	dispatch_once(&onceToken, ^{
+		values = [[NSDictionary alloc] initWithObjectsAndKeys:
+			@"Wired Server",		@"name",
+			@"Wired Server",		@"description",
+			@"2000",				@"port",
+			@"10",					@"total downloads",
+			@"10",					@"total uploads",
+			@"1",					@"client downloads",
+			@"1",					@"client uploads",
+			@"files",				@"files",
+			@"wired.pid",			@"pid",
+			@"wired.status",		@"status",
+			@"users",				@"users",
+			@"groups",				@"groups",
+			@"news",				@"news",
+			@"banlist",				@"banlist",
+			@"etc/certificate.pem",	@"certificate",
+			NULL];
+	});
+	
+	return values;
+}
+
+
+
+- (NSString *)stringForKey:(NSString *)key {
 	NSString	*string;
 	
-	[_lock lock];
-	string = [[_config objectForKey:key] objectAtIndex:0];
-	[_lock unlock];
+	/* The server uses the last one if a setting appears more than once */
+	string = [[_values objectForKey:key] lastObject];
+	
+	if(!string)
+		string = [[[self class] _defaultValues] objectForKey:key];
 	
 	return string ? string : @"";
 }
 
 
 
-- (NSMutableArray *)arrayForKey:(id)key {
-	NSMutableArray	*array;
+- (NSArray *)arrayForKey:(NSString *)key {
+	NSArray		*array;
 	
-	[_lock lock];
-	array = [_config objectForKey:key];
-	[_lock unlock];
+	array = [_values objectForKey:key];
 	
-	return array ? array : [NSMutableArray array];
+	return array ? array : [NSArray array];
 }
 
 
 
-- (NSString *)pathForKey:(id)key {
+- (NSString *)pathForKey:(NSString *)key {
 	return WCExpandWiredPath([self stringForKey:key]);
 }
 
 
 
-- (NSImage *)imageForKey:(id)key {
-	return [[[NSImage alloc] initWithContentsOfFile:[self pathForKey:key]] autorelease];
+- (BOOL)boolForKey:(NSString *)key {
+	NSString	*string;
+	
+	string = [self stringForKey:key];
+	
+	return ([string caseInsensitiveCompare:@"yes"] == NSOrderedSame || [string intValue] > 0);
 }
 
 
 
-- (BOOL)boolForKey:(id)key {
-	return ([[self stringForKey:key] compare:@"yes" options:NSCaseInsensitiveSearch] == NSOrderedSame);
-}
-
-
-
-- (int)intForKey:(id)key {
+- (int)intForKey:(NSString *)key {
 	return [[self stringForKey:key] intValue];
 }
 
 
 
-- (double)doubleForKey:(id)key {
-	return [[self stringForKey:key] doubleValue];
+- (void)setString:(NSString *)string forKey:(NSString *)key {
+	[self setArray:([string length] > 0) ? [NSArray arrayWithObject:string] : NULL forKey:key];
 }
 
 
 
-- (void)setString:(NSString *)string forKey:(id)key {
-	[_lock lock];
-
-	if(string && [string length] > 0) {
-		if([_config objectForKey:key])
-			[[_config objectForKey:key] replaceObjectAtIndex:0 withObject:string];
-		else
-			[_config setObject:[NSMutableArray arrayWithObject:string] forKey:key];
-	} else {
-		[_config removeObjectForKey:key];
+- (void)setArray:(NSArray *)array forKey:(NSString *)key {
+	NSMutableArray	*values;
+	NSString		*value;
+	
+	values = [NSMutableArray array];
+	
+	for(value in array) {
+		value = [[value componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] componentsJoinedByString:@" "];
+		[values addObject:[value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]]];
 	}
 	
-	[_lock unlock];
-}
-
-
-
-- (void)setArray:(NSMutableArray *)array forKey:(id)key {
-	[_lock lock];
+	if([values isEqualToArray:[self arrayForKey:key]])
+		return;
 	
-	if(array && [array count] > 0)
-		[_config setObject:array forKey:key];
+	[_changedKeys addObject:key];
+	
+	if([values count] > 0)
+		[_values setObject:values forKey:key];
 	else
-		[_config removeObjectForKey:key];
-	
-	[_lock unlock];
-}
-
-
-
-- (void)setBool:(BOOL)value forKey:(id)key {
-	[self setString:value ? @"yes" : @"no" forKey:key];
-}
-
-
-
-- (void)setInt:(int)value forKey:(id)key {
-	[self setString:[NSSWF:@"%u", value] forKey:key];
+		[_values removeObjectForKey:key];
 }
 
 
 
 #pragma mark -
 
-- (BOOL)writeToFile:(NSString *)file {
-	NSEnumerator		*enumerator, *valueEnumerator;
-	NSMutableString		*string;
-	id					key, value;
-	
-	if(![[NSFileManager defaultManager] fileExistsAtPath:file]) {
-		[[NSFileManager defaultManager] createFileAtPath:file
-												contents:NULL
-											  attributes:NULL];
-	}
-
-	string = [NSMutableString string];
-	[string appendFormat:WCLS(@"# This file was generated by %@ at %@", @"File comment (application, date)"),
-		[[self bundle] objectForInfoDictionaryKey:@"CFBundleExecutable"],
-		[_dateFormatter stringFromDate:[NSDate date]]];
-	[string appendString:@"\n"];
-	
-	enumerator = [[[_config allKeys] sortedArrayUsingSelector:@selector(compare:)] objectEnumerator];
-	
-	while((key = [enumerator nextObject])) {
-		valueEnumerator = [[_config objectForKey:key] objectEnumerator];
-		
-		while((value = [valueEnumerator nextObject]))
-			[string appendFormat:@"%@ = %@\n", key, value];
-	}
-	
-	return [[string dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file atomically:YES];
+- (BOOL)isChanged {
+	return ([_changedKeys count] > 0);
 }
 
 
 
-- (BOOL)writeToURL:(NSURL *)url {
-	if(![url isFileURL]) {
-		NSLog(@"*** [%@ writeToURL:]: remote URLs not supported", self);
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
+	NSMutableArray		*result, *newLines;
+	NSString			*key, *value, *line, *prefix;
+	NSIndexSet			*indexes;
+	NSUInteger			index;
+	
+	result = [NSMutableArray arrayWithArray:lines];
+	
+	for(key in [[_changedKeys allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
+		newLines = [NSMutableArray array];
 		
-		return NO;
+		for(value in [self arrayForKey:key])
+			[newLines addObject:[NSString stringWithFormat:@"%@ = %@", key, value]];
+		
+		indexes = [result indexesOfObjectsPassingTest:^BOOL(id object, NSUInteger i, BOOL *stop) {
+			return [[self _keyOfLine:object] isEqualToString:key];
+		}];
+		
+		if([indexes count] > 0) {
+			index = [indexes firstIndex];
+			[result removeObjectsAtIndexes:indexes];
+		} else {
+			/* Place a new setting below its commented out example */
+			prefix	= [NSString stringWithFormat:@"#%@ =", key];
+			index	= [result indexOfObjectPassingTest:^BOOL(id object, NSUInteger i, BOOL *stop) {
+				return [object hasPrefix:prefix];
+			}];
+			index	= (index == NSNotFound) ? [result count] : index + 1;
+		}
+		
+		for(line in newLines)
+			[result insertObject:line atIndex:index++];
 	}
 	
-	return [self writeToFile:[url path]];
+	return result;
+}
+
+
+
+- (void)didSave {
+	[self _readValues];
 }
 
 @end

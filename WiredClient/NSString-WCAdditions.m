@@ -29,10 +29,28 @@
 #import "NSString-WCAdditions.h"
 #import "WCApplicationController.h"
 
+@implementation NSURL(WCAdditions)
+
+// --- links come from others, and other schemes can start programs or mount volumes
++ (BOOL)canOpenLink:(id)link {
+	NSString	*scheme;
+	
+	if([link isKindOfClass:[NSString class]])
+		link = [NSURL URLWithString:link];
+	
+	scheme = [[link scheme] lowercaseString];
+	
+	return ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"] ||
+			[scheme isEqualToString:@"wired"] || [scheme isEqualToString:@"wiredtracker"]);
+}
+
+@end
+
+
 @implementation NSMutableAttributedString(WCAdditions)
 
 - (void)filterWiredChat:(WITextFilter *)filter {
-	static NSCharacterSet		*whitespaceSet, *nonWhitespaceSet, *nonTimestampSet, *nonHighlightSet;
+	static NSCharacterSet		*whitespaceSet, *nonWhitespaceSet, *nonTimestampSet;
 	NSMutableCharacterSet		*characterSet;
 	NSEnumerator				*enumerator;
 	NSScanner					*scanner;
@@ -53,12 +71,10 @@
 		[characterSet invert];
 		nonTimestampSet		= [characterSet copy];
 		[characterSet release];
-		
-		nonHighlightSet		= [[NSCharacterSet alphanumericCharacterSet] retain];
 	}
 
-	eventsTextColor			= [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatEventsColor]];
-	timestampEveryLineColor	= [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCTimestampEveryLineColor]];
+	eventsTextColor			= [[WCSettings settings] colorForKey:WCChatEventsColor];
+	timestampEveryLineColor	= [[WCSettings settings] colorForKey:WCTimestampEveryLineColor];
 
 	highlightPatterns		= [NSMutableArray array];
 	highlightStrings		= [NSMutableArray array];
@@ -99,7 +115,7 @@
 		
 		// --- scan <<< >>> patterns
 		if([word isEqualToString:@"<<<"]) {
-			if([scanner scanUpToString:@">>>" intoString:NULL]) {
+			if([scanner scanUpToString:@">>>" intoString:NULL] && ![scanner isAtEnd]) {
 				range.length = [scanner scanLocation] - range.location + 3;
 
 				[self addAttribute:NSForegroundColorAttributeName value:eventsTextColor range:range];
@@ -195,7 +211,8 @@ nextline:
 	NSEnumerator				*enumerator;
 	NSString					*key, *substring, *smiley, *character;
 	NSRange						range, searchRange;
-	unsigned int				length, options;
+	NSUInteger					length;
+	NSStringCompareOptions		options;
 	BOOL						found;
 	
 	if(![[WCSettings settings] boolForKey:WCShowSmileys])
@@ -227,7 +244,7 @@ nextline:
 					attributes = [self attributesAtIndex:range.location effectiveRange:NULL];
 					
 					if(![attributes objectForKey:NSLinkAttributeName]) {
-						wrapper					= [[NSFileWrapper alloc] initWithPath:smiley];
+						wrapper					= [[NSFileWrapper alloc] initWithURL:[NSURL fileURLWithPath:smiley] options:0 error:NULL];
 						attachment				= [[NSTextAttachment alloc] initWithFileWrapper:wrapper];
 						
 						if(small)
@@ -315,7 +332,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 	CFStringRef				string, word, subWord;
 	CFRange					searchRange, foundRange, wordRange, subRange;
 	WIURL					*url;
-	unsigned int			length, wordLength, i;
+	CFIndex					length, wordLength, i;
 	
 	if(!whitespaceSet) {
 		whitespaceSet		= [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
@@ -380,7 +397,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 				if(subRange.length == 0)
 					goto next;
 				
-				if((unsigned int) subRange.length != wordLength) {
+				if(subRange.length != wordLength) {
 					subWord = CFStringCreateWithSubstring(NULL, word, subRange);
 					
 					CFRelease(word);
@@ -389,7 +406,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 				
 				url = [WIURL URLWithString:(NSString *) word];
 				
-				if(url) {
+				if(url && [NSURL canOpenLink:[url URL]]) {
 					[self addAttribute:NSLinkAttributeName
 								 value:[url URL]
 								 range:NSMakeRange(wordRange.location, wordRange.length)];
@@ -400,6 +417,90 @@ next:
 			CFRelease(word);
 		}
 	}
+}
+
+@end
+
+
+
+@interface NSString(WCAdditionsPrivate)
+
+- (NSString *)_stringByReplacingControlsKeepingCharactersInString:(NSString *)string;
+
+@end
+
+
+@implementation NSString(WCAdditionsPrivate)
+
+- (NSString *)_stringByReplacingControlsKeepingCharactersInString:(NSString *)string {
+	NSMutableCharacterSet	*characterSet;
+	
+	characterSet = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0x00, 0x20)];
+	[characterSet addCharactersInRange:NSMakeRange(0x7F, 0x21)];		// --- DEL and C1
+	[characterSet addCharactersInRange:NSMakeRange(0x061C, 1)];			// --- direction marks
+	[characterSet addCharactersInRange:NSMakeRange(0x200E, 2)];
+	[characterSet addCharactersInRange:NSMakeRange(0x2060, 5)];			// --- invisible operators, but not the joiner of emoji
+	[characterSet addCharactersInRange:NSMakeRange(0x2028, 7)];			// --- line and paragraph separator, bidirectional embedding and override
+	[characterSet addCharactersInRange:NSMakeRange(0x2066, 10)];			// --- bidirectional isolates and deprecated format characters
+	[characterSet removeCharactersInString:string];
+	
+	if([self rangeOfCharacterFromSet:characterSet].location == NSNotFound)
+		return self;
+	
+	return [[self componentsSeparatedByCharactersInSet:characterSet] componentsJoinedByString:@"\uFFFD"];
+}
+
+@end
+
+
+
+@implementation NSString(WCAdditions)
+
+// --- the same file, which depends on whether the volume distinguishes case
+- (BOOL)isEqualToPath:(NSString *)path {
+	NSString	*folder;
+	NSNumber	*caseSensitive = NULL;
+	
+	if([self compare:path] == NSOrderedSame)
+		return YES;
+	
+	if([self caseInsensitiveCompare:path] != NSOrderedSame)
+		return NO;
+	
+	folder = [path stringByDeletingLastPathComponent];
+	
+	while(![[NSFileManager defaultManager] fileExistsAtPath:folder] && [folder length] > 1)
+		folder = [folder stringByDeletingLastPathComponent];
+	
+	[[NSURL fileURLWithPath:folder] getResourceValue:&caseSensitive forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:NULL];
+	
+	return ![caseSensitive boolValue];
+}
+
+
+
+// --- for text from the server, in which control and direction characters could fake something else
+- (NSString *)printableString {
+	return [self _stringByReplacingControlsKeepingCharactersInString:@"\t\n\r"];
+}
+
+
+
+- (NSString *)printableLine {
+	return [self _stringByReplacingControlsKeepingCharactersInString:@""];
+}
+
+
+
+#pragma mark -
+
+// --- dialogs would add a hyphen where they break the line
+- (NSString *)wrappedFingerprint {
+	NSUInteger	half;
+	
+	half = [self length] / 2;
+	
+	return [NSSWF:@"%@\n%@", [self substringToIndex:half], [self substringFromIndex:half]];
 }
 
 @end

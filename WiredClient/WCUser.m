@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCUser.h"
 
 @interface WCUser(Private)
@@ -93,34 +94,21 @@
 @implementation WCUser
 
 + (id)userWithArguments:(NSArray *)arguments {
-	NSData			*data;
-	NSImage			*image;
 	WCUser			*user;
-	NSSize			size;
 
 	user = [[self alloc] init];
-	[user _setChatID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
-	[user _setUserID:[[arguments safeObjectAtIndex:1] unsignedIntValue]];
-	[user setIdle:[[arguments safeObjectAtIndex:2] isEqualToString:@"1"]];
-	[user setAdmin:[[arguments safeObjectAtIndex:3] isEqualToString:@"1"]];
-	[user setNick:[arguments safeObjectAtIndex:5]];
-	[user _setLogin:[arguments safeObjectAtIndex:6]];
-	[user _setAddress:[arguments safeObjectAtIndex:7]];
-	[user _setHost:[arguments safeObjectAtIndex:8]];
-	[user setStatus:[arguments safeObjectAtIndex:9]];
+	[user _setChatID:[[arguments stringAtIndex:0] unsignedIntValue]];
+	[user _setUserID:[[arguments stringAtIndex:1] unsignedIntValue]];
+	[user setIdle:[[arguments stringAtIndex:2] isEqualToString:@"1"]];
+	[user setAdmin:[[arguments stringAtIndex:3] isEqualToString:@"1"]];
+	[user setNick:[[arguments stringAtIndex:5] printableLine]];
+	[user _setLogin:[[arguments stringAtIndex:6] printableLine]];
+	[user _setAddress:[[arguments stringAtIndex:7] printableLine]];
+	[user _setHost:[[arguments stringAtIndex:8] printableLine]];
+	[user setStatus:[[arguments stringAtIndex:9] printableLine]];
 	[user _setJoinDate:[NSDate date]];
 
-	data = [NSData dataWithBase64EncodedString:[arguments safeObjectAtIndex:10]];
-	image = [[NSImage alloc] initWithData:data];
-	
-	if(image) {
-		size = [image size];
-		
-		if(size.width > 0.0 && size.height > 0.0)
-			[user setIcon:image];
-
-		[image release];
-	}
+	[user setIconWithBase64EncodedString:[arguments stringAtIndex:10]];
 
 	return [user autorelease];
 }
@@ -134,6 +122,7 @@
 	[_host release];
 	[_status release];
 	[_icon release];
+	[_dimmedIcon release];
 	[_joinDate release];
 
 	[super dealloc];
@@ -197,6 +186,16 @@
 
 
 
+// --- after another login; guests share the login, and can share the address
+- (BOOL)isSameUserAsUser:(WCUser *)user {
+	return ([_login length] > 0 && [_address length] > 0 &&
+			[_login isEqualToString:[user login]] &&
+			[_address isEqualToString:[user address]] &&
+			[_nick isEqualToString:[user nick]]);
+}
+
+
+
 #pragma mark -
 
 - (void)setIdle:(BOOL)value {
@@ -211,11 +210,27 @@
 
 
 
-- (void)setIcon:(NSImage *)icon {
-	[icon retain];
+- (void)setIconWithBase64EncodedString:(NSString *)string {
+	NSImage		*icon;
+	NSSize		size;
+	CGFloat		length;
+	
+	icon = [NSImage imageWithData:[NSData dataWithBase64EncodedString:string]
+						maxPixels:WCUserIconMaxPixels
+				   scaledToPixels:WCUserIconPixels];
+	
+	// --- larger ones keep two pixels per point
+	size	= [icon size];
+	length	= MAX(size.width, size.height);
+	
+	if(length > WCUserIconPixels / 2)
+		[icon setSize:NSMakeSize(size.width * (WCUserIconPixels / 2) / length, size.height * (WCUserIconPixels / 2) / length)];
+	
 	[_icon release];
-
-	_icon = icon;
+	_icon = [icon retain];
+	
+	[_dimmedIcon release];
+	_dimmedIcon = NULL;
 }
 
 
@@ -271,9 +286,13 @@
 
 
 - (NSImage *)iconWithIdleTint:(BOOL)value {
-	return _idle && value
-		? [_icon tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
-		: _icon;
+	if(!_idle || !value)
+		return _icon;
+	
+	if(!_dimmedIcon)
+		_dimmedIcon = [[_icon dimmedImage] retain];
+	
+	return _dimmedIcon;
 }
 
 
@@ -324,7 +343,7 @@
 	else if([self isAdmin])
 		return [NSColor colorWithCalibratedHue:0.0 saturation:1.0 brightness:1.0 alpha:1.0];
 
-	return [NSColor colorWithCalibratedHue:0.0 saturation:0.0 brightness:0.0 alpha:1.0];
+	return [NSColor controlTextColor];
 }
 
 

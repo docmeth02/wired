@@ -176,7 +176,7 @@
 #pragma mark -
 
 - (void)_animateOrderFront:(id)sender {
-	float		alpha;
+	CGFloat		alpha;
 	
 	alpha = [self alphaValue] + 0.1;
 	
@@ -189,7 +189,7 @@
 
 
 - (void)_animateOrderOut:(id)sender {
-	float		alpha;
+	CGFloat		alpha;
 	
 	alpha = [self alphaValue] - 0.05;
 	

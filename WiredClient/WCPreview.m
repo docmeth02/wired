@@ -26,12 +26,12 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCPreferences.h"
 #import "WCPreview.h"
 
-#define WCPreviewPlainTextExtensions	@"1 2 3 4 5 6 7 8 9 c cc cgi conf css diff h in java log m patch pem php pl plist pod rb s sh status strings tcl text txt xml"
+#define WCPreviewPlainTextExtensions	@"1 2 3 4 5 6 7 8 9 c cc cgi conf css diff h htm html in java log m patch pem php pl plist pod rb s sh shtm shtml status strings tcl text txt xml"
 #define WCPreviewRTFExtensions			@"rtf"
-#define WCPreviewHTMLExtensions			@"htm html shtm shtml"
 #define WCPreviewPDFExtensions			@"pdf"
 #define WCPreviewNFOExtensions			@"nfo"
 #define WCPreviewImageExtensions		@"bmp eps jpg jpeg tif tiff gif pict pct png"
@@ -56,6 +56,8 @@
 
 	[self setReleasedWhenClosed:YES];
 	[self window];
+
+	[_textView setTextContainerInset:NSMakeSize(0.0, 5.0)];
 
 	[[NSNotificationCenter defaultCenter]
 		addObserver:self
@@ -82,9 +84,9 @@
 #pragma mark -
 
 - (void)_update {
-	[_textView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewFont]]];
-	[_textView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewTextColor]]];
-	[_textView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewBackgroundColor]]];
+	[_textView setFont:[[WCSettings settings] fontForKey:WCPreviewFont]];
+	[_textView setTextColor:[[WCSettings settings] colorForKey:WCPreviewTextColor]];
+	[_textView setBackgroundColor:[[WCSettings settings] colorForKey:WCPreviewBackgroundColor]];
 }
 
 
@@ -132,27 +134,14 @@
 			return NO;
 		}
 
+		// --- the document has its own colors, made for paper
+		[_textWindow setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]];
+		[_textView setBackgroundColor:[NSColor whiteColor]];
 		[[_textView textStorage] setAttributedString:rtf];
 		[_textWindow setTitleWithRepresentedFilename:path];
 		[self setWindow:_textWindow];
 
 		[rtf release];
-	}
-	else if([[WCPreview HTMLFileTypes] containsObject:extension]) {
-		NSData				*data;
-
-		data = [NSData dataWithContentsOfFile:path];
-
-		if(!data) {
-			*error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientOpenFailed argument:path];
-
-			return NO;
-		}
-
-		[[_htmlView mainFrame] loadData:data MIMEType:NULL textEncodingName:NULL baseURL:NULL];
-
-		[_htmlWindow setTitleWithRepresentedFilename:path];
-		[self setWindow:_htmlWindow];
 	}
 	else if([[WCPreview PDFFileTypes] containsObject:extension]) {
 		PDFDocument		*document;
@@ -216,12 +205,13 @@
 		rect = NSMakeRect(0, 0, minSize.width, minSize.height);
 		minSize = [NSWindow contentRectForFrameRect:rect styleMask:[_imageWindow styleMask]].size;
 		
+		size = [image size];
+		
 		if(size.width < minSize.width)
 			size.width = minSize.width;
 		if(size.height < minSize.height)
 			size.height = minSize.height;
 		
-		size = [image size];
 		rect = NSMakeRect(0, 0, size.width, size.height);
 		maxSize = [NSWindow frameRectForContentRect:rect styleMask:[_imageWindow styleMask]].size;
 
@@ -257,7 +247,6 @@
 		extensions = [[NSMutableArray alloc] init];
 		[extensions addObjectsFromArray:[self textFileTypes]];
 		[extensions addObjectsFromArray:[self RTFFileTypes]];
-		[extensions addObjectsFromArray:[self HTMLFileTypes]];
 		[extensions addObjectsFromArray:[self PDFFileTypes]];
 		[extensions addObjectsFromArray:[self NFOFileTypes]];
 		[extensions addObjectsFromArray:[self imageFileTypes]];
@@ -292,22 +281,6 @@
 		[extensions addObjectsFromArray:[[WCPreviewRTFExtensions lowercaseString]
 			componentsSeparatedByString:@" "]];
 		[extensions addObjectsFromArray:[[WCPreviewRTFExtensions uppercaseString]
-			componentsSeparatedByString:@" "]];
-	}
-
-	return extensions;
-}
-
-
-
-+ (NSArray *)HTMLFileTypes {
-	static NSMutableArray	*extensions;
-
-	if(!extensions) {
-		extensions = [[NSMutableArray alloc] init];
-		[extensions addObjectsFromArray:[[WCPreviewHTMLExtensions lowercaseString]
-			componentsSeparatedByString:@" "]];
-		[extensions addObjectsFromArray:[[WCPreviewHTMLExtensions uppercaseString]
 			componentsSeparatedByString:@" "]];
 	}
 
@@ -375,7 +348,9 @@
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	
-	[[NSFileManager defaultManager] removeFileAtPath:_path handler:NULL];
+	// --- the folder was made for this file
+	[[NSFileManager defaultManager] removeItemAtPath:[_path stringByDeletingLastPathComponent] error:NULL];
+	[_path release];
 
 	[super dealloc];
 }
@@ -385,6 +360,9 @@
 #pragma mark -
 
 - (void)windowDidLoad {
+	[_textView setDelegate:self];
+	[_pdfView setDelegate:self];
+	
 	[self _update];
 	
 	[super windowDidLoad];
@@ -396,6 +374,13 @@
 	[super connectionWillTerminate:notification];
 
 	[self close];
+}
+
+
+
+- (void)PDFViewWillClickOnLink:(PDFView *)view withURL:(NSURL *)url {
+	if([NSURL canOpenLink:url])
+		[[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 

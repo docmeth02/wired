@@ -28,15 +28,17 @@
 
 #import "WCChat.h"
 
-@interface WCPublicChat : WCChat {
+@interface WCPublicChat : WCChat <NSToolbarDelegate> {
 	IBOutlet NSButton			*_privateChatButton;
 	IBOutlet NSButton			*_banButton;
 	IBOutlet NSButton			*_kickButton;
 
 	IBOutlet NSPanel			*_kickMessagePanel;
+	IBOutlet NSTextField		*_kickMessageTitleTextField;
 	IBOutlet NSTextField		*_kickMessageTextField;
 
 	IBOutlet NSPanel			*_banMessagePanel;
+	IBOutlet NSTextField		*_banMessageTitleTextField;
 	IBOutlet NSTextField		*_banMessageTextField;
 
 	NSMutableDictionary			*_toolbarItems;
@@ -48,6 +50,8 @@
 
 
 #define WCChatToolbar			@"WCChatToolbar"
+
+#define WCChatInvitesLimit		10
 
 
 + (id)publicChatWithConnection:(WCServerConnection *)connection;

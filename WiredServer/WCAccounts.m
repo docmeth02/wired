@@ -27,29 +27,164 @@
  */
 
 #import "WCAccounts.h"
+#import "WCError.h"
+#import <CommonCrypto/CommonKeyDerivation.h>
+#import <WiredFoundation/WiredFoundation.h>
 
-@implementation WCAccount
+#define WCAccountFields				26
 
-- (id)initWithType:(WCAccountType)type {
-	self = [super init];
+/* The format of wired/wired/passwords.c */
+#define WCPasswordPrefix			@"$pbkdf2-sha256$i="
+#define WCPasswordIterations		600000
+#define WCPasswordSaltSize			16
+#define WCPasswordHashSize			32
+
+@interface WCAccount(Private)
+
+- (NSMutableArray *)_fieldsFromRecord:(NSString *)record;
+- (NSString *)_recordFromFields:(NSArray *)fields;
+
+- (void)_setString:(NSString *)string atIndex:(NSUInteger)index;
+- (void)_setBool:(BOOL)value atIndex:(NSUInteger)index;
+- (BOOL)_boolAtIndex:(NSUInteger)index;
+- (void)_setInt:(int)value atIndex:(NSUInteger)index;
+- (int)_intAtIndex:(NSUInteger)index;
+
+- (NSString *)_hashOfPassword:(NSString *)password;
+
+- (NSString *)_savedName;
+- (void)_setSaved:(BOOL)saved;
+
+@end
+
+
+@implementation WCAccount(Private)
+
+- (NSMutableArray *)_fieldsFromRecord:(NSString *)record {
+	NSMutableArray		*fields;
 	
-	_fields = [[NSMutableArray alloc] init];
-	_type = type;
+	fields = [NSMutableArray arrayWithArray:[record componentsSeparatedByString:@":"]];
 	
-	return self;
+	/* Groups have no password and group */
+	if(_type == WCAccountGroup) {
+		[fields insertObject:@"" atIndex:1];
+		[fields insertObject:@"" atIndex:1];
+	}
+	
+	/* Old records can be shorter; additional fields are kept */
+	while([fields count] < WCAccountFields)
+		[fields addObject:([fields count] < 3) ? @"" : @"0"];
+	
+	return fields;
 }
 
 
 
+- (NSString *)_recordFromFields:(NSArray *)fields {
+	NSMutableArray		*array;
+	
+	array = [NSMutableArray arrayWithArray:fields];
+	
+	if(_type == WCAccountGroup)
+		[array removeObjectsInRange:NSMakeRange(1, 2)];
+	
+	return [array componentsJoinedByString:@":"];
+}
+
+
+
+#pragma mark -
+
+- (void)_setString:(NSString *)string atIndex:(NSUInteger)index {
+	NSMutableCharacterSet	*set;
+	
+	/* Characters that separate fields and records */
+	set = [[[NSCharacterSet newlineCharacterSet] mutableCopy] autorelease];
+	[set addCharactersInString:@":"];
+	
+	[_fields replaceObjectAtIndex:index withObject:
+		[[string componentsSeparatedByCharactersInSet:set] componentsJoinedByString:@""]];
+}
+
+
+
+- (void)_setBool:(BOOL)value atIndex:(NSUInteger)index {
+	if(value != [self _boolAtIndex:index])
+		[_fields replaceObjectAtIndex:index withObject:value ? @"1" : @"0"];
+}
+
+
+
+- (BOOL)_boolAtIndex:(NSUInteger)index {
+	NSString	*string;
+	
+	string = [_fields objectAtIndex:index];
+	
+	return ([string caseInsensitiveCompare:@"yes"] == NSOrderedSame || [string intValue] > 0);
+}
+
+
+
+- (void)_setInt:(int)value atIndex:(NSUInteger)index {
+	if(value != [self _intAtIndex:index])
+		[_fields replaceObjectAtIndex:index withObject:[NSString stringWithFormat:@"%d", value]];
+}
+
+
+
+- (int)_intAtIndex:(NSUInteger)index {
+	return [[_fields objectAtIndex:index] intValue];
+}
+
+
+
+#pragma mark -
+
+/* Clients send the SHA-1 digest, which is as good as the password, so the file holds a slow, salted hash of it */
+- (NSString *)_hashOfPassword:(NSString *)password {
+	NSMutableData	*salt, *hash;
+	const char		*token;
+	
+	token	= [[password SHA1] UTF8String];
+	salt	= [NSMutableData dataWithLength:WCPasswordSaltSize];
+	hash	= [NSMutableData dataWithLength:WCPasswordHashSize];
+	
+	arc4random_buf([salt mutableBytes], [salt length]);
+	CCKeyDerivationPBKDF(kCCPBKDF2, token, strlen(token), [salt bytes], [salt length],
+						 kCCPRFHmacAlgSHA256, WCPasswordIterations, [hash mutableBytes], [hash length]);
+	
+	return [NSString stringWithFormat:@"%@%d$%@$%@",
+		WCPasswordPrefix,
+		WCPasswordIterations,
+		[salt base64EncodedStringWithOptions:0],
+		[hash base64EncodedStringWithOptions:0]];
+}
+
+
+
+#pragma mark -
+
+- (NSString *)_savedName {
+	return [_savedFields objectAtIndex:0];
+}
+
+
+
+- (void)_setSaved:(BOOL)saved {
+	[_savedFields release];
+	_savedFields = saved ? [_fields copy] : NULL;
+}
+
+@end
+
+
+@implementation WCAccount
+
 - (id)initWithRecord:(NSString *)record type:(WCAccountType)type {
-	self = [self initWithType:type];
+	self = [super init];
 	
-	[_fields setArray:[record componentsSeparatedByString:@":"]];
-	
-	if([self type] == WCAccountGroup) {
-		[_fields insertObject:@"" atIndex:1];
-		[_fields insertObject:@"" atIndex:1];
-	}
+	_type = type;
+	_fields = [[self _fieldsFromRecord:record] retain];
 	
 	return self;
 }
@@ -57,14 +192,22 @@
 
 
 - (id)initWithName:(NSString *)name type:(WCAccountType)type {
-	return [self initWithRecord:[NSSWF:@"%@:::1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0", name]
-						   type:type];
+	self = [self initWithRecord:@"" type:type];
+	
+	[self setName:name];
+	[self setGetUserInfo:YES];
+	[self setPostNews:YES];
+	[self setDownload:YES];
+	[self setUpload:YES];
+	
+	return self;
 }
 
 
 
 - (void)dealloc {
 	[_fields release];
+	[_savedFields release];
 
 	[super dealloc];
 }
@@ -74,16 +217,37 @@
 #pragma mark -
 
 - (NSString *)description {
-	NSMutableArray  *fields;
-	
-	fields = [[_fields mutableCopy] autorelease];
-	
-	if([self type] == WCAccountGroup) {
-		[fields removeObjectAtIndex:1];
-		[fields removeObjectAtIndex:1];
-	}
+	return [NSString stringWithFormat:@"<%@ %p>{name = %@}", [self className], self, [self name]];
+}
 
-	return [fields componentsJoinedByString:@":"];
+
+
+#pragma mark -
+
+- (BOOL)isChanged {
+	return ![_fields isEqualToArray:_savedFields];
+}
+
+
+
+- (NSString *)record {
+	return [self _recordFromFields:_fields];
+}
+
+
+
+- (NSString *)recordByApplyingChangesToRecord:(NSString *)record {
+	NSMutableArray		*fields;
+	NSUInteger			i;
+	
+	fields = [self _fieldsFromRecord:record];
+	
+	for(i = 0; i < [_savedFields count]; i++) {
+		if(![[_fields objectAtIndex:i] isEqualToString:[_savedFields objectAtIndex:i]])
+			[fields replaceObjectAtIndex:i withObject:[_fields objectAtIndex:i]];
+	}
+	
+	return [self _recordFromFields:fields];
 }
 
 
@@ -103,325 +267,331 @@
 
 
 - (void)setName:(NSString *)name {
-	[_fields replaceObjectAtIndex:0 withObject:name];
+	/* Would turn the record into a comment */
+	while([name hasPrefix:@"#"])
+		name = [name substringFromIndex:1];
+	
+	[self _setString:name atIndex:0];
 }
 
 
 
 - (NSString *)name {
-	return [_fields stringAtIndex:0];
+	return [_fields objectAtIndex:0];
 }
 
 
 
 - (void)setPassword:(NSString *)password {
-	if([self type] == WCAccountUser) {
-		if([password length] > 0 && ![password isEqualToString:[self password]])
-			password = [password SHA1];
-		
-		[_fields replaceObjectAtIndex:1 withObject:password];
-	}
+	[self _setString:([password length] > 0) ? [self _hashOfPassword:password] : @"" atIndex:1];
 }
 
 
 
 - (NSString *)password {
-	if([self type] == WCAccountGroup)
-		return @"";
-	
-	return [_fields stringAtIndex:1];
+	return [_fields objectAtIndex:1];
 }
 
 
 
-- (void)setGroup:(NSString *)name {
-	if([self type] == WCAccountUser)
-		[_fields replaceObjectAtIndex:2 withObject:name];
+- (BOOL)hasPassword {
+	return ([[self password] length] > 0 && [[self password] caseInsensitiveCompare:[@"" SHA1]] != NSOrderedSame);
+}
+
+
+
+- (void)setGroup:(NSString *)group {
+	[self _setString:group atIndex:2];
 }
 
 
 
 - (NSString *)group {
-	if([self type] == WCAccountGroup)
-		return @"";
-
-	return [_fields stringAtIndex:2];
+	return [_fields objectAtIndex:2];
 }
 
 
 
 - (void)setGetUserInfo:(BOOL)value {
-	[_fields replaceObjectAtIndex:3 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:3];
 }
 
 
 
 - (BOOL)getUserInfo {
-	return [[_fields stringAtIndex:3] isEqualToString:@"1"];
+	return [self _boolAtIndex:3];
 }
 
 
 
 - (void)setBroadcast:(BOOL)value {
-	[_fields replaceObjectAtIndex:4 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:4];
 }
 
 
 
 - (BOOL)broadcast {
-	return [[_fields stringAtIndex:4] isEqualToString:@"1"];
+	return [self _boolAtIndex:4];
 }
 
 
 
 - (void)setPostNews:(BOOL)value {
-	[_fields replaceObjectAtIndex:5 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:5];
 }
 
 
 
 - (BOOL)postNews {
-	return [[_fields stringAtIndex:5] isEqualToString:@"1"];
+	return [self _boolAtIndex:5];
 }
 
 
 
 - (void)setClearNews:(BOOL)value {
-	[_fields replaceObjectAtIndex:6 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:6];
 }
 
 
 
 - (BOOL)clearNews {
-	return [[_fields stringAtIndex:6] isEqualToString:@"1"];
+	return [self _boolAtIndex:6];
 }
 
 
 
 - (void)setDownload:(BOOL)value {
-	[_fields replaceObjectAtIndex:7 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:7];
 }
 
 
 
 - (BOOL)download {
-	return [[_fields stringAtIndex:7] isEqualToString:@"1"];
+	return [self _boolAtIndex:7];
 }
 
 
 
 - (void)setUpload:(BOOL)value {
-	[_fields replaceObjectAtIndex:8 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:8];
 }
 
 
 
 - (BOOL)upload {
-	return [[_fields stringAtIndex:8] isEqualToString:@"1"];
+	return [self _boolAtIndex:8];
 }
 
 
 
 - (void)setUploadAnywhere:(BOOL)value {
-	[_fields replaceObjectAtIndex:9 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:9];
 }
 
 
 
 - (BOOL)uploadAnywhere {
-	return [[_fields stringAtIndex:9] isEqualToString:@"1"];
+	return [self _boolAtIndex:9];
 }
 
 
 
 - (void)setCreateFolders:(BOOL)value {
-	[_fields replaceObjectAtIndex:10 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:10];
 }
 
 
 
 - (BOOL)createFolders {
-	return [[_fields stringAtIndex:10] isEqualToString:@"1"];
+	return [self _boolAtIndex:10];
 }
 
 
 
 - (void)setMoveFiles:(BOOL)value {
-	[_fields replaceObjectAtIndex:11 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:11];
 }
 
 
 
 - (BOOL)moveFiles {
-	return [[_fields stringAtIndex:11] isEqualToString:@"1"];
+	return [self _boolAtIndex:11];
 }
 
 
 
 - (void)setDeleteFiles:(BOOL)value {
-	[_fields replaceObjectAtIndex:12 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:12];
 }
 
 
 
 - (BOOL)deleteFiles {
-	return [[_fields stringAtIndex:12] isEqualToString:@"1"];
+	return [self _boolAtIndex:12];
 }
 
 
 
 - (void)setViewDropBoxes:(BOOL)value {
-	[_fields replaceObjectAtIndex:13 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:13];
 }
 
 
 
 - (BOOL)viewDropBoxes {
-	return [[_fields stringAtIndex:13] isEqualToString:@"1"];
+	return [self _boolAtIndex:13];
 }
 
 
 
 - (void)setCreateAccounts:(BOOL)value {
-	[_fields replaceObjectAtIndex:14 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:14];
 }
 
 
 
 - (BOOL)createAccounts {
-	return [[_fields stringAtIndex:14] isEqualToString:@"1"];
+	return [self _boolAtIndex:14];
 }
 
 
 
 - (void)setEditAccounts:(BOOL)value {
-	[_fields replaceObjectAtIndex:15 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:15];
 }
 
 
 
 - (BOOL)editAccounts {
-	return [[_fields stringAtIndex:15] isEqualToString:@"1"];
+	return [self _boolAtIndex:15];
 }
 
 
 
 - (void)setDeleteAccounts:(BOOL)value {
-	[_fields replaceObjectAtIndex:16 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:16];
 }
 
 
 
 - (BOOL)deleteAccounts {
-	return [[_fields stringAtIndex:16] isEqualToString:@"1"];
+	return [self _boolAtIndex:16];
 }
 
 
 
 - (void)setElevatePrivileges:(BOOL)value {
-	[_fields replaceObjectAtIndex:17 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:17];
 }
 
 
 
 - (BOOL)elevatePrivileges {
-	return [[_fields stringAtIndex:17] isEqualToString:@"1"];
+	return [self _boolAtIndex:17];
 }
 
 
 
 - (void)setKickUsers:(BOOL)value {
-	[_fields replaceObjectAtIndex:18 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:18];
 }
 
 
 
 - (BOOL)kickUsers {
-	return [[_fields stringAtIndex:18] isEqualToString:@"1"];
+	return [self _boolAtIndex:18];
 }
 
 
 
 - (void)setBanUsers:(BOOL)value {
-	[_fields replaceObjectAtIndex:19 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:19];
 }
 
 
 
 - (BOOL)banUsers {
-	return [[_fields stringAtIndex:19] isEqualToString:@"1"];
+	return [self _boolAtIndex:19];
 }
 
 
 
 - (void)setCannotBeKicked:(BOOL)value {
-	[_fields replaceObjectAtIndex:20 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:20];
 }
 
 
 
 - (BOOL)cannotBeKicked {
-	return [[_fields stringAtIndex:20] isEqualToString:@"1"];
+	return [self _boolAtIndex:20];
 }
 
 
 
 - (void)setDownloadSpeed:(int)value {
-	[_fields replaceObjectAtIndex:21 withObject:[NSSWF:@"%d", value]];
+	[self _setInt:value atIndex:21];
 }
 
 
 
 - (int)downloadSpeed {
-	return [[_fields stringAtIndex:21] intValue];
+	return [self _intAtIndex:21];
 }
 
 
 
 - (void)setUploadSpeed:(int)value {
-	[_fields replaceObjectAtIndex:22 withObject:[NSSWF:@"%d", value]];
+	[self _setInt:value atIndex:22];
 }
 
 
 
 - (int)uploadSpeed {
-	return [[_fields stringAtIndex:22] intValue];
+	return [self _intAtIndex:22];
 }
 
 
 
 - (void)setDownloads:(int)value {
-	[_fields replaceObjectAtIndex:23 withObject:[NSSWF:@"%d", value]];
+	[self _setInt:value atIndex:23];
 }
 
 
 
 - (int)downloads {
-	return [[_fields stringAtIndex:23] intValue];
+	return [self _intAtIndex:23];
 }
 
 
 
 - (void)setUploads:(int)value {
-	[_fields replaceObjectAtIndex:24 withObject:[NSSWF:@"%d", value]];
+	[self _setInt:value atIndex:24];
 }
 
 
 
 - (int)uploads {
-	return [[_fields stringAtIndex:24] intValue];
+	return [self _intAtIndex:24];
 }
 
 
 
 - (void)setSetTopic:(BOOL)value {
-	[_fields replaceObjectAtIndex:25 withObject:value ? @"1" : @"0"];
+	[self _setBool:value atIndex:25];
 }
 
 
 
 - (BOOL)setTopic {
-	return [[_fields stringAtIndex:25] isEqualToString:@"1"];
+	return [self _boolAtIndex:25];
+}
+
+
+
+/* The server uses the same rule to refuse such accounts without a password */
+- (BOOL)canAdministerServer {
+	return ([self createAccounts] || [self editAccounts] || [self deleteAccounts] ||
+			[self elevatePrivileges] || [self kickUsers] || [self banUsers]);
 }
 
 
@@ -436,42 +606,81 @@
 
 
 
-@implementation WCAccounts
+@interface WCAccounts(Private)
 
-- (id)init {
-	self = [super init];
+- (NSString *)_nameOfLine:(NSString *)line;
+- (NSString *)_duplicateNameInLines:(NSArray *)lines;
+- (void)_readAccounts;
+
+@end
+
+
+@implementation WCAccounts(Private)
+
+- (NSString *)_nameOfLine:(NSString *)line {
+	if([line length] == 0 || [line hasPrefix:@"#"])
+		return NULL;
 	
-	_accounts = [[NSMutableArray alloc] init];
-	_lock = [[NSRecursiveLock alloc] init];
-	
-	_dateFormatter = [[WIDateFormatter alloc] init];
-	[_dateFormatter setTimeStyle:NSDateFormatterShortStyle];
-	[_dateFormatter setDateStyle:NSDateFormatterShortStyle];
-	
-	return self;
+	return [[line componentsSeparatedByString:@":"] objectAtIndex:0];
 }
 
 
 
-- (id)initWithString:(NSString *)string type:(WCAccountType)type {
-	NSEnumerator	*enumerator;
+/* The server only uses the first of two accounts with the same name, so none may be added next to one that another
+   program has written. Duplicates that were in the file before are none of our business. */
+- (NSString *)_duplicateNameInLines:(NSArray *)lines {
+	NSCountedSet	*names;
+	NSString		*line, *name;
+	WCAccount		*account;
+	
+	names = [NSCountedSet set];
+	
+	for(line in lines) {
+		name = [self _nameOfLine:line];
+		
+		if(name)
+			[names addObject:name];
+	}
+	
+	for(account in _accounts) {
+		if(![[account name] isEqualToString:[account _savedName]] && [names countForObject:[account name]] > 1)
+			return [account name];
+	}
+	
+	return NULL;
+}
+
+
+
+- (void)_readAccounts {
 	NSString		*line;
 	WCAccount		*account;
 	
-	self = [self init];
-	
-	enumerator = [[string componentsSeparatedByString:@"\n"] objectEnumerator];
-	
-	while((line = [enumerator nextObject])) {
-		if([line hasPrefix:@"#"] || [line length] == 0)
+	for(line in [self lines]) {
+		if(![self _nameOfLine:line])
 			continue;
 		
-		account = [[WCAccount alloc] initWithRecord:line type:type];
+		account = [[WCAccount alloc] initWithRecord:line type:_type];
+		[account _setSaved:YES];
+		[_accounts addObject:account];
+		[account release];
+	}
+}
+
+@end
+
+
+@implementation WCAccounts
+
+- (id)initWithContentsOfFile:(NSString *)path type:(WCAccountType)type error:(NSError **)error {
+	self = [super initWithContentsOfFile:path error:error];
+	
+	if(self) {
+		_accounts		= [[NSMutableArray alloc] init];
+		_deletedNames	= [[NSMutableSet alloc] init];
+		_type			= type;
 		
-		if(account) {
-			[_accounts addObject:account];
-			[account release];
-		}
+		[self _readAccounts];
 	}
 	
 	return self;
@@ -479,28 +688,9 @@
 
 
 
-- (id)initWithData:(NSData *)data type:(WCAccountType)type {
-	return [self initWithString:[NSString stringWithData:data encoding:NSUTF8StringEncoding] type:type];
-}
-
-
-
-- (id)initWithContentsOfFile:(NSString *)file type:(WCAccountType)type {
-	return [self initWithData:[NSData dataWithContentsOfFile:file] type:type];
-}
-
-
-
-- (id)initWithContentsOfURL:(NSURL *)url type:(WCAccountType)type {
-	return [self initWithData:[NSData dataWithContentsOfURL:url] type:type];
-}
-
-
-
 - (void)dealloc {
 	[_accounts release];
-	[_lock release];
-	[_dateFormatter release];
+	[_deletedNames release];
 	
 	[super dealloc];
 }
@@ -510,28 +700,25 @@
 #pragma mark -
 
 - (void)addAccount:(WCAccount *)account {
-	[_lock lock];
 	[_accounts addObject:account];
-	[_lock unlock];
 }
 
 
 
 - (void)deleteAccount:(WCAccount *)account {
-	[_lock lock];
+	if(![_accounts containsObject:account])
+		return;
+	
+	if([account _savedName])
+		[_deletedNames addObject:[account _savedName]];
+	
+	[account _setSaved:NO];
 	[_accounts removeObject:account];
-	[_lock unlock];
 }
 
 
 
 #pragma mark -
-
-- (NSUInteger)count {
-	return [_accounts count];
-}
-
-
 
 - (NSArray *)accounts {
 	return _accounts;
@@ -540,65 +727,149 @@
 
 
 - (WCAccount *)accountWithName:(NSString *)name {
-	NSEnumerator	*enumerator;
-	WCAccount		*account, *result = NULL;
+	WCAccount		*account;
 	
-	[_lock lock];
-	
-	enumerator = [[self accounts] objectEnumerator];
-	
-	while((account = [enumerator nextObject])) {
-		if([[account name] isEqualToString:name]) {
-			result = account;
-			
-			break;
-		}
+	for(account in _accounts) {
+		if([[account name] isEqualToString:name])
+			return account;
 	}
 	
-	[_lock unlock];
+	return NULL;
+}
+
+
+
+- (WCAccount *)administratorWithoutPasswordInGroups:(WCAccounts *)groups {
+	WCAccount		*account, *group;
 	
-	return result;
+	for(account in _accounts) {
+		group = ([[account group] length] > 0) ? [groups accountWithName:[account group]] : NULL;
+		
+		if(![account hasPassword] && [(group ? group : account) canAdministerServer])
+			return account;
+	}
+	
+	return NULL;
 }
 
 
 
 #pragma mark -
 
-- (BOOL)writeToFile:(NSString *)file {
-	NSEnumerator		*enumerator;
-	NSMutableString		*string;
-	WCAccount			*account;
+/* Two accounts with one name could not be told apart in the file */
+- (BOOL)renameAccount:(WCAccount *)account toName:(NSString *)name {
+	NSString		*oldName;
+	WCAccount		*other;
 	
-	if(![[NSFileManager defaultManager] fileExistsAtPath:file]) {
-		[[NSFileManager defaultManager] createFileAtPath:file
-												contents:NULL
-											  attributes:NULL];
+	oldName = [[[account name] retain] autorelease];
+	[account setName:name];
+	
+	for(other in _accounts) {
+		if(other != account && [[other name] isEqualToString:[account name]])
+			break;
 	}
 	
-	string = [NSMutableString string];
-	[string appendFormat:WCLS(@"# This file was generated by %@ at %@", @"File comment (application, date)"),
-		[[self bundle] objectForInfoDictionaryKey:@"CFBundleExecutable"],
-		[_dateFormatter stringFromDate:[NSDate date]]];
-	[string appendString:@"\n"];
+	if(!other && [[account name] length] > 0)
+		return YES;
 	
-	enumerator = [[_accounts sortedArrayUsingSelector:@selector(compareName:)] objectEnumerator];
+	[account setName:oldName];
 	
-	while((account = [enumerator nextObject]))
-		[string appendFormat:@"%@\n", [account description]];
-	
-	return [[string dataUsingEncoding:NSUTF8StringEncoding] writeToFile:file atomically:YES];
+	return NO;
 }
 
 
 
-- (BOOL)writeToURL:(NSURL *)url {
-	if(![url isFileURL]) {
-		NSLog(@"*** [%@ writeToURL:]: remote URLs not supported", self);
-		
-		return NO;
+- (void)replaceGroup:(NSString *)group withGroup:(NSString *)newGroup {
+	WCAccount		*account;
+	
+	for(account in _accounts) {
+		if([[account group] isEqualToString:group])
+			[account setGroup:newGroup];
+	}
+}
+
+
+
+#pragma mark -
+
+- (BOOL)isChanged {
+	WCAccount		*account;
+	
+	for(account in _accounts) {
+		if([account isChanged])
+			return YES;
 	}
 	
-	return [self writeToFile:[url path]];
+	return ([_deletedNames count] > 0);
+}
+
+
+
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
+	NSMutableDictionary		*changes;
+	NSMutableArray			*result, *newRecords;
+	NSString				*line, *name;
+	WCAccount				*account;
+	
+	changes		= [NSMutableDictionary dictionary];
+	newRecords	= [NSMutableArray array];
+	result		= [NSMutableArray array];
+	
+	for(account in _accounts) {
+		if(![account _savedName])
+			[newRecords addObject:[account record]];
+		else if([account isChanged])
+			[changes setObject:account forKey:[account _savedName]];
+	}
+	
+	for(line in lines) {
+		name = [self _nameOfLine:line];
+		
+		if(name && [_deletedNames containsObject:name])
+			continue;
+		
+		account = name ? [changes objectForKey:name] : NULL;
+		
+		if(account) {
+			line = [account recordByApplyingChangesToRecord:line];
+			[changes removeObjectForKey:name];
+		}
+		
+		[result addObject:line];
+	}
+	
+	/* What another program has deleted but was changed here is still wanted */
+	for(name in [[changes allKeys] sortedArrayUsingSelector:@selector(compare:)])
+		[result addObject:[[changes objectForKey:name] record]];
+	
+	[result addObjectsFromArray:newRecords];
+	
+	name = [self _duplicateNameInLines:result];
+	
+	if(name) {
+		if(error) {
+			*error = WCErrorWithDescription([NSString stringWithFormat:
+				NSLocalizedString(@"The name \"%@\" is already in use", @"Account error (name)"), name],
+				(_type == WCAccountGroup)
+					? NSLocalizedString(@"Another program has added a group with this name. Nothing was saved. Choose another name for yours and save again.", @"Account error description")
+					: NSLocalizedString(@"Another program has added a user with this name. Nothing was saved. Choose another name for yours and save again.", @"Account error description"));
+		}
+		
+		return NULL;
+	}
+	
+	return result;
+}
+
+
+
+- (void)didSave {
+	WCAccount		*account;
+	
+	[_deletedNames removeAllObjects];
+	
+	for(account in _accounts)
+		[account _setSaved:YES];
 }
 
 @end

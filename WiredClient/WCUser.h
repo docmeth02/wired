@@ -37,8 +37,13 @@
 	NSString				*_host;
 	NSString				*_status;
 	NSImage					*_icon;
+	NSImage					*_dimmedIcon;
 	NSDate					*_joinDate;
 }
+
+#define WCUserIconMaxPixels				256
+#define WCUserIconPixels				64
+
 
 + (id)userWithArguments:(NSArray *)arguments;
 
@@ -46,7 +51,9 @@
 - (void)setAdmin:(BOOL)value;
 - (void)setNick:(NSString *)nick;
 - (void)setStatus:(NSString *)status;
-- (void)setIcon:(NSImage *)icon;
+- (void)setIconWithBase64EncodedString:(NSString *)string;
+
+- (BOOL)isSameUserAsUser:(WCUser *)user;
 
 - (WCChatID)chatID;
 - (WCUserID)userID;

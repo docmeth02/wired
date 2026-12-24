@@ -28,7 +28,7 @@
 
 @class WCError;
 
-@interface WCPreview : WCConnectionController {
+@interface WCPreview : WCConnectionController <PDFViewDelegate> {
 	IBOutlet NSWindow				*_textWindow;
 	IBOutlet NSTextView				*_textView;
 
@@ -37,9 +37,6 @@
 
 	IBOutlet NSWindow				*_pdfWindow;
 	IBOutlet PDFView				*_pdfView;
-
-	IBOutlet NSWindow				*_htmlWindow;
-	IBOutlet WebView				*_htmlView;
 	
 	NSString						*_path;
 }
@@ -49,7 +46,6 @@
 + (NSArray *)allFileTypes;
 + (NSArray *)textFileTypes;
 + (NSArray *)RTFFileTypes;
-+ (NSArray *)HTMLFileTypes;
 + (NSArray *)PDFFileTypes;
 + (NSArray *)NFOFileTypes;
 + (NSArray *)imageFileTypes;

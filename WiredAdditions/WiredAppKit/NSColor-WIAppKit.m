@@ -79,16 +79,7 @@ NSColor * WIColorFromString(NSString *string) {
 #pragma mark -
 
 + (id)stripeColor {
-	static id		stripeColor;
-	
-	if(!stripeColor) {
-		stripeColor = [[self colorWithCalibratedRed:237.0 / 255.0
-											  green:243.0 / 255.0
-											   blue:254.0 / 255.0
-											  alpha:1.0] retain];
-	}
-	
-	return stripeColor;
+	return [[NSColor alternatingContentBackgroundColors] objectAtIndex:1];
 }
 
 

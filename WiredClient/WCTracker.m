@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCTracker.h"
 
 @interface WCTracker(Private)
@@ -209,15 +210,15 @@
 	WCTracker		*server;
 	
 	server = [[self alloc] _initWithType:WCTrackerServer];
-	[server _setURL:[WIURL URLWithString:[arguments safeObjectAtIndex:1] scheme:@"wired"]];
-	[server _setName:[arguments safeObjectAtIndex:2]];
-	[server _setUsers:[[arguments safeObjectAtIndex:3] unsignedIntValue]];
-	[server _setSpeed:[[arguments safeObjectAtIndex:4] unsignedIntValue]];
-	[server _setGuest:([[arguments safeObjectAtIndex:5] unsignedIntValue] == 1)];
-	[server _setDownload:([[arguments safeObjectAtIndex:6] unsignedIntValue] == 1)];
-	[server _setFiles:[[arguments safeObjectAtIndex:7] unsignedIntValue]];
-	[server _setSize:[[arguments safeObjectAtIndex:8] unsignedLongLongValue]];
-	[server _setServerDescription:[arguments safeObjectAtIndex:9]];
+	[server _setURL:[WIURL URLWithString:[arguments stringAtIndex:1] scheme:@"wired"]];
+	[server _setName:[[arguments stringAtIndex:2] printableLine]];
+	[server _setUsers:[[arguments stringAtIndex:3] unsignedIntValue]];
+	[server _setSpeed:[[arguments stringAtIndex:4] unsignedIntValue]];
+	[server _setGuest:([[arguments stringAtIndex:5] unsignedIntValue] == 1)];
+	[server _setDownload:([[arguments stringAtIndex:6] unsignedIntValue] == 1)];
+	[server _setFiles:[[arguments stringAtIndex:7] unsignedIntValue]];
+	[server _setSize:[[arguments stringAtIndex:8] unsignedLongLongValue]];
+	[server _setServerDescription:[[arguments stringAtIndex:9] printableLine]];
 
 	return [server autorelease];
 }

@@ -40,18 +40,4 @@
 	[self setFrameSize:size];
 }
 
-
-
-#pragma mark -
-
-- (void)setPlaceholderString:(NSString *)string {
-	[[self cell] setPlaceholderString:string];
-}
-
-
-
-- (NSString *)placeholderString {
-	return [[self cell] placeholderString];
-}
-
 @end

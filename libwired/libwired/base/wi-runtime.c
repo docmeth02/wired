@@ -275,7 +275,7 @@ wi_runtime_instance_t * wi_retain(wi_runtime_instance_t *instance) {
 
 
 
-uint16_t wi_retain_count(wi_runtime_instance_t *instance) {
+uint32_t wi_retain_count(wi_runtime_instance_t *instance) {
 	if(!instance)
 		return 0;
 

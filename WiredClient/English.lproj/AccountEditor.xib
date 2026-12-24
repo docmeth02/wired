@@ -1,0 +1,454 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25408" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none">
+    <dependencies>
+        <deployment version="140000" identifier="macosx"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25408"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <objects>
+        <customObject id="-2" userLabel="File's Owner" customClass="WCAccountEditor">
+            <connections>
+                <outlet property="_banUsersButton" destination="65" id="190"/>
+                <outlet property="_broadcastButton" destination="172" id="191"/>
+                <outlet property="_cannotBeKickedButton" destination="90" id="192"/>
+                <outlet property="_clearNewsButton" destination="166" id="193"/>
+                <outlet property="_createAccountsButton" destination="61" id="194"/>
+                <outlet property="_createFoldersButton" destination="55" id="195"/>
+                <outlet property="_deleteAccountsButton" destination="63" id="196"/>
+                <outlet property="_deleteButton" destination="53" id="197"/>
+                <outlet property="_downloadButton" destination="51" id="203"/>
+                <outlet property="_downloadSpeedTextField" destination="148" id="204"/>
+                <outlet property="_editAccountsButton" destination="62" id="205"/>
+                <outlet property="_elevatePrivilegesButton" destination="185" id="206"/>
+                <outlet property="_getUserInfoButton" destination="47" id="201"/>
+                <outlet property="_groupMenuItem" destination="112" id="188"/>
+                <outlet property="_groupPopUpButton" destination="124" id="189"/>
+                <outlet property="_kickUsersButton" destination="64" id="207"/>
+                <outlet property="_moveButton" destination="54" id="208"/>
+                <outlet property="_nameTextField" destination="9" id="210"/>
+                <outlet property="_noneMenuItem" destination="128" id="211"/>
+                <outlet property="_okButton" destination="40" id="209"/>
+                <outlet property="_passwordTextField" destination="103" id="212"/>
+                <outlet property="_postNewsButton" destination="48" id="202"/>
+                <outlet property="_selectAllButton" destination="138" id="213"/>
+                <outlet property="_setTopicButton" destination="217" id="218"/>
+                <outlet property="_typePopUpButton" destination="111" id="214"/>
+                <outlet property="_uploadAnywhereButton" destination="178" id="200"/>
+                <outlet property="_uploadButton" destination="52" id="199"/>
+                <outlet property="_uploadSpeedTextField" destination="149" id="215"/>
+                <outlet property="_userMenuItem" destination="114" id="187"/>
+                <outlet property="_viewDropBoxButton" destination="176" id="216"/>
+                <outlet property="window" destination="5" id="116"/>
+            </connections>
+        </customObject>
+        <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
+        <customObject id="-3" userLabel="Application"/>
+        <window title="&lt;&lt;do not localize&gt;&gt;" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" visibleAtLaunch="NO" animationBehavior="default" id="5" userLabel="Account Editor">
+            <windowStyleMask key="styleMask" titled="YES" closable="YES" miniaturizable="YES"/>
+            <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
+            <rect key="contentRect" x="530" y="40" width="386" height="625"/>
+            <rect key="screenRect" x="0.0" y="0.0" width="1280" height="1002"/>
+            <value key="minSize" type="size" width="213" height="107"/>
+            <view key="contentView" id="6">
+                <rect key="frame" x="1" y="9" width="386" height="625"/>
+                <autoresizingMask key="autoresizingMask"/>
+                <subviews>
+                    <textField verticalHuggingPriority="750" id="8">
+                        <rect key="frame" x="40" y="556" width="45" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Name:" id="220">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <textField verticalHuggingPriority="750" id="9">
+                        <rect key="frame" x="90" y="554" width="276" height="22"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="221">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                        <connections>
+                            <outlet property="nextKeyView" destination="103" id="162"/>
+                        </connections>
+                    </textField>
+                    <button imageHugsTitle="YES" verticalHuggingPriority="750" id="39">
+                        <rect key="frame" x="208" y="12" width="76" height="32"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <buttonCell key="cell" type="push" title="Cancel" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="222">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <string key="keyEquivalent" base64-UTF8="YES">
+Gw
+</string>
+                        </buttonCell>
+                        <connections>
+                            <action selector="performClose:" target="5" id="184"/>
+                        </connections>
+                    </button>
+                    <button imageHugsTitle="YES" verticalHuggingPriority="750" id="40">
+                        <rect key="frame" x="292" y="12" width="76" height="32"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <buttonCell key="cell" type="push" title="OK" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="223">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <string key="keyEquivalent" base64-UTF8="YES">
+DQ
+</string>
+                        </buttonCell>
+                    </button>
+                    <box title="Basic" id="44">
+                        <rect key="frame" x="17" y="378" width="352" height="97"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <view key="contentView" id="5o9-b3-eEL">
+                            <rect key="frame" x="2" y="2" width="348" height="77"/>
+                            <autoresizingMask key="autoresizingMask"/>
+                            <subviews>
+                                <button imageHugsTitle="YES" id="47">
+                                    <rect key="frame" x="13" y="52" width="92" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Get User Info" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" state="on" inset="2" id="231">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="48">
+                                    <rect key="frame" x="175" y="52" width="77" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Post News" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" state="on" inset="2" id="232">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="166">
+                                    <rect key="frame" x="175" y="34" width="82" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Clear News" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="233">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="172">
+                                    <rect key="frame" x="13" y="34" width="75" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Broadcast" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="234">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="217">
+                                    <rect key="frame" x="13" y="16" width="72" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Set Topic" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="235">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                            </subviews>
+                        </view>
+                        <font key="titleFont" metaFont="system"/>
+                    </box>
+                    <box title="Files &amp; Folders" id="49">
+                        <rect key="frame" x="17" y="253" width="352" height="115"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <view key="contentView" id="cUp-i5-fgs">
+                            <rect key="frame" x="2" y="2" width="348" height="95"/>
+                            <autoresizingMask key="autoresizingMask"/>
+                            <subviews>
+                                <button imageHugsTitle="YES" id="51">
+                                    <rect key="frame" x="12" y="70" width="76" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Download" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="236">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="52">
+                                    <rect key="frame" x="12" y="52" width="60" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Upload" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="237">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="53">
+                                    <rect key="frame" x="175" y="34" width="56" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Delete" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="238">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="54">
+                                    <rect key="frame" x="175" y="52" width="108" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Move &amp; Change" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="239">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="55">
+                                    <rect key="frame" x="175" y="70" width="100" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Create Folders" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="240">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="176">
+                                    <rect key="frame" x="12" y="16" width="112" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="View Drop Boxes" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="241">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="178">
+                                    <rect key="frame" x="12" y="34" width="116" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Upload Anywhere" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="242">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                            </subviews>
+                        </view>
+                        <font key="titleFont" metaFont="system"/>
+                    </box>
+                    <box title="Users &amp; Groups" id="59">
+                        <rect key="frame" x="17" y="130" width="352" height="115"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <view key="contentView" id="cgA-43-0yy">
+                            <rect key="frame" x="2" y="2" width="348" height="95"/>
+                            <autoresizingMask key="autoresizingMask"/>
+                            <subviews>
+                                <button imageHugsTitle="YES" id="61">
+                                    <rect key="frame" x="13" y="70" width="110" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Create Accounts" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="243">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="62">
+                                    <rect key="frame" x="13" y="52" width="95" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Edit Accounts" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="244">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="63">
+                                    <rect key="frame" x="13" y="34" width="109" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Delete Accounts" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="245">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="64">
+                                    <rect key="frame" x="175" y="70" width="78" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Kick Users" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="246">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="65">
+                                    <rect key="frame" x="175" y="52" width="75" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Ban Users" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="247">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="90">
+                                    <rect key="frame" x="175" y="34" width="116" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Cannot Be Kicked" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="248">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                                <button imageHugsTitle="YES" id="185">
+                                    <rect key="frame" x="13" y="16" width="114" height="16"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <buttonCell key="cell" type="check" title="Elevate Privileges" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="249">
+                                        <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                        <font key="font" metaFont="smallSystem"/>
+                                    </buttonCell>
+                                </button>
+                            </subviews>
+                        </view>
+                        <font key="titleFont" metaFont="system"/>
+                    </box>
+                    <textField verticalHuggingPriority="750" id="102">
+                        <rect key="frame" x="17" y="526" width="68" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Password:" id="224">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <textField verticalHuggingPriority="750" id="103" customClass="NSSecureTextField">
+                        <rect key="frame" x="90" y="524" width="276" height="22"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="225">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                        <connections>
+                            <outlet property="nextKeyView" destination="148" id="163"/>
+                        </connections>
+                    </textField>
+                    <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" id="111">
+                        <rect key="frame" x="87" y="581" width="128" height="26"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <popUpButtonCell key="cell" type="push" title="User" bezelStyle="rounded" lineBreakMode="clipping" state="on" borderStyle="borderAndBezel" inset="2" arrowPosition="arrowAtCenter" preferredEdge="maxY" selectedItem="114" id="226">
+                            <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <menu key="menu" title="OtherViews" id="113">
+                                <items>
+                                    <menuItem title="User" state="on" id="114">
+                                        <connections>
+                                            <action selector="type:" target="-2" id="120"/>
+                                        </connections>
+                                    </menuItem>
+                                    <menuItem title="Group" id="112">
+                                        <connections>
+                                            <action selector="type:" target="-2" id="121"/>
+                                        </connections>
+                                    </menuItem>
+                                </items>
+                            </menu>
+                        </popUpButtonCell>
+                    </popUpButton>
+                    <textField verticalHuggingPriority="750" id="115">
+                        <rect key="frame" x="46" y="587" width="39" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Type:" id="227">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" id="124">
+                        <rect key="frame" x="87" y="491" width="128" height="26"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <popUpButtonCell key="cell" type="push" title="none" bezelStyle="rounded" lineBreakMode="clipping" state="on" borderStyle="borderAndBezel" inset="2" arrowPosition="arrowAtCenter" preferredEdge="maxY" selectedItem="128" id="228">
+                            <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <menu key="menu" title="OtherViews" id="126">
+                                <items>
+                                    <menuItem title="none" state="on" id="128"/>
+                                </items>
+                            </menu>
+                        </popUpButtonCell>
+                        <connections>
+                            <action selector="group:" target="-2" id="174"/>
+                        </connections>
+                    </popUpButton>
+                    <textField verticalHuggingPriority="750" id="129">
+                        <rect key="frame" x="37" y="497" width="48" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Group:" id="229">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <button imageHugsTitle="YES" verticalHuggingPriority="750" id="138">
+                        <rect key="frame" x="18" y="12" width="90" height="32"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <buttonCell key="cell" type="push" title="Select All" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="230">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="selectAll:" target="-2" id="139"/>
+                        </connections>
+                    </button>
+                    <box title="Limits" id="141">
+                        <rect key="frame" x="17" y="56" width="352" height="63"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <view key="contentView" id="fEp-tr-79p">
+                            <rect key="frame" x="2" y="2" width="348" height="43"/>
+                            <autoresizingMask key="autoresizingMask"/>
+                            <subviews>
+                                <textField verticalHuggingPriority="750" id="148">
+                                    <rect key="frame" x="77" y="14" width="43" height="19"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="250">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                    <connections>
+                                        <outlet property="nextKeyView" destination="149" id="164"/>
+                                    </connections>
+                                </textField>
+                                <textField verticalHuggingPriority="750" id="149">
+                                    <rect key="frame" x="226" y="14" width="43" height="19"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="251">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                    <connections>
+                                        <outlet property="nextKeyView" destination="9" id="165"/>
+                                    </connections>
+                                </textField>
+                                <textField verticalHuggingPriority="750" id="152">
+                                    <rect key="frame" x="11" y="16" width="61" height="14"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Download:" id="252">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <textField verticalHuggingPriority="750" id="153">
+                                    <rect key="frame" x="176" y="16" width="45" height="14"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Upload:" id="253">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <textField verticalHuggingPriority="750" id="154">
+                                    <rect key="frame" x="125" y="15" width="29" height="15"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="KB/s" id="254">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                                <textField verticalHuggingPriority="750" id="155">
+                                    <rect key="frame" x="274" y="15" width="29" height="15"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="KB/s" id="255">
+                                        <font key="font" metaFont="smallSystem"/>
+                                        <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                    </textFieldCell>
+                                </textField>
+                            </subviews>
+                        </view>
+                        <font key="titleFont" metaFont="system"/>
+                    </box>
+                </subviews>
+            </view>
+            <connections>
+                <outlet property="delegate" destination="-2" id="82"/>
+                <outlet property="initialFirstResponder" destination="9" id="136"/>
+            </connections>
+        </window>
+    </objects>
+</document>

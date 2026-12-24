@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
+#import "NSAlert-WCAdditions.h"
 #import "WCConnectionController.h"
 #import "WCFile.h"
 #import "WCFiles.h"
@@ -111,14 +113,6 @@
 
 - (void)_serverConnectionShouldSaveWindowTemplate:(NSNotification *)notification {
 	[self _saveWindowTemplate];
-}
-
-
-
-
-- (void)_disconnectSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
-		[[self connection] disconnect];
 }
 
 @end
@@ -264,6 +258,12 @@
 
 
 
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+	return ![NSURL canOpenLink:link];
+}
+
+
+
 - (void)serverConnectionShouldHide:(NSNotification *)notification {
 	NSWindow	*sheet;
 		
@@ -274,7 +274,7 @@
 		sheet = [[self window] attachedSheet];
 		
 		if(sheet)
-			[NSApp endSheet:sheet returnCode:NSAlertAlternateReturn];
+			[NSApp endSheet:sheet returnCode:NSModalResponseCancel];
 		
 		[[self window] orderOut:self];
 	}
@@ -352,23 +352,46 @@
 
 #pragma mark -
 
-- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)contextInfo {
+- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(void))handler {
+	NSAlert		*alert;
+	
 	if([[WCSettings settings] boolForKey:WCConfirmDisconnect] && [[self connection] isConnected]) {
-		NSBeginAlertSheet(NSLS(@"Are you sure you want to disconnect?", @"Disconnect dialog title"),
-						  NSLS(@"Disconnect", @"Disconnect dialog button"),
-						  NSLS(@"Cancel", @"Disconnect dialog button title"),
-						  NULL,
-						  window,
-						  delegate,
-						  selector,
-						  NULL,
-						  contextInfo,
-						  NSLS(@"Disconnecting will close any ongoing file transfers.", @"Disconnect dialog description"));
+		alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to disconnect?", @"Disconnect dialog title")
+							description:NSLS(@"Disconnecting will close any ongoing file transfers.", @"Disconnect dialog description")
+						  defaultButton:NSLS(@"Disconnect", @"Disconnect dialog button")
+						   cancelButton:NSLS(@"Cancel", @"Disconnect dialog button title")];
+		
+		[alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+			if(returnCode == NSAlertFirstButtonReturn)
+				handler();
+		}];
 		
 		return NO;
 	}
 	
 	return YES;
+}
+
+
+
+- (void)beginErrorSheetWithCode:(NSInteger)code modalForWindow:(NSWindow *)window {
+	WCError		*error;
+	
+	error = [WCError errorWithDomain:WCWiredClientErrorDomain code:code];
+	[[self connection] triggerEvent:WCEventsError info1:error];
+	[[error alert] beginSheetModalForWindow:window];
+}
+
+
+
+// --- commands are lost while the server is away, so the text has to stay where it was typed
+- (BOOL)checkLoggedInForWindow:(NSWindow *)window {
+	if([[self connection] isLoggedIn])
+		return YES;
+	
+	[self beginErrorSheetWithCode:WCWiredClientServerDisconnected modalForWindow:window];
+	
+	return NO;
 }
 
 
@@ -401,12 +424,17 @@
 
 
 
+- (IBAction)submitSheet:(id)sender {
+	if([self checkLoggedInForWindow:[sender window]])
+		[super submitSheet:sender];
+}
+
+
+
 - (IBAction)disconnect:(id)sender {
 	if(![[self connection] isDisconnecting]) {
 		if([self beginConfirmDisconnectSheetModalForWindow:[[[self connection] chat] window]
-											 modalDelegate:self
-											didEndSelector:@selector(_disconnectSheetDidEnd:returnCode:contextInfo:)
-											   contextInfo:NULL]) {
+										 completionHandler:^{ [[self connection] disconnect]; }]) {
 			[[self connection] disconnect];
 		}
 	}

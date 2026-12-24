@@ -29,6 +29,8 @@
 #ifndef WI_X509_H
 #define WI_X509_H 1
 
+#include <sys/types.h>
+
 #include <wired/wi-base.h>
 #include <wired/wi-rsa.h>
 #include <wired/wi-runtime.h>
@@ -41,7 +43,11 @@ WI_EXPORT wi_runtime_id_t				wi_x509_runtime_id(void);
 WI_EXPORT wi_x509_t *					wi_x509_alloc(void);
 WI_EXPORT wi_x509_t *					wi_x509_init_with_common_name(wi_x509_t *, wi_rsa_t *, wi_string_t *);
 WI_EXPORT wi_x509_t *					wi_x509_init_with_pem_file(wi_x509_t *, wi_string_t *);
+WI_EXPORT wi_x509_t *					wi_x509_init_with_x509(wi_x509_t *, void *);
 
 WI_EXPORT void *						wi_x509_x509(wi_x509_t *);
+WI_EXPORT wi_string_t *					wi_x509_fingerprint(wi_x509_t *);
+
+WI_EXPORT wi_boolean_t					wi_x509_write_to_pem_file(wi_x509_t *, wi_rsa_t *, wi_string_t *, uid_t, gid_t);
 
 #endif /* WI_X509_H */

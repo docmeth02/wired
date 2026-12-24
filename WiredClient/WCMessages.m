@@ -96,8 +96,8 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	_shownMessages		= [[NSMutableArray alloc] init];
 	_conversationIcon	= [[NSImage imageNamed:@"Conversation"] retain];
 	
-	_messageFilter	= [[WITextFilter alloc] initWithSelectors:@selector(filterURLs:), @selector(filterWiredSmilies:), 0];
-	_userFilter		= [[WITextFilter alloc] initWithSelectors:@selector(filterWiredSmallSmilies:), 0];
+	_messageFilter	= [[WITextFilter alloc] initWithSelectors:@selector(filterURLs:), @selector(filterWiredSmilies:), NULL];
+	_userFilter		= [[WITextFilter alloc] initWithSelectors:@selector(filterWiredSmallSmilies:), NULL];
 
 	[self window];
 
@@ -136,13 +136,10 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	else
 		title = [NSSWF:NSLS(@"Broadcast from %@ on %@ at %@", @"Broadcast dialog title (nick, server, time)"), nick, server, time];
 	
-	alert = [NSAlert alertWithMessageText:title
-							defaultButton:nil
-						  alternateButton:nil
-							  otherButton:nil
-				informativeTextWithFormat:@"%@", [message message]];
-	
-	[alert setAlertStyle:NSInformationalAlertStyle];
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:title];
+	[alert setInformativeText:[message message]];
+	[alert setAlertStyle:NSAlertStyleInformational];
 	[alert runNonModal];
 	
 	[message setRead:YES];
@@ -177,33 +174,33 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 #pragma mark -
 
 - (void)_update {
-	[_messageTextView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]]];
-	[_messageTextView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
-	[_messageTextView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesBackgroundColor]]];
+	[_messageTextView setFont:[[WCSettings settings] fontForKey:WCMessagesFont]];
+	[_messageTextView setTextColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
+	[_messageTextView setBackgroundColor:[[WCSettings settings] colorForKey:WCMessagesBackgroundColor]];
 	[_messageTextView setNeedsDisplay:YES];
 
 	[_messageTextView setLinkTextAttributes:[NSDictionary dictionaryWithObjectsAndKeys:
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatURLsColor]],
+		[[WCSettings settings] colorForKey:WCChatURLsColor],
 			NSForegroundColorAttributeName,
-		[NSNumber numberWithInt:NSSingleUnderlineStyle],
+		[NSNumber numberWithInt:NSUnderlineStyleSingle],
 			NSUnderlineStyleAttributeName,
 		NULL]];
 	
-	[_replyTextView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]]];
-	[_replyTextView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
-	[_replyTextView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesBackgroundColor]]];
-	[_replyTextView setInsertionPointColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
+	[_replyTextView setFont:[[WCSettings settings] fontForKey:WCMessagesFont]];
+	[_replyTextView setTextColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
+	[_replyTextView setBackgroundColor:[[WCSettings settings] colorForKey:WCMessagesBackgroundColor]];
+	[_replyTextView setInsertionPointColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
 	[_replyTextView setNeedsDisplay:YES];
 
-	[_broadcastTextView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]]];
-	[_broadcastTextView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
-	[_broadcastTextView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesBackgroundColor]]];
-	[_broadcastTextView setInsertionPointColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
+	[_broadcastTextView setFont:[[WCSettings settings] fontForKey:WCMessagesFont]];
+	[_broadcastTextView setTextColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
+	[_broadcastTextView setBackgroundColor:[[WCSettings settings] colorForKey:WCMessagesBackgroundColor]];
+	[_broadcastTextView setInsertionPointColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
 	[_broadcastTextView setNeedsDisplay:YES];
 	
 	[_messageTextView setString:[[_messageTextView textStorage] string] withFilter:_messageFilter];
 
-	[_messagesTableView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesListFont]]];
+	[_messagesTableView setFont:[[WCSettings settings] fontForKey:WCMessagesListFont]];
 	[_messagesTableView setUsesAlternatingRowBackgroundColors:[[WCSettings settings] boolForKey:WCMessagesListAlternateRows]];
 	[_messagesTableView setNeedsDisplay:YES];
 }
@@ -651,7 +648,7 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	WCConversation  *conversation;
 
 	arguments		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	user			= [[[self connection] chat] userWithUserID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
+	user			= [[[self connection] chat] userWithUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	
 	if(!user || [user isIgnored])
 		return;
@@ -696,7 +693,7 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	WCConversation  *conversation;
 
 	arguments		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	user			= [[[self connection] chat] userWithUserID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
+	user			= [[[self connection] chat] userWithUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	
 	if(!user || [user isIgnored])
 		return;
@@ -924,8 +921,8 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 
 
 
-- (void)broadcastSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
+- (void)broadcastSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+	if(returnCode == NSModalResponseOK)
 		[[self connection] sendCommand:WCBroadcastCommand withArgument:[self _stringForMessageString:[_broadcastTextView string]]];
 
 	[_broadcastPanel close];
@@ -937,32 +934,37 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 - (IBAction)reply:(id)sender {
 	WCMessage   *message;
 	WCUser		*user;
-	WCError		*error;
 	
 	message = [self _selectedMessage];
 	
 	if(!message)
 		return;
 	
-	user = [[[self connection] chat] userWithUserID:[message userID]];
+	user = [[[self connection] chat] currentUserForUser:[message user]];
 	
-	if(user) {
+	if(user)
 		[self showPrivateMessageToUser:user];
-	} else {
-		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientClientNotFound];
-		[[self connection] triggerEvent:WCEventsError info1:error];
-		[[error alert] beginSheetModalForWindow:[self window]];
-	}
+	else
+		[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
 }
 
 
 
-- (void)replySheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (IBAction)submitSheet:(id)sender {
+	if([sender window] == _replyPanel && [[self connection] isLoggedIn] && ![[[self connection] chat] containsUser:_messageUser])
+		[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:_replyPanel];
+	else
+		[super submitSheet:sender];
+}
+
+
+
+- (void)replySheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	NSString		*key;
 	WCMessage		*message;
 	WCConversation  *conversation;
 	
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSModalResponseOK) {
 		key				= [WCConversation keyForType:WCMessagePrivateMessage user:_messageUser connection:[self connection]];
 		conversation	= [_conversations objectForKey:key];
 		
@@ -993,24 +995,24 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 
 
 - (IBAction)clearMessages:(id)sender {
+	NSAlert		*alert;
+	
 	if([_allMessages count] > 0) {
-		NSBeginAlertSheet(NSLS(@"Are you sure you want to clear the message history?", @"Clear messages dialog title"),
-						  NSLS(@"Clear", @"Clear messages dialog button"),
-						  NSLS(@"Cancel", @"Clear messages dialog button"),
-						  NULL,
-						  [self window],
-						  self,
-						  @selector(clearSheetDidEnd:returnCode:contextInfo:),
-						  NULL,
-						  NULL,
-						  NSLS(@"This cannot be undone.", @"Clear messages dialog description"));
+		alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to clear the message history?", @"Clear messages dialog title")
+							description:NSLS(@"This cannot be undone.", @"Clear messages dialog description")
+						  defaultButton:NSLS(@"Clear", @"Clear messages dialog button")
+						   cancelButton:NSLS(@"Cancel", @"Clear messages dialog button")];
+		
+		[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+			[self clearSheetDidEndWithReturnCode:returnCode];
+		}];
 	}
 }
 
 
 
-- (void)clearSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn) {
+- (void)clearSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		[self _readMessages];
 		
 		[self _removeAllMessages];
@@ -1038,7 +1040,7 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 
 
 
-- (id)outlineView:(NSOutlineView *)outlineView child:(int)index ofItem:(id)item {
+- (id)outlineView:(NSOutlineView *)outlineView child:(NSInteger)index ofItem:(id)item {
 	if(!item)
 		return [_titles objectAtIndex:index];
 	

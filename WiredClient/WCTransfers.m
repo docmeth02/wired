@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCCache.h"
 #import "WCFile.h"
@@ -61,6 +62,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 - (WCTransfer *)_selectedTransfer;
 - (WCTransfer *)_unfinishedTransferWithPath:(NSString *)path;
+- (BOOL)_isDownloadingToPath:(NSString *)path exceptTransfer:(WCTransfer *)exceptTransfer;
 - (WCTransfer *)_transferWithState:(WCTransferState)state;
 - (WCTransfer *)_transferWithState:(WCTransferState)state type:(WCTransferType)type;
 - (NSUInteger)_numberOfWorkingTransfersWithType:(WCTransferType)type;
@@ -71,18 +73,30 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 - (void)_requestDownload:(WCTransfer *)transfer first:(BOOL)first;
 - (void)_requestUpload:(WCTransfer *)transfer first:(BOOL)first;
 - (void)_queueTransfer:(WCTransfer *)transfer;
+- (void)_stopTransfer:(WCTransfer *)transfer;
+- (void)_resumeTransfer:(WCTransfer *)transfer;
 - (void)_startTransfer:(WCTransfer *)transfer;
 - (void)_finishTransfer:(WCTransfer *)transfer;
+- (void)_quarantineFileAtPath:(NSString *)path;
 - (void)_removeTransfer:(WCTransfer *)transfer;
 - (void)_reloadFiles:(NSDictionary *)dictionary;
 
-- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination preview:(BOOL)preview;
++ (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination;
++ (BOOL)_isLinkAtPath:(NSString *)path;
+- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination name:(NSString *)name preview:(BOOL)preview completionHandler:(void (^)(NSError *error))completionHandler;
 - (BOOL)_uploadPath:(NSString *)path toFolder:(WCFile *)destination;
 
-- (void)_runDownload:(WCTransfer *)transfer;
-- (void)_runUpload:(WCTransfer *)transfer;
++ (void)_transferThread:(NSArray *)arguments;
+- (void)_transferThreadDidEnd:(WCTransfer *)transfer;
+
+- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
+- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
 
 @end
+
+
+// --- the windows of all connections, because they download to the same folder
+static NSHashTable				*_WCTransfersWindows;
 
 
 @implementation WCTransfers(Private)
@@ -93,12 +107,17 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 							 connection:connection];
 
 	_transfers		= [[NSMutableArray alloc] init];
+	
+	if(!_WCTransfersWindows)
+		_WCTransfersWindows = [[NSHashTable weakObjectsHashTable] retain];
+	
+	[_WCTransfersWindows addObject:self];
 
 	_lock			= [[NSLock alloc] init];
 
 	_folderImage	= [[NSImage imageNamed:@"Folder"] retain];
-	_lockedImage	= [[NSImage imageNamed:@"Locked"] retain];
-	_unlockedImage	= [[NSImage imageNamed:@"Unlocked"] retain];
+	_lockedImage	= [[NSImage imageNamed:@"LockedTemplate"] retain];
+	_unlockedImage	= [[NSImage imageNamed:@"UnlockedTemplate"] retain];
 
 	[self window];
 
@@ -114,6 +133,22 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	[[self connection] addObserver:self
 						  selector:@selector(transfersReceivedQueueUpdate:)
 							  name:WCTransfersReceivedQueueUpdate];
+
+	[[self connection] addObserver:self
+						  selector:@selector(fileInfoReceivedFileInfo:)
+							  name:WCFileInfoReceivedFileInfo];
+
+	[[self connection] addObserver:self
+						  selector:@selector(transfersReceivedFile:)
+							  name:WCFilesReceivedFile];
+
+	[[self connection] addObserver:self
+						  selector:@selector(transfersCompletedFiles:)
+							  name:WCFilesCompletedFiles];
+
+	[[self connection] addObserver:self
+						  selector:@selector(serverConnectionRequestFailed:)
+							  name:WCServerConnectionRequestFailed];
 
 	_timer = [NSTimer scheduledTimerWithTimeInterval:0.33
 					  target:self
@@ -162,7 +197,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	row = [_transfersTableView selectedRow];
 
 	if(row < 0) {
-		optionKey = (([[NSApp currentEvent] modifierFlags] & NSAlternateKeyMask) != 0);
+		optionKey = (([[NSApp currentEvent] modifierFlags] & NSEventModifierFlagOption) != 0);
 
 		[_startButton setEnabled:NO];
 		[_stopButton setEnabled:NO];
@@ -266,6 +301,41 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
+// --- downloads of files with the same name would write to the same partial file
+- (BOOL)_isDownloadingToPath:(NSString *)path exceptTransfer:(WCTransfer *)exceptTransfer {
+	NSEnumerator		*enumerator, *transfersEnumerator;
+	NSString			*partialPath, *folder;
+	WCTransfers			*transfers;
+	WCTransfer			*transfer;
+	
+	partialPath	= [path stringByAppendingPathExtension:WCTransfersFileExtension];
+	enumerator	= [[_WCTransfersWindows allObjects] objectEnumerator];
+	
+	while((transfers = [enumerator nextObject])) {
+		transfersEnumerator = [transfers->_transfers objectEnumerator];
+		
+		while((transfer = [transfersEnumerator nextObject])) {
+			if(transfer == exceptTransfer || [transfer type] != WCTransferDownload || [transfer state] == WCTransferFinished)
+				continue;
+			
+			if([[transfer destinationPath] isEqualToPath:path])
+				return YES;
+			
+			// --- a folder can have many files, so they are only compared if it can contain the path
+			folder = [[transfer destinationPath] stringByAppendingString:@"/"];
+			
+			if([transfer isFolder] &&
+			   [path rangeOfString:folder options:NSAnchoredSearch | NSCaseInsensitiveSearch].location != NSNotFound &&
+			   [transfer containsPath:partialPath])
+				return YES;
+		}
+	}
+	
+	return NO;
+}
+
+
+
 - (WCTransfer *)_transferWithState:(WCTransferState)state {
 	NSEnumerator		*enumerator;
 	WCTransfer			*transfer;
@@ -334,6 +404,9 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	WCTransfer		*transfer = NULL;
 	NSUInteger		downloads, uploads;
 	
+	if(![[self connection] isLoggedIn])
+		return;
+	
 	if(![[WCSettings settings] boolForKey:WCQueueTransfers]) {
 		transfer	= [self _transferWithState:WCTransferLocallyQueued];
 	} else {
@@ -358,55 +431,41 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 - (void)_requestTransfer:(WCTransfer *)transfer {
 	NSString		*path;
 	
-	if([transfer type] == WCTransferDownload) {
-		if(![transfer isFolder] || [transfer state] == WCTransferStopped ||
-		   [transfer state] == WCTransferDisconnected) {
-			[transfer setState:WCTransferWaiting];
-
-			[self _requestDownload:transfer first:YES];
+	// --- requested again when the server is back
+	if(![[self connection] isLoggedIn]) {
+		[transfer setState:WCTransferDisconnected];
+		[self _validate];
+		
+		return;
+	}
+	
+	if([transfer isFolder] && ![transfer isListed]) {
+		if([transfer type] == WCTransferDownload) {
+			// --- the last listing may have been interrupted
+			[transfer removeAllFiles];
+			[transfer setSize:0];
+			[transfer setTotalFiles:0];
+			[transfer setTransferred:0];
+			[transfer setTransferredFiles:0];
+			
+			path = [transfer folderPath];
 		} else {
-			if(_receivingFileLists == 0) {
-				[[self connection] addObserver:self
-									  selector:@selector(downloadsReceivedFile:)
-										  name:WCFilesReceivedFile];
-				
-				[[self connection] addObserver:self
-									  selector:@selector(downloadsCompletedFiles:)
-										  name:WCFilesCompletedFiles];
-			}
-			
-			_receivingFileLists++;
-			
-			[transfer setState:WCTransferListing];
-			
-			[[self connection] sendCommand:WCListRecursiveCommand withArgument:[transfer folderPath]];
-		}
-	} else {
-		if(![transfer isFolder] || [transfer state] == WCTransferStopped ||
-		   [transfer state] == WCTransferDisconnected) {
-			[transfer setState:WCTransferWaiting];
-
-			[self _requestUpload:transfer first:YES];
-		} else {
-			if(_receivingFileLists == 0) {
-				[[self connection] addObserver:self
-									  selector:@selector(uploadsReceivedFile:)
-										  name:WCFilesReceivedFile];
-				
-				[[self connection] addObserver:self
-									  selector:@selector(uploadsCompletedFiles:)
-										  name:WCFilesCompletedFiles];
-			}
-				
-			_receivingFileLists++;
-			
-			[transfer setState:WCTransferListing];
-			
 			path = [[transfer destinationPath] stringByAppendingPathComponent:
 				[[transfer folderPath] lastPathComponent]];
-			
-			[[self connection] sendCommand:WCListRecursiveCommand withArgument:path];
 		}
+		
+		[transfer setState:WCTransferListing];
+		
+		[[self connection] sendCommand:WCListRecursiveCommand
+						 withArguments:[NSArray arrayWithObject:path]
+							forRequest:transfer];
+	} else {
+		[transfer setState:WCTransferWaiting];
+		
+		if([transfer type] == WCTransferDownload)
+			[self _requestDownload:transfer first:YES];
+		else
+			[self _requestUpload:transfer first:YES];
 	}
 	
 	[self _validate];
@@ -415,14 +474,6 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 - (void)_requestDownload:(WCTransfer *)transfer first:(BOOL)first {
-	if(_receivingFileInfo == 0) {
-		[[self connection] addObserver:self
-							  selector:@selector(fileInfoReceivedFileInfo:)
-								  name:WCFileInfoReceivedFileInfo];
-	}
-
-	_receivingFileInfo++;
-	
 	if(first) {
 		[transfer setOffsetAtStart:[transfer offset]];
 		[transfer setTransferredFilesAtStart:[transfer transferredFiles]];
@@ -431,7 +482,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	[transfer setRequestTime:[NSDate timeIntervalSinceReferenceDate]];
 
 	[[self connection] sendCommand:WCStatCommand
-					  withArgument:[[transfer firstFile] path]];
+					 withArguments:[NSArray arrayWithObject:[[transfer firstFile] path]]
+						forRequest:transfer];
 }
 
 
@@ -445,9 +497,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	}
 
 	[[self connection] sendCommand:WCPutCommand
-					  withArgument:[[transfer firstFile] path]
-					  withArgument:[NSSWF:@"%llu", [[transfer firstFile] size]]
-					  withArgument:[self _checksumForPath:[transfer firstPath]]];
+					 withArguments:[NSArray arrayWithObjects:
+						 [[transfer firstFile] path],
+						 [NSSWF:@"%llu", [[transfer firstFile] size]],
+						 [self _checksumForPath:[transfer firstPath]],
+						 NULL]
+						forRequest:transfer];
 }
 
 
@@ -460,8 +515,53 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
+- (void)_stopTransfer:(WCTransfer *)transfer {
+	WCTransferState		state;
+	
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_queueTransfer:) object:transfer];
+	
+	state = [transfer state];
+	
+	if(state == WCTransferPausing)
+		[transfer setState:WCTransferPaused];
+	else if(state == WCTransferRemoving)
+		[self _removeTransfer:transfer];
+	else if(state != WCTransferDisconnected)
+		[transfer setState:WCTransferStopped];
+	
+	[transfer updateProgressIndicator];
+	
+	[_transfersTableView reloadData];
+	
+	[self _validate];
+}
+
+
+
+- (void)_resumeTransfer:(WCTransfer *)transfer {
+	if([[WCSettings settings] boolForKey:WCQueueTransfers] && [self _numberOfWorkingTransfersWithType:[transfer type]] > 0)
+		[transfer setState:WCTransferLocallyQueued];
+	else
+		[self _requestTransfer:transfer];
+}
+
+
+
 - (void)_startTransfer:(WCTransfer *)transfer {
-	[WIThread detachNewThreadSelector:@selector(transferThread:) toTarget:self withObject:transfer];
+	[transfer setReconnected:NO];
+	[transfer setThreadRunning:YES];
+	
+	// --- the thread must not own these, because the last release has to be on the main thread
+	[self retain];
+	[transfer retain];
+	
+	[WIThread detachNewThreadSelector:@selector(_transferThread:)
+							 toTarget:[self class]
+						   withObject:[NSArray arrayWithObjects:
+							   [NSValue valueWithNonretainedObject:self],
+							   [NSValue valueWithNonretainedObject:transfer],
+							   [[self connection] certificateFingerprint],
+							   NULL]];
 
 	[[self connection] triggerEvent:WCEventsTransferStarted info1:transfer];
 }
@@ -476,7 +576,6 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	WCPreview			*preview;
 	WCError				*error;
 	NSUInteger			files;
-	WCTransferState		state;
 	BOOL				next = YES;
 	
 	file = [[transfer firstFile] retain];
@@ -491,11 +590,27 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		[transfer setAverageRequestTime:interval];
 	}
 	
-	if([file transferred] == [file size]) {
+	// --- an empty file is complete even if the connection failed
+	if([transfer state] != WCTransferRemoving && [file transferred] == [file size] && ([file size] > 0 || [transfer state] == WCTransferRunning)) {
 		if([transfer type] == WCTransferDownload) {
 			newPath = [path stringByDeletingPathExtension];
 			
-			[[NSFileManager defaultManager] movePath:path toPath:newPath handler:NULL];
+			[self _quarantineFileAtPath:path];
+			
+			if(![[NSFileManager defaultManager] moveItemAtPath:path toPath:newPath error:NULL]) {
+				error = [WCError errorWithDomain:WCWiredClientErrorDomain
+											code:[[NSFileManager defaultManager] fileExistsAtPath:newPath] ? WCWiredClientFileExists : WCWiredClientCreateFailed
+										argument:newPath];
+				[self _presentError:error];
+				[self _stopTransfer:transfer];
+				[self _requestNextTransfer];
+				
+				[file release];
+				[path release];
+				
+				return;
+			}
+			
 			[transfer setLocalPath:newPath];
 		}
 		
@@ -505,6 +620,10 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		[transfer removeFirstPath];
 		
 		if([transfer numberOfFiles] == 0) {
+			// --- programs are folders
+			if([transfer type] == WCTransferDownload && [transfer isFolder])
+				[self _quarantineFileAtPath:[transfer destinationPath]];
+			
 			[transfer setState:WCTransferFinished];
 			[[transfer progressIndicator] setDoubleValue:1.0];
 			
@@ -532,7 +651,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 				
 				[self performSelector:@selector(_reloadFiles:) withObject:dictionary afterDelay:1.0];
 			}
-		} else {
+		}
+		else if(![[self connection] isLoggedIn]) {
+			[transfer setState:WCTransferDisconnected];
+			[self _stopTransfer:transfer];
+		}
+		else {
 			if([transfer type] == WCTransferDownload)
 				[self _requestDownload:transfer first:NO];
 			else
@@ -541,23 +665,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 			next = NO;
 		}
 	} else {
-		state = [transfer state];
+		next = ([transfer state] != WCTransferPausing);
 		
-		if(state == WCTransferPausing) {
-			[transfer setState:WCTransferPaused];
-			
-			next = NO;
-		}
-		else if(state == WCTransferStopping) {
-			[transfer setState:WCTransferStopped];
-		}
-		else if(state == WCTransferRemoving) {
-			[self _removeTransfer:transfer];
-		}
+		[self _stopTransfer:transfer];
 		
-		[_transfersTableView reloadData];
-		
-		[self _validate];
+		if([transfer state] == WCTransferDisconnected && [transfer isReconnected] && [[self connection] isLoggedIn])
+			[self _resumeTransfer:transfer];
 	}
 
 	if(next)
@@ -569,7 +682,25 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
+// --- the system asks before it opens programs from the server
+- (void)_quarantineFileAtPath:(NSString *)path {
+	NSDictionary	*properties;
+	
+	properties = [NSDictionary dictionaryWithObjectsAndKeys:
+		[[NSProcessInfo processInfo] processName],	(id) kLSQuarantineAgentNameKey,
+		(id) kLSQuarantineTypeOtherDownload,		(id) kLSQuarantineTypeKey,
+		NULL];
+	
+	[[NSURL fileURLWithPath:path] setResourceValue:properties forKey:NSURLQuarantinePropertiesKey error:NULL];
+}
+
+
+
 - (void)_removeTransfer:(WCTransfer *)transfer {
+	// --- otherwise the preview does this
+	if([transfer isPreview] && [transfer state] != WCTransferFinished)
+		[[NSFileManager defaultManager] removeItemAtPath:[[transfer destinationPath] stringByDeletingLastPathComponent] error:NULL];
+
 	[[transfer progressIndicator] removeFromSuperview];
 
 	[_transfers removeObject:transfer];
@@ -587,7 +718,48 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 #pragma mark -
 
-- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination preview:(BOOL)preview {
+// --- paths come from the server and must stay below the destination
++ (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination {
+	NSEnumerator	*enumerator;
+	NSString		*component, *localPath;
+	
+	if(![folder hasSuffix:@"/"])
+		folder = [folder stringByAppendingString:@"/"];
+	
+	if(![path hasPrefix:folder])
+		return NULL;
+	
+	localPath	= destination;
+	enumerator	= [[[path substringFromIndex:[folder length]] componentsSeparatedByString:@"/"] objectEnumerator];
+	
+	while((component = [enumerator nextObject])) {
+		if([component length] == 0)
+			continue;
+		
+		if([component isEqualToString:@"."] || [component isEqualToString:@".."])
+			return NULL;
+		
+		localPath = [localPath stringByAppendingPathComponent:[component printableLine]];
+		
+		if([self _isLinkAtPath:localPath])
+			return NULL;
+	}
+	
+	if(localPath == destination || [self _isLinkAtPath:[localPath stringByAppendingPathExtension:WCTransfersFileExtension]])
+		return NULL;
+	
+	return localPath;
+}
+
+
+
++ (BOOL)_isLinkAtPath:(NSString *)path {
+	return [[[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileType] isEqualToString:NSFileTypeSymbolicLink];
+}
+
+
+
+- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination name:(NSString *)name preview:(BOOL)preview completionHandler:(void (^)(NSError *error))completionHandler {
 	NSAlert				*alert;
 	NSString			*path;
 	WIURL				*url;
@@ -603,22 +775,36 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		return NO;
 	}
 
-	path = [destination stringByAppendingPathComponent:[file name]];
+	// --- the same folder must not have two names, because the paths are compared
+	destination = [destination stringByResolvingSymlinksInPath];
+	path = [[self class] _localPathForRemotePath:[@"/" stringByAppendingString:name] inFolder:@"/" destination:destination];
 	
+	if(!path) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCreateFailed argument:[file path]];
+		[self _presentError:error];
+		
+		return NO;
+	}
+
+	if([self _isDownloadingToPath:path exceptTransfer:NULL]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferExists argument:path];
+		[self _presentError:error];
+		
+		return NO;
+	}
+
 	if([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory]) {
 		if(!(isDirectory && [file isFolder])) {
-			if(!preview) {
-				alert = [NSAlert alertWithMessageText:NSLS(@"File Exists", @"Transfers overwrite alert title")
-										defaultButton:NSLS(@"Cancel", @"Transfers overwrite alert button")
-									  alternateButton:NSLS(@"Overwrite", @"Transfers overwrite alert button")
-										  otherButton:NULL
-							informativeTextWithFormat:[NSSWF:NSLS(@"The file \"%@\" already exists. Overwrite?", @"Transfers overwrite alert title"), path]];
-				
-				if([alert runModal] == NSAlertDefaultReturn)
-					return NO;
-			}
+			alert = [[[NSAlert alloc] init] autorelease];
+			[alert setMessageText:NSLS(@"File Exists", @"Transfers overwrite alert title")];
+			[alert setInformativeText:[NSSWF:NSLS(@"The file \"%@\" already exists. Overwrite?", @"Transfers overwrite alert title"), path]];
+			[alert addButtonWithTitle:NSLS(@"Cancel", @"Transfers overwrite alert button")];
+			[alert addButtonWithTitle:NSLS(@"Overwrite", @"Transfers overwrite alert button")];
 			
-			[[NSFileManager defaultManager] removeFileAtPath:path handler:NULL];
+			if([alert runModal] != NSAlertSecondButtonReturn)
+				return NO;
+			
+			[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
 		}
 	}
 
@@ -626,11 +812,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	[url setPort:([url port] > 0) ? [url port] + 1 : WCTransferPort];
 	
 	transfer = [WCTransfer downloadTransfer];
-	[transfer setDestinationPath:destination];
+	[transfer setDestinationPath:path];
 	[transfer setRemotePath:[file path]];
 	[transfer setName:[file name]];
 	[transfer setURL:url];
 	[transfer setPreview:preview];
+	[transfer setCompletionHandler:completionHandler];
 	
 	if([file type] == WCFileFile) {
 		[transfer setSize:[file size]];
@@ -752,7 +939,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		if(count == 1)
 			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferWithResourceFork argument:resourceForkPath];
 		else
-			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferWithResourceFork argument:[NSNumber numberWithInt:count]];
+			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferWithResourceFork argument:[NSNumber numberWithUnsignedInteger:count]];
 		
 		[self _presentError:error];
 	}
@@ -778,9 +965,44 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 #pragma mark -
 
-- (void)_runDownload:(WCTransfer *)transfer {
++ (void)_transferThread:(NSArray *)arguments {
+	NSAutoreleasePool		*pool;
+	WCTransfers				*transfers;
+	WCTransfer				*transfer;
+	NSString				*certificateFingerprint;
+	
+	pool = [[NSAutoreleasePool alloc] init];
+	
+	transfers	= [[arguments objectAtIndex:0] nonretainedObjectValue];
+	transfer	= [[arguments objectAtIndex:1] nonretainedObjectValue];
+	
+	certificateFingerprint = [arguments objectAtIndex:2];
+	
+	if([transfer type] == WCTransferDownload)
+		[transfers _runDownload:transfer certificateFingerprint:certificateFingerprint];
+	else
+		[transfers _runUpload:transfer certificateFingerprint:certificateFingerprint];
+	
+	[pool release];
+	
+	[transfers performSelectorOnMainThread:@selector(_transferThreadDidEnd:) withObject:transfer waitUntilDone:NO];
+}
+
+
+
+- (void)_transferThreadDidEnd:(WCTransfer *)transfer {
+	[transfer setThreadRunning:NO];
+	
+	[self _finishTransfer:transfer];
+	
+	[transfer release];
+	[self autorelease];
+}
+
+
+
+- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
-	NSProgressIndicator		*progressIndicator;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
 	WIAddress				*address;
@@ -792,11 +1014,13 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	wi_socket_t				*wsocket;
 	NSTimeInterval			time, speedTime, statsTime;
 	char					buffer[8192];
-	double					percent, speed, maxSpeed = 0;
+	double					speed, maxSpeed = 0;
+	unsigned long long		speedBytes, statsBytes = 0;
 	NSUInteger				i = 0;
-	int						fd, bytes, speedBytes, statsBytes = 0;
+	wi_integer_t			bytes;
+	WIFileOffset			remaining;
+	int						fd;
 	
-	progressIndicator = [transfer progressIndicator];
 	file = [transfer firstFile];
 	path = [transfer firstPath];
 
@@ -820,14 +1044,18 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
-	[fileHandle seekToFileOffset:[file offset]];
+	// --- the server may continue before the end of the local file; this also seeks
+	if(![fileHandle truncateAtOffset:[file offset] error:NULL]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientOpenFailed argument:path];
+		
+		[transfer setState:WCTransferStopping];
+
+		goto end;
+	}
 	
 	tls = [WISocketTLS socketTLSForClient];
 	
-	if([[WCSettings settings] boolForKey:WCEncryptTransfers])
-		[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
-	else
-		[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLNullTransferCiphers]];
+	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
 	
 	address = [transfer address];
 	
@@ -859,10 +1087,22 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
-	[socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
-			   encoding:NSUTF8StringEncoding
-				timeout:30.0
-				  error:&error];
+	if(![[socket certificateFingerprint] isEqualToString:certificateFingerprint]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
+		
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
+	if(![socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
+				   encoding:NSUTF8StringEncoding
+					timeout:30.0
+					  error:&error]) {
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
 	
 	state = [transfer state];
 	
@@ -890,7 +1130,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		if(state == WCTransferPausing || state == WCTransferStopping || state == WCTransferRemoving)
 			break;
 		
-		bytes = wi_socket_read_buffer(wsocket, 30.0, buffer, sizeof(buffer));
+		// --- never write more than the announced size
+		if([file transferred] >= [file size])
+			break;
+		
+		remaining = [file size] - [file transferred];
+		bytes = wi_socket_read_buffer(wsocket, 30.0, buffer, MIN(sizeof(buffer), remaining));
 		
 		if(bytes <= 0) {
 			[transfer setState:WCTransferDisconnected];
@@ -901,13 +1146,10 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 			break;
 		}
 
-		bytes = write(fd, buffer, bytes);
-
-		if(bytes <= 0) {
+		if(write(fd, buffer, bytes) != bytes) {
 			[transfer setState:WCTransferStopping];
 
-			if(bytes < 0)
-				error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferFailed argument:[transfer name]];
+			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferFailed argument:[transfer name]];
 
 			break;
 		}
@@ -916,14 +1158,10 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		file->_transferred += bytes;
 		speedBytes += bytes;
 		statsBytes += bytes;
-		percent = transfer->_transferred / (double) transfer->_size;
-		
-		if(percent == 1.00 || percent - [progressIndicator doubleValue] >= 0.001)
-			[progressIndicator setDoubleValue:percent];
 		
 		time = _WCTransfersTimeInterval();
 
-		speed = speedBytes / (time - speedTime);
+		speed = (time > speedTime) ? speedBytes / (time - speedTime) : 0.0;
 		transfer->_speed = speed;
 
 		if(time - speedTime > 30.0) {
@@ -960,15 +1198,12 @@ end:
 		[[WCStats stats] setUnsignedInt:maxSpeed forKey:WCStatsMaxDownloadSpeed];
 	
 	[socket close];
-	
-	[self performSelectorOnMainThread:@selector(_finishTransfer:) withObject:transfer];
 }
 
 
 
-- (void)_runUpload:(WCTransfer *)transfer {
+- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
-	NSProgressIndicator		*progressIndicator;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
 	WIAddress				*address;
@@ -980,11 +1215,12 @@ end:
 	wi_socket_t				*wsocket;
 	NSTimeInterval			time, speedTime, statsTime;
 	char					buffer[8192];
-	double					percent, speed, maxSpeed = 0;
+	double					speed, maxSpeed = 0;
+	unsigned long long		speedBytes, statsBytes = 0;
 	NSUInteger				i = 0;
-	int						fd, bytes, speedBytes, statsBytes = 0;
+	wi_integer_t			bytes;
+	int						fd;
 	
-	progressIndicator = [transfer progressIndicator];
 	file = [transfer firstFile];
 	path = [transfer firstPath];
 
@@ -998,14 +1234,17 @@ end:
 		goto end;
 	}
 	
-	[fileHandle seekToFileOffset:[file offset]];
+	if(![fileHandle seekToOffset:[file offset] error:NULL]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientOpenFailed argument:path];
+		
+		[transfer setState:WCTransferStopping];
+
+		goto end;
+	}
 	
 	tls = [WISocketTLS socketTLSForClient];
 	
-	if([[WCSettings settings] boolForKey:WCEncryptTransfers])
-		[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
-	else
-		[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLNullTransferCiphers]];
+	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
 	
 	address = [transfer address];
 	
@@ -1037,10 +1276,22 @@ end:
 		goto end;
 	}
 	
-	[socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
-			   encoding:NSUTF8StringEncoding
-				timeout:30.0
-				  error:&error];
+	if(![[socket certificateFingerprint] isEqualToString:certificateFingerprint]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
+		
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
+	if(![socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
+				   encoding:NSUTF8StringEncoding
+					timeout:30.0
+					  error:&error]) {
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
 	
 	state = [transfer state];
 	
@@ -1092,14 +1343,10 @@ end:
 		file->_transferred += bytes;
 		speedBytes += bytes;
 		statsBytes += bytes;
-		percent = transfer->_transferred / (double) transfer->_size;
-		
-		if(percent == 1.00 || percent - [progressIndicator doubleValue] >= 0.001)
-			[progressIndicator setDoubleValue:percent];
 		
 		time = _WCTransfersTimeInterval();
 
-		speed = speedBytes / (time - speedTime);
+		speed = (time > speedTime) ? speedBytes / (time - speedTime) : 0.0;
 		transfer->_speed = speed;
 
 		if(time - speedTime > 30.0) {
@@ -1136,8 +1383,6 @@ end:
 		[[WCStats stats] setUnsignedInt:maxSpeed forKey:WCStatsMaxUploadSpeed];
 	
 	[socket close];
-	
-	[self performSelectorOnMainThread:@selector(_finishTransfer:) withObject:transfer];
 }
 
 @end
@@ -1182,13 +1427,15 @@ end:
 	[_infoTableColumn setDataCell:transferCell];
 	[transferCell release];
 
+	[[_transfersTableView enclosingScrollView] setAutomaticallyAdjustsContentInsets:NO];
+	[[_transfersTableView enclosingScrollView] setContentInsets:NSEdgeInsetsMake(5.0, 0.0, 0.0, 0.0)];
 	[_transfersTableView setTarget:self];
 	[_transfersTableView setDoubleAction:@selector(start:)];
 	[_transfersTableView setEscapeAction:@selector(stop:)];
 	[_transfersTableView setDeleteAction:@selector(remove:)];
 
 	[_transfersTableView registerForDraggedTypes:
-		[NSArray arrayWithObjects:NSStringPboardType, WCTransferPboardType, NULL]];
+		[NSArray arrayWithObjects:NSPasteboardTypeString, WCTransferPboardType, NULL]];
 
 	[self _update];
 	[self _validate];
@@ -1211,6 +1458,25 @@ end:
 
 
 - (void)connectionDidClose:(NSNotification *)notification {
+	NSEnumerator		*enumerator;
+	WCTransfer			*transfer;
+	WCTransferState		state;
+	
+	enumerator = [[NSArray arrayWithArray:_transfers] objectEnumerator];
+	
+	while((transfer = [enumerator nextObject])) {
+		state = [transfer state];
+		
+		// --- the others end with their threads
+		if([transfer isThreadRunning] || !([transfer isWorking] || state == WCTransferQueued))
+			continue;
+		
+		if(state != WCTransferPausing && state != WCTransferStopping && state != WCTransferRemoving)
+			[transfer setState:WCTransferDisconnected];
+		
+		[self _stopTransfer:transfer];
+	}
+	
 	[self _validate];
 }
 
@@ -1223,7 +1489,7 @@ end:
 	enumerator = [_transfers objectEnumerator];
 
 	while((transfer = [enumerator nextObject])) {
-		if([transfer state] == WCTransferListing || [transfer state] == WCTransferRunning)
+		if([transfer state] == WCTransferListing || [transfer state] == WCTransferRunning || [transfer isThreadRunning])
 			[transfer setState:WCTransferStopping];
 	}
 
@@ -1246,9 +1512,14 @@ end:
 	enumerator = [_transfers objectEnumerator];
 	
 	while((transfer = [enumerator nextObject])) {
-		if([transfer state] == WCTransferDisconnected)
-			[self _requestTransfer:transfer];
+		// --- otherwise resumed when the thread has ended
+		if([transfer isThreadRunning])
+			[transfer setReconnected:YES];
+		else if([transfer state] == WCTransferDisconnected)
+			[self _resumeTransfer:transfer];
 	}
+	
+	[self _requestNextTransfer];
 	
 	[_transfersTableView setNeedsDisplay:YES];
 	[_transfersTableView reloadData];
@@ -1270,31 +1541,65 @@ end:
 
 
 
+- (void)serverConnectionRequestFailed:(NSNotification *)notification {
+	WCTransfer		*transfer;
+	BOOL			next;
+	
+	transfer = [[notification userInfo] objectForKey:WCRequestKey];
+	
+	if(![_transfers containsObject:transfer] || [transfer isThreadRunning] || ![transfer isWorking])
+		return;
+	
+	next = ([transfer state] != WCTransferPausing);
+	
+	[self _presentError:[[notification userInfo] objectForKey:WCErrorKey]];
+	[self _stopTransfer:transfer];
+	
+	if(next)
+		[self _requestNextTransfer];
+}
+
+
+
 - (void)transfersReceivedTransferStart:(NSNotification *)notification {
 	NSArray			*fields;
-	NSString		*offset, *hash, *path;
+	NSString		*hash, *path;
 	WCTransfer		*transfer;
+	WCFile			*file;
+	WCError			*error;
+	WIFileOffset	offset;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	path		= [fields safeObjectAtIndex:0];
-	offset		= [fields safeObjectAtIndex:1];
-	hash		= [fields safeObjectAtIndex:2];
+	path		= [fields stringAtIndex:0];
+	offset		= [[fields stringAtIndex:1] unsignedLongLongValue];
+	hash		= [fields stringAtIndex:2];
 	
 	transfer	= [self _unfinishedTransferWithPath:path];
 	
-	if(!transfer)
+	// --- the files of a transfer can not change once its thread runs
+	if(!transfer || [transfer isThreadRunning] || [transfer state] == WCTransferListing || [transfer numberOfFiles] == 0)
 		return;
 	
-	[[transfer firstFile] setOffset:[offset unsignedLongLongValue]];
-	[transfer setOffset:[transfer offset] + [[transfer firstFile] offset]];
+	file = [transfer firstFile];
+	
+	// --- a download can only continue where the local file ends
+	if(offset > [file size] || ([transfer type] == WCTransferDownload && offset > [file offset])) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferFailed argument:[transfer name]];
+		[self _presentError:error];
+		[self _stopTransfer:transfer];
+		[self _requestNextTransfer];
+		
+		return;
+	}
+	
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_queueTransfer:) object:transfer];
+	
+	[file setOffset:offset];
+	[transfer setOffset:[transfer offset] + offset];
 	[transfer setHash:hash];
 	
-	if([[transfer firstFile] transferred] == 0) {
-		[[transfer firstFile] setTransferred:[[transfer firstFile] offset]];
-		[transfer setTransferred:[[transfer firstFile] offset] + [transfer transferred]];
-	}
-
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_queueTransfer:) object:transfer];
+	[transfer setTransferred:[transfer transferred] - [file transferred] + offset];
+	[file setTransferred:offset];
 
 	[self _startTransfer:transfer];
 }
@@ -1307,8 +1612,8 @@ end:
 	WCTransfer		*transfer;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	path		= [fields safeObjectAtIndex:0];
-	queue		= [fields safeObjectAtIndex:1];
+	path		= [fields stringAtIndex:0];
+	queue		= [fields stringAtIndex:1];
 
 	transfer	= [self _unfinishedTransferWithPath:path];
 
@@ -1332,15 +1637,22 @@ end:
 	WCFile			*file;
 	WCTransfer		*transfer;
 	WCError			*error;
+	WIFileOffset	size;
 	
 	file		= [WCFile fileWithInfoArguments:[[notification userInfo] objectForKey:WCArgumentsKey]];
-	transfer	= [self _unfinishedTransferWithPath:[file path]];
+	transfer	= [[self connection] receivingRequest];
 	
-	if(!transfer)
+	if(![_transfers containsObject:transfer] || [transfer type] != WCTransferDownload || [transfer isThreadRunning] ||
+	   ![transfer isWorking] || [transfer state] == WCTransferListing || ![[[transfer firstFile] path] isEqualToString:[file path]])
 		return;
 	
-	if([[NSFileManager defaultManager] fileSizeAtPath:[transfer firstPath]] >= WCTransfersChecksumLength)
+	// --- smaller files can not be compared, so they start again
+	size = [[NSFileManager defaultManager] fileSizeAtPath:[transfer firstPath]];
+	
+	if(size >= WCTransfersChecksumLength)
 		checksum = [self _checksumForPath:[transfer firstPath]];
+	else
+		size = 0;
 	
 	if(checksum && ![checksum isEqualToString:[file checksum]]) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientChecksumMismatch argument:[transfer firstPath]];
@@ -1348,37 +1660,64 @@ end:
 
 		[self _removeTransfer:transfer];
 		[_transfersTableView reloadData];
+		
+		[self _requestNextTransfer];
 	} else {
 		[[transfer firstFile] setSize:[file size]];
-		[[transfer firstFile] setOffset:[[NSFileManager defaultManager] fileSizeAtPath:[transfer firstPath]]];
+		[[transfer firstFile] setOffset:size];
 
 		[[self connection] sendCommand:WCGetCommand
-						  withArgument:[[transfer firstFile] path]
-						  withArgument:[NSSWF:@"%llu", [[transfer firstFile] offset]]];
+						 withArguments:[NSArray arrayWithObjects:
+							 [[transfer firstFile] path],
+							 [NSSWF:@"%llu", [[transfer firstFile] offset]],
+							 NULL]
+							forRequest:transfer];
 	}
-	
-	if(--_receivingFileInfo == 0)
-		[[self connection] removeObserver:self name:WCFileInfoReceivedFileInfo];
 }
 
 
 
-- (void)downloadsReceivedFile:(NSNotification *)notification {
-	NSString		*rootPath, *localPath;
+- (void)transfersReceivedFile:(NSNotification *)notification {
+	NSString		*localPath;
 	WCTransfer		*transfer;
 	WCFile			*file;
+	WCError			*error;
 	
 	file		= [WCFile fileWithListArguments:[[notification userInfo] objectForKey:WCArgumentsKey]];
-	transfer	= [self _unfinishedTransferWithPath:[file path]];
+	transfer	= [[self connection] receivingRequest];
 	
-	if(!transfer)
+	if(![_transfers containsObject:transfer] || [transfer state] != WCTransferListing)
 		return;
 	
-	rootPath = [[transfer folderPath] stringByDeletingLastPathComponent];
-	localPath = [[transfer destinationPath] stringByAppendingPathComponent:
-		[[file path] substringFromIndex:[rootPath length]]];
+	if([transfer type] == WCTransferUpload) {
+		if([file type] == WCFileFile && [transfer containsFile:file]) {
+			[transfer setTransferred:[transfer transferred] + [file size]];
+			[transfer setTransferredFiles:[transfer transferredFiles] + 1];
+			[transfer removeFile:file];
+		}
+		
+		return;
+	}
+	
+	localPath = [[self class] _localPathForRemotePath:[file path]
+											 inFolder:[transfer folderPath]
+										  destination:[transfer destinationPath]];
+	
+	if(!localPath)
+		return;
 
 	if([file type] == WCFileFile) {
+		if([self _isDownloadingToPath:localPath exceptTransfer:transfer]) {
+			[transfer removeAllFiles];
+			
+			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferExists argument:localPath];
+			[self _presentError:error];
+			[self _stopTransfer:transfer];
+			[self _requestNextTransfer];
+			
+			return;
+		}
+		
 		[transfer setSize:[transfer size] + [file size]];
 		[transfer setTotalFiles:[transfer totalFiles] + 1];
 		
@@ -1400,114 +1739,40 @@ end:
 
 
 
-- (void)downloadsCompletedFiles:(NSNotification *)notification {
-	NSString		*path;
-	NSArray			*fields;
+- (void)transfersCompletedFiles:(NSNotification *)notification {
 	WCTransfer		*transfer;
 
-	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	path		= [fields safeObjectAtIndex:0];
-	transfer	= [self _unfinishedTransferWithPath:path];
+	// --- windows can list the same folder
+	transfer = [[self connection] receivingRequest];
 	
-	if(!transfer)
+	if(![_transfers containsObject:transfer] || [transfer state] != WCTransferListing)
 		return;
 	
+	[transfer setListed:YES];
+	
 	if([transfer numberOfFiles] > 0) {
-		[self _requestDownload:transfer first:YES];
+		[transfer setState:WCTransferWaiting];
+		
+		if([transfer type] == WCTransferDownload)
+			[self _requestDownload:transfer first:YES];
+		else
+			[self _requestUpload:transfer first:YES];
 	} else {
-		if([[WCSettings settings] boolForKey:WCRemoveTransfers]) {
+		[transfer setState:WCTransferFinished];
+		[[transfer progressIndicator] setDoubleValue:1.0];
+		
+		if([[WCSettings settings] boolForKey:WCRemoveTransfers])
 			[self _removeTransfer:transfer];
-		} else {
-			[transfer setState:WCTransferFinished];
-			[[transfer progressIndicator] setDoubleValue:1.0];
-		}
 
 		[_transfersTableView reloadData];
 
 		[self _requestNextTransfer];
-	}
-
-	if(--_receivingFileLists == 0) {
-		[[self connection] removeObserver:self name:WCFilesReceivedFile];
-		[[self connection] removeObserver:self name:WCFilesCompletedFiles];
-	}
-}
-
-
-
-- (void)uploadsReceivedFile:(NSNotification *)notification {
-	WCTransfer		*transfer;
-	WCFile			*file;
-	
-	file		= [WCFile fileWithListArguments:[[notification userInfo] objectForKey:WCArgumentsKey]];
-	transfer	= [self _unfinishedTransferWithPath:[file path]];
-	
-	if(!transfer)
-		return;
-	
-	if([file type] == WCFileFile) {
-		if([transfer containsFile:file]) {
-			[transfer setTransferred:[transfer transferred] + [file size]];
-			[transfer setTransferredFiles:[transfer transferredFiles] + 1];
-			[transfer removeFile:file];
-		}
-	}
-}
-
-
-
-- (void)uploadsCompletedFiles:(NSNotification *)notification {
-	NSString		*path;
-	NSArray			*fields;
-	WCTransfer		*transfer;
-
-	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	path		= [fields safeObjectAtIndex:0];
-	transfer	= [self _unfinishedTransferWithPath:path];
-	
-	if(!transfer)
-		return;
-	
-	if([transfer numberOfFiles] > 0) {
-		[self _requestUpload:transfer first:YES];
-	} else {
-		if([[WCSettings settings] boolForKey:WCRemoveTransfers]) {
-			[self _removeTransfer:transfer];
-		} else {
-			[transfer setState:WCTransferFinished];
-			[[transfer progressIndicator] setDoubleValue:1.0];
-		}
-
-		[_transfersTableView reloadData];
-
-		[self _requestNextTransfer];
-	}
-	
-	if(--_receivingFileLists == 0) {
-		[[self connection] removeObserver:self name:WCFilesReceivedFile];
-		[[self connection] removeObserver:self name:WCFilesCompletedFiles];
 	}
 }
 
 
 
 #pragma mark -
-
-- (void)transferThread:(id)arg {
-	NSAutoreleasePool		*pool;
-	WCTransfer				*transfer = arg;
-	
-	pool = [[NSAutoreleasePool alloc] init];
-	
-	if([transfer type] == WCTransferDownload)
-		[self _runDownload:transfer];
-	else
-		[self _runUpload:transfer];
-	
-	[pool release];
-}
-
-
 
 - (void)updateTimer:(NSTimer *)timer {
 	NSRect				rect;
@@ -1521,6 +1786,8 @@ end:
 			state = [(WCTransfer *) [_transfers objectAtIndex:i] state];
 
 			if(state == WCTransferListing || state == WCTransferRunning) {
+				[[_transfers objectAtIndex:i] updateProgressIndicator];
+				
 				rect = [_transfersTableView frameOfCellAtColumn:1 row:i];
 
 				[_transfersTableView setNeedsDisplayInRect:rect];
@@ -1534,19 +1801,49 @@ end:
 #pragma mark -
 
 - (BOOL)downloadFile:(WCFile *)file {
-	return [self _downloadFile:file toFolder:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByStandardizingPath] preview:NO];
+	return [self _downloadFile:file
+					  toFolder:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByStandardizingPath]
+						  name:[[file path] lastPathComponent]
+					   preview:NO
+			 completionHandler:NULL];
 }
 
 
 
-- (BOOL)downloadFile:(WCFile *)file toFolder:(NSString *)destination {
-	return [self _downloadFile:file toFolder:destination preview:NO];
+- (BOOL)downloadFile:(WCFile *)file toPath:(NSString *)path completionHandler:(void (^)(NSError *error))completionHandler {
+	return [self _downloadFile:file
+					  toFolder:[path stringByDeletingLastPathComponent]
+						  name:[path lastPathComponent]
+					   preview:NO
+			 completionHandler:completionHandler];
 }
 
 
 
 - (BOOL)previewFile:(WCFile *)file {
-	return [self _downloadFile:file toFolder:NSTemporaryDirectory() preview:YES];
+	NSString	*folder;
+	WCError		*error;
+	
+	// --- a folder of its own, because other files can have the same name; the preview removes it
+	folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"WiredPreview-" stringByAppendingString:[NSString UUIDString]]];
+	
+	if(![[NSFileManager defaultManager] createDirectoryAtPath:folder
+								  withIntermediateDirectories:NO
+												   attributes:[NSDictionary dictionaryWithObject:[NSNumber numberWithInt:0700] forKey:NSFilePosixPermissions]
+														error:NULL]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCreateFailed argument:folder];
+		[self _presentError:error];
+		
+		return NO;
+	}
+	
+	if(![self _downloadFile:file toFolder:folder name:[[file path] lastPathComponent] preview:YES completionHandler:NULL]) {
+		[[NSFileManager defaultManager] removeItemAtPath:folder error:NULL];
+		
+		return NO;
+	}
+	
+	return YES;
 }
 
 
@@ -1594,20 +1891,27 @@ end:
 
 - (IBAction)remove:(id)sender {
 	WCTransfer		*transfer;
+	BOOL			next;
 
 	if(![_removeButton isEnabled])
 		return;
 
-	if([[NSApp currentEvent] modifierFlags] & NSAlternateKeyMask) {
+	if([[NSApp currentEvent] modifierFlags] & NSEventModifierFlagOption) {
 		while((transfer = [self _transferWithState:WCTransferFinished]))
 			[self _removeTransfer:transfer];
 	} else {
 		transfer = [self _selectedTransfer];
 		
-		if([transfer state] == WCTransferRunning)
+		if([transfer state] == WCTransferRunning || [transfer isThreadRunning]) {
 			[transfer setState:WCTransferRemoving];
-		else
+		} else {
+			next = [transfer isWorking];
+			
 			[self _removeTransfer:transfer];
+			
+			if(next)
+				[self _requestNextTransfer];
+		}
 	}
 
 	[_transfersTableView setNeedsDisplay:YES];
@@ -1694,8 +1998,8 @@ end:
 	string = [NSSWF:@"%@ - %@", [transfer name], [transfer status]];
 
 	pasteboard = [NSPasteboard generalPasteboard];
-	[pasteboard declareTypes:[NSArray arrayWithObjects:NSStringPboardType, NULL] owner:NULL];
-	[pasteboard setString:string forType:NSStringPboardType];
+	[pasteboard declareTypes:[NSArray arrayWithObjects:NSPasteboardTypeString, NULL] owner:NULL];
+	[pasteboard setString:string forType:NSPasteboardTypeString];
 }
 
 
@@ -1709,24 +2013,20 @@ end:
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRows:(NSArray *)items toPasteboard:(NSPasteboard *)pasteboard {
+- (BOOL)tableView:(NSTableView *)tableView writeRowsWithIndexes:(NSIndexSet *)indexes toPasteboard:(NSPasteboard *)pasteboard {
 	WCTransfer		*transfer;
 	NSString		*string;
 	NSInteger		row;
 
-	row = [[items objectAtIndex:0] integerValue];
-
-	if(row < 0)
-		return NO;
-
+	row = [indexes firstIndex];
 	transfer = [_transfers objectAtIndex:row];
 
 	string = [NSSWF:@"%@ - %@", [transfer name], [transfer status]];
 
-	[pasteboard declareTypes:[NSArray arrayWithObjects:NSStringPboardType, WCTransferPboardType, NULL]
+	[pasteboard declareTypes:[NSArray arrayWithObjects:NSPasteboardTypeString, WCTransferPboardType, NULL]
 					   owner:NULL];
 	[pasteboard setString:[NSSWF:@"%ld", row] forType:WCTransferPboardType];
-	[pasteboard setString:string forType:NSStringPboardType];
+	[pasteboard setString:string forType:NSPasteboardTypeString];
 
 	return YES;
 }

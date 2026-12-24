@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSAlert-WCAdditions.h"
 #import "WCDock.h"
 #import "WCMessages.h"
 #import "WCNews.h"
@@ -297,7 +298,7 @@
 		enumerator = [_shownConnections objectEnumerator];
 		
 		while((eachConnection = [enumerator nextObject])) {
-			if(eachConnection != connection && ![connection isHidden])
+			if(eachConnection != connection && ![eachConnection isHidden])
 				[eachConnection hide];
 		}
 	}
@@ -389,14 +390,18 @@
 
 
 
-- (WCServerConnection *)connectionAtIndex:(NSUInteger)index {
-	return [_shownConnections objectAtIndex:index];
-}
-
-
-
-- (NSUInteger)indexOfConnection:(WCServerConnection *)connection {
-	return [_shownConnections indexOfObject:connection];
+- (WCServerConnection *)connectionWithIdentifier:(NSString *)identifier {
+	NSEnumerator		*enumerator;
+	WCServerConnection	*connection;
+	
+	enumerator = [_shownConnections objectEnumerator];
+	
+	while((connection = [enumerator nextObject])) {
+		if([[connection identifier] isEqualToString:identifier])
+			return connection;
+	}
+	
+	return NULL;
 }
 
 
@@ -530,13 +535,12 @@
 	NSAlert				*alert;
 	WCServerConnection	*connection;
 	
-	alert = [NSAlert alertWithMessageText:NSLS(@"Make Current Layout Default?", @"Make layout default dialog title")
-							defaultButton:NSLS(@"OK", @"Make layout default dialog button title")
-						  alternateButton:NULL
-							  otherButton:NSLS(@"Cancel", @"Make layout default dialog button title")
-				informativeTextWithFormat:NSLS(@"This will set the windows for the currently shown connection as the default layout.", @"Make layout default dialog button description")];
+	alert = [NSAlert alertWithTitle:NSLS(@"Make Current Layout Default?", @"Make layout default dialog title")
+						description:NSLS(@"This will set the windows for the currently shown connection as the default layout.", @"Make layout default dialog button description")
+					  defaultButton:NSLS(@"OK", @"Make layout default dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Make layout default dialog button title")];
 	
-	if([alert runModal] == NSAlertDefaultReturn) {
+	if([alert runModal] == NSAlertFirstButtonReturn) {
 		connection = [(WCConnectionController *) [[NSApp keyWindow] windowController] connection];
 		[connection postNotificationName:WCServerConnectionShouldSaveWindowTemplate];
 		
@@ -551,13 +555,12 @@
 	NSAlert				*alert;
 	WCServerConnection	*connection;
 	
-	alert = [NSAlert alertWithMessageText:NSLS(@"Restore Layout To Default?", @"Restore layout to default dialog title")
-							defaultButton:NSLS(@"OK", @"Restore layout to default dialog button title")
-						  alternateButton:NULL
-							  otherButton:NSLS(@"Cancel", @"Restore layout to default dialog button title")
-				informativeTextWithFormat:NSLS(@"This will restore all windows for the currently shown connection to the previously saved default layout.", @"Restore layout to default dialog button description")];
+	alert = [NSAlert alertWithTitle:NSLS(@"Restore Layout To Default?", @"Restore layout to default dialog title")
+						description:NSLS(@"This will restore all windows for the currently shown connection to the previously saved default layout.", @"Restore layout to default dialog button description")
+					  defaultButton:NSLS(@"OK", @"Restore layout to default dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Restore layout to default dialog button title")];
 
-	if([alert runModal] == NSAlertDefaultReturn) {
+	if([alert runModal] == NSAlertFirstButtonReturn) {
 		connection = [(WCConnectionController *) [[NSApp keyWindow] windowController] connection];
 		
 		[[WCSettings settings] setWindowTemplate:[[WCSettings settings] windowTemplateForKey:WCWindowTemplatesDefault]
@@ -574,13 +577,12 @@
 	WCServerConnection	*connection;
 	NSUInteger			i, count;
 	
-	alert = [NSAlert alertWithMessageText:NSLS(@"Restore All Layouts To Default?", @"Restore all layouts to default dialog title")
-							defaultButton:NSLS(@"OK", @"Restore all layouts to default dialog button title")
-						  alternateButton:NULL
-							  otherButton:NSLS(@"Cancel", @"Restore all layouts to default dialog button title")
-				informativeTextWithFormat:NSLS(@"This will restore all windows for all connections to the previously saved default layout.", @"Restore all layouts to default dialog button description")];
+	alert = [NSAlert alertWithTitle:NSLS(@"Restore All Layouts To Default?", @"Restore all layouts to default dialog title")
+						description:NSLS(@"This will restore all windows for all connections to the previously saved default layout.", @"Restore all layouts to default dialog button description")
+					  defaultButton:NSLS(@"OK", @"Restore all layouts to default dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Restore all layouts to default dialog button title")];
 
-	if([alert runModal] == NSAlertDefaultReturn) {
+	if([alert runModal] == NSAlertFirstButtonReturn) {
 		count = [_shownConnections count];
 		
 		for(i = 0; i < count; i++) {
@@ -623,21 +625,21 @@
 		// --- has bookmark?
 		if([connection bookmark]) {
 			[images addObject:[connection isHidden]
-				? [_bookmarkImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_bookmarkImage dimmedImage]
 				: _bookmarkImage];
 		}
 
 		// --- has unread posts?
 		if([[connection news] numberOfUnreadPosts] > 0) {
 			[images addObject:[connection isHidden]
-				? [_postsImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_postsImage dimmedImage]
 				: _postsImage];
 		}
 
 		// --- has unread messages?
 		if([[connection messages] numberOfUnreadMessages] > 0) {
 			[images addObject:[connection isHidden]
-				? [_messagesImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_messagesImage dimmedImage]
 				: _messagesImage];
 		}
 		
@@ -659,15 +661,15 @@
 		image = [connection isConnected] ? _connectedImage : _disconnectedImage;
 
 		if([connection isHidden])
-			image = [image tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]];
+			image = [image dimmedImage];
 		
 		[cell setImage:image];
 	}
 
 	if([cell respondsToSelector:@selector(setTextColor:)]) {
 		[cell setTextColor:[connection isHidden]
-			? [NSColor grayColor]
-			: [NSColor blackColor]];
+			? [NSColor secondaryLabelColor]
+			: [NSColor controlTextColor]];
 	}
 }
 
@@ -680,10 +682,10 @@
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRows:(NSArray *)items toPasteboard:(NSPasteboard *)pasteboard {
+- (BOOL)tableView:(NSTableView *)tableView writeRowsWithIndexes:(NSIndexSet *)indexes toPasteboard:(NSPasteboard *)pasteboard {
 	NSInteger		index;
 	
-	index = [[items objectAtIndex:0] integerValue];
+	index = [indexes firstIndex];
 	
 	[pasteboard declareTypes:[NSArray arrayWithObject:WCServerConnectionPboardType] owner:NULL];
 	[pasteboard setString:[NSSWF:@"%ld", index] forType:WCServerConnectionPboardType];

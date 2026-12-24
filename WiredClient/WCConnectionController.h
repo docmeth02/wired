@@ -26,7 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCConnectionController : WIWindowController {
+@interface WCConnectionController : WIWindowController <NSTextViewDelegate> {
 	NSString				*_name;
 	NSString				*_identifier;
 	WCServerConnection		*_connection;
@@ -57,7 +57,9 @@
 - (NSDictionary *)windowTemplate;
 - (BOOL)isHidden;
 
-- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)contextInfo;
+- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(void))handler;
+- (void)beginErrorSheetWithCode:(NSInteger)code modalForWindow:(NSWindow *)window;
+- (BOOL)checkLoggedInForWindow:(NSWindow *)window;
 - (BOOL)validateAction:(SEL)selector;
 
 - (IBAction)disconnect:(id)sender;

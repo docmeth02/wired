@@ -27,8 +27,6 @@
  */
 
 @interface WIGraphView : NSView {
-	NSImage					*_canvas;
-	
 	NSArray					*_inData;
 	NSArray					*_outData;
 	

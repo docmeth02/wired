@@ -26,6 +26,25 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+@interface NSURL(WCAdditions)
+
++ (BOOL)canOpenLink:(id)link;
+
+@end
+
+
 @interface NSMutableAttributedString(WCAdditions)
+
+@end
+
+
+@interface NSString(WCAdditions)
+
+- (BOOL)isEqualToPath:(NSString *)path;
+
+- (NSString *)printableString;
+- (NSString *)printableLine;
+
+- (NSString *)wrappedFingerprint;
 
 @end

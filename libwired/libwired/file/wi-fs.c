@@ -66,9 +66,12 @@
 #include <wired/wi-fs.h>
 #include <wired/wi-pool.h>
 #include <wired/wi-private.h>
+#include <wired/wi-random.h>
 #include <wired/wi-runtime.h>
 #include <wired/wi-string.h>
 #include <wired/wi-system.h>
+
+#define _WI_FS_TEMPORARY_PATH_ATTEMPTS	100
 
 #ifdef HAVE_CARBON_CARBON_H
 
@@ -91,21 +94,52 @@ static int32_t							_wi_fs_finder_flags_for_cpath(const char *);
 static wi_boolean_t						_wi_fs_delete_file(wi_string_t *, wi_fs_delete_path_callback_t *);
 static wi_boolean_t						_wi_fs_delete_directory(wi_string_t *, wi_fs_delete_path_callback_t *);
 
-static wi_boolean_t						_wi_fs_copy_file(wi_string_t *, wi_string_t *, wi_fs_copy_path_callback_t);
-static wi_boolean_t						_wi_fs_copy_directory(wi_string_t *, wi_string_t *, wi_fs_copy_path_callback_t);
+static wi_boolean_t						_wi_fs_rename_path_over_placeholder(wi_string_t *, wi_string_t *);
+
+static wi_boolean_t						_wi_fs_copy_file(wi_string_t *, wi_string_t *);
+static wi_boolean_t						_wi_fs_copy_directory(wi_string_t *, wi_string_t *, wi_string_t *, wi_fs_copy_path_callback_t);
+static wi_boolean_t						_wi_fs_write(int, const char *, size_t);
 
 static wi_boolean_t						_wi_fs_stat_path(wi_string_t *, wi_fs_stat_t *, wi_boolean_t);
 
 
+/* replaces each X at the end; the path does not exist yet, but another process could create it at any time */
+
 wi_string_t * wi_fs_temporary_path_with_template(wi_string_t *template) {
-	char		path[WI_PATH_SIZE];
+	static const char		characters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+	wi_mutable_string_t		*path;
+	wi_string_t				*prefix;
+	unsigned char			byte;
+	wi_uinteger_t			i, length, attempt;
 	
-	wi_strlcpy(path, wi_string_cstring(template), sizeof(path));
+	length = wi_string_length(template);
 	
-	if(!mktemp(path))
-		return NULL;
+	while(length > 0 && wi_string_character_at_index(template, length - 1) == 'X')
+		length--;
 	
-	return wi_string_with_cstring(path);
+	prefix = wi_string_substring_to_index(template, length);
+	
+	for(attempt = 0; attempt < _WI_FS_TEMPORARY_PATH_ATTEMPTS; attempt++) {
+		path = wi_autorelease(wi_mutable_copy(prefix));
+		
+		for(i = length; i < wi_string_length(template); i++) {
+			wi_random_get_bytes(&byte, sizeof(byte));
+			wi_mutable_string_append_bytes(path, &characters[byte % (sizeof(characters) - 1)], 1);
+		}
+		
+		if(!wi_fs_lstat_path(path, NULL)) {
+			if(wi_error_domain() != WI_ERROR_DOMAIN_ERRNO || wi_error_code() != ENOENT)
+				return NULL;
+			
+			wi_runtime_make_immutable(path);
+			
+			return path;
+		}
+	}
+	
+	wi_error_set_errno(EEXIST);
+	
+	return NULL;
 }
 
 
@@ -183,12 +217,14 @@ static wi_boolean_t _wi_fs_delete_directory(wi_string_t *path, wi_fs_delete_path
 	paths[0] = (char *) wi_string_cstring(path);
 	paths[1] = NULL;
 	
-	errno = 0;
+	/* delete symbolic links, not what they point to, and keep the working directory, which all threads share */
+	fts = wi_fts_open(paths, WI_FTS_PHYSICAL | WI_FTS_NOCHDIR, NULL);
 
-	fts = wi_fts_open(paths, WI_FTS_NOSTAT | WI_FTS_LOGICAL, NULL);
-
-	if(!fts || errno != 0)
+	if(!fts) {
+		wi_error_set_errno(errno);
+		
 		return false;
+	}
 	
 	while((p = wi_fts_read(fts))) {
 		switch(p->fts_info) {
@@ -266,6 +302,67 @@ wi_boolean_t wi_fs_rename_path(wi_string_t *path, wi_string_t *newpath) {
 
 
 
+/* fails with EEXIST if something has the new name, even if that appears at the same time */
+
+wi_boolean_t wi_fs_rename_path_without_replacing(wi_string_t *path, wi_string_t *newpath) {
+#ifdef RENAME_EXCL
+	if(renamex_np(wi_string_cstring(path), wi_string_cstring(newpath), RENAME_EXCL) == 0)
+		return true;
+	
+	if(errno != ENOTSUP) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+#endif
+	
+	return _wi_fs_rename_path_over_placeholder(path, newpath);
+}
+
+
+
+/* for file systems that can't do it in one step: only one process can create the placeholder */
+
+static wi_boolean_t _wi_fs_rename_path_over_placeholder(wi_string_t *path, wi_string_t *newpath) {
+	wi_fs_stat_t	sb;
+	int				fd, err;
+	
+	if(!wi_fs_lstat_path(path, &sb))
+		return false;
+	
+	if(S_ISDIR(sb.mode)) {
+		if(!wi_fs_create_directory(newpath, 0700))
+			return false;
+	} else {
+		fd = open(wi_string_cstring(newpath), O_WRONLY | O_CREAT | O_EXCL, 0600);
+		
+		if(fd < 0) {
+			wi_error_set_errno(errno);
+			
+			return false;
+		}
+		
+		close(fd);
+	}
+	
+	if(rename(wi_string_cstring(path), wi_string_cstring(newpath)) < 0) {
+		err = errno;
+		
+		if(S_ISDIR(sb.mode))
+			rmdir(wi_string_cstring(newpath));
+		else
+			unlink(wi_string_cstring(newpath));
+		
+		wi_error_set_errno(err);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
 wi_boolean_t wi_fs_symlink_path(wi_string_t *frompath, wi_string_t *topath) {
 	if(symlink(wi_string_cstring(frompath), wi_string_cstring(topath)) < 0) {
 		wi_error_set_errno(errno);
@@ -284,7 +381,10 @@ wi_boolean_t wi_fs_copy_path(wi_string_t *frompath, wi_string_t *topath) {
 
 
 
+/* the copy appears under its name when it is complete, and never replaces anything */
+
 wi_boolean_t wi_fs_copy_path_with_callback(wi_string_t *frompath, wi_string_t *topath, wi_fs_copy_path_callback_t callback) {
+	wi_string_t		*folder, *path;
 	wi_fs_stat_t	sb;
 	int				err;
 	wi_boolean_t	result;
@@ -292,75 +392,97 @@ wi_boolean_t wi_fs_copy_path_with_callback(wi_string_t *frompath, wi_string_t *t
 	if(!wi_fs_lstat_path(frompath, &sb))
 		return false;
 	
-	if(wi_fs_path_exists(topath, NULL)) {
+	if(wi_fs_lstat_path(topath, NULL)) {
 		wi_error_set_errno(EEXIST);
 		
 		return false;
 	}
 	
-	if(S_ISDIR(sb.mode))
-		result = _wi_fs_copy_directory(frompath, topath, callback);
-	else
-		result = _wi_fs_copy_file(frompath, topath, callback);
+	/* everything in this folder is ours and can be deleted */
+	folder = wi_fs_temporary_path_with_template(wi_string_by_appending_path_component(
+		wi_string_by_deleting_last_path_component(topath), WI_STR(".copy.XXXXXXXXXXXX")));
 	
-	if(!result) {
-		err = errno;
+	if(!folder || !wi_fs_create_directory(folder, 0700))
+		return false;
+	
+	path = wi_string_by_appending_path_component(folder, WI_STR("copy"));
+	
+	if(S_ISDIR(sb.mode)) {
+		result = _wi_fs_copy_directory(frompath, path, topath, callback);
+	} else {
+		result = _wi_fs_copy_file(frompath, path);
 		
-		wi_fs_delete_path(topath);
-
-		wi_error_set_errno(err);
+		if(result && callback)
+			(*callback)(frompath, topath);
 	}
+	
+	if(result)
+		result = wi_fs_rename_path_without_replacing(path, topath);
+	
+	err = wi_error_code();
+	
+	wi_fs_delete_path(folder);
+	
+	if(!result)
+		wi_error_set_errno(err);
 	
 	return result;
 }
 
 
 
-static wi_boolean_t _wi_fs_copy_file(wi_string_t *frompath, wi_string_t *topath, wi_fs_copy_path_callback_t callback) {
+static wi_boolean_t _wi_fs_copy_file(wi_string_t *frompath, wi_string_t *topath) {
 	char			buffer[8192];
-	int				fromfd = -1, tofd = -1;
-	int				rbytes, wbytes;
-	wi_boolean_t	result = false;
+	ssize_t			bytes;
+	int				fromfd, tofd = -1, err = 0;
 	
 	fromfd = open(wi_string_cstring(frompath), O_RDONLY, 0);
 	
-	if(fromfd < 0)
-		goto end;
+	if(fromfd >= 0)
+		tofd = open(wi_string_cstring(topath), O_WRONLY | O_CREAT | O_EXCL, 0666);
 	
-	tofd = open(wi_string_cstring(topath), O_WRONLY | O_TRUNC | O_CREAT, 0666);
+	if(fromfd < 0 || tofd < 0)
+		err = errno;
 	
-	if(tofd < 0)
-		goto end;
-	
-	while((rbytes = read(fromfd, buffer, sizeof(buffer))) > 0) {
-		wbytes = write(tofd, buffer, rbytes);
+	while(err == 0) {
+		bytes = read(fromfd, buffer, sizeof(buffer));
 		
-		if(rbytes != wbytes || wbytes < 0)
-			goto end;
+		if(bytes == 0)
+			break;
+		
+		if(bytes < 0) {
+			if(errno != EINTR)
+				err = errno;
+		}
+		else if(!_wi_fs_write(tofd, buffer, bytes)) {
+			err = errno;
+		}
 	}
 	
-	if(callback)
-		(*callback)(frompath, topath);
+	/* some file systems report only now that data could not be written */
+	if(tofd >= 0 && close(tofd) < 0 && err == 0)
+		err = errno;
 	
-	result = true;
-	
-end:
-	if(tofd >= 0)
-		close(tofd);
-
 	if(fromfd >= 0)
 		close(fromfd);
-
-	return result;
+	
+	if(err != 0) {
+		wi_error_set_errno(err);
+		
+		return false;
+	}
+	
+	return true;
 }
 
 
 
-static wi_boolean_t _wi_fs_copy_directory(wi_string_t *frompath, wi_string_t *topath, wi_fs_copy_path_callback_t callback) {
+/* finalpath is where the copy at topath will be in the end, which is what the callback wants to know */
+
+static wi_boolean_t _wi_fs_copy_directory(wi_string_t *frompath, wi_string_t *topath, wi_string_t *finalpath, wi_fs_copy_path_callback_t callback) {
 	WI_FTS					*fts;
 	WI_FTSENT				*p;
-	wi_mutable_string_t		*newpath;
-	wi_string_t				*path;
+	wi_string_t				*path, *subpath, *newpath, *newfinalpath;
 	char					*paths[2];
 	wi_uinteger_t			pathlength;
 	wi_boolean_t			result = true;
@@ -370,51 +492,91 @@ static wi_boolean_t _wi_fs_copy_directory(wi_string_t *frompath, wi_string_t *to
 
 	fts = wi_fts_open(paths, WI_FTS_LOGICAL | WI_FTS_NOSTAT, NULL);
 
-	if(!fts)
+	if(!fts) {
+		wi_error_set_errno(errno);
+		
 		return false;
+	}
 	
 	pathlength = wi_string_length(frompath);
 
-	while((p = wi_fts_read(fts))) {
-		path		= wi_string_init_with_cstring(wi_string_alloc(), p->fts_path);
-		newpath		= wi_string_init_with_cstring(wi_mutable_string_alloc(), p->fts_path + pathlength);
-
-		wi_mutable_string_insert_string_at_index(newpath, topath, 0);		
+	while(result) {
+		p = wi_fts_read(fts);
+		
+		if(!p) {
+			/* 0 at the end */
+			if(errno != 0) {
+				wi_error_set_errno(errno);
+				result = false;
+			}
+			break;
+		}
+		
+		path			= wi_string_init_with_cstring(wi_string_alloc(), p->fts_path);
+		subpath			= wi_string_init_with_cstring(wi_string_alloc(), p->fts_path + pathlength);
+		newpath			= wi_string_init_with_format(wi_string_alloc(), WI_STR("%@%@"), topath, subpath);
+		newfinalpath	= wi_string_init_with_format(wi_string_alloc(), WI_STR("%@%@"), finalpath, subpath);
 
 		switch(p->fts_info) {
 			case WI_FTS_NS:
 			case WI_FTS_ERR:
 			case WI_FTS_DNR:
-				errno = p->fts_errno;
+				wi_error_set_errno(p->fts_errno);
 				result = false;
 				break;
 			
 			case WI_FTS_DC:
+				wi_error_set_errno(ELOOP);
+				result = false;
+				break;
+			
 			case WI_FTS_DP:
 				break;
 				
-			case WI_FTS_D:
-				if(!wi_fs_create_directory(newpath, 0777)) {
-					result = false;
-				} else {
-					if(callback)
-						(*callback)(path, newpath);
-				}
-				break;
-			
 			default:
-				if(!_wi_fs_copy_file(path, newpath, callback))
-					result = false;
+				if(p->fts_info == WI_FTS_D)
+					result = wi_fs_create_directory(newpath, 0777);
+				else
+					result = _wi_fs_copy_file(path, newpath);
+				
+				if(result && callback)
+					(*callback)(path, newfinalpath);
 				break;
 		}
 
+		wi_release(newfinalpath);
 		wi_release(newpath);
+		wi_release(subpath);
 		wi_release(path);
 	}
 
 	wi_fts_close(fts);
 	
 	return result;
+}
+
+
+
+/* sets errno if it fails */
+
+static wi_boolean_t _wi_fs_write(int fd, const char *buffer, size_t length) {
+	ssize_t		bytes;
+	
+	while(length > 0) {
+		bytes = write(fd, buffer, length);
+		
+		if(bytes < 0) {
+			if(errno == EINTR)
+				continue;
+			
+			return false;
+		}
+		
+		buffer += bytes;
+		length -= bytes;
+	}
+	
+	return true;
 }
 
 
@@ -696,6 +858,7 @@ static wi_boolean_t _wi_fs_set_finder_info_for_cpath(wi_data_t *info, const char
 	struct attrlist			attrs;
 	_wi_fs_finderinfo_t		finderinfo;
 	
+	memset(&finderinfo, 0, sizeof(finderinfo));
 	wi_data_get_bytes(info, finderinfo.data, sizeof(finderinfo.data));
 	
 	attrs.bitmapcount		= ATTR_BIT_MAP_COUNT;
@@ -861,98 +1024,6 @@ wi_boolean_t wi_fs_cpath_is_invisible(const char *cpath) {
 
 
 #pragma mark -
-
-wi_boolean_t wi_fs_set_finder_comment_for_path(wi_string_t *comment, wi_string_t *path) {
-#ifdef HAVE_CARBON_CARBON_H
-	FSRef			fileRef;
-	AEDesc			fileDesc, commentDesc, builtEvent, replyEvent;
-	OSType			finderSignature = 'MACS';
-	OSErr			err;
-	const char		*event =
-		"'----': 'obj '{ "
-		"  form: enum(prop), "
-		"  seld: type(comt), "
-		"  want: type(prop), "
-		"  from: 'obj '{ "
-		"      form: enum(indx), "
-		"      want: type(file), "
-		"      seld: @,"
-		"      from: null() "
-		"      }"
-		"  }, "
-		"data: @";
-	
-	err = FSPathMakeRef((UInt8 *) wi_string_cstring(path), &fileRef, NULL);
-	
-	if(err != noErr) {
-		wi_error_set_carbon_error(err);
-	
-		return false;
-	}
-
-	AEInitializeDesc(&fileDesc);
-
-	err = AECoercePtr(typeFSRef, &fileRef, sizeof(fileRef), typeAlias, &fileDesc);
-	
-	if(err != noErr) {
-		wi_error_set_carbon_error(err);
-	
-		return false;
-	}
-
-	err = AECreateDesc(typeUTF8Text, wi_string_cstring(comment), wi_string_length(comment), &commentDesc);
-	
-	if(err != noErr) {
-		wi_error_set_carbon_error(err);
-	
-		return false;
-	}
-	
-	AEInitializeDesc(&builtEvent);
-	AEInitializeDesc(&replyEvent);
-	
-	err = AEBuildAppleEvent(kAECoreSuite,
-							kAESetData,
-							typeApplSignature,
-							&finderSignature,
-							sizeof(finderSignature),
-							kAutoGenerateReturnID,
-							kAnyTransactionID,
-							&builtEvent,
-							NULL,
-							event,
-							&fileDesc,
-							&commentDesc);
-
-	AEDisposeDesc(&fileDesc);
-	AEDisposeDesc(&commentDesc);
-
-	if(err != noErr) {
-		wi_error_set_carbon_error(err);
-
-		return false;
-	}
-	
-	err = AESendMessage(&builtEvent, &replyEvent, kAENoReply, kAEDefaultTimeout);
-
-	AEDisposeDesc(&builtEvent);
-	AEDisposeDesc(&replyEvent);
-
-	if(err != noErr) {
-		wi_error_set_carbon_error(err);
-
-		return false;
-	}
-	
-	return true;
-#else
-	wi_error_set_libwired_error(WI_ERROR_FILE_NOCARBON);
-	
-	return false;
-#endif
-}
-
-
 
 wi_string_t * wi_fs_finder_comment_for_path(wi_string_t *path) {
 #if defined(HAVE_CARBON_CARBON_H) && defined(HAVE_MDITEMCREATE)

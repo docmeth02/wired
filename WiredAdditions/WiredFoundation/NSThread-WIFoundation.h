@@ -28,8 +28,6 @@
 
 @interface NSThread(WIFoundation)
 
-+ (NSThread *)mainThread;
-+ (BOOL)isMainThread;
 - (NSNumber *)threadIdentifier;
 
 @end

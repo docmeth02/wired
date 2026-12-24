@@ -123,6 +123,8 @@ static void _wi_config_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(config->path);
 	wi_release(config->types);
 	wi_release(config->changes);
+	wi_release(config->defaults);
+	wi_release(config->values);
 }
 
 
@@ -240,6 +242,12 @@ wi_boolean_t wi_config_write_file(wi_config_t *config) {
 	
 	tmpfile = wi_file_temporary_file();
 	
+	if(!tmpfile) {
+		wi_log_error(WI_STR("Could not create a temporary file: %m"));
+		
+		return false;
+	}
+	
 	wi_lock_lock(config->lock);
 	
 	changedkeys = wi_autorelease(wi_mutable_copy(config->changes));
@@ -315,13 +323,17 @@ wi_boolean_t wi_config_write_file(wi_config_t *config) {
 #pragma mark -
 
 void wi_config_note_change(wi_config_t *config, wi_string_t *name) {
+	wi_lock_lock(config->lock);
 	wi_mutable_set_add_data(config->changes, name);
+	wi_lock_unlock(config->lock);
 }
 
 
 
 void wi_config_clear_changes(wi_config_t *config) {
+	wi_lock_lock(config->lock);
 	wi_mutable_set_remove_all_data(config->changes);
+	wi_lock_unlock(config->lock);
 }
 
 
@@ -342,15 +354,16 @@ static void _wi_config_log_error(wi_config_t *config, wi_string_t *name) {
 
 
 static wi_boolean_t _wi_config_parse_string(wi_config_t *config, wi_string_t *string, wi_string_t **name, wi_string_t **value) {
-	wi_array_t		*array;
+	wi_uinteger_t	index;
 	
-	array = wi_string_components_separated_by_string(string, WI_STR("="));
+	/* the value can contain more of them */
+	index = wi_string_index_of_string(string, WI_STR("="), 0);
 	
-	if(wi_array_count(array) != 2)
+	if(index == WI_NOT_FOUND)
 		return false;
 	
-	*name = wi_string_by_deleting_surrounding_whitespace(WI_ARRAY(array, 0));
-	*value = wi_string_by_deleting_surrounding_whitespace(WI_ARRAY(array, 1));
+	*name = wi_string_by_deleting_surrounding_whitespace(wi_string_substring_to_index(string, index));
+	*value = wi_string_by_deleting_surrounding_whitespace(wi_string_substring_from_index(string, index + 1));
 	
 	return true;
 }
@@ -443,7 +456,7 @@ static wi_runtime_instance_t * _wi_config_instance_for_setting(wi_config_t *conf
 					return NULL;
 				}
 				
-				port = servent->s_port;
+				port = ntohs(servent->s_port);
 			}
 			
 			return wi_number_with_int32(port);
@@ -484,7 +497,7 @@ static wi_boolean_t _wi_config_write_setting_to_file(wi_config_t *config, wi_str
 	
 	switch(type) {
 		case WI_CONFIG_INTEGER:
-			wi_file_write_format(file, WI_STR("%@ = %d\n"), name, wi_number_integer(value));
+			wi_file_write_format(file, WI_STR("%@ = %ld\n"), name, wi_number_integer(value));
 			break;
 			
 		case WI_CONFIG_BOOL:

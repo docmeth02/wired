@@ -26,12 +26,16 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCFile.h"
 #import "WCTransfer.h"
 
 @interface WCTransfer(Private)
 
 - (id)_initWithType:(WCTransferType)type;
+
+- (NSString *)_stringForTimeInterval:(NSTimeInterval)interval;
+- (void)_callCompletionHandlerWithError:(NSError *)error;
 
 @end
 
@@ -59,6 +63,32 @@
 	return self;
 }
 
+
+
+- (NSString *)_stringForTimeInterval:(NSTimeInterval)interval {
+	if(interval < 1.0)
+		return NSLS(@"less than a second", @"Transfer time");
+	
+	return [NSString humanReadableStringForTimeInterval:interval];
+}
+
+
+
+- (void)_callCompletionHandlerWithError:(NSError *)error {
+	void	(^completionHandler)(NSError *);
+	
+	@synchronized(self) {
+		completionHandler	= _completionHandler;
+		_completionHandler	= NULL;
+	}
+	
+	if(completionHandler) {
+		completionHandler(error);
+		
+		[completionHandler release];
+	}
+}
+
 @end
 
 
@@ -77,6 +107,8 @@
 
 
 - (void)dealloc {
+	[self _callCompletionHandlerWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]];
+	
 	[_url release];
 	[_address release];
 	[_name release];
@@ -114,23 +146,39 @@
 
 
 - (void)setState:(WCTransferState)state {
-	_state = state;
+	// --- also called by the transfer thread
+	@synchronized(self) {
+		// --- it only waits for its thread
+		if(_state == WCTransferRemoving)
+			return;
+		
+		// --- the user was faster than the error
+		if(state == WCTransferDisconnected && (_state == WCTransferPausing || _state == WCTransferStopping))
+			return;
+		
+		_state = state;
 
-	if(_state < WCTransferRunning)
-		[[self progressIndicator] setIndeterminate:YES];
+		if(_state == WCTransferRunning) {
+			if(!_startDate)
+				_startDate = [[NSDate date] retain];
+		}
+		else if(_startDate) {
+			_accumulatedTime += [[NSDate date] timeIntervalSinceDate:_startDate];
+
+			[_startDate release];
+			_startDate = NULL;
+		}
+	}
+	
+	if(state == WCTransferFinished)
+		[self _callCompletionHandlerWithError:NULL];
+	else if(state == WCTransferPaused || state == WCTransferStopped || state == WCTransferDisconnected)
+		[self _callCompletionHandlerWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]];
+	
+	if([NSThread isMainThread])
+		[self updateProgressIndicator];
 	else
-		[[self progressIndicator] setIndeterminate:NO];
-
-	if(_state == WCTransferRunning) {
-		if(!_startDate)
-			_startDate = [[NSDate date] retain];
-	}
-	else if(_startDate) {
-		_accumulatedTime += [[NSDate date] timeIntervalSinceDate:_startDate];
-
-		[_startDate release];
-		_startDate = NULL;
-	}
+		[self performSelectorOnMainThread:@selector(updateProgressIndicator) withObject:NULL waitUntilDone:NO];
 }
 
 
@@ -315,6 +363,43 @@
 
 
 
+- (void)setThreadRunning:(BOOL)threadRunning {
+	_threadRunning = threadRunning;
+}
+
+
+
+- (BOOL)isThreadRunning {
+	return _threadRunning;
+}
+
+
+
+// --- the connection was lost and is back, but the thread has not noticed yet
+- (void)setReconnected:(BOOL)reconnected {
+	_reconnected = reconnected;
+}
+
+
+
+- (BOOL)isReconnected {
+	return _reconnected;
+}
+
+
+
+- (void)setListed:(BOOL)listed {
+	_listed = listed;
+}
+
+
+
+- (BOOL)isListed {
+	return _listed;
+}
+
+
+
 #pragma mark -
 
 - (void)setURL:(WIURL *)url {
@@ -437,6 +522,15 @@
 
 
 
+// --- called once, when the transfer has finished or stops for any other reason
+- (void)setCompletionHandler:(void (^)(NSError *error))completionHandler {
+	completionHandler = [completionHandler copy];
+	[_completionHandler release];
+	_completionHandler = completionHandler;
+}
+
+
+
 - (void)setHash:(NSString *)hash {
 	[hash retain];
 	[_hash release];
@@ -467,6 +561,15 @@
 
 
 
+- (void)updateProgressIndicator {
+	[_progressIndicator setIndeterminate:([self state] < WCTransferRunning)];
+	
+	if([self size] > 0)
+		[_progressIndicator setDoubleValue:(double) [self transferred] / (double) [self size]];
+}
+
+
+
 #pragma mark -
 
 - (BOOL)isWorking {
@@ -478,7 +581,7 @@
 
 
 - (NSString *)status {
-	NSString			*format;
+	NSString			*format, *time;
 	NSTimeInterval		interval;
 	WIFileOffset		bytes;
 	double				speed;
@@ -509,22 +612,26 @@
 			bytes = ([self transferred] < [self size]) ? [self size] - [self transferred] : 0;
 			interval = ([self speed] > 0) ? (double) bytes / (double) [self speed] : 0;
 			
-			if([self isFolder] && [self totalFiles] > 1) {
+			if([self isFolder] && [self totalFiles] > 1)
 				interval += ([self totalFiles] - [self transferredFiles]) * [self averageRequestTime];
-				
+			
+			// --- without a speed, the remaining time is not known yet
+			time = ([self speed] > 0) ? [self _stringForTimeInterval:interval] : [NSString humanReadableStringForTimeInterval:interval];
+			
+			if([self isFolder] && [self totalFiles] > 1) {
 				return [NSSWF:NSLS(@"%lu of %lu files, %@ of %@, %@/s, %@", @"Transfer status (files, transferred, size, speed, time)"),
 					[self transferredFiles],
 					[self totalFiles],
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:[self size]],
 					[NSString humanReadableStringForSizeInBytes:[self speed]],
-					[NSString humanReadableStringForTimeInterval:interval]];
+					time];
 			} else {
 				return [NSSWF:NSLS(@"%@ of %@, %@/s, %@", @"Transfer status (transferred, size, speed, time)"),
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:[self size]],
 					[NSString humanReadableStringForSizeInBytes:[self speed]],
-					[NSString humanReadableStringForTimeInterval:interval]];
+					time];
 			}
 			break;
 			
@@ -573,12 +680,12 @@
 					[self transferredFiles],
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:speed],
-					[NSString humanReadableStringForTimeInterval:_accumulatedTime]];
+					[self _stringForTimeInterval:_accumulatedTime]];
 			} else {
 				return [NSSWF:NSLS(@"Finished %@, average %@/s, took %@", @"Transfer finished (files, transferred, speed, time)"),
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:speed],
-					[NSString humanReadableStringForTimeInterval:_accumulatedTime]];
+					[self _stringForTimeInterval:_accumulatedTime]];
 			}
 			break;
 	}
@@ -605,14 +712,24 @@
 
 #pragma mark -
 
-- (BOOL)containsPath:(NSString *)path {
-	return [_paths containsObject:path];
+- (BOOL)containsFile:(WCFile *)file {
+	return [_files containsObject:file];
 }
 
 
 
-- (BOOL)containsFile:(WCFile *)file {
-	return [_files containsObject:file];
+- (BOOL)containsPath:(NSString *)path {
+	NSEnumerator	*enumerator;
+	NSString		*eachPath;
+	
+	enumerator = [_paths objectEnumerator];
+	
+	while((eachPath = [enumerator nextObject])) {
+		if([eachPath isEqualToPath:path])
+			return YES;
+	}
+	
+	return NO;
 }
 
 
@@ -626,6 +743,13 @@
 		[_files removeObjectAtIndex:index];
 		[_paths removeObjectAtIndex:index];
 	}
+}
+
+
+
+- (void)removeAllFiles {
+	[_files removeAllObjects];
+	[_paths removeAllObjects];
 }
 
 

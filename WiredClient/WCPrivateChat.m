@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSUnarchiver-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCPrivateChat.h"
 #import "WCPublicChat.h"
@@ -118,13 +119,41 @@
 
 
 - (void)windowWillClose:(NSNotification *)notification {
-	[_connection sendCommand:WCLeaveCommand withArgument:[NSSWF:@"%u", [self chatID]]];
+	if(!_ended)
+		[_connection sendCommand:WCLeaveCommand withArgument:[NSSWF:@"%u", [self chatID]]];
 }
 
 
 
-- (void)connectionServerInfoDidChange:(NSNotification *)notification {
+- (void)serverConnectionServerInfoDidChange:(NSNotification *)notification {
+	[super serverConnectionServerInfoDidChange:notification];
+	
 	[[self window] setTitle:[_connection name] withSubtitle:[self name]];
+}
+
+
+
+// --- the server ends a private chat when its users have left, and may give its ID to another one
+- (void)connectionDidClose:(NSNotification *)notification {
+	[super connectionDidClose:notification];
+	
+	if(_ended)
+		return;
+	
+	_ended = YES;
+	
+	if([self chatID] == 0) {
+		[self close];
+		
+		return;
+	}
+	
+	_cid = 0;
+	
+	[_chatInputTextView setString:@""];
+	[_chatInputTextView setEditable:NO];
+	
+	[self printEvent:NSLS(@"The private chat has ended", @"Private chat ended message")];
 }
 
 
@@ -142,7 +171,7 @@
 	NSArray		*fields;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
+	cid		= [fields stringAtIndex:0];
 	_cid	= [cid unsignedIntValue];
 	
 	[[self connection] removeObserver:self name:WCPrivateChatReceivedCreate];
@@ -169,8 +198,8 @@
 	WCUser		*user;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
-	uid		= [fields safeObjectAtIndex:1];
+	cid		= [fields stringAtIndex:0];
+	uid		= [fields stringAtIndex:1];
 	
 	if([cid unsignedIntValue] != [self chatID])
 		return;
@@ -187,7 +216,7 @@
 
 
 
-- (float)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset {
+- (CGFloat)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(CGFloat)proposedMax ofSubviewAt:(NSInteger)offset {
 	if(splitView == _userListSplitView)
 		return proposedMax - 64;
 	else if(splitView == _chatSplitView)
@@ -209,6 +238,9 @@
 #pragma mark -
 
 - (NSDragOperation)tableView:(NSTableView *)tableView validateDrop:(id <NSDraggingInfo>)info proposedRow:(NSInteger)row proposedDropOperation:(NSTableViewDropOperation)operation {
+	if(_ended)
+		return NSDragOperationNone;
+	
 	if(row >= 0)
 		[tableView setDropRow:-1 dropOperation:NSTableViewDropOn];
 
@@ -224,7 +256,10 @@
 
 	pasteboard = [info draggingPasteboard];
 	data = [pasteboard dataForType:WCUserPboardType];
-	user = [NSUnarchiver unarchiveObjectWithData:data];
+	user = [NSUnarchiver unarchiveObjectOfClass:[WCUser class] withData:data];
+	
+	if(!user)
+		return NO;
 
 	[_connection sendCommand:WCInviteCommand
 				withArgument:[NSSWF:@"%u", [user userID]]

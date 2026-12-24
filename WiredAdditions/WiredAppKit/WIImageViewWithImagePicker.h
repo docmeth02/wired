@@ -26,13 +26,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+@class IKPictureTaker;
+
 @interface WIImageViewWithImagePicker : NSImageView {
 	NSImage					*_defaultImage;
 	NSSize					_maxImageSize;
 	
-	BOOL					_10_4_pickerIsAvailable;
-	BOOL					_10_5_pickerIsAvailable;
-	id						_picker;
+	IKPictureTaker			*_picker;
 }
 
 - (void)setDefaultImage:(NSImage *)image;

@@ -26,18 +26,76 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSUnarchiver-WCAdditions.h"
 #import "WCKeychain.h"
 #import "WCPreferences.h"
 #import "WCTrackers.h"
 
 @interface WCSettings(Private)
 
++ (NSDictionary *)_systemColors;
++ (NSArray *)_textAndBackgroundColorKeysForKey:(id)key;
++ (NSString *)_certificateKeyForURL:(WIURL *)url;
+
 - (void)_convert;
+- (id)_unarchivedObjectOfClass:(Class)class forKey:(id)key;
+- (BOOL)_isDefaultColorForKey:(id)key;
 
 @end
 
 
 @implementation WCSettings(Private)
+
++ (NSDictionary *)_systemColors {
+	static NSDictionary		*colors;
+	
+	if(!colors) {
+		colors = [[NSDictionary alloc] initWithObjectsAndKeys:
+			[NSColor textColor],				WCChatTextColor,
+			[NSColor textBackgroundColor],		WCChatBackgroundColor,
+			[NSColor linkColor],				WCChatURLsColor,
+			[NSColor textColor],				WCMessagesTextColor,
+			[NSColor textBackgroundColor],		WCMessagesBackgroundColor,
+			[NSColor textColor],				WCNewsTextColor,
+			[NSColor textBackgroundColor],		WCNewsBackgroundColor,
+			[NSColor secondaryLabelColor],		WCNewsTitlesColor,
+			[NSColor textColor],				WCPreviewTextColor,
+			[NSColor textBackgroundColor],		WCPreviewBackgroundColor,
+			NULL];
+	}
+	
+	return colors;
+}
+
+
+
++ (NSArray *)_textAndBackgroundColorKeysForKey:(id)key {
+	if([key hasPrefix:@"WCChat"])
+		return [NSArray arrayWithObjects:WCChatTextColor, WCChatBackgroundColor, NULL];
+	else if([key hasPrefix:@"WCMessages"])
+		return [NSArray arrayWithObjects:WCMessagesTextColor, WCMessagesBackgroundColor, NULL];
+	else if([key hasPrefix:@"WCNews"])
+		return [NSArray arrayWithObjects:WCNewsTextColor, WCNewsBackgroundColor, NULL];
+	
+	return [NSArray arrayWithObjects:WCPreviewTextColor, WCPreviewBackgroundColor, NULL];
+}
+
+
+
++ (NSString *)_certificateKeyForURL:(WIURL *)url {
+	NSString	*host;
+	
+	host = [[url host] lowercaseString];
+	
+	if([host containsSubstring:@":"])
+		host = [NSSWF:@"[%@]", host];
+	
+	return [NSSWF:@"%@:%lu", host, (unsigned long) [url port]];
+}
+
+
+
+#pragma mark -
 
 - (void)_convert {
 	NSEnumerator		*enumerator;
@@ -79,6 +137,36 @@
 	[self setObject:newBookmarks forKey:WCBookmarks];
 }
 
+
+
+- (id)_unarchivedObjectOfClass:(Class)class forKey:(id)key {
+	id		object;
+	
+	object = [NSUnarchiver unarchiveObjectOfClass:class withData:[self objectForKey:key]];
+	
+	if(!object)
+		object = [NSUnarchiver unarchiveObjectOfClass:class withData:[_defaultValues objectForKey:key]];
+	
+	return object;
+}
+
+
+
+- (BOOL)_isDefaultColorForKey:(id)key {
+	NSColor		*color, *defaultColor;
+	
+	color			= [[self storedColorForKey:key] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+	defaultColor	= [NSUnarchiver unarchiveObjectOfClass:[NSColor class] withData:[_defaultValues objectForKey:key]];
+	defaultColor	= [defaultColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+	
+	// --- colors saved by old versions differ slightly after the conversion
+	return (color &&
+			fabs([color redComponent]   - [defaultColor redComponent])   < 0.02 &&
+			fabs([color greenComponent] - [defaultColor greenComponent]) < 0.02 &&
+			fabs([color blueComponent]  - [defaultColor blueComponent])  < 0.02 &&
+			fabs([color alphaComponent] - [defaultColor alphaComponent]) < 0.02);
+}
+
 @end
 
 
@@ -87,28 +175,7 @@
 
 + (id)settings {
 	static BOOL			converted;
-#ifndef WCConfigurationRelease
-	static BOOL			migrated;
-	NSDictionary		*dictionary;
-#endif
 	id					settings;
-	
-#ifndef WCConfigurationRelease
-	if(!migrated) {
-		dictionary	= [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.zanka.WiredClientDebug"];
-			
-		if(!dictionary) {
-			dictionary = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.zanka.WiredClient"];
-			
-			if(dictionary)
-				[[NSUserDefaults standardUserDefaults] setPersistentDomain:dictionary forName:@"com.zanka.WiredClientDebug"];
-		}
-		
-		[[NSUserDefaults standardUserDefaults] synchronize];
-		
-		migrated = YES;
-	}
-#endif
 	
 	settings = [super settings];
 	
@@ -215,9 +282,6 @@
 			WCConfirmDisconnect,
 		[NSNumber numberWithBool:NO],
 			WCAutoReconnect,
-			
-		[NSNumber numberWithBool:YES],
-			WCCheckForUpdate,
 		
 		// --- interface/chat
 		[NSArchiver archivedDataWithRootObject:[NSColor blackColor]],
@@ -373,6 +437,17 @@
 		 NULL],
 			WCEvents,
 
+		// --- events shown in Notification Center
+		[NSArray arrayWithObjects:
+			[NSNumber numberWithInt:WCEventsServerDisconnected],
+			[NSNumber numberWithInt:WCEventsHighlightedChatReceived],
+			[NSNumber numberWithInt:WCEventsMessageReceived],
+			[NSNumber numberWithInt:WCEventsNewsPosted],
+			[NSNumber numberWithInt:WCEventsBroadcastReceived],
+			[NSNumber numberWithInt:WCEventsTransferFinished],
+			NULL],
+			WCNotificationEvents,
+
 		// --- files
 		[downloadFolder stringByStandardizingPath],
 			WCDownloadFolder,
@@ -381,8 +456,6 @@
 		[NSNumber numberWithBool:YES],
 			WCQueueTransfers,
 		[NSNumber numberWithBool:YES],
-			WCEncryptTransfers,
-		[NSNumber numberWithBool:YES],
 			WCCheckForResourceForks,
 		[NSNumber numberWithBool:NO],
 			WCRemoveTransfers,
@@ -390,32 +463,65 @@
 			WCFilesStyle,
 		
 		// --- trackers
-		[NSArray arrayWithObject:
-			[NSDictionary dictionaryWithObjectsAndKeys:
-				@"Zanka Tracker",				@"Name",
-				@"wired.zankasoftware.com",		@"Address",
-				NULL]],
+		[NSArray array],
 			WCTrackerBookmarks,
+		
+		// --- certificates
+		[NSDictionary dictionary],
+			WCCertificateFingerprints,
 		
 		// --- window templates
 		[NSDictionary dictionary],
 			WCWindowTemplates,
 		
 		// -- SSL
-		@"ALL:!LOW:!EXP:!MD5",
+		@"HIGH",
 			WCSSLControlCiphers,
-		@"NULL:ALL:!LOW:!EXP:!MD5",
-			WCSSLNullControlCiphers,
-		@"RC4:ALL:!LOW:!EXP:!MD5",
+		@"HIGH",
 			WCSSLTransferCiphers,
-		@"NULL:RC4:ALL:!LOW:!EXP:!MD5",
-			WCSSLNullTransferCiphers,
 		
 		// --- debug
 		[NSNumber numberWithBool:NO],
 			WCDebug,
 		
 		NULL];
+}
+
+
+
+#pragma mark -
+
+- (NSColor *)colorForKey:(id)key {
+	NSEnumerator	*enumerator;
+	NSColor			*color;
+	id				otherKey;
+	
+	color = [[[self class] _systemColors] objectForKey:key];
+	
+	if(!color || ![self _isDefaultColorForKey:key])
+		return [self storedColorForKey:key];
+	
+	// --- follow the system appearance only if both text and background do, so that they always go together
+	enumerator = [[[self class] _textAndBackgroundColorKeysForKey:key] objectEnumerator];
+	
+	while((otherKey = [enumerator nextObject])) {
+		if(![self _isDefaultColorForKey:otherKey])
+			return [self storedColorForKey:key];
+	}
+	
+	return color;
+}
+
+
+
+- (NSColor *)storedColorForKey:(id)key {
+	return [self _unarchivedObjectOfClass:[NSColor class] forKey:key];
+}
+
+
+
+- (NSFont *)fontForKey:(id)key {
+	return [self _unarchivedObjectOfClass:[NSFont class] forKey:key];
 }
 
 
@@ -619,6 +725,45 @@
 	[ignores removeObjectAtIndex:index];
 	[self setObject:ignores forKey:WCIgnores];
 	[ignores release];
+}
+
+
+
+#pragma mark -
+
+- (BOOL)getCertificateFingerprint:(NSString **)fingerprint forURL:(WIURL *)url {
+	NSDictionary	*fingerprints;
+	
+	fingerprints = [self objectForKey:WCCertificateFingerprints];
+	
+	if(![fingerprints isKindOfClass:[NSDictionary class]])
+		return NO;
+	
+	*fingerprint = [fingerprints objectForKey:[[self class] _certificateKeyForURL:url]];
+	
+	return (!*fingerprint || [*fingerprint isKindOfClass:[NSString class]]);
+}
+
+
+
+- (BOOL)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url {
+	NSDictionary			*previousFingerprints;
+	NSMutableDictionary		*fingerprints;
+	
+	previousFingerprints = [[[self objectForKey:WCCertificateFingerprints] retain] autorelease];
+	
+	fingerprints = [previousFingerprints mutableCopy];
+	[fingerprints setObject:fingerprint forKey:[[self class] _certificateKeyForURL:url]];
+	[self setObject:fingerprints forKey:WCCertificateFingerprints];
+	[fingerprints release];
+	
+	// --- unlike -synchronize, this reports errors
+	if(CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication))
+		return YES;
+	
+	[self setObject:previousFingerprints forKey:WCCertificateFingerprints];
+	
+	return NO;
 }
 
 

@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCFile.h"
 #import "WCFileInfo.h"
@@ -128,9 +129,9 @@
 		[_fileTextField setStringValue:[file name]];
 		[_kindTextField setStringValue:[file kind]];
 		[_kindPopUpButton selectItemWithTag:[file type]];
-		[_whereTextField setStringValue:[[file path] stringByDeletingLastPathComponent]];
-		[_createdTextField setStringValue:[_dateFormatter stringFromDate:[file creationDate]]];
-		[_modifiedTextField setStringValue:[_dateFormatter stringFromDate:[file modificationDate]]];
+		[_whereTextField setStringValue:[[[file path] stringByDeletingLastPathComponent] printableLine]];
+		[_createdTextField setStringValue:[file creationDate] ? [_dateFormatter stringFromDate:[file creationDate]] : @""];
+		[_modifiedTextField setStringValue:[file modificationDate] ? [_dateFormatter stringFromDate:[file modificationDate]] : @""];
 		[_checksumTextField setStringValue:[file checksum]];
 		[_commentTextField setStringValue:[file comment]];
 		
@@ -188,7 +189,7 @@
 		[_fileTextField setBordered:NO];
 		[_fileTextField setDrawsBackground:NO];
 		[_kindTextField setStringValue:[(WCFile *) [_info lastObject] kind]];
-		[_whereTextField setStringValue:[[[_info lastObject] path] stringByDeletingLastPathComponent]];
+		[_whereTextField setStringValue:[[[[_info lastObject] path] stringByDeletingLastPathComponent] printableLine]];
 		
 		if(files > 0 && folders > 0) {
 			 [_sizeTextField setStringValue:[NSSWF:@"%@, %@",
@@ -213,6 +214,7 @@
 		[_checksumTitleTextField removeFromSuperviewWithoutNeedingDisplay];
 		[_commentTextField removeFromSuperviewWithoutNeedingDisplay];
 		[_commentTitleTextField removeFromSuperviewWithoutNeedingDisplay];
+		_commentTextField = NULL;
 
 		// --- resize fields
 		[self _resizeTextField:_whereTextField withTextField:_whereTitleTextField atOffset:&offset];
@@ -223,6 +225,7 @@
 			[_kindTextField removeFromSuperviewWithoutNeedingDisplay];
 			[_kindTitleTextField removeFromSuperviewWithoutNeedingDisplay];
 			[_kindPopUpButton removeFromSuperviewWithoutNeedingDisplay];
+			_kindPopUpButton = NULL;
 		} else {
 			offset += 3.0;
 			[self _resizeTextField:_kindTextField withTextField:_kindTitleTextField atOffset:&offset];
@@ -312,7 +315,7 @@
 	enumerator = [[_kindPopUpButton itemArray] objectEnumerator];
 	
 	while((item = [enumerator nextObject]))
-		[item setImage:[WCFile iconForFolderType:[item tag] width:12.0]];
+		[item setImage:[WCFile iconForFolderType:(WCFileType) [item tag] width:12.0]];
 
 	[self windowTemplate];
 	
@@ -360,7 +363,7 @@
 				if([[self connection] protocol] >= 1.1) {
 					[[self connection] sendCommand:WCTypeCommand
 									  withArgument:[file path]
-									  withArgument:[NSSWF:@"%u", [_kindPopUpButton tagOfSelectedItem]]];
+									  withArgument:[NSSWF:@"%u", (WCFileType) [_kindPopUpButton tagOfSelectedItem]]];
 					
 					reload = YES;
 				}
@@ -369,10 +372,12 @@
 		
 		if([_info count] == 1) {
 			file = [_info objectAtIndex:0];
-			path = [parentPath stringByAppendingPathComponent:[_fileTextField stringValue]];
+			path = [file path];
 			
 			// --- compare the existing file name with the one in the text field
 			if(![[file name] isEqualToString:[_fileTextField stringValue]]) {
+				path = [parentPath stringByAppendingPathComponent:[_fileTextField stringValue]];
+				
 				[[self connection] sendCommand:WCMoveCommand
 								  withArgument:[file path]
 								  withArgument:path];

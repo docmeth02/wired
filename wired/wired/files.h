@@ -50,7 +50,7 @@ typedef enum _wd_file_type				wd_file_type_t;
 
 
 void									wd_files_init(void);
-void									wd_files_apply_settings(void);
+void									wd_files_schedule(void);
 
 void									wd_files_list_path(wi_string_t *, wi_boolean_t);
 void									wd_files_stat_path(wi_string_t *);
@@ -61,24 +61,25 @@ wi_boolean_t							wd_files_move_path(wi_string_t *, wi_string_t *);
 void									wd_files_search(wi_string_t *);
 
 void									wd_files_index(wi_boolean_t);
+void									wd_files_get_totals(wi_uinteger_t *, wi_file_offset_t *);
 
 wd_file_type_t							wd_files_type(wi_string_t *);
-void									wd_files_set_type(wi_string_t *, wd_file_type_t);
+wi_boolean_t							wd_files_set_type(wi_string_t *, wd_file_type_t);
 
 wi_string_t *							wd_files_comment(wi_string_t *);
-void									wd_files_set_comment(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_files_set_comment(wi_string_t *, wi_string_t *);
 void									wd_files_move_comment(wi_string_t *, wi_string_t *);
 
 wi_boolean_t							wd_files_path_is_valid(wi_string_t *);
+wi_boolean_t							wd_files_path_is_inside(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_dropbox(wi_string_t *);
+wi_boolean_t							wd_files_name_can_be_created(wi_string_t *);
+wi_string_t *							wd_files_canonical_path(wi_string_t *);
 wi_string_t *							wd_files_real_path(wi_string_t *);
 wi_boolean_t							wd_files_name_matches_query(wi_string_t *, wi_string_t *, wi_boolean_t);
 
 wi_string_t *							wd_files_string_for_bytes(wi_file_offset_t);
 
 
-extern wi_uinteger_t					wd_files_count;
-extern wi_uinteger_t					wd_folders_count;
-extern wi_file_offset_t					wd_files_size;
 
 #endif /* WD_FILES_H */

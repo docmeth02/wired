@@ -29,6 +29,13 @@
 #ifndef WR_FILES_H
 #define WR_FILES_H 1
 
+#include "client.h"
+
+/* as deep as the server lists folders */
+#define WR_FILES_MAX_LEVEL			20
+
+#define WR_FILES_WILDCARDS			"*?["
+
 enum _wr_file_type {
 	WR_FILE_FILE					= 0,
 	WR_FILE_DIRECTORY,
@@ -39,31 +46,20 @@ typedef enum _wr_file_type			wr_file_type_t;
 
 typedef struct _wr_file				wr_file_t;
 
-enum _wr_ls_state {
-	WR_LS_NOTHING					= 0,
-	WR_LS_LISTING,
-	WR_LS_COMPLETING,
-	WR_LS_COMPLETING_DIRECTORY,
-	WR_LS_GLOBBING,
-	WR_LS_TRANSFER
-};
-typedef enum _wr_ls_state			wr_ls_state_t;
-
-enum _wr_stat_state {
-	WR_STAT_NOTHING					= 0,
-	WR_STAT_FILE,
-	WR_STAT_TRANSFER
-};
-typedef enum _wr_stat_state			wr_stat_state_t;
-
 
 void								wr_files_init(void);
 void								wr_files_clear(void);
+wi_boolean_t						wr_files_is_request(wr_request_t);
+void								wr_files_reset_cwd(wi_string_t *, wi_uinteger_t);
 
 char *								wr_readline_filename_generator(const char *, int);
 
 wi_string_t *						wr_files_full_path(wi_string_t *);
 wi_array_t *						wr_files_full_paths(wi_array_t *);
+wi_string_t *						wr_files_local_path(wi_string_t *);
+wi_string_t *						wr_files_home_path(void);
+wi_string_t *						wr_files_wire_path(void);
+wi_file_t *							wr_files_private_file(wi_string_t *, wi_boolean_t);
 wi_string_t *						wr_files_string_for_size(wi_file_offset_t);
 wi_string_t *						wr_files_string_for_count(wi_uinteger_t);
 
@@ -78,10 +74,9 @@ wi_string_t *						wr_file_path(wr_file_t *);
 
 
 extern wi_string_t					*wr_files_cwd;
-extern wi_string_t					*wr_files_ld;
 extern wi_mutable_array_t			*wr_files;
 
-extern wr_ls_state_t				wr_ls_state;
-extern wr_stat_state_t				wr_stat_state;
+extern wr_request_t					wr_files_request;
+extern wi_boolean_t					wr_files_completing_directory;
 
 #endif /* WR_FILES_H */

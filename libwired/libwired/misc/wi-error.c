@@ -67,7 +67,6 @@
 #include <wired/wi-string.h>
 #include <wired/wi-thread.h>
 
-#define _WI_ERROR_THREAD_KEY			"_wi_error_t"
 
 
 struct _wi_error {
@@ -99,6 +98,9 @@ static const char 						*_wi_error_strings[] = {
 
 	/* WI_ERROR_CIPHER_CIPHERNOTSUPP */
 	"Cipher not supported",
+	
+	/* WI_ERROR_CIPHER_INVALIDKEY */
+	"Invalid length of cipher key or initialization vector",
 	
 	/* WI_ERROR_FILE_NOCARBON */
 	"Carbon not supported",
@@ -159,6 +161,10 @@ static const char 						*_wi_error_strings[] = {
 	"Port is not in 1-65535 range",
 	/* WI_ERROR_SETTINGS_NOSUCHSERVICE */
 	"Service not found",
+	/* WI_ERROR_SETTINGS_INVALIDNUMBER */
+	"Invalid number",
+	/* WI_ERROR_SETTINGS_INVALIDBOOLEAN */
+	"Neither \"yes\" nor \"no\"",
 
 	/* WI_ERROR_SOCKET_NOVALIDCIPHER */
 	"No valid cipher",
@@ -207,13 +213,6 @@ void wi_error_register(void) {
 
 
 void wi_error_initialize(void) {
-#ifdef HAVE_OPENSSL_SSL_H
-	SSL_load_error_strings();
-#endif
-	
-#ifdef HAVE_OPENSSL_SHA_H
-	ERR_load_crypto_strings();
-#endif
 }
 
 
@@ -245,7 +244,7 @@ static void _wi_error_dealloc(wi_runtime_instance_t *instance) {
 static wi_error_t * _wi_error_get_error(void) {
 	wi_error_t		*error;
 	
-	error = wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(_WI_ERROR_THREAD_KEY));
+	error = wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(WI_ERROR_THREAD_KEY));
 
 	WI_ASSERT(error != NULL, "no wi_error_t created for thread", 0);
 	
@@ -269,7 +268,7 @@ void wi_error_enter_thread(void) {
 	wi_error_t		*error;
 
 	error = _wi_error_init(_wi_error_alloc());
-	wi_mutable_dictionary_set_data_for_key(wi_thread_dictionary(), error, WI_STR(_WI_ERROR_THREAD_KEY));
+	wi_mutable_dictionary_set_data_for_key(wi_thread_dictionary(), error, WI_STR(WI_ERROR_THREAD_KEY));
 	wi_release(error);
 	
 	wi_error_set_error(WI_ERROR_DOMAIN_NONE, WI_ERROR_NONE);
@@ -303,8 +302,9 @@ void wi_error_set_error_with_string(wi_error_domain_t domain, int code, wi_strin
 	error->domain	= domain;
 	error->code		= code;
 
+	wi_retain(string);
 	wi_release(error->string);
-	error->string = wi_retain(string);
+	error->string = string;
 }
 
 
@@ -319,23 +319,26 @@ void wi_error_set_errno(int code) {
 
 void wi_error_set_openssl_error(void) {
 	wi_string_t		*string;
-	const char		*file;
+	const char		*file, *reason;
 	unsigned long	code;
 	int				line;
 
-	if(ERR_peek_error() == 0) {
+	code = ERR_get_error_all(&file, &line, NULL, NULL, NULL);
+	
+	if(code == 0) {
 		wi_error_set_errno(errno);
+	}
+	else if(ERR_SYSTEM_ERROR(code)) {
+		wi_error_set_errno(ERR_GET_REASON(code));
 	} else {
-		code		= ERR_get_error_line(&file, &line);
-		string		= wi_string_with_format(WI_STR("%s:%d: %s: %s (%u)"),
+		reason		= ERR_reason_error_string(code);
+		string		= wi_string_with_format(WI_STR("%s:%d: %s (%u)"),
 			file,
 			line,
-			ERR_func_error_string(code),
-			ERR_reason_error_string(code),
+			reason ? reason : "Unknown error",
 			ERR_GET_REASON(code));
 		
 		wi_error_set_error_with_string(WI_ERROR_DOMAIN_OPENSSL, code, string);
-
 	}
 	
 	ERR_clear_error();
@@ -355,7 +358,7 @@ void wi_error_set_openssl_ssl_error_with_result(void *ssl, int result) {
 	
 	if(code == SSL_ERROR_SYSCALL) {
 		if(ERR_peek_error() == 0) {
-			if(result == 0)
+			if(result == 0 || errno == 0)
 				wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
 			else
 				wi_error_set_errno(errno);
@@ -365,16 +368,15 @@ void wi_error_set_openssl_ssl_error_with_result(void *ssl, int result) {
 	}
 	else if(code == SSL_ERROR_SSL) {
 		wi_error_set_openssl_error();
+	}
+	else if(code == SSL_ERROR_ZERO_RETURN) {
+		wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
 	} else {
 		switch(code) {
 			case SSL_ERROR_NONE:
 				string = WI_STR("SSL: No error");
 				break;
 
-			case SSL_ERROR_ZERO_RETURN:
-				string = WI_STR("SSL: Zero return");
-				break;
-				
 			case SSL_ERROR_WANT_READ:
 				string = WI_STR("SSL: Want read");
 				break;
@@ -458,6 +460,12 @@ void wi_error_set_libxml2_error(void) {
 	xmlErrorPtr		xml_error;
 
 	xml_error = xmlGetLastError();
+	
+	if(!xml_error || !xml_error->message) {
+		wi_error_set_error(WI_ERROR_DOMAIN_LIBXML2, xml_error ? xml_error->code : 0);
+		
+		return;
+	}
 	
 	wi_error_set_error_with_string(WI_ERROR_DOMAIN_LIBXML2,
 								   xml_error->code,
@@ -609,6 +617,9 @@ wi_string_t * wi_error_string(void) {
 				error->string = wi_string_init_with_format(wi_string_alloc(), WI_STR("Unknown error domain: %d"), error->code);
 				break;
 		}
+		
+		if(!error->string)
+			error->string = wi_string_init_with_cstring(wi_string_alloc(), "Unknown error");
 	}
 
 	return error->string;

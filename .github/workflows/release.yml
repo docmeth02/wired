@@ -1,0 +1,42 @@
+# Builds, tests and publishes a release when a version tag is pushed, for example v1.4.
+# A tag with a hyphen, such as v1.4-rc1, makes a prerelease.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45     # macOS minutes are expensive in a private repository
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build tools
+        run: |
+          for tool in cmake ninja; do
+            command -v $tool || brew install $tool
+          done
+
+      - name: Build OpenSSL and readline
+        run: scripts/build-dependencies.sh "$RUNNER_TEMP/deps"
+
+      - name: Build, test and pack
+        run: scripts/package.sh "${TAG#v}" "$RUNNER_TEMP/deps" "$RUNNER_TEMP/build" "$RUNNER_TEMP/dist"
+
+      - name: Publish
+        run: |
+          options=()
+          [[ $TAG == *-* ]] && options+=(--prerelease)
+          gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Wired ${TAG#v}" ${options[@]+"${options[@]}"} \
+            --notes "For macOS 14 or later on Apple Silicon. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security."

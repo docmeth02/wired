@@ -26,30 +26,46 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#define SYSLOG_NAMES
-#import <syslog.h>
-#undef SYSLOG_NAMES
 
+#import "WCAccountsController.h"
+#import "WCApplicationController.h"
+#import "WCCertificate.h"
 #import "WCConfig.h"
 #import "WCConfigController.h"
 #import "WCDashboardController.h"
+#import "WCServer.h"
 #import "WCSettings.h"
 #import "WCStatusController.h"
 
-static WCConfigController		*sharedConfigController;
+#define WCBannerPrefix				@"banner-"
+#define WCIndexFile					@"files.index"
+
+enum WCIndexItem {
+	WCIndexDisabled			= 0,
+	WCIndexManually,
+	WCIndexHourly,
+	WCIndexDaily
+};
+typedef enum WCIndexItem	WCIndexItem;
+
 
 @interface WCConfigController(Private)
 
 - (void)_update;
+- (void)_updateTransferPort;
 - (void)_updateCertificate;
 
-- (void)_readFromFile:(NSString *)path;
-- (BOOL)_writeToFile:(NSString *)path;
-- (BOOL)_writeFlagsToFile:(NSString *)path;
+- (void)_readFile;
+- (void)_showValues;
+- (NSDictionary *)_values;
+- (NSString *)_stringForSpeedKey:(NSString *)key;
+- (WCIndexItem)_indexItem;
+- (void)_setIndexItem:(WCIndexItem)item;
+- (void)_applyValues;
+- (BOOL)_saveLogSettings;
 
 - (void)_setBanner:(NSImage *)banner;
-- (void)_setLaunchesAtBoot:(BOOL)value;
-- (void)_changeOwnerOfPrefixPathToUser:(NSString *)user group:(NSString *)group;
+- (void)_deleteOldBanners;
 
 @end
 
@@ -57,321 +73,281 @@ static WCConfigController		*sharedConfigController;
 @implementation WCConfigController(Private)
 
 - (void)_update {
-	BOOL		enabled;
-	NSInteger	method;
-	
-	enabled = [[WCDashboardController dashboardController] isAuthorized];
-	method = [[_logMethodMatrix selectedCell] tag];
+	[_deleteTrackerButton setEnabled:([_trackersTableView selectedRow] >= 0)];
+	[_limitNewsTextField setEnabled:([_limitNewsButton state] == NSControlStateValueOn)];
+	[_limitLogFileTextField setEnabled:([_limitLogFileButton state] == NSControlStateValueOn)];
+}
 
-	[_nameTextField setEnabled:enabled];
-	[_controlPortTextField setEnabled:enabled];
-	[_transferPortTextField setEnabled:enabled];
-	[_descriptionTextField setEnabled:enabled];
-	[_bannerImageView setEnabled:enabled];
-	[_bannerImageView setEditable:enabled];
-	[_selectBannerButton setEnabled:enabled];
-	[_clearBannerButton setEnabled:enabled];
-	[_useZeroconfButton setEnabled:enabled];
-	[_totalDownloadsTextField setEnabled:enabled];
-	[_clientDownloadsTextField setEnabled:enabled];
-	[_downloadSpeedTextField setEnabled:enabled];
-	[_totalUploadsTextField setEnabled:enabled];
-	[_clientUploadsTextField setEnabled:enabled];
-	[_uploadSpeedTextField setEnabled:enabled];
-	[_filesTextField setEnabled:enabled];
-	[_selectFilesButton setEnabled:enabled];
-	[_createCertificateButton setEnabled:enabled];
-	
-	[_registerWithTrackersButton setEnabled:enabled];
-	[_urlTextField setEnabled:enabled];
-	[_detectURLButton setEnabled:enabled];
-	[_bandwidthPopUpButton setEnabled:enabled];
-	[_trackersTableView setEnabled:enabled];
-	[_trackersTableView setNeedsDisplay:YES];
-	[_addTrackerButton setEnabled:enabled];
-	[_deleteTrackerButton setEnabled:(enabled && [_trackersTableView selectedRow] >= 0)];
-	[_searchMethodMatrix setEnabled:enabled];
-	[_indexPopUpButton setEnabled:enabled];
-	[_showInvisibleButton setEnabled:enabled];
-	[_showDotFilesButton setEnabled:enabled];
-	[_allowUnencryptedButton setEnabled:enabled];
-	[_limitNewsButton setEnabled:enabled];
-	[_limitNewsButton setEnabled:enabled];
-	[_limitNewsTextField setEnabled:(enabled && [_limitNewsButton state] == NSOnState)];
 
-	[_userPopUpButton setEnabled:enabled];
-	[_groupPopUpButton setEnabled:enabled];
-	[_launchAtBootButton setEnabled:enabled];
-	[_logMethodMatrix setEnabled:enabled];
-	[_syslogPopUpButton setEnabled:(enabled && method == WCLogMethodSyslog)];
-	[_logFileTextField setEnabled:(enabled && method == WCLogMethodFile)];
-	[_selectLogFileButton setEnabled:(enabled && method == WCLogMethodFile)];
-	[_limitLogFileButton setEnabled:(enabled && method == WCLogMethodFile)];
-	[_limitLogFileTextField setEnabled:(enabled && method == WCLogMethodFile && [_limitLogFileButton state] == NSOnState)];
+
+- (void)_updateTransferPort {
+	[_transferPortTextField setStringValue:[NSSWF:@"%d", [_controlPortTextField intValue] + 1]];
 }
 
 
 
 - (void)_updateCertificate {
-	 NSString		*type = NULL;
-	 FILE			*fp;
-	 X509			*x509;
-	 EVP_PKEY		*key;
-	 char			*path, hostname[MAXHOSTNAMELEN];
-	 int			size = 0;
-	 
-	 path = (char *) [WCExpandWiredPath(@"etc/certificate.pem") UTF8String];
-	 fp = fopen(path, "r");
-	 
-	 if(fp) {
-		 x509 = PEM_read_X509(fp, NULL, 0, NULL);
-		 
-		 if(x509) {
-			 X509_NAME_get_text_by_NID(X509_get_subject_name(x509),
-									   NID_commonName, hostname, sizeof(hostname));
-			 
-			 key = X509_get_pubkey(x509);
-			 size = 8 * EVP_PKEY_size(key);
-			 
-			 switch(EVP_PKEY_type(key->type)) {
-				 case EVP_PKEY_RSA:
-				 default:
-					 type = @"RSA";
-					 break;
-					 
-				 case EVP_PKEY_DSA:
-					 type = @"DSA";
-					 break;
-					 
-				 case EVP_PKEY_DH:
-					 type = @"DH";
-					 break;
-			 }
-			 
-			 EVP_PKEY_free(key);
-			 X509_free(x509);
-		 }
-		 
-		 fclose(fp);
-	 }
-	 
-	 if(size > 0) {
-		 [_certificateImageView setImage:_okImage];
-		 [_certificateTextField setStringValue:[NSString stringWithFormat:
-			 WCLS(@"%@, %d bits, %s", @"Certificate"),
-			 type,
-			 size,
-			 hostname]];
-	 } else {
-		 [_certificateImageView setImage:_errorImage];
-		 [_certificateTextField setStringValue:WCLS(@"Not Available", @"Certificate error")];
-	 }
+	WCCertificate	*certificate;
+	
+	certificate = [[[WCCertificate alloc] initWithContentsOfFile:[_config pathForKey:@"certificate"]] autorelease];
+	
+	if(certificate) {
+		[_certificateImageView setImage:[NSImage imageNamed:@"OK"]];
+		[_certificateTextField setStringValue:[NSSWF:
+			WCLS(@"%@, %u bits, %@", @"Certificate (type, bits, host name)"),
+			[certificate keyType],
+			(unsigned int) [certificate keyBits],
+			[certificate name]]];
+		
+		/* 32 bytes, half of them in each line */
+		[_fingerprintTextField setStringValue:[NSSWF:@"SHA-256: %@\n%@",
+			[[certificate fingerprint] substringToIndex:48],
+			[[certificate fingerprint] substringFromIndex:48]]];
+	}
+	else if([[NSFileManager defaultManager] fileExistsAtPath:[_config pathForKey:@"certificate"]]) {
+		[_certificateImageView setImage:[NSImage imageNamed:@"Error"]];
+		[_certificateTextField setStringValue:WCLS(@"The certificate cannot be read", @"Certificate error")];
+		[_fingerprintTextField setStringValue:@""];
+	}
+	else {
+		[_certificateImageView setImage:[NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:NULL]];
+		[_certificateTextField setStringValue:WCLS(@"The server creates it when it starts", @"Certificate error")];
+		[_fingerprintTextField setStringValue:@""];
+	}
 }
 
 
 
 #pragma mark -
 
-- (void)_readFromFile:(NSString *)path {
+- (void)_readFile {
+	WCConfig	*config;
+	NSError		*error = NULL;
+	
+	config = [[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:&error];
+	
+	if(!config) {
+		[NSApp presentError:error];
+		
+		return;
+	}
+	
 	[_config release];
-	_config = [[WCConfig alloc] initWithContentsOfFile:path];
+	_config = config;
 	
-	// --- config
-	[_limitNewsButton setState:[[WCSettings settings] boolForKey:WCLimitNews]];
-	
-	[_logMethodMatrix selectCellWithTag:[[WCSettings settings] intForKey:WCLogMethod]];
-	[_syslogPopUpButton selectItemWithTitle:[[WCSettings settings] objectForKey:WCSyslogFacility]];
-	[_logFileTextField setStringValue:[[WCSettings settings] objectForKey:WCLogFile]];
-	[_limitLogFileButton setState:[[WCSettings settings] boolForKey:WCLimitLogFile]];
-	
-	if([[WCSettings settings] intForKey:WCLimitLogFileLines] > 0)
-		[_limitLogFileTextField setIntValue:[[WCSettings settings] intForKey:WCLimitLogFileLines]];
+	[self _showValues];
+}
 
+
+
+- (void)_showValues {
+	WCSettings	*settings;
+	
+	settings = [WCSettings settings];
+	
 	// --- settings
 	[_nameTextField setStringValue:[_config stringForKey:@"name"]];
 	[_controlPortTextField setStringValue:[_config stringForKey:@"port"]];
-	
-	if([_controlPortTextField intValue] > 0)
-		[_transferPortTextField setIntValue:[_controlPortTextField intValue] + 1];
-
+	[self _updateTransferPort];
 	[_descriptionTextField setStringValue:[_config stringForKey:@"description"]];
-	[_bannerImageView setImage:[_config imageForKey:@"banner"]];
 	[_useZeroconfButton setState:[_config boolForKey:@"zeroconf"]];
-	[_launchAtBootButton setState:[[NSFileManager defaultManager] fileExistsAtPath:
-		WCExpandWiredPath(@"etc/wired.startup")]];
+	
+	if([[_config stringForKey:@"banner"] length] > 0)
+		[_bannerImageView setImage:[[[NSImage alloc] initWithContentsOfFile:[_config pathForKey:@"banner"]] autorelease]];
+	else
+		[_bannerImageView setImage:NULL];
 	
 	[_totalDownloadsTextField setStringValue:[_config stringForKey:@"total downloads"]];
 	[_clientDownloadsTextField setStringValue:[_config stringForKey:@"client downloads"]];
-	
-	if([_config intForKey:@"total download speed"] > 0)
-		[_downloadSpeedTextField setIntValue:[_config doubleForKey:@"total download speed"] / 1024.0];
-	
+	[_downloadSpeedTextField setStringValue:[self _stringForSpeedKey:@"total download speed"]];
 	[_totalUploadsTextField setStringValue:[_config stringForKey:@"total uploads"]];
 	[_clientUploadsTextField setStringValue:[_config stringForKey:@"client uploads"]];
-	
-	if([_config intForKey:@"total upload speed"] > 0)
-		[_uploadSpeedTextField setIntValue:[_config doubleForKey:@"total upload speed"] / 1024.0];
+	[_uploadSpeedTextField setStringValue:[self _stringForSpeedKey:@"total upload speed"]];
 	
 	[_filesTextField setStringValue:[_config pathForKey:@"files"]];
 	
 	// --- advanced
 	[_registerWithTrackersButton setState:[_config boolForKey:@"register"]];
 	[_urlTextField setStringValue:[_config stringForKey:@"url"]];
-	[_bandwidthPopUpButton selectItemWithTag:[_config intForKey:@"bandwidth"]];
 	
+	if(![_bandwidthPopUpButton selectItemWithTag:[_config intForKey:@"bandwidth"]])
+		[_bandwidthPopUpButton selectItem:NULL];
+	
+	[_trackers setArray:[_config arrayForKey:@"tracker"]];
 	[_trackersTableView reloadData];
-
-	if([[_config stringForKey:@"search method"] isEqualToString:@"live"])
-		[_searchMethodMatrix selectCellWithTag:0];
-	else
-		[_searchMethodMatrix selectCellWithTag:1];
 	
-	if([[_config stringForKey:@"index"] length] == 0) {
-		[_indexPopUpButton selectItemAtIndex:0];
-	} else {
-		if([_config intForKey:@"index time"] == 3600)
-			[_indexPopUpButton selectItemAtIndex:2];
-		else if([_config intForKey:@"index time"] == 86400)
-			[_indexPopUpButton selectItemAtIndex:3];
-		else
-			[_indexPopUpButton selectItemAtIndex:1];
-	}
+	[_searchMethodMatrix selectCellWithTag:[[_config stringForKey:@"search method"] isEqualToString:@"index"] ? 1 : 0];
+	[_indexPopUpButton selectItemAtIndex:[self _indexItem]];
 	
 	[_showInvisibleButton setState:[_config boolForKey:@"show invisible files"]];
 	[_showDotFilesButton setState:[_config boolForKey:@"show dot files"]];
 	
-	[_allowUnencryptedButton setState:
-		([[_config stringForKey:@"transfer cipher"] rangeOfString:@"NULL"].location != NSNotFound)];
-	
+	[_limitNewsButton setState:([_config intForKey:@"news limit"] > 0)];
 	[_limitNewsTextField setStringValue:[_config stringForKey:@"news limit"]];
 	
 	// --- system
-	[_userPopUpButton selectItemWithTitle:[_config stringForKey:@"user"]];
-	[_groupPopUpButton selectItemWithTitle:[_config stringForKey:@"group"]];
+	[_startAtLoginButton setState:[[WCServer server] startsAtLogin]];
+	[_dataFolderTextField setStringValue:[WCDataPath() stringByAbbreviatingWithTildeInPath]];
+	[_logFileTextField setStringValue:[settings logFile]];
+	[_limitLogFileButton setState:([settings logFileLines] > 0)];
+	
+	if([settings logFileLines] > 0)
+		[_limitLogFileTextField setStringValue:[NSSWF:@"%d", [settings logFileLines]]];
+	
+	[_shownValues release];
+	_shownValues = [[self _values] retain];
+	
+	[self _update];
+	[self _updateCertificate];
 }
 
 
 
-- (BOOL)_writeToFile:(NSString *)path {
-	NSString				*temp, *owner;
-	WCDashboardController	*controller;
-
-	// --- config
-	[[WCSettings settings] setBool:([_limitNewsButton state] == NSOnState) forKey:WCLimitNews];
+/* What the interface shows for each setting that is a single value */
+- (NSDictionary *)_values {
+	NSMenuItem		*item;
 	
-	[[WCSettings settings] setInt:[[_logMethodMatrix selectedCell] tag] forKey:WCLogMethod];
-	[[WCSettings settings] setObject:[_syslogPopUpButton titleOfSelectedItem] forKey:WCSyslogFacility];
-	[[WCSettings settings] setObject:[_logFileTextField stringValue] forKey:WCLogFile];
-	[[WCSettings settings] setBool:([_limitLogFileButton state] == NSOnState) forKey:WCLimitLogFile];
-	[[WCSettings settings] setInt:[_limitLogFileTextField intValue] forKey:WCLimitLogFileLines];
+	item = [_bandwidthPopUpButton selectedItem];
 	
-	// --- settings
-	[_config setString:[_nameTextField stringValue] forKey:@"name"];
-	[_config setString:[_controlPortTextField stringValue] forKey:@"port"];
-	[_config setString:[_descriptionTextField stringValue] forKey:@"description"];
-	[_config setBool:([_useZeroconfButton state] == NSOnState) forKey:@"zeroconf"];
-	
-	[_config setString:[_totalDownloadsTextField stringValue] forKey:@"total downloads"];
-	[_config setString:[_clientDownloadsTextField stringValue] forKey:@"client downloads"];
-	[_config setInt:[_downloadSpeedTextField intValue] * 1024 forKey:@"total download speed"];
-	[_config setString:[_totalUploadsTextField stringValue] forKey:@"total uploads"];
-	[_config setString:[_clientUploadsTextField stringValue] forKey:@"client uploads"];
-	[_config setInt:[_uploadSpeedTextField intValue] * 1024 forKey:@"total upload speed"];
-	
-	[_config setString:[_filesTextField stringValue] forKey:@"files"];
-	
-	// --- advanced
-	[_config setBool:([_registerWithTrackersButton state] == NSOnState) forKey:@"register"];
-	[_config setString:[_urlTextField stringValue] forKey:@"url"];
-	[_config setInt:[[_bandwidthPopUpButton selectedItem] tag] forKey:@"bandwidth"];
-	
-	if([[_searchMethodMatrix selectedCell] tag] == 0)
-		[_config setString:@"live" forKey:@"search method"];
-	else
-		[_config setString:@"index" forKey:@"search method"];
-	
-	switch([_indexPopUpButton indexOfSelectedItem]) {
-		case 0:
-			[_config setString:@"" forKey:@"index"];
-			[_config setString:@"" forKey:@"index time"];
-			break;
-			
-		case 1:
-			[_config setString:@"files.index" forKey:@"index"];
-			[_config setString:@"" forKey:@"index time"];
-			break;
-			
-		case 2:
-			[_config setString:@"files.index" forKey:@"index"];
-			[_config setInt:3600 forKey:@"index time"];
-			break;
-			
-		case 3:
-			[_config setString:@"files.index" forKey:@"index"];
-			[_config setInt:86400 forKey:@"index time"];
-			break;
-	}
-	
-	[_config setBool:([_showInvisibleButton state] == NSOnState) forKey:@"show invisible files"];
-	[_config setBool:([_showDotFilesButton state] == NSOnState) forKey:@"show dot files"];
-	
-	if([_allowUnencryptedButton state] == NSOnState)
-		[_config setString:@"ALL:NULL:!MD5:@STRENGTH" forKey:@"transfer cipher"];
-	else
-		[_config setString:@"ALL:!MD5:@STRENGTH" forKey:@"transfer cipher"];
-	
-	if([_limitNewsButton state] == NSOnState)
-		[_config setString:[_limitNewsTextField stringValue] forKey:@"news limit"];
-	else
-		[_config setString:@"" forKey:@"news limit"];
-	
-	// --- system
-	[_config setString:[_userPopUpButton titleOfSelectedItem] forKey:@"user"];
-	[_config setString:[_groupPopUpButton titleOfSelectedItem] forKey:@"group"];
-	
-	controller	= [WCDashboardController dashboardController];
-	temp		= [NSFileManager temporaryPathWithPrefix:@"config" suffix:@"conf"];
-	
-	if([_config writeToFile:temp]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[_config stringForKey:@"user"]
-									   group:[_config stringForKey:@"group"]]) {
-				owner = [[NSFileManager defaultManager] ownerAtPath:[[WCSettings settings] objectForKey:WCPrefixPath]];
-
-				if(![owner isEqualToString:[_config stringForKey:@"user"]])
-					[self _changeOwnerOfPrefixPathToUser:[_config stringForKey:@"user"] group:[_config stringForKey:@"group"]];
-				
-				_touched = NO;
-				
-				return YES;
-			}
-		}
-	}
-
-	return NO;
+	return [NSDictionary dictionaryWithObjectsAndKeys:
+		[_nameTextField stringValue],
+			@"name",
+		[_controlPortTextField stringValue],
+			@"port",
+		[_descriptionTextField stringValue],
+			@"description",
+		[_useZeroconfButton state] ? @"yes" : @"no",
+			@"zeroconf",
+		[_totalDownloadsTextField stringValue],
+			@"total downloads",
+		[_clientDownloadsTextField stringValue],
+			@"client downloads",
+		[_downloadSpeedTextField intValue] > 0 ? [NSSWF:@"%d", [_downloadSpeedTextField intValue] * 1024] : @"",
+			@"total download speed",
+		[_totalUploadsTextField stringValue],
+			@"total uploads",
+		[_clientUploadsTextField stringValue],
+			@"client uploads",
+		[_uploadSpeedTextField intValue] > 0 ? [NSSWF:@"%d", [_uploadSpeedTextField intValue] * 1024] : @"",
+			@"total upload speed",
+		[_filesTextField stringValue],
+			@"files",
+		[_registerWithTrackersButton state] ? @"yes" : @"no",
+			@"register",
+		[_urlTextField stringValue],
+			@"url",
+		item ? [NSSWF:@"%d", (int) [item tag]] : @"",
+			@"bandwidth",
+		[[_searchMethodMatrix selectedCell] tag] == 1 ? @"index" : @"live",
+			@"search method",
+		[_showInvisibleButton state] ? @"yes" : @"no",
+			@"show invisible files",
+		[_showDotFilesButton state] ? @"yes" : @"no",
+			@"show dot files",
+		[_limitNewsButton state] ? [_limitNewsTextField stringValue] : @"",
+			@"news limit",
+		NULL];
 }
 
 
 
-- (BOOL)_writeFlagsToFile:(NSString *)path {
-	NSString				*string, *temp;
-	WCDashboardController	*controller;
+- (NSString *)_stringForSpeedKey:(NSString *)key {
+	int		speed;
 	
-	controller	= [WCDashboardController dashboardController];
-	string		= [[controller launchArguments] componentsJoinedByString:@" "];
-	temp		= [NSFileManager temporaryPathWithPrefix:@"wired" suffix:@"flags"];
+	speed = [_config intForKey:key];
 	
-	if([string writeToFile:temp atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[_config stringForKey:@"user"]
-									   group:[_config stringForKey:@"group"]])
-				return YES;
-		}
+	return (speed > 0) ? [NSSWF:@"%d", MAX(speed / 1024, 1)] : @"";
+}
+
+
+
+- (WCIndexItem)_indexItem {
+	if([[_config stringForKey:@"index"] length] == 0)
+		return WCIndexDisabled;
+	
+	switch([_config intForKey:@"index time"]) {
+		case 3600:
+			return WCIndexHourly;
+			break;
+			
+		case 86400:
+			return WCIndexDaily;
+			break;
+			
+		default:
+			return WCIndexManually;
+			break;
+	}
+}
+
+
+
+- (void)_setIndexItem:(WCIndexItem)item {
+	if(item == WCIndexDisabled)
+		[_config setString:@"" forKey:@"index"];
+	else if([[_config stringForKey:@"index"] length] == 0)
+		[_config setString:WCIndexFile forKey:@"index"];
+	
+	if(item == WCIndexHourly)
+		[_config setString:@"3600" forKey:@"index time"];
+	else if(item == WCIndexDaily)
+		[_config setString:@"86400" forKey:@"index time"];
+	else
+		[_config setString:@"" forKey:@"index time"];
+}
+
+
+
+/* Only what the user changed: the interface cannot show every valid setting exactly */
+- (void)_applyValues {
+	NSDictionary	*values;
+	NSString		*key, *value;
+	WCIndexItem		item;
+	
+	values = [self _values];
+	
+	for(key in values) {
+		value = [values objectForKey:key];
+		
+		if(![value isEqualToString:[_shownValues objectForKey:key]])
+			[_config setString:value forKey:key];
 	}
 	
-	return NO;
+	item = (WCIndexItem) [_indexPopUpButton indexOfSelectedItem];
+	
+	if(item != [self _indexItem])
+		[self _setIndexItem:item];
+	
+	[_config setArray:_trackers forKey:@"tracker"];
+}
+
+
+
+- (BOOL)_saveLogSettings {
+	WCSettings	*settings;
+	NSString	*path;
+	NSError		*error = NULL;
+	int			lines;
+	
+	settings	= [WCSettings settings];
+	path		= WCExpandWiredPath([_logFileTextField stringValue]);
+	lines		= [_limitLogFileButton state] ? MAX([_limitLogFileTextField intValue], 0) : 0;
+	
+	if([path isEqualToString:[settings logFile]] && lines == [settings logFileLines])
+		return NO;
+	
+	if(![settings setLogFile:path lines:lines error:&error]) {
+		[NSApp presentError:error];
+		
+		return NO;
+	}
+	
+	if(![[WCServer server] updateLaunchAgent:&error])
+		[NSApp presentError:error];
+	
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCLogConfigDidChange object:self];
+	
+	return YES;
 }
 
 
@@ -379,70 +355,39 @@ static WCConfigController		*sharedConfigController;
 #pragma mark -
 
 - (void)_setBanner:(NSImage *)banner {
-	NSData					*data;
-	NSString				*path, *temp;
-	WCDashboardController	*controller;
-	BOOL					success = NO;
+	NSData		*data;
+	NSString	*name;
+	NSError		*error = NULL;
 
 	banner		= [banner scaledImageWithSize:NSMakeSize(200.0, 32.0)];
-	data		= [[NSBitmapImageRep imageRepWithData:[banner TIFFRepresentation]] representationUsingType:NSPNGFileType properties:NULL];
-	path		= WCExpandWiredPath(@"banner.png");
-	controller	= [WCDashboardController dashboardController];
-	temp		= [NSFileManager temporaryPathWithPrefix:@"banner" suffix:@"png"];
+	data		= [[NSBitmapImageRep imageRepWithData:[banner TIFFRepresentation]]
+		representationUsingType:NSBitmapImageFileTypePNG properties:[NSDictionary dictionary]];
 	
-	if([data writeToFile:temp atomically:YES]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[_config stringForKey:@"user"]
-									   group:[_config stringForKey:@"group"]]) {
-				[_config setString:path forKey:@"banner"];
-				_touched = YES;
-				success = YES;
-			}
-		}
-	}
+	/* The server loads the banner again only when its name changes */
+	name		= [NSSWF:@"%@%.0f.png", WCBannerPrefix, [NSDate timeIntervalSinceReferenceDate] * 1000.0];
 	
-	[_bannerImageView setImage:success ? banner : NULL];
-}
-
-
-
-- (void)_setLaunchesAtBoot:(BOOL)value {
-	NSString				*path;
-	WCDashboardController	*controller;
-	
-	path		= WCExpandWiredPath(@"etc/wired.startup");
-	controller	= [WCDashboardController dashboardController];
-
-	if(value) {
-		if([controller createFileAtPath:path]) {
-			[controller changeOwnerOfPath:path
-								   toUser:[_config stringForKey:@"user"]
-									group:[_config stringForKey:@"group"]];
-		}
-	} else {
-		[controller removeFileAtPath:path];
-	}
-}
-
-
-
-- (void)_changeOwnerOfPrefixPathToUser:(NSString *)user group:(NSString *)group {
-	NSEnumerator			*enumerator;
-	NSString				*path, *file;
-	WCDashboardController	*controller;
-	
-	controller	= [WCDashboardController dashboardController];
-	path		= [[WCSettings settings] objectForKey:WCPrefixPath];
-	
-	if(![controller changeOwnerOfPath:path toUser:user group:group])
+	if(![data writeToFile:WCExpandWiredPath(name) options:NSDataWritingAtomic error:&error]) {
+		if(error)
+			[NSApp presentError:error];
+		
 		return;
+	}
 	
-	enumerator = [[[NSFileManager defaultManager] directoryContentsAtPath:path] objectEnumerator];
+	[_config setString:name forKey:@"banner"];
+	[_bannerImageView setImage:banner];
 	
-	while((file = [enumerator nextObject])) {
-		if(![controller changeOwnerOfPath:[path stringByAppendingPathComponent:file] toUser:user group:group])
-			return;
+	[self saveFromController];
+}
+
+
+
+/* Only after the configuration with the new name was saved */
+- (void)_deleteOldBanners {
+	NSString	*name;
+	
+	for(name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL]) {
+		if([name hasPrefix:WCBannerPrefix] && ![name isEqualToString:[[_config stringForKey:@"banner"] lastPathComponent]])
+			[[NSFileManager defaultManager] removeItemAtPath:WCExpandWiredPath(name) error:NULL];
 	}
 }
 
@@ -451,16 +396,10 @@ static WCConfigController		*sharedConfigController;
 
 @implementation WCConfigController
 
-+ (WCConfigController *)configController {
-	return sharedConfigController;
-}
-
-
-
 - (id)init {
 	self = [super init];
 	
-	sharedConfigController = self;
+	_trackers = [[NSMutableArray alloc] init];
 	
 	return self;
 }
@@ -469,45 +408,9 @@ static WCConfigController		*sharedConfigController;
 
 - (void)awakeFromNib {
 	NSComboBoxCell		*comboCell;
-	NSMutableArray		*array;
-	struct passwd		*user;
-	struct group		*group;
-	int					i;
 	
-	_okImage = [[NSImage alloc] initWithContentsOfFile:
-		[[self bundle] pathForResource:@"OK" ofType:@"tiff"]];
-	_errorImage = [[NSImage alloc] initWithContentsOfFile:
-		[[self bundle] pathForResource:@"Error" ofType:@"tiff"]];
-
-	array = [NSMutableArray array];
-	[_userPopUpButton removeAllItems];
-	
-	while((user = getpwent()))
-		[array addObject:[NSString stringWithCString:user->pw_name]];
-	
-	[array sortUsingSelector:@selector(compare:)];
-	[_userPopUpButton addItemsWithTitles:array];
-	
-	[array removeAllObjects];
-	[_groupPopUpButton removeAllItems];
-	
-	while((group = getgrent()))
-		[array addObject:[NSString stringWithCString:group->gr_name]];
-	
-	[array sortUsingSelector:@selector(compare:)];
-	[_groupPopUpButton addItemsWithTitles:array];
-	
-	[array removeAllObjects];
-	[_syslogPopUpButton removeAllItems];
-
-	for(i = 0; facilitynames[i].c_name != NULL; i++)
-		[array addObject:[NSString stringWithCString:facilitynames[i].c_name]];
-	
-	[array sortUsingSelector:@selector(compare:)];
-	[_syslogPopUpButton addItemsWithTitles:array];
-
 	comboCell = [[NSComboBoxCell alloc] init];
-	[comboCell setControlSize:NSSmallControlSize];
+	[comboCell setControlSize:NSControlSizeSmall];
 	[comboCell addItemsWithObjectValues:[NSArray arrayWithObjects:
 		@"Chat",
 		@"Movies",
@@ -524,14 +427,6 @@ static WCConfigController		*sharedConfigController;
 	[_categoryTableColumn setDataCell:comboCell];
 	[comboCell release];
 	
-	[_certificateProgressIndicator setUsesThreadedAnimation:YES];
-	
-	[[NSNotificationCenter defaultCenter]
-		addObserver:self
-		   selector:@selector(authorizationStatusDidChange:)
-			   name:WCAuthorizationStatusDidChange
-			 object:NULL];
-
 	[[NSNotificationCenter defaultCenter]
 		addObserver:self
 		   selector:@selector(wiredStatusDidChange:)
@@ -542,33 +437,59 @@ static WCConfigController		*sharedConfigController;
 
 
 - (void)awakeFromController {
-	[self _readFromFile:WCExpandWiredPath(@"etc/wired.conf")];
-	
-	[self _update];
+	[self _readFile];
+}
+
+
+
+- (void)reloadFromController {
 	[self _updateCertificate];
+	
+	if(![_config isChangedOnDisk])
+		return;
+	
+	[self _applyValues];
+	
+	/* Changes of the user are kept and merged when they are saved */
+	if(![_config isChanged])
+		[self _readFile];
 }
 
 
 
 - (BOOL)saveFromController {
-	if(_touched) {
-		if([self _writeToFile:WCExpandWiredPath(@"etc/wired.conf")]) {
-			[[NSNotificationCenter defaultCenter] postNotificationName:WCConfigDidChange];
-
-			if(_logTouched) {
-				[[NSNotificationCenter defaultCenter] postNotificationName:WCLogConfigDidChange];
-				
-				_logTouched = YES;
-			}
-			
-			[self _writeFlagsToFile:WCExpandWiredPath(@"etc/wired.flags")];
-			[self _setLaunchesAtBoot:[_launchAtBootButton state]];
-			
-			return YES;
-		}
+	NSString	*port, *zeroconf;
+	BOOL		restart;
+	
+	if(!_config)
+		return YES;
+	
+	/* The server reads these only when it starts */
+	port		= [[[_shownValues objectForKey:@"port"] retain] autorelease];
+	zeroconf	= [[[_shownValues objectForKey:@"zeroconf"] retain] autorelease];
+	
+	restart = [self _saveLogSettings];
+	
+	[self _applyValues];
+	
+	if([_config isChanged]) {
+		if(![[WCApplicationController applicationController] saveFiles:[NSArray arrayWithObject:_config]])
+			return NO;
 		
-		return NO;
+		[self _readFile];
+		
+		if(![_config isChanged] && ![_config isChangedOnDisk])
+			[self _deleteOldBanners];
+		
+		if(![port isEqualToString:[_shownValues objectForKey:@"port"]] ||
+		   ![zeroconf isEqualToString:[_shownValues objectForKey:@"zeroconf"]])
+			restart = YES;
+		
+		[[NSNotificationCenter defaultCenter] postNotificationName:WCConfigDidChange object:self];
 	}
+	
+	if(restart && [[WCServer server] isRunning])
+		[[WCDashboardController dashboardController] restartAfterChange];
 	
 	return YES;
 }
@@ -577,9 +498,10 @@ static WCConfigController		*sharedConfigController;
 
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
-
-	[_okImage release];
-	[_errorImage release];
+	
+	[_config release];
+	[_shownValues release];
+	[_trackers release];
 	
 	[super dealloc];
 }
@@ -588,60 +510,15 @@ static WCConfigController		*sharedConfigController;
 
 #pragma mark -
 
-- (void)authorizationStatusDidChange:(NSNotification *)notification {
-	_authorized = [[notification object] boolValue];
-	
-	if(_authorized) {
-		if(![[NSFileManager defaultManager] fileExistsAtPath:WCExpandWiredPath(@"etc/wired.flags")])
-			[self _writeFlagsToFile:WCExpandWiredPath(@"etc/wired.flags")];
-	}
-
-	[self _update];
-}
-
-
-
 - (void)wiredStatusDidChange:(NSNotification *)notification {
-	[self _update];
+	[self _updateCertificate];
 }
 
 
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-	NSControl   *control;
-	
-	control = [notification object];
-	
-	if(control == _controlPortTextField) {
-		if([_controlPortTextField intValue] > 0)
-			[_transferPortTextField setIntValue:[_controlPortTextField intValue] + 1];
-	}
-	else if(control == _logFileTextField) {
-		_logTouched = YES;
-	}
-		
-	_touched = YES;
-}
-
-
-
-- (void)filesPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
-	if(returnCode == NSOKButton) {
-		[_filesTextField setStringValue:[[openPanel filenames] objectAtIndex:0]];
-	
-		_touched = YES;
-	}
-}
-
-
-
-- (void)logFilePanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
-	if(returnCode == NSOKButton) {
-		[_logFileTextField setStringValue:[[openPanel filenames] objectAtIndex:0]];
-		
-		_touched = YES;
-		_logTouched = YES;
-	}
+	if([notification object] == _controlPortTextField)
+		[self _updateTransferPort];
 }
 
 
@@ -658,17 +535,15 @@ static WCConfigController		*sharedConfigController;
 
 - (IBAction)touch:(id)sender {
 	[self _update];
-	
-	if(sender == _logMethodMatrix)
-		_logTouched = YES;
-	
-	_touched = YES;
 }
 
 
 
 - (IBAction)banner:(id)sender {
-	[self _setBanner:[_bannerImageView image]];
+	if([_bannerImageView image])
+		[self _setBanner:[_bannerImageView image]];
+	else
+		[self clearBanner:sender];
 }
 
 
@@ -677,175 +552,141 @@ static WCConfigController		*sharedConfigController;
 	NSOpenPanel		*openPanel;
 	
 	openPanel = [NSOpenPanel openPanel];
-	[openPanel setCanChooseDirectories:NO];
-	[openPanel setCanChooseFiles:YES];
-	[openPanel beginSheetForDirectory:[[WCSettings settings] objectForKey:WCPrefixPath]
-								 file:NULL
-								types:NULL
-					   modalForWindow:[_selectBannerButton window]
-						modalDelegate:self
-					   didEndSelector:@selector(bannerPanelDidEnd:returnCode:contextInfo:)
-						  contextInfo:NULL];
-}
-
-
-
-- (void)bannerPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
-	NSData		*data;
-	NSImage		*image;
-
-	if(returnCode == NSOKButton) {
-		data = [NSData dataWithContentsOfFile:[openPanel filename]];
-		image = [NSImage imageWithData:data];
+	[openPanel setAllowedContentTypes:[NSArray arrayWithObject:[UTType typeWithIdentifier:@"public.image"]]];
+	[openPanel beginSheetModalForWindow:[_bannerImageView window] completionHandler:^(NSModalResponse response) {
+		NSImage		*image;
+		
+		if(response != NSModalResponseOK)
+			return;
+		
+		image = [[[NSImage alloc] initWithContentsOfURL:[openPanel URL]] autorelease];
 		
 		if(image)
 			[self _setBanner:image];
-	}
+	}];
 }
 
 
 
 - (IBAction)clearBanner:(id)sender {
+	[_config setString:@"" forKey:@"banner"];
 	[_bannerImageView setImage:NULL];
-	[_config setString:NULL forKey:@"banner"];
 	
-	_touched = YES;
+	[self saveFromController];
 }
 
 
 
 - (IBAction)selectFiles:(id)sender {
 	NSOpenPanel		*openPanel;
-	NSString		*path;
 	
-	path = [_filesTextField stringValue];
 	openPanel = [NSOpenPanel openPanel];
 	[openPanel setCanChooseDirectories:YES];
 	[openPanel setCanChooseFiles:NO];
-	[openPanel beginSheetForDirectory:[path stringByDeletingLastPathComponent]
-								 file:[path lastPathComponent]
-								types:NULL
-					   modalForWindow:[_selectFilesButton window]
-						modalDelegate:self
-					   didEndSelector:@selector(filesPanelDidEnd:returnCode:contextInfo:)
-						  contextInfo:NULL];
+	[openPanel setCanCreateDirectories:YES];
+	[openPanel setDirectoryURL:[NSURL fileURLWithPath:[_filesTextField stringValue]]];
+	[openPanel beginSheetModalForWindow:[_filesTextField window] completionHandler:^(NSModalResponse response) {
+		if(response == NSModalResponseOK)
+			[_filesTextField setStringValue:[[openPanel URL] path]];
+	}];
 }
 
 
 
 - (IBAction)createCertificate:(id)sender {
-	NSArray					*arguments;
-	NSString				*path, *temp;
-	WCDashboardController	*controller;
+	NSAlert		*alert;
+	NSString	*path, *oldPath;
+	NSError		*error = NULL;
 	
-	[_certificateProgressIndicator startAnimation:self];
-
-    [NSApp beginSheet:_certificatePanel
-       modalForWindow:[_createCertificateButton window]
-        modalDelegate:self
-       didEndSelector:NULL
-          contextInfo:NULL];
+	path = [_config pathForKey:@"certificate"];
 	
-	controller	= [WCDashboardController dashboardController];
-	path		= WCExpandWiredPath(@"etc/certificate.pem");
-	temp		= [NSFileManager temporaryPathWithPrefix:@"certificate" suffix:@"pem"];
-
-	arguments = [NSArray arrayWithObjects:
-		@"req",
-		@"-x509",
-		@"-newkey",
-			@"rsa:1024",
-		@"-subj",
-			[NSSWF:@"/CN=%@", [[NSHost currentHost] name]],
-		@"-days",
-			@"3650",
-		@"-nodes",
-		@"-keyout",
-			temp,
-		@"-out",
-			temp,
-		NULL];
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:WCLS(@"Do you want to replace the certificate?", @"Certificate dialog title")];
+	[alert setInformativeText:
+		WCLS(@"The server creates a new one with another fingerprint when it starts. Users who know the old one will be warned. A running server is restarted.", @"Certificate dialog description")];
+	[alert addButtonWithTitle:WCLS(@"Replace", @"Certificate dialog button title")];
+	[alert addButtonWithTitle:WCLS(@"Cancel", @"Dialog button title")];
 	
-	if([controller launchTaskWithPath:@"/usr/bin/openssl" arguments:arguments]) {
-		if([controller movePath:temp toPath:path]) {
-			if([controller changeOwnerOfPath:path
-									  toUser:[_config stringForKey:@"user"]
-									   group:[_config stringForKey:@"group"]]) {
-				[_config setString:WCExpandWiredPath(@"etc/certificate.pem") forKey:@"certificate"];
-				_touched = YES;
-			}
+	if([alert runModal] != NSAlertFirstButtonReturn)
+		return;
+	
+	if([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+		oldPath = [path stringByAppendingPathExtension:@"old"];
+		[[NSFileManager defaultManager] removeItemAtPath:oldPath error:NULL];
+		
+		if(![[NSFileManager defaultManager] moveItemAtPath:path toPath:oldPath error:&error]) {
+			[NSApp presentError:error];
+			
+			return;
 		}
 	}
 	
 	[self _updateCertificate];
-
-	[NSApp endSheet:_certificatePanel];
 	
-	[_certificatePanel close];
-	[_certificateProgressIndicator stopAnimation:self];
+	if([[WCServer server] isRunning])
+		[[WCDashboardController dashboardController] restart:self];
 }
 
 
 
 - (IBAction)addTracker:(id)sender {
-	NSMutableArray  *tracker;
 	NSInteger		row;
 	
-	tracker = [_config arrayForKey:@"tracker"];
-	[tracker addObject:@"wiredtracker:///"];
-	[_config setArray:tracker forKey:@"tracker"];
-	
+	[_trackers addObject:@"wiredtracker:///"];
 	[_trackersTableView reloadData];
-	_touched = YES;
 	
-	row = [[_config arrayForKey:@"tracker"] count] - 1;
-	[_trackersTableView selectRow:row byExtendingSelection:NO];
+	row = [_trackers count] - 1;
+	[_trackersTableView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
 	[_trackersTableView editColumn:0 row:row withEvent:NULL select:YES];
 }
 
 
 
 - (IBAction)deleteTracker:(id)sender {
-	[[_config arrayForKey:@"tracker"] removeObjectAtIndex:[_trackersTableView selectedRow]];
+	NSInteger		row;
 	
+	row = [_trackersTableView selectedRow];
+	
+	if(row < 0)
+		return;
+	
+	[_trackersTableView abortEditing];
+	[_trackers removeObjectAtIndex:row];
 	[_trackersTableView reloadData];
-	_touched = YES;
+	
+	[self _update];
 }
 
 
 
-- (IBAction)detectURL:(id)sender {
-	NSString	*ip;
+- (IBAction)startAtLogin:(id)sender {
+	NSError		*error = NULL;
+	BOOL		value;
 	
-	ip = [[NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://www.zankasoftware.com/wired/ip.pl"]]
-		  stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	value = [_startAtLoginButton state];
 	
-	if(!ip)
-		ip = @"127.0.0.1";
+	if(!value || [[WCAccountsController accountsController] ensureAdministratorPassword]) {
+		if(![[WCServer server] setStartsAtLogin:value error:&error])
+			[NSApp presentError:error];
+	}
 	
-	if([_controlPortTextField intValue] != WCControlPort)
-		[_urlTextField setStringValue:[NSSWF:@"wired://%@:%d/", ip, [_controlPortTextField intValue]]];
-	else
-		[_urlTextField setStringValue:[NSSWF:@"wired://%@/", ip]];
-	
-	_touched = YES;
+	[_startAtLoginButton setState:[[WCServer server] startsAtLogin]];
 }
 
 
 
 - (IBAction)selectLogFile:(id)sender {
-	NSOpenPanel		*openPanel;
+	NSSavePanel		*savePanel;
+	NSString		*path;
 	
-	openPanel = [NSOpenPanel openPanel];
-	[openPanel setCanChooseDirectories:NO];
-	[openPanel setCanChooseFiles:YES];
-	[openPanel beginSheetForDirectory:[[WCSettings settings] objectForKey:WCPrefixPath]
-								 file:NULL
-								types:NULL
-					   modalForWindow:[_selectLogFileButton window]
-						modalDelegate:self
-					   didEndSelector:@selector(logFilePanelDidEnd:returnCode:contextInfo:)
-						  contextInfo:NULL];
+	path = WCExpandWiredPath([_logFileTextField stringValue]);
+	savePanel = [NSSavePanel savePanel];
+	[savePanel setDirectoryURL:[NSURL fileURLWithPath:[path stringByDeletingLastPathComponent]]];
+	[savePanel setNameFieldStringValue:[path lastPathComponent]];
+	[savePanel beginSheetModalForWindow:[_logFileTextField window] completionHandler:^(NSModalResponse response) {
+		if(response == NSModalResponseOK)
+			[_logFileTextField setStringValue:[[savePanel URL] path]];
+	}];
 }
 
 
@@ -853,7 +694,7 @@ static WCConfigController		*sharedConfigController;
 #pragma mark -
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return [[_config arrayForKey:@"tracker"] count];
+	return [_trackers count];
 }
 
 
@@ -862,7 +703,7 @@ static WCConfigController		*sharedConfigController;
 	NSString	*tracker, *host, *category;
 	WIURL		*url;
 	
-	tracker = [[_config arrayForKey:@"tracker"] objectAtIndex:row];
+	tracker = [_trackers objectAtIndex:row];
 	url = [WIURL URLWithString:tracker];
 	
 	if(url) {
@@ -886,8 +727,11 @@ static WCConfigController		*sharedConfigController;
 - (void)tableView:(NSTableView *)tableView setObjectValue:(id)object forTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
 	NSString	*tracker, *value = NULL;
 	WIURL		*url;
+	
+	if(row >= (NSInteger) [_trackers count])
+		return;
 
-	tracker = [[_config arrayForKey:@"tracker"] objectAtIndex:row];
+	tracker = [_trackers objectAtIndex:row];
 	url = [WIURL URLWithString:tracker];
 
 	if(tableColumn == _trackerTableColumn) {
@@ -904,21 +748,9 @@ static WCConfigController		*sharedConfigController;
 	}
 	
 	if(value) {
-		[[_config arrayForKey:@"tracker"] replaceObjectAtIndex:row withObject:value];
-
+		[_trackers replaceObjectAtIndex:row withObject:value];
 		[_trackersTableView reloadData];
-		_touched = YES;
 	}
-}
-
-
-
-- (void)tableView:(NSTableView *)tableView willDisplayCell:(id)cell forTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
-	BOOL	enabled;
-	
-	enabled = [[WCDashboardController dashboardController] isAuthorized];
-	[cell setEnabled:enabled];
-	[cell setEditable:enabled];
 }
 
 

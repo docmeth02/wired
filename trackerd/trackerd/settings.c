@@ -28,39 +28,52 @@
 
 #include "config.h"
 
+#include <string.h>
 #include <wired/wired.h>
 
+#include "connections.h"
 #include "main.h"
 #include "servers.h"
 #include "settings.h"
 #include "tracker.h"
 
-wt_settings_t					wt_settings;
+/* the file is read into this struct, and wt_settings then points to a copy that never changes */
+static wt_settings_t			wt_new_settings;
+static wt_settings_t			wt_empty_settings;
+
+wt_settings_t					*_Atomic wt_settings = &wt_empty_settings;
 
 static wi_settings_t			*wt_wi_settings;
 
+static void						wt_settings_set_defaults(wt_settings_t *);
+
+
 static wi_settings_spec_t		wt_wi_settings_spec[] = {
-	{ "address",			WI_SETTINGS_STRING_ARRAY,	&wt_settings.address },
-	{ "allow multiple",		WI_SETTINGS_BOOL,			&wt_settings.allowmultiple },
-	{ "banlist",			WI_SETTINGS_PATH,			&wt_settings.banlist },
-	{ "categories",			WI_SETTINGS_PATH,			&wt_settings.categories },
-	{ "certificate",		WI_SETTINGS_PATH,			&wt_settings.certificate },
-	{ "cipher",				WI_SETTINGS_STRING,			&wt_settings.cipher },
-	{ "description",		WI_SETTINGS_STRING,			&wt_settings.description },
-	{ "group",				WI_SETTINGS_GROUP,			&wt_settings.group },
-	{ "lookup",				WI_SETTINGS_BOOL,			&wt_settings.lookup },
-	{ "max bandwidth",		WI_SETTINGS_NUMBER,			&wt_settings.maxbandwidth },
-	{ "max update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_settings.maxupdatetime },
-	{ "min bandwidth",		WI_SETTINGS_NUMBER,			&wt_settings.minbandwidth },
-	{ "min update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_settings.minupdatetime },
-	{ "name",				WI_SETTINGS_STRING,			&wt_settings.name },
-	{ "pid",				WI_SETTINGS_PATH,			&wt_settings.pid },
-	{ "port",				WI_SETTINGS_PORT,			&wt_settings.port },
-	{ "reverse lookup",		WI_SETTINGS_BOOL,			&wt_settings.reverselookup },
-	{ "servers",			WI_SETTINGS_PATH,			&wt_settings.servers },
-	{ "status",				WI_SETTINGS_PATH,			&wt_settings.status },
-	{ "strict lookup",		WI_SETTINGS_BOOL,			&wt_settings.strictlookup },
-	{ "user",				WI_SETTINGS_USER,			&wt_settings.user },
+	{ "address",			WI_SETTINGS_STRING_ARRAY,	&wt_new_settings.address },
+	{ "allow multiple",		WI_SETTINGS_BOOL,			&wt_new_settings.allowmultiple },
+	{ "banlist",			WI_SETTINGS_PATH,			&wt_new_settings.banlist, "banlist" },
+	{ "categories",			WI_SETTINGS_PATH,			&wt_new_settings.categories, "categories" },
+	{ "certificate",		WI_SETTINGS_PATH,			&wt_new_settings.certificate, "etc/certificate.pem" },
+	{ "cipher",				WI_SETTINGS_STRING,			&wt_new_settings.cipher, "HIGH" },
+	{ "client connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.clientconnections },
+	{ "client servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.clientservers },
+	{ "description",		WI_SETTINGS_STRING,			&wt_new_settings.description, "Wired Tracker" },
+	{ "group",				WI_SETTINGS_GROUP,			&wt_new_settings.group },
+	{ "lookup",				WI_SETTINGS_BOOL,			&wt_new_settings.lookup, "yes" },
+	{ "max bandwidth",		WI_SETTINGS_NUMBER,			&wt_new_settings.maxbandwidth },
+	{ "max update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.maxupdatetime, "10" },
+	{ "min bandwidth",		WI_SETTINGS_NUMBER,			&wt_new_settings.minbandwidth },
+	{ "min update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.minupdatetime },
+	{ "name",				WI_SETTINGS_STRING,			&wt_new_settings.name, "Wired Tracker" },
+	{ "pid",				WI_SETTINGS_PATH,			&wt_new_settings.pid, "trackerd.pid" },
+	{ "port",				WI_SETTINGS_PORT,			&wt_new_settings.port, "2002" },
+	{ "reverse lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.reverselookup },
+	{ "servers",			WI_SETTINGS_PATH,			&wt_new_settings.servers, "servers" },
+	{ "status",				WI_SETTINGS_PATH,			&wt_new_settings.status, "trackerd.status" },
+	{ "strict lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.strictlookup },
+	{ "total connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.totalconnections },
+	{ "total servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.totalservers },
+	{ "user",				WI_SETTINGS_USER,			&wt_new_settings.user },
 };
 
 
@@ -72,13 +85,55 @@ void wt_settings_init(void) {
 
 
 
+static void wt_settings_set_defaults(wt_settings_t *settings) {
+	if(settings->minupdatetime <= 0.0)
+		settings->minupdatetime = WT_SETTINGS_MIN_UPDATE_TIME;
+	
+	if(settings->totalconnections == 0)
+		settings->totalconnections = WT_SETTINGS_TOTAL_CONNECTIONS;
+	
+	if(settings->clientconnections == 0)
+		settings->clientconnections = WT_SETTINGS_CLIENT_CONNECTIONS;
+	
+	if(settings->totalservers == 0)
+		settings->totalservers = WT_SETTINGS_TOTAL_SERVERS;
+	
+	if(settings->clientservers == 0)
+		settings->clientservers = WT_SETTINGS_CLIENT_SERVERS;
+	
+	/* an empty path stands for no file */
+	if(wi_string_length(settings->pid) == 0)
+		settings->pid = NULL;
+	
+	if(wi_string_length(settings->status) == 0)
+		settings->status = NULL;
+}
+
+
+
 wi_boolean_t wt_settings_read_config(void) {
-	return wi_settings_read_file(wt_wi_settings);
+	wt_settings_t	*settings;
+	
+	if(!wi_settings_read_file(wt_wi_settings))
+		return false;
+	
+	settings = wi_malloc(sizeof(wt_settings_t));
+	*settings = wt_new_settings;
+	memset(&wt_new_settings, 0, sizeof(wt_new_settings));
+	
+	wt_settings_set_defaults(settings);
+	
+	/* other threads may still use the old settings, so they are never released */
+	wt_settings = settings;
+	
+	return true;
 }
 
 
 
 void wt_settings_apply_settings(void) {
+	/* nobody logs in to a tracker */
+	wd_connections_set_limits(wt_settings->totalconnections, wt_settings->clientconnections, wt_settings->clientconnections);
 	wt_tracker_apply_settings();
 	wt_servers_apply_settings();
 }

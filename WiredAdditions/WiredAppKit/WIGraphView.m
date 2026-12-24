@@ -34,8 +34,6 @@
 - (id)initWithFrame:(NSRect)frame {
 	self = [super initWithFrame:frame];
 	
-	_canvas = [[NSImage alloc] initWithSize:frame.size];
-
 	_inLabelAttributes = [[NSMutableDictionary alloc] init];
 	[_inLabelAttributes setObject:[NSFont systemFontOfSize:9.0] forKey:NSFontAttributeName];
 
@@ -52,8 +50,6 @@
 
 
 - (void)dealloc {
-	[_canvas release];
-	
 	[_backgroundColor release];
 	[_inColor release];
 	[_outColor release];
@@ -185,35 +181,36 @@
 - (void)drawRect:(NSRect)rect {
 	NSArray			*inData, *outData;
 	NSBezierPath	*path;
+	NSRect			bounds;
 	NSPoint			point;
 	double			max, inMax, outMax;
 	double			height, inWidth, outWidth;
 	NSInteger		i, inPoints, outPoints;
 	
-	[_canvas setSize:rect.size];
-	[_canvas lockFocus];
+	bounds = [self bounds];
+	
 	[_backgroundColor set];
-	NSRectFill(rect);
-	[_canvas unlockFocus];
+	NSRectClip(bounds);
+	NSRectFill(bounds);
 	
 	inPoints = [_inData count];
 	outPoints = [_outData count];
 	
-	if(inPoints < rect.size.width / 3.0) {
+	if(inPoints < bounds.size.width / 3.0) {
 		inData = _inData;
-		inWidth = inPoints > 0 ? rect.size.width / inPoints : 0.0;
+		inWidth = inPoints > 0 ? bounds.size.width / inPoints : 0.0;
 	} else {
-		i = (rect.size.width / 3.0) + 1;
+		i = MIN((NSInteger) (bounds.size.width / 3.0) + 1, inPoints);
 		inData = [_inData subarrayWithRange:NSMakeRange(inPoints - i, i)];
 		inPoints = [inData count];
 		inWidth = 3.0;
 	}
 	
-	if(outPoints < rect.size.width / 3.0) {
+	if(outPoints < bounds.size.width / 3.0) {
 		outData = _outData;
-		outWidth = outPoints > 0 ? rect.size.width / outPoints : 0.0;
+		outWidth = outPoints > 0 ? bounds.size.width / outPoints : 0.0;
 	} else {
-		i = (rect.size.width / 3.0) + 1;
+		i = MIN((NSInteger) (bounds.size.width / 3.0) + 1, outPoints);
 		outData = [_outData subarrayWithRange:NSMakeRange(outPoints - i, i)];
 		outPoints = [outData count];
 		outWidth = 3.0;
@@ -225,7 +222,7 @@
 	
 	if(outPoints > 0) {
 		height = max > 0.0
-			? (rect.size.height - 1.0) * ([[outData objectAtIndex:0] doubleValue] / max)
+			? (bounds.size.height - 1.0) * ([[outData objectAtIndex:0] doubleValue] / max)
 			: 0.0;
 		point = NSMakePoint(0.0, height + 1.0);
 		path = [NSBezierPath bezierPath];
@@ -234,7 +231,7 @@
 
 		for(i = 1; i < outPoints; i++) {
 			height = max > 0.0
-				? (rect.size.height - 2.0) * ([[outData objectAtIndex:i] doubleValue] / max)
+				? (bounds.size.height - 2.0) * ([[outData objectAtIndex:i] doubleValue] / max)
 				: 0.0;
 			point = NSMakePoint(i * outWidth, height + 1.0);
 			[path lineToPoint:point];
@@ -243,19 +240,16 @@
 
 		[path closePath];
 
-		[_canvas lockFocus];
 		[_outColor set];
 		[path stroke];
 
 		if(_drawsLabel && [_outLabel length] > 0)
 			[_outLabel drawAtPoint:NSMakePoint(3.0, 13.0)];
-
-		[_canvas unlockFocus];
 	}
 	
 	if(inPoints > 0.0) {
 		height = max > 0.0
-			? rect.size.height * ([[inData objectAtIndex:0] doubleValue] / max)
+			? bounds.size.height * ([[inData objectAtIndex:0] doubleValue] / max)
 			: 0.0;
 		point = NSMakePoint(0.0, height + 1.0);
 		path = [NSBezierPath bezierPath];
@@ -264,7 +258,7 @@
 		
 		for(i = 1; i < inPoints; i++) {
 			height = max > 0.0
-				? (rect.size.height - 2.0) * ([[inData objectAtIndex:i] doubleValue] / max)
+				? (bounds.size.height - 2.0) * ([[inData objectAtIndex:i] doubleValue] / max)
 				: 0.0;
 			point = NSMakePoint(i * inWidth, height + 1.0);
 			[path lineToPoint:point];
@@ -273,17 +267,12 @@
 		
 		[path closePath];
 		
-		[_canvas lockFocus];
 		[_inColor set];
 		[path stroke];
 		
 		if(_drawsLabel && [_inLabel length] > 0)
 			[_inLabel drawAtPoint:NSMakePoint(3.0, 4.0)];
-
-		[_canvas unlockFocus];
 	}
-	
-	[_canvas compositeToPoint:rect.origin operation:NSCompositeSourceOver];
 }
 
 @end

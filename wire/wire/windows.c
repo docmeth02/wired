@@ -32,8 +32,10 @@
 #include <readline/readline.h>
 #include <wired/wired.h>
 
+#include "buffers.h"
 #include "client.h"
 #include "terminal.h"
+#include "text.h"
 #include "transfers.h"
 #include "users.h"
 #include "windows.h"
@@ -41,6 +43,8 @@
 static void							wr_window_dealloc(wi_runtime_instance_t *);
 
 static wr_wid_t						wr_window_wid(void);
+
+static int							wr_column_padding(wi_string_t *, wi_uinteger_t);
 
 
 wi_mutable_array_t					*wr_windows;
@@ -70,6 +74,18 @@ void wr_windows_init(void) {
 	wr_windows_show_window(wr_console_window);
 
 	wr_windows_set_timestamp_format(WI_STR("%H:%M"));
+}
+
+
+
+void wr_windows_rewrap(void) {
+	wi_enumerator_t	*enumerator;
+	wr_window_t		*window;
+	
+	enumerator = wi_array_data_enumerator(wr_windows);
+	
+	while((window = wi_enumerator_next_data(enumerator)))
+		wr_buffer_rewrap(window->buffer);
 }
 
 
@@ -114,7 +130,6 @@ void wr_windows_set_timestamp_format(wi_string_t *timestamp_format) {
 
 void wr_windows_add_window(wr_window_t *window) {
 	wi_mutable_array_add_data(wr_windows, window);
-	wi_terminal_add_buffer(wr_terminal, window->buffer);
 
 	if(wr_window_is_private_chat(window) || wr_window_is_user(window)) {
 		if(wr_window_is_user(window))
@@ -140,8 +155,6 @@ void wr_windows_close_window(wr_window_t *window) {
 	
 	wr_windows_show_window(WI_ARRAY(wr_windows, previous_index));
 	
-	wi_terminal_remove_buffer(wr_terminal, window->buffer);
-
 	wi_mutable_array_remove_data_at_index(wr_windows, index);
 }
 
@@ -175,6 +188,23 @@ wr_window_t * wr_windows_window_with_user(wr_user_t *user) {
 	}
 	
 	return NULL;
+}
+
+
+
+wi_uinteger_t wr_windows_count(wi_boolean_t (*function)(wr_window_t *)) {
+	wi_enumerator_t	*enumerator;
+	wr_window_t		*window;
+	wi_uinteger_t	count = 0;
+	
+	enumerator = wi_array_data_enumerator(wr_windows);
+	
+	while((window = wi_enumerator_next_data(enumerator))) {
+		if((*function)(window))
+			count++;
+	}
+	
+	return count;
 }
 
 
@@ -216,12 +246,7 @@ void wr_windows_show_window(wr_window_t *window) {
 		wr_current_window = window;
 		wr_current_window->status = WR_WINDOW_STATUS_IDLE;
 		
-		wi_terminal_clear_screen(wr_terminal);
-		wi_terminal_set_active_buffer(wr_terminal, wr_current_window->buffer);
-		wi_terminal_buffer_redraw(wr_current_window->buffer);
-
-		wr_draw_header();
-		wr_draw_divider();
+		wr_terminal_redraw();
 	}
 }
 
@@ -254,12 +279,7 @@ wi_boolean_t wr_window_is_user(wr_window_t *window) {
 
 
 void wr_window_update_status(wr_window_t *window) {
-	wi_uinteger_t	line, lines;
-	
-	line = wi_terminal_buffer_current_line(window->buffer);
-	lines = wi_terminal_buffer_lines(window->buffer);
-
-	if(line == lines)
+	if(wr_buffer_current_row(window->buffer) == wr_buffer_rows(window->buffer))
 		window->status = WR_WINDOW_STATUS_IDLE;
 }
 
@@ -274,7 +294,7 @@ wr_window_t * wr_window_alloc(void) {
 
 
 wr_window_t * wr_window_init(wr_window_t *window) {
-	window->buffer		= wi_terminal_buffer_init_with_terminal(wi_terminal_buffer_alloc(), wr_terminal);
+	window->buffer		= wr_buffer_init(wr_buffer_alloc());
 	window->wid			= wr_window_wid();
 	window->status		= WR_WINDOW_STATUS_IDLE;
 	
@@ -339,6 +359,12 @@ static wr_wid_t wr_window_wid(void) {
 
 #pragma mark -
 
+/*
+	The functions that take a format neutralize control characters in the formatted
+	string. Only wr_wprint() writes its string as it is, for colors; its callers have
+	to pass everything that does not originate in wire through wr_text_printable().
+*/
+
 void wr_printf(wi_string_t *fmt, ...) {
 	wi_string_t		*string;
 	va_list			ap;
@@ -347,7 +373,7 @@ void wr_printf(wi_string_t *fmt, ...) {
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 
-	wr_wprint(wr_current_window, string);
+	wr_wprint(wr_current_window, wr_text_printable(string));
 
 	wi_release(string);
 }
@@ -362,7 +388,7 @@ void wr_wprintf(wr_window_t *window, wi_string_t *fmt, ...) {
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 
-	wr_wprint(window, string);
+	wr_wprint(window, wr_text_printable(string));
 	
 	wi_release(string);
 }
@@ -392,11 +418,11 @@ void wr_wprintf_prefix(wr_window_t *window, wi_string_t *fmt, ...) {
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 
-	wr_wprintf(window, WI_STR("%s%s%s%@"),
+	wr_wprint(window, wi_string_with_format(WI_STR("%s%s%s%@"),
 		WR_PREFIX_COLOR,
 		WR_PREFIX,
 		WR_END_COLOR,
-		string);
+		wr_text_printable(string)));
 
 	wi_release(string);
 }
@@ -419,18 +445,14 @@ void wr_printf_block(wi_string_t *fmt, ...) {
 
 
 void wr_wprintf_block(wr_window_t *window, wi_string_t *fmt, ...) {
-	wi_enumerator_t	*enumerator;
-	wi_string_t		*string, *line;
+	wi_string_t		*string;
 	va_list			ap;
 
 	va_start(ap, fmt);
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 
-	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(string, WI_STR("\n")));
-	
-	while((line = wi_enumerator_next_data(enumerator)))
-		wr_wprintf(window, WI_STR("   %@"), line);
+	wr_wprintf(window, WI_STR("%s%@"), WR_INDENT, string);
 
 	wi_release(string);
 }
@@ -438,24 +460,33 @@ void wr_wprintf_block(wr_window_t *window, wi_string_t *fmt, ...) {
 
 
 void wr_wprint(wr_window_t *window, wi_string_t *string) {
-	wi_string_t		*timestamp, *line;
+	wi_enumerator_t	*enumerator;
+	wi_string_t		*timestamp, *line, *indent;
+	wi_boolean_t	active, visible = true;
 
-	timestamp = wi_date_string_with_format(wi_date(), wr_timestamp_format);
+	active		= (window == wr_current_window);
+	timestamp	= wi_date_string_with_format(wi_date(), wr_timestamp_format);
+	indent		= WI_STR("");
+	enumerator	= wi_array_data_enumerator(wi_string_components_separated_by_string(string, WI_STR("\n")));
 	
-	if(wi_string_length(timestamp) > 0)
-		line = wi_string_with_format(WI_STR("%@ %@"), timestamp, string);
-	else
-		line = string;
-
-	if(wi_terminal_buffer_printf(window->buffer, WI_STR("%@"), line)) {
-		window->status = WR_WINDOW_STATUS_IDLE;
-	} else {
-		if(window->status < WR_WINDOW_STATUS_ACTION)
-			window->status = WR_WINDOW_STATUS_ACTION;
+	/* the indent shows that a line belongs to the message before it */
+	while((line = wi_enumerator_next_data(enumerator))) {
+		line = wi_string_by_appending_string(indent, line);
+		
+		if(wi_string_length(timestamp) > 0)
+			line = wi_string_with_format(WI_STR("%@ %@"), timestamp, line);
+		
+		if(!wr_buffer_add_line(window->buffer, line, active))
+			visible = false;
+		
+		indent = WI_STR(WR_INDENT);
 	}
 
-	wr_terminal_reset_location();
-	
+	if(visible)
+		window->status = WR_WINDOW_STATUS_IDLE;
+	else if(window->status < WR_WINDOW_STATUS_ACTION)
+		window->status = WR_WINDOW_STATUS_ACTION;
+
 	wr_draw_divider();
 }
 
@@ -485,15 +516,15 @@ void wr_wprint_say(wr_window_t *window, wi_string_t *nick, wi_string_t *chat) {
 			window->status = WR_WINDOW_STATUS_CHAT;
 	}
 		
-	wr_wprintf(window, WI_STR("%s<%s%s%@%s%s>%s %@"),
+	wr_wprint(window, wi_string_with_format(WI_STR("%s<%s%s%@%s%s>%s %@"),
 		WR_SAY_COLOR,
 		WR_END_COLOR,
 		color,
-		nick,
+		wr_text_printable_line(nick),
 		WR_END_COLOR,
 		WR_SAY_COLOR,
 		WR_END_COLOR,
-		chat);
+		wr_text_printable(chat)));
 }
 
 
@@ -522,13 +553,13 @@ void wr_wprint_me(wr_window_t *window, wi_string_t *nick, wi_string_t *chat) {
 			window->status = WR_WINDOW_STATUS_CHAT;
 	}
 
-	wr_wprintf(window, WI_STR("%s*%s %s%@%s %@"),
+	wr_wprint(window, wi_string_with_format(WI_STR("%s*%s %s%@%s %@"),
 		WR_ME_COLOR,
 		WR_END_COLOR,
 		color ? color : "",
-		nick,
+		wr_text_printable_line(nick),
 		color ? WR_END_COLOR : "",
-		chat);
+		wr_text_printable(chat)));
 }
 
 
@@ -537,54 +568,63 @@ void wr_wprint_msg(wr_window_t *window, wi_string_t *nick, wi_string_t *message)
 	if(window->status < WR_WINDOW_STATUS_HIGHLIGHT)
 		window->status = WR_WINDOW_STATUS_HIGHLIGHT;
 	
-	wr_wprintf(window, WI_STR("%s<%s%s%@%s%s>%s %@"),
+	wr_wprint(window, wi_string_with_format(WI_STR("%s<%s%s%@%s%s>%s %@"),
 		WR_SAY_COLOR,
 		WR_END_COLOR,
 		WR_HIGHLIGHT_COLOR,
-		nick,
+		wr_text_printable_line(nick),
 		WR_END_COLOR,
 		WR_SAY_COLOR,
 		WR_END_COLOR,
-		message);
+		wr_text_printable(message)));
 }
 
 
 
 void wr_print_server_info(void) {
-	wi_string_t			*string, *interval;
-
 	wr_printf_prefix(WI_STR("Server info:"));
 
 	wr_printf_block(WI_STR("Name:         %@"), wr_server->name);
 	wr_printf_block(WI_STR("Description:  %@"), wr_server->description);
 
-	interval = wi_time_interval_string(wi_date_time_interval_since_now(wr_server->startdate));
-	string = wi_date_string_with_format(wr_server->startdate, WI_STR("%a %b %e %T %Y"));
-	wr_printf_block(WI_STR("Uptime:       %@, since %@"), interval, string);
+	wr_printf_block(WI_STR("Uptime:       %@"), wr_string_for_interval_since_date(wr_server->startdate));
 
 	wr_printf_block(WI_STR("Files:        %@"), wr_files_string_for_count(wr_server->files));
 	wr_printf_block(WI_STR("Size:         %@"), wr_files_string_for_size(wr_server->size));
 	wr_printf_block(WI_STR("Version:      %@"), wr_server->version);
 	wr_printf_block(WI_STR("Protocol:     %.1f"), wr_server->protocol);
 	wr_printf_block(WI_STR("SSL Protocol: %@"), wi_socket_cipher_version(wr_socket));
-	wr_printf_block(WI_STR("Cipher:       %@/%u bits"),
+	wr_printf_block(WI_STR("Cipher:       %@/%lu bits"),
 		wi_socket_cipher_name(wr_socket),
 		wi_socket_cipher_bits(wr_socket));
-	wr_printf_block(WI_STR("Certificate:  %@/%u bits, %@"),
+	wr_printf_block(WI_STR("Certificate:  %@/%lu bits, %@"),
 		wi_socket_certificate_name(wr_socket),
 		wi_socket_certificate_bits(wr_socket),
 		wi_socket_certificate_hostname(wr_socket));
+	wr_printf_block(WI_STR("Fingerprint:  %@"), wr_fingerprint);
 }
 
 
 
-void wr_print_topic(void) {
-	wr_printf_prefix(WI_STR("Topic: %#@"), wr_current_window->topic.topic);
+void wr_print_topic(wr_window_t *window) {
+	wr_wprintf_prefix(window, WI_STR("Topic: %#@"), window->topic.topic);
 	
-	if(wr_current_window->topic.nick) {
-		wr_printf_prefix(WI_STR("Topic set by %@ - %@"),
-			wr_current_window->topic.nick, wr_current_window->topic.date);
+	if(window->topic.nick) {
+		wr_wprintf_prefix(window, WI_STR("Topic set by %@ - %@"),
+			window->topic.nick, window->topic.date);
 	}
+}
+
+
+
+/* one long name must not make every other line as long */
+static int wr_column_padding(wi_string_t *string, wi_uinteger_t max_length) {
+	wi_uinteger_t	width;
+	
+	width		= wr_text_width(string);
+	max_length	= WI_MIN(max_length, wi_terminal_size(wr_terminal).width);
+	
+	return (max_length > width ? max_length - width : 0) + 4;
 }
 
 
@@ -596,25 +636,26 @@ void wr_print_users(wr_window_t *window) {
 	wi_uinteger_t    max_length = 0;
 	
 	if(window->chat == wr_public_chat)
-		wr_printf_prefix(WI_STR("Users currently online:"));
+		wr_wprintf_prefix(window, WI_STR("Users currently online:"));
 	else
-		wr_printf_prefix(WI_STR("Users in chat:"));
+		wr_wprintf_prefix(window, WI_STR("Users in chat:"));
 	
 	users = wr_chat_users(window->chat);
 	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator)))
-		max_length = WI_MAX(max_length, wi_string_length(wr_user_nick(user)));
+		max_length = WI_MAX(max_length, wr_text_width(wr_text_printable_line(wr_user_nick(user))));
 
 	enumerator = wi_array_data_enumerator(users);
 
 	while((user = wi_enumerator_next_data(enumerator)))
-		wr_print_user(user, max_length);
+		wr_print_user(window, user, max_length);
 }
 
 
 
-void wr_print_user(wr_user_t *user, wi_uinteger_t max_length) {
+void wr_print_user(wr_window_t *window, wr_user_t *user, wi_uinteger_t max_length) {
+	wi_string_t		*nick;
 	const char		*color;
 
 	if(wr_user_is_admin(user) && !wr_user_is_idle(user))
@@ -626,13 +667,16 @@ void wr_print_user(wr_user_t *user, wi_uinteger_t max_length) {
 	else
 		color = WR_USER_IDLE_COLOR;
 
-	wr_printf_block(WI_STR("%s%@%s%*s%@"),
+	nick = wr_text_printable_line(wr_user_nick(user));
+
+	wr_wprint(window, wi_string_with_format(WI_STR("%s%s%@%s%*s%#@"),
+		WR_INDENT,
 		color,
-		wr_user_nick(user),
+		nick,
 		WR_END_COLOR,
-		max_length - wi_string_length(wr_user_nick(user)) + 4,
+		wr_column_padding(nick, max_length),
 		" ",
-		wr_user_status(user));
+		wr_text_printable_line(wr_user_status(user))));
 }
 
 
@@ -645,7 +689,7 @@ void wr_print_files(void) {
 	enumerator = wi_array_data_enumerator(wr_files);
 	
 	while((file = wi_enumerator_next_data(enumerator)))
-		max_length = WI_MAX(max_length, wi_string_length(wr_file_name(file)));
+		max_length = WI_MAX(max_length, wr_text_width(wr_text_printable_line(wr_file_name(file))));
 	
 	enumerator = wi_array_data_enumerator(wr_files);
 	
@@ -683,18 +727,19 @@ void wr_print_file(wr_file_t *file, wi_boolean_t path, wi_uinteger_t max_length)
 	else
 		size = wr_files_string_for_count(wr_file_size(file));
 	
-	name = path ? wr_file_path(file) : wr_file_name(file);
+	name = wr_text_printable_line(path ? wr_file_path(file) : wr_file_name(file));
 
-	wr_printf_block(WI_STR("%s%@%s%@%*s%@"),
+	wr_wprint(wr_current_window, wi_string_with_format(WI_STR("%s%s%@%s%@%*s%@"),
+		WR_INDENT,
 		color,
 		name,
 		WR_END_COLOR,
 		wr_file_type(file) != WR_FILE_FILE
 			? WI_STR("/")
 			: WI_STR(" "),
-		max_length - wi_string_length(name) + 4,
+		wr_column_padding(name, max_length),
 		" ",
-		size);
+		size));
 }
 
 
@@ -702,37 +747,38 @@ void wr_print_file(wr_file_t *file, wi_boolean_t path, wi_uinteger_t max_length)
 #pragma mark -
 
 void wr_draw_header(void) {
-	wi_mutable_string_t		*topic;
-	wi_size_t				size;
+	wi_string_t		*topic;
 	
-	topic = wi_mutable_copy(wr_current_window->topic.topic);
-	
-	if(!topic)
-		topic = wi_string_init(wi_mutable_string_alloc());
-
-	wi_terminal_adjust_string_to_fit_width(wr_terminal, topic);
-	
-	size = wi_terminal_size(wr_terminal);
+	topic = wr_text_printable_line(wr_current_window->topic.topic);
 	
 	wi_terminal_move_printf(wr_terminal, wi_make_point(0, 0), WI_STR("%s%@%s"),
-	   WR_INTERFACE_COLOR,
-	   topic,
-	   WR_END_COLOR);
-	wi_terminal_move(wr_terminal, wi_make_point(rl_point % size.width, size.height - 1));
+		WR_INTERFACE_COLOR,
+		wr_text_by_fitting_width(topic ? topic : WI_STR(""), WI_STR(""), wi_terminal_size(wr_terminal).width),
+		WR_END_COLOR);
 	
-	wi_release(topic);
+	wr_terminal_reset_location();
+}
+
+
+
+/* transfers beyond half of the screen are not displayed */
+wi_uinteger_t wr_visible_transfers(void) {
+	wi_uinteger_t	count;
+	
+	count = wr_transfers ? wi_array_count(wr_transfers) : 0;
+	
+	return WI_MIN(count, wi_terminal_size(wr_terminal).height / 2 - 2);
 }
 
 
 
 void wr_draw_transfers(wi_boolean_t force) {
 	static wi_time_interval_t	update;
-	wi_enumerator_t				*enumerator;
-	wi_mutable_string_t			*string;
-wi_string_t					*status;
+	wi_string_t					*string, *status;
 	wr_transfer_t				*transfer;
 	wi_time_interval_t			interval;
-	wi_uinteger_t				i = 0;
+	double						speed;
+	wi_uinteger_t				i, count;
 	
 	interval = wi_time_interval();
 	
@@ -741,45 +787,38 @@ wi_string_t					*status;
 	
 	update = interval;
 	
-	wi_terminal_set_scroll(wr_terminal, wi_make_range(1 + wi_array_count(wr_transfers),
-													  wi_terminal_size(wr_terminal).height - 4));
+	wr_terminal_update_scroll();
 	
-	enumerator = wi_array_data_enumerator(wr_transfers);
+	count = wr_visible_transfers();
 	
-	while((transfer = wi_enumerator_next_data(enumerator))) {
-		wi_terminal_move(wr_terminal, wi_make_point(0, i + 1));
-		wi_terminal_clear_line(wr_terminal);
+	for(i = 0; i < count; i++) {
+		transfer = WI_ARRAY(wr_transfers, i);
 		
 		if(transfer->state == WR_TRANSFER_RUNNING && interval - transfer->start_time > 0.0) {
-			transfer->speed = ((double) transfer->total_transferred - transfer->total_offset) / (interval - transfer->start_time);
+			speed = (double) (transfer->total_transferred - transfer->total_offset) / (interval - transfer->start_time);
 			
-			status = wi_string_with_format(WI_STR("%@/%@, %@/s"),
+			status = wi_string_with_format(WI_STR(" %@/%@, %@/s"),
 				wr_files_string_for_size(transfer->total_transferred),
 				wr_files_string_for_size(transfer->total_size),
-				wr_files_string_for_size(transfer->speed));
+				wr_files_string_for_size(speed < (double) UINT32_MAX ? (wi_file_offset_t) speed : UINT32_MAX));
 		}
 		else if(transfer->state == WR_TRANSFER_QUEUED) {
-			status = wi_string_with_format(WI_STR("queued at %u"),
+			status = wi_string_with_format(WI_STR(" queued at %u"),
 				transfer->queue);
 		}
 		else {
-			status = wi_string_with_cstring("waiting");
+			status = WI_STR(" waiting");
 		}
 		
-		string = wi_mutable_string_with_format(WI_STR("%u %3.0f%%  %@"),
+		string = wi_string_with_format(WI_STR("%lu %3.0f%%  %@"),
 			transfer->tid,
 			transfer->total_size > 0
-				? 100 * ((double) transfer->total_transferred / (double) transfer->total_size)
-				: 0,
-			transfer->name);
+				? 100.0 * ((double) transfer->total_transferred / (double) transfer->total_size)
+				: 0.0,
+			wr_text_printable_line(transfer->name));
 		
-		wi_terminal_adjust_string_to_fit_width(wr_terminal, string);
-		wi_mutable_string_delete_characters_from_index(string, wi_string_length(string) - wi_string_length(status));
-		wi_mutable_string_append_string(string, status);
-		
-		wi_terminal_printf(wr_terminal, WI_STR("%@"), string);
-		
-		i++;
+		wi_terminal_move_printf(wr_terminal, wi_make_point(0, i + 1), WI_STR("%@"),
+			wr_text_by_fitting_width(string, status, wi_terminal_size(wr_terminal).width));
 	}
 	
 	wr_terminal_reset_location();
@@ -793,18 +832,16 @@ void wr_draw_divider(void) {
 	wi_string_t				*position;
 	wr_window_t				*window;
 	wi_size_t				size;
-	wi_range_t				scroll;
-	wi_point_t				location;
 	const char				*color;
-	wi_uinteger_t			users, line, lines, windows;
+	wi_uinteger_t			users, row, rows, height, windows;
 	
-	string = wi_mutable_string_with_format(WI_STR("%s%@"), WR_PREFIX, wr_nick);
+	string = wi_mutable_string_with_format(WI_STR("%s%#@"), WR_PREFIX, wr_text_printable_line(wr_nick));
 	
 	if(wr_connected && wr_server) {
 		users = wi_array_count(wr_chat_users(wr_console_window->chat));
 		
-		wi_mutable_string_append_format(string, WI_STR(" - %@ - %u %@"),
-										wr_server->name,
+		wi_mutable_string_append_format(string, WI_STR(" - %@ - %lu %@"),
+										wr_text_printable_line(wr_server->name),
 										users,
 										users == 1
 											? WI_STR("user")
@@ -839,7 +876,7 @@ void wr_draw_divider(void) {
 			if(windows > 0)
 				wi_mutable_string_append_string(action, WI_STR(","));
 			
-			wi_mutable_string_append_format(action, WI_STR("%s%s%s%u%s%s"),
+			wi_mutable_string_append_format(action, WI_STR("%s%s%s%lu%s%s"),
 				WR_END_COLOR,
 				WR_INTERFACE_COLOR,
 				color,
@@ -854,30 +891,23 @@ void wr_draw_divider(void) {
 	if(windows > 0)
 		wi_mutable_string_append_format(string, WI_STR(" [%@]"), action);
 	
-	line = wi_terminal_buffer_current_line(wr_current_window->buffer);
-	lines = wi_terminal_buffer_lines(wr_current_window->buffer);
-	scroll = wi_terminal_scroll(wr_terminal);
+	row		= wr_buffer_current_row(wr_current_window->buffer);
+	rows	= wr_buffer_rows(wr_current_window->buffer);
+	height	= wi_terminal_scroll(wr_terminal).length;
 	
-	if(lines == 0 || line == lines)
-		position = NULL;
-	else if(line <= scroll.length)
-		position = wi_string_with_cstring("TOP");
+	if(row == rows)
+		position = WI_STR("");
+	else if(row <= height)
+		position = WI_STR("TOP");
 	else
-		position = wi_string_with_format(WI_STR("%.0f%%"), 100 * ((double) (line - scroll.length)  / (double) lines));
+		position = wi_string_with_format(WI_STR("%.0f%%"), 100.0 * ((double) (row - height) / (double) rows));
 	
-	wi_terminal_adjust_string_to_fit_width(wr_terminal, string);
-	
-	if(position) {
-		wi_mutable_string_delete_characters_from_index(string, wi_string_length(string) - wi_string_length(position));
-		wi_mutable_string_append_string(string, position);
-	}
-
 	size = wi_terminal_size(wr_terminal);
 
-	location = wi_terminal_location(wr_terminal);
 	wi_terminal_move_printf(wr_terminal, wi_make_point(0, size.height - 3), WI_STR("%s%@%s"),
 		WR_INTERFACE_COLOR,
-		string,
+		wr_text_by_fitting_width(string, position, size.width),
 		WR_END_COLOR);
-	wi_terminal_move(wr_terminal, location);
+	
+	wr_terminal_reset_location();
 }

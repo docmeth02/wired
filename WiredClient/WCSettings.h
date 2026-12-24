@@ -32,8 +32,6 @@
 #define WCStatus								@"WCStatus"
 #define WCCustomIcon							@"WCCustomIcon"
 
-#define WCCheckForUpdate						@"WCCheckForUpdate"
-
 #define WCShowConnectAtStartup					@"WCShowConnectAtStartup"
 #define WCShowDockAtStartup						@"WCShowDockAtStartup"
 #define WCShowTrackersAtStartup					@"WCShowTrackersAtStartup"
@@ -138,10 +136,11 @@
 #define WCEventsPostInChat							@"WCEventsPostInChat"
 #define WCEventsShowDialog							@"WCEventsShowDialog"
 
+#define WCNotificationEvents					@"WCNotificationEvents"
+
 #define WCDownloadFolder						@"WCDownloadFolder"
 #define WCOpenFoldersInNewWindows				@"WCOpenFoldersInNewWindows"
 #define WCQueueTransfers						@"WCQueueTransfers"
-#define WCEncryptTransfers						@"WCEncryptTransfers"
 #define WCCheckForResourceForks					@"WCCheckForResourceForks"
 #define WCRemoveTransfers						@"WCRemoveTransfers"
 #define WCFilesStyle							@"WCFilesStyle"
@@ -152,16 +151,20 @@
 #define WCTrackerBookmarksName						@"Name"
 #define WCTrackerBookmarksAddress					@"Address"
 
+#define WCCertificateFingerprints				@"WCCertificateFingerprints"
+
 #define WCWindowTemplates						@"WCWindowTemplates"
 #define WCWindowTemplatesDefault					@"WCWindowTemplatesDefault"
 
 #define WCSSLControlCiphers						@"WCSSLControlCiphers"
-#define WCSSLNullControlCiphers					@"WCSSLNullControlCiphers"
 #define WCSSLTransferCiphers					@"WCSSLTransferCiphers"
-#define WCSSLNullTransferCiphers				@"WCSSLNullTransferCiphers"
 
 #define WCDebug									@"WCDebug"
 
+
+- (NSColor *)colorForKey:(id)key;
+- (NSColor *)storedColorForKey:(id)key;
+- (NSFont *)fontForKey:(id)key;
 
 - (NSDictionary *)eventForTag:(NSUInteger)tag;
 - (void)setEvent:(NSDictionary *)event forTag:(NSUInteger)tag;
@@ -185,6 +188,9 @@
 - (void)addIgnore:(NSDictionary *)ignore;
 - (void)setIgnore:(NSDictionary *)ignore atIndex:(NSUInteger)index;
 - (void)removeIgnoreAtIndex:(NSUInteger)index;
+
+- (BOOL)getCertificateFingerprint:(NSString **)fingerprint forURL:(WIURL *)url;
+- (BOOL)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url;
 
 - (NSDictionary *)windowTemplateForKey:(NSString *)key;
 - (void)setWindowTemplate:(NSDictionary *)windowTemplate forKey:(NSString *)key;

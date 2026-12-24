@@ -41,9 +41,13 @@
 	BOOL					_delegateLinkSentCommand;
 	BOOL					_delegateLinkReceivedMessage;
 	
-	BOOL					_reading;
-	BOOL					_closing;
-	BOOL					_terminating;
+	dispatch_queue_t		_writeQueue;
+	
+	// --- shared by the main and the link thread
+	_Atomic(BOOL)			_trusted;
+	_Atomic(BOOL)			_reading;
+	_Atomic(BOOL)			_closing;
+	_Atomic(BOOL)			_terminating;
 }
 
 
@@ -55,6 +59,9 @@
 - (WIURL *)URL;
 - (WISocket *)socket;
 - (BOOL)isReading;
+
+- (void)setTrusted:(BOOL)trusted;
+- (BOOL)isTrusted;
 
 - (void)connect;
 - (void)disconnect;

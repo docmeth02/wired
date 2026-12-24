@@ -1,0 +1,554 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.Cocoa.XIB" version="3.0" toolsVersion="25408" targetRuntime="MacOSX.Cocoa" propertyAccessControl="none">
+    <dependencies>
+        <deployment version="140000" identifier="macosx"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25408"/>
+        <capability name="System colors introduced in macOS 10.14" minToolsVersion="10.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <objects>
+        <customObject id="-2" userLabel="File's Owner" customClass="WCFiles">
+            <connections>
+                <outlet property="_backButton" destination="11" id="122"/>
+                <outlet property="_createFolderButton" destination="24" id="252"/>
+                <outlet property="_createFolderPanel" destination="52" id="250"/>
+                <outlet property="_createFolderPopUpButton" destination="256" id="261"/>
+                <outlet property="_createFolderTextField" destination="55" id="251"/>
+                <outlet property="_createdTableColumn" destination="218" id="282"/>
+                <outlet property="_deleteButton" destination="26" id="123"/>
+                <outlet property="_downloadButton" destination="20" id="124"/>
+                <outlet property="_filesBrowser" destination="222" id="223"/>
+                <outlet property="_filesTabView" destination="213" id="225"/>
+                <outlet property="_filesTableView" destination="221" id="281"/>
+                <outlet property="_forwardButton" destination="19" id="126"/>
+                <outlet property="_infoButton" destination="23" id="127"/>
+                <outlet property="_kindTableColumn" destination="220" id="283"/>
+                <outlet property="_modifiedTableColumn" destination="215" id="284"/>
+                <outlet property="_nameTableColumn" destination="219" id="285"/>
+                <outlet property="_previewButton" destination="117" id="132"/>
+                <outlet property="_progressIndicator" destination="47" id="290"/>
+                <outlet property="_reloadButton" destination="25" id="134"/>
+                <outlet property="_sizeTableColumn" destination="217" id="286"/>
+                <outlet property="_statusTextField" destination="81" id="289"/>
+                <outlet property="_styleMatrix" destination="205" id="230"/>
+                <outlet property="_titleBarMenu" destination="190" id="191"/>
+                <outlet property="_uploadButton" destination="22" id="137"/>
+                <outlet property="window" destination="5" id="111"/>
+            </connections>
+        </customObject>
+        <customObject id="-1" userLabel="First Responder" customClass="FirstResponder"/>
+        <customObject id="-3" userLabel="Application"/>
+        <window title="&lt;&lt; do not localize &gt;&gt;" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" visibleAtLaunch="NO" animationBehavior="default" id="5" userLabel="Files" customClass="WIWindow">
+            <windowStyleMask key="styleMask" titled="YES" closable="YES" miniaturizable="YES" resizable="YES"/>
+            <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
+            <rect key="contentRect" x="349" y="246" width="436" height="407"/>
+            <rect key="screenRect" x="0.0" y="0.0" width="1280" height="778"/>
+            <value key="minSize" type="size" width="317" height="64"/>
+            <view key="contentView" id="6">
+                <rect key="frame" x="0.0" y="0.0" width="436" height="407"/>
+                <autoresizingMask key="autoresizingMask"/>
+                <subviews>
+                    <textField verticalHuggingPriority="750" id="81">
+                        <rect key="frame" x="17" y="347" width="402" height="14"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <textFieldCell key="cell" selectable="YES" sendsActionOnEndEditing="YES" alignment="center" id="300">
+                            <font key="font" metaFont="smallSystem"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <button toolTip="Zurück" imageHugsTitle="YES" id="11">
+                        <rect key="frame" x="10" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Back" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="292">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="back:" target="-2" id="49"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Vorwärts" imageHugsTitle="YES" id="19">
+                        <rect key="frame" x="33" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Forward" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="293">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="forward:" target="-2" id="50"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Herunterladen" imageHugsTitle="YES" id="20">
+                        <rect key="frame" x="128" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Download" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="294">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="download:" target="-2" id="280"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Heraufladen" imageHugsTitle="YES" id="22">
+                        <rect key="frame" x="162" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Upload" imagePosition="only" alignment="center" borderStyle="border" inset="2" id="295">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="upload:" target="-2" id="88"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Informationen" imageHugsTitle="YES" id="23">
+                        <rect key="frame" x="196" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="FileInfo" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="296">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                            <string key="keyEquivalent">i</string>
+                            <modifierMask key="keyEquivalentModifierMask" option="YES" command="YES"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="getInfo:" target="-2" id="279"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Neuer Ordner" imageHugsTitle="YES" id="24">
+                        <rect key="frame" x="264" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="NewFolder" imagePosition="only" alignment="center" borderStyle="border" id="297">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="createFolder:" target="-2" id="253"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Neu laden" imageHugsTitle="YES" id="25">
+                        <rect key="frame" x="298" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Reload" imagePosition="only" alignment="center" borderStyle="border" inset="2" id="298">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="reloadFiles:" target="-2" id="269"/>
+                        </connections>
+                    </button>
+                    <button toolTip="Löschen" imageHugsTitle="YES" id="26">
+                        <rect key="frame" x="402" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="DeleteFile" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="299">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="deleteFiles:" target="-2" id="270"/>
+                        </connections>
+                    </button>
+                    <progressIndicator horizontalHuggingPriority="750" verticalHuggingPriority="750" maxValue="100" displayedWhenStopped="NO" bezeled="NO" indeterminate="YES" controlSize="small" style="spinning" id="47">
+                        <rect key="frame" x="409" y="346" width="16" height="16"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
+                    </progressIndicator>
+                    <box verticalHuggingPriority="750" boxType="separator" id="79">
+                        <rect key="frame" x="0.0" y="362" width="436" height="5"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxX="YES" flexibleMinY="YES"/>
+                    </box>
+                    <button toolTip="Vorschau" imageHugsTitle="YES" id="117">
+                        <rect key="frame" x="230" y="373" width="24" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Preview" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="301">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <connections>
+                            <action selector="preview:" target="-2" id="121"/>
+                        </connections>
+                    </button>
+                    <matrix verticalHuggingPriority="750" allowsEmptySelection="NO" autosizesCells="NO" id="205">
+                        <rect key="frame" x="67" y="373" width="51" height="24"/>
+                        <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
+                        <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        <size key="cellSize" width="26" height="24"/>
+                        <size key="intercellSpacing" width="-1" height="-1"/>
+                        <buttonCell key="prototype" type="square" bezelStyle="shadowlessSquare" image="buttonCell:308:image" imagePosition="only" alignment="center" state="on" borderStyle="border" tag="-1" inset="2" id="308">
+                            <behavior key="behavior" lightByBackground="YES" lightByGray="YES" changeBackground="YES" changeGray="YES"/>
+                            <font key="font" metaFont="label"/>
+                        </buttonCell>
+                        <cells>
+                            <column>
+                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="ListTemplate" imagePosition="above" alignment="center" state="on" borderStyle="border" toolTip="Listenansicht" inset="2" id="197">
+                                    <behavior key="behavior" lightByBackground="YES" lightByGray="YES" changeBackground="YES" changeGray="YES"/>
+                                    <font key="font" metaFont="label"/>
+                                    <connections>
+                                        <action selector="list:" target="-2" id="207"/>
+                                    </connections>
+                                </buttonCell>
+                            </column>
+                            <column>
+                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="ColumnsTemplate" imagePosition="only" alignment="center" borderStyle="border" toolTip="Spaltenansicht" tag="1" inset="2" id="206">
+                                    <behavior key="behavior" lightByBackground="YES" lightByGray="YES" changeBackground="YES" changeGray="YES"/>
+                                    <font key="font" metaFont="label"/>
+                                    <connections>
+                                        <action selector="browser:" target="-2" id="209"/>
+                                    </connections>
+                                </buttonCell>
+                            </column>
+                        </cells>
+                    </matrix>
+                    <tabView drawsBackground="NO" type="noTabsNoBorder" id="213">
+                        <rect key="frame" x="0.0" y="0.0" width="436" height="343"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <font key="font" metaFont="system"/>
+                        <tabViewItems>
+                            <tabViewItem label="Liste" identifier="List" id="214">
+                                <view key="view" id="211">
+                                    <rect key="frame" x="0.0" y="0.0" width="436" height="343"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <subviews>
+                                        <scrollView horizontalLineScroll="19" horizontalPageScroll="10" verticalLineScroll="19" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" id="216">
+                                            <rect key="frame" x="0.0" y="0.0" width="436" height="343"/>
+                                            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                                            <clipView key="contentView" id="8hm-pd-Kpw">
+                                                <rect key="frame" x="1" y="29" width="434" height="313"/>
+                                                <autoresizingMask key="autoresizingMask"/>
+                                                <subviews>
+                                                    <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" autosaveColumns="NO" headerView="315" id="221" customClass="WITableView">
+                                                        <rect key="frame" x="0.0" y="0.0" width="434" height="313"/>
+                                                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                                                        <size key="intercellSpacing" width="3" height="2"/>
+                                                        <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                        <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
+                                                        <tableColumns>
+                                                            <tableColumn identifier="Name" editable="NO" width="105" minWidth="30" maxWidth="1000" id="219">
+                                                                <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Name">
+                                                                    <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
+                                                                </tableHeaderCell>
+                                                                <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="312">
+                                                                    <font key="font" metaFont="system"/>
+                                                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                </textFieldCell>
+                                                                <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
+                                                            </tableColumn>
+                                                            <tableColumn identifier="Kind" editable="NO" width="69" minWidth="10" maxWidth="1000" id="220">
+                                                                <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Art">
+                                                                    <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
+                                                                </tableHeaderCell>
+                                                                <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="313">
+                                                                    <font key="font" metaFont="system"/>
+                                                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                </textFieldCell>
+                                                                <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
+                                                            </tableColumn>
+                                                            <tableColumn identifier="Modified" editable="NO" width="69" minWidth="10" maxWidth="1000" id="215">
+                                                                <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Geändert">
+                                                                    <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
+                                                                </tableHeaderCell>
+                                                                <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="309">
+                                                                    <font key="font" metaFont="system"/>
+                                                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                </textFieldCell>
+                                                                <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
+                                                            </tableColumn>
+                                                            <tableColumn identifier="Created" editable="NO" width="69" minWidth="10" maxWidth="1000" id="218">
+                                                                <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Erstellt">
+                                                                    <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
+                                                                </tableHeaderCell>
+                                                                <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="311">
+                                                                    <font key="font" metaFont="system"/>
+                                                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                </textFieldCell>
+                                                                <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
+                                                            </tableColumn>
+                                                            <tableColumn identifier="Size" editable="NO" width="77.9150390625" minWidth="39.9150390625" maxWidth="80" id="217">
+                                                                <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="right" title="Größe">
+                                                                    <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
+                                                                </tableHeaderCell>
+                                                                <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="right" title="Text Cell" id="310">
+                                                                    <font key="font" metaFont="system"/>
+                                                                    <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
+                                                                </textFieldCell>
+                                                                <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
+                                                            </tableColumn>
+                                                        </tableColumns>
+                                                        <connections>
+                                                            <outlet property="dataSource" destination="-2" id="226"/>
+                                                            <outlet property="delegate" destination="-2" id="227"/>
+                                                            <outlet property="menu" destination="161" id="263"/>
+                                                        </connections>
+                                                    </tableView>
+                                                </subviews>
+                                            </clipView>
+                                            <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" horizontal="YES" id="314">
+                                                <rect key="frame" x="-100" y="-100" width="135" height="15"/>
+                                                <autoresizingMask key="autoresizingMask"/>
+                                            </scroller>
+                                            <scroller key="verticalScroller" wantsLayer="YES" verticalHuggingPriority="750" horizontal="NO" id="316">
+                                                <rect key="frame" x="418" y="29" width="17" height="313"/>
+                                                <autoresizingMask key="autoresizingMask"/>
+                                            </scroller>
+                                            <tableHeaderView key="headerView" id="315">
+                                                <rect key="frame" x="0.0" y="0.0" width="434" height="28"/>
+                                                <autoresizingMask key="autoresizingMask"/>
+                                            </tableHeaderView>
+                                        </scrollView>
+                                    </subviews>
+                                </view>
+                            </tabViewItem>
+                            <tabViewItem label="Browser" identifier="Browser" id="212">
+                                <view key="view" id="210">
+                                    <rect key="frame" x="0.0" y="0.0" width="436" height="343"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <subviews>
+                                        <browser verticalHuggingPriority="750" allowsExpansionToolTips="YES" enabled="YES" hasHorizontalScroller="YES" allowsMultipleSelection="YES" allowsEmptySelection="YES" allowsBranchSelection="YES" defaultColumnWidth="180" minColumnWidth="150" allowsTypeSelect="YES" columnResizingType="user" id="222">
+                                            <rect key="frame" x="0.0" y="0.0" width="436" height="343"/>
+                                            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                                            <connections>
+                                                <outlet property="delegate" destination="-2" id="228"/>
+                                                <outlet property="menu" destination="161" id="264"/>
+                                            </connections>
+                                        </browser>
+                                    </subviews>
+                                </view>
+                            </tabViewItem>
+                        </tabViewItems>
+                        <connections>
+                            <outlet property="menu" destination="161" id="254"/>
+                        </connections>
+                    </tabView>
+                </subviews>
+            </view>
+            <connections>
+                <outlet property="delegate" destination="-2" id="30"/>
+            </connections>
+        </window>
+        <window title="&lt;&lt; do not localize &gt;&gt;" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="52" userLabel="New Folder" customClass="NSPanel">
+            <windowStyleMask key="styleMask" titled="YES" closable="YES"/>
+            <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
+            <rect key="contentRect" x="409" y="239" width="302" height="130"/>
+            <rect key="screenRect" x="0.0" y="0.0" width="1280" height="778"/>
+            <value key="minSize" type="size" width="213" height="107"/>
+            <view key="contentView" id="53">
+                <rect key="frame" x="1" y="1" width="302" height="130"/>
+                <autoresizingMask key="autoresizingMask"/>
+                <subviews>
+                    <textField verticalHuggingPriority="750" id="54">
+                        <rect key="frame" x="17" y="90" width="45" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Name:" id="302">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <textField verticalHuggingPriority="750" id="55">
+                        <rect key="frame" x="67" y="88" width="215" height="22"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="303">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                        <connections>
+                            <outlet property="delegate" destination="-2" id="262"/>
+                        </connections>
+                    </textField>
+                    <button imageHugsTitle="YES" verticalHuggingPriority="750" id="56">
+                        <rect key="frame" x="206" y="12" width="79" height="32"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <buttonCell key="cell" type="push" title="Sichern" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="304">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <string key="keyEquivalent" base64-UTF8="YES">
+DQ
+</string>
+                        </buttonCell>
+                        <connections>
+                            <action selector="submitSheet:" target="-2" id="184"/>
+                        </connections>
+                    </button>
+                    <button imageHugsTitle="YES" verticalHuggingPriority="750" id="57">
+                        <rect key="frame" x="98" y="12" width="100" height="32"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <buttonCell key="cell" type="push" title="Abbrechen" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="305">
+                            <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <string key="keyEquivalent" base64-UTF8="YES">
+Gw
+</string>
+                        </buttonCell>
+                        <connections>
+                            <action selector="cancelSheet:" target="-2" id="186"/>
+                        </connections>
+                    </button>
+                    <textField verticalHuggingPriority="750" id="255">
+                        <rect key="frame" x="34" y="62" width="28" height="17"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Art:" id="306">
+                            <font key="font" metaFont="system"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <popUpButton imageHugsTitle="YES" verticalHuggingPriority="750" id="256">
+                        <rect key="frame" x="64" y="56" width="179" height="26"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <popUpButtonCell key="cell" type="push" title="Ordner" bezelStyle="rounded" alignment="left" lineBreakMode="clipping" state="on" borderStyle="borderAndBezel" tag="1" inset="2" arrowPosition="arrowAtCenter" preferredEdge="maxY" selectedItem="260" id="307">
+                            <behavior key="behavior" lightByBackground="YES" lightByGray="YES"/>
+                            <font key="font" metaFont="system"/>
+                            <menu key="menu" title="OtherViews" id="259">
+                                <items>
+                                    <menuItem title="Ordner" state="on" tag="1" id="260"/>
+                                    <menuItem title="Ordner zum Heraufladen" tag="2" id="258"/>
+                                    <menuItem title="Privater Ordner" tag="3" id="257"/>
+                                </items>
+                            </menu>
+                        </popUpButtonCell>
+                    </popUpButton>
+                </subviews>
+            </view>
+        </window>
+        <menu title="Menü" id="161" userLabel="Context Menu">
+            <items>
+                <menuItem title="Herunterladen" id="162">
+                    <connections>
+                        <action selector="download:" target="-2" id="287"/>
+                    </connections>
+                </menuItem>
+                <menuItem title="Informationen" id="165">
+                    <connections>
+                        <action selector="getInfo:" target="-2" id="288"/>
+                    </connections>
+                </menuItem>
+                <menuItem isSeparatorItem="YES" id="167">
+                    <modifierMask key="keyEquivalentModifierMask" command="YES"/>
+                </menuItem>
+                <menuItem title="Löschen…" id="168">
+                    <connections>
+                        <action selector="deleteFiles:" target="-2" id="271"/>
+                    </connections>
+                </menuItem>
+            </items>
+            <connections>
+                <outlet property="delegate" destination="-2" id="173"/>
+            </connections>
+        </menu>
+        <menu title="Menü" id="190" userLabel="Title Bar Menu">
+            <items>
+                <menuItem title="&lt;&lt; do not localize &gt;&gt;" id="188"/>
+            </items>
+        </menu>
+        <view id="80">
+            <rect key="frame" x="0.0" y="0.0" width="356" height="1"/>
+            <autoresizingMask key="autoresizingMask"/>
+        </view>
+    </objects>
+    <resources>
+        <image name="Back" width="128" height="128"/>
+        <image name="ColumnsTemplate" width="128" height="128"/>
+        <image name="DeleteFile" width="128" height="128"/>
+        <image name="Download" width="128" height="128"/>
+        <image name="FileInfo" width="128" height="128"/>
+        <image name="Forward" width="128" height="128"/>
+        <image name="ListTemplate" width="128" height="128"/>
+        <image name="NewFolder" width="128" height="128"/>
+        <image name="Preview" width="128" height="128"/>
+        <image name="Reload" width="128" height="128"/>
+        <image name="Upload" width="128" height="128"/>
+        <image name="buttonCell:308:image" width="1" height="1">
+            <mutableData key="keyedArchiveRepresentation">
+YnBsaXN0MDDUAQIDBAUGBwpYJHZlcnNpb25ZJGFyY2hpdmVyVCR0b3BYJG9iamVjdHMSAAGGoF8QD05T
+S2V5ZWRBcmNoaXZlctEICVRyb290gAGuCwwbHCEaJissMzY5P0JVJG51bGzXDQ4PEBESExQVFhcYGRpW
+TlNTaXplViRjbGFzc1xOU0ltYWdlRmxhZ3NWTlNSZXBzW05TVGludENvbG9yV05TQ29sb3JeTlNSZXNp
+emluZ01vZGWAAoANEiDAAACAA4AAgAsQAFZ7MSwgMX3SHQ4eIFpOUy5vYmplY3RzoR+ABIAK0h0OIiWi
+IySABYAGgAnTDicoKSoaXxAUTlNUSUZGUmVwcmVzZW50YXRpb25fEBlOU0ludGVybmFsTGF5b3V0RGly
+ZWN0aW9ugAiAB08RD/xNTQAqAAAADoAAIEAICAARAQAAAwAAAAEAAQAAAQEAAwAAAAEAAQAAAQIAAwAA
+AAQAAADgAQMAAwAAAAEABQAAAQYAAwAAAAEAAgAAAQoAAwAAAAEAAQAAAREABAAAAAEAAAAIARIAAwAA
+AAEAAQAAARUAAwAAAAEABAAAARYAAwAAAAEAAQAAARcABAAAAAEAAAAGARwAAwAAAAEAAQAAASgAAwAA
+AAEAAgAAAT0AAwAAAAEAAgAAAVIAAwAAAAEAAQAAAVMAAwAAAAQAAADoh3MABwAADwwAAADwAAAAAAAI
+AAgACAAIAAEAAQABAAEAAA8MYXBwbAIAAABtbnRyUkdCIFhZWiAH2AADAAkAEAAhAC5hY3NwQVBQTAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWFwcGzPfKbknKYhAiYEgWIMQLKlAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA5yWFlaAAABLAAAABRnWFlaAAABQAAAABRiWFlaAAABVAAA
+ABR3dHB0AAABaAAAABRjaGFkAAABfAAAACxyVFJDAAABqAAAAA5nVFJDAAABuAAAAA5iVFJDAAAByAAA
+AA52Y2d0AAAB2AAABhJuZGluAAAH7AAABj5kZXNjAAAOLAAAAGRkc2NtAAAOkAAAAC5tbW9kAAAOwAAA
+AChjcHJ0AAAO6AAAACRYWVogAAAAAAAAYXIAADePAAAHA1hZWiAAAAAAAABtmgAAsecAAByrWFlaIAAA
+AAAAACfJAAAWpQAAr3dYWVogAAAAAAAA81IAAQAAAAEWz3NmMzIAAAAAAAEMQgAABd7///MmAAAHkgAA
+/ZH///ui///9owAAA9wAAMBsY3VydgAAAAAAAAABAc0AAGN1cnYAAAAAAAAAAQHNAABjdXJ2AAAAAAAA
+AAEBzQAAdmNndAAAAAAAAAAAAAMBAAACAAAATgEEAT4BiQHlAisCagKxAv8DPAN9A8IEDwRzBN4FbQYZ
+BvoIFwl+CyUNDw9IEZQT9RZJGDIaDxvVHYwfOCDTImQj7SVxJvcogCoNK5Is5S4SLz0wbjGiMtk0GDVW
+NpM30DkMOkM7ezy4Pfg/OUBrQZZCukPYRPBGCEcgSDlJWkqAS51MkE1pTkFPHE/3UNVRtFKUU3JUTlUn
+Vf1W0VesWJRZh1p7W3RcbV1rXmxfamBqYWZiYWNUZE5lqmcVaH9p6GtIbKFt7G8ucGdxj3Kxc8l02nXj
+duh373j6egV7EHwcfSZ+L38zgDOBLoIkgyKEN4VThmyHgYiRiZ6KsIvDjNyN/Y8nkFqRlZKuk62Uq5Wt
+lq+Xt5i9mcKaxZvHnMWdvZ60n6qg1aH4oxGkJKUvpjWnNqg2qTaqO6tDrFCtWK5Drxqv6rC9sZGyZbM5
+tA6037Wttne3P7gDuMO5gbpBuwW7zLyYvWe+N78Jv9vAqsF4wkXDIsQoxUvGbceIyJzJrcq7y8jM2s3x
+zw/QNdFb0mHTP9QL1NrVqtZ811DYItjy2cHai9tS3Bbc2d3N3sffveCr4ZPieeNd5EHlJuYN5vzn7ujn
+6cjqjetP7BPs2u2j7mzvNvAA8Mfxi/JN8w3zy/ST9V/2MPcH9+X4yvm0+qb7mvyQ/Yn+hP9V//8AAABX
+AQoBSgGeAgMCUQKqAwsDXgO5BBgEcgTSBUcF0gaCB14IeQnUC4kNkA/SEjIUjhbLGOsa9BzqHs0gnCJb
+JAwlpCc5KMcqUyviLXMu/zBOMXcymzPCNO02FTdDOGo5jjqsO8Y82j3sPwVAMEFXQndDj0SgRa1Gt0fB
+SMxJ20rwTAtNJ04fTwtP91DmUdZSyFO6VKxVmVaEV21YU1kxWg5a71vVXL5dql6ZX45ghWF8YnRjamRg
+ZVBmSWegaQlqc2vdbT5um2/pcTBycHOfdMl16XcDeBd5KXpAe1x8eH2XfrZ/1YDzgg6DJYQ3hUWGV4eU
+iM6KAoswjFWNc46Oj6aQv5HakvyUJpVOll6XVphLmUSaQZtBnEKdQ55Dn0KgP6E5oi+jNKRapYamqafC
+qNOp36rmq+us8a36rwiwG7Eosh+zBLPktMi1rbaSt3q4YblHuim7CbvnvMG9lL5nvzzAE8DswcnCp8OC
+xF7FOMYPxuLHs8iKyXvKest3zG3NXs5MzzfQItER0gPS/dP81QDV8ta914TYTdkX2ePasdt93EndEd3X
+3pnfWOAe4Prh4OLD457kdOVI5hrm6+e/6JbpcupT6zPsCOzA7XjuMe7s76jwZvEj8eHym/NU9Ar0vfVv
+9iL22PeS+FD5EvnZ+qX7dPxF/Rf96/6//2j//wAAAEcA+AE/AZIB+QJHApwC/ANOA6YEBgRuBN0FbAYV
+BtoHtQirCcEK+gxqDfcPqxFvE0gVHha0GEMZvhsuHI8d6x85IIAhxiMPJFolqSb2KBcpFioTKxUsFy0X
+LhovGDARMQYx+DLkM840vDWwNqU3lDh7OV06OzsSO+s8xT2gPn8/ZEBKQQNBtEJjQxRDx0R8RTJF6Uae
+R1NIBki2SWVKEUrBS3JMJUzZTY5ORU78T7JQZ1EYUcdSc1MbU8FUZlUSVcFWclckV9VYh1k3WeFah1sl
+W7xcUFz/XaxeVV71X5VgNWDZYYNiO2MDY9xkyWXUZwFoM2liaoxrsWzSbfRvF3A/cWpynXPVdQx2I3ce
+eBh5G3oqe0B8Yn2JfrJ/3YEFgiaDQYRXhXyGsofhiQqKK4tEjFKNV45Sj0KQKpEMkeqSx5OvlLCVrZae
+l4CYXJkwmf+aypuSnFqdIZ3pnrKflaB4oVGiIqLuo7akeaU6pfymvqeCqEmpHaoAquurzqylrXGuOq8D
+r8+wo7GAsm2zbLR9tZ22s7e8uL65wbq/u7u8tL2tvqe/n8CWwY3CjMOixM3F8ccWyDjJWcp7y6LMys39
+zzXQdNG10trT0dTS1d/W99gf2VTalNvh3T3en+AG4W/i2ORD5bfnYOkr6xTtL+958gH01/fl+xj+Nf//
+AABuZGluAAAAAAAABjYAAJhfAABYFgAAUywAAI+qAAAobAAAFWAAAFANAABUOQACD1wAAi4UAAFwowAD
+AQAAAgAAAAoAPQChATABoQHwAi4CYQKNArQC2QL6AxwDOgNYA3YDlAOyA88D7gQNBCwEUgR7BKQEzwT8
+BSoFWgWMBb8F9AYsBmUGoAbcBxoHWQeYB9gIGAhZCJoI5Ak3CZQJ8QpOCqsLCgtoC8YMJgyHDOoNTg20
+Dh0Ohw7xD1sPxhAyEKQRGhGUEhISlBMaE6EUKRSzFToVwRZGFuUXoRhiGSIZ5BqmG2kcMRz9Hc4eph+B
+IE8hFCHZIp0jYiQlJOglryZ2J0IoESjoKbsqUSrlK3ksDyylLT8t3S59LyQv0TCCMTkx+zLAM440YjU+
+NiI3BzfpOM05sTqXO388aT1XPkw/RkBHQU9CSUMsRBVFAUXyRuhH40jbSdRKyUu7TKdNjk5wT09QSFFf
+UnlTkVSqVb5W1lfwWQ5aL1tUXIRdt17wX+9g9mIGYx5kP2VoZplnz2kHaj9rcmyibc9vCXB6cgpzlXUf
+dq14O3nPe3B9Gn7PgJaCZIQsheyHoYlTiwSMtI5tkCqR7pNllKiV55cumH2Z1ZsynJSd959WoLKiBqNT
+pJql7aeAqWWrRa0lrv+w27LBtKy2p7ivusC8Z74Hv6/BacMxxP/G0ciiynPMNc3yz6XRiNO+1e7YGNo9
+3GTei+C+4v3lSuee6dLr++4T8BryFPQA9d/3vfmX+239RP//AAAACQA3AH4A3AFLAaEB4wIXAkQCbAKP
+Aq8CzQLrAwcDIwM/A1sDeAOVA7MD0wP0BBYEOgRfBIUErQTVBQAFKwVZBYgFuQXsBiAGWAaRBssHBwdE
+B4IHwQgACEAIgQjECRUJcAnPCi8KjwrwC1QLtwweDIcM9A1kDdcOTw7IDz8PsBAlEJ4RHBGfEiUSsBM9
+E8sUWhToFXUWABaOFzUX5RiVGUUZ9hqpG10cFxzVHZceXx8wIAQg1SGkInIjQCQLJNUloiZvJ0AoEyju
+KcEqWCrsK4EsFyytLUct5C6DLygv0zCBMTQx8TKxM3g0RjUZNfE2yzehOHY5TDoiOvk70TyrPYg+aT9P
+QDpBKkIVQt5DrkSDRVxGO0ciSA9I/0nzSuhL3UzOTbtOpU+VUKBRxlLpVApVKVZFV2NYg1mmWstb9V0n
+XlxfdGBtYXFifGORZK9l02cAaDBpYmqTa79s6G4Pb0lwrHIfc410+nZpd9Z5RXq8fDt9v39OgOuCjIQp
+hcOHWIjtioiMJI3Lj3uRNJLilFWVwZc3mLmaRZvZnXCfBaCVohujmaUOppeofqpurFyuRrAvshy0E7YW
+uCa6RbwgveO/r8GQw3/FdMdwyWfLWM07zxfRCNNW1arX99pA3Ire1uEv45fmEOiP6wLtaO+78gL0OfZo
++Jb6wfzt//8AAAALADkAgwDkAUQBjAHMAggCPwJyAqICzQL3AyADRwNuA5UDvAPiBAoEMgRhBJIExAT6
+BTEFawWoBecGKAZtBrQG/QdHB5IH3ggqCHcIxwkmCZIKAApuCt4LUQvFDD0Mug07DcAOTA7aD2YP8RCB
+ERkRuBJdEwkTtxRnFRcVxBZwF0wYOhknGhQbAxv0HOwd6h7yIAEhDiIbIyokOSVLJmQnhiizKe4rMyxu
+LaYu3jAaMV0ysjQjNbI3AjhpOec7aTzgPjg/b0CJQYpCaUM8RBVE70XORrJHmkiESW9KWUtBTChNCk3s
+TslPsVC8UeBS/FQPVRhWHVcYWBJZDFoFWwBcAV0JXhhfK2AuYSZiJGMoZDNlRWZhZ4lovWn/a1JstG4g
+b5dw/3JBc4h043ZXd9h5b3sTfMF+c4AngeCDZYTrhouIPYn/i8+Np4+AkVeTJZTKllSX7pmnm3qdVp8w
+oPmirqRBpbmnG6htqdOrSazLrk2v2bFosv+0l7Yvt8y5bLsOvKK+EL9rwNHCNsOhxQ7GfcfryVLKvcwa
+zXXOy9Ad0W/S5NSe1kjX4tlv2ujcVd223w7gXeGg4uHkHuVY5pLnzekJ6kPrfeyt7bvuvu+48KjxlfJw
+80f0E/Tb9Zj2S/b+96H4Qvji+Xj6Dvqk+zT7xPxU/OP9cf3//ub//wAAZGVzYwAAAAAAAAAKQ29sb3Ig
+TENEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAG1sdWMAAAAAAAAAAQAAAAxlblVTAAAAEgAAABwAQwBvAGwAbwBy
+ACAATABDAEQAAG1tb2QAAAAAAAAGEAAAnF4AAAAAwEuKAAAAAAAAAAAAAAAAAAAAAAB0ZXh0AAAAAENv
+cHlyaWdodCBBcHBsZSwgSW5jLiwgMjAwOADSLS4vMFokY2xhc3NuYW1lWCRjbGFzc2VzXxAQTlNCaXRt
+YXBJbWFnZVJlcKMvMTJaTlNJbWFnZVJlcFhOU09iamVjdNItLjQ1V05TQXJyYXmiNDLSLS43OF5OU011
+dGFibGVBcnJheaM3NDLTOjsOPD0+V05TV2hpdGVcTlNDb2xvclNwYWNlRDAgMAAQA4AM0i0uQEFXTlND
+b2xvcqJAMtItLkNEV05TSW1hZ2WiQzIACAARABoAJAApADIANwBJAEwAUQBTAGIAaAB3AH4AhQCSAJkA
+pQCtALwAvgDAAMUAxwDJAMsAzQDUANkA5ADmAOgA6gDvAPIA9AD2APgA/wEWATIBNAE2ETYROxFGEU8R
+YhFmEXERehF/EYcRihGPEZ4RohGpEbERvhHDEcURxxHMEdQR1xHcEeQAAAAAAAACAQAAAAAAAABFAAAA
+AAAAAAAAAAAAAAAR5w
+</mutableData>
+        </image>
+    </resources>
+</document>

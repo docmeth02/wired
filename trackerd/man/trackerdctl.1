@@ -64,8 +64,11 @@ Prints the current active configuration.
 .It Va configtest
 Runs a configuration syntax test, to verify that the config file will be accepted.
 .It Va certificate
-Generates a new OpenSSL certificate using
+Replaces the OpenSSL certificate with a new one, using
 .Xr req 1 .
+This is not needed for a new installation, because
+.Xr trackerd 8
+creates a certificate itself. Clients that remember the old certificate will notice the change.
 .It Va status
 Prints a status summary.
 .It Va help

@@ -36,8 +36,11 @@
 
 - (void)_updateType;
 - (void)_updateGroup;
+- (void)_addGroupWithName:(NSString *)name;
 
 - (void)_setForAccount:(WCAccount *)account;
+- (NSString *)_stringForSpeedLimit:(NSUInteger)limit;
+- (NSUInteger)_speedLimitInTextField:(NSTextField *)textField oldLimit:(NSUInteger)oldLimit;
 
 @end
 
@@ -73,6 +76,9 @@
 
 		[_okButton setAction:@selector(edit:)];
 		[_okButton setTitle:NSLS(@"Save", @"Account Editor button title")];
+		
+		/* saving before the account is received would clear it */
+		[_okButton setEnabled:NO];
 
 		[_typePopUpButton setEnabled:NO];
 		[_nameTextField setEnabled:NO];
@@ -125,7 +131,8 @@
 		[_groupPopUpButton selectItem:_noneMenuItem];
 
 	if([_groupPopUpButton selectedItem] == _noneMenuItem) {
-		if(_account)
+		// --- a new account does not keep the privileges of a group
+		if(_account || ![_selectAllButton isEnabled])
 			[self _setForAccount:_account];
 
 		if([account elevatePrivileges]) {
@@ -183,6 +190,17 @@
 
 
 
+- (void)_addGroupWithName:(NSString *)name {
+	NSMenuItem		*item;
+
+	item = [[NSMenuItem alloc] initWithTitle:name action:NULL keyEquivalent:@""];
+	[item setImage:[NSImage imageNamed:@"GroupTemplate"]];
+	[[_groupPopUpButton menu] addItem:item];
+	[item release];
+}
+
+
+
 #pragma mark -
 
 - (void)_setForAccount:(WCAccount *)account {
@@ -208,15 +226,27 @@
 	[_banUsersButton setState:[account banUsers]];
 	[_cannotBeKickedButton setState:[account cannotBeKicked]];
 
-	if([account downloadSpeedLimit] > 0)
-		[_downloadSpeedTextField setIntValue:(double) [account downloadSpeedLimit] / 1024.0];
-	else
-		[_downloadSpeedTextField setStringValue:@""];
+	_downloadSpeedLimit	= [account downloadSpeedLimit];
+	_uploadSpeedLimit	= [account uploadSpeedLimit];
 
-	if([account uploadSpeedLimit] > 0)
-		[_uploadSpeedTextField setIntValue:(double) [account uploadSpeedLimit] / 1024.0];
-	else
-		[_uploadSpeedTextField setStringValue:@""];
+	[_downloadSpeedTextField setStringValue:[self _stringForSpeedLimit:_downloadSpeedLimit]];
+	[_uploadSpeedTextField setStringValue:[self _stringForSpeedLimit:_uploadSpeedLimit]];
+}
+
+
+
+- (NSString *)_stringForSpeedLimit:(NSUInteger)limit {
+	return (limit > 0) ? [NSSWF:@"%lu", limit / 1024] : @"";
+}
+
+
+
+// --- the field only shows whole KB, so a limit that was not edited is kept
+- (NSUInteger)_speedLimitInTextField:(NSTextField *)textField oldLimit:(NSUInteger)oldLimit {
+	if([[textField stringValue] isEqualToString:[self _stringForSpeedLimit:oldLimit]])
+		return oldLimit;
+	
+	return MAX([textField intValue], 0) * 1024;
 }
 
 @end
@@ -250,7 +280,6 @@
 - (void)windowDidLoad {
 	NSEnumerator	*enumerator;
 	NSArray			*groups;
-	NSMenuItem		*item;
 	WCAccount		*account;
 
 	[[self window] setTitle:[[self connection] name] withSubtitle:[self name]];
@@ -259,18 +288,14 @@
 	[self setShouldSaveWindowFrameOriginOnly:YES];
 	[self setWindowFrameAutosaveName:@"AccountEditor"];
 
-	[_userMenuItem setImage:[NSImage imageNamed:@"User"]];
-	[_groupMenuItem setImage:[NSImage imageNamed:@"Group"]];
+	[_userMenuItem setImage:[NSImage imageNamed:@"UserTemplate"]];
+	[_groupMenuItem setImage:[NSImage imageNamed:@"GroupTemplate"]];
 
 	groups = [[[self connection] accounts] groups];
 	enumerator = [groups objectEnumerator];
 
-	while((account = [enumerator nextObject])) {
-		item = [[NSMenuItem alloc] initWithTitle:[account name] action:NULL keyEquivalent:@""];
-		[item setImage:[NSImage imageNamed:@"Group"]];
-		[[_groupPopUpButton menu] addItem:item];
-		[item release];
-	}
+	while((account = [enumerator nextObject]))
+		[self _addGroupWithName:[account name]];
 	
 	_buttons = [[NSArray alloc] initWithObjects:
 		_getUserInfoButton,
@@ -299,7 +324,7 @@
 
 
 
-- (void)connectionServerInfoDidChange:(NSNotification *)notification {
+- (void)serverConnectionServerInfoDidChange:(NSNotification *)notification {
 	[[self window] setTitle:[[self connection] name] withSubtitle:[self name]];
 }
 
@@ -319,7 +344,15 @@
 	account = [WCAccount userAccountWithAccountArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]];
 	
+	/* another editor can wait for a different account */
+	if(![[account name] isEqualToString:[_nameTextField stringValue]])
+		return;
+	
 	[_passwordTextField setStringValue:[account password]];
+
+	// --- the list of groups may not have arrived yet, and saving would remove the user from the group
+	if([[account group] length] > 0 && [_groupPopUpButton indexOfItemWithTitle:[account group]] < 0)
+		[self _addGroupWithName:[account group]];
 
 	if([[account group] length] > 0)
 		[_groupPopUpButton selectItemWithTitle:[account group]];
@@ -331,25 +364,35 @@
 	[_account release];
 	_account = [account retain];
 	
+	[_okButton setEnabled:YES];
+	
 	[[self connection] removeObserver:self name:WCAccountEditorReceivedUser];
 }
 
 
 
 - (void)accountEditorReceivedGroup:(NSNotification *)notification {
+	NSString		*name;
 	WCAccount		*account;
 
 	account = [WCAccount groupAccountWithAccountArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]];
 	
 	if([_typePopUpButton selectedItem] == _groupMenuItem)
-		[_nameTextField setStringValue:[account name]];
+		name = [_nameTextField stringValue];
+	else
+		name = [_groupPopUpButton titleOfSelectedItem];
+	
+	if(![[account name] isEqualToString:name])
+		return;
 
 	[self _setForAccount:account];
 
 	if([_typePopUpButton selectedItem] == _groupMenuItem) {
 		[_account release];
 		_account = [account retain];
+		
+		[_okButton setEnabled:YES];
 	}
 
 	[[self connection] removeObserver:self name:WCAccountEditorReceivedGroup];
@@ -361,6 +404,9 @@
 
 - (IBAction)create:(id)sender {
 	NSString		*password, *group;
+
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
 
 	if([[_passwordTextField stringValue] isEqualToString:@""])
 		password = @"";
@@ -396,8 +442,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -425,8 +471,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -442,6 +488,9 @@
 
 - (IBAction)edit:(id)sender {
 	NSString		*password, *group;
+
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
 
 	if([[_passwordTextField stringValue] isEqualToString:@""]) {
 		password = @"";
@@ -481,8 +530,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -509,8 +558,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -530,7 +579,7 @@
 	
 	while((button = [enumerator nextObject])) {
 		if([button isEnabled])
-			[button setState:NSOnState];
+			[button setState:NSControlStateValueOn];
 	}
 }
 

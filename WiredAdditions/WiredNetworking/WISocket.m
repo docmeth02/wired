@@ -39,7 +39,7 @@ static void _WISocketCallback(CFSocketRef, CFSocketCallBackType, CFDataRef, cons
 static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callbackType, CFDataRef address, const void *data, void *info) {
 	WISocket		*socket = info;
 	
-	[[socket delegate] socket:socket handleEvent:callbackType];
+	[[socket delegate] socket:socket handleEvent:(WISocketEvent) callbackType];
 }
 
 
@@ -162,41 +162,15 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 
-+ (WISocket *)socketWithFileDescriptor:(int)sd {
-	return [[[self alloc] initWithFileDescriptor:sd] autorelease];
-}
-
-
-
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type {
 	wi_pool_t		*pool;
 	wi_socket_t		*socket;
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	socket = wi_socket_init_with_address(wi_socket_alloc(), [address address], type);
+	socket = wi_socket_init_with_address(wi_socket_alloc(), [address address], (wi_socket_type_t) type);
 
 	self = [self _initWithSocket:socket address:address];
 	
-	wi_release(socket);
-	wi_release(pool);
-	
-	return self;
-}
-
-
-
-- (id)initWithFileDescriptor:(int)sd {
-	WIAddress		*address;
-	wi_pool_t		*pool;
-	wi_socket_t		*socket;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-	socket = wi_socket_init_with_descriptor(wi_socket_alloc(), sd);
-	address = [[WIAddress alloc] initWithAddress:wi_socket_address(socket)];
-
-	self = [self _initWithSocket:socket address:address];
-	
-	[address release];
 	wi_release(socket);
 	wi_release(pool);
 	
@@ -208,7 +182,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (id)init {
 	self = [super init];
 	
-	_buffer = [[NSMutableString alloc] initWithCapacity:WISocketBufferSize];
+	_buffer = [[NSMutableData alloc] initWithCapacity:WISocketBufferSize];
 	
 	return self;
 }
@@ -217,6 +191,15 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 - (void)dealloc {
 	wi_pool_t	*pool;
+	
+	if(_sourceRef)
+		CFRelease(_sourceRef);
+	
+	// --- also removes the source from its run loops
+	if(_socketRef) {
+		CFSocketInvalidate(_socketRef);
+		CFRelease(_socketRef);
+	}
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	wi_release(_socket);
@@ -307,7 +290,14 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 - (NSUInteger)certificateBits {
-	return wi_socket_certificate_bits(_socket);
+	NSUInteger		bits;
+	wi_pool_t		*pool;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	bits = wi_socket_certificate_bits(_socket);
+	wi_release(pool);
+	
+	return bits;
 }
 
 
@@ -319,6 +309,24 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	wstring = wi_socket_certificate_hostname(_socket);
+	
+	if(wstring)
+		string = [NSString stringWithWiredString:wstring];
+	
+	wi_release(pool);
+	
+	return string;
+}
+
+
+
+- (NSString *)certificateFingerprint {
+	NSString		*string = NULL;
+	wi_pool_t		*pool;
+	wi_string_t		*wstring;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	wstring = wi_socket_certificate_fingerprint(_socket);
 	
 	if(wstring)
 		string = [NSString stringWithWiredString:wstring];
@@ -515,7 +523,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (BOOL)writeString:(NSString *)string encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
 	NSData			*data;
 	wi_pool_t		*pool;
-	BOOL			result = NO;
+	BOOL			result = YES;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	data = [string dataUsingEncoding:encoding];
@@ -536,114 +544,62 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 #pragma mark -
 
-- (NSString *)readStringOfLength:(NSUInteger)length encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
-	NSMutableString		*string, *substring;
-	wi_pool_t			*pool;
-	char				buffer[WISocketBufferSize];
-	wi_integer_t		bytes = -1;
+- (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
+	NSData			*data;
+	NSString		*string;
+	NSRange			range;
+	wi_pool_t		*pool;
+	char			buffer[WISocketBufferSize];
+	wi_integer_t	bytes;
+	BOOL			timedOut;
 	
-	pool = wi_pool_init(wi_pool_alloc());
-	string = [[NSMutableString alloc] initWithCapacity:length];
+	data = [separator dataUsingEncoding:encoding];
 	
-	while(length > sizeof(buffer)) {
-		bytes = wi_socket_read_buffer(_socket, timeout, buffer, sizeof(buffer));
-		
-		if(bytes <= 0)
-			goto end;
-		
-		substring = [[NSString alloc] initWithBytes:buffer length:bytes encoding:encoding];
-		
-		if(substring) {
-			[string appendString:substring];
-			[substring release];
+	// Collect bytes and decode complete strings only, since a read can end within a character
+	while((range = [_buffer rangeOfData:data options:0 range:NSMakeRange(0, [_buffer length])]).location == NSNotFound) {
+		if([_buffer length] > _WISocketBufferMaxSize) {
+			range = NSMakeRange(_WISocketBufferMaxSize, 0);
 			
-			length -= bytes;
+			break;
 		}
-	}
-	
-	if(length > 0) {
-		do {
-			bytes = wi_socket_read_buffer(_socket, timeout, buffer, length);
-			
-			if(bytes <= 0)
-				goto end;
-			
-			substring = [[NSString alloc] initWithBytes:buffer length:bytes encoding:encoding];
-			
-			if(substring) {
-				[string appendString:substring];
-				[substring release];
+		
+		pool		= wi_pool_init(wi_pool_alloc());
+		bytes		= wi_socket_read_buffer(_socket, timeout, buffer, sizeof(buffer));
+		timedOut	= (bytes < 0 && wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT);
+		
+		if(bytes < 0 && error) {
+			if(timedOut) {
+				if(!_readTimeoutError)
+					_readTimeoutError = [[self _errorWithCode:WISocketReadFailed] retain];
+				
+				*error = _readTimeoutError;
+			} else {
+				*error = [self _errorWithCode:WISocketReadFailed];
 			}
-		} while(!substring);
-	}
-
-end:
-	if([string length] == 0) {
-		if(bytes < 0) {
-			if(error) {
-				if(wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT) {
-					if(!_readTimeoutError)
-						_readTimeoutError = [[self _errorWithCode:WISocketReadFailed] retain];
-					
-					*error = _readTimeoutError;
-				} else {
-					*error = [self _errorWithCode:WISocketReadFailed];
-				}
-			}
-			
-			[string release];
-			
-			string = NULL;
 		}
+		
+		wi_release(pool);
+		
+		if(bytes < 0)
+			return NULL;
+		
+		if(bytes == 0)
+			return @"";
+		
+		[_buffer appendBytes:buffer length:bytes];
 	}
 	
-	wi_release(pool);
+	range	= NSMakeRange(0, NSMaxRange(range));
+	data	= [_buffer subdataWithRange:range];
+	string	= [[NSString alloc] initWithData:data encoding:encoding];
+	
+	// Not valid in the encoding: keep the message readable instead of losing it
+	if(!string)
+		string = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+	
+	[_buffer replaceBytesInRange:range withBytes:NULL length:0];
 	
 	return [string autorelease];
-}
-
-
-
-- (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
-	NSString		*string, *substring;
-	NSUInteger		index;
-	
-	index = [_buffer rangeOfString:separator].location;
-	
-	if(index != NSNotFound) {
-		substring = [_buffer substringToIndex:index + [separator length]];
-		
-		[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-		
-		return substring;
-	}
-	
-	while((string = [self readStringOfLength:WISocketBufferSize encoding:encoding timeout:timeout error:error])) {
-		if([string length] == 0)
-			return string;
-		
-		[_buffer appendString:string];
-		
-		index = [_buffer rangeOfString:separator].location;
-		
-		if(index == NSNotFound) {
-			if([_buffer length] > _WISocketBufferMaxSize) {
-				substring = [_buffer substringToIndex:_WISocketBufferMaxSize];
-				
-				[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-				
-				return substring;
-			}
-		} else {
-			substring = [_buffer substringToIndex:index + [separator length]];
-			
-			[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-			
-			return substring;
-		}
-	}
-	
-	return NULL;
 }
 
 
@@ -672,6 +628,9 @@ end:
 											  type,
 											  _WISocketCallback,
 											  &context);
+		
+		// --- the descriptor belongs to _socket
+		CFSocketSetSocketFlags(_socketRef, CFSocketGetSocketFlags(_socketRef) & ~kCFSocketCloseOnInvalidate);
 		
 		_sourceRef = CFSocketCreateRunLoopSource(NULL, _socketRef, 0);
 	}

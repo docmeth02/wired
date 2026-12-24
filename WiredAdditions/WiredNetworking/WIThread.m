@@ -64,7 +64,7 @@
 	pool		= [[NSAutoreleasePool alloc] init];
 	arguments	= [[NSProcessInfo processInfo] arguments];
 	argc		= (int) [arguments count];
-	argv		= malloc(argc);
+	argv		= malloc(argc * sizeof(char *));
 
 	for(i = 0; i < argc; i++)
 		argv[i] = [[arguments objectAtIndex:i] UTF8String];

@@ -33,6 +33,7 @@
 #import <WiredAppKit/NSColor-WIAppKit.h>
 #import <WiredAppKit/NSEvent-WIAppKit.h>
 #import <WiredAppKit/NSFont-WIAppKit.h>
+#import <WiredAppKit/NSObject-WIAppKit.h>
 #import <WiredAppKit/WIOutlineView.h>
 #import <WiredAppKit/WITableHeaderView.h>
 #import <WiredAppKit/WITableView.h>
@@ -375,7 +376,7 @@ static void _WITableViewManagerShader(void *info, const CGFloat *in, CGFloat *ou
 	scrollView = [_tableView enclosingScrollView];
 	size = [scrollView contentSize];
 	
-	if(width >= size.width - 50.0) {
+	if(count > 0 && width >= size.width - 50.0) {
 		width = [(NSTableColumn *) [tableColumns objectAtIndex:count - 1] width] / 2.0;
 
 		[(NSTableColumn *) [tableColumns objectAtIndex:count - 1] setWidth:width];
@@ -440,7 +441,7 @@ static void _WITableViewManagerShader(void *info, const CGFloat *in, CGFloat *ou
 	colorSpace = CGColorSpaceCreateDeviceRGB();
 	
 	radius		= rect.size.height / 2.0;
-	context		= [[NSGraphicsContext currentContext] graphicsPort];
+	context		= [[NSGraphicsContext currentContext] CGContext];
 	shading		= CGShadingCreateAxial(colorSpace,
 									   CGPointMake(0.0, rect.origin.y),
 									   CGPointMake(0.0, rect.origin.y + rect.size.height),
@@ -680,7 +681,7 @@ static void _WITableViewManagerShader(void *info, const CGFloat *in, CGFloat *ou
 	}
 	else if(key == NSUpArrowFunctionKey && [event commandKeyModifier]) {
 		if([self upAction]) {
-			[[_tableView target] performSelector:[self upAction]];
+			[[_tableView target] performSelector:[self upAction] withObject:_tableView];
 			
 			return YES;
 		}
@@ -1243,8 +1244,8 @@ static void _WITableViewManagerShader(void *info, const CGFloat *in, CGFloat *ou
 	if(color) {
 		rect = [_tableView labelRectForRow:row];
 
-		[self _drawRowBackgroundGradientWithStartingColor:[color blendedColorWithFraction:0.6 ofColor:[NSColor whiteColor]]
-											  endingColor:[color blendedColorWithFraction:0.2 ofColor:[NSColor whiteColor]]
+		[self _drawRowBackgroundGradientWithStartingColor:[color blendedColorWithFraction:0.6 ofColor:[NSColor controlBackgroundColor]]
+											  endingColor:[color blendedColorWithFraction:0.2 ofColor:[NSColor controlBackgroundColor]]
 												   inRect:rect];
 	}
 }

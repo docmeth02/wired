@@ -44,9 +44,6 @@
 	NSImage									*_folderImage, *_lockedImage, *_unlockedImage;
 	NSTimer									*_timer;
 	NSLock									*_lock;
-	
-	NSUInteger								_receivingFileLists;
-	NSUInteger								_receivingFileInfo;
 }
 
 
@@ -60,7 +57,7 @@
 + (id)transfersWithConnection:(WCServerConnection *)connection;
 
 - (BOOL)downloadFile:(WCFile *)file;
-- (BOOL)downloadFile:(WCFile *)file toFolder:(NSString *)destination;
+- (BOOL)downloadFile:(WCFile *)file toPath:(NSString *)path completionHandler:(void (^)(NSError *error))completionHandler;
 - (BOOL)previewFile:(WCFile *)file;
 - (BOOL)uploadPath:(NSString *)path toFolder:(WCFile *)destination;
 

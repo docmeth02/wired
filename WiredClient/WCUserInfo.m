@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCUser.h"
 #import "WCUserInfo.h"
 
@@ -109,10 +110,10 @@
 	WIFileOffset		transferred, size, speed, bytes;
 
 	fields		= [transfer componentsSeparatedByString:WCRecordSeparator];
-	path		= [fields safeObjectAtIndex:0];
-	transferred	= [[fields safeObjectAtIndex:1] unsignedLongLongValue];
-	size		= [[fields safeObjectAtIndex:2] unsignedLongLongValue];
-	speed		= [[fields safeObjectAtIndex:3] unsignedLongLongValue];
+	path		= [[fields stringAtIndex:0] printableLine];
+	transferred	= [[fields stringAtIndex:1] unsignedLongLongValue];
+	size		= [[fields stringAtIndex:2] unsignedLongLongValue];
+	speed		= [[fields stringAtIndex:3] unsignedLongLongValue];
 	
 	bytes = (transferred < size) ? size - transferred : 0;
 	interval = (speed > 0) ? (double) bytes / (double) speed : 0;
@@ -138,10 +139,10 @@
 
 	progressIndicator = [[WIProgressIndicator alloc] init];
 	[progressIndicator setTag:WCUserInfoTransferViewTag];
-	[progressIndicator setControlSize:NSSmallControlSize];
+	[progressIndicator setControlSize:NSControlSizeSmall];
 	[progressIndicator setIndeterminate:NO];
 	[progressIndicator setMaxValue:1.0];
-	[progressIndicator setDoubleValue:(double) transferred / (double) size];
+	[progressIndicator setDoubleValue:(size > 0) ? (double) transferred / (double) size : 0.0];
 	[progressIndicator setFrame:NSMakeRect(_fieldFrame.origin.x + 2.0, *offset, _fieldFrame.size.width, 12.0)];
 	*offset += 14.0;
 	[[[self window] contentView] addSubview:progressIndicator];
@@ -264,15 +265,15 @@
 	float				offset = 18.0, height;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	uid			= [fields safeObjectAtIndex:0];
-	host		= [fields safeObjectAtIndex:7];
-	version		= [fields safeObjectAtIndex:8];
-	cipher		= [fields safeObjectAtIndex:9];
-	cipherBits	= [fields safeObjectAtIndex:10];
-	loginTime	= [fields safeObjectAtIndex:11];
-	idleTime	= [fields safeObjectAtIndex:12];
-	downloads	= [fields safeObjectAtIndex:13];
-	uploads		= [fields safeObjectAtIndex:14];
+	uid			= [fields stringAtIndex:0];
+	host		= [[fields stringAtIndex:7] printableLine];
+	version		= [[fields stringAtIndex:8] printableLine];
+	cipher		= [[fields stringAtIndex:9] printableLine];
+	cipherBits	= [fields stringAtIndex:10];
+	loginTime	= [fields stringAtIndex:11];
+	idleTime	= [fields stringAtIndex:12];
+	downloads	= [fields stringAtIndex:13];
+	uploads		= [fields stringAtIndex:14];
 
 	if([uid unsignedIntValue] != [_user userID])
 		return;

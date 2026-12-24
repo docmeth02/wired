@@ -35,6 +35,13 @@
 
 #define WT_CONFIG_PATH				"etc/trackerd.conf"
 
+/* defaults for settings that are missing or 0 */
+#define WT_SETTINGS_MIN_UPDATE_TIME		300.0
+#define WT_SETTINGS_TOTAL_CONNECTIONS	200
+#define WT_SETTINGS_CLIENT_CONNECTIONS	50
+#define WT_SETTINGS_TOTAL_SERVERS		1000
+#define WT_SETTINGS_CLIENT_SERVERS		10
+
 
 struct _wt_settings {
 	wi_string_t						*name;
@@ -56,6 +63,11 @@ struct _wt_settings {
 	wi_boolean_t					strictlookup;
 	wi_boolean_t					allowmultiple;
 
+	wi_uinteger_t					totalconnections;
+	wi_uinteger_t					clientconnections;
+	wi_uinteger_t					totalservers;
+	wi_uinteger_t					clientservers;
+
 	wi_string_t						*categories;
 	wi_string_t						*servers;
 	wi_string_t						*pid;
@@ -71,6 +83,6 @@ wi_boolean_t						wt_settings_read_config(void);
 void								wt_settings_apply_settings(void);
 
 
-extern wt_settings_t				wt_settings;
+extern wt_settings_t				*_Atomic wt_settings;
 
 #endif /* WT_SETTINGS_H */

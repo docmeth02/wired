@@ -359,6 +359,7 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 	[tableView setDelegate:self];
 	[tableView setDataSource:self];
 	[tableView setHeaderView:NULL];
+	[tableView setStyle:NSTableViewStylePlain];
 	[tableView setAllowsMultipleSelection:YES];
 	[tableView setFocusRingType:NSFocusRingTypeNone];
 	[tableView setTarget:self];
@@ -974,13 +975,14 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 	if(_selectingProgrammatically || _reloadingData || _inChangedSelection)
 		return;
 	
-	_inChangedSelection		= YES;
-	tableView				= [notification object];
-	indexes					= [tableView selectedRowIndexes];
-	path					= [self _pathForTableView:tableView];
+	tableView	= [notification object];
+	indexes		= [tableView selectedRowIndexes];
+	path		= [self _pathForTableView:tableView];
 	
 	if(!path)
 		return;
+	
+	_inChangedSelection = YES;
 	
 	if([indexes count] == 1) {
 		index		= [indexes firstIndex];
@@ -1114,35 +1116,6 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 
 
 
-- (NSArray *)tableView:(NSTableView *)tableView namesOfPromisedFilesDroppedAtDestination:(NSURL *)destination forDraggedRowsWithIndexes:(NSIndexSet *)indexes {
-	NSMutableArray		*paths;
-	NSString			*path, *name;
-	NSUInteger			index;
-	
-	if([[self delegate] respondsToSelector:@selector(treeView:namesOfPromisedFilesDroppedAtDestination:forDraggedPaths:)]) {
-		path = [self _pathForTableView:tableView];
-		
-		if(path) {
-			paths = [NSMutableArray array];
-			index = [indexes firstIndex];
-			
-			while(index != NSNotFound) {
-				name = [[self dataSource] treeView:self nameForRow:index inPath:path];
-				
-				[paths addObject:[path stringByAppendingPathComponent:name]];
-				
-				index = [indexes indexGreaterThanIndex:index];
-			}
-
-			return [[self delegate] treeView:self namesOfPromisedFilesDroppedAtDestination:destination forDraggedPaths:paths];
-		}
-	}
-	
-	return NULL;
-}
-
-
-
 #pragma mark -
 
 - (void)treeScrollView:(WITreeScrollView *)scrollView shouldResizeToPoint:(NSPoint)point {
@@ -1214,8 +1187,8 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 #pragma mark -
 
 - (void)drawRect:(NSRect)rect {
-	[[NSColor whiteColor] set];
-	NSRectFill(rect);
+	[[NSColor controlBackgroundColor] set];
+	NSRectFill([self bounds]);
 }
 
 @end

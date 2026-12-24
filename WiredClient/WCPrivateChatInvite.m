@@ -32,14 +32,14 @@
 
 @interface WCPrivateChatInvite(Private)
 
-- (id)_initPrivateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(NSUInteger)chatID;
+- (id)_initPrivateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(WCChatID)chatID;
 
 @end
 
 
 @implementation WCPrivateChatInvite(Private)
 
-- (id)_initPrivateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(NSUInteger)chatID {
+- (id)_initPrivateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(WCChatID)chatID {
 	self = [super initWithWindowNibName:@"PrivateChatInvite" connection:connection];
 	
 	_user		= [user retain];
@@ -57,7 +57,7 @@
 
 @implementation WCPrivateChatInvite
 
-+ (id)privateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(NSUInteger)chatID {
++ (id)privateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(WCChatID)chatID {
 	return [[[self alloc] _initPrivateChatInviteWithConnection:connection user:user chatID:chatID] autorelease];
 }
 
@@ -90,11 +90,32 @@
 
 
 
+- (void)connectionDidClose:(NSNotification *)notification {
+	[self close];
+	[self autorelease];
+}
+
+
+
 - (void)connectionWillTerminate:(NSNotification *)notification {
 	[super connectionWillTerminate:notification];
 
 	[self close];
 	[self autorelease];
+}
+
+
+
+#pragma mark -
+
+- (WCUser *)user {
+	return _user;
+}
+
+
+
+- (WCChatID)chatID {
+	return _chatID;
 }
 
 

@@ -41,22 +41,7 @@
 #import "WCTrackers.h"
 #import "WCUser.h"
 
-#define WCGrowlServerConnected			@"Connected to server"
-#define WCGrowlServerDisconnected		@"Disconnected from server"
-#define WCGrowlError					@"Error"
-#define WCGrowlUserJoined				@"User joined"
-#define WCGrowlUserChangedNick			@"User changed nick"
-#define WCGrowlUserChangedStatus		@"User changed status"
-#define WCGrowlUserJoined				@"User joined"
-#define WCGrowlUserLeft					@"User left"
-#define WCGrowlChatReceived				@"Chat received"
-#define WCGrowlHighlightedChatReceived	@"Highlighted chat received"
-#define WCGrowlChatInvitationReceived	@"Private chat invitation received"
-#define WCGrowlMessageReceived			@"Message received"
-#define WCGrowlNewsPosted				@"News posted"
-#define WCGrowlBroadcastReceived		@"Broadcast received"
-#define WCGrowlTransferStarted			@"Transfer started"
-#define WCGrowlTransferFinished			@"Transfer finished"
+#define WCNotificationIdentifierKey	@"WCNotificationIdentifierKey"
 
 
 static NSInteger _WCCompareSmileyLength(id, id, void *);
@@ -84,6 +69,9 @@ static NSInteger _WCCompareSmileyLength(id object1, id object2, void *context) {
 
 - (void)_connectWithBookmark:(NSDictionary *)bookmark;
 - (BOOL)_openConnectionWithURL:(WIURL *)url;
+
+- (void)_requestNotificationAuthorization;
+- (void)_postNotificationWithTitle:(NSString *)title message:(NSString *)message event:(int)tag connection:(WCServerConnection *)connection;
 
 @end
 
@@ -278,6 +266,43 @@ static NSInteger _WCCompareSmileyLength(id object1, id object2, void *context) {
 	return NO;
 }
 
+
+
+#pragma mark -
+
+- (void)_requestNotificationAuthorization {
+	UNUserNotificationCenter	*center;
+	
+	center = [UNUserNotificationCenter currentNotificationCenter];
+	[center setDelegate:self];
+	[center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {
+		if(error)
+			NSLog(@"*** requestAuthorizationWithOptions: %@", error);
+	}];
+}
+
+
+
+- (void)_postNotificationWithTitle:(NSString *)title message:(NSString *)message event:(int)tag connection:(WCServerConnection *)connection {
+	UNMutableNotificationContent	*content;
+	UNNotificationRequest			*request;
+	
+	if(![[[WCSettings settings] objectForKey:WCNotificationEvents] containsObject:[NSNumber numberWithInt:tag]])
+		return;
+	
+	content = [[UNMutableNotificationContent alloc] init];
+	[content setTitle:title ? title : @""];
+	[content setBody:message ? message : @""];
+	
+	if([connection identifier])
+		[content setUserInfo:[NSDictionary dictionaryWithObject:[connection identifier] forKey:WCNotificationIdentifierKey]];
+	
+	request = [UNNotificationRequest requestWithIdentifier:[NSString UUIDString] content:content trigger:NULL];
+	[[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request withCompletionHandler:NULL];
+	
+	[content release];
+}
+
 @end
 
 
@@ -345,7 +370,9 @@ static WCApplicationController		*sharedController;
 
 	[[NSFileManager defaultManager]
 		createDirectoryAtPath:[WCApplicationSupportPath stringByStandardizingPath]
-		attributes:NULL];
+		withIntermediateDirectories:YES
+		attributes:NULL
+		error:NULL];
 
 	date = [[NSDate dateAtStartOfCurrentDay] dateByAddingDays:1];
 	timer = [[NSTimer alloc] initWithFireDate:date
@@ -391,22 +418,13 @@ static WCApplicationController		*sharedController;
 	[WIDateFormatter setDefaultFormatterBehavior:NSDateFormatterBehavior10_4];
 	[NSNumberFormatter setDefaultFormatterBehavior:NSNumberFormatterBehavior10_4];
 	
-	[GrowlApplicationBridge setGrowlDelegate:self];
-	
-	[_updater setSendsSystemProfile:YES];
-	[_updater setAutomaticallyChecksForUpdates:[[WCSettings settings] boolForKey:WCCheckForUpdate]];
-	
-#ifdef RELEASE
-	[_updater setFeedURL:[NSURL URLWithString:@"http://www.zankasoftware.com/sparkle/sparkle.pl?file=wiredclient.xml"]];
-#else
-	[_updater setFeedURL:[NSURL URLWithString:@"http://www.zankasoftware.com/sparkle/sparkle.pl?file=wiredclient-nightly.xml"]];
-#endif
+	[self _requestNotificationAuthorization];
 
 	(void) [WCDock dock];
 	(void) [WCStats stats];
 	
-	[_deleteMenuItem setKeyEquivalent:[NSSWF:@"%C", NSBackspaceCharacter]];
-	[_deleteMenuItem setKeyEquivalentModifierMask:NSCommandKeyMask];
+	[_deleteMenuItem setKeyEquivalent:[NSSWF:@"%C", (unichar) NSBackspaceCharacter]];
+	[_deleteMenuItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
 	
 	[self _update];
 	[self _updateBookmarksMenu];
@@ -423,7 +441,7 @@ static WCApplicationController		*sharedController;
 		[connection showWindow:self];
 	}
 	
-	if((GetCurrentKeyModifiers() & optionKey) == 0) {
+	if(([NSEvent modifierFlags] & NSEventModifierFlagOption) == 0) {
 		enumerator = [[[WCSettings settings] objectForKey:WCBookmarks] objectEnumerator];
 
 		while((bookmark = [enumerator nextObject])) {
@@ -503,9 +521,9 @@ static WCApplicationController		*sharedController;
 - (void)serverConnectionTriggeredEvent:(NSNotification *)notification {
 	NSDictionary		*event;
 	NSString			*sound;
-	NSNumber			*clickContext;
 	WCServerConnection	*connection;
 	id					info1, info2;
+	int					tag;
 	
 	event = [notification object];
 	connection = [[notification userInfo] objectForKey:WCServerConnectionEventConnectionKey];
@@ -522,161 +540,112 @@ static WCApplicationController		*sharedController;
 	if([event boolForKey:WCEventsBounceInDock])
 		[NSApp requestUserAttention:NSInformationalRequest];
 	
-	clickContext = [NSNumber numberWithUnsignedInteger:[[WCDock dock] indexOfConnection:connection]];
+	tag = [event intForKey:WCEventsEvent];
 	
-	switch([event intForKey:WCEventsEvent]) {
+	switch(tag) {
 		case WCEventsServerConnected:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Connected", @"Growl event connected title")
-										description:[NSSWF:NSLS(@"Connected to %@", @"Growl event connected description (server)"),
-											[connection name]]
-								   notificationName:WCGrowlServerConnected
-										   iconData:NULL
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:NULL];
+			[self _postNotificationWithTitle:NSLS(@"Connected", @"Notification connected title")
+									 message:[NSSWF:NSLS(@"Connected to %@", @"Notification connected description (server)"), [connection name]]
+									   event:tag
+								  connection:connection];
 			break;
 
 		case WCEventsServerDisconnected:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Disconnected", @"Growl event disconnected title")
-										description:[NSSWF:NSLS(@"Disconnected from %@", @"Growl event disconnected description (server)"),
-											[connection name]]
-								   notificationName:WCGrowlServerDisconnected
-										   iconData:NULL
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Disconnected", @"Notification disconnected title")
+									 message:[NSSWF:NSLS(@"Disconnected from %@", @"Notification disconnected description (server)"), [connection name]]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsError:
-			[GrowlApplicationBridge notifyWithTitle:[info1 localizedDescription]
-										description:[info1 localizedFailureReason]
-								   notificationName:WCGrowlError
-										   iconData:NULL
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:[info1 localizedDescription]
+									 message:[info1 localizedFailureReason]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsUserJoined:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"User joined", @"Growl event user joined title")
-										description:[info1 nick]
-								   notificationName:WCGrowlUserJoined
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"User joined", @"Notification user joined title")
+									 message:[info1 nick]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsUserChangedNick:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"User changed nick", @"Growl event user changed nick title")
-										description:[NSSWF:NSLS(@"%@ is now known as %@", @"Growl event user changed nick description (oldnick, newnick)"),
-											[info1 nick], info2]
-								   notificationName:WCGrowlUserChangedNick
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"User changed nick", @"Notification user changed nick title")
+									 message:[NSSWF:NSLS(@"%@ is now known as %@", @"Notification user changed nick description (oldnick, newnick)"), [info1 nick], info2]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsUserChangedStatus:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"User changed status", @"Growl event user changed status title")
-										description:[NSSWF:NSLS(@"%@ changed status to %@", @"Growl event user changed status description (nick, status)"),
-											[info1 nick], info2]
-								   notificationName:WCGrowlUserChangedStatus
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"User changed status", @"Notification user changed status title")
+									 message:[NSSWF:NSLS(@"%@ changed status to %@", @"Notification user changed status description (nick, status)"), [info1 nick], info2]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsUserLeft:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"User left", @"Growl event user left title")
-										description:[info1 nick]
-								   notificationName:WCGrowlUserLeft
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"User left", @"Notification user left title")
+									 message:[info1 nick]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsChatReceived:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Chat received", @"Growl event chat received title")
-										description:[NSSWF:@"%@: %@", [info1 nick], info2]
-								   notificationName:WCGrowlChatReceived
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Chat received", @"Notification chat received title")
+									 message:[NSSWF:@"%@: %@", [info1 nick], info2]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsHighlightedChatReceived:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Chat received", @"Growl event chat received title")
-										description:[NSSWF:@"%@: %@", [info1 nick], info2]
-								   notificationName:WCGrowlHighlightedChatReceived
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Chat received", @"Notification chat received title")
+									 message:[NSSWF:@"%@: %@", [info1 nick], info2]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsChatInvitationReceived:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Private chat invitation received", @"Growl event private chat invitation received title")
-										description:[info1 nick]
-								   notificationName:WCGrowlChatInvitationReceived
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Private chat invitation received", @"Notification private chat invitation received title")
+									 message:[info1 nick]
+									   event:tag
+								  connection:connection];
 			break;
 			
 		case WCEventsMessageReceived:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Message received", @"Growl event message received title")
-										description:[NSSWF:@"%@: %@", [info1 userNick], [info1 message]]
-								   notificationName:WCGrowlMessageReceived
-										   iconData:[[[[connection chat] userWithUserID:[info1 userID]] icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Message received", @"Notification message received title")
+									 message:[NSSWF:@"%@: %@", [info1 userNick], [info1 message]]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsNewsPosted:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"News posted", @"Growl event news posted title")
-										description:[NSSWF:@"%@: %@", info1, info2]
-								   notificationName:WCGrowlNewsPosted
-										   iconData:NULL
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"News posted", @"Notification news posted title")
+									 message:[NSSWF:@"%@: %@", info1, info2]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsBroadcastReceived:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Broadcast received", @"Growl event broadcast received title")
-										description:[NSSWF:@"%@: %@", [info1 userNick], [info1 message]]
-								   notificationName:WCGrowlBroadcastReceived
-										   iconData:[[[[connection chat] userWithUserID:[info1 userID]] icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Broadcast received", @"Notification broadcast received title")
+									 message:[NSSWF:@"%@: %@", [info1 userNick], [info1 message]]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsTransferStarted:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Transfer started", @"Growl event transfer started title")
-										description:[info1 name]
-								   notificationName:WCGrowlTransferStarted
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Transfer started", @"Notification transfer started title")
+									 message:[info1 name]
+									   event:tag
+								  connection:connection];
 			break;
 		
 		case WCEventsTransferFinished:
-			[GrowlApplicationBridge notifyWithTitle:NSLS(@"Transfer finished", @"Growl event transfer started title")
-										description:[info1 name]
-								   notificationName:WCGrowlTransferFinished
-										   iconData:[[info1 icon] TIFFRepresentation]
-										   priority:0.0
-										   isSticky:NO
-									   clickContext:clickContext];
+			[self _postNotificationWithTitle:NSLS(@"Transfer finished", @"Notification transfer started title")
+									 message:[info1 name]
+									   event:tag
+								  connection:connection];
 			break;
 	}
 }
@@ -685,54 +654,26 @@ static WCApplicationController		*sharedController;
 
 #pragma mark -
 
-- (NSDictionary *)registrationDictionaryForGrowl {
-	return [NSDictionary dictionaryWithObjectsAndKeys:
-		[NSArray arrayWithObjects:
-			WCGrowlServerConnected,
-			WCGrowlServerDisconnected,
-			WCGrowlError,
-			WCGrowlUserJoined,
-			WCGrowlUserChangedNick,
-			WCGrowlUserChangedStatus,
-			WCGrowlUserLeft,
-			WCGrowlChatReceived,
-			WCGrowlHighlightedChatReceived,
-			WCGrowlChatInvitationReceived,
-			WCGrowlMessageReceived,
-			WCGrowlNewsPosted,
-			WCGrowlBroadcastReceived,
-			WCGrowlTransferStarted,
-			WCGrowlTransferFinished,
-			NULL],
-		GROWL_NOTIFICATIONS_ALL,
-		[NSArray arrayWithObjects:
-			WCGrowlServerDisconnected,
-			WCGrowlHighlightedChatReceived,
-			WCGrowlMessageReceived,
-			WCGrowlNewsPosted,
-			WCGrowlBroadcastReceived,
-			WCGrowlTransferFinished,
-			NULL],
-		GROWL_NOTIFICATIONS_DEFAULT,
-		NULL];
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)notification withCompletionHandler:(void (^)(UNNotificationPresentationOptions options))completionHandler {
+	completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
 }
 
 
 
-- (void)growlNotificationWasClicked:(id)clickContext {
-	WCServerConnection	*connection;
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:(void (^)(void))completionHandler {
+	NSString	*identifier;
 	
-	[NSApp activateIgnoringOtherApps:YES];
+	if([[response actionIdentifier] isEqualToString:UNNotificationDefaultActionIdentifier]) {
+		identifier = [[[[[response notification] request] content] userInfo] objectForKey:WCNotificationIdentifierKey];
+		
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[NSApp activateIgnoringOtherApps:YES];
+			
+			[[WCDock dock] openConnection:[[WCDock dock] connectionWithIdentifier:identifier]];
+		});
+	}
 	
-	connection = [[WCDock dock] connectionAtIndex:[clickContext unsignedIntegerValue]];
-
-	[[WCDock dock] openConnection:connection];
-}
-
-
-
-- (BOOL)updaterShouldPromptForPermissionToCheckForUpdates:(SUUpdater *)updater {
-	return NO;
+	completionHandler();
 }
 
 
@@ -796,13 +737,11 @@ static WCApplicationController		*sharedController;
 - (NSString *)clientVersion {
 	NSBundle			*bundle;
 	NSDictionary		*dictionary;
-	const NXArchInfo	*arch;
 	struct utsname		name;
 	
 	if(!_clientVersion) {
 		bundle = [NSBundle mainBundle];
 		dictionary = [NSDictionary dictionaryWithContentsOfFile:@"/System/Library/CoreServices/SystemVersion.plist"];
-		arch = NXGetArchInfoFromCpuType(NXGetLocalArchInfo()->cputype, CPU_SUBTYPE_MULTIPLE);
 
 		uname(&name);
 
@@ -811,10 +750,10 @@ static WCApplicationController		*sharedController;
 			[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
 			[dictionary objectForKey:@"ProductName"],
 			[dictionary objectForKey:@"ProductVersion"],
-			arch->name,
+			name.machine,
 			name.sysname,
 			name.release,
-			SSLeay_version(SSLEAY_VERSION),
+			OpenSSL_version(OPENSSL_VERSION),
 			@"CoreFoundation",
 			kCFCoreFoundationVersionNumber,
 			@"AppKit",
@@ -856,7 +795,7 @@ static WCApplicationController		*sharedController;
 	NSData						*rtf;
 	NSString					*string;
 	
-	if((GetCurrentKeyModifiers() & optionKey) != 0) {
+	if(([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0) {
 		// --- go custom about window
 		[[WCAboutWindow aboutWindow] makeKeyAndOrderFront:self];
 	} else {
@@ -866,7 +805,7 @@ static WCApplicationController		*sharedController;
 
 		// --- create "Stats" header
 		style = [[[NSMutableParagraphStyle alloc] init] autorelease];
-		[style setAlignment:NSCenterTextAlignment];
+		[style setAlignment:NSTextAlignmentCenter];
 		attributes = [NSDictionary dictionaryWithObjectsAndKeys:
 			[NSFont boldSystemFontOfSize:11.0],	NSFontAttributeName,
 			[NSColor grayColor],					NSForegroundColorAttributeName,
@@ -882,6 +821,9 @@ static WCApplicationController		*sharedController;
 			NULL];
 		string = [NSSWF:@"%@\n\n", [[WCStats stats] stringValue]];
 		stats = [NSAttributedString attributedStringWithString:string attributes:attributes];
+
+		if(!credits)
+			credits = [[[NSMutableAttributedString alloc] init] autorelease];
 
 		[credits insertAttributedString:stats atIndex:0];
 		[credits insertAttributedString:header atIndex:0];
@@ -914,7 +856,24 @@ static WCApplicationController		*sharedController;
 #pragma mark -
 
 - (IBAction)bookmark:(id)sender {
-	[self _connectWithBookmark:[sender representedObject]];
+	NSEnumerator	*enumerator;
+	NSDictionary	*bookmark;
+	NSString		*identifier;
+	
+	identifier = [[[[sender representedObject] objectForKey:WCBookmarksIdentifier] retain] autorelease];
+	
+	// --- the bookmark may still be edited; this also creates the menu again
+	[[WCPreferences preferences] saveBookmarks];
+	
+	enumerator = [[[WCSettings settings] objectForKey:WCBookmarks] objectEnumerator];
+	
+	while((bookmark = [enumerator nextObject])) {
+		if([[bookmark objectForKey:WCBookmarksIdentifier] isEqualToString:identifier]) {
+			[self _connectWithBookmark:bookmark];
+			
+			break;
+		}
+	}
 }
 
 
@@ -981,10 +940,5 @@ static WCApplicationController		*sharedController;
 	[[WIReleaseNotesController releaseNotesController] showWindow:self];
 }
 
-
-
-- (IBAction)manual:(id)sender {
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"http://www.zankasoftware.com/wired/manual/#2"]];
-}
 
 @end

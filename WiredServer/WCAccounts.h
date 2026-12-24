@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "WCTextFile.h"
+
 enum WCAccountType {
 	WCAccountUser			= 1,
 	WCAccountGroup			= 2
@@ -35,21 +37,28 @@ typedef enum WCAccountType	WCAccountType;
 
 @interface WCAccount : NSObject {
 	NSMutableArray			*_fields;
+	NSArray					*_savedFields;
 	WCAccountType			_type;
 }
 
 
-- (id)initWithType:(WCAccountType)type;
 - (id)initWithRecord:(NSString *)record type:(WCAccountType)type;
 - (id)initWithName:(NSString *)name type:(WCAccountType)type;
+
+- (BOOL)isChanged;
+- (NSString *)record;
+- (NSString *)recordByApplyingChangesToRecord:(NSString *)record;
+
+- (NSComparisonResult)compareName:(WCAccount *)other;
 
 - (void)setType:(WCAccountType)type;
 - (WCAccountType)type;
 - (void)setName:(NSString *)name;
 - (NSString *)name;
-- (void)setPassword:(NSString *)name;
+- (void)setPassword:(NSString *)password;
 - (NSString *)password;
-- (void)setGroup:(NSString *)name;
+- (BOOL)hasPassword;
+- (void)setGroup:(NSString *)group;
 - (NSString *)group;
 - (void)setGetUserInfo:(BOOL)value;
 - (BOOL)getUserInfo;
@@ -97,30 +106,28 @@ typedef enum WCAccountType	WCAccountType;
 - (int)uploads;
 - (void)setSetTopic:(BOOL)value;
 - (BOOL)setTopic;
+- (BOOL)canAdministerServer;
 
 @end
 
 
-@interface WCAccounts : NSObject {
+@interface WCAccounts : WCTextFile {
 	NSMutableArray			*_accounts;
-	NSRecursiveLock			*_lock;
-	WIDateFormatter			*_dateFormatter;
+	NSMutableSet			*_deletedNames;
+	WCAccountType			_type;
 }
 
 
-- (id)initWithString:(NSString *)string type:(WCAccountType)type;
-- (id)initWithData:(NSData *)data type:(WCAccountType)type;
-- (id)initWithContentsOfFile:(NSString *)file type:(WCAccountType)type;
-- (id)initWithContentsOfURL:(NSURL *)url type:(WCAccountType)type;
+- (id)initWithContentsOfFile:(NSString *)path type:(WCAccountType)type error:(NSError **)error;
 
 - (void)addAccount:(WCAccount *)account;
 - (void)deleteAccount:(WCAccount *)account;
 
-- (NSUInteger)count;
 - (NSArray *)accounts;
 - (WCAccount *)accountWithName:(NSString *)name;
+- (WCAccount *)administratorWithoutPasswordInGroups:(WCAccounts *)groups;
 
-- (BOOL)writeToFile:(NSString *)file;
-- (BOOL)writeToURL:(NSURL *)url;
+- (BOOL)renameAccount:(WCAccount *)account toName:(NSString *)name;
+- (void)replaceGroup:(NSString *)group withGroup:(NSString *)newGroup;
 
 @end

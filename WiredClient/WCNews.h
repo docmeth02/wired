@@ -42,6 +42,7 @@
 	WITextFilter						*_newsFilter;
 	WIDateFormatter						*_dateFormatter;
 	NSUInteger							_unread;
+	BOOL								_completed;
 	
 	NSString							*_hiddenNews;
 }

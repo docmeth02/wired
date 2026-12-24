@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCServer.h"
 #import "WCServerInfo.h"
 
@@ -94,14 +95,17 @@
 		[socket certificateName],
 		[socket certificateBits],
 		[socket certificateHostname]]];
+	[_fingerprintTextField setStringValue:[[self connection] certificateFingerprint]];
 	[_cipherTextField setStringValue:[NSSWF:NSLS(@"%@/%lu bits", @"Cipher description (name, bits)"),
 		[socket cipherName],
 		[socket cipherBits]]];
-	[_filesTextField setIntValue:[server files]];
+	[_filesTextField setIntegerValue:[server files]];
 	[_sizeTextField setStringValue:
 		[NSString humanReadableStringForSizeInBytes:[server size]]];
 	
 	// --- resize dynamic fields
+	[self _resizeTextField:_fingerprintTextField withTextField:_fingerprintTitleTextField atOffset:&offset];
+
 	if([socket certificateBits] > 0) {
 		[self _resizeTextField:_certificateTextField withTextField:_certificateTitleTextField atOffset:&offset];
 	} else {

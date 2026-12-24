@@ -37,6 +37,7 @@
 #include <wired/wired.h>
 
 #include "clients.h"
+#include "connections.h"
 #include "main.h"
 #include "servers.h"
 #include "settings.h"
@@ -49,6 +50,7 @@ static void						wt_version(void);
 
 static void						wt_write_pid(void);
 static void						wt_delete_pid(void);
+static void						wt_stop_status(void);
 static void						wt_delete_status(void);
 
 static void						wt_signals_init(void);
@@ -58,7 +60,8 @@ static void						wt_signal_thread(wi_runtime_instance_t *);
 static void						wt_signal_crash(int);
 
 
-wi_boolean_t					wt_running = true;
+_Atomic wi_boolean_t			wt_running = true;
+wi_boolean_t					wt_test_config = false;
 
 wi_address_family_t				wt_address_family = WI_ADDRESS_NULL;
 
@@ -69,13 +72,15 @@ wi_uinteger_t					wt_current_users;
 wi_uinteger_t					wt_current_files;
 wi_file_offset_t				wt_current_size;
 
+static wi_boolean_t				wt_status_stopped;
+
 
 int main(int argc, const char **argv) {
 	wi_mutable_array_t		*arguments;
 	wi_pool_t				*pool;
 	wi_string_t				*string, *root_path;
 	int						ch, facility;
-	wi_boolean_t			test_config, daemonize, change_directory, switch_user;
+	wi_boolean_t			daemonize, change_directory, switch_user;
 
 	/* init libwired */
 	wi_initialize();
@@ -93,7 +98,6 @@ int main(int argc, const char **argv) {
 	/* set defaults */
 	root_path				= WI_STR(WT_ROOT);
 	wi_settings_config_path	= wi_string_init_with_cstring(wi_string_alloc(), WT_CONFIG_PATH);
-	test_config				= false;
 	daemonize				= true;
 	change_directory		= true;
 	switch_user				= true;
@@ -153,7 +157,7 @@ int main(int argc, const char **argv) {
 				break;
 
 			case 't':
-				test_config = true;
+				wt_test_config = true;
 				break;
 
 			case 'u':
@@ -219,6 +223,7 @@ int main(int argc, const char **argv) {
 	wi_log_open();
 
 	/* init subsystems */
+	wd_connections_init();
 	wt_ssl_init();
 	wt_clients_init();
 	wt_servers_init();
@@ -232,7 +237,7 @@ int main(int argc, const char **argv) {
 	/* apply settings */
 	wt_settings_apply_settings();
 
-	if(test_config) {
+	if(wt_test_config) {
 		printf("Config OK\n");
 
 		exit(0);
@@ -249,15 +254,20 @@ int main(int argc, const char **argv) {
 
 	/* switch user/group */
 	if(switch_user)
-		wi_switch_user(wt_settings.user, wt_settings.group);
-		
+		wi_switch_user(wt_settings->user, wt_settings->group);
+	
+	if(wi_user_id() == 0)
+		wi_log_warn(WI_STR("Running as root: Set \"user\" in the config to another user"));
+	
 	/* create tracker threads after privilege drop */
 	wt_signals_init();
 	wt_block_signals();
+	wt_write_pid();
+	wi_lock_lock(wt_status_lock);
+	wt_write_status(true);
+	wi_lock_unlock(wt_status_lock);
 	wt_servers_schedule();
 	wt_tracker_create_threads();
-	wt_write_pid();
-	wt_write_status(true);
 	
 	/* clean up pool after startup */
 	wi_pool_drain(pool);
@@ -266,6 +276,8 @@ int main(int argc, const char **argv) {
 	wt_signal_thread(NULL);
 
 	/* dropped out */
+	wt_servers_save();
+	wt_stop_status();
 	wt_cleanup();
 	wi_log_close();
 	wi_release(pool);
@@ -323,20 +335,20 @@ static void wt_version(void) {
 static void wt_write_pid(void) {
 	wi_string_t		*string;
 
-	if(wt_settings.pid) {
+	if(wt_settings->pid) {
 		string = wi_string_with_format(WI_STR("%d\n"), getpid());
 
-		if(!wi_string_write_to_file(string, wt_settings.pid))
-			wi_log_warn(WI_STR("Could not write to %@: %m"), wt_settings.pid);
+		if(!wi_string_write_to_file(string, wt_settings->pid))
+			wi_log_warn(WI_STR("Could not write to %@: %m"), wt_settings->pid);
 	}
 }
 
 
 
 static void wt_delete_pid(void) {
-	if(wt_settings.pid) {
-		if(!wi_fs_delete_path(wt_settings.pid))
-			wi_log_warn(WI_STR("Could not delete %@: %m"), wt_settings.pid);
+	if(wt_settings->pid) {
+		if(!wi_fs_delete_path(wt_settings->pid))
+			wi_log_warn(WI_STR("Could not delete %@: %m"), wt_settings->pid);
 	}
 }
 
@@ -344,9 +356,13 @@ static void wt_delete_pid(void) {
 
 void wt_write_status(wi_boolean_t force) {
 	static wi_time_interval_t	update;
+	static wi_string_t			*failed_path;
 	wi_string_t					*string;
 	wi_time_interval_t			interval;
 
+	if(wt_status_stopped)
+		return;
+	
 	interval = wi_time_interval();
 
 	if(!force && interval - update < 1.0)
@@ -360,7 +376,7 @@ void wt_write_status(wi_boolean_t force) {
 			? WI_STR("server")
 			: WI_STR("servers")));
 
-	if(wt_settings.status) {
+	if(wt_settings->status) {
 		string = wi_string_with_format(WI_STR("%.0f %u %u %u %u %llu\n"),
 									   wi_date_time_interval(wt_start_date),
 									   wt_current_servers,
@@ -369,17 +385,32 @@ void wt_write_status(wi_boolean_t force) {
 									   wt_current_files,
 									   wt_current_size);
 		
-		if(!wi_string_write_to_file(string, wt_settings.status))
-			wi_log_warn(WI_STR("Could not write to %@: %m"), wt_settings.status);
+		if(wi_string_write_to_file(string, wt_settings->status)) {
+			failed_path = NULL;
+		}
+		else if(failed_path != wt_settings->status) {
+			/* once is enough, until it works again or a reload brings another path */
+			failed_path = wt_settings->status;
+			wi_log_warn(WI_STR("Could not write to %@: %m"), wt_settings->status);
+		}
 	}
 }
 
 
 
+static void wt_stop_status(void) {
+	/* threads that are still running must not write it again */
+	wi_lock_lock(wt_status_lock);
+	wt_status_stopped = true;
+	wi_lock_unlock(wt_status_lock);
+}
+
+
+
 static void wt_delete_status(void) {
-	if(wt_settings.status) {
-		if(!wi_fs_delete_path(wt_settings.status))
-			wi_log_warn(WI_STR("Could not delete %@: %m"), wt_settings.status);
+	if(wt_settings->status) {
+		if(!wi_fs_delete_path(wt_settings->status))
+			wi_log_warn(WI_STR("Could not delete %@: %m"), wt_settings->status);
 	}
 }
 
@@ -426,7 +457,12 @@ static void wt_signal_thread(wi_runtime_instance_t *arg) {
 
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
-				wt_settings_read_config();
+				
+				if(!wt_settings_read_config()) {
+					wi_log_error(WI_STR("Keeping the previous settings"));
+					break;
+				}
+				
 				wt_settings_apply_settings();
 				break;
 
@@ -457,9 +493,6 @@ static void wt_signal_thread(wi_runtime_instance_t *arg) {
 
 static void wt_signal_crash(int sigraised) {
 	wt_cleanup();
-	
-	sleep(360);
 
-	if(signal(sigraised, SIG_DFL) != SIG_ERR)
-		raise(sigraised);
+	signal(sigraised, SIG_DFL);
 }

@@ -38,6 +38,55 @@
 
 
 
+// --- for images from others: a small file can have a huge size, so it is checked before the image is decoded
++ (NSImage *)imageWithData:(NSData *)data maxPixels:(NSUInteger)maxPixels scaledToPixels:(NSUInteger)pixels {
+	NSImage				*image = NULL;
+	NSDictionary		*properties, *options;
+	CGImageSourceRef	source;
+	CGImageRef			imageRef;
+	NSUInteger			width, height;
+	size_t				index;
+	double				scale;
+	
+	if([data length] == 0)
+		return NULL;
+	
+	source = CGImageSourceCreateWithData((CFDataRef) data, NULL);
+	
+	if(!source)
+		return NULL;
+	
+	index		= CGImageSourceGetPrimaryImageIndex(source);
+	properties	= [(NSDictionary *) CGImageSourceCopyPropertiesAtIndex(source, index, NULL) autorelease];
+	width		= [[properties objectForKey:(id) kCGImagePropertyPixelWidth] unsignedIntegerValue];
+	height		= [[properties objectForKey:(id) kCGImagePropertyPixelHeight] unsignedIntegerValue];
+	
+	if(width > 0 && height > 0 && width <= maxPixels && height <= maxPixels) {
+		options = [NSDictionary dictionaryWithObjectsAndKeys:
+			[NSNumber numberWithBool:YES],							(id) kCGImageSourceCreateThumbnailFromImageAlways,
+			[NSNumber numberWithUnsignedInteger:MIN(MAX(width, height), pixels)],
+																	(id) kCGImageSourceThumbnailMaxPixelSize,
+			NULL];
+		imageRef = CGImageSourceCreateThumbnailAtIndex(source, index, (CFDictionaryRef) options);
+		
+		if(imageRef) {
+			// --- images can have more than one pixel per point
+			scale = MAX([[properties objectForKey:(id) kCGImagePropertyDPIWidth] doubleValue] / 72.0, 1.0);
+			image = [[[NSImage alloc] initWithCGImage:imageRef
+												 size:NSMakeSize(MAX(CGImageGetWidth(imageRef) / scale, 1.0),
+																 MAX(CGImageGetHeight(imageRef) / scale, 1.0))] autorelease];
+			
+			CGImageRelease(imageRef);
+		}
+	}
+	
+	CFRelease(source);
+	
+	return image;
+}
+
+
+
 + (NSImage *)imageWithContentsOfFile:(NSString *)file {
 	return [[[self alloc] initWithContentsOfFile:file] autorelease];
 }
@@ -96,7 +145,7 @@
 				  NSForegroundColorAttributeName,
 				  NULL];
 	
-	[[NSSWF:@"%u", count] drawInRect:NSMakeRect(6.0, 0.0, size.width, size.height) withAttributes:attributes];
+	[[NSSWF:@"%lu", count] drawInRect:NSMakeRect(6.0, 0.0, size.width, size.height) withAttributes:attributes];
 	
 	[image unlockFocus];
 	
@@ -106,6 +155,20 @@
 
 
 #pragma mark -
+
+- (NSImage *)dimmedImage {
+	NSImage		*image;
+	
+	image = [[NSImage alloc] initWithSize:[self size]];
+	
+	[image lockFocus];
+	[self drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:0.5];
+	[image unlockFocus];
+	
+	return [image autorelease];
+}
+
+
 
 - (NSImage *)tintedImageWithColor:(NSColor *)color {
 	NSImage		*image;
@@ -118,7 +181,10 @@
 	[[NSGraphicsContext currentContext] setImageInterpolation:NSImageInterpolationNone];
 	[[NSGraphicsContext currentContext] setShouldAntialias:NO];
 
-	[self compositeToPoint:NSZeroPoint operation:NSCompositeSourceOver];
+	[self drawAtPoint:NSZeroPoint
+			 fromRect:NSZeroRect
+			operation:NSCompositeSourceOver
+			 fraction:1.0];
 
 	[color set];
 	NSRectFillUsingOperation(NSMakeRect(0, 0, size.width, size.height), NSCompositeSourceAtop);
@@ -172,7 +238,7 @@
 		badgeRect.size		= small ? NSMakeSize(14.0, 14.0) : [badge size];
 		stringPoint			= small ? NSMakePoint(21.0, 23.0) : NSMakePoint(84.0, 96.0);
 	}
-	else if(unread < 10) {
+	else {
 		badgeRect.origin	= small ? NSMakePoint(18.0, 18.0) : NSMakePoint(72.0, 77.0);
 		badgeRect.size		= small ? NSMakeSize(14.0, 14.0) : [badge size];
 		stringPoint			= small ? NSMakePoint(23.0, 23.0) : NSMakePoint(92.0, 96.0);

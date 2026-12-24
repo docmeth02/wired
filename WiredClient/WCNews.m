@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCApplicationController.h"
 #import "WCNews.h"
@@ -55,7 +56,7 @@
 							 connection:connection];
 
 	_posts = [[NSMutableArray alloc] init];
-	_newsFilter = [[WITextFilter alloc] initWithSelectors:@selector(filterURLs:), @selector(filterWiredSmilies:), 0];
+	_newsFilter = [[WITextFilter alloc] initWithSelectors:@selector(filterURLs:), @selector(filterWiredSmilies:), NULL];
 
 	[self window];
 
@@ -91,20 +92,20 @@
 #pragma mark -
 
 - (void)_update {
-	[_newsTextView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsBackgroundColor]]];
+	[_newsTextView setBackgroundColor:[[WCSettings settings] colorForKey:WCNewsBackgroundColor]];
 	[_newsTextView setNeedsDisplay:YES];
 
 	[_newsTextView setLinkTextAttributes:[NSDictionary dictionaryWithObjectsAndKeys:
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatURLsColor]],
+		[[WCSettings settings] colorForKey:WCChatURLsColor],
 			NSForegroundColorAttributeName,
-		[NSNumber numberWithInt:NSSingleUnderlineStyle],
+		[NSNumber numberWithInt:NSUnderlineStyleSingle],
 			NSUnderlineStyleAttributeName,
 		NULL]];
 	
-	[_postTextView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]]];
-	[_postTextView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTextColor]]];
-	[_postTextView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsBackgroundColor]]];
-	[_postTextView setInsertionPointColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTextColor]]];
+	[_postTextView setFont:[[WCSettings settings] fontForKey:WCNewsFont]];
+	[_postTextView setTextColor:[[WCSettings settings] colorForKey:WCNewsTextColor]];
+	[_postTextView setBackgroundColor:[[WCSettings settings] colorForKey:WCNewsBackgroundColor]];
+	[_postTextView setInsertionPointColor:[[WCSettings settings] colorForKey:WCNewsTextColor]];
 	[_postTextView setNeedsDisplay:YES];
 }
 
@@ -126,6 +127,7 @@
 
 - (void)_reloadNews {
 	[_posts removeAllObjects];
+	_completed = NO;
 	[_newsTextView setString:@""];
 	[_newsTextView setNeedsDisplay:YES];
 	[_progressIndicator startAnimation:self];
@@ -154,9 +156,9 @@
 	NSString					*string;
 	
 	attributes = [NSDictionary dictionaryWithObjectsAndKeys:
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTitlesFont]],
+		[[WCSettings settings] fontForKey:WCNewsTitlesFont],
 			NSFontAttributeName,
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTitlesColor]],
+		[[WCSettings settings] colorForKey:WCNewsTitlesColor],
 			NSForegroundColorAttributeName,
 		NULL];
 	string = [NSSWF:NSLS(@"From %@ (%@):\n", @"News header (nick, time)"),
@@ -165,9 +167,9 @@
 	header = [NSAttributedString attributedStringWithString:string attributes:attributes];
 	
 	attributes = [NSDictionary dictionaryWithObjectsAndKeys:
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]],
+		[[WCSettings settings] fontForKey:WCNewsFont],
 			NSFontAttributeName,
-		[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTextColor]],
+		[[WCSettings settings] colorForKey:WCNewsTextColor],
 			NSForegroundColorAttributeName,
 		NULL];
 	entry = [NSAttributedString attributedStringWithString:[post message] attributes:attributes];
@@ -223,7 +225,9 @@
 
 - (void)windowDidLoad {
 	[_newsTextView setEditable:NO];
+	[_newsTextView setDelegate:self];
 	[_newsTextView setUsesFindPanel:YES];
+	[_newsTextView setTextContainerInset:NSMakeSize(0.0, 5.0)];
 	
 	_dateFormatter = [[WIDateFormatter alloc] init];
 	[_dateFormatter setTimeStyle:NSDateFormatterShortStyle];
@@ -334,12 +338,20 @@
 	if(!post)
 		return;
 	
+	// --- the reply to a second request
+	if(_completed) {
+		[_posts removeAllObjects];
+		_completed = NO;
+	}
+	
 	[_posts addObject:post];
 }
 
 
 
 - (void)newsShouldCompleteNews:(NSNotification *)notification {
+	_completed = YES;
+	
 	[[_newsTextView textStorage] setAttributedString:[self _attributedStringForPosts]];
 
 	[_progressIndicator stopAnimation:self];
@@ -394,7 +406,7 @@
 - (BOOL)textView:(NSTextView *)sender doCommandBySelector:(SEL)selector {
 	BOOL		value = NO;
 
-	if(selector == @selector(insertNewline:)) {
+	if(sender == _postTextView && selector == @selector(insertNewline:)) {
 		if([[[NSApp currentEvent] characters] characterAtIndex:0] == NSEnterCharacter) {
 			[self submitSheet:_postTextView];
 
@@ -437,34 +449,35 @@
 
 
 
-- (void)postSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
+- (void)postSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+	if(returnCode == NSModalResponseOK)
 		[[self connection] sendCommand:WCPostCommand withArgument:[_postTextView string]];
 
 	[_postPanel close];
 	[_postTextView setString:@""];
-	[_postTextView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]]];
+	[_postTextView setFont:[[WCSettings settings] fontForKey:WCNewsFont]];
 }
 
 
 
 - (IBAction)clearNews:(id)sender {
-	NSBeginAlertSheet(NSLS(@"Are you sure you want to clear the news?", @"Clear news dialog title"),
-					  NSLS(@"Clear", @"Clear news button title"),
-					  NSLS(@"Cancel", @"Clear news button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(clearSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Clear news dialog description"));
+	NSAlert		*alert;
+	
+	alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to clear the news?", @"Clear news dialog title")
+						description:NSLS(@"This cannot be undone.", @"Clear news dialog description")
+					  defaultButton:NSLS(@"Clear", @"Clear news button title")
+					   cancelButton:NSLS(@"Cancel", @"Clear news button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		if(returnCode == NSAlertFirstButtonReturn && [self checkLoggedInForWindow:[self window]])
+			[self clearSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)clearSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn) {
+- (void)clearSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		[[self connection] sendCommand:WCClearNewsCommand];
 		
 		[self _reloadNews];

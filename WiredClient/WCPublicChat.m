@@ -54,6 +54,8 @@
 - (void)_updateMessagesIcon;
 - (void)_updateNewsIcon;
 
+- (BOOL)_canShowInviteFromUser:(WCUser *)user chatID:(WCChatID)chatID;
+
 @end
 
 
@@ -141,7 +143,7 @@
 	// --- accounts
 	item = [NSToolbarItem toolbarItemWithIdentifier:@"Accounts"
 											   name:NSLS(@"Accounts", @"Accounts toolbar item")
-											content:[NSImage imageNamed:@"Accounts"]
+											content:[NSImage imageNamed:@"AccountsTemplate"]
 											 target:self
 											 action:@selector(accounts:)];
 	[_toolbarItems setObject:item forKey:[item itemIdentifier]];
@@ -211,6 +213,33 @@
 	[item setImage:[[NSImage imageNamed:@"News"] badgedImageWithInt:[[[self connection] news] numberOfUnreadPosts]]];
 }
 
+
+
+#pragma mark -
+
+- (BOOL)_canShowInviteFromUser:(WCUser *)user chatID:(WCChatID)chatID {
+	NSEnumerator			*enumerator;
+	NSWindow				*window;
+	WCPrivateChatInvite		*invite;
+	NSUInteger				count = 0;
+	
+	enumerator = [[NSApp windows] objectEnumerator];
+	
+	while((window = [enumerator nextObject])) {
+		invite = [window windowController];
+		
+		if(![invite isKindOfClass:[WCPrivateChatInvite class]] || [invite connection] != [self connection])
+			continue;
+		
+		if([invite chatID] == chatID && [[invite user] userID] == [user userID])
+			return NO;
+		
+		count++;
+	}
+	
+	return (count < WCChatInvitesLimit);
+}
+
 @end
 
 
@@ -235,6 +264,7 @@
 #pragma mark -
 
 - (void)windowDidLoad {
+	[[self window] setToolbarStyle:NSWindowToolbarStyleExpanded];
 	[[self window] setToolbar:[self _toolbar]];
 
 	[super windowDidLoad];
@@ -244,9 +274,7 @@
 
 - (BOOL)windowShouldClose:(id)sender {
 	return [self beginConfirmDisconnectSheetModalForWindow:[self window]
-											 modalDelegate:self
-											didEndSelector:@selector(terminateSheetDidEnd:returnCode:contextInfo:)
-											   contextInfo:NULL];
+									 completionHandler:^{ [self close]; }];
 }
 
 
@@ -319,6 +347,8 @@
 - (void)connectionDidClose:(NSNotification *)notification {
 	WCError		*error;
 	
+	[super connectionDidClose:notification];
+	
 	[[self window] setTitle:[[self connection] name] withSubtitle:[NSSWF:@"%@ %C %@",
 		NSLS(@"Chat", @"Chat window title"),
 		0x2014,
@@ -342,8 +372,6 @@
 			}
 		}
 	}
-	
-	[self validate];
 }
 
 
@@ -420,12 +448,12 @@
 	WCUser					*user;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
-	uid		= [fields safeObjectAtIndex:1];
+	cid		= [fields stringAtIndex:0];
+	uid		= [fields stringAtIndex:1];
 
 	user = [self userWithUserID:[uid unsignedIntValue]];
 
-	if(!user || [user isIgnored])
+	if(!user || [user isIgnored] || ![self _canShowInviteFromUser:user chatID:[cid unsignedIntValue]])
 		return;
 	
 	privateChatInvite = [WCPrivateChatInvite privateChatInviteWithConnection:[self connection]
@@ -463,14 +491,7 @@
 
 
 
-- (void)terminateSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
-		[self close];
-}
-
-
-
-- (float)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset {
+- (CGFloat)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(CGFloat)proposedMax ofSubviewAt:(NSInteger)offset {
 	if(splitView == _userListSplitView)
 		return proposedMax - 176;
 	else if(splitView == _chatSplitView)
@@ -543,54 +564,84 @@
 
 
 - (IBAction)ban:(id)sender {
+	WCUser		*user;
+
+	user = [self selectedUser];
+
+	if(!user)
+		return;
+
+	[_banMessageTitleTextField setStringValue:[NSSWF:
+		NSLS(@"Disconnect Message for \"%@\":", @"Kick and ban dialog title (nick)"), [user nick]]];
+
 	[NSApp beginSheet:_banMessagePanel
 	   modalForWindow:[self window]
 		modalDelegate:self
 	   didEndSelector:@selector(banSheetDidEnd:returnCode:contextInfo:)
-		  contextInfo:[[self selectedUser] retain]];
+		  contextInfo:[user retain]];
 }
 
 
 
-- (void)banSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)banSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
-	if(returnCode == NSAlertDefaultReturn) {
-		[[self connection] sendCommand:WCBanCommand
-						  withArgument:[NSSWF:@"%u", [user userID]]
-						  withArgument:[_banMessageTextField stringValue]];
+	[_banMessagePanel close];
+
+	if(returnCode == NSModalResponseOK) {
+		if([self containsUser:user]) {
+			[[self connection] sendCommand:WCBanCommand
+							  withArgument:[NSSWF:@"%u", [user userID]]
+							  withArgument:[_banMessageTextField stringValue]];
+		} else {
+			[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
+		}
 	}
 
 	[user release];
 
-	[_banMessagePanel close];
 	[_banMessageTextField setStringValue:@""];
 }
 
 
 
 - (IBAction)kick:(id)sender {
+	WCUser		*user;
+
+	user = [self selectedUser];
+
+	if(!user)
+		return;
+
+	[_kickMessageTitleTextField setStringValue:[NSSWF:
+		NSLS(@"Disconnect Message for \"%@\":", @"Kick and ban dialog title (nick)"), [user nick]]];
+
 	[NSApp beginSheet:_kickMessagePanel
 	   modalForWindow:[self window]
 		modalDelegate:self
 	   didEndSelector:@selector(kickSheetDidEnd:returnCode:contextInfo:)
-		  contextInfo:[[self selectedUser] retain]];
+		  contextInfo:[user retain]];
 }
 
 
 
-- (void)kickSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)kickSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
-	if(returnCode == NSAlertDefaultReturn) {
-		[[self connection] sendCommand:WCKickCommand
-						  withArgument:[NSSWF:@"%u", [user userID]]
-						  withArgument:[_kickMessageTextField stringValue]];
+	[_kickMessagePanel close];
+
+	if(returnCode == NSModalResponseOK) {
+		if([self containsUser:user]) {
+			[[self connection] sendCommand:WCKickCommand
+							  withArgument:[NSSWF:@"%u", [user userID]]
+							  withArgument:[_kickMessageTextField stringValue]];
+		} else {
+			[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
+		}
 	}
 
 	[user release];
 
-	[_kickMessagePanel close];
 	[_kickMessageTextField setStringValue:@""];
 }
 

@@ -26,7 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCPreferences : WIWindowController {
+@interface WCPreferences : WIWindowController <NSToolbarDelegate> {
 	IBOutlet NSTabView					*_preferencesTabView;
 	IBOutlet NSTabView					*_interfaceTabView;
 	IBOutlet NSTabView					*_chatTabView;
@@ -128,7 +128,6 @@
 	IBOutlet NSTextField				*_downloadFolderTextField;
 	IBOutlet NSButton					*_openFoldersInNewWindowsButton;
 	IBOutlet NSButton					*_queueTransfersButton;
-	IBOutlet NSButton					*_encryptTransfersButton;
 	IBOutlet NSButton					*_checkForResourceForksButton;
 	IBOutlet NSButton					*_removeTransfersButton;
 
@@ -150,6 +149,7 @@
 
 #define WCPreferencesDidChange			@"WCPreferencesDidChange"
 #define WCBookmarksDidChange			@"WCBookmarksDidChange"
+#define WCIgnoresDidChange				@"WCIgnoresDidChange"
 #define WCTrackerBookmarksDidChange		@"WCTrackerBookmarksDidChange"
 #define WCNickDidChange					@"WCNickDidChange"
 #define WCStatusDidChange				@"WCStatusDidChange"
@@ -162,6 +162,8 @@
 
 
 + (WCPreferences *)preferences;
+
+- (void)saveBookmarks;
 
 - (IBAction)icon:(id)sender;
 - (IBAction)showFontPanel:(id)sender;
