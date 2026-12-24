@@ -152,10 +152,8 @@ void wd_trackers_apply_settings(void) {
 
 		if(wd_settings.controlcipher) {
 			if(!wi_socket_tls_set_ciphers(tracker->tls, wd_settings.controlcipher)) {
-				wi_log_error(WI_STR("Could not set TLS cipher list \"%@\": %m"),
+				wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 					wd_settings.controlcipher);
-				
-				continue;
 			}
 		}
 
@@ -223,6 +221,7 @@ static wd_tracker_t * wd_tracker_init(wd_tracker_t *tracker) {
 static void wd_tracker_dealloc(wi_runtime_instance_t *instance) {
 	wd_tracker_t		*tracker = instance;
 
+	wi_release(tracker->public_key);
 	wi_release(tracker->tls);
 
 	wi_release(tracker->addresses);
@@ -413,6 +412,7 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 		wi_release(tracker->key);
 		tracker->key = wi_retain(WI_ARRAY(arguments, 0));
 		
+		wi_release(tracker->public_key);
 		tracker->public_key = wi_retain(wi_socket_ssl_public_key(tracker->socket));
 
 		if(!tracker->public_key) {
@@ -464,6 +464,13 @@ static void wd_tracker_update(wd_tracker_t *tracker) {
 								   wd_files_size,			WD_MESSAGE_SEPARATOR);
 	
 	data = wi_rsa_encrypt(tracker->public_key, wi_string_data(string));
+	
+	if(!data) {
+		wi_log_error(WI_STR("Could not encrypt message to tracker %@: %m"),
+			tracker->host);
+		
+		return;
+	}
 	
 	bytes = wi_socket_sendto_data(socket, data);
 	

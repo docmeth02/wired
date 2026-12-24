@@ -39,6 +39,12 @@
 #include "servers.h"
 #include "settings.h"
 
+#define WT_TRACKER_KEY_BITS				2048
+
+
+static wi_boolean_t					wt_tracker_load_certificate(void);
+static void							wt_tracker_create_certificate(void);
+
 static void							wt_listen_thread(wi_runtime_instance_t *);
 static void							wt_accept_thread(wi_runtime_instance_t *);
 static void							wt_receive_thread(wi_runtime_instance_t *);
@@ -153,55 +159,81 @@ void wt_tracker_create_threads(void) {
 
 
 void wt_tracker_apply_settings(void) {
-	wi_string_t		*hostname;
-	
 	/* set SSL cipher list */
 	if(wt_settings.cipher) {
 		if(!wi_socket_tls_set_ciphers(wt_socket_tls, wt_settings.cipher)) {
-			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\""),
+			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 				wt_settings.cipher);
 		}
 	}
 
 	/* load SSL certificate */
-	if(!wt_certificate || !wt_private_key) {
-		if(wt_settings.certificate) {
-			wt_private_key = wi_rsa_init_with_pem_file(wi_rsa_alloc(), wt_settings.certificate);
-			
-			if(!wt_private_key)
-				wi_log_warn(WI_STR("Could not find RSA key in %@, creating one..."), wt_settings.certificate);
-			
-			wt_certificate = wi_x509_init_with_pem_file(wi_x509_alloc(), wt_settings.certificate);
-			
-			if(!wt_certificate)
-				wi_log_warn(WI_STR("Could not find certificate in %@, creating one..."), wt_settings.certificate);
-		}
-		
-		if(!wt_private_key) {
-			wt_private_key = wi_rsa_init_with_bits(wi_rsa_alloc(), 1024);
-			
-			if(wt_private_key)
-				wi_log_info(WI_STR("Created 1024-bit RSA key"));
-			else
-				wi_log_error(WI_STR("Could not create RSA key: %m"));
-		}
-		
-		if(!wt_certificate) {
-			hostname = wi_process_hostname(wi_process());
-			wt_certificate = wi_x509_init_with_common_name(wi_x509_alloc(), wt_private_key, hostname);
-			
-			if(wt_certificate)
-				wi_log_info(WI_STR("Created self-signed certificate for %@"), hostname);
-			else
-				wi_log_error(WI_STR("Could not create self-signed certificate: %m"));
-		}
-		
-		if(!wi_socket_tls_set_private_key(wt_socket_tls, wt_private_key))
-			wi_log_error(WI_STR("Could not set TLS private key: %m"));
-		
-		if(!wi_socket_tls_set_certificate(wt_socket_tls, wt_certificate))
-			wi_log_error(WI_STR("Could not set TLS certificate: %m"));
+	if(!wt_certificate) {
+		if(!wt_settings.certificate || !wt_tracker_load_certificate())
+			wt_tracker_create_certificate();
 	}
+}
+
+
+
+static wi_boolean_t wt_tracker_load_certificate(void) {
+	wt_private_key = wi_rsa_init_with_pem_file(wi_rsa_alloc(), wt_settings.certificate);
+	
+	if(!wt_private_key) {
+		wi_log_warn(WI_STR("Could not read RSA key from %@: %m"), wt_settings.certificate);
+		
+		return false;
+	}
+	
+	if(wi_rsa_bits(wt_private_key) < WT_TRACKER_KEY_BITS) {
+		wi_log_error(WI_STR("RSA key in %@ has only %u bits, which is too weak for TLS: Replace the file with a new key of at least %u bits and its certificate"),
+			wt_settings.certificate, wi_rsa_bits(wt_private_key), WT_TRACKER_KEY_BITS);
+		
+		return false;
+	}
+	
+	wt_certificate = wi_x509_init_with_pem_file(wi_x509_alloc(), wt_settings.certificate);
+	
+	if(!wt_certificate) {
+		wi_log_warn(WI_STR("Could not read certificate from %@: %m"), wt_settings.certificate);
+		
+		return false;
+	}
+	
+	if(!wi_socket_tls_set_certificate(wt_socket_tls, wt_certificate, wt_private_key)) {
+		wi_log_error(WI_STR("Could not use certificate in %@: %m"), wt_settings.certificate);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
+static void wt_tracker_create_certificate(void) {
+	wi_string_t		*hostname;
+	
+	wi_release(wt_private_key);
+	wi_release(wt_certificate);
+	
+	wt_certificate = NULL;
+	wt_private_key = wi_rsa_init_with_bits(wi_rsa_alloc(), WT_TRACKER_KEY_BITS);
+	
+	if(!wt_private_key)
+		wi_log_fatal(WI_STR("Could not create RSA key: %m"));
+	
+	hostname = wi_process_hostname(wi_process());
+	wt_certificate = wi_x509_init_with_common_name(wi_x509_alloc(), wt_private_key, hostname);
+	
+	if(!wt_certificate)
+		wi_log_fatal(WI_STR("Could not create self-signed certificate: %m"));
+	
+	if(!wi_socket_tls_set_certificate(wt_socket_tls, wt_certificate, wt_private_key))
+		wi_log_fatal(WI_STR("Could not set TLS certificate: %m"));
+	
+	wi_log_warn(WI_STR("Using a temporary %u-bit RSA key and self-signed certificate for %@ until the next restart"),
+		wi_rsa_bits(wt_private_key), hostname);
 }
 
 
@@ -209,27 +241,10 @@ void wt_tracker_apply_settings(void) {
 #pragma mark -
 
 void wt_ssl_init(void) {
-	unsigned char	dh1024_p[] = {
-		0xBC,0xBB,0x2B,0x4F,0x58,0x58,0x9C,0x4D,0x46,0x0D,0xBB,0x9E,
-		0x4D,0x85,0x69,0x56,0x43,0x5E,0xFB,0xC8,0xF6,0xC0,0xAC,0x8E,
-		0xCB,0xF6,0x0B,0x38,0x8F,0x25,0xD6,0x7A,0xA1,0x26,0xC4,0x74,
-		0x74,0x98,0x96,0x3F,0x96,0x90,0x3B,0x00,0x6E,0xE3,0x0A,0x61,
-		0xA9,0xA2,0x62,0x49,0xDA,0x7D,0xE0,0x6B,0x8F,0xA7,0x89,0x7F,
-		0x41,0x09,0x09,0xA3,0xA2,0x5F,0x2C,0xD3,0x77,0x26,0x8D,0x81,
-		0x33,0x04,0xEF,0x40,0x75,0xB2,0xCF,0xBA,0xEF,0xD5,0x08,0xF4,
-		0x9E,0x30,0xD2,0x57,0x12,0xD6,0xEA,0x86,0xCA,0x10,0x7B,0x4B,
-		0x93,0x42,0x7E,0x79,0x42,0x36,0x5D,0x2B,0x23,0xDB,0x7E,0xAB,
-		0xDB,0xFD,0x1B,0xDA,0x86,0x49,0x15,0x92,0x41,0x56,0xDD,0x68,
-		0x2C,0x7F,0xAA,0x34,0x56,0x80,0xA5,0x8B };
-	unsigned char	dh1024_g[] = { 0x02 };
-
 	wt_socket_tls = wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	
 	if(!wt_socket_tls)
-		wi_log_error(WI_STR("Could not create TLS context: %m"));
-	
-	if(!wi_socket_tls_set_dh(wt_socket_tls, dh1024_p, sizeof(dh1024_p), dh1024_g, sizeof(dh1024_g)))
-		wi_log_error(WI_STR("Could not set anonymous DH key: %m"));
+		wi_log_fatal(WI_STR("Could not create TLS context: %m"));
 }
 
 
