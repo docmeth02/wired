@@ -352,8 +352,10 @@ class FilesTest(ClientTestCase):
                 file.write(name)
         self.upload(client, local, "/Uploads")
         self.wait_transfers(client, 2)
-        self.assertEqual("a.txt", server.read("files/Uploads/Mappe/a.txt"))
-        self.assertEqual("sub/b.txt", server.read("files/Uploads/Mappe/sub/b.txt"))
+        for name in ("a.txt", "sub/b.txt"):
+            # The server renames the file after the client has sent the last byte.
+            wait_until(lambda: os.path.exists(server.path("files/Uploads/Mappe/" + name)))
+            self.assertEqual(name, server.read("files/Uploads/Mappe/" + name))
 
 
 class HostileServer(fakeserver.FakeServer):
