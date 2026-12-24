@@ -40,7 +40,9 @@
 
 #include "accounts.h"
 #include "banlist.h"
+#include "connections.h"
 #include "files.h"
+#include "logins.h"
 #include "main.h"
 #include "news.h"
 #include "server.h"
@@ -64,16 +66,19 @@ static void						wd_signal_thread(wi_runtime_instance_t *);
 static void						wd_signal_crash(int);
 
 
-wi_boolean_t					wd_running = true;
+_Atomic wi_boolean_t					wd_running = true;
+wi_boolean_t					wd_test_config = false;
 
 wi_address_family_t				wd_address_family = WI_ADDRESS_NULL;
 
 wi_lock_t						*wd_status_lock;
 wi_date_t						*wd_start_date;
-wi_uinteger_t					wd_current_users, wd_total_users;
-wi_uinteger_t					wd_current_downloads, wd_total_downloads;
-wi_uinteger_t					wd_current_uploads, wd_total_uploads;
-wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
+_Atomic wi_uinteger_t					wd_current_users, wd_total_users;
+_Atomic wi_uinteger_t					wd_current_downloads, wd_total_downloads;
+_Atomic wi_uinteger_t					wd_current_uploads, wd_total_uploads;
+_Atomic wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
+
+static wi_boolean_t				wd_status_deleted;
 
 
 int main(int argc, const char **argv) {
@@ -81,7 +86,7 @@ int main(int argc, const char **argv) {
 	wi_pool_t				*pool;
 	wi_string_t				*string, *root_path, *user, *group;
 	int						ch, facility;
-	wi_boolean_t			test_config, daemonize;
+	wi_boolean_t			daemonize;
 
 	/* init libwired */
 	wi_initialize();
@@ -100,7 +105,6 @@ int main(int argc, const char **argv) {
 	/* set defaults */
 	root_path				= WI_STR(WD_ROOT);
 	wi_settings_config_path	= wi_string_init_with_cstring(wi_string_alloc(), WD_CONFIG_PATH);
-	test_config				= false;
 	daemonize				= true;
 	
 	/* init reexec argument list */
@@ -159,7 +163,7 @@ int main(int argc, const char **argv) {
 				break;
 
 			case 't':
-				test_config = true;
+				wd_test_config = true;
 				break;
 
 			case 'u':
@@ -218,6 +222,8 @@ int main(int argc, const char **argv) {
 
 	/* init subsystems */
 	wd_ssl_init();
+	wd_connections_init();
+	wd_logins_init();
 	wd_accounts_init();
 	wd_chats_init();
 	wd_users_init();
@@ -236,7 +242,7 @@ int main(int argc, const char **argv) {
 	/* apply settings */
 	wd_settings_apply_settings();
 
-	if(test_config) {
+	if(wd_test_config) {
 		printf("Config OK\n");
 
 		exit(0);
@@ -252,7 +258,7 @@ int main(int argc, const char **argv) {
 	wd_server_init();
 	
 	/* switch user/group */
-	wi_switch_user(wd_settings.user, wd_settings.group);
+	wi_switch_user(wd_settings->user, wd_settings->group);
 	
 	user = wi_user_name();
 	group = wi_group_name();
@@ -269,16 +275,19 @@ int main(int argc, const char **argv) {
 	wd_signals_init();
 	wd_block_signals();
 	wd_users_schedule();
+	wd_transfers_schedule();
 	wd_trackers_schedule();
 	wd_server_create_threads();
 	wd_write_pid();
 	wd_write_status(true);
 	
 	/* run startup tasks */
-	if(wd_settings.index)
+	wd_accounts_warn_about_empty_passwords();
+	
+	if(wd_settings->index)
 		wd_files_index(false);
 	
-	if(wd_settings._register)
+	if(wd_settings->_register)
 		wd_trackers_register(true);
 	
 	/* clean up pool after startup */
@@ -354,20 +363,20 @@ static void wd_version(void) {
 static void wd_write_pid(void) {
 	wi_string_t		*string;
 	
-	if(wd_settings.pid) {
+	if(wd_settings->pid) {
 		string = wi_string_with_format(WI_STR("%d\n"), getpid());
 		
-		if(!wi_string_write_to_file(string, wd_settings.pid))
-			wi_log_warn(WI_STR("Could not write to %@: %m"), wd_settings.pid);
+		if(!wi_string_write_to_file(string, wd_settings->pid))
+			wi_log_warn(WI_STR("Could not write to %@: %m"), wd_settings->pid);
 	}
 }
 
 
 
 static void wd_delete_pid(void) {
-	if(wd_settings.pid) {
-		if(!wi_fs_delete_path(wd_settings.pid))
-			wi_log_warn(WI_STR("Could not delete %@: %m"), wd_settings.pid);
+	if(wd_settings->pid) {
+		if(!wi_fs_delete_path(wd_settings->pid))
+			wi_log_warn(WI_STR("Could not delete %@: %m"), wd_settings->pid);
 	}
 }
 
@@ -378,6 +387,9 @@ void wd_write_status(wi_boolean_t force) {
 	wi_string_t					*string;
 	wi_time_interval_t			interval;
 
+	if(wd_status_deleted)
+		return;
+	
 	interval = wi_time_interval();
 
 	if(!force && interval - update < 1.0)
@@ -391,7 +403,7 @@ void wd_write_status(wi_boolean_t force) {
 			? WI_STR("user")
 			: WI_STR("users")));
 
-	if(wd_settings.status) {
+	if(wd_settings->status) {
 		string = wi_string_with_format(WI_STR("%.0f %u %u %u %u %u %u %llu %llu\n"),
 									   wi_date_time_interval(wd_start_date),
 									   wd_current_users,
@@ -403,17 +415,22 @@ void wd_write_status(wi_boolean_t force) {
 									   wd_downloads_traffic,
 									   wd_uploads_traffic);
 		
-		if(!wi_string_write_to_file(string, wd_settings.status))
-			wi_log_warn(WI_STR("Could not write to %@: %m"), wd_settings.status);
+		if(!wi_string_write_to_file(string, wd_settings->status))
+			wi_log_warn(WI_STR("Could not write to %@: %m"), wd_settings->status);
 	}
 }
 
 
 
 static void wd_delete_status(void) {
-	if(wd_settings.status) {
-		if(!wi_fs_delete_path(wd_settings.status))
-			wi_log_warn(WI_STR("Could not delete %@: %m"), wd_settings.status);
+	/* transfers that are still ending must not write it again */
+	wi_lock_lock(wd_status_lock);
+	wd_status_deleted = true;
+	wi_lock_unlock(wd_status_lock);
+	
+	if(wd_settings->status) {
+		if(!wi_fs_delete_path(wd_settings->status))
+			wi_log_warn(WI_STR("Could not delete %@: %m"), wd_settings->status);
 	}
 }
 
@@ -461,15 +478,22 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 
-				wd_settings_read_config();
+				if(!wd_settings_read_config())
+					break;
+				
 				wd_settings_apply_settings();
 				wd_settings_schedule_settings();
 				
 				wd_accounts_reload_accounts_for_all_users();
+				wd_accounts_warn_about_empty_passwords();
+				
+				/* the list of trackers is a new one */
+				if(wd_settings->_register)
+					wd_trackers_register(true);
 				break;
 				
 			case SIGUSR1:
-				if(!wd_settings._register) {
+				if(!wd_settings->_register) {
 					wi_log_info(WI_STR("Signal USR1 ignored, trackers not enabled"));
 				} else {
 					wi_log_info(WI_STR("Signal USR1 received, registering with trackers"));
@@ -478,7 +502,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				break;
 				
 			case SIGUSR2:
-				if(!wd_settings.index) {
+				if(!wd_settings->index) {
 					wi_log_warn(WI_STR("Signal USR2 ignored, index not enabled"));
 				} else {
 					wi_log_info(WI_STR("Signal USR2 received, indexing files"));

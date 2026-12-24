@@ -64,20 +64,34 @@ struct _wd_account {
 };
 typedef struct _wd_account			wd_account_t;
 
+enum _wd_accounts_result {
+	WD_ACCOUNTS_OK					= 0,
+	WD_ACCOUNTS_EXISTS,
+	WD_ACCOUNTS_NOT_FOUND,
+	WD_ACCOUNTS_INVALID,
+	WD_ACCOUNTS_FAILED
+};
+typedef enum _wd_accounts_result	wd_accounts_result_t;
+
 
 void								wd_accounts_init(void);
 
 wd_account_t *						wd_accounts_read_user_and_group(wi_string_t *);
 wd_account_t *						wd_accounts_read_user(wi_string_t *);
 wd_account_t *						wd_accounts_read_group(wi_string_t *);
-wi_boolean_t						wd_accounts_create_user(wd_account_t *);
-wi_boolean_t						wd_accounts_create_group(wd_account_t *);
-wi_boolean_t						wd_accounts_edit_user(wd_account_t *);
-wi_boolean_t						wd_accounts_edit_group(wd_account_t *);
-wi_boolean_t						wd_accounts_delete_user(wi_string_t *);
-wi_boolean_t						wd_accounts_delete_group(wi_string_t *);
+wd_accounts_result_t				wd_accounts_create_user(wd_account_t *);
+wd_accounts_result_t				wd_accounts_create_group(wd_account_t *);
+wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *);
+wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
+wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *);
+wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 wi_boolean_t						wd_accounts_clear_group(wi_string_t *);
-wi_boolean_t						wd_accounts_check_privileges(wd_account_t *account);
+wi_boolean_t						wd_accounts_check_privileges(wd_account_t *);
+wi_boolean_t						wd_accounts_check_user_files(wd_account_t *);
+wi_boolean_t						wd_accounts_check_group_files(wd_account_t *);
+void								wd_accounts_upgrade_password(wd_account_t *, wi_string_t *);
+void								wd_accounts_warn_about_empty_passwords(void);
+wi_boolean_t						wd_accounts_allow_login_from_ip(wd_account_t *, wi_string_t *);
 void								wd_accounts_reload_accounts_for_all_users(void);
 
 void								wd_accounts_reply_privileges(void);
@@ -87,6 +101,7 @@ void								wd_accounts_reply_user_list(void);
 void								wd_accounts_reply_group_list(void);
 
 wd_account_t *						wd_account_alloc(void);
+void								wd_account_set_password(wd_account_t *, wi_string_t *);
 wd_account_t *						wd_account_init_user_with_array(wd_account_t *, wi_array_t *);
 wd_account_t *						wd_account_init_group_with_array(wd_account_t *, wi_array_t *);
 

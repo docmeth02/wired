@@ -34,6 +34,7 @@
 
 #include <sys/param.h>
 #include <sys/stat.h>
+#include <ctype.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
@@ -44,6 +45,7 @@
 #include "main.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "transfers.h"
 #include "users.h"
 
@@ -62,10 +64,13 @@ typedef enum _wd_files_fts_action			wd_files_fts_action_t;
 
 static wi_file_offset_t						wd_files_count_path(wi_string_t *, wi_boolean_t);
 
+static wi_boolean_t							wd_files_links_allow_move(wi_string_t *, wi_string_t *);
+static wi_boolean_t							wd_files_link_leaves_folder(const char *, wi_uinteger_t);
 static void									wd_files_move_thread(wi_runtime_instance_t *);
 
 static void									wd_files_search_index(wi_string_t *);
-static void									wd_files_search_live(wi_string_t *, wi_string_t *query, wi_string_t *);
+static void									wd_files_search_live(wi_string_t *, wi_string_t *, wi_string_t *, wi_uinteger_t);
+static wi_uinteger_t						wd_files_index_prefix_length(wi_string_t *, wi_string_t *, wi_boolean_t);
 
 static void									wd_files_update_index(wi_timer_t *);
 static void									wd_files_update_index_size(void);
@@ -75,7 +80,9 @@ static void									wd_files_index_path(wi_string_t *, wi_file_t *, wi_string_t 
 static wd_file_type_t						wd_files_type_with_stat(wi_string_t *path, wi_fs_stat_t *);
 
 static void									wd_files_clear_comment(wi_string_t *);
-static wi_boolean_t							wd_files_read_comment(wi_file_t *, wi_string_t **, wi_string_t **);
+static wi_boolean_t							wd_files_read_comment(wi_string_t *, wi_string_t **, wi_string_t **);
+static wi_array_t *							wd_files_comments_at_path(wi_string_t *);
+static wi_boolean_t							wd_files_name_is_metadata(const char *);
 
 static WI_FTS *								wd_files_fts_open(wi_string_t *, wi_boolean_t);
 static wd_files_fts_action_t				wd_files_fts_action(WI_FTSENT *, int *);
@@ -88,14 +95,21 @@ static wi_lock_t							*wd_files_indexer_lock;
 static wi_uinteger_t						wd_files_index_level;
 static wi_mutable_dictionary_t				*wd_files_index_dictionary;
 
-wi_uinteger_t								wd_files_count;
-wi_uinteger_t								wd_directories_count;
-wi_file_offset_t							wd_files_size;
+static wi_lock_t							*wd_files_comments_lock;
+
+/* what the indexer has found so far */
+static wi_uinteger_t						wd_files_index_files;
+static wi_uinteger_t						wd_files_index_directories;
+static wi_file_offset_t						wd_files_index_size;
+
+_Atomic wi_uinteger_t						wd_files_count;
+_Atomic wi_file_offset_t					wd_files_size;
 
 
 void wd_files_init(void) {
 	wd_files_index_lock = wi_rwlock_init(wi_rwlock_alloc());
 	wd_files_indexer_lock = wi_lock_init(wi_lock_alloc());
+	wd_files_comments_lock = wi_lock_init(wi_lock_alloc());
 	
 	wd_files_index_timer = wi_timer_init_with_function(wi_timer_alloc(),
 													   wd_files_update_index,
@@ -106,8 +120,8 @@ void wd_files_init(void) {
 
 
 void wd_files_apply_settings(void) {
-	if(wd_settings.index && wd_settings.indextime > 0.0)
-		wi_timer_reschedule(wd_files_index_timer, wd_settings.indextime);
+	if(wd_settings->index && wd_settings->indextime > 0.0)
+		wi_timer_reschedule(wd_files_index_timer, wd_settings->indextime);
 	else
 		wi_timer_invalidate(wd_files_index_timer);
 }
@@ -139,7 +153,7 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	pathtype = wd_files_type(realpath);
 	
 	if(!account->view_dropboxes) {
-		if(pathtype == WD_FILE_TYPE_DROPBOX)
+		if(pathtype == WD_FILE_TYPE_DROPBOX || wd_files_path_is_dropbox(path))
 			goto done;
 	}
 
@@ -281,7 +295,7 @@ error:
 static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t interactive) {
 	wi_string_t				*filepath;
 	DIR						*dir;
-	struct dirent			de, *dep;
+	struct dirent			*dep;
 	wi_file_offset_t		count = 0;
 	
 	dir = opendir(wi_string_cstring(path));
@@ -296,21 +310,24 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 		return 0;
 	}
 	
-	while(readdir_r(dir, &de, &dep) == 0 && dep) {
+	while((dep = readdir(dir))) {
+		if(wd_files_name_is_metadata(dep->d_name))
+			continue;
+		
 		/* skip . files */
 		if(dep->d_name[0] == '.') {
-			if(!wd_settings.showdotfiles)
+			if(!wd_settings->showdotfiles)
 				continue;
 		}
 		
 		/* skip regular expression */
-		if(wd_settings.ignoreexpression) {
-			if(wi_regexp_matches_cstring(wd_settings.ignoreexpression, dep->d_name))
+		if(wd_settings->ignoreexpression) {
+			if(wi_regexp_matches_cstring(wd_settings->ignoreexpression, dep->d_name))
 				continue;
 		}
 		
 		/* skip mac invisibles */
-		if(!wd_settings.showinvisiblefiles) {
+		if(!wd_settings->showinvisiblefiles) {
 			filepath = wi_string_by_appending_format(path, WI_STR("/%s"), dep->d_name);
 
 			if(wi_fs_path_is_invisible(filepath))
@@ -388,6 +405,12 @@ void wd_files_stat_path(wi_string_t *path) {
 wi_boolean_t wd_files_create_path(wi_string_t *path, wd_file_type_t type) {
 	wi_string_t		*realpath;
 	
+	if(!wd_files_name_can_be_created(wi_string_last_path_component(path))) {
+		wd_reply(520, WI_STR("File or Directory Not Found"));
+		
+		return false;
+	}
+	
 	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
 	
 	if(!wi_fs_create_directory(realpath, 0777)) {
@@ -439,6 +462,12 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	wi_fs_stat_t			sb;
 	wi_boolean_t			result = false;
 	
+	if(!wd_files_name_can_be_created(wi_string_last_path_component(topath))) {
+		wd_reply(520, WI_STR("File or Directory Not Found"));
+		
+		return false;
+	}
+	
 	realfrompath	= wi_autorelease(wi_mutable_copy(wd_files_real_path(frompath)));
 	realtopath		= wi_autorelease(wi_mutable_copy(wd_files_real_path(topath)));
 	realfromname	= wi_string_last_path_component(realfrompath);
@@ -453,6 +482,14 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 		wi_log_warn(WI_STR("Could not rename %@: %m"), realfrompath);
 		wd_reply_error();
 
+		return false;
+	}
+
+	if(!wd_files_links_allow_move(realfrompath, realtopath)) {
+		wi_log_warn(WI_STR("Could not move %@ to %@: A symbolic link would point somewhere else"),
+			realfrompath, realtopath);
+		wd_reply(516, WI_STR("Permission Denied"));
+		
 		return false;
 	}
 
@@ -487,6 +524,7 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 											topath,
 											realfrompath,
 											realtopath,
+											wd_users_user_for_thread(),
 											(void *) NULL);
 			
 			if(!wi_thread_create_thread(wd_files_move_thread, array)) {
@@ -509,6 +547,69 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 
 
 
+/*
+	Links in the files folder are the work of the administrator and may lead anywhere. Clients can't create any, but
+	moving a relative link to another folder would change where it leads.
+*/
+
+static wi_boolean_t wd_files_links_allow_move(wi_string_t *frompath, wi_string_t *topath) {
+	WI_FTS			*fts;
+	WI_FTSENT		*p;
+	char			*paths[2];
+	wi_boolean_t	result = true;
+	
+	if(wi_is_equal(wi_string_by_deleting_last_path_component(frompath), wi_string_by_deleting_last_path_component(topath)))
+		return true;
+	
+	paths[0] = (char *) wi_string_cstring(frompath);
+	paths[1] = NULL;
+	
+	fts = wi_fts_open(paths, WI_FTS_PHYSICAL | WI_FTS_NOCHDIR, NULL);
+	
+	if(!fts)
+		return false;
+	
+	while(result && (p = wi_fts_read(fts))) {
+		if(p->fts_info == WI_FTS_SL || p->fts_info == WI_FTS_SLNONE)
+			result = !wd_files_link_leaves_folder(p->fts_path, p->fts_level);
+	}
+	
+	wi_fts_close(fts);
+	
+	return result;
+}
+
+
+
+/* The level is the number of folders that a relative target can go up without leaving the one that is moved */
+static wi_boolean_t wd_files_link_leaves_folder(const char *path, wi_uinteger_t level) {
+	char			target[MAXPATHLEN];
+	char			*component, *p = target;
+	ssize_t			length;
+	wi_integer_t	depth = (wi_integer_t) level - 1;
+	
+	length = readlink(path, target, sizeof(target) - 1);
+	
+	if(length < 0)
+		return true;
+	
+	target[length] = '\0';
+	
+	if(target[0] == '/')
+		return false;
+	
+	while(depth >= 0 && (component = strsep(&p, "/"))) {
+		if(strcmp(component, "..") == 0)
+			depth--;
+		else if(*component && strcmp(component, ".") != 0)
+			depth++;
+	}
+	
+	return (depth < 0);
+}
+
+
+
 static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 	wi_pool_t		*pool;
 	wi_array_t		*array = argument;
@@ -519,6 +620,8 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 	topath			= WI_ARRAY(array, 1);
 	realfrompath	= WI_ARRAY(array, 2);
 	realtopath		= WI_ARRAY(array, 3);
+	
+	wd_users_set_user_for_thread(WI_ARRAY(array, 4));
 	
 	if(wi_fs_copy_path(realfrompath, realtopath)) {
 		if(wi_fs_delete_path(realfrompath)) {
@@ -538,15 +641,15 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 #pragma mark -
 
 void wd_files_search(wi_string_t *query) {
-	if(wi_is_equal(wd_settings.searchmethod, WI_STR("index")) && wd_settings.index)
+	if(wi_is_equal(wd_settings->searchmethod, WI_STR("index")) && wd_settings->index)
 		wd_files_search_index(query);
 	else
-		wd_files_search_live(wd_files_real_path(WI_STR("/")), query, NULL);
+		wd_files_search_live(wd_files_real_path(WI_STR("/")), query, NULL, 1);
 }
 
 
 
-static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_string_t *pathprefix) {
+static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_string_t *pathprefix, wi_uinteger_t level) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	WI_FTS					*fts;
 	WI_FTSENT				*p;
@@ -671,13 +774,13 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 		}
 
 		/* recurse into alias directory */
-		if(recurse) {
+		if(recurse && level < WD_FILES_MAX_LEVEL) {
 			if(pathprefix)
 				newpathprefix = wi_string_by_appending_path_component(pathprefix, wi_string_with_cstring(p->fts_path + pathlength + 1));
 			else
 				newpathprefix = wi_string_with_cstring(p->fts_path + pathlength);
 
-			wd_files_search_live(resolvedpath, query, newpathprefix);
+			wd_files_search_live(resolvedpath, query, newpathprefix, level + 1);
 		}
 	}
 	
@@ -693,63 +796,36 @@ static void wd_files_search_index(wi_string_t *query) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wi_pool_t			*pool;
 	wi_file_t			*file;
-	wi_string_t			*string;
-	wd_account_t		*account;
-	wi_range_t			range, pathrange;
-	wi_uinteger_t		i = 0, pathlength, index;
-	wi_file_offset_t	length;
-	wi_fs_stat_t		sb;
+	wi_string_t			*string, *folder;
+	wi_uinteger_t		i = 0, index, length;
+	wi_boolean_t		sensitive;
 	
+	/* a new index replaces the file, so an open one can be read without the lock */
 	wi_rwlock_rdlock(wd_files_index_lock);
-	
-	file = wi_file_for_reading(wd_settings.index);
+	file = wi_file_for_reading(wd_settings->index);
+	wi_rwlock_unlock(wd_files_index_lock);
 	
 	if(!file) {
-		wi_log_warn(WI_STR("Could not open %@: %m"), wd_settings.index);
+		wi_log_warn(WI_STR("Could not open %@: %m"), wd_settings->index);
 		wd_reply_error();
+		wd_reply(421, WI_STR("Done"));
 
-		goto end;
+		return;
 	}
 	
-	if(wi_fs_stat_path(wd_settings.index, &sb))
-		length = sb.size;
-	else
-		length = 0;
-	
-	account = wd_user_account(user);
+	folder		= wd_files_canonical_path(wd_user_account(user)->files);
+	sensitive	= (pathconf(wi_string_cstring(wd_settings->files), _PC_CASE_SENSITIVE) != 0);
+	pool		= wi_pool_init(wi_pool_alloc());
 
-	if(account->files)
-		pathlength = wi_string_length(account->files);
-	else
-		pathlength = 0;
-	
-	range.location = 0;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-
-	while(true) {
-		string = wi_file_read_line(file);
-		
-		if(!string)
-			break;
-		
-		if(length == wi_file_offset(file))
-			continue;
-		
-		if(wd_files_name_matches_query(string, query, true)) {
-			index = wi_string_index_of_char(string, WD_FIELD_SEPARATOR, 0);
+	while((string = wi_file_read_line(file))) {
+		/* the last line starts with a slash and has the totals */
+		if(!wi_string_has_prefix(string, WI_STR("/")) && wd_files_name_matches_query(string, query, true)) {
+			index	= wi_string_index_of_char(string, WD_FIELD_SEPARATOR, 0);
+			string	= wi_string_by_deleting_characters_to_index(string, index + 1);
+			length	= wd_files_index_prefix_length(string, folder, sensitive);
 			
-			if(account->files) {
-				pathrange.location = index + 1;
-				pathrange.length = wi_string_length(string) - pathrange.location;
-				
-				if(wi_string_index_of_string_in_range(string, account->files, WI_STRING_CASE_INSENSITIVE, pathrange) == pathrange.location)
-					string = wi_string_by_deleting_characters_to_index(string, index + pathlength + 1);
-			} else {
-				string = wi_string_by_deleting_characters_to_index(string, index + 1);
-			}
-			
-			wd_reply(420, WI_STR("%@"), string);
+			if(length != WI_NOT_FOUND)
+				wd_reply(420, WI_STR("%@"), wi_string_by_deleting_characters_to_index(string, length));
 		}
 
 		if(++i % 100 == 0)
@@ -758,10 +834,28 @@ static void wd_files_search_index(wi_string_t *query) {
 
 	wi_release(pool);
 
-end:
 	wd_reply(421, WI_STR("Done"));
+}
+
+
+
+/* How much of the path of a record the client must not see, or WI_NOT_FOUND if it is not inside the folder */
+static wi_uinteger_t wd_files_index_prefix_length(wi_string_t *record, wi_string_t *folder, wi_boolean_t sensitive) {
+	wi_uinteger_t	length;
+	int				result;
 	
-	wi_rwlock_unlock(wd_files_index_lock);
+	length = wi_string_length(folder);
+	
+	if(length == 1)
+		return 0;
+	
+	result = sensitive
+		? strncmp(wi_string_cstring(record), wi_string_cstring(folder), length)
+		: strncasecmp(wi_string_cstring(record), wi_string_cstring(folder), length);
+	
+	return (result == 0 && wi_string_length(record) > length && wi_string_character_at_index(record, length) == '/')
+		? length
+		: WI_NOT_FOUND;
 }
 
 
@@ -780,10 +874,10 @@ void wd_files_index(wi_boolean_t force) {
 	wi_boolean_t		index = true;
 	
 	if(!force) {
-		if(wi_fs_stat_path(wd_settings.index, &sb)) {
+		if(wi_fs_stat_path(wd_settings->index, &sb)) {
 			interval = wi_date_time_interval_since_now(wi_date_with_time(sb.mtime));
 			
-			if(interval < wd_settings.indextime) {
+			if(interval < wd_settings->indextime) {
 				wi_log_info(WI_STR("Reusing existing index created %.2f seconds ago"), interval);
 				
 				index = false;
@@ -807,13 +901,13 @@ static void wd_files_update_index_size(void) {
 	wi_string_t			*string;
 	wi_file_offset_t	offset;
 	
-	file = wi_file_for_reading(wd_settings.index);
+	file = wi_file_for_reading(wd_settings->index);
 	
 	if(!file)
 		return;
 	
 	offset = wi_file_seek_to_end_of_file(file);
-	wi_file_seek(file, offset - 1024);
+	wi_file_seek(file, (offset > 1024) ? offset - 1024 : 0);
 		
 	while((string = wi_file_read_line(file))) {
 		if(wi_string_has_prefix(string, WI_STR("/"))) {
@@ -821,7 +915,7 @@ static void wd_files_update_index_size(void) {
 			
 			if(wi_array_count(array) == 3) {
 				wd_files_count = wi_string_uint32(WI_ARRAY(array, 1));
-				wd_files_size = wi_string_uint32(WI_ARRAY(array, 2));
+				wd_files_size = wi_string_uint64(WI_ARRAY(array, 2));
 			}
 		}
 	}
@@ -842,12 +936,12 @@ static void wd_files_index_thread(wi_runtime_instance_t *argument) {
 
 		interval = wi_time_interval();
 
-		wd_files_count = 0;
-		wd_directories_count = 0;
-		wd_files_size = 0;
+		wd_files_index_files = 0;
+		wd_files_index_directories = 0;
+		wd_files_index_size = 0;
 		wd_files_index_level = 0;
 		
-		path = wi_string_with_format(WI_STR("%@~"), wd_settings.index);
+		path = wi_string_with_format(WI_STR("%@~"), wd_settings->index);
 		file = wi_file_for_writing(path);
 		
 		if(!file) {
@@ -859,33 +953,36 @@ static void wd_files_index_thread(wi_runtime_instance_t *argument) {
 		wd_files_index_dictionary = wi_dictionary_init_with_capacity_and_callbacks(wi_mutable_dictionary_alloc(), 0,
 			wi_dictionary_null_key_callbacks, wi_dictionary_default_value_callbacks);
 		
-		realpath = wi_string_by_resolving_aliases_in_path(wd_settings.files);
+		realpath = wi_string_by_resolving_aliases_in_path(wd_settings->files);
 		wd_files_index_path(realpath, file, NULL);
+		
+		wi_file_write_format(file, WI_STR("%s%c%u%c%llu"),
+			"/",					WD_FIELD_SEPARATOR,
+			wd_files_index_files,	WD_FIELD_SEPARATOR,
+			wd_files_index_size);
+		
+		wd_files_count = wd_files_index_files;
+		wd_files_size = wd_files_index_size;
 		
 		wi_rwlock_wrlock(wd_files_index_lock);
 
-		if(wi_fs_rename_path(path, wd_settings.index)) {
-			wi_file_write_format(file, WI_STR("%s%c%u%c%llu"),
-				"/",					WD_FIELD_SEPARATOR,
-				wd_files_count,			WD_FIELD_SEPARATOR,
-				wd_files_size);
-			
+		if(wi_fs_rename_path(path, wd_settings->index)) {
 			wi_log_info(WI_STR("Indexed %u %s and %u %s for a total of %@ (%llu bytes) in %.2f seconds"),
-				wd_files_count,
-				wd_files_count == 1
+				wd_files_index_files,
+				wd_files_index_files == 1
 					? "file"
 					: "files",
-				wd_directories_count,
-				wd_directories_count == 1
+				wd_files_index_directories,
+				wd_files_index_directories == 1
 					? "directory"
 					: "directories",
-				wd_files_string_for_bytes(wd_files_size),
-				wd_files_size,
+				wd_files_string_for_bytes(wd_files_index_size),
+				wd_files_index_size,
 				wi_time_interval() - interval);
 		} else {
 
 			wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
-				path, wd_settings.index);
+				path, wd_settings->index);
 		}
 		
 		wi_release(wd_files_index_dictionary);
@@ -970,6 +1067,14 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 				break;
 		}
 
+		/* names like this would look like other records */
+		if(strpbrk(p->fts_name, "\n" WD_FIELD_SEPARATOR_STR)) {
+			wi_log_warn(WI_STR("Skipping index of %s: Unsupported characters in name"), p->fts_path);
+			wi_fts_set(fts, p, WI_FTS_SKIP);
+			
+			continue;
+		}
+
 		/* create and resolve aliased path */
 		filepath	= wi_string_with_cstring(p->fts_path);
 		alias		= wi_fs_path_is_alias(filepath);
@@ -1039,10 +1144,10 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 			
 			/* update count */
 			if(S_ISDIR(sb.mode)) {
-				wd_directories_count++;
+				wd_files_index_directories++;
 			} else {
-				wd_files_count++;
-				wd_files_size += size;
+				wd_files_index_files++;
+				wd_files_index_size += size;
 			}
 			
 			/* skip files in drop boxes */
@@ -1119,7 +1224,7 @@ static wd_file_type_t wd_files_type_with_stat(wi_string_t *path, wi_fs_stat_t *s
 
 
 
-void wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
+wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 	wi_string_t		*realpath, *metapath, *typepath;
 	
 	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
@@ -1127,17 +1232,17 @@ void wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 	typepath = wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_TYPE_PATH));
 	
 	if(type != WD_FILE_TYPE_DIR) {
-		if(!wi_fs_create_directory(metapath, 0777)) {
-			if(wi_error_code() != EEXIST) {
-				wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
-				wd_reply_error();
+		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
+			wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
 
-				return;
-			}
+			return false;
 		}
 		
-		if(!wi_string_write_to_file(wi_string_with_format(WI_STR("%u\n"), type), typepath))
+		if(!wi_string_write_to_file(wi_string_with_format(WI_STR("%u\n"), type), typepath)) {
 			wi_log_warn(WI_STR("Could not write to %@: %m"), typepath);
+			
+			return false;
+		}
 	} else {
 		/* if resetting to regular directory, just remove type file */
 		if(wi_fs_delete_path(typepath)) {
@@ -1146,6 +1251,7 @@ void wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 		}
 	}
 	
+	return true;
 }
 
 
@@ -1153,12 +1259,12 @@ void wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 #pragma mark -
 
 wi_string_t * wd_files_comment(wi_string_t *path) {
-	wi_file_t		*file;
+	wi_enumerator_t	*enumerator;
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
 	wi_string_t		*realpath, *comment;
 #endif
 	wi_string_t		*name, *dirpath, *realdirpath, *commentpath;
-	wi_string_t		*eachname, *eachcomment;
+	wi_string_t		*string, *eachname, *eachcomment;
 
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
@@ -1172,13 +1278,10 @@ wi_string_t * wd_files_comment(wi_string_t *path) {
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	realdirpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(dirpath));
 	commentpath	= wi_string_by_appending_path_component(realdirpath, WI_STR(WD_FILES_META_COMMENTS_PATH));
-	file		= wi_file_for_reading(commentpath);
-	
-	if(!file)
-		return NULL;
+	enumerator	= wi_array_data_enumerator(wd_files_comments_at_path(commentpath));
 
-	while(wd_files_read_comment(file, &eachname, &eachcomment)) {
-		if(wi_is_equal(name, eachname))
+	while((string = wi_enumerator_next_data(enumerator))) {
+		if(wd_files_read_comment(string, &eachname, &eachcomment) && wi_is_equal(name, eachname))
 			return eachcomment;
 	}
 	
@@ -1187,82 +1290,60 @@ wi_string_t * wd_files_comment(wi_string_t *path) {
 
 
 
-void wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
-	wi_file_t		*file, *tmpfile;
+wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
-	wi_string_t		*realpath;
+	wi_string_t				*realpath;
 #endif
-	wi_string_t		*name, *dirpath, *realdirpath, *metapath, *commentpath;
-	wi_string_t		*string, *eachname, *eachcomment;
-	wi_uinteger_t	comments = 0;
+	wi_enumerator_t			*enumerator;
+	wi_mutable_string_t		*comments;
+	wi_string_t				*name, *dirpath, *realdirpath, *metapath, *commentpath;
+	wi_string_t				*string, *eachname, *eachcomment;
+	wi_boolean_t			result = true;
 	
 	name		= wi_string_last_path_component(path);
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	realdirpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(dirpath));
 	metapath	= wi_string_by_appending_path_component(realdirpath, WI_STR(WD_FILES_META_PATH));
 	commentpath	= wi_string_by_appending_path_component(realdirpath, WI_STR(WD_FILES_META_COMMENTS_PATH));
+	comments	= wi_mutable_string();
+	
+	/* a separator would damage the comments of other files */
+	if(comment)
+		comment = wd_storage_replace_separator(comment, WI_STR(WD_FILES_COMMENT_SEPARATOR));
 	
 	if(comment && wi_string_length(comment) > 0) {
-		if(!wi_fs_create_directory(metapath, 0777)) {
-			if(wi_error_code() != EEXIST) {
-				wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
-				wd_reply_error();
-				
-				return;
-			}
-		}
-	}
-	
-	file = wi_file_for_updating(commentpath);
-	
-	if(!file)
-		return;
-	
-	tmpfile = wi_file_temporary_file();
-	
-	if(!tmpfile) {
-		wi_log_warn(WI_STR("Could not create a temporary file: %m"));
-		wd_reply_error();
-
-		return;
-	}
-	
-	if(comment && wi_string_length(comment) > 0) {
-		wi_file_write_format(tmpfile, WI_STR("%#@%s%#@%s"),
-							 name,		WD_FILES_COMMENT_FIELD_SEPARATOR,
-							 comment,	WD_FILES_COMMENT_SEPARATOR);
-		comments++;
-	}
-	
-	while(wd_files_read_comment(file, &eachname, &eachcomment)) {
-		if(!wi_is_equal(name, eachname)) {
-			wi_file_write_format(tmpfile, WI_STR("%#@%s%#@%s"),
-								 eachname,		WD_FILES_COMMENT_FIELD_SEPARATOR,
-								 eachcomment,	WD_FILES_COMMENT_SEPARATOR);
+		if(wi_string_contains_string(name, WI_STR(WD_FILES_COMMENT_SEPARATOR), 0))
+			return false;
+		
+		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
+			wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
+			
+			return false;
 		}
 		
-		comments++;
+		wi_mutable_string_append_format(comments, WI_STR("%#@%s%#@%s"),
+										name,		WD_FILES_COMMENT_FIELD_SEPARATOR,
+										comment,	WD_FILES_COMMENT_SEPARATOR);
 	}
 	
-	if(comments > 0) {
-		wi_file_truncate(file, 0);
-		wi_file_seek(tmpfile, 0);
+	wi_lock_lock(wd_files_comments_lock);
 	
-		while((string = wi_file_read(tmpfile, WI_FILE_BUFFER_SIZE)))
-			wi_file_write_format(file, WI_STR("%@"), string);
-
-		wi_file_close(file);
-		wi_file_close(tmpfile);
-	} else {
-		/* clearing comment, and there are no more comments in the file, remove */
-		wi_file_close(file);
-		wi_file_close(tmpfile);
-		
-		if(wi_fs_delete_path(commentpath)) {
-			/* clean up .wired (will fail unless empty) */
-			(void) rmdir(wi_string_cstring(metapath));
-		}
+	enumerator = wi_array_data_enumerator(wd_files_comments_at_path(commentpath));
+	
+	while((string = wi_enumerator_next_data(enumerator))) {
+		if(wd_files_read_comment(string, &eachname, &eachcomment) && !wi_is_equal(name, eachname))
+			wi_mutable_string_append_format(comments, WI_STR("%@%s"), string, WD_FILES_COMMENT_SEPARATOR);
 	}
+	
+	if(wi_string_length(comments) > 0) {
+		result = wd_storage_write_file(commentpath, comments, 0644);
+	}
+	else if(wi_fs_path_exists(commentpath, NULL) && wi_fs_delete_path(commentpath)) {
+		/* clean up .wired (will fail unless empty) */
+		(void) rmdir(wi_string_cstring(metapath));
+	}
+	
+	wi_lock_unlock(wd_files_comments_lock);
 
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
 	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
@@ -1272,6 +1353,8 @@ void wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 			wi_log_error(WI_STR("Could not set Finder comment: %m"));
 	}
 #endif
+	
+	return result;
 }
 
 
@@ -1295,41 +1378,109 @@ void wd_files_move_comment(wi_string_t *frompath, wi_string_t *topath) {
 
 
 
-static wi_boolean_t wd_files_read_comment(wi_file_t *file, wi_string_t **name, wi_string_t **comment) {
-	wi_array_t		*array;
-	wi_string_t		*string;
+static wi_array_t * wd_files_comments_at_path(wi_string_t *path) {
+	wi_string_t		*contents = NULL;
+	
+	if(wi_fs_path_exists(path, NULL))
+		contents = wd_storage_read_file(path);
+	
+	return contents
+		? wi_string_components_separated_by_string(contents, WI_STR(WD_FILES_COMMENT_SEPARATOR))
+		: wi_array();
+}
 
-	string = wi_file_read_to_string(file, WI_STR(WD_FILES_COMMENT_SEPARATOR));
+
+
+static wi_boolean_t wd_files_read_comment(wi_string_t *string, wi_string_t **name, wi_string_t **comment) {
+	wi_array_t		*array;
 	
-	if(string) {
-		array = wi_string_components_separated_by_string(string, WI_STR(WD_FILES_COMMENT_FIELD_SEPARATOR));
+	array = wi_string_components_separated_by_string(string, WI_STR(WD_FILES_COMMENT_FIELD_SEPARATOR));
+
+	if(wi_array_count(array) != 2)
+		return false;
 	
-		if(wi_array_count(array) == 2) {
-			*name		= WI_ARRAY(array, 0);
-			*comment	= WI_ARRAY(array, 1);
-			
-			return true;
-		}
-	}
+	*name		= WI_ARRAY(array, 0);
+	*comment	= WI_ARRAY(array, 1);
 	
-	return false;
+	return true;
 }
 
 
 
 #pragma mark -
 
+/*
+	The path of a client is relative to the folder of its account. It must not go up from there or name the metadata of
+	the server. Everything that it reaches from there, also through links, is what the administrator put there.
+*/
+
 wi_boolean_t wd_files_path_is_valid(wi_string_t *path) {
-	if(wi_string_has_prefix(path, WI_STR(".")))
-		return false;
-
-	if(wi_string_contains_string(path, WI_STR("/.."), 0))
-        return false;
-
-	if(wi_string_contains_string(path, WI_STR("../"), 0))
-        return false;
-
+	wi_enumerator_t		*enumerator;
+	wi_string_t			*component;
+	
+	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(path, WI_STR("/")));
+	
+	while((component = wi_enumerator_next_data(enumerator))) {
+		if(wi_is_equal(component, WI_STR("..")) || wd_files_name_is_metadata(wi_string_cstring(component)))
+			return false;
+	}
+	
 	return true;
+}
+
+
+
+/* Starts with a slash and has no empty components, and "~" has no meaning */
+wi_string_t * wd_files_canonical_path(wi_string_t *path) {
+	return wi_string_by_normalizing_path(wi_string_with_format(WI_STR("/%#@"), path));
+}
+
+
+
+wi_boolean_t wd_files_path_is_inside(wi_string_t *path, wi_string_t *folder) {
+	path	= wd_files_canonical_path(path);
+	folder	= wd_files_canonical_path(folder);
+	
+	return (wi_is_equal(folder, WI_STR("/")) ||
+			wi_is_equal(path, folder) ||
+			wi_string_has_prefix(path, wi_string_with_format(WI_STR("%@/"), folder)));
+}
+
+
+
+/* File systems may ignore the case and, like HFS+, invisible characters */
+static wi_boolean_t wd_files_name_is_metadata(const char *name) {
+	static const char		metadata[] = WD_FILES_META_PATH;
+	const unsigned char		*p = (const unsigned char *) name;
+	wi_uinteger_t			i = 0;
+	
+	while(*p) {
+		if((p[0] == 0xE2 && p[1] == 0x80 && ((p[2] >= 0x8C && p[2] <= 0x8F) || (p[2] >= 0xAA && p[2] <= 0xAE))) ||
+		   (p[0] == 0xE2 && p[1] == 0x81 && (p[2] >= 0xAA && p[2] <= 0xAF)) ||
+		   (p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF)) {
+			p += 3;
+		} else {
+			if(i == sizeof(metadata) - 1 || tolower(*p) != metadata[i])
+				return false;
+			
+			p++;
+			i++;
+		}
+	}
+	
+	return (i == sizeof(metadata) - 1);
+}
+
+
+
+/*
+	The index, the comments and the messages to clients use these characters as separators. A "._" file holds the
+	attributes of another file on volumes without their own, so it could turn that file into an alias.
+*/
+
+wi_boolean_t wd_files_name_can_be_created(wi_string_t *name) {
+	return (!wi_string_has_prefix(name, WI_STR("._")) &&
+			strpbrk(wi_string_cstring(name), "\n\34\35\36") == NULL);
 }
 
 
@@ -1366,9 +1517,9 @@ wi_string_t * wd_files_real_path(wi_string_t *path) {
 	account = user ? wd_user_account(user) : NULL;
 	
 	if(account && account->files)
-		realpath = wi_string_with_format(WI_STR("%@/%@/%@"), wd_settings.files, account->files, path);
+		realpath = wi_string_with_format(WI_STR("%@/%@/%@"), wd_settings->files, account->files, path);
 	else
-		realpath = wi_string_with_format(WI_STR("%@/%@"), wd_settings.files, path);
+		realpath = wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, path);
 	
 	return wi_string_by_normalizing_path(realpath);
 }
@@ -1382,11 +1533,15 @@ wi_boolean_t wd_files_name_matches_query(wi_string_t *name, wi_string_t *query, 
 	CFRange					range;
 	wi_boolean_t			matches;
 	
+	queryString = CFStringCreateWithCString(NULL, wi_string_cstring(query), kCFStringEncodingUTF8);
+	
+	/* not UTF-8 */
+	if(!queryString)
+		return false;
+	
 	nameString = CFStringCreateMutable(NULL, 0);
 	CFStringAppendCString(nameString, wi_string_cstring(name), kCFStringEncodingUTF8);
 	CFStringNormalize(nameString, kCFStringNormalizationFormC);
-	
-	queryString = CFStringCreateWithCString(NULL, wi_string_cstring(query), kCFStringEncodingUTF8);
 	
 	if(index)
 		range = CFRangeMake(0, CFStringFind(nameString, CFSTR(WD_FIELD_SEPARATOR_STR), 0).location);
@@ -1473,20 +1628,23 @@ static wd_files_fts_action_t wd_files_fts_action(WI_FTSENT *p, int *err) {
 			break;
 	}
 
+	if(wd_files_name_is_metadata(p->fts_name))
+		return WD_FILES_FTS_SKIP;
+
 	/* skip . files */
 	if(p->fts_name[0] == '.') {
-		if(!wd_settings.showdotfiles)
+		if(!wd_settings->showdotfiles)
 			return WD_FILES_FTS_SKIP;
 	}
 		
 	/* skip regular expression */
-	if(wd_settings.ignoreexpression) {
-		if(wi_regexp_matches_cstring(wd_settings.ignoreexpression, p->fts_name))
+	if(wd_settings->ignoreexpression) {
+		if(wi_regexp_matches_cstring(wd_settings->ignoreexpression, p->fts_name))
 			return WD_FILES_FTS_SKIP;
 	}
 			
 	/* skip mac invisibles */
-	if(!wd_settings.showinvisiblefiles) {
+	if(!wd_settings->showinvisiblefiles) {
 		if(wi_fs_cpath_is_invisible(p->fts_path))
 			return WD_FILES_FTS_SKIP;
 	}
