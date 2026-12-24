@@ -323,6 +323,21 @@ class HardeningTest(DaemonTestCase):
         for path in ("/../readme.txt", "/deep/../../readme.txt"):
             self.assertTrue(all(code >= 500 for code in boxed.codes("GET", path, 0)), path)
 
+    def test_client_cannot_forge_log_lines(self):
+        server = self.start_server()
+        connection = self.connect(server).login("admin", "secret", nick="evil\nForged: nick\x1b[2J",
+                                                version="Test/1.0 (Test\nForged: version; 1.0; none)")
+        for command in (("STAT", "/x\nForged: path"), ("DELETE", "/x\nForged: path"), ("FOLDER", "/x\nForged: path"),
+                        ("PUT", "/x\x1bForged", 1, "0" * 40)):
+            self.assert_error(520, connection, *command)
+        server.wait_log("Forged: version")
+        self.assertNotIn("\nForged", server.log())
+        self.assertNotIn("\x1b", server.log())
+
+    def test_custom_icon_of_the_finder(self):
+        server = self.start_server(files={"files/Icon\r": "icon"})
+        self.assertEqual(b"icon", self.login(server).download("/Icon\r"))
+
     # Files of the server
 
     def test_modes_of_files(self):

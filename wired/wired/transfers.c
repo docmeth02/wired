@@ -730,7 +730,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, accountinterval;
 	wi_socket_state_t		state;
 	ssize_t					bytes, speedbytes, statsbytes;
-	int						sd, result;
+	int						result;
 
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -741,7 +741,6 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_WRITE);
 	
-	sd = wi_socket_descriptor(transfer->socket);
 	speedinterval = statusinterval = accountinterval = wi_time_interval();
 	speedbytes = statsbytes = 0;
 	account = wd_user_account(transfer->user);
@@ -773,7 +772,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 		timeout = 0.0;
 		
 		do {
-			state = wi_socket_wait_descriptor(sd, 0.1, false, true);
+			state = wi_socket_wait(transfer->socket, 0.1);
 			
 			if(state == WI_SOCKET_TIMEOUT) {
 				timeout += 0.1;

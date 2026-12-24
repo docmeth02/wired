@@ -93,25 +93,23 @@ void wd_connections_init(void) {
 
 
 
-/* libwired waits with select(), which can't handle descriptors from FD_SETSIZE on */
 void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_limit) {
 	struct rlimit	limit;
-	wi_uinteger_t	descriptors = 0, maximum;
+	rlim_t			descriptors;
+	wi_uinteger_t	maximum = total_limit;
 	
-	if(getrlimit(RLIMIT_NOFILE, &limit) == 0) {
-		limit.rlim_cur = WI_MIN(limit.rlim_max, FD_SETSIZE);
+	descriptors = (rlim_t) total_limit * WD_CONNECTIONS_DESCRIPTORS + WD_CONNECTIONS_RESERVED;
+	
+	if(getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < descriptors) {
+		maximum = (WI_MAX(limit.rlim_cur, 256) - WD_CONNECTIONS_RESERVED) / WD_CONNECTIONS_DESCRIPTORS;
+		limit.rlim_cur = descriptors;
 		
 		if(setrlimit(RLIMIT_NOFILE, &limit) == 0)
-			descriptors = limit.rlim_cur;
+			maximum = total_limit;
 	}
 	
-	if(descriptors == 0)
-		wi_log_warn(WI_STR("Could not set the number of open files: %s"), strerror(errno));
-	
-	maximum = (WI_CLAMP(descriptors, 256, FD_SETSIZE) - WD_CONNECTIONS_RESERVED) / WD_CONNECTIONS_DESCRIPTORS;
-	
 	wi_dictionary_wrlock(wd_connections);
-	wd_connections_total_limit = WI_MIN(total_limit, maximum);
+	wd_connections_total_limit = maximum;
 	wd_connections_client_limit = client_limit;
 	wi_dictionary_unlock(wd_connections);
 	

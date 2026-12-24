@@ -293,7 +293,11 @@ wi_string_t * wd_server_banner(void) {
 
 
 void wd_server_send_server_info(wi_boolean_t broadcast) {
-	wi_string_t		*string, *start_date;
+	wi_string_t			*string, *start_date;
+	wi_uinteger_t		count;
+	wi_file_offset_t	size;
+	
+	wd_files_get_totals(&count, &size);
 	
 	start_date = wi_date_rfc3339_string(wd_start_date);
 	string = wi_string_with_format(WI_STR("%#@%c%#@%c%#@%c%#@%c%#@%c%u%c%llu"),
@@ -302,8 +306,8 @@ void wd_server_send_server_info(wi_boolean_t broadcast) {
 		wd_settings->name,				WD_FIELD_SEPARATOR,
 		wd_settings->description,		WD_FIELD_SEPARATOR,
 		start_date,						WD_FIELD_SEPARATOR,
-		wd_files_count,					WD_FIELD_SEPARATOR,
-		wd_files_size);
+		count,							WD_FIELD_SEPARATOR,
+		size);
 	
 	if(broadcast)
 		wd_broadcast(wd_public_chat, 200, WI_STR("%#@"), string);

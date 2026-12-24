@@ -52,8 +52,8 @@ static wi_settings_spec_t		wt_wi_settings_spec[] = {
 	{ "address",			WI_SETTINGS_STRING_ARRAY,	&wt_new_settings.address },
 	{ "allow multiple",		WI_SETTINGS_BOOL,			&wt_new_settings.allowmultiple },
 	{ "banlist",			WI_SETTINGS_PATH,			&wt_new_settings.banlist },
-	{ "categories",			WI_SETTINGS_PATH,			&wt_new_settings.categories },
-	{ "certificate",		WI_SETTINGS_PATH,			&wt_new_settings.certificate },
+	{ "categories",			WI_SETTINGS_PATH,			&wt_new_settings.categories, "categories" },
+	{ "certificate",		WI_SETTINGS_PATH,			&wt_new_settings.certificate, "etc/certificate.pem" },
 	{ "cipher",				WI_SETTINGS_STRING,			&wt_new_settings.cipher },
 	{ "client connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.clientconnections },
 	{ "client servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.clientservers },
@@ -68,7 +68,7 @@ static wi_settings_spec_t		wt_wi_settings_spec[] = {
 	{ "pid",				WI_SETTINGS_PATH,			&wt_new_settings.pid },
 	{ "port",				WI_SETTINGS_PORT,			&wt_new_settings.port },
 	{ "reverse lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.reverselookup },
-	{ "servers",			WI_SETTINGS_PATH,			&wt_new_settings.servers },
+	{ "servers",			WI_SETTINGS_PATH,			&wt_new_settings.servers, "servers" },
 	{ "status",				WI_SETTINGS_PATH,			&wt_new_settings.status },
 	{ "strict lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.strictlookup },
 	{ "total connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.totalconnections },
@@ -86,15 +86,6 @@ void wt_settings_init(void) {
 
 
 static void wt_settings_set_defaults(wt_settings_t *settings) {
-	if(!settings->categories)
-		settings->categories = WI_STR("categories");
-	
-	if(!settings->servers)
-		settings->servers = WI_STR("servers");
-	
-	if(!settings->certificate)
-		settings->certificate = WI_STR("etc/certificate.pem");
-	
 	if(settings->minupdatetime <= 0.0)
 		settings->minupdatetime = WT_SETTINGS_MIN_UPDATE_TIME;
 	

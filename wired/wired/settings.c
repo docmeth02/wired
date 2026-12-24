@@ -55,22 +55,22 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "bandwidth",				WI_SETTINGS_NUMBER,			&wd_new_settings.bandwidth },
 	{ "banlist",				WI_SETTINGS_PATH,			&wd_new_settings.banlist },
 	{ "banner",					WI_SETTINGS_PATH,			&wd_new_settings.banner },
-	{ "certificate",			WI_SETTINGS_PATH,			&wd_new_settings.certificate },
+	{ "certificate",			WI_SETTINGS_PATH,			&wd_new_settings.certificate, "etc/certificate.pem" },
 	{ "client connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientconnections },
 	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads },
 	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads },
 	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher },
 	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description },
-	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files },
+	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
 	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },
-	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups },
+	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups, "groups" },
 	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.idletime },
 	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_new_settings.ignoreexpression },
 	{ "index",					WI_SETTINGS_PATH,			&wd_new_settings.index },
 	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.indextime },
 	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
 	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name },
-	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news },
+	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
 	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_new_settings.newslimit },
 	{ "pid",					WI_SETTINGS_PATH,			&wd_new_settings.pid },
 	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port },
@@ -88,7 +88,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "transfer cipher",		WI_SETTINGS_STRING,			&wd_new_settings.transfercipher },
 	{ "url",					WI_SETTINGS_STRING,			&wd_new_settings.url },
 	{ "user",					WI_SETTINGS_USER,			&wd_new_settings.user },
-	{ "users",					WI_SETTINGS_PATH,			&wd_new_settings.users },
+	{ "users",					WI_SETTINGS_PATH,			&wd_new_settings.users, "users" },
 	{ "zeroconf",				WI_SETTINGS_BOOL,			&wd_new_settings.zeroconf },
 };
 
@@ -102,21 +102,6 @@ void wd_settings_init(void) {
 
 
 static void wd_settings_set_defaults(wd_settings_t *settings) {
-	if(!settings->files)
-		settings->files = WI_STR("files");
-	
-	if(!settings->users)
-		settings->users = WI_STR("users");
-	
-	if(!settings->groups)
-		settings->groups = WI_STR("groups");
-	
-	if(!settings->news)
-		settings->news = WI_STR("news");
-	
-	if(!settings->certificate)
-		settings->certificate = WI_STR("etc/certificate.pem");
-	
 	if(settings->totalconnections == 0)
 		settings->totalconnections = WD_SETTINGS_TOTAL_CONNECTIONS;
 	

@@ -181,6 +181,25 @@ wi_boolean_t wd_storage_field_is_valid(wi_string_t *field) {
 
 
 
+/* Replaces control characters, with which a client could forge lines in the log */
+wi_string_t * wd_storage_printable_string(wi_string_t *string) {
+	wi_mutable_data_t		*data;
+	const char				*bytes = wi_string_cstring(string);
+	wi_uinteger_t			i, length = wi_string_length(string);
+	char					byte;
+	
+	data = wi_mutable_data();
+	
+	for(i = 0; i < length; i++) {
+		byte = ((unsigned char) bytes[i] < 32 || bytes[i] == 127) ? ' ' : bytes[i];
+		wi_mutable_data_append_bytes(data, &byte, 1);
+	}
+	
+	return wi_string_with_data(data);
+}
+
+
+
 wi_string_t * wd_storage_replace_separator(wi_string_t *string, wi_string_t *separator) {
 	return wi_array_components_joined_by_string(wi_string_components_separated_by_string(string, separator), WI_STR(" "));
 }

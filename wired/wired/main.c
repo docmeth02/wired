@@ -261,6 +261,9 @@ int main(int argc, const char **argv) {
 	/* switch user/group */
 	wi_switch_user(wd_settings->user, wd_settings->group);
 	
+	if(wi_user_id() == 0)
+		wi_log_warn(WI_STR("Running as root: Set \"user\" in the config to another user"));
+	
 	user = wi_user_name();
 	group = wi_group_name();
 	

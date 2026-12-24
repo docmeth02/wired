@@ -61,6 +61,7 @@ wi_boolean_t							wd_files_move_path(wi_string_t *, wi_string_t *);
 void									wd_files_search(wi_string_t *);
 
 void									wd_files_index(wi_boolean_t);
+void									wd_files_get_totals(wi_uinteger_t *, wi_file_offset_t *);
 
 wd_file_type_t							wd_files_type(wi_string_t *);
 wi_boolean_t							wd_files_set_type(wi_string_t *, wd_file_type_t);
@@ -80,7 +81,5 @@ wi_boolean_t							wd_files_name_matches_query(wi_string_t *, wi_string_t *, wi_
 wi_string_t *							wd_files_string_for_bytes(wi_file_offset_t);
 
 
-extern _Atomic wi_uinteger_t			wd_files_count;
-extern _Atomic wi_file_offset_t		wd_files_size;
 
 #endif /* WD_FILES_H */

@@ -38,6 +38,7 @@
 #include "chats.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "transfers.h"
 #include "users.h"
 
@@ -141,6 +142,7 @@ enum _wd_user_output_state {
 static void								wd_users_update_idle(wi_timer_t *);
 
 static wi_boolean_t						wd_users_get_human_readable_version(wi_string_t *, wi_string_t **, wi_string_t **, wi_string_t **, wi_string_t **, wi_string_t **);
+static wi_boolean_t						wd_users_scan_version(wi_string_t *, wi_uinteger_t *, wi_string_t *, wi_string_t **);
 
 static wd_user_t *						wd_user_alloc(void);
 static wd_user_t *						wd_user_init_with_socket(wd_user_t *, wi_socket_t *);
@@ -282,58 +284,33 @@ wd_user_t * wd_users_user_for_thread(void) {
 
 
 
+/* Splits "<application>/<version> (<system>; <version>; <processor>)" */
 static wi_boolean_t wd_users_get_human_readable_version(wi_string_t *version, wi_string_t **application_name, wi_string_t **application_version, wi_string_t **os_name, wi_string_t **os_version, wi_string_t **arch) {
+	wi_uinteger_t	location = 0;
+	
+	return (wd_users_scan_version(version, &location, WI_STR("/"), application_name) &&
+			wd_users_scan_version(version, &location, WI_STR(" ("), application_version) &&
+			wd_users_scan_version(version, &location, WI_STR("; "), os_name) &&
+			wd_users_scan_version(version, &location, WI_STR("; "), os_version) &&
+			wd_users_scan_version(version, &location, WI_STR(")"), arch));
+}
+
+
+
+/* Returns the part up to the separator and moves the location behind it */
+static wi_boolean_t wd_users_scan_version(wi_string_t *version, wi_uinteger_t *location, wi_string_t *separator, wi_string_t **part) {
 	wi_range_t		range;
 	wi_uinteger_t	index;
 	
-	range = wi_make_range(0, wi_string_length(version));
-	index = wi_string_index_of_string_in_range(version, WI_STR("/"), 0, range);
+	range = wi_make_range(*location, wi_string_length(version) - *location);
+	index = wi_string_index_of_string_in_range(version, separator, 0, range);
 	
-	if(index == WI_NOT_FOUND || index == range.length - 1)
+	if(index == WI_NOT_FOUND)
 		return false;
 	
-	*application_name = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
+	*part = wi_string_substring_with_range(version, wi_make_range(*location, index - *location));
+	*location = index + wi_string_length(separator);
 	
-	range.location = index + 1;
-	range.length -= index + 1;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR(" ("), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*application_version = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR("; "), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*os_name = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR("; "), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*os_version = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR(")"), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 1)
-		return false;
-	
-	*arch = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-
 	return true;
 }
 
@@ -630,6 +607,8 @@ wd_account_t * wd_user_account(wd_user_t *user) {
 
 
 void wd_user_set_nick(wd_user_t *user, wi_string_t *nick) {
+	nick = wd_storage_printable_string(nick);
+	
 	WD_USER_SET_INSTANCE(user, user->nick, nick);
 }
 
@@ -642,6 +621,8 @@ wi_string_t * wd_user_nick(wd_user_t *user) {
 
 
 void wd_user_set_login(wd_user_t *user, wi_string_t *login) {
+	login = wd_storage_printable_string(login);
+	
 	WD_USER_SET_INSTANCE(user, user->login, login);
 }
 
@@ -655,6 +636,8 @@ wi_string_t * wd_user_login(wd_user_t *user) {
 
 void wd_user_set_version(wd_user_t *user, wi_string_t *version) {
 	wi_string_t		*human_readable_version, *application_name, *application_version, *os_name, *os_version, *arch;
+	
+	version = wd_storage_printable_string(version);
 	
 	WD_USER_SET_INSTANCE(user, user->version, version);
 	

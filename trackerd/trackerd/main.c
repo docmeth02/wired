@@ -255,7 +255,10 @@ int main(int argc, const char **argv) {
 	/* switch user/group */
 	if(switch_user)
 		wi_switch_user(wt_settings->user, wt_settings->group);
-		
+	
+	if(wi_user_id() == 0)
+		wi_log_warn(WI_STR("Running as root: Set \"user\" in the config to another user"));
+	
 	/* create tracker threads after privilege drop */
 	wt_signals_init();
 	wt_block_signals();

@@ -454,7 +454,11 @@ static void wd_tracker_send_update(wd_tracker_t *tracker) {
 	wi_data_t			*data;
 	wi_string_t			*string;
 	wi_integer_t		bytes;
+	wi_uinteger_t		count;
+	wi_file_offset_t	size;
 	uint32_t			guest, download;
+	
+	wd_files_get_totals(&count, &size);
 	
 	account = wd_accounts_read_user_and_group(WI_STR("guest"));
 	guest = (account != NULL);
@@ -474,8 +478,8 @@ static void wd_tracker_send_update(wd_tracker_t *tracker) {
 								   wd_current_users,		WD_FIELD_SEPARATOR,
 								   guest,					WD_FIELD_SEPARATOR,
 								   download,				WD_FIELD_SEPARATOR,
-								   wd_files_count,			WD_FIELD_SEPARATOR,
-								   wd_files_size,			WD_MESSAGE_SEPARATOR);
+								   count,					WD_FIELD_SEPARATOR,
+								   size,					WD_MESSAGE_SEPARATOR);
 	
 	data = wi_rsa_encrypt(tracker->public_key, wi_string_data(string));
 	

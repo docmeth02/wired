@@ -567,27 +567,19 @@ static wi_time_interval_t wt_server_age(wt_server_t *server) {
 
 /* Shortens a text to what the servers file can hold and removes control characters */
 wi_string_t * wt_server_field(wi_string_t *string) {
-	char			buffer[WT_SERVER_FIELD_SIZE];
-	size_t			i, length;
+	const char		*bytes = wi_string_cstring(string);
+	wi_uinteger_t	length;
 	
-	length = WI_MIN(wi_string_length(string), sizeof(buffer) - 1);
-	memcpy(buffer, wi_string_cstring(string), length);
+	if(wi_string_length(string) < WT_SERVER_FIELD_SIZE)
+		return wd_storage_printable_string(string);
 	
-	/* don't leave a part of a UTF-8 character */
-	if(length < wi_string_length(string)) {
-		for(i = length; i > 0 && (wi_string_cstring(string)[i] & 0xC0) == 0x80; i--)
-			;
-		
-		if(length - i < 4)
-			length = i;
-	}
+	/* don't leave a part of a UTF-8 character, which has up to 4 bytes */
+	length = WT_SERVER_FIELD_SIZE - 1;
 	
-	for(i = 0; i < length; i++) {
-		if((unsigned char) buffer[i] < 32 || buffer[i] == 127)
-			buffer[i] = ' ';
-	}
+	while(length > WT_SERVER_FIELD_SIZE - 4 && (bytes[length] & 0xC0) == 0x80)
+		length--;
 	
-	return wi_string_with_bytes(buffer, length);
+	return wd_storage_printable_string(wi_string_with_bytes(bytes, length));
 }
 
 
