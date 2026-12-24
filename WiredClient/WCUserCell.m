@@ -154,6 +154,7 @@
 					   range:NSMakeRange(0, [string length])];
 	}
 		
+	[_nickCell setBackgroundStyle:[self backgroundStyle]];
 	[_nickCell setAttributedStringValue:[string attributedStringByApplyingFilter:_filter]];
 	[_nickCell drawWithFrame:rect inView:view];
 	
@@ -161,6 +162,7 @@
 		rect	= NSMakeRect(frame.origin.x, frame.origin.y + 19.0, frame.size.width, 14.0);
 		string	= [NSAttributedString attributedStringWithString:status attributes:_statusAttributes];
 		
+		[_statusCell setBackgroundStyle:[self backgroundStyle]];
 		[_statusCell setAttributedStringValue:[string attributedStringByApplyingFilter:_filter]];
 		[_statusCell drawWithFrame:rect inView:view];
 	}

@@ -455,6 +455,9 @@ class AppearanceTest(ClientTestCase):
         client.select("@WCFiles._filesTableView", wait_until(lambda: file_rows(client))["readme.txt"])
         client.action("@WCFiles", "getInfo:")
         yield "file-info", client.window("WCFileInfo")
+        client.call("WCPrivateChat", "privateChatWithConnection:chatID:", path("connection"), 2, **{"as": "private"})
+        client.action("private", "showWindow:")
+        yield "private-chat", client.window("WCPrivateChat")
         client.action("connection.accounts", "add:")
         yield "account-editor", client.window("WCAccountEditor")
         for name, target, selector, controller in (("dock", "WCDock.dock", "showWindow:", "WCDock"),
@@ -465,6 +468,18 @@ class AppearanceTest(ClientTestCase):
                                                     "NSSystemInfoPanel")):
             client.action(target, selector)
             yield name, client.window(controller)
+
+    def open_sheets(self, client):
+        """Open the sheets one after the other and yield each."""
+        for controller, target, selector in (("WCPublicChat", "connection.chat", "setTopic:"), ("WCPublicChat", "connection.chat", "kick:"),
+                                             ("WCPublicChat", "connection.chat", "ban:"), ("WCNews", "connection.news", "postNews:"),
+                                             ("WCMessages", "connection.messages", "broadcast:"),
+                                             ("WCFiles", "@WCFiles", "createFolder:")):
+            client.action(target, selector)
+            sheet = client.sheet(controller)
+            yield sheet
+            client.press(sheet, "cancelSheet:")
+            client.wait_no_sheet()
 
     def open_preferences(self, client):
         """Select the panes one after the other and yield their name and the window."""
@@ -499,6 +514,8 @@ class AppearanceTest(ClientTestCase):
         for name, window in self.open_windows(client):
             windows[name] = window
             problems.extend(self.check_window(window))
+        for sheet in self.open_sheets(client):
+            problems.extend(self.check_window(sheet))
         for appearance in ("light", "dark"):
             client.appearance(appearance)
             time.sleep(0.5)

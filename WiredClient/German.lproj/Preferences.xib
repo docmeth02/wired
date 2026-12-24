@@ -1206,8 +1206,7 @@
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" id="1600">
                                                                                 <font key="font" metaFont="smallSystem"/>
-                                                                                <string key="title">Minuten
-</string>
+                                                                                <string key="title">Minuten</string>
                                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                                                                                 <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                                                             </textFieldCell>

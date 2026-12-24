@@ -305,7 +305,8 @@
 	NSUInteger		days, hours, minutes, seconds;
 	BOOL			past = NO;
 
-	interval = rint(interval);
+	// --- for example since a date that could not be parsed
+	interval = isfinite(interval) ? rint(interval) : 0.0;
 
 	if(interval < 0) {
 		past = YES;

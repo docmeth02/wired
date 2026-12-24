@@ -72,7 +72,7 @@
                                         </textFieldCell>
                                     </textField>
                                     <textField verticalHuggingPriority="750" id="237">
-                                        <rect key="frame" x="-2" y="263" width="41" height="14"/>
+                                        <rect key="frame" x="-2" y="263" width="45" height="14"/>
                                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Set By:" id="275">
                                             <font key="font" metaFont="smallSystemBold"/>

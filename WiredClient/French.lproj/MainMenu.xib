@@ -374,8 +374,7 @@
                                 </connections>
                             </menuItem>
                             <menuItem keyEquivalent="r" id="741">
-                                <string key="title">Annuaire
-</string>
+                                <string key="title">Annuaire</string>
                                 <connections>
                                     <action selector="showTrackers:" target="248" id="745"/>
                                 </connections>

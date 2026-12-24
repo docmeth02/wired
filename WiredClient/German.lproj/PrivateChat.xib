@@ -72,7 +72,7 @@
                                         </textFieldCell>
                                     </textField>
                                     <textField verticalHuggingPriority="750" id="237">
-                                        <rect key="frame" x="-2" y="263" width="29" height="14"/>
+                                        <rect key="frame" x="-2" y="263" width="32" height="14"/>
                                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Von:" id="275">
                                             <font key="font" metaFont="smallSystemBold"/>
@@ -368,8 +368,7 @@ DQ
                         <autoresizingMask key="autoresizingMask"/>
                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" id="280">
                             <font key="font" metaFont="system"/>
-                            <string key="title">Thema festlegen:
-</string>
+                            <string key="title">Thema festlegen:</string>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                         </textFieldCell>
