@@ -185,6 +185,7 @@ static void * _wi_thread_trampoline(void *arg) {
 	void					**vector = (void **) arg;
 	wi_thread_func_t		*function;
 	wi_runtime_instance_t	*argument;
+	wi_pool_t				*pool;
 	
 	function = vector[0];
 	argument = vector[1];
@@ -195,9 +196,12 @@ static void * _wi_thread_trampoline(void *arg) {
 	
 	(*function)(argument);
 	
-	wi_thread_exit_thread();
-	
+	/* deallocating the argument can still use the thread and autorelease */
+	pool = wi_pool_init(wi_pool_alloc());
 	wi_release(argument);
+	wi_release(pool);
+	
+	wi_thread_exit_thread();
 	
 	return NULL;
 }
@@ -240,6 +244,14 @@ void wi_thread_exit_thread(void) {
 	
 	wi_release(wi_thread_dictionary());
 	wi_release(wi_thread_current_thread());
+
+#ifdef WI_PTHREADS
+	pthread_setspecific(_wi_thread_dictionary_key, NULL);
+	pthread_setspecific(_wi_thread_thread_key, NULL);
+#else
+	_wi_thread_dictionary = NULL;
+	_wi_thread_thread = NULL;
+#endif
 }
 
 

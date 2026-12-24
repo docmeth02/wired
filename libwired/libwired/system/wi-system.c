@@ -253,7 +253,7 @@ wi_array_t * wi_backtrace(void) {
 	char				**symbols;
 	int					i, frames;
 	
-	frames		= backtrace(callstack, sizeof(callstack));
+	frames		= backtrace(callstack, WI_ARRAY_SIZE(callstack));
 	symbols		= backtrace_symbols(callstack, frames);
 	array		= wi_array_init_with_capacity(wi_mutable_array_alloc(), frames);
 	
