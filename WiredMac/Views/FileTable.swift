@@ -47,7 +47,7 @@ struct FileTable: NSViewRepresentable {
 		table.registerForDraggedTypes([.fileURL, .wiredFile])
 		table.setDraggingSourceOperationMask(.copy, forLocal: false)
 		table.setDraggingSourceOperationMask(.move, forLocal: true)
-		table.setAccessibilityLabel(folder.map { RemotePath.name(of: $0.path).printableLine } ?? String(localized: "Results"))
+		table.setAccessibilityLabel(label)
 
 		if columns.count == 1 {
 			table.headerView = nil
@@ -68,6 +68,12 @@ struct FileTable: NSViewRepresentable {
 		scrollView.autohidesScrollers = true
 
 		return scrollView
+	}
+
+	private var label: String {
+		guard let folder else { return String(localized: "Results") }
+
+		return folder.path == RemotePath.root ? String(localized: "Files") : RemotePath.name(of: folder.path).printableLine
 	}
 
 	func updateNSView(_ view: NSScrollView, context: Context) {

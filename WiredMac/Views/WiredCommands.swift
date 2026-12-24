@@ -143,7 +143,14 @@ struct WiredCommands: Commands {
 			Button(details?.isShown == true && showsFiles ? "Hide Info" : "Get Info") { details?.isShown.toggle() }
 				.keyboardShortcut(showsFiles ? KeyboardShortcut("i") : nil)
 				.disabled(!showsFiles)
-			Button("Delete…") { showWindow { actions?.delete(files) } }
+			Button("Delete…") {
+				// The menu gets the key before a field where it deletes text.
+				if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
+					textView.deleteToBeginningOfLine(nil)
+				} else {
+					showWindow { actions?.delete(files) }
+				}
+			}
 				.keyboardShortcut(.delete)
 				.disabled(actions?.canDelete(files) != true)
 		}
