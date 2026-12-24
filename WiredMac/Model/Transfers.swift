@@ -363,13 +363,16 @@ final class Transfers {
 		guard ticket.offset <= min(offset, size) else { throw TransferError.invalidOffset }
 
 		let connection = try connection()
-		let file = try await runInThread { try location.open(at: ticket.offset) }
+		// This cuts the file, so it must not happen after the next attempt has begun.
+		let file = try await runInThread({ try location.open(at: ticket.offset) }, onCancel: {})
+
+		try Task.checkCancellation()
 
 		transfer.begin(size: size, offset: ticket.offset, progress: connection.progress)
 		try await connection.receive(size - ticket.offset, with: ticket, into: file)
 		measure(transfer)
 
-		let url = try await runInThread { try location.complete() }
+		let url = try await runInThread({ try location.complete() }, onCancel: {})
 
 		if !transfer.isFolder {
 			transfer.url = url

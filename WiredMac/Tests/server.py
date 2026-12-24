@@ -179,10 +179,13 @@ def run_scripted():
     server.replies = {}
     print(server.port, flush=True)
     for line in sys.stdin:
-        if line.strip():
-            server.send(base64.b64decode(line))
-        else:
-            server.control.shutdown(socket.SHUT_RDWR)
+        try:
+            if line.strip():
+                server.send(base64.b64decode(line))
+            else:
+                server.control.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass    # the client has already closed the connection
     server.close()
 
 

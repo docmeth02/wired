@@ -20,8 +20,8 @@ func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Resu
 	throw CancellationError()
 }
 
-/// Like `runInThread`, but this only returns when the work has ended, also if the task is cancelled. `onCancel` has to
-/// end the work.
+/// Like `runInThread`, but this only returns when the work has ended, also if the task is cancelled. `onCancel` ends
+/// work that takes long.
 func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result,
 	onCancel: @escaping @Sendable () -> Void) async throws -> Result {
 	try await withTaskCancellationHandler {
