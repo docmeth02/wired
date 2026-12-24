@@ -101,7 +101,8 @@
 
 
 - (unsigned int)unsignedIntValue {
-	return (unsigned int) [self intValue];
+	// --- unlike -intValue, this reaches the values above INT_MAX
+	return (unsigned int) [self longLongValue];
 }
 
 

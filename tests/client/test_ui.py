@@ -232,6 +232,12 @@ class ChatTest(ClientTestCase):
         message = other.wait_for(300)
         self.assertEqual((cid, "secret"), (message.fields[0], message.fields[2]))
 
+    def test_large_chat_id(self):
+        """The server uses the whole range of 32 bits."""
+        client = self.start_client()
+        client.call("NSString", "stringWithString:", "4000000000", **{"as": "id"})
+        self.assertEqual(4000000000, client.get("id.unsignedIntValue"))
+
     def test_save_chat(self):
         """Text saved from a dark window is readable on white."""
         server, client = self.start_both()
