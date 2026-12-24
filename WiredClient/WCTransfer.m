@@ -33,6 +33,8 @@
 
 - (id)_initWithType:(WCTransferType)type;
 
+- (NSString *)_stringForTimeInterval:(NSTimeInterval)interval;
+
 @end
 
 
@@ -58,6 +60,16 @@
 	
 	return self;
 }
+
+
+
+- (NSString *)_stringForTimeInterval:(NSTimeInterval)interval {
+	if(interval < 1.0)
+		return NSLS(@"less than a second", @"Transfer time");
+	
+	return [NSString humanReadableStringForTimeInterval:interval];
+}
+
 
 @end
 
@@ -502,7 +514,7 @@
 
 
 - (NSString *)status {
-	NSString			*format;
+	NSString			*format, *time;
 	NSTimeInterval		interval;
 	WIFileOffset		bytes;
 	double				speed;
@@ -533,22 +545,26 @@
 			bytes = ([self transferred] < [self size]) ? [self size] - [self transferred] : 0;
 			interval = ([self speed] > 0) ? (double) bytes / (double) [self speed] : 0;
 			
-			if([self isFolder] && [self totalFiles] > 1) {
+			if([self isFolder] && [self totalFiles] > 1)
 				interval += ([self totalFiles] - [self transferredFiles]) * [self averageRequestTime];
-				
+			
+			// --- without a speed, the remaining time is not known yet
+			time = ([self speed] > 0) ? [self _stringForTimeInterval:interval] : [NSString humanReadableStringForTimeInterval:interval];
+			
+			if([self isFolder] && [self totalFiles] > 1) {
 				return [NSSWF:NSLS(@"%lu of %lu files, %@ of %@, %@/s, %@", @"Transfer status (files, transferred, size, speed, time)"),
 					[self transferredFiles],
 					[self totalFiles],
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:[self size]],
 					[NSString humanReadableStringForSizeInBytes:[self speed]],
-					[NSString humanReadableStringForTimeInterval:interval]];
+					time];
 			} else {
 				return [NSSWF:NSLS(@"%@ of %@, %@/s, %@", @"Transfer status (transferred, size, speed, time)"),
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:[self size]],
 					[NSString humanReadableStringForSizeInBytes:[self speed]],
-					[NSString humanReadableStringForTimeInterval:interval]];
+					time];
 			}
 			break;
 			
@@ -597,12 +613,12 @@
 					[self transferredFiles],
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:speed],
-					[NSString humanReadableStringForTimeInterval:_accumulatedTime]];
+					[self _stringForTimeInterval:_accumulatedTime]];
 			} else {
 				return [NSSWF:NSLS(@"Finished %@, average %@/s, took %@", @"Transfer finished (files, transferred, speed, time)"),
 					[NSString humanReadableStringForSizeInBytes:[self transferred]],
 					[NSString humanReadableStringForSizeInBytes:speed],
-					[NSString humanReadableStringForTimeInterval:_accumulatedTime]];
+					[self _stringForTimeInterval:_accumulatedTime]];
 			}
 			break;
 	}
