@@ -29,8 +29,10 @@
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <arpa/inet.h>
 #include <errno.h>
+#include <signal.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -46,6 +48,7 @@ WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
 WI_TEST_EXPORT void						wi_test_socket_errors(void);
 WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
@@ -275,6 +278,44 @@ void wi_test_socket_listen(void) {
 			WI_TEST_ASSERT_TRUE(wi_socket_listen(socket2), "%m");
 		}
 	}
+}
+
+
+
+static void _wi_test_socket_signal_handler(int signal) {
+}
+
+
+
+/* a signal neither ends a connection attempt nor extends it */
+void wi_test_socket_connect_interrupted(void) {
+	wi_socket_t				*socket;
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	struct sigaction		action, old_action;
+	struct itimerval		timer = { { 0, 100000 }, { 0, 100000 } }, no_timer = { { 0, 0 }, { 0, 0 } };
+	
+	/* only 127.0.0.1 is assigned, so that nothing answers here */
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
+	wi_address_set_port(address, 9);
+	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	
+	memset(&action, 0, sizeof(action));
+	action.sa_handler = _wi_test_socket_signal_handler;
+	sigaction(SIGALRM, &action, &old_action);
+	setitimer(ITIMER_REAL, &timer, NULL);
+	
+	interval = wi_time_interval();
+	
+	WI_TEST_ASSERT_FALSE(wi_socket_connect(socket, 1.5), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+	
+	interval = wi_time_interval() - interval;
+	
+	setitimer(ITIMER_REAL, &no_timer, NULL);
+	sigaction(SIGALRM, &old_action, NULL);
+	
+	WI_TEST_ASSERT_TRUE(interval > 1.4 && interval < 5.0, "%f", interval);
 }
 
 
