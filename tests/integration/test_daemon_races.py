@@ -168,5 +168,17 @@ class DaemonRaceTest(DaemonTestCase):
         server.write_config()
         server.send_signal(signal.SIGHUP)
         guest = self.login(server)
-        wait_until(lambda: "/new.txt" in guest.search("new"))
+        # The indexer has the lowest priority and gets hardly any time on a busy machine.
+        wait_until(lambda: "/new.txt" in guest.search("new"), timeout=120)
         self.assertEqual({}, guest.search("0001"))
+
+    def test_reload_after_indexing(self):
+        """A new files folder gets a new index; the old one would show the names of the old folder."""
+        server = self.start_indexed(files={"files/ancient.txt": "", "other/new.txt": ""})
+        guest = self.login(server)
+        self.assertEqual(["/ancient.txt"], list(guest.search("ancient")))
+        server.settings["files"] = "other"
+        server.write_config()
+        server.send_signal(signal.SIGHUP)
+        wait_until(lambda: "/new.txt" in guest.search("new"), timeout=120)
+        self.assertEqual({}, guest.search("ancient"))

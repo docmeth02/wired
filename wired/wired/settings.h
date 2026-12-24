@@ -47,6 +47,7 @@ struct _wd_settings {
 	wi_boolean_t					description_changed;
 	wi_string_t						*banner;
 	wi_boolean_t					banner_changed;
+	wi_boolean_t					index_changed;
 	wi_array_t						*address;
 	wi_uinteger_t					port;
 

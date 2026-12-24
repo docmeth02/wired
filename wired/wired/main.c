@@ -498,6 +498,10 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_accounts_reload_accounts_for_all_users();
 				wd_accounts_warn_about_empty_passwords();
 				
+				/* the old index lists other files */
+				if(wd_settings->index && wd_settings->index_changed)
+					wd_files_index(true);
+				
 				/* the list of trackers is a new one */
 				if(wd_settings->_register)
 					wd_trackers_register(true);

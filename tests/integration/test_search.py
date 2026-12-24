@@ -65,6 +65,7 @@ class SearchTest(DaemonTestCase):
         guest.wait_for(200, match=lambda message: message.fields[5:] == ["4", "1026"])
         self.assertEqual(["/added.bin"], list(guest.search("added")))
         os.unlink(server.file("added.bin"))
+        guest.pending.clear()   # the late announcement has the same number of files as the next one
         server.send_signal(signal.SIGUSR2)
         guest.wait_for(200, match=lambda message: message.fields[5] == "3")
         self.assertEqual({}, guest.search("added"))

@@ -129,6 +129,7 @@ wi_boolean_t wd_settings_read_config(void) {
 	settings->name_changed = !wi_is_equal(old_settings->name, settings->name);
 	settings->description_changed = !wi_is_equal(old_settings->description, settings->description);
 	settings->banner_changed = !wi_is_equal(old_settings->banner, settings->banner);
+	settings->index_changed = (!wi_is_equal(old_settings->files, settings->files) || !wi_is_equal(old_settings->index, settings->index));
 	
 	if(wi_is_equal(settings->searchmethod, WI_STR("index")) && !settings->index)
 		wi_log_warn(WI_STR("Search method is \"index\" but \"index\" setting is missing, search method will revert to live"));
