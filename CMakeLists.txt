@@ -12,6 +12,8 @@ option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitize
 set(WIRED_ROOT "/usr/local/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
 set(TRACKERD_ROOT "/usr/local/trackerd" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
 
+set(WIRED_SIGN_IDENTITY "-" CACHE STRING "Code signing identity; \"-\" signs ad hoc")
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -41,3 +43,17 @@ add_subdirectory(libwired)
 add_subdirectory(wired)
 add_subdirectory(trackerd)
 add_subdirectory(wire)
+
+if(APPLE)
+	include(cmake/WiredBundle.cmake)
+
+	add_subdirectory(WiredAdditions)
+	add_subdirectory(WiredClient)
+endif()
+
+if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+	add_test(NAME integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
+	set_tests_properties(integration PROPERTIES
+		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
+endif()

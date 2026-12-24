@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>English</string>
+	<string>en</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -24,7 +24,7 @@
 	<key>CFBundleIconFile</key>
 	<string>WiredClient</string>
 	<key>CFBundleIdentifier</key>
-	<string>${PRODUCT_IDENTIFIER}</string>
+	<string>com.zanka.WiredClient</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundlePackageType</key>
@@ -59,12 +59,22 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>CFBundleVersionKey</string>
+	<string>1.4</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.4</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_wired._tcp</string>
+	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Wired Client finds and connects to Wired servers on your local network.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>WCApplication</string>
-	<key>SUPublicDSAKeyFile</key>
-	<string>SUPublicDSAKeyFile.pem</string>
 </dict>
 </plist>
