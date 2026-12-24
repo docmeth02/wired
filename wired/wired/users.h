@@ -59,6 +59,7 @@ void									wd_users_remove_all_users(void);
 wi_array_t *							wd_users_all_users(void);
 wd_user_t *								wd_users_user_with_uid(wd_uid_t);
 void									wd_users_set_user_for_thread(wd_user_t *);
+void									wd_users_unset_user_for_thread(void);
 wd_user_t *								wd_users_user_for_thread(void);
 
 wd_user_t *								wd_user_with_socket(wi_socket_t *);

@@ -421,6 +421,7 @@ static void wd_control_accept_thread(wi_runtime_instance_t *argument) {
 	wd_command_loop_for_user(user);
 	
 	wd_user_finish_output(user);
+	wd_users_unset_user_for_thread();
 
 end:
 	wi_socket_close(socket);
@@ -465,6 +466,7 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 		if(transfer) {
 			wd_users_set_user_for_thread(transfer->user);
 			wd_transfer_loop(transfer);
+			wd_users_unset_user_for_thread();
 		} else {
 			wi_log_warn(WI_STR("Refused transfer connection from %@: No such transfer"), ip);
 		}

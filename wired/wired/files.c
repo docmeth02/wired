@@ -642,6 +642,8 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 		wi_log_warn(WI_STR("Could not copy %@ to %@: %m"), realfrompath, realtopath);
 	}
 	
+	wd_users_unset_user_for_thread();
+	
 	wi_release(pool);
 }
 

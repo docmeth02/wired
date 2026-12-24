@@ -278,6 +278,14 @@ void wd_users_set_user_for_thread(wd_user_t *user) {
 
 
 
+/* Must be called at the end of the thread: Closing the socket of the last reference needs the error object of
+   libwired, which the thread frees along with everything that is still set */
+void wd_users_unset_user_for_thread(void) {
+	wi_mutable_dictionary_remove_data_for_key(wi_thread_dictionary(), WI_STR(WD_USERS_THREAD_KEY));
+}
+
+
+
 wd_user_t * wd_users_user_for_thread(void) {
 	return wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(WD_USERS_THREAD_KEY));
 }

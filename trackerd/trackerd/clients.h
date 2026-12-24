@@ -60,6 +60,7 @@ wt_client_t *							wt_client_alloc(void);
 wt_client_t *							wt_client_init_with_socket(wt_client_t *, wi_socket_t *);
 
 void									wt_client_set(wt_client_t *);
+void									wt_client_unset(void);
 wt_client_t *							wt_client(void);
 
 #endif /* WT_CLIENTS */

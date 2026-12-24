@@ -258,6 +258,8 @@ static void wt_accept_thread(wi_runtime_instance_t *argument) {
 	wt_client_set(client);
 
 	wt_command_loop_for_client(client);
+	
+	wt_client_unset();
 
 end:
 	wi_socket_close(socket);
