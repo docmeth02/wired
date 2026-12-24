@@ -302,7 +302,7 @@ void wi_test_socket_connect_interrupted(void) {
 	wi_socket_t				*socket;
 	wi_address_t			*address;
 	wi_time_interval_t		interval;
-	struct sigaction		action, old_action;
+	struct sigaction		action;
 	struct itimerval		timer = { { 0, 100000 }, { 0, 100000 } }, no_timer = { { 0, 0 }, { 0, 0 } };
 	
 	/* only 127.0.0.1 is assigned, so that nothing answers here */
@@ -312,7 +312,7 @@ void wi_test_socket_connect_interrupted(void) {
 	
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = _wi_test_socket_signal_handler;
-	sigaction(SIGALRM, &action, &old_action);
+	sigaction(SIGALRM, &action, NULL);
 	setitimer(ITIMER_REAL, &timer, NULL);
 	
 	interval = wi_time_interval();
@@ -322,8 +322,8 @@ void wi_test_socket_connect_interrupted(void) {
 	
 	interval = wi_time_interval() - interval;
 	
+	/* the handler stays, a last signal may still arrive */
 	setitimer(ITIMER_REAL, &no_timer, NULL);
-	sigaction(SIGALRM, &old_action, NULL);
 	
 	WI_TEST_ASSERT_TRUE(interval > 1.4 && interval < 5.0, "%f", interval);
 }
