@@ -54,6 +54,8 @@
 - (void)_updateMessagesIcon;
 - (void)_updateNewsIcon;
 
+- (BOOL)_canShowInviteFromUser:(WCUser *)user chatID:(WCChatID)chatID;
+
 @end
 
 
@@ -209,6 +211,33 @@
 	
 	item = [_toolbarItems objectForKey:@"News"];
 	[item setImage:[[NSImage imageNamed:@"News"] badgedImageWithInt:[[[self connection] news] numberOfUnreadPosts]]];
+}
+
+
+
+#pragma mark -
+
+- (BOOL)_canShowInviteFromUser:(WCUser *)user chatID:(WCChatID)chatID {
+	NSEnumerator			*enumerator;
+	NSWindow				*window;
+	WCPrivateChatInvite		*invite;
+	NSUInteger				count = 0;
+	
+	enumerator = [[NSApp windows] objectEnumerator];
+	
+	while((window = [enumerator nextObject])) {
+		invite = [window windowController];
+		
+		if(![invite isKindOfClass:[WCPrivateChatInvite class]] || [invite connection] != [self connection])
+			continue;
+		
+		if([invite chatID] == chatID && [[invite user] userID] == [user userID])
+			return NO;
+		
+		count++;
+	}
+	
+	return (count < WCChatInvitesLimit);
 }
 
 @end
@@ -424,7 +453,7 @@
 
 	user = [self userWithUserID:[uid unsignedIntValue]];
 
-	if(!user || [user isIgnored])
+	if(!user || [user isIgnored] || ![self _canShowInviteFromUser:user chatID:[cid unsignedIntValue]])
 		return;
 	
 	privateChatInvite = [WCPrivateChatInvite privateChatInviteWithConnection:[self connection]

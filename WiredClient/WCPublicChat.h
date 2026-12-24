@@ -51,6 +51,8 @@
 
 #define WCChatToolbar			@"WCChatToolbar"
 
+#define WCChatInvitesLimit		10
+
 
 + (id)publicChatWithConnection:(WCServerConnection *)connection;
 

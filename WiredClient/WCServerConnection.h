@@ -75,6 +75,8 @@
 	BOOL											_loginFailed;
 	BOOL											_dismissingWindow;
 	BOOL											_closingWindow;
+	BOOL											_terminating;
+	BOOL											_showingErrorAlert;
 	BOOL											_disconnecting;
 	BOOL											_manuallyReconnecting;
 	BOOL											_shouldAutoReconnect;

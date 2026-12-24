@@ -91,6 +91,7 @@
 
 #define WCChatPrepend					13
 #define WCChatLimit						4096
+#define WCChatScrollbackLimit			2000000
 
 #define WCUserPboardType				@"WCUserPboardType"
 

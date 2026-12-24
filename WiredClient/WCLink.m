@@ -292,7 +292,7 @@
 	WISocketTLS			*tls;
 	WIAddress			*address;
 	WCProtocolMessage	message;
-	NSUInteger			i = 0;
+	NSUInteger			i = 0, messages = 0;
 	BOOL				partial = NO;
 
 	pool = [[NSAutoreleasePool alloc] init];
@@ -366,6 +366,10 @@
 		else if([[self class] _parseMessage:string message:&message arguments:&arguments]) {
 			if(_trusted && _delegateLinkReceivedMessage)
 				[_delegate link:self receivedMessage:message arguments:arguments];
+			
+			// --- a server that sends faster than the main thread can keep up has to wait
+			if(++messages % 100 == 0 && !_closing && !_terminating)
+				[self performSelectorOnMainThread:@selector(self) waitUntilDone:YES];
 		}
 		
 		if(++i % 100 == 0) {

@@ -528,6 +528,12 @@
 
 
 - (void)connectionShouldTerminate:(NSNotification *)notification {
+	// --- closing the window of the connection leads here again
+	if(_terminating)
+		return;
+	
+	_terminating = YES;
+	
 	[self postNotificationName:WCConnectionWillTerminate object:self];
 	
 	if(_link && [_link isReading])
@@ -627,15 +633,25 @@
 		return;
 	}
 	
-	if([[self window] isMiniaturized])
-		[self showWindow:self];
-	
-	[self triggerEvent:WCEventsError info1:error];
-
-	if([[self window] isVisible])
-		[[error alert] beginSheetModalForWindow:[self window]];
-	else
-		[[error alert] runModal];
+	// --- one alert at a time, a server can send any number of errors
+	if(_showingErrorAlert || ([[self window] isVisible] && [[self window] attachedSheet])) {
+		[[self chat] printEvent:[error localizedFailureReason]];
+	} else {
+		if([[self window] isMiniaturized])
+			[self showWindow:self];
+		
+		[self triggerEvent:WCEventsError info1:error];
+		
+		if([[self window] isVisible]) {
+			[[error alert] beginSheetModalForWindow:[self window]];
+		} else {
+			_showingErrorAlert = YES;
+			
+			[[error alert] runModal];
+			
+			_showingErrorAlert = NO;
+		}
+	}
 	
 	if([error code] == 510 || [error code] == 511) {
 		_loginFailed = YES;
@@ -731,9 +747,7 @@
 - (void)serverConnectionReceivedBanner:(NSNotification *)notification {
 	NSString		*banner;
 	NSArray			*fields;
-	NSData			*data;
 	NSImage			*image;
-	NSSize			size;
 
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
 	banner = [fields stringAtIndex:0];

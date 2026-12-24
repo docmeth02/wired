@@ -38,6 +38,9 @@
 
 + (id)privateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(WCChatID)chatID;
 
+- (WCUser *)user;
+- (WCChatID)chatID;
+
 - (IBAction)join:(id)sender;
 - (IBAction)decline:(id)sender;
 - (IBAction)ignore:(id)sender;

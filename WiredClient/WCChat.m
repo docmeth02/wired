@@ -233,6 +233,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 #pragma mark -
 
 - (void)_printString:(NSString *)string {
+	NSRange		range;
+	NSUInteger	length;
 	float		position;
 	
 	position = [[_chatOutputScrollView verticalScroller] floatValue];
@@ -241,6 +243,14 @@ typedef enum _WCChatFormat			WCChatFormat;
 		[[[_chatOutputTextView textStorage] mutableString] appendString:@"\n"];
 	
 	[_chatOutputTextView appendString:string withFilter:_chatFilter];
+	
+	// --- remove some more than necessary, so that this is not done for every line
+	length = [[_chatOutputTextView textStorage] length];
+	
+	if(length > WCChatScrollbackLimit) {
+		range = [[[_chatOutputTextView textStorage] mutableString] lineRangeForRange:NSMakeRange(length - (WCChatScrollbackLimit / 10 * 9), 0)];
+		[[_chatOutputTextView textStorage] deleteCharactersInRange:NSMakeRange(0, NSMaxRange(range))];
+	}
 	
 	if(position == 1.0)
 		[_chatOutputTextView performSelectorOnce:@selector(scrollToBottom) withObject:NULL afterDelay:0.05];
