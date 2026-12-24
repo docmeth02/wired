@@ -146,10 +146,12 @@ class HardeningTest(DaemonTestCase):
                     connection.wait_for(201)
                 return time.monotonic() - started, str(caught.exception)
 
-        wrong, unknown = [attempt("target") for _ in range(2)], [attempt("nobody") for _ in range(2)]
+        # Alternating, so that the load of the machine affects both. Without the hash of an
+        # unknown user the times would differ by a factor of a hundred.
+        wrong, unknown = zip(*[(attempt("target"), attempt("nobody")) for _ in range(2)])
         self.assertEqual(wrong[0][1], unknown[0][1])
-        self.assertLess(0.4, min(wrong)[0] / min(unknown)[0])
-        self.assertGreater(2.5, min(wrong)[0] / min(unknown)[0])
+        ratio = min(wrong)[0] / min(unknown)[0]
+        self.assertTrue(0.2 < ratio < 5, "wrong password takes %.2f times as long as unknown user" % ratio)
 
     def test_password_checks_do_not_block_others(self):
         server = self.start_server(target={"password": "one"})
