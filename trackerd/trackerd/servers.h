@@ -37,6 +37,7 @@ struct _wt_server {
 	wi_string_t						*key;
 	wi_time_interval_t				update_time;
 	wi_time_interval_t				register_time;
+	wi_time_interval_t				missed_time;
 
 	wi_string_t						*ip;
 	wi_uinteger_t					port;
@@ -73,6 +74,7 @@ void								wt_servers_save(void);
 wt_servers_result_t					wt_servers_register_server(wt_server_t *);
 void								wt_servers_update_server(wi_string_t *, wi_array_t *, wi_string_t *);
 wi_boolean_t						wt_servers_ip_is_registered(wi_string_t *);
+void								wt_servers_miss_updates_from_ip(wi_string_t *);
 
 void								wt_servers_reply_server_list(void);
 wi_boolean_t						wt_servers_category_is_valid(wi_string_t *);

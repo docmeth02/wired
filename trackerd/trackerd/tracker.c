@@ -363,12 +363,16 @@ static wi_boolean_t wt_tracker_allow_datagram_from_ip(wi_string_t *ip) {
 	number = wi_dictionary_data_for_key(wt_datagram_counts, ip);
 	count = number ? wi_number_integer(number) : 0;
 	
-	if(count >= WT_TRACKER_DATAGRAMS_PER_SECOND)
+	if(count > WT_TRACKER_DATAGRAMS_PER_SECOND)
 		return false;
+	
+	/* someone may forge them to have the genuine updates ignored */
+	if(count == WT_TRACKER_DATAGRAMS_PER_SECOND)
+		wt_servers_miss_updates_from_ip(ip);
 	
 	wi_mutable_dictionary_set_data_for_key(wt_datagram_counts, wi_number_with_integer(count + 1), ip);
 	
-	return true;
+	return (count < WT_TRACKER_DATAGRAMS_PER_SECOND);
 }
 
 
