@@ -28,9 +28,8 @@
 
 @interface NSMenu(WIAppKit)
 
-- (void)setOnStateForItemsWithTag:(int)tag;
+- (void)setOnStateForItemsWithTag:(NSInteger)tag;
 
 - (void)addItems:(NSArray *)items;
-- (void)removeAllItems;
 
 @end

@@ -30,7 +30,7 @@
 
 @implementation NSMenu(WIAppKit)
 
-- (void)setOnStateForItemsWithTag:(int)tag {
+- (void)setOnStateForItemsWithTag:(NSInteger)tag {
 	NSEnumerator	*enumerator;
 	NSMenuItem		*item;
 	
@@ -52,13 +52,6 @@
 	
 	while((item = [enumerator nextObject]))
 		[self addItem:item];
-}
-
-
-
-- (void)removeAllItems {
-	while([self numberOfItems] > 0)
-		[self removeItemAtIndex:0];
 }
 
 @end

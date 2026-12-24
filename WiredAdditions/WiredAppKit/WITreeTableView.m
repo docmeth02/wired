@@ -55,7 +55,7 @@
 
 - (void)scrollWheel:(NSEvent *)event {
 	if(WIAbs([event deltaX]) > WIAbs([event deltaY]) && WIAbs([event deltaX]) > WIAbs([event deltaZ]))
-		[[self delegate] scrollWheel:event];
+		[(id) [self delegate] scrollWheel:event];
 	else
 		[super scrollWheel:event];
 }

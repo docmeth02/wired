@@ -36,7 +36,7 @@
 	NSRect			frame, previousFrame;
 	id				object;
 	double			percent;
-	float			size;
+	CGFloat			size;
 	NSUInteger		i, count;
 	BOOL			isVertical, usePercent = YES;
 	
@@ -76,7 +76,7 @@
 				else
 					[view setFrameSize:NSMakeSize([view frame].size.height, percent * frame.size.height)];
 			} else {
-				size = [[object objectAtIndex:i] floatValue];
+				size = [[object objectAtIndex:i] doubleValue];
 				
 				if(isVertical)
 					[view setFrameSize:NSMakeSize(size, [view frame].size.height)];
