@@ -72,6 +72,7 @@ struct _wd_transfer {
 	/* what the partial file of an upload is, no matter by which name; the first part of it must have this checksum */
 	uint64_t							device;
 	uint64_t							inode;
+	wi_boolean_t						created;
 	wi_string_t							*checksum;
 
 	wd_transfer_state_t					state;

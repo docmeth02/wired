@@ -55,6 +55,7 @@
 #define WD_TRANSFER_BUFFER_SIZE			8192
 
 
+static wi_boolean_t						wd_transfers_queue_is_full(wd_user_t *);
 static void								wd_transfers_queue_transfer(wd_transfer_t *);
 static void								wd_transfers_expire(wi_timer_t *);
 static void								wd_transfers_move_user_to_end_of_queue(wd_user_t *, wi_time_interval_t);
@@ -84,6 +85,7 @@ static wi_boolean_t						wd_transfer_open(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_checksum_is_valid(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_file_is_unchanged(wd_transfer_t *);
 static void								wd_transfer_close(wd_transfer_t *);
+static void								wd_transfer_remove_created_file(wd_transfer_t *);
 static void								wd_transfer_finish_upload(wd_transfer_t *);
 static void								wd_transfer_download(wd_transfer_t *);
 static void								wd_transfer_upload(wd_transfer_t *, wd_input_t *);
@@ -144,6 +146,12 @@ void wd_transfers_queue_download(wi_string_t *path, wi_file_offset_t offset) {
 		return;
 	}
 	
+	if(wd_transfers_queue_is_full(user)) {
+		wd_reply(523, WI_STR("Queue Limit Exceeded"));
+		
+		return;
+	}
+	
 	transfer				= wi_autorelease(wd_transfer_init_download_with_user(wd_transfer_alloc(), user));
 	transfer->path			= wi_retain(path);
 	transfer->realpath		= wi_retain(realpath);
@@ -191,6 +199,12 @@ void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_stri
 		return;
 	}
 	
+	if(wd_transfers_queue_is_full(user)) {
+		wd_reply(523, WI_STR("Queue Limit Exceeded"));
+		
+		return;
+	}
+	
 	transfer				= wi_autorelease(wd_transfer_init_upload_with_user(wd_transfer_alloc(), user));
 	transfer->path			= wi_retain(path);
 	transfer->realpath		= wi_retain(realpath);
@@ -219,30 +233,42 @@ void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_stri
 
 
 
-static void wd_transfers_queue_transfer(wd_transfer_t *transfer) {
+/* Only the thread of the user adds transfers, so there can't be more of them later */
+static wi_boolean_t wd_transfers_queue_is_full(wd_user_t *user) {
 	wi_enumerator_t		*enumerator;
-	wd_transfer_t		*other_transfer;
+	wd_transfer_t		*transfer;
 	wi_uinteger_t		count = 0;
+	
+	wi_array_rdlock(wd_transfers);
+	
+	enumerator = wi_array_data_enumerator(wd_transfers);
+	
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->user == user)
+			count++;
+	}
+	
+	wi_array_unlock(wd_transfers);
+	
+	return (count >= WD_TRANSFERS_MAX_QUEUED);
+}
+
+
+
+static void wd_transfers_queue_transfer(wd_transfer_t *transfer) {
 	wi_boolean_t		exists;
 	
 	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_wrlock(wd_transfers);
 	
-	enumerator = wi_array_data_enumerator(wd_transfers);
-	
-	while((other_transfer = wi_enumerator_next_data(enumerator))) {
-		if(other_transfer->user == transfer->user)
-			count++;
-	}
-	
 	exists = (transfer->type == WD_TRANSFER_UPLOAD && wd_transfers_upload_exists(transfer));
 	
-	if(!exists && count < WD_TRANSFERS_MAX_QUEUED)
+	if(!exists)
 		wi_mutable_array_add_data(wd_transfers, transfer);
 	
 	wi_array_unlock(wd_transfers);
 	
-	if(!exists && count < WD_TRANSFERS_MAX_QUEUED)
+	if(!exists)
 		wd_transfers_update_queue();
 	
 	wi_lock_unlock(wd_transfers_update_queue_lock);
@@ -251,9 +277,6 @@ static void wd_transfers_queue_transfer(wd_transfer_t *transfer) {
 		wi_log_warn(WI_STR("Could not receive %@ from %@: Transfer exists"),
 			transfer->path, wd_user_identifier(transfer->user));
 		wd_reply(500, WI_STR("Command Failed"));
-	}
-	else if(count >= WD_TRANSFERS_MAX_QUEUED) {
-		wd_reply(523, WI_STR("Queue Limit Exceeded"));
 	}
 }
 
@@ -514,6 +537,7 @@ static void wd_transfers_update_queue(void) {
 								  transfer->offset,		WD_FIELD_SEPARATOR,
 								  transfer->hash);
 					} else {
+						wd_transfer_remove_created_file(transfer);
 						wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
 						
 						wi_mutable_array_add_data(failed_transfers, transfer);
@@ -852,9 +876,18 @@ void wd_transfer_loop(wd_transfer_t *transfer, wd_input_t *input) {
 static wi_boolean_t wd_transfer_open(wd_transfer_t *transfer) {
 	struct stat		sb;
 	int				flags;
+	wi_boolean_t	created = false;
 	
 	flags = (transfer->type == WD_TRANSFER_DOWNLOAD) ? O_RDONLY : O_WRONLY | O_APPEND | O_CREAT;
-	transfer->fd = open(wi_string_cstring(transfer->realpath), flags | O_NONBLOCK | O_CLOEXEC, 0666);
+	flags |= O_NONBLOCK | O_CLOEXEC;
+	
+	if(transfer->type == WD_TRANSFER_UPLOAD) {
+		transfer->fd = open(wi_string_cstring(transfer->realpath), flags | O_EXCL, 0666);
+		created = (transfer->fd >= 0);
+	}
+	
+	if(!created)
+		transfer->fd = open(wi_string_cstring(transfer->realpath), flags, 0666);
 	
 	if(transfer->fd < 0 || fstat(transfer->fd, &sb) < 0) {
 		wi_log_error(WI_STR("Could not open %@: %s"),
@@ -873,6 +906,9 @@ static wi_boolean_t wd_transfer_open(wd_transfer_t *transfer) {
 	
 	/* an upload continues where the file ends */
 	if(transfer->type == WD_TRANSFER_UPLOAD) {
+		/* an upload that was queued is opened again */
+		transfer->created		= (created || (transfer->created &&
+									transfer->device == (uint64_t) sb.st_dev && transfer->inode == (uint64_t) sb.st_ino));
 		transfer->device		= sb.st_dev;
 		transfer->inode			= sb.st_ino;
 		transfer->offset		= sb.st_size;
@@ -906,6 +942,18 @@ static void wd_transfer_close(wd_transfer_t *transfer) {
 		close(transfer->fd);
 	
 	transfer->fd = -1;
+}
+
+
+
+/* A refused upload must leave nothing behind, but a file that was there before or that others use has to stay. Must be
+   called with the transfers locked. */
+static void wd_transfer_remove_created_file(wd_transfer_t *transfer) {
+	struct stat		sb;
+	
+	if(transfer->created && !wd_transfers_upload_exists(transfer) && wd_transfer_file_is_unchanged(transfer) &&
+	   stat(wi_string_cstring(transfer->realpath), &sb) == 0 && sb.st_size == 0)
+		unlink(wi_string_cstring(transfer->realpath));
 }
 
 
