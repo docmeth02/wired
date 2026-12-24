@@ -43,6 +43,8 @@ static WCAccountsController			*sharedAccountsController;
 
 - (void)_showAccount:(WCAccount *)account;
 - (void)_applyShownAccount;
+- (void)_applyName;
+- (void)_refuseName:(NSString *)name;
 - (void)_applyPassword;
 - (NSString *)_stringForSpeed:(int)speed;
 - (void)_validateAccount:(WCAccount *)account;
@@ -53,6 +55,7 @@ static WCAccountsController			*sharedAccountsController;
 - (void)_reloadAccounts;
 - (void)_selectAccount:(WCAccount *)account;
 - (BOOL)_save;
+- (BOOL)_askForPasswords;
 
 - (NSString *)_passwordFromDialogForAccount:(NSString *)name;
 
@@ -144,9 +147,7 @@ static WCAccountsController			*sharedAccountsController;
 	if(!account)
 		return;
 	
-	if([[_nameTextField stringValue] length] > 0)
-		[account setName:[_nameTextField stringValue]];
-	
+	[self _applyName];
 	[self _applyPassword];
 	
 	/* The interface shows the privileges of the group */
@@ -179,6 +180,42 @@ static WCAccountsController			*sharedAccountsController;
 	
 	if(![[_uploadSpeedTextField stringValue] isEqualToString:[self _stringForSpeed:[account uploadSpeed]]])
 		[account setUploadSpeed:[_uploadSpeedTextField intValue] * 1024];
+}
+
+
+
+- (void)_applyName {
+	NSString	*name;
+	
+	name = [[[_shownAccount name] retain] autorelease];
+	
+	if(!_shownAccount || [[_nameTextField stringValue] isEqualToString:name])
+		return;
+	
+	if([(([_shownAccount type] == WCAccountGroup) ? _groups : _users) renameAccount:_shownAccount toName:[_nameTextField stringValue]]) {
+		if([_shownAccount type] == WCAccountGroup)
+			[_users replaceGroup:name withGroup:[_shownAccount name]];
+		
+		[_nameTextField setStringValue:[_shownAccount name]];
+		[_tableView reloadData];
+	} else {
+		name = [[[_nameTextField stringValue] retain] autorelease];
+		[_nameTextField setStringValue:[_shownAccount name]];
+		
+		if([name length] > 0)
+			[self _refuseName:name];
+	}
+}
+
+
+
+- (void)_refuseName:(NSString *)name {
+	NSAlert		*alert;
+	
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:[NSSWF:WCLS(@"The name \"%@\" cannot be used", @"Account name dialog title (name)"), name]];
+	[alert setInformativeText:WCLS(@"There is already an account with this name.", @"Account name dialog description")];
+	[alert runModal];
 }
 
 
@@ -343,6 +380,27 @@ static WCAccountsController			*sharedAccountsController;
 
 #pragma mark -
 
+- (BOOL)_askForPasswords {
+	WCAccount	*account;
+	NSString	*password;
+	
+	while((account = [_users administratorWithoutPasswordInGroups:_groups])) {
+		password = [self _passwordFromDialogForAccount:[account name]];
+		
+		if(!password)
+			return NO;
+		
+		[account setPassword:password];
+		
+		if(account == _shownAccount)
+			[_passwordTextField setStringValue:WCHiddenPassword];
+	}
+	
+	return YES;
+}
+
+
+
 - (NSString *)_passwordFromDialogForAccount:(NSString *)name {
 	NSAlert				*alert;
 	NSView				*view;
@@ -437,19 +495,20 @@ static WCAccountsController			*sharedAccountsController;
 
 
 - (BOOL)saveFromController {
-	BOOL	changed;
+	WCAccount	*account;
 	
 	[self _applyShownAccount];
-	changed = [_users isChanged] || [_groups isChanged];
 	
-	if(![self _save])
+	if(![_users isChanged] && ![_groups isChanged])
+		return YES;
+	
+	/* A running server uses the file at once, so the password has to be there before it is saved */
+	account = [_users administratorWithoutPasswordInGroups:_groups];
+	
+	if(account && ![[WCServer server] administratorNameWithoutPassword] && ![self _askForPasswords])
 		return NO;
 	
-	/* The change may have left an administrator without a password */
-	if(changed)
-		[self ensureAdministratorPassword];
-	
-	return YES;
+	return [self _save];
 }
 
 
@@ -468,39 +527,19 @@ static WCAccountsController			*sharedAccountsController;
 #pragma mark -
 
 - (BOOL)ensureAdministratorPassword {
-	WCAccount	*account;
-	NSString	*name, *password;
-	
 	[self reloadFromController];
+	[self _applyShownAccount];
 	
-	while((name = [[WCServer server] administratorNameWithoutPassword])) {
-		password	= [self _passwordFromDialogForAccount:name];
-		account		= [_users accountWithName:name];
-		
-		if(!password || !account)
-			return NO;
-		
-		if(account == _shownAccount)
-			[_passwordTextField setStringValue:password];
-		else
-			[account setPassword:password];
-		
-		if(![self _save])
-			return NO;
-	}
-	
-	return YES;
+	return ([self _askForPasswords] && [self _save] && ![[WCServer server] administratorNameWithoutPassword]);
 }
 
 
 
 #pragma mark -
 
-- (void)controlTextDidChange:(NSNotification *)notification {
-	if([notification object] == _nameTextField && [[_nameTextField stringValue] length] > 0) {
-		[_shownAccount setName:[_nameTextField stringValue]];
-		[_tableView reloadData];
-	}
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+	if([notification object] == _nameTextField)
+		[self _applyName];
 }
 
 
@@ -547,18 +586,13 @@ static WCAccountsController			*sharedAccountsController;
 	[alert addButtonWithTitle:WCLS(@"Delete", @"Delete account dialog button title")];
 	[alert addButtonWithTitle:WCLS(@"Cancel", @"Dialog button title")];
 	[alert beginSheetModalForWindow:[_deleteButton window] completionHandler:^(NSModalResponse response) {
-		WCAccount	*user;
 		NSInteger	row;
 		
 		if(response != NSAlertFirstButtonReturn)
 			return;
 		
-		if([account type] == WCAccountGroup) {
-			for(user in [_users accounts]) {
-				if([[user group] isEqualToString:[account name]])
-					[user setGroup:@""];
-			}
-		}
+		if([account type] == WCAccountGroup)
+			[_users replaceGroup:[account name] withGroup:@""];
 		
 		row = MAX([_tableView selectedRow] - 1, 0);
 		
@@ -584,6 +618,16 @@ static WCAccountsController			*sharedAccountsController;
 		return;
 	
 	[self _applyShownAccount];
+	
+	if([((type == WCAccountGroup) ? _groups : _users) accountWithName:[account name]]) {
+		[_typePopUpButton selectItemAtIndex:[_typePopUpButton indexOfItemWithTag:[account type]]];
+		[self _refuseName:[account name]];
+		
+		return;
+	}
+	
+	if([account type] == WCAccountGroup)
+		[_users replaceGroup:[account name] withGroup:@""];
 	
 	[_users deleteAccount:account];
 	[_groups deleteAccount:account];
