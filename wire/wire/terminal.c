@@ -48,6 +48,10 @@
 #include "transfers.h"
 #include "windows.h"
 
+/* characters that have a meaning in arguments, and wildcards */
+#define WR_READLINE_QUOTED			" \t\\\"'" WR_FILES_WILDCARDS
+
+
 static void							wr_terminal_update_size(void);
 static void							wr_terminal_draw(void);
 
@@ -190,7 +194,7 @@ void wr_readline_init(void) {
 	rl_deprep_term_function = NULL;
 
 	rl_completer_quote_characters = "'\"";
-	rl_filename_quote_characters = " \t\\\"'";
+	rl_filename_quote_characters = WR_READLINE_QUOTED;
 	rl_char_is_quoted_p = wr_readline_char_is_quoted;
 
 	rl_attempted_completion_function = wr_readline_completion_function;
@@ -419,7 +423,7 @@ static char ** wr_readline_completion_function(const char *text, int start, int 
 				rl_filename_quoting_desired = 1;
 				rl_completion_append_character = '\0';
 
-				wr_ls_state = WR_LS_COMPLETING;
+				wr_files_completing_directory = false;
 
 				matches = rl_completion_matches(text, wr_readline_filename_generator);
 			}
@@ -439,7 +443,7 @@ static char ** wr_readline_completion_function(const char *text, int start, int 
 				rl_filename_quoting_desired = 1;
 				rl_completion_append_character = '/';
 
-				wr_ls_state = WR_LS_COMPLETING_DIRECTORY;
+				wr_files_completing_directory = true;
 
 				matches = rl_completion_matches(text, wr_readline_filename_generator);
 			}
@@ -495,8 +499,9 @@ static void wr_readline_completion_display_matches(char **matches, int num_match
 
 	wr_printf_prefix(WI_STR("Possible matches:"));
 	
-	size	= wi_terminal_size(wr_terminal);
-	string	= wi_mutable_string();
+	size		= wi_terminal_size(wr_terminal);
+	string		= wi_mutable_string();
+	max_length	= WI_MIN(max_length, (int) size.width);
 	
 	for(i = 1; i <= num_matches; i++) {
 		wi_mutable_string_append_format(string, WI_STR("   %s%*s"),
@@ -519,26 +524,30 @@ static void wr_readline_completion_display_matches(char **matches, int num_match
 
 
 static char * wr_readline_filename_quoting_function(char *text, int match_type, char *quote_pointer) {
-	char	*value;
-	int		i, bytes;
+	wi_mutable_string_t		*string;
+	const char				*p;
+	char					quote;
 
-	/* inside quotes, the text is taken literally */
-	if(quote_pointer && *quote_pointer)
-		return strdup(text);
+	string	= wi_mutable_string();
+	quote	= quote_pointer ? *quote_pointer : '\0';
+	
+	/* readline skips a quote at the beginning, because there is one before the text already */
+	if(quote && *text == quote)
+		wi_mutable_string_append_bytes(string, &quote, 1);
 
-	bytes = (strlen(text) * 2) + 1;
-	value = wi_malloc(bytes);
-
-	for(i = 0; *text && i < bytes; i++) {
-		if(isspace((unsigned char) *text) || *text == '\\' || *text == '\"' || *text == '\'')
-			value[i++] = '\\';
-
-		value[i] = *text++;
+	for(p = text; *p; p++) {
+		if(quote && *p == quote) {
+			/* the quote ends, is followed by a literal quote, and begins again */
+			wi_mutable_string_append_format(string, WI_STR("%c\\%c%c"), quote, quote, quote);
+		} else {
+			if(!quote && strchr(WR_READLINE_QUOTED, *p))
+				wi_mutable_string_append_cstring(string, "\\");
+			
+			wi_mutable_string_append_bytes(string, p, 1);
+		}
 	}
 
-	value[i] = '\0';
-
-	return value;
+	return strdup(wi_string_cstring(string));
 }
 
 

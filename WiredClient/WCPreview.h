@@ -28,7 +28,7 @@
 
 @class WCError;
 
-@interface WCPreview : WCConnectionController <NSTextViewDelegate, PDFViewDelegate> {
+@interface WCPreview : WCConnectionController <PDFViewDelegate> {
 	IBOutlet NSWindow				*_textWindow;
 	IBOutlet NSTextView				*_textView;
 

@@ -147,6 +147,10 @@
 - (void)setState:(WCTransferState)state {
 	// --- also called by the transfer thread
 	@synchronized(self) {
+		// --- it only waits for its thread
+		if(_state == WCTransferRemoving)
+			return;
+		
 		_state = state;
 
 		if(_state == WCTransferRunning) {
@@ -362,6 +366,18 @@
 
 - (BOOL)isThreadRunning {
 	return _threadRunning;
+}
+
+
+
+- (void)setListed:(BOOL)listed {
+	_listed = listed;
+}
+
+
+
+- (BOOL)isListed {
+	return _listed;
 }
 
 
@@ -699,6 +715,13 @@
 		[_files removeObjectAtIndex:index];
 		[_paths removeObjectAtIndex:index];
 	}
+}
+
+
+
+- (void)removeAllFiles {
+	[_files removeAllObjects];
+	[_paths removeAllObjects];
 }
 
 

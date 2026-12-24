@@ -29,6 +29,7 @@
 @interface NSImage(WIAppKit)
 
 + (NSImage *)imageWithData:(NSData *)data;
++ (NSImage *)imageWithData:(NSData *)data maxPixels:(NSUInteger)maxPixels scaledToPixels:(NSUInteger)pixels;
 + (NSImage *)imageWithContentsOfFile:(NSString *)file;
 + (NSImage *)imageWithPillForCount:(NSUInteger)count inActiveWindow:(BOOL)inActiveWindow onSelectedRow:(BOOL)onSelectedRow;
 

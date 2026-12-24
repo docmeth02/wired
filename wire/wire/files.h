@@ -29,6 +29,13 @@
 #ifndef WR_FILES_H
 #define WR_FILES_H 1
 
+#include "client.h"
+
+/* as deep as the server lists folders */
+#define WR_FILES_MAX_LEVEL			20
+
+#define WR_FILES_WILDCARDS			"*?["
+
 enum _wr_file_type {
 	WR_FILE_FILE					= 0,
 	WR_FILE_DIRECTORY,
@@ -39,18 +46,11 @@ typedef enum _wr_file_type			wr_file_type_t;
 
 typedef struct _wr_file				wr_file_t;
 
-enum _wr_ls_state {
-	WR_LS_NOTHING					= 0,
-	WR_LS_LISTING,
-	WR_LS_COMPLETING,
-	WR_LS_COMPLETING_DIRECTORY,
-	WR_LS_GLOBBING
-};
-typedef enum _wr_ls_state			wr_ls_state_t;
-
 
 void								wr_files_init(void);
 void								wr_files_clear(void);
+wi_boolean_t						wr_files_is_request(wr_request_t);
+void								wr_files_reset_cwd(wi_string_t *, wi_uinteger_t);
 
 char *								wr_readline_filename_generator(const char *, int);
 
@@ -74,9 +74,9 @@ wi_string_t *						wr_file_path(wr_file_t *);
 
 
 extern wi_string_t					*wr_files_cwd;
-extern wi_string_t					*wr_files_ld;
 extern wi_mutable_array_t			*wr_files;
 
-extern wr_ls_state_t				wr_ls_state;
+extern wr_request_t					wr_files_request;
+extern wi_boolean_t					wr_files_completing_directory;
 
 #endif /* WR_FILES_H */

@@ -149,6 +149,7 @@
 
 #define WCPreferencesDidChange			@"WCPreferencesDidChange"
 #define WCBookmarksDidChange			@"WCBookmarksDidChange"
+#define WCIgnoresDidChange				@"WCIgnoresDidChange"
 #define WCTrackerBookmarksDidChange		@"WCTrackerBookmarksDidChange"
 #define WCNickDidChange					@"WCNickDidChange"
 #define WCStatusDidChange				@"WCStatusDidChange"
@@ -161,6 +162,8 @@
 
 
 + (WCPreferences *)preferences;
+
+- (void)saveBookmarks;
 
 - (IBAction)icon:(id)sender;
 - (IBAction)showFontPanel:(id)sender;

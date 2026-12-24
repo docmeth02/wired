@@ -51,11 +51,16 @@
 - (void)_saveSettings;
 
 - (void)_selectBookmark;
-- (void)_unselectBookmark;
+- (void)_saveBookmark;
 - (void)_selectEvent;
 - (void)_touchEvents;
 - (void)_selectTrackerBookmark;
-- (void)_unselectTrackerBookmark;
+- (void)_saveTrackerBookmark;
+
+- (void)_deleteBookmark:(NSDictionary *)bookmark;
+- (void)_deleteHighlight:(NSDictionary *)highlight;
+- (void)_deleteIgnore:(NSDictionary *)ignore;
+- (void)_deleteTrackerBookmark:(NSDictionary *)trackerBookmark;
 
 @end
 
@@ -340,9 +345,9 @@
 
 	if(_selectedTabViewItem != item) {
 		if([[_selectedTabViewItem identifier] isEqualToString:@"Bookmarks"])
-			[self _unselectBookmark];
+			[self _saveBookmark];
 		else if([[_selectedTabViewItem identifier] isEqualToString:@"Trackers"])
-			[self _unselectTrackerBookmark];
+			[self _saveTrackerBookmark];
 		
 		box = [[[item view] subviews] objectAtIndex:0];
 		rect = [box frame];
@@ -661,7 +666,7 @@
 
 
 
-- (void)_unselectBookmark {
+- (void)_saveBookmark {
 	NSMutableDictionary		*bookmark;
 	NSDictionary			*oldBookmark;
 	NSString				*password;
@@ -785,7 +790,7 @@
 
 
 
-- (void)_unselectTrackerBookmark {
+- (void)_saveTrackerBookmark {
 	NSMutableDictionary		*trackerBookmark;
 	NSInteger				row;
 	
@@ -805,6 +810,72 @@
 	}
 	
 	[trackerBookmark release];
+}
+
+
+
+#pragma mark -
+
+- (void)_deleteBookmark:(NSDictionary *)bookmark {
+	NSUInteger	index;
+	
+	index = [[[WCSettings settings] objectForKey:WCBookmarks] indexOfObject:bookmark];
+	
+	if(index == NSNotFound)
+		return;
+	
+	[[WCKeychain keychain] deletePasswordForBookmark:bookmark];
+	[[WCSettings settings] removeBookmarkAtIndex:index];
+	[_bookmarksTableView reloadData];
+	[self _selectBookmark];
+	
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCBookmarksDidChange object:self];
+}
+
+
+
+- (void)_deleteHighlight:(NSDictionary *)highlight {
+	NSUInteger	index;
+	
+	index = [[[WCSettings settings] objectForKey:WCHighlights] indexOfObject:highlight];
+	
+	if(index == NSNotFound)
+		return;
+	
+	[[WCSettings settings] removeHighlightAtIndex:index];
+	
+	[_highlightsTableView reloadData];
+}
+
+
+
+- (void)_deleteIgnore:(NSDictionary *)ignore {
+	NSUInteger	index;
+	
+	index = [[[WCSettings settings] objectForKey:WCIgnores] indexOfObject:ignore];
+	
+	if(index == NSNotFound)
+		return;
+	
+	[[WCSettings settings] removeIgnoreAtIndex:index];
+	[_ignoresTableView reloadData];
+}
+
+
+
+- (void)_deleteTrackerBookmark:(NSDictionary *)trackerBookmark {
+	NSUInteger	index;
+	
+	index = [[[WCSettings settings] objectForKey:WCTrackerBookmarks] indexOfObject:trackerBookmark];
+	
+	if(index == NSNotFound)
+		return;
+	
+	[[WCSettings settings] removeTrackerBookmarkAtIndex:index];
+	[_trackerBookmarksTableView reloadData];
+	[self _selectTrackerBookmark];
+
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCTrackerBookmarksDidChange object:self];
 }
 
 @end
@@ -832,6 +903,16 @@
 		addObserver:self
 		   selector:@selector(bookmarksDidChange:)
 			   name:WCBookmarksDidChange];
+
+	[[NSNotificationCenter defaultCenter]
+		addObserver:self
+		   selector:@selector(ignoresDidChange:)
+			   name:WCIgnoresDidChange];
+
+	[[NSNotificationCenter defaultCenter]
+		addObserver:self
+		   selector:@selector(applicationWillTerminate:)
+			   name:NSApplicationWillTerminateNotification];
 
 	return self;
 }
@@ -902,11 +983,26 @@
 
 
 
+- (void)windowDidResignKey:(NSNotification *)notification {
+	[self saveBookmarks];
+}
+
+
+
 - (void)windowWillClose:(NSNotification *)notification {
-	[self _unselectBookmark];
-	[self _unselectTrackerBookmark];
+	[self saveBookmarks];
 	
 	[self _saveSettings];
+}
+
+
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+	if([[self window] isVisible] || [[self window] isMiniaturized]) {
+		[self saveBookmarks];
+		
+		[self _saveSettings];
+	}
 }
 
 
@@ -945,6 +1041,15 @@
 
 - (void)bookmarksDidChange:(NSNotification *)notification {
 	[_bookmarksTableView reloadData];
+}
+
+
+
+- (void)ignoresDidChange:(NSNotification *)notification {
+	// --- the rows may show other entries now
+	[_ignoresTableView abortEditing];
+	[_ignoresTableView deselectAll:self];
+	[_ignoresTableView reloadData];
 }
 
 
@@ -1022,7 +1127,15 @@
 
 
 
+- (void)saveBookmarks {
+	[self _saveBookmark];
+	[self _saveTrackerBookmark];
+}
+
+
+
 - (void)touch:(id)sender {
+	[self saveBookmarks];
 	[self _saveSettings];
 }
 
@@ -1264,7 +1377,7 @@
 - (IBAction)addBookmark:(id)sender {
 	NSDictionary	*bookmark;
 	
-	[self _unselectBookmark];
+	[self _saveBookmark];
 	
 	bookmark = [NSDictionary dictionaryWithObjectsAndKeys:
 		NSLS(@"Untitled", @"Untitled bookmark"),	WCBookmarksName,
@@ -1288,45 +1401,29 @@
 
 
 - (IBAction)deleteBookmark:(id)sender {
-	NSAlert		*alert;
-	NSString	*name;
-	NSInteger	row;
+	NSAlert			*alert;
+	NSDictionary	*bookmark;
+	NSInteger		row;
 	
 	row = [_bookmarksTableView selectedRow];
 	
 	if(row < 0)
 		return;
 	
-	name = [[[WCSettings settings] bookmarkAtIndex:row] objectForKey:WCBookmarksName];
+	// --- this changes the bookmark
+	[self saveBookmarks];
 	
-	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete bookmark dialog title (bookmark)"), name]
+	bookmark = [[WCSettings settings] bookmarkAtIndex:row];
+	
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete bookmark dialog title (bookmark)"), [bookmark objectForKey:WCBookmarksName]]
 						description:NSLS(@"This cannot be undone.", @"Delete bookmark dialog description")
 					  defaultButton:NSLS(@"Delete", @"Delete bookmark dialog button title")
 					   cancelButton:NSLS(@"Cancel", @"Delete bookmark dialog button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteBookmarkSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn)
+			[self _deleteBookmark:bookmark];
 	}];
-}
-
-
-
-- (void)deleteBookmarkSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSInteger	row;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		row = [_bookmarksTableView selectedRow];
-		
-		if(row < 0)
-			return;
-		
-		[[WCKeychain keychain] deletePasswordForBookmark:[[WCSettings settings] bookmarkAtIndex:row]];
-		[[WCSettings settings] removeBookmarkAtIndex:row];
-		[_bookmarksTableView reloadData];
-		[self _selectBookmark];
-		
-		[[NSNotificationCenter defaultCenter] postNotificationName:WCBookmarksDidChange object:self];
-	}
 }
 
 
@@ -1359,7 +1456,16 @@
 
 
 - (IBAction)deleteHighlight:(id)sender {
-	NSAlert		*alert;
+	NSAlert			*alert;
+	NSDictionary	*highlight;
+	NSInteger		row;
+	
+	row = [_highlightsTableView selectedRow];
+	
+	if(row < 0)
+		return;
+	
+	highlight = [[WCSettings settings] highlightAtIndex:row];
 	
 	alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to delete the selected highlight?", @"Delete highlight dialog title (bookmark)")
 						description:NSLS(@"This cannot be undone.", @"Delete highlight dialog description")
@@ -1367,25 +1473,9 @@
 					   cancelButton:NSLS(@"Cancel", @"Delete highlight dialog button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteHighlightSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn)
+			[self _deleteHighlight:highlight];
 	}];
-}
-
-
-
-- (void)deleteHighlightSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSInteger	row;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		row = [_highlightsTableView selectedRow];
-		
-		if(row < 0)
-			return;
-		
-		[[WCSettings settings] removeHighlightAtIndex:row];
-		
-		[_highlightsTableView reloadData];
-	}
 }
 
 
@@ -1411,7 +1501,16 @@
 
 
 - (IBAction)deleteIgnore:(id)sender {
-	NSAlert		*alert;
+	NSAlert			*alert;
+	NSDictionary	*ignore;
+	NSInteger		row;
+	
+	row = [_ignoresTableView selectedRow];
+	
+	if(row < 0)
+		return;
+	
+	ignore = [[WCSettings settings] ignoreAtIndex:row];
 	
 	alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to delete the selected ignore?", @"Delete ignore dialog title (bookmark)")
 						description:NSLS(@"This cannot be undone.", @"Delete ignore dialog description")
@@ -1419,24 +1518,9 @@
 					   cancelButton:NSLS(@"Cancel", @"Delete ignore dialog button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteIgnoreSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn)
+			[self _deleteIgnore:ignore];
 	}];
-}
-
-
-
-- (void)deleteIgnoreSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSInteger	row;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		row = [_ignoresTableView selectedRow];
-		
-		if(row < 0)
-			return;
-		
-		[[WCSettings settings] removeIgnoreAtIndex:row];
-		[_ignoresTableView reloadData];
-	}
 }
 
 
@@ -1444,7 +1528,7 @@
 - (IBAction)addTrackerBookmark:(id)sender {
 	NSDictionary	*trackerBookmark;
 	
-	[self _unselectTrackerBookmark];
+	[self _saveTrackerBookmark];
 	
 	trackerBookmark = [NSDictionary dictionaryWithObjectsAndKeys:
 		NSLS(@"Untitled", @"Untitled tracker bookmark"),	WCTrackerBookmarksName,
@@ -1462,44 +1546,29 @@
 
 
 - (IBAction)deleteTrackerBookmark:(id)sender {
-	NSAlert		*alert;
-	NSString	*name;
-	NSInteger	row;
+	NSAlert			*alert;
+	NSDictionary	*trackerBookmark;
+	NSInteger		row;
 	
 	row = [_trackerBookmarksTableView selectedRow];
 	
 	if(row < 0)
 		return;
 	
-	name = [[[WCSettings settings] trackerBookmarkAtIndex:row] objectForKey:WCTrackerBookmarksName];
+	// --- this changes the tracker bookmark
+	[self saveBookmarks];
 	
-	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete tracker bookmark dialog title (bookmark)"), name]
+	trackerBookmark = [[WCSettings settings] trackerBookmarkAtIndex:row];
+	
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete tracker bookmark dialog title (bookmark)"), [trackerBookmark objectForKey:WCTrackerBookmarksName]]
 						description:NSLS(@"This cannot be undone.", @"Delete tracker bookmark dialog description")
 					  defaultButton:NSLS(@"Delete", @"Delete tracker bookmark dialog button title")
 					   cancelButton:NSLS(@"Cancel", @"Delete tracker bookmark dialog button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteTrackerBookmarkSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn)
+			[self _deleteTrackerBookmark:trackerBookmark];
 	}];
-}
-
-
-
-- (void)deleteTrackerBookmarkSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSInteger	row;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		row = [_trackerBookmarksTableView selectedRow];
-		
-		if(row < 0)
-			return;
-		
-		[[WCSettings settings] removeTrackerBookmarkAtIndex:row];
-		[_trackerBookmarksTableView reloadData];
-		[self _selectTrackerBookmark];
-
-		[[NSNotificationCenter defaultCenter] postNotificationName:WCTrackerBookmarksDidChange object:self];
-	}
 }
 
 
@@ -1595,9 +1664,9 @@
 
 - (BOOL)tableView:(NSTableView *)tableView shouldSelectRow:(NSInteger)row {
 	if(tableView == _bookmarksTableView)
-		[self _unselectBookmark];
+		[self _saveBookmark];
 	else if(tableView == _trackerBookmarksTableView)
-		[self _unselectTrackerBookmark];
+		[self _saveTrackerBookmark];
 	
 	return YES;
 }
@@ -1654,7 +1723,7 @@
 	types = [pasteboard types];
 	
 	if([types containsObject:WCBookmarkPboardType]) {
-		[self _unselectBookmark];
+		[self _saveBookmark];
 		
 		fromRow = [[pasteboard stringForType:WCBookmarkPboardType] integerValue];
 		dictionary = [[[WCSettings settings] objectForKey:WCBookmarks] mutableCopy];
@@ -1663,6 +1732,7 @@
 		[dictionary release];
 		
 		[tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+		[self _selectBookmark];
 
 		[[NSNotificationCenter defaultCenter] postNotificationName:WCBookmarksDidChange object:self];
 
@@ -1687,7 +1757,7 @@
 		return YES;
 	}
 	else if([types containsObject:WCTrackerBookmarkPboardType]) {
-		[self _unselectTrackerBookmark];
+		[self _saveTrackerBookmark];
 		
 		fromRow = [[pasteboard stringForType:WCTrackerBookmarkPboardType] integerValue];
 		dictionary = [[[[WCSettings settings] settings] objectForKey:WCTrackerBookmarks] mutableCopy];
@@ -1696,6 +1766,7 @@
 		[dictionary release];
 
 		[tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+		[self _selectTrackerBookmark];
 
 		[[NSNotificationCenter defaultCenter] postNotificationName:WCTrackerBookmarksDidChange object:self];
 

@@ -45,6 +45,8 @@
 
 - (id)_initSearchWithConnection:(WCServerConnection *)connection;
 
+- (BOOL)_isReceivingRequest;
+
 @end
 
 
@@ -116,10 +118,21 @@
 	[[self connection] addObserver:self
 						  selector:@selector(searchCompletedFiles:)
 							  name:WCSearchCompletedFiles];
+
+	[[self connection] addObserver:self
+						  selector:@selector(serverConnectionRequestFailed:)
+							  name:WCServerConnectionRequestFailed];
 	
 	[self retain];
 
 	return self;
+}
+
+
+
+// --- the results of an earlier search can still arrive after another one was started
+- (BOOL)_isReceivingRequest {
+	return (_request && [[self connection] receivingRequest] == _request);
 }
 
 @end
@@ -135,6 +148,7 @@
 
 - (void)dealloc {
 	[_receivedFiles release];
+	[_request release];
 
 	[super dealloc];
 }
@@ -195,6 +209,9 @@
 	WCFile		*file;
 	BOOL		add = NO;
 
+	if(![self _isReceivingRequest])
+		return;
+
 	file = [WCFile fileWithListArguments:[[notification userInfo] objectForKey:WCArgumentsKey]];
 
 	if(![_receivedFiles containsObject:file]) {
@@ -245,14 +262,33 @@
 
 
 - (void)searchCompletedFiles:(NSNotification *)notification {
+	if(![self _isReceivingRequest])
+		return;
+
 	[_progressIndicator stopAnimation:self];
 	[_files addObjectsFromArray:[_receivedFiles allObjects]];
+	[_receivedFiles removeAllObjects];
 
 	[self updateStatus];
 	[self sortFiles];
 	
 	[_filesTableView reloadData];
 	[_filesTableView setNeedsDisplay:YES];
+}
+
+
+
+- (void)serverConnectionRequestFailed:(NSNotification *)notification {
+	WCError		*error;
+	
+	if([[notification userInfo] objectForKey:WCRequestKey] != _request)
+		return;
+	
+	[_progressIndicator stopAnimation:self];
+	
+	error = [[notification userInfo] objectForKey:WCErrorKey];
+	[[self connection] triggerEvent:WCEventsError info1:error];
+	[[error alert] beginSheetModalForWindow:[self window]];
 }
 
 
@@ -297,7 +333,7 @@
 #pragma mark -
 
 - (IBAction)search:(id)sender {
-	if([[_searchTextField stringValue] length] == 0)
+	if([[_searchTextField stringValue] length] == 0 || ![self checkLoggedInForWindow:[self window]])
 		return;
 	
 	_searchType = (WCSearchType) [[_kindPopUpButton selectedItem] tag];
@@ -309,7 +345,12 @@
 	[_statusTextField setStringValue:@""];
 	[_progressIndicator startAnimation:self];
 
-	[[self connection] sendCommand:WCSearchCommand withArgument:[_searchTextField stringValue]];
+	[_request release];
+	_request = [[NSObject alloc] init];
+
+	[[self connection] sendCommand:WCSearchCommand
+					 withArguments:[NSArray arrayWithObject:[_searchTextField stringValue]]
+						forRequest:_request];
 }
 
 

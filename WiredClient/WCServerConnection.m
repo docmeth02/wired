@@ -59,6 +59,8 @@
 - (void)_dismissCertificateAlert;
 - (void)_trustCertificateFingerprint:(NSString *)fingerprint;
 - (void)_login;
+- (void)_sendPingForRequest:(id)request;
+- (void)_setReceivingRequest:(id)request;
 
 @end
 
@@ -86,6 +88,7 @@
 	[_server setURL:url];
 	
 	_notificationCenter = [[NSNotificationCenter alloc] init];
+	_pingRequests = [[NSMutableArray alloc] init];
 	
 	[self window];
 
@@ -191,6 +194,9 @@
 
 		_chat			= [[WCPublicChat publicChatWithConnection:self] retain];
 	}
+
+	[self _setReceivingRequest:NULL];
+	[_pingRequests removeAllObjects];
 
 	_link = [[WCLink alloc] initLinkWithURL:[_server URL]];
 	[_link setDelegate:self];
@@ -344,6 +350,25 @@
 	[_link sendCommand:WCPassCommand withArgument:password];
 }
 
+
+
+- (void)_sendPingForRequest:(id)request {
+	_sendingRequest = request;
+	
+	[_link sendCommand:WCPingCommand];
+	
+	_sendingRequest = NULL;
+}
+
+
+
+- (void)_setReceivingRequest:(id)request {
+	[request retain];
+	[_receivingRequest release];
+	
+	_receivingRequest = request;
+}
+
 @end
 
 
@@ -371,6 +396,9 @@
 	[self removeObserver:self];
 	
 	[_bookmark release];
+	
+	[_pingRequests release];
+	[_receivingRequest release];
 	
 	[_server release];
 	[_certificateFingerprint release];
@@ -500,6 +528,12 @@
 
 
 - (void)connectionShouldTerminate:(NSNotification *)notification {
+	// --- closing the window of the connection leads here again
+	if(_terminating)
+		return;
+	
+	_terminating = YES;
+	
 	[self postNotificationName:WCConnectionWillTerminate object:self];
 	
 	if(_link && [_link isReading])
@@ -532,6 +566,8 @@
 	
 	[_link release];
 	_link = NULL;
+	
+	_loggedIn = NO;
 	
 	[self _dismissCertificateAlert];
 
@@ -586,15 +622,36 @@
 	
 	error = [[notification userInfo] objectForKey:WCErrorKey];
 	
-	if([[self window] isMiniaturized])
-		[self showWindow:self];
+	if(_receivingRequest && [[error domain] isEqualToString:WCWiredErrorDomain]) {
+		[self postNotificationName:WCServerConnectionRequestFailed
+							object:self
+						  userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+							  error,				WCErrorKey,
+							  _receivingRequest,	WCRequestKey,
+							  NULL]];
+		
+		return;
+	}
 	
-	[self triggerEvent:WCEventsError info1:error];
-
-	if([[self window] isVisible])
-		[[error alert] beginSheetModalForWindow:[self window]];
-	else
-		[[error alert] runModal];
+	// --- one alert at a time, a server can send any number of errors
+	if(_showingErrorAlert || ([[self window] isVisible] && [[self window] attachedSheet])) {
+		[[self chat] printEvent:[error localizedFailureReason]];
+	} else {
+		if([[self window] isMiniaturized])
+			[self showWindow:self];
+		
+		[self triggerEvent:WCEventsError info1:error];
+		
+		if([[self window] isVisible]) {
+			[[error alert] beginSheetModalForWindow:[self window]];
+		} else {
+			_showingErrorAlert = YES;
+			
+			[[error alert] runModal];
+			
+			_showingErrorAlert = NO;
+		}
+	}
 	
 	if([error code] == 510 || [error code] == 511) {
 		_loginFailed = YES;
@@ -656,6 +713,7 @@
 	[[self window] close];
 	_dismissingWindow		= NO;
 	
+	_loggedIn				= YES;
 	_manuallyReconnecting	= NO;
 	_autoReconnecting		= NO;
 	_shouldAutoReconnect	= YES;
@@ -668,6 +726,20 @@
 
 
 - (void)serverConnectionReceivedPing:(NSNotification *)notification {
+	id		request = WCPingCommand;
+	
+	if([_pingRequests count] > 0) {
+		request = [[[_pingRequests objectAtIndex:0] retain] autorelease];
+		
+		[_pingRequests removeObjectAtIndex:0];
+	}
+	
+	if([request isEqual:WCPingCommand]) {
+		[self _setReceivingRequest:NULL];
+		[self postNotificationName:WCServerConnectionReceivedPingReply object:self];
+	} else {
+		[self _setReceivingRequest:(request == [NSNull null]) ? NULL : request];
+	}
 }
 
 
@@ -675,24 +747,17 @@
 - (void)serverConnectionReceivedBanner:(NSNotification *)notification {
 	NSString		*banner;
 	NSArray			*fields;
-	NSData			*data;
 	NSImage			*image;
-	NSSize			size;
 
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
 	banner = [fields stringAtIndex:0];
 
-	data = [NSData dataWithBase64EncodedString:banner];
-	image = [[NSImage alloc] initWithData:data];
+	image = [NSImage imageWithData:[NSData dataWithBase64EncodedString:banner]
+						 maxPixels:WCServerBannerMaxPixels
+					scaledToPixels:WCServerBannerMaxPixels];
 	
-	if(image) {
-		size = [image size];
-		
-		if(size.width > 0.0 && size.height > 0.0)
-			[_server setBanner:image];
-		
-		[image release];
-	}
+	if(image)
+		[_server setBanner:image];
 
 	[self postNotificationName:WCServerConnectionBannerDidChange object:self];
 }
@@ -805,6 +870,21 @@
 
 
 
+- (id)receivingRequest {
+	return _receivingRequest;
+}
+
+
+
+// --- the server replies in order, so the replies between these pings belong to the request
+- (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments forRequest:(id)request {
+	[self _sendPingForRequest:request];
+	[_link sendCommand:command withArguments:arguments];
+	[self _sendPingForRequest:[NSNull null]];
+}
+
+
+
 - (void)ignoreError:(WCProtocolMessage)error {
 	_ignoreErrorMessage	= error;
 	_ignoreErrorTime	= [NSDate timeIntervalSinceReferenceDate];
@@ -836,6 +916,9 @@
 
 
 - (void)link:(WCLink *)link sentCommand:(NSString *)command {
+	if([command isEqualToString:WCPingCommand])
+		[_pingRequests addObject:_sendingRequest ? _sendingRequest : WCPingCommand];
+	
 	[self postNotificationName:WCConnectionSentCommand object:command];
 }
 
@@ -1186,6 +1269,12 @@
 
 - (BOOL)isDisconnecting {
 	return _disconnecting;
+}
+
+
+
+- (BOOL)isLoggedIn {
+	return _loggedIn;
 }
 
 

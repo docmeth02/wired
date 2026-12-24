@@ -127,6 +127,7 @@
 
 - (void)_reloadNews {
 	[_posts removeAllObjects];
+	_completed = NO;
 	[_newsTextView setString:@""];
 	[_newsTextView setNeedsDisplay:YES];
 	[_progressIndicator startAnimation:self];
@@ -224,6 +225,7 @@
 
 - (void)windowDidLoad {
 	[_newsTextView setEditable:NO];
+	[_newsTextView setDelegate:self];
 	[_newsTextView setUsesFindPanel:YES];
 	[_newsTextView setTextContainerInset:NSMakeSize(0.0, 5.0)];
 	
@@ -336,12 +338,20 @@
 	if(!post)
 		return;
 	
+	// --- the reply to a second request
+	if(_completed) {
+		[_posts removeAllObjects];
+		_completed = NO;
+	}
+	
 	[_posts addObject:post];
 }
 
 
 
 - (void)newsShouldCompleteNews:(NSNotification *)notification {
+	_completed = YES;
+	
 	[[_newsTextView textStorage] setAttributedString:[self _attributedStringForPosts]];
 
 	[_progressIndicator stopAnimation:self];
@@ -396,7 +406,7 @@
 - (BOOL)textView:(NSTextView *)sender doCommandBySelector:(SEL)selector {
 	BOOL		value = NO;
 
-	if(selector == @selector(insertNewline:)) {
+	if(sender == _postTextView && selector == @selector(insertNewline:)) {
 		if([[[NSApp currentEvent] characters] characterAtIndex:0] == NSEnterCharacter) {
 			[self submitSheet:_postTextView];
 
@@ -459,7 +469,8 @@
 					   cancelButton:NSLS(@"Cancel", @"Clear news button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self clearSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn && [self checkLoggedInForWindow:[self window]])
+			[self clearSheetDidEndWithReturnCode:returnCode];
 	}];
 }
 

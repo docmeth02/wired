@@ -45,6 +45,7 @@
 	NSUInteger							_users, _groups;
 
 	BOOL								_received;
+	BOOL								_completed;
 }
 
 

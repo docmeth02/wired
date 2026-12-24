@@ -348,7 +348,8 @@
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	
-	[[NSFileManager defaultManager] removeItemAtPath:_path error:NULL];
+	// --- the folder was made for this file
+	[[NSFileManager defaultManager] removeItemAtPath:[_path stringByDeletingLastPathComponent] error:NULL];
 	[_path release];
 
 	[super dealloc];
@@ -373,13 +374,6 @@
 	[super connectionWillTerminate:notification];
 
 	[self close];
-}
-
-
-
-// --- links in RTF documents
-- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
-	return ![NSURL canOpenLink:link];
 }
 
 

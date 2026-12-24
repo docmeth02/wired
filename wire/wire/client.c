@@ -57,6 +57,10 @@ typedef struct _wr_message			wr_message_t;
 
 static wi_boolean_t					wr_needs_conversion(void);
 
+static wi_boolean_t					wr_send_string(wi_string_t *);
+
+static void							wr_add_listed_file(wi_mutable_array_t *, wi_array_t *);
+
 static wi_socket_t *				wr_connect_to_address(wi_address_t *);
 
 static void							wr_runloop_server_callback(wi_socket_t *);
@@ -204,9 +208,13 @@ uint64_t							wr_transferred_bytes;
 wi_integer_t						wr_news_count;
 wi_integer_t						wr_news_limit;
 
-/* the requests that follow the PINGs without a reply, and the one that the server is replying to */
+/* the requests that follow the PINGs without a reply, the one that the server is replying to, and the last one sent */
 static wi_mutable_array_t			*wr_requests;
 static wr_request_t					wr_request;
+static wr_request_t					wr_sent_request;
+
+/* what the server has sent of the listing for wr_request */
+static wi_uinteger_t				wr_listing_size;
 static wi_time_interval_t			wr_ping_time;
 
 wi_boolean_t						wr_connected;
@@ -340,6 +348,8 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 		wi_socket_cipher_name(socket),
 		wi_socket_cipher_bits(socket));
 
+	wr_files_reset_cwd(hostname, port);
+	
 	wr_connected	= true;
 	wr_host			= wi_retain(hostname);
 	wr_port			= port;
@@ -359,8 +369,6 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 static wi_socket_t * wr_connect_to_address(wi_address_t *address) {
 	wi_socket_t		*socket;
 	wi_string_t		*ip;
-	sigset_t		signals, old_signals;
-	wi_boolean_t	connected;
 	
 	ip = wi_address_string(address);
 	
@@ -376,16 +384,7 @@ static wi_socket_t * wr_connect_to_address(wi_address_t *address) {
 	
 	wi_socket_set_interactive(socket, true);
 	
-	/* a change of the window size must not interrupt the connection attempt */
-	sigemptyset(&signals);
-	sigaddset(&signals, SIGWINCH);
-	sigprocmask(SIG_BLOCK, &signals, &old_signals);
-	
-	connected = (wi_socket_connect(socket, 10.0) && wi_socket_connect_tls(socket, wr_socket_tls, 10.0));
-	
-	sigprocmask(SIG_SETMASK, &old_signals, NULL);
-	
-	if(!connected) {
+	if(!wi_socket_connect(socket, 10.0) || !wi_socket_connect_tls(socket, wr_socket_tls, 10.0)) {
 		wr_printf_prefix(WI_STR("Could not connect to %@: %m"), ip);
 		
 		return NULL;
@@ -430,6 +429,7 @@ void wr_disconnect(void) {
 	wi_mutable_string_set_string(wr_receive_buffer, WI_STR(""));
 	wi_mutable_array_remove_all_data(wr_requests);
 	wr_request = WR_REQUEST_NONE;
+	wr_sent_request = WR_REQUEST_NONE;
 
 	wr_windows_clear();
 	wr_chats_clear();
@@ -497,11 +497,11 @@ static void wr_parse_message(wi_string_t *buffer) {
 	wi_array_t			*arguments;
 	uint32_t			message;
 	wi_uinteger_t		i;
-	wi_boolean_t		transfer;
+	wi_boolean_t		awaited;
 	
 	wi_parse_wired_message(wr_string_by_converting_to_client(buffer), &message, &arguments);
 	
-	transfer = (wr_request != WR_REQUEST_NONE);
+	awaited = (wr_request == wr_files_request);
 	
 	if(message >= 500 && message < 600) {
 		wr_parse_error(message);
@@ -523,8 +523,7 @@ static void wr_parse_message(wi_string_t *buffer) {
 		}
 	}
 	
-	/* a completion does not wait for the listing of a transfer */
-	if(!transfer)
+	if(awaited)
 		wr_runloop_received_message(message);
 }
 
@@ -591,8 +590,18 @@ static void wr_parse_error(uint32_t message) {
 	
 	if(message == 510 || message == 511)
 		wr_disconnect();
+	else if(message == 500 && wr_request == WR_REQUEST_NONE)
+		wr_transfers_queued_failed();
 	else
 		wr_transfers_request_failed(wr_request);
+}
+
+
+
+wr_request_t wr_request_number(void) {
+	static wr_request_t		number = WR_REQUEST_NUMBERED;
+	
+	return number++;
 }
 
 
@@ -603,33 +612,48 @@ void wr_send_ping(wr_request_t request) {
 		wr_ping_time = wi_time_interval();
 	
 	wi_mutable_array_add_data(wr_requests, wi_number_with_integer(request));
+	wr_sent_request = (request == WR_REQUEST_PING) ? WR_REQUEST_NONE : request;
 	
-	wr_send_command(WI_STR("PING"));
+	wr_send_string(WI_STR("PING"));
 }
 
 
 
 wi_boolean_t wr_send_command(wi_string_t *fmt, ...) {
 	wi_string_t		*string;
-	wi_boolean_t	result;
+	wi_boolean_t	result, request;
 	va_list			ap;
-	
-	/* the connection may have been lost while the command was waiting for a file listing */
-	if(!wr_connected)
-		return false;
 
 	va_start(ap, fmt);
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 	
-	result = wr_send_command_on_socket(wr_socket, WI_STR("%@"), string);
-
-	if(result)
-		wr_transferred_bytes += wi_string_length(string);
+	/* the server reports a queued file that it can't open with an error at any time */
+	request = (wr_sent_request == WR_REQUEST_NONE && wr_transfers_queued_transfer());
+	
+	if(request)
+		wr_send_ping(WR_REQUEST_COMMAND);
+	
+	result = wr_send_string(string);
+	
+	if(request)
+		wr_send_ping(WR_REQUEST_NONE);
 	
 	wi_release(string);
 
 	return result;
+}
+
+
+
+static wi_boolean_t wr_send_string(wi_string_t *string) {
+	/* the connection may have been lost while the command was waiting for a file listing */
+	if(!wr_connected || !wr_send_command_on_socket(wr_socket, WI_STR("%@"), string))
+		return false;
+	
+	wr_transferred_bytes += wi_string_length(string);
+	
+	return true;
 }
 
 
@@ -757,7 +781,12 @@ static void wr_msg_202(wi_array_t *arguments) {
 		request = WR_REQUEST_NONE;
 	}
 	
+	/* earlier listings have been displayed by now */
+	if(wr_files_is_request(request))
+		wr_files_clear();
+	
 	wr_request = request;
+	wr_listing_size = 0;
 }
 
 
@@ -1323,16 +1352,33 @@ static void wr_msg_402(wi_array_t *arguments) {
 
 static void wr_msg_410(wi_array_t *arguments) {
 	wr_transfer_t	*transfer;
-	wr_file_t		*file;
 	
-	file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
 	transfer = wr_transfers_transfer_with_request(wr_request);
 	
-	if(!transfer)
-		wi_mutable_array_add_data(wr_files, file);
-	else if(transfer->recursive && !transfer->listed)
-		wi_mutable_array_add_data(transfer->listing, file);
+	if(transfer && transfer->recursive && !transfer->listed)
+		wr_add_listed_file(transfer->listing, arguments);
+	else if(wr_files_is_request(wr_request))
+		wr_add_listed_file(wr_files, arguments);
+}
+
+
+
+/* an incomplete listing would make commands work on the wrong files, so that the connection ends with it */
+static void wr_add_listed_file(wi_mutable_array_t *files, wi_array_t *arguments) {
+	wr_file_t		*file;
 	
+	wr_listing_size += wi_string_length(WI_ARRAY(arguments, 0)) + WR_LISTING_FILE_SIZE;
+	
+	if(wr_listing_size > WR_LISTING_MAX_SIZE) {
+		wr_printf_prefix(WI_STR("The server sent a file listing that is too long"));
+		
+		wr_disconnect();
+		
+		return;
+	}
+	
+	file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
+	wi_mutable_array_add_data(files, file);
 	wi_release(file);
 }
 
@@ -1348,10 +1394,10 @@ static void wr_msg_411(wi_array_t *arguments) {
 		if(transfer->recursive && !transfer->listed)
 			wr_transfer_add_listing(transfer);
 	}
-	else if(wr_ls_state == WR_LS_LISTING) {
+	else if(wr_request == WR_REQUEST_LISTING) {
 		free = wi_string_uint64(WI_ARRAY(arguments, 1));
 
-		wr_printf_prefix(WI_STR("Listing of %@ (%@ available):"), wr_files_ld, wr_files_string_for_size(free));
+		wr_printf_prefix(WI_STR("Listing of %@ (%@ available):"), WI_ARRAY(arguments, 0), wr_files_string_for_size(free));
 
 		if(wi_array_count(wr_files) == 0)
 			wr_printf_block(WI_STR("(empty)"));
@@ -1359,23 +1405,22 @@ static void wr_msg_411(wi_array_t *arguments) {
 			wr_print_files();
 		
 		wr_files_clear();
-		wr_ls_state = WR_LS_NOTHING;
 	}
 }
 
 
 
 static void wr_msg_420(wi_array_t *arguments) {
-	wr_file_t		*file;
-
-	file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
-	wi_mutable_array_add_data(wr_files, file);
-	wi_release(file);
+	if(wr_request == WR_REQUEST_LISTING)
+		wr_add_listed_file(wr_files, arguments);
 }
 
 
 
 static void wr_msg_421(wi_array_t *arguments) {
+	if(wr_request != WR_REQUEST_LISTING)
+		return;
+	
 	wr_printf_prefix(WI_STR("Search results:"));
 
 	if(wi_array_count(wr_files) == 0)

@@ -91,6 +91,7 @@
 
 #define WCChatPrepend					13
 #define WCChatLimit						4096
+#define WCChatScrollbackLimit			2000000
 
 #define WCUserPboardType				@"WCUserPboardType"
 
@@ -110,6 +111,7 @@
 - (NSArray *)nicks;
 - (WCUser *)userAtIndex:(NSUInteger)index;
 - (WCUser *)userWithUserID:(WCUserID)uid;
+- (BOOL)containsUser:(WCUser *)user;
 - (WCChatID)chatID;
 
 - (void)printEvent:(NSString *)message;

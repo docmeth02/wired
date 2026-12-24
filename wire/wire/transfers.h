@@ -79,6 +79,7 @@ struct _wr_transfer {
 	wi_string_t						*checksum;
 	
 	uint32_t						queue;
+	wi_uinteger_t					skipped;
 	wi_time_interval_t				start_time;
 	wi_time_interval_t				activity_time;
 
@@ -100,6 +101,7 @@ void								wr_runloop_upload_callback(wi_socket_t *);
 
 void								wr_transfers_request_failed(wr_request_t);
 void								wr_transfers_request_ignored(wr_request_t);
+void								wr_transfers_queued_failed(void);
 void								wr_transfers_stop_stalled(void);
 
 void								wr_transfers_set_download_path(wi_string_t *);
@@ -109,6 +111,7 @@ void								wr_transfers_upload(wi_string_t *);
 
 wr_transfer_t *						wr_transfers_transfer_with_tid(wr_tid_t);
 wr_transfer_t *						wr_transfers_transfer_with_request(wr_request_t);
+wr_transfer_t *						wr_transfers_queued_transfer(void);
 wr_transfer_t *						wr_transfers_transfer_with_remote_path(wi_string_t *);
 wr_transfer_t *						wr_transfers_transfer_with_socket(wi_socket_t *);
 
