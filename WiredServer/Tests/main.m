@@ -153,8 +153,26 @@ static BOOL WTWaitForStatus(WCServer *server) {
 
 
 
-/* Logs in like a client and returns the code of the last reply, 201 for success */
-static int WTLogin(int port, NSString *user, NSString *password) {
+/* Waits for a scheduled stream, which may never open or answer */
+static BOOL WTWaitForStream(BOOL (^condition)(void)) {
+	NSDate		*date;
+	
+	date = [NSDate dateWithTimeIntervalSinceNow:10.0];
+	
+	while(!condition()) {
+		if([date timeIntervalSinceNow] < 0.0)
+			return NO;
+		
+		[[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	}
+	
+	return YES;
+}
+
+
+
+/* Logs in like a client and returns the code of the last reply, 201 for success, or 0 without a connection */
+static int WTTryLogin(int port, NSString *user, NSString *password) {
 	NSInputStream		*inputStream;
 	NSOutputStream		*outputStream;
 	NSDictionary		*settings;
@@ -169,14 +187,20 @@ static int WTLogin(int port, NSString *user, NSString *password) {
 	settings = [NSDictionary dictionaryWithObject:[NSNumber numberWithBool:NO] forKey:(id) kCFStreamSSLValidatesCertificateChain];
 	[inputStream setProperty:NSStreamSocketSecurityLevelNegotiatedSSL forKey:NSStreamSocketSecurityLevelKey];
 	[inputStream setProperty:settings forKey:(id) kCFStreamPropertySSLSettings];
+	[inputStream scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
+	[outputStream scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
 	[inputStream open];
 	[outputStream open];
 	
 	command = [NSString stringWithFormat:@"HELLO\4NICK test\4USER %@\4PASS %@\4", user, [password length] > 0 ? [password SHA1] : @""];
 	data = [command dataUsingEncoding:NSUTF8StringEncoding];
-	[outputStream write:[data bytes] maxLength:[data length]];
 	
-	while(code != 201 && code < 500 && (bytes = [inputStream read:buffer maxLength:sizeof(buffer)]) > 0) {
+	if(WTWaitForStream(^{ return (BOOL) ([outputStream hasSpaceAvailable] || [outputStream streamStatus] >= NSStreamStatusAtEnd); }))
+		[outputStream write:[data bytes] maxLength:[data length]];
+	
+	while(code != 201 && code < 500 &&
+		  WTWaitForStream(^{ return (BOOL) ([inputStream hasBytesAvailable] || [inputStream streamStatus] >= NSStreamStatusAtEnd); }) &&
+		  (bytes = [inputStream read:buffer maxLength:sizeof(buffer)]) > 0) {
 		for(i = 0; i < bytes && code != 201 && !(code >= 500 && digits == 3); i++) {
 			if(buffer[i] == 4) {
 				inCode = YES;
@@ -194,6 +218,18 @@ static int WTLogin(int port, NSString *user, NSString *password) {
 	
 	[inputStream close];
 	[outputStream close];
+	
+	return code;
+}
+
+
+
+static int WTLogin(int port, NSString *user, NSString *password) {
+	NSUInteger		i;
+	int				code = 0;
+	
+	for(i = 0; i < 3 && code == 0; i++)
+		code = WTTryLogin(port, user, password);
 	
 	return code;
 }
