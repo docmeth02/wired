@@ -106,9 +106,9 @@
 	WCMessage	*message;
 
 	message = [[self alloc] _initWithType:WCMessagePrivateMessage direction:WCMessageFrom];
-	[message _setUserID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
+	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	[message _setUserNick:[user nick]];
-	[message _setMessage:[arguments safeObjectAtIndex:1]];
+	[message _setMessage:[arguments stringAtIndex:1]];
 	[message _setDate:[NSDate date]];
 	[message _setConversation:conversation];
 	
@@ -121,9 +121,9 @@
 	WCMessage	*message;
 
 	message = [[self alloc] _initWithType:WCMessageBroadcast direction:WCMessageFrom];
-	[message _setUserID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
+	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	[message _setUserNick:[user nick]];
-	[message _setMessage:[arguments safeObjectAtIndex:1]];
+	[message _setMessage:[arguments stringAtIndex:1]];
 	[message _setDate:[NSDate date]];
 	[message _setConversation:conversation];
 	

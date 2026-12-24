@@ -26,7 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCPreferences : WIWindowController {
+@interface WCPreferences : WIWindowController <NSToolbarDelegate> {
 	IBOutlet NSTabView					*_preferencesTabView;
 	IBOutlet NSTabView					*_interfaceTabView;
 	IBOutlet NSTabView					*_chatTabView;

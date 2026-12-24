@@ -244,9 +244,7 @@
 
 - (BOOL)windowShouldClose:(id)sender {
 	return [self beginConfirmDisconnectSheetModalForWindow:[self window]
-											 modalDelegate:self
-											didEndSelector:@selector(terminateSheetDidEnd:returnCode:contextInfo:)
-											   contextInfo:NULL];
+									 completionHandler:^{ [self close]; }];
 }
 
 
@@ -420,8 +418,8 @@
 	WCUser					*user;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
-	uid		= [fields safeObjectAtIndex:1];
+	cid		= [fields stringAtIndex:0];
+	uid		= [fields stringAtIndex:1];
 
 	user = [self userWithUserID:[uid unsignedIntValue]];
 
@@ -463,14 +461,7 @@
 
 
 
-- (void)terminateSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
-		[self close];
-}
-
-
-
-- (float)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset {
+- (CGFloat)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(CGFloat)proposedMax ofSubviewAt:(NSInteger)offset {
 	if(splitView == _userListSplitView)
 		return proposedMax - 176;
 	else if(splitView == _chatSplitView)
@@ -552,10 +543,10 @@
 
 
 
-- (void)banSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)banSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSModalResponseOK) {
 		[[self connection] sendCommand:WCBanCommand
 						  withArgument:[NSSWF:@"%u", [user userID]]
 						  withArgument:[_banMessageTextField stringValue]];
@@ -579,10 +570,10 @@
 
 
 
-- (void)kickSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)kickSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSModalResponseOK) {
 		[[self connection] sendCommand:WCKickCommand
 						  withArgument:[NSSWF:@"%u", [user userID]]
 						  withArgument:[_kickMessageTextField stringValue]];

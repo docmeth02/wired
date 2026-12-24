@@ -28,11 +28,6 @@
 
 @interface WCKeychain : WIObject
 
-#ifndef kSecProtocolTypeWired
-#define kSecProtocolTypeWired		'wird'
-#endif
-
-
 + (WCKeychain *)keychain;
 
 - (NSString *)passwordForBookmark:(NSDictionary *)bookmark;

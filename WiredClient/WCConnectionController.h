@@ -57,7 +57,7 @@
 - (NSDictionary *)windowTemplate;
 - (BOOL)isHidden;
 
-- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)contextInfo;
+- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(void))handler;
 - (BOOL)validateAction:(SEL)selector;
 
 - (IBAction)disconnect:(id)sender;

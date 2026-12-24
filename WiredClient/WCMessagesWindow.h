@@ -29,12 +29,3 @@
 @interface WCMessagesWindow : WIWindow
 
 @end
-
-
-@interface NSObject(WCMessagesWindowDelegate)
-
-- (void)showNextUnreadMessage;
-- (void)showPreviousUnreadMessage;
-- (void)showPrivateMessageReply;
-
-@end

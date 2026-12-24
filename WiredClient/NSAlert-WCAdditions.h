@@ -28,7 +28,6 @@
 
 @interface NSAlert(WCAdditions)
 
-- (void)runNonModal;
-- (void)beginSheetModalForWindow:(NSWindow *)window;
++ (NSAlert *)alertWithTitle:(NSString *)title description:(NSString *)description defaultButton:(NSString *)defaultButton cancelButton:(NSString *)cancelButton;
 
 @end

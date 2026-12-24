@@ -300,7 +300,7 @@
 	if([[_searchTextField stringValue] length] == 0)
 		return;
 	
-	_searchType = [[_kindPopUpButton selectedItem] tag];
+	_searchType = (WCSearchType) [[_kindPopUpButton selectedItem] tag];
 
 	[_receivedFiles removeAllObjects];
 	[_files removeAllObjects];

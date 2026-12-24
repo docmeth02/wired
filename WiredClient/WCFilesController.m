@@ -105,7 +105,7 @@
 #pragma mark -
 
 - (void)update {
-	[_filesTableView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCFilesFont]]];
+	[_filesTableView setFont:[[WCSettings settings] fontForKey:WCFilesFont]];
 	
 	[_filesTableView setUsesAlternatingRowBackgroundColors:[[WCSettings settings] boolForKey:WCFilesAlternateRows]];
 	[_filesTableView setNeedsDisplay:YES];
@@ -356,37 +356,38 @@
 	NSPasteboard	*pasteboard;
 
 	pasteboard = [NSPasteboard generalPasteboard];
-	[pasteboard declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:NULL];
-	[pasteboard setString:[[self selectedFile] name] forType:NSStringPboardType];
+	[pasteboard declareTypes:[NSArray arrayWithObject:NSPasteboardTypeString] owner:NULL];
+	[pasteboard setString:[[self selectedFile] name] forType:NSPasteboardTypeString];
 }
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRows:(NSArray *)items toPasteboard:(NSPasteboard *)pasteboard {
-	NSEnumerator		*enumerator;
+- (BOOL)tableView:(NSTableView *)tableView writeRowsWithIndexes:(NSIndexSet *)indexes toPasteboard:(NSPasteboard *)pasteboard {
 	NSMutableArray		*sources;
 	NSMutableString		*string;
 	WCFile				*file;
-	NSNumber			*row;
+	NSUInteger			index;
 
 	sources = [NSMutableArray array];
 	string = [NSMutableString string];
-	enumerator = [items objectEnumerator];
+	index = [indexes firstIndex];
 	
-	while((row = [enumerator nextObject])) {
-		file = [self fileAtIndex:[row integerValue]];
+	while(index != NSNotFound) {
+		file = [self fileAtIndex:index];
 		
 		if([string length] > 0)
 			[string appendString:@"\n"];
 
 		[string appendString:[file name]];
 		[sources addObject:file];
+		
+		index = [indexes indexGreaterThanIndex:index];
 	}
 
 	[pasteboard declareTypes:[NSArray arrayWithObjects:
-		WCFilePboardType, NSStringPboardType, NSFilesPromisePboardType, NULL] owner:NULL];
+		WCFilePboardType, NSPasteboardTypeString, NSFilesPromisePboardType, NULL] owner:NULL];
 	[pasteboard setData:[NSArchiver archivedDataWithRootObject:sources] forType:WCFilePboardType];
-	[pasteboard setString:string forType:NSStringPboardType];
+	[pasteboard setString:string forType:NSPasteboardTypeString];
 	[pasteboard setPropertyList:[NSArray arrayWithObject:NSFileTypeForHFSTypeCode('\0\0\0\0')] forType:NSFilesPromisePboardType];
 
 	return YES;

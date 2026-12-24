@@ -299,7 +299,7 @@
 
 
 
-- (void)connectionServerInfoDidChange:(NSNotification *)notification {
+- (void)serverConnectionServerInfoDidChange:(NSNotification *)notification {
 	[[self window] setTitle:[[self connection] name] withSubtitle:[self name]];
 }
 
@@ -530,7 +530,7 @@
 	
 	while((button = [enumerator nextObject])) {
 		if([button isEnabled])
-			[button setState:NSOnState];
+			[button setState:NSControlStateValueOn];
 	}
 }
 

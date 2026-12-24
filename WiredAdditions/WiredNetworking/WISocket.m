@@ -208,7 +208,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (id)init {
 	self = [super init];
 	
-	_buffer = [[NSMutableString alloc] initWithCapacity:WISocketBufferSize];
+	_buffer = [[NSMutableData alloc] initWithCapacity:WISocketBufferSize];
 	
 	return self;
 }
@@ -536,115 +536,62 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 #pragma mark -
 
-- (NSString *)readStringOfLength:(NSUInteger)length encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
-	NSMutableString		*string;
-	NSString			*substring;
-	wi_pool_t			*pool;
-	char				buffer[WISocketBufferSize];
-	wi_integer_t		bytes = -1;
+- (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
+	NSData			*data;
+	NSString		*string;
+	NSRange			range;
+	wi_pool_t		*pool;
+	char			buffer[WISocketBufferSize];
+	wi_integer_t	bytes;
+	BOOL			timedOut;
 	
-	pool = wi_pool_init(wi_pool_alloc());
-	string = [[NSMutableString alloc] initWithCapacity:length];
+	data = [separator dataUsingEncoding:encoding];
 	
-	while(length > sizeof(buffer)) {
-		bytes = wi_socket_read_buffer(_socket, timeout, buffer, sizeof(buffer));
-		
-		if(bytes <= 0)
-			goto end;
-		
-		substring = [[NSString alloc] initWithBytes:buffer length:bytes encoding:encoding];
-		
-		if(substring) {
-			[string appendString:substring];
-			[substring release];
+	// Collect bytes and decode complete strings only, since a read can end within a character
+	while((range = [_buffer rangeOfData:data options:0 range:NSMakeRange(0, [_buffer length])]).location == NSNotFound) {
+		if([_buffer length] > _WISocketBufferMaxSize) {
+			range = NSMakeRange(_WISocketBufferMaxSize, 0);
 			
-			length -= bytes;
+			break;
 		}
-	}
-	
-	if(length > 0) {
-		do {
-			bytes = wi_socket_read_buffer(_socket, timeout, buffer, length);
-			
-			if(bytes <= 0)
-				goto end;
-			
-			substring = [[NSString alloc] initWithBytes:buffer length:bytes encoding:encoding];
-			
-			if(substring) {
-				[string appendString:substring];
-				[substring release];
+		
+		pool		= wi_pool_init(wi_pool_alloc());
+		bytes		= wi_socket_read_buffer(_socket, timeout, buffer, sizeof(buffer));
+		timedOut	= (bytes < 0 && wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT);
+		
+		if(bytes < 0 && error) {
+			if(timedOut) {
+				if(!_readTimeoutError)
+					_readTimeoutError = [[self _errorWithCode:WISocketReadFailed] retain];
+				
+				*error = _readTimeoutError;
+			} else {
+				*error = [self _errorWithCode:WISocketReadFailed];
 			}
-		} while(!substring);
-	}
-
-end:
-	if([string length] == 0) {
-		if(bytes < 0) {
-			if(error) {
-				if(wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT) {
-					if(!_readTimeoutError)
-						_readTimeoutError = [[self _errorWithCode:WISocketReadFailed] retain];
-					
-					*error = _readTimeoutError;
-				} else {
-					*error = [self _errorWithCode:WISocketReadFailed];
-				}
-			}
-			
-			[string release];
-			
-			string = NULL;
 		}
+		
+		wi_release(pool);
+		
+		if(bytes < 0)
+			return NULL;
+		
+		if(bytes == 0)
+			return @"";
+		
+		[_buffer appendBytes:buffer length:bytes];
 	}
 	
-	wi_release(pool);
+	range	= NSMakeRange(0, NSMaxRange(range));
+	data	= [_buffer subdataWithRange:range];
+	string	= [[NSString alloc] initWithData:data encoding:encoding];
+	
+	// Not valid in the encoding: keep the message readable instead of losing it
+	if(!string)
+		string = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+	
+	[_buffer replaceBytesInRange:range withBytes:NULL length:0];
 	
 	return [string autorelease];
-}
-
-
-
-- (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
-	NSString		*string, *substring;
-	NSUInteger		index;
-	
-	index = [_buffer rangeOfString:separator].location;
-	
-	if(index != NSNotFound) {
-		substring = [_buffer substringToIndex:index + [separator length]];
-		
-		[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-		
-		return substring;
-	}
-	
-	while((string = [self readStringOfLength:WISocketBufferSize encoding:encoding timeout:timeout error:error])) {
-		if([string length] == 0)
-			return string;
-		
-		[_buffer appendString:string];
-		
-		index = [_buffer rangeOfString:separator].location;
-		
-		if(index == NSNotFound) {
-			if([_buffer length] > _WISocketBufferMaxSize) {
-				substring = [_buffer substringToIndex:_WISocketBufferMaxSize];
-				
-				[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-				
-				return substring;
-			}
-		} else {
-			substring = [_buffer substringToIndex:index + [separator length]];
-			
-			[_buffer deleteCharactersInRange:NSMakeRange(0, [substring length])];
-			
-			return substring;
-		}
-	}
-	
-	return NULL;
 }
 
 
