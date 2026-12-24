@@ -47,6 +47,7 @@
 
 #define WD_TRANSFERS_TIMER_INTERVAL		1.0
 #define WD_TRANSFERS_END_TIMEOUT		5.0
+#define WD_TRANSFERS_ABANDON_TIMEOUT	1.0
 #define WD_TRANSFERS_WAITING_INTERVAL	10.0
 
 /* transfers that a user may have queued at the same time */
@@ -63,7 +64,7 @@ static void								wd_transfers_update_queue(void);
 static wi_uinteger_t					wd_transfers_limit(wi_uinteger_t, wi_uinteger_t);
 static wi_uinteger_t					wd_transfers_share(wi_uinteger_t, wi_uinteger_t);
 static void								wd_transfers_end_abandoned_upload(wd_user_t *, wi_string_t *);
-static wi_boolean_t						wd_transfers_stop_abandoned_upload(wd_user_t *, uint64_t, uint64_t);
+static wi_boolean_t						wd_transfers_stop_abandoned_upload(wd_user_t *, uint64_t, uint64_t, wi_boolean_t *);
 static wi_boolean_t						wd_transfers_user_is_connected(wd_user_t *);
 static wi_boolean_t						wd_transfers_socket_is_disconnected(wi_socket_t *);
 static wi_boolean_t						wd_transfers_upload_exists(wd_transfer_t *);
@@ -588,25 +589,30 @@ static wi_uinteger_t wd_transfers_share(wi_uinteger_t limit, wi_uinteger_t count
 static void wd_transfers_end_abandoned_upload(wd_user_t *user, wi_string_t *realpath) {
 	wi_time_interval_t		interval;
 	struct stat				sb;
+	wi_boolean_t			abandoned;
 	
 	if(stat(wi_string_cstring(realpath), &sb) < 0)
 		return;
 	
 	interval = wi_time_interval();
 	
-	while(wd_transfers_stop_abandoned_upload(user, sb.st_dev, sb.st_ino) &&
-		  wi_time_interval() - interval < WD_TRANSFERS_END_TIMEOUT)
+	/* the request can arrive before the end of the old connection does */
+	while(wd_transfers_stop_abandoned_upload(user, sb.st_dev, sb.st_ino, &abandoned) &&
+		  wi_time_interval() - interval < (abandoned ? WD_TRANSFERS_END_TIMEOUT : WD_TRANSFERS_ABANDON_TIMEOUT))
 		wi_thread_sleep(0.01);
 }
 
 
 
 /* Returns false if there is none (any longer) */
-static wi_boolean_t wd_transfers_stop_abandoned_upload(wd_user_t *user, uint64_t device, uint64_t inode) {
+/* Returns false if the account has no upload to the file. Sets the last argument if there is one that is about to end. */
+static wi_boolean_t wd_transfers_stop_abandoned_upload(wd_user_t *user, uint64_t device, uint64_t inode, wi_boolean_t *abandoned) {
 	wi_enumerator_t		*enumerator;
 	wd_transfer_t		*transfer;
 	wd_transfer_state_t	state;
 	wi_boolean_t		result = false;
+	
+	*abandoned = false;
 	
 	/* transfers get their sockets and states with this lock held, and leave the array before the socket is closed */
 	wi_lock_lock(wd_transfers_update_queue_lock);
@@ -614,11 +620,12 @@ static wi_boolean_t wd_transfers_stop_abandoned_upload(wd_user_t *user, uint64_t
 	
 	enumerator = wi_array_data_enumerator(wd_transfers);
 	
-	while(!result && (transfer = wi_enumerator_next_data(enumerator))) {
+	while(!*abandoned && (transfer = wi_enumerator_next_data(enumerator))) {
 		if(transfer->type != WD_TRANSFER_UPLOAD || transfer->device != device || transfer->inode != inode ||
 		   !wi_is_equal(wd_user_login(transfer->user), wd_user_login(user)))
 			continue;
 		
+		result = true;
 		state = wd_transfer_state(transfer);
 		
 		if(state == WD_TRANSFER_RUNNING &&
@@ -626,14 +633,14 @@ static wi_boolean_t wd_transfers_stop_abandoned_upload(wd_user_t *user, uint64_t
 			wd_transfer_set_state(transfer, WD_TRANSFER_STOP);
 			shutdown(wi_socket_descriptor(transfer->socket), SHUT_RDWR);
 			
-			result = true;
+			*abandoned = true;
 		}
 		else if(state == WD_TRANSFER_STOP || state == WD_TRANSFER_STOPPED) {
-			result = true;
+			*abandoned = true;
 		}
 		else if(state == WD_TRANSFER_QUEUED || state == WD_TRANSFER_WAITING) {
 			/* the thread of the user removes it */
-			result = !wd_transfers_user_is_connected(transfer->user);
+			*abandoned = !wd_transfers_user_is_connected(transfer->user);
 		}
 	}
 	
