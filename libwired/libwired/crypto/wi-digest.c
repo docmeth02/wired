@@ -532,6 +532,8 @@ wi_data_t * wi_data_from_base64_string(wi_string_t *string) {
 	offset			= 0;
 	data			= wi_data_init_with_capacity(wi_mutable_data_alloc(), length);
 	
+	memset(inbuffer, 0, sizeof(inbuffer));
+	
 	while(position < length) {
 		ignore = end = false;
 		ch = buffer[position++];
@@ -556,9 +558,10 @@ wi_data_t * wi_data_from_base64_string(wi_string_t *string) {
 			stop = false;
 			
 			if(end) {
-				if(offset == 0)
+				/* it takes two characters to encode a byte */
+				if(offset < 2)
 					break;
-				else if(offset == 1 || offset == 2)
+				else if(offset == 2)
 					count = 1;
 				else
 					count = 2;
@@ -577,6 +580,7 @@ wi_data_t * wi_data_from_base64_string(wi_string_t *string) {
 				for(i = 0; i < count; i++)
 					wi_mutable_data_append_bytes(data, &outbuffer[i], 1);
 
+				memset(inbuffer, 0, sizeof(inbuffer));
 				offset = 0;
 			}
 			

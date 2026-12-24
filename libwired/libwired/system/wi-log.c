@@ -77,7 +77,7 @@ wi_string_t						*wi_log_path = NULL;
 
 wi_log_callback_func_t			*wi_log_callback = NULL;
 
-static int						_wi_log_lines;
+static wi_uinteger_t			_wi_log_lines;
 static wi_boolean_t				_wi_log_in_callback;
 static wi_recursive_lock_t		*_wi_log_lock;
 
@@ -230,7 +230,7 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 			fclose(fp);
 			
 			if(_wi_log_lines > 0 && wi_log_limit > 0) {
-				if(_wi_log_lines % (int) ((float) wi_log_limit / 10.0f) == 0) {
+				if(_wi_log_lines % WI_MAX(wi_log_limit / 10, 1) == 0) {
 					_wi_log_truncate(path);
 					
 					_wi_log_lines = wi_log_limit;
@@ -271,7 +271,6 @@ static void _wi_log_date(char *string) {
 
 
 static void _wi_log_truncate(const char *path) {
-	wi_file_t		*file = NULL;
 	FILE			*fp = NULL, *tmp = NULL;
 	struct stat		sb;
 	char			buffer[BUFSIZ];
@@ -286,12 +285,7 @@ static void _wi_log_truncate(const char *path) {
 	if(!fp)
 		goto end;
 
-	file = wi_file_init_temporary_file(wi_file_alloc());
-	
-	if(!file)
-		goto end;
-	
-	tmp = fdopen(wi_file_descriptor(file), "w+");
+	tmp = wi_tmpfile();
 
 	if(!tmp)
 		goto end;
@@ -330,7 +324,8 @@ end:
 	if(fp)
 		fclose(fp);
 
-	wi_release(file);
+	if(tmp)
+		fclose(tmp);
 }
 
 
