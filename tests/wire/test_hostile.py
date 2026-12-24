@@ -19,7 +19,7 @@ LOGIN_REFUSED = (510, 511)
 OTHER_CODES = [code for code in CODES if code not in LOGIN_REFUSED]
 
 # Clears the screen, sets the title, changes colours, writes to the clipboard, 8 bit controls, right to left override.
-INJECTION = ("\x1b[2J\x1b]0;PWNED\x07\x1b[31m\x1b]52;c;UFdORUQ=\x07\x9b2J\x90q\x9c\r\b\x7f\x00\x0e\u202e\u2066\u2028").encode()
+INJECTION = ("\x1b[2J\x1b]0;PWNED\x07\x1b[31m\x1b]52;c;UFdORUQ=\x07\x9b2J\x90q\x9c\r\b\x7f\x00\x0e\u202e\u2066\u206f\u2028").encode()
 
 
 class HostileTestCase(WireTestCase):

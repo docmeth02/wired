@@ -146,7 +146,7 @@ static wi_boolean_t wr_text_is_control(uint32_t character) {
 			(character >= 0x2060 && character <= 0x2064) ||		/* invisible operators, but not the joiner of emoji */
 			character == 0x2028 || character == 0x2029 ||		/* line and paragraph separator */
 			(character >= 0x202A && character <= 0x202E) ||		/* bidirectional embedding and override */
-			(character >= 0x2066 && character <= 0x2069));		/* bidirectional isolates */
+			(character >= 0x2066 && character <= 0x206F));		/* bidirectional isolates and deprecated format characters */
 }
 
 

@@ -423,7 +423,7 @@ next:
 	[characterSet addCharactersInRange:NSMakeRange(0x200E, 2)];
 	[characterSet addCharactersInRange:NSMakeRange(0x2060, 5)];			// --- invisible operators, but not the joiner of emoji
 	[characterSet addCharactersInRange:NSMakeRange(0x2028, 7)];			// --- line and paragraph separator, bidirectional embedding and override
-	[characterSet addCharactersInRange:NSMakeRange(0x2066, 4)];			// --- bidirectional isolates
+	[characterSet addCharactersInRange:NSMakeRange(0x2066, 10)];			// --- bidirectional isolates and deprecated format characters
 	[characterSet removeCharactersInString:string];
 	
 	if([self rangeOfCharacterFromSet:characterSet].location == NSNotFound)
