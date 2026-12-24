@@ -43,6 +43,7 @@
 
 /* passwords that are checked at the same time; each occupies a processor */
 #define WD_LOGINS_MAX_CHECKS			2
+#define WD_LOGINS_CHECK_TIMEOUT			15.0
 
 
 struct _wd_login_failures {
@@ -113,7 +114,7 @@ void wd_logins_add_failure_for_ip(wi_string_t *ip) {
 	wd_login_failures_t	*failures;
 	wi_string_t			*client;
 	wi_time_interval_t	interval, delay = 0.0;
-	wi_uinteger_t		i;
+	wi_uinteger_t		i, free_failures;
 	
 	client = wd_connections_client_for_ip(ip);
 	interval = wi_time_interval();
@@ -131,10 +132,14 @@ void wd_logins_add_failure_for_ip(wi_string_t *ip) {
 	failures->last_time = interval;
 	failures->count++;
 	
-	if(failures->count >= WD_LOGINS_FREE_FAILURES) {
+	/* So many addresses belong to someone who changes them to get more attempts. The right password always works at
+	   the first one, so nobody is locked out. */
+	free_failures = (wi_dictionary_count(wd_logins_failures) >= WD_LOGINS_MAX_RECORDS) ? 1 : WD_LOGINS_FREE_FAILURES;
+	
+	if(failures->count >= free_failures) {
 		delay = WD_LOGINS_MIN_DELAY;
 		
-		for(i = WD_LOGINS_FREE_FAILURES; i < failures->count && delay < WD_LOGINS_MAX_DELAY; i++)
+		for(i = free_failures; i < failures->count && delay < WD_LOGINS_MAX_DELAY; i++)
 			delay *= 2.0;
 		
 		delay = WI_MIN(delay, WD_LOGINS_MAX_DELAY);
@@ -203,7 +208,12 @@ static void wd_login_failures_dealloc(wi_runtime_instance_t *instance) {
 wi_boolean_t wd_logins_check_password(wi_string_t *password, wi_string_t *token, wi_string_t *ip) {
 	wi_boolean_t	result = false;
 	
-	wi_condition_lock_lock_when_condition(wd_logins_checks_lock, WD_LOGINS_CHECKS_AVAILABLE, 0.0);
+	if(!wi_condition_lock_lock_when_condition(wd_logins_checks_lock, WD_LOGINS_CHECKS_AVAILABLE, WD_LOGINS_CHECK_TIMEOUT)) {
+		wi_log_warn(WI_STR("Could not check a password for %@: Too many others are waiting"), ip);
+		
+		return false;
+	}
+	
 	wd_logins_checks++;
 	wi_condition_lock_unlock_with_condition(wd_logins_checks_lock,
 		(wd_logins_checks < WD_LOGINS_MAX_CHECKS) ? WD_LOGINS_CHECKS_AVAILABLE : WD_LOGINS_CHECKS_BUSY);

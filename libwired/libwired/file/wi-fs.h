@@ -122,7 +122,6 @@ WI_EXPORT wi_boolean_t					wi_fs_cpath_is_alias(const char *);
 WI_EXPORT wi_boolean_t					wi_fs_path_is_invisible(wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_cpath_is_invisible(const char *);
 
-WI_EXPORT wi_boolean_t					wi_fs_set_finder_comment_for_path(wi_string_t *, wi_string_t *);
 WI_EXPORT wi_string_t *					wi_fs_finder_comment_for_path(wi_string_t *);
 
 WI_EXPORT wi_boolean_t					wi_fs_set_finder_label_for_path(wi_fs_finder_label_t, wi_string_t *);

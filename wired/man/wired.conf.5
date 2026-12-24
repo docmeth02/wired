@@ -85,7 +85,7 @@ An existing file is never changed. It needs to contain an RSA key of at least 20
 .Pp
 Example: certificate = etc/certificate.pem
 .It Va client connections
-Maximum number of connections from one address, or for IPv6 from one /64 network. More are disconnected at once.
+Maximum number of connections from one address, or for IPv6 from one /64 network. At most 25 of them may be waiting to log in or to start a transfer. More are disconnected at once.
 .Pp
 Example: client connections = 100
 .It Va client downloads

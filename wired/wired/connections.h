@@ -35,10 +35,11 @@ typedef struct _wd_input				wd_input_t;
 
 
 void									wd_connections_init(void);
-void									wd_connections_set_limits(wi_uinteger_t, wi_uinteger_t);
+void									wd_connections_set_limits(wi_uinteger_t, wi_uinteger_t, wi_uinteger_t);
 
 void									wd_connections_accept(wi_array_t *, wi_thread_func_t *, _Atomic wi_boolean_t *);
 wi_boolean_t							wd_connections_add_ip(wi_string_t *);
+void									wd_connections_establish_ip(wi_string_t *);
 void									wd_connections_remove_ip(wi_string_t *);
 
 wi_string_t *							wd_connections_client_for_ip(wi_string_t *);

@@ -51,6 +51,9 @@
 /* time for sending a single command */
 #define WD_COMMANDS_TIMEOUT		120.0
 
+/* bytes of a chat or private message, far more than anyone types or pastes */
+#define WD_COMMANDS_MAX_TEXT	65536
+
 
 struct _wd_commands {
 	const char					*name;
@@ -125,6 +128,8 @@ static void						wd_cmd_type(wi_array_t *);
 static void						wd_cmd_user(wi_array_t *);
 static void						wd_cmd_users(wi_array_t *);
 static void						wd_cmd_who(wi_array_t *);
+
+static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 
 
 static wd_commands_t			wd_commands[] = {
@@ -257,6 +262,7 @@ void wd_command_loop_for_user(wd_user_t *user) {
 		
 		if(string) {
 			wd_parse_command(string);
+			wd_user_wait_for_recipients(user);
 			
 			wi_pool_set_context(pool, string);
 		}
@@ -424,6 +430,18 @@ static void wd_reply_accounts_result(wd_accounts_result_t result) {
 /*
 	BAN <uid> <reason>
 */
+
+/* Others have to receive it, so it must not be as long as a command may be */
+static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
+	if(wi_string_length(text) <= WD_COMMANDS_MAX_TEXT)
+		return true;
+	
+	wd_reply(500, WI_STR("Command Failed"));
+	
+	return false;
+}
+
+
 
 static void wd_cmd_ban(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
@@ -1083,6 +1101,12 @@ static void wd_cmd_join(wi_array_t *arguments) {
 	if(!chat || wd_chat_contains_user(chat, user))
 		return;
 
+	if(chat != wd_public_chat && !wd_chats_user_may_enter_private_chat(user)) {
+		wd_reply(500, WI_STR("Command Failed"));
+
+		return;
+	}
+
 	wd_chat_add_user_and_broadcast(chat, user);
 	wd_chat_reply_topic(chat);
 }
@@ -1202,6 +1226,9 @@ static void wd_cmd_me(wi_array_t *arguments) {
 	if(!chat || !wd_chat_contains_user(chat, user))
 		return;
 
+	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
+		return;
+
 	array = wi_string_components_separated_by_string(WI_ARRAY(arguments, 1), WI_STR("\n\r"));
 	count = wi_array_count(array);
 	
@@ -1275,6 +1302,9 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 
 		return;
 	}
+
+	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
+		return;
 
 	wd_sreply(other_user, 305, WI_STR("%u%c%#@"),
 			  wd_user_uid(user),	WD_FIELD_SEPARATOR,
@@ -1364,6 +1394,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	}
 	
 	wd_user_set_state(user, WD_USER_LOGGED_IN);
+	wd_connections_establish_ip(ip);
 
 	wi_lock_lock(wd_status_lock);
 	wd_current_users++;
@@ -1430,6 +1461,12 @@ static void wd_cmd_privchat(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_chat_t		*chat;
 
+	if(!wd_chats_user_may_enter_private_chat(user)) {
+		wd_reply(500, WI_STR("Command Failed"));
+
+		return;
+	}
+
 	chat = wd_chat_private_chat();
 
 	wd_chats_add_chat(chat);
@@ -1464,7 +1501,7 @@ static void wd_cmd_put(wi_array_t *arguments) {
 	if(!path)
 		return;
 	
-	if(!wd_files_name_can_be_created(wi_string_last_path_component(path))) {
+	if(!wd_transfers_upload_path_is_valid(path)) {
 		wd_reply(520, WI_STR("File or Directory Not Found"));
 
 		return;
@@ -1551,6 +1588,9 @@ static void wd_cmd_say(wi_array_t *arguments) {
 	chat = wd_chats_chat_with_cid(cid);
 	
 	if(!chat || !wd_chat_contains_user(chat, user))
+		return;
+
+	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
 
 	array = wi_string_components_separated_by_string(WI_ARRAY(arguments, 1), WI_STR("\n\r"));

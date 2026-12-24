@@ -125,7 +125,8 @@ wi_boolean_t wt_settings_read_config(void) {
 
 
 void wt_settings_apply_settings(void) {
-	wd_connections_set_limits(wt_settings->totalconnections, wt_settings->clientconnections);
+	/* nobody logs in to a tracker */
+	wd_connections_set_limits(wt_settings->totalconnections, wt_settings->clientconnections, wt_settings->clientconnections);
 	wt_tracker_apply_settings();
 	wt_servers_apply_settings();
 }

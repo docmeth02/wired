@@ -31,6 +31,7 @@
 #include <wired/wired.h>
 
 #include "banlist.h"
+#include "connections.h"
 #include "settings.h"
 
 static void								wd_banlist_remove_expired_bans(void);
@@ -55,7 +56,7 @@ wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
 	wi_boolean_t		banned = false;
 
 	wi_dictionary_rdlock(wd_tempbans);
-	end = wi_dictionary_data_for_key(wd_tempbans, ip);
+	end = wi_dictionary_data_for_key(wd_tempbans, wd_connections_client_for_ip(ip));
 	banned = (end && wi_number_double(end) > wi_time_interval());
 	wi_dictionary_unlock(wd_tempbans);
 	
@@ -84,9 +85,13 @@ wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
 
 
 void wd_banlist_add_temporary_ban_for_ip(wi_string_t *ip) {
+	wi_string_t			*client;
+	
+	client = wd_connections_client_for_ip(ip);
+	
 	wi_dictionary_wrlock(wd_tempbans);
 	wd_banlist_remove_expired_bans();
-	wi_mutable_dictionary_set_data_for_key(wd_tempbans, wi_number_with_double(wi_time_interval() + wd_settings->bantime), ip);
+	wi_mutable_dictionary_set_data_for_key(wd_tempbans, wi_number_with_double(wi_time_interval() + wd_settings->bantime), client);
 	wi_dictionary_unlock(wd_tempbans);
 }
 

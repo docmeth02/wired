@@ -69,6 +69,8 @@ void									wd_user_broadcast_status(wd_user_t *);
 wi_boolean_t							wd_user_start_output(wd_user_t *);
 void									wd_user_finish_output(wd_user_t *);
 void									wd_user_write(wd_user_t *, wi_string_t *, wi_boolean_t);
+void									wd_user_wait_for_recipients(wd_user_t *);
+wi_boolean_t							wd_user_output_is_closed(wd_user_t *);
 
 void									wd_user_set_state(wd_user_t *, wd_user_state_t);
 wd_user_state_t							wd_user_state(wd_user_t *);

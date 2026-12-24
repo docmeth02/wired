@@ -54,6 +54,7 @@
 
 static void								wd_transfers_queue_transfer(wd_transfer_t *);
 static void								wd_transfers_expire(wi_timer_t *);
+static void								wd_transfers_move_user_to_end_of_queue(wd_user_t *, wi_time_interval_t);
 static void								wd_transfers_update_queue(void);
 static wi_uinteger_t					wd_transfers_limit(wi_uinteger_t, wi_uinteger_t);
 static wi_uinteger_t					wd_transfers_share(wi_uinteger_t, wi_uinteger_t);
@@ -148,6 +149,20 @@ void wd_transfers_queue_download(wi_string_t *path, wi_file_offset_t offset) {
 
 
 
+/* The name of a partial file is as good as that of the complete one, which it gets at the end */
+wi_boolean_t wd_transfers_upload_path_is_valid(wi_string_t *path) {
+	wi_string_t		*name;
+	
+	name = wi_string_last_path_component(path);
+	
+	if(wi_string_has_suffix(name, WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION)))
+		name = wi_string_substring_to_index(name, wi_string_length(name) - strlen("." WD_TRANSFERS_PARTIAL_EXTENSION));
+	
+	return (wi_string_length(name) > 0 && wd_files_path_is_valid(name) && wd_files_name_can_be_created(name));
+}
+
+
+
 void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_string_t *checksum) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wi_string_t			*realpath;
@@ -163,7 +178,7 @@ void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_stri
 		return;
 	}
 	
-	if(!wi_string_has_suffix(realpath, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION)))
+	if(!wi_string_has_suffix(realpath, WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION)))
 		realpath = wi_string_by_appending_path_extension(realpath, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 	
 	transfer				= wi_autorelease(wd_transfer_init_upload_with_user(wd_transfer_alloc(), user));
@@ -253,6 +268,7 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 		
 		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
 		   interval - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL) {
+			wd_transfers_move_user_to_end_of_queue(transfer->user, interval);
 			wi_mutable_array_remove_data_at_index(wd_transfers, i - 1);
 			
 			update = true;
@@ -265,6 +281,22 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 		wd_transfers_update_queue();
 	
 	wi_lock_unlock(wd_transfers_update_queue_lock);
+}
+
+
+
+/* Otherwise a user who never starts its transfers would keep the place that it reserved. Must be called with the
+   transfers locked. */
+static void wd_transfers_move_user_to_end_of_queue(wd_user_t *user, wi_time_interval_t interval) {
+	wi_enumerator_t		*enumerator;
+	wd_transfer_t		*transfer;
+	
+	enumerator = wi_array_data_enumerator(wd_transfers);
+	
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->user == user && wd_transfer_state(transfer) == WD_TRANSFER_QUEUED)
+			transfer->queue_time = interval;
+	}
 }
 
 

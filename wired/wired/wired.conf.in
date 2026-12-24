@@ -42,7 +42,7 @@ ban time = 1800
 total connections = 400
 
 # Maximum number of connections from one address, or for IPv6 from one /64
-# network.
+# network. At most 25 of them may be waiting to log in or to start a transfer.
 # (default 100)
 client connections = 100
 

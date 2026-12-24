@@ -37,6 +37,9 @@
 
 #define WD_PUBLIC_CID				1
 
+/* that a user can be in at the same time */
+#define WD_CHATS_MAX_PRIVATE_CHATS		16
+
 
 struct _wd_chat {
 	wi_runtime_base_t				base;
@@ -158,6 +161,27 @@ void wd_chats_remove_user(wd_user_t *user) {
 	}
 	
 	wi_dictionary_unlock(wd_chats);
+}
+
+
+
+wi_boolean_t wd_chats_user_may_enter_private_chat(wd_user_t *user) {
+	wi_enumerator_t	*enumerator;
+	wd_chat_t		*chat;
+	wi_uinteger_t	count = 0;
+	
+	wi_dictionary_rdlock(wd_chats);
+	
+	enumerator = wi_dictionary_data_enumerator(wd_chats);
+	
+	while((chat = wi_enumerator_next_data(enumerator))) {
+		if(chat != wd_public_chat && wd_chat_contains_user(chat, user))
+			count++;
+	}
+	
+	wi_dictionary_unlock(wd_chats);
+	
+	return (count < WD_CHATS_MAX_PRIVATE_CHATS);
 }
 
 

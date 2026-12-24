@@ -65,6 +65,9 @@ struct _wd_input {
 };
 
 
+static wi_uinteger_t					wd_connections_count_for_client(wi_mutable_dictionary_t *, wi_string_t *);
+static void								wd_connections_set_count_for_client(wi_mutable_dictionary_t *, wi_uinteger_t, wi_string_t *);
+
 static void								wd_input_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					wd_input_next_message(wd_input_t *);
 static void								wd_input_remove_data(wd_input_t *, size_t);
@@ -74,6 +77,13 @@ static wi_mutable_dictionary_t			*wd_connections;
 static wi_uinteger_t					wd_connections_count;
 static wi_uinteger_t					wd_connections_total_limit;
 static wi_uinteger_t					wd_connections_client_limit;
+
+/* those of wd_connections that have not logged in or claimed a transfer yet */
+static wi_mutable_dictionary_t			*wd_pending_connections;
+static wi_uinteger_t					wd_connections_pending_limit;
+
+/* each connection has its own thread */
+static _Thread_local wi_boolean_t		wd_connections_thread_is_established;
 
 static wi_runtime_id_t					wd_input_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				wd_input_runtime_class = {
@@ -90,11 +100,12 @@ void wd_connections_init(void) {
 	wd_input_runtime_id = wi_runtime_register_class(&wd_input_runtime_class);
 	
 	wd_connections = wi_dictionary_init(wi_mutable_dictionary_alloc());
+	wd_pending_connections = wi_dictionary_init(wi_mutable_dictionary_alloc());
 }
 
 
 
-void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_limit) {
+void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_limit, wi_uinteger_t pending_limit) {
 	struct rlimit	limit;
 	rlim_t			descriptors, available;
 	wi_uinteger_t	maximum = total_limit;
@@ -117,6 +128,7 @@ void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_l
 	wi_dictionary_wrlock(wd_connections);
 	wd_connections_total_limit = maximum;
 	wd_connections_client_limit = client_limit;
+	wd_connections_pending_limit = pending_limit;
 	wi_dictionary_unlock(wd_connections);
 	
 	if(total_limit > maximum) {
@@ -182,16 +194,15 @@ void wd_connections_accept(wi_array_t *sockets, wi_thread_func_t *function, _Ato
 
 wi_boolean_t wd_connections_add_ip(wi_string_t *ip) {
 	wi_string_t		*client;
-	wi_number_t		*number;
-	wi_uinteger_t	count;
+	wi_uinteger_t	count, pending_count;
 	wi_boolean_t	result = false;
 	
 	client = wd_connections_client_for_ip(ip);
 	
 	wi_dictionary_wrlock(wd_connections);
 	
-	number = wi_dictionary_data_for_key(wd_connections, client);
-	count = number ? wi_number_int32(number) : 0;
+	count = wd_connections_count_for_client(wd_connections, client);
+	pending_count = wd_connections_count_for_client(wd_pending_connections, client);
 	
 	if(wd_connections_count >= wd_connections_total_limit) {
 		wi_log_warn(WI_STR("Refused connection from %@: %u connections are open"), ip, wd_connections_count);
@@ -199,8 +210,12 @@ wi_boolean_t wd_connections_add_ip(wi_string_t *ip) {
 	else if(count >= wd_connections_client_limit) {
 		wi_log_warn(WI_STR("Refused connection from %@: %u connections from this address are open"), ip, count);
 	}
+	else if(pending_count >= wd_connections_pending_limit) {
+		wi_log_warn(WI_STR("Refused connection from %@: %u connections from this address are not logged in"), ip, pending_count);
+	}
 	else {
-		wi_mutable_dictionary_set_data_for_key(wd_connections, wi_number_with_int32(count + 1), client);
+		wd_connections_set_count_for_client(wd_connections, count + 1, client);
+		wd_connections_set_count_for_client(wd_pending_connections, pending_count + 1, client);
 		wd_connections_count++;
 		
 		result = true;
@@ -213,24 +228,59 @@ wi_boolean_t wd_connections_add_ip(wi_string_t *ip) {
 
 
 
-void wd_connections_remove_ip(wi_string_t *ip) {
+/* The connection of this thread has shown that it belongs to a user */
+void wd_connections_establish_ip(wi_string_t *ip) {
 	wi_string_t		*client;
-	wi_uinteger_t	count;
+	
+	if(wd_connections_thread_is_established)
+		return;
 	
 	client = wd_connections_client_for_ip(ip);
 	
 	wi_dictionary_wrlock(wd_connections);
-	
-	count = wi_number_int32(wi_dictionary_data_for_key(wd_connections, client));
-	
-	if(count > 1)
-		wi_mutable_dictionary_set_data_for_key(wd_connections, wi_number_with_int32(count - 1), client);
-	else
-		wi_mutable_dictionary_remove_data_for_key(wd_connections, client);
-	
-	wd_connections_count--;
-	
+	wd_connections_set_count_for_client(wd_pending_connections,
+		wd_connections_count_for_client(wd_pending_connections, client) - 1, client);
 	wi_dictionary_unlock(wd_connections);
+	
+	wd_connections_thread_is_established = true;
+}
+
+
+
+void wd_connections_remove_ip(wi_string_t *ip) {
+	wi_string_t		*client;
+	
+	wd_connections_establish_ip(ip);
+	
+	client = wd_connections_client_for_ip(ip);
+	
+	wi_dictionary_wrlock(wd_connections);
+	wd_connections_set_count_for_client(wd_connections,
+		wd_connections_count_for_client(wd_connections, client) - 1, client);
+	wd_connections_count--;
+	wi_dictionary_unlock(wd_connections);
+	
+	/* also called by the thread that accepts connections, if it can't create one for them */
+	wd_connections_thread_is_established = false;
+}
+
+
+
+static wi_uinteger_t wd_connections_count_for_client(wi_mutable_dictionary_t *connections, wi_string_t *client) {
+	wi_number_t		*number;
+	
+	number = wi_dictionary_data_for_key(connections, client);
+	
+	return number ? wi_number_int32(number) : 0;
+}
+
+
+
+static void wd_connections_set_count_for_client(wi_mutable_dictionary_t *connections, wi_uinteger_t count, wi_string_t *client) {
+	if(count > 0)
+		wi_mutable_dictionary_set_data_for_key(connections, wi_number_with_int32(count), client);
+	else
+		wi_mutable_dictionary_remove_data_for_key(connections, client);
 }
 
 
