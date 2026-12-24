@@ -8,6 +8,7 @@
 import base64
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -23,6 +24,9 @@ import client as protocol
 import test_tracker
 
 PASSWORD = "secret"
+
+# WCTransferState
+PAUSED = 6
 
 # Login, nick, status, color of the icon
 PEOPLE = (
@@ -144,7 +148,15 @@ class Shots:
         self.client = client
         self.folder = folder
 
+    def hide_free_space(self):
+        """The disk of this machine is not invented."""
+        field = "@WCFiles._statusTextField"
+        text = self.client.get(field + ".stringValue")
+        self.client.call(field, "setStringValue:", re.sub(r"[^,]+ available$", " 412.6 GB available", text))
+
     def save(self, name, window):
+        if window["name"] == "WCFiles":
+            self.hide_free_space()
         for appearance in ("light", "dark"):
             self.client.appearance(appearance)
             time.sleep(0.6)
@@ -244,7 +256,6 @@ def take_chat_shots(shots, people):
     mira.send("SAY", cid, "Two pages about the lighthouse walk would be great")
     time.sleep(0.5)
     shots.controller("private-chat", "WCPrivateChat")
-    shots.close("WCPrivateChat")
 
 
 def take_message_shots(shots, people):
@@ -356,8 +367,12 @@ def take_transfer_shots(shots):
     shots.resize("WCTransfers", 560, 330)
     client.select(transfers + "._transfersTableView", 2)
     shots.controller("transfers", "WCTransfers")
-    client.action(transfers, "stop:")
+    client.action(transfers, "downloadFile:", path("file"))
+    shots.sheet("error-transfer-exists", "WCTransfers", "OK")
+    client.action(transfers, "start:")      # is "Pause" now
+    wait_until(lambda: client.get(transfers + "._transfers.2.state") == PAUSED)
     time.sleep(1)
+    shots.controller("transfers-paused", "WCTransfers")
     shots.close("WCTransfers")
 
 
@@ -386,11 +401,10 @@ def take_other_shots(shots):
     shots.controller("server-info", "WCServerInfo", "connection.chat", "serverInfo:")
     shots.close("WCServerInfo")
 
-    # Without the long icons of the other users.
+    # Without the long icons of the other users, and without LIST, which returns the free space.
     client.call("connection.console._consoleTextView", "setString:", "")
-    for command in ("PING", "NEWS", "LIST"):
-        client.call("connection", *(("sendCommand:withArgument:", command, "/") if command == "LIST"
-                                    else ("sendCommand:", command)))
+    for command in ("PING", "NEWS", "USERS", "GROUPS"):
+        client.call("connection", "sendCommand:", command)
     time.sleep(1)
     shots.controller("console", "WCConsole", "connection.chat", "console:")
     shots.close("WCConsole")
@@ -444,6 +458,8 @@ def take_disconnect_shots(shots, server):
     server.stop()
     shots.sheet("error-disconnected", "WCPublicChat", "OK")
     shots.controller("chat-disconnected", "WCPublicChat")
+    shots.controller("private-chat-ended", "WCPrivateChat")
+    shots.close("WCPrivateChat")
 
     client.call("WCSettings.settings", "setCertificateFingerprint:forURL:",
                 "5d9a1c07e44b32f8" * 4, path("connection.URL"))
