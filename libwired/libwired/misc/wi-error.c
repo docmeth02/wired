@@ -100,6 +100,9 @@ static const char 						*_wi_error_strings[] = {
 	/* WI_ERROR_CIPHER_CIPHERNOTSUPP */
 	"Cipher not supported",
 	
+	/* WI_ERROR_CIPHER_INVALIDKEY */
+	"Invalid length of cipher key or initialization vector",
+	
 	/* WI_ERROR_FILE_NOCARBON */
 	"Carbon not supported",
 

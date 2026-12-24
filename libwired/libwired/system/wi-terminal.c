@@ -66,6 +66,8 @@ int wi_terminal_dummy = 0;
 #define _WI_TERMINAL_FLUSH_BUFFER_SIZE			32
 #define _WI_TERMINAL_TEXTBUFFER_CAPACITY		10240
 #define _WI_TERMINAL_LINEBUFFER_CAPACITY		10000
+#define _WI_TERMINAL_DEFAULT_COLUMNS			80
+#define _WI_TERMINAL_DEFAULT_LINES				24
 
 
 struct _wi_terminal {
@@ -204,11 +206,11 @@ wi_terminal_t * wi_terminal_init_with_type(wi_terminal_t *terminal, wi_string_t 
 
 	env = getenv("COLUMNS");
 	co = env ? strtol(env, NULL, 10) : tgetnum("co");
-	terminal->co = (co <= 0) ? 80 : co;
+	terminal->co = (co <= 0) ? _WI_TERMINAL_DEFAULT_COLUMNS : co;
 
 	env = getenv("LINES");
 	li = env ? strtol(env, NULL, 10) : tgetnum("li");
-	terminal->li = (li <= 0) ? 24 : li;
+	terminal->li = (li <= 0) ? _WI_TERMINAL_DEFAULT_LINES : li;
 
 	terminal->ce = (char *) tgetstr("ce", NULL);
 	terminal->cl = (char *) tgetstr("cl", NULL);
@@ -228,7 +230,11 @@ wi_terminal_t * wi_terminal_init_with_type(wi_terminal_t *terminal, wi_string_t 
 static void _wi_terminal_dealloc(wi_runtime_instance_t *instance) {
 	wi_terminal_t		*terminal = instance;
 
-	wi_terminal_close(terminal);
+	/* without buffers it was never set up */
+	if(terminal->buffers)
+		wi_terminal_close(terminal);
+	
+	wi_release(terminal->buffers);
 }
 
 
@@ -276,14 +282,17 @@ wi_uinteger_t wi_terminal_width_of_string(wi_terminal_t *terminal, wi_string_t *
 
 
 void wi_terminal_adjust_string_to_fit_width(wi_terminal_t *terminal, wi_mutable_string_t *string) {
-	wi_uinteger_t	index;
+	wi_uinteger_t	index, width;
 	
-	if(wi_terminal_width_of_string(terminal, string) > terminal->co) {
+	width = wi_terminal_width_of_string(terminal, string);
+	
+	if(width > terminal->co) {
 		index = wi_terminal_index_of_string_for_width(terminal, string, terminal->co);
 		
 		wi_mutable_string_delete_characters_from_index(string, index);
 	} else {
-		while(wi_terminal_width_of_string(terminal, string) < terminal->co)
+		/* an unfinished escape sequence would hide the spaces, so don't measure the string again */
+		for(; width < terminal->co; width++)
 			wi_mutable_string_append_string(string, WI_STR(" "));
 	}
 }
@@ -299,7 +308,7 @@ wi_string_t * wi_terminal_string_by_adjusting_to_fit_width(wi_terminal_t *termin
 	
 	wi_runtime_make_immutable(newstring);
 	
-	return newstring;
+	return wi_autorelease(newstring);
 }
 
 
@@ -341,6 +350,9 @@ void wi_terminal_add_buffer(wi_terminal_t *terminal, wi_terminal_buffer_t *buffe
 void wi_terminal_remove_buffer(wi_terminal_t *terminal, wi_terminal_buffer_t *buffer) {
 	wi_uinteger_t	index;
 	
+	if(terminal->active_buffer == buffer)
+		terminal->active_buffer = NULL;
+	
 	index = wi_array_index_of_data(terminal->buffers, buffer);
 	
 	if(index != WI_NOT_FOUND)
@@ -367,8 +379,9 @@ void wi_terminal_set_size(wi_terminal_t *terminal, wi_size_t size) {
 	wi_enumerator_t			*enumerator;
 	wi_terminal_buffer_t	*buffer;
 	
-	terminal->co = size.width;
-	terminal->li = size.height;
+	/* some terminals report a size of 0 */
+	terminal->co = (size.width > 0) ? size.width : _WI_TERMINAL_DEFAULT_COLUMNS;
+	terminal->li = (size.height > 0) ? size.height : _WI_TERMINAL_DEFAULT_LINES;
 	
 	enumerator = wi_array_data_enumerator(terminal->buffers);
 	
