@@ -7,6 +7,9 @@ enum SessionPage: Hashable {
 	case privateChat(Chat.ID)
 	case messages
 	case news
+	case files
+	case search
+	case transfers
 }
 
 /// A server that the user has logged in to. It stays when the connection is lost, and can connect again.
@@ -32,6 +35,7 @@ final class Session: Identifiable {
 		case userInfo
 		case createChat(invitee: Person)
 		case join(Chat)
+		case exchange(Exchange)
 	}
 
 	/// What the reply to a ping means. The server replies in order.
@@ -69,6 +73,12 @@ final class Session: Identifiable {
 	private var allInvitations: [Invitation] = []
 	let messages = Messages()
 	let news = News()
+	@ObservationIgnored private(set) lazy var files = Files(session: self)
+	@ObservationIgnored private(set) lazy var search = FileSearch(session: self)
+	@ObservationIgnored private(set) lazy var transfers = Transfers(session: self, settings: settings, reservedPaths: reservedPaths, alerts: alerts)
+
+	/// How many times the user has connected to this server.
+	@ObservationIgnored private(set) var connectionCount = 0
 
 	/// The user whose details are shown, and the details when they have come.
 	private(set) var inspectedPerson: Person?
@@ -84,9 +94,10 @@ final class Session: Identifiable {
 	/// Called when the user has to see a new page.
 	@ObservationIgnored var show: (SessionPage) -> Void = { _ in }
 
-	private let settings: Settings
+	let settings: Settings
 	private let certificates: CertificateStore
 	private let alerts: AlertQueue
+	private let reservedPaths: ReservedPaths
 
 	/// Everybody on the server.
 	@ObservationIgnored private var people: [UserID: Person] = [:]
@@ -104,12 +115,13 @@ final class Session: Identifiable {
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
 
 	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
-		certificates: CertificateStore, alerts: AlertQueue, reconnectDelay: ClosedRange<Double> = 10...30) {
+		certificates: CertificateStore, alerts: AlertQueue, reservedPaths: ReservedPaths, reconnectDelay: ClosedRange<Double> = 10...30) {
 		self.address = address
 		self.credentials = credentials
 		self.settings = settings
 		self.certificates = certificates
 		self.alerts = alerts
+		self.reservedPaths = reservedPaths
 		self.reconnectDelay = reconnectDelay
 		link = login.link
 		userID = login.userID
@@ -144,6 +156,8 @@ final class Session: Identifiable {
 		wasRemoved = false
 		markers = [.login]
 		status = .connected
+		connectionCount += 1
+		settings.statistics.connectionBegan()
 
 		if hasNewCertificate {
 			publicChat.note(String(localized: "The certificate of \(address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(security.fingerprint)"))
@@ -165,6 +179,9 @@ final class Session: Identifiable {
 				lose()
 			}
 		}
+
+		files.connectionBegan()
+		transfers.connectionBegan()
 	}
 
 	private func lose() {
@@ -172,6 +189,8 @@ final class Session: Identifiable {
 
 		status = .lost
 		link.close()
+		settings.statistics.connectionEnded()
+		endExchanges()
 
 		for chat in privateChats {
 			chat.end(in: self)
@@ -184,6 +203,8 @@ final class Session: Identifiable {
 		inspect(nil)
 		loadsNewsAgain = false
 		news.stopLoading()
+		files.connectionEnded()
+		transfers.connectionEnded()
 		publicChat.removePeople()
 		publicChat.note(String(localized: "Lost connection to \(name)"))
 
@@ -260,10 +281,16 @@ final class Session: Identifiable {
 
 	/// Ends the connection for good.
 	func close() {
+		if isConnected {
+			settings.statistics.connectionEnded()
+		}
+
 		isClosed = true
 		status = .lost
 		work?.cancel()
 		inspect(nil)
+		transfers.close()
+		endExchanges()
 		link.close()
 	}
 
@@ -284,6 +311,28 @@ final class Session: Identifiable {
 		mark(.end)
 	}
 
+	/// Sends commands and waits until the server has replied to all of them. Throws the first error, after which the
+	/// server has still done what the other commands ask for.
+	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
+		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
+		guard isConnected else { throw LinkError.closedByServer }
+
+		let exchange = Exchange(ignoring: ignoredError, receive: receive)
+
+		try await withCheckedThrowingContinuation { continuation in
+			exchange.start(continuation)
+			mark(.start(.exchange(exchange)))
+			commands.forEach(send)
+			mark(.end)
+		}
+	}
+
+	private func endExchanges() {
+		for case .exchange(let exchange) in [request].compactMap({ $0 }) + markers.compactMap({ if case .start(let request) = $0 { request } else { nil } }) {
+			exchange.fail(with: LinkError.closedByServer)
+		}
+	}
+
 	private func mark(_ marker: Marker) {
 		markers.append(marker)
 		link.send(.ping)
@@ -297,7 +346,7 @@ final class Session: Identifiable {
 		chat.draft = ""
 
 		switch ChatInput(text) {
-		case .say(let text): send(.say(chat.chatID, text))
+		case .say(let text): say(text, in: chat)
 		case .action(let text): send(.me(chat.chatID, text))
 		case .execute(let command): execute(command, in: chat)
 		case .nick(let nick): send(.nick(nick))
@@ -306,7 +355,13 @@ final class Session: Identifiable {
 		case .topic(let topic): send(.topic(chat.chatID, topic))
 		case .broadcast(let text): send(.broadcast(text))
 		case .ping: mark(.measurement(.now, chat))
+		case .statistics: say(settings.statistics.text(), in: chat)
 		}
+	}
+
+	private func say(_ text: String, in chat: Chat) {
+		send(.say(chat.chatID, text))
+		settings.statistics.addChat(text)
 	}
 
 	private func execute(_ command: String, in chat: Chat) {
@@ -315,12 +370,17 @@ final class Session: Identifiable {
 				let output = try await ShellCommand.output(of: command)
 
 				if !output.isEmpty, !chat.hasEnded {
-					send(.say(chat.chatID, String(output.prefix(ChatInput.characterLimit))))
+					say(String(output.prefix(ChatInput.characterLimit)), in: chat)
 				}
 			} catch {
 				chat.note(error.localizedDescription)
 			}
 		}
+	}
+
+	/// Whether the server knows types of folders and comments, and the user may change them.
+	var canSetFolderKinds: Bool {
+		privileges.alterFiles && serverInfo.protocolVersion >= 1.1
 	}
 
 	func setTopic(_ topic: String, of chat: Chat) {
@@ -445,6 +505,7 @@ final class Session: Identifiable {
 		let target = self.conversation(with: person)
 
 		send(.message(text, to: person.id))
+		settings.statistics.addSentMessage()
 		messages.add(text, to: target, isOwn: true)
 		messages.selection = target.id
 		conversation.draft = ""
@@ -457,6 +518,7 @@ final class Session: Identifiable {
 	private func receive(_ text: String, from id: UserID, kind: Conversation.Kind) {
 		guard let person = people[id], !settings.ignores(person) else { return }
 
+		settings.statistics.addReceivedMessage()
 		messages.add(text, to: messages.conversation(with: person, kind: kind, isOnline: isOnline), isOwn: id == userID)
 	}
 
@@ -527,11 +589,24 @@ final class Session: Identifiable {
 
 		case .newsPosted(let post): news.add(post)
 
+		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted:
+			if case .exchange(let exchange) = request {
+				exchange.receive(message)
+			}
+
+		// These can also come long after the request, when others have ended their transfers.
+		case .transferReady(let path, let offset, let hash): transfers.receive(TransferTicket(offset: offset, hash: hash), for: path)
+		case .transferQueued(let path, let position): transfers.receiveQueuePosition(position, for: path)
+
 		default: break
 		}
 	}
 
 	private func receive(_ text: String, isAction: Bool, from id: UserID, in chatID: ChatID) {
+		if id != userID {
+			settings.statistics.addChat(text)
+		}
+
 		chat(chatID)?.receive(Chat.Line(userID: id, text: text, isAction: isAction, isOwn: id == userID))
 	}
 
@@ -550,6 +625,10 @@ final class Session: Identifiable {
 				chat.end(in: self)
 			}
 
+			if case .exchange(let exchange) = request {
+				exchange.finish()
+			}
+
 			request = nil
 
 		case .measurement(let start, let chat):
@@ -565,11 +644,15 @@ final class Session: Identifiable {
 			return
 		}
 
+		if case .exchange(let exchange) = request {
+			return exchange.receive(error)
+		}
+
 		show(error)
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.
-	private func show(_ error: ServerError) {
+	func show(_ error: ServerError) {
 		if alerts.current == nil {
 			alerts.show(error, of: name)
 		} else {

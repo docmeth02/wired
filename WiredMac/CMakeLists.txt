@@ -14,7 +14,7 @@ add_custom_command(OUTPUT Headers.swift
 	VERBATIM)
 
 # Everything but the entry point, so that the tests can use it.
-file(GLOB sources CONFIGURE_DEPENDS Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
+file(GLOB sources CONFIGURE_DEPENDS Files/*.swift Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
 add_library(WiredMacKit STATIC ${sources} ${CMAKE_CURRENT_BINARY_DIR}/Headers.swift)
 target_link_libraries(WiredMacKit PUBLIC WiredNetworking)
 

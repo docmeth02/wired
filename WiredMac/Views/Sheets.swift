@@ -10,6 +10,7 @@ struct SheetView: View {
 		case .topic(let session, let chat): TopicView(session: session, chat: chat)
 		case .newsPost(let session): NewsPostView(session: session, news: session.news)
 		case .broadcast(let session): BroadcastView(session: session)
+		case .newFolder(let session): NewFolderView(session: session)
 		}
 	}
 }

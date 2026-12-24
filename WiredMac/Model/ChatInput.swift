@@ -11,10 +11,11 @@ enum ChatInput: Equatable {
 	case topic(String)
 	case broadcast(String)
 	case ping
+	case statistics
 
 	static let characterLimit = 4096
 
-	private static let commands = ["/me", "/exec", "/nick", "/status", "/clear", "/topic", "/broadcast", "/ping"]
+	private static let commands = ["/me", "/exec", "/nick", "/status", "/clear", "/topic", "/broadcast", "/ping", "/stats"]
 
 	/// Text that is not a known command with what it needs is said.
 	init(_ text: String) {
@@ -30,6 +31,7 @@ enum ChatInput: Equatable {
 		case "/topic": self = .topic(argument)
 		case "/broadcast" where !argument.isEmpty: self = .broadcast(argument)
 		case "/ping": self = .ping
+		case "/stats": self = .statistics
 		default: self = .say(text)
 		}
 	}

@@ -1,0 +1,253 @@
+import SwiftUI
+
+/// The files of a server, as a list or in columns.
+struct FilesView: View {
+	let model: AppModel
+	let session: Session
+
+	private var files: Files { session.files }
+
+	private var actions: FileActions { FileActions(model: model, session: session) }
+
+	var body: some View {
+		HStack(spacing: 0) {
+			VStack(spacing: 0) {
+				Group {
+					switch model.settings.filesStyle {
+					case .list: FileList(files: files, settings: model.settings, actions: actions)
+					case .columns: FileColumns(files: files, settings: model.settings, actions: actions)
+					}
+				}
+				.overlay { placeholder }
+
+				Divider()
+				PathBar(files: files, serverName: session.name)
+			}
+
+			if files.details.isShown {
+				Divider()
+				FileInspector(details: files.details, actions: actions)
+			}
+		}
+		.background(Color(nsColor: .textBackgroundColor))
+		.navigationTitle("Files")
+		.navigationSubtitle(subtitle)
+		.toolbar { toolbar }
+		.onAppear { files.loadIfNeeded() }
+	}
+
+	@ViewBuilder
+	private var placeholder: some View {
+		if files.listing.files.isEmpty, model.settings.filesStyle == .list {
+			if files.listing.isLoading {
+				ProgressView()
+			} else {
+				Text(session.isConnected ? "No files" : "")
+					.foregroundStyle(.secondary)
+			}
+		}
+	}
+
+	private var subtitle: String {
+		let folder = files.folder == RemotePath.root ? session.name : RemotePath.name(of: files.folder).printableLine
+		var parts = [files.listing.files.summary]
+
+		if let available = files.listing.available {
+			parts.append(String(localized: "\(available.byteDescription) available"))
+		}
+
+		return "\(folder) · \(parts.joined(separator: ", "))"
+	}
+
+	@ToolbarContentBuilder
+	private var toolbar: some ToolbarContent {
+		@Bindable var settings = model.settings
+		@Bindable var details = files.details
+
+		ToolbarItemGroup {
+			Button("Back", systemImage: "chevron.left") { files.goBack() }
+				.help("Back")
+				.disabled(!files.canGoBack)
+			Button("Forward", systemImage: "chevron.right") { files.goForward() }
+				.help("Forward")
+				.disabled(!files.canGoForward)
+		}
+
+		ToolbarItem {
+			Picker("View", selection: $settings.filesStyle) {
+				Label("List", systemImage: "list.bullet").tag(FilesStyle.list)
+				Label("Columns", systemImage: "rectangle.split.3x1").tag(FilesStyle.columns)
+			}
+			.pickerStyle(.segmented)
+			.help("Show the files as a list or in columns")
+		}
+
+		ToolbarItemGroup {
+			Toggle("Info", systemImage: "info.circle", isOn: $details.isShown)
+				.help("Show the details of the selected files")
+			Button("New Folder", systemImage: "plus") { model.sheet = .newFolder(session) }
+				.help("New Folder")
+				.disabled(!actions.canCreateFolder)
+			Button("Upload", systemImage: "arrow.up.to.line") { actions.chooseUploads() }
+				.labelStyle(.titleAndIcon)
+				.disabled(!actions.canUpload)
+		}
+	}
+}
+
+private struct FileList: View {
+	let files: Files
+	@Bindable var settings: Settings
+	let actions: FileActions
+
+	var body: some View {
+		FileTable(files: files.listing.files, version: "\(files.folder) \(files.listing.version)", columns: [.name, .kind, .modified, .size],
+			order: $settings.fileOrder, selection: files.selection, select: { files.selection = $0 }, actions: actions,
+			folder: FileTable.Folder(path: files.folder, kind: files.kind(of: files.folder)), hasFocus: files.focusedColumn != nil,
+			didFocus: { files.focusedColumn = files.folder })
+			.id(files.folder)
+	}
+}
+
+private struct FileColumns: View {
+	private static let columnWidth: CGFloat = 230
+
+	let files: Files
+	@Bindable var settings: Settings
+	let actions: FileActions
+
+	var body: some View {
+		ScrollViewReader { reader in
+			ScrollView(.horizontal) {
+				HStack(spacing: 0) {
+					ForEach(files.columns, id: \.self) { column in
+						table(for: column)
+							.frame(width: Self.columnWidth)
+							.id(column)
+						Divider()
+					}
+				}
+			}
+			.onChange(of: files.folder, initial: true) {
+				reader.scrollTo(files.folder, anchor: .trailing)
+				files.loadIfNeeded()
+			}
+		}
+	}
+
+	private func table(for column: String) -> some View {
+		let listing = files.listings[column] ?? Files.Listing()
+
+		return FileTable(files: listing.files, version: "\(listing.version)", order: $settings.fileOrder, selection: selection(in: column),
+			select: { files.select($0, inColumn: column) }, actions: actions,
+			folder: FileTable.Folder(path: column, kind: files.kind(of: column)),
+			moveFocus: { files.moveFocus(from: column, forward: $0) }, hasFocus: files.focusedColumn == column,
+			didFocus: { files.focusedColumn = column })
+	}
+
+	/// The selected files, or the folder whose files are in the next column.
+	private func selection(in column: String) -> Set<String> {
+		if files.selection.contains(where: { RemotePath.parent(of: $0) == column }) {
+			return files.selection
+		}
+
+		return Set(files.columns.filter { $0 != RemotePath.root && RemotePath.parent(of: $0) == column })
+	}
+}
+
+/// The folders on the way to the one that is shown.
+private struct PathBar: View {
+	let files: Files
+	let serverName: String
+
+	var body: some View {
+		ScrollViewReader { reader in
+			ScrollView(.horizontal) {
+				HStack(spacing: 4) {
+					ForEach(files.columns, id: \.self) { folder in
+						if folder != RemotePath.root {
+							Image(systemName: "chevron.right")
+								.font(.system(size: 8, weight: .semibold))
+								.foregroundStyle(.tertiary)
+								.accessibilityHidden(true)
+						}
+
+						Button(folder == RemotePath.root ? serverName : RemotePath.name(of: folder).printableLine) { files.open(folder) }
+							.buttonStyle(.plain)
+							.foregroundStyle(folder == files.folder ? .primary : .secondary)
+							.id(folder)
+					}
+				}
+				.font(.callout)
+				.padding(.horizontal, 16)
+				.frame(height: 28)
+			}
+			.scrollIndicators(.never)
+			.onChange(of: files.folder, initial: true) { reader.scrollTo(files.folder) }
+		}
+		.accessibilityElement(children: .contain)
+		.accessibilityLabel("Path")
+	}
+}
+
+/// Asks for the name and the type of a new folder.
+struct NewFolderView: View {
+	let session: Session
+
+	@State private var name = String(localized: "Untitled")
+	@State private var kind = RemoteFile.Kind.folder
+	@State private var hasChosenKind = false
+	@FocusState private var isFocused
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			Text("New Folder")
+				.font(.headline)
+
+			Form {
+				TextField("Name", text: $name)
+					.focused($isFocused)
+
+				if session.canSetFolderKinds {
+					FolderKindPicker(selection: Binding(get: { kind }, set: { newValue in
+						kind = newValue
+						hasChosenKind = true
+					}))
+				}
+			}
+
+			HStack {
+				Spacer()
+				Button("Cancel", role: .cancel) { dismiss() }
+					.keyboardShortcut(.cancelAction)
+				Button("Create") {
+					session.files.createFolder(name, kind: kind, in: session.files.folder)
+					dismiss()
+				}
+				.keyboardShortcut(.defaultAction)
+				.disabled(!session.isConnected || !RemotePath.isValidName(name))
+			}
+		}
+		.padding(20)
+		.frame(width: 380)
+		.onAppear { isFocused = true }
+		.onChange(of: name) {
+			if !hasChosenKind, session.canSetFolderKinds {
+				kind = RemoteFile.Kind(forFolderNamed: name)
+			}
+		}
+	}
+}
+
+struct FolderKindPicker: View {
+	@Binding var selection: RemoteFile.Kind
+
+	var body: some View {
+		Picker("Type", selection: $selection) {
+			Text("Folder").tag(RemoteFile.Kind.folder)
+			Text("Uploads folder").tag(RemoteFile.Kind.uploads)
+			Text("Drop box").tag(RemoteFile.Kind.dropBox)
+		}
+	}
+}

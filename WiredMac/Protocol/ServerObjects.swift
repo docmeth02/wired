@@ -152,7 +152,7 @@ struct NewsPost: Equatable, Sendable {
 }
 
 /// A file or folder. The path is exactly what the server sent, because commands have to repeat it.
-struct RemoteFile: Equatable, Sendable {
+struct RemoteFile: Hashable, Sendable {
 	enum Kind: UInt32, Sendable {
 		case file, folder, uploads, dropBox
 	}

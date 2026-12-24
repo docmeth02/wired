@@ -25,6 +25,7 @@ final class AppModel {
 		case topic(Session, Chat)
 		case newsPost(Session)
 		case broadcast(Session)
+		case newFolder(Session)
 
 		var id: String {
 			switch self {
@@ -32,6 +33,7 @@ final class AppModel {
 			case .topic(let session, let chat): "topic \(session.id) \(chat.chatID)"
 			case .newsPost(let session): "news \(session.id)"
 			case .broadcast(let session): "broadcast \(session.id)"
+			case .newFolder(let session): "folder \(session.id)"
 			}
 		}
 	}
@@ -40,6 +42,7 @@ final class AppModel {
 		case disconnect(Session)
 		case clearMessages(Session)
 		case clearNews(Session)
+		case delete([RemoteFile], Session)
 	}
 
 	struct Request {
@@ -78,6 +81,8 @@ final class AppModel {
 
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
+	private let reservedPaths = ReservedPaths()
+	let previews = Previews()
 	private var attempt: Task<Void, Never>?
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
@@ -115,7 +120,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news: nil
+		case .messages, .news, .files, .search, .transfers: nil
 		}
 	}
 
@@ -234,7 +239,7 @@ final class AppModel {
 
 	private func finish(_ request: Request, with login: Login, acceptsCertificate: Bool, credentials: Credentials) {
 		let session = Session(login, acceptsCertificate: acceptsCertificate, address: request.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts)
+			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths)
 
 		session.bookmarkID = request.bookmark?.id
 		session.show = { [weak self, weak session] page in
@@ -242,6 +247,8 @@ final class AppModel {
 				show(page, of: session)
 			}
 		}
+
+		session.transfers.showPreview = { [previews, id = session.id] in previews.show($0, as: $1, of: id) }
 
 		if request.bookmark == nil {
 			form = Form()
@@ -274,6 +281,7 @@ final class AppModel {
 
 	func close(_ session: Session) {
 		session.close()
+		previews.close(of: session.id)
 		sessions.removeAll { $0 === session }
 
 		if case .session(session.id, _) = page {

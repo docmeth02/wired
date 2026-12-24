@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class TestServer {
 	enum Kind: String {
-		case wired, trackerd, scripted, silent
+		case wired, proxied, trackerd, scripted, hostile, impostor, silent
 	}
 
 	private(set) var address = ServerAddress(host: "127.0.0.1", port: 0)
@@ -68,6 +68,11 @@ final class TestServer {
 		try send(Data(message.replacing("|", with: "\u{1C}").utf8) + [4])
 	}
 
+	/// Tells a proxied server to break connections.
+	func order(_ command: String) throws {
+		try input.fileHandleForWriting.write(contentsOf: Data("\(command)\n".utf8))
+	}
+
 	func closeConnection() throws {
 		try send(Data())
 	}
@@ -85,9 +90,22 @@ final class TestServer {
 class ServerTestCase: XCTestCase {
 	private let folder = FileManager.default.temporaryDirectory.appending(path: "WiredMacTest-\(UUID().uuidString)")
 
+	let alerts = AlertQueue()
+	/// Those of each user, by nick.
+	private(set) var settings: [String: Settings] = [:]
+
 	/// A path, so that nothing is written to the preferences of the user.
 	var applicationID: String {
 		folder.appending(path: "Preferences").path
+	}
+
+	/// A folder for the test.
+	func makeFolder(_ name: String) throws -> URL {
+		let url = folder.appending(path: name, directoryHint: .isDirectory)
+
+		try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+
+		return try url.resolvingLinks()
 	}
 
 	override func setUp() async throws {
@@ -124,5 +142,32 @@ class ServerTestCase: XCTestCase {
 		}
 
 		return server
+	}
+
+	/// A file as a server describes it.
+	func file(_ path: String, kind: RemoteFile.Kind = .file, size: UInt64 = 0) throws -> RemoteFile {
+		try RemoteFile(Fields("\(path)\u{1C}\(kind.rawValue)\u{1C}\(size)\u{1C}\u{1C}"))
+	}
+
+	/// Logs in a user with preferences of their own.
+	func logIn(_ nick: String, to server: TestServer, login: String = "guest", image: Data? = nil) async throws -> Session {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
+		let settings = Settings(defaults: defaults)
+
+		self.settings[nick] = settings
+		settings.profile = Profile(nick: nick, status: "", image: image)
+
+		let credentials = Credentials(login: login, password: login == "admin" ? "secret" : "")
+		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
+		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths())
+
+		addTeardownBlock { @MainActor in
+			session.close()
+		}
+
+		try await wait { !session.publicChat.isLoading }
+
+		return session
 	}
 }

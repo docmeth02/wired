@@ -31,6 +31,17 @@ struct SessionView: View {
 				MessagesView(model: model, session: session, messages: session.messages)
 			case .news:
 				NewsView(model: model, session: session)
+			case .files:
+				FilesView(model: model, session: session)
+			case .search:
+				SearchView(model: model, session: session, search: session.search)
+			case .transfers:
+				TransfersView(model: model, session: session)
+			}
+
+			if page != .transfers, let transfer = session.transfers.currentTransfer {
+				Divider()
+				TransferStrip(transfer: transfer, queuedCount: session.transfers.queuedCount) { model.show(.transfers, of: session) }
 			}
 		}
 	}

@@ -47,13 +47,15 @@ private struct Questions: ViewModifier {
 					Button("Clear", role: .destructive) { session.messages.clear() }
 				case .clearNews(let session):
 					Button("Clear", role: .destructive) { session.clearNews() }
+				case .delete(let files, let session):
+					Button("Delete", role: .destructive) { session.files.delete(files) }
 				}
 
 				Button("Cancel", role: .cancel) {}
 			} message: { question in
 				switch question {
 				case .disconnect: Text("The chat and the messages will be lost.")
-				case .clearMessages, .clearNews: Text("This cannot be undone.")
+				case .clearMessages, .clearNews, .delete: Text("This cannot be undone.")
 				}
 			}
 	}
@@ -63,6 +65,8 @@ private struct Questions: ViewModifier {
 		case .disconnect(let session): String(localized: "Are you sure you want to disconnect from \(session.name)?")
 		case .clearMessages: String(localized: "Are you sure you want to clear the messages?")
 		case .clearNews: String(localized: "Are you sure you want to clear the news?")
+		case .delete(let files, _) where files.count == 1: String(localized: "Are you sure you want to delete “\(files[0].name)”?")
+		case .delete(let files, _): String(localized: "Are you sure you want to delete \(files.count) items?")
 		case nil: ""
 		}
 	}

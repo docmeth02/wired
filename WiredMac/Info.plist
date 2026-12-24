@@ -38,6 +38,16 @@
 				<string>public.data</string>
 			</array>
 		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.zanka.wired.file</string>
+			<key>UTTypeDescription</key>
+			<string>File on a Wired server</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Wired Mac connects to Wired servers on your local network.</string>

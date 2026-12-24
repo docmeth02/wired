@@ -4,30 +4,6 @@ import XCTest
 
 /// Several users on a real server.
 final class SessionTests: ServerTestCase {
-	private let alerts = AlertQueue()
-	private var settings: [String: Settings] = [:]
-
-	private func logIn(_ nick: String, to server: TestServer, login: String = "guest", image: Data? = nil) async throws -> Session {
-		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
-		let settings = Settings(defaults: defaults)
-
-		self.settings[nick] = settings
-		settings.profile = Profile(nick: nick, status: "", image: image)
-
-		let credentials = Credentials(login: login, password: login == "admin" ? "secret" : "")
-		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
-		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts)
-
-		addTeardownBlock { @MainActor in
-			session.close()
-		}
-
-		try await wait { !session.publicChat.isLoading }
-
-		return session
-	}
-
 	private func person(_ nick: String, in session: Session) throws -> Person {
 		try XCTUnwrap(session.publicChat.people.first { $0.nick == nick })
 	}
@@ -250,7 +226,7 @@ final class SessionTests: ServerTestCase {
 
 		let login = try await Login(to: server.address, with: credentials, as: Profile(nick: "Alex", status: ""), certificates: certificates)
 		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts, reconnectDelay: 0.1...0.2)
+			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), reconnectDelay: 0.1...0.2)
 
 		session.bookmarkID = bookmark?.id
 		addTeardownBlock { @MainActor in

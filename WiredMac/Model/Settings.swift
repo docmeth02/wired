@@ -32,6 +32,10 @@ struct IgnoredUser: Codable, Equatable, Sendable {
 	var address: String
 }
 
+enum FilesStyle: String {
+	case list, columns
+}
+
 /// The settings of the user, saved in the preferences when they change.
 @MainActor @Observable
 final class Settings {
@@ -41,6 +45,12 @@ final class Settings {
 		static let chatAppearance = "ChatAppearance"
 		static let ignoredUsers = "IgnoredUsers"
 		static let confirmsDisconnect = "ConfirmsDisconnect"
+		static let filesStyle = "FilesStyle"
+		static let fileOrder = "FileOrder"
+		static let downloadFolder = "DownloadFolder"
+		static let queuesTransfers = "QueuesTransfers"
+		static let removesFinishedTransfers = "RemovesFinishedTransfers"
+		static let statistics = "Statistics"
 	}
 
 	var profile: Profile {
@@ -63,6 +73,31 @@ final class Settings {
 		didSet { defaults.set(confirmsDisconnect, forKey: Key.confirmsDisconnect) }
 	}
 
+	var filesStyle: FilesStyle {
+		didSet { defaults.set(filesStyle.rawValue, forKey: Key.filesStyle) }
+	}
+
+	var fileOrder: FileOrder {
+		didSet { save(fileOrder, for: Key.fileOrder) }
+	}
+
+	var downloadFolder: URL {
+		didSet { defaults.set(downloadFolder.path, forKey: Key.downloadFolder) }
+	}
+
+	/// Whether there is only one download and one upload of a server at a time.
+	var queuesTransfers: Bool {
+		didSet { defaults.set(queuesTransfers, forKey: Key.queuesTransfers) }
+	}
+
+	var removesFinishedTransfers: Bool {
+		didSet { defaults.set(removesFinishedTransfers, forKey: Key.removesFinishedTransfers) }
+	}
+
+	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
+		self?.save($0, for: Key.statistics)
+	}
+
 	@ObservationIgnored private let defaults: UserDefaults
 	/// Saved bookmarks that could not be read, for example those of a newer version. They are kept.
 	@ObservationIgnored private let unreadableBookmarks: [Any]
@@ -73,6 +108,11 @@ final class Settings {
 		chatAppearance = Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()
 		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
 		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true
+		filesStyle = defaults.string(forKey: Key.filesStyle).flatMap(FilesStyle.init) ?? .list
+		fileOrder = Self.decode(defaults.data(forKey: Key.fileOrder)) ?? FileOrder()
+		downloadFolder = defaults.string(forKey: Key.downloadFolder).map { URL(filePath: $0, directoryHint: .isDirectory) } ?? .downloadsDirectory
+		queuesTransfers = defaults.bool(forKey: Key.queuesTransfers)
+		removesFinishedTransfers = defaults.bool(forKey: Key.removesFinishedTransfers)
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

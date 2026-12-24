@@ -30,6 +30,8 @@ final class ViewTests: ServerTestCase {
 				styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
 
 			window.isReleasedWhenClosed = false
+			// The animations of windows that are not on a screen never end, and each of them holds a thread.
+			window.animationBehavior = .none
 			window.appearance = NSAppearance(named: appearance)
 
 			let hostingView = NSHostingView(rootView: view)
@@ -169,6 +171,232 @@ final class ViewTests: ServerTestCase {
 		model.close(session)
 	}
 
+	/// Connects the administrator to a server with these files, whose sizes are only claimed. Folders end with a slash.
+	private func connect(_ model: AppModel, files: [(path: String, size: Int64)]) async throws -> (session: Session, server: TestServer, remote: URL) {
+		let server = try await startServer(.proxied)
+		let path = await server.nextLine()
+		let remote = URL(filePath: try XCTUnwrap(path), directoryHint: .isDirectory)
+
+		for name in ["readme.txt", "folder"] {
+			try FileManager.default.removeItem(at: remote.appending(path: name))
+		}
+
+		for (path, size) in files {
+			let url = remote.appending(path: path)
+
+			if path.hasSuffix("/") {
+				try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+			} else {
+				XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: nil))
+				truncate(url.path, size)
+			}
+		}
+
+		model.settings.downloadFolder = try makeFolder("Downloads")
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.privileges.deleteFiles == true }
+
+		return (model.sessions[0], server, remote)
+	}
+
+	private func waitForList(_ session: Session) async throws {
+		try await wait { session.files.columns.allSatisfy { session.files.listings[$0].map { !$0.isLoading } == true } }
+	}
+
+	func testFiles() async throws {
+		let model = try makeModel(bookmarks: ["Owls"])
+		let (session, _, _) = try await connect(model, files: [
+			("Audio/", 0), ("Audio/Field Recordings/", 0), ("Audio/Field Recordings/Harbor at dawn.aiff", 48_200_000),
+			("Audio/Field Recordings/Rain on the roof.aiff", 31_900_000), ("Audio/Mixtape 14.m4a", 39_100_000), ("Audio/Mixtape 15.m4a", 36_700_000),
+			("Documents/", 0), ("Documents/House Rules.txt", 2200), ("Documents/Zine draft.pdf", 5_400_000), ("Empty Shelf/", 0),
+			("Pictures/", 0), ("Pictures/Lighthouse.jpg", 3_100_000), ("Software/", 0), ("Welcome.txt", 135),
+		])
+		let files = session.files
+
+		model.show(.files, of: session)
+		files.loadIfNeeded()
+		try await waitForList(session)
+		files.selection = ["/Pictures"]
+		try await wait { files.details.info != nil }
+		files.change(try XCTUnwrap(files.details.info), name: "Pictures", kind: .folder, comment: "Lighthouse walk")
+		try await wait { files.details.info?.comment == "Lighthouse walk" }
+		try await draw(model, name: "files", showing: "Empty Shelf", "Uploads folder", "Welcome.txt", "135", "Pictures", "Lighthouse walk", "1 item")
+
+		files.selection = ["/Audio", "/Documents", "/Welcome.txt"]
+		try await draw(model, name: "files-several", showing: "3 items", "Don't Change")
+
+		model.settings.filesStyle = .columns
+		files.select(["/Audio"], inColumn: "/")
+		try await waitForList(session)
+		files.select(["/Audio/Field Recordings"], inColumn: "/Audio")
+		try await waitForList(session)
+		files.select(["/Audio/Field Recordings/Harbor at dawn.aiff"], inColumn: "/Audio/Field Recordings")
+		try await wait { files.details.info != nil }
+		try await draw(model, name: "files-columns", showing: "Mixtape 14.m4a", "Rain on the roof.aiff", "Checksum", "Audio")
+
+		model.settings.filesStyle = .list
+		files.open("/Empty Shelf")
+		try await waitForList(session)
+		try await draw(model, name: "files-empty", showing: "No files")
+		try await draw(SheetView(sheet: .newFolder(session)).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
+			showing: ["New Folder", "Create"])
+
+		session.search.text = "mix"
+		session.search.start()
+		try await wait { session.search.results.count == 2 }
+		session.search.selection = ["/Audio/Mixtape 14.m4a"]
+		model.show(.search, of: session)
+		try await draw(model, name: "search", showing: "Mixtape 15.m4a", "Audio", "Where", "2 items")
+		session.search.text = "zzz"
+		session.search.start()
+		try await wait { session.search.searchedText == "zzz" }
+		try await draw(model, name: "search-nothing", showing: "Nothing found")
+		model.close(session)
+	}
+
+	func testTransfers() async throws {
+		let model = try makeModel(bookmarks: ["Owls"])
+		let (session, server, _) = try await connect(model, files: [
+			("House Rules.txt", 2200), ("Mixtape 14.m4a", 20_000_000_000), ("Mixtape 15.m4a", 36_700_000), ("Short story.txt", 4_000_000),
+			("Pictures/", 0), ("Pictures/Lighthouse.jpg", 3100), ("Pictures/Harbor.jpg", 5100),
+		])
+		let transfers = session.transfers
+
+		model.show(.transfers, of: session)
+		try await draw(model, name: "transfers-none", showing: "No transfers")
+		transfers.download(try file("/House Rules.txt"))
+		transfers.download(try file("/Pictures", kind: .folder))
+		try await wait { transfers.unfinished.isEmpty }
+		try server.order("cut 2000000")
+		try await Task.sleep(for: .milliseconds(200))
+		transfers.download(try file("/Short story.txt"))
+		try await wait { transfers.transfers[2].state == .disconnected }
+		model.alerts.dismiss()
+		model.settings.queuesTransfers = true
+		transfers.download(try file("/Mixtape 14.m4a"))
+		transfers.download(try file("/Mixtape 15.m4a"))
+
+		let running = transfers.transfers[3]
+
+		try await wait { running.transferred > 10_000_000 }
+		transfers.pause(running)
+		transfers.start(running)
+		try await wait { running.state == .running && running.speed > 0 && transfers.transfers[4].state == .finished }
+		transfers.download(try file("/Welcome.txt"))
+		try await draw(model, name: "transfers", showing: "Mixtape 14.m4a", "Queued", "Show in Finder", "of 20 GB", "Interrupted", "2 files", "left")
+		model.show(.news, of: session)
+		try await draw(model, name: "transfer-strip", showing: "ixtape 14.m4a", "1 queued")
+		transfers.remove(running)
+		await running.work?.value
+		model.close(session)
+	}
+
+	func testPreviews() async throws {
+		let folder = try makeFolder("Preview")
+		let size = NSSize(width: 640, height: 500)
+
+		func draw(_ data: Data, _ name: String, _ kind: PreviewKind, showing texts: String...) async throws {
+			let url = folder.appending(path: name)
+
+			try data.write(to: url)
+
+			let view = PreviewView(url: url, kind: kind)
+			let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: .titled, backing: .buffered,
+				defer: false)
+
+			window.isReleasedWhenClosed = false
+			window.animationBehavior = .none
+			window.contentView = NSHostingView(rootView: view)
+			window.alphaValue = 0
+			window.orderBack(nil)
+			defer { window.close() }
+			try await Task.sleep(for: .milliseconds(700))
+
+			let content = try XCTUnwrap(window.contentView)
+			let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+
+			content.cacheDisplay(in: content.bounds, to: image)
+
+			let shownText = try image.readText()
+
+			for text in texts {
+				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)")
+			}
+		}
+
+		try await draw(Data("<b>Plain</b> text".utf8), "page.html", .text, showing: "<b>Plain</b>")
+		try await draw(Data([0x43, 0x61, 0x66, 0xE9]) + Data(" menu".utf8), "latin.txt", .text, showing: "menu")
+		try await draw(Data(#"{\rtf1\ansi Rich \b words}"#.utf8), "note.rtf", .richText, showing: "Rich words")
+		try await draw(Data("nonsense".utf8), "broken.png", .image, showing: "can't be shown")
+		try await draw(Data("nonsense".utf8), "broken.pdf", .document, showing: "can't be shown")
+	}
+
+	/// A folder with thousands of files must not hold up the window.
+	func testLargeFolder() async throws {
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let model = AppModel(settings: settings, certificates: certificates, passwords: TestPasswords())
+		let (session, _, _) = try await connect(model, files: (0..<10_000).map { ("File \($0).txt", 0) })
+
+		model.show(.files, of: session)
+
+		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: 700), styleMask: .titled, backing: .buffered, defer: false)
+
+		window.isReleasedWhenClosed = false
+		window.animationBehavior = .none
+		window.contentView = NSHostingView(rootView: MainView(model: model))
+		defer { window.close() }
+		session.files.loadIfNeeded()
+
+		func findTable(in view: NSView?) -> FileTableView? {
+			view.flatMap { view in view as? FileTableView ?? view.subviews.lazy.compactMap { findTable(in: $0) }.first }
+		}
+
+		try await wait { findTable(in: window.contentView)?.numberOfRows == 10_002 }
+
+		let table = try XCTUnwrap(findTable(in: window.contentView))
+		let start = ContinuousClock.now
+
+		for row in 0..<20 {
+			table.selectRowIndexes([row], byExtendingSelection: false)
+			window.contentView?.layoutSubtreeIfNeeded()
+			try await Task.sleep(for: .milliseconds(1))
+		}
+
+		let duration = ContinuousClock.now - start
+
+		print("print: 20 selections in 10000 files:", duration)
+		XCTAssertLessThan(duration, .seconds(4))
+		XCTAssertEqual(session.files.selection.count, 1)
+
+		// The keys that a table doesn't know by itself.
+		func press(_ characters: String, _ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
+			table.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+				windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+				keyCode: keyCode)))
+		}
+
+		try press("\u{1B}", 53)
+		XCTAssertEqual(session.files.selection, [])
+		table.selectRowIndexes([0], byExtendingSelection: false)
+
+		// The list doesn't take the keys away from a field.
+		window.makeFirstResponder(table)
+		try await wait { session.files.details.info != nil }
+		window.makeFirstResponder(nil)
+		session.files.details.reload()
+		session.files.reload()
+		try await wait { !session.files.listing.isLoading }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertFalse(window.firstResponder is FileTableView)
+
+		window.makeFirstResponder(table)
+		try press("\u{F701}", 125, .command)
+		XCTAssertEqual(session.files.folder, "/Drop Box")
+		try await wait { (window.firstResponder as? FileTableView)?.numberOfRows == 1 }
+		model.close(session)
+	}
+
 	func testChatKeys() async throws {
 		let server = try await startServer(.wired)
 		let model = try makeModel(bookmarks: [])
@@ -183,6 +411,7 @@ final class ViewTests: ServerTestCase {
 			backing: .buffered, defer: false)
 
 		window.isReleasedWhenClosed = false
+		window.animationBehavior = .none
 		window.contentView = NSHostingView(rootView: MainView(model: model))
 		defer { window.close() }
 		chat.clear()
@@ -266,6 +495,7 @@ final class ViewTests: ServerTestCase {
 			backing: .buffered, defer: false)
 
 		window.isReleasedWhenClosed = false
+		window.animationBehavior = .none
 		window.contentView = NSHostingView(rootView: MainView(model: model))
 		defer { window.close() }
 		(0..<500).forEach { session.publicChat.note("Line \($0)") }
@@ -311,6 +541,7 @@ final class ViewTests: ServerTestCase {
 		let hostingView = NSHostingView(rootView: makeView())
 
 		window.isReleasedWhenClosed = false
+		window.animationBehavior = .none
 		window.contentView = hostingView
 		defer { window.close() }
 		hostingView.layoutSubtreeIfNeeded()

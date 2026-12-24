@@ -1,0 +1,236 @@
+import Foundation
+import Observation
+
+/// A file or folder that is sent to a server or loaded from it.
+@MainActor @Observable
+final class Transfer: Identifiable {
+	enum Direction {
+		case download, upload
+	}
+
+	enum State: Equatable {
+		/// Waits for other transfers of this client.
+		case queued
+		/// The files of the folder are being collected.
+		case listing
+		/// The server has not answered yet.
+		case requested
+		case queuedByServer(position: UInt32)
+		case running
+		case paused
+		/// Ended by an error.
+		case stopped
+		/// Continues when the user is connected again.
+		case disconnected
+		case finished
+	}
+
+	/// How the speed is measured.
+	private static let speedInterval: TimeInterval = 10
+
+	let direction: Direction
+	/// The file or folder on the server.
+	let remotePath: String
+	let isFolder: Bool
+	/// How the file is shown afterwards, if it is only loaded for that.
+	let previewKind: PreviewKind?
+	/// Where the user wants a download to be, instead of the folder for downloads.
+	let destination: URL?
+
+	/// The file or folder on this computer. A download gets it when it begins.
+	var url: URL?
+	private(set) var state = State.queued
+	/// What went wrong.
+	private(set) var failure: String?
+
+	/// The files that are left, or `nil` if a folder has not been listed yet.
+	private(set) var items: ArraySlice<TransferItem>?
+	private(set) var fileCount = 0
+	private(set) var finishedFileCount = 0
+	private(set) var skippedFileCount = 0
+	private(set) var size: UInt64 = 0
+	private(set) var transferred: UInt64 = 0
+	/// Bytes per second.
+	private(set) var speed = 0.0
+	/// The time while content was moving, and how much it was.
+	private(set) var duration: TimeInterval = 0
+	private(set) var movedBytes: UInt64 = 0
+	/// Whether the server has shown that it has received everything.
+	private(set) var isConfirmed = true
+
+	/// Called once when it has finished or will not continue by itself.
+	@ObservationIgnored var completion: ((Bool) -> Void)?
+
+	/// Does the transfer. A new one has to wait for the last one, which may still write to the file.
+	@ObservationIgnored var work: Task<Void, Never>?
+
+	/// What was transferred when the current file began, with the part that was already there.
+	@ObservationIgnored private var start: UInt64 = 0
+	@ObservationIgnored private var progress: TransferProgress?
+	@ObservationIgnored private var samples: [(date: Date, bytes: UInt64)] = []
+	@ObservationIgnored private var finishedSize: UInt64 = 0
+
+	init(download file: RemoteFile, to destination: URL? = nil, previewKind: PreviewKind? = nil) {
+		direction = .download
+		remotePath = file.path
+		isFolder = file.isFolder
+		size = file.isFolder ? 0 : file.size
+		self.destination = destination
+		self.previewKind = previewKind
+	}
+
+	init(upload url: URL, to remotePath: String) {
+		direction = .upload
+		self.remotePath = remotePath
+		self.url = url
+		isFolder = url.resolvingSymlinksInPath().kind == .folder
+		destination = nil
+		previewKind = nil
+	}
+
+	var name: String {
+		RemotePath.name(of: remotePath).printableLine
+	}
+
+	var isPreview: Bool { previewKind != nil }
+
+	/// Whether it takes the place of others that wait in the queue.
+	var isActive: Bool {
+		switch state {
+		case .listing, .requested, .queuedByServer, .running: true
+		case .queued, .paused, .stopped, .disconnected, .finished: false
+		}
+	}
+
+	var canPause: Bool {
+		state == .running
+	}
+
+	var canStart: Bool {
+		switch state {
+		case .queued, .paused, .stopped, .disconnected: true
+		case .listing, .requested, .queuedByServer, .running, .finished: false
+		}
+	}
+
+	/// The part that is done, or `nil` if that is not known.
+	var fraction: Double? {
+		size > 0 && state != .listing ? min(Double(transferred) / Double(size), 1) : nil
+	}
+
+	/// The seconds that are left, as far as the speed tells.
+	var remainingTime: TimeInterval? {
+		speed > 0 ? Double(size - min(transferred, size)) / speed : nil
+	}
+
+	var averageSpeed: Double {
+		duration > 0 ? Double(movedBytes) / duration : 0
+	}
+
+	// MARK: - Progress
+
+	func change(to state: State, failure: String? = nil) {
+		guard self.state != .finished else { return }
+
+		if self.state == .running, state != .running {
+			stopMeasuring()
+		}
+
+		self.state = state
+		self.failure = failure
+
+		switch state {
+		case .finished:
+			complete(true)
+		case .paused, .stopped, .disconnected:
+			complete(false)
+		case .queued, .listing, .requested, .queuedByServer, .running:
+			break
+		}
+	}
+
+	private func complete(_ hasFinished: Bool) {
+		completion?(hasFinished)
+		completion = nil
+	}
+
+	/// Begins to collect the files of a folder.
+	func startListing() {
+		items = nil
+		fileCount = 0
+		change(to: .listing)
+	}
+
+	func countListedFile() {
+		fileCount += 1
+	}
+
+	func finishListing(_ items: [TransferItem], finishedCount: Int = 0, finishedSize: UInt64 = 0, skippedCount: Int = 0) {
+		self.items = items[...]
+		self.finishedSize = finishedSize
+		fileCount = items.count + finishedCount
+		finishedFileCount = finishedCount
+		skippedFileCount = skippedCount
+		size = items.reduce(finishedSize) { $0 &+ $1.size }
+		transferred = finishedSize
+		change(to: .requested)
+	}
+
+	/// Begins to move the content of the next file, whose size may be another one than in the list.
+	func begin(size itemSize: UInt64, offset: UInt64, progress: TransferProgress) {
+		if var items, let item = items.first {
+			size = size &- item.size &+ itemSize
+			items[items.startIndex].size = itemSize
+			self.items = items
+		}
+
+		self.progress = progress
+		start = finishedSize &+ offset
+		transferred = start
+		samples = [(.now, transferred)]
+		change(to: .running)
+	}
+
+	/// Reads how far it is, and returns how much that is more than the last time.
+	@discardableResult
+	func measure() -> UInt64 {
+		guard state == .running, let progress, let last = samples.last else { return 0 }
+
+		let now = Date.now
+		let newValue = start &+ progress.value
+		let bytes = newValue - min(transferred, newValue)
+
+		transferred = newValue
+		movedBytes += bytes
+		duration += max(now.timeIntervalSince(last.date), 0)
+		samples.append((now, newValue))
+
+		while samples.count > 2, now.timeIntervalSince(samples[1].date) > Self.speedInterval {
+			samples.removeFirst()
+		}
+
+		let interval = now.timeIntervalSince(samples[0].date)
+
+		speed = interval > 0 ? Double(newValue - min(samples[0].bytes, newValue)) / interval : 0
+
+		return bytes
+	}
+
+	private func stopMeasuring() {
+		progress = nil
+		samples = []
+		speed = 0
+	}
+
+	func finishItem(isConfirmed: Bool = true) {
+		if let item = items?.popFirst() {
+			finishedSize &+= item.size
+			transferred = finishedSize
+			finishedFileCount += 1
+		}
+
+		if !isConfirmed {
+			self.isConfirmed = false
+		}
+	}
+}

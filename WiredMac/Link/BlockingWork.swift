@@ -19,3 +19,18 @@ func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Resu
 
 	throw CancellationError()
 }
+
+/// Like `runInThread`, but this only returns when the work has ended, also if the task is cancelled. `onCancel` has to
+/// end the work.
+func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result,
+	onCancel: @escaping @Sendable () -> Void) async throws -> Result {
+	try await withTaskCancellationHandler {
+		try await withCheckedThrowingContinuation { continuation in
+			Thread.detachNewThread {
+				continuation.resume(with: Swift.Result(catching: work))
+			}
+		}
+	} onCancel: {
+		onCancel()
+	}
+}

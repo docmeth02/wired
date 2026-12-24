@@ -1,14 +1,21 @@
 """Runs a server for the Swift tests until its standard input ends.
 
-  server.py wired | trackerd | scripted | silent
+  server.py wired | proxied | trackerd | scripted | hostile | impostor | silent
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
-line of output, encoded in the same way. A silent server accepts connections, but no TLS, and prints
+line of output, encoded in the same way.
+
+A proxied server is wired behind a proxy, and prints its folder with files after the port. The line
+"cut N" makes the next transfer connection break after N bytes of either side, "drop" ends all connections.
+
+A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
+certificate for transfers. A silent server accepts connections, but no TLS, and prints
 "closed" when one has ended.
 """
 
 import base64
+import hashlib
 import os
 import socket
 import sys
@@ -38,6 +45,132 @@ def run_daemon(daemon):
         sys.stdin.read()
     finally:
         daemon.dispose()
+
+
+class Proxy:
+    """Passes connections on to a server and the next port, until it is told to break them."""
+
+    def __init__(self, target):
+        self.port, self.lock = harness.reserve_ports()
+        self.target = target
+        self.limit = None
+        self.connections = []
+        for offset in (0, 1):
+            listener = socket.create_server(("127.0.0.1", self.port + offset))
+            threading.Thread(target=self.accept, args=(listener, offset), daemon=True).start()
+
+    def accept(self, listener, offset):
+        while True:
+            client_side, _ = listener.accept()
+            server_side = socket.create_connection(("127.0.0.1", self.target + offset))
+            pair = (client_side, server_side)
+            self.connections.append(pair)
+            limit = None
+            if offset == 1:
+                limit, self.limit = self.limit, None
+            for source, destination in (pair, pair[::-1]):
+                threading.Thread(target=self.copy, args=(source, destination, limit, pair), daemon=True).start()
+
+    def copy(self, source, destination, limit, pair):
+        count = 0
+        try:
+            while data := source.recv(65536):
+                destination.sendall(data)
+                count += len(data)
+                if limit is not None and count >= limit:
+                    return self.close(pair)
+            destination.shutdown(socket.SHUT_WR)
+        except OSError:
+            self.close(pair)
+
+    @staticmethod
+    def close(pair):
+        for connection in pair:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def drop(self):
+        for pair in self.connections:
+            self.close(pair)
+
+
+def run_proxied():
+    server = harness.WiredServer()
+    try:
+        server.start()
+        proxy = Proxy(server.port)
+        print(proxy.port, flush=True)
+        print(server.file(), flush=True)
+        for line in sys.stdin:
+            command, *arguments = line.split()
+            if command == "cut":
+                proxy.limit = int(arguments[0])
+            elif command == "drop":
+                proxy.drop()
+    finally:
+        server.dispose()
+
+
+class HostileFiles:
+    """Files that do something wrong, each in the way that its name says."""
+
+    CONTENT = b"content" * 1000
+
+    def __init__(self, certificate=None):
+        self.server = hostileserver.HostileServer(transfer_certificate=certificate, transfer=self.transfer, replies={
+            "PRIVILEGES": [(602, *[1] * 18, 0, 0, 0, 0, 1)],
+            "LIST": self.list,
+            "LISTRECURSIVE": self.list_recursively,
+            "STAT": lambda arguments: [(402, arguments[0], 0, len(self.CONTENT), "", "", hashlib.sha1(self.CONTENT).hexdigest(), "")],
+            "GET": self.get,
+            "PUT": lambda arguments: [(400, arguments[0], 0 if "far" not in arguments[0] else 10 ** 12, arguments[0])],
+        })
+
+    @staticmethod
+    def file(path):
+        return (410, path, 0, 7000, "", "")
+
+    def list(self, arguments):
+        names = ["fine", "far", "endless", "short", "refused", "queued", "a\u202eb", "../outside", "sub/inside"]
+        return [self.file("/" + name) for name in names] + [(410, "/folder", 1, 3, "", ""), (411, arguments[0], 0)]
+
+    def list_recursively(self, arguments):
+        folder = arguments[0]
+        paths = ["/fine", "/../../outside", "/..", "/sub/../../outside", "/link/outside", "/sub/deep/fine", "/./fine", "/a\u202eb"]
+        return [self.file(folder + path) for path in paths] + [self.file("/elsewhere"), (411, folder, 0)]
+
+    def get(self, arguments):
+        path = arguments[0]
+        if "far" in path:
+            return [(400, path, 10 ** 12, path)]
+        if "refused" in path:
+            return [(516, "Permission Denied")]
+        if "queued" in path:
+            return [(401, path, 3), (401, "/nothing", 1), (400, "/nothing", 0, "x")]
+        return [(400, path, 0, path)]
+
+    def transfer(self, connection, data):
+        path = client.text(data)
+        if "short" in path:
+            connection.sendall(self.CONTENT[:100])
+        elif "endless" in path:
+            for _ in range(200):
+                connection.sendall(self.CONTENT)
+        else:
+            connection.sendall(self.CONTENT)
+
+
+def run_hostile(certificate=None):
+    files = HostileFiles(certificate)
+    print(files.server.port, flush=True)
+    sys.stdin.read()
+    # An impostor must not have got anything.
+    received = files.server.transfers
+    files.server.close()
+    if certificate and any(received):
+        sys.exit("a transfer was claimed: %r" % received)
 
 
 def run_scripted():
@@ -75,6 +208,9 @@ def wait_for_closing(listener):
 {
     "wired": lambda: run_daemon(harness.WiredServer()),
     "trackerd": lambda: run_daemon(harness.Tracker()),
+    "proxied": run_proxied,
     "scripted": run_scripted,
+    "hostile": run_hostile,
+    "impostor": lambda: run_hostile(os.path.join(REPOSITORY, "tests", "wire", "fixtures", "other-certificate.pem")),
     "silent": run_silent,
 }[sys.argv[1]]()

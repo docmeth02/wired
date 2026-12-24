@@ -1,0 +1,100 @@
+import Foundation
+import Observation
+
+/// The search for files on a server.
+@MainActor @Observable
+final class FileSearch {
+	enum Kind: CaseIterable {
+		case any, folder, document, audio, image, movie
+
+		private static let audioExtensions: Set = ["aif", "aiff", "au", "flac", "m4a", "mid", "midi", "mp3", "mp4", "ogg", "wav"]
+		private static let imageExtensions: Set = ["bmp", "eps", "gif", "heic", "ico", "jpeg", "jpg", "pct", "pict", "png", "psd", "sgi", "tga",
+			"tif", "tiff", "webp"]
+		private static let movieExtensions: Set = ["avi", "dv", "flash", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mpg4", "rm", "swf", "wvm"]
+
+		func contains(_ file: RemoteFile) -> Bool {
+			switch self {
+			case .any: true
+			case .folder: file.isFolder
+			case .audio: Self.audioExtensions.contains(file.fileExtension)
+			case .image: Self.imageExtensions.contains(file.fileExtension)
+			case .movie: Self.movieExtensions.contains(file.fileExtension)
+			case .document: !file.isFolder && ![Kind.audio, .image, .movie].contains { $0.contains(file) }
+			}
+		}
+	}
+
+	/// More results are not shown.
+	private static let maximumResults = 10_000
+
+	var text = ""
+
+	var kind = Kind.any {
+		didSet { selection.formIntersection(results.map(\.path)) }
+	}
+
+	private var allResults: [RemoteFile] = []
+	/// Changes with the results.
+	private(set) var version = 0
+	private(set) var isSearching = false
+	/// What was searched last.
+	private(set) var searchedText: String?
+
+	var selection: Set<String> = [] {
+		didSet { details.show(selectedFiles) }
+	}
+
+	let details: FileDetails
+
+	@ObservationIgnored private weak var session: Session?
+	@ObservationIgnored private var request: Task<Void, Never>?
+
+	init(session: Session) {
+		self.session = session
+		details = FileDetails(session: session, isShown: false)
+	}
+
+	var results: [RemoteFile] {
+		kind == .any ? allResults : allResults.filter(kind.contains)
+	}
+
+	var selectedFiles: [RemoteFile] {
+		selection.isEmpty ? [] : allResults.filter { selection.contains($0.path) }
+	}
+
+	/// Only the results of the last search are shown.
+	func start() {
+		guard let session, session.isConnected, !text.isEmpty else { return }
+
+		request?.cancel()
+		isSearching = true
+		request = Task { [text] in
+			var files: [RemoteFile] = []
+			var paths: Set<String> = []
+			var failure: ServerError?
+
+			do {
+				try await session.perform([.search(text)]) { message in
+					if case .foundFile(let file) = message, files.count < Self.maximumResults, paths.insert(file.path).inserted {
+						files.append(file)
+					}
+				}
+			} catch {
+				failure = error as? ServerError
+			}
+
+			guard !Task.isCancelled else { return }
+
+			isSearching = false
+
+			if let failure {
+				session.show(failure)
+			} else if session.isConnected {
+				allResults = files
+				searchedText = text
+				version += 1
+				selection = []
+			}
+		}
+	}
+}

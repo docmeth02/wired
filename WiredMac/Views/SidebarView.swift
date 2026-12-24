@@ -139,9 +139,13 @@ private struct SessionPages: View {
 
 		row("Messages", "envelope", .messages, count: session.messages.unreadCount)
 		row("News", "newspaper", .news, count: session.news.unreadCount)
+		row("Files", "folder", .files)
+		row("Search", "magnifyingglass", .search)
+		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: session.transfers.unfinished.count, quietLabel: "unfinished")
 	}
 
-	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int, quietCount: Int = 0) -> some View {
+	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int = 0, quietCount: Int = 0,
+		quietLabel: LocalizedStringKey = "unread") -> some View {
 		HStack {
 			Label(title, systemImage: image)
 
@@ -149,7 +153,7 @@ private struct SessionPages: View {
 				Spacer()
 				Text(quietCount, format: .number)
 					.foregroundStyle(.secondary)
-					.accessibilityLabel("\(quietCount) unread")
+					.accessibilityLabel(Text(quietCount, format: .number) + Text(verbatim: " ") + Text(quietLabel))
 			}
 		}
 		.badge(count)

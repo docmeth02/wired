@@ -36,6 +36,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		false
 	}
 
+	public func applicationWillTerminate(_ notification: Notification) {
+		model.previews.closeAll()
+		model.settings.statistics.saveNow()
+	}
+
 	public func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
 		guard model.settings.confirmsDisconnect, model.sessions.contains(where: \.isConnected) else { return .terminateNow }
 

@@ -97,16 +97,16 @@ final class Socket: Sendable {
 		return socket.connect(withTimeout: 5, error: nil)
 	}
 
-	/// Returns what has arrived, or `nil` at the end of the connection.
-	func read() throws(LinkError) -> Data? {
+	/// Returns what has arrived, or `nil` at the end of the connection. Waits without a limit if the timeout is 0.
+	func read(atMost maximumCount: Int = 16 * 1024, timeout: TimeInterval = 0) throws(LinkError) -> Data? {
 		try withLibwired { () throws(LinkError) -> Data? in
 			guard let socket = state.withLockUnchecked({ $0.socket }) else { return nil }
 
 			let pool = wi_pool_init(wi_pool_alloc())
 			defer { wi_release(UnsafeMutableRawPointer(pool)) }
 
-			var data = Data(count: 16 * 1024)
-			let count = data.withUnsafeMutableBytes { wi_socket_read_buffer(socket.socket(), 0, $0.baseAddress, $0.count) }
+			var data = Data(count: maximumCount)
+			let count = data.withUnsafeMutableBytes { wi_socket_read_buffer(socket.socket(), timeout, $0.baseAddress, $0.count) }
 
 			guard count >= 0 else { throw .lost(Self.lastError()) }
 
@@ -119,6 +119,19 @@ final class Socket: Sendable {
 		withLibwired {
 			_ = state.withLockUnchecked { $0.socket }?
 				.write(string, encoding: String.Encoding.utf8.rawValue, timeout: Self.writeTimeout, error: nil)
+		}
+	}
+
+	func write(_ data: Data, timeout: TimeInterval) throws(LinkError) {
+		try withLibwired { () throws(LinkError) in
+			guard let socket = state.withLockUnchecked({ $0.socket }) else { throw .closedByServer }
+
+			let pool = wi_pool_init(wi_pool_alloc())
+			defer { wi_release(UnsafeMutableRawPointer(pool)) }
+
+			let count = data.withUnsafeBytes { wi_socket_write_buffer(socket.socket(), timeout, $0.baseAddress, $0.count) }
+
+			guard count == data.count else { throw count == 0 ? .closedByServer : .lost(Self.lastError()) }
 		}
 	}
 
