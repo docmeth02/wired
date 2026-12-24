@@ -161,6 +161,7 @@
 
 
 - (NSColor *)colorForKey:(id)key;
+- (NSColor *)storedColorForKey:(id)key;
 - (NSFont *)fontForKey:(id)key;
 
 - (NSDictionary *)eventForTag:(NSUInteger)tag;

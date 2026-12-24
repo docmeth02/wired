@@ -44,13 +44,13 @@
 @implementation WCConsole(Private)
 
 + (NSColor *)_inputColor {
-	return [NSColor blueColor];
+	return [NSColor systemBlueColor];
 }
 
 
 
 + (NSColor *)_outputColor {
-	return [NSColor blackColor];
+	return [NSColor textColor];
 }
 
 

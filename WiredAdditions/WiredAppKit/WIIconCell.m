@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import <WiredAppKit/NSImage-WIAppKit.h>
 #import <WiredAppKit/WIIconCell.h>
 
 @implementation WIIconCell
@@ -157,9 +158,11 @@
 
 
 - (void)drawWithFrame:(NSRect)frame inView:(NSView *)view {
+	NSImage		*image;
 	NSSize		imageSize;
 	NSRect		textFrame, imageFrame;
 	
+	image = [_image isTemplate] ? [_image tintedImageWithColor:[NSColor textColor]] : _image;
 	imageSize = [_image size];
 	
 	if(_image)
@@ -178,12 +181,12 @@
 		
 		imageFrame.origin.y += ceil((textFrame.size.height - imageFrame.size.height) / 2.0);
 		
-		[_image drawInRect:imageFrame
-				  fromRect:NSZeroRect
-				 operation:NSCompositeSourceOver
-				  fraction:1.0
-			respectFlipped:YES
-					 hints:NULL];
+		[image drawInRect:imageFrame
+				 fromRect:NSZeroRect
+				operation:NSCompositeSourceOver
+				 fraction:1.0
+		   respectFlipped:YES
+					hints:NULL];
 	}
 	
 	textFrame.origin.y		+= _verticalTextOffset;

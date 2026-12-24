@@ -146,7 +146,7 @@
                                                             </connections>
                                                         </textView>
                                                     </subviews>
-                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                 </clipView>
                                                 <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="YES" id="466">
                                                     <rect key="frame" x="-100" y="-100" width="87" height="18"/>
@@ -208,7 +208,7 @@
                                     <button toolTip="Inizia una Chat Privata" imageHugsTitle="YES" id="226">
                                         <rect key="frame" x="37" y="293" width="27" height="27"/>
                                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
-                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PrivateChat" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="444">
+                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PrivateChatTemplate" imagePosition="only" alignment="center" enabled="NO" borderStyle="border" inset="2" id="444">
                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                             <font key="font" metaFont="label"/>
                                         </buttonCell>
@@ -238,18 +238,18 @@
                                                     <rect key="frame" x="0.0" y="0.0" width="203" height="284"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                     <size key="intercellSpacing" width="3" height="2"/>
-                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                     <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                     <tableColumns>
                                                         <tableColumn editable="NO" width="32" minWidth="32" maxWidth="32" id="222">
                                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left">
                                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                             </tableHeaderCell>
                                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="460">
                                                                 <font key="font" metaFont="system"/>
                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                             </textFieldCell>
                                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                         </tableColumn>
@@ -381,7 +381,7 @@
                         </textFieldCell>
                     </textField>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="264">
-                        <rect key="frame" x="228" y="12" width="81" height="32"/>
+                        <rect key="frame" x="232" y="12" width="73" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Caccia" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="451">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -395,7 +395,7 @@ DQ
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="263">
-                        <rect key="frame" x="140" y="12" width="88" height="32"/>
+                        <rect key="frame" x="144" y="12" width="80" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Annulla" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="450">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -440,7 +440,7 @@ Gw
                         </textFieldCell>
                     </textField>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="272">
-                        <rect key="frame" x="236" y="12" width="73" height="32"/>
+                        <rect key="frame" x="240" y="12" width="65" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Esilia" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="453">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -454,7 +454,7 @@ DQ
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="275">
-                        <rect key="frame" x="148" y="12" width="88" height="32"/>
+                        <rect key="frame" x="152" y="12" width="80" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Annulla" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="456">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -500,7 +500,7 @@ Gw
                                     </connections>
                                 </textView>
                             </subviews>
-                            <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                            <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                         </clipView>
                         <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="YES" id="468">
                             <rect key="frame" x="-100" y="-100" width="87" height="18"/>
@@ -512,7 +512,7 @@ Gw
                         </scroller>
                     </scrollView>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="411">
-                        <rect key="frame" x="168" y="12" width="88" height="32"/>
+                        <rect key="frame" x="172" y="12" width="80" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Annulla" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="457">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -526,7 +526,7 @@ Gw
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="413">
-                        <rect key="frame" x="256" y="12" width="102" height="32"/>
+                        <rect key="frame" x="260" y="12" width="94" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Conferma" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="458">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -556,7 +556,7 @@ DQ
         <image name="Ban" width="128" height="128"/>
         <image name="Kick" width="128" height="128"/>
         <image name="Message" width="128" height="128"/>
-        <image name="PrivateChat" width="128" height="128"/>
+        <image name="PrivateChatTemplate" width="128" height="128"/>
         <image name="UserInfo" width="128" height="128"/>
     </resources>
 </document>

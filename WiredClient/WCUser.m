@@ -272,7 +272,7 @@
 
 - (NSImage *)iconWithIdleTint:(BOOL)value {
 	return _idle && value
-		? [_icon tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+		? [_icon dimmedImage]
 		: _icon;
 }
 

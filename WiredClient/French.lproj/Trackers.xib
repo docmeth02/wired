@@ -34,7 +34,7 @@
             <rect key="contentRect" x="160" y="164" width="813" height="366"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1280" height="1002"/>
             <value key="minSize" type="size" width="270" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="6">
+            <view key="contentView" id="6">
                 <rect key="frame" x="1" y="9" width="813" height="366"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -64,12 +64,12 @@
                                         <tableColumn identifier="Name" editable="NO" width="164" minWidth="16" maxWidth="1000" id="26">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Nom">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                             </tableHeaderCell>
                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="132">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                         </tableColumn>
@@ -183,7 +183,7 @@
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                     </progressIndicator>
                     <textField verticalHuggingPriority="750" id="58">
-                        <rect key="frame" x="534" y="333" width="67" height="14"/>
+                        <rect key="frame" x="534" y="333" width="69" height="14"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMinY="YES"/>
                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Rechercher:" id="130">
                             <font key="font" metaFont="smallSystem"/>

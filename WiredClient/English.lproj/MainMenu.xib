@@ -451,11 +451,6 @@
                                     <action selector="releaseNotes:" target="248" id="825"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Manual" id="799">
-                                <connections>
-                                    <action selector="manual:" target="248" id="800"/>
-                                </connections>
-                            </menuItem>
                         </items>
                     </menu>
                 </menuItem>

@@ -57,8 +57,8 @@
 
 	_allAccounts	= [[NSMutableArray alloc] init];
 	_shownAccounts	= [[NSMutableArray alloc] init];
-	_userImage		= [[NSImage imageNamed:@"User"] retain];
-	_groupImage		= [[NSImage imageNamed:@"Group"] retain];
+	_userImage		= [[NSImage imageNamed:@"UserTemplate"] retain];
+	_groupImage		= [[NSImage imageNamed:@"GroupTemplate"] retain];
 
 	[self window];
 

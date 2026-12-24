@@ -101,8 +101,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	_lock			= [[NSLock alloc] init];
 
 	_folderImage	= [[NSImage imageNamed:@"Folder"] retain];
-	_lockedImage	= [[NSImage imageNamed:@"Locked"] retain];
-	_unlockedImage	= [[NSImage imageNamed:@"Unlocked"] retain];
+	_lockedImage	= [[NSImage imageNamed:@"LockedTemplate"] retain];
+	_unlockedImage	= [[NSImage imageNamed:@"UnlockedTemplate"] retain];
 
 	[self window];
 

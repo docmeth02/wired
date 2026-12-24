@@ -234,7 +234,7 @@
                         </textFieldCell>
                     </textField>
                     <textField verticalHuggingPriority="750" id="116">
-                        <rect key="frame" x="55" y="180" width="28" height="14"/>
+                        <rect key="frame" x="53" y="180" width="30" height="14"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="Etat:" id="166">
                             <font key="font" metaFont="smallSystem"/>

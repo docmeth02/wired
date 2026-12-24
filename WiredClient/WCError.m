@@ -172,7 +172,7 @@
 				break;
 
 			case WCWiredClient2_0Server:
-				return NSLS(@"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please download a newer version of the client from the Zanka Software website.", @"WCWiredClient2_0Server description");
+				return NSLS(@"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please use a Wired 2.0 client instead.", @"WCWiredClient2_0Server description");
 				break;
 				
 			case WCWiredClientOpenFailed:

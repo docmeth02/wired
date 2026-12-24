@@ -24,12 +24,12 @@
             <rect key="contentRect" x="473" y="298" width="353" height="162"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1680" height="1028"/>
             <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="11">
+            <view key="contentView" id="11">
                 <rect key="frame" x="0.0" y="0.0" width="353" height="162"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="13">
-                        <rect key="frame" x="267" y="12" width="72" height="32"/>
+                        <rect key="frame" x="271" y="12" width="64" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="接続" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="46">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -43,7 +43,7 @@ DQ
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="17">
-                        <rect key="frame" x="162" y="12" width="105" height="32"/>
+                        <rect key="frame" x="166" y="12" width="97" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="キャンセル" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="50">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>

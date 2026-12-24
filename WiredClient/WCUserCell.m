@@ -46,7 +46,7 @@
 
 	_statusAttributes = [[NSMutableDictionary alloc] init];
 	[_statusAttributes setObject:style forKey:NSParagraphStyleAttributeName];
-	[_statusAttributes setObject:[NSColor grayColor] forKey:NSForegroundColorAttributeName];
+	[_statusAttributes setObject:[NSColor secondaryLabelColor] forKey:NSForegroundColorAttributeName];
 	
 	_filter = [[WITextFilter alloc] initWithSelectors:@selector(filterWiredSmallSmilies:), NULL];
 
