@@ -290,6 +290,7 @@
 
 	[_allAccounts removeAllObjects];
 	[_shownAccounts removeAllObjects];
+	[_accountsTableView reloadData];
 	
 	_users = _groups = 0;
 	

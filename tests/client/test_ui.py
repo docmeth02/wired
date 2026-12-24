@@ -113,7 +113,7 @@ class LoginTest(ClientTestCase):
 
         client.call("connection", "reconnect")
         alert = client.sheet()
-        texts = " ".join(client.texts(alert))
+        texts = " ".join(client.texts(alert)).replace("\n", "")
         self.assertIn(certificate_fingerprint(harness.CERTIFICATE), texts)
         self.assertIn(certificate_fingerprint(other), texts)
         client.press(alert, "Disconnect")
@@ -521,12 +521,19 @@ class AppearanceTest(ClientTestCase):
 
     def open_preferences(self, client):
         """Select the panes one after the other and yield their name and the window."""
-        client.action("WCPreferences.preferences", "showWindow:")
+        preferences = "WCPreferences.preferences"
+        client.action(preferences, "showWindow:")
         client.window("WCPreferences")
-        for index in range(client.get("WCPreferences.preferences._preferencesTabView.numberOfTabViewItems")):
-            client.call("WCPreferences.preferences", "_selectTab:",
-                        path("WCPreferences.preferences._preferencesTabView.tabViewItems.%d.identifier" % index))
-            yield "preferences-%d" % (index + 1), client.window("WCPreferences")
+        for pane in ("General", "Interface", "Bookmarks", "Chat", "Events", "Files", "Trackers"):
+            client.call(preferences, "_selectTab:", pane)
+            yield "preferences-" + pane.lower(), client.window("WCPreferences")
+            if pane not in ("Interface", "Chat"):
+                continue
+            tab_view = "%s._%sTabView" % (preferences, pane.lower())
+            for index in range(1, client.get(tab_view + ".numberOfTabViewItems")):
+                client.call(tab_view, "selectTabViewItemAtIndex:", index)
+                yield "preferences-%s-%d" % (pane.lower(), index + 1), client.window("WCPreferences")
+            client.call(tab_view, "selectTabViewItemAtIndex:", 0)
 
     def render(self, language):
         server = self.start_server()

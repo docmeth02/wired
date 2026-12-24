@@ -446,4 +446,17 @@ next:
 	return [self _stringByReplacingControlsKeepingCharactersInString:@""];
 }
 
+
+
+#pragma mark -
+
+// --- dialogs would add a hyphen where they break the line
+- (NSString *)wrappedFingerprint {
+	NSUInteger	half;
+	
+	half = [self length] / 2;
+	
+	return [NSSWF:@"%@\n%@", [self substringToIndex:half], [self substringFromIndex:half]];
+}
+
 @end

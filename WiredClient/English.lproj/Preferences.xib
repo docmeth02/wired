@@ -731,7 +731,7 @@
                                                                             </textFieldCell>
                                                                         </textField>
                                                                         <textField verticalHuggingPriority="750" id="1144">
-                                                                            <rect key="frame" x="17" y="119" width="75" height="14"/>
+                                                                            <rect key="frame" x="14" y="119" width="78" height="14"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Preview Font:" id="1681">
                                                                                 <font key="font" metaFont="smallSystem"/>

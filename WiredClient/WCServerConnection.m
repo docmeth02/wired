@@ -255,7 +255,7 @@
 	
 	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"The certificate of %@ has changed", @"Changed certificate dialog title (server)"), [[_server URL] hostpair]]
 						description:[NSSWF:NSLS(@"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@", @"Changed certificate dialog description (old fingerprint, new fingerprint)"),
-										knownFingerprint, fingerprint]
+										[knownFingerprint wrappedFingerprint], [fingerprint wrappedFingerprint]]
 					  defaultButton:NSLS(@"Disconnect", @"Changed certificate dialog button title")
 					   cancelButton:NSLS(@"Accept New Certificate", @"Changed certificate dialog button title")];
 	[alert setAlertStyle:NSAlertStyleCritical];

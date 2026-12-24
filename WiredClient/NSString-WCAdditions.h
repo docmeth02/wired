@@ -36,4 +36,6 @@
 - (NSString *)printableString;
 - (NSString *)printableLine;
 
+- (NSString *)wrappedFingerprint;
+
 @end
