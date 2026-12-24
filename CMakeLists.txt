@@ -10,7 +10,7 @@ endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 set(WIRED_ROOT "/usr/local/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
-set(TRACKERD_ROOT "/usr/local/trackerd" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
+set(TRACKERD_ROOT "/usr/local/wired" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
 
 set(WIRED_SIGN_IDENTITY "-" CACHE STRING "Code signing identity; \"-\" signs ad hoc")
 

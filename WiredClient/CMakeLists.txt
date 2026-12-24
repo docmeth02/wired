@@ -11,21 +11,21 @@ wired_objc_target(WiredClient prefix.pch)
 wired_add_localizations(WiredClient ${CMAKE_CURRENT_SOURCE_DIR})
 wired_add_resources(WiredClient ${images})
 
-# Link the frameworks only; libwired is part of WiredNetworking.
 set(frameworks WiredFoundation WiredAppKit WiredNetworking)
-target_include_directories(WiredClient PRIVATE $<TARGET_PROPERTY:libwired,INTERFACE_INCLUDE_DIRECTORIES>)
-target_compile_definitions(WiredClient PRIVATE $<TARGET_PROPERTY:libwired,INTERFACE_COMPILE_DEFINITIONS>)
 target_link_libraries(WiredClient PRIVATE
 	${frameworks} "-framework Cocoa" "-framework Quartz" "-framework Security"
 	"-framework UserNotifications" "-framework WebKit")
 
-# Embed the frameworks and sign the finished bundle.
+# Embed the frameworks and sign the finished bundle. This always runs, because a
+# changed framework resource does not relink the application.
 foreach(framework ${frameworks})
 	list(APPEND embed_commands COMMAND ditto
 		$<TARGET_BUNDLE_DIR:${framework}> $<TARGET_BUNDLE_CONTENT_DIR:WiredClient>/Frameworks/${framework}.framework)
 endforeach()
 
-add_custom_command(TARGET WiredClient POST_BUILD
+add_custom_target(WiredClientBundle ALL
 	${embed_commands}
 	COMMAND codesign --force --deep --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredClient>
+	COMMENT "Embedding frameworks and signing Wired Client.app"
 	VERBATIM)
+add_dependencies(WiredClientBundle WiredClient ${frameworks})

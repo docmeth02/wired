@@ -20,10 +20,12 @@ wired_add_framework(WiredFoundation)
 target_link_libraries(WiredFoundation PUBLIC "-framework Foundation" "-framework CoreServices" icucore)
 
 wired_add_framework(WiredAppKit)
-target_link_libraries(WiredAppKit PUBLIC WiredFoundation "-framework Cocoa" "-framework Carbon" "-framework Quartz" "-framework ExceptionHandling")
+target_link_libraries(WiredAppKit PUBLIC WiredFoundation "-framework Cocoa" "-framework Carbon" "-framework Quartz" "-framework ExceptionHandling" "-framework WebKit")
 file(GLOB images CONFIGURE_DEPENDS WiredAppKit/*.tiff WiredAppKit/*.icns WiredAppKit/*.html)
 wired_add_resources(WiredAppKit ${images})
 
 # WiredNetworking carries the only copy of libwired; the client uses it from there.
 wired_add_framework(WiredNetworking)
-target_link_libraries(WiredNetworking PUBLIC WiredFoundation "$<LINK_LIBRARY:WHOLE_ARCHIVE,libwired>")
+target_link_libraries(WiredNetworking PUBLIC WiredFoundation PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,libwired>")
+target_include_directories(WiredNetworking INTERFACE $<TARGET_PROPERTY:libwired,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(WiredNetworking INTERFACE $<TARGET_PROPERTY:libwired,INTERFACE_COMPILE_DEFINITIONS>)
