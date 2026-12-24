@@ -1,0 +1,43 @@
+import Foundation
+
+extension Date {
+	/// "Today, 10:58 AM", or the date of another day with its time.
+	var relativeDescription: String {
+		let formatter = DateFormatter()
+
+		formatter.dateStyle = .medium
+		formatter.timeStyle = .short
+		formatter.doesRelativeDateFormatting = true
+
+		return formatter.string(from: self)
+	}
+
+	/// The time since this date, such as "1:03" or "2 days, 4 hr".
+	var elapsedTime: String {
+		let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(self).rounded()))
+
+		if elapsed < .seconds(3600) {
+			return elapsed.formatted(.time(pattern: .minuteSecond))
+		} else if elapsed < .seconds(24 * 3600) {
+			return elapsed.formatted(.time(pattern: .hourMinuteSecond))
+		} else {
+			return elapsed.formatted(.units(allowed: [.days, .hours], width: .abbreviated))
+		}
+	}
+}
+
+extension UInt64 {
+	/// "14.7 MB"
+	var byteDescription: String {
+		Int64(clamping: self).formatted(.byteCount(style: .file))
+	}
+}
+
+extension String {
+	/// A long fingerprint. The system would add a hyphen where it breaks the line.
+	var inTwoLines: String {
+		let half = index(startIndex, offsetBy: count / 2)
+
+		return "\(self[..<half])\n\(self[half...])"
+	}
+}

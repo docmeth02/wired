@@ -24,6 +24,7 @@ struct StartView: View {
 			.scrollBounceBehavior(.basedOnSize)
 		}
 		.background(Color(nsColor: .textBackgroundColor))
+		.navigationTitle("Wired")
 	}
 
 	private var bookmarks: some View {

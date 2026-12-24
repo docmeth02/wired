@@ -1,0 +1,326 @@
+import AppKit
+import SwiftUI
+
+/// The text of a chat. It is one text view, so that the user can select, copy and search over many messages.
+struct TranscriptView: NSViewRepresentable {
+	let transcript: Transcript
+	let appearance: ChatAppearance
+	let controller: TranscriptController
+
+	@Environment(\.openURL) private var openURL
+
+	func makeNSView(context: Context) -> NSScrollView {
+		let textView = TranscriptTextView(usingTextLayoutManager: false)
+		let scrollView = TranscriptScrollView()
+
+		textView.isEditable = false
+		textView.isSelectable = true
+		textView.isVerticallyResizable = true
+		textView.autoresizingMask = .width
+		textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+		textView.textContainerInset = NSSize(width: 15, height: 8)
+		textView.usesFindBar = true
+		textView.isIncrementalSearchingEnabled = true
+		textView.layoutManager?.allowsNonContiguousLayout = true
+		textView.setAccessibilityLabel(String(localized: "Chat"))
+		textView.delegate = context.coordinator
+
+		scrollView.hasVerticalScroller = true
+		scrollView.documentView = textView
+		controller.textView = textView
+
+		return scrollView
+	}
+
+	func updateNSView(_ scrollView: NSScrollView, context: Context) {
+		context.coordinator.openURL = openURL
+
+		if let textView = scrollView.documentView as? NSTextView {
+			context.coordinator.show(transcript, with: appearance, in: textView)
+		}
+	}
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator()
+	}
+
+	@MainActor
+	final class Coordinator: NSObject, NSTextViewDelegate {
+		var openURL: OpenURLAction?
+
+		private var appearance: ChatAppearance?
+		/// The entries in the text view with their lengths.
+		private var shown: ArraySlice<(id: Int, length: Int)> = []
+
+		/// Adds and removes only what has changed since the last time.
+		func show(_ transcript: Transcript, with appearance: ChatAppearance, in textView: NSTextView) {
+			guard let storage = textView.textStorage else { return }
+
+			let position = textView.isScrolledToEnd ? nil : textView.readingPosition
+			let style = TranscriptStyle(appearance)
+
+			if appearance != self.appearance {
+				self.appearance = appearance
+				shown = []
+				storage.setAttributedString(NSAttributedString())
+				style.apply(to: textView)
+			}
+
+			let firstID = transcript.entries.first?.id ?? .max
+			let obsolete = shown.prefix { $0.id < firstID }
+			let nextID = shown.last.map { $0.id + 1 } ?? 0
+			let new = transcript.entries.drop { $0.id < nextID }
+
+			guard !obsolete.isEmpty || !new.isEmpty else { return }
+
+			let obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
+
+			storage.beginEditing()
+
+			// Even an empty change at the start would lay out the whole text again.
+			if obsoleteLength > 0 {
+				storage.deleteCharacters(in: NSRange(location: 0, length: obsoleteLength))
+			}
+
+			shown.removeFirst(obsolete.count)
+
+			for entry in new {
+				let text = style.text(for: entry)
+
+				storage.append(text)
+				shown.append((entry.id, text.length))
+			}
+
+			storage.endEditing()
+
+			if let position {
+				textView.show(ReadingPosition(character: position.character - obsoleteLength, offset: position.offset))
+			} else {
+				textView.scrollToEndOfDocument(nil)
+			}
+		}
+
+		func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
+			if let url = link as? URL {
+				openURL?(url)
+			}
+
+			return true
+		}
+	}
+}
+
+/// Gives commands to the text view of a chat, for the menu and for keys in the input field.
+@MainActor
+final class TranscriptController {
+	fileprivate(set) weak var textView: NSTextView?
+
+	/// Lets the text view perform an action such as scrolling a page.
+	func perform(_ action: Selector) {
+		textView?.tryToPerform(action, with: nil)
+	}
+
+	func find(_ action: NSTextFinder.Action) {
+		let item = NSMenuItem()
+
+		item.tag = action.rawValue
+		textView?.performTextFinderAction(item)
+	}
+}
+
+/// The first line that the user sees. The height of the text above is only an estimate, which changes.
+private struct ReadingPosition {
+	var character: Int
+	/// How far the line begins above the visible area.
+	var offset: Double
+}
+
+private extension NSTextView {
+	var isScrolledToEnd: Bool {
+		visibleRect.maxY >= bounds.maxY - 10
+	}
+
+	var readingPosition: ReadingPosition? {
+		guard let layoutManager, let textContainer, !string.isEmpty else { return nil }
+
+		let origin = visibleRect.origin
+		let glyph = layoutManager.glyphIndex(for: NSPoint(x: 0, y: origin.y - textContainerOrigin.y), in: textContainer)
+		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+
+		return ReadingPosition(character: layoutManager.characterIndexForGlyph(at: glyph), offset: origin.y - line.minY)
+	}
+
+	func show(_ position: ReadingPosition) {
+		guard let layoutManager, let textContainer, position.character >= 0,
+			position.character < textStorage?.length ?? 0 else { return }
+
+		let glyph = layoutManager.glyphIndexForCharacter(at: position.character)
+
+		// Laying out the area around the line may move the line.
+		for _ in 0..<5 {
+			let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+			let origin = NSPoint(x: 0, y: line.minY + position.offset)
+
+			scroll(origin)
+			layoutManager.ensureLayout(forBoundingRect: visibleRect, in: textContainer)
+
+			if layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY == line.minY { break }
+		}
+	}
+}
+
+/// Keeps showing the end of the text when the size of the window changes.
+private final class TranscriptScrollView: NSScrollView {
+	override func setFrameSize(_ size: NSSize) {
+		let textView = documentView as? NSTextView
+		let isAtEnd = textView?.isScrolledToEnd ?? false
+
+		super.setFrameSize(size)
+
+		if isAtEnd {
+			textView?.scrollToEndOfDocument(nil)
+		}
+	}
+}
+
+/// Draws the pictures of the users beside the text, so that they are not part of it.
+private final class TranscriptTextView: NSTextView {
+	override func drawBackground(in rect: NSRect) {
+		super.drawBackground(in: rect)
+
+		guard let layoutManager, let textContainer, let textStorage else { return }
+
+		let origin = textContainerOrigin
+		// A picture is higher than the line it belongs to.
+		let area = rect.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: 0, dy: -TranscriptStyle.avatarSize)
+		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer)
+		let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+
+		textStorage.enumerateAttribute(.speaker, in: characters) { value, range, _ in
+			guard let speaker = value as? Speaker else { return }
+
+			let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+			let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+
+			Avatar.draw(nick: speaker.nick, icon: speaker.icon, in: NSRect(x: origin.x + textContainer.lineFragmentPadding,
+				y: origin.y + line.maxY - TranscriptStyle.avatarSize / 2 - 2, width: TranscriptStyle.avatarSize, height: TranscriptStyle.avatarSize))
+		}
+	}
+}
+
+private extension NSAttributedString.Key {
+	/// Marks the line beside which the picture of a user is drawn.
+	static let speaker = NSAttributedString.Key("WiredSpeaker")
+}
+
+private final class Speaker: NSObject {
+	let nick: String
+	let icon: Icon?
+
+	init(nick: String, icon: Icon?) {
+		self.nick = nick
+		self.icon = icon
+	}
+}
+
+/// Turns what happens in a chat into text with the look that the user has chosen.
+@MainActor
+private struct TranscriptStyle {
+	static let avatarSize = 30.0
+	private static let textIndent = 42.0
+
+	private let isCompact: Bool
+	private let font: NSFont
+	private let nickFont: NSFont
+	private let smallFont: NSFont
+	private let color: NSColor
+	private let secondaryColor: NSColor
+	private let backgroundColor: NSColor
+	private let linkColor: NSColor
+
+	init(_ appearance: ChatAppearance) {
+		let size = appearance.textSize
+		let font = appearance.fontName.flatMap { NSFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
+		let color = appearance.textColor.map(NSColor.init)
+
+		isCompact = appearance.isCompact
+		self.font = font
+		nickFont = appearance.fontName == nil ? .systemFont(ofSize: isCompact ? size : size - 1, weight: .semibold) :
+			NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+		smallFont = NSFontManager.shared.convert(font, toSize: max(size - 2, 9))
+		self.color = color ?? .labelColor
+		secondaryColor = color?.withAlphaComponent(0.7) ?? .secondaryLabelColor
+		backgroundColor = appearance.backgroundColor.map(NSColor.init) ?? .textBackgroundColor
+		linkColor = color ?? .linkColor
+	}
+
+	func apply(to textView: NSTextView) {
+		textView.backgroundColor = backgroundColor
+		textView.linkTextAttributes = [
+			.foregroundColor: linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand,
+		]
+	}
+
+	func text(for entry: Transcript.Entry) -> NSAttributedString {
+		let result = NSMutableAttributedString()
+
+		switch entry.content {
+		case .said(let text, let nick) where isCompact:
+			result.append(NSAttributedString(string: "\(nick): ", attributes: [.font: nickFont, .foregroundColor: color]))
+			result.append(linked(text, [.font: font, .foregroundColor: color]))
+
+		case .said(let text, let nick):
+			let time = entry.date.formatted(date: .omitted, time: .shortened)
+
+			result.append(NSAttributedString(string: nick, attributes: [
+				.font: nickFont, .foregroundColor: color, .speaker: Speaker(nick: nick, icon: entry.icon),
+			]))
+			result.append(NSAttributedString(string: "  \(time)\n", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+			result.append(linked(text, [.font: font, .foregroundColor: color]))
+
+		case .action:
+			result.append(linked(entry.plainText, [
+				.font: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), .foregroundColor: secondaryColor,
+			]))
+
+		case .event(let text):
+			result.append(NSAttributedString(string: text, attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+		}
+
+		result.append(NSAttributedString(string: "\n"))
+		setParagraphs(of: result)
+
+		return result
+	}
+
+	private func linked(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+		let result = NSMutableAttributedString(string: text, attributes: attributes)
+
+		for link in TextLink.all(in: text) {
+			result.addAttribute(.link, value: link.url, range: NSRange(link.range, in: text))
+		}
+
+		return result
+	}
+
+	/// Indents all lines and leaves room above the first one.
+	private func setParagraphs(of text: NSMutableAttributedString) {
+		let style = NSMutableParagraphStyle()
+
+		style.firstLineHeadIndent = isCompact ? 0 : Self.textIndent
+		style.headIndent = isCompact ? 12 : Self.textIndent
+		text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+
+		let first = NSMutableParagraphStyle()
+
+		first.setParagraphStyle(style)
+		first.paragraphSpacingBefore = isCompact ? 3 : 12
+		text.addAttribute(.paragraphStyle, value: first, range: (text.string as NSString).paragraphRange(for: NSRange()))
+	}
+}
+
+private extension NSColor {
+	convenience init(_ color: ChatAppearance.Color) {
+		self.init(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1)
+	}
+}

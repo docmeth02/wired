@@ -1,0 +1,216 @@
+import AppKit
+import SwiftUI
+
+/// A field for text that is sent with Return. It grows with its text.
+struct InputField: View {
+	/// What the user asks for with a key.
+	enum Key {
+		case send, sendAction, complete, previous, next
+		/// A key that moves through the text above the field.
+		case scroll(Selector)
+	}
+
+	@Binding var text: String
+	let prompt: String
+	var characterLimit = Int.max
+	/// Returns whether the key was used.
+	let onKey: (Key) -> Bool
+
+	@Environment(\.isEnabled) private var isEnabled
+
+	var body: some View {
+		InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, isEnabled: isEnabled, onKey: onKey)
+			.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
+			.overlay {
+				RoundedRectangle(cornerRadius: 8)
+					.strokeBorder(.separator)
+			}
+			.padding(.horizontal, 16)
+			.padding(.vertical, 12)
+	}
+}
+
+private struct InputTextField: NSViewRepresentable {
+	private static let heights = 34.0...140.0
+	private static let font = NSFont.systemFont(ofSize: 14)
+	private static let inset = NSSize(width: 8, height: 8)
+
+	@Binding var text: String
+	let prompt: String
+	let characterLimit: Int
+	let isEnabled: Bool
+	let onKey: (InputField.Key) -> Bool
+
+	func makeNSView(context: Context) -> NSScrollView {
+		let textView = PromptTextView(usingTextLayoutManager: false)
+		let scrollView = NSScrollView()
+
+		textView.font = Self.font
+		textView.textColor = .labelColor
+		textView.isRichText = false
+		textView.allowsUndo = true
+		textView.drawsBackground = false
+		textView.textContainerInset = Self.inset
+		textView.isVerticallyResizable = true
+		textView.autoresizingMask = .width
+		textView.isAutomaticQuoteSubstitutionEnabled = false
+		textView.isAutomaticDashSubstitutionEnabled = false
+		textView.delegate = context.coordinator
+
+		scrollView.drawsBackground = false
+		scrollView.hasVerticalScroller = true
+		scrollView.autohidesScrollers = true
+		scrollView.documentView = textView
+
+		return scrollView
+	}
+
+	func updateNSView(_ scrollView: NSScrollView, context: Context) {
+		context.coordinator.field = self
+
+		guard let textView = scrollView.documentView as? PromptTextView else { return }
+
+		context.coordinator.updateText(of: textView)
+		textView.prompt = prompt
+		textView.isEditable = isEnabled
+		textView.setAccessibilityLabel(prompt)
+	}
+
+	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+		let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 200, height: 0)).width
+		let padding = 2 * (Self.inset.width + 5)
+		// An empty last line counts as well.
+		let height = NSAttributedString(string: text + " ", attributes: [.font: Self.font])
+			.boundingRect(with: NSSize(width: max(width - padding, 1), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
+			.height + 2 * Self.inset.height
+
+		return CGSize(width: width, height: min(max(height.rounded(.up), Self.heights.lowerBound), Self.heights.upperBound))
+	}
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator(self)
+	}
+
+	@MainActor
+	final class Coordinator: NSObject, NSTextViewDelegate {
+		var field: InputTextField
+
+		init(_ field: InputTextField) {
+			self.field = field
+		}
+
+		func updateText(of textView: NSTextView) {
+			let text = field.text
+
+			if textView.string != text {
+				textView.string = text
+				textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+			}
+		}
+
+		func textDidChange(_ notification: Notification) {
+			guard let textView = notification.object as? NSTextView else { return }
+
+			if textView.string.count > field.characterLimit, !textView.hasMarkedText() {
+				NSSound.beep()
+				textView.string = String(textView.string.prefix(field.characterLimit))
+			}
+
+			field.text = textView.string
+			textView.needsDisplay = true
+		}
+
+		func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+			let isUsed = perform(selector, in: textView)
+
+			// SwiftUI doesn't see a change that is undone at once, as when text is typed and sent.
+			updateText(of: textView)
+
+			return isUsed
+		}
+
+		private func perform(_ selector: Selector, in textView: NSTextView) -> Bool {
+			switch selector {
+			case #selector(NSResponder.insertNewline):
+				_ = field.onKey(.send)
+
+				return true
+
+			case #selector(NSResponder.insertNewlineIgnoringFieldEditor):
+				return field.onKey(.sendAction)
+
+			case #selector(NSResponder.insertTab):
+				if textView.string.isEmpty || !field.onKey(.complete) {
+					textView.window?.selectNextKeyView(nil)
+				}
+
+				return true
+
+			case #selector(NSResponder.insertBacktab):
+				textView.window?.selectPreviousKeyView(nil)
+
+				return true
+
+			case #selector(NSResponder.cancelOperation):
+				guard !textView.string.isEmpty else { return false }
+
+				field.text = ""
+
+				return true
+
+			case #selector(NSResponder.moveUp):
+				return field.onKey(.previous)
+
+			case #selector(NSResponder.moveDown):
+				return field.onKey(.next)
+
+			case #selector(NSResponder.scrollPageUp), #selector(NSResponder.pageUp):
+				return field.onKey(.scroll(#selector(NSResponder.scrollPageUp)))
+
+			case #selector(NSResponder.scrollPageDown), #selector(NSResponder.pageDown):
+				return field.onKey(.scroll(#selector(NSResponder.scrollPageDown)))
+
+			case #selector(NSResponder.scrollToBeginningOfDocument), #selector(NSResponder.moveToBeginningOfDocument):
+				return field.onKey(.scroll(#selector(NSResponder.scrollToBeginningOfDocument)))
+
+			case #selector(NSResponder.scrollToEndOfDocument), #selector(NSResponder.moveToEndOfDocument):
+				return field.onKey(.scroll(#selector(NSResponder.scrollToEndOfDocument)))
+
+			default:
+				return false
+			}
+		}
+	}
+}
+
+/// A text view that says what it is for while it is empty.
+private final class PromptTextView: NSTextView {
+	var prompt = "" {
+		didSet {
+			if prompt != oldValue {
+				needsDisplay = true
+			}
+		}
+	}
+
+	override func draw(_ dirtyRect: NSRect) {
+		super.draw(dirtyRect)
+
+		if string.isEmpty, let font {
+			let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0), y: textContainerInset.height)
+
+			NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor]).draw(at: origin)
+		}
+	}
+
+	/// Takes the focus, so that the user can type at once, but not from somebody who moves through the sidebar with keys.
+	override func viewDidMoveToWindow() {
+		super.viewDidMoveToWindow()
+
+		let event = NSApp.currentEvent
+
+		if event?.type != .keyDown || event?.modifierFlags.contains(.command) == true {
+			window?.makeFirstResponder(self)
+		}
+	}
+}

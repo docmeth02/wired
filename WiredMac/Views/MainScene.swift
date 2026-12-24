@@ -1,24 +1,51 @@
 import SwiftUI
 
-/// The window of the application.
+/// The window of the application and its menus.
 public struct MainScene: Scene {
-	@State private var model: AppModel
+	private let model: AppModel
 
-	public init() {
-		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
-
-		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
-			passwords: Keychain(service: identifier))
+	public init(delegate: AppDelegate) {
+		model = delegate.model
 	}
 
 	public var body: some Scene {
 		Window("Wired", id: "main") {
 			MainView(model: model)
 		}
-		.windowStyle(.hiddenTitleBar)
 		.defaultSize(width: 1180, height: 760)
 		.commands {
 			SidebarCommands()
+			WiredCommands(model: model)
 		}
+	}
+}
+
+/// Keeps the application running without a window, and asks before it ends the connections.
+@MainActor
+public final class AppDelegate: NSObject, NSApplicationDelegate {
+	let model: AppModel
+
+	public override init() {
+		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
+
+		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
+			passwords: Keychain(service: identifier))
+	}
+
+	public func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool {
+		false
+	}
+
+	public func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
+		guard model.settings.confirmsDisconnect, model.sessions.contains(where: \.isConnected) else { return .terminateNow }
+
+		let alert = NSAlert()
+
+		alert.messageText = String(localized: "Are you sure you want to quit?")
+		alert.informativeText = String(localized: "Quitting will disconnect you from all servers.")
+		alert.addButton(withTitle: String(localized: "Quit"))
+		alert.addButton(withTitle: String(localized: "Cancel"))
+
+		return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
 	}
 }

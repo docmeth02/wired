@@ -3,7 +3,9 @@ import WiredMacKit
 
 @main
 struct WiredMacApp: App {
+	@NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
 	var body: some Scene {
-		MainScene()
+		MainScene(delegate: delegate)
 	}
 }

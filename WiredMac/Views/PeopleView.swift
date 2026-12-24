@@ -1,0 +1,159 @@
+import CoreTransferable
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A user who is dragged to a private chat.
+struct DraggedPerson: Codable, Transferable {
+	var session: Session.ID
+	var user: UserID
+
+	static var transferRepresentation: some TransferRepresentation {
+		CodableRepresentation(contentType: UTType(exportedAs: "com.zanka.wired.user"))
+			.visibility(.ownProcess)
+	}
+}
+
+/// The users of a chat.
+struct PeopleView: View {
+	let model: AppModel
+	let session: Session
+	@Bindable var chat: Chat
+
+	var body: some View {
+		if chat.people.isEmpty {
+			Text(session.isConnected ? "" : "Nobody is shown while you are not connected.")
+				.foregroundStyle(.secondary)
+				.multilineTextAlignment(.center)
+				.padding(20)
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+		} else {
+			list
+		}
+	}
+
+	private var list: some View {
+		List(selection: $chat.selection) {
+			if chat.isPublic {
+				section("Here", people: chat.people.filter { !$0.isIdle })
+				section("Idle", people: chat.people.filter(\.isIdle))
+			} else {
+				ForEach(chat.people, content: row)
+
+				Text("Choose Invite, or drag someone from the chat to this chat in the sidebar.")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.selectionDisabled()
+			}
+		}
+		.listStyle(.inset)
+		.accessibilityLabel("Users")
+		.contextMenu(forSelectionType: UserID.self) { identifiers in
+			if let person = person(in: identifiers) {
+				PersonActions(model: model, session: session, person: person)
+			}
+		} primaryAction: { identifiers in
+			if let person = person(in: identifiers) {
+				session.showConversation(with: person)
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func section(_ title: LocalizedStringKey, people: [Person]) -> some View {
+		if !people.isEmpty {
+			Section {
+				ForEach(people, content: row)
+			} header: {
+				Text(title) + Text(verbatim: " · \(people.count)")
+			}
+		}
+	}
+
+	private func row(_ person: Person) -> some View {
+		PersonRow(person: person, isOwn: session.isOwn(person))
+			.listRowSeparator(.hidden)
+			.draggable(DraggedPerson(session: session.id, user: person.id))
+	}
+
+	private func person(in identifiers: Set<UserID>) -> Person? {
+		chat.people.first { identifiers.contains($0.id) }
+	}
+}
+
+private struct PersonRow: View {
+	let person: Person
+	let isOwn: Bool
+
+	var body: some View {
+		HStack(spacing: 10) {
+			AvatarView(nick: person.nick, icon: person.icon, size: 28)
+				.opacity(person.isIdle ? 0.5 : 1)
+
+			VStack(alignment: .leading, spacing: 0) {
+				HStack(spacing: 5) {
+					Text(person.nick)
+						.fontWeight(.semibold)
+
+					if isOwn {
+						Text("(you)")
+							.foregroundStyle(.secondary)
+					}
+
+					if person.isAdmin {
+						Image(systemName: "shield")
+							.font(.system(size: 11))
+							.foregroundStyle(.tint)
+							.help("Administrator")
+							.accessibilityLabel("Administrator")
+					}
+				}
+
+				if !person.status.isEmpty {
+					Text(person.status)
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.help(person.status)
+				}
+			}
+			.lineLimit(1)
+		}
+		.padding(.vertical, 3)
+		.accessibilityElement(children: .combine)
+		.accessibilityValue(person.isIdle ? "Idle" : "")
+	}
+}
+
+/// What can be done with a user, for menus.
+struct PersonActions: View {
+	let model: AppModel
+	let session: Session
+	let person: Person
+
+	var body: some View {
+		Button("Send Message") { session.showConversation(with: person) }
+			.disabled(!session.isConnected)
+		Button("Start Private Chat") { session.startPrivateChat(with: person) }
+			.disabled(!session.isConnected || session.isOwn(person))
+		Button("Get Info") {
+			model.show(.chat, of: session)
+			session.inspect(person)
+		}
+		.disabled(!session.canInspect)
+		Divider()
+		IgnoreButton(settings: model.settings, person: person)
+			.disabled(session.isOwn(person))
+	}
+}
+
+struct IgnoreButton: View {
+	let settings: Settings
+	let person: Person
+
+	var body: some View {
+		if settings.ignores(person) {
+			Button("Stop Ignoring") { settings.stopIgnoring(person) }
+		} else {
+			Button("Ignore") { settings.ignore(person) }
+		}
+	}
+}

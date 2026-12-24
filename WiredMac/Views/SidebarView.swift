@@ -1,20 +1,12 @@
 import SwiftUI
 
 struct SidebarView: View {
-	let model: AppModel
-
-	@State private var selection: Bookmark.ID?
+	@Bindable var model: AppModel
 
 	var body: some View {
-		List(selection: $selection) {
-			if !model.connections.isEmpty {
-				Section("Connected") {
-					ForEach(model.connections) { connection in
-						ConnectedRow(session: connection.session)
-							.selectionDisabled()
-					}
-				}
-			}
+		List(selection: selection) {
+			sessions("Connected", model.sessions.filter(\.isConnected))
+			sessions("Not Connected", model.sessions.filter { !$0.isConnected })
 
 			if !model.availableBookmarks.isEmpty {
 				Section("Bookmarks") {
@@ -22,23 +14,19 @@ struct SidebarView: View {
 						Label {
 							Text(bookmark.name)
 						} icon: {
-							StatusDot(isConnected: false)
+							StatusDot(status: .none)
 						}
 						.help(bookmark.address.displayName)
+						.tag(Page.bookmark(bookmark.id))
 					}
 				}
 			}
 		}
 		.listStyle(.sidebar)
-		.contextMenu(forSelectionType: Bookmark.ID.self) { identifiers in
-			if let bookmark = bookmark(in: identifiers) {
-				Button("Connect") { model.connect(to: bookmark) }
-					.disabled(model.isConnecting)
-				Divider()
-				Button("Remove Bookmark", role: .destructive) { model.remove(bookmark) }
-			}
-		} primaryAction: { identifiers in
-			if let bookmark = bookmark(in: identifiers) {
+		.contextMenu(forSelectionType: Page.self) { pages in
+			menu(for: pages)
+		} primaryAction: { pages in
+			if let bookmark = bookmark(in: pages) {
 				model.connect(to: bookmark)
 			}
 		}
@@ -47,12 +35,58 @@ struct SidebarView: View {
 		}
 	}
 
-	private func bookmark(in identifiers: Set<Bookmark.ID>) -> Bookmark? {
-		model.availableBookmarks.first { identifiers.contains($0.id) }
+	/// A list can have no selection, but there is always a page.
+	private var selection: Binding<Page?> {
+		Binding(get: { model.page }, set: { model.page = $0 ?? .start })
+	}
+
+	@ViewBuilder
+	private func sessions(_ title: LocalizedStringKey, _ sessions: [Session]) -> some View {
+		if !sessions.isEmpty {
+			Section(title) {
+				ForEach(sessions) { session in
+					SessionRow(model: model, session: session)
+						.selectionDisabled()
+					SessionPages(session: session)
+				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	private func menu(for pages: Set<Page>) -> some View {
+		if let bookmark = bookmark(in: pages) {
+			Button("Connect") { model.connect(to: bookmark) }
+				.disabled(model.isConnecting)
+			ReconnectToggle(settings: model.settings, bookmarkID: bookmark.id)
+			Divider()
+			Button("Remove Bookmark", role: .destructive) { model.remove(bookmark) }
+		} else if case .session(let id, .privateChat(let chatID)) = pages.first,
+			let session = model.sessions.first(where: { $0.id == id }),
+			let chat = session.privateChats.first(where: { $0.id == chatID }) {
+			Button(chat.hasEnded ? "Close" : "Leave") { model.leave(chat, of: session) }
+		}
+	}
+
+	private func bookmark(in pages: Set<Page>) -> Bookmark? {
+		model.availableBookmarks.first { pages.contains(.bookmark($0.id)) }
 	}
 }
 
-private struct ConnectedRow: View {
+/// Whether to connect to a bookmark again when the connection is lost.
+struct ReconnectToggle: View {
+	@Bindable var settings: Settings
+	let bookmarkID: Bookmark.ID?
+
+	var body: some View {
+		if let index = settings.bookmarks.firstIndex(where: { $0.id == bookmarkID }) {
+			Toggle("Reconnect Automatically", isOn: $settings.bookmarks[index].reconnectsAutomatically)
+		}
+	}
+}
+
+private struct SessionRow: View {
+	let model: AppModel
 	let session: Session
 
 	var body: some View {
@@ -61,30 +95,92 @@ private struct ConnectedRow: View {
 				Text(session.name)
 					.fontWeight(.semibold)
 			} icon: {
-				StatusDot(isConnected: true)
+				StatusDot(status: session.isConnected ? .connected : .lost)
 			}
 
 			Spacer()
 
-			Button("Disconnect", systemImage: "rectangle.portrait.and.arrow.right") {
-				session.disconnect()
-			}
-			.labelStyle(.iconOnly)
-			.buttonStyle(.borderless)
-			.help("Disconnect")
+			Button(title, systemImage: "rectangle.portrait.and.arrow.right") { model.disconnect(from: session) }
+				.labelStyle(.iconOnly)
+				.buttonStyle(.borderless)
+				.help(title)
 		}
 		.help(session.address.displayName)
+		.contextMenu {
+			Button("Server Info") { model.sheet = .serverInfo(session) }
+			ReconnectToggle(settings: model.settings, bookmarkID: session.bookmarkID)
+			Divider()
+
+			if !session.isConnected {
+				Button("Connect Again") { session.reconnect() }
+			}
+
+			Button(title) { model.disconnect(from: session) }
+		}
+	}
+
+	private var title: LocalizedStringKey {
+		session.isConnected ? "Disconnect" : "Close"
+	}
+}
+
+private struct SessionPages: View {
+	let session: Session
+
+	var body: some View {
+		row("Chat", "bubble.left", .chat, count: session.invitations.count)
+
+		ForEach(session.privateChats) { chat in
+			row("Private: \(chat.names(in: session))", "lock", .privateChat(chat.id), count: chat.unreadCount)
+				.dropDestination(for: DraggedPerson.self) { people, _ in
+					invite(people, to: chat)
+				}
+		}
+
+		row("Messages", "envelope", .messages, count: session.messages.unreadCount)
+		row("News", "newspaper", .news, count: session.news.unreadCount)
+	}
+
+	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int) -> some View {
+		Label(title, systemImage: image)
+			.badge(count)
+			.padding(.leading, 12)
+			.tag(Page.session(session.id, page))
+	}
+
+	private func invite(_ people: [DraggedPerson], to chat: Chat) -> Bool {
+		let invited = session.publicChat.people.filter { person in
+			people.contains { $0.session == session.id && $0.user == person.id }
+		}
+
+		for person in invited {
+			session.invite(person, to: chat)
+		}
+
+		return !invited.isEmpty
 	}
 }
 
 private struct StatusDot: View {
-	let isConnected: Bool
+	enum Status {
+		case connected, lost, none
+	}
+
+	let status: Status
 
 	var body: some View {
-		Image(systemName: isConnected ? "circle.fill" : "circle")
+		Image(systemName: status == .none ? "circle" : "circle.fill")
 			.font(.system(size: 7))
-			.foregroundStyle(isConnected ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
-			.accessibilityLabel(isConnected ? "Connected" : "Not connected")
+			.foregroundStyle(color)
+			.accessibilityLabel(status == .connected ? "Connected" : "Not connected")
+	}
+
+	private var color: Color {
+		switch status {
+		case .connected: .green
+		case .lost: .orange
+		case .none: .secondary
+		}
 	}
 }
 
@@ -93,7 +189,7 @@ private struct ProfileView: View {
 
 	var body: some View {
 		HStack(spacing: 10) {
-			AvatarView(nick: profile.nick, size: 28)
+			AvatarView(nick: profile.nick, icon: profile.image.flatMap(Icon.init), size: 28)
 
 			VStack(alignment: .leading, spacing: 0) {
 				Text(profile.nick)

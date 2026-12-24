@@ -1,0 +1,79 @@
+import SwiftUI
+
+/// The news of a server.
+struct NewsView: View {
+	let model: AppModel
+	let session: Session
+
+	private var news: News { session.news }
+
+	var body: some View {
+		ScrollView {
+			LazyVStack(alignment: .leading, spacing: 0) {
+				ForEach(news.items) { item in
+					NewsRow(post: item.post)
+					Divider()
+				}
+			}
+			.padding(.horizontal, 24)
+			.padding(.vertical, 8)
+		}
+		.overlay {
+			if news.items.isEmpty {
+				if news.isLoading {
+					ProgressView()
+				} else {
+					Text("No news")
+						.foregroundStyle(.secondary)
+				}
+			}
+		}
+		.background(Color(nsColor: .textBackgroundColor))
+		.navigationTitle("News")
+		.navigationSubtitle(String(AttributedString(localized: "^[\(news.items.count) post](inflect: true), newest first").characters))
+		.toolbar {
+			ToolbarItemGroup {
+				Menu("More", systemImage: "ellipsis") {
+					Button("Reload") { session.loadNews() }
+
+					if session.privileges.clearNews {
+						Button("Clear News…", role: .destructive) { model.question = .clearNews(session) }
+					}
+				}
+				.menuIndicator(.hidden)
+				.disabled(!session.isConnected)
+
+				if session.privileges.postNews {
+					Button("Post…") { model.sheet = .newsPost(session) }
+						.disabled(!session.isConnected)
+				}
+			}
+		}
+	}
+}
+
+private struct NewsRow: View {
+	let post: NewsPost
+
+	var body: some View {
+		HStack(alignment: .top, spacing: 14) {
+			AvatarView(nick: post.nick, size: 34)
+
+			VStack(alignment: .leading, spacing: 4) {
+				HStack(alignment: .firstTextBaseline, spacing: 7) {
+					Text(post.nick)
+						.fontWeight(.semibold)
+					Text(post.date?.relativeDescription ?? "")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+				}
+
+				LinkedText(text: post.text)
+					.font(.system(size: 14))
+			}
+			.frame(maxWidth: .infinity, alignment: .leading)
+		}
+		.padding(.vertical, 18)
+		.accessibilityElement(children: .contain)
+	}
+}

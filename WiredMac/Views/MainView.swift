@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct MainView: View {
-	let model: AppModel
+	@Bindable var model: AppModel
+
+	@Environment(\.controlActiveState) private var activeState
 
 	var body: some View {
 		NavigationSplitView {
@@ -9,10 +11,68 @@ struct MainView: View {
 				.toolbar(removing: .sidebarToggle)
 				.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
 		} detail: {
-			StartView(model: model)
+			if let (session, page) = model.shownSession {
+				SessionView(model: model, session: session, page: page)
+			} else {
+				StartView(model: model)
+			}
 		}
-		.frame(minWidth: 760, minHeight: 480)
+		.frame(minWidth: 860, minHeight: 480)
+		.environment(\.openURL, OpenURLAction { url in
+			guard url.scheme?.lowercased() == "wired" else { return .systemAction }
+
+			model.open(url)
+
+			return .handled
+		})
+		.sheet(item: $model.sheet, content: SheetView.init)
+		.modifier(Questions(model: model))
 		.modifier(Alerts(alerts: model.alerts))
+		.onChange(of: activeState, initial: true) { model.isWindowActive = activeState != .inactive }
+		.onDisappear { model.isWindowActive = false }
+	}
+}
+
+/// Asks before something is lost.
+private struct Questions: ViewModifier {
+	@Bindable var model: AppModel
+
+	func body(content: Content) -> some View {
+		content
+			.alert(title, isPresented: isPresented, presenting: model.question) { question in
+				switch question {
+				case .disconnect(let session):
+					Button("Disconnect") { model.close(session) }
+				case .clearMessages(let session):
+					Button("Clear", role: .destructive) { session.messages.clear() }
+				case .clearNews(let session):
+					Button("Clear", role: .destructive) { session.clearNews() }
+				}
+
+				Button("Cancel", role: .cancel) {}
+			} message: { question in
+				switch question {
+				case .disconnect: Text("The chat and the messages will be lost.")
+				case .clearMessages, .clearNews: Text("This cannot be undone.")
+				}
+			}
+	}
+
+	private var title: String {
+		switch model.question {
+		case .disconnect(let session): String(localized: "Are you sure you want to disconnect from \(session.name)?")
+		case .clearMessages: String(localized: "Are you sure you want to clear the messages?")
+		case .clearNews: String(localized: "Are you sure you want to clear the news?")
+		case nil: ""
+		}
+	}
+
+	private var isPresented: Binding<Bool> {
+		Binding(get: { model.question != nil }, set: { newValue in
+			if !newValue {
+				model.question = nil
+			}
+		})
 	}
 }
 
@@ -63,14 +123,5 @@ private struct Alerts: ViewModifier {
 			New SHA-256 fingerprint:
 			\(change.newFingerprint.inTwoLines)
 			""")
-	}
-}
-
-private extension String {
-	/// An alert would add a hyphen where it breaks the line.
-	var inTwoLines: String {
-		let half = index(startIndex, offsetBy: count / 2)
-
-		return "\(self[..<half])\n\(self[half...])"
 	}
 }

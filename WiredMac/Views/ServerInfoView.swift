@@ -1,0 +1,78 @@
+import SwiftUI
+
+struct ServerInfoView: View {
+	let session: Session
+
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 14) {
+			Text(session.name)
+				.font(.system(size: 20, weight: .bold))
+				.accessibilityAddTraits(.isHeader)
+
+			server
+
+			Divider()
+
+			Label(session.hasNewCertificate ? "Encrypted, new certificate" : "Encrypted, same certificate as last time",
+				systemImage: "lock")
+				.fontWeight(.semibold)
+				.foregroundStyle(session.hasNewCertificate ? AnyShapeStyle(.primary) : AnyShapeStyle(.green))
+
+			certificate
+
+			HStack {
+				Spacer()
+				Button("Copy Fingerprint") {
+					NSPasteboard.general.clearContents()
+					NSPasteboard.general.setString(session.security.fingerprint, forType: .string)
+				}
+				Button("Done") { dismiss() }
+					.keyboardShortcut(.defaultAction)
+			}
+			.padding(.top, 10)
+		}
+		.padding(24)
+		.frame(width: 500)
+	}
+
+	private var server: some View {
+		let info = session.serverInfo
+
+		return DetailGrid {
+			if !info.description.isEmpty {
+				DetailRow("Description", info.description)
+			}
+
+			DetailRow("Address", session.address.url)
+
+			if session.isConnected, let started = info.started {
+				DetailRow("Uptime", String(localized: "Since \(started.relativeDescription)"))
+			}
+
+			if let count = info.fileCount, let size = info.fileSize {
+				DetailRow("Files", String(localized: "\(Int(clamping: count)) files, \(size.byteDescription)"))
+			}
+
+			DetailRow("Version", String(localized: "\(info.softwareDescription), protocol \(info.protocolVersion.description)"))
+		}
+	}
+
+	private var certificate: some View {
+		let security = session.security
+
+		return DetailGrid {
+			DetailRow("Connection", String(localized: "\(security.protocolVersion), \(security.cipher), \(String(security.cipherBits)) bits"))
+			DetailRow("Certificate", String(localized: "\(security.certificateType), \(String(security.certificateBits)) bits, \(security.certificateHost)"))
+			DetailRow("Fingerprint", security.fingerprint.inTwoLines)
+		}
+	}
+}
+
+private extension ServerInfo {
+	/// "Wired 1.4" for "Wired/1.4 (…)".
+	var softwareDescription: String {
+		version.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces).replacing("/", with: " ", maxReplacements: 1)
+	}
+}
