@@ -1,0 +1,471 @@
+"""Uses the Mac client like a person would, and checks the result in the client and on the server."""
+
+import hashlib
+import os
+import socket
+import ssl
+import subprocess
+import time
+import unittest
+
+import driver
+import harness
+from driver import path
+from harness import wait_until
+
+MEGABYTE = 1024 * 1024
+
+# WCTransferState
+FINISHED = 11
+
+# Images of all windows are saved here if it is set.
+IMAGES = os.environ.get("UITEST_IMAGES")
+
+
+def certificate_fingerprint(certificate):
+    with open(certificate) as file:
+        text = file.read()
+    start = text.index("-----BEGIN CERTIFICATE-----")
+    end = text.index("-----END CERTIFICATE-----")
+    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(text[start:end] + "-----END CERTIFICATE-----\n")).hexdigest()
+    return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2)).upper()
+
+
+def create_certificate(certificate):
+    subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=other",
+                    "-keyout", certificate + ".key", "-out", certificate + ".crt"], check=True, capture_output=True)
+    with open(certificate, "w") as file:
+        for part in (certificate + ".key", certificate + ".crt"):
+            with open(part) as source:
+                file.write(source.read())
+
+
+class ClientTestCase(harness.DaemonTestCase):
+    def start_client(self, language="en", **settings):
+        for variable in ("CLIENT_APP", "UIDRIVER_LIBRARY"):
+            if not os.environ.get(variable):
+                self.skipTest("%s is not set" % variable)
+        client = driver.Client(language, **settings)
+        self.daemons.append(client)
+        self.addCleanup(client.dispose)
+        # Runs before the client is disposed of.
+        self.addCleanup(client.check)
+        return client
+
+    def start_both(self, user="guest", config=None, files=None, accounts=None, **settings):
+        server = self.start_server(config, files=files, **(accounts or {}))
+        client = self.start_client(**settings)
+        client.login(server, user)
+        return server, client
+
+    def wait_text(self, client, text_view, text):
+        wait_until(lambda: text in client.get(text_view + ".string"), message="%r did not appear in %s" % (text, text_view))
+
+
+class LoginTest(ClientTestCase):
+    def test_first_connection(self):
+        """The fingerprint is shown once and then remembered."""
+        server = self.start_server()
+        client = self.start_client()
+        client.open(server)
+        alert = client.sheet()
+        self.assertIn(certificate_fingerprint(harness.CERTIFICATE), " ".join(client.texts(alert)))
+        client.press(alert, "Connect")
+        client.wait_connected()
+
+        client.action("connection.serverInfo", "showWindow:")
+        self.assertIn(certificate_fingerprint(harness.CERTIFICATE), client.texts(client.window("WCServerInfo")))
+
+        client.call("connection", "disconnect")
+        wait_until(lambda: not client.get("connection.isConnected"))
+        client.call("connection", "reconnect")
+        client.wait_connected()
+        self.assertEqual([], client.windows(sheet=True))
+
+    def test_decline(self):
+        server = self.start_server()
+        client = self.start_client()
+        client.open(server)
+        client.press(client.sheet(), "Cancel")
+        client.wait_no_sheet()
+        wait_until(lambda: client.get("connection._link") is None)
+        self.assertFalse(client.get("connection.isConnected"))
+        client.call("connection", "connect")
+        client.press(client.sheet(), "Connect")
+        client.wait_connected()
+
+    def test_changed_certificate(self):
+        server, client = self.start_both("admin")
+        other = server.path("other.pem")
+        create_certificate(other)
+        server.stop()
+        client.press(client.sheet("WCPublicChat"), "OK")
+        client.wait_no_sheet()
+        server.settings["certificate"] = other
+        server.write_config()
+        server.start()
+
+        client.call("connection", "reconnect")
+        alert = client.sheet()
+        texts = " ".join(client.texts(alert))
+        self.assertIn(certificate_fingerprint(harness.CERTIFICATE), texts)
+        self.assertIn(certificate_fingerprint(other), texts)
+        client.press(alert, "Disconnect")
+        client.wait_no_sheet()
+        wait_until(lambda: client.get("connection._link") is None)
+        self.assertFalse(client.get("connection.isConnected"))
+
+        client.call("connection", "reconnect")
+        client.press(client.sheet(), "Accept New Certificate")
+        client.wait_connected()
+
+    def test_nothing_is_sent_before_the_check(self):
+        """Not even to a server that sends messages without being asked."""
+        client = self.start_client()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(harness.CERTIFICATE)
+        port, lock = harness.reserve_ports()
+        self.addCleanup(lock.close)
+        with socket.create_server(("127.0.0.1", port)) as listener:
+            listener.settimeout(harness.START_TIMEOUT)
+            client.call("WIURL", "URLWithString:", "wired://admin:secret@127.0.0.1:%d/" % port, **{"as": "url"})
+            client.call("WCServerConnection", "serverConnectionWithURL:", path("url"), **{"as": "connection"})
+            client.call("connection", "showWindow:", None)
+            client.call("connection", "connect")
+            with context.wrap_socket(listener.accept()[0], server_side=True) as connection:
+                connection.sendall(b"200 1.3\x1c1.1\x1cEvil\x1cEvil\x1c2020-01-01T00:00:00+00:00\x1c0\x1c0\x04")
+                alert = client.sheet()
+                connection.settimeout(1.0)
+                with self.assertRaises(TimeoutError):
+                    connection.recv(1)
+                client.press(alert, "Connect")
+                connection.settimeout(10.0)
+                self.assertEqual(b"HELLO\x04", connection.recv(100))
+        # The connection has been closed.
+        wait_until(lambda: client.get("connection._link") is None)
+
+    def test_connection_lost_during_check(self):
+        server = self.start_server()
+        client = self.start_client()
+        client.open(server)
+        client.sheet()
+        server.stop()
+        wait_until(lambda: client.get("connection._certificateAlert") is None, message="the alert is still open")
+
+    def test_other_certificate_for_transfer(self):
+        server, client = self.start_both()
+        client.call("connection", "_trustCertificateFingerprint:", "00")
+        client.action("connection.chat", "files:")
+        client.window("WCFiles")
+        wait_until(lambda: client.get("@WCFiles._filesTableView.numberOfRows") == 4)
+        download(client, "readme.txt")
+        wait_until(lambda: any("Certificate Mismatch" in client.texts(window) for window in client.windows()),
+                   message="no error")
+        self.assertEqual([], [name for name in os.listdir(client.downloads) if not name.endswith(".WiredTransfer")])
+
+    def test_wrong_password(self):
+        server = self.start_server()
+        client = self.start_client()
+        client.open(server, "admin", "wrong")
+        client.press(client.sheet(), "Connect")
+        wait_until(lambda: any("Login Failed" in client.texts(window) for window in client.windows()), message="no error")
+        wait_until(lambda: not client.get("connection.isConnected"))
+
+    def test_reconnect(self):
+        server, client = self.start_both(WCAutoReconnect=True)
+        server.restart()
+        output = "connection.chat._chatOutputTextView"
+        self.wait_text(client, output, "Reconnecting to")
+        # Instead of the 10 to 30 seconds that the client waits.
+        client.call("connection", "autoReconnect")
+        self.wait_text(client, output, "Reconnected to")
+        client.wait_connected()
+
+
+class ChatTest(ClientTestCase):
+    def test_public_chat(self):
+        server, client = self.start_both()
+        other = self.login(server, nick="Björn")
+        wait_until(lambda: client.get("connection.chat._userListTableView.numberOfRows") == 2)
+        output = "connection.chat._chatOutputTextView"
+        client.type_text("connection.chat._chatInputTextView", "Hallo, 世界")
+        self.assertEqual("Hallo, 世界", other.wait_for(300).fields[2])
+        self.wait_text(client, output, "Hallo, 世界")
+        other.send("SAY", 1, "Grüße zurück")
+        self.wait_text(client, output, "Grüße zurück")
+        client.type_text("connection.chat._chatInputTextView", "/me waves")
+        self.assertEqual("waves", other.wait_for(301).fields[2])
+
+    def test_private_message(self):
+        server, client = self.start_both()
+        other = self.login(server, nick="Other")
+        other.send("MSG", client.get("connection.userID"), "psst")
+        wait_until(lambda: client.get("connection.messages._allMessages.count") == 1)
+        client.action("connection.chat", "messages:")
+        client.window("WCMessages")
+        client.select("connection.messages._conversationsOutlineView", 1)
+        client.select("connection.messages._messagesTableView", 0)
+        self.wait_text(client, "connection.messages._messageTextView", "psst")
+        client.action("connection.messages", "reply:")
+        client.call("connection.messages._replyTextView", "setString:", "yes?")
+        client.press(client.sheet("WCMessages"), "Send")
+        self.assertEqual("yes?", other.wait_for(305).fields[1])
+
+    def test_private_chat(self):
+        server, client = self.start_both()
+        other = self.login(server, nick="Other")
+        other.send("PRIVCHAT")
+        cid = other.wait_for(330).fields[0]
+        other.send("INVITE", client.get("connection.userID"), cid)
+        client.press(client.window("WCPrivateChatInvite"), "join:")
+        client.window("WCPrivateChat")
+        other.wait_for(302, match=lambda message: message.fields[0] == cid)
+        client.type_text("@WCPrivateChat._chatInputTextView", "secret")
+        message = other.wait_for(300)
+        self.assertEqual((cid, "secret"), (message.fields[0], message.fields[2]))
+
+    def test_save_chat(self):
+        """Text saved from a dark window is readable on white."""
+        server, client = self.start_both()
+        client.appearance("dark")
+        client.type_text("connection.chat._chatInputTextView", "remember this")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "remember this")
+        for chat_format, name in enumerate(("chat.txt", "chat.rtf", "chat.rtfd")):
+            file = os.path.join(client.root, name)
+            client.call("connection.chat", "_saveChatToPath:format:encoding:", file, chat_format, 4)
+            if name.endswith("rtfd"):
+                file = os.path.join(file, "TXT.rtf")
+            with open(file, "rb") as saved:
+                content = saved.read()
+            self.assertIn(b"remember this", content)
+            self.assertNotIn(b"\\red255\\green255\\blue255;}", content.replace(b"\\red255\\green255\\blue255;\\red", b""))
+
+    def test_news(self):
+        server, client = self.start_both()
+        client.action("connection.chat", "news:")
+        client.window("WCNews")
+        client.action("connection.news", "postNews:")
+        client.sheet("WCNews")
+        client.call("connection.news._postTextView", "setString:", "Extra, extra: Ümläut")
+        client.press(client.sheet("WCNews"), "Post")
+        self.wait_text(client, "connection.news._newsTextView", "Extra, extra: Ümläut")
+        wait_until(lambda: "Extra, extra: Ümläut" in server.read("news"))
+
+
+def file_rows(client):
+    return {client.get("@WCFiles.shownFiles.%d.name" % row): row for row in range(client.get("@WCFiles.shownFiles.count"))}
+
+
+def download(client, name):
+    rows = wait_until(lambda: name in file_rows(client) and file_rows(client), message="%s is not listed" % name)
+    client.select("@WCFiles._filesTableView", rows[name])
+    client.action("@WCFiles", "download:")
+
+
+class FilesTest(ClientTestCase):
+    def open_files(self, client):
+        client.action("connection.chat", "files:")
+        client.window("WCFiles")
+
+    def wait_transfers(self, client, count=1):
+        def finished():
+            transfers = "connection.transfers._transfers"
+            return (client.get(transfers + ".count") == count
+                    and all(client.get("%s.%d.state" % (transfers, i)) == FINISHED for i in range(count)))
+        wait_until(finished, 20, "the transfer did not finish")
+
+    def upload(self, client, local, folder):
+        client.call("WCFile", "fileWithDirectory:", folder, **{"as": "folder"})
+        client.call("connection.transfers", "uploadPath:toFolder:", local, path("folder"))
+
+    def test_listing(self):
+        server, client = self.start_both("admin")
+        self.open_files(client)
+        wait_until(lambda: len(file_rows(client)) == 4)
+        self.assertEqual({"readme.txt", "folder", "Uploads", "Drop Box"}, set(file_rows(client)))
+        client.select("@WCFiles._filesTableView", file_rows(client)["folder"])
+        client.action("@WCFiles", "open:")
+        wait_until(lambda: set(file_rows(client)) == {"deep", "inner.txt"})
+        client.action("@WCFiles", "back:")
+        wait_until(lambda: "readme.txt" in file_rows(client))
+        client.action("@WCFiles", "createFolder:")
+        sheet = client.sheet("WCFiles")
+        client.call("@WCFiles._createFolderTextField", "setStringValue:", "New folder")
+        client.press(sheet, "Create")
+        wait_until(lambda: "New folder" in file_rows(client))
+        self.assertTrue(os.path.isdir(server.file("New folder")))
+
+    def test_download_and_resume(self):
+        content = os.urandom(3 * MEGABYTE + 12345)
+        server, client = self.start_both(files={"files/large.bin": content})
+        # The rest of an interrupted download.
+        with open(os.path.join(client.downloads, "large.bin.WiredTransfer"), "wb") as file:
+            file.write(content[:MEGABYTE + 7])
+        self.open_files(client)
+        download(client, "large.bin")
+        self.wait_transfers(client)
+        with open(os.path.join(client.downloads, "large.bin"), "rb") as file:
+            self.assertEqual(hashlib.sha256(content).digest(), hashlib.sha256(file.read()).digest())
+        self.assertEqual(["large.bin"], os.listdir(client.downloads))
+        self.assertLess(server.status()["downloaded"], len(content) - MEGABYTE + 1)
+
+    def test_upload_and_resume(self):
+        content = os.urandom(3 * MEGABYTE + 54321)
+        server, client = self.start_both("admin", files={"files/Uploads/large.bin.WiredTransfer": content[:MEGABYTE + 9]})
+        local = os.path.join(client.root, "large.bin")
+        with open(local, "wb") as file:
+            file.write(content)
+        self.upload(client, local, "/Uploads")
+        self.wait_transfers(client)
+        wait_until(lambda: os.path.exists(server.file("Uploads", "large.bin")))
+        with open(server.file("Uploads", "large.bin"), "rb") as file:
+            self.assertEqual(hashlib.sha256(content).digest(), hashlib.sha256(file.read()).digest())
+        self.assertLess(server.status()["uploaded"], len(content) - MEGABYTE + 1)
+
+    def test_folders(self):
+        server, client = self.start_both("admin")
+        self.open_files(client)
+        download(client, "folder")
+        self.wait_transfers(client)
+        for name, content in (("inner.txt", "inner\n"), ("deep/deeper.txt", "deeper\n")):
+            with open(os.path.join(client.downloads, "folder", name)) as file:
+                self.assertEqual(content, file.read())
+        local = os.path.join(client.root, "Mappe")
+        os.makedirs(os.path.join(local, "sub"))
+        for name in ("a.txt", "sub/b.txt"):
+            with open(os.path.join(local, name), "w") as file:
+                file.write(name)
+        self.upload(client, local, "/Uploads")
+        self.wait_transfers(client, 2)
+        self.assertEqual("a.txt", server.read("files/Uploads/Mappe/a.txt"))
+        self.assertEqual("sub/b.txt", server.read("files/Uploads/Mappe/sub/b.txt"))
+
+
+class AccountsTest(ClientTestCase):
+    def test_accounts(self):
+        server, client = self.start_both("admin")
+        accounts = "connection.accounts"
+
+        def rows():
+            return {client.get("%s._shownAccounts.%d.name" % (accounts, row)): row
+                    for row in range(client.get(accounts + "._shownAccounts.count"))}
+
+        def user(name):
+            return {line.split(":")[0]: line.split(":") for line in server.read("users").splitlines()}.get(name)
+
+        client.action("connection.chat", "accounts:")
+        client.window("WCAccounts")
+        wait_until(lambda: set(rows()) == {"admin", "guest"})
+        client.action(accounts, "add:")
+        editor = client.window("WCAccountEditor")
+        client.call("@WCAccountEditor._nameTextField", "setStringValue:", "neu")
+        client.call("@WCAccountEditor._passwordTextField", "setStringValue:", "geheim")
+        client.press(editor, "create:")
+        wait_until(lambda: "neu" in rows())
+        self.assertEqual(hashlib.sha1(b"geheim").hexdigest(), user("neu")[1])
+        self.login(server, "neu", "geheim").close()
+
+        client.select(accounts + "._accountsTableView", rows()["neu"])
+        client.action(accounts, "edit:")
+        editor = client.window("WCAccountEditor")
+        wait_until(lambda: client.get("@WCAccountEditor._nameTextField.stringValue") == "neu"
+                   and client.get("@WCAccountEditor._okButton.isEnabled"))
+        client.call("@WCAccountEditor._broadcastButton", "setState:", 1)
+        client.press(client.window("WCAccountEditor"), "edit:")
+        wait_until(lambda: (user("neu") or [None] * 5)[4] == "1", message="the account did not change")
+        self.assertEqual(hashlib.sha1(b"geheim").hexdigest(), user("neu")[1])
+
+        wait_until(lambda: "neu" in rows())
+        client.select(accounts + "._accountsTableView", rows()["neu"])
+        client.action(accounts, "delete:")
+        client.press(client.sheet("WCAccounts"), "Delete")
+        wait_until(lambda: "neu" not in rows())
+        self.assertIsNone(user("neu"))
+
+
+class AppearanceTest(ClientTestCase):
+    """Opens every window in every language and in both appearances."""
+
+    def check_window(self, window):
+        """Nothing is cut off."""
+        problems = ["%r is cut off (%s, needs %s)" % (control["text"], control["frame"], control["size"])
+                    for control in window["controls"] if control["clipped"]]
+        if window["hiddenItems"]:
+            problems.append("%d toolbar items do not fit" % window["hiddenItems"])
+        return ["%s: %s" % (window["name"], problem) for problem in problems]
+
+    def open_windows(self, client):
+        """Open the windows one after the other and yield their name and the window."""
+        yield "chat", client.window("WCPublicChat")
+        for name, selector, controller in (("news", "news:", "WCNews"), ("messages", "messages:", "WCMessages"),
+                                           ("files", "files:", "WCFiles"), ("transfers", "transfers:", "WCTransfers"),
+                                           ("accounts", "accounts:", "WCAccounts"), ("search", "search:", "WCSearch"),
+                                           ("server-info", "serverInfo:", "WCServerInfo"),
+                                           ("console", "console:", "WCConsole")):
+            client.action("connection.chat", selector)
+            yield name, client.window(controller)
+        client.select("connection.chat._userListTableView", 0)
+        client.action("connection.chat", "getInfo:")
+        yield "user-info", client.window("WCUserInfo")
+        client.select("@WCFiles._filesTableView", wait_until(lambda: file_rows(client))["readme.txt"])
+        client.action("@WCFiles", "getInfo:")
+        yield "file-info", client.window("WCFileInfo")
+        client.action("connection.accounts", "add:")
+        yield "account-editor", client.window("WCAccountEditor")
+        for name, target, selector, controller in (("dock", "WCDock.dock", "showWindow:", "WCDock"),
+                                                   ("trackers", "WCTrackers.trackers", "showWindow:", "WCTrackers"),
+                                                   ("connect", "WCApplicationController.sharedController", "connect:",
+                                                    "WCServerConnection"),
+                                                   ("about", "WCApplicationController.sharedController", "about:",
+                                                    "NSSystemInfoPanel")):
+            client.action(target, selector)
+            yield name, client.window(controller)
+
+    def open_preferences(self, client):
+        """Select the panes one after the other and yield their name and the window."""
+        client.action("WCPreferences.preferences", "showWindow:")
+        client.window("WCPreferences")
+        for index in range(client.get("WCPreferences.preferences._preferencesTabView.numberOfTabViewItems")):
+            client.call("WCPreferences.preferences", "_selectTab:",
+                        path("WCPreferences.preferences._preferencesTabView.tabViewItems.%d.identifier" % index))
+            yield "preferences-%d" % (index + 1), client.window("WCPreferences")
+
+    def render(self, language):
+        server = self.start_server()
+        client = self.start_client(language)
+        client.open(server, "admin", "secret")
+        problems = []
+        folder = IMAGES or client.root
+        os.makedirs(os.path.join(folder, language), exist_ok=True)
+
+        def save(name, window, appearance):
+            brightness = client.save(window, os.path.join(folder, language, "%s-%s.png" % (name, appearance)), 1)
+            if (brightness < 0.5) == (appearance == "light"):
+                problems.append("%s: brightness %.2f in %s appearance" % (name, brightness, appearance))
+
+        alert = client.sheet()
+        client.appearance("dark")
+        save("certificate", client.window(alert["parent"]), "dark")
+        client.appearance("light")
+        client.call("connection._certificateAlert.window.sheetParent", "endSheet:returnCode:",
+                    path("connection._certificateAlert.window"), 1000)
+        client.wait_connected()
+        windows = {}
+        for name, window in self.open_windows(client):
+            windows[name] = window
+            problems.extend(self.check_window(window))
+        for appearance in ("light", "dark"):
+            client.appearance(appearance)
+            time.sleep(0.5)
+            for name, window in windows.items():
+                save(name, window, appearance)
+            for name, window in self.open_preferences(client):
+                if appearance == "light":
+                    problems.extend(self.check_window(window))
+                save(name, window, appearance)
+        if problems:
+            self.fail("\n".join([language] + problems))
+
+
+for code, language_name in driver.LANGUAGES.items():
+    setattr(AppearanceTest, "test_" + language_name.lower(), lambda self, code=code: self.render(code))
