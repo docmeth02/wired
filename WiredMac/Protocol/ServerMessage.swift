@@ -1,0 +1,130 @@
+import Foundation
+
+/// Everything a server or tracker says.
+enum ServerMessage: Equatable, Sendable {
+	case serverInfo(ServerInfo)
+	case loggedIn(UserID)
+	case pong
+	case banner(Data?)
+
+	case chat(ChatID, from: UserID, text: String)
+	case action(ChatID, from: UserID, text: String)
+	case userJoined(ChatID, User)
+	case userLeft(ChatID, UserID)
+	case userChanged(UserChange)
+	case userImageChanged(UserID, Data?)
+	case userKicked(UserID, by: UserID, reason: String)
+	case userBanned(UserID, by: UserID, reason: String)
+	case user(ChatID, User)
+	case usersCompleted(ChatID)
+	case userInfo(UserInfo)
+	case topic(ChatID, Topic)
+
+	case message(from: UserID, text: String)
+	case broadcast(from: UserID, text: String)
+
+	case privateChatCreated(ChatID)
+	case privateChatInvitation(ChatID, from: UserID)
+	case privateChatDeclined(ChatID, by: UserID)
+
+	case news(NewsPost)
+	case newsCompleted
+	case newsPosted(NewsPost)
+
+	case file(RemoteFile)
+	case filesCompleted(path: String, available: UInt64?)
+	case fileInfo(RemoteFile, checksum: String, comment: String)
+	case foundFile(RemoteFile)
+	case searchCompleted
+
+	case transferReady(path: String, offset: UInt64, hash: String)
+	case transferQueued(path: String, position: UInt32)
+
+	case privileges(Privileges)
+	case userAccount(UserAccount)
+	case groupAccount(GroupAccount)
+	case userAccountName(String)
+	case userAccountsCompleted
+	case groupAccountName(String)
+	case groupAccountsCompleted
+
+	case trackerCategory(String)
+	case trackerCategoriesCompleted
+	case trackedServer(TrackedServer)
+	case trackedServersCompleted
+
+	case error(ServerError)
+
+	/// Reads "NNN fields". Returns `nil` for messages that are malformed or unknown.
+	init?(_ data: Data) {
+		let digits = data.prefix(3)
+
+		guard data.count >= 4, data.dropFirst(3).first == UInt8(ascii: " "),
+			digits.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) else { return nil }
+
+		let code = digits.reduce(0) { $0 * 10 + Int($1 - UInt8(ascii: "0")) }
+		let content = Data(data.dropFirst(4))
+
+		// Text that is not UTF-8 stays readable instead of getting lost.
+		guard let string = String(data: content, encoding: .utf8) ?? String(data: content, encoding: .isoLatin1),
+			let message = try? Self(code: code, fields: Fields(string)) else { return nil }
+
+		self = message
+	}
+
+	private init?(code: Int, fields: Fields) throws {
+		switch code {
+		case 200: self = .serverInfo(ServerInfo(fields))
+		case 201: self = .loggedIn(try fields.number(0))
+		case 202: self = .pong
+		case 203: self = .banner(fields.image(0))
+
+		case 300: self = .chat(try fields.number(0), from: try fields.number(1), text: fields.text(2))
+		case 301: self = .action(try fields.number(0), from: try fields.number(1), text: fields.text(2))
+		case 302: self = .userJoined(try fields.number(0), try User(fields))
+		case 303: self = .userLeft(try fields.number(0), try fields.number(1))
+		case 304: self = .userChanged(try UserChange(fields))
+		case 305: self = .message(from: try fields.number(0), text: fields.text(1))
+		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
+		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
+		case 308: self = .userInfo(try UserInfo(fields))
+		case 309: self = .broadcast(from: try fields.number(0), text: fields.text(1))
+		case 310: self = .user(try fields.number(0), try User(fields))
+		case 311: self = .usersCompleted(try fields.number(0))
+		case 320: self = .news(NewsPost(fields))
+		case 321: self = .newsCompleted
+		case 322: self = .newsPosted(NewsPost(fields))
+		case 330: self = .privateChatCreated(try fields.number(0))
+		case 331: self = .privateChatInvitation(try fields.number(0), from: try fields.number(1))
+		case 332: self = .privateChatDeclined(try fields.number(0), by: try fields.number(1))
+		case 340: self = .userImageChanged(try fields.number(0), fields.image(1))
+		case 341: self = .topic(try fields.number(0), Topic(fields))
+
+		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2])
+		case 401: self = .transferQueued(path: fields[0], position: try fields.number(1))
+		case 402: self = .fileInfo(try RemoteFile(fields), checksum: fields[5], comment: fields.text(6))
+		case 410: self = .file(try RemoteFile(fields))
+		case 411: self = .filesCompleted(path: fields[0], available: fields.optionalNumber(1))
+		case 420: self = .foundFile(try RemoteFile(fields))
+		case 421: self = .searchCompleted
+
+		case 500...599: self = .error(ServerError(code: ServerError.Code(rawValue: code), text: fields.line(0)))
+
+		case 600: self = .userAccount(UserAccount(name: fields[0], password: PasswordHash(received: fields[1]), group: fields[2],
+			privileges: try Privileges(fields, from: 3)))
+		case 601: self = .groupAccount(GroupAccount(name: fields[0], privileges: try Privileges(fields, from: 1)))
+		case 602: self = .privileges(try Privileges(fields))
+		case 610: self = .userAccountName(fields[0])
+		case 611: self = .userAccountsCompleted
+		case 620: self = .groupAccountName(fields[0])
+		case 621: self = .groupAccountsCompleted
+
+		case 710: self = .trackerCategory(fields.line(0))
+		case 711: self = .trackerCategoriesCompleted
+		case 720: self = .trackedServer(TrackedServer(fields))
+		case 721: self = .trackedServersCompleted
+
+		default: return nil
+		}
+	}
+}
