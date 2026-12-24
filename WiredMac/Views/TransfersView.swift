@@ -309,10 +309,6 @@ extension Transfer {
 			parts.append(String(localized: "\(skippedFileCount) with unusable names left out"))
 		}
 
-		if !isConfirmed {
-			parts.append(String(localized: "sent, but not confirmed by the server"))
-		}
-
 		return parts.joined(separator: " · ")
 	}
 }

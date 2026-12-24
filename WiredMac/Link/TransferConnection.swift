@@ -26,13 +26,6 @@ struct TransferTicket: Equatable, Sendable {
 ///
 /// The server must have the same certificate as on the connection where the user has logged in.
 struct TransferConnection: Sendable {
-	enum Completion {
-		/// The server has received everything and closed the connection.
-		case confirmed
-		/// Everything was sent, but the server did not react.
-		case unconfirmed
-	}
-
 	private static let timeout: TimeInterval = 30
 	private static let blockSize = 16 * 1024
 
@@ -61,8 +54,8 @@ struct TransferConnection: Sendable {
 		}
 	}
 
-	/// Sends `count` bytes of a file, from its current position.
-	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws -> Completion {
+	/// Sends `count` bytes of a file, from its current position. This can't tell whether all of them have arrived.
+	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws {
 		try await run {
 			try claim(ticket)
 
@@ -76,7 +69,7 @@ struct TransferConnection: Sendable {
 				rest -= UInt64(data.count)
 			}
 
-			return waitForEnd()
+			waitForEnd()
 		}
 	}
 
@@ -102,16 +95,8 @@ struct TransferConnection: Sendable {
 		try socket.write(Data(Command.transfer(hash: ticket.hash).encoded.utf8), timeout: Self.timeout)
 	}
 
-	/// The server closes the connection as soon as it has everything. What is still on its way could be lost otherwise.
-	private func waitForEnd() -> Completion {
-		do {
-			while let data = try socket.read(timeout: Self.timeout) {
-				guard !data.isEmpty else { break }
-			}
-
-			return .confirmed
-		} catch {
-			return .unconfirmed
-		}
+	/// The server closes the connection when it has everything. What is still on its way could be lost otherwise.
+	private func waitForEnd() {
+		while let data = try? socket.read(timeout: Self.timeout), !data.isEmpty {}
 	}
 }

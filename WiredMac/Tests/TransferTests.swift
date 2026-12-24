@@ -151,7 +151,6 @@ final class TransferTests: ServerTestCase {
 
 		try await waitForEnd(of: upload)
 		XCTAssertEqual(upload.fileCount, 32)
-		XCTAssertTrue(upload.isConfirmed)
 
 		// Again, nothing is left to do but one new file.
 		try Data("two".utf8).write(to: source.appending(path: "two.txt"))
@@ -196,11 +195,11 @@ final class TransferTests: ServerTestCase {
 
 	func testUploadGoesOnAfterLostConnection() async throws {
 		let fixture = try await start()
-		let content = randomData(4_000_000)
+		let content = randomData(16_000_000)
 		let source = try makeFolder("Source").appending(path: "large")
 
 		try content.write(to: source)
-		try fixture.server.order("cut 2500000")
+		try fixture.server.order("cut 5000000")
 		try await Task.sleep(for: .milliseconds(200))
 		fixture.transfers.upload(source, to: "/")
 
@@ -214,9 +213,9 @@ final class TransferTests: ServerTestCase {
 		// It continues by itself.
 		fixture.session.reconnect()
 		try await wait { transfer.state == .finished }
-		XCTAssertTrue(transfer.isConfirmed)
 		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "large")), content)
-		XCTAssertLessThan(transfer.movedBytes, 4_500_000)
+		// Some of what was sent got lost with the connection, but it did not start again.
+		XCTAssertLessThan(transfer.movedBytes, 20_000_000)
 
 		// The server doesn't replace a file.
 		fixture.transfers.upload(source, to: "/")
@@ -225,6 +224,31 @@ final class TransferTests: ServerTestCase {
 
 		try await wait { !other.isActive }
 		XCTAssertEqual(other.state, .stopped)
+	}
+
+	/// The client has sent everything, but some of it is lost on the way.
+	func testUploadIsCutAtTheEnd() async throws {
+		let fixture = try await start()
+		let content = randomData(400_000)
+		let source = try makeFolder("Source").appending(path: "small")
+
+		try content.write(to: source)
+		try fixture.server.order("cut 100000")
+		try await Task.sleep(for: .milliseconds(200))
+		fixture.transfers.upload(source, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		// Whether the client notices the end depends on what the system has already taken.
+		try await wait { !transfer.isActive }
+
+		if transfer.state == .disconnected {
+			fixture.transfers.start(transfer)
+			try await wait { !transfer.isActive }
+		}
+
+		XCTAssertEqual(transfer.state, .finished)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "small")), content)
 	}
 
 	func testPauseAndRemove() async throws {

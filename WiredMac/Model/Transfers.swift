@@ -9,6 +9,7 @@ final class Transfers {
 	private static let refreshInterval = Duration.milliseconds(330)
 	/// Between two files of a folder, the server often lets a transfer wait for a moment only.
 	private static let queueDelay = Duration.milliseconds(500)
+	private static let maximumUploadAttempts = 4
 	/// How many names are tried for a download, "name 2" and so on.
 	private static let maximumNames = 1000
 
@@ -387,20 +388,31 @@ final class Transfers {
 
 			return (file, try file.size, try file.checksum())
 		}
-		let ticket = try await ticket(for: transfer, path: item.remotePath,
-			requestedWith: .put(path: item.remotePath, size: size, checksum: checksum))
 
-		guard ticket.offset <= size else { throw TransferError.invalidOffset }
+		// The end of a connection doesn't tell whether everything has arrived, but the answer to another request does:
+		// either the file exists, or it goes on where something is missing.
+		for _ in 0..<Self.maximumUploadAttempts {
+			let ticket: TransferTicket
 
-		let connection = try connection()
+			do {
+				ticket = try await self.ticket(for: transfer, path: item.remotePath,
+					requestedWith: .put(path: item.remotePath, size: size, checksum: checksum))
+			} catch let error as ServerError where error.code == .fileExists && transfer.hasSentItem {
+				return transfer.finishItem()
+			}
 
-		try file.seek(to: ticket.offset)
-		transfer.begin(size: size, offset: ticket.offset, progress: connection.progress)
+			guard ticket.offset <= size else { throw TransferError.invalidOffset }
 
-		let completion = try await connection.send(size - ticket.offset, with: ticket, from: file)
+			let connection = try connection()
 
-		measure(transfer)
-		transfer.finishItem(isConfirmed: completion == .confirmed)
+			try file.seek(to: ticket.offset)
+			transfer.begin(size: size, offset: ticket.offset, progress: connection.progress)
+			try await connection.send(size - ticket.offset, with: ticket, from: file)
+			measure(transfer)
+			transfer.hasSentItem = true
+		}
+
+		throw LinkError.closedByServer
 	}
 
 	private func fileInfo(_ path: String) async throws -> (size: UInt64, checksum: String) {

@@ -55,11 +55,12 @@ final class Transfer: Identifiable {
 	/// The time while content was moving, and how much it was.
 	private(set) var duration: TimeInterval = 0
 	private(set) var movedBytes: UInt64 = 0
-	/// Whether the server has shown that it has received everything.
-	private(set) var isConfirmed = true
 
 	/// Called once when it has finished or will not continue by itself.
 	@ObservationIgnored var completion: ((Bool) -> Void)?
+
+	/// Whether the current file was sent to its end once, but perhaps has not arrived.
+	@ObservationIgnored var hasSentItem = false
 
 	/// Does the transfer. A new one has to wait for the last one, which may still write to the file.
 	@ObservationIgnored var work: Task<Void, Never>?
@@ -222,15 +223,13 @@ final class Transfer: Identifiable {
 		speed = 0
 	}
 
-	func finishItem(isConfirmed: Bool = true) {
+	func finishItem() {
+		hasSentItem = false
+
 		if let item = items?.popFirst() {
 			finishedSize &+= item.size
 			transferred = finishedSize
 			finishedFileCount += 1
-		}
-
-		if !isConfirmed {
-			self.isConfirmed = false
 		}
 	}
 }

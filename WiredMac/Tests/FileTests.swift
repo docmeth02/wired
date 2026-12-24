@@ -76,10 +76,9 @@ final class FileTests: ServerTestCase {
 
 		try await wait { files.details.info != nil }
 		files.change(try XCTUnwrap(files.details.info), name: "Shelf", kind: .folder, comment: "Two\nlines")
-		try await wait { files.details.info?.comment == "Two\nlines" }
+		try await wait { files.details.info?.comment == "Two\nlines" && !self.names(files).contains("New Uploads") }
 		XCTAssertEqual(files.selection, ["/Shelf"])
 		XCTAssertEqual(files.kind(of: "/Shelf"), .folder)
-		XCTAssertFalse(names(files).contains("New Uploads"))
 
 		XCTAssertFalse(files.canMove(["/Shelf"], to: "/Shelf"))
 		XCTAssertFalse(files.canMove(["/folder"], to: "/folder/deep"))
@@ -96,6 +95,7 @@ final class FileTests: ServerTestCase {
 		try await wait { files.folder == "/Attic" && self.names(files, in: "/Attic") == ["readme.txt"] }
 
 		files.open("/")
+		try await wait { self.names(files).contains("Attic") }
 		files.delete(files.listing.files.filter { $0.name == "Attic" })
 		try await wait { !self.names(files).contains("Attic") }
 		XCTAssertFalse(manager.fileExists(atPath: remote.appending(path: "Attic").path))

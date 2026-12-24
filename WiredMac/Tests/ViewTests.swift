@@ -286,7 +286,7 @@ final class ViewTests: ServerTestCase {
 		transfers.download(try file("/Welcome.txt"))
 		try await draw(model, name: "transfers", showing: "Mixtape 14.m4a", "Queued", "Show in Finder", "of 20 GB", "Interrupted", "2 files", "left")
 		model.show(.news, of: session)
-		try await draw(model, name: "transfer-strip", showing: "ixtape 14.m4a", "1 queued")
+		try await draw(model, name: "transfer-strip", showing: "of 20 GB", "1 queued")
 		transfers.remove(running)
 		await running.work?.value
 		model.close(session)
