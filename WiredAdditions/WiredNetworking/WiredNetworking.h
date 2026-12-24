@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import <WiredFoundation/WiredFoundation.h>
 #import <wired/wired.h>
 
 #import <WiredNetworking/NSNumber-WINetworking.h>

@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import <Foundation/Foundation.h>
+
 #import <WiredFoundation/WIObject.h>
 
 #import <WiredFoundation/WIDateFormatter.h>

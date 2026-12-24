@@ -1,0 +1,11 @@
+// Makes the frameworks importable from Swift. The Objective-C code includes the headers directly.
+
+module WiredFoundation {
+	header "WiredFoundation/WiredFoundation.h"
+	export *
+}
+
+module WiredNetworking {
+	header "WiredNetworking/WiredNetworking.h"
+	export *
+}
