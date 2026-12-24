@@ -45,6 +45,7 @@ WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
 WI_TEST_EXPORT void						wi_test_socket_errors(void);
 WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
+WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
@@ -218,6 +219,62 @@ void wi_test_socket_read_buffer(void) {
 	WI_TEST_ASSERT_EQUALS(wi_socket_read_full_buffer(socket, 1.0, buffer, sizeof(buffer)), -1, "");
 	WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_SOCKET_EOF, "");
 	WI_TEST_ASSERT_EQUALS(wi_socket_read_full_buffer(socket, 1.0, buffer, sizeof(buffer)), 0, "");
+}
+
+
+
+void wi_test_socket_listen(void) {
+	wi_socket_type_t	types[] = { WI_SOCKET_TCP, WI_SOCKET_UDP };
+	wi_socket_t			*socket1, *socket2, *client, *server;
+	wi_address_t		*address, *client_address;
+	wi_uinteger_t		i;
+	char				buffer[1];
+	
+	for(i = 0; i < WI_ARRAY_SIZE(types); i++) {
+		address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+		socket1 = wi_socket_with_address(address, types[i]);
+		
+		WI_TEST_ASSERT_TRUE(wi_socket_listen(socket1), "%m");
+		
+		/* the port is taken */
+		address = wi_socket_address(socket1);
+		socket2 = wi_socket_with_address(address, types[i]);
+		
+		WI_TEST_ASSERT_FALSE(wi_socket_listen(socket2), "");
+		WI_TEST_ASSERT_EQUALS(wi_error_code(), EADDRINUSE, "");
+		
+		if(types[i] == WI_SOCKET_TCP) {
+			/* the side that closes first keeps the connection in TIME_WAIT */
+			client = wi_socket_with_address(address, WI_SOCKET_TCP);
+			
+			WI_TEST_ASSERT_TRUE(wi_socket_connect(client, 5.0), "%m");
+			
+			server = wi_socket_accept(socket1, 5.0, &client_address);
+			
+			WI_TEST_ASSERT_NOT_NULL(server, "%m");
+			
+			wi_socket_close(server);
+			WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(client, 5.0, buffer, sizeof(buffer)), 0, "");
+			wi_socket_close(client);
+		}
+		
+		wi_socket_close(socket1);
+		
+		socket2 = wi_socket_with_address(address, types[i]);
+		WI_TEST_ASSERT_TRUE(wi_socket_listen(socket2), "%m");
+		wi_socket_close(socket2);
+		
+		/* IPv4 and IPv6 can use the same port */
+		socket1 = wi_socket_with_address(wi_address_wildcard_for_family(WI_ADDRESS_IPV6), types[i]);
+		
+		if(socket1 && wi_socket_listen(socket1)) {
+			address = wi_autorelease(wi_copy(wi_address_wildcard_for_family(WI_ADDRESS_IPV4)));
+			wi_address_set_port(address, wi_socket_port(socket1));
+			socket2 = wi_socket_with_address(address, types[i]);
+			
+			WI_TEST_ASSERT_TRUE(wi_socket_listen(socket2), "%m");
+		}
+	}
 }
 
 
