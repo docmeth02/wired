@@ -5,10 +5,22 @@ set(CMAKE_Swift_COMPILER_TARGET arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 enable_language(Swift)
 
+# CMake doesn't know which C headers Swift code reads. This source is new whenever one of them has changed, so that
+# the compiler runs, which then finds out what is out of date.
+file(GLOB_RECURSE headers CONFIGURE_DEPENDS
+	${PROJECT_SOURCE_DIR}/libwired/libwired/*.h
+	${PROJECT_SOURCE_DIR}/WiredAdditions/WiredFoundation/*.h
+	${PROJECT_SOURCE_DIR}/WiredAdditions/WiredNetworking/*.h)
+add_custom_command(OUTPUT Headers.swift
+	COMMAND ${CMAKE_COMMAND} -E touch Headers.swift
+	DEPENDS ${headers} ${PROJECT_SOURCE_DIR}/WiredAdditions/module.modulemap
+	VERBATIM)
+
 # Everything but the entry point, so that the tests can use it.
 file(GLOB sources CONFIGURE_DEPENDS Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
-add_library(WiredMacKit STATIC ${sources})
+add_library(WiredMacKit STATIC ${sources} ${CMAKE_CURRENT_BINARY_DIR}/Headers.swift)
 target_link_libraries(WiredMacKit PUBLIC WiredNetworking)
+
 target_compile_options(WiredMacKit PRIVATE $<$<BOOL:${BUILD_TESTING}>:-enable-testing>)
 
 # The headers of libwired depend on these, and CMake defines them only for Swift code itself.
