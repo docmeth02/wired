@@ -231,7 +231,7 @@
 
 
 
-- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines {
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
 	NSMutableArray		*result, *newLines;
 	NSString			*key, *value, *line, *prefix;
 	NSIndexSet			*indexes;
@@ -270,13 +270,8 @@
 
 
 
-- (BOOL)save:(NSError **)error {
-	if(![super save:error])
-		return NO;
-	
+- (void)didSave {
 	[self _readValues];
-	
-	return YES;
 }
 
 @end

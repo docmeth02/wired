@@ -11,6 +11,7 @@
 #import "WCSettings.h"
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <sys/file.h>
 #import <sys/stat.h>
 
 static NSString					*outputPath;
@@ -182,6 +183,7 @@ static void UIRun(void) {
 	
 	NSString					*users;
 	NSArray						*banner;
+	__block int					lock = -1;
 	
 	/* Shows the interface in light mode, too */
 	if(getenv("UIDRIVER_LIGHT"))
@@ -247,6 +249,7 @@ static void UIRun(void) {
 		UISetText(UIOutlet(accounts, @"_passwordTextField"), @"secret");
 		[controller save];
 	});
+	UIStep(2.0, ^{ });
 	UICheck([UIRead(@"users") containsString:@"\njörg:$pbkdf2-sha256$i=600000$"], @"new account");
 	UICheck([UIRead(@"users") containsString:@"# This file contains"], @"comments are kept");
 	
@@ -278,6 +281,34 @@ static void UIRun(void) {
 	});
 	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-name", NSAlertFirstButtonReturn); });
 	UICheck([UIRead(@"users") containsString:@"\nadmin:"], @"the name stays");
+	
+	/* Somebody adds the same name in the meantime, and then holds the lock */
+	UIStep(0.5, ^{ [accounts add:NULL]; });
+	UIStep(0.5, ^{
+		[[UIRead(@"users") stringByAppendingString:@"karin:::1\n"] writeToFile:WCExpandWiredPath(@"users")
+																	atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+		UISetText(UIOutlet(accounts, @"_nameTextField"), @"karin");
+		[controller save];
+	});
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-external-change", NSAlertFirstButtonReturn); });
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-name-in-use", NSAlertFirstButtonReturn); });
+	UICheck([[UIRead(@"users") componentsSeparatedByString:@"\nkarin:"] count] == 2, @"no second account with the name");
+	UICheck([[UIOutlet(accounts, @"_nameTextField") stringValue] isEqualToString:@"karin"], @"the edits are kept");
+	
+	UIStep(0.5, ^{
+		lock = open([WCDataPath() fileSystemRepresentation], O_RDONLY | O_CLOEXEC);
+		flock(lock, LOCK_EX);
+		UISetText(UIOutlet(accounts, @"_nameTextField"), @"karla");
+		[controller save];
+	});
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-external-change", NSAlertFirstButtonReturn); });
+	UIStep(6.5, ^{ UIAnswerDialog(@"dialog-locked", NSAlertFirstButtonReturn); });
+	UICheck(![UIRead(@"users") containsString:@"\nkarla:"] &&
+			[[UIOutlet(accounts, @"_nameTextField") stringValue] isEqualToString:@"karla"], @"the edits are kept while the folder is locked");
+	close(lock);
+	UIStep(0.5, ^{ [controller save]; });
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-external-change", NSAlertFirstButtonReturn); });
+	UICheck([UIRead(@"users") containsString:@"\nkarla:"] && [UIRead(@"users") containsString:@"\nkarin:::1\n"], @"both accounts are saved");
 	
 	/* The old banner survives until the configuration names the new one */
 	UIStep(1.0, ^{ [config performSelector:@selector(_setBanner:) withObject:[NSImage imageNamed:@"Wired"]]; });

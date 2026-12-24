@@ -53,7 +53,7 @@
 + (WCApplicationController *)applicationController;
 
 - (BOOL)save;
-- (BOOL)saveFile:(WCTextFile *)file;
+- (BOOL)saveFiles:(NSArray *)files;
 - (void)runTask:(BOOL (^)(NSError **error))task message:(NSString *)message completion:(void (^)(BOOL success))completion;
 
 - (IBAction)saveChanges:(id)sender;

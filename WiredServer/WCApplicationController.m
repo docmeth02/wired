@@ -235,25 +235,33 @@ static WCApplicationController		*sharedApplicationController;
 
 
 
-- (BOOL)saveFile:(WCTextFile *)file {
-	NSAlert		*alert;
-	NSError		*error = NULL;
+- (BOOL)saveFiles:(NSArray *)files {
+	NSMutableArray	*savedFiles;
+	NSAlert			*alert;
+	NSError			*error = NULL;
+	WCTextFile		*file;
 	
-	if([file isChangedOnDisk]) {
-		alert = [[[NSAlert alloc] init] autorelease];
-		[alert setMessageText:[NSSWF:
-			WCLS(@"\"%@\" was changed by another program", @"External change dialog title (file)"),
-			[[file path] lastPathComponent]]];
-		[alert setInformativeText:
-			WCLS(@"Your changes can be added to the current file. Where both changed the same setting, yours is used.", @"External change dialog description")];
-		[alert addButtonWithTitle:WCLS(@"Add My Changes", @"External change dialog button title")];
-		[alert addButtonWithTitle:WCLS(@"Discard My Changes", @"External change dialog button title")];
+	savedFiles = [NSMutableArray array];
+	
+	for(file in files) {
+		if([file isChangedOnDisk]) {
+			alert = [[[NSAlert alloc] init] autorelease];
+			[alert setMessageText:[NSSWF:
+				WCLS(@"\"%@\" was changed by another program", @"External change dialog title (file)"),
+				[[file path] lastPathComponent]]];
+			[alert setInformativeText:
+				WCLS(@"Your changes can be added to the current file. Where both changed the same setting, yours is used.", @"External change dialog description")];
+			[alert addButtonWithTitle:WCLS(@"Add My Changes", @"External change dialog button title")];
+			[alert addButtonWithTitle:WCLS(@"Discard My Changes", @"External change dialog button title")];
+			
+			if([alert runModal] != NSAlertFirstButtonReturn)
+				continue;
+		}
 		
-		if([alert runModal] != NSAlertFirstButtonReturn)
-			return YES;
+		[savedFiles addObject:file];
 	}
 	
-	if([file save:&error])
+	if([WCTextFile saveFiles:savedFiles error:&error])
 		return YES;
 	
 	[NSApp presentError:error];
