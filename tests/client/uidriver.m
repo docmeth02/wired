@@ -4,8 +4,9 @@
  * line; see driver.py. The app renders images of its windows itself, so no screen recording
  * permission is needed.
  *
- * The windows are transparent and the app never becomes active, so that a test does not disturb
- * whoever uses the machine. UIDRIVER_VISIBLE=1 shows them. Notifications, sounds and the keychain
+ * The windows are transparent and outside of the screen, and the app never becomes active or gets
+ * the keyboard, so that a test does not disturb whoever uses the machine. UIDRIVER_VISIBLE=1 shows
+ * them. Notifications, sounds and the keychain
  * are replaced, because they would leave traces outside the test.
  */
 
@@ -36,6 +37,9 @@ static void UIHideWindow(NSWindow *window) {
 	if(!visible) {
 		[window setAlphaValue:0.0];
 		[window setIgnoresMouseEvents:YES];
+		
+		if(![window sheetParent])
+			[window setFrameOrigin:NSMakePoint(-10000.0, -10000.0)];
 	}
 }
 
@@ -69,6 +73,11 @@ static void UIInstallReplacements(void) {
 		UIHideWindow([notification object]);
 	}];
 	
+	UIReplaceMethod([NSWindow class], @selector(constrainFrameRect:toScreen:), ^(NSWindow *window, NSRect rect, NSScreen *screen) { return rect; });
+	
+	for(Class class in @[[NSWindow class], [NSPanel class]])
+		UIReplaceMethod(class, @selector(canBecomeKeyWindow), ^(NSWindow *window) { return visible; });
+	
 	// Draw everything as in the active application.
 	UIReplaceMethod([NSWindow class], @selector(isKeyWindow), ^(NSWindow *window) { return YES; });
 	UIReplaceMethod([NSWindow class], @selector(isMainWindow), ^(NSWindow *window) { return YES; });
@@ -81,6 +90,7 @@ static void UIInstallReplacements(void) {
 	UIReplaceMethod([NSApplication class], @selector(mainWindow), ^(NSApplication *application) { return actionWindow; });
 	
 	UIReplaceMethod([NSApplication class], @selector(activateIgnoringOtherApps:), ^(NSApplication *application, BOOL flag) { });
+	UIReplaceMethod([NSApplication class], @selector(activate), ^(NSApplication *application) { });
 	UIReplaceMethod([NSApplication class], @selector(requestUserAttention:), ^(NSApplication *application, NSRequestUserAttentionType type) { return (NSInteger) 0; });
 	UIReplaceMethod([NSNetServiceBrowser class], @selector(searchForServicesOfType:inDomain:), ^(NSNetServiceBrowser *browser, NSString *type, NSString *domain) { });
 	UIReplaceMethod([NSSound class], @selector(play), ^(NSSound *sound) { return YES; });

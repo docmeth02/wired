@@ -445,18 +445,29 @@ class AccountsTest(ClientTestCase):
         client.call("@WCAccountEditor._passwordTextField", "setStringValue:", "geheim")
         client.press(editor, "create:")
         wait_until(lambda: "neu" in rows())
-        self.assertEqual(hashlib.sha1(b"geheim").hexdigest(), user("neu")[1])
         self.login(server, "neu", "geheim").close()
 
-        client.select(accounts + "._accountsTableView", rows()["neu"])
-        client.action(accounts, "edit:")
-        editor = client.window("WCAccountEditor")
-        wait_until(lambda: client.get("@WCAccountEditor._nameTextField.stringValue") == "neu"
-                   and client.get("@WCAccountEditor._okButton.isEnabled"))
-        client.call("@WCAccountEditor._broadcastButton", "setState:", 1)
-        client.press(client.window("WCAccountEditor"), "edit:")
+        def edit(control, selector, value):
+            wait_until(lambda: "neu" in rows())
+            client.select(accounts + "._accountsTableView", rows()["neu"])
+            client.action(accounts, "edit:")
+            editor = client.window("WCAccountEditor")
+            wait_until(lambda: client.get("@WCAccountEditor._nameTextField.stringValue") == "neu"
+                       and client.get("@WCAccountEditor._okButton.isEnabled"))
+            self.assertEqual("*" * 40, client.get("@WCAccountEditor._passwordTextField.stringValue"))
+            client.call("@WCAccountEditor." + control, selector, value)
+            client.press(editor, "edit:")
+            wait_until(lambda: not client.windows("WCAccountEditor"))
+
+        stored = user("neu")[1]
+        edit("_broadcastButton", "setState:", 1)
         wait_until(lambda: (user("neu") or [None] * 5)[4] == "1", message="the account did not change")
-        self.assertEqual(hashlib.sha1(b"geheim").hexdigest(), user("neu")[1])
+        self.assertEqual(stored, user("neu")[1])
+        self.login(server, "neu", "geheim").close()
+
+        edit("_passwordTextField", "setStringValue:", "anders")
+        wait_until(lambda: (user("neu") or [None, stored])[1] != stored, message="the password did not change")
+        self.login(server, "neu", "anders").close()
 
         wait_until(lambda: "neu" in rows())
         client.select(accounts + "._accountsTableView", rows()["neu"])
