@@ -137,6 +137,22 @@ static BOOL WTWaitForLog(NSString *string) {
 
 
 
+/* The server writes its status right after the process number, which "start:" waits for */
+static BOOL WTWaitForStatus(WCServer *server) {
+	NSUInteger		i;
+	
+	for(i = 0; i < 50; i++) {
+		if([[server status] count] == 9)
+			return YES;
+		
+		usleep(100000);
+	}
+	
+	return NO;
+}
+
+
+
 /* Logs in like a client and returns the code of the last reply, 201 for success */
 static int WTLogin(int port, NSString *user, NSString *password) {
 	NSInputStream		*inputStream;
@@ -638,7 +654,7 @@ static void WTTestServer(void) {
 	pid = [server processIdentifier];
 	WTAssert(pid > 0 && [server isRunning]);
 	WTAssert([server port] == port);
-	WTAssert([[server status] count] == 9);
+	WTAssert(WTWaitForStatus(server));
 	
 	/* The process of another data folder is not ours, although it is a Wired server */
 	path = [[WCDataPath() retain] autorelease];
@@ -681,7 +697,7 @@ static void WTTestServer(void) {
 		error	= NULL;
 		WTAssert([server start:&error] && !error && [date timeIntervalSinceNow] > -15.0);
 		WTAssert([server isRunning] && [server port] == port);
-		WTAssert(([server status] != NULL) == ([path length] == 0));
+		WTAssert(([path length] == 0) ? WTWaitForStatus(server) : ![server status]);
 		pid = [server processIdentifier];
 		WTAssert([server reload:&error] && [server restart:&error] && [server processIdentifier] != pid);
 		
