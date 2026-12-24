@@ -259,15 +259,15 @@
 	[self setShouldSaveWindowFrameOriginOnly:YES];
 	[self setWindowFrameAutosaveName:@"AccountEditor"];
 
-	[_userMenuItem setImage:[NSImage imageNamed:@"User"]];
-	[_groupMenuItem setImage:[NSImage imageNamed:@"Group"]];
+	[_userMenuItem setImage:[NSImage imageNamed:@"UserTemplate"]];
+	[_groupMenuItem setImage:[NSImage imageNamed:@"GroupTemplate"]];
 
 	groups = [[[self connection] accounts] groups];
 	enumerator = [groups objectEnumerator];
 
 	while((account = [enumerator nextObject])) {
 		item = [[NSMenuItem alloc] initWithTitle:[account name] action:NULL keyEquivalent:@""];
-		[item setImage:[NSImage imageNamed:@"Group"]];
+		[item setImage:[NSImage imageNamed:@"GroupTemplate"]];
 		[[_groupPopUpButton menu] addItem:item];
 		[item release];
 	}

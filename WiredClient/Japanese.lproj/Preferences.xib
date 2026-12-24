@@ -45,7 +45,6 @@
                 <outlet property="_deleteIgnoreButton" destination="1367" id="1394"/>
                 <outlet property="_deleteTrackerBookmarkButton" destination="1491" id="1525"/>
                 <outlet property="_downloadFolderTextField" destination="293" id="645"/>
-                <outlet property="_encryptTransfersButton" destination="571" id="646"/>
                 <outlet property="_eventsPopUpButton" destination="1243" id="1265"/>
                 <outlet property="_filesAlternateRowsButton" destination="1443" id="1445"/>
                 <outlet property="_filesFontButton" destination="1441" id="1446"/>
@@ -366,7 +365,7 @@
                                                                             <color key="color" red="0.058130499000000002" green="0.055541898999999999" blue="1" alpha="1" colorSpace="calibratedRGB"/>
                                                                         </colorWell>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1119">
-                                                                            <rect key="frame" x="350" y="80" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="80" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1723">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -413,7 +412,7 @@
                                                                             </textFieldCell>
                                                                         </textField>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1295">
-                                                                            <rect key="frame" x="350" y="53" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="53" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1718">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -506,7 +505,7 @@
                                                                             </textFieldCell>
                                                                         </textField>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1130">
-                                                                            <rect key="frame" x="350" y="112" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="112" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1712">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -531,7 +530,7 @@
                                                                             <color key="color" red="0.058130499000000002" green="0.055541898999999999" blue="1" alpha="1" colorSpace="calibratedRGB"/>
                                                                         </colorWell>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1424">
-                                                                            <rect key="frame" x="350" y="84" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="84" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1710">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -608,7 +607,7 @@
                                                                             </textFieldCell>
                                                                         </textField>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1140">
-                                                                            <rect key="frame" x="350" y="80" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="80" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1730">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -655,7 +654,7 @@
                                                                     <autoresizingMask key="autoresizingMask"/>
                                                                     <subviews>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1441">
-                                                                            <rect key="frame" x="350" y="145" width="65" height="28"/>
+                                                                            <rect key="frame" x="354" y="145" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1742">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -756,7 +755,7 @@
                                                                             <color key="color" red="0.058130499000000002" green="0.055541898999999999" blue="1" alpha="1" colorSpace="calibratedRGB"/>
                                                                         </colorWell>
                                                                         <button imageHugsTitle="YES" verticalHuggingPriority="750" id="1147">
-                                                                            <rect key="frame" x="349" y="112" width="65" height="28"/>
+                                                                            <rect key="frame" x="353" y="112" width="57" height="28"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
                                                                             <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1735">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -830,18 +829,18 @@
                                                                     <rect key="frame" x="0.0" y="0.0" width="125" height="219"/>
                                                                     <autoresizingMask key="autoresizingMask"/>
                                                                     <size key="intercellSpacing" width="3" height="2"/>
-                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                     <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                                     <tableColumns>
                                                                         <tableColumn identifier="Bookmarks" editable="NO" width="93" minWidth="74" maxWidth="1000" id="315">
                                                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="ブックマーク">
                                                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                             </tableHeaderCell>
                                                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="1759">
                                                                                 <font key="font" metaFont="system"/>
                                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                             </textFieldCell>
                                                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                                         </tableColumn>
@@ -869,7 +868,7 @@
                                                     <button toolTip="ブックマークを追加します。" imageHugsTitle="YES" id="1176">
                                                         <rect key="frame" x="16" y="16" width="24" height="20"/>
                                                         <autoresizingMask key="autoresizingMask"/>
-                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Plus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1684">
+                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PlusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1684">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
                                                         </buttonCell>
@@ -880,7 +879,7 @@
                                                     <button toolTip="選択中のブックマークを削除します。" imageHugsTitle="YES" id="1177">
                                                         <rect key="frame" x="39" y="16" width="24" height="20"/>
                                                         <autoresizingMask key="autoresizingMask"/>
-                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Minus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1685">
+                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="MinusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1685">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
                                                         </buttonCell>
@@ -1255,7 +1254,7 @@
                                                                         <button imageHugsTitle="YES" id="1403">
                                                                             <rect key="frame" x="20" y="20" width="24" height="20"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
-                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Plus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1650">
+                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PlusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1650">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                                 <font key="font" metaFont="system"/>
                                                                             </buttonCell>
@@ -1274,18 +1273,18 @@
                                                                                         <rect key="frame" x="0.0" y="0.0" width="387" height="121"/>
                                                                                         <autoresizingMask key="autoresizingMask"/>
                                                                                         <size key="intercellSpacing" width="3" height="2"/>
-                                                                                        <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                        <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                                         <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                                                         <tableColumns>
                                                                                             <tableColumn width="314" minWidth="40" maxWidth="1000" id="1406">
                                                                                                 <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="パターン">
                                                                                                     <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </tableHeaderCell>
                                                                                                 <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="1755">
                                                                                                     <font key="font" metaFont="system"/>
                                                                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </textFieldCell>
                                                                                                 <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                                                             </tableColumn>
@@ -1325,7 +1324,7 @@
                                                                         <button imageHugsTitle="YES" id="1408">
                                                                             <rect key="frame" x="43" y="20" width="24" height="20"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
-                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Minus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1649">
+                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="MinusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1649">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                                 <font key="font" metaFont="system"/>
                                                                             </buttonCell>
@@ -1344,7 +1343,7 @@
                                                                         <button imageHugsTitle="YES" id="1367">
                                                                             <rect key="frame" x="43" y="65" width="24" height="20"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
-                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Minus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1670">
+                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="MinusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1670">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                                 <font key="font" metaFont="system"/>
                                                                             </buttonCell>
@@ -1355,7 +1354,7 @@
                                                                         <button imageHugsTitle="YES" id="1368">
                                                                             <rect key="frame" x="20" y="65" width="24" height="20"/>
                                                                             <autoresizingMask key="autoresizingMask"/>
-                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Plus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1669">
+                                                                            <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PlusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1669">
                                                                                 <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                                                 <font key="font" metaFont="system"/>
                                                                             </buttonCell>
@@ -1374,30 +1373,30 @@
                                                                                         <rect key="frame" x="0.0" y="0.0" width="387" height="76"/>
                                                                                         <autoresizingMask key="autoresizingMask"/>
                                                                                         <size key="intercellSpacing" width="3" height="2"/>
-                                                                                        <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                        <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                                         <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                                                         <tableColumns>
                                                                                             <tableColumn width="121" minWidth="40" maxWidth="1000" id="1370">
                                                                                                 <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="ハンドル">
                                                                                                     <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </tableHeaderCell>
                                                                                                 <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="1758">
                                                                                                     <font key="font" metaFont="system"/>
                                                                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </textFieldCell>
                                                                                                 <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                                                             </tableColumn>
                                                                                             <tableColumn width="121" minWidth="40" maxWidth="1000" id="1371">
                                                                                                 <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="ログイン名">
                                                                                                     <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </tableHeaderCell>
                                                                                                 <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="1757">
                                                                                                     <font key="font" metaFont="system"/>
                                                                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                                                 </textFieldCell>
                                                                                                 <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                                                             </tableColumn>
@@ -1554,14 +1553,14 @@
                                     <autoresizingMask key="autoresizingMask"/>
                                     <subviews>
                                         <box boxType="oldStyle" borderType="none" titlePosition="noTitle" id="844">
-                                            <rect key="frame" x="0.0" y="85" width="467" height="244"/>
+                                            <rect key="frame" x="0.0" y="123" width="467" height="206"/>
                                             <autoresizingMask key="autoresizingMask"/>
                                             <view key="contentView" id="h2k-VC-pxA">
-                                                <rect key="frame" x="0.0" y="0.0" width="467" height="244"/>
+                                                <rect key="frame" x="0.0" y="0.0" width="467" height="206"/>
                                                 <autoresizingMask key="autoresizingMask"/>
                                                 <subviews>
                                                     <button toolTip="転送項目をローカルキューに入れ、順に実行します。" imageHugsTitle="YES" id="611">
-                                                        <rect key="frame" x="132" y="129" width="132" height="16"/>
+                                                        <rect key="frame" x="132" y="91" width="132" height="16"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <buttonCell key="cell" type="check" title="転送をキューに入れる" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="1671">
                                                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -1569,7 +1568,7 @@
                                                         </buttonCell>
                                                     </button>
                                                     <button imageHugsTitle="YES" id="251">
-                                                        <rect key="frame" x="132" y="179" width="231" height="16"/>
+                                                        <rect key="frame" x="132" y="141" width="231" height="16"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <buttonCell key="cell" type="check" title="フォルダを常に新規ウインドウとして開く" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="1672">
                                                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
@@ -1577,7 +1576,7 @@
                                                         </buttonCell>
                                                     </button>
                                                     <textField verticalHuggingPriority="750" id="293">
-                                                        <rect key="frame" x="133" y="209" width="264" height="19"/>
+                                                        <rect key="frame" x="133" y="171" width="264" height="19"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" controlSize="small" scrollable="YES" lineBreakMode="clipping" selectable="YES" sendsActionOnEndEditing="YES" state="on" borderStyle="bezel" alignment="left" drawsBackground="YES" id="1673">
                                                             <font key="font" metaFont="smallSystem"/>
@@ -1586,7 +1585,7 @@
                                                         </textFieldCell>
                                                     </textField>
                                                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="294">
-                                                        <rect key="frame" x="399" y="203" width="59" height="28"/>
+                                                        <rect key="frame" x="403" y="165" width="51" height="28"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <buttonCell key="cell" type="push" title="指定…" bezelStyle="rounded" alignment="center" controlSize="small" borderStyle="border" inset="2" id="1674">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -1597,7 +1596,7 @@
                                                         </connections>
                                                     </button>
                                                     <textField verticalHuggingPriority="750" id="295">
-                                                        <rect key="frame" x="7" y="211" width="125" height="14"/>
+                                                        <rect key="frame" x="7" y="173" width="125" height="14"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" alignment="left" title="ダウンロードフォルダ：" id="1675">
                                                             <font key="font" metaFont="smallSystem"/>
@@ -1605,25 +1604,8 @@
                                                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                                                         </textFieldCell>
                                                     </textField>
-                                                    <button toolTip="転送も暗号化されるように要求します。これが有効になるかどうかは、サーバの許可に依存します。LAN に相当する速度では、暗号化は CPU に多大な負担を強いることもあります。" imageHugsTitle="YES" id="571">
-                                                        <rect key="frame" x="132" y="111" width="116" height="16"/>
-                                                        <autoresizingMask key="autoresizingMask"/>
-                                                        <buttonCell key="cell" type="check" title="転送を暗号化する" bezelStyle="regularSquare" imagePosition="leading" alignment="left" controlSize="small" inset="2" id="1676">
-                                                            <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
-                                                            <font key="font" metaFont="smallSystem"/>
-                                                        </buttonCell>
-                                                    </button>
-                                                    <textField verticalHuggingPriority="750" id="574">
-                                                        <rect key="frame" x="132" y="91" width="327" height="14"/>
-                                                        <autoresizingMask key="autoresizingMask"/>
-                                                        <textFieldCell key="cell" selectable="YES" sendsActionOnEndEditing="YES" alignment="left" title="LAN 転送速度での暗号化は著しくシステム性能を低下させます。" id="1677">
-                                                            <font key="font" metaFont="smallSystem"/>
-                                                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                                                        </textFieldCell>
-                                                    </textField>
                                                     <textField verticalHuggingPriority="750" id="613">
-                                                        <rect key="frame" x="132" y="159" width="319" height="14"/>
+                                                        <rect key="frame" x="132" y="121" width="319" height="14"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" selectable="YES" sendsActionOnEndEditing="YES" alignment="left" title="この設定を一時的に逆にするには、Option キーを併用します。" id="1678">
                                                             <font key="font" metaFont="smallSystem"/>
@@ -1632,7 +1614,7 @@
                                                         </textFieldCell>
                                                     </textField>
                                                     <textField verticalHuggingPriority="750" id="940">
-                                                        <rect key="frame" x="73" y="180" width="59" height="14"/>
+                                                        <rect key="frame" x="73" y="142" width="59" height="14"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" alignment="left" title="ファイル：" id="1679">
                                                             <font key="font" metaFont="smallSystem"/>
@@ -1641,7 +1623,7 @@
                                                         </textFieldCell>
                                                     </textField>
                                                     <textField verticalHuggingPriority="750" id="1175">
-                                                        <rect key="frame" x="95" y="130" width="37" height="14"/>
+                                                        <rect key="frame" x="95" y="92" width="37" height="14"/>
                                                         <autoresizingMask key="autoresizingMask"/>
                                                         <textFieldCell key="cell" controlSize="small" sendsActionOnEndEditing="YES" alignment="left" title="転送：" id="1680">
                                                             <font key="font" metaFont="smallSystem"/>
@@ -1703,18 +1685,18 @@
                                                                     <rect key="frame" x="0.0" y="0.0" width="125" height="202"/>
                                                                     <autoresizingMask key="autoresizingMask"/>
                                                                     <size key="intercellSpacing" width="3" height="2"/>
-                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                     <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                                     <tableColumns>
                                                                         <tableColumn identifier="Bookmarks" editable="NO" width="93" minWidth="63" maxWidth="1000" id="1489">
                                                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="トラッカー">
                                                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                             </tableHeaderCell>
                                                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="1760">
                                                                                 <font key="font" metaFont="system"/>
                                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                             </textFieldCell>
                                                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                                         </tableColumn>
@@ -1742,7 +1724,7 @@
                                                     <button toolTip="新規のトラッカー用ブックマークを追加します。" imageHugsTitle="YES" id="1490">
                                                         <rect key="frame" x="16" y="16" width="24" height="20"/>
                                                         <autoresizingMask key="autoresizingMask"/>
-                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Plus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1746">
+                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="PlusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1746">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
                                                         </buttonCell>
@@ -1753,7 +1735,7 @@
                                                     <button toolTip="選択中のトラッカー用ブックマークを削除します。" imageHugsTitle="YES" id="1491">
                                                         <rect key="frame" x="39" y="16" width="24" height="20"/>
                                                         <autoresizingMask key="autoresizingMask"/>
-                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="Minus" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1747">
+                                                        <buttonCell key="cell" type="square" bezelStyle="shadowlessSquare" image="MinusTemplate" imagePosition="only" alignment="left" borderStyle="border" inset="2" id="1747">
                                                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                                                             <font key="font" metaFont="system"/>
                                                         </buttonCell>
@@ -1830,8 +1812,8 @@
         </view>
     </objects>
     <resources>
-        <image name="Minus" width="128" height="128"/>
-        <image name="Plus" width="128" height="128"/>
+        <image name="MinusTemplate" width="128" height="128"/>
+        <image name="PlusTemplate" width="128" height="128"/>
         <image name="Smile" width="128" height="128"/>
         <image name="Wink" width="128" height="128"/>
         <image name="Yuck" width="128" height="128"/>

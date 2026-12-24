@@ -374,8 +374,7 @@
                                 </connections>
                             </menuItem>
                             <menuItem keyEquivalent="r" id="741">
-                                <string key="title">Annuaire
-</string>
+                                <string key="title">Annuaire</string>
                                 <connections>
                                     <action selector="showTrackers:" target="248" id="745"/>
                                 </connections>
@@ -451,11 +450,6 @@
                             <menuItem title="Quoi de neuf ?" id="790">
                                 <connections>
                                     <action selector="releaseNotes:" target="248" id="818"/>
-                                </connections>
-                            </menuItem>
-                            <menuItem title="Manuel" id="799">
-                                <connections>
-                                    <action selector="manual:" target="248" id="800"/>
                                 </connections>
                             </menuItem>
                         </items>

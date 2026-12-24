@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCMessage.h"
 #import "WCUser.h"
 
@@ -108,7 +109,7 @@
 	message = [[self alloc] _initWithType:WCMessagePrivateMessage direction:WCMessageFrom];
 	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	[message _setUserNick:[user nick]];
-	[message _setMessage:[arguments stringAtIndex:1]];
+	[message _setMessage:[[arguments stringAtIndex:1] printableString]];
 	[message _setDate:[NSDate date]];
 	[message _setConversation:conversation];
 	
@@ -123,7 +124,7 @@
 	message = [[self alloc] _initWithType:WCMessageBroadcast direction:WCMessageFrom];
 	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
 	[message _setUserNick:[user nick]];
-	[message _setMessage:[arguments stringAtIndex:1]];
+	[message _setMessage:[[arguments stringAtIndex:1] printableString]];
 	[message _setDate:[NSDate date]];
 	[message _setConversation:conversation];
 	

@@ -27,6 +27,7 @@
  */
 
 #import <poll.h>
+#import "NSString-WCAdditions.h"
 #import "WCAccount.h" 
 #import "WCAccountEditor.h" 
 #import "WCAccounts.h" 
@@ -63,6 +64,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 - (void)_update;
 - (void)_updateTopic;
 - (void)_updateSaveChatForPanel:(NSSavePanel *)savePanel;
+- (void)_saveChatToPath:(NSString *)path format:(WCChatFormat)format encoding:(NSStringEncoding)encoding;
 
 - (void)_printString:(NSString *)message;
 - (void)_printTimestamp;
@@ -194,6 +196,34 @@ typedef enum _WCChatFormat			WCChatFormat;
 	}
 
 	[_saveChatPlainTextEncodingPopUpButton setEnabled:(format == WCChatPlainText)];
+}
+
+
+
+- (void)_saveChatToPath:(NSString *)path format:(WCChatFormat)format encoding:(NSStringEncoding)encoding {
+	NSAttributedString	*attributedString;
+	NSRange				range;
+	
+	attributedString	= [_chatOutputTextView textStorage];
+	range				= NSMakeRange(0, [attributedString length]);
+	
+	// --- write dark text for a light background, even if the system appearance is dark
+	[[NSAppearance appearanceNamed:NSAppearanceNameAqua] performAsCurrentDrawingAppearance:^{
+		switch(format) {
+			case WCChatPlainText:
+				[[[attributedString string] dataUsingEncoding:encoding] writeToFile:path atomically:YES];
+				break;
+			
+			case WCChatRTF:
+				[[attributedString RTFFromRange:range documentAttributes:[NSDictionary dictionary]] writeToFile:path atomically:YES];
+				break;
+			
+			case WCChatRTFD:
+				[[attributedString RTFDFileWrapperFromRange:range documentAttributes:[NSDictionary dictionary]]
+					writeToURL:[NSURL fileURLWithPath:path] options:NSFileWrapperWritingAtomic originalContentsURL:NULL error:NULL];
+				break;
+		}
+	}];
 }
 
 
@@ -798,6 +828,18 @@ typedef enum _WCChatFormat			WCChatFormat;
 	[self validate];
 	
 	_receivedUserList = NO;
+	
+	[_allUsers removeAllObjects];
+	[_queuedChatNotifications removeAllObjects];
+}
+
+
+
+- (void)connectionDidTerminate:(NSNotification *)notification {
+	// --- these retain the connection
+	[_queuedChatNotifications removeAllObjects];
+	
+	[super connectionDidTerminate:notification];
 }
 
 
@@ -978,8 +1020,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 	uid		= [fields stringAtIndex:0];
 	idle	= [fields stringAtIndex:1];
 	admin	= [fields stringAtIndex:2];
-	nick	= [fields stringAtIndex:4];
-	status  = [fields stringAtIndex:5];
+	nick	= [[fields stringAtIndex:4] printableLine];
+	status  = [[fields stringAtIndex:5] printableLine];
 
 	user = [self userWithUserID:[uid unsignedIntValue]];
 
@@ -1044,7 +1086,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
 	uid1	= [fields stringAtIndex:0];
 	uid2	= [fields stringAtIndex:1];
-	message	= [fields stringAtIndex:2];
+	message	= [[fields stringAtIndex:2] printableLine];
 
 	victim = [self userWithUserID:[uid1 unsignedIntValue]];
 	killer = [self userWithUserID:[uid2 unsignedIntValue]];
@@ -1073,7 +1115,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
 	uid1	= [fields stringAtIndex:0];
 	uid2	= [fields stringAtIndex:1];
-	message	= [fields stringAtIndex:2];
+	message	= [[fields stringAtIndex:2] printableLine];
 
 	victim = [self userWithUserID:[uid1 unsignedIntValue]];
 	killer = [self userWithUserID:[uid2 unsignedIntValue]];
@@ -1102,7 +1144,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
 	cid		= [fields stringAtIndex:0];
 	uid		= [fields stringAtIndex:1];
-	chat	= [fields stringAtIndex:2];
+	chat	= [[fields stringAtIndex:2] printableString];
 
 	if([cid unsignedIntValue] != [self chatID])
 		return;
@@ -1139,7 +1181,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
 	cid		= [fields stringAtIndex:0];
 	uid		= [fields stringAtIndex:1];
-	chat	= [fields stringAtIndex:2];
+	chat	= [[fields stringAtIndex:2] printableString];
 
 	if([cid unsignedIntValue] != [self chatID])
 		return;
@@ -1544,8 +1586,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 - (IBAction)saveChat:(id)sender {
 	const NSStringEncoding	*encodings;
 	NSSavePanel				*savePanel;
-	NSAttributedString		*attributedString;
-	NSString				*name, *path, *string;
+	NSString				*name, *path;
 	WCChatFormat			format;
 	NSStringEncoding		encoding;
 	NSUInteger				i = 0;
@@ -1620,28 +1661,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 		format		= (WCChatFormat) [_saveChatFileFormatPopUpButton tagOfSelectedItem];
 		encoding	= [_saveChatPlainTextEncodingPopUpButton tagOfSelectedItem];
 		
-		switch(format) {
-			case WCChatPlainText:
-				string = [_chatOutputTextView string];
-				
-				[[string dataUsingEncoding:encoding]
-					writeToFile:path atomically:YES];
-				break;
-			
-			case WCChatRTF:
-				attributedString = [_chatOutputTextView textStorage];
-				
-				[[attributedString RTFFromRange:NSMakeRange(0, [attributedString length]) documentAttributes:[NSDictionary dictionary]]
-					writeToFile:path atomically:YES];
-				break;
-			
-			case WCChatRTFD:
-				attributedString = [_chatOutputTextView textStorage];
-				
-				[[attributedString RTFDFileWrapperFromRange:NSMakeRange(0, [attributedString length]) documentAttributes:[NSDictionary dictionary]]
-					writeToURL:[savePanel URL] options:NSFileWrapperWritingAtomic originalContentsURL:NULL error:NULL];
-				break;
-		}
+		[self _saveChatToPath:path format:format encoding:encoding];
 	}
 	
 	_saveChatPanel = NULL;

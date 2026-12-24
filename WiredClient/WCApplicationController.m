@@ -924,9 +924,4 @@ static WCApplicationController		*sharedController;
 }
 
 
-
-- (IBAction)manual:(id)sender {
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@"http://www.zankasoftware.com/wired/manual/#2"]];
-}
-
 @end

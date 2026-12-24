@@ -469,7 +469,7 @@
 "Private message from %@ on %@ at %@" = "Message privé de %1$@ sur %2$@ à %3$@";
 
 /* WCWiredClient2_0Server description */
-"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please download a newer version of the client from the Zanka Software website." = "Ce serveur semble utiliser le nouveau protocol Wired 2.0, qui n'est pas compatible avec votre version Client. Vous pouvez télécharger une nouvelle version du Client Wired depuis le site de Zanka Software.";
+"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please use a Wired 2.0 client instead." = "Ce serveur semble utiliser le nouveau protocol Wired 2.0, qui n'est pas compatible avec votre version Client. Veuillez utiliser un client Wired 2.0.";
 
 /* WCWiredClientProtocolMismatch title */
 "Protocol Mismatch" = "Disparité de protocole";
@@ -706,3 +706,75 @@
 
 /* Error (path) */
 "You are already transferring \"%@\"." = "Vous transférez déjà \"%@\".";
+
+/* WCWiredClientCertificateMismatch title */
+"Certificate Mismatch" = "Certificat différent";
+
+/* WCWiredClientCertificateMismatch description (name) */
+"\"%@\" was not transferred, because the transfer connection uses another certificate than the server." = "\"%@\" n'a pas été transféré, car la connexion de transfert utilise un autre certificat que le serveur.";
+
+/* New certificate chat message (server, fingerprint) */
+"The certificate of %@ is trusted from now on, SHA-256 fingerprint: %@" = "Le certificat de %@ est désormais approuvé, empreinte SHA-256 : %@";
+
+/* WCWiredClientCertificateMissing title */
+"No Certificate" = "Aucun certificat";
+
+/* WCWiredClientCertificateMissing description */
+"The connection was closed, because the server did not present a usable certificate." = "La connexion a été fermée, car le serveur n'a pas présenté de certificat utilisable.";
+
+/* WCWiredClientCertificatesNotAccessible title */
+"Certificate Not Checked" = "Certificat non vérifié";
+
+/* WCWiredClientCertificatesNotAccessible description */
+"The connection was closed, because the remembered certificates could not be read or saved." = "La connexion a été fermée, car les certificats mémorisés n'ont pas pu être lus ou enregistrés.";
+
+/* Changed certificate dialog title (server) */
+"The certificate of %@ has changed" = "Le certificat de %@ a changé";
+
+/* Changed certificate dialog description (old fingerprint, new fingerprint) */
+"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@" = "Quelqu'un intercepte peut-être la connexion, ou le serveur a un nouveau certificat. Votre mot de passe n'a pas été envoyé. N'acceptez le nouveau certificat que si l'administrateur du serveur confirme son empreinte.\n\nEmpreinte SHA-256 mémorisée :\n%1$@\n\nNouvelle empreinte SHA-256 :\n%2$@";
+
+/* Changed certificate dialog button title */
+"Accept New Certificate" = "Accepter le nouveau certificat";
+
+/* Event */
+"Highlighted Chat Received" = "Message surligné reçu";
+
+/* Notification title or text */
+"Connected" = "Connecté";
+
+/* Notification title or text */
+"Connected to %@" = "Connecté à %@";
+
+/* Notification title or text */
+"Disconnected from %@" = "Déconnecté de %@";
+
+/* Notification title or text */
+"User joined" = "Utilisateur arrivé";
+
+/* Notification title or text */
+"User changed nick" = "Utilisateur a changé de pseudo";
+
+/* Notification title or text */
+"User changed status" = "Utilisateur a changé de statut";
+
+/* Notification title or text */
+"User left" = "Utilisateur parti";
+
+/* Notification title or text */
+"Chat received" = "Message de discussion reçu";
+
+/* Notification title or text */
+"Message received" = "Message reçu";
+
+/* Notification title or text */
+"News posted" = "Nouvelle publiée";
+
+/* Notification title or text */
+"Broadcast received" = "Annonce reçue";
+
+/* Notification title or text */
+"Transfer started" = "Transfert démarré";
+
+/* Notification title or text */
+"Transfer finished" = "Transfert terminé";

@@ -238,6 +238,9 @@ static wd_cid_t wd_chat_random_cid(void) {
 	do {
 		if(RAND_bytes((unsigned char *) &cid, sizeof(cid)) != 1)
 			wi_log_fatal(WI_STR("Could not create random bytes"));
+		
+		/* older clients read the id as a signed number */
+		cid &= INT32_MAX;
 	} while(cid <= WD_PUBLIC_CID || wd_chats_chat_with_cid(cid));
 	
 	return cid;
