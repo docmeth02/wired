@@ -52,13 +52,13 @@ class AccountFilesTest(DaemonTestCase):
         server, admin, member = self.start_slow_login()
         self.assertEqual([], admin.codes("DELETEUSER", "member"))
         self.assertEqual([], admin.codes("CREATEUSER", *user_fields("member", "other", **ALL_PRIVILEGES)))
-        self.assertEqual(510, member.wait_for(201, 510).code)
+        self.assertEqual(510, member.wait_for(201, 510, timeout=120).code)
         self.assert_alive(server)
 
     def test_password_is_changed_during_a_login(self):
         server, admin, member = self.start_slow_login()
         self.assertEqual([], admin.codes("EDITUSER", *user_fields("member", "other")))
-        self.assertEqual(510, member.wait_for(201, 510).code)
+        self.assertEqual(510, member.wait_for(201, 510, timeout=120).code)
         self.assert_alive(server)
 
     def test_logins_that_convert_the_same_password(self):

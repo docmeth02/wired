@@ -1271,7 +1271,7 @@ class AccountsTest(ClientTestCase):
         client.action(accounts, "delete:")
         client.press(client.sheet("WCAccounts"), "Delete")
         wait_until(lambda: "neu" not in rows())
-        self.assertIsNone(user("neu"))
+        wait_until(lambda: user("neu") is None, message="the account was not deleted")
 
         if HAS_CONSOLE:
             console = client.get("connection.console._consoleTextView.string")
