@@ -255,6 +255,7 @@ class ControlConnection(Connection):
         self.send("CLIENT", version)
         self.send("USER", user)
         self.uid = int(self.request("PASS", password_hash(password), reply=201).fields[0])
+        self.request("PING", reply=202)     # the server joins the public chat after the reply
         return self
 
     # Files

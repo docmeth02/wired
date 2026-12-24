@@ -1,5 +1,6 @@
 """Public and private chat, topics, messages and changes of a user."""
 
+import concurrent.futures
 
 from client import INFO_FIELDS, Message, STATUS_FIELDS, USER_FIELDS, password_hash
 from harness import DaemonTestCase, wait_until
@@ -81,6 +82,24 @@ class ChatTest(DaemonTestCase):
         messages = guest.exchange("SAY", 1, "one\r\ntwo\n\nthree")
         self.assertEqual(["one", "two", "three"], [message.fields[2] for message in messages])
         self.assertEqual([], guest.exchange("SAY", 1, ""))
+
+    def test_simultaneous_logins(self):
+        """Everybody learns about everybody, from the list or from the announcement."""
+        server = self.start_server()
+
+        def login(_number):
+            guest = self.login(server)
+            return guest, set(guest.users())
+
+        for _ in range(15):
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                guests = list(pool.map(login, range(8)))
+            for guest, listed in guests:
+                guest.request("PING", reply=202)
+                announced = {int(message.fields[1]) for message in guest.pending if message.code == 302}
+                self.assertLessEqual({other.uid for other, _ in guests}, listed | announced)
+            for guest, _ in guests:
+                guest.close()
 
     def test_long_message(self):
         admin, guest = self.pair()

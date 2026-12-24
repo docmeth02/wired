@@ -82,6 +82,7 @@ static wd_cid_t						wd_chat_random_cid(void);
 wd_chat_t							*wd_public_chat;
 
 static wi_mutable_dictionary_t		*wd_chats;
+static wi_lock_t					*wd_chats_join_lock;
 
 static wi_runtime_id_t				wd_chat_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_chat_runtime_class = {
@@ -109,6 +110,7 @@ void wd_chats_init(void) {
 	wd_topic_runtime_id = wi_runtime_register_class(&wd_topic_runtime_class);
 
 	wd_chats = wi_dictionary_init(wi_mutable_dictionary_alloc());
+	wd_chats_join_lock = wi_lock_init(wi_lock_alloc());
 
 	wd_public_chat = wd_chat_init_public_chat(wd_chat_alloc());
 	wd_chats_add_chat(wd_public_chat);
@@ -286,7 +288,10 @@ wi_boolean_t wd_chat_contains_user(wd_chat_t *chat, wd_user_t *user) {
 
 
 
+/* Only one user joins at a time. Otherwise two could both be announced before either is added, and miss each other. */
 void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
+	wi_lock_lock(wd_chats_join_lock);
+	
 	wd_broadcast(chat, 302, WI_STR("%u%c%u%c%u%c%u%c%u%c%#@%c%#@%c%#@%c%#@%c%#@%c%#@"),
 				 chat->cid,					WD_FIELD_SEPARATOR,
 				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
@@ -303,6 +308,8 @@ void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
 	wi_array_wrlock(chat->users);
 	wi_mutable_array_add_data(chat->users, user);
 	wi_array_unlock(chat->users);
+	
+	wi_lock_unlock(wd_chats_join_lock);
 }
 
 
