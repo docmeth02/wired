@@ -55,6 +55,9 @@
 - (NSArray *)_argumentsOfProcess:(pid_t)pid;
 - (BOOL)_isServerForDataPath:(NSArray *)arguments;
 
+- (NSIndexSet *)_portsOfProcess:(pid_t)pid;
+- (pid_t)_findProcess;
+
 - (BOOL)_checkPasswords:(NSError **)error;
 - (BOOL)_isPortInUse:(int)port;
 - (BOOL)_checkConfig:(NSError **)error;
@@ -189,6 +192,67 @@
 	return (index != NSNotFound && index + 1 < [arguments count] &&
 			[[[arguments objectAtIndex:index + 1] stringByResolvingSymlinksInPath]
 				isEqualToString:[WCDataPath() stringByResolvingSymlinksInPath]]);
+}
+
+
+
+- (NSIndexSet *)_portsOfProcess:(pid_t)pid {
+	NSMutableIndexSet		*ports;
+	struct proc_fdinfo		*fds;
+	struct socket_fdinfo	info;
+	int						i, size, count;
+	
+	ports	= [NSMutableIndexSet indexSet];
+	size	= (pid > 0) ? proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0) : 0;
+	
+	if(size <= 0)
+		return ports;
+	
+	fds		= malloc(size);
+	count	= proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, size) / (int) sizeof(*fds);
+	
+	for(i = 0; i < count; i++) {
+		if(fds[i].proc_fdtype == PROX_FDTYPE_SOCKET &&
+		   proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) == (int) sizeof(info) &&
+		   info.psi.soi_kind == SOCKINFO_TCP &&
+		   info.psi.soi_proto.pri_tcp.tcpsi_state == TSI_S_LISTEN)
+			[ports addIndex:ntohs((uint16_t) info.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport)];
+	}
+	
+	free(fds);
+	
+	return ports;
+}
+
+
+
+- (pid_t)_findProcess {
+	NSMutableData		*data;
+	struct kinfo_proc	*processes;
+	size_t				i, size;
+	pid_t				pid;
+	int					mib[] = { CTL_KERN, KERN_PROC, KERN_PROC_UID, (int) getuid() };
+	
+	if(sysctl(mib, 4, NULL, &size, NULL, 0) < 0)
+		return 0;
+	
+	data		= [NSMutableData dataWithLength:size];
+	processes	= [data mutableBytes];
+	
+	if(sysctl(mib, 4, processes, &size, NULL, 0) < 0)
+		return 0;
+	
+	for(i = 0; i < size / sizeof(*processes); i++) {
+		pid = processes[i].kp_proc.p_pid;
+		
+		/* It has started once it listens for connections and transfers; one that checks the configuration never does */
+		if(strcmp(processes[i].kp_proc.p_comm, "wired") == 0 &&
+		   [self _isServerForDataPath:[self _argumentsOfProcess:pid]] &&
+		   [[self _portsOfProcess:pid] count] >= 2)
+			return pid;
+	}
+	
+	return 0;
 }
 
 
@@ -376,10 +440,11 @@
 	pid		= [string intValue];
 	
 	/* The file stays behind after a crash and the number may belong to another process now, even another server */
-	if(pid <= 0 || ![self _isServerForDataPath:[self _argumentsOfProcess:pid]])
-		return 0;
+	if(pid > 0 && [self _isServerForDataPath:[self _argumentsOfProcess:pid]])
+		return pid;
 	
-	return pid;
+	/* The server could not write it, or its place in the configuration has changed */
+	return [self _findProcess];
 }
 
 
@@ -392,37 +457,12 @@
 
 /* The port the process listens on, which the configuration may not say any more */
 - (int)port {
-	struct proc_fdinfo		*fds;
-	struct socket_fdinfo	info;
-	pid_t					pid;
-	int						i, size, count, port, result = 0;
+	NSIndexSet		*ports;
 	
-	pid		= [self processIdentifier];
-	size	= (pid > 0) ? proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0) : 0;
+	ports = [self _portsOfProcess:[self processIdentifier]];
 	
-	if(size <= 0)
-		return 0;
-	
-	fds		= malloc(size);
-	count	= proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds, size) / (int) sizeof(*fds);
-	
-	for(i = 0; i < count; i++) {
-		if(fds[i].proc_fdtype != PROX_FDTYPE_SOCKET ||
-		   proc_pidfdinfo(pid, fds[i].proc_fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) < (int) sizeof(info) ||
-		   info.psi.soi_kind != SOCKINFO_TCP ||
-		   info.psi.soi_proto.pri_tcp.tcpsi_state != TSI_S_LISTEN)
-			continue;
-		
-		port = ntohs((uint16_t) info.psi.soi_proto.pri_tcp.tcpsi_ini.insi_lport);
-		
-		/* The next port is for transfers */
-		if(result == 0 || port < result)
-			result = port;
-	}
-	
-	free(fds);
-	
-	return result;
+	/* The next one is for transfers */
+	return ([ports count] > 0) ? (int) [ports firstIndex] : 0;
 }
 
 

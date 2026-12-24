@@ -462,6 +462,7 @@ static void WTTestServer(void) {
 	WCConfig		*config;
 	WCCertificate	*certificate;
 	NSString		*path, *other;
+	NSDate			*date;
 	NSError			*error = NULL;
 	pid_t			pid;
 	int				fd, port;
@@ -551,6 +552,29 @@ static void WTTestServer(void) {
 	
 	WTAssert([server stop:&error]);
 	WTAssert(![server isRunning] && ![server status]);
+	
+	/* An imported configuration may not name the files, name a place without access or change it while the server runs */
+	for(path in [NSArray arrayWithObjects:@"", @"missing/wired.pid", NULL]) {
+		[config setString:path forKey:@"pid"];
+		[config setString:[path stringByReplacingOccurrencesOfString:@"pid" withString:@"status"] forKey:@"status"];
+		WTAssert([config save:&error]);
+		
+		date	= [NSDate date];
+		error	= NULL;
+		WTAssert([server start:&error] && !error && [date timeIntervalSinceNow] > -15.0);
+		WTAssert([server isRunning] && [server port] == port);
+		WTAssert(([server status] != NULL) == ([path length] == 0));
+		pid = [server processIdentifier];
+		WTAssert([server reload:&error] && [server restart:&error] && [server processIdentifier] != pid);
+		
+		[config setString:@"other.pid" forKey:@"pid"];
+		WTAssert([config save:&error] && [server reload:&error] && [server isRunning]);
+		WTAssert([server stop:&error] && ![server isRunning]);
+	}
+	
+	[config setString:@"wired.pid" forKey:@"pid"];
+	[config setString:@"wired.status" forKey:@"status"];
+	WTAssert([config save:&error]);
 	
 	/* The password changes while the server starts */
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
