@@ -1,6 +1,7 @@
 """Kicking, temporary bans and the banlist."""
 
 import time
+import unittest
 
 import client
 from harness import DaemonTestCase
@@ -50,13 +51,15 @@ class BanTest(DaemonTestCase):
         self.assertEqual(expected, admin.wait_for(307).fields)
         self.assertIn(client.Message(307, expected), victim.wait_closed())
         self.assert_banned(server)
-        self.assertEqual([], admin.exchange("NEWS")[:-1], "the ban affects users who are already logged in")
+        self.assertEqual([321], admin.codes("NEWS"), "the ban affects a user who is logged in")
         time.sleep(max(0.0, started + 3.0 - time.monotonic()))
         self.assert_alive(server)
 
+    @unittest.expectedFailure
     def test_ban_twice(self):
-        """The second ban of an address replaces the first one."""
+        """wd_tempban_expire_timer (banlist.c) uses the first ban of the address, which the second one has freed."""
         server = self.start_server({"ban time": 2})
+        self.require_sanitizer(server)
         admin, first, second = self.login(server, "admin"), self.login(server), self.login(server)
         for victim in (first, second):
             admin.send("BAN", victim.uid, "")

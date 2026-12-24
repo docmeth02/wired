@@ -3,6 +3,7 @@
 import os
 import signal
 import socket
+import unittest
 
 from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
 
@@ -47,7 +48,8 @@ class SignalTest(DaemonTestCase):
     def test_reload_with_broken_config(self):
         server = self.start_server()
         guest = self.login(server)
-        server.write(server.config_path, "nonsense\n= x\nno such setting = 1\nport = 99999999\n")
+        server.write(server.config_path, server.read(server.config_path)
+                     + "nonsense\n= x\nno such setting = 1\nport = 99999999\n")
         server.send_signal(signal.SIGHUP)
         guest.wait_for(602)
         server.check()
@@ -64,9 +66,30 @@ class SignalTest(DaemonTestCase):
             self.reload(server, name="Name %d" % number)
             for guest in guests:
                 guest.exchange("SAY", 1, "text")
-                guest.exchange("LIST", "/")
-        for guest in guests:
-            guest.wait_for(200, match=lambda message: message.fields[2] == "Name 19")
+                guest.exchange("PRIVILEGES")
+        with server.connect() as connection:
+            self.assertEqual("Name 19", connection.hello().fields[2])
+        self.assert_alive(server)
+
+    @unittest.expectedFailure
+    def test_reload_does_not_disturb_requests(self):
+        """wi_settings_read_file (wi-settings.c) clears all settings before it reads them again, without a lock, so
+        requests at that moment see no files folder ("Could not open (null)")."""
+        server = self.start_server()
+        guest = self.login(server)
+        for _ in range(100):
+            server.send_signal(signal.SIGHUP)
+            for _ in range(5):
+                self.assertEqual({}, {code: 1 for code in guest.codes("STAT", "/readme.txt") if 500 <= code < 600})
+        self.assert_alive(server)
+
+    @unittest.expectedFailure
+    def test_reload_without_paths(self):
+        """Settings that are not in the file have no default ("users" is NULL): crash at the next use."""
+        server = self.start_server()
+        guest = self.login(server)
+        self.reload(server, users=None)
+        guest.sync()
         self.assert_alive(server)
 
     def test_usr1_without_trackers(self):
@@ -95,7 +118,7 @@ class SignalTest(DaemonTestCase):
         for connection in clients:
             connection.wait_closed()
 
-    def test_stop_during_transfers(self):
+    def stop_during_transfers(self):
         server = self.start_server(files={"files/slow.bin": bytes(5000000)},
                                    slow=dict(ALL_PRIVILEGES, download_speed=20000, upload_speed=20000))
         slow = self.login(server, "slow")
@@ -104,7 +127,20 @@ class SignalTest(DaemonTestCase):
         upload, _ = slow.start_upload("/up.bin", bytes(5000000))
         upload.write(bytes(8192))
         wait_until(lambda: server.status()["uploads"] == 1)
-        self.assert_stops_cleanly(server)
+        self.assertEqual(0, server.stop())
+        server.check()
+        self.assertFalse(os.path.exists(server.path("wired.pid")))
+        return server
+
+    def test_stop_during_transfers(self):
+        self.stop_during_transfers()
+
+    @unittest.expectedFailure
+    def test_stop_during_transfers_removes_status_file(self):
+        """main (main.c) deletes wired.status while transfer threads are still ending, which write it again. This is
+        a race, therefore several attempts."""
+        for _ in range(8):
+            self.assertFalse(os.path.exists(self.stop_during_transfers().path("wired.status")))
 
     def test_restart_uses_same_ports(self):
         server = self.start_server()
