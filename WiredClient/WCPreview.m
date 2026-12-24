@@ -57,6 +57,8 @@
 	[self setReleasedWhenClosed:YES];
 	[self window];
 
+	[_textView setTextContainerInset:NSMakeSize(0.0, 5.0)];
+
 	[[NSNotificationCenter defaultCenter]
 		addObserver:self
 		   selector:@selector(preferencesDidChange:)

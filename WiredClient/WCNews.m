@@ -225,6 +225,7 @@
 - (void)windowDidLoad {
 	[_newsTextView setEditable:NO];
 	[_newsTextView setUsesFindPanel:YES];
+	[_newsTextView setTextContainerInset:NSMakeSize(0.0, 5.0)];
 	
 	_dateFormatter = [[WIDateFormatter alloc] init];
 	[_dateFormatter setTimeStyle:NSDateFormatterShortStyle];

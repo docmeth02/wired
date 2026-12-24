@@ -33,6 +33,7 @@
 #import "WCCache.h"
 #import "WCFile.h"
 #import "WCFileInfo.h"
+#import "WCFilePromiseProvider.h"
 #import "WCFiles.h"
 #import "WCFilesBrowserCell.h"
 #import "WCPreview.h"
@@ -1068,12 +1069,22 @@
 	[destination retain];
 
 	if([types containsObject:WCFilePboardType]) {
-		NSEnumerator	*enumerator;
-		NSArray			*sources;
-		WCFile			*source;
-		BOOL			reload = NO;
+		NSEnumerator		*enumerator;
+		NSMutableArray		*sources;
+		NSPasteboardItem	*item;
+		WCFile				*source;
+		BOOL				reload = NO;
 
-		sources = [NSUnarchiver unarchiveObjectOfClass:[NSArray class] withData:[pasteboard dataForType:WCFilePboardType]];
+		sources = [NSMutableArray array];
+		enumerator = [[pasteboard pasteboardItems] objectEnumerator];
+		
+		while((item = [enumerator nextObject])) {
+			source = [NSUnarchiver unarchiveObjectOfClass:[WCFile class] withData:[item dataForType:WCFilePboardType]];
+			
+			if(source)
+				[sources addObject:source];
+		}
+		
 		enumerator = [sources objectEnumerator];
 		
 		while((source = [enumerator nextObject])) {

@@ -28,7 +28,7 @@
 
 @class WCFile;
 
-@interface WCFilesController : WCConnectionController {
+@interface WCFilesController : WCConnectionController <NSFilePromiseProviderDelegate> {
 	IBOutlet WITableView			*_filesTableView;
 	IBOutlet NSTableColumn			*_nameTableColumn;
 	IBOutlet NSTableColumn			*_kindTableColumn;
@@ -42,9 +42,6 @@
 	NSMutableArray					*_files;
 	WIDateFormatter					*_dateFormatter;
 }
-
-
-#define WCFilePboardType			@"WCFilePboardType"
 
 
 - (void)update;
