@@ -36,6 +36,7 @@
 
 - (void)_updateType;
 - (void)_updateGroup;
+- (void)_addGroupWithName:(NSString *)name;
 
 - (void)_setForAccount:(WCAccount *)account;
 
@@ -128,7 +129,8 @@
 		[_groupPopUpButton selectItem:_noneMenuItem];
 
 	if([_groupPopUpButton selectedItem] == _noneMenuItem) {
-		if(_account)
+		// --- a new account does not keep the privileges of a group
+		if(_account || ![_selectAllButton isEnabled])
 			[self _setForAccount:_account];
 
 		if([account elevatePrivileges]) {
@@ -182,6 +184,17 @@
 
 		[_selectAllButton setEnabled:NO];
 	}
+}
+
+
+
+- (void)_addGroupWithName:(NSString *)name {
+	NSMenuItem		*item;
+
+	item = [[NSMenuItem alloc] initWithTitle:name action:NULL keyEquivalent:@""];
+	[item setImage:[NSImage imageNamed:@"GroupTemplate"]];
+	[[_groupPopUpButton menu] addItem:item];
+	[item release];
 }
 
 
@@ -253,7 +266,6 @@
 - (void)windowDidLoad {
 	NSEnumerator	*enumerator;
 	NSArray			*groups;
-	NSMenuItem		*item;
 	WCAccount		*account;
 
 	[[self window] setTitle:[[self connection] name] withSubtitle:[self name]];
@@ -268,12 +280,8 @@
 	groups = [[[self connection] accounts] groups];
 	enumerator = [groups objectEnumerator];
 
-	while((account = [enumerator nextObject])) {
-		item = [[NSMenuItem alloc] initWithTitle:[account name] action:NULL keyEquivalent:@""];
-		[item setImage:[NSImage imageNamed:@"GroupTemplate"]];
-		[[_groupPopUpButton menu] addItem:item];
-		[item release];
-	}
+	while((account = [enumerator nextObject]))
+		[self _addGroupWithName:[account name]];
 	
 	_buttons = [[NSArray alloc] initWithObjects:
 		_getUserInfoButton,
@@ -327,6 +335,10 @@
 		return;
 	
 	[_passwordTextField setStringValue:[account password]];
+
+	// --- the list of groups may not have arrived yet, and saving would remove the user from the group
+	if([[account group] length] > 0 && [_groupPopUpButton indexOfItemWithTitle:[account group]] < 0)
+		[self _addGroupWithName:[account group]];
 
 	if([[account group] length] > 0)
 		[_groupPopUpButton selectItemWithTitle:[account group]];

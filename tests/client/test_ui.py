@@ -644,6 +644,39 @@ class AccountsTest(ClientTestCase):
         wait_until(lambda: server.log().count("modified the user") == 2)
         self.assertEqual(before, users())
 
+    def test_group(self):
+        server, client = self.start_both("admin", files={"groups": harness.account_line(harness.group_fields("team", broadcast=1))},
+                                         accounts={"member": {"group": "team"}})
+        accounts = "connection.accounts"
+        client.action("connection.chat", "accounts:")
+        client.window("WCAccounts")
+        wait_until(lambda: client.get(accounts + "._shownAccounts.count") == 4)
+        editor = "@WCAccountEditor."
+
+        def choose(group):
+            client.call(editor + "_groupPopUpButton", "selectItemWithTitle:", group)
+            client.action("@WCAccountEditor", "group:")
+
+        # A new account does not keep the privileges of a group.
+        client.action(accounts, "add:")
+        client.window("WCAccountEditor")
+        choose("team")
+        wait_until(lambda: client.get(editor + "_broadcastButton.state") == 1)
+        choose("none")
+        wait_until(lambda: client.get(editor + "_broadcastButton.isEnabled"))
+        self.assertEqual(0, client.get(editor + "_broadcastButton.state"))
+        client.call("@WCAccountEditor", "close")
+        wait_until(lambda: not client.windows("WCAccountEditor"))
+
+        # A user stays in a group that is not in the list yet.
+        names = [client.get("%s._shownAccounts.%d.name" % (accounts, row)) for row in range(4)]
+        client.call("%s._shownAccounts.%d" % (accounts, names.index("member")), "self", **{"as": "account"})
+        client.call(accounts + "._shownAccounts", "removeAllObjects")
+        client.call("WCAccountEditor", "accountEditorWithConnection:account:", path("connection"), path("account"))
+        client.window("WCAccountEditor")
+        wait_until(lambda: client.get(editor + "_okButton.isEnabled"))
+        self.assertEqual("team", client.get(editor + "_groupPopUpButton.titleOfSelectedItem"))
+
 
 class AppearanceTest(ClientTestCase):
     """Opens every window in every language and in both appearances."""
