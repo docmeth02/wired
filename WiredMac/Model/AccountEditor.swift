@@ -149,6 +149,17 @@ final class AccountEditor {
 		result != initial
 	}
 
+	/// Whether the server has all of the changes. It only tells whether there is a password, not which one.
+	func isSaved(as account: Account) -> Bool {
+		guard let result, result.id == account.id, result.group == account.group, result.privileges == account.privileges else { return false }
+
+		return switch passwordChange {
+		case .unchanged: account.password == initial.password
+		case .removed: account.password.string.isEmpty
+		case .new: !hadPassword && !account.password.string.isEmpty
+		}
+	}
+
 	var isValid: Bool {
 		!id.name.isEmpty && !id.name.hasPrefix("#") && !id.name.contains { $0 == ":" || $0.isNewline } && result != nil
 	}

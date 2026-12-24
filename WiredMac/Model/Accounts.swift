@@ -83,6 +83,8 @@ final class Accounts {
 
 		isLoaded = true
 		isLoading = true
+		readMissing()
+
 		loading?.cancel()
 		loading = Task {
 			var names: Set<AccountID> = []
@@ -158,6 +160,16 @@ final class Accounts {
 	/// Forgets the changes.
 	func revert() {
 		discard(andGoTo: .select(selection))
+	}
+
+	/// Loads what the user has chosen while there was no connection.
+	private func readMissing() {
+		if editor != nil {
+			readGroup()
+		} else if selection.count == 1, let id = selection.first {
+			reading?.cancel()
+			read(id)
+		}
 	}
 
 	private func read(_ id: AccountID) {
@@ -242,7 +254,13 @@ final class Accounts {
 					guard current == original else { return question = .conflict(current) }
 				}
 
-				try await session?.perform([Self.command(for: account, isNew: editor.isNew)])
+				do {
+					try await session?.perform([Self.command(for: account, isNew: editor.isNew)])
+				} catch let error as ServerError where error.code == .commandFailed {
+					// The server may have meant an upload in its queue.
+					guard let current = try? await load(account.id), editor.isSaved(as: current) else { throw error }
+				}
+
 				discard(andGoTo: step ?? .select([account.id]))
 
 				if editor.isNew {
@@ -266,7 +284,9 @@ final class Accounts {
 	func delete(_ accounts: [AccountID]) {
 		guard mayDelete else { return }
 
-		discard(andGoTo: .select([]))
+		if !selection.isDisjoint(with: accounts) {
+			discard(andGoTo: .select(selection.subtracting(accounts)))
+		}
 
 		Task {
 			do {

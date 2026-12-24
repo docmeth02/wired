@@ -253,6 +253,88 @@ final class AccountTests: ServerTestCase {
 		XCTAssertEqual(accounts.selection, [])
 	}
 
+	/// Other accounts can be deleted while one is edited, and what was selected without a connection is loaded later.
+	func testDeleteAndReconnect() async throws {
+		let server = try await startServer(.proxied)
+
+		_ = await server.nextLine()
+
+		let admin = try await logIn("Alex", to: server, login: "admin")
+		let accounts = admin.accounts
+
+		try await wait { admin.canManageAccounts }
+		accounts.loadIfNeeded()
+		try await create(user("mira"), in: accounts)
+		try await create(user("noor"), in: accounts)
+
+		let editor = try await edit(user("mira"), in: accounts)
+
+		editor.set(\.broadcast, to: true)
+		accounts.delete([user("noor")])
+		try await wait { !accounts.isLoading && !accounts.list.contains(self.user("noor")) }
+		XCTAssertTrue(accounts.editor === editor)
+		XCTAssertTrue(accounts.hasChanges)
+		accounts.delete([user("mira")])
+		XCTAssertNil(accounts.editor)
+		XCTAssertEqual(accounts.selection, [])
+		try await wait { !accounts.isLoading && accounts.list == [self.user("admin"), self.user("guest")] }
+
+		try await server.order("drop")
+		try await wait { !admin.isConnected }
+		accounts.go(to: .select([user("guest")]))
+		XCTAssertNil(accounts.editor)
+		admin.reconnect()
+		try await wait { admin.isConnected && accounts.canList }
+		accounts.loadIfNeeded()
+		try await wait { accounts.editor?.id == self.user("guest") }
+	}
+
+	/// The error of an upload comes while an account is saved.
+	func testSaveWithForeignFailure() async throws {
+		let server = try await startServer(.scripted)
+		var isSaving = false, isSaved = false
+		var broadcast = "1"
+
+		let answers = server.answer { command in
+			if command.hasPrefix("EDITUSER") {
+				broadcast = isSaved ? "0" : "1"
+				isSaving = true
+
+				return ["500 Command Failed"]
+			}
+
+			let flags = (["1", broadcast] + Array(repeating: "1", count: 16)).joined(separator: "|")
+
+			return command.hasPrefix("READUSER") ? ["600 mira|x||\(flags)|0|0|0|0|1"] : []
+		}
+
+		defer { answers.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+		let accounts = session.accounts
+
+		try await wait { accounts.canList }
+
+		for succeeds in [false, true] {
+			let editor = try await edit(user("mira"), in: accounts)
+
+			(isSaving, isSaved) = (false, succeeds)
+			editor.set(\.broadcast, to: false)
+			try await save(accounts)
+			XCTAssertTrue(isSaving)
+			XCTAssertEqual(alerts.failure == nil, succeeds)
+			alerts.dismiss()
+
+			if succeeds {
+				try await wait { accounts.editor?.privileges?.broadcast == false }
+				XCTAssertFalse(accounts.hasChanges)
+			} else {
+				XCTAssertTrue(accounts.hasChanges)
+				accounts.revert()
+			}
+		}
+	}
+
 	func testKickAndBan() async throws {
 		let server = try await startServer(.wired)
 		let admin = try await logIn("Alex", to: server, login: "admin")
