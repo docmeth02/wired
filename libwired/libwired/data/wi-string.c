@@ -77,18 +77,19 @@
 #define _WI_STRING_GROW(string, n)												\
 	WI_STMT_START																\
 		if((string)->length + (n) >= (string)->capacity)						\
-			_wi_string_grow((string), (string)->length + (n));					\
+			_wi_string_grow((string), (string)->length + (n) + 1);				\
 	WI_STMT_END
 
 #define _WI_STRING_RANGE_ASSERT(string, range)									\
 	WI_STMT_START																\
 		_WI_STRING_INDEX_ASSERT((string), (range).location);					\
+		_WI_STRING_INDEX_ASSERT((string), (range).length);						\
 		_WI_STRING_INDEX_ASSERT((string), (range).location + (range).length);	\
 	WI_STMT_END
 
 #define _WI_STRING_INDEX_ASSERT(string, index)									\
 	WI_ASSERT((index) <= (string)->length,										\
-		"index %d out of range (length %d) in \"%@\"",							\
+		"index %lu out of range (length %lu) in \"%@\"",						\
 		(index), (string)->length, (string))
 
 
@@ -110,8 +111,10 @@ static wi_hash_code_t					_wi_string_hash(wi_runtime_instance_t *);
 
 static void								_wi_string_grow(wi_string_t *, wi_uinteger_t);
 static void								_wi_string_append_arguments(wi_string_t *, const char *, va_list);
+static void								_wi_string_append_formatted(wi_string_t *, const char *, ...);
 static void								_wi_string_append_cstring(wi_string_t *, const char *);
 static void								_wi_string_append_bytes(wi_string_t *, const void *, wi_uinteger_t);
+static void								_wi_string_insert_bytes(wi_string_t *, const void *, wi_uinteger_t, wi_uinteger_t);
 
 static wi_string_t *					_wi_string_sqlite3_escaped_string(wi_string_t *);
 
@@ -298,7 +301,7 @@ wi_string_t * wi_string_init(wi_string_t *string) {
 
 
 wi_string_t * wi_string_init_with_capacity(wi_string_t *string, wi_uinteger_t capacity) {
-	string->capacity	= WI_MAX(wi_exp2m1(wi_log2(capacity) + 1), _WI_STRING_MIN_SIZE);
+	string->capacity	= WI_MAX(wi_exp2m1(wi_log2(capacity + 1) + 1), _WI_STRING_MIN_SIZE);
 	string->string		= wi_malloc(string->capacity);
 	string->length		= 0;
 	string->free		= true;
@@ -346,10 +349,11 @@ wi_string_t * wi_string_init_with_bytes(wi_string_t *string, const void *buffer,
 
 
 wi_string_t * wi_string_init_with_bytes_no_copy(wi_string_t *string, void *buffer, wi_uinteger_t size, wi_boolean_t free) {
-	string->length		= size;
-	string->capacity	= string->length + 1;
-	string->string		= buffer;
-	string->free		= free;
+	/* the buffer has no room for the terminating NUL, so it has to be copied */
+	string = wi_string_init_with_bytes(string, buffer, size);
+	
+	if(free)
+		wi_free(buffer);
 	
 	return string;
 }
@@ -427,7 +431,7 @@ static void _wi_string_dealloc(wi_runtime_instance_t *instance) {
 static wi_runtime_instance_t * _wi_string_copy(wi_runtime_instance_t *instance) {
 	wi_string_t		*string = instance;
 	
-	return wi_string_init_with_cstring(wi_string_alloc(), string->string);
+	return wi_string_init_with_bytes(wi_string_alloc(), string->string, string->length);
 }
 
 
@@ -460,8 +464,14 @@ static wi_hash_code_t _wi_string_hash(wi_runtime_instance_t *instance) {
 wi_integer_t wi_string_compare(wi_runtime_instance_t *instance1, wi_runtime_instance_t *instance2) {
 	wi_string_t		*string1 = instance1;
 	wi_string_t		*string2 = instance2;
+	int				result;
 
-	return strcmp(string1->string, string2->string);
+	result = memcmp(string1->string, string2->string, WI_MIN(string1->length, string2->length));
+	
+	if(result == 0 && string1->length != string2->length)
+		return (string1->length < string2->length) ? -1 : 1;
+	
+	return result;
 }
 
 
@@ -484,7 +494,7 @@ wi_uinteger_t wi_string_length(wi_string_t *string) {
 
 
 const char * wi_string_cstring(wi_string_t *string) {
-	return string->string;
+	return string ? string->string : "";
 }
 
 
@@ -526,7 +536,7 @@ static void _wi_string_grow(wi_string_t *string, wi_uinteger_t capacity) {
 	if(string->free) {
 		string->string = wi_realloc(string->string, capacity);
 	} else {
-		string->string = wi_malloc(capacity);
+		string->string = memcpy(wi_malloc(capacity), string->string, string->length + 1);
 		string->free = true;
 	}
 
@@ -538,34 +548,35 @@ static void _wi_string_grow(wi_string_t *string, wi_uinteger_t capacity) {
 static void _wi_string_append_arguments(wi_string_t *string, const char *fmt, va_list ap) {
 	wi_string_t			*description;
 	const char			*p, *pfmt;
-	char				*s, *vbuffer, cfmt[_WI_STRING_FORMAT_BUFSIZ], buffer[_WI_STRING_FORMAT_BUFSIZ];
-	wi_uinteger_t		i, size, totalsize;
+	char				*s, buffer, cfmt[_WI_STRING_FORMAT_BUFSIZ];
+	wi_uinteger_t		i;
 	int					ch, length;
-	wi_boolean_t		alt, star, h, hh, j, t, l, ll, L, z;
+	wi_boolean_t		alt, j, t, l, ll, L, z;
 	
 	pfmt = fmt;
 	
 	while(true) {
-		i = totalsize = length = 0;
+		i = 0;
 		p = pfmt;
 		
 		while(*pfmt && *pfmt != '%')
 			pfmt++;
 
-		size = pfmt - p;
-		
-		if(size > 0)
-			_wi_string_append_bytes(string, p, size);
+		if(pfmt > p)
+			_wi_string_append_bytes(string, p, pfmt - p);
 		
 		if(!*pfmt)
 			return;
 		
-		alt = star = h = hh = j = t = l = ll = L = z = false;
+		alt = j = t = l = ll = L = z = false;
 		
 		ch			= *pfmt++;
 		cfmt[i++]	= ch;
 
 nextflag:
+		/* leave room for a width and the terminating NUL */
+		WI_ASSERT(i < sizeof(cfmt) - 12, "conversion in format \"%s\" is too long", fmt);
+		
 		ch			= *pfmt++;
 		cfmt[i++]	= ch;
 		cfmt[i]		= '\0';
@@ -580,14 +591,10 @@ nextflag:
 			case '@':
 				description = wi_description(va_arg(ap, wi_runtime_instance_t *));
 				
-				if(description) {
-					_wi_string_append_cstring(string, description->string);
-					totalsize += description->length;
-				}
-				else if(!alt) {
+				if(description)
+					_wi_string_append_bytes(string, description->string, description->length);
+				else if(!alt)
 					_wi_string_append_cstring(string, "(null)");
-					totalsize += 6;
-				}
 				break;
 			
 			case 'q':
@@ -595,11 +602,9 @@ nextflag:
 				
 				if(description) {
 					description = _wi_string_sqlite3_escaped_string(description);
-					_wi_string_append_cstring(string, description->string);
-					totalsize += description->length;
+					_wi_string_append_bytes(string, description->string, description->length);
 				} else {
 					_wi_string_append_cstring(string, "'(null)'");
-					totalsize += 8;
 				}
 				break;
 				
@@ -609,12 +614,10 @@ nextflag:
 				if(description) {
 					description = _wi_string_sqlite3_escaped_string(description);
 					_wi_string_append_cstring(string, "'");
-					_wi_string_append_cstring(string, description->string);
+					_wi_string_append_bytes(string, description->string, description->length);
 					_wi_string_append_cstring(string, "'");
-					totalsize += description->length + 2;
 				} else {
 					_wi_string_append_cstring(string, "NULL");
-					totalsize += 4;
 				}
 				break;
 			
@@ -637,18 +640,19 @@ nextflag:
 				break;
 			
 			case '*':
-				star = true;
 				length = va_arg(ap, int);
+				i--;
+				
+				/* a negative precision counts as none */
+				if(cfmt[i - 1] == '.' && length < 0)
+					i--;
+				else
+					i += snprintf(cfmt + i, sizeof(cfmt) - i, "%d", length);
 				
 				goto nextflag;
 				break;
 				
 			case 'h':
-				if(h)
-					hh = true;
-				else
-					h = true;
-
 				goto nextflag;
 				break;
 				
@@ -687,12 +691,9 @@ nextflag:
 			case 'g':
 			case 'G':
 				if(L)
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, long double));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, long double));
 				else
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, double));
-				
-				_wi_string_append_bytes(string, buffer, size);
-				totalsize += size;
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, double));
 				break;
 				
 			case 'c':
@@ -707,74 +708,37 @@ nextflag:
 			case 'X':
 			case 'x':
 				if(ll)
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, long long));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, long long));
 				else if(l || ch == 'D' || ch == 'O' || ch == 'U')
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, long));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, long));
 				else if(ch == 'p')
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, void *));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, void *));
 #ifdef HAVE_INTMAX_T
 				else if(j)
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, intmax_t));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, intmax_t));
 #endif
 #ifdef HAVE_PTRDIFF_T
 				else if(t)
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, ptrdiff_t));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, ptrdiff_t));
 #endif
 				else if(z)
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, size_t));
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, size_t));
 				else
-					size = snprintf(buffer, sizeof(buffer), cfmt, va_arg(ap, int));
-				
-				_wi_string_append_bytes(string, buffer, size);
-				totalsize += size;
+					_wi_string_append_formatted(string, cfmt, va_arg(ap, int));
 				break;
 			
 			case 'm':
 				description = wi_error_string();
-				_wi_string_append_cstring(string, description->string);
-				totalsize += description->length;
-				break;
-			
-			case 'n':
-				if(hh)
-					*(va_arg(ap, signed char *)) = totalsize;
-				else if(h)
-					*(va_arg(ap, short *)) = totalsize;
-				if(ll)
-					*(va_arg(ap, long long *)) = totalsize;
-				else if(l)
-					*(va_arg(ap, long *)) = totalsize;
-#ifdef HAVE_INTMAX_T
-				else if(j)
-					*(va_arg(ap, intmax_t *)) = totalsize;
-#endif
-#ifdef HAVE_PTRDIFF_T
-				else if(t)
-					*(va_arg(ap, ptrdiff_t *)) = totalsize;
-#endif
-				else if(z)
-					*(va_arg(ap, size_t *)) = totalsize;
+				_wi_string_append_bytes(string, description->string, description->length);
 				break;
 			
 			case 's':
 				s = va_arg(ap, char *);
 				
-				if(s) {
-					if(star)
-						size = wi_asprintf(&vbuffer, cfmt, length, s);
-					else
-						size = wi_asprintf(&vbuffer, cfmt, s);
-					
-					if(size > 0 && vbuffer) {
-						_wi_string_append_bytes(string, vbuffer, size);
-						totalsize += size;
-						free(vbuffer);
-					}
-				}
-				else if(!alt) {
+				if(s)
+					_wi_string_append_formatted(string, cfmt, s);
+				else if(!alt)
 					_wi_string_append_cstring(string, "(null)");
-					totalsize += 6;
-				}
 				break;
 			
 			case 'z':
@@ -787,12 +751,40 @@ nextflag:
 				if(ch == '\0')
 					return;
 				
-				buffer[0] = ch;
+				buffer = ch;
 
-				_wi_string_append_bytes(string, buffer, 1);
-				totalsize += 1;
+				_wi_string_append_bytes(string, &buffer, 1);
 				break;
 		}
+	}
+}
+
+
+
+static void _wi_string_append_formatted(wi_string_t *string, const char *fmt, ...) {
+	char		buffer[_WI_STRING_FORMAT_BUFSIZ], *longbuffer;
+	va_list		ap;
+	int			size;
+	
+	va_start(ap, fmt);
+	size = vsnprintf(buffer, sizeof(buffer), fmt, ap);
+	va_end(ap);
+	
+	if(size < 0)
+		return;
+	
+	if((size_t) size < sizeof(buffer)) {
+		_wi_string_append_bytes(string, buffer, size);
+	} else {
+		longbuffer = wi_malloc((size_t) size + 1);
+		
+		va_start(ap, fmt);
+		vsnprintf(longbuffer, (size_t) size + 1, fmt, ap);
+		va_end(ap);
+		
+		_wi_string_append_bytes(string, longbuffer, size);
+		
+		wi_free(longbuffer);
 	}
 }
 
@@ -805,12 +797,28 @@ static void _wi_string_append_cstring(wi_string_t *string, const char *cstring) 
 
 
 static void _wi_string_append_bytes(wi_string_t *string, const void *buffer, wi_uinteger_t length) {
+	_wi_string_insert_bytes(string, buffer, length, string->length);
+}
+
+
+
+static void _wi_string_insert_bytes(wi_string_t *string, const void *buffer, wi_uinteger_t length, wi_uinteger_t index) {
+	char		*copy = NULL;
+	
+	/* the bytes can come from the string itself, which moves when it grows */
+	if((const char *) buffer >= string->string && (const char *) buffer <= string->string + string->length)
+		buffer = copy = memcpy(wi_malloc(length + 1), buffer, length);
+	
 	_WI_STRING_GROW(string, length);
 	
-	memmove(string->string + string->length, buffer, length);
+	memmove(string->string + index + length, string->string + index, string->length - index);
+	memcpy(string->string + index, buffer, length);
 	
 	string->length += length;
 	string->string[string->length] = '\0';
+	
+	if(copy)
+		wi_free(copy);
 }
 
 
@@ -873,7 +881,7 @@ wi_string_t * wi_string_by_appending_string(wi_string_t *string, wi_string_t *ot
 	
 	newstring = wi_mutable_copy(string);
 
-	wi_mutable_string_append_cstring(newstring, otherstring->string);
+	wi_mutable_string_append_string(newstring, otherstring);
 	
 	wi_runtime_make_immutable(newstring);
 	
@@ -1181,20 +1189,19 @@ wi_boolean_t wi_string_contains_string(wi_string_t *string, wi_string_t *otherst
 
 
 wi_boolean_t wi_string_has_prefix(wi_string_t *string, wi_string_t *prefix) {
-	return (strncmp(string->string, prefix->string, prefix->length) == 0);
+	if(string->length < prefix->length)
+		return false;
+
+	return (memcmp(string->string, prefix->string, prefix->length) == 0);
 }
 
 
 
 wi_boolean_t wi_string_has_suffix(wi_string_t *string, wi_string_t *suffix) {
-	wi_integer_t	offset;
-
-	offset = string->length - suffix->length;
-
-	if(offset < 0)
+	if(string->length < suffix->length)
 		return false;
 
-	return (strcmp(string->string + offset, suffix->string) == 0);
+	return (memcmp(string->string + string->length - suffix->length, suffix->string, suffix->length) == 0);
 }
 
 
@@ -1341,32 +1348,22 @@ wi_string_t * wi_string_by_appending_path_components(wi_string_t *path, wi_array
 
 
 wi_string_t * wi_string_last_path_component(wi_string_t *path) {
-	wi_range_t			range;
 	wi_uinteger_t		length, index;
 
-	if(wi_is_equal(path, WI_STR("/")))
-		return path;
-
-	length	= wi_string_length(path);
-	range 	= wi_make_range(0, length);
-
-	while(true) {
-		index = wi_string_index_of_string_in_range(path, WI_STR("/"), WI_STRING_BACKWARDS, range);
-
-		if(index == WI_NOT_FOUND) {
-			return path;
-		}
-		else if(index == length - 1) {
-			range.length--;
-
-			if(range.length == 0)
-				return WI_STR("/");
-
-			continue;
-		}
-
-		return wi_string_substring_with_range(path, wi_make_range(index + 1, range.length - index - 1));
-	}
+	length = wi_string_length(path);
+	
+	while(length > 0 && path->string[length - 1] == '/')
+		length--;
+	
+	if(length == 0)
+		return wi_string_length(path) > 0 ? WI_STR("/") : path;
+	
+	index = length;
+	
+	while(index > 0 && path->string[index - 1] != '/')
+		index--;
+	
+	return wi_string_substring_with_range(path, wi_make_range(index, length - index));
 }
 
 
@@ -1609,12 +1606,12 @@ wi_string_t * wi_string_by_converting_encoding(wi_string_t *string, wi_string_en
 #pragma mark -
 
 wi_boolean_t wi_string_write_to_file(wi_string_t *string, wi_string_t *path) {
-	FILE	*fp;
-	char	fullpath[WI_PATH_SIZE];
+	wi_string_t		*fullpath;
+	FILE			*fp;
+	wi_boolean_t	result;
 	
-	snprintf(fullpath, sizeof(fullpath), "%s~", path->string);
-
-	fp = fopen(fullpath, "w");
+	fullpath = wi_string_by_appending_cstring(path, "~");
+	fp = fopen(wi_string_cstring(fullpath), "w");
 
 	if(!fp) {
 		wi_error_set_errno(errno);
@@ -1622,18 +1619,27 @@ wi_boolean_t wi_string_write_to_file(wi_string_t *string, wi_string_t *path) {
 		return false;
 	}
 	
-	fprintf(fp, "%s", string->string);
-	fclose(fp);
+	result = (fwrite(string->string, 1, string->length, fp) == string->length);
 	
-	if(rename(fullpath, path->string) < 0) {
+	if(!result)
 		wi_error_set_errno(errno);
-
-		(void) unlink(fullpath);
+	
+	if(fclose(fp) != 0 && result) {
+		wi_error_set_errno(errno);
 		
-		return false;
+		result = false;
 	}
 	
-	return true;
+	if(result && rename(wi_string_cstring(fullpath), wi_string_cstring(path)) < 0) {
+		wi_error_set_errno(errno);
+		
+		result = false;
+	}
+	
+	if(!result)
+		(void) unlink(wi_string_cstring(fullpath));
+	
+	return result;
 }
 
 
@@ -1656,7 +1662,12 @@ void wi_mutable_string_set_cstring(wi_mutable_string_t *string, const char *othe
 void wi_mutable_string_set_string(wi_mutable_string_t *string, wi_string_t *otherstring) {
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	
-	wi_mutable_string_set_cstring(string, otherstring->string);
+	if(string != otherstring) {
+		string->string[0]	= '\0';
+		string->length		= 0;
+
+		wi_mutable_string_append_string(string, otherstring);
+	}
 }
 
 
@@ -1704,7 +1715,7 @@ void wi_mutable_string_append_bytes(wi_mutable_string_t *string, const void *buf
 void wi_mutable_string_append_string(wi_mutable_string_t *string, wi_string_t *otherstring) {
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	
-	wi_mutable_string_append_cstring(string, otherstring->string);
+	_wi_string_append_bytes(string, otherstring->string, otherstring->length);
 }
 
 
@@ -1734,29 +1745,18 @@ void wi_mutable_string_append_format_and_arguments(wi_mutable_string_t *string, 
 void wi_mutable_string_insert_string_at_index(wi_mutable_string_t *string, wi_string_t *otherstring, wi_uinteger_t index) {
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	
-	wi_mutable_string_insert_cstring_at_index(string, otherstring->string, index);
+	_WI_STRING_INDEX_ASSERT(string, index);
+	
+	_wi_string_insert_bytes(string, otherstring->string, otherstring->length, index);
 }
 
 
 
 void wi_mutable_string_insert_cstring_at_index(wi_mutable_string_t *string, const char *otherstring, wi_uinteger_t index) {
-	wi_uinteger_t		length;
-	
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	_WI_STRING_INDEX_ASSERT(string, index);
 	
-	length = strlen(otherstring);
-	
-	_WI_STRING_GROW(string, length);
-	
-	memmove(string->string + index + length,
-			string->string + index,
-			string->length);
-	
-	memmove(string->string + index, otherstring, length);
-	
-	string->length += length;
-	string->string[string->length] = '\0';
+	_wi_string_insert_bytes(string, otherstring, strlen(otherstring), index);
 }
 
 
@@ -1774,14 +1774,29 @@ void wi_mutable_string_replace_characters_in_range_with_string(wi_mutable_string
 
 
 void wi_mutable_string_replace_string_with_string(wi_mutable_string_t *string, wi_string_t *target, wi_string_t *replacement, wi_uinteger_t options) {
-	wi_range_t		range;
+	wi_mutable_string_t		*newstring;
+	wi_range_t				range;
+	wi_uinteger_t			index;
 	
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	
-	while((range = wi_string_range_of_string(string, target, options)).location != WI_NOT_FOUND) {
-		wi_mutable_string_delete_characters_in_range(string, range);
-		wi_mutable_string_insert_string_at_index(string, replacement, range.location);
+	if(target->length == 0)
+		return;
+	
+	newstring	= wi_string_init_with_capacity(wi_mutable_string_alloc(), string->length);
+	options		&= ~WI_STRING_BACKWARDS;
+	index		= 0;
+	
+	while((range = wi_string_range_of_string_in_range(string, target, options, wi_make_range(index, string->length - index))).location != WI_NOT_FOUND) {
+		_wi_string_append_bytes(newstring, string->string + index, range.location - index);
+		wi_mutable_string_append_string(newstring, replacement);
+		
+		index = range.location + range.length;
 	}
+	
+	_wi_string_append_bytes(newstring, string->string + index, string->length - index);
+	wi_mutable_string_set_string(string, newstring);
+	wi_release(newstring);
 }
 
 
@@ -1827,13 +1842,21 @@ static wi_boolean_t _wi_mutable_string_char_is_whitespace(char ch) {
 
 
 void wi_mutable_string_delete_surrounding_whitespace(wi_mutable_string_t *string) {
+	wi_uinteger_t	start, end;
+	
 	WI_RUNTIME_ASSERT_MUTABLE(string);
 	
-	while(string->length > 0 && _wi_mutable_string_char_is_whitespace(string->string[0]))
-		wi_mutable_string_delete_characters_in_range(string, wi_make_range(0, 1));
+	start	= 0;
+	end		= string->length;
+	
+	while(start < end && _wi_mutable_string_char_is_whitespace(string->string[start]))
+		start++;
 
-	while(string->length > 0 && _wi_mutable_string_char_is_whitespace(string->string[string->length - 1]))
-		wi_mutable_string_delete_characters_in_range(string, wi_make_range(string->length - 1, 1));
+	while(end > start && _wi_mutable_string_char_is_whitespace(string->string[end - 1]))
+		end--;
+	
+	wi_mutable_string_delete_characters_from_index(string, end);
+	wi_mutable_string_delete_characters_to_index(string, start);
 }
 
 
@@ -1842,6 +1865,7 @@ void wi_mutable_string_delete_surrounding_whitespace(wi_mutable_string_t *string
 
 void wi_mutable_string_normalize_path(wi_mutable_string_t *path) {
 	wi_mutable_array_t		*array;
+	wi_array_t				*components;
 	wi_string_t				*component, *string;
 	wi_boolean_t			absolute;
 	wi_uinteger_t			i, count;
@@ -1851,42 +1875,34 @@ void wi_mutable_string_normalize_path(wi_mutable_string_t *path) {
 	if(wi_string_length(path) == 0 || wi_is_equal(path, WI_STR("/")))
 	   return;
 
-	wi_mutable_string_expand_tilde_in_path(path);
-
 	absolute	= wi_string_has_prefix(path, WI_STR("/"));
-	array		= _wi_string_path_components(path);
-	count		= wi_array_count(array);
+	components	= wi_string_path_components(path);
+	count		= wi_array_count(components);
+	array		= wi_array_init_with_capacity(wi_mutable_array_alloc(), count);
 	
 	for(i = 0; i < count; i++) {
-		component = WI_ARRAY(array, i);
+		component = WI_ARRAY(components, i);
 
-		if(wi_string_length(component) == 0 || wi_is_equal(component, WI_STR("/"))) {
-			wi_mutable_array_remove_data_at_index(array, i);
-
-			i--;
-			count--;
-		}
-		else if(wi_is_equal(component, WI_STR("."))) {
-			wi_mutable_array_remove_data_at_index(array, i);
-			
-			i--;
-			count--;
-		}
-		else if(absolute && wi_is_equal(component, WI_STR("..")) && i > 0) {
-			wi_mutable_array_remove_data_at_index(array, i - 1);
-			wi_mutable_array_remove_data_at_index(array, i - 1);
-			
-			i -= 2;
-			count -= 2;
+		if(wi_is_equal(component, WI_STR("/")) || wi_is_equal(component, WI_STR(".")))
+			continue;
+		
+		if(absolute && wi_is_equal(component, WI_STR(".."))) {
+			/* the parent of the root is the root */
+			if(wi_array_count(array) > 0)
+				wi_mutable_array_remove_data_at_index(array, wi_array_count(array) - 1);
+		} else {
+			wi_mutable_array_add_data(array, component);
 		}
 	}
 	
 	string = wi_array_components_joined_by_string(array, WI_STR("/"));
 	
-	if(wi_string_has_prefix(path, WI_STR("/")))
+	if(absolute)
 		wi_mutable_string_set_format(path, WI_STR("/%@"), string);
 	else
 		wi_mutable_string_set_string(path, string);
+	
+	wi_release(array);
 }
 
 
@@ -1949,34 +1965,28 @@ void wi_mutable_string_resolve_aliases_in_path(wi_mutable_string_t *path) {
 
 
 void wi_mutable_string_expand_tilde_in_path(wi_mutable_string_t *path) {
-	wi_array_t		*array;
-	wi_string_t		*component, *string;
-	struct passwd	*user;
+	wi_string_t		*component;
+	struct passwd	passwd, *user;
+	char			buffer[WI_PATH_SIZE];
 	wi_uinteger_t	length;
+	int				err;
 	
 	WI_RUNTIME_ASSERT_MUTABLE(path);
 	
 	if(!wi_string_has_prefix(path, WI_STR("~")))
 		return;
 
-	array		= wi_string_path_components(path);
-	component	= WI_ARRAY(array, 0);
+	component	= WI_ARRAY(wi_string_path_components(path), 0);
 	length		= wi_string_length(component);
 	
-	if(length == 1) {
-		user = getpwuid(getuid());
-	} else {
-		wi_mutable_string_delete_characters_to_index(component, 1);
-		
-		user = getpwnam(wi_string_cstring(component));
-	}
+	if(length == 1)
+		err = getpwuid_r(getuid(), &passwd, buffer, sizeof(buffer), &user);
+	else
+		err = getpwnam_r(wi_string_cstring(wi_string_substring_from_index(component, 1)), &passwd, buffer, sizeof(buffer), &user);
 	
-	if(user) {
+	if(err == 0 && user) {
 		wi_mutable_string_delete_characters_to_index(path, length);
-		
-		string = wi_string_init_with_cstring(wi_string_alloc(), user->pw_dir);
-		wi_mutable_string_insert_string_at_index(path, string, 0);
-		wi_release(string);
+		wi_mutable_string_insert_cstring_at_index(path, user->pw_dir, 0);
 	}
 }
 

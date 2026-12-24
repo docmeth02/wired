@@ -256,13 +256,16 @@ char * wi_strrnstr(const char *s, const char *find, size_t slen) {
 	size_t		len;
 
 	len = strlen(find);
+	
+	if(len > slen)
+		return NULL;
 
-	for(p = s + slen - 1; p >= s; --p) {
-		if(strncmp(p, find, len) == 0)
-			return (char *) p;
+	for(p = s + slen - len; strncmp(p, find, len) != 0; p--) {
+		if(p == s)
+			return NULL;
 	}
 
-	return NULL;
+	return (char *) p;
 }
 
 
@@ -272,13 +275,16 @@ char * wi_strrncasestr(const char *s, const char *find, size_t slen) {
 	size_t		len;
 
 	len = strlen(find);
+	
+	if(len > slen)
+		return NULL;
 
-	for(p = s + slen - 1; p >= s; --p) {
-		if(strncmp(p, find, len) == 0)
-			return (char *) p;
+	for(p = s + slen - len; strncasecmp(p, find, len) != 0; p--) {
+		if(p == s)
+			return NULL;
 	}
 
-	return NULL;
+	return (char *) p;
 }
 
 
