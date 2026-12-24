@@ -1,13 +1,18 @@
 """Uses the Mac client like a person would, and checks the result in the client and on the server."""
 
+import base64
 import hashlib
 import os
+import re
 import signal
 import socket
 import ssl
+import struct
 import subprocess
+import threading
 import time
 import unittest
+import zlib
 
 import driver
 import fakeserver
@@ -41,6 +46,19 @@ def create_certificate(certificate):
         for part in (certificate + ".key", certificate + ".crt"):
             with open(part) as source:
                 file.write(source.read())
+
+
+def black_png(width, height):
+    """Has one bit per pixel, so a huge image is a small file."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    row = bytes(1 + (width + 7) // 8)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b""))
+
+
+def numbers(size):
+    return [int(float(number)) for number in re.findall(r"[\d.]+", str(size))][-2:]
 
 
 class ClientTestCase(harness.DaemonTestCase):
@@ -139,6 +157,24 @@ class LoginTest(ClientTestCase):
         client.press(client.sheet(), "Accept New Certificate")
         client.wait_connected()
 
+    def test_close_chat_after_refused_certificate(self):
+        """The window of the connection is open then, and closes with the chat."""
+        server, client = self.start_both()
+        client.call("connection", "disconnect")
+        wait_until(lambda: client.get("connection._link") is None)
+        self.expect_other_certificate(client, server.port)
+        client.call("connection", "reconnect")
+        client.call("connection", "showWindow:", None)
+        client.press(client.sheet(), "Disconnect")
+        client.wait_no_sheet()
+        wait_until(lambda: client.get("connection._link") is None)
+        client.call("connection.news", "self", **{"as": "news"})
+        owners = client.get("news.retainCount")
+        client.call("connection.chat", "close")
+        wait_until(lambda: not client.windows("WCPublicChat") and not client.windows("WCServerConnection"))
+        time.sleep(0.5)
+        self.assertEqual(owners - 1, client.get("news.retainCount"), "not released exactly once")
+
     def test_nothing_is_sent_before_the_check(self):
         """Not even to a server that sends messages without being asked."""
         client = self.start_client()
@@ -220,6 +256,72 @@ class ChatTest(ClientTestCase):
         self.wait_text(client, output, "Grüße zurück")
         client.type_text("connection.chat._chatInputTextView", "/me waves")
         self.assertEqual("waves", other.wait_for(301).fields[2])
+
+    def test_links(self):
+        """Others must not be able to open programs or mount servers with a click."""
+        server, client = self.start_both()
+        links = {"file:///System/Applications/Calculator.app": None, "smb://127.0.0.1/share": None,
+                 "https://127.0.0.1/": "<NSURL>", "wired://127.0.0.1/": "<NSURL>"}
+        text = "links " + " and ".join(links) + " end"
+        other = self.login(server)
+        other.send("SAY", 1, text)
+        other.send("POST", text)
+        for view in ("connection.chat._chatOutputTextView", "connection.news._newsTextView"):
+            self.wait_text(client, view, "end")
+            shown = client.get(view + ".string")
+            for link, expected in links.items():
+                self.assertEqual(expected, client.call(view + ".textStorage", "attribute:atIndex:effectiveRange:", "NSLink",
+                                                       shown.index(link), None), link)
+            self.assertIsNotNone(client.get(view + ".delegate"))
+
+    def test_icons(self):
+        server = self.start_server({"banner": "banner.png"}, files={"banner.png": black_png(200, 32)})
+        client = self.start_client()
+        client.login(server)
+        wait_until(lambda: client.get("connection.server.banner") is not None)
+        self.assertEqual([200, 32], numbers(client.call("connection.server.banner", "size")))
+        other = self.login(server, nick="Other")
+        for size, expected in ((32, 32), (16, 16), (200, 32), (5000, None)):
+            other.send("ICON", 0, base64.b64encode(black_png(size, size)).decode())
+            other.send("SAY", 1, "size %d" % size)
+            self.wait_text(client, "connection.chat._chatOutputTextView", "size %d" % size)
+            if expected:
+                self.assertEqual([expected] * 2, numbers(client.call("connection.chat._shownUsers.1.icon", "size")))
+            else:
+                self.assertIsNone(client.get("connection.chat._shownUsers.1.icon"))
+
+    def test_scrollback(self):
+        server, client = self.start_both()
+        output = "connection.chat._chatOutputTextView"
+        client.call("@WCPublicChat", "_printString:", "first " + "x" * 1000000)
+        client.call("@WCPublicChat", "_printString:", "second " + "x" * 900000)
+        self.assertIn("first", client.get(output + ".string")[:1000])
+        client.call("@WCPublicChat", "_printString:", "third " + "x" * 900000)
+        client.call("@WCPublicChat", "_printString:", "last")
+        text = client.get(output + ".string")
+        self.assertNotIn("first", text)
+        self.assertTrue(text.startswith("second") or text.startswith("third"))
+        self.assertTrue(text.endswith("last"))
+
+    def test_invitations(self):
+        """One window for each user and chat, and not more than ten."""
+        server, client = self.start_both()
+        other = self.login(server, nick="Other")
+        uid = client.get("connection.userID")
+        chats = []
+        for _ in range(12):
+            other.send("PRIVCHAT")
+            chats.append(other.wait_for(330).fields[0])
+        for cid in chats[:1] * 5 + chats:
+            other.send("INVITE", uid, cid)
+        other.send("SAY", 1, "invited")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "invited")
+        invites = client.windows("WCPrivateChatInvite")
+        self.assertEqual(10, len(invites))
+        client.press(invites[0], "decline:")
+        wait_until(lambda: len(client.windows("WCPrivateChatInvite")) == 9)
+        other.send("INVITE", uid, chats[-1])
+        wait_until(lambda: len(client.windows("WCPrivateChatInvite")) == 10)
 
     def test_private_message(self):
         server, client = self.start_both()
@@ -461,6 +563,7 @@ class FilesTest(ClientTestCase):
         with open(os.path.join(client.downloads, "large.bin"), "rb") as file:
             self.assertEqual(hashlib.sha256(content).digest(), hashlib.sha256(file.read()).digest())
         self.assertEqual(["large.bin"], os.listdir(client.downloads))
+        self.assert_quarantined(client, "large.bin")
         self.assertLess(server.status()["downloaded"], len(content) - MEGABYTE + 1)
 
     def test_upload_and_resume(self):
@@ -495,6 +598,33 @@ class FilesTest(ClientTestCase):
             # The server renames the file after the client has sent the last byte.
             wait_until(lambda: os.path.exists(server.path("files/Uploads/Mappe/" + name)))
             self.assertEqual(name, server.read("files/Uploads/Mappe/" + name))
+
+    def assert_quarantined(self, client, name):
+        subprocess.run(["xattr", "-p", "com.apple.quarantine", os.path.join(client.downloads, name)],
+                       check=True, stdout=subprocess.DEVNULL)
+
+    def test_small_partial_file(self):
+        """It is too short to be compared with the file of the server."""
+        server, client = self.start_both(files={"files/data.bin": b"new" * 10000})
+        with open(os.path.join(client.downloads, "data.bin.WiredTransfer"), "wb") as file:
+            file.write(b"old" * 1000)
+        self.open_files(client)
+        download(client, "data.bin")
+        self.wait_transfers(client)
+        with open(os.path.join(client.downloads, "data.bin"), "rb") as file:
+            self.assertEqual(b"new" * 10000, file.read())
+
+    def test_folder_listed_during_download(self):
+        """The end of another listing is not the end of the download's."""
+        server, client = self.start_both(files={"files/folder/deep/more/last.txt": "last\n"})
+        client.call("WCFile", "fileWithListArguments:", ["/folder", "1", "1", "", ""], **{"as": "file"})
+        client.call("connection", "sendCommand:withArgument:", "LIST", "/folder")
+        client.call("connection.transfers", "downloadFile:", path("file"))
+        client.call("connection", "sendCommand:withArgument:", "LIST", "/folder")
+        self.wait_transfers(client)
+        self.assertTrue(os.path.exists(os.path.join(client.downloads, "folder", "deep", "more", "last.txt")))
+        self.assert_quarantined(client, "folder")
+        self.assert_quarantined(client, "folder/deep/more/last.txt")
 
     def drag(self, client, *names):
         rows = wait_until(lambda: set(names) <= set(file_rows(client)) and file_rows(client))
@@ -742,6 +872,28 @@ class PreviewTest(ClientTestCase):
         client.window("WCPreview")
         return client
 
+    def test_temporary_folder(self):
+        """A file of the same name in the shared temporary folder is not touched."""
+        name = "wired-test-%d.txt" % os.getpid()
+        client = self.start_client()
+        existing = os.path.join(client.call("NSFileManager.defaultManager.temporaryDirectory", "path"), name)
+        with open(existing, "w") as file:
+            file.write("mine")
+        self.addCleanup(os.remove, existing)
+        server = self.start_server(files={"files/" + name: "text"})
+        client.login(server)
+        client.call("WCFile", "fileWithListArguments:", ["/" + name, "0", "4", "", ""], **{"as": "file"})
+        client.call("connection.transfers", "previewFile:", path("file"))
+        client.window("WCPreview")
+        local = client.get("@WCPreview._path")
+        self.assertEqual(name, os.path.basename(local))
+        self.assertNotEqual(os.path.realpath(existing), os.path.realpath(local))
+        self.assertTrue(os.path.exists(local))
+        client.call("@WCPreview", "close")
+        wait_until(lambda: not os.path.exists(os.path.dirname(local)))
+        with open(existing) as file:
+            self.assertEqual("mine", file.read())
+
     def test_html(self):
         """A web view would run scripts of the server that can read local files."""
         html = "<html><body><script>document.body.innerText = 'ran'</script></body></html>"
@@ -763,15 +915,27 @@ class HostileServer(fakeserver.FakeServer):
     def __init__(self, offset=None):
         super().__init__({"/file.bin": b"x" * 5 * MEGABYTE})
         self.offset = offset
+        self.transfers_allowed = threading.Event()
+        self.transfers_allowed.set()
+
+    def _serve(self, raw, handler):
+        if handler == self._transfer:
+            self.transfers_allowed.wait(30)
+        super()._serve(raw, handler)
 
     def _commands(self, connection):
         for command, arguments, rest in super()._commands(connection):
             if command == "WHO":
                 self._reply(connection, 310, 1, 7, 0, 0, 0, "Tester", "guest", "127.0.0.1", "localhost", "", "")
                 self._reply(connection, 311, 1)
+            elif command == "SAY" and "errors" in arguments[1]:
+                for _ in range(20):
+                    self._reply(connection, 500, "Internal Server Error")
+                self._reply(connection, 300, 1, 7, "sent")
             elif command == "STAT":
                 date = "2020-01-01T00:00:00+00:00"
-                self._reply(connection, 402, arguments[0], 0, 1000, date, date, "", "")
+                checksum = hashlib.sha1(b"y" * MEGABYTE).hexdigest()
+                self._reply(connection, 402, arguments[0], 0, 1000, date, date, checksum, "")
             elif command == "LISTRECURSIVE":
                 date = "2020-01-01T00:00:00+00:00"
                 for name in ("../../up.bin", "../up.bin", "link/linked.bin", "./dot.bin", "a\u202ebin.exe", "good/file.bin"):
@@ -846,11 +1010,36 @@ class HostileServerTest(ClientTestCase):
         self.addCleanup(server.close)
         client = self.start_client()
         with open(os.path.join(client.downloads, "file.bin.WiredTransfer"), "wb") as file:
-            file.write(b"y" * 1500)
+            file.write(b"y" * MEGABYTE)
         self.download(server, client)
         wait_until(lambda: client.get("connection.transfers._transfers.0.state") == FINISHED)
         with open(os.path.join(client.downloads, "file.bin"), "rb") as file:
             self.assertEqual(b"y" * 100 + b"x" * 900, file.read())
+
+    def test_remove_while_connecting(self):
+        server = HostileServer()
+        server.transfers_allowed.clear()
+        self.addCleanup(server.transfers_allowed.set)
+        client = self.download(server)
+        wait_until(lambda: client.get("connection.transfers._transfers.0.isThreadRunning"))
+        client.select("connection.transfers._transfersTableView", 0)
+        client.action("connection.transfers", "remove:")
+        server.transfers_allowed.set()
+        wait_until(lambda: client.get("connection.transfers._transfers.count") == 0)
+        self.assertFalse(os.path.exists(os.path.join(client.downloads, "file.bin")))
+
+    def test_many_errors(self):
+        """They are shown one at a time."""
+        server = HostileServer()
+        self.addCleanup(server.close)
+        client = self.start_client()
+        client.login(server)
+        client.type_text("connection.chat._chatInputTextView", "errors")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "sent")
+        alerts = [window for window in client.windows() if "Server Error" in client.texts(window)]
+        self.assertEqual(1, len(alerts))
+        client.press(alerts[0], "OK")
+        wait_until(lambda: not any("Server Error" in client.texts(window) for window in client.windows()))
 
     def test_offset_beyond_the_file(self):
         for offset in (1000, 1 << 50):
@@ -918,6 +1107,33 @@ class AccountsTest(ClientTestCase):
                 self.assertIn(command, console)
             for password in ("secret", "geheim", "anders"):
                 self.assertNotIn(hashlib.sha1(password.encode()).hexdigest(), console)
+
+    def test_speed_limits(self):
+        """The fields show whole kilobytes, but only a limit that was edited changes."""
+        server, client = self.start_both("admin", accounts={"lim": {"download_speed": 1500, "upload_speed": 500}})
+        accounts = "connection.accounts"
+
+        def limits():
+            return next(line.split(":")[21:23] for line in server.read("users").splitlines() if line.startswith("lim:"))
+
+        before = limits()
+        self.assertEqual({"1500", "500"}, set(before))
+        client.action("connection.chat", "accounts:")
+        client.window("WCAccounts")
+        wait_until(lambda: client.get(accounts + "._shownAccounts.count") == 3)
+        row = [client.get("%s._shownAccounts.%d.name" % (accounts, row)) for row in range(3)].index("lim")
+        for count, (value, expected) in enumerate(((None, before), ("3", [{"1500": "3072"}.get(limit, limit) for limit in before])), 1):
+            wait_until(lambda: client.get(accounts + "._shownAccounts.count") == 3)
+            client.select(accounts + "._accountsTableView", row)
+            client.action(accounts, "edit:")
+            editor = client.window("WCAccountEditor")
+            wait_until(lambda: client.get("@WCAccountEditor._okButton.isEnabled"))
+            if value:
+                client.call("@WCAccountEditor._downloadSpeedTextField", "setStringValue:", value)
+            client.press(editor, "edit:")
+            wait_until(lambda: server.log().count("modified the user") == count)
+            self.assertEqual(expected, limits())
+            wait_until(lambda: not client.windows("WCAccountEditor"))
 
     def test_editors_wait_for_their_account(self):
         """Saving before the account is received would clear it, and each editor takes only its own."""
