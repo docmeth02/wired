@@ -36,6 +36,7 @@ WI_TEST_EXPORT void						wi_test_regexp_groups(void);
 WI_TEST_EXPORT void						wi_test_error_string(void);
 WI_TEST_EXPORT void						wi_test_random(void);
 WI_TEST_EXPORT void						wi_test_log_limit(void);
+WI_TEST_EXPORT void						wi_test_log_escape(void);
 
 
 
@@ -118,4 +119,44 @@ void wi_test_log_limit(void) {
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
 	WI_TEST_ASSERT_FALSE(wi_string_contains_string(string, WI_STR("line 1\n"), 0), "%@", string);
 	WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, WI_STR("line 19\n"), 0), "%@", string);
+}
+
+
+
+void wi_test_log_escape(void) {
+	static const struct {
+		const char		*text;
+		const char		*line;
+	} texts[] = {
+		{ "a\nb\r\tc\33[2J\177",					"a\\x0ab\\x0d\\x09c\\x1b[2J\\x7f" },
+		/* C1 control characters in UTF-8, and alone */
+		{ "\302\233" "2J \302\205 \233" "2J",		"\\xc2\\x9b2J \\xc2\\x85 \\x9b2J" },
+		/* valid UTF-8 with 2 to 4 bytes, and the first character after C1 */
+		{ "\303\244 \342\202\254 \360\237\230\200 \302\240", "\303\244 \342\202\254 \360\237\230\200 \302\240" },
+		/* overlong, a surrogate, too large, and cut off */
+		{ "\300\212 \340\200\212",					"\\xc0\\x8a \\xe0\\x80\\x8a" },
+		{ "\355\240\200 \364\220\200\200",			"\\xed\\xa0\\x80 \\xf4\\x90\\x80\\x80" },
+		{ "\342\202",								"\\xe2\\x82" }
+	};
+	wi_string_t			*string;
+	wi_uinteger_t		i;
+	
+	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_file	= true;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(texts); i++)
+		wi_log_info(WI_STR("%s"), texts[i].text);
+	
+	wi_log_info(WI_STR("%@"), wi_string_with_bytes("a\0b", 3));
+	
+	wi_log_file	= false;
+	string		= wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
+	WI_TEST_ASSERT_EQUALS(wi_array_count(wi_string_components_separated_by_string(string, WI_STR("\n"))), WI_ARRAY_SIZE(texts) + 2, "");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(texts); i++)
+		WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, wi_string_with_format(WI_STR("Info: %s\n"), texts[i].line), 0), "%lu", i);
+	
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, WI_STR("Info: a\\x00b\n"), 0), "");
 }
