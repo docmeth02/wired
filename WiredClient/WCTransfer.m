@@ -34,6 +34,7 @@
 - (id)_initWithType:(WCTransferType)type;
 
 - (NSString *)_stringForTimeInterval:(NSTimeInterval)interval;
+- (void)_callCompletionHandlerWithError:(NSError *)error;
 
 @end
 
@@ -71,6 +72,22 @@
 }
 
 
+
+- (void)_callCompletionHandlerWithError:(NSError *)error {
+	void	(^completionHandler)(NSError *);
+	
+	@synchronized(self) {
+		completionHandler	= _completionHandler;
+		_completionHandler	= NULL;
+	}
+	
+	if(completionHandler) {
+		completionHandler(error);
+		
+		[completionHandler release];
+	}
+}
+
 @end
 
 
@@ -89,6 +106,8 @@
 
 
 - (void)dealloc {
+	[self _callCompletionHandlerWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]];
+	
 	[_url release];
 	[_address release];
 	[_name release];
@@ -141,6 +160,11 @@
 			_startDate = NULL;
 		}
 	}
+	
+	if(state == WCTransferFinished)
+		[self _callCompletionHandlerWithError:NULL];
+	else if(state == WCTransferPaused || state == WCTransferStopped || state == WCTransferDisconnected)
+		[self _callCompletionHandlerWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]];
 	
 	if([NSThread isMainThread])
 		[self updateProgressIndicator];
@@ -460,6 +484,15 @@
 
 - (NSString *)destinationPath {
 	return _destinationPath;
+}
+
+
+
+// --- called once, when the transfer has finished or stops for any other reason
+- (void)setCompletionHandler:(void (^)(NSError *error))completionHandler {
+	completionHandler = [completionHandler copy];
+	[_completionHandler release];
+	_completionHandler = completionHandler;
 }
 
 

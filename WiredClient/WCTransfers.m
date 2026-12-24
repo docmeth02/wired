@@ -79,7 +79,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 + (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination;
 + (BOOL)_isLinkAtPath:(NSString *)path;
-- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination preview:(BOOL)preview;
+- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination name:(NSString *)name preview:(BOOL)preview completionHandler:(void (^)(NSError *error))completionHandler;
 - (BOOL)_uploadPath:(NSString *)path toFolder:(WCFile *)destination;
 
 + (void)_transferThread:(NSArray *)arguments;
@@ -648,7 +648,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
-- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination preview:(BOOL)preview {
+- (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination name:(NSString *)name preview:(BOOL)preview completionHandler:(void (^)(NSError *error))completionHandler {
 	NSAlert				*alert;
 	NSString			*path;
 	WIURL				*url;
@@ -664,9 +664,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		return NO;
 	}
 
-	path = [[self class] _localPathForRemotePath:[file path]
-										inFolder:[[file path] stringByDeletingLastPathComponent]
-									 destination:destination];
+	path = [[self class] _localPathForRemotePath:[@"/" stringByAppendingString:name] inFolder:@"/" destination:destination];
 	
 	if(!path) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCreateFailed argument:[file path]];
@@ -696,11 +694,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	[url setPort:([url port] > 0) ? [url port] + 1 : WCTransferPort];
 	
 	transfer = [WCTransfer downloadTransfer];
-	[transfer setDestinationPath:destination];
+	[transfer setDestinationPath:path];
 	[transfer setRemotePath:[file path]];
 	[transfer setName:[file name]];
 	[transfer setURL:url];
 	[transfer setPreview:preview];
+	[transfer setCompletionHandler:completionHandler];
 	
 	if([file type] == WCFileFile) {
 		[transfer setSize:[file size]];
@@ -1522,7 +1521,7 @@ end:
 	}
 	
 	localPath = [[self class] _localPathForRemotePath:[file path]
-											 inFolder:[[transfer folderPath] stringByDeletingLastPathComponent]
+											 inFolder:[transfer folderPath]
 										  destination:[transfer destinationPath]];
 	
 	if(!localPath)
@@ -1570,12 +1569,11 @@ end:
 		else
 			[self _requestUpload:transfer first:YES];
 	} else {
-		if([[WCSettings settings] boolForKey:WCRemoveTransfers]) {
+		[transfer setState:WCTransferFinished];
+		[[transfer progressIndicator] setDoubleValue:1.0];
+		
+		if([[WCSettings settings] boolForKey:WCRemoveTransfers])
 			[self _removeTransfer:transfer];
-		} else {
-			[transfer setState:WCTransferFinished];
-			[[transfer progressIndicator] setDoubleValue:1.0];
-		}
 
 		[_transfersTableView reloadData];
 
@@ -1619,19 +1617,31 @@ end:
 #pragma mark -
 
 - (BOOL)downloadFile:(WCFile *)file {
-	return [self _downloadFile:file toFolder:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByStandardizingPath] preview:NO];
+	return [self _downloadFile:file
+					  toFolder:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByStandardizingPath]
+						  name:[[file path] lastPathComponent]
+					   preview:NO
+			 completionHandler:NULL];
 }
 
 
 
-- (BOOL)downloadFile:(WCFile *)file toFolder:(NSString *)destination {
-	return [self _downloadFile:file toFolder:destination preview:NO];
+- (BOOL)downloadFile:(WCFile *)file toPath:(NSString *)path completionHandler:(void (^)(NSError *error))completionHandler {
+	return [self _downloadFile:file
+					  toFolder:[path stringByDeletingLastPathComponent]
+						  name:[path lastPathComponent]
+					   preview:NO
+			 completionHandler:completionHandler];
 }
 
 
 
 - (BOOL)previewFile:(WCFile *)file {
-	return [self _downloadFile:file toFolder:NSTemporaryDirectory() preview:YES];
+	return [self _downloadFile:file
+					  toFolder:NSTemporaryDirectory()
+						  name:[[file path] lastPathComponent]
+					   preview:YES
+			 completionHandler:NULL];
 }
 
 

@@ -564,6 +564,84 @@ static NSNumber * UISaveWindow(NSWindow *window, NSString *path, CGFloat scale) 
 
 
 #pragma mark -
+#pragma mark Dragging
+
+// Rows of a table on a pasteboard of their own. Can be dropped on another table like an
+// NSDraggingInfo. An NSFilePromiseReceiver only works during a real drag, so the drop in
+// a folder asks the providers directly.
+@interface UIDrag : NSObject {
+	NSArray		*_providers;
+}
+
+@property (readonly) NSPasteboard		*draggingPasteboard;
+@property (readonly) NSMutableArray		*names;
+@property (readonly) NSMutableArray		*errors;
+
+@end
+
+
+@implementation UIDrag
+
+- (id)initWithTableView:(NSTableView *)tableView rows:(NSArray *)rows {
+	NSMutableArray	*providers = [NSMutableArray array];
+	
+	self = [super init];
+	
+	_draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+	_names = [NSMutableArray array];
+	_errors = [NSMutableArray array];
+	
+	for(NSNumber *row in rows)
+		[providers addObject:[[tableView dataSource] tableView:tableView pasteboardWriterForRow:[row integerValue]]];
+	
+	[_draggingPasteboard clearContents];
+	[_draggingPasteboard writeObjects:providers];
+	
+	_providers = providers;
+	
+	return self;
+}
+
+
+
+- (void)dealloc {
+	[_draggingPasteboard releaseGlobally];
+}
+
+
+
+- (NSArray *)fileTypes {
+	NSMutableArray	*types = [NSMutableArray array];
+	
+	for(NSFilePromiseReceiver *receiver in [_draggingPasteboard readObjectsForClasses:@[[NSFilePromiseReceiver class]] options:nil])
+		[types addObjectsFromArray:[receiver fileTypes]];
+	
+	return types;
+}
+
+
+
+- (void)dropInFolder:(NSString *)folder {
+	for(NSFilePromiseProvider *provider in _providers) {
+		id <NSFilePromiseProviderDelegate>		delegate = [provider delegate];
+		NSString								*name = [delegate filePromiseProvider:provider fileNameForType:[provider fileType]];
+		
+		[[delegate operationQueueForFilePromiseProvider:provider] addOperationWithBlock:^{
+			[delegate filePromiseProvider:provider writePromiseToURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]] completionHandler:^(NSError *error) {
+				if(error)
+					[self->_errors addObject:[error description]];
+				else
+					[self->_names addObject:name];
+			}];
+		}];
+	}
+}
+
+@end
+
+
+
+#pragma mark -
 #pragma mark Commands
 
 static id UIExecute(NSDictionary *command) {
@@ -586,6 +664,9 @@ static id UIExecute(NSDictionary *command) {
 			CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{ UIInvoke(target, selector, arguments); });
 		else
 			value = UIInvoke(target, selector, arguments);
+	}
+	else if([operation isEqualToString:@"drag"]) {
+		value = [[UIDrag alloc] initWithTableView:UIResolve(command[@"path"]) rows:command[@"rows"]];
 	}
 	else if([operation isEqualToString:@"windows"]) {
 		value = UIWindows();

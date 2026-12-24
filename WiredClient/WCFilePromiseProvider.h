@@ -26,6 +26,19 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCFilesTableView : WITableView
+#define WCFilePboardType			@"com.zanka.WiredClient.File"
+
+
+@class WCFile;
+
+// --- a file on the server: other applications receive a download, windows of the client the WCFile
+@interface WCFilePromiseProvider : NSFilePromiseProvider {
+	WCFile							*_file;
+}
+
+
+- (id)initWithFile:(WCFile *)file delegate:(id <NSFilePromiseProviderDelegate>)delegate;
+
+- (WCFile *)file;
 
 @end
