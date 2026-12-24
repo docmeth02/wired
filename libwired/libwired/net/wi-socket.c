@@ -618,19 +618,13 @@ wi_socket_t * wi_socket_init_with_address(wi_socket_t *_socket, wi_address_t *ad
 		return NULL;
 	}
 	
-	if(!_wi_socket_set_option_int(_socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
+	/* a server can use its port again while old connections are in TIME_WAIT, which UDP does not have; without
+	   SO_REUSEPORT, a second server can't share the port */
+	if(_socket->type == WI_SOCKET_TCP && !_wi_socket_set_option_int(_socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
 		wi_release(_socket);
 		
 		return NULL;
 	}
-	
-#ifdef SO_REUSEPORT
-	if(!_wi_socket_set_option_int(_socket, SOL_SOCKET, SO_REUSEPORT, 1)) {
-		wi_release(_socket);
-		
-		return NULL;
-	}
-#endif
 
 	return _socket;
 }
@@ -1290,10 +1284,9 @@ wi_boolean_t wi_socket_listen(wi_socket_t *socket) {
 	sa		= wi_address_sa(socket->address);
 	length	= wi_address_sa_length(socket->address);
 	
-	if(socket->type == WI_SOCKET_TCP) {
-		if(wi_address_family(socket->address) == WI_ADDRESS_IPV6)
-			_wi_socket_set_option_int(socket, IPPROTO_IPV6, IPV6_V6ONLY, 1);
-	}
+	/* IPv4 has its own socket on the same port */
+	if(wi_address_family(socket->address) == WI_ADDRESS_IPV6)
+		_wi_socket_set_option_int(socket, IPPROTO_IPV6, IPV6_V6ONLY, 1);
 	
 	if(bind(socket->sd, sa, length) < 0) {
 		wi_error_set_errno(errno);

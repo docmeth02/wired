@@ -24,6 +24,15 @@ ctest --test-dir build --output-on-failure
 
 `cmake -G Xcode -S . -B build-xcode` creates an Xcode project instead.
 
+## Releases
+
+```sh
+scripts/build-dependencies.sh deps                 # OpenSSL and readline for macOS 14
+scripts/package.sh 1.4 deps build-release dist     # build, test and zip
+```
+
+The products are signed ad hoc and not notarized.
+
 ## Compatibility
 
 Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect. The server stores passwords as salted hashes, which original servers cannot read.

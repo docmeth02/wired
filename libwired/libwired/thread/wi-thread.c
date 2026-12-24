@@ -240,9 +240,29 @@ void wi_thread_enter_thread(void) {
 
 
 void wi_thread_exit_thread(void) {
+	wi_enumerator_t				*enumerator;
+	wi_mutable_dictionary_t		*dictionary;
+	wi_string_t					*key;
+	wi_pool_t					*pool;
+	
+	dictionary	= wi_thread_dictionary();
+	pool		= wi_pool_init(wi_pool_alloc());
+	enumerator	= wi_array_data_enumerator(wi_dictionary_all_keys(dictionary));
+	
+	/* deallocating the other objects, such as sockets, can still set an error; the pool does that after they
+	   have left the dictionary */
+	while((key = wi_enumerator_next_data(enumerator))) {
+		if(!wi_is_equal(key, WI_STR(WI_ERROR_THREAD_KEY))) {
+			wi_autorelease(wi_retain(wi_dictionary_data_for_key(dictionary, key)));
+			wi_mutable_dictionary_remove_data_for_key(dictionary, key);
+		}
+	}
+	
+	wi_release(pool);
+	
 	wi_socket_exit_thread();
 	
-	wi_release(wi_thread_dictionary());
+	wi_release(dictionary);
 	wi_release(wi_thread_current_thread());
 
 #ifdef WI_PTHREADS

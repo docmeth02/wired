@@ -166,6 +166,8 @@ WI_EXPORT void *						wi_enumerator_dictionary_key_enumerator(wi_runtime_instanc
 WI_EXPORT void *						wi_enumerator_dictionary_data_enumerator(wi_runtime_instance_t *, wi_enumerator_context_t *);
 WI_EXPORT void *						wi_enumerator_set_data_enumerator(wi_runtime_instance_t *, wi_enumerator_context_t *);
 
+#define WI_ERROR_THREAD_KEY				"_wi_error_t"
+
 WI_EXPORT void							wi_error_enter_thread(void);
 WI_EXPORT void							wi_error_set_error(wi_error_domain_t, int);
 WI_EXPORT void							wi_error_set_error_with_string(wi_error_domain_t, int, wi_string_t *);

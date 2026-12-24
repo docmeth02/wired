@@ -22,7 +22,11 @@ if(WIRED_SANITIZE)
 	add_link_options(-fsanitize=address,undefined)
 endif()
 
-# Homebrew's OpenSSL and readline are keg-only.
+# Keep local paths out of releases: those of sources in assertions, those of object files in the symbol table.
+add_compile_options($<$<CONFIG:Release>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>)
+add_link_options($<$<CONFIG:Release>:-Wl,-S>)
+
+# Homebrew's OpenSSL and readline are keg-only. Others can be given in CMAKE_PREFIX_PATH.
 if(APPLE)
 	find_program(BREW brew)
 
