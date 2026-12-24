@@ -1255,7 +1255,7 @@ static wi_p7_message_t * _wi_p7_socket_read_binary_message(wi_p7_socket_t *p7_so
 	p7_message->binary_capacity = message_size;
 	p7_message->binary_buffer = wi_malloc(p7_message->binary_capacity);
 	
-	length = wi_socket_read_buffer(p7_socket->socket, timeout, p7_message->binary_buffer, message_size);
+	length = wi_socket_read_full_buffer(p7_socket->socket, timeout, p7_message->binary_buffer, message_size);
 	
 	if(length <= 0)
 		return NULL;
@@ -1315,7 +1315,7 @@ static wi_p7_message_t * _wi_p7_socket_read_binary_message(wi_p7_socket_t *p7_so
 	p7_socket->read_processed_bytes += p7_message->binary_size;
 	
 	if(p7_socket->checksum_enabled) {
-		length = wi_socket_read_buffer(p7_socket->socket, timeout, remote_checksum_buffer, p7_socket->checksum_length);
+		length = wi_socket_read_full_buffer(p7_socket->socket, timeout, remote_checksum_buffer, p7_socket->checksum_length);
 		
 		if(length <= 0)
 			return NULL;
@@ -1625,7 +1625,7 @@ wi_p7_message_t * wi_p7_socket_read_message(wi_p7_socket_t *p7_socket, wi_time_i
 	
 	if(p7_socket->serialization == WI_P7_UNKNOWN || p7_socket->serialization == WI_P7_BINARY) {
 		if(p7_socket->message_binary_size == 0) {
-			if(wi_socket_read_buffer(p7_socket->socket, timeout, length_buffer, sizeof(length_buffer)) <= 0)
+			if(wi_socket_read_full_buffer(p7_socket->socket, timeout, length_buffer, sizeof(length_buffer)) <= 0)
 				return NULL;
 			
 			p7_socket->message_binary_size = wi_read_swap_big_to_host_int32(length_buffer, 0);
@@ -1765,7 +1765,7 @@ wi_integer_t wi_p7_socket_read_oobdata(wi_p7_socket_t *p7_socket, wi_time_interv
 #endif
 	uint32_t			receive_size;
 	
-	result = wi_socket_read_buffer(p7_socket->socket, timeout, length_buffer, sizeof(length_buffer));
+	result = wi_socket_read_full_buffer(p7_socket->socket, timeout, length_buffer, sizeof(length_buffer));
 	
 	if(result <= 0)
 		return result;
@@ -1790,7 +1790,7 @@ wi_integer_t wi_p7_socket_read_oobdata(wi_p7_socket_t *p7_socket, wi_time_interv
 	
 	receive_buffer = p7_socket->oobdata_read_buffer;
 	
-	result = wi_socket_read_buffer(p7_socket->socket, timeout, receive_buffer, receive_size);
+	result = wi_socket_read_full_buffer(p7_socket->socket, timeout, receive_buffer, receive_size);
 	
 	if(result <= 0)
 		return result;
@@ -1832,7 +1832,7 @@ wi_integer_t wi_p7_socket_read_oobdata(wi_p7_socket_t *p7_socket, wi_time_interv
 	}
 	
 	if(p7_socket->checksum_enabled) {
-		result = wi_socket_read_buffer(p7_socket->socket, timeout, remote_checksum_buffer, p7_socket->checksum_length);
+		result = wi_socket_read_full_buffer(p7_socket->socket, timeout, remote_checksum_buffer, p7_socket->checksum_length);
 		
 		if(result <= 0)
 			return result;
