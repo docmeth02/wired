@@ -149,7 +149,7 @@ final class Transfer: Identifiable {
 	// MARK: - Progress
 
 	func change(to state: State, failure: String? = nil) {
-		guard self.state != .finished else { return }
+		guard canChange(to: state) else { return }
 
 		if self.state == .running, state != .running {
 			stopMeasuring()
@@ -168,6 +168,14 @@ final class Transfer: Identifiable {
 		}
 	}
 
+	/// Work that was cancelled may still go on for a moment, but it must not wake up the transfer.
+	private func canChange(to state: State) -> Bool {
+		switch state {
+		case .listing, .queuedByServer, .running: isActive
+		case .queued, .requested, .paused, .stopped, .disconnected, .finished: self.state != .finished
+		}
+	}
+
 	private func complete(_ hasFinished: Bool) {
 		completion?(hasFinished)
 		completion = nil
@@ -175,6 +183,8 @@ final class Transfer: Identifiable {
 
 	/// Begins to collect the files of a folder.
 	func startListing() {
+		guard isActive else { return }
+
 		items = nil
 		fileCount = 0
 		change(to: .listing)
@@ -185,6 +195,8 @@ final class Transfer: Identifiable {
 	}
 
 	func finishListing(_ items: [TransferItem], finishedCount: Int = 0, finishedSize: UInt64 = 0, skippedCount: Int = 0) {
+		guard isActive else { return }
+
 		self.items = items
 		itemIndex = 0
 		itemSize = items.first?.size ?? 0
@@ -199,6 +211,8 @@ final class Transfer: Identifiable {
 
 	/// Begins to move the content of the next file, whose size may be another one than in the list.
 	func begin(size itemSize: UInt64, offset: UInt64, progress: TransferProgress) {
+		guard isActive else { return }
+
 		size = size &- self.itemSize &+ itemSize
 		self.itemSize = itemSize
 		self.progress = progress

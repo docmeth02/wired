@@ -38,7 +38,7 @@ final class Session: Identifiable {
 		case createChat(invitee: Person)
 		case join(Chat)
 		/// Something that is only answered if it fails.
-		case command
+		case command(Command)
 		case exchange(Exchange)
 	}
 
@@ -348,7 +348,7 @@ final class Session: Identifiable {
 
 		// The server also reports failures of the transfers in its queue, without saying what has failed.
 		if transfers.isWaitingForServer {
-			send(command, for: .command)
+			send(command, for: .command(command))
 		} else {
 			link.send(command)
 		}
@@ -369,7 +369,7 @@ final class Session: Identifiable {
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
 		guard isConnected else { throw LinkError.closedByServer }
 
-		let exchange = Exchange(commandCount: commands.count, ignoring: ignoredError, receive: receive)
+		let exchange = Exchange(commands, ignoring: ignoredError, receive: receive)
 
 		try await withCheckedThrowingContinuation { continuation in
 			exchange.start(continuation)
@@ -733,8 +733,10 @@ final class Session: Identifiable {
 			request = nil
 
 			if case .exchange(let exchange) = ended {
-				if let failure = exchange.takeStrayFailure() {
-					receiveStray(failure)
+				exchange.takeStrayFailures().forEach(receiveStray)
+
+				if exchange.hasDoubtfulFailure {
+					transfers.receiveDoubtfulFailure()
 				}
 
 				exchange.finish()
@@ -754,10 +756,16 @@ final class Session: Identifiable {
 		case .userInfo where error.code == .clientNotFound:
 			// The user may have left just before the question about them.
 			break
+		case .command(let command) where command.answer == .otherErrors:
+			receiveStray(error)
 		case nil, .userInfo:
 			receiveStray(error)
 		case .createChat, .join, .command:
 			show(error)
+
+			if error.code == .commandFailed {
+				transfers.receiveDoubtfulFailure()
+			}
 		}
 	}
 
@@ -932,6 +940,6 @@ extension Settings {
 private extension IgnoredUser {
 	@MainActor
 	func fits(_ person: Person) -> Bool {
-		[(nick, person.nick), (login, person.login), (address, person.address)].allSatisfy { $0.isEmpty || $0 == $1 }
+		!isEmpty && [(nick, person.nick), (login, person.login), (address, person.address)].allSatisfy { $0.isEmpty || $0 == $1 }
 	}
 }

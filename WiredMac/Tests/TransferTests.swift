@@ -742,6 +742,164 @@ final class TransferTests: ServerTestCase {
 		try await waitForEnd(of: folder)
 	}
 
+	/// An error without a name that comes with the answers to other commands. The upload may be lost or not.
+	func testDoubtfulFailures() async throws {
+		let server = try await startServer(.scripted)
+		var putReplies = ["401 /file|2"]
+		var putCount = 0
+		var hasPartialFile = true
+
+		let answers = server.answer { command in
+			switch command.prefix(while: { $0 != " " }) {
+			case "PUT":
+				putCount += 1
+
+				return [putReplies.isEmpty ? "500 Command Failed" : putReplies.removeFirst()]
+			case "STAT" where hasPartialFile: return ["402 /file.WiredTransfer|0|0|||x|"]
+			case "STAT": return ["520 File Not Found"]
+			case "MOVE", "NICK": return ["500 Command Failed"]
+			default: return []
+			}
+		}
+
+		defer { answers.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+		let source = try makeFolder("Source").appending(path: "file")
+
+		func move() async {
+			do {
+				try await session.perform([.move(from: "/a", to: "/b")])
+				XCTFail("no error")
+			} catch {
+				XCTAssertEqual((error as? ServerError)?.code, .commandFailed)
+			}
+		}
+
+		try await wait { session.privileges.viewDropBoxes }
+		try Data("content".utf8).write(to: source)
+		session.transfers.checkDelay = .milliseconds(300)
+		session.transfers.upload(source, to: "/")
+
+		let transfer = session.transfers.transfers[0]
+
+		try await wait { transfer.state == .queuedByServer(position: 2) }
+
+		// The server still has it, which it is asked again until it says something about the upload.
+		await move()
+		try await wait { putCount == 3 }
+		XCTAssertEqual(transfer.state, .queuedByServer(position: 2))
+		putReplies = ["401 /file|1"]
+		try await wait { transfer.state == .queuedByServer(position: 1) }
+
+		let count = putCount
+
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(putCount, count)
+
+		// It was lost, and gets a new place.
+		putReplies = ["401 /file|5"]
+		await move()
+		try await wait { transfer.state == .queuedByServer(position: 5) }
+
+		// A nick never fails like this, so the error is only about the upload.
+		alerts.dismiss()
+		putReplies = ["401 /file|4"]
+		session.submit("/nick Lex", in: session.publicChat)
+		try await wait { transfer.state == .queuedByServer(position: 4) }
+		XCTAssertNil(alerts.failure)
+
+		// It can't be done any more.
+		hasPartialFile = false
+		await move()
+		try await wait { transfer.state == .stopped }
+		XCTAssertTrue(transfer.canStart)
+	}
+
+	/// The same with a real server, which keeps the place in its queue.
+	func testQueuedUploadKeepsItsPlace() async throws {
+		let fixture = try await start()
+		let session = fixture.session
+		var account: UserAccount?
+
+		try await session.perform([.readUser("admin")]) { message in
+			if case .userAccount(let user) = message { account = user }
+		}
+
+		account?.privileges.uploadLimit = 1
+		try await session.perform([.editUser(try XCTUnwrap(account))])
+
+		let folder = try makeFolder("Source")
+		let content = randomData(3_000_000)
+
+		for name in ["one", "two"] {
+			try content.write(to: folder.appending(path: name))
+		}
+
+		try await fixture.server.order("hold 500000")
+		fixture.transfers.upload(folder.appending(path: "one"), to: "/")
+		try await wait { fixture.transfers.transfers[0].state == .running }
+		fixture.transfers.checkDelay = .milliseconds(200)
+		fixture.transfers.upload(folder.appending(path: "two"), to: "/")
+
+		let second = fixture.transfers.transfers[1]
+
+		try await wait { second.state == .queuedByServer(position: 1) }
+
+		do {
+			try await session.perform([.say(Chat.publicID, String(repeating: "x", count: 100_000))])
+			XCTFail("no error")
+		} catch {
+			XCTAssertEqual((error as? ServerError)?.code, .commandFailed)
+		}
+
+		// Longer than some checks take.
+		try await Task.sleep(for: .seconds(3))
+		XCTAssertEqual(second.state, .queuedByServer(position: 1))
+		try await fixture.server.order("release")
+		try await waitForEnd(of: second)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "two")), content)
+		XCTAssertNil(alerts.failure)
+	}
+
+	/// The connection ends at any moment while the files are being looked at.
+	func testLostConnectionWhileListing() async throws {
+		let fixture = try await start()
+		let folder = try makeFolder("Source/Many")
+
+		for index in 0..<3000 {
+			XCTAssertTrue(FileManager.default.createFile(atPath: folder.appending(path: "\(index)").path, contents: nil))
+		}
+
+		for delay in stride(from: 0, to: 200, by: 5) {
+			fixture.transfers.upload(folder, to: "/")
+
+			let transfer = fixture.transfers.transfers[0]
+
+			try await Task.sleep(for: .milliseconds(delay))
+
+			let wasListed = transfer.isListed
+
+			fixture.transfers.connectionEnded()
+			await transfer.work?.value
+			XCTAssertTrue(transfer.state == .disconnected, "\(delay) ms: \(transfer.state)")
+			fixture.transfers.remove(transfer)
+
+			if wasListed { break }
+		}
+
+		// Whatever still arrives must not wake it up.
+		let transfer = Transfer(upload: folder, to: "/Many")
+
+		transfer.change(to: .requested)
+		transfer.change(to: .disconnected)
+		transfer.finishListing([])
+		transfer.change(to: .queuedByServer(position: 1))
+		transfer.begin(size: 1, offset: 0, progress: TransferProgress())
+		XCTAssertEqual(transfer.state, .disconnected)
+		XCTAssertFalse(transfer.isListed)
+	}
+
 	// MARK: - Plans
 
 	func testPlans() async throws {
@@ -764,6 +922,7 @@ final class TransferTests: ServerTestCase {
 		// Sizes that no file has must not crash the application.
 		let transfer = Transfer(download: try file("/x", kind: .folder))
 
+		transfer.change(to: .requested)
 		transfer.finishListing(plan.items + plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize)
 		transfer.begin(size: .max, offset: .max, progress: TransferProgress())
 		transfer.measure()
@@ -783,6 +942,7 @@ final class TransferTests: ServerTestCase {
 		let transfer = Transfer(download: try file("/folder", kind: .folder))
 		let clock = ContinuousClock()
 
+		transfer.change(to: .requested)
 		transfer.finishListing(items)
 
 		XCTAssertLessThan(clock.measure {

@@ -8,6 +8,8 @@ private final class Waiter {
 		case ticket(TransferTicket)
 		/// The server can't do what it had put into its queue.
 		case failure
+		/// The server can't do something, which may be this upload.
+		case doubt
 	}
 
 	let transfer: Transfer
@@ -18,10 +20,32 @@ private final class Waiter {
 	var position: UInt32?
 	/// Shows the position after a moment.
 	var delay: Task<Void, Never>?
+	/// Whether the client is asking the server if an upload is still in the queue.
+	var isChecking = false
+	/// Asks again after a while, until the server says something about the transfer.
+	var nextCheck: Task<Void, Never>?
 
 	init(_ transfer: Transfer, replies: AsyncStream<Reply>.Continuation) {
 		self.transfer = transfer
 		self.replies = replies
+	}
+
+	/// The server has said something about the transfer, so it knows it.
+	func receiveAnswer(position: UInt32?) {
+		hasAnswer = true
+		self.position = position
+		cancelTasks()
+	}
+
+	func check() {
+		nextCheck?.cancel()
+		isChecking = true
+		replies.yield(.doubt)
+	}
+
+	func cancelTasks() {
+		delay?.cancel()
+		nextCheck?.cancel()
 	}
 }
 
@@ -43,6 +67,9 @@ final class Transfers {
 	private static let maximumNames = 1000
 
 	private(set) var transfers: [Transfer] = []
+
+	/// How long an upload is left alone after the server seems to have it still in its queue. Each check costs the server a second.
+	@ObservationIgnored var checkDelay = Duration.seconds(300)
 
 	/// Called with a file that was loaded for a preview, in a folder that has to be removed.
 	@ObservationIgnored var showPreview: (URL, PreviewKind) -> Void = { _, _ in }
@@ -311,9 +338,7 @@ final class Transfers {
 	func receive(_ ticket: TransferTicket, for path: String) {
 		guard let waiter = waiting[path] else { return }
 
-		waiter.hasAnswer = true
-		waiter.position = nil
-		waiter.delay?.cancel()
+		waiter.receiveAnswer(position: nil)
 		waiter.replies.yield(.ticket(ticket))
 	}
 
@@ -322,9 +347,7 @@ final class Transfers {
 
 		let transfer = waiter.transfer
 
-		waiter.hasAnswer = true
-		waiter.position = position
-		waiter.delay?.cancel()
+		waiter.receiveAnswer(position: position)
 
 		guard transfer.state == .running else { return transfer.change(to: .queuedByServer(position: position)) }
 
@@ -351,10 +374,17 @@ final class Transfers {
 		guard let waiter = (uploads.isEmpty ? queued : uploads).min(by: { $0.position ?? 0 < $1.position ?? 0 }) else { return false }
 
 		waiter.position = nil
-		waiter.delay?.cancel()
+		waiter.cancelTasks()
 		waiter.replies.yield(.failure)
 
 		return true
+	}
+
+	/// The server could not do something, which was either the last command or the first upload in its queue.
+	func receiveDoubtfulFailure() {
+		let uploads = waiting.values.filter { $0.position != nil && !$0.isChecking && $0.transfer.direction == .upload }
+
+		uploads.min { $0.position ?? 0 < $1.position ?? 0 }?.check()
 	}
 
 	// MARK: - Work
@@ -473,7 +503,7 @@ final class Transfers {
 
 				let items = [TransferItem(remotePath: transfer.remotePath, url: url, size: size)]
 
-				await warnAboutResourceForks(of: items)
+				try await warnAboutResourceForks(of: items)
 				transfer.finishListing(items)
 			}
 		}
@@ -521,13 +551,19 @@ final class Transfers {
 
 		let finished = plan.remove(existing)
 
-		await warnAboutResourceForks(of: plan.items)
+		try await warnAboutResourceForks(of: plan.items)
 		transfer.finishListing(plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 &+ $1.size },
 			skippedCount: plan.skippedCount)
 	}
 
-	private func warnAboutResourceForks(of items: [TransferItem]) async {
-		guard settings.checksResourceForks, let files = try? await runInThread({ items.withResourceFork }), let first = files.first else { return }
+	private func warnAboutResourceForks(of items: [TransferItem]) async throws {
+		guard settings.checksResourceForks else { return }
+
+		let files = try await runInThread { items.withResourceFork }
+
+		try Task.checkCancellation()
+
+		guard let first = files.first else { return }
 
 		alerts.showResourceForks(files.count, name: first.url.lastPathComponent.printableLine)
 	}
@@ -697,7 +733,7 @@ final class Transfers {
 
 		waiting[path] = waiter
 		defer {
-			waiter.delay?.cancel()
+			waiter.cancelTasks()
 
 			// The next transfer may already wait for the same file.
 			if waiting[path] === waiter {
@@ -711,6 +747,7 @@ final class Transfers {
 			switch reply {
 			case .ticket(let ticket): return ticket
 			case .failure: try await request(command, for: waiter)
+			case .doubt: try await check(waiter, requestedWith: command, path: path)
 			}
 		}
 
@@ -725,6 +762,33 @@ final class Transfers {
 		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer {
 			// The server has accepted this one, so it means another.
 			receiveFailure()
+		}
+	}
+
+	/// Asks for an upload again that may still be in the queue of the server. If it is, the server refuses the second
+	/// request and the first one keeps its place.
+	private func check(_ waiter: Waiter, requestedWith command: Command, path: String) async throws {
+		waiter.hasAnswer = false
+		defer { waiter.isChecking = false }
+
+		do {
+			try await perform([command])
+		} catch let error as ServerError where error.code == .commandFailed {
+			guard !waiter.hasAnswer else { return }
+
+			// While it waits, the server has an empty file for it.
+			if try await visibleFileInfo(path + DownloadLocation.partialExtension) == nil, session?.privileges.viewDropBoxes == true,
+				!waiter.hasAnswer {
+				throw error
+			}
+		}
+
+		guard !waiter.hasAnswer else { return }
+
+		waiter.nextCheck = Task { [checkDelay] in
+			if (try? await Task.sleep(for: checkDelay)) != nil {
+				waiter.check()
+			}
 		}
 	}
 

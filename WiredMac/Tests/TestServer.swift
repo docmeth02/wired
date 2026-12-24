@@ -81,6 +81,26 @@ final class TestServer {
 		try send(Data())
 	}
 
+	/// Lets a scripted server answer all commands, those of the login like any server.
+	func answer(with replies: @escaping (String) -> [String]) -> Task<Void, any Error> {
+		Task {
+			while let command = await nextCommand() {
+				let flags = Array(repeating: "1", count: 18).joined(separator: "|")
+
+				let usual: [String] = switch command.prefix(while: { $0 != " " }) {
+				case "HELLO": ["200 Wired/1.4|1.1|Harbor||"]
+				case "PASS": ["201 9"]
+				case "PING": ["202 Pong"]
+				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]
+				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||", "311 1"]
+				default: replies(command)
+				}
+
+				try usual.forEach(send)
+			}
+		}
+	}
+
 	/// The next command that a scripted server has received, with "|" for the separator of arguments.
 	func nextCommand() async -> String? {
 		await nextLine().flatMap { Data(base64Encoded: $0) }.map { data in

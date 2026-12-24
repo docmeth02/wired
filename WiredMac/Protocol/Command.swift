@@ -62,6 +62,33 @@ enum Command: Equatable, Sendable {
 	case trackerCategories
 	case trackerServers
 
+	/// What a server says to a command. "Command Failed" doesn't tell what has failed, and can also be about an upload in
+	/// the queue of the server.
+	enum Answer {
+		/// Either what was asked for or an error.
+		case always
+		/// Nothing, unless it fails.
+		case failure
+		/// Never "Command Failed", at most another error.
+		case otherErrors
+	}
+
+	var answer: Answer {
+		switch self {
+		case .list, .listRecursively, .stat, .get, .put, .users, .groups, .readUser, .readGroup:
+			.always
+
+		// A search that fails ends like any other.
+		case .search, .privateChat, .join, .say, .me, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
+			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup:
+			.failure
+
+		case .hello, .client, .nick, .status, .icon, .user, .pass, .ping, .banner, .privileges, .who, .topic, .invite, .decline, .leave,
+			.broadcast, .info, .kick, .ban, .news, .transfer, .trackerCategories, .trackerServers:
+			.otherErrors
+		}
+	}
+
 	/// The command as it is sent, with its separator.
 	var encoded: String {
 		let (name, arguments) = parts
