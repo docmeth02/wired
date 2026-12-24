@@ -3,7 +3,6 @@
 import os
 import signal
 import socket
-import unittest
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
@@ -72,7 +71,6 @@ class SignalTest(DaemonTestCase):
             self.assertEqual("Name 19", connection.hello().fields[2])
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_reload_does_not_disturb_requests(self):
         """wi_settings_read_file (wi-settings.c) clears all settings before it reads them again, without a lock, so
         requests at that moment see no files folder ("Could not open (null)") or use a freed string."""
@@ -89,7 +87,6 @@ class SignalTest(DaemonTestCase):
         self.assert_alive(server)
         self.assertEqual([], errors)
 
-    @unittest.expectedFailure
     def test_reload_without_paths(self):
         """Settings that are not in the file have no default ("users" is NULL): crash at the next use."""
         server = self.start_server()
@@ -144,7 +141,6 @@ class SignalTest(DaemonTestCase):
     def test_stop_during_transfers(self):
         self.stop_during_transfers()
 
-    @unittest.expectedFailure
     def test_stop_during_transfers_removes_status_file(self):
         """main (main.c) deletes wired.status while transfer threads are still ending, which write it again. This is
         a race, therefore several attempts."""

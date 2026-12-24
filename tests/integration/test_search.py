@@ -2,7 +2,6 @@
 
 import os
 import signal
-import unittest
 
 from harness import DROPBOX, DaemonTestCase, FILE, FOLDER, wait_until
 
@@ -107,7 +106,6 @@ class SearchTest(DaemonTestCase):
             self.assertEqual(before, connection.hello().fields[5:])
         self.assertEqual(["/readme.txt"], list(self.login(server).search("readme")))
 
-    @unittest.expectedFailure
     def test_small_index_is_reused(self):
         """wd_files_update_index_size (files.c) seeks to offset - 1024, which fails for a file below 1 KB."""
         server = self.start_indexed({"index time": 3600})
@@ -116,7 +114,6 @@ class SearchTest(DaemonTestCase):
         with server.connect() as connection:
             self.assertEqual(["3", "26"], connection.hello().fields[5:])
 
-    @unittest.expectedFailure
     def test_large_total_size_is_kept(self):
         """wd_files_update_index_size (files.c) parses the total size as 32 bits; from 4 GB on it becomes 0."""
         size = 5 * 1024 ** 3
@@ -131,7 +128,6 @@ class SearchTest(DaemonTestCase):
         with server.connect() as connection:
             self.assertEqual(str(size + 26), connection.hello().fields[6])
 
-    @unittest.expectedFailure
     def test_index_respects_account_folder(self):
         """wd_files_search_index (files.c) also sends files outside the folder of the account."""
         server = self.start_indexed(limited={"files": "/folder"})

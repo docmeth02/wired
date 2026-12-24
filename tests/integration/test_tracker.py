@@ -6,7 +6,6 @@ import os
 import re
 import signal
 import socket
-import unittest
 
 import client
 from harness import CERTIFICATE, DaemonTestCase, wait_until
@@ -158,7 +157,6 @@ class TrackerTest(DaemonTestCase):
         self.register(tracker, url="wired://127.0.0.1:2200/")
         self.assertEqual(2, len(self.servers(tracker)))
 
-    @unittest.expectedFailure
     def test_multiple_servers_can_register_again(self):
         """wt_cmd_register (commands.c) looks only at one server of an address, in random order, and adds the
         others again."""

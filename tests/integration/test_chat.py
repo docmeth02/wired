@@ -1,6 +1,5 @@
 """Public and private chat, topics, messages and changes of a user."""
 
-import unittest
 
 from client import INFO_FIELDS, Message, STATUS_FIELDS, USER_FIELDS, password_hash
 from harness import DaemonTestCase, wait_until
@@ -179,7 +178,6 @@ class ChatTest(DaemonTestCase):
         wait_until(lambda: set(guest.users(cid)) == {guest.uid})
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_outsider_cannot_leave_private_chat(self):
         """wd_cmd_leave (commands.c) announces the departure of a user who is not in the chat."""
         admin, guest = self.pair()

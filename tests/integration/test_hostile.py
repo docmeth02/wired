@@ -129,22 +129,18 @@ class HostileTest(DaemonTestCase):
         self.assert_alive(server)
         self.assertEqual([503], codes)
 
-    @unittest.expectedFailure
     def test_client_without_version(self):
         """The entry for CLIENT in wd_commands[] (commands.c) allows 0 arguments: crash, even without a login."""
         self.check_missing_argument("CLIENT", login=False)
 
-    @unittest.expectedFailure
     def test_say_without_text(self):
         """The entry for SAY in wd_commands[] (commands.c) allows 1 argument, wd_cmd_say reads 2: crash."""
         self.check_missing_argument("SAY", 1)
 
-    @unittest.expectedFailure
     def test_me_without_text(self):
         """The entry for ME in wd_commands[] (commands.c) allows 1 argument, wd_cmd_me reads 2: crash."""
         self.check_missing_argument("ME", 1)
 
-    @unittest.expectedFailure
     def test_topic_without_text(self):
         """The entry for TOPIC in wd_commands[] (commands.c) allows 1 argument, wd_cmd_topic reads 2: crash."""
         self.check_missing_argument("TOPIC", 1)
@@ -206,7 +202,6 @@ class HostileTest(DaemonTestCase):
     def test_long_text(self):
         self.check_text(b"x" * 20000)
 
-    @unittest.expectedFailure
     def test_search_with_invalid_utf8(self):
         """wd_files_name_matches_query (files.c) does not check the result of CFStringCreateWithCString: crash."""
         server = self.start_server()
@@ -317,7 +312,6 @@ class HostileTest(DaemonTestCase):
             with self.subTest(path):
                 self.assert_error(520, tester, "STAT", path)
 
-    @unittest.expectedFailure
     def test_path_with_user_name(self):
         """wi_mutable_string_expand_tilde_in_path (wi-string.c) changes an immutable string for "~name": crash."""
         server = self.start_server()
@@ -328,7 +322,6 @@ class HostileTest(DaemonTestCase):
             pass
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_string_that_fills_its_buffer(self):
         """_wi_string_grow (wi-string.c) allocates 2^n - 1 bytes without counting the final NUL: a string of exactly
         that length writes behind its buffer. No login is needed."""
@@ -362,7 +355,6 @@ class HostileTest(DaemonTestCase):
                     server.check()
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_delete_root(self):
         """wd_cmd_delete (commands.c) accepts "/" and deletes the files folder itself if its setting is absolute."""
         server = self.start_server(start=False, tester=ALL_PRIVILEGES)
@@ -458,7 +450,6 @@ class HostileTest(DaemonTestCase):
         time.sleep(0.5)
         self.assert_chat_works(server, first, second)
 
-    @unittest.expectedFailure
     def test_client_that_does_not_read_does_not_block_others(self):
         """wd_broadcast (server.c) writes to one user after the other without a time limit."""
         server = self.start_server()

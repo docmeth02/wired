@@ -171,7 +171,6 @@ class FilesTest(DaemonTestCase):
         self.assertEqual(str(FOLDER), admin.stat("/folder")["type"])
         self.assertFalse(os.path.exists(server.file("folder", ".wired")))
 
-    @unittest.expectedFailure
     def test_separator_does_not_damage_other_comments(self):
         """wd_files_set_comment (files.c) stores a GS from the client; reading stops there."""
         server = self.start_server()

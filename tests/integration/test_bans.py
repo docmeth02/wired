@@ -1,7 +1,6 @@
 """Kicking, temporary bans and the banlist."""
 
 import time
-import unittest
 
 import client
 from harness import DaemonTestCase
@@ -55,7 +54,6 @@ class BanTest(DaemonTestCase):
         time.sleep(max(0.0, started + 3.0 - time.monotonic()))
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_ban_twice(self):
         """wd_tempban_expire_timer (banlist.c) uses the first ban of the address, which the second one has freed."""
         server = self.start_server({"ban time": 2})
