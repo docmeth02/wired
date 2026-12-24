@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
+
 @implementation WCError
 
 - (NSString *)localizedDescription {
@@ -69,6 +71,14 @@
 				
 			case WCWiredClientCertificateMismatch:
 				return NSLS(@"Certificate Mismatch", @"WCWiredClientCertificateMismatch title");
+				break;
+				
+			case WCWiredClientCertificateMissing:
+				return NSLS(@"No Certificate", @"WCWiredClientCertificateMissing title");
+				break;
+				
+			case WCWiredClientCertificatesNotAccessible:
+				return NSLS(@"Certificate Not Checked", @"WCWiredClientCertificatesNotAccessible title");
 				break;
 				
 			case WCWiredClientTransferExists:
@@ -164,6 +174,9 @@
 	id		argument;
 	
 	argument = [[self userInfo] objectForKey:WIArgumentErrorKey];
+	
+	if([argument isKindOfClass:[NSString class]])
+		argument = [argument printableLine];
 
 	if([[self domain] isEqualToString:WCWiredClientErrorDomain]) {
 		switch([self code]) {
@@ -213,6 +226,14 @@
 					argument];
 				break;
 
+			case WCWiredClientCertificateMissing:
+				return NSLS(@"The connection was closed, because the server did not present a usable certificate.", @"WCWiredClientCertificateMissing description");
+				break;
+				
+			case WCWiredClientCertificatesNotAccessible:
+				return NSLS(@"The connection was closed, because the remembered certificates could not be read or saved.", @"WCWiredClientCertificatesNotAccessible description");
+				break;
+				
 			case WCWiredClientTransferExists:
 				return [NSSWF:NSLS(@"You are already transferring \"%@\".", @"WCWiredClientTransferExists description (path)"),
 					argument];

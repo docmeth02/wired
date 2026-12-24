@@ -53,6 +53,8 @@
 
 - (void)_connect;
 - (void)_verifyCertificate;
+- (void)_refuseCertificateWithErrorCode:(NSInteger)code;
+- (void)_rememberCertificateFingerprint:(NSString *)fingerprint;
 - (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint;
 - (void)_dismissCertificateAlert;
 - (void)_trustCertificateFingerprint:(NSString *)fingerprint;
@@ -202,15 +204,13 @@
 	
 	fingerprint = [[self socket] certificateFingerprint];
 	
-	if(!fingerprint) {
-		[_link disconnect];
-		
-		return;
-	}
-	
-	knownFingerprint = [[WCSettings settings] certificateFingerprintForURL:[_server URL]];
-	
-	if([fingerprint isEqualToString:knownFingerprint])
+	if(!fingerprint)
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificateMissing];
+	else if(![[WCSettings settings] getCertificateFingerprint:&knownFingerprint forURL:[_server URL]])
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificatesNotAccessible];
+	else if(!knownFingerprint)
+		[self _rememberCertificateFingerprint:fingerprint];
+	else if([fingerprint isEqualToString:knownFingerprint])
 		[self _trustCertificateFingerprint:fingerprint];
 	else
 		[self _showAlertForCertificateFingerprint:fingerprint knownFingerprint:knownFingerprint];
@@ -218,33 +218,50 @@
 
 
 
-- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint {
-	NSAlert			*alert;
-	NSString		*address;
-	NSWindow		*window;
-	NSModalResponse	trustResponse;
+- (void)_refuseCertificateWithErrorCode:(NSInteger)code {
+	WCError		*error;
 	
-	address = [[_server URL] hostpair];
+	_loginFailed = YES;
 	
-	if(!knownFingerprint) {
-		alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Connect to %@ for the first time?", @"New certificate dialog title (server)"), address]
-							description:[NSSWF:NSLS(@"The server identifies itself with a certificate that has this SHA-256 fingerprint:\n\n%@\n\nIf you can, compare it with the fingerprint from the server's administrator. It will be remembered, and you will be warned if it changes.", @"New certificate dialog description (fingerprint)"),
-											[fingerprint readableFingerprint]]
-						  defaultButton:NSLS(@"Connect", @"New certificate dialog button title")
-						   cancelButton:NSLS(@"Cancel", @"New certificate dialog button title")];
-		trustResponse = NSAlertFirstButtonReturn;
-	} else {
-		alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"The certificate of %@ has changed", @"Changed certificate dialog title (server)"), address]
-							description:[NSSWF:NSLS(@"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@", @"Changed certificate dialog description (old fingerprint, new fingerprint)"),
-											[knownFingerprint readableFingerprint], [fingerprint readableFingerprint]]
-						  defaultButton:NSLS(@"Disconnect", @"Changed certificate dialog button title")
-						   cancelButton:NSLS(@"Accept New Certificate", @"Changed certificate dialog button title")];
-		[alert setAlertStyle:NSAlertStyleCritical];
-		[[[alert buttons] objectAtIndex:0] setKeyEquivalent:@"\e"];
-		[[[alert buttons] objectAtIndex:1] setKeyEquivalent:@""];
-		[[[alert buttons] objectAtIndex:1] setHasDestructiveAction:YES];
-		trustResponse = NSAlertSecondButtonReturn;
+	[_link disconnect];
+	
+	error = [WCError errorWithDomain:WCWiredClientErrorDomain code:code];
+	
+	[self postNotificationName:WCConnectionReceivedError
+						object:self
+					  userInfo:[NSDictionary dictionaryWithObject:error forKey:WCErrorKey]];
+}
+
+
+
+- (void)_rememberCertificateFingerprint:(NSString *)fingerprint {
+	if(![[WCSettings settings] setCertificateFingerprint:fingerprint forURL:[_server URL]]) {
+		[self _refuseCertificateWithErrorCode:WCWiredClientCertificatesNotAccessible];
+		
+		return;
 	}
+	
+	[[self chat] printEvent:[NSSWF:NSLS(@"The certificate of %@ is trusted from now on, SHA-256 fingerprint: %@", @"New certificate chat message (server, fingerprint)"),
+		[[_server URL] hostpair], fingerprint]];
+	
+	[self _trustCertificateFingerprint:fingerprint];
+}
+
+
+
+- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint {
+	NSAlert		*alert;
+	NSWindow	*window;
+	
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"The certificate of %@ has changed", @"Changed certificate dialog title (server)"), [[_server URL] hostpair]]
+						description:[NSSWF:NSLS(@"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@", @"Changed certificate dialog description (old fingerprint, new fingerprint)"),
+										knownFingerprint, fingerprint]
+					  defaultButton:NSLS(@"Disconnect", @"Changed certificate dialog button title")
+					   cancelButton:NSLS(@"Accept New Certificate", @"Changed certificate dialog button title")];
+	[alert setAlertStyle:NSAlertStyleCritical];
+	[[[alert buttons] objectAtIndex:0] setKeyEquivalent:@"\e"];
+	[[[alert buttons] objectAtIndex:1] setKeyEquivalent:@""];
+	[[[alert buttons] objectAtIndex:1] setHasDestructiveAction:YES];
 	
 	window = [[_chat window] isVisible] ? [_chat window] : [self window];
 	
@@ -257,10 +274,8 @@
 		[_certificateAlert release];
 		_certificateAlert = NULL;
 		
-		if(returnCode == trustResponse) {
-			[[WCSettings settings] setCertificateFingerprint:fingerprint forURL:[_server URL]];
-			
-			[self _trustCertificateFingerprint:fingerprint];
+		if(returnCode == NSAlertSecondButtonReturn) {
+			[self _rememberCertificateFingerprint:fingerprint];
 		}
 		else if(_link) {
 			_loginFailed	= YES;
@@ -595,10 +610,10 @@
 	NSString	*version, *protocol, *name, *description, *started, *files, *size;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	version		= [fields stringAtIndex:0];
+	version		= [[fields stringAtIndex:0] printableLine];
 	protocol	= [fields stringAtIndex:1];
-	name		= [fields stringAtIndex:2];
-	description = [fields stringAtIndex:3];
+	name		= [[fields stringAtIndex:2] printableLine];
+	description = [[fields stringAtIndex:3] printableLine];
 	started		= [fields stringAtIndex:4];
 	files		= [fields stringAtIndex:5];
 	size		= [fields stringAtIndex:6];

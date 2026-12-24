@@ -189,8 +189,8 @@
 - (void)setIgnore:(NSDictionary *)ignore atIndex:(NSUInteger)index;
 - (void)removeIgnoreAtIndex:(NSUInteger)index;
 
-- (NSString *)certificateFingerprintForURL:(WIURL *)url;
-- (void)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url;
+- (BOOL)getCertificateFingerprint:(NSString **)fingerprint forURL:(WIURL *)url;
+- (BOOL)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url;
 
 - (NSDictionary *)windowTemplateForKey:(NSString *)key;
 - (void)setWindowTemplate:(NSDictionary *)windowTemplate forKey:(NSString *)key;

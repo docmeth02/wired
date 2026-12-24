@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCFile.h"
 #import "WCFileInfo.h"
@@ -128,7 +129,7 @@
 		[_fileTextField setStringValue:[file name]];
 		[_kindTextField setStringValue:[file kind]];
 		[_kindPopUpButton selectItemWithTag:[file type]];
-		[_whereTextField setStringValue:[[file path] stringByDeletingLastPathComponent]];
+		[_whereTextField setStringValue:[[[file path] stringByDeletingLastPathComponent] printableLine]];
 		[_createdTextField setStringValue:[file creationDate] ? [_dateFormatter stringFromDate:[file creationDate]] : @""];
 		[_modifiedTextField setStringValue:[file modificationDate] ? [_dateFormatter stringFromDate:[file modificationDate]] : @""];
 		[_checksumTextField setStringValue:[file checksum]];
@@ -188,7 +189,7 @@
 		[_fileTextField setBordered:NO];
 		[_fileTextField setDrawsBackground:NO];
 		[_kindTextField setStringValue:[(WCFile *) [_info lastObject] kind]];
-		[_whereTextField setStringValue:[[[_info lastObject] path] stringByDeletingLastPathComponent]];
+		[_whereTextField setStringValue:[[[[_info lastObject] path] stringByDeletingLastPathComponent] printableLine]];
 		
 		if(files > 0 && folders > 0) {
 			 [_sizeTextField setStringValue:[NSSWF:@"%@, %@",

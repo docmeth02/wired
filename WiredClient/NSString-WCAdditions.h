@@ -33,6 +33,7 @@
 
 @interface NSString(WCAdditions)
 
-- (NSString *)readableFingerprint;
+- (NSString *)printableString;
+- (NSString *)printableLine;
 
 @end

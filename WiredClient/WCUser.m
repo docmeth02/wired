@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCUser.h"
 
 @interface WCUser(Private)
@@ -103,11 +104,11 @@
 	[user _setUserID:[[arguments stringAtIndex:1] unsignedIntValue]];
 	[user setIdle:[[arguments stringAtIndex:2] isEqualToString:@"1"]];
 	[user setAdmin:[[arguments stringAtIndex:3] isEqualToString:@"1"]];
-	[user setNick:[arguments stringAtIndex:5]];
-	[user _setLogin:[arguments stringAtIndex:6]];
-	[user _setAddress:[arguments stringAtIndex:7]];
-	[user _setHost:[arguments stringAtIndex:8]];
-	[user setStatus:[arguments stringAtIndex:9]];
+	[user setNick:[[arguments stringAtIndex:5] printableLine]];
+	[user _setLogin:[[arguments stringAtIndex:6] printableLine]];
+	[user _setAddress:[[arguments stringAtIndex:7] printableLine]];
+	[user _setHost:[[arguments stringAtIndex:8] printableLine]];
+	[user setStatus:[[arguments stringAtIndex:9] printableLine]];
 	[user _setJoinDate:[NSDate date]];
 
 	data = [NSData dataWithBase64EncodedString:[arguments stringAtIndex:10]];

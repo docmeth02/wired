@@ -83,7 +83,14 @@
 
 
 + (NSString *)_certificateKeyForURL:(WIURL *)url {
-	return [NSSWF:@"%@:%lu", [[url host] lowercaseString], (unsigned long) [url port]];
+	NSString	*host;
+	
+	host = [[url host] lowercaseString];
+	
+	if([host containsSubstring:@":"])
+		host = [NSSWF:@"[%@]", host];
+	
+	return [NSSWF:@"%@:%lu", host, (unsigned long) [url port]];
 }
 
 
@@ -724,19 +731,31 @@
 
 #pragma mark -
 
-- (NSString *)certificateFingerprintForURL:(WIURL *)url {
-	return [[self objectForKey:WCCertificateFingerprints] objectForKey:[[self class] _certificateKeyForURL:url]];
+- (BOOL)getCertificateFingerprint:(NSString **)fingerprint forURL:(WIURL *)url {
+	NSDictionary	*fingerprints;
+	
+	fingerprints = [self objectForKey:WCCertificateFingerprints];
+	
+	if(![fingerprints isKindOfClass:[NSDictionary class]])
+		return NO;
+	
+	*fingerprint = [fingerprints objectForKey:[[self class] _certificateKeyForURL:url]];
+	
+	return (!*fingerprint || [*fingerprint isKindOfClass:[NSString class]]);
 }
 
 
 
-- (void)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url {
+- (BOOL)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url {
 	NSMutableDictionary		*fingerprints;
 	
 	fingerprints = [[self objectForKey:WCCertificateFingerprints] mutableCopy];
 	[fingerprints setObject:fingerprint forKey:[[self class] _certificateKeyForURL:url]];
 	[self setObject:fingerprints forKey:WCCertificateFingerprints];
 	[fingerprints release];
+	
+	// --- unlike -synchronize, this reports errors
+	return CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
 }
 
 

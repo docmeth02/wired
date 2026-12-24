@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCCache.h"
 #import "WCFile.h"
@@ -76,7 +77,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 - (void)_removeTransfer:(WCTransfer *)transfer;
 - (void)_reloadFiles:(NSDictionary *)dictionary;
 
-+ (BOOL)_isSafeRemotePath:(NSString *)path;
++ (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination;
++ (BOOL)_isLinkAtPath:(NSString *)path;
 - (BOOL)_downloadFile:(WCFile *)file toFolder:(NSString *)destination preview:(BOOL)preview;
 - (BOOL)_uploadPath:(NSString *)path toFolder:(WCFile *)destination;
 
@@ -608,10 +610,40 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 #pragma mark -
 
-+ (BOOL)_isSafeRemotePath:(NSString *)path {
-	// --- paths come from the server and must stay below the destination
-	return ([[path lastPathComponent] length] > 0 && ![[path lastPathComponent] isEqualToString:@"/"] &&
-			![[path lastPathComponent] isEqualToString:@"."] && ![[path pathComponents] containsObject:@".."]);
+// --- paths come from the server and must stay below the destination
++ (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination {
+	NSEnumerator	*enumerator;
+	NSString		*component, *localPath;
+	
+	if(![path hasPrefix:folder])
+		return NULL;
+	
+	localPath	= destination;
+	enumerator	= [[[path substringFromIndex:[folder length]] componentsSeparatedByString:@"/"] objectEnumerator];
+	
+	while((component = [enumerator nextObject])) {
+		if([component length] == 0)
+			continue;
+		
+		if([component isEqualToString:@"."] || [component isEqualToString:@".."])
+			return NULL;
+		
+		localPath = [localPath stringByAppendingPathComponent:[component printableLine]];
+		
+		if([self _isLinkAtPath:localPath])
+			return NULL;
+	}
+	
+	if(localPath == destination || [self _isLinkAtPath:[localPath stringByAppendingPathExtension:WCTransfersFileExtension]])
+		return NULL;
+	
+	return localPath;
+}
+
+
+
++ (BOOL)_isLinkAtPath:(NSString *)path {
+	return [[[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileType] isEqualToString:NSFileTypeSymbolicLink];
 }
 
 
@@ -632,15 +664,17 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		return NO;
 	}
 
-	if(![[self class] _isSafeRemotePath:[file path]]) {
+	path = [[self class] _localPathForRemotePath:[file path]
+										inFolder:[[file path] stringByDeletingLastPathComponent]
+									 destination:destination];
+	
+	if(!path) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCreateFailed argument:[file path]];
 		[self _presentError:error];
 		
 		return NO;
 	}
 
-	path = [destination stringByAppendingPathComponent:[file name]];
-	
 	if([[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory]) {
 		if(!(isDirectory && [file isFolder])) {
 			if(!preview) {
@@ -1465,7 +1499,7 @@ end:
 
 
 - (void)transfersReceivedFile:(NSNotification *)notification {
-	NSString		*rootPath, *localPath;
+	NSString		*localPath;
 	WCTransfer		*transfer;
 	WCFile			*file;
 	
@@ -1485,12 +1519,12 @@ end:
 		return;
 	}
 	
-	if(![[self class] _isSafeRemotePath:[file path]])
-		return;
+	localPath = [[self class] _localPathForRemotePath:[file path]
+											 inFolder:[[transfer folderPath] stringByDeletingLastPathComponent]
+										  destination:[transfer destinationPath]];
 	
-	rootPath = [[transfer folderPath] stringByDeletingLastPathComponent];
-	localPath = [[transfer destinationPath] stringByAppendingPathComponent:
-		[[file path] substringFromIndex:[rootPath length]]];
+	if(!localPath)
+		return;
 
 	if([file type] == WCFileFile) {
 		[transfer setSize:[transfer size] + [file size]];

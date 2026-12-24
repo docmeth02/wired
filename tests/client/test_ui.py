@@ -28,8 +28,7 @@ def certificate_fingerprint(certificate):
         text = file.read()
     start = text.index("-----BEGIN CERTIFICATE-----")
     end = text.index("-----END CERTIFICATE-----")
-    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(text[start:end] + "-----END CERTIFICATE-----\n")).hexdigest()
-    return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2)).upper()
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(text[start:end] + "-----END CERTIFICATE-----\n")).hexdigest()
 
 
 def create_certificate(certificate):
@@ -59,41 +58,47 @@ class ClientTestCase(harness.DaemonTestCase):
         client.login(server, user)
         return server, client
 
+    def expect_other_certificate(self, client, port):
+        """Make the client remember a certificate that the server does not have."""
+        client.call("WIURL", "URLWithString:", "wired://127.0.0.1:%d/" % port, **{"as": "url"})
+        client.call("WCSettings.settings", "setCertificateFingerprint:forURL:", "00" * 32, path("url"))
+
     def wait_text(self, client, text_view, text):
         wait_until(lambda: text in client.get(text_view + ".string"), message="%r did not appear in %s" % (text, text_view))
 
 
 class LoginTest(ClientTestCase):
     def test_first_connection(self):
-        """The fingerprint is shown once and then remembered."""
-        server = self.start_server()
-        client = self.start_client()
-        client.open(server)
-        alert = client.sheet()
-        self.assertIn(certificate_fingerprint(harness.CERTIFICATE), " ".join(client.texts(alert)))
-        client.press(alert, "Connect")
-        client.wait_connected()
-
+        """The fingerprint is remembered and shown."""
+        server, client = self.start_both()
+        fingerprint = certificate_fingerprint(harness.CERTIFICATE)
+        self.wait_text(client, "connection.chat._chatOutputTextView", fingerprint)
+        self.assertEqual({"127.0.0.1:%d" % server.port: fingerprint},
+                         client.call("WCSettings.settings", "objectForKey:", "WCCertificateFingerprints"))
         client.action("connection.serverInfo", "showWindow:")
-        self.assertIn(certificate_fingerprint(harness.CERTIFICATE), client.texts(client.window("WCServerInfo")))
+        self.assertIn(fingerprint, client.texts(client.window("WCServerInfo")))
 
+        client.call("connection.chat._chatOutputTextView", "setString:", "")
         client.call("connection", "disconnect")
         wait_until(lambda: not client.get("connection.isConnected"))
         client.call("connection", "reconnect")
         client.wait_connected()
-        self.assertEqual([], client.windows(sheet=True))
+        self.assertNotIn(fingerprint, client.get("connection.chat._chatOutputTextView.string"))
 
-    def test_decline(self):
-        server = self.start_server()
+    def test_certificate_key(self):
         client = self.start_client()
+        for url, key in (("wired://Example.COM", "example.com:2000"), ("wired://[2001:DB8::1]:3000", "[2001:db8::1]:3000")):
+            client.call("WIURL", "URLWithString:", url, **{"as": "url"})
+            self.assertEqual(key, client.call("WCSettings", "_certificateKeyForURL:", path("url")))
+
+    def test_unreadable_certificates(self):
+        server = self.start_server()
+        client = self.start_client(WCCertificateFingerprints="damaged")
         client.open(server)
-        client.press(client.sheet(), "Cancel")
+        client.press(client.sheet(), "OK")
         client.wait_no_sheet()
         wait_until(lambda: client.get("connection._link") is None)
         self.assertFalse(client.get("connection.isConnected"))
-        client.call("connection", "connect")
-        client.press(client.sheet(), "Connect")
-        client.wait_connected()
 
     def test_changed_certificate(self):
         server, client = self.start_both("admin")
@@ -129,6 +134,7 @@ class LoginTest(ClientTestCase):
         self.addCleanup(lock.close)
         with socket.create_server(("127.0.0.1", port)) as listener:
             listener.settimeout(harness.START_TIMEOUT)
+            self.expect_other_certificate(client, port)
             client.call("WIURL", "URLWithString:", "wired://admin:secret@127.0.0.1:%d/" % port, **{"as": "url"})
             client.call("WCServerConnection", "serverConnectionWithURL:", path("url"), **{"as": "connection"})
             client.call("connection", "showWindow:", None)
@@ -139,7 +145,7 @@ class LoginTest(ClientTestCase):
                 connection.settimeout(1.0)
                 with self.assertRaises(TimeoutError):
                     connection.recv(1)
-                client.press(alert, "Connect")
+                client.press(alert, "Accept New Certificate")
                 connection.settimeout(10.0)
                 self.assertEqual(b"HELLO\x04", connection.recv(100))
         # The connection has been closed.
@@ -148,6 +154,7 @@ class LoginTest(ClientTestCase):
     def test_connection_lost_during_check(self):
         server = self.start_server()
         client = self.start_client()
+        self.expect_other_certificate(client, server.port)
         client.open(server)
         client.sheet()
         server.stop()
@@ -168,7 +175,6 @@ class LoginTest(ClientTestCase):
         server = self.start_server()
         client = self.start_client()
         client.open(server, "admin", "wrong")
-        client.press(client.sheet(), "Connect")
         wait_until(lambda: any("Login Failed" in client.texts(window) for window in client.windows()), message="no error")
         wait_until(lambda: not client.get("connection.isConnected"))
 
@@ -358,6 +364,11 @@ class HostileServer(fakeserver.FakeServer):
             elif command == "STAT":
                 date = "2020-01-01T00:00:00+00:00"
                 self._reply(connection, 402, arguments[0], 0, 1000, date, date, "", "")
+            elif command == "LISTRECURSIVE":
+                date = "2020-01-01T00:00:00+00:00"
+                for name in ("../../up.bin", "../up.bin", "link/linked.bin", "./dot.bin", "a\u202ebin.exe", "good/file.bin"):
+                    self._reply(connection, 410, arguments[0] + "/" + name, 0, 1000, date, date)
+                self._reply(connection, 411, arguments[0], 0)
             yield command, arguments, rest
 
     def _ready(self, connection, path, offset, transfer):
@@ -377,6 +388,33 @@ class HostileServerTest(ClientTestCase):
         client = self.download(HostileServer())
         wait_until(lambda: client.get("connection.transfers._transfers.0.state") == FINISHED)
         self.assertEqual(1000, os.path.getsize(os.path.join(client.downloads, "file.bin")))
+
+    def test_unsafe_paths(self):
+        """Files stay below the folder, links are not followed and names cannot fake an extension."""
+        server = HostileServer()
+        self.addCleanup(server.close)
+        client = self.start_client()
+        client.login(server)
+        outside = os.path.join(client.root, "outside")
+        os.makedirs(outside)
+        os.makedirs(os.path.join(client.downloads, "folder"))
+        os.symlink(outside, os.path.join(client.downloads, "folder", "link"))
+        os.symlink(outside, os.path.join(client.downloads, "linked"))
+        client.call("WCFile", "fileWithListArguments:", ["/folder", "1", "1", "", ""], **{"as": "file"})
+        client.call("connection.transfers", "downloadFile:", path("file"))
+        transfer = "connection.transfers._transfers.0"
+        wait_until(lambda: client.get(transfer + "._paths.count") == 2)
+        paths = [client.get("%s._paths.%d" % (transfer, index)) for index in range(2)]
+        folder = os.path.realpath(os.path.join(client.downloads, "folder"))
+        self.assertEqual(["a\ufffdbin.exe.WiredTransfer", "good/file.bin.WiredTransfer"],
+                         [os.path.relpath(os.path.realpath(name), folder) for name in paths])
+        for name in ("/linked", "/..", "/."):
+            client.call("WCFile", "fileWithListArguments:", [name, "1", "1", "", ""], **{"as": "file"})
+            client.call("connection.transfers", "downloadFile:", path("file"))
+            self.assertIn("Create Failed", client.texts(client.sheet("WCTransfers")))
+            client.press(client.sheet("WCTransfers"), "OK")
+            client.wait_no_sheet()
+        self.assertEqual([], os.listdir(outside))
 
     def test_offset_beyond_the_file(self):
         for offset in (1000, 1 << 50):
@@ -493,6 +531,7 @@ class AppearanceTest(ClientTestCase):
     def render(self, language):
         server = self.start_server()
         client = self.start_client(language)
+        self.expect_other_certificate(client, server.port)
         client.open(server, "admin", "secret")
         problems = []
         folder = IMAGES or client.root
@@ -508,7 +547,7 @@ class AppearanceTest(ClientTestCase):
         save("certificate", client.window(alert["parent"]), "dark")
         client.appearance("light")
         client.call("connection._certificateAlert.window.sheetParent", "endSheet:returnCode:",
-                    path("connection._certificateAlert.window"), 1000)
+                    path("connection._certificateAlert.window"), 1001)
         client.wait_connected()
         windows = {}
         for name, window in self.open_windows(client):

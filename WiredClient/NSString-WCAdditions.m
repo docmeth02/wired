@@ -405,19 +405,45 @@ next:
 
 
 
+@interface NSString(WCAdditionsPrivate)
+
+- (NSString *)_stringByReplacingControlsKeepingCharactersInString:(NSString *)string;
+
+@end
+
+
+@implementation NSString(WCAdditionsPrivate)
+
+- (NSString *)_stringByReplacingControlsKeepingCharactersInString:(NSString *)string {
+	NSMutableCharacterSet	*characterSet;
+	
+	characterSet = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0x00, 0x20)];
+	[characterSet addCharactersInRange:NSMakeRange(0x7F, 0x21)];		// --- DEL and C1
+	[characterSet addCharactersInRange:NSMakeRange(0x2028, 7)];			// --- line and paragraph separator, bidirectional embedding and override
+	[characterSet addCharactersInRange:NSMakeRange(0x2066, 4)];			// --- bidirectional isolates
+	[characterSet removeCharactersInString:string];
+	
+	if([self rangeOfCharacterFromSet:characterSet].location == NSNotFound)
+		return self;
+	
+	return [[self componentsSeparatedByCharactersInSet:characterSet] componentsJoinedByString:@"\uFFFD"];
+}
+
+@end
+
+
+
 @implementation NSString(WCAdditions)
 
-- (NSString *)readableFingerprint {
-	NSMutableArray	*bytes;
-	NSUInteger		i, length;
-	
-	bytes = [NSMutableArray array];
-	length = [self length];
-	
-	for(i = 0; i + 2 <= length; i += 2)
-		[bytes addObject:[self substringWithRange:NSMakeRange(i, 2)]];
-	
-	return [[bytes componentsJoinedByString:@":"] uppercaseString];
+// --- for text from the server, in which control and direction characters could fake something else
+- (NSString *)printableString {
+	return [self _stringByReplacingControlsKeepingCharactersInString:@"\t\n\r"];
+}
+
+
+
+- (NSString *)printableLine {
+	return [self _stringByReplacingControlsKeepingCharactersInString:@""];
 }
 
 @end

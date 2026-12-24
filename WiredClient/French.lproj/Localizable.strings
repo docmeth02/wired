@@ -713,11 +713,20 @@
 /* WCWiredClientCertificateMismatch description (name) */
 "\"%@\" was not transferred, because the transfer connection uses another certificate than the server." = "\"%@\" n'a pas été transféré, car la connexion de transfert utilise un autre certificat que le serveur.";
 
-/* New certificate dialog title (server) */
-"Connect to %@ for the first time?" = "Se connecter à %@ pour la première fois ?";
+/* New certificate chat message (server, fingerprint) */
+"The certificate of %@ is trusted from now on, SHA-256 fingerprint: %@" = "Le certificat de %@ est désormais approuvé, empreinte SHA-256 : %@";
 
-/* New certificate dialog description (fingerprint) */
-"The server identifies itself with a certificate that has this SHA-256 fingerprint:\n\n%@\n\nIf you can, compare it with the fingerprint from the server's administrator. It will be remembered, and you will be warned if it changes." = "Le serveur s'identifie avec un certificat qui a cette empreinte SHA-256 :\n\n%@\n\nSi possible, comparez-la avec l'empreinte fournie par l'administrateur du serveur. Elle sera mémorisée et vous serez averti si elle change.";
+/* WCWiredClientCertificateMissing title */
+"No Certificate" = "Aucun certificat";
+
+/* WCWiredClientCertificateMissing description */
+"The connection was closed, because the server did not present a usable certificate." = "La connexion a été fermée, car le serveur n'a pas présenté de certificat utilisable.";
+
+/* WCWiredClientCertificatesNotAccessible title */
+"Certificate Not Checked" = "Certificat non vérifié";
+
+/* WCWiredClientCertificatesNotAccessible description */
+"The connection was closed, because the remembered certificates could not be read or saved." = "La connexion a été fermée, car les certificats mémorisés n'ont pas pu être lus ou enregistrés.";
 
 /* Changed certificate dialog title (server) */
 "The certificate of %@ has changed" = "Le certificat de %@ a changé";

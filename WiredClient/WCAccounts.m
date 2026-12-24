@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccountEditor.h"
@@ -470,7 +471,7 @@
 	if([_accountsTableView numberOfSelectedRows] == 1) {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (filename)"),
-			[[self _selectedAccount] name]];
+			[[[self _selectedAccount] name] printableLine]];
 	} else {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete %lu items?", @"Delete account dialog title (count)"),
@@ -529,7 +530,7 @@
 	account = [self _accountAtIndex:row];
 
 	if(tableColumn == _nameTableColumn) {
-		return [account name];
+		return [[account name] printableLine];
 	}
 	else if(tableColumn == _typeTableColumn) {
 		switch([account type]) {

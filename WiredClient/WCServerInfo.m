@@ -95,7 +95,7 @@
 		[socket certificateName],
 		[socket certificateBits],
 		[socket certificateHostname]]];
-	[_fingerprintTextField setStringValue:[[[self connection] certificateFingerprint] readableFingerprint]];
+	[_fingerprintTextField setStringValue:[[self connection] certificateFingerprint]];
 	[_cipherTextField setStringValue:[NSSWF:NSLS(@"%@/%lu bits", @"Cipher description (name, bits)"),
 		[socket cipherName],
 		[socket cipherBits]]];

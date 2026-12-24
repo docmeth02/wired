@@ -211,11 +211,10 @@ class Client:
         self.call(variable, "connect")
 
     def login(self, server, user="guest", password="", variable="connection"):
-        """Connect, trust the certificate and wait until the login is complete."""
+        """Connect and wait until the login is complete."""
         if user == "admin" and not password:
             password = "secret"
         self.open(server, user, password, variable)
-        self.press(self.sheet(), "Connect")
         self.wait_connected(variable)
 
     def wait_connected(self, variable="connection"):
