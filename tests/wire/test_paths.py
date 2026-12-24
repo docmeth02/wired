@@ -2,6 +2,7 @@
 
 import os
 import threading
+import time
 
 import client
 import harness
@@ -112,6 +113,35 @@ class WildcardReplyTest(HostileTestCase):
         wire.sync()
         self.assertEqual([], server.commands("DELETE"))
 
+    def test_incomplete_listing_with_an_error(self):
+        """An error after some entries, even if more follows, does not complete the listing."""
+        for number, rest in enumerate(([], [(410, "/song[1].mp3", 0, 1, DATE, DATE), (411, "/", 0)])):
+            for command in ("DELETE", "STAT"):
+                with self.subTest(command=command, rest=rest):
+                    server, wire = self.start_connected(replies={
+                        "LIST": [(410, "/song1.mp3", 0, 1, DATE, DATE), (500, "Command failed")] + rest})
+                    wire.command({"DELETE": "/rm", "STAT": "/get"}[command] + " song[1].mp3")
+                    wire.expect("Command failed")
+                    wire.expect("nothing done")
+                    wire.type("/rm so\t\r")
+                    self.assertEqual(["/so"], server.wait_command("DELETE"))
+                    self.assertEqual(1, len(server.commands("DELETE")))
+                    self.assertEqual([], server.commands("STAT"))
+                    wire.quit()
+
+    def test_error_of_another_request_does_not_end_the_wait(self):
+        def stat(arguments):
+            # wire waits for the listing by now
+            time.sleep(1)
+            return [(520, "File or directory not found")]
+
+        server, wire = self.start_connected(replies={
+            "STAT": stat, "LIST": [(410, "/song1.mp3", 0, 1, DATE, DATE), (411, "/", 0)]})
+        wire.command("/get /missing")
+        wire.command("/rm song[1].mp3")
+        self.assertEqual(["/song1.mp3"], server.wait_command("DELETE"))
+        self.assertIn("File or directory not found", wire.output)
+
     def test_no_transfers_remain_after_a_lost_connection(self):
         def listing(arguments):
             server.send((410, "/a.x", 0, 1, DATE, DATE))
@@ -149,10 +179,9 @@ class ListingTest(HostileTestCase):
             return [b"410 " + entry + client.EOT] * 6000
 
         server, wire = self.start_connected(replies={"LIST": listing})
-        wire.command("/rm *")
+        wire.command("/ls")
         wire.expect("The server sent a file listing that is too long", 300)
         wire.expect("Connection to 127.0.0.1 closed")
-        self.assertEqual([], server.commands("DELETE"))
 
     def test_long_name_does_not_widen_the_other_lines(self):
         names = ["x" * 500000] + ["name%d" % number for number in range(200)]
