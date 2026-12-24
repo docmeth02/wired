@@ -33,6 +33,7 @@ WI_TEST_EXPORT void						wi_test_settings_equal_signs(void);
 WI_TEST_EXPORT void						wi_test_settings_unknown(void);
 WI_TEST_EXPORT void						wi_test_settings_reload(void);
 WI_TEST_EXPORT void						wi_test_settings_invalid(void);
+WI_TEST_EXPORT void						wi_test_settings_booleans(void);
 WI_TEST_EXPORT void						wi_test_settings_empty_values(void);
 WI_TEST_EXPORT void						wi_test_config_equal_signs(void);
 
@@ -187,6 +188,19 @@ void wi_test_settings_invalid(void) {
 	
 	WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "");
+}
+
+
+
+void wi_test_settings_booleans(void) {
+	_wi_test_settings_read(WI_STR("register = True\nname = a\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read(WI_STR("register = false\nname = a\n"));
+	WI_TEST_ASSERT_FALSE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read(WI_STR("register = 1\nname = a\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_register, "");
 }
 
 

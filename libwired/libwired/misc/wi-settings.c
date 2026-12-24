@@ -361,10 +361,12 @@ static void _wi_settings_log_error(wi_settings_t *settings, wi_string_t *name) {
 wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
 	wi_uinteger_t	number;
 	
-	if(wi_string_case_insensitive_compare(value, WI_STR("yes")) == 0) {
+	if(wi_string_case_insensitive_compare(value, WI_STR("yes")) == 0 ||
+	   wi_string_case_insensitive_compare(value, WI_STR("true")) == 0) {
 		settings->values[index].boolean = true;
 	}
-	else if(wi_string_case_insensitive_compare(value, WI_STR("no")) == 0) {
+	else if(wi_string_case_insensitive_compare(value, WI_STR("no")) == 0 ||
+	        wi_string_case_insensitive_compare(value, WI_STR("false")) == 0) {
 		settings->values[index].boolean = false;
 	}
 	else if(_wi_settings_parse_number(value, &number)) {
