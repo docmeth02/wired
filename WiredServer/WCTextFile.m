@@ -29,17 +29,98 @@
 
 #import "WCTextFile.h"
 #import "WCError.h"
+#import <sys/file.h>
 #import <sys/stat.h>
+
+#define WCTextFileLockTimeout		5.0
 
 @interface WCTextFile(Private)
 
++ (BOOL)_lockFoldersOfFiles:(NSArray *)files descriptors:(NSMutableArray *)descriptors error:(NSError **)error;
+
+- (NSString *)_resolvedPath;
+- (NSError *)_saveErrorWithReason:(NSString *)reason;
 - (NSArray *)_linesFromData:(NSData *)data error:(NSError **)error;
+- (NSData *)_dataByApplyingChanges:(NSError **)error;
 - (BOOL)_writeData:(NSData *)data error:(NSError **)error;
 
 @end
 
 
 @implementation WCTextFile(Private)
+
+/* The server locks the same folders, so none of its changes gets lost between reading and replacing a file. A second
+   lock on a folder would wait for the first one, so files in the same folder share it. */
++ (BOOL)_lockFoldersOfFiles:(NSArray *)files descriptors:(NSMutableArray *)descriptors error:(NSError **)error {
+	WCTextFile		*file;
+	NSMutableSet	*folders;
+	NSString		*folder;
+	NSDate			*timeout;
+	struct stat		sb;
+	int				fd, code;
+	
+	folders = [NSMutableSet set];
+	timeout = [NSDate dateWithTimeIntervalSinceNow:WCTextFileLockTimeout];
+	
+	for(file in files) {
+		fd = open([[[file _resolvedPath] stringByDeletingLastPathComponent] fileSystemRepresentation], O_RDONLY | O_CLOEXEC);
+		
+		if(fd < 0) {
+			if(error)
+				*error = [file _saveErrorWithReason:[NSString stringWithUTF8String:strerror(errno)]];
+			
+			return NO;
+		}
+		
+		[descriptors addObject:[NSNumber numberWithInt:fd]];
+		
+		if(fstat(fd, &sb) == 0) {
+			folder = [NSString stringWithFormat:@"%d/%llu", sb.st_dev, sb.st_ino];
+			
+			if([folders containsObject:folder])
+				continue;
+			
+			[folders addObject:folder];
+		}
+		
+		while(flock(fd, LOCK_EX | LOCK_NB) < 0) {
+			code = errno;
+			
+			/* Some network volumes have no locks */
+			if(code == ENOTSUP || code == EOPNOTSUPP)
+				break;
+			
+			if((code != EWOULDBLOCK && code != EINTR) || [timeout timeIntervalSinceNow] <= 0.0) {
+				if(error) {
+					*error = [file _saveErrorWithReason:(code == EWOULDBLOCK)
+						? NSLocalizedString(@"Another program is changing it. Your changes are kept, try again in a moment.", @"File error description")
+						: [NSString stringWithUTF8String:strerror(code)]];
+				}
+				
+				return NO;
+			}
+			
+			usleep(10000);
+		}
+	}
+	
+	return YES;
+}
+
+
+
+- (NSString *)_resolvedPath {
+	return [_path stringByResolvingSymlinksInPath];
+}
+
+
+
+- (NSError *)_saveErrorWithReason:(NSString *)reason {
+	return WCErrorWithDescription([NSString stringWithFormat:
+		NSLocalizedString(@"Could not save \"%@\"", @"File error (path)"), _path], reason);
+}
+
+
 
 - (NSArray *)_linesFromData:(NSData *)data error:(NSError **)error {
 	NSMutableArray	*lines;
@@ -68,6 +149,34 @@
 
 
 
+/* Other programs may have changed the file since it was read */
+- (NSData *)_dataByApplyingChanges:(NSError **)error {
+	NSData		*data;
+	NSArray		*lines;
+	NSString	*string;
+	
+	data = [NSData dataWithContentsOfFile:_path options:0 error:error];
+	
+	if(!data)
+		return NULL;
+	
+	lines = [self _linesFromData:data error:error];
+	
+	if(!lines)
+		return NULL;
+	
+	lines = [self linesByApplyingChangesToLines:lines error:error];
+	
+	if(!lines)
+		return NULL;
+	
+	string = [lines count] > 0 ? [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"] : @"";
+	
+	return [string dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+
+
 - (BOOL)_writeData:(NSData *)data error:(NSError **)error {
 	NSString		*path, *description;
 	struct stat		sb;
@@ -76,7 +185,7 @@
 	int				fd;
 	BOOL			success;
 	
-	path	= [_path stringByResolvingSymlinksInPath];
+	path	= [self _resolvedPath];
 	mode	= (stat([path fileSystemRepresentation], &sb) == 0) ? (sb.st_mode & 0777) : 0600;
 	
 	snprintf(temp, sizeof(temp), "%s.XXXXXX", [path fileSystemRepresentation]);
@@ -98,10 +207,8 @@
 		if(fd >= 0)
 			(void) unlink(temp);
 		
-		if(error) {
-			*error = WCErrorWithDescription([NSString stringWithFormat:
-				NSLocalizedString(@"Could not save \"%@\"", @"File error (path)"), _path], description);
-		}
+		if(error)
+			*error = [self _saveErrorWithReason:description];
 	}
 	
 	return success;
@@ -166,40 +273,64 @@
 
 
 
-- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines {
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
 	return lines;
 }
 
 
 
+- (void)didSave {
+}
+
+
+
+/* Nothing is written unless the changes to all of the files can be applied */
++ (BOOL)saveFiles:(NSArray *)files error:(NSError **)error {
+	NSMutableArray	*descriptors, *contents;
+	NSNumber		*descriptor;
+	NSData			*data;
+	WCTextFile		*file;
+	NSUInteger		i;
+	BOOL			success;
+	
+	descriptors	= [NSMutableArray array];
+	contents	= [NSMutableArray array];
+	success		= [self _lockFoldersOfFiles:files descriptors:descriptors error:error];
+	
+	for(i = 0; success && i < [files count]; i++) {
+		data = [[files objectAtIndex:i] _dataByApplyingChanges:error];
+		
+		if(data)
+			[contents addObject:data];
+		else
+			success = NO;
+	}
+	
+	for(i = 0; success && i < [files count]; i++) {
+		file	= [files objectAtIndex:i];
+		data	= [contents objectAtIndex:i];
+		success	= [file _writeData:data error:error];
+		
+		if(success) {
+			[data retain];
+			[file->_data release];
+			file->_data = data;
+			
+			[file didSave];
+		}
+	}
+	
+	/* This unlocks the folders */
+	for(descriptor in descriptors)
+		close([descriptor intValue]);
+	
+	return success;
+}
+
+
+
 - (BOOL)save:(NSError **)error {
-	NSData		*data;
-	NSArray		*lines;
-	NSString	*string;
-	
-	/* Other programs may have changed the file since it was read */
-	data = [NSData dataWithContentsOfFile:_path options:0 error:error];
-	
-	if(!data)
-		return NO;
-	
-	lines = [self _linesFromData:data error:error];
-	
-	if(!lines)
-		return NO;
-	
-	lines	= [self linesByApplyingChangesToLines:lines];
-	string	= [lines count] > 0 ? [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"] : @"";
-	data	= [string dataUsingEncoding:NSUTF8StringEncoding];
-	
-	if(![self _writeData:data error:error])
-		return NO;
-	
-	[data retain];
-	[_data release];
-	_data = data;
-	
-	return YES;
+	return [WCTextFile saveFiles:[NSArray arrayWithObject:self] error:error];
 }
 
 @end

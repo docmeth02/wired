@@ -37,6 +37,7 @@
 #import <WiredFoundation/WiredFoundation.h>
 #import <arpa/inet.h>
 #import <netinet/in.h>
+#import <sys/file.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
 
@@ -379,6 +380,118 @@ static void WTTestAccounts(void) {
 
 
 
+/* Like the server, which locks the folder of the file that it changes */
+static int WTLockFolder(NSString *path) {
+	int		fd;
+	
+	fd = open([path fileSystemRepresentation], O_RDONLY | O_CLOEXEC);
+	WTAssert(fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0);
+	
+	return fd;
+}
+
+
+
+static void WTTestLock(void) {
+	WCAccounts	*users, *groups;
+	WCAccount	*account;
+	NSDate		*date;
+	NSArray		*files;
+	NSString	*path;
+	NSError		*error = NULL;
+	int			fd;
+	
+	WTWrite(@"anna:::0\n", @"test.users");
+	WTWrite(@"staff:0\n", @"test.groups");
+	users	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	groups	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.groups") type:WCAccountGroup error:&error] autorelease];
+	
+	/* A change that is made under the lock is not lost */
+	[[users accountWithName:@"anna"] setBroadcast:YES];
+	fd = WTLockFolder(WCDataPath());
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		WTWrite(@"anna:::0\nbert:::0\n", @"test.users");
+		close(fd);
+	});
+	date = [NSDate date];
+	WTAssert([users save:&error] && [date timeIntervalSinceNow] < -0.9);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"anna:::0:1:"] && [WTRead(@"test.users") hasSuffix:@"\nbert:::0\n"]);
+	
+	files = [NSArray arrayWithObjects:users, groups, NULL];
+	
+	/* Who waits too long gets an error and keeps the changes; the two files share a folder and thus the lock */
+	[[users accountWithName:@"anna"] setBroadcast:NO];
+	[[groups accountWithName:@"staff"] setBroadcast:YES];
+	path	= WTRead(@"test.users");
+	fd		= WTLockFolder(WCDataPath());
+	date	= [NSDate date];
+	error	= NULL;
+	WTAssert(![WCTextFile saveFiles:files error:&error] && error);
+	WTAssert([date timeIntervalSinceNow] < -4.5 && [date timeIntervalSinceNow] > -8.0);
+	WTAssert([users isChanged] && [groups isChanged]);
+	WTAssert([WTRead(@"test.users") isEqualToString:path] && [WTRead(@"test.groups") isEqualToString:@"staff:0\n"]);
+	close(fd);
+	
+	date = [NSDate date];
+	WTAssert([WCTextFile saveFiles:files error:&error]);
+	WTAssert([date timeIntervalSinceNow] > -3.0 && ![users isChanged] && ![groups isChanged]);
+	WTAssert([WTRead(@"test.groups") hasPrefix:@"staff:0:1:"]);
+	
+	/* Afterwards the folder is free again, also after an error */
+	close(WTLockFolder(WCDataPath()));
+	
+	/* The file behind a link is replaced, so its folder counts */
+	path = WCExpandWiredPath(@"linked");
+	WTAssert(mkdir([path fileSystemRepresentation], 0700) == 0);
+	WTWrite(@"anna:::0\n", @"linked/users");
+	WTAssert(symlink("linked/users", [WCExpandWiredPath(@"link.users") fileSystemRepresentation]) == 0);
+	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"link.users") type:WCAccountUser error:&error] autorelease];
+	[[users accountWithName:@"anna"] setBroadcast:YES];
+	[[groups accountWithName:@"staff"] setBroadcast:NO];
+	files = [NSArray arrayWithObjects:users, groups, NULL];
+	fd = WTLockFolder(path);
+	WTAssert(![users save:&error] && [WTRead(@"linked/users") isEqualToString:@"anna:::0\n"]);
+	close(fd);
+	WTAssert([WCTextFile saveFiles:files error:&error]);
+	WTAssert([[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:WCExpandWiredPath(@"link.users") error:NULL]);
+	WTAssert([WTRead(@"linked/users") hasPrefix:@"anna:::0:1:"] && [WTRead(@"test.groups") hasPrefix:@"staff:0:0:"]);
+	
+	/* An account that somebody else has added in the meantime is neither shadowed nor doubled */
+	WTWrite(@"anna::staff:0\ndora:::0\ndora:::1\n", @"test.users");
+	WTWrite(@"staff:0\n", @"test.groups");
+	users	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	groups	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.groups") type:WCAccountGroup error:&error] autorelease];
+	account	= [[[WCAccount alloc] initWithName:@"bert" type:WCAccountUser] autorelease];
+	[users addAccount:account];
+	WTWrite(@"anna::staff:0\nbert:::1\ndora:::0\ndora:::1\n", @"test.users");
+	error = NULL;
+	WTAssert(![users save:&error] && [[error localizedDescription] containsString:@"bert"]);
+	WTAssert([users isChanged] && [WTRead(@"test.users") isEqualToString:@"anna::staff:0\nbert:::1\ndora:::0\ndora:::1\n"]);
+	
+	/* Another name works, and duplicates of others do not matter */
+	WTAssert([users renameAccount:account toName:@"carl"] && [users save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"anna::staff:0\nbert:::1\ndora:::0\ndora:::1\ncarl:"]);
+	
+	/* So does the name of an account that is deleted at the same time */
+	[users deleteAccount:account];
+	account = [[[WCAccount alloc] initWithName:@"carl" type:WCAccountUser] autorelease];
+	[users addAccount:account];
+	WTAssert([users save:&error] && [[WTRead(@"test.users") componentsSeparatedByString:@"\ncarl:"] count] == 2);
+	
+	/* A renamed group: nothing is written, or its members would end up in the other one */
+	WTAssert([groups renameAccount:[groups accountWithName:@"staff"] toName:@"crew"]);
+	[users replaceGroup:@"staff" withGroup:@"crew"];
+	files = [NSArray arrayWithObjects:users, groups, NULL];
+	path = WTRead(@"test.users");
+	WTWrite(@"staff:0\ncrew:1\n", @"test.groups");
+	error = NULL;
+	WTAssert(![WCTextFile saveFiles:files error:&error]);
+	WTAssert([[error localizedDescription] containsString:@"crew"]);
+	WTAssert([WTRead(@"test.users") isEqualToString:path] && [WTRead(@"test.groups") isEqualToString:@"staff:0\ncrew:1\n"]);
+}
+
+
+
 static void WTTestInstaller(void) {
 	NSFileManager	*manager;
 	NSString		*root, *oldPath, *outside;
@@ -701,6 +814,7 @@ int main(int argc, const char *argv[]) {
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
+		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();
 	}

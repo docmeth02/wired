@@ -44,7 +44,10 @@
 
 - (BOOL)isChangedOnDisk;
 - (BOOL)isChanged;
-- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines;
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error;
+- (void)didSave;
+
++ (BOOL)saveFiles:(NSArray *)files error:(NSError **)error;
 - (BOOL)save:(NSError **)error;
 
 @end

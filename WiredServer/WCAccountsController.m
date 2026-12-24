@@ -358,22 +358,28 @@ static WCAccountsController			*sharedAccountsController;
 
 
 - (BOOL)_save {
-	BOOL	success;
+	NSMutableArray	*files;
 	
 	[self _applyShownAccount];
 	
-	if(![_users isChanged] && ![_groups isChanged])
+	files = [NSMutableArray array];
+	
+	if([_users isChanged])
+		[files addObject:_users];
+	
+	if([_groups isChanged])
+		[files addObject:_groups];
+	
+	if([files count] == 0)
 		return YES;
 	
-	success = (![_users isChanged] || [[WCApplicationController applicationController] saveFile:_users]);
-	success = (![_groups isChanged] || [[WCApplicationController applicationController] saveFile:_groups]) && success;
+	if(![[WCApplicationController applicationController] saveFiles:files])
+		return NO;
 	
-	if(success) {
-		[self _readFiles];
-		[[NSNotificationCenter defaultCenter] postNotificationName:WCAccountsDidChange object:self];
-	}
+	[self _readFiles];
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCAccountsDidChange object:self];
 	
-	return success;
+	return YES;
 }
 
 

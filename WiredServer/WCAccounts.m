@@ -27,6 +27,7 @@
  */
 
 #import "WCAccounts.h"
+#import "WCError.h"
 #import <CommonCrypto/CommonKeyDerivation.h>
 #import <WiredFoundation/WiredFoundation.h>
 
@@ -608,6 +609,7 @@
 @interface WCAccounts(Private)
 
 - (NSString *)_nameOfLine:(NSString *)line;
+- (NSString *)_duplicateNameInLines:(NSArray *)lines;
 - (void)_readAccounts;
 
 @end
@@ -620,6 +622,32 @@
 		return NULL;
 	
 	return [[line componentsSeparatedByString:@":"] objectAtIndex:0];
+}
+
+
+
+/* The server only uses the first of two accounts with the same name, so none may be added next to one that another
+   program has written. Duplicates that were in the file before are none of our business. */
+- (NSString *)_duplicateNameInLines:(NSArray *)lines {
+	NSCountedSet	*names;
+	NSString		*line, *name;
+	WCAccount		*account;
+	
+	names = [NSCountedSet set];
+	
+	for(line in lines) {
+		name = [self _nameOfLine:line];
+		
+		if(name)
+			[names addObject:name];
+	}
+	
+	for(account in _accounts) {
+		if(![[account name] isEqualToString:[account _savedName]] && [names countForObject:[account name]] > 1)
+			return [account name];
+	}
+	
+	return NULL;
 }
 
 
@@ -777,7 +805,7 @@
 
 
 
-- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines {
+- (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
 	NSMutableDictionary		*changes;
 	NSMutableArray			*result, *newRecords;
 	NSString				*line, *name;
@@ -816,23 +844,32 @@
 	
 	[result addObjectsFromArray:newRecords];
 	
+	name = [self _duplicateNameInLines:result];
+	
+	if(name) {
+		if(error) {
+			*error = WCErrorWithDescription([NSString stringWithFormat:
+				NSLocalizedString(@"The name \"%@\" is already in use", @"Account error (name)"), name],
+				(_type == WCAccountGroup)
+					? NSLocalizedString(@"Another program has added a group with this name. Nothing was saved. Choose another name for yours and save again.", @"Account error description")
+					: NSLocalizedString(@"Another program has added a user with this name. Nothing was saved. Choose another name for yours and save again.", @"Account error description"));
+		}
+		
+		return NULL;
+	}
+	
 	return result;
 }
 
 
 
-- (BOOL)save:(NSError **)error {
+- (void)didSave {
 	WCAccount		*account;
-	
-	if(![super save:error])
-		return NO;
 	
 	[_deletedNames removeAllObjects];
 	
 	for(account in _accounts)
 		[account _setSaved:YES];
-	
-	return YES;
 }
 
 @end

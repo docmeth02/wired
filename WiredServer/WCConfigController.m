@@ -473,7 +473,7 @@ typedef enum WCIndexItem	WCIndexItem;
 	[self _applyValues];
 	
 	if([_config isChanged]) {
-		if(![[WCApplicationController applicationController] saveFile:_config])
+		if(![[WCApplicationController applicationController] saveFiles:[NSArray arrayWithObject:_config]])
 			return NO;
 		
 		[self _readFile];
