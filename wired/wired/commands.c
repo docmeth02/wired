@@ -51,6 +51,9 @@
 /* time for sending a single command */
 #define WD_COMMANDS_TIMEOUT		120.0
 
+/* times that a password is checked if the account changes meanwhile */
+#define WD_COMMANDS_LOGIN_CHECKS	3
+
 /* bytes of a chat or private message, far more than anyone types or pastes */
 #define WD_COMMANDS_MAX_TEXT	65536
 
@@ -1354,34 +1357,39 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*ip, *password, *version;
 	wd_account_t	*account;
+	wi_uinteger_t	count = 0;
 
 	if(wd_user_state(user) != WD_USER_GAVE_USER)
 		return;
 	
 	ip = wd_user_ip(user);
 	password = WI_ARRAY(arguments, 0);
-	account = wd_accounts_read_user_and_group(wd_user_login(user));
 	
-	if(!wd_logins_check_password(account ? account->password : NULL, password, ip)) {
-		wd_refuse_login(user, account ? WI_STR("Wrong password") : WI_STR("No such account"));
+	/* repeated if the account changes meanwhile, also because another login with it converts the password */
+	do {
+		if(count++ == WD_COMMANDS_LOGIN_CHECKS) {
+			wd_refuse_login(user, WI_STR("The account keeps changing"));
+			
+			return;
+		}
 		
-		return;
-	}
-	
-	if(!wd_accounts_allow_login_from_ip(account, ip)) {
-		wd_refuse_login(user, WI_STR("An account that can administer the server needs a password"));
+		account = wd_accounts_read_user_and_group(wd_user_login(user));
 		
-		return;
-	}
-	
-	if(!wd_password_is_empty(account->password) && !wd_password_is_hashed(account->password))
-		wd_accounts_upgrade_password(account, password);
-	
-	if(!wd_accounts_set_account_for_login()) {
-		wd_refuse_login(user, WI_STR("No such account"));
+		if(!wd_logins_check_password(account ? account->password : NULL, password, ip)) {
+			wd_refuse_login(user, account ? WI_STR("Wrong password") : WI_STR("No such account"));
+			
+			return;
+		}
 		
-		return;
-	}
+		if(!wd_accounts_allow_login_from_ip(account, ip)) {
+			wd_refuse_login(user, WI_STR("An account that can administer the server needs a password"));
+			
+			return;
+		}
+		
+		if(!wd_password_is_empty(account->password) && !wd_password_is_hashed(account->password))
+			wd_accounts_upgrade_password(account, password);
+	} while(!wd_accounts_set_account_for_login(account));
 	
 	version = wd_user_human_readable_version(user);
 	

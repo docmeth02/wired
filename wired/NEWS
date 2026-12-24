@@ -18,6 +18,10 @@ NEWS
 - Check the limits for downloads and uploads of accounts, and count
   transfers that the client has not started yet
 - Clients can queue at most 100 transfers
+- Uploads that are refused because of this leave no empty files behind
+- Refuse a login if its account is replaced or gets another password meanwhile
+- Lock the folder of users and groups while changing them, as Wired Server
+  does
 - Refuse the characters in account names and file names that separate fields
 - Deleting or moving the root of the files is refused
 - Report an error when an account to be edited or deleted does not exist
