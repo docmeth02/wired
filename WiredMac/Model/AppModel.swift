@@ -568,27 +568,19 @@ final class AppModel {
 		}
 	}
 
-	/// Finds the bookmarks that are already there, for example from an earlier import. Each of them belongs to one of the
-	/// old bookmarks, if possible to that with the same name.
+	/// Uses the bookmarks that are already there, for example from an earlier import, for those that look the same.
 	private func matchBookmarks(_ bookmarks: [OldBookmark]) -> [OldBookmark] {
-		var bookmarks = bookmarks
 		var existing = settings.bookmarks
-		var unmatched = Set(bookmarks.indices)
 
-		for comparesNames in [true, false] {
-			for index in unmatched.sorted() {
-				let old = bookmarks[index].bookmark
+		return bookmarks.map { old in
+			guard let index = existing.firstIndex(where: { $0.looksLike(old.bookmark) }) else { return old }
 
-				if let match = existing.firstIndex(where: {
-					$0.address == old.address && $0.login == old.login && (!comparesNames || $0.name == old.name)
-				}) {
-					bookmarks[index].bookmark = existing.remove(at: match)
-					unmatched.remove(index)
-				}
-			}
+			var old = old
+
+			old.bookmark = existing.remove(at: index)
+
+			return old
 		}
-
-		return bookmarks
 	}
 
 	/// Also looks for the passwords of bookmarks from an earlier import, at which the user may have refused.

@@ -21,7 +21,7 @@ struct OldSettings {
 
 		values = Values(preferences)
 		bookmarks = values.dictionaries("WCBookmarks").compactMap(OldBookmark.init).reduce(into: []) { bookmarks, new in
-			if !bookmarks.contains(where: { $0.looksLike(new) }) {
+			if !bookmarks.contains(where: { $0.bookmark.looksLike(new.bookmark) }) {
 				bookmarks.append(new)
 			}
 		}
@@ -206,15 +206,6 @@ private struct Values {
 }
 
 private extension OldBookmark {
-	/// Whether the user could not tell them apart.
-	func looksLike(_ other: Self) -> Bool {
-		var bookmark = other.bookmark
-
-		bookmark.id = self.bookmark.id
-
-		return bookmark == self.bookmark
-	}
-
 	init?(_ values: Values) {
 		guard let address = ServerAddress(values.string("Address") ?? "") else { return nil }
 

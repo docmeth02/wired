@@ -929,7 +929,11 @@ extension Settings {
 	}
 
 	func ignore(_ person: Person) {
-		ignoredUsers.append(IgnoredUser(nick: person.nick, login: person.login, address: person.address))
+		let user = IgnoredUser(nick: person.nick, login: person.login, address: person.address)
+
+		if !user.isEmpty {
+			ignoredUsers.append(user)
+		}
 	}
 
 	func stopIgnoring(_ person: Person) {

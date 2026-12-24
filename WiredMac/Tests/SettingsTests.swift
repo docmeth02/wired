@@ -94,6 +94,19 @@ final class SettingsTests: ServerTestCase {
 		XCTAssertEqual(Settings(defaults: defaults).chatOptions.pauseMinutes, 1)
 	}
 
+	/// A view may still save something into an item that the user has just removed.
+	func testChangeOfRemovedItem() {
+		let first = TrackerBookmark(name: "First", address: ServerAddress(host: "a.example.com"))
+		let second = TrackerBookmark(name: "Second", address: ServerAddress(host: "b.example.com"))
+		var trackers = [first, second]
+
+		trackers[like: first].name = "New"
+		XCTAssertEqual(trackers.map(\.name), ["New", "Second"])
+		trackers.removeFirst()
+		trackers[like: first].name = "Late"
+		XCTAssertEqual(trackers, [second])
+	}
+
 	func testIgnoreRules() throws {
 		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
 		let user = try Person(User(Fields("1|7|0|0|0|Mira|mira|192.0.2.7|||".replacing("|", with: "\u{1C}"))))
@@ -104,6 +117,9 @@ final class SettingsTests: ServerTestCase {
 		XCTAssertFalse(settings.ignores(user))
 
 		settings.ignoredUsers = []
+		settings.ignore(try Person(User(Fields("1|8|0|0|0||||||".replacing("|", with: "\u{1C}")))))
+		settings.replace(nil, with: IgnoredUser(nick: "", login: "", address: ""))
+		XCTAssertEqual(settings.ignoredUsers, [])
 		settings.replace(nil, with: rule)
 		XCTAssertTrue(settings.ignores(user))
 		settings.replace(nil, with: rule)

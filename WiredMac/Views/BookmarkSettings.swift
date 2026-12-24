@@ -70,18 +70,6 @@ struct BookmarkSettings: View {
 	}
 }
 
-private extension Array where Element: Identifiable {
-	/// The element with the same ID. A view may still read or change it once after it was removed.
-	subscript(like element: Element) -> Element {
-		get { first { $0.id == element.id } ?? element }
-		set {
-			if let index = firstIndex(where: { $0.id == element.id }) {
-				self[index] = newValue
-			}
-		}
-	}
-}
-
 private extension View {
 	/// Calls `action` when the user is done with a field: with the Return key, in another field, page or window.
 	func onEditingEnd(isFocused: Bool, perform action: @escaping () -> Void) -> some View {

@@ -96,6 +96,7 @@ private struct ProfileSettings: View {
 
 	@State private var choosesPicture = false
 	@State private var isUnreadable = false
+	@State private var reading: Task<Void, Never>?
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 14) {
@@ -105,7 +106,10 @@ private struct ProfileSettings: View {
 				Button("Choose Picture…") { choosesPicture = true }
 
 				if settings.profile.image != nil {
-					Button("Remove Picture") { settings.profile.image = nil }
+					Button("Remove Picture") {
+						reading?.cancel()
+						settings.profile.image = nil
+					}
 				}
 			}
 
@@ -123,10 +127,17 @@ private struct ProfileSettings: View {
 		.fileImporter(isPresented: $choosesPicture, allowedContentTypes: [.image]) { result in
 			guard let url = try? result.get() else { return }
 
-			if let data = Icon.data(from: url) {
-				settings.profile.image = data
-			} else {
-				isUnreadable = true
+			reading?.cancel()
+			reading = Task {
+				let data = await Icon.data(from: url)
+
+				guard !Task.isCancelled else { return }
+
+				if let data {
+					settings.profile.image = data
+				} else {
+					isUnreadable = true
+				}
 			}
 		}
 		.alert("The picture can't be read", isPresented: $isUnreadable) {}

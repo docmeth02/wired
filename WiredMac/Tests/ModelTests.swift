@@ -193,6 +193,30 @@ final class ModelTests: XCTestCase {
 		return data as Data
 	}
 
+	func testChosenPicture() async throws {
+		let folder = FileManager.default.temporaryDirectory.appending(path: "WiredMacTest-\(UUID())")
+
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: folder) }
+
+		let picture = folder.appending(path: "picture"), text = folder.appending(path: "text"), huge = folder.appending(path: "huge")
+
+		try image(width: 300, height: 200).write(to: picture)
+		try Data("text".utf8).write(to: text)
+		try image(width: 1, height: 1).write(to: huge)
+
+		let handle = try FileHandle(forWritingTo: huge)
+
+		try handle.truncate(atOffset: 200_000_000)
+		try handle.close()
+
+		let data = await Icon.data(from: picture)
+		let others = [await Icon.data(from: text), await Icon.data(from: huge), await Icon.data(from: folder)]
+
+		XCTAssertEqual(data.flatMap(Icon.init)?.image.width, 64)
+		XCTAssertEqual(others, [nil, nil, nil])
+	}
+
 	func testIcons() throws {
 		XCTAssertEqual(Icon(try image(width: 32, height: 32))?.image.width, 32)
 		XCTAssertEqual(Icon(try image(width: 256, height: 128, type: .jpeg))?.image.width, 64)

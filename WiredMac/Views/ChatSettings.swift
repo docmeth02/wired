@@ -100,12 +100,14 @@ struct ChatSettings: View {
 			Text("Highlighted words")
 				.fontWeight(.semibold)
 
-			ForEach($settings.chatOptions.highlights) { $highlight in
+			ForEach(settings.chatOptions.highlights) { highlight in
+				let binding = $settings.chatOptions.highlights[like: highlight]
+
 				HStack {
-					TextField("Word", text: $highlight.text, prompt: Text("Word"))
+					TextField("Word", text: binding.text, prompt: Text("Word"))
 						.textFieldStyle(.roundedBorder)
 						.frame(width: 220)
-					ColorPicker("Color", selection: $highlight.color.cgColor, supportsOpacity: false)
+					ColorPicker("Color", selection: binding.color.cgColor, supportsOpacity: false)
 						.labelsHidden()
 					Button("Remove", systemImage: "minus.circle") {
 						settings.chatOptions.highlights.removeAll { $0.id == highlight.id }
@@ -207,7 +209,7 @@ extension Settings {
 			users.remove(at: index)
 		}
 
-		if let new, !users.contains(new) {
+		if let new, !new.isEmpty, !users.contains(new) {
 			users.insert(new, at: index)
 		}
 

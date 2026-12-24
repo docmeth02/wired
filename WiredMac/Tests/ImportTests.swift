@@ -248,7 +248,7 @@ final class ImportTests: ServerTestCase {
 		let model = AppModel(settings: Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID))), certificates: certificates,
 			passwords: LockedPasswords { change.fulfill() }, serviceBrowser: FakeBrowser(), oldClient: client)
 
-		model.settings.bookmarks = [Bookmark(name: "a", address: ServerAddress(host: "a.example.com"), login: "x")]
+		model.settings.bookmarks = [Bookmark(name: "a.example.com", address: ServerAddress(host: "a.example.com"), login: "x")]
 		model.askForImport()
 		await model.importSettings(try offered(by: model), parts: [.bookmarks, .passwords])
 		await fulfillment(of: [change], timeout: 0.3)
@@ -256,13 +256,15 @@ final class ImportTests: ServerTestCase {
 	}
 
 	func testSimilarBookmarks() async throws {
-		func bookmark(_ name: String, _ identifier: String) -> [String: Any] {
-			["Name": name, "Address": "a.example.com", "Login": "x", "Identifier": identifier]
+		func bookmark(_ name: String, _ identifier: String, nick: String = "") -> [String: Any] {
+			["Name": name, "Address": "a.example.com", "Login": "x", "Identifier": identifier, "Nick": nick]
 		}
 
-		var client = try FakeOldClient(["WCBookmarks": [bookmark("One", "1"), bookmark("Two", "2"), bookmark("Two", "3")]])
+		var client = try FakeOldClient(["WCBookmarks": [
+			bookmark("One", "1"), bookmark("Two", "2"), bookmark("Two", "3"), bookmark("Two", "4", nick: "Gull"),
+		]])
 
-		client.passwords = ["1": "first", "2": "second", "3": "third"]
+		client.passwords = ["1": "first", "2": "second", "3": "third", "4": "fourth"]
 
 		let model = try makeModel(client)
 		let existing = Bookmark(name: "Two", address: ServerAddress(host: "a.example.com"), login: "x")
@@ -272,9 +274,9 @@ final class ImportTests: ServerTestCase {
 		for _ in 0..<2 {
 			model.askForImport()
 			await model.importSettings(try offered(by: model), parts: [.bookmarks, .passwords])
-			try await wait { self.passwords.passwords.count == 2 }
-			XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Two", "One"])
-			XCTAssertEqual(model.settings.bookmarks.map(passwords.password), ["second", "first"])
+			try await wait { self.passwords.passwords.count == 3 }
+			XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Two", "One", "Two"])
+			XCTAssertEqual(model.settings.bookmarks.map(passwords.password), ["second", "first", "fourth"])
 		}
 	}
 

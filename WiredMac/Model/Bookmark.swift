@@ -13,6 +13,11 @@ struct Bookmark: Identifiable, Hashable, Sendable {
 	/// What the profile says otherwise, if these are not empty.
 	var nick = ""
 	var status = ""
+
+	/// Whether the user can't tell them apart. What they do when the application starts or the connection is lost doesn't count.
+	func looksLike(_ other: Self) -> Bool {
+		(name, address, login, nick, status) == (other.name, other.address, other.login, other.nick, other.status)
+	}
 }
 
 /// A tracker, which lists servers.

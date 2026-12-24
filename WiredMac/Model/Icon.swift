@@ -9,6 +9,10 @@ struct Icon: Equatable, Sendable {
 	private static let maximumPixels = 256
 	private static let decodedPixels = 64
 
+	// Limits for the file that the user chooses, which can be a photo.
+	private static let maximumFileBytes = 100_000_000
+	private static let maximumFilePixels = 100_000_000
+
 	let image: CGImage
 
 	/// Returns `nil` for everything but a small picture in a usual format.
@@ -20,10 +24,19 @@ struct Icon: Equatable, Sendable {
 	}
 
 	/// Makes the picture of the user from any image file, small enough for all servers.
-	static func data(from url: URL) -> Data? {
+	static func data(from url: URL) async -> Data? {
+		try? await runInThread { read(url) }
+	}
+
+	private static func read(_ url: URL) -> Data? {
 		let data = NSMutableData()
 
-		guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+		guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), values.isRegularFile == true,
+			let size = values.fileSize, size <= maximumFileBytes,
+			let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+			let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+			let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...maximumFilePixels).contains(width),
+			let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...maximumFilePixels / width).contains(height),
 			let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
 				kCGImageSourceCreateThumbnailFromImageAlways: true,
 				kCGImageSourceCreateThumbnailWithTransform: true,

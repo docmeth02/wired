@@ -10,7 +10,7 @@ struct Profile: Codable, Equatable, Sendable {
 
 /// How the chat looks. Colours that are not set follow the system.
 struct ChatAppearance: Codable, Equatable, Sendable {
-	struct Color: Codable, Equatable, Sendable {
+	struct Color: Codable, Hashable, Sendable {
 		var red: Double
 		var green: Double
 		var blue: Double
@@ -41,7 +41,7 @@ struct ChatOptions: Codable, Equatable, Sendable {
 }
 
 /// A word that gets a colour, and events of its own.
-struct Highlight: Codable, Equatable, Sendable, Identifiable {
+struct Highlight: Codable, Hashable, Sendable, Identifiable {
 	var id = UUID()
 	var text: String
 	var color: ChatAppearance.Color
@@ -328,5 +328,17 @@ extension ChatOptions {
 extension Comparable {
 	func clamped(to range: ClosedRange<Self>) -> Self {
 		min(max(self, range.lowerBound), range.upperBound)
+	}
+}
+
+extension Array where Element: Identifiable {
+	/// The element with the same ID. A view may still read or change it once after it was removed.
+	subscript(like element: Element) -> Element {
+		get { first { $0.id == element.id } ?? element }
+		set {
+			if let index = firstIndex(where: { $0.id == element.id }) {
+				self[index] = newValue
+			}
+		}
 	}
 }
