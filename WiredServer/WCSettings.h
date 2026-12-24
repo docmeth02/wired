@@ -26,30 +26,31 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#define WCPrefixPath				@"WCPrefixPath"
 
-#define WCLaunchAtStartup			@"WCLaunchAtStartup"
+#import <Foundation/Foundation.h>
 
-#define WCLogMethod					@"WCLogMethod"
-#define WCLogMethodSyslog				0
-#define WCLogMethodFile					1
+/* Set to use another data folder, for tests */
+#define WCDataPathEnvironmentKey	@"WIRED_SERVER_ROOT"
 
-#define WCSyslogFacility			@"WCSyslogFacility"
-#define WCSyslogFile				@"WCSyslogFile"
-#define WCLogFile					@"WCLogFile"
-#define WCLimitLogFile				@"WCLimitLogFile"
-#define WCLimitLogFileLines			@"WCLimitLogFileLines"
-
-#define WCLimitNews					@"WCLimitNews"
-
-#define WCUpdateInterval			@"WCUpdateInterval"
+NSString * WCDataPath(void);
+NSString * WCExpandWiredPath(NSString *);
 
 
-NSString *							WCExpandWiredPath(NSString *);
+@interface WCSettings : NSObject {
+	NSMutableDictionary		*_values;
+}
 
 
-@interface WCSettings : WISettings
++ (BOOL)hasCustomDataPath;
++ (WCSettings *)settings;
 
-+ (id)settings;
+- (void)setLogFile:(NSString *)path;
+- (NSString *)logFile;
+- (void)setLogFileLines:(int)lines;
+- (int)logFileLines;
+
+- (NSArray *)launchArguments;
+
+- (BOOL)save:(NSError **)error;
 
 @end

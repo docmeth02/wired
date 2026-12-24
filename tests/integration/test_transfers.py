@@ -3,7 +3,6 @@
 import hashlib
 import os
 import time
-import unittest
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, wait_until
@@ -144,7 +143,6 @@ class TransferTest(DaemonTestCase):
             transfer.wait_finished()
         self.assert_file(server, b"x" * 10000, "Uploads", "data")
 
-    @unittest.expectedFailure
     def test_upload_in_large_tls_records(self):
         """wd_transfer_upload (transfers.c) waits for the socket although OpenSSL still holds data.
 
@@ -209,7 +207,6 @@ class TransferTest(DaemonTestCase):
         slow.wait_transfer("/slow1.bin")
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_unclaimed_transfers_count(self):
         """wd_transfers_update_queue (transfers.c) counts only running transfers. Whoever requests several before
         claiming the first one gets around every limit."""
@@ -293,6 +290,17 @@ class TransferTest(DaemonTestCase):
         wait_until(lambda: (server.status()["downloads"], server.status()["uploads"]) == (0, 0))
         self.assertEqual((1, 1), (server.status()["total_downloads"], server.status()["total_uploads"]))
 
+    def test_silent_upload_ends_with_its_user(self):
+        """The server must not wait for data of a user who has left."""
+        server = self.start_slow()
+        slow = self.login(server, "slow")
+        upload, _ = slow.start_upload("/up.bin", bytes(SLOW_SIZE))
+        upload.write(bytes(100))
+        wait_until(lambda: server.status()["uploads"] == 1)
+        time.sleep(0.5)     # the server waits for more now
+        slow.close()
+        wait_until(lambda: server.status()["uploads"] == 0, 3)
+
     def test_traffic_in_status_file(self):
         server = self.start_server(files={"files/data": bytes(100000)})
         guest = self.login(server)
@@ -300,7 +308,6 @@ class TransferTest(DaemonTestCase):
         guest.upload("/Uploads/data", bytes(50000))
         wait_until(lambda: (server.status()["downloaded"], server.status()["uploaded"]) == (100000, 50000))
 
-    @unittest.expectedFailure
     def test_transfer_limit_of_account(self):
         """wd_transfers_update_queue (transfers.c) ignores the "download limit" of the account."""
         server = self.start_server({"client downloads": 5}, files={"files/data": bytes(SLOW_SIZE)},

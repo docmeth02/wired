@@ -49,6 +49,7 @@ if(APPLE)
 
 	add_subdirectory(WiredAdditions)
 	add_subdirectory(WiredClient)
+	add_subdirectory(WiredServer)
 endif()
 
 if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)

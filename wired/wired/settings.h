@@ -35,6 +35,10 @@
 
 #define WD_CONFIG_PATH				"etc/wired.conf"
 
+#define WD_SETTINGS_TOTAL_CONNECTIONS	400
+#define WD_SETTINGS_CLIENT_CONNECTIONS	100
+#define WD_SETTINGS_LOGIN_TIMEOUT		30.0
+
 
 struct _wd_settings {
 	wi_string_t						*name;
@@ -48,6 +52,10 @@ struct _wd_settings {
 
 	uid_t							user;
 	gid_t							group;
+
+	wi_uinteger_t					totalconnections;
+	wi_uinteger_t					clientconnections;
+	wi_time_interval_t				logintimeout;
 
 	wi_time_interval_t				idletime;
 	wi_time_interval_t				bantime;
@@ -95,6 +103,6 @@ void								wd_settings_apply_settings(void);
 void								wd_settings_schedule_settings(void);
 
 
-extern wd_settings_t				wd_settings;
+extern wd_settings_t				*_Atomic wd_settings;
 
 #endif /* WD_SETTINGS_H */

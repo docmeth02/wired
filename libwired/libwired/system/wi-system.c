@@ -69,28 +69,25 @@ void wi_switch_user(uid_t uid, gid_t gid) {
 		}
 	}
 	
-	if(gid != getegid()) {
+	/* the caller relies on this, so never continue as root */
+	if(geteuid() == 0 && uid != 0) {
 		user = getpwuid(uid);
 		
-		if(user) {
-			if(initgroups(user->pw_name, gid) < 0) {
-				wi_log_error(WI_STR("Could not set group privileges: %s"),
-					strerror(errno));
-			}
-		}
-			
-		if(setgid(gid) < 0) {
-			wi_log_error(WI_STR("Could not drop group privileges: %s"),
-				strerror(errno));
-		}
+		if((user ? initgroups(user->pw_name, gid) : setgroups(1, &gid)) < 0 || setgid(gid) < 0)
+			wi_log_fatal(WI_STR("Could not drop group privileges: %s"), strerror(errno));
+		
+		if(setuid(uid) < 0 || setuid(0) == 0)
+			wi_log_fatal(WI_STR("Could not drop user privileges: %s"), strerror(errno));
+		
+		return;
 	}
-
-	if(uid != geteuid()) {
-		if(setuid(uid) < 0) {
-			wi_log_error(WI_STR("Could not drop user privileges: %s"),
-				strerror(errno));
-		}
-	}
+	
+	/* another user has no privileges to drop */
+	if(gid != getegid() && setgid(gid) < 0)
+		wi_log_error(WI_STR("Could not change to group %u: %s"), gid, strerror(errno));
+	
+	if(uid != geteuid() && setuid(uid) < 0)
+		wi_log_error(WI_STR("Could not change to user %u: %s"), uid, strerror(errno));
 }
 
 

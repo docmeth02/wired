@@ -1,9 +1,19 @@
 """Users and groups: create, read, edit, delete, and how they are stored."""
 
 import threading
-import unittest
 
 from harness import (ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, privilege_fields, user_fields)
+
+STORED_PASSWORD = r"^\$pbkdf2-sha256\$"
+
+
+def without_password(fields):
+    return fields[:1] + fields[2:]
+
+
+def with_hidden_password(fields):
+    """Clients only see that a password is set."""
+    return fields[:1] + ["*" * 40] + fields[2:]
 
 
 class AccountTest(DaemonTestCase):
@@ -22,8 +32,10 @@ class AccountTest(DaemonTestCase):
         fields = user_fields("new", "pässword", post_news=1, download_speed=1000, upload_limit=4294967295)
         self.assertEqual([], admin.exchange("CREATEUSER", *fields))
         # The last field, the files folder of the user, is stored empty.
-        self.assertEqual(account_line(fields + [""]), server.read("users").splitlines(keepends=True)[-1])
-        self.assertEqual(fields, admin.request("READUSER", "new", reply=600).fields)
+        stored = server.read("users").splitlines()[-1].split(":")
+        self.assertRegex(stored[1], STORED_PASSWORD)
+        self.assertEqual(without_password(fields + [""]), without_password(stored))
+        self.assertEqual(with_hidden_password(fields), admin.request("READUSER", "new", reply=600).fields)
         self.assertEqual(["admin", "guest", "new"], self.names(admin))
         self.assertEqual(privilege_fields(dict(post_news=1, download_speed=1000, upload_limit=4294967295)),
                          self.login(server, "new", "pässword").request("PRIVILEGES", reply=602).fields)
@@ -32,11 +44,11 @@ class AccountTest(DaemonTestCase):
 
     def test_edit_user(self):
         server = self.start_server(target={"post_news": 1}, bystander={"post_news": 1})
-        before = server.read("users").splitlines()
         admin = self.login(server, "admin")
+        before = server.read("users").splitlines()
         fields = user_fields("target", "changed", broadcast=1)
         self.assertEqual([], admin.exchange("EDITUSER", *fields))
-        self.assertEqual(fields, admin.request("READUSER", "target", reply=600).fields)
+        self.assertEqual(with_hidden_password(fields), admin.request("READUSER", "target", reply=600).fields)
         after = server.read("users").splitlines()
         self.assertEqual([line for line in before if not line.startswith("target:")],
                          [line for line in after if not line.startswith("target:")])
@@ -77,8 +89,8 @@ class AccountTest(DaemonTestCase):
 
     def test_errors(self):
         server = self.start_server(files={"groups": account_line(group_fields("group"))})
-        before = server.read("users"), server.read("groups")
         admin = self.login(server, "admin")
+        before = server.read("users"), server.read("groups")
         self.assert_error(514, admin, "CREATEUSER", *user_fields("guest"))
         self.assert_error(514, admin, "CREATEGROUP", *group_fields("group"))
         for command in ("READUSER", "READGROUP", "DELETEUSER", "DELETEGROUP"):
@@ -128,13 +140,11 @@ class AccountTest(DaemonTestCase):
                                                for admin in range(4) for number in range(0, 10, 2)},
                          set(self.names(admins[0])))
 
-    @unittest.expectedFailure
     def test_edit_missing_account_reports_an_error(self):
         """wd_accounts_edit_user (accounts.c) returns without any reply."""
         admin = self.login(self.start_server(), "admin")
         self.assert_error(513, admin, "EDITUSER", *user_fields("missing"))
 
-    @unittest.expectedFailure
     def test_newline_does_not_create_a_second_account(self):
         """wd_accounts_create_user (accounts.c) writes the name as is, so a newline bypasses the privilege check."""
         server = self.start_server(limited={"create_accounts": 1})
@@ -142,7 +152,6 @@ class AccountTest(DaemonTestCase):
         self.login(server, "limited").exchange("CREATEUSER", *user_fields("x\n" + injected.strip() + "\ny"))
         self.assert_login_fails(server, "root")
 
-    @unittest.expectedFailure
     def test_colon_does_not_shift_fields(self):
         """wd_accounts_create_user (accounts.c) writes ':' as is, so a name can contain privileges."""
         server = self.start_server(limited={"create_accounts": 1})

@@ -1,6 +1,5 @@
 """Every privilege of an account is enforced, on its own and through a group."""
 
-import unittest
 
 from harness import DaemonTestCase, PRIVILEGES, account_line, group_fields, user_fields
 
@@ -101,13 +100,11 @@ class PrivilegeTest(DaemonTestCase):
         self.assert_error(DENIED, target, "POST", "text")
         self.assertEqual([309], target.codes("BROADCAST", "text"))
 
-    @unittest.expectedFailure
     def test_move_needs_alter_files(self):
         """wd_cmd_move (commands.c) never checks the "can move files" privilege."""
         server = self.start_server(others={name: 1 for name in COMMANDS if name != "alter_files"})
         self.assert_error(DENIED, self.login(server, "others"), "MOVE", "/readme.txt", "/moved.txt")
 
-    @unittest.expectedFailure
     def test_folder_inside_drop_box_is_hidden(self):
         """wd_files_list_path (files.c) checks only the listed folder itself, not the drop box around it."""
         server = self.start_server(files={"files/Drop Box/sub/secret.txt": "secret"})

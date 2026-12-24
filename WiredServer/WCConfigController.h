@@ -26,19 +26,15 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+
 @class WCConfig;
 
-@interface WCConfigController : NSObject {
-	IBOutlet NSPanel				*_certificatePanel;
-	IBOutlet NSProgressIndicator	*_certificateProgressIndicator;
-
+@interface WCConfigController : NSObject <NSTableViewDataSource, NSTableViewDelegate> {
 	IBOutlet NSTextField			*_nameTextField;
 	IBOutlet NSTextField			*_controlPortTextField;
 	IBOutlet NSTextField			*_transferPortTextField;
 	IBOutlet NSTextField			*_descriptionTextField;
 	IBOutlet NSImageView			*_bannerImageView;
-	IBOutlet NSButton				*_selectBannerButton;
-	IBOutlet NSButton				*_clearBannerButton;
 	IBOutlet NSButton				*_useZeroconfButton;
 
 	IBOutlet NSTextField			*_totalDownloadsTextField;
@@ -49,64 +45,44 @@
 	IBOutlet NSTextField			*_uploadSpeedTextField;
 	
 	IBOutlet NSTextField			*_filesTextField;
-	IBOutlet NSButton				*_selectFilesButton;
 
 	IBOutlet NSImageView			*_certificateImageView;
 	IBOutlet NSTextField			*_certificateTextField;
-	IBOutlet NSButton				*_createCertificateButton;
+	IBOutlet NSTextField			*_fingerprintTextField;
 	
 	IBOutlet NSButton				*_registerWithTrackersButton;
 	IBOutlet NSTextField			*_urlTextField;
-	IBOutlet NSButton				*_detectURLButton;
 	IBOutlet NSPopUpButton			*_bandwidthPopUpButton;
 	IBOutlet NSTableView			*_trackersTableView;
 	IBOutlet NSTableColumn			*_trackerTableColumn;
 	IBOutlet NSTableColumn			*_categoryTableColumn;
-	IBOutlet NSButton				*_addTrackerButton;
 	IBOutlet NSButton				*_deleteTrackerButton;
 	
 	IBOutlet NSMatrix				*_searchMethodMatrix;
 	IBOutlet NSPopUpButton			*_indexPopUpButton;
 	IBOutlet NSButton				*_showInvisibleButton;
 	IBOutlet NSButton				*_showDotFilesButton;
-	IBOutlet NSButton				*_allowUnencryptedButton;
 	IBOutlet NSButton				*_limitNewsButton;
 	IBOutlet NSTextField			*_limitNewsTextField;
 	
-	IBOutlet NSPopUpButton			*_userPopUpButton;
-	IBOutlet NSPopUpButton			*_groupPopUpButton;
-	
-	IBOutlet NSButton				*_launchAtBootButton;
-
-	IBOutlet NSMatrix				*_logMethodMatrix;
-	IBOutlet NSPopUpButton			*_syslogPopUpButton;
+	IBOutlet NSButton				*_startAtLoginButton;
+	IBOutlet NSTextField			*_dataFolderTextField;
 	IBOutlet NSTextField			*_logFileTextField;
-	IBOutlet NSButton				*_selectLogFileButton;
 	IBOutlet NSButton				*_limitLogFileButton;
 	IBOutlet NSTextField			*_limitLogFileTextField;
 	
 	WCConfig						*_config;
-	
-	NSImage							*_okImage, *_errorImage;
-
-	BOOL							_requiresAuthorization;
-	BOOL							_authorized;
-	BOOL							_touched;
-	BOOL							_logTouched;
+	NSDictionary					*_shownValues;
+	NSMutableArray					*_trackers;
 }
 
-
-#define WCControlPort				2000
-#define WCTransferPort				2001
-#define WCTrackerPort				2002
 
 #define WCConfigDidChange			@"WCConfigDidChange"
 #define WCLogConfigDidChange		@"WCLogConfigDidChange"
 
 
-+ (WCConfigController *)configController;
-
 - (void)awakeFromController;
+- (void)reloadFromController;
 - (BOOL)saveFromController;
 
 - (WCConfig *)config;
@@ -119,7 +95,7 @@
 - (IBAction)createCertificate:(id)sender;
 - (IBAction)addTracker:(id)sender;
 - (IBAction)deleteTracker:(id)sender;
-- (IBAction)detectURL:(id)sender;
+- (IBAction)startAtLogin:(id)sender;
 - (IBAction)selectLogFile:(id)sender;
 
 @end

@@ -72,9 +72,11 @@ static void								wd_trackers_register_with_timer(wi_timer_t *);
 static void								wd_trackers_update_with_timer(wi_timer_t *);
 static void								wd_trackers_register_thread(wi_runtime_instance_t *);
 static void								wd_trackers_update(void);
+static wi_array_t *						wd_trackers_all_trackers(void);
 
 static void								wd_tracker_register(wd_tracker_t *);
 static void								wd_tracker_update(wd_tracker_t *);
+static void								wd_tracker_send_update(wd_tracker_t *);
 
 static wi_boolean_t						wd_tracker_read(wd_tracker_t *, uint32_t *, wi_array_t **);
 static wi_boolean_t						wd_tracker_write(wd_tracker_t *, wi_string_t *, ...);
@@ -84,8 +86,6 @@ static wi_mutable_array_t				*wd_trackers;
 
 static wi_timer_t						*wd_trackers_register_timer;
 static wi_timer_t						*wd_trackers_update_timer;
-
-static wd_account_t						*wd_trackers_guest_account;
 
 static wi_runtime_id_t					wd_tracker_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				wd_tracker_runtime_class = {
@@ -129,7 +129,7 @@ void wd_trackers_apply_settings(void) {
 	wi_array_wrlock(wd_trackers);
 	wi_mutable_array_remove_all_data(wd_trackers);
 	
-	enumerator = wi_array_data_enumerator(wd_settings.tracker);
+	enumerator = wi_array_data_enumerator(wd_settings->tracker);
 	
 	while((string = wi_enumerator_next_data(enumerator))) {
 		tracker	= wi_autorelease(wd_tracker_init(wd_tracker_alloc()));
@@ -150,10 +150,10 @@ void wd_trackers_apply_settings(void) {
 			continue;
 		}
 
-		if(wd_settings.controlcipher) {
-			if(!wi_socket_tls_set_ciphers(tracker->tls, wd_settings.controlcipher)) {
+		if(wd_settings->controlcipher) {
+			if(!wi_socket_tls_set_ciphers(tracker->tls, wd_settings->controlcipher)) {
 				wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
-					wd_settings.controlcipher);
+					wd_settings->controlcipher);
 			}
 		}
 
@@ -191,7 +191,7 @@ void wd_trackers_apply_settings(void) {
 
 
 void wd_trackers_schedule(void) {
-	if(wd_settings._register) {
+	if(wd_settings->_register) {
 		wi_timer_schedule(wd_trackers_register_timer);
 		wi_timer_schedule(wd_trackers_update_timer);
 	} else {
@@ -256,11 +256,7 @@ static void wd_trackers_register_with_timer(wi_timer_t *timer) {
 
 
 void wd_trackers_register(wi_boolean_t update) {
-	if(wi_array_count(wd_trackers) > 0) {
-		wi_release(wd_trackers_guest_account);
-		
-		wd_trackers_guest_account = wi_retain(wd_accounts_read_user_and_group(WI_STR("guest")));
-		
+	if(wi_array_count(wd_trackers_all_trackers()) > 0) {
 		wi_log_info(WI_STR("Registering with trackers..."));
 
 		if(!wi_thread_create_thread(wd_trackers_register_thread, wi_number_with_bool(update)))
@@ -280,18 +276,14 @@ static void wd_trackers_register_thread(wi_runtime_instance_t *argument) {
 	pool = wi_pool_init(wi_pool_alloc());
 	update = wi_number_bool(number);
 	
-	wi_array_rdlock(wd_trackers);
-	
-	enumerator = wi_array_data_enumerator(wd_trackers);
+	enumerator = wi_array_data_enumerator(wd_trackers_all_trackers());
 	
 	while((tracker = wi_enumerator_next_data(enumerator))) {
 		wd_tracker_register(tracker);
 		
-		if(update && tracker->active)
+		if(update)
 			wd_tracker_update(tracker);
 	}
-	
-	wi_array_unlock(wd_trackers);
 	
 	if(update)
 		wi_timer_reschedule(wd_trackers_update_timer, WD_TRACKERS_UPDATE_INTERVAL);
@@ -311,16 +303,23 @@ static void wd_trackers_update(void) {
 	wi_enumerator_t		*enumerator;
 	wd_tracker_t		*tracker;
 	
-	wi_array_rdlock(wd_trackers);
+	enumerator = wi_array_data_enumerator(wd_trackers_all_trackers());
 	
-	enumerator = wi_array_data_enumerator(wd_trackers);
-	
-	while((tracker = wi_enumerator_next_data(enumerator))) {
-		if(tracker->active)
-			wd_tracker_update(tracker);
-	}
+	while((tracker = wi_enumerator_next_data(enumerator)))
+		wd_tracker_update(tracker);
+}
 
+
+
+/* A copy, because talking to a tracker may take long and must not hold up a reload */
+static wi_array_t * wd_trackers_all_trackers(void) {
+	wi_array_t		*trackers;
+	
+	wi_array_rdlock(wd_trackers);
+	trackers = wi_autorelease(wi_copy(wd_trackers));
 	wi_array_unlock(wd_trackers);
+	
+	return trackers;
 }
 
 
@@ -391,10 +390,10 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 		
 		if(!wd_tracker_write(tracker, WI_STR("REGISTER %#@%c%#@%c%#@%c%u%c%#@"),
 							 tracker->category,			WD_FIELD_SEPARATOR,
-							 wd_settings.url,			WD_FIELD_SEPARATOR,
-							 wd_settings.name,			WD_FIELD_SEPARATOR,
-							 wd_settings.bandwidth,		WD_FIELD_SEPARATOR,
-							 wd_settings.description))
+							 wd_settings->url,			WD_FIELD_SEPARATOR,
+							 wd_settings->name,			WD_FIELD_SEPARATOR,
+							 wd_settings->bandwidth,		WD_FIELD_SEPARATOR,
+							 wd_settings->description))
 			continue;
 		
 		
@@ -437,14 +436,33 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 
 
 static void wd_tracker_update(wd_tracker_t *tracker) {
+	/* no update while the registration is being renewed */
+	if(!wi_lock_trylock(tracker->register_lock))
+		return;
+	
+	if(tracker->active)
+		wd_tracker_send_update(tracker);
+	
+	wi_lock_unlock(tracker->register_lock);
+}
+
+
+
+static void wd_tracker_send_update(wd_tracker_t *tracker) {
+	wd_account_t		*account;
 	wi_socket_t			*socket;
 	wi_data_t			*data;
 	wi_string_t			*string;
 	wi_integer_t		bytes;
+	wi_uinteger_t		count;
+	wi_file_offset_t	size;
 	uint32_t			guest, download;
 	
-	guest = (wd_trackers_guest_account != NULL);
-	download = (guest && wd_trackers_guest_account->download);
+	wd_files_get_totals(&count, &size);
+	
+	account = wd_accounts_read_user_and_group(WI_STR("guest"));
+	guest = (account != NULL);
+	download = (account && account->download);
 	
 	socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), tracker->address, WI_SOCKET_UDP));
 	
@@ -460,8 +478,8 @@ static void wd_tracker_update(wd_tracker_t *tracker) {
 								   wd_current_users,		WD_FIELD_SEPARATOR,
 								   guest,					WD_FIELD_SEPARATOR,
 								   download,				WD_FIELD_SEPARATOR,
-								   wd_files_count,			WD_FIELD_SEPARATOR,
-								   wd_files_size,			WD_MESSAGE_SEPARATOR);
+								   count,					WD_FIELD_SEPARATOR,
+								   size,					WD_MESSAGE_SEPARATOR);
 	
 	data = wi_rsa_encrypt(tracker->public_key, wi_string_data(string));
 	
@@ -505,7 +523,7 @@ static wi_boolean_t wd_tracker_read(wd_tracker_t *tracker, uint32_t *message, wi
 		}
 	}
 
-	return (string != NULL);
+	return (string && wi_string_length(string) > 0);
 }
 
 

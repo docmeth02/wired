@@ -34,16 +34,17 @@
 void								wd_write_status(wi_boolean_t);
 
 
-extern wi_boolean_t					wd_running;
+extern _Atomic wi_boolean_t				wd_running;
+extern wi_boolean_t					wd_test_config;
 
 extern wi_address_family_t			wd_address_family;
-extern wi_boolean_t					wd_startup;
+extern _Atomic wi_boolean_t				wd_startup;
 
 extern wi_lock_t					*wd_status_lock;
 extern wi_date_t					*wd_start_date;
-extern wi_uinteger_t				wd_current_users, wd_total_users;
-extern wi_uinteger_t				wd_current_downloads, wd_total_downloads;
-extern wi_uinteger_t				wd_current_uploads, wd_total_uploads;
-extern wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
+extern _Atomic wi_uinteger_t			wd_current_users, wd_total_users;
+extern _Atomic wi_uinteger_t			wd_current_downloads, wd_total_downloads;
+extern _Atomic wi_uinteger_t			wd_current_uploads, wd_total_uploads;
+extern _Atomic wi_file_offset_t			wd_downloads_traffic, wd_uploads_traffic;
 
 #endif /* WD_MAIN_H */

@@ -57,13 +57,11 @@ typedef enum _wd_transfer_state			wd_transfer_state_t;
 struct _wd_transfer {
 	wi_runtime_base_t					base;
 	
-	wi_lock_t							*socket_lock;
 	wi_condition_lock_t					*state_lock;
 
 	wi_socket_t							*socket;
 	wd_user_t							*user;
 	wi_string_t							*hash;
-	wi_timer_t							*timer;
 
 	wi_string_t							*path;
 	wi_string_t							*realpath;
@@ -79,19 +77,19 @@ struct _wd_transfer {
 
 	wi_file_offset_t					offset;
 	wi_file_offset_t					size;
-	wi_file_offset_t					transferred;
-	uint32_t							speed;
+	_Atomic wi_file_offset_t			transferred;
+	_Atomic uint32_t					speed;
 };
 typedef struct _wd_transfer				wd_transfer_t;
 
 
 void									wd_transfers_init(void);
+void									wd_transfers_schedule(void);
 
 void									wd_transfers_queue_download(wi_string_t *, wi_file_offset_t);
 void									wd_transfers_queue_upload(wi_string_t *, wi_file_offset_t, wi_string_t *);
 void									wd_transfers_remove_user(wd_user_t *);
-wd_transfer_t *							wd_transfers_transfer_with_hash(wi_string_t *);
-wd_transfer_t *							wd_transfers_transfer_with_path(wd_transfer_type_t, wi_string_t *);
+wd_transfer_t *							wd_transfers_claim_transfer(wi_string_t *, wi_socket_t *);
 
 void									wd_transfer_loop(wd_transfer_t *);
 

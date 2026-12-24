@@ -26,32 +26,18 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+
 @interface WCLogController : NSObject {
 	IBOutlet NSTextView				*_textView;
 	
 	NSTimer							*_timer;
-	NSTask							*_tail;
-	NSFileHandle					*_fileHandle;
-	NSMutableString					*_buffer;
-	
 	NSString						*_path;
-	NSString						*_filter;
-	NSString						*_userFilter;
-	
-	WIDateFormatter					*_dateFormatter;
-	
-	FILE							*_fp;
+	NSFileHandle					*_fileHandle;
+	NSMutableData					*_buffer;
+	ino_t							_inode;
 }
 
 
-+ (WCLogController *)logController;
-
 - (void)awakeFromController;
-
-- (void)log:(NSString *)string;
-
-- (IBAction)mark:(id)sender;
-- (IBAction)reload:(id)sender;
-- (IBAction)filter:(id)sender;
 
 @end

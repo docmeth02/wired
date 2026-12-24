@@ -51,27 +51,35 @@ struct _wt_server {
 	wi_uinteger_t					files;
 	wi_file_offset_t				size;
 	wi_string_t						*description;
+	
+	/* digests of the datagrams that were accepted, so that none works twice */
+	wi_mutable_set_t				*datagrams;
 };
 typedef struct _wt_server			wt_server_t;
+
+enum _wt_servers_result {
+	WT_SERVERS_REGISTERED			= 0,
+	WT_SERVERS_ADDRESS_REGISTERED,
+	WT_SERVERS_FULL
+};
+typedef enum _wt_servers_result		wt_servers_result_t;
 
 
 void								wt_servers_init(void);
 void								wt_servers_apply_settings(void);
 void								wt_servers_schedule(void);
-void								wt_servers_read_file(void);
-void								wt_servers_write_file(void);
 
-void								wt_servers_add_server(wt_server_t *);
-void								wt_servers_remove_server(wt_server_t *);
-wt_server_t *						wt_servers_server_with_ip(wi_string_t *);
-wt_server_t *						wt_servers_server_with_key(wi_string_t *);
-void								wt_servers_add_stats_for_server(wt_server_t *);
-void								wt_servers_remove_stats_for_server(wt_server_t *);
+wt_servers_result_t					wt_servers_register_server(wt_server_t *);
+void								wt_servers_update_server(wi_string_t *, wi_array_t *, wi_string_t *);
+wi_boolean_t						wt_servers_ip_is_registered(wi_string_t *);
 
 void								wt_servers_reply_server_list(void);
 wi_boolean_t						wt_servers_category_is_valid(wi_string_t *);
 
 wt_server_t *						wt_server_alloc(void);
 wt_server_t *						wt_server_init(wt_server_t *);
+
+wi_string_t *						wt_server_field(wi_string_t *);
+wi_boolean_t						wt_server_url_is_valid(wi_string_t *);
 
 #endif /* WT_SERVERS_H */

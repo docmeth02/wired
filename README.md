@@ -5,7 +5,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 | Folder | Program |
 |---|---|
 | `WiredClient` | Mac client |
-| `WiredServer` | Mac app for running a server (in progress) |
+| `WiredServer` | Mac app for running a server |
 | `wired` | Server daemon |
 | `trackerd` | Tracker daemon |
 | `wire` | Terminal client |
@@ -26,4 +26,4 @@ ctest --test-dir build --output-on-failure
 
 ## Compatibility
 
-Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect.
+Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect. The server stores passwords as salted hashes, which original servers cannot read.

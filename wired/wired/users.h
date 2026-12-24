@@ -33,9 +33,6 @@
 
 #include "accounts.h"
 
-#define WD_USER_BUFFER_INITIAL_SIZE		BUFSIZ
-#define WD_USER_BUFFER_MAX_SIZE			131072
-
 
 enum _wd_user_state {
 	WD_USER_CONNECTED					= 0,
@@ -59,16 +56,19 @@ void									wd_users_schedule(void);
 void									wd_users_add_user(wd_user_t *);
 void									wd_users_remove_user(wd_user_t *);
 void									wd_users_remove_all_users(void);
+wi_array_t *							wd_users_all_users(void);
 wd_user_t *								wd_users_user_with_uid(wd_uid_t);
 void									wd_users_set_user_for_thread(wd_user_t *);
+void									wd_users_unset_user_for_thread(void);
 wd_user_t *								wd_users_user_for_thread(void);
 
 wd_user_t *								wd_user_with_socket(wi_socket_t *);
 
 void									wd_user_broadcast_status(wd_user_t *);
 
-void									wd_user_lock_socket(wd_user_t *);
-void									wd_user_unlock_socket(wd_user_t *);
+wi_boolean_t							wd_user_start_output(wd_user_t *);
+void									wd_user_finish_output(wd_user_t *);
+void									wd_user_write(wd_user_t *, wi_string_t *, wi_boolean_t);
 
 void									wd_user_set_state(wd_user_t *, wd_user_state_t);
 wd_user_state_t							wd_user_state(wd_user_t *);
@@ -103,14 +103,13 @@ void									wd_user_decrease_uploads(wd_user_t *);
 wi_uinteger_t							wd_user_uploads(wd_user_t *);
 
 wi_socket_t *							wd_user_socket(wd_user_t *);
+wi_string_t *							wd_user_cipher_name(wd_user_t *);
+wi_uinteger_t							wd_user_cipher_bits(wd_user_t *);
 wd_uid_t								wd_user_uid(wd_user_t *);
 wi_string_t *							wd_user_identifier(wd_user_t *);
 wi_time_interval_t						wd_user_login_time(wd_user_t *);
 wi_string_t	*							wd_user_ip(wd_user_t *);
 wi_string_t	*							wd_user_host(wd_user_t *);
 wi_mutable_array_t *					wd_user_transfers_queue(wd_user_t *);
-
-
-extern wi_dictionary_t					*wd_users;
 
 #endif /* WD_USERS_H */

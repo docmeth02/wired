@@ -34,7 +34,8 @@
 void								wt_write_status(wi_boolean_t);
 
 
-extern wi_boolean_t					wt_running;
+extern _Atomic wi_boolean_t			wt_running;
+extern wi_boolean_t					wt_test_config;
 
 extern wi_address_family_t			wt_address_family;
 

@@ -13,6 +13,7 @@ import concurrent.futures
 import fnmatch
 import os
 import re
+import signal
 import sys
 import time
 import unittest
@@ -102,6 +103,9 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="show every test with its time, and the errors behind expected failures")
     options = parser.parse_args()
+
+    # Background jobs of a shell ignore SIGINT, and the daemons would inherit that.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
     loader = unittest.TestLoader()
     tests = [test for test in all_tests(loader.discover(HERE, "test_*.py")) if selected(test, options.pattern)]

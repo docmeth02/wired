@@ -1,7 +1,6 @@
 """Reading, posting and clearing news."""
 
 import datetime
-import unittest
 
 from harness import DaemonTestCase
 
@@ -56,7 +55,6 @@ class NewsTest(DaemonTestCase):
         guest.request("POST", "text", reply=322)
         self.assertEqual(1, len(self.news(guest)))
 
-    @unittest.expectedFailure
     def test_news_limit(self):
         """wd_news_post_news (news.c) compares before counting and keeps one post too many."""
         guest = self.login(self.start_server({"news limit": 3}))
@@ -64,7 +62,6 @@ class NewsTest(DaemonTestCase):
             guest.request("POST", number, reply=322)
         self.assertEqual(["5", "4", "3"], [text for _, _, text in self.news(guest)])
 
-    @unittest.expectedFailure
     def test_separator_does_not_forge_a_post(self):
         """wd_news_post_news (news.c) stores a GS from the client, so one post becomes two."""
         guest = self.login(self.start_server())

@@ -49,16 +49,14 @@ void								wd_server_init(void);
 void								wd_server_create_threads(void);
 void								wd_server_apply_settings(void);
 void								wd_server_send_server_info(wi_boolean_t);
+wi_string_t *						wd_server_banner(void);
 
 void								wd_ssl_init(void);
 
 void								wd_reply(uint32_t, wi_string_t *, ...);
 void								wd_reply_error(void);
 void								wd_reply_errno(int);
-void								wd_sreply(wi_socket_t *, uint32_t, wi_string_t *, ...);
+void								wd_sreply(wd_user_t *, uint32_t, wi_string_t *, ...);
 void								wd_broadcast(wd_chat_t *, uint32_t, wi_string_t *, ...);
-
-
-extern wi_string_t					*wd_banner;
 
 #endif /* WD_SERVER_H */

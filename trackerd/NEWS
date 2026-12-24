@@ -1,6 +1,18 @@
 NEWS
 ====
 
+1.0.2 (modernized)
+- Create the certificate at the first start if the file does not exist, and
+  keep it
+- New settings "total servers", "client servers", "total connections" and
+  "client connections"
+- Ignore repeated updates and updates from addresses without a server
+- Fix duplicate servers with "allow multiple"
+- Refuse URLs that are not wired:// URLs or too long, and shorten other texts
+  to 255 bytes
+- Disconnect clients that send nothing for 60 seconds
+- Write the servers file without risk of losing it
+
 1.0.2
 - Fix a crash if starting with no arguments at all
 - Fix parsing of IPv6 addresses in config

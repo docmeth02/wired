@@ -31,29 +31,20 @@
 	IBOutlet NSTextField			*_versionTextField;
 	
 	IBOutlet NSTextField			*_currentUsersTextField;
-	IBOutlet NSTextField			*_totalUsersTextField;
 	IBOutlet NSTextField			*_currentDownloadsTextField;
-	IBOutlet NSTextField			*_totalDownloadsTextField;
 	IBOutlet NSTextField			*_currentUploadsTextField;
-	IBOutlet NSTextField			*_totalUploadsTextField;
 	
 	IBOutlet NSTextField			*_dataInTextField;
 	IBOutlet NSTextField			*_dataOutTextField;
 	IBOutlet NSTextField			*_dataInPerSecTextField;
 	IBOutlet NSTextField			*_dataOutPerSecTextField;
 	
-	IBOutlet WIGraphView			*_usersGraphView;
-	IBOutlet WIGraphView			*_transfersGraphView;
 	IBOutlet WIGraphView			*_bandwidthGraphView;
 	
 	WIDateFormatter					*_dateFormatter;
 
 	NSTimer							*_timer;
-	NSDate							*_uptime;
 	
-	NSMutableArray					*_status;
-	NSMutableArray					*_usersData;
-	NSMutableArray					*_downloadsData, *_uploadsData;
 	NSMutableArray					*_inData, *_outData;
 
 	unsigned long long				_inBytes, _outBytes;
@@ -66,15 +57,13 @@
 #define WCWiredStatusDidChange		@"WCWiredStatusDidChange"
 
 #define WCStatusDataPoints			100
+#define WCStatusUpdateInterval		1.0
 
-
-+ (WCStatusController *)statusController;
 
 - (void)awakeFromController;
 - (void)updateFromController;
 
 - (BOOL)isRunning;
 - (BOOL)isAvailable;
-- (NSArray *)status;
 
 @end

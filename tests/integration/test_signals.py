@@ -3,7 +3,6 @@
 import os
 import signal
 import socket
-import unittest
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
@@ -88,7 +87,6 @@ class SignalTest(DaemonTestCase):
         self.assert_alive(server)
         self.assertEqual([], errors)
 
-    @unittest.expectedFailure
     def test_reload_without_paths(self):
         """Settings that are not in the file have no default ("users" is NULL): crash at the next use."""
         server = self.start_server()
@@ -143,7 +141,6 @@ class SignalTest(DaemonTestCase):
     def test_stop_during_transfers(self):
         self.stop_during_transfers()
 
-    @unittest.expectedFailure
     def test_stop_during_transfers_removes_status_file(self):
         """main (main.c) deletes wired.status while transfer threads are still ending, which write it again. This is
         a race, therefore several attempts."""
