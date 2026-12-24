@@ -28,5 +28,3 @@ set(wireddir "${WIRED_ROOT}")
 configure_file(wired/wiredctl.in wiredctl @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 configure_file(wired/wired.conf.in etc/wired.conf @ONLY)
 
-add_executable(transfertest EXCLUDE_FROM_ALL test/transfertest/main.c)
-target_link_libraries(transfertest PRIVATE libwired)
