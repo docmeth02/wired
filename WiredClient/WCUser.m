@@ -94,10 +94,7 @@
 @implementation WCUser
 
 + (id)userWithArguments:(NSArray *)arguments {
-	NSData			*data;
-	NSImage			*image;
 	WCUser			*user;
-	NSSize			size;
 
 	user = [[self alloc] init];
 	[user _setChatID:[[arguments stringAtIndex:0] unsignedIntValue]];
@@ -111,17 +108,7 @@
 	[user setStatus:[[arguments stringAtIndex:9] printableLine]];
 	[user _setJoinDate:[NSDate date]];
 
-	data = [NSData dataWithBase64EncodedString:[arguments stringAtIndex:10]];
-	image = [[NSImage alloc] initWithData:data];
-	
-	if(image) {
-		size = [image size];
-		
-		if(size.width > 0.0 && size.height > 0.0)
-			[user setIcon:image];
-
-		[image release];
-	}
+	[user setIconWithBase64EncodedString:[arguments stringAtIndex:10]];
 
 	return [user autorelease];
 }
@@ -135,6 +122,7 @@
 	[_host release];
 	[_status release];
 	[_icon release];
+	[_dimmedIcon release];
 	[_joinDate release];
 
 	[super dealloc];
@@ -212,11 +200,27 @@
 
 
 
-- (void)setIcon:(NSImage *)icon {
-	[icon retain];
+- (void)setIconWithBase64EncodedString:(NSString *)string {
+	NSImage		*icon;
+	NSSize		size;
+	CGFloat		length;
+	
+	icon = [NSImage imageWithData:[NSData dataWithBase64EncodedString:string]
+						maxPixels:WCUserIconMaxPixels
+				   scaledToPixels:WCUserIconPixels];
+	
+	// --- larger ones keep two pixels per point
+	size	= [icon size];
+	length	= MAX(size.width, size.height);
+	
+	if(length > WCUserIconPixels / 2)
+		[icon setSize:NSMakeSize(size.width * (WCUserIconPixels / 2) / length, size.height * (WCUserIconPixels / 2) / length)];
+	
 	[_icon release];
-
-	_icon = icon;
+	_icon = [icon retain];
+	
+	[_dimmedIcon release];
+	_dimmedIcon = NULL;
 }
 
 
@@ -272,9 +276,13 @@
 
 
 - (NSImage *)iconWithIdleTint:(BOOL)value {
-	return _idle && value
-		? [_icon dimmedImage]
-		: _icon;
+	if(!_idle || !value)
+		return _icon;
+	
+	if(!_dimmedIcon)
+		_dimmedIcon = [[_icon dimmedImage] retain];
+	
+	return _dimmedIcon;
 }
 
 

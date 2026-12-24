@@ -274,6 +274,9 @@
    Disconnect menu item */
 "Disconnect" = "Déconnexion";
 
+/* Kick and ban dialog title (nick) */
+"Disconnect Message for \"%@\":" = "Message pour \"%@\" avant déconnexion:";
+
 /* Chat window title */
 "Disconnected" = "Déconnecté";
 

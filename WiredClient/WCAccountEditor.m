@@ -39,6 +39,8 @@
 - (void)_addGroupWithName:(NSString *)name;
 
 - (void)_setForAccount:(WCAccount *)account;
+- (NSString *)_stringForSpeedLimit:(NSUInteger)limit;
+- (NSUInteger)_speedLimitInTextField:(NSTextField *)textField oldLimit:(NSUInteger)oldLimit;
 
 @end
 
@@ -224,15 +226,27 @@
 	[_banUsersButton setState:[account banUsers]];
 	[_cannotBeKickedButton setState:[account cannotBeKicked]];
 
-	if([account downloadSpeedLimit] > 0)
-		[_downloadSpeedTextField setIntValue:(double) [account downloadSpeedLimit] / 1024.0];
-	else
-		[_downloadSpeedTextField setStringValue:@""];
+	_downloadSpeedLimit	= [account downloadSpeedLimit];
+	_uploadSpeedLimit	= [account uploadSpeedLimit];
 
-	if([account uploadSpeedLimit] > 0)
-		[_uploadSpeedTextField setIntValue:(double) [account uploadSpeedLimit] / 1024.0];
-	else
-		[_uploadSpeedTextField setStringValue:@""];
+	[_downloadSpeedTextField setStringValue:[self _stringForSpeedLimit:_downloadSpeedLimit]];
+	[_uploadSpeedTextField setStringValue:[self _stringForSpeedLimit:_uploadSpeedLimit]];
+}
+
+
+
+- (NSString *)_stringForSpeedLimit:(NSUInteger)limit {
+	return (limit > 0) ? [NSSWF:@"%lu", limit / 1024] : @"";
+}
+
+
+
+// --- the field only shows whole KB, so a limit that was not edited is kept
+- (NSUInteger)_speedLimitInTextField:(NSTextField *)textField oldLimit:(NSUInteger)oldLimit {
+	if([[textField stringValue] isEqualToString:[self _stringForSpeedLimit:oldLimit]])
+		return oldLimit;
+	
+	return MAX([textField intValue], 0) * 1024;
 }
 
 @end
@@ -391,6 +405,9 @@
 - (IBAction)create:(id)sender {
 	NSString		*password, *group;
 
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
+
 	if([[_passwordTextField stringValue] isEqualToString:@""])
 		password = @"";
 	else
@@ -425,8 +442,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -454,8 +471,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -471,6 +488,9 @@
 
 - (IBAction)edit:(id)sender {
 	NSString		*password, *group;
+
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
 
 	if([[_passwordTextField stringValue] isEqualToString:@""]) {
 		password = @"";
@@ -510,8 +530,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],
@@ -538,8 +558,8 @@
 							 [_kickUsersButton stringValue],
 							 [_banUsersButton stringValue],
 							 [_cannotBeKickedButton stringValue],
-							 [NSNumber numberWithUnsignedInteger:[_downloadSpeedTextField intValue] * 1024],
-							 [NSNumber numberWithUnsignedInteger:[_uploadSpeedTextField intValue] * 1024],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_downloadSpeedTextField oldLimit:_downloadSpeedLimit]],
+							 [NSNumber numberWithUnsignedInteger:[self _speedLimitInTextField:_uploadSpeedTextField oldLimit:_uploadSpeedLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account downloadLimit]],
 							 [NSNumber numberWithUnsignedInteger:[_account uploadLimit]],
 							 [_setTopicButton stringValue],

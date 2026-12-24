@@ -406,7 +406,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 				
 				url = [WIURL URLWithString:(NSString *) word];
 				
-				if(url) {
+				if(url && [NSURL canOpenLink:[url URL]]) {
 					[self addAttribute:NSLinkAttributeName
 								 value:[url URL]
 								 range:NSMakeRange(wordRange.location, wordRange.length)];

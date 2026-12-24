@@ -41,10 +41,10 @@
 - (void)_validate;
 
 - (WCAccount *)_accountAtIndex:(NSUInteger)index;
-- (WCAccount *)_selectedAccount;
 - (NSArray *)_selectedAccounts;
 - (void)_sortAccounts;
 - (void)_reloadAccounts;
+- (void)_deleteAccounts:(NSArray *)accounts;
 
 @end
 
@@ -149,19 +149,6 @@
 
 
 
-- (WCAccount *)_selectedAccount {
-	NSInteger		row;
-
-	row = [_accountsTableView selectedRow];
-
-	if(row < 0)
-		return NULL;
-
-	return [self _accountAtIndex:row];
-}
-
-
-
 - (NSArray *)_selectedAccounts {
 	NSMutableArray		*array;
 	NSIndexSet			*indexes;
@@ -202,11 +189,30 @@
 	[_shownAccounts removeAllObjects];
 
 	_users = _groups = 0;
+	_completed = NO;
 	[_statusTextField setStringValue:@""];
 	[_accountsTableView reloadData];
 
 	[[self connection] sendCommand:WCUsersCommand];
 	[[self connection] sendCommand:WCGroupsCommand];
+}
+
+
+
+- (void)_deleteAccounts:(NSArray *)accounts {
+	NSEnumerator	*enumerator;
+	NSString		*command;
+	WCAccount		*account;
+
+	enumerator = [accounts objectEnumerator];
+
+	while((account = [enumerator nextObject])) {
+		command = [account type] == WCAccountUser ? WCDeleteUserCommand : WCDeleteGroupCommand;
+	
+		[[self connection] sendCommand:command withArgument:[account name]];
+	}
+
+	[self _reloadAccounts];
 }
 
 @end
@@ -333,6 +339,13 @@
 
 
 - (void)accountsReceivedUser:(NSNotification *)notification {
+	// --- the reply to a second request
+	if(_completed) {
+		[_allAccounts removeAllObjects];
+		_users = _groups = 0;
+		_completed = NO;
+	}
+	
 	[_allAccounts addObject:[WCAccount userAccountWithAccountsArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]]];
 
@@ -357,6 +370,7 @@
 
 - (void)accountsCompletedGroups:(NSNotification *)notification {
 	[_shownAccounts setArray:_allAccounts];
+	_completed = YES;
 
 	[_progressIndicator stopAnimation:self];
 	[self _sortAccounts];
@@ -467,16 +481,22 @@
 
 - (IBAction)delete:(id)sender {
 	NSAlert		*alert;
+	NSArray		*accounts;
 	NSString	*title;
 
-	if([_accountsTableView numberOfSelectedRows] == 1) {
+	accounts = [self _selectedAccounts];
+	
+	if([accounts count] == 0)
+		return;
+
+	if([accounts count] == 1) {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (filename)"),
-			[[[self _selectedAccount] name] printableLine]];
+			[[[accounts objectAtIndex:0] name] printableLine]];
 	} else {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete %lu items?", @"Delete account dialog title (count)"),
-			[_accountsTableView numberOfSelectedRows]];
+			[accounts count]];
 	}
 
 	alert = [NSAlert alertWithTitle:title
@@ -485,28 +505,9 @@
 					   cancelButton:NSLS(@"Cancel", @"Delete account dialog button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn && [self checkLoggedInForWindow:[self window]])
+			[self _deleteAccounts:accounts];
 	}];
-}
-
-
-
-- (void)deleteSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSEnumerator	*enumerator;
-	NSString		*command;
-	WCAccount		*account;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		enumerator = [[self _selectedAccounts] objectEnumerator];
-
-		while((account = [enumerator nextObject])) {
-			command = [account type] == WCAccountUser ? WCDeleteUserCommand : WCDeleteGroupCommand;
-		
-			[[self connection] sendCommand:command withArgument:[account name]];
-		}
-
-		[self _reloadAccounts];
-	}
 }
 
 

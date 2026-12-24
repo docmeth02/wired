@@ -60,6 +60,9 @@
 - (BOOL)_validateUpload;
 - (BOOL)_validateCreateFolder;
 
+- (void)_deleteFiles:(NSArray *)files;
+- (BOOL)_canMoveFilesFromDraggingInfo:(id <NSDraggingInfo>)info;
+
 @end
 
 
@@ -377,6 +380,51 @@
 	return ([account createFolders] ||
 			[account uploadAnywhere] ||
 			([account upload] && (type == WCFileUploads || type == WCFileDropBox)));
+}
+
+
+
+#pragma mark -
+
+- (void)_deleteFiles:(NSArray *)files {
+	NSEnumerator	*enumerator;
+	NSDictionary	*dictionary;
+	WCFile			*file;
+	NSString		*path;
+
+	enumerator = [files objectEnumerator];
+
+	while((file = [enumerator nextObject]))
+		[[self connection] sendCommand:WCDeleteCommand withArgument:[file path]];
+
+	if(_type == WCFilesStyleBrowser) {
+		path = [[[_rootPath path] stringByAppendingPathComponent:[_filesBrowser path]] stringByDeletingLastPathComponent];
+		
+		[self _setDirectory:[WCFile fileWithDirectory:path]];
+		
+		[_filesBrowser setPath:path];
+	}
+	
+	dictionary = [NSDictionary dictionaryWithObjectsAndKeys:
+		[[self _currentPath] path],		WCFilePathKey,
+		NULL];
+
+	[[self connection] postNotificationName:WCFilesShouldReload
+									 object:[self connection]
+								   userInfo:dictionary];
+}
+
+
+
+// --- the paths mean other files on another server
+- (BOOL)_canMoveFilesFromDraggingInfo:(id <NSDraggingInfo>)info {
+	id		source;
+	
+	source = [info draggingSource];
+	
+	return ([source isKindOfClass:[NSTableView class]] &&
+			[[source delegate] isKindOfClass:[WCFilesController class]] &&
+			[(WCFilesController *) [source delegate] connection] == [self connection]);
 }
 
 @end
@@ -839,7 +887,9 @@
 
 - (IBAction)upload:(id)sender {
 	NSOpenPanel		*openPanel;
+	WCFile			*folder;
 
+	folder = [self _currentPath];
 	openPanel = [NSOpenPanel openPanel];
 
 	[openPanel setCanChooseDirectories:[self _validateCreateFolder]];
@@ -851,12 +901,12 @@
 		NSArray			*files;
 		NSString		*path;
 
-		if(returnCode == NSModalResponseOK) {
+		if(returnCode == NSModalResponseOK && [self checkLoggedInForWindow:[self window]]) {
 			files = [[openPanel URLs] valueForKey:@"path"];
 			enumerator = [[files sortedArrayUsingSelector:@selector(compare:)] objectEnumerator];
 
 			while((path = [enumerator nextObject]))
-				[[[self connection] transfers] uploadPath:path toFolder:[self _currentPath]];
+				[[[self connection] transfers] uploadPath:path toFolder:folder];
 		}
 	}];
 }
@@ -894,7 +944,7 @@
 	   modalForWindow:[self window]
 		modalDelegate:self
 	   didEndSelector:@selector(createFolderSheetDidEnd:returnCode:contextInfo:)
-		  contextInfo:NULL];
+		  contextInfo:[[self _currentPath] retain]];
 }
 
 
@@ -902,12 +952,13 @@
 - (void)createFolderSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	NSString		*path;
 	NSDictionary	*dictionary;
+	WCFile			*folder = (WCFile *) contextInfo;
 	WCFileType		type;
 
 	[_createFolderPanel close];
 
 	if(returnCode == NSModalResponseOK) {
-		path = [[[self _currentPath] path] stringByAppendingPathComponent:[_createFolderTextField stringValue]];
+		path = [[folder path] stringByAppendingPathComponent:[_createFolderTextField stringValue]];
 		
 		[[self connection] sendCommand:WCFolderCommand withArgument:path];
 		
@@ -920,14 +971,16 @@
 		}
 
 		dictionary = [NSDictionary dictionaryWithObjectsAndKeys:
-			[[self _currentPath] path],	WCFilePathKey,
-			path,						WCFileSelectPathKey,
+			[folder path],	WCFilePathKey,
+			path,			WCFileSelectPathKey,
 			NULL];
 
 		[[self connection] postNotificationName:WCFilesShouldReload
 										 object:[self connection]
 									   userInfo:dictionary];
 	}
+
+	[folder release];
 }
 
 
@@ -945,13 +998,15 @@
 
 - (IBAction)deleteFiles:(id)sender {
 	NSAlert		*alert;
+	NSArray		*files;
 	NSString	*title;
 	NSUInteger	count;
 
 	if(![[self connection] isConnected])
 		return;
 
-	count = [[self selectedFiles] count];
+	files = [self selectedFiles];
+	count = [files count];
 
 	if(count == 0)
 		return;
@@ -959,7 +1014,7 @@
 	if(count == 1) {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete file dialog title (filename)"),
-			[[self selectedFile] name]];
+			[[files objectAtIndex:0] name]];
 	} else {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete %lu items?", @"Delete file dialog title (count)"),
@@ -972,40 +1027,9 @@
 					   cancelButton:NSLS(@"Cancel", @"Delete file button title")];
 	
 	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
-		[self deleteSheetDidEndWithReturnCode:returnCode];
+		if(returnCode == NSAlertFirstButtonReturn && [self checkLoggedInForWindow:[self window]])
+			[self _deleteFiles:files];
 	}];
-}
-
-
-
-- (void)deleteSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
-	NSEnumerator	*enumerator;
-	NSDictionary	*dictionary;
-	WCFile			*file;
-	NSString		*path;
-
-	if(returnCode == NSAlertFirstButtonReturn) {
-		enumerator = [[self selectedFiles] objectEnumerator];
-
-		while((file = [enumerator nextObject]))
-			[[self connection] sendCommand:WCDeleteCommand withArgument:[file path]];
-
-		if(_type == WCFilesStyleBrowser) {
-			path = [[[_rootPath path] stringByAppendingPathComponent:[_filesBrowser path]] stringByDeletingLastPathComponent];
-			
-			[self _setDirectory:[WCFile fileWithDirectory:path]];
-			
-			[_filesBrowser setPath:path];
-		}
-		
-		dictionary = [NSDictionary dictionaryWithObjectsAndKeys:
-			[[self _currentPath] path],		WCFilePathKey,
-			NULL];
-
-		[[self connection] postNotificationName:WCFilesShouldReload
-										 object:[self connection]
-									   userInfo:dictionary];
-	}
 }
 
 
@@ -1041,7 +1065,7 @@
 		}
 	}
 	else if([types containsObject:WCFilePboardType]) {
-		if(![[[self connection] account] alterFiles])
+		if(![[[self connection] account] alterFiles] || ![self _canMoveFilesFromDraggingInfo:info])
 			return NSDragOperationNone;
 	}
 
@@ -1068,7 +1092,7 @@
 		: [self _currentPath];
 	[destination retain];
 
-	if([types containsObject:WCFilePboardType]) {
+	if([types containsObject:WCFilePboardType] && [self _canMoveFilesFromDraggingInfo:info]) {
 		NSEnumerator		*enumerator;
 		NSMutableArray		*sources;
 		NSPasteboardItem	*item;

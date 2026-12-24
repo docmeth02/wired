@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCConnectionController.h"
 #import "WCFile.h"
@@ -257,6 +258,12 @@
 
 
 
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+	return ![NSURL canOpenLink:link];
+}
+
+
+
 - (void)serverConnectionShouldHide:(NSNotification *)notification {
 	NSWindow	*sheet;
 		
@@ -367,6 +374,28 @@
 
 
 
+- (void)beginErrorSheetWithCode:(NSInteger)code modalForWindow:(NSWindow *)window {
+	WCError		*error;
+	
+	error = [WCError errorWithDomain:WCWiredClientErrorDomain code:code];
+	[[self connection] triggerEvent:WCEventsError info1:error];
+	[[error alert] beginSheetModalForWindow:window];
+}
+
+
+
+// --- commands are lost while the server is away, so the text has to stay where it was typed
+- (BOOL)checkLoggedInForWindow:(NSWindow *)window {
+	if([[self connection] isLoggedIn])
+		return YES;
+	
+	[self beginErrorSheetWithCode:WCWiredClientServerDisconnected modalForWindow:window];
+	
+	return NO;
+}
+
+
+
 - (BOOL)validateAction:(SEL)selector {
 	BOOL		connected;
 
@@ -391,6 +420,13 @@
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
 	return [self validateAction:[item action]];
+}
+
+
+
+- (IBAction)submitSheet:(id)sender {
+	if([self checkLoggedInForWindow:[sender window]])
+		[super submitSheet:sender];
 }
 
 

@@ -856,7 +856,24 @@ static WCApplicationController		*sharedController;
 #pragma mark -
 
 - (IBAction)bookmark:(id)sender {
-	[self _connectWithBookmark:[sender representedObject]];
+	NSEnumerator	*enumerator;
+	NSDictionary	*bookmark;
+	NSString		*identifier;
+	
+	identifier = [[[[sender representedObject] objectForKey:WCBookmarksIdentifier] retain] autorelease];
+	
+	// --- the bookmark may still be edited; this also creates the menu again
+	[[WCPreferences preferences] saveBookmarks];
+	
+	enumerator = [[[WCSettings settings] objectForKey:WCBookmarks] objectEnumerator];
+	
+	while((bookmark = [enumerator nextObject])) {
+		if([[bookmark objectForKey:WCBookmarksIdentifier] isEqualToString:identifier]) {
+			[self _connectWithBookmark:bookmark];
+			
+			break;
+		}
+	}
 }
 
 

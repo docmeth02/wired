@@ -12,6 +12,7 @@
                 <outlet property="_banButton" destination="225" id="346"/>
                 <outlet property="_banMessagePanel" destination="276" id="347"/>
                 <outlet property="_banMessageTextField" destination="274" id="348"/>
+                <outlet property="_banMessageTitleTextField" destination="273" id="9002"/>
                 <outlet property="_chatInputScrollView" destination="216" id="366"/>
                 <outlet property="_chatInputTextView" destination="217" id="349"/>
                 <outlet property="_chatOutputScrollView" destination="213" id="351"/>
@@ -25,6 +26,7 @@
                 <outlet property="_kickButton" destination="219" id="354"/>
                 <outlet property="_kickMessagePanel" destination="266" id="355"/>
                 <outlet property="_kickMessageTextField" destination="262" id="356"/>
+                <outlet property="_kickMessageTitleTextField" destination="265" id="9001"/>
                 <outlet property="_nickTableColumn" destination="433" id="435"/>
                 <outlet property="_privateChatButton" destination="226" id="360"/>
                 <outlet property="_privateMessageButton" destination="223" id="359"/>
@@ -365,7 +367,7 @@
                     <textField verticalHuggingPriority="750" id="265">
                         <rect key="frame" x="17" y="90" width="289" height="17"/>
                         <autoresizingMask key="autoresizingMask"/>
-                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Disconnect Message:" id="452">
+                        <textFieldCell key="cell" lineBreakMode="truncatingTail" sendsActionOnEndEditing="YES" alignment="left" title="Disconnect Message:" id="452">
                             <font key="font" metaFont="system"/>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
@@ -424,7 +426,7 @@ Gw
                     <textField verticalHuggingPriority="750" id="273">
                         <rect key="frame" x="17" y="90" width="289" height="17"/>
                         <autoresizingMask key="autoresizingMask"/>
-                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" title="Disconnect Message:" id="454">
+                        <textFieldCell key="cell" lineBreakMode="truncatingTail" sendsActionOnEndEditing="YES" alignment="left" title="Disconnect Message:" id="454">
                             <font key="font" metaFont="system"/>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>

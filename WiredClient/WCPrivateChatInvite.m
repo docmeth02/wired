@@ -108,6 +108,20 @@
 
 #pragma mark -
 
+- (WCUser *)user {
+	return _user;
+}
+
+
+
+- (WCChatID)chatID {
+	return _chatID;
+}
+
+
+
+#pragma mark -
+
 - (IBAction)join:(id)sender {
 	WCPrivateChat		*chat;
 	

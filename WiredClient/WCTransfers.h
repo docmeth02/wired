@@ -44,9 +44,6 @@
 	NSImage									*_folderImage, *_lockedImage, *_unlockedImage;
 	NSTimer									*_timer;
 	NSLock									*_lock;
-	
-	NSUInteger								_receivingFileLists;
-	NSUInteger								_receivingFileInfo;
 }
 
 

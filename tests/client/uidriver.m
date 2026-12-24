@@ -584,6 +584,7 @@ static NSNumber * UISaveWindow(NSWindow *window, NSString *path, CGFloat scale) 
 }
 
 @property (readonly) NSPasteboard		*draggingPasteboard;
+@property (readonly) NSTableView		*draggingSource;
 @property (readonly) NSMutableArray		*names;
 @property (readonly) NSMutableArray		*errors;
 
@@ -598,6 +599,7 @@ static NSNumber * UISaveWindow(NSWindow *window, NSString *path, CGFloat scale) 
 	self = [super init];
 	
 	_draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+	_draggingSource = tableView;
 	_names = [NSMutableArray array];
 	_errors = [NSMutableArray array];
 	

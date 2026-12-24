@@ -934,7 +934,6 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 - (IBAction)reply:(id)sender {
 	WCMessage   *message;
 	WCUser		*user;
-	WCError		*error;
 	
 	message = [self _selectedMessage];
 	
@@ -943,13 +942,21 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	
 	user = [[[self connection] chat] userWithUserID:[message userID]];
 	
-	if(user) {
+	// --- after a restart the server gives the IDs to other users
+	if([[[message conversation] key] isEqualToString:[WCConversation keyForType:[message type] user:user connection:[self connection]]] ||
+	   [[user nick] isEqualToString:[message userNick]])
 		[self showPrivateMessageToUser:user];
-	} else {
-		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientClientNotFound];
-		[[self connection] triggerEvent:WCEventsError info1:error];
-		[[error alert] beginSheetModalForWindow:[self window]];
-	}
+	else
+		[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
+}
+
+
+
+- (IBAction)submitSheet:(id)sender {
+	if([sender window] == _replyPanel && [[self connection] isLoggedIn] && ![[[self connection] chat] containsUser:_messageUser])
+		[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:_replyPanel];
+	else
+		[super submitSheet:sender];
 }
 
 
