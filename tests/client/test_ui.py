@@ -19,6 +19,7 @@ MEGABYTE = 1024 * 1024
 
 # WCTransferState
 FINISHED = 11
+STOPPED = 8
 
 # Images of all windows are saved here if it is set.
 IMAGES = os.environ.get("UITEST_IMAGES")
@@ -291,6 +292,108 @@ class ChatTest(ClientTestCase):
             self.assertIn(b"remember this", content)
             self.assertNotIn(b"\\red255\\green255\\blue255;}", content.replace(b"\\red255\\green255\\blue255;\\red", b""))
 
+    def test_save_chat_with_other_characters(self):
+        server, client = self.start_both()
+        client.type_text("connection.chat._chatInputTextView", "snow \u2603")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "snow")
+        file = os.path.join(client.root, "chat.txt")
+        client.call("connection.chat", "_saveChatToPath:format:encoding:", file, 0, 1)
+        with open(file, "rb") as saved:
+            self.assertIn(b"snow ?", saved.read())
+
+    def test_disconnected(self):
+        """What was typed is kept when it can not be sent."""
+        server, client = self.start_both("admin")
+        client.action("connection.chat", "news:")
+        client.window("WCNews")
+        client.action("connection.news", "postNews:")
+        sheet = client.sheet("WCNews")
+        client.call("connection.news._postTextView", "setString:", "long text")
+        client.call("WCAccountEditor", "accountEditorWithConnection:", path("connection"))
+        editor = client.window("WCAccountEditor")
+        client.call("@WCAccountEditor._nameTextField", "setStringValue:", "new")
+        client.call("connection", "disconnect")
+        wait_until(lambda: not client.get("connection.isConnected"))
+        client.type_text("connection.chat._chatInputTextView", "hello?")
+        self.assertIn("Server Disconnected", client.texts(client.sheet("WCPublicChat")))
+        client.press(client.sheet("WCPublicChat"), "OK")
+        self.assertEqual("hello?", client.get("connection.chat._chatInputTextView.string"))
+        client.press(editor, "Add")
+        self.assertIn("Server Disconnected", client.texts(client.sheet("WCAccountEditor")))
+        client.press(client.sheet("WCAccountEditor"), "OK")
+        self.assertEqual("new", client.get("@WCAccountEditor._nameTextField.stringValue"))
+        client.press(sheet, "Post")
+        wait_until(lambda: any("Server Disconnected" in client.texts(window) for window in client.windows(sheet=True)))
+        for window in client.windows(sheet=True):
+            if "Server Disconnected" in client.texts(window):
+                client.press(window, "OK")
+        wait_until(lambda: len(client.windows(sheet=True)) == 1)
+        self.assertEqual("long text", client.get("connection.news._postTextView.string"))
+        client.call("connection", "reconnect")
+        wait_until(lambda: client.get("connection.isLoggedIn"))
+        client.press(sheet, "Post")
+        self.wait_text(client, "connection.news._newsTextView", "long text")
+
+    def test_selected_user(self):
+        """The same user stays selected when others leave."""
+        server, client = self.start_both("admin")
+        users = "connection.chat._userListTableView"
+        others = []
+        for name in ("One", "Two", "Three"):
+            others.append(self.login(server, nick=name))
+            wait_until(lambda: client.get(users + ".numberOfRows") == len(others) + 1)
+        client.select(users, 2)
+        others[0].close()
+        wait_until(lambda: client.get(users + ".numberOfRows") == 3)
+        self.assertEqual("Two", client.get("connection.chat.selectedUser.nick"))
+        client.action("connection.chat", "kick:")
+        self.assertIn('Disconnect Message for "Two":', client.texts(client.sheet("WCPublicChat")))
+        others[1].close()
+        wait_until(lambda: client.get(users + ".numberOfRows") == 2)
+        self.assertEqual(-1, client.get(users + ".selectedRow"))
+        client.press(client.sheet("WCPublicChat"), "submitSheet:")
+        wait_until(lambda: "Client Not Found" in client.texts(client.sheet("WCPublicChat")))
+        client.press(client.sheet("WCPublicChat"), "OK")
+        client.wait_no_sheet()
+        self.assertEqual(2, client.get(users + ".numberOfRows"))
+
+    def test_reply_after_restart(self):
+        """The server gives the IDs to other users after a restart."""
+        server, client = self.start_both()
+        other = self.login(server, nick="Other")
+        other.send("MSG", client.get("connection.userID"), "psst")
+        wait_until(lambda: client.get("connection.messages._allMessages.count") == 1)
+        client.call("connection.messages._allMessages.0", "retain", **{"as": "message"})
+        uid = client.get("message.userID")
+        server.restart()
+        wait_until(lambda: not client.get("connection.isConnected"))
+        others = [self.login(server, nick="Stranger") for _ in range(uid)]
+        for window in client.windows(sheet=True):
+            client.press(window, "OK")
+        client.call("connection", "reconnect")
+        wait_until(lambda: client.get("connection.isLoggedIn")
+                   and client.get("connection.chat._userListTableView.numberOfRows") == len(others) + 1)
+        client.action("connection.chat", "messages:")
+        client.window("WCMessages")
+        client.select("connection.messages._conversationsOutlineView", 1)
+        client.select("connection.messages._messagesTableView", 0)
+        client.action("connection.messages", "reply:")
+        self.assertIn("Client Not Found", client.texts(client.sheet("WCMessages")))
+
+    def test_news_reloaded_twice(self):
+        server, client = self.start_both()
+        client.action("connection.chat", "news:")
+        client.window("WCNews")
+        self.login(server).send("POST", "only once")
+        self.wait_text(client, "connection.news._newsTextView", "only once")
+        count = client.get("connection.news._posts.count")
+        for _ in range(3):
+            client.call("connection.news", "reloadNews:", None)
+        client.type_text("connection.chat._chatInputTextView", "done")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "done")
+        self.assertEqual(count, client.get("connection.news._posts.count"))
+        self.assertEqual(1, client.get("connection.news._newsTextView.string").count("only once"))
+
     def test_news(self):
         server, client = self.start_both()
         client.action("connection.chat", "news:")
@@ -460,6 +563,177 @@ class FilesTest(ClientTestCase):
         wait_until(lambda: not {"one.txt", "two.txt"} & set(file_rows(client)))
 
 
+    def write(self, client, name, content):
+        local = os.path.join(client.root, name)
+        with open(local, "w") as file:
+            file.write(content)
+        return local
+
+    def test_upload_of_existing_file(self):
+        """The server refuses it; the next transfer must not wait for it."""
+        server, client = self.start_both("admin", files={"files/Uploads/exists.txt": "old\n"})
+        for name in ("exists.txt", "other.txt"):
+            self.upload(client, self.write(client, name, "new"), "/Uploads")
+        self.assertIn("File or Folder Exists", client.texts(client.sheet("WCTransfers")))
+        wait_until(lambda: os.path.exists(server.file("Uploads", "other.txt")))
+        transfers = "connection.transfers._transfers"
+        wait_until(lambda: [client.get("%s.%d.state" % (transfers, i)) for i in range(2)] == [STOPPED, FINISHED])
+
+    def test_reconnect_with_queue(self):
+        server = self.start_server(files={"files/big%d.bin" % i: os.urandom(MEGABYTE) for i in range(3)},
+                                   slow={"download": 1, "download_speed": 1000000})
+        client = self.start_client(WCAutoReconnect=True)
+        client.login(server, "slow")
+        self.open_files(client)
+        for i in range(3):
+            download(client, "big%d.bin" % i)
+        transfers = "connection.transfers._transfers"
+        wait_until(lambda: client.get(transfers + ".count") == 3 and client.get(transfers + ".0.transferred") > 0)
+        server.restart()
+        wait_until(lambda: not client.get("connection.isConnected"))
+        client.call("connection", "autoReconnect")
+        self.wait_transfers(client, 3)
+        for i in range(3):
+            with open(os.path.join(client.downloads, "big%d.bin" % i), "rb") as file, open(server.file("big%d.bin" % i), "rb") as other:
+                self.assertEqual(other.read(), file.read())
+
+    def test_names_that_differ_in_case(self):
+        server, client = self.start_both()
+        for name in ("/folder/a.txt", "/A.txt"):
+            client.call("WCFile", "fileWithListArguments:", [name, "0", "10", "", ""], **{"as": "file"})
+            client.call("connection.transfers", "downloadFile:", path("file"), later=True)
+        wait_until(lambda: any("Transfer Exists" in client.texts(window) for window in client.windows(sheet=True)))
+        self.assertEqual(1, client.get("connection.transfers._transfers.count"))
+
+    def test_failed_rename(self):
+        """The file on the disk is kept, and the transfer does not look finished."""
+        server = self.start_server(files={"files/big.bin": bytes(MEGABYTE)}, slow={"download": 1, "download_speed": 1000000})
+        client = self.start_client()
+        client.login(server, "slow")
+        self.open_files(client)
+        download(client, "big.bin")
+        transfer = "connection.transfers._transfers.0"
+        wait_until(lambda: client.get("connection.transfers._transfers.count") and client.get(transfer + ".transferred") > 0)
+        local = os.path.join(client.downloads, "big.bin")
+        with open(local, "w") as file:
+            file.write("other")
+        self.assertIn("File Exists", client.texts(client.sheet("WCTransfers")))
+        self.assertEqual(STOPPED, client.get(transfer + ".state"))
+        with open(local) as file:
+            self.assertEqual("other", file.read())
+        self.assertEqual(MEGABYTE, os.path.getsize(local + ".WiredTransfer"))
+
+    def test_info_of_several_files_when_disconnected(self):
+        server, client = self.start_both("admin", files={"files/one.txt": "1", "files/two.txt": "2"})
+        self.open_files(client)
+        for names in (("one.txt", "two.txt"), ("one.txt", "folder")):
+            rows = wait_until(lambda: set(names) <= set(file_rows(client)) and file_rows(client))
+            client.select("@WCFiles._filesTableView", *(rows[name] for name in names))
+            client.action("@WCFiles", "getInfo:")
+        wait_until(lambda: len(client.windows("WCFileInfo")) == 2)
+        client.call("connection", "disconnect")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "Lost connection")
+        for _ in range(2):
+            client.call("@WCFileInfo", "close")
+
+    def test_delete_with_changed_selection(self):
+        server, client = self.start_both("admin", files={"files/Uploads/keep.txt": "keep\n"})
+        client.call("WCFile", "fileWithPath:type:", "/Uploads", 2, **{"as": "uploads"})
+        client.call("WCFiles", "filesWithConnection:path:", path("connection"), path("uploads"), **{"as": "files"})
+        wait_until(lambda: client.get("files.shownFiles.count") == 1)
+        client.select("files._filesTableView", 0)
+        client.action("files", "deleteFiles:")
+        sheet = client.sheet("WCFiles")
+        self.upload(client, self.write(client, "zz-new.txt", "new\n"), "/Uploads")
+        wait_until(lambda: client.get("files.shownFiles.count") == 2)
+        client.select("files._filesTableView", {"keep.txt": 1, "zz-new.txt": 0}[client.get("files.shownFiles.0.name")])
+        client.press(sheet, "Delete")
+        wait_until(lambda: not os.path.exists(server.file("Uploads", "keep.txt")))
+        self.assertTrue(os.path.exists(server.file("Uploads", "zz-new.txt")))
+
+    def test_drag_between_servers(self):
+        """The path means another file there."""
+        server = self.start_server(files={"files/one.txt": "A\n"})
+        other = self.start_server(files={"files/one.txt": "B\n"})
+        client = self.start_client(WCPreventMultipleConnections=False)
+        client.login(server, "admin")
+        client.login(other, "admin", variable="other")
+        client.call("WCFile", "fileWithRootDirectory", **{"as": "root"})
+
+        def rows(variable):
+            return {client.get("%s.shownFiles.%d.name" % (variable, row)): row
+                    for row in range(client.get(variable + ".shownFiles.count"))}
+
+        for connection, variable in (("connection", "source"), ("other", "target")):
+            client.call("WCFiles", "filesWithConnection:path:", path(connection), path("root"), **{"as": variable})
+            wait_until(lambda: {"one.txt", "folder"} <= set(rows(variable)))
+        client.drag("source._filesTableView", rows("source")["one.txt"])
+        for variable, allowed in (("target", False), ("source", True)):
+            arguments = (path(variable + "._filesTableView"), path("drag"), rows(variable)["folder"], 0)
+            self.assertEqual(allowed, bool(client.call(
+                variable, "tableView:validateDrop:proposedRow:proposedDropOperation:", *arguments)))
+            self.assertEqual(allowed, client.call(variable, "tableView:acceptDrop:row:dropOperation:", *arguments))
+        wait_until(lambda: os.path.exists(server.file("folder", "one.txt")))
+        self.assertTrue(os.path.exists(other.file("one.txt")))
+
+    def test_search_twice(self):
+        """Only the results of the last search are shown."""
+        server, client = self.start_both(files={"files/first.txt": "1", "files/second.txt": "2"})
+        client.action("connection.chat", "search:")
+        client.window("WCSearch")
+        search = "connection.search"
+        for words in ("first", "first", "second"):
+            client.call(search + "._searchTextField", "setStringValue:", words)
+            client.call(search, "search:", None)
+        client.type_text("connection.chat._chatInputTextView", "done")
+        self.wait_text(client, "connection.chat._chatOutputTextView", "done")
+        self.assertEqual(["second.txt"], [client.get("%s._files.%d.name" % (search, i))
+                                          for i in range(client.get(search + "._files.count"))])
+
+
+class PreferencesTest(ClientTestCase):
+    PREFERENCES = "WCPreferences.preferences"
+
+    def open_preferences(self, client):
+        client.action(self.PREFERENCES, "showWindow:")
+        client.window("WCPreferences")
+
+    def test_bookmark_saved_while_edited(self):
+        client = self.start_client(WCBookmarks=[], WCTrackerBookmarks=[])
+        self.open_preferences(client)
+        for kind, field in (("Bookmark", "bookmarks"), ("TrackerBookmark", "trackerBookmarks")):
+            client.call(self.PREFERENCES, "add%s:" % kind, None)
+            client.call("%s._%sAddressTextField" % (self.PREFERENCES, field), "setStringValue:", "127.0.0.1:1234")
+        client.call("NSNotificationCenter.defaultCenter", "postNotificationName:object:",
+                    "NSApplicationWillTerminateNotification", None)
+        for key, name in (("WCBookmarks", "Address"), ("WCTrackerBookmarks", "Address")):
+            client.call("WCSettings.settings", "objectForKey:", key, **{"as": "list"})
+            self.assertEqual("127.0.0.1:1234", client.call("list.0", "objectForKey:", name))
+
+    def test_ignores(self):
+        def ignore(nick):
+            return {"Nick": nick, "Login": "", "Address": ""}
+        client = self.start_client(WCIgnores=[ignore("One"), ignore("Two"), ignore("Three")])
+        self.open_preferences(client)
+        table = self.PREFERENCES + "._ignoresTableView"
+
+        def nicks():
+            client.call("WCSettings.settings", "objectForKey:", "WCIgnores", **{"as": "list"})
+            return [client.call("list.%d" % i, "objectForKey:", "Nick") for i in range(client.get("list.count"))]
+
+        client.select(table, 1)
+        client.action(self.PREFERENCES, "deleteIgnore:")
+        sheet = client.sheet("WCPreferences")
+        # Unignore in a chat.
+        client.call("WCSettings.settings", "removeIgnoreAtIndex:", 0)
+        client.call("NSNotificationCenter.defaultCenter", "postNotificationName:object:", "WCIgnoresDidChange", None)
+        self.assertEqual(2, client.get(table + ".numberOfRows"))
+        client.press(sheet, "Delete")
+        client.wait_no_sheet()
+        self.assertEqual(["Three"], nicks())
+        self.assertEqual(1, client.get(table + ".numberOfRows"))
+
+
 class PreviewTest(ClientTestCase):
     def preview(self, name, content):
         server, client = self.start_both(files={"files/" + name: content})
@@ -542,6 +816,11 @@ class HostileServerTest(ClientTestCase):
         folder = os.path.realpath(os.path.join(client.downloads, "folder"))
         self.assertEqual(["a\ufffdbin.exe.WiredTransfer", "good/file.bin.WiredTransfer"],
                          [os.path.relpath(os.path.realpath(name), folder) for name in paths])
+        # The server lists files that it does not have.
+        self.assertIn("File or Folder Not Found", client.texts(client.sheet("WCTransfers")))
+        client.press(client.sheet("WCTransfers"), "OK")
+        client.wait_no_sheet()
+        self.assertEqual(STOPPED, client.get(transfer + ".state"))
         for name in ("/linked", "/..", "/."):
             client.call("WCFile", "fileWithListArguments:", [name, "1", "1", "", ""], **{"as": "file"})
             client.call("connection.transfers", "downloadFile:", path("file"))
