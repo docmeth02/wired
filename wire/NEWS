@@ -1,6 +1,21 @@
 NEWS
 ====
 
+1.1.4
+- Remember the certificate of every server, and refuse to connect if it changes; add /trust command to accept the new one
+- Require the same certificate for transfers as for the control connection
+- Ask for the password if /open is given a login without one
+- Make bookmarks readable for the user only, and quote passwords in them
+- Neutralize control characters and escape sequences in all text from the server
+- Never write outside of the download directory, whatever names the server sends
+- Download into ~/Downloads by default
+- Use the character set of the locale, or UTF-8, by default, and align wide characters correctly
+- Support files larger than 4 GB
+- Compare the checksum before resuming a download
+- Continue with the next transfer when one fails, and fix /stop on a running transfer
+- Fix /ls with a path and /news -ALL
+- Fix crashes on malformed messages, after disconnecting, and on window resizes
+
 1.1.3
 - Support downloads/uploads of full directories
 - Add /download command to set the local download directory
