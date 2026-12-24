@@ -267,7 +267,7 @@ extension Transfer {
 		case .queuedByServer(let position):
 			String(localized: "Queued by the server at position \(Int(position))")
 		case .running:
-			[progressDescription, "\(UInt64(speed).byteDescription)/s", remainingTime.map { String(localized: "\($0.clockDescription) left") }]
+			[progressDescription, speed.speedDescription, remainingTime.map { String(localized: "\($0.clockDescription) left") }]
 				.compactMap { $0 }.joined(separator: " · ")
 		case .paused:
 			String(localized: "Paused · \(progressDescription)")
@@ -302,11 +302,15 @@ extension Transfer {
 		}
 
 		if duration >= 1 {
-			parts.append(String(localized: "\(UInt64(averageSpeed).byteDescription)/s, took \(duration.clockDescription)"))
+			parts.append(String(localized: "\(averageSpeed.speedDescription), took \(duration.clockDescription)"))
 		}
 
 		if skippedFileCount > 0 {
 			parts.append(String(localized: "\(skippedFileCount) with unusable names left out"))
+		}
+
+		if unconfirmedFileCount > 0 {
+			parts.append(isFolder ? String(localized: "\(unconfirmedFileCount) not confirmed by the server") : String(localized: "not confirmed by the server"))
 		}
 
 		return parts.joined(separator: " · ")

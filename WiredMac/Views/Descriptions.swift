@@ -33,6 +33,13 @@ extension UInt64 {
 	}
 }
 
+extension Double {
+	/// Bytes per second.
+	var speedDescription: String {
+		"\((UInt64(exactly: rounded()) ?? 0).byteDescription)/s"
+	}
+}
+
 extension String {
 	/// A long fingerprint. The system would add a hyphen where it breaks the line.
 	var inTwoLines: String {

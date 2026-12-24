@@ -24,7 +24,8 @@ final class ViewTests: ServerTestCase {
 		try await draw(SidebarView(model: model), name: "\(name)-sidebar", size: NSSize(width: 220, height: 400))
 	}
 
-	private func draw(_ view: some View, name: String, size: NSSize, showing texts: [String] = [], line: UInt = #line) async throws {
+	/// Text on paper is light in both appearances.
+	private func draw(_ view: some View, name: String, size: NSSize, isPaper: Bool = false, showing texts: [String] = [], line: UInt = #line) async throws {
 		for appearance in [NSAppearance.Name.aqua, .darkAqua] {
 			let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
 				styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -52,7 +53,7 @@ final class ViewTests: ServerTestCase {
 
 			let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 20, y: image.pixelsHigh - 20)?.usingColorSpace(.sRGB))
 
-			XCTAssertEqual(background.brightnessComponent > 0.5, appearance == .aqua, "\(name) \(appearance.rawValue)")
+			XCTAssertEqual(background.brightnessComponent > 0.5, isPaper || appearance == .aqua, "\(name) \(appearance.rawValue)")
 
 			let shownText = texts.isEmpty ? "" : try image.readText()
 
@@ -268,8 +269,7 @@ final class ViewTests: ServerTestCase {
 		transfers.download(try file("/House Rules.txt"))
 		transfers.download(try file("/Pictures", kind: .folder))
 		try await wait { transfers.unfinished.isEmpty }
-		try server.order("cut 2000000")
-		try await Task.sleep(for: .milliseconds(200))
+		try await server.order("cut 2000000")
 		transfers.download(try file("/Short story.txt"))
 		try await wait { transfers.transfers[2].state == .disconnected }
 		model.alerts.dismiss()
@@ -294,40 +294,30 @@ final class ViewTests: ServerTestCase {
 
 	func testPreviews() async throws {
 		let folder = try makeFolder("Preview")
-		let size = NSSize(width: 640, height: 500)
 
 		func draw(_ data: Data, _ name: String, _ kind: PreviewKind, showing texts: String...) async throws {
 			let url = folder.appending(path: name)
 
 			try data.write(to: url)
-
-			let view = PreviewView(url: url, kind: kind)
-			let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size), styleMask: .titled, backing: .buffered,
-				defer: false)
-
-			window.isReleasedWhenClosed = false
-			window.animationBehavior = .none
-			window.contentView = NSHostingView(rootView: view)
-			window.alphaValue = 0
-			window.orderBack(nil)
-			defer { window.close() }
-			try await Task.sleep(for: .milliseconds(700))
-
-			let content = try XCTUnwrap(window.contentView)
-			let image = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
-
-			content.cacheDisplay(in: content.bounds, to: image)
-
-			let shownText = try image.readText()
-
-			for text in texts {
-				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)")
-			}
+			try await self.draw(PreviewView(url: url, kind: kind), name: "preview-\(name)", size: Previews.size,
+				isPaper: [.text, .richText].contains(kind), showing: texts)
 		}
 
-		try await draw(Data("<b>Plain</b> text".utf8), "page.html", .text, showing: "<b>Plain</b>")
+		let page = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+		let picture = try XCTUnwrap(page.bitmapImageRepForCachingDisplay(in: page.bounds))
+
+		page.appearance = NSAppearance(named: .aqua)
+		page.textContainerInset = NSSize(width: 40, height: 40)
+		page.font = .systemFont(ofSize: 24)
+		page.string = "Lighthouse walk"
+		page.cacheDisplay(in: page.bounds, to: picture)
+
+		try await draw(Data("<b>Plain</b> text\nof two lines".utf8), "page.html", .text, showing: "<b>Plain</b>")
 		try await draw(Data([0x43, 0x61, 0x66, 0xE9]) + Data(" menu".utf8), "latin.txt", .text, showing: "menu")
 		try await draw(Data(#"{\rtf1\ansi Rich \b words}"#.utf8), "note.rtf", .richText, showing: "Rich words")
+		// The system doesn't draw what is on a page into the image, only the page.
+		try await draw(page.dataWithPDF(inside: page.bounds), "page.pdf", .document)
+		try await draw(XCTUnwrap(picture.representation(using: .png, properties: [:])), "picture.png", .image, showing: "Lighthouse walk")
 		try await draw(Data("nonsense".utf8), "broken.png", .image, showing: "can't be shown")
 		try await draw(Data("nonsense".utf8), "broken.pdf", .document, showing: "can't be shown")
 	}

@@ -212,6 +212,23 @@ final class AppModelTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// Many transfers that fail at once are not many alerts.
+	func testTransferFailuresShareAlert() async throws {
+		let alerts = AlertQueue()
+
+		for number in 1...100 {
+			alerts.showTransferFailure(TransferError.fileChanged("\(number)"), of: "\(number)")
+		}
+
+		XCTAssertEqual(alerts.failure?.title, "1: Transfer Failed")
+		alerts.dismiss()
+		try await wait { alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.title, "99 Transfers Failed")
+		alerts.dismiss()
+		try await Task.sleep(for: .milliseconds(50))
+		XCTAssertNil(alerts.current)
+	}
+
 	func testLostConnection() async throws {
 		let server = try await startServer(.scripted)
 		let model = try makeModel()

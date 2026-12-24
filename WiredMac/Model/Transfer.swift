@@ -43,11 +43,14 @@ final class Transfer: Identifiable {
 	/// What went wrong.
 	private(set) var failure: String?
 
-	/// The files that are left, or `nil` if a folder has not been listed yet.
-	private(set) var items: ArraySlice<TransferItem>?
+	/// The files, or `nil` if a folder has not been listed yet.
+	private var items: [TransferItem]?
+	private var itemIndex = 0
 	private(set) var fileCount = 0
 	private(set) var finishedFileCount = 0
 	private(set) var skippedFileCount = 0
+	/// The files that were sent, but the server could not say whether they have arrived.
+	private(set) var unconfirmedFileCount = 0
 	private(set) var size: UInt64 = 0
 	private(set) var transferred: UInt64 = 0
 	/// Bytes per second.
@@ -55,6 +58,9 @@ final class Transfer: Identifiable {
 	/// The time while content was moving, and how much it was.
 	private(set) var duration: TimeInterval = 0
 	private(set) var movedBytes: UInt64 = 0
+
+	/// Where a download of a single file writes. It continues there and nowhere else.
+	@ObservationIgnored var location: DownloadLocation?
 
 	/// Called once when it has finished or will not continue by itself.
 	@ObservationIgnored var completion: ((Bool) -> Void)?
@@ -70,6 +76,8 @@ final class Transfer: Identifiable {
 	@ObservationIgnored private var progress: TransferProgress?
 	@ObservationIgnored private var samples: [(date: Date, bytes: UInt64)] = []
 	@ObservationIgnored private var finishedSize: UInt64 = 0
+	/// The size of the current file, as far as it is known.
+	@ObservationIgnored private var itemSize: UInt64 = 0
 
 	init(download file: RemoteFile, to destination: URL? = nil, previewKind: PreviewKind? = nil) {
 		direction = .download
@@ -94,6 +102,13 @@ final class Transfer: Identifiable {
 	}
 
 	var isPreview: Bool { previewKind != nil }
+
+	var isListed: Bool { items != nil }
+
+	/// The file that is next, or `nil` after the last one.
+	var currentItem: TransferItem? {
+		items.flatMap { $0.indices.contains(itemIndex) ? $0[itemIndex] : nil }
+	}
 
 	/// Whether it takes the place of others that wait in the queue.
 	var isActive: Bool {
@@ -167,7 +182,9 @@ final class Transfer: Identifiable {
 	}
 
 	func finishListing(_ items: [TransferItem], finishedCount: Int = 0, finishedSize: UInt64 = 0, skippedCount: Int = 0) {
-		self.items = items[...]
+		self.items = items
+		itemIndex = 0
+		itemSize = items.first?.size ?? 0
 		self.finishedSize = finishedSize
 		fileCount = items.count + finishedCount
 		finishedFileCount = finishedCount
@@ -179,12 +196,8 @@ final class Transfer: Identifiable {
 
 	/// Begins to move the content of the next file, whose size may be another one than in the list.
 	func begin(size itemSize: UInt64, offset: UInt64, progress: TransferProgress) {
-		if var items, let item = items.first {
-			size = size &- item.size &+ itemSize
-			items[items.startIndex].size = itemSize
-			self.items = items
-		}
-
+		size = size &- self.itemSize &+ itemSize
+		self.itemSize = itemSize
 		self.progress = progress
 		start = finishedSize &+ offset
 		transferred = start
@@ -202,7 +215,7 @@ final class Transfer: Identifiable {
 		let bytes = newValue - min(transferred, newValue)
 
 		transferred = newValue
-		movedBytes += bytes
+		movedBytes &+= bytes
 		duration += max(now.timeIntervalSince(last.date), 0)
 		samples.append((now, newValue))
 
@@ -223,13 +236,17 @@ final class Transfer: Identifiable {
 		speed = 0
 	}
 
-	func finishItem() {
+	func finishItem(isConfirmed: Bool = true) {
 		hasSentItem = false
+		finishedSize &+= itemSize
+		transferred = finishedSize
+		finishedFileCount += 1
 
-		if let item = items?.popFirst() {
-			finishedSize &+= item.size
-			transferred = finishedSize
-			finishedFileCount += 1
+		if !isConfirmed {
+			unconfirmedFileCount += 1
 		}
+
+		itemIndex += 1
+		itemSize = currentItem?.size ?? 0
 	}
 }

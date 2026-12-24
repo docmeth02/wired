@@ -27,6 +27,7 @@ struct TransferTicket: Equatable, Sendable {
 /// The server must have the same certificate as on the connection where the user has logged in.
 struct TransferConnection: Sendable {
 	private static let timeout: TimeInterval = 30
+	private static let endTimeout: TimeInterval = 3
 	private static let blockSize = 16 * 1024
 
 	let address: ServerAddress
@@ -35,8 +36,9 @@ struct TransferConnection: Sendable {
 
 	private let socket = Socket()
 
-	/// Writes `count` bytes to a file. If the task is cancelled, what has arrived stays in the file.
-	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws {
+	/// Writes `count` bytes to a file, and returns whether that was all that the server has. If the task is cancelled,
+	/// what has arrived stays in the file.
+	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws -> Bool {
 		try await run {
 			try claim(ticket)
 
@@ -51,6 +53,11 @@ struct TransferConnection: Sendable {
 				progress.add(data.count)
 				rest -= UInt64(data.count)
 			}
+
+			// The server closes the connection now, unless the file has grown.
+			let more = try? socket.read(atMost: 1, timeout: Self.endTimeout)
+
+			return more?.isEmpty ?? true
 		}
 	}
 

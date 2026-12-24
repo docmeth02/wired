@@ -2,13 +2,16 @@
 @MainActor
 final class Exchange {
 	let receive: (ServerMessage) -> Void
+	/// Whether this asks for a transfer, which is the usual reason for a command to fail.
+	let isTransferRequest: Bool
 
 	private let ignoredError: ServerError.Code?
 	private var error: ServerError?
 	private var continuation: CheckedContinuation<Void, any Error>?
 
-	init(ignoring ignoredError: ServerError.Code?, receive: @escaping (ServerMessage) -> Void) {
+	init(ignoring ignoredError: ServerError.Code?, isTransferRequest: Bool, receive: @escaping (ServerMessage) -> Void) {
 		self.ignoredError = ignoredError
+		self.isTransferRequest = isTransferRequest
 		self.receive = receive
 	}
 

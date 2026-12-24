@@ -7,6 +7,8 @@ final class AlertQueue {
 	struct Failure: Equatable {
 		var title: String
 		var message: String
+		/// The number of transfers that it is about.
+		var transferCount = 0
 	}
 
 	/// Whether to accept the new certificate of a server. The connection is already closed.
@@ -44,6 +46,26 @@ final class AlertQueue {
 		let (title, reason) = error.titleAndReason
 
 		show(.failure(Failure(title: name.map { "\($0): \(title)" } ?? title, message: reason)))
+	}
+
+	/// Shows why a transfer has failed. Others that fail before the user has closed the alert share the next one.
+	func showTransferFailure(_ error: any Error, of name: String) {
+		let (title, reason) = error.titleAndReason
+		var failure = Failure(title: "\(name): \(title)", message: reason, transferCount: 1)
+
+		for (index, alert) in waiting.enumerated() {
+			if case .failure(let other) = alert, other.transferCount > 0 {
+				let count = other.transferCount + 1
+
+				failure = Failure(title: String(localized: "\(count) Transfers Failed"),
+					message: String(localized: "The list of transfers shows the reasons."), transferCount: count)
+				waiting[index] = .failure(failure)
+
+				return
+			}
+		}
+
+		show(.failure(failure))
 	}
 
 	/// The next alert only follows after this one has closed, because the views don't show a new alert in its place.

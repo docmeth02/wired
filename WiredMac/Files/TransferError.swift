@@ -10,10 +10,21 @@ enum TransferError: Error, Equatable {
 	case checksumMismatch(String)
 	case unusableName(String)
 	case tooManyFiles
-	/// The file became shorter while it was sent.
+	/// The file became shorter while it was sent, or longer again and again while it was loaded.
 	case fileChanged(String)
+	/// The upload is complete, but the server has something else with its name.
+	case nameTaken(String)
+	/// A part of a download, which a server would take for a part of an upload.
+	case partialFile(String)
+	/// The file is larger than the list said, too large for a preview.
+	case tooLarge(String)
 	/// A file on this computer, with the reason of the system.
 	case notAccessible(String, reason: String)
+
+	/// Whether an error of the system means that only this name can't be used.
+	static func isAboutName(_ code: Int32) -> Bool {
+		[ENAMETOOLONG, EILSEQ, EINVAL].contains(code)
+	}
 
 	/// The last error of the system.
 	static func system(_ url: URL) -> TransferError {
@@ -28,7 +39,7 @@ extension TransferError: LocalizedError {
 		case .alreadyTransferring: String(localized: "Transfer Exists")
 		case .checksumMismatch: String(localized: "Checksum Mismatch")
 		case .notAccessible: String(localized: "File Not Accessible")
-		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged: String(localized: "Transfer Failed")
+		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged, .nameTaken, .partialFile, .tooLarge: String(localized: "Transfer Failed")
 		}
 	}
 
@@ -47,7 +58,13 @@ extension TransferError: LocalizedError {
 		case .tooManyFiles:
 			String(localized: "The folder has too many files.")
 		case .fileChanged(let name):
-			String(localized: "“\(name)” was changed while it was sent.")
+			String(localized: "“\(name)” was changed during the transfer.")
+		case .nameTaken(let name):
+			String(localized: "“\(name)” was sent, but the server has another file with this name.")
+		case .partialFile(let name):
+			String(localized: "“\(name)” is a download that is not complete, and can't be sent.")
+		case .tooLarge(let name):
+			String(localized: "“\(name)” is too large for a preview.")
 		case .notAccessible(let path, let reason):
 			String(localized: "“\(path)” could not be read or written: \(reason)")
 		}

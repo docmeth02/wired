@@ -1,6 +1,30 @@
 import Foundation
 import Observation
 
+/// A transfer that waits for the server to say that it can begin.
+@MainActor
+private final class Waiter {
+	enum Reply {
+		case ticket(TransferTicket)
+		/// The server can't do what it had put into its queue.
+		case failure
+	}
+
+	let transfer: Transfer
+	let replies: AsyncStream<Reply>.Continuation
+	/// Whether the server has said anything about the transfer since it was asked for it.
+	var hasAnswer = false
+	/// The position in the queue of the server.
+	var position: UInt32?
+	/// Shows the position after a moment.
+	var delay: Task<Void, Never>?
+
+	init(_ transfer: Transfer, replies: AsyncStream<Reply>.Continuation) {
+		self.transfer = transfer
+		self.replies = replies
+	}
+}
+
 /// The transfers of a server.
 @MainActor @Observable
 final class Transfers {
@@ -9,7 +33,12 @@ final class Transfers {
 	private static let refreshInterval = Duration.milliseconds(330)
 	/// Between two files of a folder, the server often lets a transfer wait for a moment only.
 	private static let queueDelay = Duration.milliseconds(500)
-	private static let maximumUploadAttempts = 4
+	/// How often a file is continued that has not come or arrived completely.
+	private static let maximumAttempts = 4
+	/// More are not of use, as servers have limits for them.
+	private static let maximumActive = 10
+	/// How long to wait after the server has refused another transfer in its queue.
+	private static let retryDelay = Duration.seconds(30)
 	/// How many names are tried for a download, "name 2" and so on.
 	private static let maximumNames = 1000
 
@@ -23,9 +52,15 @@ final class Transfers {
 	private let reservedPaths: ReservedPaths
 	private let alerts: AlertQueue
 
-	/// Those who wait for the server to say that a transfer can begin, with its path.
-	@ObservationIgnored private var waiting: [String: (transfer: Transfer, tickets: AsyncStream<TransferTicket>.Continuation)] = [:]
+	/// By the path on the server.
+	@ObservationIgnored private var waiting: [String: Waiter] = [:]
+	/// The paths on the server of what is not finished.
+	private let remotePaths = ReservedPaths()
+	/// Those that were removed, but may still use their files.
+	@ObservationIgnored private var ending: [Transfer] = []
 	@ObservationIgnored private var refresh: Task<Void, Never>?
+	/// Exists while the queue of the server is full.
+	@ObservationIgnored private var retry: Task<Void, Never>?
 
 	init(session: Session, settings: Settings, reservedPaths: ReservedPaths, alerts: AlertQueue) {
 		self.session = session
@@ -75,19 +110,27 @@ final class Transfers {
 	}
 
 	func upload(_ url: URL, to folder: String) {
+		guard UploadPlan.isUsableName(url.lastPathComponent) else {
+			return alerts.show(url.lastPathComponent.hasSuffix(DownloadLocation.partialExtension) ?
+				TransferError.partialFile(url.lastPathComponent.printableLine) : .unusableName(url.lastPathComponent.printableLine))
+		}
+
 		add(Transfer(upload: url, to: RemotePath.child(url.lastPathComponent, of: folder)))
 	}
 
 	@discardableResult
 	private func add(_ transfer: Transfer) -> Bool {
-		guard !unfinished.contains(where: { RemotePath.isEqual(transfer.remotePath, orBelow: $0.remotePath) || RemotePath.isEqual($0.remotePath, orBelow: transfer.remotePath) }) else {
+		guard remotePaths.reserve(transfer.remotePath, for: transfer) else {
 			alerts.show(TransferError.alreadyTransferring(transfer.name), of: session?.name)
 
 			return false
 		}
 
 		transfers.append(transfer)
-		startNext()
+
+		if canStartNext, hasRoom(for: transfer.direction) {
+			start(transfer)
+		}
 
 		return true
 	}
@@ -101,6 +144,11 @@ final class Transfers {
 		transfer.change(to: .requested)
 		transfer.work = Task { [previous = transfer.work] in
 			await previous?.value
+
+			// One that was removed may still write to the same file.
+			for other in ending {
+				await other.work?.value
+			}
 
 			if !Task.isCancelled {
 				await run(transfer)
@@ -147,55 +195,113 @@ final class Transfers {
 
 		transfer.work?.cancel()
 		transfer.change(to: .stopped)
-		reservedPaths.release(transfer)
+		remotePaths.release(transfer)
+		removePreview(of: transfer)
 
-		if transfer.isPreview, let folder = transfer.destination?.deletingLastPathComponent() {
-			Task { [work = transfer.work] in
-				await work?.value
-				Self.removePreview(in: folder)
-			}
+		guard let work = transfer.work else { return reservedPaths.release(transfer) }
+
+		ending.append(transfer)
+
+		Task {
+			await work.value
+			reservedPaths.release(transfer)
+			removePreview(of: transfer)
+			ending.removeAll { $0 === transfer }
 		}
+	}
+
+	private func removePreview(of transfer: Transfer) {
+		if transfer.isPreview, let folder = transfer.destination?.deletingLastPathComponent() {
+			Self.removePreview(in: folder)
+		}
+	}
+
+	/// Removes the files of previews that are not shown yet.
+	func removePreviews() {
+		transfers.filter(\.isPreview).forEach(end)
 	}
 
 	static func removePreview(in folder: URL) {
 		try? FileManager.default.removeItem(at: folder)
 	}
 
-	/// Starts what is waiting for its turn: everything, or one download and one upload at a time.
+	/// Starts what is waiting for its turn, as far as there is room.
 	private func startNext() {
-		guard session?.isConnected == true else { return }
+		guard canStartNext else { return }
 
-		for transfer in transfers where transfer.state == .queued {
-			if !settings.queuesTransfers || !transfers.contains(where: { $0.isActive && $0.direction == transfer.direction }) {
+		var directions: Set<Transfer.Direction> = [.download, .upload]
+
+		for transfer in transfers where transfer.state == .queued && directions.contains(transfer.direction) {
+			if hasRoom(for: transfer.direction) {
 				start(transfer)
+			} else {
+				directions.remove(transfer.direction)
 			}
 		}
+	}
+
+	private var canStartNext: Bool {
+		session?.isConnected == true && retry == nil
+	}
+
+	private func hasRoom(for direction: Transfer.Direction) -> Bool {
+		let maximum = settings.queuesTransfers ? 1 : Self.maximumActive
+		var count = 0
+
+		// Those that are active are usually among the first of many.
+		for transfer in transfers where transfer.isActive && transfer.direction == direction {
+			count += 1
+
+			if count == maximum { return false }
+		}
+
+		return true
+	}
+
+	/// The server takes no more transfers until others have ended, which may also be those of another client.
+	private func waitForServer() {
+		retry?.cancel()
+		retry = Task {
+			if (try? await Task.sleep(for: Self.retryDelay)) != nil {
+				endWaiting()
+			}
+		}
+	}
+
+	private func endWaiting() {
+		retry?.cancel()
+		retry = nil
+		startNext()
 	}
 
 	// MARK: - Connection
 
 	func connectionBegan() {
 		for transfer in transfers where transfer.state == .disconnected {
-			if settings.queuesTransfers, transfers.contains(where: { $0.isActive && $0.direction == transfer.direction }) {
-				transfer.change(to: .queued)
-			} else {
-				start(transfer)
-			}
+			transfer.change(to: .queued)
 		}
 
-		startNext()
+		endWaiting()
 	}
 
 	/// What is moving may still come to its end.
 	func connectionEnded() {
-		for transfer in transfers where transfer.isActive && transfer.state != .running {
+		let waitingTransfers = Set(waiting.values.map(\.transfer.id))
+
+		for transfer in transfers where transfer.isActive && (transfer.state != .running || waitingTransfers.contains(transfer.id)) {
 			transfer.work?.cancel()
-			transfer.change(to: .disconnected)
+
+			if transfer.isPreview {
+				remove(transfer)
+			} else {
+				transfer.change(to: .disconnected)
+			}
 		}
 	}
 
 	func close() {
 		refresh?.cancel()
+		retry?.cancel()
 		transfers.forEach(end)
 		transfers = []
 	}
@@ -203,21 +309,47 @@ final class Transfers {
 	// MARK: - Replies
 
 	func receive(_ ticket: TransferTicket, for path: String) {
-		waiting[path]?.tickets.yield(ticket)
+		guard let waiter = waiting[path] else { return }
+
+		waiter.hasAnswer = true
+		waiter.position = nil
+		waiter.delay?.cancel()
+		waiter.replies.yield(.ticket(ticket))
 	}
 
 	func receiveQueuePosition(_ position: UInt32, for path: String) {
-		guard let transfer = waiting[path]?.transfer else { return }
+		guard let waiter = waiting[path] else { return }
+
+		let transfer = waiter.transfer
+
+		waiter.hasAnswer = true
+		waiter.position = position
+		waiter.delay?.cancel()
 
 		guard transfer.state == .running else { return transfer.change(to: .queuedByServer(position: position)) }
 
-		Task {
-			try? await Task.sleep(for: Self.queueDelay)
-
-			if waiting[path]?.transfer === transfer, transfer.state == .running {
+		waiter.delay = Task {
+			if (try? await Task.sleep(for: Self.queueDelay)) != nil, transfer.state == .running {
+				measure(transfer)
 				transfer.change(to: .queuedByServer(position: position))
 			}
 		}
+	}
+
+	/// The server could not begin with something in its queue, but it doesn't say with what. That must be the first
+	/// one, for which it is asked again. Servers of today only do this with uploads. Returns whether there is one.
+	@discardableResult
+	func receiveFailure() -> Bool {
+		let queued = waiting.values.filter { $0.position != nil }
+		let uploads = queued.filter { $0.transfer.direction == .upload }
+
+		guard let waiter = (uploads.isEmpty ? queued : uploads).min(by: { $0.position ?? 0 < $1.position ?? 0 }) else { return false }
+
+		waiter.position = nil
+		waiter.delay?.cancel()
+		waiter.replies.yield(.failure)
+
+		return true
 	}
 
 	// MARK: - Work
@@ -226,26 +358,35 @@ final class Transfers {
 		let connection = session?.connectionCount
 
 		do {
-			if transfer.items == nil {
+			if !transfer.isListed {
 				try await list(transfer)
 			}
 
-			while let item = transfer.items?.first {
+			while let item = transfer.currentItem {
 				switch transfer.direction {
 				case .download: try await download(item, of: transfer)
 				case .upload: try await upload(item, of: transfer)
 				}
 			}
 
+			// Its last file may have become complete just when the user has removed it.
+			guard !ending.contains(where: { $0 === transfer }) else { return }
+
 			finish(transfer)
 		} catch {
 			// Whoever has cancelled the transfer has also changed its state.
 			guard !Task.isCancelled else { return }
 
+			if let error = error as? ServerError, error.code == .queueLimitExceeded {
+				transfer.change(to: .queued)
+
+				return waitForServer()
+			}
+
 			fail(transfer, with: error, isNewConnection: connection != session?.connectionCount)
 		}
 
-		startNext()
+		endWaiting()
 	}
 
 	private func finish(_ transfer: Transfer) {
@@ -255,13 +396,14 @@ final class Transfers {
 		}
 
 		reservedPaths.release(transfer)
+		remotePaths.release(transfer)
 		transfer.change(to: .finished)
 
 		if let kind = transfer.previewKind, let url = transfer.url {
 			showPreview(url, kind)
 		}
 
-		if transfer.isPreview || settings.removesFinishedTransfers {
+		if transfer.isPreview || settings.removesFinishedTransfers && transfer.unconfirmedFileCount == 0 {
 			transfers.removeAll { $0 === transfer }
 		}
 
@@ -275,7 +417,13 @@ final class Transfers {
 
 		measure(transfer)
 
-		if isLost, session?.isConnected != true {
+		if transfer.isPreview {
+			remove(transfer)
+
+			if !isLost || session?.isConnected == true {
+				alerts.showTransferFailure(error, of: transfer.name)
+			}
+		} else if isLost, session?.isConnected != true {
 			transfer.change(to: .disconnected)
 		} else if isLost, isNewConnection {
 			// The transfer was lost together with the old connection, which has been replaced already.
@@ -284,7 +432,7 @@ final class Transfers {
 		} else {
 			// The connection of a transfer may be lost just before that of the user.
 			transfer.change(to: isLost ? .disconnected : .stopped, failure: error.fullDescription)
-			alerts.show(error, of: transfer.name)
+			alerts.showTransferFailure(error, of: transfer.name)
 		}
 	}
 
@@ -329,7 +477,9 @@ final class Transfers {
 		guard files.count <= Self.maximumFiles else { throw TransferError.tooManyFiles }
 
 		let destination = try folder(for: transfer)
-		let plan = try await runInThread { [files] in try DownloadPlan(files, of: transfer.remotePath, into: destination) }
+		let plan = try await runInThread { [files, remotePath = transfer.remotePath] cancellation in
+			try DownloadPlan(files, of: remotePath, into: destination, cancellation: cancellation)
+		}
 
 		transfer.finishListing(plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize,
 			skippedCount: plan.skippedCount)
@@ -339,7 +489,7 @@ final class Transfers {
 		transfer.startListing()
 
 		let remotePath = transfer.remotePath
-		var plan = try await runInThread { try UploadPlan(url, to: remotePath) }
+		var plan = try await runInThread { try UploadPlan(url, to: remotePath, cancellation: $0) }
 		var existing: Set<String> = []
 
 		try await perform(plan.folders.map { .createFolder(path: $0) }, ignoring: .fileExists)
@@ -351,63 +501,102 @@ final class Transfers {
 
 		let finished = plan.remove(existing)
 
-		transfer.finishListing(plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 + $1.size })
+		transfer.finishListing(plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 &+ $1.size },
+			skippedCount: plan.skippedCount)
 	}
 
 	private func download(_ item: TransferItem, of transfer: Transfer) async throws {
-		let (size, checksum) = try await fileInfo(item.remotePath)
-		let (location, offset) = try await place(item, of: transfer, checksum: checksum)
+		// The file on the server may grow between the two requests. Then the rest is still missing.
+		for _ in 0..<Self.maximumAttempts {
+			let info = try await fileInfo(item.remotePath)
 
-		let ticket = try await ticket(for: transfer, path: item.remotePath, requestedWith: .get(path: item.remotePath, offset: offset))
+			if let kind = transfer.previewKind, info.size > kind.maximumSize { throw TransferError.tooLarge(transfer.name) }
 
-		// A download can only continue where the file ends, or before.
-		guard ticket.offset <= min(offset, size) else { throw TransferError.invalidOffset }
+			let (location, offset) = try await place(item, of: transfer, info: info)
+			let ticket = try await ticket(for: transfer, path: item.remotePath, requestedWith: .get(path: item.remotePath, offset: offset))
 
-		let connection = try connection()
-		// This cuts the file, so it must not happen after the next attempt has begun.
-		let file = try await runInThread({ try location.open(at: ticket.offset) }, onCancel: {})
+			// A download can only continue where the file ends, or before.
+			guard ticket.offset <= min(offset, info.size) else { throw TransferError.invalidOffset }
 
-		try Task.checkCancellation()
+			let connection = try connection()
+			// This cuts the file, so it must not happen after the next attempt has begun.
+			let file = try await runInThread({ try location.open(at: ticket.offset) }, onCancel: {})
 
-		transfer.begin(size: size, offset: ticket.offset, progress: connection.progress)
-		try await connection.receive(size - ticket.offset, with: ticket, into: file)
-		measure(transfer)
+			try Task.checkCancellation()
 
-		let url = try await runInThread({ try location.complete() }, onCancel: {})
+			transfer.begin(size: info.size, offset: ticket.offset, progress: connection.progress)
 
-		if !transfer.isFolder {
-			transfer.url = url
+			let isComplete = try await connection.receive(info.size - ticket.offset, with: ticket, into: file)
+
+			measure(transfer)
+
+			if isComplete {
+				let url = try await runInThread({ try location.complete() }, onCancel: {})
+
+				if !transfer.isFolder {
+					transfer.url = url
+				}
+
+				return transfer.finishItem()
+			}
 		}
 
-		transfer.finishItem()
+		throw TransferError.fileChanged(RemotePath.name(of: item.remotePath).printableLine)
 	}
 
 	private func upload(_ item: TransferItem, of transfer: Transfer) async throws {
-		let (file, size, checksum) = try await runInThread {
+		let (file, info) = try await runInThread {
 			let file = try LocalFile(reading: item.url)
 
-			return (file, try file.size, try file.checksum())
+			return (file, FileInfo(size: try file.size, checksum: try file.checksum()))
 		}
 
-		// The end of a connection doesn't tell whether everything has arrived, but the answer to another request does:
-		// either the file exists, or it goes on where something is missing.
-		for _ in 0..<Self.maximumUploadAttempts {
+		for _ in 0..<Self.maximumAttempts {
+			var arrival = Arrival.partial
+
+			// The end of the connection doesn't tell whether everything has arrived.
+			if transfer.hasSentItem {
+				arrival = try await self.arrival(of: item.remotePath, info: info)
+
+				switch arrival {
+				case .complete:
+					return transfer.finishItem()
+				case .nothing:
+					transfer.hasSentItem = false
+
+					throw LinkError.closedByServer
+				case .gone:
+					return transfer.finishItem(isConfirmed: false)
+				case .partial, .hidden:
+					break
+				}
+			}
+
 			let ticket: TransferTicket
 
 			do {
 				ticket = try await self.ticket(for: transfer, path: item.remotePath,
-					requestedWith: .put(path: item.remotePath, size: size, checksum: checksum))
+					requestedWith: .put(path: item.remotePath, size: info.size, checksum: info.checksum))
 			} catch let error as ServerError where error.code == .fileExists && transfer.hasSentItem {
-				return transfer.finishItem()
+				if arrival == .hidden {
+					return transfer.finishItem(isConfirmed: false)
+				}
+
+				continue
 			}
 
-			guard ticket.offset <= size else { throw TransferError.invalidOffset }
+			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
+
+			// Somebody has already taken the file away. Never send all of it twice.
+			if transfer.hasSentItem, ticket.offset == 0, info.size > 0 {
+				return transfer.finishItem(isConfirmed: false)
+			}
 
 			let connection = try connection()
 
 			try file.seek(to: ticket.offset)
-			transfer.begin(size: size, offset: ticket.offset, progress: connection.progress)
-			try await connection.send(size - ticket.offset, with: ticket, from: file)
+			transfer.begin(size: info.size, offset: ticket.offset, progress: connection.progress)
+			try await connection.send(info.size - ticket.offset, with: ticket, from: file)
 			measure(transfer)
 			transfer.hasSentItem = true
 		}
@@ -415,12 +604,50 @@ final class Transfers {
 		throw LinkError.closedByServer
 	}
 
-	private func fileInfo(_ path: String) async throws -> (size: UInt64, checksum: String) {
-		var result: (size: UInt64, checksum: String)?
+	/// What compares two files.
+	private struct FileInfo: Equatable {
+		var size: UInt64
+		var checksum: String
+	}
+
+	/// What has become of a file after all of it was sent.
+	private enum Arrival {
+		case complete, partial, nothing
+		/// The server has neither the file nor a part of it, so it was already moved or deleted there.
+		case gone
+		/// The user may not look into the folder.
+		case hidden
+	}
+
+	private func arrival(of path: String, info: FileInfo) async throws -> Arrival {
+		if let remoteInfo = try await visibleFileInfo(path) {
+			guard remoteInfo == info else { throw TransferError.nameTaken(RemotePath.name(of: path).printableLine) }
+
+			return .complete
+		}
+
+		if let partialInfo = try await visibleFileInfo(path + DownloadLocation.partialExtension) {
+			return partialInfo.size > 0 ? .partial : info.size > 0 ? .nothing : .partial
+		}
+
+		return session?.privileges.viewDropBoxes == true ? .gone : .hidden
+	}
+
+	/// `nil` for a file that is not there or that the user may not see.
+	private func visibleFileInfo(_ path: String) async throws -> FileInfo? {
+		do {
+			return try await fileInfo(path)
+		} catch let error as ServerError where error.code == .fileNotFound || error.code == .permissionDenied {
+			return nil
+		}
+	}
+
+	private func fileInfo(_ path: String) async throws -> FileInfo {
+		var result: FileInfo?
 
 		try await perform([.stat(path: path)]) { message in
 			if case .fileInfo(let file, let checksum, _) = message, file.path == path, file.kind == .file {
-				result = (file.size, checksum)
+				result = FileInfo(size: file.size, checksum: checksum)
 			}
 		}
 
@@ -431,25 +658,47 @@ final class Transfers {
 
 	/// Asks for a transfer, and waits until it can begin. That may take hours if the server has a queue.
 	private func ticket(for transfer: Transfer, path: String, requestedWith command: Command) async throws -> TransferTicket {
-		let (tickets, continuation) = AsyncStream<TransferTicket>.makeStream(bufferingPolicy: .bufferingNewest(1))
+		let (replies, continuation) = AsyncStream<Waiter.Reply>.makeStream(bufferingPolicy: .bufferingNewest(1))
+		let waiter = Waiter(transfer, replies: continuation)
 
-		waiting[path] = (transfer, continuation)
-		defer { waiting[path] = nil }
+		waiting[path] = waiter
+		defer {
+			waiter.delay?.cancel()
 
-		try await perform([command])
+			// The next transfer may already wait for the same file.
+			if waiting[path] === waiter {
+				waiting[path] = nil
+			}
+		}
 
-		for await ticket in tickets {
-			return ticket
+		try await request(command, for: waiter)
+
+		for await reply in replies {
+			switch reply {
+			case .ticket(let ticket): return ticket
+			case .failure: try await request(command, for: waiter)
+			}
 		}
 
 		throw CancellationError()
 	}
 
-	private func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
+	private func request(_ command: Command, for waiter: Waiter) async throws {
+		waiter.hasAnswer = false
+
+		do {
+			try await perform([command], isTransferRequest: true)
+		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer {
+			// The server has accepted this one, so it means another.
+			receiveFailure()
+		}
+	}
+
+	private func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil, isTransferRequest: Bool = false,
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
 		guard let session else { throw CancellationError() }
 
-		try await session.perform(commands, ignoring: ignoredError, receive: receive)
+		try await session.perform(commands, ignoring: ignoredError, isTransferRequest: isTransferRequest, receive: receive)
 		try Task.checkCancellation()
 	}
 
@@ -463,19 +712,19 @@ final class Transfers {
 	// MARK: - Places
 
 	/// Finds the place of a file that begins or continues. A place that something else has is left alone.
-	private func place(_ item: TransferItem, of transfer: Transfer, checksum: String) async throws -> (DownloadLocation, offset: UInt64) {
+	private func place(_ item: TransferItem, of transfer: Transfer, info: FileInfo) async throws -> (DownloadLocation, offset: UInt64) {
 		if transfer.isFolder {
 			let location = try DownloadLocation(item.url.lastPathComponent, in: item.url.deletingLastPathComponent())
 
-			guard let offset = try await runInThread({ try location.offset(checksum: checksum) }) else {
-				throw TransferError.checksumMismatch(transfer.name)
-			}
+			return (location, try await offset(at: location, info: info))
+		}
 
-			return (location, offset)
+		// Another file may have got the name meanwhile, so the name is not looked for again.
+		if let location = transfer.location {
+			return (location, try await offset(at: location, info: info))
 		}
 
 		let first = try firstLocation(for: transfer)
-		let hasBegun = transfer.url != nil
 
 		for number in 1...Self.maximumNames {
 			let location = first.alternative(number)
@@ -484,17 +733,25 @@ final class Transfers {
 
 			if try await runInThread({ location.exists }) { continue }
 
-			if let offset = try await runInThread({ try location.offset(checksum: checksum) }) {
+			// Otherwise another download has left its part here.
+			if let offset = try await runInThread({ try location.offset(size: info.size, checksum: info.checksum) }) {
+				transfer.location = location
 				transfer.url = location.partialURL
 
 				return (location, offset)
 			}
-
-			// Another download has left its part here, unless it was this one.
-			guard !hasBegun else { throw TransferError.checksumMismatch(transfer.name) }
 		}
 
 		throw TransferError.alreadyTransferring(transfer.name)
+	}
+
+	/// Where a download goes on that has begun before.
+	private func offset(at location: DownloadLocation, info: FileInfo) async throws -> UInt64 {
+		guard let offset = try await runInThread({ try location.offset(size: info.size, checksum: info.checksum) }) else {
+			throw TransferError.checksumMismatch(location.url.lastPathComponent)
+		}
+
+		return offset
 	}
 
 	/// Finds or creates the folder for a folder. One that is already there is continued.

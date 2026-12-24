@@ -1,4 +1,20 @@
 import Foundation
+import os
+
+/// Tells work in another thread that nobody needs it any longer.
+final class Cancellation: Sendable {
+	private let isCancelled = OSAllocatedUnfairLock(initialState: false)
+
+	func cancel() {
+		isCancelled.withLock { $0 = true }
+	}
+
+	func check() throws {
+		if isCancelled.withLock({ $0 }) {
+			throw CancellationError()
+		}
+	}
+}
 
 /// Runs blocking work in a thread of its own. If the task is cancelled, this returns at once and drops the result.
 func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
@@ -33,4 +49,11 @@ func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Resu
 	} onCancel: {
 		onCancel()
 	}
+}
+
+/// Runs work with many steps, which has to check before each of them whether it goes on.
+func runInThread<Result: Sendable>(_ work: @escaping @Sendable (Cancellation) throws -> Result) async throws -> Result {
+	let cancellation = Cancellation()
+
+	return try await runInThread({ try work(cancellation) }, onCancel: cancellation.cancel)
 }

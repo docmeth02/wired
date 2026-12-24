@@ -313,11 +313,11 @@ final class Session: Identifiable {
 
 	/// Sends commands and waits until the server has replied to all of them. Throws the first error, after which the
 	/// server has still done what the other commands ask for.
-	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
+	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil, isTransferRequest: Bool = false,
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
 		guard isConnected else { throw LinkError.closedByServer }
 
-		let exchange = Exchange(ignoring: ignoredError, receive: receive)
+		let exchange = Exchange(ignoring: ignoredError, isTransferRequest: isTransferRequest, receive: receive)
 
 		try await withCheckedThrowingContinuation { continuation in
 			exchange.start(continuation)
@@ -645,10 +645,14 @@ final class Session: Identifiable {
 		}
 
 		if case .exchange(let exchange) = request {
-			return exchange.receive(error)
-		}
+			exchange.receive(error)
 
-		show(error)
+			if error.code == .commandFailed, !exchange.isTransferRequest {
+				transfers.receiveFailure()
+			}
+		} else if error.code != .commandFailed || !transfers.receiveFailure() {
+			show(error)
+		}
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.

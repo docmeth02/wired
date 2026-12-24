@@ -106,9 +106,9 @@ final class Statistics {
 
 		return [
 			String(localized: "\(values.downloaded.byteDescription) downloaded"),
-			String(localized: "\(UInt64(values.maximumDownloadSpeed).byteDescription)/s max download speed"),
+			String(localized: "\(values.maximumDownloadSpeed.speedDescription) max download speed"),
 			String(localized: "\(values.uploaded.byteDescription) uploaded"),
-			String(localized: "\(UInt64(values.maximumUploadSpeed).byteDescription)/s max upload speed"),
+			String(localized: "\(values.maximumUploadSpeed.speedDescription) max upload speed"),
 			String(localized: "\(values.chat.byteDescription) chat"),
 			String(localized: "\(online) online"),
 			String(localized: "\(values.receivedMessages) messages received"),

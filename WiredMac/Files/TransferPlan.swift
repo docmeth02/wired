@@ -20,8 +20,10 @@ struct DownloadPlan: Sendable {
 	private var knownFolders: Set<String> = []
 
 	/// Creates the folders. The destination must exist and have no links in its path.
-	init(_ files: [RemoteFile], of folder: String, into destination: URL) throws {
+	init(_ files: [RemoteFile], of folder: String, into destination: URL, cancellation: Cancellation = Cancellation()) throws {
 		for file in files {
+			try cancellation.check()
+
 			guard let names = RemotePath.names(of: file.path, below: folder), !names.isEmpty else {
 				skippedCount += 1
 
@@ -52,11 +54,11 @@ struct DownloadPlan: Sendable {
 
 		let location = try DownloadLocation(name, in: folder)
 
-		if location.partialURL.kind == .link || location.url.kind == .link {
+		if !location.hasUsableName || location.partialURL.kind == .link || location.url.kind == .link {
 			skippedCount += 1
 		} else if location.exists {
 			finishedCount += 1
-			finishedSize += file.size
+			finishedSize &+= file.size
 		} else {
 			items.append(TransferItem(remotePath: file.path, url: location.url, size: file.size))
 		}
@@ -67,22 +69,27 @@ struct DownloadPlan: Sendable {
 		switch folder.kind {
 		case .folder: break
 		case .link, .other: throw TransferError.unusableName(folder.lastPathComponent)
-		case nil: guard mkdir(folder.path, 0o777) == 0 else { throw TransferError.system(folder) }
+		case nil:
+			guard mkdir(folder.path, 0o777) == 0 else {
+				throw TransferError.isAboutName(errno) ? .unusableName(folder.lastPathComponent) : TransferError.system(folder)
+			}
 		}
 	}
 }
 
-/// The files and folders to send for a folder of this computer. Hidden ones stay here.
+/// The files and folders to send for a folder of this computer. Hidden ones stay here, also the icons of folders.
 struct UploadPlan: Sendable {
 	/// In the order in which they have to be created.
 	private(set) var folders: [String] = []
 	private(set) var items: [TransferItem] = []
+	/// The files and folders whose names a server would not take.
+	private(set) var skippedCount = 0
 
-	init(_ url: URL, to remotePath: String) throws {
-		try add(url, as: remotePath)
+	init(_ url: URL, to remotePath: String, cancellation: Cancellation = Cancellation()) throws {
+		try add(url, as: remotePath, cancellation: cancellation)
 	}
 
-	private mutating func add(_ folder: URL, as remotePath: String) throws {
+	private mutating func add(_ folder: URL, as remotePath: String, cancellation: Cancellation) throws {
 		folders.append(remotePath)
 
 		let names: [String]
@@ -93,17 +100,26 @@ struct UploadPlan: Sendable {
 			throw TransferError.notAccessible(folder.path, reason: error.localizedDescription)
 		}
 
-		for name in names.sorted(using: .localizedStandard) where !name.hasPrefix(".") {
+		for name in names.sorted(using: .localizedStandard) where !name.hasPrefix(".") && name != "Icon\r" {
+			try cancellation.check()
+
 			let url = folder.appending(path: name, directoryHint: .notDirectory)
 			let path = RemotePath.child(name, of: remotePath)
 			var status = stat()
 
-			if url.kind == .folder {
-				try add(url, as: path)
+			if !Self.isUsableName(name) {
+				skippedCount += 1
+			} else if url.kind == .folder {
+				try add(url, as: path, cancellation: cancellation)
 			} else if stat(url.path, &status) == 0, status.st_mode & S_IFMT == S_IFREG {
 				items.append(TransferItem(remotePath: path, url: url, size: UInt64(status.st_size)))
 			}
 		}
+	}
+
+	/// A server would take a part of a download for a part of an upload, and refuses invisible characters.
+	static func isUsableName(_ name: String) -> Bool {
+		!name.hasSuffix(DownloadLocation.partialExtension) && name == name.printableLine
 	}
 
 	/// Leaves out what the server already has.

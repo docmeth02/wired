@@ -6,8 +6,13 @@ The first line of output is the port. A scripted server says nothing by itself: 
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
 line of output, encoded in the same way.
 
-A proxied server is wired behind a proxy, and prints its folder with files after the port. The line
-"cut N" makes the next transfer connection break after N bytes of either side, "drop" ends all connections.
+A proxied server is wired behind a proxy, and prints its folder with files after the port. These lines of input
+say what happens to the next transfer connection, and "ok" is the answer to each:
+
+  cut N      it breaks after N bytes of either side
+  swallow N  the server gets N bytes, but the client can send everything before the connection ends
+  hold N     nothing moves after N bytes, until the line "release"
+  drop       all connections end, also those that exist
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -20,6 +25,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(REPOSITORY, "tests", folder) for folder in ("integration", "wire")]
@@ -53,7 +59,8 @@ class Proxy:
     def __init__(self, target):
         self.port, self.lock = harness.reserve_ports()
         self.target = target
-        self.limit = None
+        self.fault = None
+        self.released = threading.Event()
         self.connections = []
         for offset in (0, 1):
             listener = socket.create_server(("127.0.0.1", self.port + offset))
@@ -65,20 +72,28 @@ class Proxy:
             server_side = socket.create_connection(("127.0.0.1", self.target + offset))
             pair = (client_side, server_side)
             self.connections.append(pair)
-            limit = None
+            fault = None
             if offset == 1:
-                limit, self.limit = self.limit, None
+                fault, self.fault = self.fault, None
             for source, destination in (pair, pair[::-1]):
-                threading.Thread(target=self.copy, args=(source, destination, limit, pair), daemon=True).start()
+                threading.Thread(target=self.copy, args=(source, destination, fault, pair), daemon=True).start()
 
-    def copy(self, source, destination, limit, pair):
+    def copy(self, source, destination, fault, pair):
+        kind, limit = fault or (None, 0)
         count = 0
         try:
             while data := source.recv(65536):
+                if kind == "swallow":
+                    data = data[:limit - count]
                 destination.sendall(data)
                 count += len(data)
-                if limit is not None and count >= limit:
-                    return self.close(pair)
+                if kind and count >= limit:
+                    if kind == "cut":
+                        return self.close(pair)
+                    if kind == "swallow":
+                        return self.swallow(source, pair)
+                    self.released.wait()
+                    kind = None
             destination.shutdown(socket.SHUT_WR)
         except OSError:
             self.close(pair)
@@ -90,6 +105,24 @@ class Proxy:
                 connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+    def swallow(self, source, pair):
+        source.settimeout(0.5)
+        try:
+            while source.recv(65536):
+                pass
+        except TimeoutError:
+            pass
+        self.close(pair)
+
+    def order(self, command, arguments):
+        if command == "drop":
+            self.drop()
+        elif command == "release":
+            self.released.set()
+        else:
+            self.released.clear()
+            self.fault = (command, int(arguments[0]))
 
     def drop(self):
         for pair in self.connections:
@@ -105,10 +138,8 @@ def run_proxied():
         print(server.file(), flush=True)
         for line in sys.stdin:
             command, *arguments = line.split()
-            if command == "cut":
-                proxy.limit = int(arguments[0])
-            elif command == "drop":
-                proxy.drop()
+            proxy.order(command, arguments)
+            print("ok", flush=True)
     finally:
         server.dispose()
 
@@ -119,11 +150,13 @@ class HostileFiles:
     CONTENT = b"content" * 1000
 
     def __init__(self, certificate=None):
+        self.requested = set()      # paths
+        self.described = set()
         self.server = hostileserver.HostileServer(transfer_certificate=certificate, transfer=self.transfer, replies={
             "PRIVILEGES": [(602, *[1] * 18, 0, 0, 0, 0, 1)],
             "LIST": self.list,
             "LISTRECURSIVE": self.list_recursively,
-            "STAT": lambda arguments: [(402, arguments[0], 0, len(self.CONTENT), "", "", hashlib.sha1(self.CONTENT).hexdigest(), "")],
+            "STAT": self.stat,
             "GET": self.get,
             "PUT": lambda arguments: [(400, arguments[0], 0 if "far" not in arguments[0] else 10 ** 12, arguments[0])],
         })
@@ -138,11 +171,35 @@ class HostileFiles:
 
     def list_recursively(self, arguments):
         folder = arguments[0]
+        if folder == "/pair":
+            return [self.file("/pair/fine"), self.file("/pair/dropped"), self.file("/pair/hurried slow"), (411, folder, 0)]
         paths = ["/fine", "/../../outside", "/..", "/sub/../../outside", "/link/outside", "/sub/deep/fine", "/./fine", "/a\u202eb"]
         return [self.file(folder + path) for path in paths] + [self.file("/elsewhere"), (411, folder, 0)]
 
+    def content(self, path):
+        return self.CONTENT * 2 if "growing" in path else self.CONTENT
+
+    def stat(self, arguments):
+        path = arguments[0]
+        # It grows after the first look.
+        content = self.content(path) if path in self.described else self.CONTENT
+        self.described.add(path)
+        return [(402, path, 0, len(content), "", "", hashlib.sha1(content).hexdigest(), "")]
+
     def get(self, arguments):
         path = arguments[0]
+        is_first = path not in self.requested
+        self.requested.add(path)
+        if "full" in path and is_first:
+            return [(523, "Queue Limit Exceeded")]
+        if "failing" in path and is_first:
+            threading.Timer(0.3, self.server.send, args=((500, "Command Failed"),)).start()
+            return [(401, path, 1)]
+        if "dropped" in path and is_first:
+            threading.Timer(0.2, self.server.control.shutdown, args=(socket.SHUT_RDWR,)).start()
+            return [(401, path, 1)]
+        if "hurried" in path:
+            return [(401, path, 1), (400, path, 0, path)]
         if "far" in path:
             return [(400, path, 10 ** 12, path)]
         if "refused" in path:
@@ -158,8 +215,12 @@ class HostileFiles:
         elif "endless" in path:
             for _ in range(200):
                 connection.sendall(self.CONTENT)
+        elif "slow" in path:
+            connection.sendall(self.CONTENT[:100])
+            time.sleep(1.5)
+            connection.sendall(self.CONTENT[100:])
         else:
-            connection.sendall(self.CONTENT)
+            connection.sendall(self.content(path))
 
 
 def run_hostile(certificate=None):

@@ -73,9 +73,7 @@ final class TransferTests: ServerTestCase {
 		let content = randomData(4_000_000)
 
 		try content.write(to: fixture.remote.appending(path: "large"))
-		try fixture.server.order("cut 2500000")
-		// The proxy reads this line before the transfer connects.
-		try await Task.sleep(for: .milliseconds(200))
+		try await fixture.server.order("cut 2500000")
 		fixture.transfers.download(try file("/large", size: 4_000_000))
 
 		let transfer = fixture.transfers.transfers[0]
@@ -186,6 +184,8 @@ final class TransferTests: ServerTestCase {
 		fixture.transfers.upload(file, to: "/Drop Box")
 		try await waitForEnd(of: fixture.transfers.transfers[0])
 		XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.remote.appending(path: "Drop Box/one.txt").path))
+		// The server has it, but doesn't let anybody check that.
+		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, 1)
 		XCTAssertFalse(fixture.session.files.canCreateFolders(in: .dropBox))
 		XCTAssertTrue(fixture.session.files.canCreateFolders(in: .uploads))
 		fixture.transfers.upload(folder, to: "/Drop Box")
@@ -199,23 +199,27 @@ final class TransferTests: ServerTestCase {
 		let source = try makeFolder("Source").appending(path: "large")
 
 		try content.write(to: source)
-		try fixture.server.order("cut 5000000")
-		try await Task.sleep(for: .milliseconds(200))
+		try await fixture.server.order("cut 5000000")
 		fixture.transfers.upload(source, to: "/")
 
 		let transfer = fixture.transfers.transfers[0]
 
 		try await wait { transfer.state == .disconnected }
 		XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.remote.appending(path: "large").path))
-		try fixture.server.order("drop")
+		try await fixture.server.order("drop")
 		try await wait { !fixture.session.isConnected }
+
+		let movedBytes = transfer.movedBytes
+		let partialSize = try LocalFile(reading: fixture.remote.appending(path: "large.WiredTransfer")).size
+
+		XCTAssertGreaterThan(partialSize, 0)
 
 		// It continues by itself.
 		fixture.session.reconnect()
 		try await wait { transfer.state == .finished }
 		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "large")), content)
-		// Some of what was sent got lost with the connection, but it did not start again.
-		XCTAssertLessThan(transfer.movedBytes, 20_000_000)
+		// Some of what was sent may have got lost with the connection, but it did not start again.
+		XCTAssertLessThanOrEqual(transfer.movedBytes, movedBytes + 16_000_000 - partialSize)
 
 		// The server doesn't replace a file.
 		fixture.transfers.upload(source, to: "/")
@@ -226,69 +230,283 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(other.state, .stopped)
 	}
 
-	/// The client has sent everything, but some of it is lost on the way.
+	/// The client has sent everything, but some of it is lost on the way. The rest is sent again.
 	func testUploadIsCutAtTheEnd() async throws {
 		let fixture = try await start()
 		let content = randomData(400_000)
 		let source = try makeFolder("Source").appending(path: "small")
 
 		try content.write(to: source)
-		try fixture.server.order("cut 100000")
-		try await Task.sleep(for: .milliseconds(200))
+		try await fixture.server.order("swallow 200000")
 		fixture.transfers.upload(source, to: "/")
 
 		let transfer = fixture.transfers.transfers[0]
 
-		// Whether the client notices the end depends on what the system has already taken.
-		try await wait { !transfer.isActive }
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "small")), content)
+		XCTAssertGreaterThan(transfer.movedBytes, 500_000)
+		XCTAssertLessThan(transfer.movedBytes, 800_000)
+		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+	}
 
-		if transfer.state == .disconnected {
-			fixture.transfers.start(transfer)
-			try await wait { !transfer.isActive }
+	/// Something on the server moves each file away as soon as it is complete.
+	func testUploadIsMovedAway() async throws {
+		let fixture = try await start()
+		let source = try makeFolder("Source").appending(path: "song.bin")
+		let target = fixture.remote.appending(path: "song.bin").path
+
+		try Data(count: 5_000_000).write(to: source)
+
+		let mover = Task.detached {
+			while !Task.isCancelled, rename(target, "\(target).sorted") != 0 {
+				usleep(100)
+			}
 		}
 
-		XCTAssertEqual(transfer.state, .finished)
-		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "small")), content)
+		defer { mover.cancel() }
+		fixture.session.settings.removesFinishedTransfers = true
+		fixture.transfers.upload(source, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(transfer.movedBytes, 5_000_000)
+		await mover.value
+
+		// The answer may have come before the file was moved.
+		if transfer.unconfirmedFileCount == 1 {
+			XCTAssertTrue(transfer.statusDescription.contains("not confirmed"))
+			XCTAssertEqual(fixture.transfers.transfers.count, 1)
+		}
+
+		XCTAssertFalse(try names(in: fixture.remote).contains("song.bin.WiredTransfer"))
+	}
+
+	func testUploadWhoseNameIsTaken() async throws {
+		let fixture = try await start()
+		let source = try makeFolder("Source").appending(path: "song.bin")
+
+		try randomData(3_000_000).write(to: source)
+		try await fixture.server.order("hold 500000")
+		fixture.transfers.upload(source, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { transfer.state == .running }
+		try Data("someone else".utf8).write(to: fixture.remote.appending(path: "song.bin"))
+		try await fixture.server.order("release")
+		try await wait { !transfer.isActive }
+		XCTAssertEqual(transfer.state, .stopped)
+		XCTAssertTrue(transfer.failure?.contains("another file") == true)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "song.bin")), Data("someone else".utf8))
 	}
 
 	func testPauseAndRemove() async throws {
 		let fixture = try await start()
-		// The proxy does not slow anything down, so there has to be enough.
-		let handle = FileManager.default.createFile(atPath: fixture.remote.appending(path: "huge").path, contents: nil)
+		let content = randomData(4_000_000)
 
-		XCTAssertTrue(handle)
-		truncate(fixture.remote.appending(path: "huge").path, 3_000_000_000)
+		try content.write(to: fixture.remote.appending(path: "large"))
 		fixture.session.settings.queuesTransfers = true
-		fixture.transfers.download(try file("/huge"))
+		try await fixture.server.order("hold 2000000")
+		fixture.transfers.download(try file("/large"))
 		fixture.transfers.download(try file("/readme.txt"))
 
-		let huge = fixture.transfers.transfers[0]
+		let large = fixture.transfers.transfers[0]
 		let small = fixture.transfers.transfers[1]
 
-		try await wait { huge.transferred > 2_000_000 }
-		XCTAssertGreaterThan(huge.speed, 0)
-		XCTAssertNotNil(huge.remainingTime)
+		try await wait { large.transferred > 1_500_000 && large.speed > 0 }
+		XCTAssertNotNil(large.remainingTime)
 		XCTAssertEqual(small.state, .queued)
 
 		// The next one may start.
-		fixture.transfers.pause(huge)
-		XCTAssertEqual(huge.state, .paused)
+		fixture.transfers.pause(large)
+		XCTAssertEqual(large.state, .paused)
 		try await waitForEnd(of: small)
 
-		let transferred = huge.transferred
+		let transferred = large.transferred
 
-		fixture.transfers.start(huge)
-		try await wait { huge.state == .running && huge.transferred > transferred }
+		try await fixture.server.order("hold 1000000")
+		fixture.transfers.start(large)
+		try await wait { large.state == .running && large.transferred > transferred }
 
 		// Nobody may load the same file twice, not even from another server.
-		fixture.transfers.download(try file("/huge"))
+		fixture.transfers.download(try file("/large"))
 		XCTAssertEqual(fixture.transfers.transfers.count, 2)
 		XCTAssertNotNil(alerts.failure)
 
-		fixture.transfers.remove(huge)
-		await huge.work?.value
+		fixture.transfers.remove(large)
 		XCTAssertEqual(fixture.transfers.transfers.map(\.name), ["readme.txt"])
-		XCTAssertEqual(try names(in: fixture.downloads), ["huge.WiredTransfer", "readme.txt"])
+
+		// The next one waits until the last one has let go of the file, and continues it.
+		fixture.transfers.download(try file("/large"))
+		try await waitForEnd(of: fixture.transfers.transfers[1])
+		XCTAssertEqual(try names(in: fixture.downloads), ["large", "readme.txt"])
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "large")), content)
+		XCTAssertLessThan(fixture.transfers.transfers[1].movedBytes, 2_500_000)
+	}
+
+	/// A download goes on in its own partial file, whatever happens to the others.
+	func testResumeWithOtherName() async throws {
+		let fixture = try await start()
+		let contents = ["a": randomData(3_000_000), "b": randomData(3_000_000)]
+
+		for (folder, content) in contents {
+			try FileManager.default.createDirectory(at: fixture.remote.appending(path: folder), withIntermediateDirectories: true)
+			try content.write(to: fixture.remote.appending(path: "\(folder)/file"))
+		}
+
+		for (index, folder) in ["a", "b"].enumerated() {
+			try await fixture.server.order("hold 2000000")
+			fixture.transfers.download(try file("/\(folder)/file"))
+			try await wait { fixture.transfers.transfers[index].transferred > 1_500_000 }
+		}
+
+		let first = fixture.transfers.transfers[0]
+		let second = fixture.transfers.transfers[1]
+
+		fixture.transfers.pause(second)
+		fixture.transfers.remove(first)
+		await first.work?.value
+		XCTAssertEqual(try names(in: fixture.downloads), ["file 2.WiredTransfer", "file.WiredTransfer"])
+		try FileManager.default.removeItem(at: fixture.downloads.appending(path: "file.WiredTransfer"))
+
+		fixture.transfers.start(second)
+		try await waitForEnd(of: second)
+		XCTAssertEqual(try names(in: fixture.downloads), ["file 2"])
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "file 2")), contents["b"])
+		XCTAssertLessThan(second.movedBytes, 3_500_000)
+	}
+
+	/// A partial file that is longer than the file must belong to another one.
+	func testLongPartialFile() async throws {
+		let fixture = try await start()
+
+		try Data(count: 1_500_000).write(to: fixture.remote.appending(path: "file"))
+		try Data(count: 2_000_000).write(to: fixture.downloads.appending(path: "file.WiredTransfer"))
+		fixture.transfers.download(try file("/file"))
+		try await waitForEnd(of: fixture.transfers.transfers[0])
+		XCTAssertEqual(try names(in: fixture.downloads), ["file 2", "file.WiredTransfer"])
+	}
+
+	func testManyTransfers() async throws {
+		let fixture = try await start()
+
+		for number in 0..<150 {
+			try Data(count: 1000).write(to: fixture.remote.appending(path: "\(number)"))
+		}
+
+		for number in 0..<150 {
+			fixture.transfers.download(try file("/\(number)"))
+		}
+
+		XCTAssertEqual(fixture.transfers.transfers.count(where: \.isActive), 10)
+		try await wait { fixture.transfers.unfinished.isEmpty }
+		XCTAssertNil(alerts.failure)
+		XCTAssertEqual(try names(in: fixture.downloads).count, 150)
+		XCTAssertEqual(fixture.session.settings.statistics.values.downloaded, 150_000)
+	}
+
+	/// Several transfers are lost together with the connection, and all of them continue.
+	func testReconnect() async throws {
+		let fixture = try await start()
+		let content = randomData(3_000_000)
+		let source = try makeFolder("Source").appending(path: "up")
+
+		try content.write(to: source)
+		try content.write(to: fixture.remote.appending(path: "down"))
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.download(try file("/down"))
+		try await wait { fixture.transfers.transfers[0].transferred > 1_000_000 }
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.upload(source, to: "/")
+		try await wait { fixture.transfers.transfers[1].state == .running }
+		try await fixture.server.order("drop")
+		try await wait { !fixture.session.isConnected && !fixture.transfers.transfers.contains(where: \.isActive) }
+		XCTAssertEqual(fixture.transfers.transfers.map(\.state), [.disconnected, .disconnected])
+
+		fixture.session.reconnect()
+		try await wait { fixture.transfers.unfinished.isEmpty }
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "down")), content)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "up")), content)
+	}
+
+	func testCloseDuringTransfer() async throws {
+		let fixture = try await start()
+
+		try Data(count: 3_000_000).write(to: fixture.remote.appending(path: "file"))
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.download(try file("/file"))
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { transfer.transferred > 1_000_000 }
+		fixture.session.close()
+		await transfer.work?.value
+		XCTAssertEqual(transfer.state, .stopped)
+		XCTAssertTrue(fixture.transfers.transfers.isEmpty)
+		XCTAssertEqual(try names(in: fixture.downloads), ["file.WiredTransfer"])
+		XCTAssertNil(alerts.failure)
+	}
+
+	func testFullDisk() async throws {
+		let fixture = try await start()
+		let folder = try makeFolder("Disk")
+		let image = folder.appending(path: "disk.dmg")
+		let volume = folder.appending(path: "volume")
+
+		func run(_ arguments: String...) throws {
+			let process = Process()
+
+			process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+			process.arguments = arguments + ["-quiet"]
+			try process.run()
+			process.waitUntilExit()
+
+			if process.terminationStatus != 0 {
+				throw XCTSkip("hdiutil \(arguments[0]) failed")
+			}
+		}
+
+		try run("create", "-size", "8m", "-fs", "HFS+", "-volname", "WiredMacTest", image.path)
+		try run("attach", image.path, "-nobrowse", "-noautoopen", "-mountpoint", volume.path)
+		defer { try? run("detach", volume.path, "-force") }
+
+		let filler = volume.appending(path: "filler")
+
+		try Data(count: 5_000_000).write(to: filler)
+		try Data(count: 4_000_000).write(to: fixture.remote.appending(path: "file"))
+		fixture.session.settings.downloadFolder = volume
+		fixture.transfers.download(try file("/file"))
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { !transfer.isActive }
+		XCTAssertEqual(transfer.state, .stopped)
+		XCTAssertEqual(alerts.failure?.title, "file: File Not Accessible")
+
+		try FileManager.default.removeItem(at: filler)
+		fixture.transfers.start(transfer)
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(try Data(contentsOf: volume.appending(path: "file")).count, 4_000_000)
+	}
+
+	/// What a server would take for a part of an upload stays here.
+	func testNamesOfUploads() async throws {
+		let fixture = try await start()
+		let folder = try makeFolder("Source/Album")
+
+		for name in ["a.txt", "Icon\r", "b\u{7}", "c.WiredTransfer", "z.txt"] {
+			try Data(name.utf8).write(to: folder.appending(path: name))
+		}
+
+		fixture.transfers.upload(folder.appending(path: "c.WiredTransfer"), to: "/")
+		XCTAssertTrue(fixture.transfers.transfers.isEmpty)
+		XCTAssertTrue(alerts.failure?.message.contains("not complete") == true)
+
+		fixture.transfers.upload(folder, to: "/")
+		try await waitForEnd(of: fixture.transfers.transfers[0])
+		XCTAssertEqual(try names(in: fixture.remote.appending(path: "Album")), ["a.txt", "z.txt"])
+		XCTAssertEqual(fixture.transfers.transfers[0].skippedFileCount, 2)
 	}
 
 	func testPreviewIsRemoved() async throws {
@@ -309,6 +527,35 @@ final class TransferTests: ServerTestCase {
 
 		XCTAssertNil(PreviewKind(try file("/program.app")))
 		XCTAssertNil(PreviewKind(try file("/huge.txt", size: 100_000_000)))
+	}
+
+	/// Nothing is left of a preview that can't be shown.
+	func testPreviewFails() async throws {
+		let fixture = try await start()
+
+		// The file is larger than the list has said.
+		truncate(fixture.remote.appending(path: "readme.txt").path, 300_000_000)
+		fixture.transfers.showPreview = { _, _ in XCTFail("this is too large") }
+		fixture.transfers.preview(try file("/readme.txt", size: 13))
+
+		let folder = try XCTUnwrap(fixture.transfers.transfers[0].destination?.deletingLastPathComponent())
+
+		XCTAssertEqual(folder.kind, .folder)
+		try await wait { self.alerts.failure != nil && folder.kind == nil }
+		XCTAssertTrue(alerts.failure?.message.contains("too large") == true)
+		XCTAssertTrue(fixture.transfers.transfers.isEmpty)
+
+		// The application ends while a preview is loaded.
+		try await fixture.server.order("hold 1000")
+		try Data(count: 100_000).write(to: fixture.remote.appending(path: "other.txt"))
+		fixture.transfers.preview(try file("/other.txt"))
+
+		let other = fixture.transfers.transfers[0]
+		let otherFolder = try XCTUnwrap(other.destination?.deletingLastPathComponent())
+
+		try await wait { other.state == .running }
+		fixture.transfers.removePreviews()
+		XCTAssertNil(otherFolder.kind)
 	}
 
 	func testPromise() async throws {
@@ -357,9 +604,9 @@ final class TransferTests: ServerTestCase {
 		let transfers = session.transfers.transfers
 
 		try await wait { transfers.count(where: \.isActive) == 1 }
-		XCTAssertEqual(transfers.map(\.state), [.stopped, .finished, .disconnected, .stopped, .queuedByServer(position: 3)])
-		XCTAssertEqual(try Data(contentsOf: downloads.appending(path: "endless")).count, 7000)
-		XCTAssertEqual(try names(in: downloads), ["endless", "short.WiredTransfer"])
+		XCTAssertEqual(transfers.map(\.state), [.stopped, .stopped, .disconnected, .stopped, .queuedByServer(position: 3)])
+		XCTAssertEqual(try Data(contentsOf: downloads.appending(path: "endless.WiredTransfer")).count, 7000)
+		XCTAssertEqual(try names(in: downloads), ["endless.WiredTransfer", "short.WiredTransfer"])
 
 		// Names that are not in the folder are left out.
 		session.files.loadIfNeeded()
@@ -374,6 +621,117 @@ final class TransferTests: ServerTestCase {
 		session.transfers.upload(source, to: "/")
 		try await wait { session.transfers.transfers[0].state == .stopped }
 	}
+
+	/// What the server says about its queue at the wrong moment.
+	func testQueueOfServer() async throws {
+		let server = try await startServer(.hostile)
+		let session = try await logIn("Alex", to: server)
+		let downloads = try makeFolder("Downloads")
+		let transfers = session.transfers
+
+		session.settings.downloadFolder = downloads
+
+		// Those that the server refuses try it again when others have ended.
+		transfers.download(try file("/slow"))
+		transfers.download(try file("/full"))
+		try await wait { transfers.transfers[1].state == .queued }
+		XCTAssertEqual(transfers.transfers[0].isActive, true)
+		try await wait { transfers.unfinished.isEmpty }
+
+		// An error without a name can mean what the server had in its queue.
+		transfers.download(try file("/failing"))
+		try await wait { transfers.transfers[2].state == .queuedByServer(position: 1) }
+		try await wait { transfers.unfinished.isEmpty }
+		XCTAssertNil(alerts.failure)
+
+		// The file is larger than it was at first.
+		transfers.download(try file("/growing"))
+		try await wait { transfers.unfinished.isEmpty }
+		XCTAssertEqual(try Data(contentsOf: downloads.appending(path: "growing")).count, 14_000)
+		XCTAssertEqual(transfers.transfers[3].size, 14_000)
+
+		// The connection ends just after the server has put the second file of the folder into its queue.
+		transfers.download(try file("/pair", kind: .folder))
+
+		let folder = transfers.transfers[4]
+
+		try await wait { !session.isConnected }
+		XCTAssertEqual(folder.state, .disconnected)
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(folder.state, .disconnected)
+		session.reconnect()
+
+		// The third file leaves the queue at once, so its position must not be shown later.
+		try await wait { folder.finishedFileCount == 2 && folder.state == .running && folder.transferred > 14_000 }
+		try await Task.sleep(for: .milliseconds(700))
+		XCTAssertEqual(folder.state, .running)
+		try await waitForEnd(of: folder)
+	}
+
+	// MARK: - Plans
+
+	func testPlans() async throws {
+		let folder = try makeFolder("Folder")
+		let long = String(repeating: "a", count: 250)
+		let files = try [
+			file("/x/one", size: .max), file("/x/two", size: .max), file("/x/\(long)"), file("/x/\(long)\(long)", kind: .folder),
+			file("/x/\(long)\(long)/three"), file("/x/four", size: .max),
+		]
+
+		try Data().write(to: folder.appending(path: "one"))
+		try Data().write(to: folder.appending(path: "two"))
+
+		let plan = try DownloadPlan(files, of: "/x", into: folder)
+
+		XCTAssertEqual(plan.finishedCount, 2)
+		XCTAssertEqual(plan.skippedCount, 3)
+		XCTAssertEqual(plan.items.map(\.remotePath), ["/x/four"])
+
+		// Sizes that no file has must not crash the application.
+		let transfer = Transfer(download: try file("/x", kind: .folder))
+
+		transfer.finishListing(plan.items + plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize)
+		transfer.begin(size: .max, offset: .max, progress: TransferProgress())
+		transfer.measure()
+		transfer.finishItem()
+		XCTAssertFalse(transfer.statusDescription.isEmpty)
+
+		let cancellation = Cancellation()
+
+		cancellation.cancel()
+		XCTAssertThrowsError(try DownloadPlan(files, of: "/x", into: folder, cancellation: cancellation)) { XCTAssertTrue($0 is CancellationError) }
+		XCTAssertThrowsError(try UploadPlan(folder, to: "/x", cancellation: cancellation)) { XCTAssertTrue($0 is CancellationError) }
+	}
+
+	/// The time must not grow with the square of the number of files.
+	func testThousandsOfFiles() async throws {
+		let items = (0..<100_000).map { TransferItem(remotePath: "/folder/\($0)", url: URL(filePath: "/tmp/\($0)"), size: 1) }
+		let transfer = Transfer(download: try file("/folder", kind: .folder))
+		let clock = ContinuousClock()
+
+		transfer.finishListing(items)
+
+		XCTAssertLessThan(clock.measure {
+			for _ in items {
+				transfer.begin(size: 1, offset: 0, progress: TransferProgress())
+				transfer.finishItem()
+			}
+		}, .seconds(5))
+		XCTAssertNil(transfer.currentItem)
+		XCTAssertEqual(transfer.transferred, 100_000)
+
+		let fixture = try await start()
+		let files = try (0..<5000).map { try file("/some/folder/\($0)") }
+
+		fixture.session.settings.queuesTransfers = true
+		XCTAssertLessThan(clock.measure { files.forEach(fixture.transfers.download) }, .seconds(2))
+		XCTAssertEqual(fixture.transfers.transfers.count, 5000)
+		fixture.transfers.download(try file("/some", kind: .folder))
+		fixture.transfers.download(try file("/some/folder/7/below"))
+		XCTAssertEqual(fixture.transfers.transfers.count, 5000)
+	}
+
+	// MARK: - Certificates
 
 	/// The key of a transfer is not given to a server with another certificate, which the server checks.
 	func testImpostor() async throws {

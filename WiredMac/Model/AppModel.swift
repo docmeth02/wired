@@ -289,6 +289,12 @@ final class AppModel {
 		}
 	}
 
+	/// Leaves no files behind when the application ends.
+	func removePreviews() {
+		previews.closeAll()
+		sessions.forEach { $0.transfers.removePreviews() }
+	}
+
 	func leave(_ chat: Chat, of session: Session) {
 		session.leave(chat)
 

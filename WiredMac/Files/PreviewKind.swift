@@ -10,8 +10,6 @@ enum PreviewKind: Sendable {
 		"txt", "xml",
 	]
 	private static let imageExtensions: Set = ["bmp", "gif", "heic", "jpeg", "jpg", "png", "tif", "tiff", "webp"]
-	private static let maximumTextSize = 4 * 1024 * 1024
-	private static let maximumSize = 100 * 1024 * 1024
 
 	/// `nil` if there is no way, or if the file is too large.
 	init?(_ file: RemoteFile) {
@@ -26,13 +24,15 @@ enum PreviewKind: Sendable {
 		default: return nil
 		}
 
-		let maximumSize = switch self {
-		case .text, .dosText, .richText: Self.maximumTextSize
-		case .document, .image: Self.maximumSize
-		}
-
 		if file.size > maximumSize {
 			return nil
+		}
+	}
+
+	var maximumSize: Int {
+		switch self {
+		case .text, .dosText, .richText: 4 * 1024 * 1024
+		case .document, .image: 100 * 1024 * 1024
 		}
 	}
 }

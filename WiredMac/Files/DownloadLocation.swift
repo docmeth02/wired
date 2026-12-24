@@ -5,7 +5,7 @@ import Foundation
 /// Until the file is complete it has another name. The previous client uses the same one, so that either can continue
 /// what the other has begun.
 struct DownloadLocation: Hashable, Sendable {
-	private static let partialExtension = ".WiredTransfer"
+	static let partialExtension = ".WiredTransfer"
 
 	let url: URL
 
@@ -36,6 +36,13 @@ struct DownloadLocation: Hashable, Sendable {
 		url.kind != nil
 	}
 
+	/// Whether the volume can have a file with this name, which is longer while it is loaded.
+	var hasUsableName: Bool {
+		var status = stat()
+
+		return lstat(partialURL.path, &status) == 0 || !TransferError.isAboutName(errno)
+	}
+
 	/// This name, or "name 2", "name 3" and so on.
 	func alternative(_ number: Int) -> DownloadLocation {
 		guard number > 1 else { return self }
@@ -48,7 +55,7 @@ struct DownloadLocation: Hashable, Sendable {
 
 	/// Where a download can continue, or `nil` if the partial file is another one than that on the server. A short file
 	/// can't be compared, so it starts again.
-	func offset(checksum: String) throws -> UInt64? {
+	func offset(size remoteSize: UInt64, checksum: String) throws -> UInt64? {
 		guard partialURL.kind != nil else { return 0 }
 
 		let file = try LocalFile(reading: partialURL)
@@ -56,7 +63,7 @@ struct DownloadLocation: Hashable, Sendable {
 
 		guard size >= LocalFile.checksumLength else { return 0 }
 
-		return try file.checksum() == checksum ? size : nil
+		return try size <= remoteSize && file.checksum() == checksum ? size : nil
 	}
 
 	func open(at offset: UInt64) throws -> LocalFile {

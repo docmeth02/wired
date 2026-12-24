@@ -68,9 +68,13 @@ final class TestServer {
 		try send(Data(message.replacing("|", with: "\u{1C}").utf8) + [4])
 	}
 
-	/// Tells a proxied server to break connections.
-	func order(_ command: String) throws {
+	/// Tells a proxied server what to do with connections, and waits until it knows.
+	func order(_ command: String) async throws {
 		try input.fileHandleForWriting.write(contentsOf: Data("\(command)\n".utf8))
+
+		let answer = await nextLine()
+
+		XCTAssertEqual(answer, "ok")
 	}
 
 	func closeConnection() throws {

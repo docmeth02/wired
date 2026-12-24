@@ -37,7 +37,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	public func applicationWillTerminate(_ notification: Notification) {
-		model.previews.closeAll()
+		model.removePreviews()
 		model.settings.statistics.saveNow()
 	}
 
