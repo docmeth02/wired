@@ -50,7 +50,7 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(parse("330 9"), .privateChatCreated(9))
 		XCTAssertEqual(parse("331 9|7"), .privateChatInvitation(9, from: 7))
 		XCTAssertEqual(parse("332 9|7"), .privateChatDeclined(9, by: 7))
-		XCTAssertEqual(parse("340 7|"), .userImageChanged(7, nil))
+		XCTAssertEqual(parse("340 7|"), .userIconChanged(7, nil))
 		XCTAssertEqual(parse("400 /a|5|hash"), .transferReady(path: "/a", offset: 5, hash: "hash"))
 		XCTAssertEqual(parse("401 /a|2"), .transferQueued(path: "/a", position: 2))
 		XCTAssertEqual(parse("411 /|1000"), .filesCompleted(path: "/", available: 1000))
@@ -92,7 +92,9 @@ final class MessageTests: XCTestCase {
 	}
 
 	func testUsers() throws {
-		guard case .userJoined(1, let user) = parse("302 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|aGFsbG8=") else {
+		let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+
+		guard case .userJoined(1, let user) = parse("302 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|\(pixel)") else {
 			return XCTFail("no user")
 		}
 
@@ -100,14 +102,19 @@ final class MessageTests: XCTestCase {
 		XCTAssertFalse(user.isIdle)
 		XCTAssertTrue(user.isAdmin)
 		XCTAssertEqual([user.nick, user.login, user.address, user.host, user.status], ["Mira", "mira", "192.0.2.1", "host", "Hi"])
-		XCTAssertEqual(user.image, Data("hallo".utf8))
-		XCTAssertEqual(parse("310 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|aGFsbG8="), .user(1, user))
+		XCTAssertEqual(user.icon?.image.width, 1)
+
+		// This is not a picture.
+		guard case .user(1, let other) = parse("310 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|aGFsbG8=") else { return XCTFail("no user") }
+
+		XCTAssertEqual(other.nick, "Mira")
+		XCTAssertNil(other.icon)
 
 		// Protocol 1.0 has neither status nor image.
 		guard case .user(1, let old) = parse("310 1|7|1|0|0|Mira|mira|192.0.2.1|host") else { return XCTFail("no user") }
 
 		XCTAssertEqual(old.status, "")
-		XCTAssertNil(old.image)
+		XCTAssertNil(old.icon)
 
 		guard case .userChanged(let change) = parse("304 7|1|0|0|Mira|Away") else { return XCTFail("no change") }
 

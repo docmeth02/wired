@@ -9,9 +9,49 @@ struct TranscriptView: NSViewRepresentable {
 
 	@Environment(\.openURL) private var openURL
 
-	func makeNSView(context: Context) -> NSScrollView {
-		let textView = TranscriptTextView(usingTextLayoutManager: false)
-		let scrollView = TranscriptScrollView()
+	func makeNSView(context: Context) -> TranscriptContainer {
+		TranscriptContainer()
+	}
+
+	func updateNSView(_ container: TranscriptContainer, context: Context) {
+		controller.openURL = openURL
+		container.show(controller.scrollView)
+		controller.show(transcript, with: appearance)
+	}
+}
+
+/// Holds the text view of a chat, which outlives this view.
+final class TranscriptContainer: NSView {
+	fileprivate func show(_ view: NSView) {
+		if view.superview != self {
+			subviews.forEach { $0.removeFromSuperview() }
+			addSubview(view)
+			needsLayout = true
+		}
+	}
+
+	override func layout() {
+		super.layout()
+
+		if !bounds.isEmpty {
+			subviews.first?.frame = bounds
+		}
+	}
+}
+
+/// The text view of a chat. It is kept while another page is shown, with its position and selection.
+@MainActor
+final class TranscriptController: NSObject, NSTextViewDelegate {
+	fileprivate let scrollView: NSScrollView = TranscriptScrollView()
+	fileprivate var openURL: OpenURLAction?
+
+	let textView: NSTextView = TranscriptTextView(usingTextLayoutManager: false)
+	private var appearance: ChatAppearance?
+	/// The entries in the text view with their lengths.
+	private var shown: ArraySlice<(id: Int, length: Int)> = []
+
+	override init() {
+		super.init()
 
 		textView.isEditable = false
 		textView.isSelectable = true
@@ -23,108 +63,78 @@ struct TranscriptView: NSViewRepresentable {
 		textView.isIncrementalSearchingEnabled = true
 		textView.layoutManager?.allowsNonContiguousLayout = true
 		textView.setAccessibilityLabel(String(localized: "Chat"))
-		textView.delegate = context.coordinator
+		textView.delegate = self
 
 		scrollView.hasVerticalScroller = true
 		scrollView.documentView = textView
-		controller.textView = textView
-
-		return scrollView
 	}
 
-	func updateNSView(_ scrollView: NSScrollView, context: Context) {
-		context.coordinator.openURL = openURL
+	/// Adds and removes only what has changed since the last time.
+	fileprivate func show(_ transcript: Transcript, with appearance: ChatAppearance) {
+		guard let storage = textView.textStorage else { return }
 
-		if let textView = scrollView.documentView as? NSTextView {
-			context.coordinator.show(transcript, with: appearance, in: textView)
+		let position = textView.isScrolledToEnd ? nil : textView.readingPosition
+		let style = TranscriptStyle(appearance)
+
+		if appearance != self.appearance {
+			self.appearance = appearance
+			shown = []
+			storage.setAttributedString(NSAttributedString())
+			style.apply(to: textView)
+		}
+
+		let firstID = transcript.entries.first?.id ?? .max
+		let obsolete = shown.prefix { $0.id < firstID }
+		let nextID = shown.last.map { $0.id + 1 } ?? 0
+		let new = transcript.entries.drop { $0.id < nextID }
+
+		guard !obsolete.isEmpty || !new.isEmpty else { return }
+
+		let obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
+
+		storage.beginEditing()
+
+		// Even an empty change at the start would lay out the whole text again.
+		if obsoleteLength > 0 {
+			storage.deleteCharacters(in: NSRange(location: 0, length: obsoleteLength))
+		}
+
+		shown.removeFirst(obsolete.count)
+
+		for entry in new {
+			let text = style.text(for: entry)
+
+			storage.append(text)
+			shown.append((entry.id, text.length))
+		}
+
+		storage.endEditing()
+
+		if let position {
+			textView.show(ReadingPosition(character: position.character - obsoleteLength, offset: position.offset))
+		} else {
+			textView.scrollToEndOfDocument(nil)
 		}
 	}
 
-	func makeCoordinator() -> Coordinator {
-		Coordinator()
-	}
-
-	@MainActor
-	final class Coordinator: NSObject, NSTextViewDelegate {
-		var openURL: OpenURLAction?
-
-		private var appearance: ChatAppearance?
-		/// The entries in the text view with their lengths.
-		private var shown: ArraySlice<(id: Int, length: Int)> = []
-
-		/// Adds and removes only what has changed since the last time.
-		func show(_ transcript: Transcript, with appearance: ChatAppearance, in textView: NSTextView) {
-			guard let storage = textView.textStorage else { return }
-
-			let position = textView.isScrolledToEnd ? nil : textView.readingPosition
-			let style = TranscriptStyle(appearance)
-
-			if appearance != self.appearance {
-				self.appearance = appearance
-				shown = []
-				storage.setAttributedString(NSAttributedString())
-				style.apply(to: textView)
-			}
-
-			let firstID = transcript.entries.first?.id ?? .max
-			let obsolete = shown.prefix { $0.id < firstID }
-			let nextID = shown.last.map { $0.id + 1 } ?? 0
-			let new = transcript.entries.drop { $0.id < nextID }
-
-			guard !obsolete.isEmpty || !new.isEmpty else { return }
-
-			let obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
-
-			storage.beginEditing()
-
-			// Even an empty change at the start would lay out the whole text again.
-			if obsoleteLength > 0 {
-				storage.deleteCharacters(in: NSRange(location: 0, length: obsoleteLength))
-			}
-
-			shown.removeFirst(obsolete.count)
-
-			for entry in new {
-				let text = style.text(for: entry)
-
-				storage.append(text)
-				shown.append((entry.id, text.length))
-			}
-
-			storage.endEditing()
-
-			if let position {
-				textView.show(ReadingPosition(character: position.character - obsoleteLength, offset: position.offset))
-			} else {
-				textView.scrollToEndOfDocument(nil)
-			}
+	func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
+		if let url = link as? URL {
+			openURL?(url)
 		}
 
-		func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
-			if let url = link as? URL {
-				openURL?(url)
-			}
-
-			return true
-		}
+		return true
 	}
-}
-
-/// Gives commands to the text view of a chat, for the menu and for keys in the input field.
-@MainActor
-final class TranscriptController {
-	fileprivate(set) weak var textView: NSTextView?
 
 	/// Lets the text view perform an action such as scrolling a page.
 	func perform(_ action: Selector) {
-		textView?.tryToPerform(action, with: nil)
+		textView.tryToPerform(action, with: nil)
 	}
 
 	func find(_ action: NSTextFinder.Action) {
 		let item = NSMenuItem()
 
 		item.tag = action.rawValue
-		textView?.performTextFinderAction(item)
+		textView.performTextFinderAction(item)
 	}
 }
 
@@ -197,7 +207,7 @@ private final class TranscriptTextView: NSTextView {
 		let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
 
 		textStorage.enumerateAttribute(.speaker, in: characters) { value, range, _ in
-			guard let speaker = value as? Speaker else { return }
+			guard let speaker = value as? Person else { return }
 
 			let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
 			let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
@@ -211,16 +221,6 @@ private final class TranscriptTextView: NSTextView {
 private extension NSAttributedString.Key {
 	/// Marks the line beside which the picture of a user is drawn.
 	static let speaker = NSAttributedString.Key("WiredSpeaker")
-}
-
-private final class Speaker: NSObject {
-	let nick: String
-	let icon: Icon?
-
-	init(nick: String, icon: Icon?) {
-		self.nick = nick
-		self.icon = icon
-	}
 }
 
 /// Turns what happens in a chat into text with the look that the user has chosen.
@@ -272,9 +272,12 @@ private struct TranscriptStyle {
 		case .said(let text, let nick):
 			let time = entry.date.formatted(date: .omitted, time: .shortened)
 
-			result.append(NSAttributedString(string: nick, attributes: [
-				.font: nickFont, .foregroundColor: color, .speaker: Speaker(nick: nick, icon: entry.icon),
-			]))
+			result.append(NSAttributedString(string: nick, attributes: [.font: nickFont, .foregroundColor: color]))
+
+			if let person = entry.person {
+				result.addAttribute(.speaker, value: person, range: NSRange(location: 0, length: result.length))
+			}
+
 			result.append(NSAttributedString(string: "  \(time)\n", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
 

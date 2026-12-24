@@ -6,13 +6,31 @@ import Observation
 final class Chat: Identifiable {
 	static let publicID: ChatID = 1
 
-	private struct Line {
+	/// What was said by a user, who may not be known yet.
+	struct Line {
 		var userID: UserID
 		var text: String
-		var isAction: Bool
+		var isAction = false
+		/// Whether the user of this client has said it.
+		var isOwn = false
 	}
 
-	private static let waitingLines = 1000
+	/// What was said before the list of users is complete.
+	private struct WaitingLines {
+		private static let maximumLines = 1000
+		private static let maximumCharacters = 200_000
+
+		private(set) var lines: [Line] = []
+		private var characterCount = 0
+
+		mutating func append(_ line: Line) {
+			characterCount += line.text.utf16.count
+
+			if lines.count < Self.maximumLines, characterCount <= Self.maximumCharacters {
+				lines.append(line)
+			}
+		}
+	}
 
 	let chatID: ChatID
 	private(set) var transcript = Transcript()
@@ -20,6 +38,8 @@ final class Chat: Identifiable {
 	private(set) var people: [Person] = []
 	private(set) var topic: Topic?
 	private(set) var unreadCount = 0
+	/// Whether the list of users has not come yet.
+	private(set) var isLoading = true
 	/// Whether nothing more can be said, because this private chat is over.
 	private(set) var hasEnded = false
 	/// The names in the title of a private chat that has ended.
@@ -32,6 +52,9 @@ final class Chat: Identifiable {
 	/// The user who is selected in the list.
 	var selection: UserID?
 
+	/// The view of the text, which keeps its position and selection while another page is shown.
+	@ObservationIgnored private(set) lazy var transcriptController = TranscriptController()
+
 	/// Whether the user sees this chat.
 	@ObservationIgnored var isShown = false {
 		didSet {
@@ -41,8 +64,10 @@ final class Chat: Identifiable {
 		}
 	}
 
-	/// What was said before the list of users is complete.
-	@ObservationIgnored private var waiting: [Line]? = []
+	/// The users of the list that is not complete yet.
+	@ObservationIgnored private var incoming: [Person] = []
+	@ObservationIgnored private var waiting = WaitingLines()
+	@ObservationIgnored private var userIDs: Set<UserID> = []
 	@ObservationIgnored private let isIgnored: (Person) -> Bool
 
 	init(_ chatID: ChatID, isIgnored: @escaping (Person) -> Bool) {
@@ -58,53 +83,63 @@ final class Chat: Identifiable {
 		chatID == Self.publicID
 	}
 
-	/// Whether the list of users has not come yet.
-	var isLoading: Bool {
-		waiting != nil
-	}
-
 	// MARK: - Users
 
 	/// Forgets the users until there is a new list. The last topic can still be read.
 	func removePeople() {
 		people = []
-		waiting = []
+		userIDs = []
+		incoming = []
+		waiting = WaitingLines()
+		selection = nil
+		isLoading = true
 	}
 
 	/// Adds a user from the list or one who has joined.
 	func add(_ person: Person) {
-		guard !people.contains(where: { $0.id == person.id }) else { return }
+		guard userIDs.insert(person.id).inserted else { return }
 
-		people.append(person)
-
-		if !isLoading {
+		if isLoading {
+			incoming.append(person)
+		} else {
+			people.append(person)
 			note(String(localized: "\(person.nick) has joined"))
 		}
 	}
 
 	func finishLoading() {
-		let lines = waiting ?? []
+		guard isLoading else { return }
 
-		waiting = nil
+		isLoading = false
+		people = incoming
+		incoming = []
 
-		for line in lines {
+		for line in waiting.lines {
 			receive(line)
 		}
+
+		waiting = WaitingLines()
 	}
 
 	/// Removes a user, with a note about it if there is no better one.
 	func remove(_ id: UserID, note text: String? = nil) {
-		guard let index = people.firstIndex(where: { $0.id == id }) else { return }
+		guard userIDs.remove(id) != nil else { return }
 
-		let person = people.remove(at: index)
+		if isLoading {
+			incoming.removeAll { $0.id == id }
+		} else if let index = people.firstIndex(where: { $0.id == id }) {
+			let person = people.remove(at: index)
 
-		if !isLoading {
+			if selection == id {
+				selection = nil
+			}
+
 			note(text ?? String(localized: "\(person.nick) has left"))
 		}
 	}
 
 	func contains(_ person: Person) -> Bool {
-		people.contains { $0 === person }
+		userIDs.contains(person.id)
 	}
 
 	/// The other users of a private chat.
@@ -118,24 +153,18 @@ final class Chat: Identifiable {
 
 	// MARK: - Text
 
-	func receive(_ text: String, isAction: Bool, from userID: UserID) {
-		receive(Line(userID: userID, text: text, isAction: isAction))
-	}
-
-	private func receive(_ line: Line) {
-		if let count = waiting?.count {
-			if count < Self.waitingLines {
-				waiting?.append(line)
-			}
+	func receive(_ line: Line) {
+		guard !isLoading else {
+			waiting.append(line)
 
 			return
 		}
 
-		guard let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return }
+		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return }
 
-		transcript.append(line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick), icon: person.icon)
+		transcript.append(line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick), person: person)
 
-		if !isShown {
+		if !isShown, !line.isOwn {
 			unreadCount += 1
 		}
 	}

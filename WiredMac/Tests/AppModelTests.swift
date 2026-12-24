@@ -235,10 +235,22 @@ final class AppModelTests: ServerTestCase {
 
 		// Connecting to the same server uses the same session.
 		model.form.address = server.address.hostAndPort
+		model.form.savesBookmark = true
 		model.connect()
 		XCTAssertFalse(model.isConnecting)
 		XCTAssertEqual(session.status, .reconnecting)
 		XCTAssertEqual(model.shownSession?.session.id, session.id)
+		XCTAssertEqual(model.form.address, "")
+
+		// The bookmark that was asked for comes after the login.
+		XCTAssertEqual(model.settings.bookmarks, [])
+		while let command = await server.nextCommand(), !command.hasPrefix("HELLO") {}
+		try server.answerLogin("HELLO")
+		try server.send("201 7")
+		try await wait { session.isConnected }
+		XCTAssertEqual(model.settings.bookmarks.map(\.address), [server.address])
+		XCTAssertEqual(session.bookmarkID, model.settings.bookmarks[0].id)
+		model.close(session)
 	}
 
 	func testWiredLink() throws {

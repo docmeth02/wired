@@ -79,6 +79,8 @@ final class AppModel {
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
 	private var attempt: Task<Void, Never>?
+	/// The sessions that get a bookmark when they are connected again.
+	private var sessionsToSave: Set<Session.ID> = []
 	/// The last change of a password. The next one waits for it.
 	private var passwordChange: Task<Void, Never>?
 
@@ -173,7 +175,19 @@ final class AppModel {
 		if let session = sessions.first(where: { $0.address == request.address && $0.credentials.login == request.login }) {
 			show(.chat, of: session)
 
-			if !session.isConnected {
+			if request.bookmark == nil {
+				form = Form()
+			}
+
+			if session.isConnected {
+				if request.savesBookmark {
+					saveBookmark(for: session)
+				}
+			} else {
+				if request.savesBookmark {
+					sessionsToSave.insert(session.id)
+				}
+
 				session.reconnect(with: request.credentials)
 			}
 
@@ -233,12 +247,14 @@ final class AppModel {
 			form = Form()
 		}
 
-		if request.savesBookmark {
-			let bookmark = Bookmark(name: session.name, address: request.address, login: credentials.login)
+		session.didReconnect = { [weak self, weak session] in
+			if let self, let session, sessionsToSave.remove(session.id) != nil {
+				saveBookmark(for: session)
+			}
+		}
 
-			settings.bookmarks.append(bookmark)
-			save(credentials.password, for: bookmark)
-			session.bookmarkID = bookmark.id
+		if request.savesBookmark {
+			saveBookmark(for: session)
 		}
 
 		sessions.append(session)
@@ -274,6 +290,16 @@ final class AppModel {
 	}
 
 	// MARK: - Bookmarks
+
+	private func saveBookmark(for session: Session) {
+		guard !settings.bookmarks.contains(where: { $0.id == session.bookmarkID }) else { return }
+
+		let bookmark = Bookmark(name: session.name, address: session.address, login: session.credentials.login)
+
+		settings.bookmarks.append(bookmark)
+		save(session.credentials.password, for: bookmark)
+		session.bookmarkID = bookmark.id
+	}
 
 	func remove(_ bookmark: Bookmark) {
 		settings.bookmarks.removeAll { $0.id == bookmark.id }

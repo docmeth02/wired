@@ -95,26 +95,48 @@ private struct InputTextField: NSViewRepresentable {
 	final class Coordinator: NSObject, NSTextViewDelegate {
 		var field: InputTextField
 
+		/// Only has what was typed since the text was last replaced, because the ranges of the rest are wrong.
+		private let undoManager = UndoManager()
+
 		init(_ field: InputTextField) {
 			self.field = field
 		}
 
+		/// Shows the text of the model, but doesn't disturb an input method that is still composing.
 		func updateText(of textView: NSTextView) {
 			let text = field.text
 
-			if textView.string != text {
-				textView.string = text
-				textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+			guard textView.string != text, !textView.hasMarkedText() else { return }
+
+			textView.breakUndoCoalescing()
+			textView.string = text
+			textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+			undoManager.removeAllActions()
+		}
+
+		func undoManager(for view: NSTextView) -> UndoManager? {
+			undoManager
+		}
+
+		/// Inserts only as much as there is room for.
+		func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
+			guard let replacementString, !textView.hasMarkedText(), let replaced = Range(range, in: textView.string) else { return true }
+
+			let room = max(field.characterLimit - textView.string.count + textView.string[replaced].count, 0)
+
+			guard replacementString.count > room else { return true }
+
+			NSSound.beep()
+
+			if room > 0 {
+				textView.insertText(String(replacementString.prefix(room)), replacementRange: range)
 			}
+
+			return false
 		}
 
 		func textDidChange(_ notification: Notification) {
 			guard let textView = notification.object as? NSTextView else { return }
-
-			if textView.string.count > field.characterLimit, !textView.hasMarkedText() {
-				NSSound.beep()
-				textView.string = String(textView.string.prefix(field.characterLimit))
-			}
 
 			field.text = textView.string
 			textView.needsDisplay = true
@@ -159,10 +181,10 @@ private struct InputTextField: NSViewRepresentable {
 				return true
 
 			case #selector(NSResponder.moveUp):
-				return field.onKey(.previous)
+				return textView.isInFirstLine && field.onKey(.previous)
 
 			case #selector(NSResponder.moveDown):
-				return field.onKey(.next)
+				return textView.isInLastLine && field.onKey(.next)
 
 			case #selector(NSResponder.scrollPageUp), #selector(NSResponder.pageUp):
 				return field.onKey(.scroll(#selector(NSResponder.scrollPageUp)))
@@ -180,6 +202,29 @@ private struct InputTextField: NSViewRepresentable {
 				return false
 			}
 		}
+	}
+}
+
+private extension NSTextView {
+	var isInFirstLine: Bool {
+		linePosition(at: selectedRange().location) == linePosition(at: 0)
+	}
+
+	var isInLastLine: Bool {
+		linePosition(at: selectedRange().upperBound) == linePosition(at: textStorage?.length ?? 0)
+	}
+
+	/// The position of the line, which can also be a part of a long paragraph.
+	private func linePosition(at location: Int) -> Double {
+		guard let layoutManager, let length = textStorage?.length, length > 0 else { return 0 }
+
+		if location == length, layoutManager.extraLineFragmentTextContainer != nil {
+			return layoutManager.extraLineFragmentRect.minY
+		}
+
+		let glyph = layoutManager.glyphIndexForCharacter(at: min(location, length - 1))
+
+		return layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
 	}
 }
 

@@ -6,20 +6,18 @@ import os
 /// Reading and writing happen on threads of their own. `messages` is meant for one reader; if that is slow, the
 /// server has to wait.
 final class Link: Sendable {
-	typealias Messages = AsyncMapSequence<AsyncThrowingStream<ServerMessage, any Error>, ServerMessage>
-
-	private static let waitingMessages = 100
+	typealias Messages = AsyncMapSequence<AsyncThrowingStream<Void, any Error>, [ServerMessage]>
 
 	let security: LinkSecurity
 	/// Whether the server was not known before, so that its certificate is trusted from now on.
 	let isNewServer: Bool
 
+	/// All messages that are waiting at a time, because handling them together is much faster.
 	/// Ends after `close()`, and throws a `LinkError` if the connection ends in another way.
 	let messages: Messages
 
 	private let writer: LinkWriter
-	private let incoming: AsyncThrowingStream<ServerMessage, any Error>.Continuation
-	private let room: DispatchSemaphore
+	private let inbox: Inbox
 	private let keepAlive: Task<Void, Never>
 
 	/// Connects to a server. Throws `LinkError.certificateChanged` if the server had another certificate before.
@@ -42,25 +40,14 @@ final class Link: Sendable {
 	}
 
 	private init(socket: Socket, security: LinkSecurity, isNewServer: Bool, pingInterval: Duration) {
-		let (stream, incoming) = AsyncThrowingStream<ServerMessage, any Error>.makeStream()
-		let room = DispatchSemaphore(value: 0)
+		let inbox = Inbox()
 		let writer = LinkWriter(socket: socket)
-
-		for _ in 0..<Self.waitingMessages {
-			room.signal()
-		}
 
 		self.security = security
 		self.isNewServer = isNewServer
 		self.writer = writer
-		self.incoming = incoming
-		self.room = room
-
-		messages = stream.map { message in
-			room.signal()
-
-			return message
-		}
+		self.inbox = inbox
+		messages = inbox.arrivals.map { inbox.takeAll() }
 
 		keepAlive = Task {
 			while (try? await Task.sleep(for: pingInterval)) != nil {
@@ -69,7 +56,7 @@ final class Link: Sendable {
 		}
 
 		Thread.detachNewThread {
-			Self.read(from: socket, writer: writer, into: incoming, room: room)
+			Self.read(from: socket, writer: writer, into: inbox)
 		}
 	}
 
@@ -85,13 +72,11 @@ final class Link: Sendable {
 	/// Closes the connection after what has already been sent.
 	func close() {
 		keepAlive.cancel()
-		incoming.finish()
-		room.signal()
+		inbox.close()
 		writer.close()
 	}
 
-	private static func read(from socket: Socket, writer: LinkWriter,
-		into incoming: AsyncThrowingStream<ServerMessage, any Error>.Continuation, room: DispatchSemaphore) {
+	private static func read(from socket: Socket, writer: LinkWriter, into inbox: Inbox) {
 		var splitter = MessageSplitter()
 
 		defer {
@@ -100,23 +85,83 @@ final class Link: Sendable {
 
 		do {
 			while let data = try socket.read() {
-				for message in splitter.append(data).compactMap(ServerMessage.init) {
-					if message == .pong && !writer.receivedPong() {
-						continue
-					}
-
-					room.wait()
-
-					if case .terminated = incoming.yield(message) {
-						return
-					}
+				let messages = splitter.append(data).compactMap(ServerMessage.init).filter { message in
+					message != .pong || writer.receivedPong()
 				}
+
+				guard inbox.add(messages) else { return }
 			}
 
-			incoming.finish(throwing: LinkError.closedByServer)
+			inbox.close(LinkError.closedByServer)
 		} catch {
-			incoming.finish(throwing: error)
+			inbox.close(error)
 		}
+	}
+}
+
+/// Keeps the messages until the reader takes them. When it is full, the server has to wait.
+private final class Inbox: Sendable {
+	private struct State {
+		var messages: [ServerMessage] = []
+		var isClosed = false
+	}
+
+	private static let capacity = 500
+
+	/// Has an element whenever there may be messages to take.
+	let arrivals: AsyncThrowingStream<Void, any Error>
+
+	private let state = OSAllocatedUnfairLock(initialState: State())
+	private let arrival: AsyncThrowingStream<Void, any Error>.Continuation
+	private let room = DispatchSemaphore(value: 0)
+
+	init() {
+		(arrivals, arrival) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+	}
+
+	/// Adds messages, if necessary after waiting. Returns `false` if nobody will read them.
+	func add(_ messages: [ServerMessage]) -> Bool {
+		guard !messages.isEmpty else { return true }
+
+		while true {
+			let (isClosed, isFull) = state.withLock { state in
+				let isFull = state.messages.count >= Self.capacity
+
+				if !isFull {
+					state.messages += messages
+				}
+
+				return (state.isClosed, isFull)
+			}
+
+			guard !isClosed else { return false }
+
+			guard isFull else {
+				arrival.yield()
+
+				return true
+			}
+
+			room.wait()
+		}
+	}
+
+	func takeAll() -> [ServerMessage] {
+		defer {
+			room.signal()
+		}
+
+		return state.withLock { state in
+			defer { state.messages = [] }
+
+			return state.messages
+		}
+	}
+
+	func close(_ error: LinkError? = nil) {
+		state.withLock { $0.isClosed = true }
+		arrival.finish(throwing: error)
+		room.signal()
 	}
 }
 

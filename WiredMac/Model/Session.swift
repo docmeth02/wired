@@ -42,7 +42,8 @@ final class Session: Identifiable {
 		case measurement(ContinuousClock.Instant, Chat)
 	}
 
-	private static let maximumInvitations = 10
+	private static let maximumInvitations = 30
+	private static let maximumInvitationsOfUser = 3
 
 	let id = UUID()
 	let address: ServerAddress
@@ -55,11 +56,17 @@ final class Session: Identifiable {
 	private(set) var security: LinkSecurity
 	/// Whether the certificate is trusted since this login.
 	private(set) var hasNewCertificate: Bool
-	private(set) var privileges = Privileges()
+	private(set) var privileges = Privileges() {
+		didSet {
+			if !privileges.getUserInfo {
+				inspect(nil)
+			}
+		}
+	}
 
 	let publicChat: Chat
 	private(set) var privateChats: [Chat] = []
-	private(set) var invitations: [Invitation] = []
+	private var allInvitations: [Invitation] = []
 	let messages = Messages()
 	let news = News()
 
@@ -72,6 +79,8 @@ final class Session: Identifiable {
 		didSet { updateShownPage() }
 	}
 
+	/// Called when the server has accepted the login after a reconnect.
+	@ObservationIgnored var didReconnect: () -> Void = {}
 	/// Called when the user has to see a new page.
 	@ObservationIgnored var show: (SessionPage) -> Void = { _ in }
 
@@ -87,7 +96,11 @@ final class Session: Identifiable {
 	@ObservationIgnored private var inspection: Task<Void, Never>?
 	@ObservationIgnored private var markers: [Marker] = []
 	@ObservationIgnored private var request: Request?
+	/// Whether the user was kicked or banned.
 	@ObservationIgnored private var wasRemoved = false
+	/// Whether this session is over, whatever still happens.
+	@ObservationIgnored private var isClosed = false
+	@ObservationIgnored private var loadsNewsAgain = false
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
 
 	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
@@ -115,6 +128,11 @@ final class Session: Identifiable {
 		status == .connected
 	}
 
+	/// The invitations of users who are not ignored.
+	var invitations: [Invitation] {
+		allInvitations.filter { !settings.ignores($0.person) }
+	}
+
 	// MARK: - Connection
 
 	private func begin(_ login: Login, acceptsCertificate: Bool) {
@@ -137,9 +155,11 @@ final class Session: Identifiable {
 		loadNews()
 
 		work = Task { [link] in
+			login.firstMessages.forEach(receive)
+
 			do {
-				for try await message in link.messages {
-					receive(message)
+				for try await messages in link.messages {
+					messages.forEach(receive)
 				}
 			} catch {
 				lose()
@@ -148,6 +168,8 @@ final class Session: Identifiable {
 	}
 
 	private func lose() {
+		guard !isClosed else { return }
+
 		status = .lost
 		link.close()
 
@@ -158,8 +180,9 @@ final class Session: Identifiable {
 		markers = []
 		request = nil
 		people = [:]
-		invitations = []
+		allInvitations = []
 		inspect(nil)
+		loadsNewsAgain = false
 		news.stopLoading()
 		publicChat.removePeople()
 		publicChat.note(String(localized: "Lost connection to \(name)"))
@@ -188,7 +211,7 @@ final class Session: Identifiable {
 	}
 
 	private func reconnect(with credentials: Credentials?, accepting change: CertificateChange?) {
-		guard status == .lost || status == .waiting else { return }
+		guard !isClosed, !isConnected, status != .reconnecting || credentials != nil && credentials != self.credentials else { return }
 
 		if let credentials {
 			self.credentials = credentials
@@ -215,6 +238,7 @@ final class Session: Identifiable {
 			try Task.checkCancellation()
 			begin(login, acceptsCertificate: change != nil)
 			publicChat.note(String(localized: "Reconnected to \(name)"))
+			didReconnect()
 		} catch {
 			guard !Task.isCancelled else { return }
 
@@ -236,6 +260,7 @@ final class Session: Identifiable {
 
 	/// Ends the connection for good.
 	func close() {
+		isClosed = true
 		status = .lost
 		work?.cancel()
 		inspect(nil)
@@ -378,7 +403,7 @@ final class Session: Identifiable {
 
 	/// Removes an invitation without a reply.
 	func ignore(_ invitation: Invitation) {
-		invitations.removeAll { $0.id == invitation.id }
+		allInvitations.removeAll { $0.id == invitation.id }
 	}
 
 	private func openPrivateChat(_ id: ChatID) -> Chat {
@@ -438,8 +463,15 @@ final class Session: Identifiable {
 	// MARK: - News
 
 	func loadNews() {
-		guard isConnected, !news.isLoading else { return }
+		guard isConnected else { return }
 
+		guard !news.isLoading else {
+			loadsNewsAgain = true
+
+			return
+		}
+
+		loadsNewsAgain = false
 		news.startLoading()
 		send(.news)
 	}
@@ -463,8 +495,8 @@ final class Session: Identifiable {
 		case .pong: receivePong()
 		case .error(let error): receive(error)
 
-		case .chat(let chatID, let id, let text): chat(chatID)?.receive(text, isAction: false, from: id)
-		case .action(let chatID, let id, let text): chat(chatID)?.receive(text, isAction: true, from: id)
+		case .chat(let chatID, let id, let text): receive(text, isAction: false, from: id, in: chatID)
+		case .action(let chatID, let id, let text): receive(text, isAction: true, from: id, in: chatID)
 		case .topic(let chatID, let topic): chat(chatID)?.setTopic(topic)
 		case .user(let chatID, let user), .userJoined(let chatID, let user): chat(chatID)?.add(person(for: user))
 		case .usersCompleted(let chatID): chat(chatID)?.finishLoading()
@@ -472,7 +504,7 @@ final class Session: Identifiable {
 		case .userKicked(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: false)
 		case .userBanned(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: true)
 		case .userChanged(let change): receive(change)
-		case .userImageChanged(let id, let image): people[id]?.changeImage(image)
+		case .userIconChanged(let id, let icon): people[id]?.change(icon)
 		case .userInfo(let info): receive(info)
 
 		case .privateChatCreated(let chatID): receiveChat(chatID)
@@ -486,11 +518,21 @@ final class Session: Identifiable {
 		case .broadcast(let id, let text): receive(text, from: id, kind: .broadcasts)
 
 		case .news(let post): news.receive(post)
-		case .newsCompleted: news.finishLoading()
+		case .newsCompleted:
+			news.finishLoading()
+
+			if loadsNewsAgain {
+				loadNews()
+			}
+
 		case .newsPosted(let post): news.add(post)
 
 		default: break
 		}
+	}
+
+	private func receive(_ text: String, isAction: Bool, from id: UserID, in chatID: ChatID) {
+		chat(chatID)?.receive(Chat.Line(userID: id, text: text, isAction: isAction, isOwn: id == userID))
 	}
 
 	private func receivePong() {
@@ -568,6 +610,10 @@ final class Session: Identifiable {
 	}
 
 	private func removeFromServer(_ id: UserID, by other: UserID, reason: String, isBanned: Bool) {
+		if id == userID {
+			wasRemoved = true
+		}
+
 		guard let nick = people[id]?.nick, let otherNick = people[other]?.nick else { return removeFromServer(id, note: nil) }
 
 		let note = switch (isBanned, reason.isEmpty) {
@@ -575,10 +621,6 @@ final class Session: Identifiable {
 		case (false, false): String(localized: "\(nick) was kicked by \(otherNick) (\(reason))")
 		case (true, true): String(localized: "\(nick) was banned by \(otherNick)")
 		case (true, false): String(localized: "\(nick) was banned by \(otherNick) (\(reason))")
-		}
-
-		if id == userID {
-			wasRemoved = true
 		}
 
 		removeFromServer(id, note: note)
@@ -595,6 +637,8 @@ final class Session: Identifiable {
 			inspect(nil)
 		}
 
+		allInvitations.removeAll { $0.person.id == id }
+
 		people[id] = nil
 	}
 
@@ -607,6 +651,8 @@ final class Session: Identifiable {
 	private func receiveChat(_ id: ChatID) {
 		guard case .createChat(let invitee) = request, chat(id) == nil else { return }
 
+		request = nil
+
 		let chat = openPrivateChat(id)
 
 		send(.who(id))
@@ -614,10 +660,11 @@ final class Session: Identifiable {
 	}
 
 	private func receiveInvitation(to chatID: ChatID, from id: UserID) {
-		guard let person = people[id], !settings.ignores(person), chat(chatID) == nil, invitations.count < Self.maximumInvitations,
-			!invitations.contains(where: { $0.chatID == chatID }) else { return }
+		guard let person = people[id], !settings.ignores(person), chat(chatID) == nil, allInvitations.count < Self.maximumInvitations,
+			allInvitations.count(where: { $0.person === person }) < Self.maximumInvitationsOfUser,
+			!allInvitations.contains(where: { $0.chatID == chatID }) else { return }
 
-		invitations.append(Invitation(chatID: chatID, person: person))
+		allInvitations.append(Invitation(chatID: chatID, person: person))
 	}
 
 	private func updateShownPage() {

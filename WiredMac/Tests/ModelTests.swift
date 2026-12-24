@@ -69,6 +69,52 @@ final class ModelTests: XCTestCase {
 		XCTAssertEqual(links("file:///etc/passwd javascript:alert(1) ssh://a.example x-apple.systempreferences:a http:// a@example.com"), [])
 	}
 
+	func testLongLinks() {
+		for character in [")", ".", "(", "/"] {
+			let text = "http://a" + String(repeating: character, count: 60_000)
+
+			XCTAssertLessThan(ContinuousClock().measure { XCTAssertEqual(TextLink.all(in: text).count, 0) }, .seconds(1), character)
+		}
+
+		let many = String(repeating: "http://a)) ", count: 5000)
+
+		XCTAssertLessThan(ContinuousClock().measure { XCTAssertEqual(TextLink.all(in: many).count, 5000) }, .seconds(2))
+	}
+
+	func testNewsDuringLoading() {
+		func post(_ text: String) -> NewsPost {
+			NewsPost(Fields("Mira\u{1C}2026-12-24T12:00:00+01:00\u{1C}\(text)"))
+		}
+
+		let news = News()
+
+		news.startLoading()
+		news.receive(post("b"))
+		// The list was written before this one, but after "b".
+		news.add(post("c"))
+		XCTAssertEqual(news.items.map(\.post.text), ["c"])
+		news.receive(post("a"))
+		news.finishLoading()
+		XCTAssertEqual(news.items.map(\.post.text), ["c", "b", "a"])
+
+		// Here the list already has it.
+		news.startLoading()
+		news.add(post("d"))
+
+		for text in ["d", "c", "b", "a"] {
+			news.receive(post(text))
+		}
+
+		news.finishLoading()
+		XCTAssertEqual(news.items.map(\.post.text), ["d", "c", "b", "a"])
+
+		news.startLoading()
+		(0..<10_000).forEach { news.receive(post("\($0)")) }
+		news.finishLoading()
+		XCTAssertEqual(news.items.count, 5000)
+		XCTAssertEqual(news.items.first?.post.text, "0")
+	}
+
 	func testTranscriptLimit() {
 		var transcript = Transcript()
 
@@ -83,6 +129,10 @@ final class ModelTests: XCTestCase {
 		transcript.clear()
 		transcript.append(.event("a"))
 		XCTAssertEqual(transcript.entries.map(\.id), [30])
+
+		(0..<30_000).forEach { transcript.append(.event("\($0)")) }
+		XCTAssertLessThanOrEqual(transcript.entries.count, 10_000)
+		XCTAssertGreaterThan(transcript.entries.count, 8000)
 	}
 
 	private func image(width: Int, height: Int, type: UTType = .png) throws -> Data {

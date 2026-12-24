@@ -12,6 +12,8 @@ struct Login: Sendable {
 	let link: Link
 	let userID: UserID
 	let serverInfo: ServerInfo
+	/// What the server said right after it.
+	let firstMessages: ArraySlice<ServerMessage>
 
 	/// Connects and logs in. If the task is cancelled, the connection is closed.
 	///
@@ -33,36 +35,39 @@ struct Login: Sendable {
 
 		link.send(.hello)
 
-		for try await message in link.messages {
-			switch message {
-			case .serverInfo(let info):
-				if serverInfo == nil {
-					Self.send(credentials, profile, to: info, over: link)
+		for try await messages in link.messages {
+			for (index, message) in messages.enumerated() {
+				switch message {
+				case .serverInfo(let info):
+					if serverInfo == nil {
+						Self.send(credentials, profile, to: info, over: link)
+					}
+
+					serverInfo = info
+
+				case .loggedIn(let userID):
+					guard let serverInfo else { break }
+
+					self.link = link
+					self.userID = userID
+					self.serverInfo = serverInfo
+					firstMessages = messages[(index + 1)...]
+
+					return
+
+				case .error(let error):
+					// Without the server's greeting or with a rejected password there is no login. Another error may only
+					// be about the picture or the status.
+					guard serverInfo != nil, error.code != .loginFailed, error.code != .banned else { throw error }
+
+					lastError = error
+
+				case .pong:
+					throw lastError ?? LinkError.loginNotAnswered
+
+				default:
+					break
 				}
-
-				serverInfo = info
-
-			case .loggedIn(let userID):
-				guard let serverInfo else { break }
-
-				self.link = link
-				self.userID = userID
-				self.serverInfo = serverInfo
-
-				return
-
-			case .error(let error):
-				// Without the server's greeting or with a rejected password there is no login. Another error may only
-				// be about the picture or the status.
-				guard serverInfo != nil, error.code != .loginFailed, error.code != .banned else { throw error }
-
-				lastError = error
-
-			case .pong:
-				throw lastError ?? LinkError.loginNotAnswered
-
-			default:
-				break
 			}
 		}
 

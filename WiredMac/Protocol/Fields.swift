@@ -47,4 +47,9 @@ struct Fields {
 
 		return data
 	}
+
+	/// The picture of a user, if it can be used.
+	func icon(_ index: Int) -> Icon? {
+		image(index).flatMap(Icon.init)
+	}
 }

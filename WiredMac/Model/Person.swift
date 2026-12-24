@@ -24,7 +24,7 @@ final class Person: Identifiable {
 		status = user.status
 		isIdle = user.isIdle
 		isAdmin = user.isAdmin
-		icon = user.image.flatMap(Icon.init)
+		icon = user.icon
 	}
 
 	func change(_ change: UserChange) {
@@ -34,8 +34,8 @@ final class Person: Identifiable {
 		isAdmin = change.isAdmin
 	}
 
-	func changeImage(_ image: Data?) {
-		icon = image.flatMap(Icon.init)
+	func change(_ icon: Icon?) {
+		self.icon = icon
 	}
 
 	/// Whether this seems to be the same user with another connection.

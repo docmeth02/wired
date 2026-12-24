@@ -102,12 +102,12 @@ class ServerTestCase: XCTestCase {
 		CertificateStore(applicationID: applicationID)
 	}
 
-	func wait(line: UInt = #line, until condition: @escaping () -> Bool) async throws {
+	func wait(file: StaticString = #filePath, line: UInt = #line, until condition: @escaping () -> Bool) async throws {
 		let deadline = ContinuousClock.now + .seconds(20)
 
 		while !condition() {
 			if ContinuousClock.now > deadline {
-				XCTFail("timeout", line: line)
+				XCTFail("timeout", file: file, line: line)
 
 				throw CancellationError()
 			}

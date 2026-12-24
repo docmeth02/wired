@@ -6,12 +6,10 @@ struct ChatView: View {
 	let session: Session
 	@Bindable var chat: Chat
 
-	@State private var transcript = TranscriptController()
-
 	var body: some View {
 		HStack(spacing: 0) {
 			VStack(spacing: 0) {
-				TranscriptView(transcript: chat.transcript, appearance: model.settings.chatAppearance, controller: transcript)
+				TranscriptView(transcript: chat.transcript, appearance: model.settings.chatAppearance, controller: chat.transcriptController)
 				Divider()
 				InputField(text: $chat.draft, prompt: prompt, characterLimit: ChatInput.characterLimit, onKey: receive)
 					.disabled(chat.hasEnded)
@@ -30,7 +28,7 @@ struct ChatView: View {
 			}
 			.background(Color(nsColor: .textBackgroundColor))
 		}
-		.focusedSceneValue(\.transcript, transcript)
+		.focusedSceneValue(\.transcript, chat.transcriptController)
 		.navigationTitle(chat.isPublic ? "Chat" : "Private Chat")
 		.navigationSubtitle(subtitle)
 		.toolbar {
@@ -145,7 +143,7 @@ struct ChatView: View {
 			chat.draft = text
 
 		case .scroll(let action):
-			transcript.perform(action)
+			chat.transcriptController.perform(action)
 		}
 
 		return true

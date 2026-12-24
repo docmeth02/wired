@@ -13,7 +13,14 @@ final class Conversation: Identifiable {
 		let date: Date
 		let text: String
 		let isOwn: Bool
+		/// Whether there was a longer pause before it, so that the time is shown again.
+		let isAfterPause: Bool
 	}
+
+	/// When there is more, the oldest messages are dropped.
+	private static let maximumMessages = 1000
+	private static let maximumCharacters = 1_000_000
+	private static let pause: TimeInterval = 5 * 60
 
 	let kind: Kind
 	fileprivate(set) var person: Person
@@ -23,15 +30,31 @@ final class Conversation: Identifiable {
 	/// What is typed but not sent.
 	var draft = ""
 
+	@ObservationIgnored private var characterCount = 0
+
 	fileprivate init(kind: Kind, person: Person) {
 		self.kind = kind
 		self.person = person
+	}
+
+	fileprivate func add(_ text: String, isOwn: Bool) {
+		let last = messages.last
+		let isAfterPause = last.map { Date.now.timeIntervalSince($0.date) > Self.pause } ?? true
+
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: .now, text: text, isOwn: isOwn, isAfterPause: isAfterPause))
+		characterCount += text.utf16.count
+
+		while messages.count > Self.maximumMessages || characterCount > Self.maximumCharacters, messages.count > 1 {
+			characterCount -= messages.removeFirst().text.utf16.count
+		}
 	}
 }
 
 /// The messages of a server since the start of the application, the latest conversation first.
 @MainActor @Observable
 final class Messages {
+	private static let maximumConversations = 200
+
 	private(set) var conversations: [Conversation] = []
 
 	/// The conversation that is shown when the messages are.
@@ -69,11 +92,16 @@ final class Messages {
 
 		conversations.insert(conversation, at: 0)
 
+		if conversations.count > Self.maximumConversations,
+			let index = conversations.lastIndex(where: { $0.id != selection && $0.draft.isEmpty }) {
+			conversations.remove(at: index)
+		}
+
 		return conversation
 	}
 
 	func add(_ text: String, to conversation: Conversation, isOwn: Bool) {
-		conversation.messages.append(Conversation.Message(id: conversation.messages.count, date: .now, text: text, isOwn: isOwn))
+		conversation.add(text, isOwn: isOwn)
 
 		if !isOwn, !(isShown && selection == conversation.id) {
 			conversation.unreadCount += 1

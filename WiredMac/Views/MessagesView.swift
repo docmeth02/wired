@@ -101,9 +101,6 @@ private struct ConversationRow: View {
 }
 
 private struct ConversationView: View {
-	/// The time is shown again after a longer pause.
-	private static let pause: TimeInterval = 5 * 60
-
 	let session: Session
 	@Bindable var conversation: Conversation
 
@@ -113,7 +110,7 @@ private struct ConversationView: View {
 				ScrollView {
 					LazyVStack(alignment: .leading, spacing: 10) {
 						ForEach(conversation.messages) { message in
-							if isAfterPause(message) {
+							if message.isAfterPause {
 								Text(message.date.relativeDescription)
 									.font(.callout)
 									.foregroundStyle(.secondary)
@@ -147,10 +144,6 @@ private struct ConversationView: View {
 
 	private var prompt: String {
 		session.isConnected ? String(localized: "Reply to \(conversation.person.nick)") : String(localized: "Not connected")
-	}
-
-	private func isAfterPause(_ message: Conversation.Message) -> Bool {
-		message.id == 0 || message.date.timeIntervalSince(conversation.messages[message.id - 1].date) > Self.pause
 	}
 }
 

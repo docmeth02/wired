@@ -12,26 +12,27 @@ struct Transcript {
 		let id: Int
 		let date: Date
 		let content: Content
-		/// The picture that the user had at that time.
-		let icon: Icon?
+		/// The user who said it, for the picture.
+		let person: Person?
 	}
 
-	/// The characters after which the oldest entries are dropped.
-	private static let limit = 2_000_000
+	/// When there is more, the oldest entries are dropped.
+	private static let maximumCharacters = 2_000_000
+	private static let maximumEntries = 10_000
 
 	private(set) var entries: ArraySlice<Entry> = []
 	private var characterCount = 0
 	private var nextID = 0
 
-	mutating func append(_ content: Entry.Content, icon: Icon? = nil, date: Date = .now) {
-		let entry = Entry(id: nextID, date: date, content: content, icon: icon)
+	mutating func append(_ content: Entry.Content, person: Person? = nil, date: Date = .now) {
+		let entry = Entry(id: nextID, date: date, content: content, person: person)
 
 		nextID += 1
 		characterCount += entry.characterCount
 		entries.append(entry)
 
-		if characterCount > Self.limit {
-			while characterCount > Self.limit * 9 / 10, entries.count > 1 {
+		if characterCount > Self.maximumCharacters || entries.count > Self.maximumEntries {
+			while characterCount > Self.maximumCharacters * 9 / 10 || entries.count > Self.maximumEntries * 9 / 10, entries.count > 1 {
 				characterCount -= entries.removeFirst().characterCount
 			}
 		}

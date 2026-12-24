@@ -9,6 +9,9 @@ final class News {
 		let post: NewsPost
 	}
 
+	/// Older posts are not shown.
+	private static let maximumPosts = 5000
+
 	private(set) var items: [Item] = []
 	private(set) var isLoading = false
 	private(set) var unreadCount = 0
@@ -26,16 +29,19 @@ final class News {
 	}
 
 	@ObservationIgnored private var incoming: [Item] = []
+	/// Posts that have come during loading, which may be missing in the list.
+	@ObservationIgnored private var added: [Item] = []
 	@ObservationIgnored private var nextID = 0
 
 	func startLoading() {
 		incoming = []
+		added = []
 		isLoading = true
 	}
 
 	/// Adds a post from the list, which has the latest first. The old list stays until the new one is complete.
 	func receive(_ post: NewsPost) {
-		guard isLoading else { return }
+		guard isLoading, incoming.count < Self.maximumPosts else { return }
 
 		incoming.append(makeItem(post))
 	}
@@ -43,18 +49,31 @@ final class News {
 	func finishLoading() {
 		guard isLoading else { return }
 
-		items = incoming
+		let latest = incoming.prefix(added.count).map(\.post)
+
+		items = Array((added.filter { !latest.contains($0.post) } + incoming).prefix(Self.maximumPosts))
 		stopLoading()
 	}
 
 	func stopLoading() {
 		incoming = []
+		added = []
 		isLoading = false
 	}
 
 	/// Adds a new post.
 	func add(_ post: NewsPost) {
-		items.insert(makeItem(post), at: 0)
+		let item = makeItem(post)
+
+		items.insert(item, at: 0)
+
+		if items.count > Self.maximumPosts {
+			items.removeLast()
+		}
+
+		if isLoading, added.count < Self.maximumPosts {
+			added.insert(item, at: 0)
+		}
 
 		if !isShown {
 			unreadCount += 1

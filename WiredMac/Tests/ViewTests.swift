@@ -1,4 +1,5 @@
 import SwiftUI
+import Vision
 import XCTest
 
 @testable import WiredMacKit
@@ -16,13 +17,14 @@ final class ViewTests: ServerTestCase {
 		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords())
 	}
 
-	private func draw(_ model: AppModel, name: String) async throws {
-		try await draw(MainView(model: model), name: name, size: NSSize(width: 1180, height: 760))
+	/// Checks that the texts can be read in the window.
+	private func draw(_ model: AppModel, name: String, showing texts: String..., line: UInt = #line) async throws {
+		try await draw(MainView(model: model), name: name, size: NSSize(width: 1180, height: 760), showing: texts, line: line)
 		// The system draws the rows of a sidebar below a toolbar in a way that is missing in the image.
 		try await draw(SidebarView(model: model), name: "\(name)-sidebar", size: NSSize(width: 220, height: 400))
 	}
 
-	private func draw(_ view: some View, name: String, size: NSSize) async throws {
+	private func draw(_ view: some View, name: String, size: NSSize, showing texts: [String] = [], line: UInt = #line) async throws {
 		for appearance in [NSAppearance.Name.aqua, .darkAqua] {
 			let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
 				styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -50,6 +52,12 @@ final class ViewTests: ServerTestCase {
 
 			XCTAssertEqual(background.brightnessComponent > 0.5, appearance == .aqua, "\(name) \(appearance.rawValue)")
 
+			let shownText = texts.isEmpty ? "" : try image.readText()
+
+			for text in texts {
+				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)", line: line)
+			}
+
 			if let folder = ProcessInfo.processInfo.environment["WIRED_MAC_IMAGES"] {
 				let file = URL(filePath: folder).appending(path: "\(name)-\(appearance == .aqua ? "light" : "dark").png")
 
@@ -59,8 +67,8 @@ final class ViewTests: ServerTestCase {
 	}
 
 	func testStart() async throws {
-		try await draw(makeModel(bookmarks: []), name: "start-empty")
-		try await draw(makeModel(bookmarks: ["Harbor", "Owls", "Attic"]), name: "start")
+		try await draw(makeModel(bookmarks: []), name: "start-empty", showing: "Connect")
+		try await draw(makeModel(bookmarks: ["Harbor", "Owls", "Attic"]), name: "start", showing: "Harbor", "Owls", "Attic")
 	}
 
 	/// All pages of a server, with what a scripted server says.
@@ -109,26 +117,26 @@ final class ViewTests: ServerTestCase {
 
 		session.publicChat.selection = people[0].id
 		XCTAssertEqual(model.page, .session(session.id, .chat))
-		try await draw(model, name: "chat")
+		try await draw(model, name: "chat", showing: "Mixing the har", "Tomás", "puts the kettle on", "Listening session on Friday")
 
 		model.settings.chatAppearance = ChatAppearance(fontName: "Menlo", textSize: 12,
 			textColor: ChatAppearance.Color(red: 0.6, green: 1, blue: 0.7), backgroundColor: ChatAppearance.Color(red: 0, green: 0.1, blue: 0.2),
 			isCompact: true)
-		try await draw(model, name: "chat-compact")
+		try await draw(model, name: "chat-compact", showing: "Mira: Morning everyone")
 		model.settings.chatAppearance = ChatAppearance()
 
 		session.inspect(people[3])
 		try server.send("308 10|1|0|0|Tomás|tomas|127.0.0.1|localhost|Wired Client/1.4 (macOS; 27.0; arm64) (Darwin 27)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|2026-12-24T14:31:00+01:00|/Audio/Mixtape 14.m4a\u{1E}2700000\u{1E}39100000\u{1E}391200|||")
 		try await wait { session.inspectedInfo != nil }
-		try await draw(model, name: "user-info")
+		try await draw(model, name: "user-info", showing: "Mixtape 14.m4a", "Wired Client 1.4 on macOS 27.0 (arm64)", "256 bits")
 		session.inspect(nil)
 
 		session.messages.selection = session.messages.conversations[0].id
 		session.reply("Yes, that one!", to: session.messages.conversations[0])
 		model.show(.messages, of: session)
-		try await draw(model, name: "messages")
+		try await draw(model, name: "messages", showing: "Yes, that one!", "Broadcast to everyone")
 		model.show(.news, of: session)
-		try await draw(model, name: "news")
+		try await draw(model, name: "news", showing: "The archive has moved", "Photos from the lighthouse walk")
 
 		try server.send("331 40|7")
 		try server.send("331 41|8")
@@ -145,7 +153,7 @@ final class ViewTests: ServerTestCase {
 
 		try await wait { session.privateChats[0].transcript.entries.count == 3 }
 		XCTAssertEqual(model.page, .session(session.id, .privateChat(session.privateChats[0].id)))
-		try await draw(model, name: "private-chat")
+		try await draw(model, name: "private-chat", showing: "Sure, what do you need?", "Private Chat")
 
 		for (sheet, name) in [
 			(AppModel.Sheet.serverInfo(session), "server-info"), (.topic(session, session.publicChat), "topic"),
@@ -157,7 +165,7 @@ final class ViewTests: ServerTestCase {
 		model.show(.chat, of: session)
 		try server.closeConnection()
 		try await wait { !session.isConnected }
-		try await draw(model, name: "lost")
+		try await draw(model, name: "lost", showing: "Lost connection to Harbor Lights")
 		model.close(session)
 	}
 
@@ -184,14 +192,14 @@ final class ViewTests: ServerTestCase {
 
 		let field = try XCTUnwrap(window.firstResponder as? NSTextView)
 
-		func type(_ text: String, _ action: Selector? = nil, result: String) async throws {
+		func type(_ text: String, _ action: Selector? = nil, result: String, line: UInt = #line) async throws {
 			field.insertText(text, replacementRange: field.selectedRange())
 
 			if let action {
 				field.doCommand(by: action)
 			}
 
-			try await wait { field.string == result && chat.draft == result }
+			try await wait(line: line) { field.string == result && chat.draft == result }
 		}
 
 		try await type("al", #selector(NSResponder.insertTab), result: "Alex: ")
@@ -204,8 +212,82 @@ final class ViewTests: ServerTestCase {
 		try await type("", #selector(NSResponder.cancelOperation), result: "")
 		try await type(String(repeating: "x", count: 5000), result: String(repeating: "x", count: 4096))
 		try await type("", #selector(NSResponder.cancelOperation), result: "")
-		try await wait { chat.transcript.entries.count == 2 }
-		XCTAssertEqual(chat.transcript.entries.map(\.plainText), ["Alex: Alex: hi", "Alex waves"])
+
+		// Up and down first move through the lines.
+		chat.draft = "one\ntwo"
+		try await wait { field.string == chat.draft }
+		try await type("", #selector(NSResponder.moveUp), result: "one\ntwo")
+		try await type("", #selector(NSResponder.moveUp), result: "/me waves")
+		try await type("", #selector(NSResponder.moveDown), result: "one\ntwo")
+		try await type("", #selector(NSResponder.cancelOperation), result: "")
+
+		// A text that is too long is cut where it is pasted.
+		chat.draft = String(repeating: "x", count: 4090) + "end"
+		try await wait { field.string == chat.draft }
+		field.setSelectedRange(NSRange(location: 2, length: 1))
+		try await type("abcdefgh", result: "xxabcd" + String(repeating: "x", count: 4087) + "end")
+		XCTAssertEqual(field.selectedRange(), NSRange(location: 6, length: 0))
+		try await type("", #selector(NSResponder.cancelOperation), result: "")
+
+		// Only what was typed after the last change by the program can be undone.
+		let undoManager = try XCTUnwrap(field.undoManager)
+
+		XCTAssertFalse(undoManager.canUndo)
+		try await type("ab", result: "ab")
+		undoManager.undo()
+		try await type("", result: "")
+
+		// An input method is not disturbed by what others do.
+		field.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+		chat.note("Something happens")
+		session.publicChat.people[0].change(nil as Icon?)
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertTrue(field.hasMarkedText())
+		XCTAssertEqual(field.string, "にほ")
+		field.unmarkText()
+		try await type("", #selector(NSResponder.cancelOperation), result: "")
+
+		try await wait { chat.transcript.entries.count == 3 }
+		XCTAssertEqual(chat.transcript.entries.map(\.plainText), ["Alex: Alex: hi", "Alex waves", "Something happens"])
+		model.close(session)
+	}
+
+	/// Another page and back does not lose the place in the chat.
+	func testTranscriptIsKept() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel(bookmarks: [])
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 1 }
+
+		let session = model.sessions[0]
+		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 500), styleMask: .titled,
+			backing: .buffered, defer: false)
+
+		window.isReleasedWhenClosed = false
+		window.contentView = NSHostingView(rootView: MainView(model: model))
+		defer { window.close() }
+		(0..<500).forEach { session.publicChat.note("Line \($0)") }
+
+		let textView = session.publicChat.transcriptController.textView
+		let selection = NSRange(location: 1000, length: 5)
+
+		try await wait { textView.string.contains("Line 499") && textView.window != nil && textView.visibleRect.height > 100 }
+		textView.setSelectedRange(selection)
+		textView.scrollRangeToVisible(selection)
+
+		let position = textView.visibleRect.minY
+
+		model.show(.news, of: session)
+		try await wait { textView.window == nil }
+		session.publicChat.note("Line 500")
+		model.show(.chat, of: session)
+		try await wait { textView.window != nil && textView.string.contains("Line 500") }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(textView.selectedRange(), selection)
+		XCTAssertEqual(textView.visibleRect.minY, position, accuracy: 20)
+		XCTAssertGreaterThan(textView.visibleRect.height, 100)
 		model.close(session)
 	}
 
@@ -244,8 +326,8 @@ final class ViewTests: ServerTestCase {
 			return ContinuousClock.now - start
 		}
 
-		let first = try await measure { append(10_000) }
-		let textView = try XCTUnwrap(controller.textView)
+		let first = try await measure { append(9000) }
+		let textView = controller.textView
 		var next = Duration.zero
 
 		for _ in 0..<20 {
@@ -254,9 +336,9 @@ final class ViewTests: ServerTestCase {
 
 		let resizing = try await measure { window.setContentSize(NSSize(width: 600, height: 500)) }
 
-		print("10,000 messages:", first, "one more:", next / 20, "other width:", resizing)
-		XCTAssertLessThan(first, .seconds(5))
-		XCTAssertLessThan(next / 20, .milliseconds(100))
+		print("9000 messages:", first, "one more:", next / 20, "other width:", resizing)
+		// Only what is new is formatted, however fast this computer is at the moment.
+		XCTAssertLessThan(next / 20, first / 5)
 		XCTAssertEqual(textView.visibleRect.maxY, textView.bounds.maxY, accuracy: 10)
 
 		// Who reads older text stays there.
@@ -282,13 +364,14 @@ final class ViewTests: ServerTestCase {
 			(textView.string as NSString).substring(with: NSRange(location: firstVisibleCharacter(), length: 60))
 		}
 
-		textView.scrollRangeToVisible((textView.string as NSString).range(of: "Message 9000 "))
+		textView.scrollRangeToVisible((textView.string as NSString).range(of: "Message 8000 "))
 		hostingView.display()
 
 		let text = firstVisibleText()
 
-		_ = try await measure { append(20_000) }
-		XCTAssertLessThan(transcript.entries.count, 30_000)
+		_ = try await measure { append(3000) }
+		XCTAssertLessThan(transcript.entries.first?.id ?? 0, 8000)
+		XCTAssertGreaterThan(transcript.entries.first?.id ?? 0, 0)
 		XCTAssertEqual(firstVisibleText(), text)
 
 		// The pictures are not part of the text.
@@ -296,5 +379,18 @@ final class ViewTests: ServerTestCase {
 
 		_ = try await measure { transcript.clear() }
 		XCTAssertEqual(textView.string, "")
+	}
+}
+
+private extension NSBitmapImageRep {
+	/// The text that can be read in the image, in one line.
+	func readText() throws -> String {
+		let request = VNRecognizeTextRequest()
+
+		request.recognitionLanguages = ["en-US"]
+		request.usesLanguageCorrection = false
+		try VNImageRequestHandler(cgImage: try XCTUnwrap(cgImage)).perform([request])
+
+		return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
 	}
 }

@@ -12,7 +12,7 @@ enum ServerMessage: Equatable, Sendable {
 	case userJoined(ChatID, User)
 	case userLeft(ChatID, UserID)
 	case userChanged(UserChange)
-	case userImageChanged(UserID, Data?)
+	case userIconChanged(UserID, Icon?)
 	case userKicked(UserID, by: UserID, reason: String)
 	case userBanned(UserID, by: UserID, reason: String)
 	case user(ChatID, User)
@@ -97,7 +97,7 @@ enum ServerMessage: Equatable, Sendable {
 		case 330: self = .privateChatCreated(try fields.number(0))
 		case 331: self = .privateChatInvitation(try fields.number(0), from: try fields.number(1))
 		case 332: self = .privateChatDeclined(try fields.number(0), by: try fields.number(1))
-		case 340: self = .userImageChanged(try fields.number(0), fields.image(1))
+		case 340: self = .userIconChanged(try fields.number(0), fields.icon(1))
 		case 341: self = .topic(try fields.number(0), Topic(fields))
 
 		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2])

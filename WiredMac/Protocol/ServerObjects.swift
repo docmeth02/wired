@@ -32,7 +32,7 @@ struct User: Equatable, Sendable {
 	var address: String
 	var host: String
 	var status: String
-	var image: Data?
+	var icon: Icon?
 
 	/// The fields after the ID of the chat.
 	init(_ fields: Fields) throws {
@@ -44,7 +44,7 @@ struct User: Equatable, Sendable {
 		address = fields.line(7)
 		host = fields.line(8)
 		status = fields.line(9)
-		image = fields.image(10)
+		icon = fields.icon(10)
 	}
 }
 
@@ -72,6 +72,9 @@ struct UserInfo: Equatable, Sendable {
 		var speed: UInt64
 	}
 
+	/// More transfers of a user are not shown.
+	private static let maximumTransfers = 100
+
 	var id: UserID
 	var isIdle: Bool
 	var isAdmin: Bool
@@ -87,7 +90,6 @@ struct UserInfo: Equatable, Sendable {
 	var downloads: [Transfer]
 	var uploads: [Transfer]
 	var status: String
-	var image: Data?
 
 	var hasTransfers: Bool {
 		!downloads.isEmpty || !uploads.isEmpty
@@ -109,12 +111,11 @@ struct UserInfo: Equatable, Sendable {
 		downloads = Self.transfers(fields[13])
 		uploads = Self.transfers(fields[14])
 		status = fields.line(15)
-		image = fields.image(16)
 	}
 
 	/// Transfers are separated by GS, their fields by RS.
 	private static func transfers(_ string: String) -> [Transfer] {
-		string.split(separator: "\u{1D}").compactMap { transfer in
+		string.split(separator: "\u{1D}", maxSplits: maximumTransfers).prefix(maximumTransfers).compactMap { transfer in
 			let fields = transfer.split(separator: "\u{1E}", omittingEmptySubsequences: false)
 
 			guard fields.count >= 4, let transferred = UInt64(fields[1]), let size = UInt64(fields[2]),

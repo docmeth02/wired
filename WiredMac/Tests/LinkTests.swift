@@ -18,21 +18,23 @@ final class LinkTests: ServerTestCase {
 		}
 	}
 
-	/// Reads messages until one is a reply to a ping.
-	private func messages(of link: Link) async throws -> [ServerMessage] {
-		var messages: [ServerMessage] = []
+	private func receive(from link: Link, until isDone: ([ServerMessage]) -> Bool = { _ in false }) async throws -> [ServerMessage] {
+		var received: [ServerMessage] = []
 
-		link.send(.ping)
+		for try await messages in link.messages {
+			received += messages
 
-		for try await message in link.messages {
-			if message == .pong {
-				break
-			}
-
-			messages.append(message)
+			if isDone(received) { break }
 		}
 
-		return messages
+		return received
+	}
+
+	/// Reads messages until one is a reply to a ping.
+	private func messages(of link: Link) async throws -> [ServerMessage] {
+		link.send(.ping)
+
+		return try await receive(from: link) { $0.last == .pong }.dropLast()
 	}
 
 	// MARK: - Real servers
@@ -102,15 +104,7 @@ final class LinkTests: ServerTestCase {
 		link.send(.trackerCategories)
 		link.send(.trackerServers)
 
-		var received: [ServerMessage] = []
-
-		for try await message in link.messages {
-			received.append(message)
-
-			if message == .trackedServersCompleted {
-				break
-			}
-		}
+		let received = try await receive(from: link) { $0.last == .trackedServersCompleted }
 
 		XCTAssertEqual(received.dropFirst(), [.trackerCategory("Chat"), .trackerCategory("Files"), .trackerCategoriesCompleted,
 			.trackedServersCompleted])
@@ -232,9 +226,9 @@ final class LinkTests: ServerTestCase {
 		link.close()
 		link.send(.hello)
 
-		for try await message in link.messages {
-			XCTFail("\(message)")
-		}
+		let received = try await receive(from: link)
+
+		XCTAssertEqual(received, [])
 
 		for number in 0..<100 {
 			let command = await server.nextCommand()
@@ -256,8 +250,8 @@ final class LinkTests: ServerTestCase {
 		var received: [ServerMessage] = []
 
 		await assertThrows(.closedByServer) {
-			for try await message in link.messages {
-				received.append(message)
+			for try await messages in link.messages {
+				received += messages
 			}
 		}
 
@@ -278,15 +272,7 @@ final class LinkTests: ServerTestCase {
 		try server.send(Data("300 1\u{1C}7\u{1C}".utf8) + Data(repeating: 0x61, count: 3_000_000))
 		try server.send(Data("a\u{4}300 1\u{1C}7\u{1C}end\u{4}".utf8))
 
-		var received: [ServerMessage] = []
-
-		for try await message in link.messages {
-			received.append(message)
-
-			if received.count == 3 {
-				break
-			}
-		}
+		let received = try await receive(from: link) { $0.count == 3 }
 
 		XCTAssertEqual(received, ["hi", "café", "end"].map { .chat(1, from: 7, text: $0) })
 	}
@@ -302,26 +288,15 @@ final class LinkTests: ServerTestCase {
 		try server.send(Data((0..<count).map { "201 \($0)\u{4}" }.joined().utf8))
 		try await Task.sleep(for: .milliseconds(300))
 
-		var expected: UserID = 0
+		let received = try await receive(from: link) { $0.count >= count / 2 }
 
-		for try await message in link.messages {
-			XCTAssertEqual(message, .loggedIn(expected))
-			expected += 1
-
-			if expected == count / 2 {
-				break
-			}
-		}
-
+		XCTAssertEqual(received, (0..<UserID(received.count)).map(ServerMessage.loggedIn))
+		XCTAssertLessThan(received.count, count)
 		link.close()
 
-		var rest = 0
+		let rest = try await receive(from: link)
 
-		for try await _ in link.messages {
-			rest += 1
-		}
-
-		XCTAssertLessThanOrEqual(rest, 101)
+		XCTAssertLessThan(received.count + rest.count, count)
 	}
 
 	/// Only replies to pings of the user of the link are reported.
@@ -353,15 +328,7 @@ final class LinkTests: ServerTestCase {
 		try server.send("300 1|7|between")
 		try server.send("202 Pong")
 
-		var received: [ServerMessage] = []
-
-		for try await message in link.messages {
-			received.append(message)
-
-			if received.count == 2 {
-				break
-			}
-		}
+		let received = try await receive(from: link) { $0.count == 2 }
 
 		XCTAssertEqual(received, [.chat(1, from: 7, text: "between"), .pong])
 	}

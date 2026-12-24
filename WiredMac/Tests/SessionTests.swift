@@ -224,6 +224,9 @@ final class SessionTests: ServerTestCase {
 
 		try server.send("200 a|1.1|Scripted")
 		try server.send("201 7")
+
+		while let command = await server.nextCommand(), command != "PING" {}
+
 		try server.send("202 Pong")
 
 		while let command = await server.nextCommand(), command != "WHO 1" {}
@@ -321,6 +324,137 @@ final class SessionTests: ServerTestCase {
 		XCTAssertTrue(session.hasNewCertificate)
 	}
 
+	/// Whoever kicked the user, and whatever the server says about it.
+	func testKickedByUnknownUser() async throws {
+		let server = try await startServer(.scripted)
+		let bookmark = Bookmark(name: "Scripted", address: server.address, login: "guest", reconnectsAutomatically: true)
+		let session = try await logIn(to: server, users: ["Alex"], bookmark: bookmark)
+
+		try server.send("306 7|99|Bye")
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertEqual(session.status, .lost)
+	}
+
+	/// IDs are given to other users after a while.
+	func testSelectionIsForgotten() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+		let chat = session.publicChat
+
+		chat.selection = 8
+		try server.send("303 1|8")
+		try server.send("302 1|8|0|0|0|Tomás|guest|127.0.0.1|||")
+		try await wait { chat.people.last?.nick == "Tomás" }
+		XCTAssertNil(chat.selection)
+
+		chat.selection = 8
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertNil(chat.selection)
+	}
+
+	/// The details are requested again and again, but not without the right to see them.
+	func testWithdrawnPrivilege() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+
+		try server.send("602 1")
+		try await wait { session.canInspect }
+		session.shownPage = .chat
+		session.inspect(session.publicChat.people[1])
+		while let command = await server.nextCommand(), command != "INFO 8" {}
+		try server.send("602 0")
+		try await wait { session.inspectedPerson == nil }
+		XCTAssertFalse(session.canInspect)
+	}
+
+	/// Closing is final, also when the connection is lost or an attempt succeeds at the same time.
+	func testClosedSession() async throws {
+		let server = try await startServer(.scripted)
+		let bookmark = Bookmark(name: "Scripted", address: server.address, login: "guest", reconnectsAutomatically: true)
+		let session = try await logIn(to: server, users: ["Alex"], bookmark: bookmark)
+
+		try server.closeConnection()
+		session.close()
+		session.reconnect()
+		XCTAssertEqual(session.status, .lost)
+		try await Task.sleep(for: .milliseconds(500))
+		XCTAssertEqual(session.status, .lost)
+	}
+
+	/// A new password must not wait for the attempt with the old one.
+	func testNewCredentialsWhileReconnecting() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex"])
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		XCTAssertEqual(session.status, .reconnecting)
+		session.reconnect(with: Credentials(login: "mira", password: "new"))
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		try server.send("200 a|1.1|Scripted")
+		while let command = await server.nextCommand(), command != "USER mira" {}
+		XCTAssertEqual(session.credentials.login, "mira")
+		XCTAssertEqual(session.status, .reconnecting)
+	}
+
+	func testPrivateChatAnswers() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira", "Noor"])
+
+		session.startPrivateChat(with: session.publicChat.people[1])
+		while let command = await server.nextCommand(), command != "PRIVCHAT" {}
+		try server.send("202 Pong")
+		try await Task.sleep(for: .milliseconds(100))
+
+		for message in ["330 20", "330 21", "330 22", "300 1|8|end"] {
+			try server.send(message)
+		}
+
+		try await wait { self.text(session.publicChat).last == "Mira: end" }
+		XCTAssertEqual(session.privateChats.map(\.chatID), [20])
+
+		// The invitations of one user leave room for those of others, and go with the user.
+		for chat in 50..<90 {
+			try server.send("331 \(chat)|8")
+		}
+
+		try server.send("331 90|9")
+		try await wait { session.invitations.contains { $0.person.nick == "Noor" } }
+		XCTAssertEqual(session.invitations.count, 4)
+		try server.send("303 1|8")
+		try await wait { session.invitations.count == 1 }
+	}
+
+	func testUnreadLines() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+
+		try server.send("300 1|7|my own")
+		try server.send("300 1|8|hello")
+		try await wait { self.text(session.publicChat).count == 2 }
+		XCTAssertEqual(session.publicChat.unreadCount, 1)
+		session.shownPage = .chat
+		XCTAssertEqual(session.publicChat.unreadCount, 0)
+	}
+
+	/// Only the latest messages of a flood are kept.
+	func testMessageLimits() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+
+		try server.send(Data((0..<5000).map { "305 8\u{1C}message \($0)\u{4}" }.joined().utf8))
+		try await wait { session.messages.conversations.first?.messages.last?.text == "message 4999" }
+
+		let messages = session.messages.conversations[0].messages
+
+		XCTAssertEqual(messages.count, 1000)
+		XCTAssertEqual(messages.last?.id, 4999)
+	}
+
 	/// What nobody has asked for, or what makes no sense.
 	func testHostileServer() async throws {
 		let server = try await startServer(.scripted)
@@ -345,7 +479,7 @@ final class SessionTests: ServerTestCase {
 
 		XCTAssertEqual(session.publicChat.people.map(\.nick), ["Alex", "Mira", "Mira"])
 		XCTAssertEqual(session.privateChats.count, 0)
-		XCTAssertEqual(session.invitations.count, 10)
+		XCTAssertEqual(session.invitations.count, 3)
 		XCTAssertNil(session.inspectedInfo)
 		XCTAssertNil(session.publicChat.people[1].icon)
 		XCTAssertEqual(session.news.items.count, 1)
@@ -358,7 +492,7 @@ final class SessionTests: ServerTestCase {
 
 		// An error about a private chat must not leave the invitation for the next one.
 		session.startPrivateChat(with: session.publicChat.people[1])
-		for reply in ["202 Pong", "202 Pong", "500 Failed", "202 Pong", "330 12"] {
+		for reply in ["202 Pong", "500 Failed", "202 Pong", "330 12"] {
 			try server.send(reply)
 		}
 		try server.send("300 1|8|end")
@@ -371,9 +505,9 @@ final class SessionTests: ServerTestCase {
 		let chat = Chat(Chat.publicID) { $0.nick == "Ignored" }
 		let user = "310 1|8|0|0|0|Mira|guest|127.0.0.1|||", ignored = "310 1|9|0|0|0|Ignored|guest|127.0.0.1|||"
 
-		chat.receive("one", isAction: false, from: 8)
-		chat.receive("two", isAction: false, from: 9)
-		chat.receive("three", isAction: true, from: 10)
+		chat.receive(Chat.Line(userID: 8, text: "one"))
+		chat.receive(Chat.Line(userID: 9, text: "two"))
+		chat.receive(Chat.Line(userID: 10, text: "three", isAction: true))
 
 		for message in [user, ignored] {
 			guard case .user(_, let user) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) else { return XCTFail(message) }

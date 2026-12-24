@@ -128,7 +128,7 @@ private struct SessionPages: View {
 	let session: Session
 
 	var body: some View {
-		row("Chat", "bubble.left", .chat, count: session.invitations.count)
+		row("Chat", "bubble.left", .chat, count: session.invitations.count, quietCount: session.publicChat.unreadCount)
 
 		ForEach(session.privateChats) { chat in
 			row("Private: \(chat.names(in: session))", "lock", .privateChat(chat.id), count: chat.unreadCount)
@@ -141,11 +141,20 @@ private struct SessionPages: View {
 		row("News", "newspaper", .news, count: session.news.unreadCount)
 	}
 
-	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int) -> some View {
-		Label(title, systemImage: image)
-			.badge(count)
-			.padding(.leading, 12)
-			.tag(Page.session(session.id, page))
+	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int, quietCount: Int = 0) -> some View {
+		HStack {
+			Label(title, systemImage: image)
+
+			if quietCount > 0 {
+				Spacer()
+				Text(quietCount, format: .number)
+					.foregroundStyle(.secondary)
+					.accessibilityLabel("\(quietCount) unread")
+			}
+		}
+		.badge(count)
+		.padding(.leading, 12)
+		.tag(Page.session(session.id, page))
 	}
 
 	private func invite(_ people: [DraggedPerson], to chat: Chat) -> Bool {

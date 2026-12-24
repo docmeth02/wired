@@ -14,8 +14,7 @@ struct WiredCommands: Commands {
 	var body: some Commands {
 		CommandGroup(replacing: .newItem) {
 			Button("Connect…") {
-				model.page = .start
-				openWindow(id: "main")
+				showWindow { model.page = .start }
 			}
 			.keyboardShortcut("k")
 		}
@@ -50,16 +49,16 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
+			Button("Post News…") { showWindow { model.sheet = session.map(AppModel.Sheet.newsPost) } }
 				.keyboardShortcut("p")
 				.disabled(!isConnected || session?.privileges.postNews != true)
-			Button("Broadcast…") { model.sheet = session.map(AppModel.Sheet.broadcast) }
+			Button("Broadcast…") { showWindow { model.sheet = session.map(AppModel.Sheet.broadcast) } }
 				.keyboardShortcut("b", modifiers: [.command, .shift])
 				.disabled(!isConnected || session?.privileges.broadcast != true)
 
 			Divider()
 
-			Button("Server Info") { model.sheet = session.map(AppModel.Sheet.serverInfo) }
+			Button("Server Info") { showWindow { model.sheet = session.map(AppModel.Sheet.serverInfo) } }
 				.keyboardShortcut("i", modifiers: [.command, .shift])
 				.disabled(session == nil)
 			Button("Connect Again") { session?.reconnect() }
@@ -67,7 +66,7 @@ struct WiredCommands: Commands {
 				.disabled(session == nil || isConnected)
 			Button(session == nil || isConnected ? "Disconnect" : "Close") {
 				if let session {
-					model.disconnect(from: session)
+					showWindow { model.disconnect(from: session) }
 				}
 			}
 			.keyboardShortcut("d")
@@ -75,12 +74,12 @@ struct WiredCommands: Commands {
 		}
 
 		CommandMenu("Chat") {
-			Button("Get Info") { session?.inspect(model.shownChat?.selectedPerson) }
+			Button("Get Info") { showWindow { session?.inspect(model.shownChat?.selectedPerson) } }
 				.keyboardShortcut("i")
 				.disabled(model.shownSession?.page != .chat || model.shownChat?.selectedPerson == nil || session?.canInspect != true)
 			Button("Topic…") {
 				if let session, let chat = model.shownChat {
-					model.sheet = .topic(session, chat)
+					showWindow { model.sheet = .topic(session, chat) }
 				}
 			}
 			.keyboardShortcut("t", modifiers: [.command, .shift])
@@ -97,8 +96,13 @@ struct WiredCommands: Commands {
 
 	private func show(_ page: SessionPage) {
 		if let session {
-			model.show(page, of: session)
-			openWindow(id: "main")
+			showWindow { model.show(page, of: session) }
 		}
+	}
+
+	/// Does something that can only be seen in the window, which may be closed.
+	private func showWindow(_ action: () -> Void) {
+		action()
+		openWindow(id: "main")
 	}
 }

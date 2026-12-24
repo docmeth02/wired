@@ -11,17 +11,20 @@ struct TextLink: Equatable {
 		}
 	}()
 
+	private static let maximumLength = 2000
+
 	var range: Range<String.Index>
 	var url: URL
 
 	/// Finds the links of a text from others. Other kinds of URLs are left alone, because they could open anything.
 	static func all(in text: String) -> [TextLink] {
 		expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-			guard let range = Range(match.range, in: text) else { return nil }
+			guard match.range.length <= maximumLength, let range = Range(match.range, in: text) else { return nil }
 
 			var link = text[range]
+			let hasBracket = link.contains("(")
 
-			while let last = link.last, ".,;:!?'…".contains(last) || last == ")" && !link.contains("(") {
+			while let last = link.last, ".,;:!?'…".contains(last) || last == ")" && !hasBracket {
 				link.removeLast()
 			}
 
