@@ -1,0 +1,185 @@
+import XCTest
+
+@testable import WiredMacKit
+
+/// Keeps passwords in memory, so that the tests don't touch the keychain of the user.
+@MainActor
+final class TestPasswords: PasswordStore {
+	private(set) var passwords: [Bookmark.ID: String] = [:]
+
+	func password(for bookmark: Bookmark) -> String {
+		passwords[bookmark.id] ?? ""
+	}
+
+	func setPassword(_ password: String, for bookmark: Bookmark) {
+		passwords[bookmark.id] = password.isEmpty ? nil : password
+	}
+}
+
+final class AppModelTests: ServerTestCase {
+	private let passwords = TestPasswords()
+
+	private func makeModel() throws -> AppModel {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: applicationID))
+
+		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords)
+	}
+
+	private func wait(line: UInt = #line, until condition: () -> Bool) async throws {
+		let deadline = ContinuousClock.now + .seconds(20)
+
+		while !condition() {
+			if ContinuousClock.now > deadline {
+				XCTFail("timeout", line: line)
+
+				throw CancellationError()
+			}
+
+			try await Task.sleep(for: .milliseconds(10))
+		}
+	}
+
+	func testConnectAndSaveBookmark() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret", savesBookmark: true)
+		model.connect()
+		XCTAssertTrue(model.isConnecting)
+		try await wait { !model.isConnecting }
+
+		XCTAssertNil(model.failure)
+		XCTAssertEqual(model.form, AppModel.Form())
+
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		XCTAssertEqual(bookmark.name, "Test Server")
+		XCTAssertEqual(bookmark.login, "admin")
+		XCTAssertEqual(model.connections.map(\.session.name), ["Test Server"])
+		XCTAssertEqual(model.availableBookmarks, [])
+
+		model.connections[0].session.disconnect()
+		try await wait { model.connections.isEmpty }
+
+		XCTAssertNil(model.failure)
+		XCTAssertEqual(model.availableBookmarks, [bookmark])
+
+		// As after a new start of the application.
+		let nextModel = try makeModel()
+
+		XCTAssertEqual(nextModel.availableBookmarks, [bookmark])
+		nextModel.connect(to: bookmark)
+		try await wait { !nextModel.isConnecting }
+		XCTAssertEqual(nextModel.connections.count, 1)
+		nextModel.connections[0].session.disconnect()
+
+		nextModel.remove(bookmark)
+		XCTAssertEqual(try makeModel().settings.bookmarks, [])
+		XCTAssertEqual(passwords.passwords, [:])
+	}
+
+	func testWrongPassword() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "wrong", savesBookmark: true)
+
+		let form = model.form
+
+		model.connect()
+		try await wait { !model.isConnecting }
+
+		XCTAssertEqual(model.failure?.title, "Login Failed")
+		XCTAssertEqual(model.connections.count, 0)
+		XCTAssertEqual(model.settings.bookmarks, [])
+		XCTAssertEqual(model.form, form)
+	}
+
+	func testInvalidAddress() throws {
+		let model = try makeModel()
+
+		model.form.address = "a:b"
+		model.connect()
+
+		XCTAssertFalse(model.isConnecting)
+		XCTAssertEqual(model.failure?.title, "Invalid Address")
+	}
+
+	func testCancel() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+
+		let command = await server.nextCommand()
+
+		XCTAssertEqual(command, "HELLO")
+		model.cancel()
+		XCTAssertFalse(model.isConnecting)
+		try server.send("200 a|1.1|b")
+		try await Task.sleep(for: .milliseconds(200))
+
+		XCTAssertNil(model.failure)
+		XCTAssertEqual(model.connections.count, 0)
+	}
+
+	/// The login is only sent after the new certificate has been accepted.
+	func testCertificateQuestion() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+
+		CFPreferencesSetAppValue("CertificateFingerprints" as CFString, [server.address.hostAndPort: "00"] as CFDictionary,
+			applicationID as CFString)
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { !model.isConnecting }
+
+		XCTAssertNil(model.failure)
+
+		let question = try XCTUnwrap(model.certificateQuestion)
+
+		XCTAssertEqual(question.change.knownFingerprint, "00")
+		model.accept(question)
+		try server.answerLogin(await server.nextCommand())
+
+		for command in ["NICK \(NSUserName())", "STATUS "] {
+			let received = await server.nextCommand()
+
+			XCTAssertEqual(received?.trimmingCharacters(in: .whitespaces), command.trimmingCharacters(in: .whitespaces))
+		}
+
+		let client = await server.nextCommand()
+		let user = await server.nextCommand()
+
+		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Mac/"), true)
+		XCTAssertEqual(user, "USER guest")
+	}
+
+	func testLostConnection() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try server.answerLogin(await server.nextCommand())
+		try server.send("201 7")
+		try await wait { model.connections.count == 1 }
+
+		try server.send("200 a|1.1|Renamed")
+		try await wait { model.connections.first?.session.name == "Renamed" }
+
+		try server.closeConnection()
+		try await wait { model.connections.isEmpty }
+
+		XCTAssertEqual(model.failure?.title, "Renamed: Connection Lost")
+	}
+}
+
+private extension TestServer {
+	func answerLogin(_ command: String?) throws {
+		XCTAssertEqual(command, "HELLO")
+		try send("200 a|1.1|Scripted")
+	}
+}

@@ -5,6 +5,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 | Folder | Program |
 |---|---|
 | `WiredClient` | Mac client |
+| `WiredMac` | New Mac client in SwiftUI, in development and not part of the releases (`-DWIRED_MAC=OFF` leaves it out) |
 | `WiredServer` | Mac app for running a server |
 | `wired` | Server daemon |
 | `trackerd` | Tracker daemon |
@@ -13,7 +14,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 ## Building
 
-Requires macOS 14 or later, Xcode and these Homebrew packages:
+Requires macOS 14 or later, Xcode, CMake 3.29 or later and these Homebrew packages:
 
 ```sh
 brew install cmake ninja openssl@3

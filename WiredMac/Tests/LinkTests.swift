@@ -1,0 +1,333 @@
+import XCTest
+
+@testable import WiredMacKit
+
+@MainActor
+final class LinkTests: ServerTestCase {
+	private func open(_ server: TestServer, pingInterval: Duration = .seconds(60)) async throws -> Link {
+		try await Link.open(server.address, certificates: certificates, pingInterval: pingInterval)
+	}
+
+	private func assertThrows(_ expected: LinkError, _ body: () async throws -> Void, line: UInt = #line) async {
+		do {
+			try await body()
+			XCTFail("no error", line: line)
+		} catch {
+			XCTAssertEqual(error as? LinkError, expected, "\(error)", line: line)
+		}
+	}
+
+	/// Reads messages until one is a reply to a ping.
+	private func messages(of link: Link) async throws -> [ServerMessage] {
+		var messages: [ServerMessage] = []
+
+		link.send(.ping)
+
+		for try await message in link.messages {
+			if message == .pong {
+				break
+			}
+
+			messages.append(message)
+		}
+
+		return messages
+	}
+
+	// MARK: - Real servers
+
+	func testWired() async throws {
+		let link = try await open(startServer(.wired))
+
+		link.send(.hello)
+		link.send(.nick("Mira"))
+		link.send(.status("Hi"))
+		link.send(.user("admin"))
+		link.send(.pass(PasswordHash(password: "secret")))
+		link.send(.who(1))
+
+		let login = try await messages(of: link)
+
+		guard case .serverInfo(let info) = login.first else { return XCTFail("\(login)") }
+
+		XCTAssertEqual(info.name, "Test Server")
+		XCTAssertNotNil(info.started)
+
+		let users = login.compactMap { message in
+			if case .user(1, let user) = message { user } else { nil }
+		}
+
+		XCTAssertEqual(users.map(\.nick), ["Mira"])
+		XCTAssertEqual(users.map(\.status), ["Hi"])
+		XCTAssertTrue(login.contains(.usersCompleted(1)))
+
+		link.send(.list(path: "/"))
+
+		let files = try await messages(of: link).compactMap { message in
+			if case .file(let file) = message { file } else { nil }
+		}
+
+		XCTAssertEqual(Set(files.map(\.path)), ["/readme.txt", "/folder", "/Uploads", "/Drop Box"])
+		XCTAssertEqual(files.first { $0.path == "/Drop Box" }?.kind, .dropBox)
+		XCTAssertTrue(files.allSatisfy { $0.modified != nil })
+
+		var privileges = Privileges()
+
+		privileges.download = true
+		privileges.uploadLimit = 3
+
+		let account = UserAccount(name: "new", password: PasswordHash(password: "a"), group: "", privileges: privileges)
+
+		link.send(.createUser(account))
+		link.send(.readUser("new"))
+
+		guard case .userAccount(let created) = try await messages(of: link).last else { return XCTFail("no account") }
+
+		XCTAssertEqual(created.name, "new")
+		XCTAssertEqual(created.privileges, privileges)
+
+		link.send(.readUser("missing"))
+
+		let errors = try await messages(of: link)
+
+		XCTAssertEqual(errors, [.error(ServerError(code: .accountNotFound, text: "Account Not Found"))])
+	}
+
+	func testTracker() async throws {
+		let link = try await open(startServer(.trackerd))
+
+		link.send(.hello)
+		link.send(.client(version: "Test"))
+		link.send(.trackerCategories)
+		link.send(.trackerServers)
+
+		var received: [ServerMessage] = []
+
+		for try await message in link.messages {
+			received.append(message)
+
+			if message == .trackedServersCompleted {
+				break
+			}
+		}
+
+		XCTAssertEqual(received.dropFirst(), [.trackerCategory("Chat"), .trackerCategory("Files"), .trackerCategoriesCompleted,
+			.trackedServersCompleted])
+	}
+
+	// MARK: - Certificates
+
+	func testCertificateIsRememberedAndRequired() async throws {
+		let server = try await startServer(.scripted)
+		let fingerprint = try await open(server).fingerprint
+		let again = try await open(server).fingerprint
+
+		XCTAssertEqual(again, fingerprint)
+
+		let other = String(fingerprint.reversed())
+		let change = CertificateChange(address: server.address, knownFingerprint: other, newFingerprint: fingerprint)
+
+		CFPreferencesSetAppValue("CertificateFingerprints" as CFString, [server.address.hostAndPort: other] as CFDictionary,
+			applicationID as CFString)
+
+		await assertThrows(.certificateChanged(change)) { _ = try await open(server) }
+		await assertThrows(.certificateChanged(change)) { _ = try await open(server) }
+
+		try await certificates.accept(change)
+
+		let link = try await open(server)
+
+		link.send(.hello)
+
+		// Nothing was sent on the refused connections.
+		let command = await server.nextCommand()
+
+		XCTAssertEqual(command, "HELLO")
+	}
+
+	func testUnreadableCertificates() async throws {
+		let server = try await startServer(.scripted)
+
+		CFPreferencesSetAppValue("CertificateFingerprints" as CFString, "nonsense" as CFString, applicationID as CFString)
+
+		await assertThrows(.certificatesNotAccessible) { _ = try await open(server) }
+	}
+
+	// MARK: - Connecting and closing
+
+	func testNothingListens() async throws {
+		let server = try await TestServer(.silent)
+
+		server.stop()
+
+		do {
+			_ = try await open(server)
+			XCTFail("no error")
+		} catch LinkError.notConnected(let reason) {
+			XCTAssertFalse(reason.isEmpty)
+		}
+	}
+
+	/// The task ends at once, although the server never answers.
+	func testCancel() async throws {
+		let server = try await startServer(.silent)
+		let task = Task { try await open(server) }
+
+		try await Task.sleep(for: .milliseconds(200))
+
+		let start = ContinuousClock.now
+
+		task.cancel()
+
+		let result = await task.result
+
+		XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+		XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+	}
+
+	/// What was sent before still arrives.
+	func testClose() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server)
+
+		for number in 0..<100 {
+			link.send(.say(1, "\(number)"))
+		}
+
+		link.close()
+		link.send(.hello)
+
+		for try await message in link.messages {
+			XCTFail("\(message)")
+		}
+
+		for number in 0..<100 {
+			let command = await server.nextCommand()
+
+			XCTAssertEqual(command, "SAY 1|\(number)")
+		}
+	}
+
+	func testServerCloses() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server)
+
+		link.send(.hello)
+		_ = await server.nextCommand()
+
+		try server.send("511 Banned")
+		try server.closeConnection()
+
+		var received: [ServerMessage] = []
+
+		await assertThrows(.closedByServer) {
+			for try await message in link.messages {
+				received.append(message)
+			}
+		}
+
+		XCTAssertEqual(received, [.error(ServerError(code: .banned, text: "Banned"))])
+	}
+
+	// MARK: - Messages
+
+	func testHostileMessages() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server)
+
+		link.send(.hello)
+		_ = await server.nextCommand()
+
+		try server.send(Data("300 1\u{1C}7\u{1C}h".utf8))
+		try server.send(Data("i\u{4}\u{4}garbage\u{4}999 x\u{4}301 1\u{4}300 1\u{1C}7\u{1C}caf".utf8) + [0xE9, 4])
+		try server.send(Data("300 1\u{1C}7\u{1C}".utf8) + Data(repeating: 0x61, count: 3_000_000))
+		try server.send(Data("a\u{4}300 1\u{1C}7\u{1C}end\u{4}".utf8))
+
+		var received: [ServerMessage] = []
+
+		for try await message in link.messages {
+			received.append(message)
+
+			if received.count == 3 {
+				break
+			}
+		}
+
+		XCTAssertEqual(received, ["hi", "café", "end"].map { .chat(1, from: 7, text: $0) })
+	}
+
+	/// A server that sends faster than its messages are read has to wait, and can still be left.
+	func testFlood() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server)
+		let count = 20_000
+
+		link.send(.hello)
+		_ = await server.nextCommand()
+		try server.send(Data((0..<count).map { "201 \($0)\u{4}" }.joined().utf8))
+		try await Task.sleep(for: .milliseconds(300))
+
+		var expected: UserID = 0
+
+		for try await message in link.messages {
+			XCTAssertEqual(message, .loggedIn(expected))
+			expected += 1
+
+			if expected == count / 2 {
+				break
+			}
+		}
+
+		link.close()
+
+		var rest = 0
+
+		for try await _ in link.messages {
+			rest += 1
+		}
+
+		XCTAssertLessThanOrEqual(rest, 101)
+	}
+
+	/// Only replies to pings of the user of the link are reported.
+	func testPings() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server, pingInterval: .milliseconds(50))
+		let first = await server.nextCommand()
+
+		XCTAssertEqual(first, "PING")
+
+		link.send(.say(1, "before"))
+		link.send(.ping)
+		link.send(.say(1, "after"))
+
+		var keepAlives = 1
+		var command = await server.nextCommand()
+
+		while command == "PING" {
+			keepAlives += 1
+			command = await server.nextCommand()
+		}
+
+		XCTAssertEqual(command, "SAY 1|before")
+
+		for _ in 0..<keepAlives {
+			try server.send("202 Pong")
+		}
+
+		try server.send("300 1|7|between")
+		try server.send("202 Pong")
+
+		var received: [ServerMessage] = []
+
+		for try await message in link.messages {
+			received.append(message)
+
+			if received.count == 2 {
+				break
+			}
+		}
+
+		XCTAssertEqual(received, [.chat(1, from: 7, text: "between"), .pong])
+	}
+}

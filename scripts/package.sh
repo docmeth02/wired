@@ -19,7 +19,7 @@ output=$(cd "$output" && pwd)
 
 # The default users would otherwise be the one who runs this script.
 cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_PREFIX_PATH="$dependencies" -DWD_USER=nobody -DWT_USER=nobody
+	-DCMAKE_PREFIX_PATH="$dependencies" -DWD_USER=nobody -DWT_USER=nobody -DWIRED_MAC=OFF
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
 

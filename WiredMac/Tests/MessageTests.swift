@@ -1,0 +1,247 @@
+import XCTest
+
+@testable import WiredMacKit
+
+final class MessageTests: XCTestCase {
+	/// Parses a message, with "|" for the separator of fields.
+	private func parse(_ string: String) -> ServerMessage? {
+		ServerMessage(Data(string.replacing("|", with: "\u{1C}").utf8))
+	}
+
+	private func date(_ string: String) -> Date? {
+		try? Date(string, strategy: .iso8601)
+	}
+
+	// MARK: - Splitting
+
+	func testSplitting() {
+		let long = String(repeating: "x", count: MessageSplitter.maximumLength - 4)
+		let stream = Data("200 a\u{4}\u{4}300 é\u{4}301 \(long)\u{4}302 \(long)x\u{4}303 b\u{4}304".utf8)
+		let expected = ["200 a", "", "300 é", "301 \(long)", "303 b"].map { Data($0.utf8) }
+
+		for size in [1, 2, 3, 7, 1000, MessageSplitter.maximumLength, stream.count] {
+			var splitter = MessageSplitter()
+			var messages: [Data] = []
+
+			for start in stride(from: 0, to: stream.count, by: size) {
+				messages += splitter.append(stream[start..<min(start + size, stream.count)])
+			}
+
+			XCTAssertEqual(messages, expected, "parts of \(size) bytes")
+			XCTAssertEqual(splitter.append(Data(" c\u{4}".utf8)), [Data("304 c".utf8)])
+		}
+	}
+
+	// MARK: - Messages
+
+	func testMessages() throws {
+		XCTAssertEqual(parse("201 7"), .loggedIn(7))
+		XCTAssertEqual(parse("202 Pong"), .pong)
+		XCTAssertEqual(parse("203 aGFsbG8="), .banner(Data("hallo".utf8)))
+		XCTAssertEqual(parse("300 1|7|two\nlines"), .chat(1, from: 7, text: "two\nlines"))
+		XCTAssertEqual(parse("301 1|7|waves"), .action(1, from: 7, text: "waves"))
+		XCTAssertEqual(parse("303 1|7"), .userLeft(1, 7))
+		XCTAssertEqual(parse("305 7|psst"), .message(from: 7, text: "psst"))
+		XCTAssertEqual(parse("306 7|8|spam"), .userKicked(7, by: 8, reason: "spam"))
+		XCTAssertEqual(parse("307 7|8|"), .userBanned(7, by: 8, reason: ""))
+		XCTAssertEqual(parse("309 7|all"), .broadcast(from: 7, text: "all"))
+		XCTAssertEqual(parse("311 1"), .usersCompleted(1))
+		XCTAssertEqual(parse("321 Done"), .newsCompleted)
+		XCTAssertEqual(parse("330 9"), .privateChatCreated(9))
+		XCTAssertEqual(parse("331 9|7"), .privateChatInvitation(9, from: 7))
+		XCTAssertEqual(parse("332 9|7"), .privateChatDeclined(9, by: 7))
+		XCTAssertEqual(parse("340 7|"), .userImageChanged(7, nil))
+		XCTAssertEqual(parse("400 /a|5|hash"), .transferReady(path: "/a", offset: 5, hash: "hash"))
+		XCTAssertEqual(parse("401 /a|2"), .transferQueued(path: "/a", position: 2))
+		XCTAssertEqual(parse("411 /|1000"), .filesCompleted(path: "/", available: 1000))
+		XCTAssertEqual(parse("411 /"), .filesCompleted(path: "/", available: nil))
+		XCTAssertEqual(parse("421 Done"), .searchCompleted)
+		XCTAssertEqual(parse("610 alex"), .userAccountName("alex"))
+		XCTAssertEqual(parse("611 Done"), .userAccountsCompleted)
+		XCTAssertEqual(parse("620 staff"), .groupAccountName("staff"))
+		XCTAssertEqual(parse("621 Done"), .groupAccountsCompleted)
+		XCTAssertEqual(parse("710 Music"), .trackerCategory("Music"))
+		XCTAssertEqual(parse("711 Done"), .trackerCategoriesCompleted)
+		XCTAssertEqual(parse("721 Done"), .trackedServersCompleted)
+	}
+
+	func testServerInfo() throws {
+		guard case .serverInfo(let info) = parse("200 Wired/1.4|1.1|Harbor|By the sea|2026-01-02T03:04:05+01:00|3|4") else {
+			return XCTFail("no server info")
+		}
+
+		XCTAssertEqual(info.version, "Wired/1.4")
+		XCTAssertEqual(info.protocolVersion, 1.1)
+		XCTAssertEqual(info.name, "Harbor")
+		XCTAssertEqual(info.description, "By the sea")
+		XCTAssertEqual(info.started, date("2026-01-02T02:04:05Z"))
+		XCTAssertEqual(info.fileCount, 3)
+		XCTAssertEqual(info.fileSize, 4)
+	}
+
+	/// The login must not depend on fields that an old or strange server leaves out.
+	func testIncompleteServerInfo() {
+		for string in ["200 ", "200 a|nan|b", "200 a|inf|b||yesterday|-1|99999999999999999999999"] {
+			guard case .serverInfo(let info) = parse(string) else { return XCTFail(string) }
+
+			XCTAssertEqual(info.protocolVersion, 1.0)
+			XCTAssertNil(info.started)
+			XCTAssertNil(info.fileCount)
+			XCTAssertNil(info.fileSize)
+		}
+	}
+
+	func testUsers() throws {
+		guard case .userJoined(1, let user) = parse("302 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|aGFsbG8=") else {
+			return XCTFail("no user")
+		}
+
+		XCTAssertEqual(user.id, 7)
+		XCTAssertFalse(user.isIdle)
+		XCTAssertTrue(user.isAdmin)
+		XCTAssertEqual([user.nick, user.login, user.address, user.host, user.status], ["Mira", "mira", "192.0.2.1", "host", "Hi"])
+		XCTAssertEqual(user.image, Data("hallo".utf8))
+		XCTAssertEqual(parse("310 1|7|0|1|0|Mira|mira|192.0.2.1|host|Hi|aGFsbG8="), .user(1, user))
+
+		// Protocol 1.0 has neither status nor image.
+		guard case .user(1, let old) = parse("310 1|7|1|0|0|Mira|mira|192.0.2.1|host") else { return XCTFail("no user") }
+
+		XCTAssertEqual(old.status, "")
+		XCTAssertNil(old.image)
+
+		guard case .userChanged(let change) = parse("304 7|1|0|0|Mira|Away") else { return XCTFail("no change") }
+
+		XCTAssertEqual([change.nick, change.status], ["Mira", "Away"])
+		XCTAssertTrue(change.isIdle)
+	}
+
+	func testUserInfo() throws {
+		let transfers = "/a\u{1E}1\u{1E}2\u{1E}3\u{1D}/broken\u{1E}x\u{1E}2\u{1E}3\u{1D}/b\u{1E}4\u{1E}5\u{1E}6"
+		let message = "308 7|0|1|0|Mira|mira|192.0.2.1|host|Wired|AES|256|2026-01-02T03:04:05+00:00||\(transfers)||Hi|"
+
+		guard case .userInfo(let info) = parse(message) else { return XCTFail("no user info") }
+
+		XCTAssertEqual(info.clientVersion, "Wired")
+		XCTAssertEqual(info.cipherBits, 256)
+		XCTAssertEqual(info.loginDate, date("2026-01-02T03:04:05Z"))
+		XCTAssertNil(info.idleDate)
+		XCTAssertEqual(info.downloads, [
+			UserInfo.Transfer(path: "/a", transferred: 1, size: 2, speed: 3),
+			UserInfo.Transfer(path: "/b", transferred: 4, size: 5, speed: 6),
+		])
+		XCTAssertEqual(info.uploads, [])
+		XCTAssertEqual(info.status, "Hi")
+	}
+
+	func testTopicAndNews() {
+		guard case .topic(1, let topic) = parse("341 1|Mira|mira|192.0.2.1|2026-01-02T03:04:05+00:00|Friday") else {
+			return XCTFail("no topic")
+		}
+
+		XCTAssertEqual(topic.nick, "Mira")
+		XCTAssertEqual(topic.text, "Friday")
+		XCTAssertNotNil(topic.date)
+
+		guard case .news(let post) = parse("320 Mira|2026-01-02T03:04:05+00:00|one\ntwo") else { return XCTFail("no news") }
+
+		XCTAssertEqual(post.text, "one\ntwo")
+		XCTAssertEqual(parse("322 Mira|2026-01-02T03:04:05+00:00|one\ntwo"), .newsPosted(post))
+	}
+
+	func testFiles() {
+		let fields = "/a b/c|0|18446744073709551615|2026-01-02T03:04:05+00:00|2026-01-02T03:04:05+00:00"
+
+		guard case .file(let file) = parse("410 \(fields)") else { return XCTFail("no file") }
+
+		XCTAssertEqual(file.path, "/a b/c")
+		XCTAssertEqual(file.kind, .file)
+		XCTAssertEqual(file.size, .max)
+		XCTAssertEqual(parse("420 \(fields)"), .foundFile(file))
+		XCTAssertEqual(parse("402 \(fields)|abc|good"), .fileInfo(file, checksum: "abc", comment: "good"))
+	}
+
+	func testAccounts() throws {
+		var privileges = Privileges()
+
+		privileges.getUserInfo = true
+		privileges.cannotBeKicked = true
+		privileges.downloadSpeedLimit = 1000
+		privileges.uploadLimit = 2
+		privileges.setTopic = true
+
+		let fields = "1|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|1|1000|0|0|2|1"
+
+		XCTAssertEqual(parse("602 \(fields)"), .privileges(privileges))
+		XCTAssertEqual(parse("600 alex|hash|staff|\(fields)"), .userAccount(UserAccount(name: "alex",
+			password: PasswordHash(received: "hash"), group: "staff", privileges: privileges)))
+		XCTAssertEqual(parse("601 staff|\(fields)"), .groupAccount(GroupAccount(name: "staff", privileges: privileges)))
+		XCTAssertEqual(privileges.arguments.joined(separator: "|"), fields)
+		XCTAssertEqual(parse("602 "), .privileges(Privileges()))
+		XCTAssertNil(parse("602 0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|99999999999|0|0|0|0"), "must not turn into unlimited")
+	}
+
+	func testTrackedServer() {
+		guard case .trackedServer(let server) = parse("720 Chat|wired://192.0.2.1/|Harbor|3|-1|1|0|5|6|By the sea") else {
+			return XCTFail("no server")
+		}
+
+		XCTAssertEqual([server.category, server.url, server.name, server.description],
+			["Chat", "wired://192.0.2.1/", "Harbor", "By the sea"])
+		XCTAssertEqual(server.userCount, 3)
+		XCTAssertNil(server.speed)
+		XCTAssertTrue(server.allowsGuests)
+		XCTAssertFalse(server.allowsDownloads)
+	}
+
+	func testErrors() {
+		XCTAssertEqual(parse("516 Permission Denied"), .error(ServerError(code: .permissionDenied, text: "Permission Denied")))
+		XCTAssertEqual(parse("599 New"), .error(ServerError(code: nil, text: "New")))
+	}
+
+	// MARK: - Hostile input
+
+	func testMalformedMessages() {
+		for string in ["", "2", "200", "20 a", "2000 a", "-20 a", "٢٠٠ a", "200\ta", " 200 a", "999 a", "100 a", "000 ",
+			"201 ", "201 x", "201 -1", "201 4294967296", "201 99999999999999999999999999", "201 7.5",
+			"300 ", "300 1", "300 x|7|a", "302 1", "302 |7", "303 1|", "304 ", "308 x", "331 1", "341 x|a",
+			"410 /a", "410 |0|1", "410 /a|4|1", "410 /a|0|-1", "410 /a|0|18446744073709551616", "400 /a|x|hash"] {
+			XCTAssertNil(parse(string), string)
+		}
+	}
+
+	func testAdditionalFields() {
+		XCTAssertEqual(parse("303 1|7|and|more"), .userLeft(1, 7))
+		XCTAssertEqual(parse("300 1|7|a" + String(repeating: "|", count: 100_000)), .chat(1, from: 7, text: "a"))
+	}
+
+	func testInvalidText() {
+		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}caf".utf8) + [0xE9]), .message(from: 7, text: "café"))
+		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}a".utf8) + [0, 0xFF]), .message(from: 7, text: "a\u{FFFD}ÿ"))
+		XCTAssertNil(ServerMessage(Data([0xFF, 0xFE, 0x00, 0x20])))
+	}
+
+	func testDeceptiveText() {
+		XCTAssertEqual(parse("306 7|8|a\nb\u{202E}c\u{1B}[0m"), .userKicked(7, by: 8, reason: "a\u{FFFD}b\u{FFFD}c\u{FFFD}[0m"))
+		XCTAssertEqual(parse("305 7|a\n\tb\u{202E}c\u{2066}"), .message(from: 7, text: "a\n\tb\u{FFFD}c\u{FFFD}"))
+		XCTAssertEqual(parse("305 7|👩‍👩‍👧 e\u{301}"), .message(from: 7, text: "👩‍👩‍👧 e\u{301}"))
+
+		// A character that combines with the one before must not hide a separator.
+		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}\u{301}a".utf8)), .message(from: 7, text: "\u{301}a"))
+	}
+
+	/// Nothing that a server sends may stop the client.
+	func testRandomBytes() {
+		var generator = SystemRandomNumberGenerator()
+
+		for code in 0...999 {
+			for _ in 0..<20 {
+				let count = Int.random(in: 0...60, using: &generator)
+				let bytes = (0..<count).map { _ in
+					Bool.random(using: &generator) ? UInt8.random(in: 0x1C...0x39, using: &generator) : .random(in: 0...255, using: &generator)
+				}
+
+				_ = ServerMessage(Data(String(format: "%03d ", code).utf8) + bytes)
+			}
+		}
+	}
+}

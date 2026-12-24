@@ -9,6 +9,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(WIRED_MAC "Build Wired Mac, the new client in Swift" ON)
 set(WIRED_ROOT "/usr/local/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
 set(TRACKERD_ROOT "/usr/local/wired" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
 
@@ -18,13 +19,20 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(WIRED_SANITIZE)
-	add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
-	add_link_options(-fsanitize=address,undefined)
+	set(sanitizers address,undefined)
+	add_compile_options(
+		"$<$<COMPILE_LANGUAGE:C,OBJC>:-fsanitize=${sanitizers};-fno-omit-frame-pointer>"
+		"$<$<COMPILE_LANGUAGE:Swift>:-sanitize=${sanitizers}>")
+	add_link_options(
+		"$<$<LINK_LANGUAGE:C,OBJC>:-fsanitize=${sanitizers}>"
+		"$<$<LINK_LANGUAGE:Swift>:-sanitize=${sanitizers}>")
 endif()
 
 # Keep local paths out of releases: those of sources in assertions, those of object files in the symbol table.
-add_compile_options($<$<CONFIG:Release>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>)
-add_link_options($<$<CONFIG:Release>:-Wl,-S>)
+add_compile_options(
+	"$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,OBJC>>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>"
+	"$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:Swift>>:SHELL:-file-prefix-map ${CMAKE_SOURCE_DIR}/=>")
+add_link_options($<$<CONFIG:Release>:LINKER:-S>)
 
 # Homebrew's OpenSSL is keg-only. Another one can be given in CMAKE_PREFIX_PATH.
 if(APPLE)
@@ -54,6 +62,10 @@ if(APPLE)
 	add_subdirectory(WiredAdditions)
 	add_subdirectory(WiredClient)
 	add_subdirectory(WiredServer)
+
+	if(WIRED_MAC)
+		add_subdirectory(WiredMac)
+	endif()
 endif()
 
 if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)

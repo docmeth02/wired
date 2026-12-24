@@ -1,0 +1,61 @@
+# Swift sources are compiled and linked in separate steps from this version on.
+cmake_minimum_required(VERSION 3.29)
+
+set(CMAKE_Swift_COMPILER_TARGET arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
+set(CMAKE_Swift_LANGUAGE_VERSION 6)
+enable_language(Swift)
+
+# Everything but the entry point, so that the tests can use it.
+file(GLOB sources CONFIGURE_DEPENDS Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
+add_library(WiredMacKit STATIC ${sources})
+target_link_libraries(WiredMacKit PUBLIC WiredNetworking)
+target_compile_options(WiredMacKit PRIVATE $<$<BOOL:${BUILD_TESTING}>:-enable-testing>)
+
+# The headers of libwired depend on these, and CMake defines them only for Swift code itself.
+target_compile_options(WiredMacKit PUBLIC
+	"$<LIST:TRANSFORM,$<TARGET_PROPERTY:libwired,INTERFACE_COMPILE_DEFINITIONS>,PREPEND,SHELL:-Xcc -D>")
+
+add_executable(WiredMac MACOSX_BUNDLE App/WiredMacApp.swift)
+set_target_properties(WiredMac PROPERTIES
+	OUTPUT_NAME "Wired Mac"
+	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
+	INSTALL_RPATH "@executable_path/../Frameworks"
+	BUILD_WITH_INSTALL_RPATH TRUE)
+target_compile_options(WiredMac PRIVATE -parse-as-library)
+target_link_libraries(WiredMac PRIVATE WiredMacKit)
+wired_add_resources(WiredMac ${PROJECT_SOURCE_DIR}/WiredClient/WiredClient.icns)
+
+# Embed the frameworks and sign from the inside out. This always runs, because a
+# changed framework resource does not relink the application.
+foreach(framework WiredFoundation WiredNetworking)
+	set(embedded $<TARGET_BUNDLE_CONTENT_DIR:WiredMac>/Frameworks/${framework}.framework)
+	list(APPEND embed_commands
+		COMMAND ditto $<TARGET_BUNDLE_DIR:${framework}> ${embedded}
+		COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} ${embedded})
+endforeach()
+
+add_custom_target(WiredMacBundle ALL
+	${embed_commands}
+	COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredMac>
+	COMMENT "Embedding frameworks and signing Wired Mac.app"
+	VERBATIM)
+add_dependencies(WiredMacBundle WiredMac)
+
+if(BUILD_TESTING)
+	execute_process(COMMAND xcrun --sdk macosx --show-sdk-platform-path
+		OUTPUT_VARIABLE platform OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+
+	file(GLOB tests CONFIGURE_DEPENDS Tests/*.swift)
+	add_executable(wired-mac-tests ${tests})
+	target_compile_options(wired-mac-tests PRIVATE -F ${platform}/Developer/Library/Frameworks -I ${platform}/Developer/usr/lib)
+	target_link_options(wired-mac-tests PRIVATE -F ${platform}/Developer/Library/Frameworks -L ${platform}/Developer/usr/lib)
+	target_link_libraries(wired-mac-tests PRIVATE WiredMacKit "-framework XCTest" XCTestSwiftSupport)
+	set_target_properties(wired-mac-tests PROPERTIES
+		Swift_MODULE_NAME WiredMacTests
+		BUILD_RPATH "${platform}/Developer/Library/Frameworks;${platform}/Developer/usr/lib")
+
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+	add_test(NAME wired-mac COMMAND wired-mac-tests)
+	set_tests_properties(wired-mac PROPERTIES ENVIRONMENT
+		"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py")
+endif()
