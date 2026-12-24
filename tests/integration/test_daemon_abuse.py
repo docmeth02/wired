@@ -8,7 +8,7 @@ import client
 from harness import DaemonTestCase, account_line, group_fields, user_fields, wait_until
 
 PRIVATE_CHATS = 16
-PENDING_CONNECTIONS = 25
+PENDING_CONNECTIONS = 50
 MAX_TEXT = 65536
 
 
@@ -66,7 +66,7 @@ class DaemonAbuseTest(DaemonTestCase):
     # Connections
 
     def test_connections_without_login_are_limited(self):
-        server = self.start_server()
+        server = self.start_server({"client connections": 200})
         users = [self.login(server) for _ in range(PENDING_CONNECTIONS + 2)]
         pending = [self.connect(server) for _ in range(PENDING_CONNECTIONS)]
         with self.assertRaises((OSError, client.ProtocolError)):
