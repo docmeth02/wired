@@ -29,8 +29,19 @@ struct UserInfoView: View {
 			.scrollBounceBehavior(.basedOnSize)
 
 			Divider()
-			IgnoreButton(settings: model.settings, person: person)
-				.disabled(session.isOwn(person))
+
+			HStack {
+				IgnoreButton(settings: model.settings, person: person)
+					.disabled(session.isOwn(person))
+
+				if session.canKick(person) {
+					Button("Kick…") { model.sheet = .kick(person, session) }
+				}
+
+				if session.canBan(person) {
+					Button("Ban…") { model.sheet = .ban(person, session) }
+				}
+			}
 		}
 		.padding(18)
 	}

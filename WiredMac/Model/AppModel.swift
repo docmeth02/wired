@@ -26,6 +26,8 @@ final class AppModel {
 		case newsPost(Session)
 		case broadcast(Session)
 		case newFolder(Session)
+		case kick(Person, Session)
+		case ban(Person, Session)
 
 		var id: String {
 			switch self {
@@ -34,6 +36,8 @@ final class AppModel {
 			case .newsPost(let session): "news \(session.id)"
 			case .broadcast(let session): "broadcast \(session.id)"
 			case .newFolder(let session): "folder \(session.id)"
+			case .kick(let person, let session): "kick \(session.id) \(person.id)"
+			case .ban(let person, let session): "ban \(session.id) \(person.id)"
 			}
 		}
 	}
@@ -120,7 +124,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .files, .search, .transfers: nil
+		case .messages, .news, .files, .search, .transfers, .accounts: nil
 		}
 	}
 
@@ -270,9 +274,9 @@ final class AppModel {
 
 	// MARK: - Disconnecting
 
-	/// Asks before a connection is closed, if the user wants that.
+	/// Asks before a connection is closed, if the user wants that or would lose what was changed.
 	func disconnect(from session: Session) {
-		if session.isConnected, settings.confirmsDisconnect {
+		if session.isConnected && settings.confirmsDisconnect || session.accounts.hasChanges {
 			question = .disconnect(session)
 		} else {
 			close(session)

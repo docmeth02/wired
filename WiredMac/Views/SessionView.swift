@@ -37,6 +37,8 @@ struct SessionView: View {
 				SearchView(model: model, session: session, search: session.search)
 			case .transfers:
 				TransfersView(model: model, session: session)
+			case .accounts:
+				AccountsView(session: session, accounts: session.accounts)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {

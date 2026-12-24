@@ -11,6 +11,8 @@ struct SheetView: View {
 		case .newsPost(let session): NewsPostView(session: session, news: session.news)
 		case .broadcast(let session): BroadcastView(session: session)
 		case .newFolder(let session): NewFolderView(session: session)
+		case .kick(let person, let session): RemoveView(session: session, person: person, isBan: false)
+		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
 		}
 	}
 }
@@ -66,6 +68,52 @@ private struct TopicView: View {
 		}
 		.padding(20)
 		.frame(width: 440)
+	}
+}
+
+/// Asks for the message that everyone gets when a user is kicked or banned.
+private struct RemoveView: View {
+	let session: Session
+	let person: Person
+	let isBan: Bool
+
+	@State private var message = ""
+	@FocusState private var isFocused
+	@Environment(\.dismiss) private var dismiss
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			Text(isBan ? "Ban “\(person.nick)”" : "Kick “\(person.nick)”")
+				.font(.headline)
+
+			Text(isBan ? "The user is disconnected and can't come back for a while. Everyone can read the message." :
+				"The user is disconnected, but can come back. Everyone can read the message.")
+				.foregroundStyle(.secondary)
+				.fixedSize(horizontal: false, vertical: true)
+
+			TextField("Message", text: $message, prompt: Text("Message"))
+				.focused($isFocused)
+
+			HStack {
+				Spacer()
+				Button("Cancel", role: .cancel) { dismiss() }
+					.keyboardShortcut(.cancelAction)
+				Button(isBan ? "Ban" : "Kick") {
+					if isBan {
+						session.ban(person, reason: message)
+					} else {
+						session.kick(person, reason: message)
+					}
+
+					dismiss()
+				}
+				.keyboardShortcut(.defaultAction)
+				.disabled(!session.isConnected)
+			}
+		}
+		.padding(20)
+		.frame(width: 420)
+		.onAppear { isFocused = true }
 	}
 }
 

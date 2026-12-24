@@ -10,6 +10,7 @@ enum SessionPage: Hashable {
 	case files
 	case search
 	case transfers
+	case accounts
 }
 
 /// A server that the user has logged in to. It stays when the connection is lost, and can connect again.
@@ -78,6 +79,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var files = Files(session: self)
 	@ObservationIgnored private(set) lazy var search = FileSearch(session: self)
 	@ObservationIgnored private(set) lazy var transfers = Transfers(session: self, settings: settings, reservedPaths: reservedPaths, alerts: alerts)
+
+	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -184,6 +187,7 @@ final class Session: Identifiable {
 
 		files.connectionBegan()
 		transfers.connectionBegan()
+		accounts.connectionBegan()
 	}
 
 	private func lose() {
@@ -412,6 +416,37 @@ final class Session: Identifiable {
 		isConnected && privileges.getUserInfo
 	}
 
+	func canKick(_ person: Person) -> Bool {
+		isConnected && privileges.kickUsers && isOnline(person) && !isOwn(person)
+	}
+
+	func canBan(_ person: Person) -> Bool {
+		isConnected && privileges.banUsers && isOnline(person) && !isOwn(person)
+	}
+
+	/// Disconnects a user, who may have left meanwhile. The ID could belong to somebody else later.
+	func kick(_ person: Person, reason: String) {
+		remove(person, with: .kick(person.id, reason: reason))
+	}
+
+	/// Disconnects a user, whose address is not let in for a while.
+	func ban(_ person: Person, reason: String) {
+		remove(person, with: .ban(person.id, reason: reason))
+	}
+
+	private func remove(_ person: Person, with command: Command) {
+		if isOnline(person) {
+			send(command)
+		} else {
+			show(ServerError(code: .clientNotFound, text: ""))
+		}
+	}
+
+	/// Whether the user may do something with the accounts of the server.
+	var canManageAccounts: Bool {
+		privileges.editAccounts || privileges.createAccounts
+	}
+
 	/// Shows the details of a user, and keeps them up to date until this is called again.
 	func inspect(_ person: Person?) {
 		inspection?.cancel()
@@ -596,7 +631,8 @@ final class Session: Identifiable {
 
 		case .newsPosted(let post): news.add(post)
 
-		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted:
+		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .userAccount, .groupAccount,
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted:
 			if case .exchange(let exchange) = request {
 				exchange.receive(message)
 			}

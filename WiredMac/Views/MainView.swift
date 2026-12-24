@@ -54,6 +54,8 @@ private struct Questions: ViewModifier {
 				Button("Cancel", role: .cancel) {}
 			} message: { question in
 				switch question {
+				case .disconnect(let session) where session.accounts.hasChanges:
+					Text("The chat, the messages and the changes of an account that are not saved will be lost.")
 				case .disconnect: Text("The chat and the messages will be lost.")
 				case .clearMessages, .clearNews, .delete: Text("This cannot be undone.")
 				}

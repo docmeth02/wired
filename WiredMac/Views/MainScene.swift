@@ -42,12 +42,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	public func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
-		guard model.settings.confirmsDisconnect, model.sessions.contains(where: \.isConnected) else { return .terminateNow }
+		let losesChanges = model.sessions.contains { $0.accounts.hasChanges }
+
+		guard losesChanges || model.settings.confirmsDisconnect && model.sessions.contains(where: \.isConnected) else { return .terminateNow }
 
 		let alert = NSAlert()
 
 		alert.messageText = String(localized: "Are you sure you want to quit?")
-		alert.informativeText = String(localized: "Quitting will disconnect you from all servers.")
+		alert.informativeText = losesChanges ? String(localized: "The changes of an account that are not saved will be lost.") :
+			String(localized: "Quitting will disconnect you from all servers.")
 		alert.addButton(withTitle: String(localized: "Quit"))
 		alert.addButton(withTitle: String(localized: "Cancel"))
 

@@ -1,0 +1,333 @@
+import SwiftUI
+
+/// The accounts of a server, with the one that is being edited beside them.
+struct AccountsView: View {
+	let session: Session
+	@Bindable var accounts: Accounts
+
+	var body: some View {
+		HStack(spacing: 0) {
+			list
+				.frame(width: 230)
+			Divider()
+
+			Group {
+				if let editor = accounts.editor {
+					AccountForm(session: session, accounts: accounts, editor: editor)
+						.id(ObjectIdentifier(editor))
+				} else {
+					placeholder
+						.foregroundStyle(.secondary)
+				}
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+		}
+		.background(Color(nsColor: .textBackgroundColor))
+		.navigationTitle("Accounts")
+		.navigationSubtitle(summary)
+		.toolbar {
+			ToolbarItemGroup {
+				Button("Reload", systemImage: "arrow.clockwise") { accounts.load() }
+					.help("Load the list of accounts again")
+					.disabled(!accounts.canList)
+				Button("Delete Account", systemImage: "trash") { askToDelete(accounts.selection) }
+					.help("Delete the selected accounts")
+					.disabled(!accounts.canDelete)
+				Button("New Account", systemImage: "plus") { accounts.go(to: .create) }
+					.labelStyle(.titleAndIcon)
+					.disabled(!accounts.canCreate)
+			}
+		}
+		.onChange(of: accounts.canList, initial: true) { accounts.loadIfNeeded() }
+		.modifier(AccountQuestions(accounts: accounts))
+	}
+
+	private var summary: String {
+		let groupCount = accounts.groups.count
+
+		return accounts.list.isEmpty ? "" : String(localized: "\(accounts.list.count - groupCount) users, \(groupCount) groups")
+	}
+
+	private var list: some View {
+		List(selection: Binding(get: { accounts.selection }, set: { accounts.go(to: .select($0)) })) {
+			ForEach(accounts.list, id: \.self, content: AccountRow.init)
+				.listRowSeparator(.hidden)
+		}
+		.listStyle(.inset)
+		.accessibilityLabel("Accounts")
+		.overlay {
+			if accounts.isLoading, accounts.list.isEmpty {
+				ProgressView()
+			}
+		}
+		.contextMenu(forSelectionType: AccountID.self) { selection in
+			if !selection.isEmpty {
+				Button("Delete…", role: .destructive) { askToDelete(selection) }
+					.disabled(!accounts.mayDelete)
+			}
+		}
+		.onDeleteCommand(perform: accounts.canDelete ? { askToDelete(accounts.selection) } : nil)
+	}
+
+	@ViewBuilder
+	private var placeholder: some View {
+		if accounts.selection.count > 1 {
+			Text("\(accounts.selection.count) accounts selected")
+		} else if accounts.selection.count == 1, accounts.canList {
+			ProgressView()
+				.controlSize(.small)
+		} else if session.isConnected, !accounts.canList {
+			Text("You may not see the accounts of this server.")
+		} else {
+			Text("No account selected")
+		}
+	}
+
+	private func askToDelete(_ selection: Set<AccountID>) {
+		accounts.question = .delete(accounts.list.filter(selection.contains))
+	}
+}
+
+private struct AccountRow: View {
+	let account: AccountID
+
+	var body: some View {
+		HStack(spacing: 9) {
+			switch account.kind {
+			case .user:
+				AvatarView(nick: account.name, size: 22)
+			case .group:
+				Image(systemName: "person.2")
+					.foregroundStyle(.tint)
+					.frame(width: 22)
+					.accessibilityHidden(true)
+			}
+
+			Text(account.name.printableLine)
+				.lineLimit(1)
+
+			if account.kind == .group {
+				Spacer()
+				Text("Group")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+		}
+		.padding(.vertical, 3)
+		.accessibilityElement(children: .combine)
+	}
+}
+
+/// Asks before changes or accounts are lost.
+private struct AccountQuestions: ViewModifier {
+	@Bindable var accounts: Accounts
+
+	func body(content: Content) -> some View {
+		content
+			.alert(title, isPresented: isPresented, presenting: accounts.question) { question in
+				switch question {
+				case .unsaved(let next):
+					Button("Save") { accounts.save(andGoTo: next) }
+						.disabled(!accounts.canSave)
+					Button("Don't Save", role: .destructive) { accounts.discard(andGoTo: next) }
+				case .conflict(let account):
+					Button("Overwrite", role: .destructive) { accounts.save(overwriting: true) }
+					Button("Show the Other Version") { accounts.edit(account) }
+				case .delete(let selection):
+					Button("Delete", role: .destructive) { accounts.delete(selection) }
+				}
+
+				Button("Cancel", role: .cancel) {}
+			} message: { question in
+				switch question {
+				case .unsaved: Text("Your changes will be lost if you don't save them.")
+				case .conflict: Text("If you overwrite the account, the changes of the other person are lost.")
+				case .delete: Text("This cannot be undone.")
+				}
+			}
+	}
+
+	private var title: String {
+		switch accounts.question {
+		case .unsaved:
+			String(localized: "Do you want to save the changes of “\(accounts.editor?.id.name ?? "")”?")
+		case .conflict(let account):
+			String(localized: "Someone else has changed “\(account.id.name)” meanwhile")
+		case .delete(let selection) where selection.count == 1:
+			String(localized: "Are you sure you want to delete “\(selection[0].name.printableLine)”?")
+		case .delete(let selection):
+			String(localized: "Are you sure you want to delete \(selection.count) accounts?")
+		case nil:
+			""
+		}
+	}
+
+	private var isPresented: Binding<Bool> {
+		Binding(get: { accounts.question != nil }, set: { newValue in
+			if !newValue {
+				accounts.question = nil
+			}
+		})
+	}
+}
+
+private struct AccountForm: View {
+	private typealias Privilege = (title: LocalizedStringKey, keyPath: WritableKeyPath<Privileges, Bool>)
+
+	private static let basic: [Privilege] = [
+		("Get User Info", \.getUserInfo), ("Broadcast", \.broadcast), ("Set Topic", \.setTopic), ("Post News", \.postNews),
+		("Clear News", \.clearNews),
+	]
+	private static let files: [Privilege] = [
+		("Download", \.download), ("Upload", \.upload), ("Upload Anywhere", \.uploadAnywhere), ("View Drop Boxes", \.viewDropBoxes),
+		("Create Folders", \.createFolders), ("Move & Change", \.alterFiles), ("Delete", \.deleteFiles),
+	]
+	private static let users: [Privilege] = [
+		("Create Accounts", \.createAccounts), ("Edit Accounts", \.editAccounts), ("Delete Accounts", \.deleteAccounts),
+		("Elevate Privileges", \.elevatePrivileges), ("Kick Users", \.kickUsers), ("Ban Users", \.banUsers),
+		("Cannot Be Kicked", \.cannotBeKicked),
+	]
+
+	let session: Session
+	let accounts: Accounts
+	@Bindable var editor: AccountEditor
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			ScrollView {
+				VStack(alignment: .leading, spacing: 20) {
+					identity
+
+					HStack(alignment: .top, spacing: 20) {
+						privileges("Basic", Self.basic)
+						privileges("Files and Folders", Self.files)
+						privileges("Users and Groups", Self.users)
+					}
+
+					limits
+				}
+				.textFieldStyle(.roundedBorder)
+				.disabled(!session.isConnected || accounts.isSaving)
+				.padding(.horizontal, 24)
+				.padding(.vertical, 18)
+			}
+			.scrollBounceBehavior(.basedOnSize)
+
+			Divider()
+			buttons
+		}
+		.onChange(of: editor.group) { accounts.readGroup() }
+	}
+
+	private var identity: some View {
+		HStack(alignment: .top, spacing: 14) {
+			if editor.isNew {
+				LabeledField("Type") {
+					Picker("Type", selection: $editor.id.kind) {
+						Text("User").tag(AccountID.Kind.user)
+						Text("Group").tag(AccountID.Kind.group)
+					}
+					.labelsHidden()
+				}
+				.frame(width: 90)
+			}
+
+			LabeledField("Name") {
+				TextField("Name", text: $editor.id.name, prompt: Text(verbatim: ""))
+					.disabled(!editor.isNew)
+			}
+
+			if editor.id.kind == .user {
+				LabeledField("Password") {
+					PasswordField(change: $editor.passwordChange, isSet: editor.hadPassword)
+				}
+
+				LabeledField("Group") {
+					Picker("Group", selection: $editor.group) {
+						Text("None").tag("")
+
+						ForEach(groups, id: \.self) { group in
+							Text(group.printableLine).tag(group)
+						}
+					}
+					.labelsHidden()
+				}
+			}
+		}
+	}
+
+	/// The group of the account may be missing in the list.
+	private var groups: [String] {
+		let groups = accounts.groups
+
+		return editor.group.isEmpty || groups.contains(editor.group) ? groups : groups + [editor.group]
+	}
+
+	private func privileges(_ title: LocalizedStringKey, _ privileges: [Privilege]) -> some View {
+		VStack(alignment: .leading, spacing: 7) {
+			Text(title)
+				.fontWeight(.semibold)
+				.accessibilityAddTraits(.isHeader)
+
+			ForEach(privileges, id: \.keyPath) { privilege in
+				Toggle(privilege.title, isOn: Binding(
+					get: { editor.privileges?[keyPath: privilege.keyPath] == true },
+					set: { editor.set(privilege.keyPath, to: $0) }))
+					.disabled(!editor.canChange(privilege.keyPath, with: session.privileges))
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	private var limits: some View {
+		HStack(spacing: 14) {
+			LabeledField("Download limit in KB/s") {
+				limit("Download limit in KB/s", $editor.downloadLimit, ofGroup: editor.groupPrivileges?.downloadSpeedLimit)
+			}
+
+			LabeledField("Upload limit in KB/s") {
+				limit("Upload limit in KB/s", $editor.uploadLimit, ofGroup: editor.groupPrivileges?.uploadSpeedLimit)
+			}
+		}
+		.frame(maxWidth: 420)
+	}
+
+	private func limit(_ title: LocalizedStringKey, _ text: Binding<String>, ofGroup groupLimit: UInt32?) -> some View {
+		TextField(title, text: editor.hasGroup ? .constant(groupLimit.map(SpeedLimit.text) ?? "") : text, prompt: Text("No limit"))
+			.disabled(!editor.canChangeLimits(with: session.privileges))
+	}
+
+	private var buttons: some View {
+		HStack {
+			Button("Select All") {
+				for privilege in Self.basic + Self.files + Self.users where editor.canChange(privilege.keyPath, with: session.privileges) {
+					editor.set(privilege.keyPath, to: true)
+				}
+			}
+			.disabled(editor.hasGroup || !session.isConnected || accounts.isSaving)
+
+			if editor.hasGroup {
+				Text("The group decides the privileges.")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+
+			Spacer()
+
+			if accounts.isSaving {
+				ProgressView()
+					.controlSize(.small)
+			}
+
+			Button("Cancel", role: .cancel, action: accounts.revert)
+				.keyboardShortcut(.cancelAction)
+				.disabled(accounts.isSaving || !editor.isNew && !editor.hasChanges)
+			Button(editor.isNew ? "Create" : "Save") { accounts.save() }
+				.buttonStyle(.borderedProminent)
+				.keyboardShortcut("s", modifiers: .command)
+				.disabled(!accounts.canSave)
+		}
+		.padding(.horizontal, 24)
+		.padding(.vertical, 12)
+	}
+}

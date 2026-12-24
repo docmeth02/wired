@@ -142,6 +142,10 @@ private struct SessionPages: View {
 		row("Files", "folder", .files)
 		row("Search", "magnifyingglass", .search)
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: session.transfers.unfinished.count, quietLabel: "unfinished")
+
+		if session.canManageAccounts {
+			row("Accounts", "person.2", .accounts)
+		}
 	}
 
 	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int = 0, quietCount: Int = 0,

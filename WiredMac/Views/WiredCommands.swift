@@ -55,6 +55,8 @@ struct WiredCommands: Commands {
 			Button("Transfers") { show(.transfers) }
 				.keyboardShortcut("s")
 				.disabled(session == nil)
+			Button("Accounts") { show(.accounts) }
+				.disabled(session?.canManageAccounts != true)
 
 			Divider()
 

@@ -83,7 +83,9 @@ struct PasswordHash: Equatable, Sendable {
 struct UserAccount: Equatable, Sendable {
 	var name: String
 	var password: PasswordHash
+	/// The group whose privileges the user has, or an empty string.
 	var group: String
+	/// The privileges of the user without a group.
 	var privileges: Privileges
 }
 

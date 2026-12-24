@@ -232,6 +232,10 @@ extension ServerError: LocalizedError {
 		case .loginFailed: String(localized: "Login Failed")
 		case .banned: String(localized: "Banned")
 		case .clientNotFound: String(localized: "Client Not Found")
+		case .accountNotFound: String(localized: "Account Not Found")
+		case .accountExists: String(localized: "Account Exists")
+		case .cannotBeDisconnected: String(localized: "Cannot Be Disconnected")
+		case .permissionDenied: String(localized: "Permission Denied")
 		default: String(localized: "Server Error")
 		}
 	}
@@ -241,6 +245,10 @@ extension ServerError: LocalizedError {
 		case .loginFailed: String(localized: "Could not log in, the user name and/or password you supplied was rejected.")
 		case .banned: String(localized: "Could not log in, you are banned from this server.")
 		case .clientNotFound: String(localized: "Could not find the client you referred to. Perhaps that client left before the command could be completed.")
+		case .accountNotFound: String(localized: "Could not find the account you referred to. Perhaps someone deleted it.")
+		case .accountExists: String(localized: "The account you tried to create already exists on the server.")
+		case .cannotBeDisconnected: String(localized: "The client you tried to disconnect is protected.")
+		case .permissionDenied: String(localized: "The command could not be completed due to insufficient privileges.")
 		default: text
 		}
 	}

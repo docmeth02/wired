@@ -256,6 +256,54 @@ final class ViewTests: ServerTestCase {
 		model.close(session)
 	}
 
+	func testAccounts() async throws {
+		let model = try makeModel(bookmarks: ["Owls"])
+		let (session, _, _) = try await connect(model, files: [])
+		let accounts = session.accounts
+		var members = Privileges()
+
+		members.getUserInfo = true
+		members.download = true
+		members.upload = true
+		members.downloadSpeedLimit = 200 * 1024
+		try await session.perform([.createGroup(GroupAccount(name: "members", privileges: members)),
+			.createGroup(GroupAccount(name: "friends", privileges: members))])
+		try await session.perform([("mira", ""), ("noor", "members"), ("tomas", "friends")].map { name, group in
+			.createUser(UserAccount(name: name, password: PasswordHash(password: name), group: group, privileges: members))
+		})
+		model.show(.accounts, of: session)
+		accounts.load()
+		try await wait { accounts.list.count == 7 }
+		try await draw(model, name: "accounts-none", showing: "5 users, 2 groups", "No account selected", "Group")
+
+		accounts.go(to: .select([AccountID(kind: .user, name: "mira")]))
+		try await wait { accounts.editor != nil }
+		try await draw(model, name: "accounts-user", showing: "Elevate Privileges", "View Drop Boxes", "200", "No limit", "Select All")
+		accounts.editor?.passwordChange = .new("harbor")
+		accounts.editor?.set(\.broadcast, to: true)
+		try await draw(model, name: "accounts-changed", showing: "Save")
+		accounts.revert()
+
+		accounts.go(to: .select([AccountID(kind: .user, name: "noor")]))
+		try await wait { accounts.editor?.groupPrivileges != nil }
+		try await draw(model, name: "accounts-with-group", showing: "The group decides the privileges")
+		accounts.go(to: .select([AccountID(kind: .group, name: "members")]))
+		try await wait { accounts.editor?.id.kind == .group }
+		try await draw(model, name: "accounts-group", showing: "members")
+		accounts.go(to: .create)
+		try await draw(model, name: "accounts-new", showing: "Create", "Type")
+		accounts.go(to: .select([AccountID(kind: .user, name: "mira"), AccountID(kind: .user, name: "noor")]))
+		try await draw(model, name: "accounts-several", showing: "2 accounts selected")
+
+		let person = session.publicChat.people[0]
+
+		try await draw(SheetView(sheet: .kick(person, session)).background(.background), name: "kick", size: NSSize(width: 460, height: 220),
+			showing: ["Kick", "Message"])
+		try await draw(SheetView(sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
+			showing: ["can't come back"])
+		model.close(session)
+	}
+
 	func testTransfers() async throws {
 		let model = try makeModel(bookmarks: ["Owls"])
 		let (session, server, _) = try await connect(model, files: [

@@ -142,6 +142,21 @@ struct PersonActions: View {
 		Divider()
 		IgnoreButton(settings: model.settings, person: person)
 			.disabled(session.isOwn(person))
+
+		if session.canKick(person) {
+			Button("Kick…") { model.sheet = .kick(person, session) }
+		}
+
+		if session.canBan(person) {
+			Button("Ban…") { model.sheet = .ban(person, session) }
+		}
+
+		if session.accounts.canList {
+			Button("Edit Account") {
+				session.accounts.go(to: .select([AccountID(kind: .user, name: person.login)]))
+				model.show(.accounts, of: session)
+			}
+		}
 	}
 }
 
