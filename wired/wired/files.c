@@ -75,11 +75,12 @@ static wi_uinteger_t						wd_files_index_prefix_length(wi_string_t *, wi_string_
 static void									wd_files_update_index(wi_timer_t *);
 static void									wd_files_update_index_size(void);
 static wi_boolean_t							wd_files_index_should_start(void);
-static wi_boolean_t							wd_files_index_should_repeat(void);
+static wi_boolean_t							wd_files_index_should_repeat(wd_settings_t *);
 static void									wd_files_index_thread(wi_runtime_instance_t *);
-static void									wd_files_index_files_folder(void);
+static void									wd_files_index_files_folder(wd_settings_t *);
 static void									wd_files_set_totals(wi_uinteger_t, wi_file_offset_t);
 static void									wd_files_index_path(wi_string_t *, wi_file_t *, wi_string_t *);
+static void									wd_files_index_write(wi_file_t *, wi_string_t *);
 
 static wd_file_type_t						wd_files_type_with_stat(wi_string_t *path, wi_fs_stat_t *);
 
@@ -108,6 +109,7 @@ static wi_lock_t							*wd_files_comments_lock;
 static wi_uinteger_t						wd_files_index_files;
 static wi_uinteger_t						wd_files_index_directories;
 static wi_file_offset_t						wd_files_index_size;
+static wi_boolean_t							wd_files_index_failed;
 
 static wi_lock_t							*wd_files_totals_lock;
 static wi_uinteger_t						wd_files_count;
@@ -128,7 +130,7 @@ void wd_files_init(void) {
 
 
 
-void wd_files_apply_settings(void) {
+void wd_files_schedule(void) {
 	if(wd_settings->index && wd_settings->indextime > 0.0)
 		wi_timer_reschedule(wd_files_index_timer, wd_settings->indextime);
 	else
@@ -470,7 +472,6 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	wi_string_t				*path;
 	wi_fs_stat_t			sb;
 	wi_boolean_t			result = false;
-	int						error = 0;
 	
 	if(!wd_files_name_can_be_created(wi_string_last_path_component(topath))) {
 		wd_reply(520, WI_STR("File or Directory Not Found"));
@@ -510,16 +511,14 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 								  realfromname));
 		
 		if(path) {
-			result = wd_storage_move_file(realfrompath, path);
-			error = errno;
+			result = wi_fs_rename_path_without_replacing(realfrompath, path);
 			
 			if(result) {
-				result = wd_storage_move_file(path, realtopath);
-				error = errno;
+				result = wi_fs_rename_path_without_replacing(path, realtopath);
 				
 				/* on a case-sensitive volume the other name may be taken */
-				if(!result && !wd_storage_move_file(path, realfrompath))
-					wi_log_error(WI_STR("Could not rename %@ back to %@: %s"), path, realfrompath, strerror(errno));
+				if(!result && !wi_fs_rename_path_without_replacing(path, realfrompath))
+					wi_log_error(WI_STR("Could not rename %@ back to %@: %m"), path, realfrompath);
 			}
 		}
 	} else {
@@ -529,14 +528,13 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			return false;
 		}
 		
-		result = wd_storage_move_file(realfrompath, realtopath);
-		error = errno;
+		result = wi_fs_rename_path_without_replacing(realfrompath, realtopath);
 	}
 	
 	if(result) {
 		wd_files_move_comment(frompath, topath);
 	} else {
-		if(error == EXDEV) {
+		if(wi_error_code() == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
 											frompath,
 											topath,
@@ -554,9 +552,9 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			
 			result = true;
 		} else {
-			wi_log_warn(WI_STR("Could not rename %@ to %@: %s"),
-				realfrompath, realtopath, strerror(error));
-			wd_reply_errno(error);
+			wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
+				realfrompath, realtopath);
+			wd_reply_error();
 		}
 	}
 	
@@ -889,15 +887,16 @@ static void wd_files_update_index(wi_timer_t *timer) {
 
 
 void wd_files_index(wi_boolean_t force) {
+	wd_settings_t		*settings = wd_settings;
 	wi_fs_stat_t		sb;
 	wi_time_interval_t	interval;
 	wi_boolean_t		index = true;
 	
 	if(!force) {
-		if(wi_fs_stat_path(wd_settings->index, &sb)) {
+		if(wi_fs_stat_path(settings->index, &sb)) {
 			interval = wi_date_time_interval_since_now(wi_date_with_time(sb.mtime));
 			
-			if(interval < wd_settings->indextime) {
+			if(interval < settings->indextime) {
 				wi_log_info(WI_STR("Reusing existing index created %.2f seconds ago"), interval);
 				
 				index = false;
@@ -909,7 +908,7 @@ void wd_files_index(wi_boolean_t force) {
 		if(wd_files_index_should_start() && !wi_thread_create_thread_with_priority(wd_files_index_thread, NULL, 0.0)) {
 			wi_log_warn(WI_STR("Could not create an index thread: %m"));
 			
-			wd_files_index_should_repeat();
+			wd_files_index_should_repeat(settings);
 		}
 	} else {
 		wd_files_update_index_size();
@@ -960,12 +959,13 @@ static wi_boolean_t wd_files_index_should_start(void) {
 
 
 
-/* Returns false if the indexer has nothing left to do, and ends its run */
-static wi_boolean_t wd_files_index_should_repeat(void) {
+/* Returns false if the indexer has nothing left to do, and ends its run. Settings that have changed since its start may
+   have changed the files, the index, or what belongs into it. */
+static wi_boolean_t wd_files_index_should_repeat(wd_settings_t *settings) {
 	wi_boolean_t	result;
 	
 	wi_lock_lock(wd_files_indexer_lock);
-	result = wd_files_indexer_requested;
+	result = (wd_files_indexer_requested || settings != wd_settings);
 	wd_files_indexer_requested = false;
 	wd_files_indexer_running = result;
 	wi_lock_unlock(wd_files_indexer_lock);
@@ -977,20 +977,26 @@ static wi_boolean_t wd_files_index_should_repeat(void) {
 
 static void wd_files_index_thread(wi_runtime_instance_t *argument) {
 	wi_pool_t		*pool;
+	wd_settings_t	*settings;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
 	do {
-		wd_files_index_files_folder();
+		settings = wd_settings;
+		
+		if(settings->index)
+			wd_files_index_files_folder(settings);
+		
 		wi_pool_drain(pool);
-	} while(wd_files_index_should_repeat());
+	} while(wd_files_index_should_repeat(settings));
 	
 	wi_release(pool);
 }
 
 
 
-static void wd_files_index_files_folder(void) {
+/* The old index stays if the new one can't be completed */
+static void wd_files_index_files_folder(wd_settings_t *settings) {
 	wi_file_t			*file;
 	wi_string_t			*path, *realpath;
 	wi_time_interval_t	interval;
@@ -1003,8 +1009,9 @@ static void wd_files_index_files_folder(void) {
 	wd_files_index_directories = 0;
 	wd_files_index_size = 0;
 	wd_files_index_level = 0;
+	wd_files_index_failed = false;
 	
-	path = wi_string_with_format(WI_STR("%@~"), wd_settings->index);
+	path = wi_string_with_format(WI_STR("%@~"), settings->index);
 	file = wi_file_for_writing(path);
 	
 	if(!file) {
@@ -1016,19 +1023,28 @@ static void wd_files_index_files_folder(void) {
 	wd_files_index_dictionary = wi_dictionary_init_with_capacity_and_callbacks(wi_mutable_dictionary_alloc(), 0,
 		wi_dictionary_null_key_callbacks, wi_dictionary_default_value_callbacks);
 	
-	realpath = wi_string_by_resolving_aliases_in_path(wd_settings->files);
+	realpath = wi_string_by_resolving_aliases_in_path(settings->files);
 	wd_files_index_path(realpath, file, NULL);
 	
-	wi_file_write_format(file, WI_STR("%s%c%u%c%llu"),
+	wd_files_index_write(file, wi_string_with_format(WI_STR("%s%c%u%c%llu"),
 		"/",					WD_FIELD_SEPARATOR,
 		wd_files_index_files,	WD_FIELD_SEPARATOR,
-		wd_files_index_size);
+		wd_files_index_size));
 	
-	wd_files_set_totals(wd_files_index_files, wd_files_index_size);
+	wi_release(wd_files_index_dictionary);
+	
+	if(wd_files_index_failed) {
+		wi_log_warn(WI_STR("Could not index %@, keeping the old index"), realpath);
+		wi_fs_delete_path(path);
+		
+		return;
+	}
 	
 	wi_rwlock_wrlock(wd_files_index_lock);
 
-	if(wi_fs_rename_path(path, wd_settings->index)) {
+	if(wi_fs_rename_path(path, settings->index)) {
+		wd_files_set_totals(wd_files_index_files, wd_files_index_size);
+		
 		wi_log_info(WI_STR("Indexed %u %s and %u %s for a total of %@ (%llu bytes) in %.2f seconds"),
 			wd_files_index_files,
 			wd_files_index_files == 1
@@ -1043,10 +1059,8 @@ static void wd_files_index_files_folder(void) {
 			wi_time_interval() - interval);
 	} else {
 		wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
-			path, wd_settings->index);
+			path, settings->index);
 	}
-	
-	wi_release(wd_files_index_dictionary);
 	
 	wi_rwlock_unlock(wd_files_index_lock);
 	
@@ -1070,6 +1084,19 @@ void wd_files_get_totals(wi_uinteger_t *count, wi_file_offset_t *size) {
 	*count = wd_files_count;
 	*size = wd_files_size;
 	wi_lock_unlock(wd_files_totals_lock);
+}
+
+
+
+static void wd_files_index_write(wi_file_t *file, wi_string_t *string) {
+	if(wd_files_index_failed)
+		return;
+	
+	if(!wd_storage_write_descriptor(wi_file_descriptor(file), wi_string_cstring(string), wi_string_length(string))) {
+		wi_log_warn(WI_STR("Could not write the index: %s"), strerror(errno));
+		
+		wd_files_index_failed = true;
+	}
 }
 
 
@@ -1103,6 +1130,9 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 	if(!fts) {
 		wi_log_warn(WI_STR("Could not open %@: %s"),
 			path, strerror(errno));
+		
+		if(wd_files_index_level == 1)
+			wd_files_index_failed = true;
 
 		goto end;
 	}
@@ -1112,9 +1142,18 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 	if(pathlength == 1)
 		pathlength--;
 	
-	while((p = wi_fts_read(fts))) {
+	while(!wd_files_index_failed && (p = wi_fts_read(fts))) {
 		if(++i % 100 == 0)
 			wi_pool_drain(pool);
+		
+		/* a volume that is not mounted at the moment does not make the index useless */
+		if(p->fts_level == 0 && wd_files_index_level == 1 && (p->fts_info == WI_FTS_NS || p->fts_info == WI_FTS_DNR)) {
+			wi_log_warn(WI_STR("Could not open %@: %s"), path, strerror(p->fts_errno));
+			
+			wd_files_index_failed = true;
+			
+			break;
+		}
 
 		/* skip item? */
 		action = wd_files_fts_action(p, &error);
@@ -1207,14 +1246,14 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 			birthtime		= wi_time_interval_rfc3339_string(sb.birthtime);
 			mtime			= wi_time_interval_rfc3339_string(sb.mtime);
 			
-			wi_file_write_format(file, WI_STR("%#s%c%#@%#@%c%u%c%llu%c%#@%c%#@\n"),
+			wd_files_index_write(file, wi_string_with_format(WI_STR("%#s%c%#@%#@%c%u%c%llu%c%#@%c%#@\n"),
 								 p->fts_name,			WD_FIELD_SEPARATOR,
 								 pathprefix,
 								 virtualpath,			WD_FIELD_SEPARATOR,
 								 type,					WD_FIELD_SEPARATOR,
 								 size,					WD_FIELD_SEPARATOR,
 								 birthtime,				WD_FIELD_SEPARATOR,
-								 mtime);
+								 mtime));
 			
 			/* update count */
 			if(S_ISDIR(sb.mode)) {

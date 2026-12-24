@@ -68,6 +68,7 @@ typedef enum _wt_servers_result		wt_servers_result_t;
 void								wt_servers_init(void);
 void								wt_servers_apply_settings(void);
 void								wt_servers_schedule(void);
+void								wt_servers_save(void);
 
 wt_servers_result_t					wt_servers_register_server(wt_server_t *);
 void								wt_servers_update_server(wi_string_t *, wi_array_t *, wi_string_t *);

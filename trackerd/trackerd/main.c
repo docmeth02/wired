@@ -276,6 +276,7 @@ int main(int argc, const char **argv) {
 	wt_signal_thread(NULL);
 
 	/* dropped out */
+	wt_servers_save();
 	wt_stop_status();
 	wt_cleanup();
 	wi_log_close();

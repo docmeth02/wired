@@ -204,30 +204,6 @@ wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_t lengt
 
 
 
-/* Unlike rename(), does not replace an existing file. Sets errno if it fails. */
-wi_boolean_t wd_storage_move_file(wi_string_t *from_path, wi_string_t *to_path) {
-	struct stat		sb;
-	
-#ifdef RENAME_EXCL
-	if(renameatx_np(AT_FDCWD, wi_string_cstring(from_path), AT_FDCWD, wi_string_cstring(to_path), RENAME_EXCL) == 0)
-		return true;
-	
-	if(errno != ENOTSUP)
-		return false;
-#endif
-	
-	/* not every file system can do both at once */
-	if(lstat(wi_string_cstring(to_path), &sb) == 0) {
-		errno = EEXIST;
-		
-		return false;
-	}
-	
-	return (rename(wi_string_cstring(from_path), wi_string_cstring(to_path)) == 0);
-}
-
-
-
 #pragma mark -
 
 /* The flat files separate fields with colons and records with newlines */

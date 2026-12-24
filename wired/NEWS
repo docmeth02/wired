@@ -29,6 +29,15 @@ NEWS
   afterwards, not only those that the client sends
 - When a queued download can't be opened, start it without data, so that the
   client knows which one has failed
+- Continue uploads that were queued at the size that the file has when they
+  start, and refuse impossible uploads before they are queued
+- Refuse a second upload to the same file under another name
+- Accept data that a client sends together with the TRANSFER command
+- Changed speed limits apply to running transfers at once
+- Keep the old index if a new one can't be completed
+- Deleting a group also changes the privileges of its connected members
+- Fix a crash when an account is changed during a transfer, and the end of
+  the server when it is reloaded with "index time" set
 - Never replace a file that appears while another is moved to its name
 - Keep the comments of a folder if they can't be read
 - Fix a crash when a user is banned twice

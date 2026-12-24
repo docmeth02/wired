@@ -48,5 +48,7 @@ wd_input_t *							wd_input_with_socket(wi_socket_t *);
 wi_boolean_t							wd_input_read_message(wd_input_t *, wi_time_interval_t, wi_string_t **);
 wi_string_t *							wd_input_error(wd_input_t *);
 wi_time_interval_t						wd_input_message_time(wd_input_t *);
+wi_boolean_t							wd_input_has_data(wd_input_t *);
+wi_integer_t							wd_input_read_buffer(wd_input_t *, wi_time_interval_t, void *, size_t);
 
 #endif /* WD_CONNECTIONS_H */

@@ -98,6 +98,9 @@ static wi_mutable_dictionary_t			*wt_servers;
 
 static wi_boolean_t						wt_servers_have_read_file;
 
+/* updates that are not in the file yet; it is not worth writing for each of them */
+static wi_boolean_t						wt_servers_need_saving;
+
 static wi_runtime_id_t					wt_server_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				wt_server_runtime_class = {
 	"wt_server_t",
@@ -134,6 +137,17 @@ void wt_servers_apply_settings(void) {
 
 void wt_servers_schedule(void) {
 	wi_timer_schedule(wt_servers_timer);
+}
+
+
+
+void wt_servers_save(void) {
+	wi_dictionary_wrlock(wt_servers);
+	
+	if(wt_servers_need_saving)
+		wt_servers_write_file();
+	
+	wi_dictionary_unlock(wt_servers);
 }
 
 
@@ -227,7 +241,8 @@ static void wt_servers_write_file(void) {
 	}
 	
 	/* the keys let anyone update the servers */
-	wd_storage_write_bytes(wt_settings->servers, wi_data_bytes(data), wi_data_length(data), 0600);
+	if(wd_storage_write_bytes(wt_settings->servers, wi_data_bytes(data), wi_data_length(data), 0600))
+		wt_servers_need_saving = false;
 }
 
 
@@ -270,6 +285,8 @@ static void wt_update_servers(wi_timer_t *timer) {
 		wt_servers_changed();
 
 	wi_dictionary_unlock(wt_servers);
+	
+	wt_servers_save();
 }
 
 
@@ -388,6 +405,8 @@ void wt_servers_update_server(wi_string_t *ip, wi_array_t *arguments, wi_string_
 	server->size		= wi_string_uint64(WI_ARRAY(arguments, 5));
 	server->update_time	= interval;
 	wt_servers_add_server(server);
+	
+	wt_servers_need_saving = true;
 
 	wi_lock_lock(wt_status_lock);
 	wt_write_status(false);

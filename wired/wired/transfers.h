@@ -32,6 +32,7 @@
 #include <wired/wired.h>
 
 #include "files.h"
+#include "connections.h"
 #include "users.h"
 
 #define WD_TRANSFERS_PARTIAL_EXTENSION	"WiredTransfer"
@@ -67,6 +68,11 @@ struct _wd_transfer {
 	wi_string_t							*realpath;
 	
 	int									fd;
+	
+	/* what the partial file of an upload is, no matter by which name; the first part of it must have this checksum */
+	uint64_t							device;
+	uint64_t							inode;
+	wi_string_t							*checksum;
 
 	wd_transfer_state_t					state;
 	wd_transfer_type_t					type;
@@ -91,7 +97,7 @@ void									wd_transfers_queue_upload(wi_string_t *, wi_file_offset_t, wi_strin
 void									wd_transfers_remove_user(wd_user_t *);
 wd_transfer_t *							wd_transfers_claim_transfer(wi_string_t *, wi_socket_t *);
 
-void									wd_transfer_loop(wd_transfer_t *);
+void									wd_transfer_loop(wd_transfer_t *, wd_input_t *);
 
 
 extern wi_array_t						*wd_transfers;

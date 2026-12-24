@@ -86,10 +86,10 @@ wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *);
 wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
-wi_boolean_t						wd_accounts_clear_group(wi_string_t *);
 void								wd_accounts_upgrade_password(wd_account_t *, wi_string_t *);
 void								wd_accounts_warn_about_empty_passwords(void);
 wi_boolean_t						wd_accounts_allow_login_from_ip(wd_account_t *, wi_string_t *);
+wi_boolean_t						wd_accounts_set_account_for_login(void);
 void								wd_accounts_reload_accounts_for_all_users(void);
 
 void								wd_accounts_reply_privileges(void);
