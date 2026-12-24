@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import signal
 import socket
 import ssl
 import subprocess
@@ -565,6 +566,46 @@ class AccountsTest(ClientTestCase):
                 self.assertIn(command, console)
             for password in ("secret", "geheim", "anders"):
                 self.assertNotIn(hashlib.sha1(password.encode()).hexdigest(), console)
+
+    def test_editors_wait_for_their_account(self):
+        """Saving before the account is received would clear it, and each editor takes only its own."""
+        server, client = self.start_both("admin")
+        accounts = "connection.accounts"
+        client.action("connection.chat", "accounts:")
+        client.window("WCAccounts")
+        wait_until(lambda: client.get(accounts + "._shownAccounts.count") == 2)
+        names = [client.get("%s._shownAccounts.%d.name" % (accounts, row)) for row in range(2)]
+
+        def users():
+            # The server adds the last field, the files folder, when it writes an account.
+            return [line.split(":")[:26] for line in server.read("users").splitlines()]
+
+        def saves():
+            return [control["enabled"] for window in client.windows("WCAccountEditor")
+                    for control in window["controls"] if control["action"] == "edit:"]
+
+        before = users()
+        server.process.send_signal(signal.SIGSTOP)
+        try:
+            for row in range(2):
+                client.select(accounts + "._accountsTableView", row)
+                client.action(accounts, "edit:")
+                wait_until(lambda: len(client.windows("WCAccountEditor")) == row + 1)
+            self.assertEqual([False, False], saves())
+        finally:
+            server.process.send_signal(signal.SIGCONT)
+
+        wait_until(lambda: saves() == [True, True], message="the accounts did not arrive")
+        editors = {name: window for window in client.windows("WCAccountEditor")
+                   for name in names if name in client.texts(window)}
+        self.assertEqual({"admin", "guest"}, set(editors))
+        self.assertIn("*" * 40, client.texts(editors["admin"]))
+        self.assertNotIn("*" * 40, client.texts(editors["guest"]))
+        for name in names:
+            client.press(editors[name], "edit:")
+        wait_until(lambda: not client.windows("WCAccountEditor"))
+        wait_until(lambda: server.log().count("modified the user") == 2)
+        self.assertEqual(before, users())
 
 
 class AppearanceTest(ClientTestCase):

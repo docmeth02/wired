@@ -73,6 +73,9 @@
 
 		[_okButton setAction:@selector(edit:)];
 		[_okButton setTitle:NSLS(@"Save", @"Account Editor button title")];
+		
+		/* saving before the account is received would clear it */
+		[_okButton setEnabled:NO];
 
 		[_typePopUpButton setEnabled:NO];
 		[_nameTextField setEnabled:NO];
@@ -319,6 +322,10 @@
 	account = [WCAccount userAccountWithAccountArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]];
 	
+	/* another editor can wait for a different account */
+	if(![[account name] isEqualToString:[_nameTextField stringValue]])
+		return;
+	
 	[_passwordTextField setStringValue:[account password]];
 
 	if([[account group] length] > 0)
@@ -331,25 +338,35 @@
 	[_account release];
 	_account = [account retain];
 	
+	[_okButton setEnabled:YES];
+	
 	[[self connection] removeObserver:self name:WCAccountEditorReceivedUser];
 }
 
 
 
 - (void)accountEditorReceivedGroup:(NSNotification *)notification {
+	NSString		*name;
 	WCAccount		*account;
 
 	account = [WCAccount groupAccountWithAccountArguments:
 		[[notification userInfo] objectForKey:WCArgumentsKey]];
 	
 	if([_typePopUpButton selectedItem] == _groupMenuItem)
-		[_nameTextField setStringValue:[account name]];
+		name = [_nameTextField stringValue];
+	else
+		name = [_groupPopUpButton titleOfSelectedItem];
+	
+	if(![[account name] isEqualToString:name])
+		return;
 
 	[self _setForAccount:account];
 
 	if([_typePopUpButton selectedItem] == _groupMenuItem) {
 		[_account release];
 		_account = [account retain];
+		
+		[_okButton setEnabled:YES];
 	}
 
 	[[self connection] removeObserver:self name:WCAccountEditorReceivedGroup];
