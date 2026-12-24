@@ -185,8 +185,8 @@ static wi_boolean_t _wi_fs_delete_directory(wi_string_t *path, wi_fs_delete_path
 	
 	errno = 0;
 
-	/* delete symbolic links, not what they point to */
-	fts = wi_fts_open(paths, WI_FTS_NOSTAT | WI_FTS_PHYSICAL, NULL);
+	/* delete symbolic links, not what they point to, and keep the working directory, which all threads share */
+	fts = wi_fts_open(paths, WI_FTS_PHYSICAL | WI_FTS_NOCHDIR, NULL);
 
 	if(!fts || errno != 0)
 		return false;

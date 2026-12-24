@@ -28,6 +28,7 @@
 
 #include <wired/wired.h>
 
+WI_TEST_EXPORT void						wi_test_fs_delete_links(void);
 WI_TEST_EXPORT void						wi_test_file_read(void);
 WI_TEST_EXPORT void						wi_test_file_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_file_read_failure(void);
@@ -95,4 +96,30 @@ void wi_test_file_descriptors(void) {
 	file = wi_file_alloc();
 	WI_TEST_ASSERT_EQUALS(wi_file_descriptor(file), -1, "");
 	wi_release(file);
+}
+
+
+
+void wi_test_fs_delete_links(void) {
+	wi_string_t		*path, *outside, *file;
+	
+	/* relative paths, as the server uses them */
+	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(WI_STR("/tmp")), "%m");
+	
+	path	= wi_fs_temporary_path_with_template(WI_STR("libwired-tests.XXXXXXXX"));
+	outside	= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	file	= wi_string_by_appending_path_component(outside, WI_STR("file"));
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_create_directory(path, 0777), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_create_directory(outside, 0777), "%m");
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("hello"), file), "%m");
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("hello"), wi_string_by_appending_path_component(path, WI_STR("file"))), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_create_directory(wi_string_by_appending_path_component(path, WI_STR("folder")), 0777), "%m");
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("hello"), wi_string_by_appending_path_component(path, WI_STR("folder/file"))), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_symlink_path(outside, wi_string_by_appending_path_component(path, WI_STR("link"))), "%m");
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+	WI_TEST_ASSERT_FALSE(wi_fs_path_exists(path, NULL), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_path_exists(file, NULL), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(outside), "%m");
 }
