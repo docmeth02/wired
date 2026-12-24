@@ -34,6 +34,7 @@
 #include <readline/readline.h>
 #include <wired/wired.h>
 
+#include "text.h"
 #include "users.h"
 #include "windows.h"
 
@@ -130,10 +131,13 @@ wr_user_t * wr_user_init_with_arguments(wr_user_t *user, wi_array_t *arguments) 
 	user->uid		= wi_string_uint32(WI_ARRAY(arguments, 1));
 	user->idle		= wi_string_bool(WI_ARRAY(arguments, 2));
 	user->admin		= wi_string_bool(WI_ARRAY(arguments, 3));
-	user->nick		= wi_retain(WI_ARRAY(arguments, 5));
+	user->nick		= wi_retain(wr_text_printable_line(WI_ARRAY(arguments, 5)));
 	user->login		= wi_retain(WI_ARRAY(arguments, 6));
 	user->ip		= wi_retain(WI_ARRAY(arguments, 7));
-	user->status	= wi_retain(WI_ARRAY(arguments, 9));
+	
+	/* protocol 1.1 */
+	if(wi_array_count(arguments) > 9)
+		user->status = wi_retain(WI_ARRAY(arguments, 9));
 
 	return user;
 }
@@ -195,10 +199,9 @@ void wr_user_set_admin(wr_user_t *user, wi_boolean_t admin) {
 
 
 void wr_user_set_nick(wr_user_t *user, wi_string_t *nick) {
-	wi_retain(nick);
 	wi_release(user->nick);
 	
-	user->nick = nick;
+	user->nick = wi_retain(wr_text_printable_line(nick));
 }
 
 

@@ -43,7 +43,7 @@ typedef enum _wr_transfer_type		wr_transfer_type_t;
 
 enum _wr_transfer_state {
 	WR_TRANSFER_WAITING				= 0,
-	WR_TRANSFER_LISTING,
+	WR_TRANSFER_REQUESTED,
 	WR_TRANSFER_QUEUED,
 	WR_TRANSFER_RUNNING,
 	WR_TRANSFER_FINISHED
@@ -72,7 +72,6 @@ struct _wr_transfer {
 	wi_mutable_array_t				*local_paths;
 	wi_mutable_array_t				*files;
 	
-	wi_string_t						*key;
 	wi_string_t						*checksum;
 	
 	uint32_t						queue;
@@ -84,7 +83,6 @@ struct _wr_transfer {
 	wi_file_offset_t				total_size;
 	wi_file_offset_t				file_transferred;
 	wi_file_offset_t				total_transferred;
-	uint32_t						speed;
 };
 typedef struct _wr_transfer			wr_transfer_t;
 
@@ -92,8 +90,11 @@ typedef struct _wr_transfer			wr_transfer_t;
 void								wr_transfers_init(void);
 void								wr_transfers_clear(void);
 
-wi_integer_t						wr_runloop_download_callback(wi_socket_t *);
-wi_integer_t						wr_runloop_upload_callback(wi_socket_t *);
+void								wr_runloop_download_callback(wi_socket_t *);
+void								wr_runloop_upload_callback(wi_socket_t *);
+
+void								wr_transfers_request_failed(void);
+void								wr_transfers_forget_request(void);
 
 void								wr_transfers_set_download_path(wi_string_t *);
 
@@ -110,15 +111,15 @@ wr_transfer_t *						wr_transfer_init_download(wr_transfer_t *);
 wr_transfer_t *						wr_transfer_init_upload(wr_transfer_t *);
 
 void								wr_transfer_download_add_files(wr_transfer_t *, wi_array_t *);
-void								wr_transfer_download_add_file(wr_transfer_t *, wr_file_t *, wi_boolean_t);
+void								wr_transfer_download_add_file(wr_transfer_t *, wr_file_t *);
 wi_boolean_t						wr_transfer_upload_add_file(wr_transfer_t *, wr_file_t *);
 void								wr_transfer_upload_remove_files(wr_transfer_t *, wi_array_t *);
 
 void								wr_transfer_start(wr_transfer_t *);
+void								wr_transfer_send_request(wr_transfer_t *, wi_string_t *);
 void								wr_transfer_start_next_or_stop(wr_transfer_t *);
 void								wr_transfer_request(wr_transfer_t *);
 void								wr_transfer_open(wr_transfer_t *, wi_file_offset_t, wi_string_t *);
-void								wr_transfer_close(wr_transfer_t *);
 void								wr_transfer_stop(wr_transfer_t *);
 
 

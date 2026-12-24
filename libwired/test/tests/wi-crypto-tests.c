@@ -91,6 +91,20 @@ static void _wi_test_crypto_cipher(wi_cipher_type_t type, wi_string_t *name, wi_
 		wi_string_data(WI_STR("hello world")),
 		"%m");
 	
+	/* incomplete data fails, and neither it nor invalid data affects what follows */
+	WI_TEST_ASSERT_NULL(wi_cipher_decrypt(cipher, wi_data_with_bytes("hello", 5)), "");
+	(void) wi_cipher_decrypt(cipher, wi_data_with_random_bytes(wi_cipher_block_size(cipher)));
+	WI_TEST_ASSERT_EQUAL_INSTANCES(
+		wi_cipher_decrypt(cipher, wi_cipher_encrypt(cipher, wi_string_data(WI_STR("hello world")))),
+		wi_string_data(WI_STR("hello world")),
+		"%m");
+	
+	/* the wrong length of key or initialization vector */
+	WI_TEST_ASSERT_NULL(wi_cipher_init_with_key(wi_cipher_alloc(), type, wi_data_with_bytes("hello", 5), iv), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_CIPHER_INVALIDKEY, "");
+	WI_TEST_ASSERT_NULL(wi_cipher_init_with_key(wi_cipher_alloc(), type, key, wi_data_with_bytes("hello", 5)), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_CIPHER_INVALIDKEY, "");
+	
 	cipher = wi_autorelease(wi_cipher_init_with_random_key(wi_cipher_alloc(), type));
 
 	WI_TEST_ASSERT_NOT_NULL(cipher, "");
