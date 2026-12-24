@@ -535,11 +535,21 @@
 
 
 - (IBAction)ban:(id)sender {
+	WCUser		*user;
+
+	user = [self selectedUser];
+
+	if(!user)
+		return;
+
+	[_banMessageTitleTextField setStringValue:[NSSWF:
+		NSLS(@"Disconnect Message for \"%@\":", @"Kick and ban dialog title (nick)"), [user nick]]];
+
 	[NSApp beginSheet:_banMessagePanel
 	   modalForWindow:[self window]
 		modalDelegate:self
 	   didEndSelector:@selector(banSheetDidEnd:returnCode:contextInfo:)
-		  contextInfo:[[self selectedUser] retain]];
+		  contextInfo:[user retain]];
 }
 
 
@@ -547,26 +557,41 @@
 - (void)banSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
+	[_banMessagePanel close];
+
 	if(returnCode == NSModalResponseOK) {
-		[[self connection] sendCommand:WCBanCommand
-						  withArgument:[NSSWF:@"%u", [user userID]]
-						  withArgument:[_banMessageTextField stringValue]];
+		if([self containsUser:user]) {
+			[[self connection] sendCommand:WCBanCommand
+							  withArgument:[NSSWF:@"%u", [user userID]]
+							  withArgument:[_banMessageTextField stringValue]];
+		} else {
+			[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
+		}
 	}
 
 	[user release];
 
-	[_banMessagePanel close];
 	[_banMessageTextField setStringValue:@""];
 }
 
 
 
 - (IBAction)kick:(id)sender {
+	WCUser		*user;
+
+	user = [self selectedUser];
+
+	if(!user)
+		return;
+
+	[_kickMessageTitleTextField setStringValue:[NSSWF:
+		NSLS(@"Disconnect Message for \"%@\":", @"Kick and ban dialog title (nick)"), [user nick]]];
+
 	[NSApp beginSheet:_kickMessagePanel
 	   modalForWindow:[self window]
 		modalDelegate:self
 	   didEndSelector:@selector(kickSheetDidEnd:returnCode:contextInfo:)
-		  contextInfo:[[self selectedUser] retain]];
+		  contextInfo:[user retain]];
 }
 
 
@@ -574,15 +599,20 @@
 - (void)kickSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	WCUser		*user = (WCUser *) contextInfo;
 
+	[_kickMessagePanel close];
+
 	if(returnCode == NSModalResponseOK) {
-		[[self connection] sendCommand:WCKickCommand
-						  withArgument:[NSSWF:@"%u", [user userID]]
-						  withArgument:[_kickMessageTextField stringValue]];
+		if([self containsUser:user]) {
+			[[self connection] sendCommand:WCKickCommand
+							  withArgument:[NSSWF:@"%u", [user userID]]
+							  withArgument:[_kickMessageTextField stringValue]];
+		} else {
+			[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
+		}
 	}
 
 	[user release];
 
-	[_kickMessagePanel close];
 	[_kickMessageTextField setStringValue:@""];
 }
 

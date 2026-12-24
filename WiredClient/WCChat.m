@@ -85,6 +85,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 - (BOOL)_isHighlightedChat:(NSString *)chat;
 
+- (void)_removeUser:(WCUser *)user;
+
 @end
 
 
@@ -211,7 +213,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	[[NSAppearance appearanceNamed:NSAppearanceNameAqua] performAsCurrentDrawingAppearance:^{
 		switch(format) {
 			case WCChatPlainText:
-				[[[attributedString string] dataUsingEncoding:encoding] writeToFile:path atomically:YES];
+				[[[attributedString string] dataUsingEncoding:encoding allowLossyConversion:YES] writeToFile:path atomically:YES];
 				break;
 			
 			case WCChatRTF:
@@ -582,6 +584,33 @@ typedef enum _WCChatFormat			WCChatFormat;
 	}
 	
 	return NO;
+}
+
+
+
+#pragma mark -
+
+- (void)_removeUser:(WCUser *)user {
+	WCUser			*selectedUser;
+	NSUInteger		index;
+	
+	selectedUser = [[self selectedUser] retain];
+	
+	[_shownUsers removeObject:user];
+	[_users removeObjectForKey:[NSNumber numberWithUnsignedInt:[user userID]]];
+	[_userListTableView reloadData];
+	
+	// --- the table keeps the selected row, which may show another user now
+	index = selectedUser ? [_shownUsers indexOfObjectIdenticalTo:selectedUser] : NSNotFound;
+	
+	if(index == NSNotFound)
+		[_userListTableView deselectAll:self];
+	else
+		[_userListTableView selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
+	
+	[selectedUser release];
+	
+	[[self connection] postNotificationName:WCChatUsersDidChange object:[self connection]];
 }
 
 @end
@@ -1002,10 +1031,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 	[[self connection] triggerEvent:WCEventsUserLeft info1:user];
 
-	[_shownUsers removeObject:user];
-	[_users removeObjectForKey:[NSNumber numberWithUnsignedInt:[user userID]]];
-	
-	[[self connection] postNotificationName:WCChatUsersDidChange object:[self connection]];
+	[self _removeUser:user];
 }
 
 
@@ -1090,18 +1116,19 @@ typedef enum _WCChatFormat			WCChatFormat;
 	victim = [self userWithUserID:[uid1 unsignedIntValue]];
 	killer = [self userWithUserID:[uid2 unsignedIntValue]];
 
-	if(!victim || !killer)
+	if(!victim)
 		return;
 
-	[self _printUserKick:victim by:killer message:message];
+	// --- the killer may not be in a private chat
+	if(killer)
+		[self _printUserKick:victim by:killer message:message];
+	else
+		[self _printUserLeave:victim];
 	
 	if([victim userID] == [[self connection] userID])
 		[[self connection] postNotificationName:WCChatSelfWasKicked object:[self connection]];
 
-	[_shownUsers removeObject:victim];
-	[_users removeObjectForKey:[NSNumber numberWithUnsignedInt:[victim userID]]];
-	
-	[[self connection] postNotificationName:WCChatUsersDidChange object:[self connection]];
+	[self _removeUser:victim];
 }
 
 
@@ -1119,18 +1146,19 @@ typedef enum _WCChatFormat			WCChatFormat;
 	victim = [self userWithUserID:[uid1 unsignedIntValue]];
 	killer = [self userWithUserID:[uid2 unsignedIntValue]];
 
-	if(!victim || !killer)
+	if(!victim)
 		return;
 
-	[self _printUserBan:victim by:killer message:message];
+	// --- the killer may not be in a private chat
+	if(killer)
+		[self _printUserBan:victim by:killer message:message];
+	else
+		[self _printUserLeave:victim];
 
 	if([victim userID] == [[self connection] userID])
 		[[self connection] postNotificationName:WCChatSelfWasBanned object:[self connection]];
 
-	[_shownUsers removeObject:victim];
-	[_users removeObjectForKey:[NSNumber numberWithUnsignedInt:[victim userID]]];
-	
-	[[self connection] postNotificationName:WCChatUsersDidChange object:[self connection]];
+	[self _removeUser:victim];
 }
 
 
@@ -1309,6 +1337,9 @@ typedef enum _WCChatFormat			WCChatFormat;
 		length = [string length];
 		
 		if(length == 0)
+			return YES;
+		
+		if(![self checkLoggedInForWindow:[self window]])
 			return YES;
 
 		if(length > WCChatLimit)
@@ -1545,6 +1576,20 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 
+// --- after a restart the server gives the IDs to other users
+- (BOOL)containsUser:(WCUser *)user {
+	WCUser		*currentUser;
+	
+	currentUser = [self userWithUserID:[user userID]];
+	
+	return (currentUser == user ||
+			([[currentUser nick] isEqualToString:[user nick]] &&
+			 [[currentUser login] isEqualToString:[user login]] &&
+			 [[currentUser address] isEqualToString:[user address]]));
+}
+
+
+
 - (WCChatID)chatID {
 	return WCPublicChatID;
 }
@@ -1698,7 +1743,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 - (IBAction)sendPrivateMessage:(id)sender {
-	if(![_privateMessageButton isEnabled])
+	if(![_privateMessageButton isEnabled] || ![self selectedUser])
 		return;
 	
 	[[[self connection] messages] showPrivateMessageToUser:[self selectedUser]];
@@ -1707,7 +1752,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 - (IBAction)getInfo:(id)sender {
-	[WCUserInfo userInfoWithConnection:[self connection] user:[self selectedUser]];
+	if([self selectedUser])
+		[WCUserInfo userInfoWithConnection:[self connection] user:[self selectedUser]];
 }
 
 
@@ -1717,6 +1763,10 @@ typedef enum _WCChatFormat			WCChatFormat;
 	WCUser			*user;
 
 	user = [self selectedUser];
+	
+	if(!user)
+		return;
+	
 	account = [[[self connection] accounts] userWithName:[user login]];
 
 	[WCAccountEditor accountEditorWithConnection:[self connection] account:account];
@@ -1730,7 +1780,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 	user = [self selectedUser];
 
-	if([user isIgnored])
+	if(!user || [user isIgnored])
 		return;
 
 	ignore = [NSDictionary dictionaryWithObjectsAndKeys:
@@ -1785,6 +1835,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 		
 		[[WCSettings settings] removeIgnoreAtIndex:i];
 	}
+	
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCIgnoresDidChange object:self];
 
 	[_userListTableView setNeedsDisplay:YES];
 }
@@ -1858,8 +1910,6 @@ typedef enum _WCChatFormat			WCChatFormat;
 			[user status],		WCUserCellStatusKey,
 			NULL];
 	}
-	
-	[[NSNotificationCenter defaultCenter] postNotificationName:WCIgnoresDidChange object:self];
 
 	return NULL;
 }

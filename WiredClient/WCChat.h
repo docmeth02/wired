@@ -110,6 +110,7 @@
 - (NSArray *)nicks;
 - (WCUser *)userAtIndex:(NSUInteger)index;
 - (WCUser *)userWithUserID:(WCUserID)uid;
+- (BOOL)containsUser:(WCUser *)user;
 - (WCChatID)chatID;
 
 - (void)printEvent:(NSString *)message;

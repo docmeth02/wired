@@ -298,7 +298,7 @@
 		enumerator = [_shownConnections objectEnumerator];
 		
 		while((eachConnection = [enumerator nextObject])) {
-			if(eachConnection != connection && ![connection isHidden])
+			if(eachConnection != connection && ![eachConnection isHidden])
 				[eachConnection hide];
 		}
 	}

@@ -214,6 +214,7 @@
 		[_checksumTitleTextField removeFromSuperviewWithoutNeedingDisplay];
 		[_commentTextField removeFromSuperviewWithoutNeedingDisplay];
 		[_commentTitleTextField removeFromSuperviewWithoutNeedingDisplay];
+		_commentTextField = NULL;
 
 		// --- resize fields
 		[self _resizeTextField:_whereTextField withTextField:_whereTitleTextField atOffset:&offset];
@@ -224,6 +225,7 @@
 			[_kindTextField removeFromSuperviewWithoutNeedingDisplay];
 			[_kindTitleTextField removeFromSuperviewWithoutNeedingDisplay];
 			[_kindPopUpButton removeFromSuperviewWithoutNeedingDisplay];
+			_kindPopUpButton = NULL;
 		} else {
 			offset += 3.0;
 			[self _resizeTextField:_kindTextField withTextField:_kindTitleTextField atOffset:&offset];

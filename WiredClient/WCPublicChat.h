@@ -34,9 +34,11 @@
 	IBOutlet NSButton			*_kickButton;
 
 	IBOutlet NSPanel			*_kickMessagePanel;
+	IBOutlet NSTextField		*_kickMessageTitleTextField;
 	IBOutlet NSTextField		*_kickMessageTextField;
 
 	IBOutlet NSPanel			*_banMessagePanel;
+	IBOutlet NSTextField		*_banMessageTitleTextField;
 	IBOutlet NSTextField		*_banMessageTextField;
 
 	NSMutableDictionary			*_toolbarItems;

@@ -391,6 +391,9 @@
 - (IBAction)create:(id)sender {
 	NSString		*password, *group;
 
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
+
 	if([[_passwordTextField stringValue] isEqualToString:@""])
 		password = @"";
 	else
@@ -471,6 +474,9 @@
 
 - (IBAction)edit:(id)sender {
 	NSString		*password, *group;
+
+	if(![self checkLoggedInForWindow:[self window]])
+		return;
 
 	if([[_passwordTextField stringValue] isEqualToString:@""]) {
 		password = @"";
