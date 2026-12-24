@@ -221,7 +221,7 @@ void wi_abort(void) {
 
 
 void wi_crash(void) {
-	*((char *) NULL) = 0;
+	abort();
 }
 
 
@@ -237,18 +237,18 @@ wi_hash_code_t wi_hash_cstring(const char *s, wi_uinteger_t length) {
 		end4 = s + (length & ~3);
 		
 		while(s < end4) {
-			hash = (hash * 67503105) + (s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
+			hash = (hash * 67503105) + ((wi_hash_code_t) s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
 			s += 4;
 		}
 		
 		while(s < end)
 			hash = (hash * 257) + *s++;
 	} else {
-		hash = (hash * 67503105) + (s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
-		hash = (hash * 67503105) + (s[4] * 16974593) + (s[5] * 66049) + (s[6] * 257) + s[7];
+		hash = (hash * 67503105) + ((wi_hash_code_t) s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
+		hash = (hash * 67503105) + ((wi_hash_code_t) s[4] * 16974593) + (s[5] * 66049) + (s[6] * 257) + s[7];
 		s += length - 8;
-		hash = (hash * 67503105) + (s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
-		hash = (hash * 67503105) + (s[4] * 16974593) + (s[5] * 66049) + (s[6] * 257) + s[7];
+		hash = (hash * 67503105) + ((wi_hash_code_t) s[0] * 16974593) + (s[1] * 66049) + (s[2] * 257) + s[3];
+		hash = (hash * 67503105) + ((wi_hash_code_t) s[4] * 16974593) + (s[5] * 66049) + (s[6] * 257) + s[7];
 	}
 
 	return hash + (hash << (length & 31));
@@ -267,17 +267,21 @@ wi_hash_code_t wi_hash_pointer(const void *p) {
 
 
 wi_hash_code_t wi_hash_int(int32_t i) {
-	return (wi_hash_code_t) WI_ABS(i);
+	return (wi_hash_code_t) WI_ABS((int64_t) i);
 }
 
 
 
 wi_hash_code_t wi_hash_double(double d) {
 	double		i;
+	
+	if(!isfinite(d))
+		return 0;
 
-	i = rint(WI_ABS(d));
+	d = fabs(d);
+	i = rint(d);
 
-	return (wi_hash_code_t) fmod(i, (double) 0xFFFFFFFF) + ((d - i) * 0xFFFFFFFF);
+	return (wi_hash_code_t) fmod(i, (double) 0xFFFFFFFF) + (wi_hash_code_t) (fabs(d - i) * 0xFFFFFFFF);
 }
 
 

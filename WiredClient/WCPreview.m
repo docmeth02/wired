@@ -82,9 +82,9 @@
 #pragma mark -
 
 - (void)_update {
-	[_textView setFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewFont]]];
-	[_textView setTextColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewTextColor]]];
-	[_textView setBackgroundColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewBackgroundColor]]];
+	[_textView setFont:[[WCSettings settings] fontForKey:WCPreviewFont]];
+	[_textView setTextColor:[[WCSettings settings] colorForKey:WCPreviewTextColor]];
+	[_textView setBackgroundColor:[[WCSettings settings] colorForKey:WCPreviewBackgroundColor]];
 }
 
 
@@ -216,12 +216,13 @@
 		rect = NSMakeRect(0, 0, minSize.width, minSize.height);
 		minSize = [NSWindow contentRectForFrameRect:rect styleMask:[_imageWindow styleMask]].size;
 		
+		size = [image size];
+		
 		if(size.width < minSize.width)
 			size.width = minSize.width;
 		if(size.height < minSize.height)
 			size.height = minSize.height;
 		
-		size = [image size];
 		rect = NSMakeRect(0, 0, size.width, size.height);
 		maxSize = [NSWindow frameRectForContentRect:rect styleMask:[_imageWindow styleMask]].size;
 
@@ -375,7 +376,8 @@
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	
-	[[NSFileManager defaultManager] removeFileAtPath:_path handler:NULL];
+	[[NSFileManager defaultManager] removeItemAtPath:_path error:NULL];
+	[_path release];
 
 	[super dealloc];
 }

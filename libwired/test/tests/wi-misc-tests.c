@@ -1,0 +1,121 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2007-2009 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <wired/wired.h>
+#include <wired/wi-private.h>
+
+WI_TEST_EXPORT void						wi_test_date_rfc3339(void);
+WI_TEST_EXPORT void						wi_test_regexp_groups(void);
+WI_TEST_EXPORT void						wi_test_error_string(void);
+WI_TEST_EXPORT void						wi_test_random(void);
+WI_TEST_EXPORT void						wi_test_log_limit(void);
+
+
+
+void wi_test_date_rfc3339(void) {
+	wi_string_t		*string;
+	wi_date_t		*date;
+	
+	date = wi_date_with_rfc3339_string(WI_STR("2008-06-01T17:28:00Z"));
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_with_rfc3339_string(wi_date_rfc3339_string(date)), date, "");
+	
+	/* the year has more or fewer than four digits */
+	string = wi_date_rfc3339_string(wi_date_with_time_interval(-62000000000.0));
+	WI_TEST_ASSERT_EQUALS(wi_string_character_at_index(string, wi_string_length(string) - 3), ':', "");
+	string = wi_date_rfc3339_string(wi_date_with_time_interval(1e12));
+	WI_TEST_ASSERT_EQUALS(wi_string_character_at_index(string, wi_string_length(string) - 3), ':', "");
+	
+	WI_TEST_ASSERT_NOT_NULL(wi_time_interval_string_with_format(INFINITY, WI_STR("%Y")), "");
+	WI_TEST_ASSERT_NOT_NULL(wi_time_interval_string(-1e300), "");
+	
+	/* the result does not fit into the buffer */
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_string_with_format(date, WI_STR("")), WI_STR(""), "");
+}
+
+
+
+void wi_test_regexp_groups(void) {
+	wi_regexp_t		*regexp;
+	
+	regexp = wi_regexp_with_string(WI_STR("/(a)|(b)/"));
+	
+	WI_TEST_ASSERT_NOT_NULL(regexp, "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_regexp_string_by_matching_string(regexp, WI_STR("b"), 2), WI_STR("b"), "");
+	WI_TEST_ASSERT_NULL(wi_regexp_string_by_matching_string(regexp, WI_STR("b"), 1), "");
+	WI_TEST_ASSERT_NULL(wi_regexp_string_by_matching_string(regexp, WI_STR("c"), 0), "");
+}
+
+
+
+void wi_test_error_string(void) {
+	/* a domain whose strings have to be set together with the code */
+	wi_error_set_error(WI_ERROR_DOMAIN_OPENSSL_SSL, 1000);
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_with_format(WI_STR("%m")), WI_STR("Unknown error"), "");
+	
+	wi_error_set_libwired_error_with_string(WI_ERROR_P7_INVALIDSPEC, WI_STR("foo"));
+	wi_error_set_error_with_string(wi_error_domain(), wi_error_code(), wi_error_string());
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_error_string(), WI_STR("Invalid specification: foo"), "");
+}
+
+
+
+void wi_test_random(void) {
+	unsigned char	zero[64], bytes1[64], bytes2[64];
+	
+	memset(zero, 0, sizeof(zero));
+	memset(bytes1, 0, sizeof(bytes1));
+	
+	wi_random_get_bytes(bytes1, sizeof(bytes1));
+	wi_random_get_bytes(bytes2, sizeof(bytes2));
+	
+	WI_TEST_ASSERT_TRUE(memcmp(bytes1, zero, sizeof(zero)) != 0, "");
+	WI_TEST_ASSERT_TRUE(memcmp(bytes1, bytes2, sizeof(bytes1)) != 0, "");
+}
+
+
+
+void wi_test_log_limit(void) {
+	wi_string_t		*string;
+	wi_uinteger_t	i;
+	
+	wi_log_path		= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_file		= true;
+	wi_log_limit	= 5;
+	
+	for(i = 0; i < 20; i++)
+		wi_log_info(WI_STR("line %lu"), i);
+	
+	wi_log_file		= false;
+	string			= wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
+	WI_TEST_ASSERT_FALSE(wi_string_contains_string(string, WI_STR("line 1\n"), 0), "%@", string);
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, WI_STR("line 19\n"), 0), "%@", string);
+}

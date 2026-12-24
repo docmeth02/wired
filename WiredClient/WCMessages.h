@@ -85,6 +85,8 @@
 - (void)showPrivateMessageToUser:(WCUser *)user;
 - (void)showPrivateMessageToUser:(WCUser *)user message:(NSString *)message;
 - (void)showBroadcast:(NSString *)broadcast;
+- (void)showNextUnreadMessage;
+- (void)showPreviousUnreadMessage;
 - (NSUInteger)numberOfUnreadMessages;
 
 - (IBAction)broadcast:(id)sender;

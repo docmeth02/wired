@@ -59,6 +59,8 @@
 	IBOutlet NSPopUpButton				*_saveChatFileFormatPopUpButton;
 	IBOutlet NSPopUpButton				*_saveChatPlainTextEncodingPopUpButton;
 
+	NSSavePanel							*_saveChatPanel;
+
 	NSMutableArray						*_commandHistory;
 	NSUInteger							_currentCommand;
 	NSString							*_currentString;

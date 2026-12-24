@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccountEditor.h"
 #import "WCAccounts.h"
@@ -463,6 +464,7 @@
 
 
 - (IBAction)delete:(id)sender {
+	NSAlert		*alert;
 	NSString	*title;
 
 	if([_accountsTableView numberOfSelectedRows] == 1) {
@@ -475,26 +477,24 @@
 			[_accountsTableView numberOfSelectedRows]];
 	}
 
-	NSBeginAlertSheet(title,
-					  NSLS(@"Delete", @"Delete account dialog button title"),
-					  NSLS(@"Cancel", @"Delete account dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete account dialog description"));
+	alert = [NSAlert alertWithTitle:title
+						description:NSLS(@"This cannot be undone.", @"Delete account dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete account dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete account dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		[self deleteSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)deleteSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
 	NSEnumerator	*enumerator;
 	NSString		*command;
 	WCAccount		*account;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		enumerator = [[self _selectedAccounts] objectEnumerator];
 
 		while((account = [enumerator nextObject])) {

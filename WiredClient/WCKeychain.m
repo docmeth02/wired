@@ -28,6 +28,34 @@
 
 #import "WCKeychain.h"
 
+@interface WCKeychain(Private)
+
+- (NSMutableDictionary *)_queryForURL:(WIURL *)url;
+
+@end
+
+
+@implementation WCKeychain(Private)
+
+- (NSMutableDictionary *)_queryForURL:(WIURL *)url {
+	NSMutableDictionary		*query;
+	
+	query = [NSMutableDictionary dictionaryWithObject:(id) kSecClassInternetPassword forKey:(id) kSecClass];
+	
+	// --- items saved by older versions have a protocol that kSecAttrProtocol can't express, so don't match on it
+	[query setObject:[url host] ? [url host] : @"" forKey:(id) kSecAttrServer];
+	[query setObject:[url user] ? [url user] : @"" forKey:(id) kSecAttrAccount];
+	[query setObject:[url path] ? [url path] : @"" forKey:(id) kSecAttrPath];
+	
+	if([url port] != WCControlPort)
+		[query setObject:[NSNumber numberWithUnsignedInteger:[url port]] forKey:(id) kSecAttrPort];
+	
+	return query;
+}
+
+@end
+
+
 @implementation WCKeychain
 
 + (WCKeychain *)keychain {
@@ -82,31 +110,19 @@
 #pragma mark -
 
 - (NSString *)passwordForURL:(WIURL *)url {
-	NSData		*data;
-	void		*password;
-	UInt32		length;
-	OSStatus	err;
-
-	err = SecKeychainFindInternetPassword(NULL,
-										  [[url host] UTF8StringLength],
-										  [[url host] UTF8String],
-										  0,
-										  NULL,
-										  [[url user] UTF8StringLength],
-										  [[url user] UTF8String],
-										  [[url path] UTF8StringLength],
-										  [[url path] UTF8String],
-										  [url port] != WCControlPort ? [url port] : 0,
-										  kSecProtocolTypeWired,
-										  kSecAuthenticationTypeDefault,
-										  &length,
-										  &password,
-										  NULL);
-
-	if(err != noErr)
+	NSMutableDictionary		*query;
+	NSData					*data = NULL;
+	OSStatus				err;
+	
+	query = [self _queryForURL:url];
+	[query setObject:[NSNumber numberWithBool:YES] forKey:(id) kSecReturnData];
+	
+	err = SecItemCopyMatching((CFDictionaryRef) query, (CFTypeRef *) &data);
+	
+	if(err != errSecSuccess)
 		return NULL;
-
-	data = [NSData dataWithBytes:password length:length];
+	
+	[data autorelease];
 
 	return [NSString stringWithData:data encoding:NSUTF8StringEncoding];
 }
@@ -114,93 +130,33 @@
 
 
 - (void)setPassword:(NSString *)password forURL:(WIURL *)url {
-	NSData				*data;
-	SecKeychainItemRef	item;
-	OSStatus			err;
+	NSMutableDictionary		*query;
+	NSData					*data;
+	OSStatus				err;
 
-	data = [password dataUsingEncoding:NSUTF8StringEncoding];
+	query	= [self _queryForURL:url];
+	data	= [password dataUsingEncoding:NSUTF8StringEncoding];
+	err		= SecItemUpdate((CFDictionaryRef) query, (CFDictionaryRef) [NSDictionary dictionaryWithObject:data forKey:(id) kSecValueData]);
 	
-	err = SecKeychainFindInternetPassword(NULL,
-										  [[url host] UTF8StringLength],
-										  [[url host] UTF8String],
-										  0,
-										  NULL,
-										  [[url user] UTF8StringLength],
-										  [[url user] UTF8String],
-										  [[url path] UTF8StringLength],
-										  [[url path] UTF8String],
-										  [url port] != WCControlPort ? [url port] : 0,
-										  kSecProtocolTypeWired,
-										  kSecAuthenticationTypeDefault,
-										  0,
-										  NULL,
-										  &item);
-
-	if(err == noErr) {
-		err = SecKeychainItemModifyAttributesAndData(item, NULL, [data length], [data bytes]);
-
-		if(err != noErr) {
-			NSLog(@"SecKeychainItemModifyAttributesAndData: %d", err);
-
-			return;
-		}
-	} else {
-		err = SecKeychainAddInternetPassword(NULL,
-											 [[url host] UTF8StringLength],
-											 [[url host] UTF8String],
-											 0,
-											 NULL,
-											 [[url user] UTF8StringLength],
-											 [[url user] UTF8String],
-											 [[url path] UTF8StringLength],
-											 [[url path] UTF8String],
-											 [url port] != WCControlPort ? [url port] : 0,
-											 kSecProtocolTypeWired,
-											 kSecAuthenticationTypeDefault,
-											 [data length],
-											 [data bytes],
-											 NULL);
-
-		if(err != noErr) {
-			NSLog(@"SecKeychainAddInternetPassword: %d", err);
-
-			return;
-		}
+	if(err == errSecItemNotFound) {
+		[query setObject:data forKey:(id) kSecValueData];
+		
+		err = SecItemAdd((CFDictionaryRef) query, NULL);
 	}
+	
+	if(err != errSecSuccess)
+		NSLog(@"*** -[%@ %@]: %@", [self class], NSStringFromSelector(_cmd), [NSError errorWithDomain:NSOSStatusErrorDomain code:err userInfo:NULL]);
 }
 
 
 
 - (void)deletePasswordForURL:(WIURL *)url {
-	SecKeychainItemRef	item;
-	OSStatus			err;
+	OSStatus	err;
 
-	err = SecKeychainFindInternetPassword(NULL,
-										  [[url host] UTF8StringLength],
-										  [[url host] UTF8String],
-										  0,
-										  NULL,
-										  [[url user] UTF8StringLength],
-										  [[url user] UTF8String],
-										  [[url path] UTF8StringLength],
-										  [[url path] UTF8String],
-										  [url port] != WCControlPort ? [url port] : 0,
-										  kSecProtocolTypeWired,
-										  kSecAuthenticationTypeDefault,
-										  0,
-										  NULL,
-										  &item);
+	err = SecItemDelete((CFDictionaryRef) [self _queryForURL:url]);
 
-	if(err != noErr)
-		return;
-
-	err = SecKeychainItemDelete(item);
-
-	if(err != noErr) {
-		NSLog(@"SecKeychainItemDelete: %d", err);
-
-		return;
-	}
+	if(err != errSecSuccess && err != errSecItemNotFound)
+		NSLog(@"*** -[%@ %@]: %@", [self class], NSStringFromSelector(_cmd), [NSError errorWithDomain:NSOSStatusErrorDomain code:err userInfo:NULL]);
 }
 
 @end

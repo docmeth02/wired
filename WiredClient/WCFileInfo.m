@@ -129,8 +129,8 @@
 		[_kindTextField setStringValue:[file kind]];
 		[_kindPopUpButton selectItemWithTag:[file type]];
 		[_whereTextField setStringValue:[[file path] stringByDeletingLastPathComponent]];
-		[_createdTextField setStringValue:[_dateFormatter stringFromDate:[file creationDate]]];
-		[_modifiedTextField setStringValue:[_dateFormatter stringFromDate:[file modificationDate]]];
+		[_createdTextField setStringValue:[file creationDate] ? [_dateFormatter stringFromDate:[file creationDate]] : @""];
+		[_modifiedTextField setStringValue:[file modificationDate] ? [_dateFormatter stringFromDate:[file modificationDate]] : @""];
 		[_checksumTextField setStringValue:[file checksum]];
 		[_commentTextField setStringValue:[file comment]];
 		
@@ -312,7 +312,7 @@
 	enumerator = [[_kindPopUpButton itemArray] objectEnumerator];
 	
 	while((item = [enumerator nextObject]))
-		[item setImage:[WCFile iconForFolderType:[item tag] width:12.0]];
+		[item setImage:[WCFile iconForFolderType:(WCFileType) [item tag] width:12.0]];
 
 	[self windowTemplate];
 	
@@ -360,7 +360,7 @@
 				if([[self connection] protocol] >= 1.1) {
 					[[self connection] sendCommand:WCTypeCommand
 									  withArgument:[file path]
-									  withArgument:[NSSWF:@"%u", [_kindPopUpButton tagOfSelectedItem]]];
+									  withArgument:[NSSWF:@"%u", (WCFileType) [_kindPopUpButton tagOfSelectedItem]]];
 					
 					reload = YES;
 				}

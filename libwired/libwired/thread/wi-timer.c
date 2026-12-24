@@ -57,14 +57,13 @@ struct _wi_timer {
 	wi_boolean_t						repeats;
 
 	wi_boolean_t						scheduled;
-	wi_boolean_t						incallback;
+	wi_boolean_t						invalidated;
 	wi_time_interval_t					fire;
 	
 	void								*data;
 };
 
 
-static void								_wi_timer_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					_wi_timer_description(wi_runtime_instance_t *);
 static wi_integer_t						_wi_timer_compare(wi_runtime_instance_t *, wi_runtime_instance_t *);
 
@@ -72,8 +71,10 @@ static void								_wi_timer_create_thread(void);
 static void								_wi_timer_thread(wi_runtime_instance_t *);
 static wi_timer_t *						_wi_timer_first_timer(void);
 
+static void								_wi_timer_add(wi_timer_t *);
 static void								_wi_timer_schedule(wi_timer_t *);
-static void								_wi_timer_invalidate(wi_timer_t *);
+static void								_wi_timer_repeat(wi_timer_t *);
+static wi_boolean_t						_wi_timer_remove(wi_timer_t *);
 
 
 static wi_mutable_array_t				*_wi_timers;
@@ -85,7 +86,7 @@ static pthread_once_t					_wi_timer_once_control = PTHREAD_ONCE_INIT;
 static wi_runtime_id_t					_wi_timer_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_timer_runtime_class = {
 	"wi_timer_t",
-	_wi_timer_dealloc,
+	NULL,
 	NULL,
 	NULL,
 	_wi_timer_description,
@@ -126,51 +127,25 @@ static void _wi_timer_create_thread(void) {
 
 static void _wi_timer_thread(wi_runtime_instance_t *argument) {
 	wi_pool_t			*pool;
-	wi_timer_t			*timer, *fire_timer;
-	wi_time_interval_t	interval, diff;
-	wi_boolean_t		locked;
+	wi_timer_t			*timer;
+	wi_time_interval_t	diff;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
 	while(true) {
-		fire_timer	= NULL;
-		locked		= true;
-		interval	= wi_time_interval();
-		timer		= _wi_timer_first_timer();
-
-		if(!timer) {
-			locked = wi_condition_lock_lock_when_condition(_wi_timer_lock, 1, 0.0);
-
-			timer = _wi_timer_first_timer();
-			interval = wi_time_interval();
-
-			if(timer && timer->fire - interval <= _WI_TIMER_MINIMUM_INTERVAL)
-				fire_timer = timer;
-		} else {
-			diff = timer->fire - interval;
-
-			if(diff <= _WI_TIMER_MINIMUM_INTERVAL) {
-				fire_timer = timer;
-
-				locked = false;
-			} else {
-				locked = wi_condition_lock_lock_when_condition(_wi_timer_lock, 1, diff);
-				
-				if(!locked)
-					fire_timer = _wi_timer_first_timer();
-			} 
-		}
-
-		if(locked)
-			wi_condition_lock_unlock_with_condition(_wi_timer_lock, 0);
+		timer	= _wi_timer_first_timer();
+		diff	= timer ? timer->fire - wi_time_interval() : 0.0;
 		
-		if(fire_timer) {
-			_wi_timer_invalidate(fire_timer);
-				
-			wi_timer_fire(fire_timer);
+		if(!timer || diff > _WI_TIMER_MINIMUM_INTERVAL) {
+			/* wait for the timer, or for a change of the list; no timeout if there is no timer */
+			if(wi_condition_lock_lock_when_condition(_wi_timer_lock, 1, diff))
+				wi_condition_lock_unlock_with_condition(_wi_timer_lock, 0);
+		}
+		else if(_wi_timer_remove(timer)) {
+			wi_timer_fire(timer);
 
 			if(timer->repeats)
-				_wi_timer_schedule(fire_timer);
+				_wi_timer_repeat(timer);
 		}
 		
 		wi_pool_drain(pool);
@@ -211,14 +186,6 @@ wi_timer_t * wi_timer_init_with_function(wi_timer_t *timer, wi_timer_func_t *fun
 
 
 
-static void _wi_timer_dealloc(wi_runtime_instance_t *instance) {
-	wi_timer_t		*timer = instance;
-	
-	wi_timer_invalidate(timer);
-}
-
-
-
 static wi_string_t * _wi_timer_description(wi_runtime_instance_t *instance) {
 	wi_timer_t		*timer = instance;
 
@@ -236,7 +203,7 @@ static wi_integer_t _wi_timer_compare(wi_runtime_instance_t *instance1, wi_runti
 
 	if(timer1->fire < timer2->fire)
 		return -1;
-	else if(timer1->fire < timer2->fire)
+	else if(timer1->fire > timer2->fire)
 		return 1;
 	
 	return 0;
@@ -246,24 +213,56 @@ static wi_integer_t _wi_timer_compare(wi_runtime_instance_t *instance1, wi_runti
 
 #pragma mark -
 
-static void _wi_timer_schedule(wi_timer_t *timer) {
-	timer->fire = wi_time_interval() + timer->interval;
+static void _wi_timer_add(wi_timer_t *timer) {
+	timer->fire			= wi_time_interval() + timer->interval;
+	timer->scheduled	= true;
+	timer->invalidated	= false;
 	
-	wi_array_wrlock(_wi_timers);
 	wi_mutable_array_add_data_sorted(_wi_timers, timer, _wi_timer_compare);
-	wi_array_unlock(_wi_timers);
-	
-	timer->scheduled = true;
 }
 
 
 
-static void _wi_timer_invalidate(wi_timer_t *timer) {
+static void _wi_timer_schedule(wi_timer_t *timer) {
 	wi_array_wrlock(_wi_timers);
-	wi_mutable_array_remove_data(_wi_timers, timer);
+	
+	if(!timer->scheduled)
+		_wi_timer_add(timer);
+	
 	wi_array_unlock(_wi_timers);
+	
+	wi_condition_lock_lock(_wi_timer_lock);
+	wi_condition_lock_unlock_with_condition(_wi_timer_lock, 1);
+}
 
-	timer->scheduled = false;
+
+
+static void _wi_timer_repeat(wi_timer_t *timer) {
+	wi_array_wrlock(_wi_timers);
+	
+	if(!timer->scheduled && !timer->invalidated)
+		_wi_timer_add(timer);
+	
+	wi_array_unlock(_wi_timers);
+}
+
+
+
+static wi_boolean_t _wi_timer_remove(wi_timer_t *timer) {
+	wi_boolean_t	scheduled;
+	
+	wi_array_wrlock(_wi_timers);
+	
+	scheduled = timer->scheduled;
+
+	if(scheduled) {
+		timer->scheduled = false;
+		wi_mutable_array_remove_data(_wi_timers, timer);
+	}
+	
+	wi_array_unlock(_wi_timers);
+	
+	return scheduled;
 }
 
 
@@ -271,56 +270,41 @@ static void _wi_timer_invalidate(wi_timer_t *timer) {
 #pragma mark -
 
 void wi_timer_schedule(wi_timer_t *timer) {
-	if(!timer->scheduled) {
-		pthread_once(&_wi_timer_once_control, _wi_timer_create_thread);
-
-		if(!timer->incallback)
-			wi_condition_lock_lock(_wi_timer_lock);
-		
-		_wi_timer_schedule(timer);
-		
-		if(!timer->incallback)
-			wi_condition_lock_unlock_with_condition(_wi_timer_lock, 1);
-	}
+	pthread_once(&_wi_timer_once_control, _wi_timer_create_thread);
+	
+	_wi_timer_schedule(timer);
 }
 
 
 
 void wi_timer_reschedule(wi_timer_t *timer, wi_time_interval_t interval) {
+	_wi_timer_remove(timer);
+	
 	timer->interval = WI_MAX(interval, _WI_TIMER_MINIMUM_INTERVAL);
-
-	if(timer->scheduled)
-		_wi_timer_invalidate(timer);
-
-	if(!timer->incallback)
-		wi_condition_lock_lock(_wi_timer_lock);
-
-	_wi_timer_schedule(timer);
-
-	if(!timer->incallback)
-		wi_condition_lock_unlock_with_condition(_wi_timer_lock, 1);
+	
+	wi_timer_schedule(timer);
 }
 
 
 
 void wi_timer_fire(wi_timer_t *timer) {
-	timer->incallback = true;
 	(*timer->func)(timer);
-	timer->incallback = false;
 }
 
 
 
 void wi_timer_invalidate(wi_timer_t *timer) {
+	wi_array_wrlock(_wi_timers);
+	
+	/* keeps a repeating timer from being scheduled again after its callback */
+	timer->invalidated = true;
+	
 	if(timer->scheduled) {
-		if(!timer->incallback)
-			wi_condition_lock_lock(_wi_timer_lock);
-		
-		_wi_timer_invalidate(timer);
-		
-		if(!timer->incallback)
-			wi_condition_lock_unlock_with_condition(_wi_timer_lock, 1);
+		timer->scheduled = false;
+		wi_mutable_array_remove_data(_wi_timers, timer);
 	}
+	
+	wi_array_unlock(_wi_timers);
 }
 
 

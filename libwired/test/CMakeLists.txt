@@ -37,3 +37,6 @@ target_link_libraries(libwired-tests PRIVATE libwired)
 foreach(name ${names})
 	add_test(NAME ${name} COMMAND libwired-tests ${name})
 endforeach()
+
+# only affects builds with WIRED_SANITIZE
+set_tests_properties(${names} PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")

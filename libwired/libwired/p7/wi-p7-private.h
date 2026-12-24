@@ -55,6 +55,7 @@ struct _wi_p7_message {
 
 
 wi_p7_message_t *							wi_p7_message_init(wi_p7_message_t *, wi_p7_spec_t *);
+wi_boolean_t								wi_p7_message_next_field(wi_p7_message_t *, wi_p7_spec_t *, wi_uinteger_t *, wi_p7_spec_field_t **, unsigned char **, uint32_t *);
 WI_EXPORT void								wi_p7_message_serialize(wi_p7_message_t *, wi_p7_serialization_t);
 WI_EXPORT void								wi_p7_message_deserialize(wi_p7_message_t *, wi_p7_serialization_t);
 

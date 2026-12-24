@@ -28,7 +28,7 @@
 
 #import "WCChat.h"
 
-@interface WCPublicChat : WCChat {
+@interface WCPublicChat : WCChat <NSToolbarDelegate> {
 	IBOutlet NSButton			*_privateChatButton;
 	IBOutlet NSButton			*_banButton;
 	IBOutlet NSButton			*_kickButton;
