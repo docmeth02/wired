@@ -95,16 +95,18 @@ final class Chat: Identifiable {
 		isLoading = true
 	}
 
-	/// Adds a user from the list or one who has joined.
-	func add(_ person: Person) {
-		guard userIDs.insert(person.id).inserted else { return }
+	/// Adds a user from the list or one who has joined. Returns whether the user is new for those who see the list.
+	@discardableResult
+	func add(_ person: Person) -> Bool {
+		guard userIDs.insert(person.id).inserted else { return false }
 
 		if isLoading {
 			incoming.append(person)
 		} else {
 			people.append(person)
-			note(String(localized: "\(person.nick) has joined"))
 		}
+
+		return !isLoading
 	}
 
 	func finishLoading() {
@@ -121,21 +123,23 @@ final class Chat: Identifiable {
 		waiting = WaitingLines()
 	}
 
-	/// Removes a user, with a note about it if there is no better one.
-	func remove(_ id: UserID, note text: String? = nil) {
-		guard userIDs.remove(id) != nil else { return }
+	/// Removes a user. Returns whether the user was in the list.
+	func remove(_ id: UserID) -> Bool {
+		guard userIDs.remove(id) != nil else { return false }
 
 		if isLoading {
 			incoming.removeAll { $0.id == id }
 		} else if let index = people.firstIndex(where: { $0.id == id }) {
-			let person = people.remove(at: index)
+			people.remove(at: index)
 
 			if selection == id {
 				selection = nil
 			}
 
-			note(text ?? String(localized: "\(person.nick) has left"))
+			return true
 		}
+
+		return false
 	}
 
 	func contains(_ person: Person) -> Bool {
@@ -153,20 +157,24 @@ final class Chat: Identifiable {
 
 	// MARK: - Text
 
-	func receive(_ line: Line) {
+	/// Adds what was said. Returns who has said it, if it can be seen at once.
+	@discardableResult
+	func receive(_ line: Line) -> Person? {
 		guard !isLoading else {
 			waiting.append(line)
 
-			return
+			return nil
 		}
 
-		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return }
+		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return nil }
 
 		transcript.append(line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick), person: person)
 
 		if !isShown, !line.isOwn {
 			unreadCount += 1
 		}
+
+		return person
 	}
 
 	/// Adds something that happened.

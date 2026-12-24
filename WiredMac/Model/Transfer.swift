@@ -65,6 +65,9 @@ final class Transfer: Identifiable {
 	/// Called once when it has finished or will not continue by itself.
 	@ObservationIgnored var completion: ((Bool) -> Void)?
 
+	/// Whether anything has moved since the user has added this.
+	@ObservationIgnored private(set) var hasBegun = false
+
 	/// Whether the current file was sent to its end once, but perhaps has not arrived.
 	@ObservationIgnored var hasSentItem = false
 
@@ -202,6 +205,7 @@ final class Transfer: Identifiable {
 		start = finishedSize &+ offset
 		transferred = start
 		samples = [(.now, transferred)]
+		hasBegun = true
 		change(to: .running)
 	}
 

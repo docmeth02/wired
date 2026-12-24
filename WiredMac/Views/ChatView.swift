@@ -9,7 +9,7 @@ struct ChatView: View {
 	var body: some View {
 		HStack(spacing: 0) {
 			VStack(spacing: 0) {
-				TranscriptView(transcript: chat.transcript, appearance: model.settings.chatAppearance, controller: chat.transcriptController)
+				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, controller: chat.transcriptController)
 				Divider()
 				InputField(text: $chat.draft, prompt: prompt, characterLimit: ChatInput.characterLimit, onKey: receive)
 					.disabled(chat.hasEnded)

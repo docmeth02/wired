@@ -1,17 +1,22 @@
 import Foundation
 
 /// A server to connect to again. Its password is in the keychain.
-struct Bookmark: Identifiable, Equatable, Sendable {
+struct Bookmark: Identifiable, Hashable, Sendable {
 	var id = UUID()
 	var name: String
 	var address: ServerAddress
 	var login: String
 	/// Whether to connect again when the connection is lost.
 	var reconnectsAutomatically = false
+	/// Whether to connect when the application starts.
+	var connectsAtStart = false
+	/// What the profile says otherwise, if these are not empty.
+	var nick = ""
+	var status = ""
 }
 
 /// A tracker, which lists servers.
-struct TrackerBookmark: Identifiable, Codable, Equatable, Sendable {
+struct TrackerBookmark: Identifiable, Codable, Hashable, Sendable {
 	var id = UUID()
 	var name: String
 	var address: ServerAddress
@@ -26,5 +31,8 @@ extension Bookmark: Codable {
 		address = try values.decode(ServerAddress.self, forKey: .address)
 		login = try values.decode(String.self, forKey: .login)
 		reconnectsAutomatically = try values.decodeIfPresent(Bool.self, forKey: .reconnectsAutomatically) ?? false
+		connectsAtStart = try values.decodeIfPresent(Bool.self, forKey: .connectsAtStart) ?? false
+		nick = try values.decodeIfPresent(String.self, forKey: .nick) ?? ""
+		status = try values.decodeIfPresent(String.self, forKey: .status) ?? ""
 	}
 }

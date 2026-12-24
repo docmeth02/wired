@@ -4,7 +4,7 @@ import SwiftUI
 /// The text of a chat. It is one text view, so that the user can select, copy and search over many messages.
 struct TranscriptView: NSViewRepresentable {
 	let transcript: Transcript
-	let appearance: ChatAppearance
+	let look: ChatLook
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -16,8 +16,14 @@ struct TranscriptView: NSViewRepresentable {
 	func updateNSView(_ container: TranscriptContainer, context: Context) {
 		controller.openURL = openURL
 		container.show(controller.scrollView)
-		controller.show(transcript, with: appearance)
+		controller.show(transcript, with: look)
 	}
+}
+
+/// What decides how a chat looks.
+struct ChatLook: Equatable {
+	var appearance = ChatAppearance()
+	var options = ChatOptions()
 }
 
 /// Holds the text view of a chat, which outlives this view.
@@ -46,7 +52,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate var openURL: OpenURLAction?
 
 	let textView: NSTextView = TranscriptTextView(usingTextLayoutManager: false)
-	private var appearance: ChatAppearance?
+	private var look: ChatLook?
 	/// The entries in the text view with their lengths.
 	private var shown: ArraySlice<(id: Int, length: Int)> = []
 
@@ -70,14 +76,14 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	}
 
 	/// Adds and removes only what has changed since the last time.
-	fileprivate func show(_ transcript: Transcript, with appearance: ChatAppearance) {
+	fileprivate func show(_ transcript: Transcript, with look: ChatLook) {
 		guard let storage = textView.textStorage else { return }
 
 		let position = textView.isScrolledToEnd ? nil : textView.readingPosition
-		let style = TranscriptStyle(appearance)
+		let style = TranscriptStyle(look)
 
-		if appearance != self.appearance {
-			self.appearance = appearance
+		if look != self.look {
+			self.look = look
 			shown = []
 			storage.setAttributedString(NSAttributedString())
 			style.apply(to: textView)
@@ -101,8 +107,12 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 		shown.removeFirst(obsolete.count)
 
+		var previousDate = new.first.flatMap { entry in transcript.entries.last { $0.id < entry.id }?.date }
+
 		for entry in new {
-			let text = style.text(for: entry)
+			let text = style.text(for: entry, after: previousDate)
+
+			previousDate = entry.date
 
 			storage.append(text)
 			shown.append((entry.id, text.length))
@@ -230,6 +240,7 @@ private struct TranscriptStyle {
 	private static let textIndent = 42.0
 
 	private let isCompact: Bool
+	private let options: ChatOptions
 	private let font: NSFont
 	private let nickFont: NSFont
 	private let smallFont: NSFont
@@ -238,12 +249,14 @@ private struct TranscriptStyle {
 	private let backgroundColor: NSColor
 	private let linkColor: NSColor
 
-	init(_ appearance: ChatAppearance) {
+	init(_ look: ChatLook) {
+		let appearance = look.appearance
 		let size = appearance.textSize
 		let font = appearance.fontName.flatMap { NSFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
 		let color = appearance.textColor.map(NSColor.init)
 
 		isCompact = appearance.isCompact
+		options = look.options
 		self.font = font
 		nickFont = appearance.fontName == nil ? .systemFont(ofSize: isCompact ? size : size - 1, weight: .semibold) :
 			NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
@@ -261,8 +274,20 @@ private struct TranscriptStyle {
 		]
 	}
 
-	func text(for entry: Transcript.Entry) -> NSAttributedString {
+	/// `date` is that of the entry before, after which there may be the time.
+	func text(for entry: Transcript.Entry, after date: Date?) -> NSAttributedString {
 		let result = NSMutableAttributedString()
+
+		if let minutes = options.pauseMinutes, let date, entry.date.timeIntervalSince(date) >= Double(minutes) * 60 {
+			result.append(NSAttributedString(string: "\(entry.date.formatted(date: .abbreviated, time: .shortened))\n",
+				attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+		}
+
+		if isCompact, options.showsTimes {
+			result.append(NSAttributedString(string: "\(time(of: entry))  ", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+		}
+
+		let start = result.length
 
 		switch entry.content {
 		case .said(let text, let nick) where isCompact:
@@ -270,15 +295,13 @@ private struct TranscriptStyle {
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
 
 		case .said(let text, let nick):
-			let time = entry.date.formatted(date: .omitted, time: .shortened)
-
 			result.append(NSAttributedString(string: nick, attributes: [.font: nickFont, .foregroundColor: color]))
 
 			if let person = entry.person {
-				result.addAttribute(.speaker, value: person, range: NSRange(location: 0, length: result.length))
+				result.addAttribute(.speaker, value: person, range: NSRange(location: start, length: result.length - start))
 			}
 
-			result.append(NSAttributedString(string: "  \(time)\n", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+			result.append(NSAttributedString(string: "  \(time(of: entry))\n", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
 
 		case .action:
@@ -296,11 +319,23 @@ private struct TranscriptStyle {
 		return result
 	}
 
+	private func time(of entry: Transcript.Entry) -> String {
+		entry.date.formatted(date: .omitted, time: .shortened)
+	}
+
+	/// The text of a user with links, highlights and perhaps smileys.
 	private func linked(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+		let text = options.showsSmileys ? Smileys.replace(in: text) : text
 		let result = NSMutableAttributedString(string: text, attributes: attributes)
 
 		for link in TextLink.all(in: text) {
 			result.addAttribute(.link, value: link.url, range: NSRange(link.range, in: text))
+		}
+
+		for highlight in options.highlights {
+			for range in highlight.ranges(in: text) {
+				result.addAttribute(.foregroundColor, value: NSColor(highlight.color), range: NSRange(range, in: text))
+			}
 		}
 
 		return result
@@ -322,8 +357,14 @@ private struct TranscriptStyle {
 	}
 }
 
-private extension NSColor {
+extension NSColor {
 	convenience init(_ color: ChatAppearance.Color) {
 		self.init(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1)
+	}
+}
+
+extension Settings {
+	var chatLook: ChatLook {
+		ChatLook(appearance: chatAppearance, options: chatOptions)
 	}
 }

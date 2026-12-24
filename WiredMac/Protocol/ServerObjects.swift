@@ -236,6 +236,10 @@ extension ServerError: LocalizedError {
 		case .accountExists: String(localized: "Account Exists")
 		case .cannotBeDisconnected: String(localized: "Cannot Be Disconnected")
 		case .permissionDenied: String(localized: "Permission Denied")
+		case .fileNotFound: String(localized: "File or Folder Not Found")
+		case .fileExists: String(localized: "File or Folder Exists")
+		case .checksumMismatch: String(localized: "Checksum Mismatch")
+		case .queueLimitExceeded: String(localized: "Queue Limit Exceeded")
 		default: String(localized: "Server Error")
 		}
 	}
@@ -249,6 +253,10 @@ extension ServerError: LocalizedError {
 		case .accountExists: String(localized: "The account you tried to create already exists on the server.")
 		case .cannotBeDisconnected: String(localized: "The client you tried to disconnect is protected.")
 		case .permissionDenied: String(localized: "The command could not be completed due to insufficient privileges.")
+		case .fileNotFound: String(localized: "Could not find the file or folder you referred to. Perhaps someone deleted it.")
+		case .fileExists: String(localized: "Could not create the file or folder, it already exists.")
+		case .checksumMismatch: String(localized: "Could not start an upload, the checksums do not match.")
+		case .queueLimitExceeded: String(localized: "Could not start a transfer, the limit has been exceeded.")
 		default: text
 		}
 	}

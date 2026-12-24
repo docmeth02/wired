@@ -4,6 +4,7 @@ struct MainView: View {
 	@Bindable var model: AppModel
 
 	@Environment(\.controlActiveState) private var activeState
+	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
 		NavigationSplitView {
@@ -33,6 +34,7 @@ struct MainView: View {
 		.modifier(Questions(model: model))
 		.modifier(Alerts(alerts: model.alerts))
 		.onChange(of: activeState, initial: true) { model.isWindowActive = activeState != .inactive }
+		.onAppear { model.openWindow = { openWindow(id: "main") } }
 		.onDisappear { model.isWindowActive = false }
 	}
 }

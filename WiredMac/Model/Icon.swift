@@ -26,4 +26,21 @@ struct Icon: Equatable, Sendable {
 
 		self.image = image
 	}
+
+	/// Makes the picture of the user from any image file, small enough for all servers.
+	static func data(from url: URL) -> Data? {
+		let data = NSMutableData()
+
+		guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+			let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+				kCGImageSourceCreateThumbnailFromImageAlways: true,
+				kCGImageSourceCreateThumbnailWithTransform: true,
+				kCGImageSourceThumbnailMaxPixelSize: decodedPixels,
+			] as CFDictionary),
+			let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+
+		CGImageDestinationAddImage(destination, image, nil)
+
+		return CGImageDestinationFinalize(destination) ? data as Data : nil
+	}
 }

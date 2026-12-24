@@ -11,6 +11,8 @@ struct Credentials: Equatable, Sendable {
 struct Login: Sendable {
 	let link: Link
 	let userID: UserID
+	/// What the server knows about the user.
+	let profile: Profile
 	let serverInfo: ServerInfo
 	/// What the server said right after it.
 	let firstMessages: ArraySlice<ServerMessage>
@@ -50,6 +52,7 @@ struct Login: Sendable {
 
 					self.link = link
 					self.userID = userID
+					self.profile = profile
 					self.serverInfo = serverInfo
 					firstMessages = messages[(index + 1)...]
 

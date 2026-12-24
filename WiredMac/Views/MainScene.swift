@@ -17,6 +17,10 @@ public struct MainScene: Scene {
 			SidebarCommands()
 			WiredCommands(model: model)
 		}
+
+		SwiftUI.Settings {
+			SettingsView(model: model)
+		}
 	}
 }
 
@@ -24,12 +28,24 @@ public struct MainScene: Scene {
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
 	let model: AppModel
+	private let presenter = SystemEventPresenter()
 
 	public override init() {
 		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
 
 		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
-			passwords: Keychain(service: identifier))
+			passwords: Keychain(service: identifier), eventPresenter: presenter)
+
+		super.init()
+
+		presenter.open = { [model] page in
+			NSApp.activate()
+			model.open(page)
+		}
+	}
+
+	public func applicationDidFinishLaunching(_ notification: Notification) {
+		Task { await model.connectAtStart() }
 	}
 
 	public func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool {

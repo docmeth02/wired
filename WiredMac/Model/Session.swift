@@ -96,6 +96,8 @@ final class Session: Identifiable {
 
 	/// Called when the server has accepted the login after a reconnect.
 	@ObservationIgnored var didReconnect: () -> Void = {}
+	/// Called with what the user may want to be told about, and the page where it is.
+	@ObservationIgnored var report: (EventKind, _ text: String, SessionPage) -> Void = { _, _, _ in }
 	/// Called when the user has to see a new page.
 	@ObservationIgnored var show: (SessionPage) -> Void = { _ in }
 
@@ -117,6 +119,8 @@ final class Session: Identifiable {
 	/// Whether this session is over, whatever still happens.
 	@ObservationIgnored private var isClosed = false
 	@ObservationIgnored private var loadsNewsAgain = false
+	/// The profile as the settings had it when it was sent.
+	@ObservationIgnored private var sentProfile: Profile
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
 
 	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
@@ -133,6 +137,7 @@ final class Session: Identifiable {
 		serverInfo = login.serverInfo
 		security = login.link.security
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
+		sentProfile = login.profile
 		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
@@ -158,6 +163,7 @@ final class Session: Identifiable {
 		serverInfo = login.serverInfo
 		security = login.link.security
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
+		sentProfile = login.profile
 		wasRemoved = false
 		markers = [.login]
 		status = .connected
@@ -213,12 +219,14 @@ final class Session: Identifiable {
 		transfers.connectionEnded()
 		publicChat.removePeople()
 		publicChat.note(String(localized: "Lost connection to \(name)"))
+		report(.disconnected, String(localized: "Disconnected from \(name)"), .chat)
 
 		reconnectAutomatically()
 	}
 
 	private func reconnectAutomatically() {
-		guard !wasRemoved, settings.bookmarks.contains(where: { $0.id == bookmarkID && $0.reconnectsAutomatically }) else { return }
+		guard !wasRemoved, settings.reconnectsAutomatically ||
+			settings.bookmarks.contains(where: { $0.id == bookmarkID && $0.reconnectsAutomatically }) else { return }
 
 		let delay = Double.random(in: reconnectDelay)
 
@@ -260,11 +268,12 @@ final class Session: Identifiable {
 				try await certificates.accept(change)
 			}
 
-			let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
+			let login = try await Login(to: address, with: credentials, as: settings.profile(for: bookmarkID), certificates: certificates)
 
 			try Task.checkCancellation()
 			begin(login, acceptsCertificate: change != nil)
 			publicChat.note(String(localized: "Reconnected to \(name)"))
+			report(.connected, String(localized: "Connected to \(name)"), .chat)
 			didReconnect()
 		} catch {
 			guard !Task.isCancelled else { return }
@@ -283,6 +292,29 @@ final class Session: Identifiable {
 				}
 			}
 		}
+	}
+
+	/// Tells the server what the user has changed in the settings since the last time. What was changed in the chat stays.
+	func sendProfile() {
+		let profile = settings.profile(for: bookmarkID)
+
+		guard isConnected, profile != sentProfile else { return }
+
+		if profile.nick != sentProfile.nick {
+			send(.nick(profile.nick))
+		}
+
+		if serverInfo.protocolVersion >= 1.1 {
+			if profile.status != sentProfile.status {
+				send(.status(profile.status))
+			}
+
+			if profile.image != sentProfile.image {
+				send(.icon(profile.image ?? Data()))
+			}
+		}
+
+		sentProfile = profile
 	}
 
 	/// Ends the connection for good.
@@ -560,8 +592,19 @@ final class Session: Identifiable {
 	private func receive(_ text: String, from id: UserID, kind: Conversation.Kind) {
 		guard let person = people[id], !settings.ignores(person) else { return }
 
+		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
+
 		settings.statistics.addReceivedMessage()
-		messages.add(text, to: messages.conversation(with: person, kind: kind, isOnline: isOnline), isOwn: id == userID)
+		messages.add(text, to: conversation, isOwn: id == userID)
+
+		guard id != userID else { return }
+
+		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text)", .messages)
+
+		if settings.opensMessages {
+			messages.selection = conversation.id
+			show(.messages)
+		}
 	}
 
 	// MARK: - News
@@ -602,7 +645,7 @@ final class Session: Identifiable {
 		case .chat(let chatID, let id, let text): receive(text, isAction: false, from: id, in: chatID)
 		case .action(let chatID, let id, let text): receive(text, isAction: true, from: id, in: chatID)
 		case .topic(let chatID, let topic): chat(chatID)?.setTopic(topic)
-		case .user(let chatID, let user), .userJoined(let chatID, let user): chat(chatID)?.add(person(for: user))
+		case .user(let chatID, let user), .userJoined(let chatID, let user): add(user, to: chatID)
 		case .usersCompleted(let chatID): chat(chatID)?.finishLoading()
 		case .userLeft(let chatID, let id): remove(id, from: chatID)
 		case .userKicked(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: false)
@@ -629,7 +672,9 @@ final class Session: Identifiable {
 				loadNews()
 			}
 
-		case .newsPosted(let post): news.add(post)
+		case .newsPosted(let post):
+			news.add(post)
+			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .userAccount, .groupAccount,
 			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted:
@@ -650,7 +695,12 @@ final class Session: Identifiable {
 			settings.statistics.addChat(text)
 		}
 
-		chat(chatID)?.receive(Chat.Line(userID: id, text: text, isAction: isAction, isOwn: id == userID))
+		guard let chat = chat(chatID),
+			let person = chat.receive(Chat.Line(userID: id, text: text, isAction: isAction, isOwn: id == userID)), id != userID else { return }
+
+		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text).isEmpty }
+
+		report(isHighlighted ? .highlight : .chat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
 	}
 
 	private func receivePong() {
@@ -730,23 +780,62 @@ final class Session: Identifiable {
 	private func receive(_ change: UserChange) {
 		guard let person = people[change.id] else { return }
 
-		let oldNick = person.nick
+		let (oldNick, oldStatus) = (person.nick, person.status)
+		let chats = ([publicChat] + privateChats).filter { $0.contains(person) }
 
 		person.change(change)
 
 		if person.nick != oldNick {
-			for chat in [publicChat] + privateChats where chat.contains(person) {
-				chat.note(String(localized: "\(oldNick) is now known as \(person.nick)"))
-			}
+			tell(.nickChanged, String(localized: "\(oldNick) is now known as \(person.nick)"), about: person.id, in: chats)
+		}
+
+		if person.status != oldStatus {
+			tell(.statusChanged, person.status.isEmpty ? String(localized: "\(person.nick) has no status any more") :
+				String(localized: "\(person.nick) is now “\(person.status)”"), about: person.id, in: chats)
+		}
+	}
+
+	private func add(_ user: User, to chatID: ChatID) {
+		let person = person(for: user)
+
+		if let chat = chat(chatID), chat.add(person) {
+			tell(.joined, String(localized: "\(person.nick) has joined"), about: person.id, in: [chat])
 		}
 	}
 
 	private func remove(_ id: UserID, from chatID: ChatID) {
 		if chatID == Chat.publicID {
 			removeFromServer(id, note: nil)
-		} else {
-			chat(chatID)?.remove(id)
+		} else if let chat = chat(chatID) {
+			remove(id, from: [chat], note: nil)
 		}
+	}
+
+	private func remove(_ id: UserID, from chats: [Chat], note: String?) {
+		guard let nick = people[id]?.nick else { return }
+
+		let chats = chats.filter { $0.remove(id) }
+
+		if let note {
+			chats.forEach { $0.note(note) }
+		}
+
+		tell(.left, note ?? String(localized: "\(nick) has left"), about: id, in: chats, isNoted: note != nil)
+	}
+
+	/// Notes in chats what a user has done, if the settings want that, and reports it once.
+	private func tell(_ kind: EventKind, _ text: String, about id: UserID, in chats: [Chat], isNoted: Bool = false) {
+		if settings[kind].isShownInChat, !isNoted {
+			chats.forEach { $0.note(text) }
+		}
+
+		if chats.contains(where: \.isPublic), id != userID {
+			report(kind, text, .chat)
+		}
+	}
+
+	private func page(of chat: Chat) -> SessionPage {
+		chat.isPublic ? .chat : .privateChat(chat.id)
 	}
 
 	private func removeFromServer(_ id: UserID, by other: UserID, reason: String, isBanned: Bool) {
@@ -767,11 +856,8 @@ final class Session: Identifiable {
 	}
 
 	private func removeFromServer(_ id: UserID, note: String?) {
-		publicChat.remove(id, note: note)
-
-		for chat in privateChats {
-			chat.remove(id)
-		}
+		remove(id, from: [publicChat], note: note)
+		remove(id, from: privateChats, note: nil)
 
 		if inspectedPerson?.id == id {
 			inspect(nil)
@@ -805,6 +891,7 @@ final class Session: Identifiable {
 			!allInvitations.contains(where: { $0.chatID == chatID }) else { return }
 
 		allInvitations.append(Invitation(chatID: chatID, person: person))
+		report(.invitation, person.nick, .chat)
 	}
 
 	private func updateShownPage() {

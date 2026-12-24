@@ -24,6 +24,9 @@ final class AlertQueue {
 		case certificate(CertificateQuestion)
 	}
 
+	/// Called with each failure, also when others are still shown.
+	@ObservationIgnored var didFail: (Failure) -> Void = { _ in }
+
 	private(set) var current: Alert?
 	private var waiting: [Alert] = []
 
@@ -36,6 +39,10 @@ final class AlertQueue {
 	}
 
 	func show(_ alert: Alert) {
+		if case .failure(let failure) = alert {
+			didFail(failure)
+		}
+
 		if current == nil, waiting.isEmpty {
 			current = alert
 		} else {

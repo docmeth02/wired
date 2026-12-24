@@ -394,6 +394,14 @@ final class Transfers {
 		endWaiting()
 	}
 
+	private func begin(_ transfer: Transfer, size: UInt64, offset: UInt64, progress: TransferProgress) {
+		if !transfer.hasBegun, !transfer.isPreview {
+			session?.report(.transferStarted, transfer.name, .transfers)
+		}
+
+		transfer.begin(size: size, offset: offset, progress: progress)
+	}
+
 	private func finish(_ transfer: Transfer) {
 		if transfer.direction == .download, transfer.isFolder {
 			// Programs are folders.
@@ -403,6 +411,10 @@ final class Transfers {
 		reservedPaths.release(transfer)
 		remotePaths.release(transfer)
 		transfer.change(to: .finished)
+
+		if !transfer.isPreview {
+			session?.report(.transferFinished, transfer.name, .transfers)
+		}
 
 		if let kind = transfer.previewKind, let url = transfer.url {
 			showPreview(url, kind)
@@ -529,7 +541,7 @@ final class Transfers {
 
 			try Task.checkCancellation()
 
-			transfer.begin(size: info.size, offset: ticket.offset, progress: connection.progress)
+			begin(transfer, size: info.size, offset: ticket.offset, progress: connection.progress)
 
 			let end = try await connection.receive(info.size - ticket.offset, with: ticket, into: file)
 
@@ -607,7 +619,7 @@ final class Transfers {
 			let connection = try connection()
 
 			try file.seek(to: ticket.offset)
-			transfer.begin(size: info.size, offset: ticket.offset, progress: connection.progress)
+			begin(transfer, size: info.size, offset: ticket.offset, progress: connection.progress)
 			try await connection.send(info.size - ticket.offset, with: ticket, from: file)
 			measure(transfer)
 			transfer.hasSentItem = true

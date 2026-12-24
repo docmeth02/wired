@@ -25,6 +25,24 @@ struct ChatAppearance: Codable, Equatable, Sendable {
 	var isCompact = false
 }
 
+/// What the chat shows besides the text.
+struct ChatOptions: Codable, Equatable, Sendable {
+	/// Whether each line of a compact chat begins with the time.
+	var showsTimes = false
+	/// After how many minutes of silence the time is shown, or `nil`.
+	var pauseMinutes: Int?
+	/// Whether smileys such as :-) become pictures.
+	var showsSmileys = false
+	var highlights: [Highlight] = []
+}
+
+/// A word that gets a colour, and events of its own.
+struct Highlight: Codable, Equatable, Sendable, Identifiable {
+	var id = UUID()
+	var text: String
+	var color: ChatAppearance.Color
+}
+
 /// Somebody whose chat and messages are not shown. Empty fields fit anybody.
 struct IgnoredUser: Codable, Equatable, Sendable {
 	var nick: String
@@ -44,6 +62,11 @@ final class Settings {
 		static let bookmarks = "Bookmarks"
 		static let trackers = "Trackers"
 		static let chatAppearance = "ChatAppearance"
+		static let chatOptions = "ChatOptions"
+		static let events = "Events"
+		static let opensMessages = "OpensMessages"
+		static let reconnectsAutomatically = "ReconnectsAutomatically"
+		static let checksResourceForks = "ChecksResourceForks"
 		static let ignoredUsers = "IgnoredUsers"
 		static let confirmsDisconnect = "ConfirmsDisconnect"
 		static let filesStyle = "FilesStyle"
@@ -68,6 +91,30 @@ final class Settings {
 
 	var chatAppearance: ChatAppearance {
 		didSet { save(chatAppearance, for: Key.chatAppearance) }
+	}
+
+	var chatOptions: ChatOptions {
+		didSet { save(chatOptions, for: Key.chatOptions) }
+	}
+
+	/// What happens at which event. Events that are missing do what is usual.
+	private var events: [String: EventOptions] {
+		didSet { save(events, for: Key.events) }
+	}
+
+	/// Whether messages and broadcasts are shown at once.
+	var opensMessages: Bool {
+		didSet { defaults.set(opensMessages, forKey: Key.opensMessages) }
+	}
+
+	/// Whether to connect again to all servers when the connection is lost, not only to some bookmarks.
+	var reconnectsAutomatically: Bool {
+		didSet { defaults.set(reconnectsAutomatically, forKey: Key.reconnectsAutomatically) }
+	}
+
+	/// Whether to warn before files lose their resource forks.
+	var checksResourceForks: Bool {
+		didSet { defaults.set(checksResourceForks, forKey: Key.checksResourceForks) }
 	}
 
 	var ignoredUsers: [IgnoredUser] {
@@ -112,6 +159,11 @@ final class Settings {
 		profile = Self.decode(defaults.data(forKey: Key.profile)) ?? Profile(nick: NSUserName(), status: "")
 		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
 		chatAppearance = Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()
+		chatOptions = Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()
+		events = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
+		opensMessages = defaults.bool(forKey: Key.opensMessages)
+		reconnectsAutomatically = defaults.bool(forKey: Key.reconnectsAutomatically)
+		checksResourceForks = defaults.object(forKey: Key.checksResourceForks) as? Bool ?? true
 		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
 		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true
 		filesStyle = defaults.string(forKey: Key.filesStyle).flatMap(FilesStyle.init) ?? .list
@@ -133,6 +185,29 @@ final class Settings {
 
 		self.bookmarks = bookmarks
 		self.unreadableBookmarks = unreadableBookmarks
+	}
+
+	subscript(event: EventKind) -> EventOptions {
+		get { events[event.rawValue] ?? event.usualOptions }
+		set { events[event.rawValue] = newValue }
+	}
+
+	/// The profile for a server, which can have a nick and status of its own.
+	func profile(for bookmarkID: Bookmark.ID?) -> Profile {
+		let bookmark = bookmarks.first { $0.id == bookmarkID }
+		var profile = profile
+
+		if let nick = bookmark?.nick, !nick.isEmpty {
+			profile.nick = nick
+		} else if profile.nick.isEmpty {
+			profile.nick = NSUserName()
+		}
+
+		if let status = bookmark?.status, !status.isEmpty {
+			profile.status = status
+		}
+
+		return profile
 	}
 
 	private func save<Value: Codable>(_ value: Value, for key: String) {

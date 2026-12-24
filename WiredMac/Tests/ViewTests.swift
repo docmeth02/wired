@@ -126,7 +126,11 @@ final class ViewTests: ServerTestCase {
 			textColor: ChatAppearance.Color(red: 0.6, green: 1, blue: 0.7), backgroundColor: ChatAppearance.Color(red: 0, green: 0.1, blue: 0.2),
 			isCompact: true)
 		try await draw(model, name: "chat-compact", showing: "Mira: Morning everyone")
+		model.settings.chatOptions = ChatOptions(showsTimes: true, showsSmileys: true,
+			highlights: [Highlight(text: "zine", color: ChatAppearance.Color(red: 1, green: 0.6, blue: 0))])
+		try await draw(model, name: "chat-options", showing: "Mira: Morning everyone")
 		model.settings.chatAppearance = ChatAppearance()
+		model.settings.chatOptions = ChatOptions()
 
 		session.inspect(people[3])
 		try server.send("308 10|1|0|0|Tomás|tomas|127.0.0.1|localhost|Wired Client/1.4 (macOS; 27.0; arm64) (Darwin 27)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|2026-12-24T14:31:00+01:00|/Audio/Mixtape 14.m4a\u{1E}2700000\u{1E}39100000\u{1E}391200|||")
@@ -302,6 +306,25 @@ final class ViewTests: ServerTestCase {
 		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
 			showing: ["can't come back"])
 		model.close(session)
+	}
+
+	func testSettings() async throws {
+		let model = try makeModel(bookmarks: ["Harbor", "Owls"])
+
+		model.settings.trackers = [TrackerBookmark(name: "Lighthouse Tracker", address: ServerAddress(host: "tracker.example.com", port: 2002))]
+		model.settings.chatOptions.highlights = [Highlight(text: "zine", color: ChatAppearance.Color(red: 0.85, green: 0.35, blue: 0))]
+		model.settings.chatAppearance.textColor = ChatAppearance.Color(red: 0.6, green: 1, blue: 0.7)
+		model.settings.ignoredUsers = [IgnoredUser(nick: "Gull", login: "guest", address: "192.0.2.7")]
+		model.settings.downloadFolder = URL(filePath: "/Users/Shared/Downloads")
+
+		for (page, name, text) in [
+			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
+			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted words"),
+			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
+			(.trackers, "trackers", "tracker.example.com"),
+		] {
+			try await draw(SettingsView(model: model, page: page), name: "settings-\(name)", size: NSSize(width: 700, height: 548), showing: [text])
+		}
 	}
 
 	func testTrackers() async throws {
@@ -604,7 +627,7 @@ final class ViewTests: ServerTestCase {
 		}
 
 		func makeView() -> some View {
-			TranscriptView(transcript: transcript, appearance: ChatAppearance(), controller: controller)
+			TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
 		}
 
 		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 700, height: 500), styleMask: .titled,

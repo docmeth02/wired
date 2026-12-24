@@ -46,6 +46,8 @@ final class AppModel {
 		}
 	}
 
+	private static let profileDelay = Duration.seconds(1)
+
 	enum Question {
 		case disconnect(Session)
 		case clearMessages(Session)
@@ -87,6 +89,9 @@ final class AppModel {
 	let localServers: LocalServers
 	let settings: Settings
 	let alerts = AlertQueue()
+	private let events: EventCenter
+	/// Shows the window, which the user may have closed.
+	@ObservationIgnored var openWindow: () -> Void = {}
 
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
@@ -96,16 +101,27 @@ final class AppModel {
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
 	/// What the trackers have told since the start.
+	/// Tells the servers about a new profile when the user has finished typing.
+	@ObservationIgnored private var profileUpdate: Task<Void, Never>?
 	@ObservationIgnored private var trackers: [TrackerBookmark.ID: Tracker] = [:]
 	/// The last change of a password. The next one waits for it.
 	private var passwordChange: Task<Void, Never>?
 
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
-		serviceBrowser: any ServiceBrowser = BonjourBrowser()) {
+		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil) {
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
 		localServers = LocalServers(browser: serviceBrowser)
+		events = EventCenter(settings: settings, presenter: eventPresenter)
+		alerts.didFail = { [weak self] failure in
+			if let self {
+				events.post(.error, title: failure.title, text: failure.message, page: nil, isSeen: isWindowActive)
+			}
+		}
+
+		observeChanges { [weak self] in self?.unreadCount } change: { [weak self] in self?.events.setBadge($0) }
+		observeChanges { [weak self] in self?.profiles } change: { [weak self] _ in self?.scheduleProfileUpdate() }
 	}
 
 	var isConnecting: Bool {
@@ -135,6 +151,41 @@ final class AppModel {
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
 		case .messages, .news, .files, .search, .transfers, .accounts: nil
 		}
+	}
+
+	/// The messages and news that the user has not seen.
+	private var unreadCount: Int {
+		sessions.reduce(0) { $0 + $1.messages.unreadCount + $1.news.unreadCount }
+	}
+
+	private var profiles: [Profile] {
+		sessions.map { settings.profile(for: $0.bookmarkID) }
+	}
+
+	private func scheduleProfileUpdate() {
+		profileUpdate?.cancel()
+		profileUpdate = Task { [weak self] in
+			if (try? await Task.sleep(for: Self.profileDelay)) != nil {
+				self?.sessions.forEach { $0.sendProfile() }
+			}
+		}
+	}
+
+	/// Shows what a notice was about.
+	func open(_ page: Page?) {
+		if let page, !isGone(page) {
+			self.page = page
+		}
+
+		openWindow()
+	}
+
+	private func isGone(_ page: Page) -> Bool {
+		guard case .session(let id, let page) = page else { return false }
+		guard let session = sessions.first(where: { $0.id == id }) else { return true }
+		guard case .privateChat(let chatID) = page else { return false }
+
+		return !session.privateChats.contains { $0.id == chatID }
 	}
 
 	private func updateShownPages() {
@@ -188,6 +239,17 @@ final class AppModel {
 		page = .start
 	}
 
+	/// Connects to the bookmarks that the user wants at the start, one after the other.
+	func connectAtStart() async {
+		for bookmark in settings.bookmarks where bookmark.connectsAtStart {
+			while let attempt {
+				await attempt.value
+			}
+
+			connect(to: bookmark)
+		}
+	}
+
 	func cancel() {
 		attempt?.cancel()
 		attempt = nil
@@ -225,7 +287,7 @@ final class AppModel {
 				}
 
 				let credentials = try await credentials(for: request)
-				let login = try await Login(to: request.address, with: credentials, as: settings.profile, certificates: certificates)
+				let login = try await Login(to: request.address, with: credentials, as: settings.profile(for: request.bookmark?.id), certificates: certificates)
 
 				try Task.checkCancellation()
 				attempt = nil
@@ -267,6 +329,12 @@ final class AppModel {
 			}
 		}
 
+		session.report = { [weak self, weak session] kind, text, page in
+			if let self, let session {
+				report(kind, text, page, of: session)
+			}
+		}
+
 		session.transfers.showPreview = { [previews, id = session.id] in previews.show($0, as: $1, of: id) }
 
 		if request.bookmark == nil {
@@ -285,6 +353,13 @@ final class AppModel {
 
 		sessions.append(session)
 		show(.chat, of: session)
+		report(.connected, String(localized: "Connected to \(session.name)"), .chat, of: session)
+	}
+
+	private func report(_ kind: EventKind, _ text: String, _ page: SessionPage, of session: Session) {
+		let page = Page.session(session.id, page)
+
+		events.post(kind, text: text, page: page, isSeen: isWindowActive && page == self.page)
 	}
 
 	// MARK: - Disconnecting
@@ -332,6 +407,12 @@ final class AppModel {
 		settings.bookmarks.append(bookmark)
 		save(session.credentials.password, for: bookmark)
 		session.bookmarkID = bookmark.id
+	}
+
+	func hasPassword(for bookmark: Bookmark) async -> Bool {
+		await passwordChange?.value
+
+		return (try? await passwords.password(for: bookmark))?.isEmpty == false
 	}
 
 	func remove(_ bookmark: Bookmark) {
@@ -424,7 +505,7 @@ final class AppModel {
 		}
 	}
 
-	private func save(_ password: String, for bookmark: Bookmark) {
+	func save(_ password: String, for bookmark: Bookmark) {
 		passwordChange = Task { [passwordChange] in
 			await passwordChange?.value
 
