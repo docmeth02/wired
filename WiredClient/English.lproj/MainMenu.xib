@@ -23,12 +23,6 @@
                                     <action selector="about:" target="248" id="644"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Check for Update…" id="822">
-                                <modifierMask key="keyEquivalentModifierMask"/>
-                                <connections>
-                                    <action selector="checkForUpdates:" target="818" id="823"/>
-                                </connections>
-                            </menuItem>
                             <menuItem isSeparatorItem="YES" id="595">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
@@ -474,12 +468,6 @@
                 <outlet property="_deleteMenuItem" destination="461" id="661"/>
                 <outlet property="_disconnectMenuItem" destination="444" id="798"/>
                 <outlet property="_insertSmileyMenu" destination="813" id="816"/>
-                <outlet property="_updater" destination="818" id="820"/>
-            </connections>
-        </customObject>
-        <customObject id="818" userLabel="Updater" customClass="SUUpdater">
-            <connections>
-                <outlet property="delegate" destination="248" id="819"/>
             </connections>
         </customObject>
     </objects>
