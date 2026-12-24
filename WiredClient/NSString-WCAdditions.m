@@ -32,7 +32,7 @@
 @implementation NSMutableAttributedString(WCAdditions)
 
 - (void)filterWiredChat:(WITextFilter *)filter {
-	static NSCharacterSet		*whitespaceSet, *nonWhitespaceSet, *nonTimestampSet, *nonHighlightSet;
+	static NSCharacterSet		*whitespaceSet, *nonWhitespaceSet, *nonTimestampSet;
 	NSMutableCharacterSet		*characterSet;
 	NSEnumerator				*enumerator;
 	NSScanner					*scanner;
@@ -53,12 +53,10 @@
 		[characterSet invert];
 		nonTimestampSet		= [characterSet copy];
 		[characterSet release];
-		
-		nonHighlightSet		= [[NSCharacterSet alphanumericCharacterSet] retain];
 	}
 
-	eventsTextColor			= [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatEventsColor]];
-	timestampEveryLineColor	= [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCTimestampEveryLineColor]];
+	eventsTextColor			= [[WCSettings settings] colorForKey:WCChatEventsColor];
+	timestampEveryLineColor	= [[WCSettings settings] colorForKey:WCTimestampEveryLineColor];
 
 	highlightPatterns		= [NSMutableArray array];
 	highlightStrings		= [NSMutableArray array];
@@ -99,7 +97,7 @@
 		
 		// --- scan <<< >>> patterns
 		if([word isEqualToString:@"<<<"]) {
-			if([scanner scanUpToString:@">>>" intoString:NULL]) {
+			if([scanner scanUpToString:@">>>" intoString:NULL] && ![scanner isAtEnd]) {
 				range.length = [scanner scanLocation] - range.location + 3;
 
 				[self addAttribute:NSForegroundColorAttributeName value:eventsTextColor range:range];
@@ -195,7 +193,8 @@ nextline:
 	NSEnumerator				*enumerator;
 	NSString					*key, *substring, *smiley, *character;
 	NSRange						range, searchRange;
-	unsigned int				length, options;
+	NSUInteger					length;
+	NSStringCompareOptions		options;
 	BOOL						found;
 	
 	if(![[WCSettings settings] boolForKey:WCShowSmileys])
@@ -227,7 +226,7 @@ nextline:
 					attributes = [self attributesAtIndex:range.location effectiveRange:NULL];
 					
 					if(![attributes objectForKey:NSLinkAttributeName]) {
-						wrapper					= [[NSFileWrapper alloc] initWithPath:smiley];
+						wrapper					= [[NSFileWrapper alloc] initWithURL:[NSURL fileURLWithPath:smiley] options:0 error:NULL];
 						attachment				= [[NSTextAttachment alloc] initWithFileWrapper:wrapper];
 						
 						if(small)
@@ -315,7 +314,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 	CFStringRef				string, word, subWord;
 	CFRange					searchRange, foundRange, wordRange, subRange;
 	WIURL					*url;
-	unsigned int			length, wordLength, i;
+	CFIndex					length, wordLength, i;
 	
 	if(!whitespaceSet) {
 		whitespaceSet		= [[NSCharacterSet whitespaceAndNewlineCharacterSet] retain];
@@ -380,7 +379,7 @@ static inline BOOL _WCURLFilterStringLooksInteresting(CFStringRef string) {
 				if(subRange.length == 0)
 					goto next;
 				
-				if((unsigned int) subRange.length != wordLength) {
+				if(subRange.length != wordLength) {
 					subWord = CFStringCreateWithSubstring(NULL, word, subRange);
 					
 					CFRelease(word);

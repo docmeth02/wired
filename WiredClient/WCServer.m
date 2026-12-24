@@ -38,6 +38,7 @@
 	[_url release];
 	[_startupDate release];
 	[_banner release];
+	[_account release];
 
 	[super dealloc];
 }
@@ -49,16 +50,15 @@
 - (id)initWithCoder:(NSCoder *)coder {
 	self = [super init];
 	
-	[coder decodeValueOfObjCType:@encode(typeof(_protocol)) at:&_protocol];
-	[coder decodeValueOfObjCType:@encode(typeof(_files)) at:&_files];
-	[coder decodeValueOfObjCType:@encode(typeof(_size)) at:&_size];
-	
 	_name				= [[coder decodeObject] retain];
 	_serverDescription	= [[coder decodeObject] retain];
 	_serverVersion		= [[coder decodeObject] retain];
 	_url				= [[coder decodeObject] retain];
 	_startupDate		= [[coder decodeObject] retain];
+	[coder decodeValueOfObjCType:@encode(typeof(_protocol)) at:&_protocol];
 	_banner				= [[coder decodeObject] retain];
+	[coder decodeValueOfObjCType:@encode(typeof(_files)) at:&_files];
+	[coder decodeValueOfObjCType:@encode(typeof(_size)) at:&_size];
 	_account			= [[coder decodeObject] retain];
 
 	return self;

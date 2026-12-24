@@ -144,7 +144,7 @@
 	NSString	*protocol;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	protocol	= [fields safeObjectAtIndex:1];
+	protocol	= [fields stringAtIndex:1];
 	
 	[_tracker setProtocol:[protocol doubleValue]];
 	
@@ -274,7 +274,7 @@
 	
 	userInfo = [NSMutableDictionary dictionaryWithObjectsAndKeys:
 		arguments,							WCArgumentsKey,
-		[NSNumber numberWithInt:message],	WCMessageKey,
+		[NSNumber numberWithUnsignedInt:message],	WCMessageKey,
 		NULL];
 
 	switch(message) {
@@ -305,7 +305,7 @@
 					error = [WCError errorWithDomain:WCWiredErrorDomain
 												code:message
 											userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
-												[arguments safeObjectAtIndex:0],	WIArgumentErrorKey,
+												[arguments stringAtIndex:0],	WIArgumentErrorKey,
 												NULL]];
 					
 					[userInfo setObject:error forKey:WCErrorKey];

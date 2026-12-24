@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "WCChat.h"
 #import "WCChatTextView.h"
 #import "WCChatWindow.h"
 
@@ -48,7 +49,7 @@
 		[super paste:sender];
 	} else {
 		window = [self window];
-		textView = [[window delegate] insertionTextView];
+		textView = [(WCChat *) [window delegate] insertionTextView];
 		
 		[window makeFirstResponder:textView];
 		[textView paste:sender];
