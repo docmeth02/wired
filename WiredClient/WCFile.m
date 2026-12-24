@@ -255,11 +255,11 @@
 	WCFile		*file;
 
 	file = [[self alloc] init];
-	[file _setType:[[arguments safeObjectAtIndex:1] unsignedIntValue]];
-	[file _setPath:[arguments safeObjectAtIndex:0]];
-	[file setSize:[[arguments safeObjectAtIndex:2] unsignedLongLongValue]];
-	[file _setCreationDateString:[arguments safeObjectAtIndex:3]];
-	[file _setModificationDateString:[arguments safeObjectAtIndex:4]];
+	[file _setType:[[arguments stringAtIndex:1] unsignedIntValue]];
+	[file _setPath:[arguments stringAtIndex:0]];
+	[file setSize:[[arguments stringAtIndex:2] unsignedLongLongValue]];
+	[file _setCreationDateString:[arguments stringAtIndex:3]];
+	[file _setModificationDateString:[arguments stringAtIndex:4]];
 	
 	return [file autorelease];
 }
@@ -270,13 +270,13 @@
 	WCFile		*file;
 
 	file = [[self alloc] init];
-	[file _setType:[[arguments safeObjectAtIndex:1] unsignedIntValue]];
-	[file _setPath:[arguments safeObjectAtIndex:0]];
-	[file setSize:[[arguments safeObjectAtIndex:2] unsignedLongLongValue]];
-	[file _setCreationDateString:[arguments safeObjectAtIndex:3]];
-	[file _setModificationDateString:[arguments safeObjectAtIndex:4]];
-	[file _setChecksum:[arguments safeObjectAtIndex:5]];
-	[file _setComment:[arguments safeObjectAtIndex:6]];
+	[file _setType:[[arguments stringAtIndex:1] unsignedIntValue]];
+	[file _setPath:[arguments stringAtIndex:0]];
+	[file setSize:[[arguments stringAtIndex:2] unsignedLongLongValue]];
+	[file _setCreationDateString:[arguments stringAtIndex:3]];
+	[file _setModificationDateString:[arguments stringAtIndex:4]];
+	[file _setChecksum:[arguments stringAtIndex:5]];
+	[file _setComment:[arguments stringAtIndex:6]];
 	
 	return [file autorelease];
 }
@@ -285,6 +285,8 @@
 
 - (void)dealloc {
 	[_path release];
+	[_creationDateString release];
+	[_modificationDateString release];
 	[_creationDate release];
 	[_modificationDate release];
 	[_checksum release];
@@ -327,8 +329,8 @@
 	[coder encodeValueOfObjCType:@encode(typeof(_size)) at:&_size];
 	[coder encodeValueOfObjCType:@encode(typeof(_free)) at:&_free];
 	[coder encodeObject:_path];
-	[coder encodeObject:_creationDate];
-	[coder encodeObject:_modificationDate];
+	[coder encodeObject:[self creationDate]];
+	[coder encodeObject:[self modificationDate]];
 	[coder encodeObject:_checksum];
 	[coder encodeObject:_comment];
 	[coder encodeObject:_name];
@@ -349,8 +351,8 @@
 	file->_size				= _size;
 	file->_free				= _free;
 	file->_path				= [_path copy];
-	file->_creationDate		= [_creationDate copy];
-	file->_modificationDate	= [_modificationDate copy];
+	file->_creationDate		= [[self creationDate] copy];
+	file->_modificationDate	= [[self modificationDate] copy];
 	file->_checksum			= [_checksum copy];
 	file->_comment			= [_comment copy];
 

@@ -30,9 +30,6 @@
 
 @interface WCStats(Private)
 
-static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef, EventRef, void *);
-
-
 - (id)_objectForKey:(id)key;
 - (void)_setObject:(id)object forKey:(id)key;
 
@@ -45,14 +42,6 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef, EventRef
 
 
 @implementation WCStats(Private)
-
-static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandler, EventRef event, void *userData) {
-	[(id) userData _reset];
-
-	return noErr;
-}
-
-
 
 - (id)_objectForKey:(id)key {
 	id			object;
@@ -127,8 +116,14 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandl
 
 
 - (void)_reset {
-	[_date release];
-	_date = [[NSDate date] retain];
+	[_lock lock];
+	
+	if(_date) {
+		[_date release];
+		_date = [[NSDate date] retain];
+	}
+	
+	[_lock unlock];
 }
 
 @end
@@ -148,9 +143,6 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandl
 
 
 - (id)init {
-	EventHandlerUPP		eventHandlerUPP;
-	EventTypeSpec		eventTypeSpec;
-	
 	self = [super init];
 
 	_lock = [[NSRecursiveLock alloc] init];
@@ -191,11 +183,10 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandl
 		   selector:@selector(serverConnectionLoggedIn:)
 			   name:WCServerConnectionLoggedIn];
 
-	eventHandlerUPP				= NewEventHandlerUPP(_WCStatsEventSystemTimeDateChanged);
-	eventTypeSpec.eventClass	= kEventClassSystem;
-	eventTypeSpec.eventKind		= kEventSystemTimeDateChanged;
-	
-	InstallApplicationEventHandler(eventHandlerUPP, 1, &eventTypeSpec, self, &_eventHandlerRef);
+	[[NSNotificationCenter defaultCenter]
+		addObserver:self
+		   selector:@selector(systemClockDidChange:)
+			   name:NSSystemClockDidChangeNotification];
 	
 	[NSTimer scheduledTimerWithTimeInterval:300.0
 									 target:self
@@ -211,8 +202,6 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandl
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	
-	RemoveEventHandler(_eventHandlerRef);
-	
 	[super dealloc];
 }
 
@@ -222,6 +211,12 @@ static OSStatus _WCStatsEventSystemTimeDateChanged(EventHandlerCallRef nextHandl
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
 	[self _save];
+}
+
+
+
+- (void)systemClockDidChange:(NSNotification *)notification {
+	[self _reset];
 }
 
 

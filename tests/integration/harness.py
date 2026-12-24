@@ -35,8 +35,9 @@ PRIVILEGES = (
 LIMITS = ("download_speed", "upload_speed", "download_limit", "upload_limit")
 ALL_PRIVILEGES = {name: 1 for name in PRIVILEGES if name not in LIMITS}
 
-FAILURE_PATTERN = re.compile(
-    r"ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|DEADLYSIGNAL|Assertion failed", re.MULTILINE)
+LOG_LINE = re.compile(r"\w{3} [ \d]\d [\d:]{8} (?:wired|trackerd)\[\d+\]: ")
+ERROR_REPORT = re.compile(
+    r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed).*$", re.MULTILINE)
 
 
 def privilege_fields(privileges):
@@ -139,7 +140,9 @@ class Daemon:
         for name, value in self.settings.items():
             values = value if isinstance(value, list) else [value]
             lines += ["%s = %s\n" % (name, item) for item in values if item is not None]
-        self.write(self.config_path, "".join(lines))
+        # Replace the file at once; the daemon may be reading it.
+        self.write(self.config_path + ".new", "".join(lines))
+        os.rename(self.config_path + ".new", self.config_path)
 
     # Process
 
@@ -147,6 +150,13 @@ class Daemon:
         # -L also keeps the messages out of the syslog of the machine.
         return [os.environ[self.binary_variable], "-D", "-d", self.root, "-f", self.config_path,
                 "-L", self.path("daemon.log"), *options]
+
+    @classmethod
+    def has_sanitizer(cls):
+        """Whether the binary was built with AddressSanitizer and UndefinedBehaviorSanitizer."""
+        with open(os.environ[cls.binary_variable], "rb") as file:
+            content = file.read()
+        return b"__asan_init" in content and b"__ubsan_handle" in content
 
     @staticmethod
     def environment():
@@ -202,9 +212,9 @@ class Daemon:
         Every problem is raised only once, so that it is not reported again when the test ends.
         """
         problem = None
-        match = FAILURE_PATTERN.search(self.log())
+        match = ERROR_REPORT.search(self.log())
         if match:
-            problem = "%s reported %r" % (self.name, match.group())
+            problem = "%s reported: %s" % (self.name, match.group())
         elif self.process is not None and not self.running and self.process.returncode != 0:
             problem = "%s died with status %d" % (self.name, self.process.returncode)
         if problem and problem != self.failure:
@@ -232,14 +242,14 @@ class Daemon:
     def log(self):
         return self.read(self.log_path) if os.path.exists(self.log_path) else ""
 
-    def log_tail(self, lines=40):
+    def log_tail(self, lines=60):
         """The last lines of the log, or the first error report if there is one."""
         log = self.log()
-        match = FAILURE_PATTERN.search(log)
+        match = ERROR_REPORT.search(log)
         if match:
-            before = log[:match.start()].splitlines()[-5:]
-            after = log[match.start():].splitlines()[:lines]
-            selected = before[:-1] + ["".join(before[-1:]) + after[0]] + after[1:]
+            report = log[match.start():].splitlines()
+            selected = log[:match.start()].splitlines()[-5:] + report[:1] + [
+                line for line in report[1:] if not LOG_LINE.match(line)][:lines]
         else:
             selected = log.splitlines()[-lines:]
         return "--- output of %s\n%s\n---" % (self.name, "\n".join(selected))
@@ -374,6 +384,11 @@ class DaemonTestCase(unittest.TestCase):
             server.check()
             raise
         server.check()
+
+    def require_sanitizer(self, daemon):
+        """For errors that only a build with sanitizers detects reliably."""
+        if not daemon.has_sanitizer():
+            self.skipTest("needs a build with AddressSanitizer and UndefinedBehaviorSanitizer")
 
     def assert_error(self, code, connection, command, *arguments):
         self.assertEqual([code], connection.codes(command, *arguments), "%s %s" % (command, arguments))

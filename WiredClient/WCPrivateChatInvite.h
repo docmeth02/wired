@@ -33,10 +33,10 @@
 	IBOutlet NSTextField			*_descriptionTextField;
 	
 	WCUser							*_user;
-	NSUInteger						_chatID;
+	WCChatID						_chatID;
 }
 
-+ (id)privateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(NSUInteger)chatID;
++ (id)privateChatInviteWithConnection:(WCServerConnection *)connection user:(WCUser *)user chatID:(WCChatID)chatID;
 
 - (IBAction)join:(id)sender;
 - (IBAction)decline:(id)sender;

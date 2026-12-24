@@ -49,10 +49,12 @@
 
 	_nameAttributes = [[NSMutableDictionary alloc] init];
 	[_nameAttributes setObject:[_nameCell font] forKey:NSFontAttributeName];
+	[_nameAttributes setObject:[NSColor controlTextColor] forKey:NSForegroundColorAttributeName];
 	[_nameAttributes setObject:style forKey:NSParagraphStyleAttributeName];
 	
 	_statusAttributes = [[NSMutableDictionary alloc] init];
 	[_statusAttributes setObject:[_statusCell font] forKey:NSFontAttributeName];
+	[_statusAttributes setObject:[NSColor controlTextColor] forKey:NSForegroundColorAttributeName];
 	[_statusAttributes setObject:style forKey:NSParagraphStyleAttributeName];
 
 	[style release];
@@ -126,9 +128,9 @@
 	rect = NSMakeRect(frame.origin.x - 2.0, frame.origin.y, frame.size.width, 16.0);
 	string = [NSMutableAttributedString attributedStringWithString:name attributes:_nameAttributes];
 	
-	if([self isHighlighted] && [_nameCell highlightColorWithFrame:rect inView:view] == [NSColor alternateSelectedControlColor]) {
+	if([self isHighlighted] && [self backgroundStyle] == NSBackgroundStyleEmphasized) {
 		[string addAttribute:NSForegroundColorAttributeName
-					   value:[NSColor whiteColor]
+					   value:[NSColor alternateSelectedControlTextColor]
 					   range:NSMakeRange(0, [string length])];
 	}
 	
@@ -158,9 +160,9 @@
 	rect = NSMakeRect(frame.origin.x - 2.0, frame.origin.y + offset, frame.size.width, 14.0);
 	string = [NSMutableAttributedString attributedStringWithString:status attributes:_statusAttributes];
 	
-	if([self isHighlighted] && [_statusCell highlightColorWithFrame:rect inView:view] == [NSColor alternateSelectedControlColor]) {
+	if([self isHighlighted] && [self backgroundStyle] == NSBackgroundStyleEmphasized) {
 		[string addAttribute:NSForegroundColorAttributeName
-					   value:[NSColor whiteColor]
+					   value:[NSColor alternateSelectedControlTextColor]
 					   range:NSMakeRange(0, [string length])];
 	}
 	

@@ -117,7 +117,7 @@ class ChatTest(DaemonTestCase):
         admin, guest = self.pair(server)
         third = self.login(server)
         third.sync()
-        self.assertEqual([], [m for m in guest.exchange("MSG", admin.uid, UNICODE + "\nline 2") if m.code != 302])
+        self.assertEqual([], guest.exchange("MSG", admin.uid, UNICODE + "\nline 2"))
         self.assertEqual([str(guest.uid), UNICODE + "\nline 2"], admin.wait_for(305).fields)
         self.assertEqual([], third.sync())
         guest.send("MSG", guest.uid, "to myself")

@@ -26,7 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCAboutWindow : NSWindow
+@interface WCAboutWindow : NSWindow <NSWindowDelegate>
 
 + (WCAboutWindow *)aboutWindow;
 

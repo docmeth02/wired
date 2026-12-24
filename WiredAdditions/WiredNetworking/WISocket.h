@@ -74,7 +74,7 @@ typedef enum _WISocketEvent			WISocketEvent;
 	
 	WIAddress						*_address;
 	
-	NSMutableString					*_buffer;
+	NSMutableData					*_buffer;
 	
 	WIError							*_readTimeoutError;
 
@@ -120,7 +120,6 @@ typedef enum _WISocketEvent			WISocketEvent;
 
 - (BOOL)writeString:(NSString *)string encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 
-- (NSString *)readStringOfLength:(NSUInteger)length encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 - (NSString *)readStringUpToString:(NSString *)separator encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error;
 
 - (void)scheduleInRunLoop:(NSRunLoop *)runLoop forMode:(NSString *)mode;

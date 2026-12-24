@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSUnarchiver-WCAdditions.h"
 #import "WCKeychain.h"
 #import "WCPreferences.h"
 #import "WCTrackers.h"
@@ -33,6 +34,7 @@
 @interface WCSettings(Private)
 
 - (void)_convert;
+- (id)_unarchivedObjectOfClass:(Class)class forKey:(id)key;
 
 @end
 
@@ -79,6 +81,19 @@
 	[self setObject:newBookmarks forKey:WCBookmarks];
 }
 
+
+
+- (id)_unarchivedObjectOfClass:(Class)class forKey:(id)key {
+	id		object;
+	
+	object = [NSUnarchiver unarchiveObjectOfClass:class withData:[self objectForKey:key]];
+	
+	if(!object)
+		object = [NSUnarchiver unarchiveObjectOfClass:class withData:[_defaultValues objectForKey:key]];
+	
+	return object;
+}
+
 @end
 
 
@@ -87,28 +102,7 @@
 
 + (id)settings {
 	static BOOL			converted;
-#ifndef WCConfigurationRelease
-	static BOOL			migrated;
-	NSDictionary		*dictionary;
-#endif
 	id					settings;
-	
-#ifndef WCConfigurationRelease
-	if(!migrated) {
-		dictionary	= [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.zanka.WiredClientDebug"];
-			
-		if(!dictionary) {
-			dictionary = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.zanka.WiredClient"];
-			
-			if(dictionary)
-				[[NSUserDefaults standardUserDefaults] setPersistentDomain:dictionary forName:@"com.zanka.WiredClientDebug"];
-		}
-		
-		[[NSUserDefaults standardUserDefaults] synchronize];
-		
-		migrated = YES;
-	}
-#endif
 	
 	settings = [super settings];
 	
@@ -215,9 +209,6 @@
 			WCConfirmDisconnect,
 		[NSNumber numberWithBool:NO],
 			WCAutoReconnect,
-			
-		[NSNumber numberWithBool:YES],
-			WCCheckForUpdate,
 		
 		// --- interface/chat
 		[NSArchiver archivedDataWithRootObject:[NSColor blackColor]],
@@ -373,6 +364,17 @@
 		 NULL],
 			WCEvents,
 
+		// --- events shown in Notification Center
+		[NSArray arrayWithObjects:
+			[NSNumber numberWithInt:WCEventsServerDisconnected],
+			[NSNumber numberWithInt:WCEventsHighlightedChatReceived],
+			[NSNumber numberWithInt:WCEventsMessageReceived],
+			[NSNumber numberWithInt:WCEventsNewsPosted],
+			[NSNumber numberWithInt:WCEventsBroadcastReceived],
+			[NSNumber numberWithInt:WCEventsTransferFinished],
+			NULL],
+			WCNotificationEvents,
+
 		// --- files
 		[downloadFolder stringByStandardizingPath],
 			WCDownloadFolder,
@@ -380,8 +382,6 @@
 			WCOpenFoldersInNewWindows,
 		[NSNumber numberWithBool:YES],
 			WCQueueTransfers,
-		[NSNumber numberWithBool:YES],
-			WCEncryptTransfers,
 		[NSNumber numberWithBool:YES],
 			WCCheckForResourceForks,
 		[NSNumber numberWithBool:NO],
@@ -402,20 +402,30 @@
 			WCWindowTemplates,
 		
 		// -- SSL
-		@"ALL:!LOW:!EXP:!MD5",
+		@"HIGH",
 			WCSSLControlCiphers,
-		@"NULL:ALL:!LOW:!EXP:!MD5",
-			WCSSLNullControlCiphers,
-		@"RC4:ALL:!LOW:!EXP:!MD5",
+		@"HIGH",
 			WCSSLTransferCiphers,
-		@"NULL:RC4:ALL:!LOW:!EXP:!MD5",
-			WCSSLNullTransferCiphers,
 		
 		// --- debug
 		[NSNumber numberWithBool:NO],
 			WCDebug,
 		
 		NULL];
+}
+
+
+
+#pragma mark -
+
+- (NSColor *)colorForKey:(id)key {
+	return [self _unarchivedObjectOfClass:[NSColor class] forKey:key];
+}
+
+
+
+- (NSFont *)fontForKey:(id)key {
+	return [self _unarchivedObjectOfClass:[NSFont class] forKey:key];
 }
 
 

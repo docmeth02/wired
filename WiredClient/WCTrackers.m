@@ -360,7 +360,6 @@
 
 
 - (void)connectionDidTerminate:(NSNotification *)notification {
-	NSLog(@"terminated");
 	[[[notification object] tracker] setState:WCTrackerIdle];
 	
 	[_progressIndicator stopAnimation:self];
@@ -401,7 +400,7 @@
 	WCTracker		*tracker;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	category	= [fields safeObjectAtIndex:0];
+	category	= [fields stringAtIndex:0];
 	tracker		= [[[notification object] tracker] categoryForPath:[category stringByDeletingLastPathComponent]];
 	
 	[tracker addChild:[WCTracker trackerCategoryWithName:[category lastPathComponent]]];
@@ -420,7 +419,7 @@
 	WCTracker		*tracker;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	category	= [fields safeObjectAtIndex:0];
+	category	= [fields stringAtIndex:0];
 	tracker		= [[[notification object] tracker] categoryForPath:category];
 
 	[tracker addChild:[WCTracker trackerServerWithArguments:fields]];
@@ -433,7 +432,6 @@
 
 	connection = [notification object];
 	
-	NSLog(@"%@ terminate", connection);
 	[connection terminate];
 
 	[self _sortTrackers];
@@ -474,7 +472,7 @@
 				
 				[connection showWindow:self];
 				
-				if(([[NSApp currentEvent] modifierFlags] & NSAlternateKeyMask) == 0)
+				if(([[NSApp currentEvent] modifierFlags] & NSEventModifierFlagOption) == 0)
 					[connection connect];
 			}
 		}
@@ -651,8 +649,8 @@
 		string = [tracker name];
 
 	pasteboard = [NSPasteboard generalPasteboard];
-	[pasteboard declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:NULL];
-	[pasteboard setString:string forType:NSStringPboardType];
+	[pasteboard declareTypes:[NSArray arrayWithObject:NSPasteboardTypeString] owner:NULL];
+	[pasteboard setString:string forType:NSPasteboardTypeString];
 }
 
 

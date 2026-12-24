@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSAlert-WCAdditions.h"
 #import "WCConnectionController.h"
 #import "WCFile.h"
 #import "WCFiles.h"
@@ -111,14 +112,6 @@
 
 - (void)_serverConnectionShouldSaveWindowTemplate:(NSNotification *)notification {
 	[self _saveWindowTemplate];
-}
-
-
-
-
-- (void)_disconnectSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSAlertDefaultReturn)
-		[[self connection] disconnect];
 }
 
 @end
@@ -274,7 +267,7 @@
 		sheet = [[self window] attachedSheet];
 		
 		if(sheet)
-			[NSApp endSheet:sheet returnCode:NSAlertAlternateReturn];
+			[NSApp endSheet:sheet returnCode:NSModalResponseCancel];
 		
 		[[self window] orderOut:self];
 	}
@@ -352,18 +345,19 @@
 
 #pragma mark -
 
-- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window modalDelegate:(id)delegate didEndSelector:(SEL)selector contextInfo:(void *)contextInfo {
+- (BOOL)beginConfirmDisconnectSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(void))handler {
+	NSAlert		*alert;
+	
 	if([[WCSettings settings] boolForKey:WCConfirmDisconnect] && [[self connection] isConnected]) {
-		NSBeginAlertSheet(NSLS(@"Are you sure you want to disconnect?", @"Disconnect dialog title"),
-						  NSLS(@"Disconnect", @"Disconnect dialog button"),
-						  NSLS(@"Cancel", @"Disconnect dialog button title"),
-						  NULL,
-						  window,
-						  delegate,
-						  selector,
-						  NULL,
-						  contextInfo,
-						  NSLS(@"Disconnecting will close any ongoing file transfers.", @"Disconnect dialog description"));
+		alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to disconnect?", @"Disconnect dialog title")
+							description:NSLS(@"Disconnecting will close any ongoing file transfers.", @"Disconnect dialog description")
+						  defaultButton:NSLS(@"Disconnect", @"Disconnect dialog button")
+						   cancelButton:NSLS(@"Cancel", @"Disconnect dialog button title")];
+		
+		[alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+			if(returnCode == NSAlertFirstButtonReturn)
+				handler();
+		}];
 		
 		return NO;
 	}
@@ -404,9 +398,7 @@
 - (IBAction)disconnect:(id)sender {
 	if(![[self connection] isDisconnecting]) {
 		if([self beginConfirmDisconnectSheetModalForWindow:[[[self connection] chat] window]
-											 modalDelegate:self
-											didEndSelector:@selector(_disconnectSheetDidEnd:returnCode:contextInfo:)
-											   contextInfo:NULL]) {
+										 completionHandler:^{ [[self connection] disconnect]; }]) {
 			[[self connection] disconnect];
 		}
 	}
