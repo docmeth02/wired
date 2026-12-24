@@ -168,8 +168,14 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	socket = wi_socket_init_with_address(wi_socket_alloc(), [address address], (wi_socket_type_t) type);
-
-	self = [self _initWithSocket:socket address:address];
+	
+	// --- there may be no free file descriptor
+	if(socket) {
+		self = [self _initWithSocket:socket address:address];
+	} else {
+		[self release];
+		self = NULL;
+	}
 	
 	wi_release(socket);
 	wi_release(pool);

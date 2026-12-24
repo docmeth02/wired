@@ -310,6 +310,13 @@
 	[address setPort:[_url port]];
 
 	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	
+	if(!socket) {
+		error = [WIError errorWithDomain:WILibWiredErrorDomain];
+		
+		goto close;
+	}
+	
 	[socket setInteractive:YES];
 	
 	if(![socket connectWithTimeout:30.0 error:&error]) {
