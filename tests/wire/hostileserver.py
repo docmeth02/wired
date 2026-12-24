@@ -33,15 +33,28 @@ class HostileServer:
             "PING": [(202, "Pong")],
         }
         self.replies.update(replies or {})
-        self.port, self._lock = harness.reserve_ports()
+        control, transfers = self._bind()
         self.listeners = [
-            self._listen(self.port, certificate, self._control),
-            self._listen(self.port + 1, transfer_certificate or certificate, self._transfer)]
+            self._listen(control, certificate, self._control),
+            self._listen(transfers, transfer_certificate or certificate, self._transfer)]
 
-    def _listen(self, port, certificate, handler):
+    def _bind(self):
+        """Other programs don't know the reservation, and may take a port before it is bound."""
+        for attempt in range(5):
+            self.port, self._lock = harness.reserve_ports()
+            listeners = []
+            try:
+                for port in (self.port, self.port + 1):
+                    listeners.append(socket.create_server(("127.0.0.1", port)))
+                return listeners
+            except OSError:
+                for listener in listeners:
+                    listener.close()
+        raise RuntimeError("no free ports")
+
+    def _listen(self, listener, certificate, handler):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(certificate)
-        listener = socket.create_server(("127.0.0.1", port))
         threading.Thread(target=self._accept, args=(listener, context, handler), daemon=True).start()
         return listener
 
