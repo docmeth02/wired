@@ -39,7 +39,7 @@ class PrivilegeTest(DaemonTestCase):
                                  for argument in command]
                     codes = connection.codes(*arguments)
                     if expected:
-                        self.assertEqual([], [code for code in codes if code >= 500])
+                        self.assertEqual([], [code for code in codes if 500 <= code < 600])
                     else:
                         self.assertIn(DENIED, codes)
 

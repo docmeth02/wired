@@ -61,7 +61,7 @@ class ConcurrencyTest(DaemonTestCase):
 
         self.run_clients(work)
         for connection in connections:
-            texts = [message.fields[2] for message in connection.pending + connection.sync() if message.code == 300]
+            texts = [message.fields[2] for message in connection.sync() if message.code == 300]
             self.assertEqual(CLIENTS * 10, len(texts))
             for number in range(CLIENTS):
                 self.assertEqual(["%d %d" % (number, line) for line in range(10)],
@@ -103,12 +103,15 @@ class ConcurrencyTest(DaemonTestCase):
                 name = "/folder/%d" % number
                 for command in (("FOLDER", name), ("COMMENT", name, "comment"), ("TYPE", name, 2),
                                 ("MOVE", name, name + "x")):
-                    codes = [message.code for message in connection.exchange(*command) if message.code >= 500]
+                    codes = connection.codes(*command)
                     if codes:
                         raise AssertionError("%s failed: %s" % (command, codes))
-                connection.list("/", recursive=True)
                 connection.stat(name + "x")
-                connection.search("x")
+                # A folder of another client can vanish while it is listed, which adds an error to the reply.
+                for command, codes in ((("LISTRECURSIVE", "/"), {410, 411, 520}), (("SEARCH", "x"), {420, 421, 520})):
+                    unexpected = set(connection.codes(*command)) - codes
+                    if unexpected:
+                        raise AssertionError("%s failed: %s" % (command, unexpected))
                 connection.exchange("DELETE", name + "x")
 
         self.run_clients(work)

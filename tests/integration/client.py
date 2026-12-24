@@ -221,10 +221,17 @@ class ControlConnection(Connection):
         """Send a command and return every message that arrives before the reply to a PING.
 
         The server handles the commands of a connection in order, so an empty list means that the
-        command was ignored.
+        command was ignored. Other users who join or leave the public chat are not part of the
+        result; those messages stay in `pending`.
         """
         self.send(command, *arguments)
-        return self.sync(timeout)
+        messages = self.sync(timeout)
+        self.pending = [message for message in messages if self._is_traffic(message)]
+        return [message for message in messages if not self._is_traffic(message)]
+
+    @staticmethod
+    def _is_traffic(message):
+        return message.code in (302, 303) and message.fields[0] == "1"
 
     def sync(self, timeout=TIMEOUT):
         messages, self.pending = self.pending, []
