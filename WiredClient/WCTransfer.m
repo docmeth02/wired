@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCFile.h"
 #import "WCTransfer.h"
 
@@ -149,6 +150,10 @@
 	@synchronized(self) {
 		// --- it only waits for its thread
 		if(_state == WCTransferRemoving)
+			return;
+		
+		// --- the user was faster than the error
+		if(state == WCTransferDisconnected && (_state == WCTransferPausing || _state == WCTransferStopping))
 			return;
 		
 		_state = state;
@@ -366,6 +371,19 @@
 
 - (BOOL)isThreadRunning {
 	return _threadRunning;
+}
+
+
+
+// --- the connection was lost and is back, but the thread has not noticed yet
+- (void)setReconnected:(BOOL)reconnected {
+	_reconnected = reconnected;
+}
+
+
+
+- (BOOL)isReconnected {
+	return _reconnected;
 }
 
 
@@ -694,14 +712,24 @@
 
 #pragma mark -
 
-- (BOOL)containsPath:(NSString *)path {
-	return [_paths containsObject:path];
+- (BOOL)containsFile:(WCFile *)file {
+	return [_files containsObject:file];
 }
 
 
 
-- (BOOL)containsFile:(WCFile *)file {
-	return [_files containsObject:file];
+- (BOOL)containsPath:(NSString *)path {
+	NSEnumerator	*enumerator;
+	NSString		*eachPath;
+	
+	enumerator = [_paths objectEnumerator];
+	
+	while((eachPath = [enumerator nextObject])) {
+		if([eachPath isEqualToPath:path])
+			return YES;
+	}
+	
+	return NO;
 }
 
 

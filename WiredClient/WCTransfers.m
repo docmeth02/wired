@@ -62,7 +62,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 - (WCTransfer *)_selectedTransfer;
 - (WCTransfer *)_unfinishedTransferWithPath:(NSString *)path;
-- (WCTransfer *)_unfinishedDownloadToPath:(NSString *)path;
+- (BOOL)_isDownloadingToPath:(NSString *)path exceptTransfer:(WCTransfer *)exceptTransfer;
 - (WCTransfer *)_transferWithState:(WCTransferState)state;
 - (WCTransfer *)_transferWithState:(WCTransferState)state type:(WCTransferType)type;
 - (NSUInteger)_numberOfWorkingTransfersWithType:(WCTransferType)type;
@@ -74,6 +74,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 - (void)_requestUpload:(WCTransfer *)transfer first:(BOOL)first;
 - (void)_queueTransfer:(WCTransfer *)transfer;
 - (void)_stopTransfer:(WCTransfer *)transfer;
+- (void)_resumeTransfer:(WCTransfer *)transfer;
 - (void)_startTransfer:(WCTransfer *)transfer;
 - (void)_finishTransfer:(WCTransfer *)transfer;
 - (void)_quarantineFileAtPath:(NSString *)path;
@@ -94,6 +95,10 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 @end
 
 
+// --- the windows of all connections, because they download to the same folder
+static NSHashTable				*_WCTransfersWindows;
+
+
 @implementation WCTransfers(Private)
 
 - (id)_initTransfersWithConnection:(WCServerConnection *)connection {
@@ -102,6 +107,11 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 							 connection:connection];
 
 	_transfers		= [[NSMutableArray alloc] init];
+	
+	if(!_WCTransfersWindows)
+		_WCTransfersWindows = [[NSHashTable weakObjectsHashTable] retain];
+	
+	[_WCTransfersWindows addObject:self];
 
 	_lock			= [[NSLock alloc] init];
 
@@ -292,19 +302,36 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 // --- downloads of files with the same name would write to the same partial file
-- (WCTransfer *)_unfinishedDownloadToPath:(NSString *)path {
-	NSEnumerator		*enumerator;
+- (BOOL)_isDownloadingToPath:(NSString *)path exceptTransfer:(WCTransfer *)exceptTransfer {
+	NSEnumerator		*enumerator, *transfersEnumerator;
+	NSString			*partialPath, *folder;
+	WCTransfers			*transfers;
 	WCTransfer			*transfer;
-
-	enumerator = [_transfers objectEnumerator];
-
-	while((transfer = [enumerator nextObject])) {
-		if([transfer type] == WCTransferDownload && [transfer state] != WCTransferFinished &&
-		   [[transfer destinationPath] caseInsensitiveCompare:path] == NSOrderedSame)
-			return transfer;
+	
+	partialPath	= [path stringByAppendingPathExtension:WCTransfersFileExtension];
+	enumerator	= [[_WCTransfersWindows allObjects] objectEnumerator];
+	
+	while((transfers = [enumerator nextObject])) {
+		transfersEnumerator = [transfers->_transfers objectEnumerator];
+		
+		while((transfer = [transfersEnumerator nextObject])) {
+			if(transfer == exceptTransfer || [transfer type] != WCTransferDownload || [transfer state] == WCTransferFinished)
+				continue;
+			
+			if([[transfer destinationPath] isEqualToPath:path])
+				return YES;
+			
+			// --- a folder can have many files, so they are only compared if it can contain the path
+			folder = [[transfer destinationPath] stringByAppendingString:@"/"];
+			
+			if([transfer isFolder] &&
+			   [path rangeOfString:folder options:NSAnchoredSearch | NSCaseInsensitiveSearch].location != NSNotFound &&
+			   [transfer containsPath:partialPath])
+				return YES;
+		}
 	}
-
-	return NULL;
+	
+	return NO;
 }
 
 
@@ -511,7 +538,17 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
+- (void)_resumeTransfer:(WCTransfer *)transfer {
+	if([[WCSettings settings] boolForKey:WCQueueTransfers] && [self _numberOfWorkingTransfersWithType:[transfer type]] > 0)
+		[transfer setState:WCTransferLocallyQueued];
+	else
+		[self _requestTransfer:transfer];
+}
+
+
+
 - (void)_startTransfer:(WCTransfer *)transfer {
+	[transfer setReconnected:NO];
 	[transfer setThreadRunning:YES];
 	
 	// --- the thread must not own these, because the last release has to be on the main thread
@@ -631,6 +668,9 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		next = ([transfer state] != WCTransferPausing);
 		
 		[self _stopTransfer:transfer];
+		
+		if([transfer state] == WCTransferDisconnected && [transfer isReconnected] && [[self connection] isLoggedIn])
+			[self _resumeTransfer:transfer];
 	}
 
 	if(next)
@@ -735,6 +775,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		return NO;
 	}
 
+	// --- the same folder must not have two names, because the paths are compared
+	destination = [destination stringByResolvingSymlinksInPath];
 	path = [[self class] _localPathForRemotePath:[@"/" stringByAppendingString:name] inFolder:@"/" destination:destination];
 	
 	if(!path) {
@@ -744,7 +786,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		return NO;
 	}
 
-	if([self _unfinishedDownloadToPath:path]) {
+	if([self _isDownloadingToPath:path exceptTransfer:NULL]) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferExists argument:path];
 		[self _presentError:error];
 		
@@ -1470,12 +1512,11 @@ end:
 	enumerator = [_transfers objectEnumerator];
 	
 	while((transfer = [enumerator nextObject])) {
-		if([transfer state] == WCTransferDisconnected && ![transfer isThreadRunning]) {
-			if([[WCSettings settings] boolForKey:WCQueueTransfers] && [self _numberOfWorkingTransfersWithType:[transfer type]] > 0)
-				[transfer setState:WCTransferLocallyQueued];
-			else
-				[self _requestTransfer:transfer];
-		}
+		// --- otherwise resumed when the thread has ended
+		if([transfer isThreadRunning])
+			[transfer setReconnected:YES];
+		else if([transfer state] == WCTransferDisconnected)
+			[self _resumeTransfer:transfer];
 	}
 	
 	[self _requestNextTransfer];
@@ -1640,6 +1681,7 @@ end:
 	NSString		*localPath;
 	WCTransfer		*transfer;
 	WCFile			*file;
+	WCError			*error;
 	
 	file		= [WCFile fileWithListArguments:[[notification userInfo] objectForKey:WCArgumentsKey]];
 	transfer	= [[self connection] receivingRequest];
@@ -1665,6 +1707,17 @@ end:
 		return;
 
 	if([file type] == WCFileFile) {
+		if([self _isDownloadingToPath:localPath exceptTransfer:transfer]) {
+			[transfer removeAllFiles];
+			
+			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferExists argument:localPath];
+			[self _presentError:error];
+			[self _stopTransfer:transfer];
+			[self _requestNextTransfer];
+			
+			return;
+		}
+		
 		[transfer setSize:[transfer size] + [file size]];
 		[transfer setTotalFiles:[transfer totalFiles] + 1];
 		

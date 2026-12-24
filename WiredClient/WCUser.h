@@ -53,6 +53,8 @@
 - (void)setStatus:(NSString *)status;
 - (void)setIconWithBase64EncodedString:(NSString *)string;
 
+- (BOOL)isSameUserAsUser:(WCUser *)user;
+
 - (WCChatID)chatID;
 - (WCUserID)userID;
 - (BOOL)isIdle;

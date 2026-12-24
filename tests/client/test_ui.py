@@ -482,6 +482,57 @@ class ChatTest(ClientTestCase):
         client.action("connection.messages", "reply:")
         self.assertIn("Client Not Found", client.texts(client.sheet("WCMessages")))
 
+    def test_reply_after_reconnect(self):
+        """Only the same person gets it, not another one with the same nickname."""
+        server, client = self.start_both("admin", accounts={"other": {}, "stranger": {}})
+        messages = "connection.messages"
+        client.action("connection.chat", "messages:")
+        client.window("WCMessages")
+        other = self.login(server, "other", nick="Other")
+        other.send("MSG", client.get("connection.userID"), "psst")
+        wait_until(lambda: client.get(messages + "._allMessages.count") == 1)
+        client.select(messages + "._conversationsOutlineView", 1)
+        client.select(messages + "._messagesTableView", 0)
+
+        def reply():
+            client.action(messages, "reply:")
+            return client.sheet("WCMessages")
+
+        def wait_users(count):
+            wait_until(lambda: client.get("connection.chat._userListTableView.numberOfRows") == count)
+
+        client.press(reply(), "cancelSheet:")
+        client.wait_no_sheet()
+        # In the same session the nickname can change.
+        other.send("NICK", "Renamed")
+        wait_until(lambda: client.get("connection.chat._shownUsers.1.nick") == "Renamed")
+        client.press(reply(), "cancelSheet:")
+        client.wait_no_sheet()
+        other.send("NICK", "Other")
+        wait_until(lambda: client.get("connection.chat._shownUsers.1.nick") == "Other")
+        other.close()
+        wait_users(1)
+        uid = client.get(messages + "._allMessages.0.userID")
+        server.restart()
+        wait_until(lambda: not client.get("connection.isConnected"))
+        for window in client.windows(sheet=True):
+            client.press(window, "OK")
+        strangers = [self.login(server, "stranger", nick="Other") for _ in range(uid)]
+        client.call("connection", "reconnect")
+        wait_until(lambda: client.get("connection.isLoggedIn"))
+        wait_users(len(strangers) + 1)
+        sheet = reply()
+        self.assertIn("Client Not Found", client.texts(sheet))
+        client.press(sheet, "OK")
+        client.wait_no_sheet()
+        # The same person has another ID now.
+        other = self.login(server, "other", nick="Other")
+        wait_users(len(strangers) + 2)
+        sheet = reply()
+        client.call(messages + "._replyTextView", "setString:", "yes?")
+        client.press(sheet, "Send")
+        self.assertEqual("yes?", other.wait_for(305).fields[1])
+
     def test_news_reloaded_twice(self):
         server, client = self.start_both()
         client.action("connection.chat", "news:")
@@ -739,6 +790,65 @@ class FilesTest(ClientTestCase):
         wait_until(lambda: any("Transfer Exists" in client.texts(window) for window in client.windows(sheet=True)))
         self.assertEqual(1, client.get("connection.transfers._transfers.count"))
 
+    def test_same_name_on_two_servers(self):
+        """Both would write to the same partial file."""
+        client = self.start_client(WCPreventMultipleConnections=False)
+        files = {"files/same.bin": bytes(MEGABYTE), "files/folder/sub/data.bin": bytes(MEGABYTE)}
+        for variable in ("connection", "other"):
+            server = self.start_server(files=files, slow={"download": 1, "download_speed": 100000})
+            client.login(server, "slow", variable=variable)
+
+        def download_to(variable, remote, local, folder=False):
+            client.call("WCFile", "fileWithListArguments:", [remote, str(int(folder)), str(MEGABYTE), "", ""], **{"as": "file"})
+            client.call(variable + ".transfers", "downloadFile:toPath:completionHandler:",
+                        path("file"), os.path.join(client.downloads, local), None, later=True)
+
+        def refused():
+            sheet = client.sheet("WCTransfers")
+            self.assertIn("Transfer Exists", client.texts(sheet))
+            client.press(sheet, "OK")
+            client.wait_no_sheet()
+
+        transfers = {variable: variable + ".transfers._transfers" for variable in ("connection", "other")}
+        download_to("connection", "/same.bin", "same.bin")
+        wait_until(lambda: client.get(transfers["connection"] + ".count") == 1)
+        download_to("other", "/same.bin", "SAME.bin")
+        refused()
+        self.assertEqual(0, client.get(transfers["other"] + ".count"))
+
+        # A file in the folder of another download.
+        download_to("other", "/folder", "folder", True)
+        wait_until(lambda: client.get(transfers["other"] + ".count") == 1 and client.get(transfers["other"] + ".0._paths.count") > 0)
+        download_to("connection", "/same.bin", "folder/sub/data.bin")
+        refused()
+        client.select("connection.transfers._transfersTableView", 0)
+        client.action("connection.transfers", "remove:")
+        wait_until(lambda: client.get(transfers["connection"] + ".count") == 0)
+        download_to("connection", "/same.bin", "folder/sub/data.bin")
+        refused()
+        self.assertEqual(0, client.get(transfers["connection"] + ".count"))
+        client.select("other.transfers._transfersTableView", 0)
+        client.action("other.transfers", "remove:")
+        wait_until(lambda: client.get(transfers["other"] + ".count") == 0)
+
+        # The file is there first, and the folder is listed later.
+        download_to("connection", "/same.bin", "folder/sub/data.bin")
+        wait_until(lambda: client.get(transfers["connection"] + ".count") == 1)
+        download_to("other", "/folder", "folder", True)
+        refused()
+        self.assertEqual(STOPPED, client.get(transfers["other"] + ".0.state"))
+        self.assertEqual(0, client.get(transfers["other"] + ".0._paths.count"))
+
+    def test_paths_on_the_volume(self):
+        client = self.start_client()
+        name = os.path.join(client.root, "a.txt")
+        with open(name, "w"):
+            pass
+        same = os.path.exists(os.path.join(client.root, "A.txt"))
+        client.call("NSString", "stringWithString:", name, **{"as": "name"})
+        for other, expected in (("a.txt", True), ("A.txt", same), ("b.txt", False), ("missing/a.txt", False)):
+            self.assertEqual(expected, bool(client.call("name", "isEqualToPath:", os.path.join(client.root, other))), other)
+
     def test_failed_rename(self):
         """The file on the disk is kept, and the transfer does not look finished."""
         server = self.start_server(files={"files/big.bin": bytes(MEGABYTE)}, slow={"download": 1, "download_speed": 1000000})
@@ -951,7 +1061,65 @@ class HostileServer(fakeserver.FakeServer):
         super()._ready(connection, path, offset if self.offset is None else self.offset, transfer)
 
 
+class SlowThreadServer(HostileServer):
+    """Loses the control connection, but keeps the first transfer open until it is released."""
+
+    def __init__(self):
+        super().__init__()
+        self.release = threading.Event()
+        self.controls = []
+
+    def _control(self, connection):
+        self.controls.append(connection)
+        super()._control(connection)
+
+    def _transfer(self, connection):
+        if not self.release.is_set():
+            next(self._commands(connection))
+            connection.sendall(b"x" * 100)
+            self.release.wait(30)
+        else:
+            super()._transfer(connection)
+
+
 class HostileServerTest(ClientTestCase):
+    def reconnect_during_transfer(self):
+        server = SlowThreadServer()
+        self.addCleanup(server.release.set)
+        client = self.download(server)
+        transfer = "connection.transfers._transfers.0"
+        wait_until(lambda: client.get(transfer + ".transferred") == 100)
+        server.controls[0].shutdown(socket.SHUT_RDWR)
+        wait_until(lambda: not client.get("connection.isConnected"))
+        for window in client.windows(sheet=True):
+            client.press(window, "OK")
+        client.call("connection", "reconnect")
+        wait_until(lambda: client.get("connection.isLoggedIn"))
+        self.assertTrue(client.get(transfer + ".isThreadRunning"))
+        return server, client, transfer
+
+    def test_reconnect_before_the_thread_ends(self):
+        server, client, transfer = self.reconnect_during_transfer()
+        server.release.set()
+        wait_until(lambda: client.get(transfer + ".state") == FINISHED)
+        self.assertEqual(1000, os.path.getsize(os.path.join(client.downloads, "file.bin")))
+
+    def test_stop_before_the_thread_ends(self):
+        for action in ("stop:", "remove:"):
+            with self.subTest(action=action):
+                server, client, transfer = self.reconnect_during_transfer()
+                client.select("connection.transfers._transfersTableView", 0)
+                client.action("connection.transfers", action)
+                server.release.set()
+                if action == "stop:":
+                    wait_until(lambda: not client.get(transfer + ".isThreadRunning"))
+                    time.sleep(1.0)
+                    self.assertEqual(STOPPED, client.get(transfer + ".state"))
+                else:
+                    wait_until(lambda: client.get("connection.transfers._transfers.count") == 0)
+                self.assertEqual(1, len(server.transfers), "requested again")
+                self.assertFalse(os.path.exists(os.path.join(client.downloads, "file.bin")))
+
     def download(self, server, client=None):
         self.addCleanup(server.close)
         client = client or self.start_client()

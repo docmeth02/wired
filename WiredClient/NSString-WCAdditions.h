@@ -40,6 +40,8 @@
 
 @interface NSString(WCAdditions)
 
+- (BOOL)isEqualToPath:(NSString *)path;
+
 - (NSString *)printableString;
 - (NSString *)printableLine;
 

@@ -63,6 +63,7 @@ typedef enum _WCTransferState		WCTransferState;
 	BOOL							_secure;
 	BOOL							_threadRunning;
 	BOOL							_listed;
+	BOOL							_reconnected;
 	WIURL							*_url;
 	WIAddress						*_address;
 	NSString						*_name;
@@ -134,6 +135,8 @@ typedef enum _WCTransferState		WCTransferState;
 - (BOOL)isSecure;
 - (void)setThreadRunning:(BOOL)value;
 - (BOOL)isThreadRunning;
+- (void)setReconnected:(BOOL)value;
+- (BOOL)isReconnected;
 - (void)setListed:(BOOL)value;
 - (BOOL)isListed;
 
@@ -164,8 +167,8 @@ typedef enum _WCTransferState		WCTransferState;
 - (NSString *)status;
 - (NSImage *)icon;
 
-- (BOOL)containsPath:(NSString *)path;
 - (BOOL)containsFile:(WCFile *)file;
+- (BOOL)containsPath:(NSString *)path;
 - (void)removeFile:(WCFile *)file;
 - (void)removeAllFiles;
 - (NSUInteger)numberOfFiles;

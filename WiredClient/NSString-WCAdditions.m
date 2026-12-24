@@ -456,6 +456,29 @@ next:
 
 @implementation NSString(WCAdditions)
 
+// --- the same file, which depends on whether the volume distinguishes case
+- (BOOL)isEqualToPath:(NSString *)path {
+	NSString	*folder;
+	NSNumber	*caseSensitive = NULL;
+	
+	if([self compare:path] == NSOrderedSame)
+		return YES;
+	
+	if([self caseInsensitiveCompare:path] != NSOrderedSame)
+		return NO;
+	
+	folder = [path stringByDeletingLastPathComponent];
+	
+	while(![[NSFileManager defaultManager] fileExistsAtPath:folder] && [folder length] > 1)
+		folder = [folder stringByDeletingLastPathComponent];
+	
+	[[NSURL fileURLWithPath:folder] getResourceValue:&caseSensitive forKey:NSURLVolumeSupportsCaseSensitiveNamesKey error:NULL];
+	
+	return ![caseSensitive boolValue];
+}
+
+
+
 // --- for text from the server, in which control and direction characters could fake something else
 - (NSString *)printableString {
 	return [self _stringByReplacingControlsKeepingCharactersInString:@"\t\n\r"];
