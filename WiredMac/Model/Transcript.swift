@@ -44,11 +44,15 @@ struct Transcript {
 	}
 
 	var plainText: String {
-		entries.map { "[\($0.date.formatted(date: .abbreviated, time: .shortened))] \($0.plainText)\n" }.joined()
+		entries.map { "[\($0.fullDate)] \($0.plainText)\n" }.joined()
 	}
 }
 
 extension Transcript.Entry {
+	var fullDate: String {
+		date.formatted(date: .abbreviated, time: .shortened)
+	}
+
 	var plainText: String {
 		switch content {
 		case .said(let text, let nick): "\(nick): \(text)"

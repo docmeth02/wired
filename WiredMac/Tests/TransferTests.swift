@@ -186,11 +186,53 @@ final class TransferTests: ServerTestCase {
 		XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.remote.appending(path: "Drop Box/one.txt").path))
 		// The server has it, but doesn't let anybody check that.
 		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, 1)
+		XCTAssertTrue(fixture.transfers.transfers[0].statusDescription.contains("sent but not visible"))
 		XCTAssertFalse(fixture.session.files.canCreateFolders(in: .dropBox))
 		XCTAssertTrue(fixture.session.files.canCreateFolders(in: .uploads))
 		fixture.transfers.upload(folder, to: "/Drop Box")
 		try await wait { !fixture.transfers.transfers[1].isActive }
 		XCTAssertEqual(fixture.transfers.transfers[1].state, .stopped)
+	}
+
+	func testResourceForks() async throws {
+		let fixture = try await start()
+		let folder = try makeFolder("Source/Old")
+		let fork = Data("fork".utf8)
+
+		for name in ["one", "two", "three", "plain"] {
+			let url = folder.appending(path: name)
+
+			try Data("data".utf8).write(to: url)
+
+			if name != "plain" {
+				XCTAssertEqual(fork.withUnsafeBytes { setxattr(url.path, XATTR_RESOURCEFORK_NAME, $0.baseAddress, $0.count, 0, 0) }, 0)
+			}
+		}
+
+		fixture.transfers.upload(folder.appending(path: "plain"), to: "/")
+		try await waitForEnd(of: fixture.transfers.transfers[0])
+		XCTAssertNil(alerts.failure)
+
+		// The files are sent nevertheless. What comes while an alert is shown shares the next one.
+		fixture.transfers.upload(folder.appending(path: "one"), to: "/")
+		try await waitForEnd(of: fixture.transfers.transfers[1])
+		XCTAssertTrue(try XCTUnwrap(alerts.failure).message.contains("“one”"))
+		fixture.transfers.upload(folder.appending(path: "two"), to: "/")
+		fixture.transfers.upload(folder, to: "/")
+		try await waitForEnd(of: fixture.transfers.transfers[2])
+		try await waitForEnd(of: fixture.transfers.transfers[3])
+		alerts.dismiss()
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.resourceForkCount, 4)
+		XCTAssertTrue(try XCTUnwrap(alerts.failure).message.contains("4 files"))
+		alerts.dismiss()
+		await Task.yield()
+		XCTAssertNil(alerts.failure)
+
+		fixture.session.settings.checksResourceForks = false
+		fixture.transfers.upload(folder.appending(path: "three"), to: "/")
+		try await waitForEnd(of: fixture.transfers.transfers[4])
+		XCTAssertNil(alerts.failure)
 	}
 
 	func testUploadGoesOnAfterLostConnection() async throws {
@@ -275,7 +317,7 @@ final class TransferTests: ServerTestCase {
 
 		// The answer may have come before the file was moved.
 		if transfer.unconfirmedFileCount == 1 {
-			XCTAssertTrue(transfer.statusDescription.contains("not confirmed"))
+			XCTAssertTrue(transfer.statusDescription.contains("not visible"))
 			XCTAssertEqual(fixture.transfers.transfers.count, 1)
 		}
 

@@ -104,7 +104,7 @@ struct WiredCommands: Commands {
 			.disabled(model.shownChat == nil)
 			Button("Save Chat…") {
 				if let session {
-					model.shownChat?.save(named: session.name)
+					model.shownChat?.save(named: session.name, settings: session.settings)
 				}
 			}
 			.keyboardShortcut("s", modifiers: [.command, .shift])

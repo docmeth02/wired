@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The public chat or a private one, with its users.
 struct ChatView: View {
@@ -90,7 +91,7 @@ struct ChatView: View {
 
 				Button("Topic…") { model.sheet = .topic(session, chat) }
 				Button("Server Info") { model.sheet = .serverInfo(session) }
-				Button("Save Chat…") { chat.save(named: session.name) }
+				Button("Save Chat…") { chat.save(named: session.name, settings: session.settings) }
 			}
 			.menuIndicator(.hidden)
 		}
@@ -109,7 +110,7 @@ struct ChatView: View {
 
 			Menu("More", systemImage: "ellipsis") {
 				Button("Topic…") { model.sheet = .topic(session, chat) }
-				Button("Save Chat…") { chat.save(named: session.name) }
+				Button("Save Chat…") { chat.save(named: session.name, settings: session.settings) }
 			}
 			.menuIndicator(.hidden)
 
@@ -152,20 +153,40 @@ struct ChatView: View {
 
 extension Chat {
 	/// Saves the text to a file that the user chooses.
-	func save(named name: String) {
+	func save(named name: String, settings: Settings) {
 		let panel = NSSavePanel()
 
 		panel.title = String(localized: "Save Chat")
-		panel.allowedContentTypes = [.plainText]
 		panel.nameFieldStringValue = name
+		panel.allowedContentTypes = [settings.savesRichText ? .rtf : .plainText]
+		panel.accessoryView = NSHostingView(rootView: ChatFormatPicker(settings: settings) { [weak panel] in
+			panel?.allowedContentTypes = [$0]
+		})
 
 		guard panel.runModal() == .OK, let url = panel.url else { return }
 
 		do {
-			try Data(transcript.plainText.utf8).write(to: url, options: .atomic)
+			let data = settings.savesRichText ? try transcript.richText(with: settings.chatLook) : Data(transcript.plainText.utf8)
+
+			try data.write(to: url, options: .atomic)
 		} catch {
 			NSAlert(error: error).runModal()
 		}
+	}
+}
+
+private struct ChatFormatPicker: View {
+	@Bindable var settings: Settings
+	let choose: (UTType) -> Void
+
+	var body: some View {
+		Picker("Format", selection: $settings.savesRichText) {
+			Text("Plain Text").tag(false)
+			Text("Rich Text (RTF)").tag(true)
+		}
+		.fixedSize()
+		.padding(12)
+		.onChange(of: settings.savesRichText) { choose(settings.savesRichText ? .rtf : .plainText) }
 	}
 }
 

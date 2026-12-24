@@ -471,7 +471,10 @@ final class Transfers {
 			} else {
 				let size = try await runInThread { try LocalFile(reading: url).size }
 
-				transfer.finishListing([TransferItem(remotePath: transfer.remotePath, url: url, size: size)])
+				let items = [TransferItem(remotePath: transfer.remotePath, url: url, size: size)]
+
+				await warnAboutResourceForks(of: items)
+				transfer.finishListing(items)
 			}
 		}
 	}
@@ -518,8 +521,15 @@ final class Transfers {
 
 		let finished = plan.remove(existing)
 
+		await warnAboutResourceForks(of: plan.items)
 		transfer.finishListing(plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 &+ $1.size },
 			skippedCount: plan.skippedCount)
+	}
+
+	private func warnAboutResourceForks(of items: [TransferItem]) async {
+		guard settings.checksResourceForks, let files = try? await runInThread({ items.withResourceFork }), let first = files.first else { return }
+
+		alerts.showResourceForks(files.count, name: first.url.lastPathComponent.printableLine)
 	}
 
 	private func download(_ item: TransferItem, of transfer: Transfer) async throws {

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -60,6 +61,8 @@ final class Session: Identifiable {
 	private(set) var status = Status.connected
 	private(set) var userID: UserID
 	private(set) var serverInfo: ServerInfo
+	/// The picture of the server, after `loadBanner()`.
+	private(set) var banner: CGImage?
 	private(set) var security: LinkSecurity
 	/// Whether the certificate is trusted since this login.
 	private(set) var hasNewCertificate: Bool
@@ -315,6 +318,12 @@ final class Session: Identifiable {
 		}
 
 		sentProfile = profile
+	}
+
+	func loadBanner() {
+		if isConnected, serverInfo.protocolVersion >= 1.1 {
+			send(.banner)
+		}
 	}
 
 	/// Ends the connection for good.
@@ -638,6 +647,7 @@ final class Session: Identifiable {
 	private func receive(_ message: ServerMessage) {
 		switch message {
 		case .serverInfo(let info): serverInfo = info
+		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
 		case .privileges(let privileges): self.privileges = privileges
 		case .pong: receivePong()
 		case .error(let error): receive(error)

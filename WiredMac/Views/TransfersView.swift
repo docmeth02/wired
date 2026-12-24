@@ -310,7 +310,8 @@ extension Transfer {
 		}
 
 		if unconfirmedFileCount > 0 {
-			parts.append(isFolder ? String(localized: "\(unconfirmedFileCount) not confirmed by the server") : String(localized: "not confirmed by the server"))
+			parts.append(isFolder ? String(localized: "\(unconfirmedFileCount) sent but not visible, as usual in a drop box") :
+				String(localized: "sent but not visible, as usual in a drop box"))
 		}
 
 		return parts.joined(separator: " · ")

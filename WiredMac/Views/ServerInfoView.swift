@@ -7,6 +7,14 @@ struct ServerInfoView: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 14) {
+			if let banner = session.banner {
+				// The usual size is 200 x 32.
+				Image(decorative: banner, scale: 1)
+					.resizable()
+					.scaledToFit()
+					.frame(maxWidth: min(CGFloat(banner.width), 452), maxHeight: min(CGFloat(banner.height), 120), alignment: .leading)
+			}
+
 			Text(session.name)
 				.font(.system(size: 20, weight: .bold))
 				.accessibilityAddTraits(.isHeader)
@@ -35,6 +43,7 @@ struct ServerInfoView: View {
 		}
 		.padding(24)
 		.frame(width: 500)
+		.onAppear(perform: session.loadBanner)
 	}
 
 	private var server: some View {

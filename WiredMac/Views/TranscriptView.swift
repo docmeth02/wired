@@ -26,6 +26,37 @@ struct ChatLook: Equatable {
 	var options = ChatOptions()
 }
 
+extension Transcript {
+	/// The text for a file, with the font that the user has chosen. The colors are those for a white background.
+	@MainActor
+	func richText(with look: ChatLook) throws -> Data {
+		var look = look
+
+		look.appearance.textColor = nil
+		look.appearance.backgroundColor = nil
+		look.appearance.isCompact = true
+		look.options.showsTimes = false
+		look.options.pauseMinutes = nil
+
+		let style = TranscriptStyle(look)
+		let text = NSMutableAttributedString()
+
+		for entry in entries {
+			text.append(style.text(forFile: entry))
+		}
+
+		var result: Result<Data, any Error> = .success(Data())
+
+		NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+			result = Result {
+				try text.data(from: NSRange(location: 0, length: text.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+			}
+		}
+
+		return try result.get()
+	}
+}
+
 /// Holds the text view of a chat, which outlives this view.
 final class TranscriptContainer: NSView {
 	fileprivate func show(_ view: NSView) {
@@ -274,12 +305,24 @@ private struct TranscriptStyle {
 		]
 	}
 
+	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
+		let result = NSMutableAttributedString(attributedString: text(for: entry, after: nil))
+		var attributes = result.attributes(at: 0, effectiveRange: nil)
+
+		attributes[.link] = nil
+		attributes[.font] = smallFont
+		attributes[.foregroundColor] = secondaryColor
+		result.insert(NSAttributedString(string: "[\(entry.fullDate)] ", attributes: attributes), at: 0)
+
+		return result
+	}
+
 	/// `date` is that of the entry before, after which there may be the time.
 	func text(for entry: Transcript.Entry, after date: Date?) -> NSAttributedString {
 		let result = NSMutableAttributedString()
 
 		if let minutes = options.pauseMinutes, let date, entry.date.timeIntervalSince(date) >= Double(minutes) * 60 {
-			result.append(NSAttributedString(string: "\(entry.date.formatted(date: .abbreviated, time: .shortened))\n",
+			result.append(NSAttributedString(string: "\(entry.fullDate)\n",
 				attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
 		}
 

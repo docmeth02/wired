@@ -1,3 +1,4 @@
+import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 import XCTest
@@ -113,6 +114,51 @@ final class ModelTests: XCTestCase {
 		news.finishLoading()
 		XCTAssertEqual(news.items.count, 5000)
 		XCTAssertEqual(news.items.first?.post.text, "0")
+	}
+
+	/// The colors of the file are for a white background, whatever the chat looks like.
+	func testRichText() throws {
+		var transcript = Transcript()
+
+		transcript.append(.said("The zine, see http://www.example.com/zine", by: "Mira"))
+		transcript.append(.action("waves", by: "Tomás"))
+
+		let white = ChatAppearance.Color(red: 1, green: 1, blue: 1)
+		let look = ChatLook(appearance: ChatAppearance(fontName: "Menlo", textSize: 14, textColor: white, isCompact: false),
+			options: ChatOptions(showsTimes: true, pauseMinutes: 1, highlights: [Highlight(text: "zine", color: ChatAppearance.Color(red: 1, green: 0, blue: 0))]))
+		let text = try NSAttributedString(data: transcript.richText(with: look), options: [.documentType: NSAttributedString.DocumentType.rtf],
+			documentAttributes: nil)
+		let string = text.string as NSString
+		let attributes = text.attributes(at: string.range(of: "The").location, effectiveRange: nil)
+		let highlight = text.attribute(.foregroundColor, at: string.range(of: "zine").location, effectiveRange: nil) as? NSColor
+
+		XCTAssertEqual(text.string, transcript.plainText)
+		XCTAssertEqual((attributes[.font] as? NSFont)?.fontName, "Menlo-Regular")
+		XCTAssertEqual((attributes[.font] as? NSFont)?.pointSize, 14)
+		XCTAssertNotNil(text.attribute(.link, at: string.range(of: "http").location, effectiveRange: nil))
+		XCTAssertGreaterThan(try XCTUnwrap(highlight?.usingColorSpace(.sRGB)).redComponent, 0.9)
+
+		var color: NSColor?
+
+		NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+			color = (attributes[.foregroundColor] as? NSColor ?? .black).usingColorSpace(.sRGB)
+		}
+
+		XCTAssertLessThan(try XCTUnwrap(color).redComponent, 0.2)
+		XCTAssertNoThrow(try Transcript().richText(with: look))
+	}
+
+	func testCheckedImage() throws {
+		func png(_ width: Int, _ height: Int) throws -> Data {
+			let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+				hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+
+			return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+		}
+
+		XCTAssertEqual(CGImage.checked(try png(200, 32), maximumPixels: 1024, decodedPixels: 1024)?.width, 200)
+		XCTAssertNil(CGImage.checked(try png(1025, 32), maximumPixels: 1024, decodedPixels: 1024))
+		XCTAssertNil(CGImage.checked(Data("%PDF-1.4".utf8), maximumPixels: 1024, decodedPixels: 1024))
 	}
 
 	func testTranscriptLimit() {

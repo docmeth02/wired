@@ -67,6 +67,7 @@ final class Settings {
 		static let opensMessages = "OpensMessages"
 		static let reconnectsAutomatically = "ReconnectsAutomatically"
 		static let checksResourceForks = "ChecksResourceForks"
+		static let savesRichText = "SavesRichText"
 		static let offeredImport = "OfferedImport"
 		static let ignoredUsers = "IgnoredUsers"
 		static let confirmsDisconnect = "ConfirmsDisconnect"
@@ -116,6 +117,11 @@ final class Settings {
 	/// Whether to warn before files lose their resource forks.
 	var checksResourceForks: Bool {
 		didSet { defaults.set(checksResourceForks, forKey: Key.checksResourceForks) }
+	}
+
+	/// Whether chats were saved with their look the last time.
+	var savesRichText: Bool {
+		didSet { defaults.set(savesRichText, forKey: Key.savesRichText) }
 	}
 
 	/// Whether the user was asked about the settings of Wired Client.
@@ -170,6 +176,7 @@ final class Settings {
 		opensMessages = defaults.bool(forKey: Key.opensMessages)
 		reconnectsAutomatically = defaults.bool(forKey: Key.reconnectsAutomatically)
 		checksResourceForks = defaults.object(forKey: Key.checksResourceForks) as? Bool ?? true
+		savesRichText = defaults.bool(forKey: Key.savesRichText)
 		offeredImport = defaults.bool(forKey: Key.offeredImport)
 		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
 		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true

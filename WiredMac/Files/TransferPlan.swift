@@ -8,6 +8,13 @@ struct TransferItem: Equatable, Sendable {
 	var size: UInt64
 }
 
+extension [TransferItem] {
+	/// The files on this computer with a resource fork, which Wired can't send.
+	var withResourceFork: [TransferItem] {
+		filter { getxattr($0.url.path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, 0) > 0 }
+	}
+}
+
 /// What is left to do for a folder from a server.
 struct DownloadPlan: Sendable {
 	private(set) var items: [TransferItem] = []

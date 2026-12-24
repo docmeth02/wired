@@ -9,6 +9,8 @@ final class AlertQueue {
 		var message: String
 		/// The number of transfers that it is about.
 		var transferCount = 0
+		/// The number of files that it is about, of which a part is not sent.
+		var resourceForkCount = 0
 	}
 
 	/// Whether to accept the new certificate of a server. The connection is already closed.
@@ -75,6 +77,26 @@ final class AlertQueue {
 		}
 
 		show(.failure(failure))
+	}
+
+	/// Warns about files that Wired can't send completely. Those that follow before the user has closed the alert share the next one.
+	func showResourceForks(_ count: Int, name: String) {
+		let index = waiting.firstIndex { if case .failure(let other) = $0 { other.resourceForkCount > 0 } else { false } }
+		var count = count
+
+		if let index, case .failure(let other) = waiting[index] {
+			count += other.resourceForkCount
+		}
+
+		let message = count == 1 ? String(localized: "“\(name)” has a resource fork, which Wired can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely.") :
+			String(localized: "\(count) files have resource forks, which Wired can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely.")
+		let failure = Failure(title: String(localized: "Files Are Not Sent Completely"), message: message, resourceForkCount: count)
+
+		if let index {
+			waiting[index] = .failure(failure)
+		} else {
+			show(.failure(failure))
+		}
 	}
 
 	/// The next alert only follows after this one has closed, because the views don't show a new alert in its place.

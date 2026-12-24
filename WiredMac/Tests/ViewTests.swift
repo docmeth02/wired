@@ -162,6 +162,9 @@ final class ViewTests: ServerTestCase {
 		XCTAssertEqual(model.page, .session(session.id, .privateChat(session.privateChats[0].id)))
 		try await draw(model, name: "private-chat", showing: "Sure, what do you need?", "Private Chat")
 
+		try server.send("203 \(try banner().base64EncodedString())")
+		try await wait { session.banner != nil }
+
 		for (sheet, name) in [
 			(AppModel.Sheet.serverInfo(session), "server-info"), (.topic(session, session.publicChat), "topic"),
 			(.newsPost(session), "news-post"), (.broadcast(session), "broadcast"),
@@ -174,6 +177,16 @@ final class ViewTests: ServerTestCase {
 		try await wait { !session.isConnected }
 		try await draw(model, name: "lost", showing: "Lost connection to Harbor Lights")
 		model.close(session)
+	}
+
+	private func banner() throws -> Data {
+		let image = NSImage(size: NSSize(width: 200, height: 32), flipped: false) { bounds in
+			NSGradient(starting: .systemTeal, ending: .systemIndigo)?.draw(in: bounds, angle: 0)
+
+			return true
+		}
+
+		return try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init)?.representation(using: .png, properties: [:]))
 	}
 
 	/// Connects the administrator to a server with these files, whose sizes are only claimed. Folders end with a slash.
