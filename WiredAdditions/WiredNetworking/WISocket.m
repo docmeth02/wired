@@ -192,10 +192,6 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (void)dealloc {
 	wi_pool_t	*pool;
 	
-	pool = wi_pool_init(wi_pool_alloc());
-	wi_release(_socket);
-	wi_release(pool);
-	
 	if(_sourceRef)
 		CFRelease(_sourceRef);
 	
@@ -204,6 +200,10 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 		CFSocketInvalidate(_socketRef);
 		CFRelease(_socketRef);
 	}
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	wi_release(_socket);
+	wi_release(pool);
 	
 	[_address release];
 	[_buffer release];
@@ -628,6 +628,9 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 											  type,
 											  _WISocketCallback,
 											  &context);
+		
+		// --- the descriptor belongs to _socket
+		CFSocketSetSocketFlags(_socketRef, CFSocketGetSocketFlags(_socketRef) & ~kCFSocketCloseOnInvalidate);
 		
 		_sourceRef = CFSocketCreateRunLoopSource(NULL, _socketRef, 0);
 	}
