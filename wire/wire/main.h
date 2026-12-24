@@ -32,7 +32,7 @@
 #include <signal.h>
 
 #define WR_WIRE_PATH					".wire"
-#define WR_WIRE_CONFIG_PATH				".wire/config"
+#define WR_WIRE_CONFIG					"config"
 
 enum _wr_completer {
 	WR_COMPLETER_NONE					= 0,
@@ -46,7 +46,7 @@ enum _wr_completer {
 };
 typedef enum _wr_completer				wr_completer_t;
 
-typedef wi_integer_t					wr_runloop_callback_func_t(wi_socket_t *);
+typedef void							wr_runloop_callback_func_t(wi_socket_t *);
 
 
 char *									wr_readline_bookmark_generator(const char *, int);
@@ -57,7 +57,8 @@ void									wr_runloop_add_socket(wi_socket_t *, wr_runloop_callback_func_t *);
 void									wr_runloop_remove_socket(wi_socket_t *);
 
 void									wr_runloop_run(void);
-void									wr_runloop_run_for_socket(wi_socket_t *, wi_time_interval_t, wi_uinteger_t);
+void									wr_runloop_run_for_message(uint32_t, wi_time_interval_t);
+void									wr_runloop_received_message(uint32_t);
 
 
 extern volatile sig_atomic_t			wr_running;
