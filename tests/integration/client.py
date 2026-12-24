@@ -1,0 +1,341 @@
+"""Client for the Wired 1.x text protocol, used by the integration tests.
+
+Client to server:  COMMAND arg<FS>arg<EOT>
+Server to client:  NNN arg<FS>arg<EOT>
+"""
+
+import collections
+import hashlib
+import socket
+import ssl
+import struct
+import time
+
+EOT = b"\x04"
+FS = b"\x1c"
+GS = b"\x1d"
+RS = b"\x1e"
+
+TIMEOUT = 10.0
+CHECKSUM_SIZE = 1024 * 1024     # WD_FILES_CHECKSUM_SIZE
+# The original clients send uploads in writes of this size.
+UPLOAD_CHUNK = 8192
+
+# Fields of a 302 (join) and 310 (user list) message.
+USER_FIELDS = ("cid", "uid", "idle", "admin", "icon", "nick", "login", "ip", "host", "status", "image")
+# Fields of a 304 (status change) message.
+STATUS_FIELDS = ("uid", "idle", "admin", "icon", "nick", "status")
+# Fields of a 308 (user info) message.
+INFO_FIELDS = ("uid", "idle", "admin", "icon", "nick", "login", "ip", "host", "version", "cipher", "bits",
+               "login_time", "idle_time", "downloads", "uploads", "status", "image")
+# Fields of 410 (list) and 420 (search) messages.
+FILE_FIELDS = ("path", "type", "size", "created", "modified")
+STAT_FIELDS = FILE_FIELDS + ("checksum", "comment")
+# Fields of a 720 (tracker server list) message.
+TRACKER_FIELDS = ("category", "url", "name", "users", "bandwidth", "guest", "download", "files", "size",
+                  "description")
+
+
+class ProtocolError(Exception):
+    pass
+
+
+class ConnectionClosed(ProtocolError):
+    """The server closed the connection."""
+
+
+class ReplyTimeout(ProtocolError):
+    """The expected message did not arrive in time."""
+
+
+class CommandFailed(ProtocolError):
+    """The server sent an error (5xx) nobody was waiting for."""
+
+    def __init__(self, message):
+        super().__init__("server replied %s" % (message,))
+        self.code = message.code
+
+
+class Message(collections.namedtuple("Message", "code fields")):
+    @classmethod
+    def parse(cls, raw):
+        code, _, rest = raw.partition(b" ")
+        if not code.isdigit():
+            raise ProtocolError("malformed message %r" % raw[:200])
+        return cls(int(code), [text(field) for field in rest.split(FS)])
+
+    def named(self, names):
+        if len(names) != len(self.fields):
+            raise ProtocolError("expected %d fields (%s), got %s" % (len(names), ", ".join(names), self))
+        return dict(zip(names, self.fields))
+
+
+def text(data):
+    return data.decode("utf-8", "surrogateescape")
+
+
+def encode(value):
+    if isinstance(value, bytes):
+        return value
+    return str(value).encode("utf-8", "surrogateescape")
+
+
+def password_hash(password):
+    """Clients send SHA-1 in hex; an empty password is sent as an empty string."""
+    return hashlib.sha1(encode(password)).hexdigest() if password else ""
+
+
+def file_checksum(data):
+    return hashlib.sha1(data[:CHECKSUM_SIZE]).hexdigest()
+
+
+def tls_context():
+    """TLS 1.2 or later. Servers use self-signed certificates, so nothing is verified."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
+class Connection:
+    """A TLS connection that exchanges Wired messages."""
+
+    def __init__(self, port, context=None, timeout=TIMEOUT):
+        self.port = port
+        self.buffer = b""
+        self.pending = []           # received, but not yet asked for
+        raw = socket.create_connection(("127.0.0.1", port), timeout)
+        # Otherwise small commands wait for the delayed ACK of the previous one.
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try:
+            self.socket = (context or tls_context()).wrap_socket(raw)
+        except BaseException:
+            raw.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        self.socket.close()
+
+    def reset(self):
+        """Drop the connection with a TCP reset, like a crashed client."""
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        self.socket.close()
+
+    # Sending
+
+    def send_raw(self, data):
+        self.socket.sendall(data)
+
+    def send(self, command, *arguments):
+        data = encode(command)
+        if arguments:
+            data += b" " + FS.join(encode(argument) for argument in arguments)
+        self.send_raw(data + EOT)
+
+    # Receiving
+
+    def _receive(self, deadline):
+        """Read from the network until at least one message is complete."""
+        while EOT not in self.buffer:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ReplyTimeout("no complete message; received so far: %r" % self.buffer[:200])
+            self.socket.settimeout(remaining)
+            try:
+                data = self.socket.recv(65536)
+            except TimeoutError:
+                continue
+            except (ConnectionError, ssl.SSLError) as error:
+                raise ConnectionClosed(str(error)) from error
+            if not data:
+                raise ConnectionClosed("connection closed by the server")
+            self.buffer += data
+        raw, _, self.buffer = self.buffer.partition(EOT)
+        return Message.parse(raw)
+
+    def wait_for(self, *codes, timeout=TIMEOUT, match=None):
+        """Return the first message with one of the codes; others stay in `pending`.
+
+        An error reply that was not asked for raises CommandFailed.
+        """
+        deadline = time.monotonic() + timeout
+
+        def wanted(message):
+            return message.code in codes and (match is None or match(message))
+
+        for index, message in enumerate(self.pending):
+            if wanted(message):
+                return self.pending.pop(index)
+        while True:
+            try:
+                message = self._receive(deadline)
+            except ProtocolError as error:
+                raise type(error)("while waiting for %s: %s; other messages: %s"
+                                  % (codes, error, self.pending[-10:])) from None
+            if wanted(message):
+                return message
+            if 500 <= message.code < 600:
+                raise CommandFailed(message)
+            self.pending.append(message)
+
+    def request(self, command, *arguments, reply, timeout=TIMEOUT):
+        """Send a command and return the message with the code (or codes) `reply`."""
+        self.send(command, *arguments)
+        codes = reply if isinstance(reply, tuple) else (reply,)
+        return self.wait_for(*codes, timeout=timeout)
+
+    def request_list(self, command, *arguments, item, end):
+        """Send a command that is answered by any number of items and an end message."""
+        self.send(command, *arguments)
+        items = []
+        while True:
+            message = self.wait_for(item, end)
+            if message.code == end:
+                return items, message
+            items.append(message)
+
+    def wait_closed(self, timeout=TIMEOUT):
+        """Wait until the server closes the connection; return what it sent before that."""
+        deadline = time.monotonic() + timeout
+        messages, self.pending = self.pending, []
+        while True:
+            try:
+                messages.append(self._receive(deadline))
+            except ConnectionClosed:
+                return messages
+
+
+class ControlConnection(Connection):
+    """A connection to the control port of a server."""
+
+    uid = None
+
+    def exchange(self, command, *arguments, timeout=TIMEOUT):
+        """Send a command and return every message that arrives before the reply to a PING.
+
+        The server handles the commands of a connection in order, so an empty list means that the
+        command was ignored.
+        """
+        self.send(command, *arguments)
+        return self.sync(timeout)
+
+    def sync(self, timeout=TIMEOUT):
+        messages, self.pending = self.pending, []
+        self.send("PING")
+        deadline = time.monotonic() + timeout
+        while True:
+            message = self._receive(deadline)
+            if message.code == 202:
+                return messages
+            messages.append(message)
+
+    def codes(self, command, *arguments):
+        return [message.code for message in self.exchange(command, *arguments)]
+
+    def hello(self):
+        return self.request("HELLO", reply=200)
+
+    def login(self, user="guest", password="", nick=None, version="Test/1.0 (Test; 1.0; none)"):
+        self.hello()
+        self.send("NICK", nick or user)
+        self.send("CLIENT", version)
+        self.send("USER", user)
+        self.uid = int(self.request("PASS", password_hash(password), reply=201).fields[0])
+        return self
+
+    # Files
+
+    def list(self, path, recursive=False):
+        """Return {path: fields} and the free space reported for the folder."""
+        items, end = self.request_list("LISTRECURSIVE" if recursive else "LIST", path, item=410, end=411)
+        files = [item.named(FILE_FIELDS) for item in items]
+        return collections.OrderedDict((entry["path"], entry) for entry in files), int(end.fields[1])
+
+    def search(self, query):
+        items, _ = self.request_list("SEARCH", query, item=420, end=421)
+        return {item.fields[0]: item.named(FILE_FIELDS) for item in items}
+
+    def stat(self, path):
+        return self.request("STAT", path, reply=402).named(STAT_FIELDS)
+
+    def users(self, cid=1):
+        items, _ = self.request_list("WHO", cid, item=310, end=311)
+        return {int(item.fields[1]): item.named(USER_FIELDS) for item in items}
+
+    def info(self, uid):
+        return self.request("INFO", uid, reply=308).named(INFO_FIELDS)
+
+    # Transfers
+
+    def wait_transfer(self, path, timeout=TIMEOUT):
+        """Wait until the server is ready for a transfer; return (offset, hash)."""
+        ready = self.wait_for(400, timeout=timeout, match=lambda message: message.fields[0] == path)
+        return int(ready.fields[1]), ready.fields[2]
+
+    def start_download(self, path, offset=0, timeout=TIMEOUT):
+        self.send("GET", path, offset)
+        _, key = self.wait_transfer(path, timeout)
+        return TransferConnection(self.port + 1, key)
+
+    def download(self, path, offset=0):
+        with self.start_download(path, offset) as transfer:
+            return transfer.read_all()
+
+    def start_upload(self, path, data):
+        """Return the transfer connection and the offset from which the server wants data."""
+        self.send("PUT", path, len(data), file_checksum(data))
+        offset, key = self.wait_transfer(path)
+        return TransferConnection(self.port + 1, key), offset
+
+    def upload(self, path, data):
+        """Upload the part of the data the server does not have yet; return the start offset."""
+        transfer, offset = self.start_upload(path, data)
+        with transfer:
+            transfer.write(data[offset:])
+            transfer.wait_finished()
+        return offset
+
+
+class TransferConnection(Connection):
+    """A connection to the transfer port, claimed with the hash from the control connection."""
+
+    def __init__(self, port, key, **options):
+        super().__init__(port, **options)
+        self.send("TRANSFER", key)
+
+    def read_some(self, length, timeout=TIMEOUT):
+        """Read exactly `length` bytes, or fewer if the server ends the transfer."""
+        chunks = []
+        deadline = time.monotonic() + timeout
+        while length > 0:
+            self.socket.settimeout(max(0.01, deadline - time.monotonic()))
+            try:
+                data = self.socket.recv(int(min(length, 65536)))
+            except (ConnectionError, ssl.SSLError) as error:
+                if isinstance(error, TimeoutError):
+                    raise
+                break
+            if not data:
+                break
+            chunks.append(data)
+            length -= len(data)
+        return b"".join(chunks)
+
+    def read_all(self, timeout=30.0):
+        return self.read_some(float("inf"), timeout)
+
+    def write(self, data, chunk=UPLOAD_CHUNK):
+        self.socket.settimeout(TIMEOUT)
+        for start in range(0, len(data), chunk):
+            self.socket.sendall(data[start:start + chunk])
+
+    def wait_finished(self, timeout=TIMEOUT):
+        """The server closes the connection when the file is in its final place."""
+        self.read_some(1, timeout)

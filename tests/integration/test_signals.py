@@ -1,0 +1,138 @@
+"""Signals, reloading the configuration, stopping, and command line options."""
+
+import os
+import signal
+import socket
+
+from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
+
+
+class SignalTest(DaemonTestCase):
+    def reload(self, server, **settings):
+        server.settings.update({name.replace("_", " "): value for name, value in settings.items()})
+        server.write_config()
+        count = server.log().count("Signal HUP received")
+        server.send_signal(signal.SIGHUP)
+        server.wait_log("Signal HUP received", count + 1)
+
+    def test_reload_name(self):
+        server = self.start_server()
+        guest = self.login(server)
+        self.reload(server, name="Renamed", description="Changed")
+        self.assertEqual(["Renamed", "Changed"], guest.wait_for(200).fields[2:4])
+        with server.connect() as connection:
+            self.assertEqual(["Renamed", "Changed"], connection.hello().fields[2:4])
+        self.assert_alive(server)
+
+    def test_reload_accounts(self):
+        """Accounts edited by hand apply to users who are logged in."""
+        server = self.start_server()
+        guest = self.login(server)
+        server.write("users", account_line(user_fields("guest", broadcast=1)))
+        self.reload(server)
+        self.assertEqual("1", guest.wait_for(602).named(PRIVILEGES)["broadcast"])
+        self.assertEqual([309], guest.codes("BROADCAST", "text"))
+        self.assert_error(516, guest, "POST", "text")
+
+    def test_reload_limits_and_banner(self):
+        server = self.start_server({"client downloads": 1}, files={"banner.png": b"image"})
+        guest = self.login(server)
+        self.reload(server, client_downloads=2, banner="banner.png")
+        guest.wait_for(602)
+        self.assertEqual(["aW1hZ2U="], guest.request("BANNER", reply=203).fields)
+        for path in ("/readme.txt", "/folder/inner.txt"):
+            guest.send("GET", path, 0)
+            guest.wait_transfer(path)
+
+    def test_reload_with_broken_config(self):
+        server = self.start_server()
+        guest = self.login(server)
+        server.write(server.config_path, "nonsense\n= x\nno such setting = 1\nport = 99999999\n")
+        server.send_signal(signal.SIGHUP)
+        guest.wait_for(602)
+        server.check()
+        os.unlink(server.config_path)
+        server.send_signal(signal.SIGHUP)
+        server.wait_log("Could not open")
+        guest.sync()
+        server.check()
+
+    def test_reload_under_load(self):
+        server = self.start_server()
+        guests = [self.login(server) for _ in range(4)]
+        for number in range(20):
+            self.reload(server, name="Name %d" % number)
+            for guest in guests:
+                guest.exchange("SAY", 1, "text")
+                guest.exchange("LIST", "/")
+        for guest in guests:
+            guest.wait_for(200, match=lambda message: message.fields[2] == "Name 19")
+        self.assert_alive(server)
+
+    def test_usr1_without_trackers(self):
+        server = self.start_server()
+        server.send_signal(signal.SIGUSR1)
+        server.wait_log("USR1 ignored")
+        self.assert_alive(server)
+
+    def assert_stops_cleanly(self, server, number=signal.SIGTERM):
+        self.assertEqual(0, server.stop(number))
+        server.check()
+        for name in ("wired.pid", "wired.status"):
+            self.assertFalse(os.path.exists(server.path(name)), name)
+        with self.assertRaises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", server.port), 5)
+
+    def test_stop(self):
+        for number in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(number.name):
+                self.assert_stops_cleanly(self.start_server(), number)
+
+    def test_stop_with_clients(self):
+        server = self.start_server()
+        clients = [self.login(server) for _ in range(5)] + [self.connect(server)]
+        self.assert_stops_cleanly(server)
+        for connection in clients:
+            connection.wait_closed()
+
+    def test_stop_during_transfers(self):
+        server = self.start_server(files={"files/slow.bin": bytes(5000000)},
+                                   slow=dict(ALL_PRIVILEGES, download_speed=20000, upload_speed=20000))
+        slow = self.login(server, "slow")
+        download = slow.start_download("/slow.bin")
+        self.assertTrue(download.read_some(1))
+        upload, _ = slow.start_upload("/up.bin", bytes(5000000))
+        upload.write(bytes(8192))
+        wait_until(lambda: server.status()["uploads"] == 1)
+        self.assert_stops_cleanly(server)
+
+    def test_restart_uses_same_ports(self):
+        server = self.start_server()
+        guest = self.login(server)
+        guest.download("/readme.txt")
+        server.restart()
+        self.login(server).download("/readme.txt")
+
+
+class CommandLineTest(DaemonTestCase):
+    def test_config_test(self):
+        server = self.start_server(start=False)
+        result = server.run_to_completion("-t")
+        self.assertEqual((0, "Config OK\n"), (result.returncode, result.stdout), result.stderr)
+
+    def test_version(self):
+        for start in (self.start_server, self.start_tracker):
+            result = start(start=False).run_to_completion("-v")
+            self.assertRegex(result.stderr, r"(?m)^(Wired|Wired Tracker|trackerd) .*protocol 1\.[01]")
+
+    def test_missing_config(self):
+        server = self.start_server(start=False)
+        os.unlink(server.config_path)
+        self.assertNotEqual(0, server.run_to_completion().returncode)
+
+    def test_port_in_use(self):
+        server = self.start_server(start=False)
+        with socket.create_server(("127.0.0.1", server.port)):
+            result = server.run_to_completion()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("No addresses available", result.stderr)
