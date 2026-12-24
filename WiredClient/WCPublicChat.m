@@ -318,6 +318,8 @@
 - (void)connectionDidClose:(NSNotification *)notification {
 	WCError		*error;
 	
+	[super connectionDidClose:notification];
+	
 	[[self window] setTitle:[[self connection] name] withSubtitle:[NSSWF:@"%@ %C %@",
 		NSLS(@"Chat", @"Chat window title"),
 		0x2014,
@@ -341,8 +343,6 @@
 			}
 		}
 	}
-	
-	[self validate];
 }
 
 

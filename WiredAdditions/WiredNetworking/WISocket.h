@@ -83,10 +83,8 @@ typedef enum _WISocketEvent			WISocketEvent;
 }
 
 + (WISocket *)socketWithAddress:(WIAddress *)address type:(WISocketType)type;
-+ (WISocket *)socketWithFileDescriptor:(int)sd;
 
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type;
-- (id)initWithFileDescriptor:(int)sd;
 
 - (WIAddress *)address;
 - (int)fileDescriptor;

@@ -827,6 +827,18 @@ typedef enum _WCChatFormat			WCChatFormat;
 	[self validate];
 	
 	_receivedUserList = NO;
+	
+	[_allUsers removeAllObjects];
+	[_queuedChatNotifications removeAllObjects];
+}
+
+
+
+- (void)connectionDidTerminate:(NSNotification *)notification {
+	// --- these retain the connection
+	[_queuedChatNotifications removeAllObjects];
+	
+	[super connectionDidTerminate:notification];
 }
 
 

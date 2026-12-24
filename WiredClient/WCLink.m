@@ -251,9 +251,10 @@
 	else
 		string = command;
 
+	// --- this blocks the main thread; a failed write closes the connection
 	[[self socket] writeString:[string stringByAppendingString:WCMessageSeparator]
 					  encoding:NSUTF8StringEncoding
-					   timeout:0.0
+					   timeout:5.0
 						 error:NULL];
 	
 	if(_delegateLinkSentCommand)

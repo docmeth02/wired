@@ -864,6 +864,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	unsigned long long		speedBytes, statsBytes = 0;
 	NSUInteger				i = 0;
 	wi_integer_t			bytes;
+	WIFileOffset			remaining;
 	int						fd;
 	
 	file = [transfer firstFile];
@@ -970,7 +971,12 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		if(state == WCTransferPausing || state == WCTransferStopping || state == WCTransferRemoving)
 			break;
 		
-		bytes = wi_socket_read_buffer(wsocket, 30.0, buffer, sizeof(buffer));
+		// --- never write more than the announced size
+		if([file transferred] >= [file size])
+			break;
+		
+		remaining = [file size] - [file transferred];
+		bytes = wi_socket_read_buffer(wsocket, 30.0, buffer, MIN(sizeof(buffer), remaining));
 		
 		if(bytes <= 0) {
 			[transfer setState:WCTransferDisconnected];
@@ -1348,29 +1354,48 @@ end:
 
 - (void)transfersReceivedTransferStart:(NSNotification *)notification {
 	NSArray			*fields;
-	NSString		*offset, *hash, *path;
+	NSString		*hash, *path;
 	WCTransfer		*transfer;
+	WCFile			*file;
+	WCError			*error;
+	WIFileOffset	offset;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
 	path		= [fields stringAtIndex:0];
-	offset		= [fields stringAtIndex:1];
+	offset		= [[fields stringAtIndex:1] unsignedLongLongValue];
 	hash		= [fields stringAtIndex:2];
 	
 	transfer	= [self _unfinishedTransferWithPath:path];
 	
-	if(!transfer || [transfer isThreadRunning] || [transfer numberOfFiles] == 0)
+	// --- the files of a transfer can not change once its thread runs
+	if(!transfer || [transfer isThreadRunning] || [transfer state] == WCTransferListing || [transfer numberOfFiles] == 0)
 		return;
 	
-	[[transfer firstFile] setOffset:[offset unsignedLongLongValue]];
-	[transfer setOffset:[transfer offset] + [[transfer firstFile] offset]];
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_queueTransfer:) object:transfer];
+	
+	file = [transfer firstFile];
+	
+	// --- a download can only continue where the local file ends
+	if(offset > [file size] || ([transfer type] == WCTransferDownload && offset > [file offset])) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientTransferFailed argument:[transfer name]];
+		[self _presentError:error];
+		
+		[transfer setState:WCTransferStopped];
+		[_transfersTableView setNeedsDisplay:YES];
+		[self _validate];
+		[self _requestNextTransfer];
+		
+		return;
+	}
+	
+	[file setOffset:offset];
+	[transfer setOffset:[transfer offset] + offset];
 	[transfer setHash:hash];
 	
-	if([[transfer firstFile] transferred] == 0) {
-		[[transfer firstFile] setTransferred:[[transfer firstFile] offset]];
-		[transfer setTransferred:[[transfer firstFile] offset] + [transfer transferred]];
+	if([file transferred] == 0) {
+		[file setTransferred:offset];
+		[transfer setTransferred:[transfer transferred] + offset];
 	}
-
-	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_queueTransfer:) object:transfer];
 
 	[self _startTransfer:transfer];
 }

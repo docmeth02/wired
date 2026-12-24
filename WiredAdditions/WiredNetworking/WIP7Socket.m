@@ -372,6 +372,7 @@ static void _WIP7SocketWroteMessage(wi_p7_socket_t *p7Socket, wi_p7_message_t *p
 	result = wi_p7_socket_read_oobdata(_p7Socket, timeout, data);
 	
 	if(result < 0) {
+		if(error) {
 			if(wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT) {
 				if(!_readTimeoutError)
 					_readTimeoutError = [[self _errorWithCode:WISocketReadFailed] retain];
@@ -380,6 +381,7 @@ static void _WIP7SocketWroteMessage(wi_p7_socket_t *p7Socket, wi_p7_message_t *p
 			} else {
 				*error = [self _errorWithCode:WISocketReadFailed];
 			}
+		}
 		
 		return result;
 	}

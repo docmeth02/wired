@@ -162,12 +162,6 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 
-+ (WISocket *)socketWithFileDescriptor:(int)sd {
-	return [[[self alloc] initWithFileDescriptor:sd] autorelease];
-}
-
-
-
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type {
 	wi_pool_t		*pool;
 	wi_socket_t		*socket;
@@ -177,26 +171,6 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 	self = [self _initWithSocket:socket address:address];
 	
-	wi_release(socket);
-	wi_release(pool);
-	
-	return self;
-}
-
-
-
-- (id)initWithFileDescriptor:(int)sd {
-	WIAddress		*address;
-	wi_pool_t		*pool;
-	wi_socket_t		*socket;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-	socket = wi_socket_init_with_descriptor(wi_socket_alloc(), sd);
-	address = [[WIAddress alloc] initWithAddress:wi_socket_address(socket)];
-
-	self = [self _initWithSocket:socket address:address];
-	
-	[address release];
 	wi_release(socket);
 	wi_release(pool);
 	
@@ -221,6 +195,15 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 	pool = wi_pool_init(wi_pool_alloc());
 	wi_release(_socket);
 	wi_release(pool);
+	
+	if(_sourceRef)
+		CFRelease(_sourceRef);
+	
+	// --- also removes the source from its run loops
+	if(_socketRef) {
+		CFSocketInvalidate(_socketRef);
+		CFRelease(_socketRef);
+	}
 	
 	[_address release];
 	[_buffer release];

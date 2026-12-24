@@ -293,7 +293,7 @@
 	if(!wi_p7_message_read_binary(_message, &binary, &length, [_spec fieldIDForName:name]))
 		return NULL;
 	
-	return [NSString stringWithUTF8String:(char *) binary];
+	return [[[NSString alloc] initWithBytes:binary length:strnlen((char *) binary, length) encoding:NSUTF8StringEncoding] autorelease];
 }
 
 

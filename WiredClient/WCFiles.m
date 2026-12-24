@@ -399,6 +399,7 @@
 	[_allFiles release];
 	[_browserFiles release];
 	
+	[_rootPath release];
 	[_listPath release];
 	[_browserPath release];
 	[_selectPath release];

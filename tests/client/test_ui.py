@@ -9,6 +9,7 @@ import time
 import unittest
 
 import driver
+import fakeserver
 import harness
 from driver import path
 from harness import wait_until
@@ -179,6 +180,7 @@ class LoginTest(ClientTestCase):
         # Instead of the 10 to 30 seconds that the client waits.
         client.call("connection", "autoReconnect")
         self.wait_text(client, output, "Reconnected to")
+        wait_until(lambda: client.get("connection.chat._userListTableView.numberOfRows") == 1)
         client.wait_connected()
 
 
@@ -339,6 +341,49 @@ class FilesTest(ClientTestCase):
         self.wait_transfers(client, 2)
         self.assertEqual("a.txt", server.read("files/Uploads/Mappe/a.txt"))
         self.assertEqual("sub/b.txt", server.read("files/Uploads/Mappe/sub/b.txt"))
+
+
+class HostileServer(fakeserver.FakeServer):
+    """Announces files of 1000 bytes, but sends more, or starts beyond the end."""
+
+    def __init__(self, offset=None):
+        super().__init__({"/file.bin": b"x" * 5 * MEGABYTE})
+        self.offset = offset
+
+    def _commands(self, connection):
+        for command, arguments, rest in super()._commands(connection):
+            if command == "WHO":
+                self._reply(connection, 310, 1, 7, 0, 0, 0, "Tester", "guest", "127.0.0.1", "localhost", "", "")
+                self._reply(connection, 311, 1)
+            elif command == "STAT":
+                date = "2020-01-01T00:00:00+00:00"
+                self._reply(connection, 402, arguments[0], 0, 1000, date, date, "", "")
+            yield command, arguments, rest
+
+    def _ready(self, connection, path, offset, transfer):
+        super()._ready(connection, path, offset if self.offset is None else self.offset, transfer)
+
+
+class HostileServerTest(ClientTestCase):
+    def download(self, server):
+        self.addCleanup(server.close)
+        client = self.start_client()
+        client.login(server)
+        client.call("WCFile", "fileWithPath:", "/file.bin", **{"as": "file"})
+        client.call("connection.transfers", "downloadFile:", path("file"))
+        return client
+
+    def test_more_data_than_announced(self):
+        client = self.download(HostileServer())
+        wait_until(lambda: client.get("connection.transfers._transfers.0.state") == FINISHED)
+        self.assertEqual(1000, os.path.getsize(os.path.join(client.downloads, "file.bin")))
+
+    def test_offset_beyond_the_file(self):
+        for offset in (1000, 1 << 50):
+            with self.subTest(offset=offset):
+                client = self.download(HostileServer(offset))
+                self.assertIn("Transfer Failed", client.texts(client.sheet("WCTransfers")))
+                self.assertFalse(os.path.exists(os.path.join(client.downloads, "file.bin")))
 
 
 class AccountsTest(ClientTestCase):
