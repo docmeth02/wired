@@ -113,7 +113,8 @@
 - (id)initLinkWithURL:(WIURL *)url {
 	self = [super init];
 	
-	_url = [url retain];
+	_url		= [url retain];
+	_writeQueue	= dispatch_queue_create("com.zanka.WiredClient.WCLink", DISPATCH_QUEUE_SERIAL);
 	
 	return self;
 }
@@ -124,6 +125,8 @@
 	[_socket release];
 	[_url release];
 	[_pingTimer release];
+	
+	dispatch_release(_writeQueue);
 	
 	[super dealloc];
 }
@@ -241,7 +244,8 @@
 
 
 - (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments {
-	NSString	*string;
+	NSString			*string;
+	__block WISocket	*socket;
 	
 	if(!_trusted)
 		return;
@@ -251,11 +255,25 @@
 	else
 		string = command;
 
-	// --- this blocks the main thread; a failed write closes the connection
-	[[self socket] writeString:[string stringByAppendingString:WCMessageSeparator]
-					  encoding:NSUTF8StringEncoding
-					   timeout:5.0
-						 error:NULL];
+	// --- the block has to release this itself, because libwired is needed to close the socket
+	socket = [[self socket] retain];
+	
+	// --- a slow server must not block the main thread; the link thread notices a failed write, because it closes the connection
+	dispatch_async(_writeQueue, ^{
+		NSAutoreleasePool	*pool;
+		
+		pool = [[NSAutoreleasePool alloc] init];
+		wi_thread_enter_thread();
+		
+		[socket writeString:[string stringByAppendingString:WCMessageSeparator]
+				   encoding:NSUTF8StringEncoding
+					timeout:5.0
+					  error:NULL];
+		
+		[socket release];
+		[pool release];
+		wi_thread_exit_thread();
+	});
 	
 	if(_delegateLinkSentCommand)
 		[_delegate link:self sentCommand:string];
