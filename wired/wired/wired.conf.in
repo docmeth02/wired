@@ -115,8 +115,8 @@ register = no
 # startup, and then periodically informed with status updates. The
 # path of the URL is the category to register as. Can be specified more
 # than once, for each tracker that the server should register with.
-# (default "wiredtracker://wired.zankasoftware.com/")
-tracker = wiredtracker://wired.zankasoftware.com/
+# The tracker of Zanka Software no longer exists, so none is set.
+#tracker = wiredtracker://tracker.example.com/
 
 # The URL of this server to send to trackers. If this does not
 # resolve back to the address the server is connecting from, the
