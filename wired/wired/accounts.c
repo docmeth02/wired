@@ -54,7 +54,9 @@
 static wd_account_t *				wd_accounts_find_user(wi_string_t *, wi_string_t *);
 static wd_account_t *				wd_accounts_find_group(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_accounts_replace_line(wi_string_t *, wi_string_t *, wi_string_t *);
-static wi_boolean_t					wd_accounts_replace_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
+static wi_boolean_t					wd_accounts_remove_group(wd_settings_t *, wi_string_t *);
+static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi_string_t *, wi_string_t *);
+static wi_string_t *				wd_accounts_contents_by_replacing_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_name_in_line(wi_string_t *);
 static void							wd_accounts_reply_names(wi_string_t *, wi_lock_t *, uint32_t);
 static wi_boolean_t					wd_accounts_may_store_user(wd_account_t *);
@@ -220,6 +222,7 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account) {
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->users;
 	wd_account_t			*user_account = wd_user_account(wd_users_user_for_thread());
+	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
@@ -230,6 +233,7 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account) {
 	
 	wd_account_set_password(account, wd_password_with_token(account->password));
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_users_lock);
 	
 	if(wd_accounts_find_user(path, account->name))
@@ -240,6 +244,7 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account) {
 		result = WD_ACCOUNTS_OK;
 	
 	wi_lock_unlock(wd_users_lock);
+	wd_storage_unlock_folder(folder);
 	
 	return result;
 }
@@ -249,10 +254,12 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account) {
 wd_accounts_result_t wd_accounts_create_group(wd_account_t *account) {
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->groups;
+	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_groups_lock);
 	
 	if(wd_accounts_find_group(path, account->name))
@@ -263,6 +270,7 @@ wd_accounts_result_t wd_accounts_create_group(wd_account_t *account) {
 		result = WD_ACCOUNTS_OK;
 	
 	wi_lock_unlock(wd_groups_lock);
+	wd_storage_unlock_folder(folder);
 	
 	return result;
 }
@@ -274,6 +282,7 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->users;
 	wi_boolean_t			keep_password;
+	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
@@ -283,6 +292,7 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
 	if(!keep_password)
 		wd_account_set_password(account, wd_password_with_token(account->password));
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_users_lock);
 	
 	existing_account = wd_accounts_find_user(path, account->name);
@@ -305,6 +315,7 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
 	}
 	
 	wi_lock_unlock(wd_users_lock);
+	wd_storage_unlock_folder(folder);
 	
 	if(result == WD_ACCOUNTS_OK)
 		wd_accounts_reload_account_with_user(account->name);
@@ -318,10 +329,12 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
 	wd_account_t			*existing_account;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->groups;
+	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_groups_lock);
 	
 	existing_account = wd_accounts_find_group(path, account->name);
@@ -339,6 +352,7 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
 	}
 	
 	wi_lock_unlock(wd_groups_lock);
+	wd_storage_unlock_folder(folder);
 	
 	if(result == WD_ACCOUNTS_OK)
 		wd_accounts_reload_account_with_group(account->name);
@@ -351,7 +365,9 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
 wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->users;
+	int						folder;
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_users_lock);
 	
 	if(!wd_accounts_find_user(path, name))
@@ -360,6 +376,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 		result = WD_ACCOUNTS_OK;
 	
 	wi_lock_unlock(wd_users_lock);
+	wd_storage_unlock_folder(folder);
 	
 	return result;
 }
@@ -369,31 +386,29 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 /* Either deletes the group and removes its members from it, or does nothing */
 wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	wd_settings_t			*settings = wd_settings;
-	wi_string_t				*users;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+	int						users_folder, groups_folder = -1;
+	
+	users_folder = wd_storage_lock_folder(settings->users);
+	
+	if(!wd_storage_folder_is_same(settings->users, settings->groups))
+		groups_folder = wd_storage_lock_folder(settings->groups);
 	
 	wi_lock_lock(wd_users_lock);
 	wi_lock_lock(wd_groups_lock);
 	
-	if(!wd_accounts_find_group(settings->groups, name)) {
+	if(!wd_accounts_find_group(settings->groups, name))
 		result = WD_ACCOUNTS_NOT_FOUND;
-	}
-	else if(!wd_accounts_may_delete_group(settings, name)) {
+	else if(!wd_accounts_may_delete_group(settings, name))
 		result = WD_ACCOUNTS_DENIED;
-	}
-	else {
-		users = wd_storage_read_file(settings->users);
-		
-		if(users && wd_accounts_replace_field(settings->users, 2, NULL, name, WI_STR(""))) {
-			if(wd_accounts_replace_line(settings->groups, name, NULL))
-				result = WD_ACCOUNTS_OK;
-			else
-				wd_storage_write_file(settings->users, users, 0600);
-		}
-	}
+	else if(wd_accounts_remove_group(settings, name))
+		result = WD_ACCOUNTS_OK;
 	
 	wi_lock_unlock(wd_groups_lock);
 	wi_lock_unlock(wd_users_lock);
+	
+	wd_storage_unlock_folder(groups_folder);
+	wd_storage_unlock_folder(users_folder);
 	
 	if(result == WD_ACCOUNTS_OK)
 		wd_accounts_reload_account_with_group(name);
@@ -403,17 +418,58 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 
 
 
-/* Changes a field in the users file wherever it has the old value, for one user or without a name for all */
-static wi_boolean_t wd_accounts_replace_field(wi_string_t *path, wi_uinteger_t index, wi_string_t *name, wi_string_t *old_value, wi_string_t *new_value) {
+/* Both files are complete before the first one is replaced, so that a full disk changes nothing */
+static wi_boolean_t wd_accounts_remove_group(wd_settings_t *settings, wi_string_t *name) {
+	wi_string_t		*old_users, *users, *groups, *new_users, *new_groups;
+	
+	old_users	= wd_storage_read_file(settings->users);
+	users		= wd_accounts_contents_by_replacing_field(settings->users, 2, NULL, name, WI_STR(""));
+	groups		= wd_accounts_contents_by_replacing_line(settings->groups, name, NULL);
+	
+	if(!old_users || !users || !groups)
+		return false;
+	
+	new_users = wd_storage_prepare_file(settings->users, wi_string_cstring(users), wi_string_length(users), 0600);
+	
+	if(!new_users)
+		return false;
+	
+	new_groups = wd_storage_prepare_file(settings->groups, wi_string_cstring(groups), wi_string_length(groups), 0600);
+	
+	if(!new_groups) {
+		wd_storage_discard_file(new_users);
+		
+		return false;
+	}
+	
+	if(!wd_storage_commit_file(settings->users, new_users)) {
+		wd_storage_discard_file(new_groups);
+		
+		return false;
+	}
+	
+	if(!wd_storage_commit_file(settings->groups, new_groups)) {
+		if(!wd_storage_write_file(settings->users, old_users, 0600))
+			wi_log_error(WI_STR("Could not restore the members of the group \"%@\", which still exists"), name);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
+/* The users file with another value of a field wherever it has the old one, for one user or without a name for all */
+static wi_string_t * wd_accounts_contents_by_replacing_field(wi_string_t *path, wi_uinteger_t index, wi_string_t *name, wi_string_t *old_value, wi_string_t *new_value) {
 	wi_mutable_array_t		*lines, *fields;
 	wi_string_t				*contents, *line, *line_name;
 	wi_uinteger_t			i, count;
-	wi_boolean_t			changed = false;
 	
 	contents = wd_storage_read_file(path);
 	
 	if(!contents)
-		return false;
+		return NULL;
 	
 	lines = wi_autorelease(wi_mutable_copy(wi_string_components_separated_by_string(contents, WI_STR("\n"))));
 	count = wi_array_count(lines);
@@ -430,33 +486,40 @@ static wi_boolean_t wd_accounts_replace_field(wi_string_t *path, wi_uinteger_t i
 		if(wi_array_count(fields) > index && wi_is_equal(WI_ARRAY(fields, index), old_value)) {
 			wi_mutable_array_replace_data_at_index(fields, new_value, index);
 			wi_mutable_array_replace_data_at_index(lines, wi_array_components_joined_by_string(fields, WI_STR(":")), i);
-			
-			changed = true;
 		}
 	}
 	
-	return (!changed || wd_storage_write_file(path, wi_array_components_joined_by_string(lines, WI_STR("\n")), 0600));
+	return wi_array_components_joined_by_string(lines, WI_STR("\n"));
 }
 
 
 
-/* Stores the hash of a password that is still in the old format, unless someone has changed it meanwhile */
+/* Stores the hash of a password that is still in the old format, also in this account, unless someone has changed it
+   meanwhile */
 void wd_accounts_upgrade_password(wd_account_t *account, wi_string_t *token) {
 	wd_account_t	*existing_account;
-	wi_string_t		*password, *path = wd_settings->users;
+	wi_string_t		*password, *contents, *path = wd_settings->users;
+	int				folder;
 	
 	password = wd_password_with_token(token);
 	
+	folder = wd_storage_lock_folder(path);
 	wi_lock_lock(wd_users_lock);
 	
 	existing_account = wd_accounts_find_user(path, account->name);
 	
 	if(existing_account && wi_is_equal(existing_account->password, account->password)) {
-		if(wd_accounts_replace_field(path, 1, account->name, account->password, password))
+		contents = wd_accounts_contents_by_replacing_field(path, 1, account->name, account->password, password);
+		
+		if(contents && wd_storage_write_file(path, contents, 0600)) {
+			wd_account_set_password(account, password);
+			
 			wi_log_info(WI_STR("Stored the password of \"%@\" as a salted hash"), account->name);
+		}
 	}
 	
 	wi_lock_unlock(wd_users_lock);
+	wd_storage_unlock_folder(folder);
 }
 
 
@@ -662,23 +725,28 @@ static wi_boolean_t wd_accounts_files_are_inside(wi_string_t *files, wd_account_
 
 
 
-/* For a login, during which the account may have changed or been deleted */
-wi_boolean_t wd_accounts_set_account_for_login(void) {
+/* Checking a password takes time, in which the account may have been changed or replaced by another one of that name.
+   Returns false then: what has been checked is no longer true. */
+wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_account_t	*account;
+	wi_boolean_t	result = false;
 	
 	wi_lock_lock(wd_reload_lock);
 	
 	account = wd_accounts_read_user_and_group(wd_user_login(user));
 	
-	if(account) {
+	if(account && wi_is_equal(account->password, checked_account->password) &&
+	   wd_accounts_allow_login_from_ip(account, wd_user_ip(user))) {
 		wd_user_set_account(user, account);
 		wd_user_set_admin(user, (account->kick_users || account->ban_users));
+		
+		result = true;
 	}
 	
 	wi_lock_unlock(wd_reload_lock);
 	
-	return (account != NULL);
+	return result;
 }
 
 
@@ -708,6 +776,16 @@ void wd_accounts_reload_accounts_for_all_users(void) {
 
 /* Replaces the line of an account; without a name the line is added, without a line the account is removed */
 static wi_boolean_t wd_accounts_replace_line(wi_string_t *path, wi_string_t *name, wi_string_t *new_line) {
+	wi_string_t		*contents;
+	
+	contents = wd_accounts_contents_by_replacing_line(path, name, new_line);
+	
+	return (contents && wd_storage_write_file(path, contents, 0600));
+}
+
+
+
+static wi_string_t * wd_accounts_contents_by_replacing_line(wi_string_t *path, wi_string_t *name, wi_string_t *new_line) {
 	wi_mutable_array_t	*lines;
 	wi_string_t			*contents;
 	wi_uinteger_t		i, count;
@@ -715,7 +793,7 @@ static wi_boolean_t wd_accounts_replace_line(wi_string_t *path, wi_string_t *nam
 	contents = wd_storage_read_file(path);
 	
 	if(!contents)
-		return false;
+		return NULL;
 	
 	lines = wi_autorelease(wi_mutable_copy(wi_string_components_separated_by_string(contents, WI_STR("\n"))));
 	count = wi_array_count(lines);
@@ -741,7 +819,7 @@ static wi_boolean_t wd_accounts_replace_line(wi_string_t *path, wi_string_t *nam
 	if(wi_array_count(lines) > 0)
 		wi_mutable_array_add_data(lines, WI_STR(""));
 	
-	return wd_storage_write_file(path, wi_array_components_joined_by_string(lines, WI_STR("\n")), 0600);
+	return wi_array_components_joined_by_string(lines, WI_STR("\n"));
 }
 
 

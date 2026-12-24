@@ -28,6 +28,7 @@
 
 #include "config.h"
 
+#include <sys/file.h>
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -42,7 +43,11 @@
 
 /* This file is also part of trackerd, so it must not depend on other parts of wired */
 
+#define WD_STORAGE_LOCK_TIMEOUT		5.0
+
+
 static wi_boolean_t				wd_storage_resolve_link(wi_string_t *, char *, size_t);
+static wi_boolean_t				wd_storage_resolve_folder(wi_string_t *, char *, size_t);
 
 
 /* False for a link that leads nowhere, so that nothing gets created in its place */
@@ -123,6 +128,18 @@ wi_boolean_t wd_storage_write_file(wi_string_t *path, wi_string_t *contents, uin
 
 /* Readers see either the old or the new contents, and so does the disk after a crash */
 wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t length, uint32_t mode) {
+	wi_string_t		*temporary;
+	
+	temporary = wd_storage_prepare_file(path, bytes, length, mode);
+	
+	return (temporary && wd_storage_commit_file(path, temporary));
+}
+
+
+
+/* Writes everything to a temporary file, so that hardly anything can go wrong when it replaces the other one. Returns its
+   path, for wd_storage_commit_file() or wd_storage_discard_file(). */
+wi_string_t * wd_storage_prepare_file(wi_string_t *path, const void *bytes, size_t length, uint32_t mode) {
 	struct stat		sb;
 	char			target[MAXPATHLEN], temporary[MAXPATHLEN];
 	int				fd;
@@ -131,7 +148,7 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	if(!wd_storage_resolve_link(path, target, sizeof(target))) {
 		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(errno));
 		
-		return false;
+		return NULL;
 	}
 	
 	exists = (stat(target, &sb) == 0);
@@ -139,7 +156,7 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	if(snprintf(temporary, sizeof(temporary), "%s.XXXXXX", target) >= (int) sizeof(temporary)) {
 		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(ENAMETOOLONG));
 		
-		return false;
+		return NULL;
 	}
 	
 	fd = mkstemp(temporary);
@@ -147,7 +164,7 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	if(fd < 0) {
 		wi_log_error(WI_STR("Could not create a file next to %@: %s"), path, strerror(errno));
 		
-		return false;
+		return NULL;
 	}
 	
 	/* only root can keep a different owner */
@@ -156,8 +173,7 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	
 	result = (wd_storage_write_descriptor(fd, bytes, length) &&
 			  fchmod(fd, mode) == 0 &&
-			  fsync(fd) == 0 &&
-			  rename(temporary, target) == 0);
+			  fsync(fd) == 0);
 	
 	if(!result) {
 		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(errno));
@@ -167,7 +183,85 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	
 	close(fd);
 	
-	return result;
+	return result ? wi_string_with_cstring(temporary) : NULL;
+}
+
+
+
+wi_boolean_t wd_storage_commit_file(wi_string_t *path, wi_string_t *temporary) {
+	char			target[MAXPATHLEN];
+	
+	if(!wd_storage_resolve_link(path, target, sizeof(target)) || rename(wi_string_cstring(temporary), target) < 0) {
+		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(errno));
+		
+		wd_storage_discard_file(temporary);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
+void wd_storage_discard_file(wi_string_t *temporary) {
+	unlink(wi_string_cstring(temporary));
+}
+
+
+
+/* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
+   descriptor, so a thread must not lock a folder twice. Returns -1 if the lock isn't available. */
+int wd_storage_lock_folder(wi_string_t *path) {
+	char				target[MAXPATHLEN];
+	wi_time_interval_t	interval;
+	int					fd = -1;
+	
+	if(!wd_storage_resolve_folder(path, target, sizeof(target)))
+		goto error;
+	
+	fd = open(target, O_RDONLY | O_CLOEXEC);
+	
+	if(fd < 0)
+		goto error;
+	
+	interval = wi_time_interval();
+	
+	while(flock(fd, LOCK_EX | LOCK_NB) < 0) {
+		if((errno != EWOULDBLOCK && errno != EINTR) || wi_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
+			goto error;
+		
+		wi_thread_sleep(0.01);
+	}
+	
+	return fd;
+
+error:
+	wi_log_warn(WI_STR("Could not lock the folder of %@, changing it anyway: %s"), path, strerror(errno));
+	
+	if(fd >= 0)
+		close(fd);
+	
+	return -1;
+}
+
+
+
+void wd_storage_unlock_folder(int fd) {
+	if(fd >= 0)
+		close(fd);
+}
+
+
+
+wi_boolean_t wd_storage_folder_is_same(wi_string_t *path1, wi_string_t *path2) {
+	struct stat		sb1, sb2;
+	char			target1[MAXPATHLEN], target2[MAXPATHLEN];
+	
+	return (wd_storage_resolve_folder(path1, target1, sizeof(target1)) &&
+			wd_storage_resolve_folder(path2, target2, sizeof(target2)) &&
+			stat(target1, &sb1) == 0 && stat(target2, &sb2) == 0 &&
+			sb1.st_dev == sb2.st_dev && sb1.st_ino == sb2.st_ino);
 }
 
 
@@ -207,6 +301,27 @@ static wi_boolean_t wd_storage_resolve_link(wi_string_t *path, char *target, siz
 	errno = ELOOP;
 	
 	return false;
+}
+
+
+
+/* The folder of the file that the path leads to */
+static wi_boolean_t wd_storage_resolve_folder(wi_string_t *path, char *folder, size_t size) {
+	char		*slash;
+	
+	if(!wd_storage_resolve_link(path, folder, size))
+		return false;
+	
+	slash = strrchr(folder, '/');
+	
+	if(!slash)
+		strlcpy(folder, ".", size);
+	else if(slash == folder)
+		folder[1] = '\0';
+	else
+		*slash = '\0';
+	
+	return true;
 }
 
 

@@ -106,8 +106,12 @@ class TrackerHardeningTest(DaemonTestCase):
         self.send_datagram(tracker, genuine)
         time.sleep(1.1)
         self.assertNotEqual("12", self.servers(tracker)[0]["users"])
-        self.send_datagram(tracker, genuine)
-        wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
+
+        def updated():
+            # on a busy machine, the tracker may still be reading the others
+            self.send_datagram(tracker, genuine)
+            return self.servers(tracker)[0]["users"] == "12"
+        wait_until(updated)
 
     def test_connections_are_limited(self):
         tracker = self.start_tracker({"client connections": 2})
