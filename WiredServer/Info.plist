@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Wired Server</string>
 	<key>CFBundleIconFile</key>
-	<string>WiredClient</string>
+	<string>WiredServer</string>
 	<key>CFBundleIdentifier</key>
 	<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
 	<key>CFBundleInfoDictionaryVersion</key>
