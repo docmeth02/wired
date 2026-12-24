@@ -40,24 +40,23 @@
 
 #include "accounts.h"
 #include "banlist.h"
+#include "certificate.h"
 #include "commands.h"
 #include "connections.h"
 #include "files.h"
 #include "main.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "version.h"
 
-#define WD_SERVER_KEY_BITS				2048
-
 #define WD_TRANSFER_MESSAGE_TIMEOUT		5.0
 
 
-static wi_boolean_t					wd_server_load_certificate(void);
-static wi_boolean_t					wd_server_certificate_is_missing(void);
-static void							wd_server_create_certificate(wi_boolean_t);
+static void							wd_server_load_certificate(void);
+static void							wd_server_create_temporary_certificate(void);
 static wi_boolean_t					wd_server_set_certificate(void);
 static void							wd_server_set_banner(wi_string_t *);
 
@@ -70,7 +69,6 @@ static void							wd_control_listen_thread(wi_runtime_instance_t *);
 static void							wd_control_accept_thread(wi_runtime_instance_t *);
 static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
-static void							wd_server_accept_connections(wi_array_t *, wi_thread_func_t *);
 static wi_string_t *				wd_transfer_read_message(wi_socket_t *);
 
 static wi_string_t *				wd_server_message(uint32_t, wi_string_t *, va_list);
@@ -82,8 +80,7 @@ static wi_mutable_array_t			*wd_transfer_sockets;
 static wi_socket_tls_t				*wd_control_socket_tls;
 static wi_socket_tls_t				*wd_transfer_socket_tls;
 
-static wi_rsa_t						*wd_private_key;
-static wi_x509_t					*wd_certificate;
+static wd_certificate_t				wd_certificate;
 
 static wi_lock_t					*wd_banner_lock;
 static wi_string_t					*wd_banner;
@@ -230,103 +227,45 @@ void wd_server_apply_settings(void) {
 	}
 
 	/* load SSL certificate */
-	if(!wd_certificate && !wd_server_load_certificate())
-		wd_server_create_certificate(false);
+	if(!wd_certificate.x509)
+		wd_server_load_certificate();
 }
 
 
 
-/* A certificate that stays the same lets clients recognize the server */
-static wi_boolean_t wd_server_certificate_is_missing(void) {
-	wi_fs_stat_t	sb;
-	
-	return (!wi_fs_lstat_path(wd_settings->certificate, &sb) && wi_error_code() == ENOENT);
-}
-
-
-
-static wi_boolean_t wd_server_load_certificate(void) {
-	if(!wd_test_config && wd_server_certificate_is_missing()) {
-		wd_server_create_certificate(true);
-		
-		return true;
+static void wd_server_load_certificate(void) {
+	if(!wd_test_config && wd_storage_is_missing(wd_settings->certificate)) {
+		wd_certificate_create(&wd_certificate);
+		wd_certificate_store(&wd_certificate, wd_settings->certificate, wd_settings->user, wd_settings->group);
+	}
+	else if(!wd_certificate_load(&wd_certificate, wd_settings->certificate)) {
+		wd_server_create_temporary_certificate();
 	}
 	
-	wd_private_key = wi_rsa_init_with_pem_file(wi_rsa_alloc(), wd_settings->certificate);
+	if(wd_server_set_certificate())
+		return;
 	
-	if(!wd_private_key) {
-		wi_log_warn(WI_STR("Could not read RSA key from %@: %m"), wd_settings->certificate);
-		
-		return false;
-	}
-	
-	if(wi_rsa_bits(wd_private_key) < WD_SERVER_KEY_BITS) {
-		wi_log_error(WI_STR("RSA key in %@ has only %u bits, which is too weak for TLS: Replace the file with a new key of at least %u bits and its certificate"),
-			wd_settings->certificate, wi_rsa_bits(wd_private_key), WD_SERVER_KEY_BITS);
-		
-		return false;
-	}
-	
-	wd_certificate = wi_x509_init_with_pem_file(wi_x509_alloc(), wd_settings->certificate);
-	
-	if(!wd_certificate) {
-		wi_log_warn(WI_STR("Could not read certificate from %@: %m"), wd_settings->certificate);
-		
-		return false;
-	}
-	
-	if(!wd_server_set_certificate()) {
-		wi_log_error(WI_STR("Could not use certificate in %@: %m"), wd_settings->certificate);
-		
-		return false;
-	}
-	
-	return true;
-}
-
-
-
-static void wd_server_create_certificate(wi_boolean_t store) {
-	wi_string_t		*hostname;
-	
-	wi_release(wd_private_key);
-	wi_release(wd_certificate);
-	
-	wd_certificate = NULL;
-	wd_private_key = wi_rsa_init_with_bits(wi_rsa_alloc(), WD_SERVER_KEY_BITS);
-	
-	if(!wd_private_key)
-		wi_log_fatal(WI_STR("Could not create RSA key: %m"));
-	
-	hostname = wi_process_hostname(wi_process());
-	wd_certificate = wi_x509_init_with_common_name(wi_x509_alloc(), wd_private_key, hostname);
-	
-	if(!wd_certificate)
-		wi_log_fatal(WI_STR("Could not create self-signed certificate: %m"));
+	wi_log_error(WI_STR("Could not use certificate in %@: %m"), wd_settings->certificate);
+	wd_server_create_temporary_certificate();
 	
 	if(!wd_server_set_certificate())
 		wi_log_fatal(WI_STR("Could not set TLS certificate: %m"));
-	
-	if(store) {
-		if(wi_x509_write_to_pem_file(wd_certificate, wd_private_key, wd_settings->certificate, wd_settings->user, wd_settings->group)) {
-			wi_log_info(WI_STR("Created a %u-bit RSA key and self-signed certificate for %@ in %@"),
-				wi_rsa_bits(wd_private_key), hostname, wd_settings->certificate);
-			
-			return;
-		}
-		
-		wi_log_error(WI_STR("Could not store a certificate in %@: %m"), wd_settings->certificate);
-	}
+}
+
+
+
+static void wd_server_create_temporary_certificate(void) {
+	wd_certificate_create(&wd_certificate);
 	
 	wi_log_warn(WI_STR("Using a temporary %u-bit RSA key and self-signed certificate for %@ until the next restart"),
-		wi_rsa_bits(wd_private_key), hostname);
+		wi_rsa_bits(wd_certificate.key), wi_process_hostname(wi_process()));
 }
 
 
 
 static wi_boolean_t wd_server_set_certificate(void) {
-	return (wi_socket_tls_set_certificate(wd_control_socket_tls, wd_certificate, wd_private_key) &&
-			wi_socket_tls_set_certificate(wd_transfer_socket_tls, wd_certificate, wd_private_key));
+	return (wi_socket_tls_set_certificate(wd_control_socket_tls, wd_certificate.x509, wd_certificate.key) &&
+			wi_socket_tls_set_certificate(wd_transfer_socket_tls, wd_certificate.x509, wd_certificate.key));
 }
 
 
@@ -430,63 +369,13 @@ static void wd_server_register_dnssd_reply(DNSServiceRef client, DNSServiceFlags
 #pragma mark -
 
 static void wd_control_listen_thread(wi_runtime_instance_t *argument) {
-	wd_server_accept_connections(wd_control_sockets, wd_control_accept_thread);
+	wd_connections_accept(wd_control_sockets, wd_control_accept_thread, &wd_running);
 }
 
 
 
 static void wd_transfer_listen_thread(wi_runtime_instance_t *argument) {
-	wd_server_accept_connections(wd_transfer_sockets, wd_transfer_accept_thread);
-}
-
-
-
-/* Whoever is over a limit is disconnected before the costly TLS handshake */
-static void wd_server_accept_connections(wi_array_t *sockets, wi_thread_func_t *function) {
-	wi_pool_t			*pool;
-	wi_socket_t			*socket;
-	wi_address_t		*address;
-	wi_string_t			*ip;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-
-	while(wd_running) {
-		wi_pool_drain(pool);
-
-		socket = wi_socket_accept_multiple(sockets, 30.0, &address);
-
-		if(!address) {
-			wi_log_error(WI_STR("Could not accept a connection: %m"));
-			
-			/* don't occupy the processor while the system is out of descriptors */
-			wi_thread_sleep(0.1);
-			
-			continue;
-		}
-		
-		ip = wi_address_string(address);
-		
-		if(!socket) {
-			wi_log_error(WI_STR("Could not accept a connection for %@: %m"), ip);
-			
-			continue;
-		}
-		
-		if(!wd_connections_add_ip(ip)) {
-			wi_socket_close(socket);
-			
-			continue;
-		}
-		
-		if(!wi_thread_create_thread(function, socket)) {
-			wi_log_error(WI_STR("Could not create a client thread for %@: %m"), ip);
-			
-			wd_connections_remove_ip(ip);
-			wi_socket_close(socket);
-		}
-	}
-	
-	wi_release(pool);
+	wd_connections_accept(wd_transfer_sockets, wd_transfer_accept_thread, &wd_running);
 }
 
 

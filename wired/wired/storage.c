@@ -41,7 +41,16 @@
 
 /* This file is also part of trackerd, so it must not depend on other parts of wired */
 
-static wi_boolean_t				wd_storage_write_descriptor(int, wi_string_t *);
+static wi_boolean_t				wd_storage_write_descriptor(int, const char *, size_t);
+
+
+/* False for a link that leads nowhere, so that nothing gets created in its place */
+wi_boolean_t wd_storage_is_missing(wi_string_t *path) {
+	wi_fs_stat_t	sb;
+	
+	return (!wi_fs_lstat_path(path, &sb) && wi_error_code() == ENOENT);
+}
+
 
 
 /* Unlike wi_string_init_with_contents_of_file(), distinguishes an unreadable file (NULL) from an empty one */
@@ -76,8 +85,14 @@ wi_string_t * wd_storage_read_file(wi_string_t *path) {
 
 
 
-/* Readers see either the old or the new contents, and so does the disk after a crash */
 wi_boolean_t wd_storage_write_file(wi_string_t *path, wi_string_t *contents, uint32_t mode) {
+	return wd_storage_write_bytes(path, wi_string_cstring(contents), wi_string_length(contents), mode);
+}
+
+
+
+/* Readers see either the old or the new contents, and so does the disk after a crash */
+wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t length, uint32_t mode) {
 	struct stat		sb;
 	char			target[MAXPATHLEN], temporary[MAXPATHLEN];
 	int				fd;
@@ -107,7 +122,7 @@ wi_boolean_t wd_storage_write_file(wi_string_t *path, wi_string_t *contents, uin
 	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && geteuid() == 0)
 		wi_log_warn(WI_STR("Could not keep the owner of %@: %s"), path, strerror(errno));
 	
-	result = (wd_storage_write_descriptor(fd, contents) &&
+	result = (wd_storage_write_descriptor(fd, bytes, length) &&
 			  fchmod(fd, mode) == 0 &&
 			  fsync(fd) == 0 &&
 			  rename(temporary, target) == 0);
@@ -125,10 +140,8 @@ wi_boolean_t wd_storage_write_file(wi_string_t *path, wi_string_t *contents, uin
 
 
 
-static wi_boolean_t wd_storage_write_descriptor(int fd, wi_string_t *contents) {
-	const char		*bytes = wi_string_cstring(contents);
-	wi_uinteger_t	length = wi_string_length(contents);
-	ssize_t			written;
+static wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_t length) {
+	ssize_t		written;
 	
 	while(length > 0) {
 		written = write(fd, bytes, length);

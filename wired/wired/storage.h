@@ -31,8 +31,10 @@
 
 #include <wired/wired.h>
 
+wi_boolean_t						wd_storage_is_missing(wi_string_t *);
 wi_string_t *						wd_storage_read_file(wi_string_t *);
 wi_boolean_t						wd_storage_write_file(wi_string_t *, wi_string_t *, uint32_t);
+wi_boolean_t						wd_storage_write_bytes(wi_string_t *, const void *, size_t, uint32_t);
 
 wi_boolean_t						wd_storage_field_is_valid(wi_string_t *);
 wi_string_t *						wd_storage_replace_separator(wi_string_t *, wi_string_t *);

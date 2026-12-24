@@ -57,6 +57,7 @@ static void						wd_version(void);
 
 static void						wd_write_pid(void);
 static void						wd_delete_pid(void);
+static void						wd_stop_status(void);
 static void						wd_delete_status(void);
 
 static void						wd_signals_init(void);
@@ -78,7 +79,7 @@ _Atomic wi_uinteger_t					wd_current_downloads, wd_total_downloads;
 _Atomic wi_uinteger_t					wd_current_uploads, wd_total_uploads;
 _Atomic wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
 
-static wi_boolean_t				wd_status_deleted;
+static wi_boolean_t				wd_status_stopped;
 
 
 int main(int argc, const char **argv) {
@@ -298,6 +299,7 @@ int main(int argc, const char **argv) {
 
 	/* dropped out */
 	wd_users_remove_all_users();
+	wd_stop_status();
 	wd_cleanup();
 	wi_log_close();
 	wi_release(pool);
@@ -387,7 +389,7 @@ void wd_write_status(wi_boolean_t force) {
 	wi_string_t					*string;
 	wi_time_interval_t			interval;
 
-	if(wd_status_deleted)
+	if(wd_status_stopped)
 		return;
 	
 	interval = wi_time_interval();
@@ -422,12 +424,16 @@ void wd_write_status(wi_boolean_t force) {
 
 
 
-static void wd_delete_status(void) {
+static void wd_stop_status(void) {
 	/* transfers that are still ending must not write it again */
 	wi_lock_lock(wd_status_lock);
-	wd_status_deleted = true;
+	wd_status_stopped = true;
 	wi_lock_unlock(wd_status_lock);
-	
+}
+
+
+
+static void wd_delete_status(void) {
 	if(wd_settings->status) {
 		if(!wi_fs_delete_path(wd_settings->status))
 			wi_log_warn(WI_STR("Could not delete %@: %m"), wd_settings->status);

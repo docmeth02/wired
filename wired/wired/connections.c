@@ -125,6 +125,57 @@ void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_l
 
 #pragma mark -
 
+/* Runs a thread for each connection, which must call wd_connections_remove_ip() at its end. Whoever is over
+   a limit is disconnected before the costly TLS handshake. */
+void wd_connections_accept(wi_array_t *sockets, wi_thread_func_t *function, _Atomic wi_boolean_t *running) {
+	wi_pool_t			*pool;
+	wi_socket_t			*socket;
+	wi_address_t		*address;
+	wi_string_t			*ip;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+
+	while(*running) {
+		wi_pool_drain(pool);
+
+		socket = wi_socket_accept_multiple(sockets, 30.0, &address);
+
+		if(!address) {
+			wi_log_error(WI_STR("Could not accept a connection: %m"));
+			
+			/* don't occupy the processor while the system is out of descriptors */
+			wi_thread_sleep(0.1);
+			
+			continue;
+		}
+		
+		ip = wi_address_string(address);
+		
+		if(!socket) {
+			wi_log_error(WI_STR("Could not accept a connection for %@: %m"), ip);
+			
+			continue;
+		}
+		
+		if(!wd_connections_add_ip(ip)) {
+			wi_socket_close(socket);
+			
+			continue;
+		}
+		
+		if(!wi_thread_create_thread(function, socket)) {
+			wi_log_error(WI_STR("Could not create a thread for %@: %m"), ip);
+			
+			wd_connections_remove_ip(ip);
+			wi_socket_close(socket);
+		}
+	}
+	
+	wi_release(pool);
+}
+
+
+
 wi_boolean_t wd_connections_add_ip(wi_string_t *ip) {
 	wi_string_t		*client;
 	wi_number_t		*number;

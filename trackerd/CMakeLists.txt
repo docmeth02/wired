@@ -18,8 +18,11 @@ wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
 
 file(GLOB sources CONFIGURE_DEPENDS trackerd/*.c trackerd/*.h)
 
+# modules shared with wired
+list(APPEND sources ../wired/wired/certificate.c ../wired/wired/connections.c ../wired/wired/storage.c)
+
 add_executable(trackerd ${sources})
-target_include_directories(trackerd PRIVATE ${CMAKE_CURRENT_BINARY_DIR} trackerd)
+target_include_directories(trackerd PRIVATE ${CMAKE_CURRENT_BINARY_DIR} trackerd ../wired/wired)
 target_compile_definitions(trackerd PRIVATE HAVE_CONFIG_H WT_ROOT="${TRACKERD_ROOT}")
 target_compile_options(trackerd PRIVATE -Wall -Wno-unknown-pragmas)
 target_link_libraries(trackerd PRIVATE libwired)

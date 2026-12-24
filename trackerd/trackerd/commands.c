@@ -34,11 +34,15 @@
 #include "banlist.h"
 #include "clients.h"
 #include "commands.h"
+#include "connections.h"
 #include "main.h"
 #include "servers.h"
 #include "settings.h"
 #include "tracker.h"
 #include "version.h"
+
+#define WT_COMMANDS_TIMEOUT			60.0
+
 
 struct _wt_commands {
 	const char					*name;
@@ -80,43 +84,33 @@ static wt_commands_t			wt_commands[] = {
 
 void wt_command_loop_for_client(wt_client_t *client) {
 	wi_pool_t			*pool;
+	wd_input_t			*input;
 	wi_string_t			*string;
-	wi_socket_state_t	state;
+	wi_time_interval_t	command_time;
 	
 	pool = wi_pool_init(wi_pool_alloc());
+	input = wi_retain(wd_input_with_socket(client->socket));
+	command_time = client->connect_time;
 
 	while(client->state <= WT_CLIENT_STATE_SAID_HELLO) {
-		do {
-			state = wi_socket_wait(client->socket, 0.1);
-		} while(state == WI_SOCKET_TIMEOUT && client->state <= WT_CLIENT_STATE_SAID_HELLO);
-
-		if(client->state > WT_CLIENT_STATE_SAID_HELLO) {
-			/* invalid state */
-			break;
-		}
-
-		if(state == WI_SOCKET_ERROR) {
-			if(wi_error_code() == EINTR) {
-				/* got a signal */
-				continue;
-			} else {
-				/* error in TCP communication */
-				wi_log_error(WI_STR("Could not read from %@: %m"), client->ip);
-
-				break;
-			}
-		}
-
-		string = wi_socket_read_to_string(client->socket, 0.0, WI_STR(WT_MESSAGE_SEPARATOR_STR));
-
-		if(!string || wi_string_length(string) == 0) {
-			if(!string)
-				wi_log_info(WI_STR("Could not read from %@: %m"), client->ip);
+		/* nobody has a reason to stay connected */
+		if(wi_time_interval() - command_time > WT_COMMANDS_TIMEOUT) {
+			wi_log_info(WI_STR("Disconnecting %@: No command for %.0f seconds"), client->ip, WT_COMMANDS_TIMEOUT);
 			
 			break;
 		}
-
-		wt_parse_command(string);
+		
+		if(!wd_input_read_message(input, 1.0, &string)) {
+			wi_log_info(WI_STR("Could not read from %@: %@"), client->ip, wd_input_error(input));
+			
+			break;
+		}
+		
+		if(string) {
+			wt_parse_command(string);
+			
+			command_time = wi_time_interval();
+		}
 		
 		wi_pool_drain(pool);
 	}
@@ -125,6 +119,7 @@ void wt_command_loop_for_client(wt_client_t *client) {
 		client->ip,
 		wi_time_interval() - client->connect_time);
 	
+	wi_release(input);
 	wi_release(pool);
 }
 
@@ -200,11 +195,11 @@ static void wt_cmd_categories(wi_array_t *arguments) {
 	wi_file_t		*file;
 	wi_string_t		*string;
 
-	file = wi_file_for_reading(wt_settings.categories);
+	file = wi_file_for_reading(wt_settings->categories);
 	
 	if(!file) {
 		wt_reply(500, WI_STR("Command Failed"));
-		wi_log_error(WI_STR("Could not open %@: %m"), wt_settings.categories);
+		wi_log_error(WI_STR("Could not open %@: %m"), wt_settings->categories);
 
 		return;
 	}
@@ -224,6 +219,7 @@ static void wt_cmd_categories(wi_array_t *arguments) {
 static void wt_cmd_client(wi_array_t *arguments) {
 	wt_client_t		*client = wt_client();
 
+	wi_release(client->version);
 	client->version = wi_retain(WI_ARRAY(arguments, 0));
 }
 
@@ -252,8 +248,8 @@ void wt_cmd_hello(wi_array_t *arguments) {
 	wt_reply(200, WI_STR("%#@%c%#@%c%#@%c%#@%c%#@"),
 			 wt_server_version_string,		WT_FIELD_SEPARATOR,
 			 wt_protocol_version_string,	WT_FIELD_SEPARATOR,
-			 wt_settings.name,				WT_FIELD_SEPARATOR,
-			 wt_settings.description,		WT_FIELD_SEPARATOR,
+			 wt_settings->name,				WT_FIELD_SEPARATOR,
+			 wt_settings->description,		WT_FIELD_SEPARATOR,
 			 wi_date_rfc3339_string(wt_start_date));
 	
 	client->state = WT_CLIENT_STATE_SAID_HELLO;
@@ -271,21 +267,24 @@ static void wt_cmd_register(wi_array_t *arguments) {
 	wi_array_t					*array;
 	wi_address_t				*address, *hostaddress;
 	wi_mutable_url_t			*url;
-	wi_string_t					*hostname;
+	wi_string_t					*hostname, *name, *url_string;
 	wt_server_t					*server;
+	wt_servers_result_t			result;
 	wi_boolean_t				failed = false, passed;
 	uint32_t					bandwidth;
 
 	url			= wi_autorelease(wi_url_init_with_string(wi_mutable_url_alloc(), WI_ARRAY(arguments, 1)));
 	hostname	= wi_url_host(url);
 	address		= wi_socket_address(client->socket);
+	name		= wt_server_field(WI_ARRAY(arguments, 2));
+	url_string	= wt_server_field(WI_ARRAY(arguments, 1));
 	
-	if(!wi_url_is_valid(url)) {
+	if(!wt_server_url_is_valid(WI_ARRAY(arguments, 1))) {
 		/* invalid URL */
-		if(wt_settings.strictlookup) {
+		if(wt_settings->strictlookup) {
 			wt_reply(503, WI_STR("Syntax Error"));
 			wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ aborted: %s"),
-				client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1),
+				client->ip, name, url_string,
 				"Invalid URL");
 			
 			return;
@@ -299,10 +298,10 @@ static void wt_cmd_register(wi_array_t *arguments) {
 		/* hostname is numeric, compare with source address */
 		if(!wi_is_equal(hostname, client->ip)) {
 			/* IP mismatch */
-			if(wt_settings.strictlookup) {
+			if(wt_settings->strictlookup) {
 				wt_reply(531, WI_STR("Address Mismatch"));
 				wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
-					client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1),
+					client->ip, name, url_string,
 					"IP mismatch");
 
 				return;
@@ -313,7 +312,7 @@ static void wt_cmd_register(wi_array_t *arguments) {
 		}
 	} else {
 		/* hostname is symbolic */
-		if(wt_settings.lookup) {
+		if(wt_settings->lookup) {
 			/* look up and compare with source address */
 			passed = false;
 			array = wi_host_addresses(wi_host_with_string(hostname));
@@ -332,10 +331,10 @@ static void wt_cmd_register(wi_array_t *arguments) {
 			
 			if(!passed) {
 				/* lookup failed */
-				if(wt_settings.strictlookup) {
+				if(wt_settings->strictlookup) {
 					wt_reply(531, WI_STR("Address Mismatch"));
 					wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
-						client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1),
+						client->ip, name, url_string,
 						"Lookup failed");
 					
 					return;
@@ -346,14 +345,14 @@ static void wt_cmd_register(wi_array_t *arguments) {
 			}
 		}
 
-		if(wt_settings.reverselookup) {
+		if(wt_settings->reverselookup) {
 			/* reverse look up and compare to hostname */
 			if(!wi_is_equal(wi_address_hostname(address), hostname)) {
 				/* reverse lookup failed */
-				if(wt_settings.strictlookup) {
+				if(wt_settings->strictlookup) {
 					wt_reply(531, WI_STR("Address Mismatch"));
-					wi_log_warn(WI_STR("Register from %@ as \"%@\" URL % denied: %@"),
-						client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1),
+					wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
+						client->ip, name, url_string,
 						"Reverse lookup failed");
 
 					return;
@@ -370,53 +369,32 @@ failed:
 	bandwidth = wi_string_uint32(WI_ARRAY(arguments, 3));
 
 	/* bandwidth too low? */
-	if(wt_settings.minbandwidth > 0 && bandwidth < wt_settings.minbandwidth) {
+	if(wt_settings->minbandwidth > 0 && bandwidth < wt_settings->minbandwidth) {
 		wt_reply(516, WI_STR("Permission Denied"));
 		wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: Bandwidth %.0f Kbps considered too low"),
-			client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1), bandwidth / 128.0);
+			client->ip, name, url_string, bandwidth / 128.0);
 
 		return;
 	}
 
 	/* bandwidth too high? */
-	if(wt_settings.maxbandwidth > 0 && bandwidth > wt_settings.maxbandwidth) {
+	if(wt_settings->maxbandwidth > 0 && bandwidth > wt_settings->maxbandwidth) {
 		wt_reply(516, WI_STR("Permission Denied"));
 		wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: Bandwidth %.0f Kbps considered too high"),
-			client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1), bandwidth / 128.0);
+			client->ip, name, url_string, bandwidth / 128.0);
 
 		return;
 	}
 
-	/* is there an existing server from this host? */
-	server = wt_servers_server_with_ip(client->ip);
-
-	if(server) {
-		if(server->port == wi_url_port(url)) {
-			/* remove existing server in preparation for re-registration */
-			wt_servers_remove_stats_for_server(server);
-			wt_servers_remove_server(server);
-		} else {
-			/* multiple servers from the same IP allowed? */
-			if(!wt_settings.allowmultiple) {
-				wt_reply(530, WI_STR("Address Registered"));
-				wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
-					client->ip, WI_ARRAY(arguments, 2), WI_ARRAY(arguments, 1),
-					"A server from the same address is already registered");
-				
-				return;
-			}
-		}
-	}
-	
 	/* rewrite URL if host verification failed */
 	if(failed) {
 		wi_mutable_url_set_scheme(url, WI_STR("wired"));
 		wi_mutable_url_set_host(url, client->ip);
 
-		if(wi_string_length(WI_ARRAY(arguments, 1)) == 0)
+		if(wi_string_length(url_string) == 0)
 			wi_log_info(WI_STR("Rewriting URL to %@"), wi_url_string(url));
 		else
-			wi_log_info(WI_STR("Rewriting URL from %@ to %@"), WI_ARRAY(arguments, 1), wi_url_string(url));
+			wi_log_info(WI_STR("Rewriting URL from %@ to %@"), url_string, wi_url_string(url));
 	}
 
 	/* create new server */
@@ -425,22 +403,37 @@ failed:
 	server->port			= wi_url_port(url);
 	server->bandwidth		= bandwidth;
 	server->register_time	= wi_time_interval();
-	server->update_time		= 0.0;
 	server->ip				= wi_retain(client->ip);
 	server->category		= wt_servers_category_is_valid(WI_ARRAY(arguments, 0))
 		? wi_retain(WI_ARRAY(arguments, 0))
 		: wi_string_init(wi_string_alloc());
-	server->name			= wi_retain(WI_ARRAY(arguments, 2));
-	server->description		= wi_retain(WI_ARRAY(arguments, 4));
+	server->name			= wi_retain(name);
+	server->description		= wi_retain(wt_server_field(WI_ARRAY(arguments, 4)));
 	server->url				= wi_copy(wi_url_string(url));
 
-	wt_servers_add_server(server);
-	wt_servers_add_stats_for_server(server);
+	result = wt_servers_register_server(server);
 	
-	/* reply 700 */
-	wt_reply(700, WI_STR("%@"), server->key);
-	wi_log_info(WI_STR("Registered \"%@\" with URL %@"), server->name, server->url);
-	wt_servers_write_file();
+	switch(result) {
+		case WT_SERVERS_REGISTERED:
+			wt_reply(700, WI_STR("%@"), server->key);
+			wi_log_info(WI_STR("Registered \"%@\" with URL %@"), server->name, server->url);
+			break;
+		
+		case WT_SERVERS_ADDRESS_REGISTERED:
+			wt_reply(530, WI_STR("Address Registered"));
+			wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
+				client->ip, name, server->url,
+				"A server from the same address is already registered");
+			break;
+		
+		case WT_SERVERS_FULL:
+			wt_reply(516, WI_STR("Permission Denied"));
+			wi_log_warn(WI_STR("Register from %@ as \"%@\" URL %@ denied: %s"),
+				client->ip, name, server->url,
+				"Too many servers are registered");
+			break;
+	}
+	
 	wi_release(server);
 }
 
