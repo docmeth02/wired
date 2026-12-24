@@ -1456,20 +1456,25 @@ class AppearanceTest(ClientTestCase):
         server = self.start_server()
         client = self.start_client(language)
         self.expect_other_certificate(client, server.port)
-        client.appearance("dark")   # macOS 26 does not redraw all of an alert that is already open
+        client.appearance("dark")
         client.open(server, "admin", "secret")
         problems = []
         folder = IMAGES or client.root
         os.makedirs(os.path.join(folder, language), exist_ok=True)
 
+        def image(name, appearance):
+            return os.path.join(folder, language, "%s-%s.png" % (name, appearance))
+
         def save(name, window, appearance):
-            brightness = client.save(window, os.path.join(folder, language, "%s-%s.png" % (name, appearance)), 1)
+            brightness = client.save(window, image(name, appearance), 1)
             if (brightness < 0.5) == (appearance == "light"):
                 problems.append("%s: brightness %.2f in %s appearance" % (name, brightness, appearance))
 
         alert = client.sheet()
         time.sleep(0.5)
-        save("certificate", client.window(alert["parent"]), "dark")
+        # Images of alerts have a white background on macOS 26, whatever the appearance is.
+        client.save(client.window(alert["parent"]), image("certificate", "dark"), 1)
+        self.assertEqual("NSAppearanceNameDarkAqua", client.get("connection._certificateAlert.window.effectiveAppearance.name"))
         client.appearance("light")
         client.call("connection._certificateAlert.window.sheetParent", "endSheet:returnCode:",
                     path("connection._certificateAlert.window"), 1001)
