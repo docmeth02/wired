@@ -1,5 +1,8 @@
 """The input line: keys, characters, pasting and ~/.editrc."""
 
+import signal
+import socket
+import termios
 import time
 
 from wiretest import WireTestCase
@@ -177,3 +180,28 @@ class EditingTest(WireTestCase):
         self.write(".inputrc", b'"a": "b"\n')
         self.start()
         self.assertEqual("a", self.sent("a"))
+
+
+class InterruptionTest(WireTestCase):
+    def quits(self, target, *actions):
+        for action in actions:
+            wire = self.start_wire()
+            wire.command("/open -P %d %s" % (target[1], target[0]))
+            wire.expect("Trying " + target[0])
+            time.sleep(0.3)
+            start = time.monotonic()
+            wire.resize(30, 100)
+            time.sleep(0.3)
+            self.assertIsNone(wire.process.poll())
+            action(wire)
+            self.assertEqual(0, wire.wait_exit())
+            self.assertLess(time.monotonic() - start, 5)
+            self.assertEqual(wire.initial_modes[3], termios.tcgetattr(wire.master)[3])
+
+    def test_during_a_connection_attempt(self):
+        # Nothing answers there, see the test of libwired.
+        self.quits(("127.0.0.2", 9), lambda wire: wire.type("\x03"), lambda wire: wire.process.send_signal(signal.SIGTERM))
+
+    def test_during_the_handshake(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            self.quits(listener.getsockname(), lambda wire: wire.type("\x03"))

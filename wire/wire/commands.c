@@ -401,7 +401,7 @@ static wi_string_t			*wr_open_login;
 void wr_parse_file(wi_file_t *file) {
 	wi_string_t		*string;
 	
-	while((string = wi_file_read_config_line(file)))
+	while(wr_running && (string = wi_file_read_config_line(file)))
 		wr_parse_command(string, false);
 }
 

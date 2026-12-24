@@ -72,6 +72,8 @@ enum _wi_socket_state {
 };
 typedef enum _wi_socket_state			wi_socket_state_t;
 
+typedef wi_boolean_t					wi_socket_interrupt_func_t(void);
+
 
 WI_EXPORT wi_runtime_id_t				wi_socket_tls_runtime_id(void);
 
@@ -140,5 +142,9 @@ WI_EXPORT wi_string_t *					wi_socket_read_string(wi_socket_t *, wi_time_interva
 WI_EXPORT wi_string_t *					wi_socket_read_to_string(wi_socket_t *, wi_time_interval_t, wi_string_t *);
 WI_EXPORT wi_integer_t					wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 WI_EXPORT wi_integer_t					wi_socket_read_full_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
+
+
+/* Called when a signal arrives while a socket connects or waits for TLS. Returning true makes that fail with EINTR. */
+WI_EXPORT wi_socket_interrupt_func_t	*wi_socket_interrupt_callback;
 
 #endif /* WI_SOCKET_H */

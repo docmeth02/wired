@@ -66,6 +66,7 @@ static void							wr_signals_set_handler(int, void (*)(int));
 static void							wr_sig_redraw(int);
 static void							wr_sig_quit(int);
 static void							wr_sig_crash(int);
+static wi_boolean_t					wr_is_interrupted(void);
 
 static void							wr_log_callback(wi_log_level_t, wi_string_t *);
 
@@ -153,6 +154,7 @@ int main(int argc, const char **argv) {
 	/* init subsystems */
 	wr_locale_init();
 	wr_signals_init();
+	wi_socket_interrupt_callback = wr_is_interrupted;
 	
 	if(!wr_terminal_init()) {
 		fprintf(stderr, "wire: this type of terminal is not supported, check the TERM variable\n");
@@ -186,7 +188,7 @@ int main(int argc, const char **argv) {
 		wr_printf_prefix(WI_STR("%@: %m"), path);
 
 	/* read specified bookmark */
-	if(*argv) {
+	if(*argv && wr_running) {
 		path = wi_string_by_appending_path_component(wr_files_wire_path(), wi_string_with_cstring(*argv));
 		file = wi_file_for_reading(path);
 
@@ -337,6 +339,13 @@ static void wr_sig_quit(int sigraised) {
 	(void) write(wr_signal_pipe[1], "", 1);
 	
 	errno = error;
+}
+
+
+
+/* ends connection attempts */
+static wi_boolean_t wr_is_interrupted(void) {
+	return !wr_running;
 }
 
 

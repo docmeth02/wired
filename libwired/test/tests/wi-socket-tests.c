@@ -49,6 +49,7 @@ WI_TEST_EXPORT void						wi_test_socket_errors(void);
 WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
+WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
@@ -58,6 +59,7 @@ WI_TEST_EXPORT void						wi_test_socket_tls_reload(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 
 static wi_socket_t *					_wi_test_socket_pair(int *);
+static wi_boolean_t						_wi_test_socket_interrupt(void);
 
 
 #ifdef WI_SSL
@@ -287,6 +289,12 @@ static void _wi_test_socket_signal_handler(int signal) {
 
 
 
+static wi_boolean_t _wi_test_socket_interrupt(void) {
+	return true;
+}
+
+
+
 /* a signal neither ends a connection attempt nor extends it */
 void wi_test_socket_connect_interrupted(void) {
 	wi_socket_t				*socket;
@@ -316,6 +324,30 @@ void wi_test_socket_connect_interrupted(void) {
 	sigaction(SIGALRM, &old_action, NULL);
 	
 	WI_TEST_ASSERT_TRUE(interval > 1.4 && interval < 5.0, "%f", interval);
+}
+
+
+
+/* a program can end the attempt */
+void wi_test_socket_interrupt_callback(void) {
+	wi_socket_t				*socket;
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
+	wi_address_set_port(address, 9);
+	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	
+	wi_socket_interrupt_callback = _wi_test_socket_interrupt;
+	interval = wi_time_interval();
+	
+	WI_TEST_ASSERT_FALSE(wi_socket_connect(socket, 10.0), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), EINTR, "");
+	
+	interval = wi_time_interval() - interval;
+	wi_socket_interrupt_callback = NULL;
+	
+	WI_TEST_ASSERT_TRUE(interval < 5.0, "%f", interval);
 }
 
 
