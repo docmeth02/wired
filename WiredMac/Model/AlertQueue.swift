@@ -41,10 +41,9 @@ final class AlertQueue {
 
 	/// Shows an error, with the name of the server that it is about.
 	func show(_ error: any Error, of name: String? = nil) {
-		let localized = error as? any LocalizedError
-		let title = localized?.errorDescription ?? error.localizedDescription
+		let (title, reason) = error.titleAndReason
 
-		show(.failure(Failure(title: name.map { "\($0): \(title)" } ?? title, message: localized?.failureReason ?? "")))
+		show(.failure(Failure(title: name.map { "\($0): \(title)" } ?? title, message: reason)))
 	}
 
 	/// The next alert only follows after this one has closed, because the views don't show a new alert in its place.
@@ -58,5 +57,20 @@ final class AlertQueue {
 				current = waiting.removeFirst()
 			}
 		}
+	}
+}
+
+extension Error {
+	fileprivate var titleAndReason: (title: String, reason: String) {
+		let localized = self as? any LocalizedError
+
+		return (localized?.errorDescription ?? localizedDescription, localized?.failureReason ?? "")
+	}
+
+	/// The error in one line.
+	var fullDescription: String {
+		let (title, reason) = titleAndReason
+
+		return reason.isEmpty ? title : "\(title): \(reason)"
 	}
 }

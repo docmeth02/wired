@@ -5,6 +5,31 @@ import Observation
 struct Profile: Codable, Equatable, Sendable {
 	var nick: String
 	var status: String
+	var image: Data?
+}
+
+/// How the chat looks. Colours that are not set follow the system.
+struct ChatAppearance: Codable, Equatable, Sendable {
+	struct Color: Codable, Equatable, Sendable {
+		var red: Double
+		var green: Double
+		var blue: Double
+	}
+
+	/// `nil` for the font of the system.
+	var fontName: String?
+	var textSize = 14.0
+	var textColor: Color?
+	var backgroundColor: Color?
+	/// One line for each message, without pictures.
+	var isCompact = false
+}
+
+/// Somebody whose chat and messages are not shown. Empty fields fit anybody.
+struct IgnoredUser: Codable, Equatable, Sendable {
+	var nick: String
+	var login: String
+	var address: String
 }
 
 /// The settings of the user, saved in the preferences when they change.
@@ -13,14 +38,29 @@ final class Settings {
 	private enum Key {
 		static let profile = "Profile"
 		static let bookmarks = "Bookmarks"
+		static let chatAppearance = "ChatAppearance"
+		static let ignoredUsers = "IgnoredUsers"
+		static let confirmsDisconnect = "ConfirmsDisconnect"
 	}
 
 	var profile: Profile {
-		didSet { save(profile) }
+		didSet { save(profile, for: Key.profile) }
 	}
 
 	var bookmarks: [Bookmark] {
 		didSet { save(bookmarks) }
+	}
+
+	var chatAppearance: ChatAppearance {
+		didSet { save(chatAppearance, for: Key.chatAppearance) }
+	}
+
+	var ignoredUsers: [IgnoredUser] {
+		didSet { save(ignoredUsers, for: Key.ignoredUsers) }
+	}
+
+	var confirmsDisconnect: Bool {
+		didSet { defaults.set(confirmsDisconnect, forKey: Key.confirmsDisconnect) }
 	}
 
 	@ObservationIgnored private let defaults: UserDefaults
@@ -30,6 +70,9 @@ final class Settings {
 	init(defaults: UserDefaults) {
 		self.defaults = defaults
 		profile = Self.decode(defaults.data(forKey: Key.profile)) ?? Profile(nick: NSUserName(), status: "")
+		chatAppearance = Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()
+		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
+		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []
@@ -46,12 +89,12 @@ final class Settings {
 		self.unreadableBookmarks = unreadableBookmarks
 	}
 
-	private func save(_ profile: Profile) {
-		if Self.decode(defaults.data(forKey: Key.profile)) as Profile? == nil {
-			keepUnreadableValue(of: Key.profile)
+	private func save<Value: Codable>(_ value: Value, for key: String) {
+		if Self.decode(defaults.data(forKey: key)) as Value? == nil {
+			keepUnreadableValue(of: key)
 		}
 
-		defaults.set(Self.encode(profile), forKey: Key.profile)
+		defaults.set(Self.encode(value), forKey: key)
 	}
 
 	private func save(_ bookmarks: [Bookmark]) {

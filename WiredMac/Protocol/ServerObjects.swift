@@ -89,6 +89,10 @@ struct UserInfo: Equatable, Sendable {
 	var status: String
 	var image: Data?
 
+	var hasTransfers: Bool {
+		!downloads.isEmpty || !uploads.isEmpty
+	}
+
 	init(_ fields: Fields) throws {
 		id = try fields.number(0)
 		isIdle = fields.flag(1)
@@ -226,6 +230,7 @@ extension ServerError: LocalizedError {
 		switch code {
 		case .loginFailed: String(localized: "Login Failed")
 		case .banned: String(localized: "Banned")
+		case .clientNotFound: String(localized: "Client Not Found")
 		default: String(localized: "Server Error")
 		}
 	}
@@ -234,6 +239,7 @@ extension ServerError: LocalizedError {
 		switch code {
 		case .loginFailed: String(localized: "Could not log in, the user name and/or password you supplied was rejected.")
 		case .banned: String(localized: "Could not log in, you are banned from this server.")
+		case .clientNotFound: String(localized: "Could not find the client you referred to. Perhaps that client left before the command could be completed.")
 		default: text
 		}
 	}

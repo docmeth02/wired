@@ -41,12 +41,16 @@ final class AppModelTests: ServerTestCase {
 
 		XCTAssertEqual(bookmark.name, "Test Server")
 		XCTAssertEqual(bookmark.login, "admin")
-		XCTAssertEqual(model.connections.map(\.session.name), ["Test Server"])
+		XCTAssertEqual(model.sessions.map(\.name), ["Test Server"])
 		XCTAssertEqual(model.availableBookmarks, [])
 
-		model.connections[0].session.disconnect()
-		try await wait { model.connections.isEmpty }
+		model.disconnect(from: model.sessions[0])
 
+		guard case .disconnect(let session) = model.question else { return XCTFail("no question") }
+
+		model.close(session)
+		XCTAssertEqual(model.sessions.count, 0)
+		XCTAssertEqual(model.page, .start)
 		XCTAssertNil(model.alerts.failure)
 		XCTAssertEqual(model.availableBookmarks, [bookmark])
 
@@ -58,8 +62,8 @@ final class AppModelTests: ServerTestCase {
 		nextModel.connect(to: bookmark)
 		try await wait { !nextModel.isConnecting }
 		XCTAssertEqual(nextModel.form.address, "typed")
-		XCTAssertEqual(nextModel.connections.count, 1)
-		nextModel.connections[0].session.disconnect()
+		XCTAssertEqual(nextModel.sessions.count, 1)
+		nextModel.close(nextModel.sessions[0])
 
 		nextModel.remove(bookmark)
 		XCTAssertEqual(try makeModel().settings.bookmarks, [])
@@ -78,7 +82,7 @@ final class AppModelTests: ServerTestCase {
 		try await wait { !model.isConnecting }
 
 		XCTAssertEqual(model.alerts.failure?.title, "Login Failed")
-		XCTAssertEqual(model.connections.count, 0)
+		XCTAssertEqual(model.sessions.count, 0)
 		XCTAssertEqual(model.settings.bookmarks, [])
 		XCTAssertEqual(model.form, form)
 	}
@@ -109,7 +113,7 @@ final class AppModelTests: ServerTestCase {
 		try await Task.sleep(for: .milliseconds(200))
 
 		XCTAssertNil(model.alerts.failure)
-		XCTAssertEqual(model.connections.count, 0)
+		XCTAssertEqual(model.sessions.count, 0)
 	}
 
 	/// The login is only sent after the new certificate has been accepted.
@@ -146,6 +150,44 @@ final class AppModelTests: ServerTestCase {
 		XCTAssertEqual(user, "USER guest")
 	}
 
+	/// A server may say hello and then nothing useful.
+	func testLoginWithoutAnswer() async throws {
+		let server = try await startServer(.scripted)
+		let certificates = certificates
+
+		func logIn(timeLimit: Duration, answer: [String]) async throws -> any Error {
+			async let login = Login(to: server.address, with: Credentials(login: "guest", password: ""),
+				as: Profile(nick: "Alex", status: ""), certificates: certificates, timeLimit: timeLimit)
+
+			while let command = await server.nextCommand(), command != "HELLO" {}
+
+			for message in answer {
+				try server.send(message)
+			}
+
+			do {
+				_ = try await login
+			} catch {
+				return error
+			}
+
+			throw CancellationError()
+		}
+
+		let hello = "200 a|1.1|Scripted"
+		let silence = try await logIn(timeLimit: .milliseconds(500), answer: [hello, "503 Syntax Error"])
+
+		XCTAssertEqual(silence as? LinkError, .loginNotAnswered)
+
+		let ending = try await logIn(timeLimit: .seconds(30), answer: [hello, "503 Syntax Error", "500 Command Failed", "202 Pong"])
+
+		XCTAssertEqual(ending as? ServerError, ServerError(code: .commandFailed, text: "Command Failed"))
+
+		let refusal = try await logIn(timeLimit: .seconds(30), answer: ["500 Command Failed"])
+
+		XCTAssertEqual(refusal as? ServerError, ServerError(code: .commandFailed, text: "Command Failed"))
+	}
+
 	/// Several connections can end at once.
 	func testAlertsWaitForEachOther() async throws {
 		let alerts = AlertQueue()
@@ -178,15 +220,34 @@ final class AppModelTests: ServerTestCase {
 		model.connect()
 		try server.answerLogin(await server.nextCommand())
 		try server.send("201 7")
-		try await wait { model.connections.count == 1 }
+		try await wait { model.sessions.count == 1 }
 
 		try server.send("200 a|1.1|Renamed")
-		try await wait { model.connections.first?.session.name == "Renamed" }
+		try await wait { model.sessions.first?.name == "Renamed" }
 
 		try server.closeConnection()
-		try await wait { model.connections.isEmpty }
 
-		XCTAssertEqual(model.alerts.failure?.title, "Renamed: Connection Lost")
+		let session = model.sessions[0]
+
+		try await wait { !session.isConnected }
+		XCTAssertNil(model.alerts.current)
+		XCTAssertEqual(session.publicChat.transcript.entries.last?.plainText, "Lost connection to Renamed")
+
+		// Connecting to the same server uses the same session.
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		XCTAssertFalse(model.isConnecting)
+		XCTAssertEqual(session.status, .reconnecting)
+		XCTAssertEqual(model.shownSession?.session.id, session.id)
+	}
+
+	func testWiredLink() throws {
+		let model = try makeModel()
+
+		model.open(try XCTUnwrap(URL(string: "WIRED://harbor.example.com:2010/")))
+
+		XCTAssertEqual(model.form, AppModel.Form(address: "harbor.example.com:2010"))
+		XCTAssertFalse(model.isConnecting)
 	}
 }
 

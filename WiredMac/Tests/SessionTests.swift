@@ -1,0 +1,373 @@
+import XCTest
+
+@testable import WiredMacKit
+
+/// Several users on a real server.
+final class SessionTests: ServerTestCase {
+	private let alerts = AlertQueue()
+	private var settings: [String: Settings] = [:]
+
+	private func logIn(_ nick: String, to server: TestServer, login: String = "guest", image: Data? = nil) async throws -> Session {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
+		let settings = Settings(defaults: defaults)
+
+		self.settings[nick] = settings
+		settings.profile = Profile(nick: nick, status: "", image: image)
+
+		let credentials = Credentials(login: login, password: login == "admin" ? "secret" : "")
+		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
+		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts)
+
+		addTeardownBlock { @MainActor in
+			session.close()
+		}
+
+		try await wait { !session.publicChat.isLoading }
+
+		return session
+	}
+
+	private func person(_ nick: String, in session: Session) throws -> Person {
+		try XCTUnwrap(session.publicChat.people.first { $0.nick == nick })
+	}
+
+	private func text(_ chat: Chat) -> [String] {
+		chat.transcript.entries.map(\.plainText)
+	}
+
+	func testPublicChat() async throws {
+		let server = try await startServer(.wired)
+		let icon = try XCTUnwrap(Data(base64Encoded: "R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="))
+		let alex = try await logIn("Alex", to: server, login: "admin", image: icon)
+		let mira = try await logIn("Mira", to: server)
+
+		try await wait { alex.publicChat.people.map(\.nick) == ["Alex", "Mira"] }
+		XCTAssertEqual(mira.publicChat.people.map(\.nick), ["Alex", "Mira"])
+		XCTAssertTrue(mira.isOwn(try person("Mira", in: mira)))
+		XCTAssertTrue(try person("Alex", in: mira).isAdmin)
+		XCTAssertNotNil(try person("Alex", in: mira).icon)
+		XCTAssertNil(try person("Mira", in: alex).icon)
+		XCTAssertTrue(alex.hasNewCertificate)
+		XCTAssertFalse(mira.hasNewCertificate)
+		XCTAssertEqual(text(alex.publicChat), [
+			"The certificate of \(server.address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(alex.security.fingerprint)",
+			"Mira has joined",
+		])
+
+		alex.publicChat.clear()
+		mira.submit("Hello\nworld", in: mira.publicChat)
+		mira.submit("/me waves", in: mira.publicChat)
+		mira.submit("/nick Miriam", in: mira.publicChat)
+		mira.submit("/status Mixing", in: mira.publicChat)
+		mira.submit("/exec echo shell", in: mira.publicChat)
+		try await wait { self.text(alex.publicChat).last == "Miriam: shell" }
+		XCTAssertEqual(text(alex.publicChat), ["Mira: Hello", "Mira: world", "Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
+		XCTAssertEqual(text(mira.publicChat), text(alex.publicChat))
+		XCTAssertEqual(try person("Miriam", in: alex).status, "Mixing")
+
+		mira.submit("/ping", in: mira.publicChat)
+		try await wait { self.text(mira.publicChat).last?.hasPrefix("Received ping reply after ") == true }
+		mira.submit("/clear", in: mira.publicChat)
+		XCTAssertEqual(text(mira.publicChat), [])
+
+		XCTAssertTrue(alex.canSetTopic(of: alex.publicChat))
+		XCTAssertFalse(mira.canSetTopic(of: mira.publicChat))
+		alex.submit("/topic Friday at 20:00", in: alex.publicChat)
+		try await wait { mira.publicChat.topic?.text == "Friday at 20:00" }
+		XCTAssertEqual(mira.publicChat.topic?.nick, "Alex")
+
+		// The server refuses this, which is shown.
+		mira.submit("/topic Mine", in: mira.publicChat)
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(mira.publicChat.topic?.text, "Friday at 20:00")
+
+		settings["Alex"]?.ignore(try person("Miriam", in: alex))
+		mira.submit("ignored", in: mira.publicChat)
+		mira.reply("ignored", to: mira.conversation(with: try person("Alex", in: mira)))
+		mira.close()
+		try await wait { self.text(alex.publicChat).last == "Miriam has left" }
+		XCTAssertEqual(text(alex.publicChat).suffix(2), ["Miriam: shell", "Miriam has left"])
+		XCTAssertEqual(alex.messages.unreadCount, 0)
+	}
+
+	func testMessages() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await logIn("Alex", to: server, login: "admin")
+		let mira = try await logIn("Mira", to: server)
+
+		try await wait { alex.publicChat.people.count == 2 }
+		alex.showConversation(with: try person("Mira", in: alex))
+
+		let conversation = try XCTUnwrap(alex.messages.selectedConversation)
+
+		alex.reply("One", to: conversation)
+		alex.reply("Two", to: conversation)
+		try await wait { mira.messages.unreadCount == 2 }
+
+		let received = mira.messages.conversations[0]
+
+		XCTAssertEqual(received.person.nick, "Alex")
+		XCTAssertEqual(received.messages.map(\.text), ["One", "Two"])
+		mira.shownPage = .messages
+		XCTAssertEqual(mira.messages.unreadCount, 2)
+		mira.messages.selection = received.id
+		XCTAssertEqual(mira.messages.unreadCount, 0)
+
+		alex.broadcast("Everyone")
+		try await wait { mira.messages.conversations.count == 2 && alex.messages.conversations.count == 2 }
+		XCTAssertEqual(alex.messages.unreadCount, 0)
+		XCTAssertEqual(mira.messages.unreadCount, 1)
+
+		// The answer to a broadcast is a private message.
+		mira.reply("Yes", to: mira.messages.conversations[0])
+		XCTAssertEqual(mira.messages.selection, received.id)
+		XCTAssertEqual(received.messages.map(\.isOwn), [false, false, true])
+		try await wait { conversation.messages.count == 3 }
+		XCTAssertEqual(conversation.messages.last?.text, "Yes")
+
+		// The conversation goes on when the user has connected again.
+		mira.close()
+		try await wait { alex.publicChat.people.count == 1 }
+		alex.reply("Gone", to: conversation)
+		XCTAssertEqual(alerts.failure?.title, "Test Server: Client Not Found")
+		XCTAssertEqual(conversation.messages.count, 3)
+
+		let again = try await logIn("Mira", to: server)
+
+		try await wait { alex.publicChat.people.count == 2 }
+		alex.reply("Back", to: conversation)
+		XCTAssertEqual(conversation.messages.count, 4)
+		try await wait { again.messages.unreadCount == 1 }
+	}
+
+	func testPrivateChat() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await logIn("Alex", to: server, login: "admin")
+		let mira = try await logIn("Mira", to: server)
+		let noor = try await logIn("Noor", to: server)
+		var page: SessionPage?
+
+		try await wait { alex.publicChat.people.count == 3 }
+		alex.show = { page = $0 }
+		alex.startPrivateChat(with: try person("Mira", in: alex))
+		try await wait { mira.invitations.count == 1 }
+
+		let chat = try XCTUnwrap(alex.privateChats.first)
+
+		XCTAssertEqual(page, .privateChat(chat.id))
+		mira.accept(mira.invitations[0])
+		XCTAssertEqual(mira.invitations.count, 0)
+
+		let other = try XCTUnwrap(mira.privateChats.first)
+
+		try await wait { chat.people.count == 2 && other.people.count == 2 }
+		mira.submit("Secret", in: other)
+		mira.submit("/topic Zine", in: other)
+		try await wait { chat.topic?.text == "Zine" }
+		XCTAssertEqual(text(chat), ["Mira has joined", "Mira: Secret"])
+		XCTAssertEqual(chat.unreadCount, 1)
+		alex.shownPage = .privateChat(chat.id)
+		XCTAssertEqual(chat.unreadCount, 0)
+
+		alex.invite(try person("Noor", in: alex), to: chat)
+		try await wait { noor.invitations.count == 1 }
+		noor.decline(noor.invitations[0])
+		try await wait { self.text(chat).last == "Noor has declined invitation" }
+
+		// Joining a chat that is over by now.
+		alex.invite(try person("Noor", in: alex), to: chat)
+		try await wait { noor.invitations.count == 1 }
+		mira.leave(other)
+		try await wait { chat.people.count == 1 }
+		XCTAssertEqual(text(chat).last, "Mira has left")
+		alex.leave(chat)
+		XCTAssertEqual(alex.privateChats.count, 0)
+		alex.submit("done", in: alex.publicChat)
+		try await wait { self.text(noor.publicChat).last == "Alex: done" }
+		noor.accept(noor.invitations[0])
+		try await wait { noor.privateChats.first?.hasEnded == true }
+		XCTAssertNil(alerts.current)
+	}
+
+	func testNewsAndUserInfo() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await logIn("Alex", to: server, login: "admin")
+		let mira = try await logIn("Mira", to: server)
+
+		try await wait { alex.privileges.clearNews && mira.privileges.postNews && !alex.news.isLoading && !mira.news.isLoading }
+		mira.post("First")
+		mira.post("Second")
+		try await wait { alex.news.unreadCount == 2 }
+		XCTAssertEqual(alex.news.items.map(\.post.text), ["Second", "First"])
+		alex.shownPage = .news
+		XCTAssertEqual(alex.news.unreadCount, 0)
+		alex.loadNews()
+		try await wait { !alex.news.isLoading }
+		XCTAssertEqual(alex.news.items.map(\.post.text), ["Second", "First"])
+		alex.clearNews()
+		try await wait { !alex.news.isLoading }
+		XCTAssertEqual(alex.news.items.count, 0)
+
+		alex.inspect(try person("Mira", in: alex))
+		try await wait { alex.inspectedInfo?.login == "guest" }
+		mira.close()
+		try await wait { alex.inspectedPerson == nil }
+		XCTAssertNil(alerts.current)
+	}
+
+	// MARK: - Scripted servers
+
+	/// Answers a login, with a list of users if there are any.
+	private func answerLogin(from server: TestServer, users: [String] = []) async throws {
+		while let command = await server.nextCommand(), command != "HELLO" {}
+
+		try server.send("200 a|1.1|Scripted")
+		try server.send("201 7")
+		try server.send("202 Pong")
+
+		while let command = await server.nextCommand(), command != "WHO 1" {}
+
+		for (index, nick) in users.enumerated() {
+			try server.send("310 1|\(index + 7)|0|0|0|\(nick)|guest|127.0.0.1|||")
+		}
+
+		try server.send("311 1")
+	}
+
+	private func logIn(to server: TestServer, users: [String], bookmark: Bookmark? = nil) async throws -> Session {
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let credentials = Credentials(login: "guest", password: "")
+
+		if let bookmark {
+			settings.bookmarks = [bookmark]
+		}
+
+		async let answer: Void = answerLogin(from: server, users: users)
+
+		let login = try await Login(to: server.address, with: credentials, as: Profile(nick: "Alex", status: ""), certificates: certificates)
+		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts, reconnectDelay: 0.1...0.2)
+
+		session.bookmarkID = bookmark?.id
+		addTeardownBlock { @MainActor in
+			session.close()
+		}
+
+		try await answer
+		try await wait { !session.publicChat.isLoading }
+		session.publicChat.clear()
+
+		return session
+	}
+
+	func testReconnect() async throws {
+		let server = try await startServer(.scripted)
+		let bookmark = Bookmark(name: "Scripted", address: server.address, login: "guest", reconnectsAutomatically: true)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"], bookmark: bookmark)
+
+		try server.send("341 1|Mira|a|b|2026-12-24T20:00:00+01:00|Zine")
+		try server.send("331 9|8")
+		try await wait { session.invitations.count == 1 }
+		session.accept(session.invitations[0])
+		try server.send("310 9|8|0|0|0|Mira|guest|127.0.0.1|||")
+		try server.send("311 9")
+		try await wait { session.privateChats[0].people.count == 1 }
+		session.publicChat.draft = "half a sen"
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertEqual(session.publicChat.people.count, 0)
+		XCTAssertEqual(session.publicChat.topic?.text, "Zine")
+		XCTAssertTrue(session.privateChats[0].hasEnded)
+		session.submit("lost", in: session.publicChat)
+		try await answerLogin(from: server, users: ["Alex"])
+		try await wait { session.publicChat.people.count == 1 }
+		XCTAssertNil(session.publicChat.topic)
+		XCTAssertEqual(session.publicChat.draft, "half a sen")
+		XCTAssertEqual(text(session.publicChat),
+			["Lost connection to Scripted", "Reconnecting to Scripted in 0 seconds…", "Reconnected to Scripted"])
+		XCTAssertNil(alerts.current)
+
+		// Who was kicked does not come back by itself.
+		try server.send("310 1|8|0|0|0|Mira|guest|127.0.0.1|||")
+		try server.send("306 7|8|Bye")
+		try server.closeConnection()
+		try await wait { session.status == .lost }
+		try await Task.sleep(for: .milliseconds(400))
+		XCTAssertEqual(session.status, .lost)
+		XCTAssertEqual(text(session.publicChat).suffix(2), ["Alex was kicked by Mira (Bye)", "Lost connection to Scripted"])
+
+		// The user may, but the server refuses.
+		session.reconnect()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		try server.send("511 Banned")
+		try await wait { session.status == .lost }
+		XCTAssertEqual(text(session.publicChat).last, "Banned: Could not log in, you are banned from this server.")
+	}
+
+	/// What nobody has asked for, or what makes no sense.
+	func testHostileServer() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira", "Mira"])
+
+		for message in [
+			"330 5", "331 6|99", "332 6|8", "202 Pong", "202 Pong", "308 8|0|0|0|x", "303 1|99", "303 77|8", "300 1|99|ghost",
+			"300 77|8|elsewhere", "302 77|50|0|0|0|x", "304 99|0|0|0|x|y", "340 8|bm90IGFuIGltYWdl", "306 99|98|x", "320 x|y|z", "321 ",
+			"310 1|8|0|0|0|Twin|guest|127.0.0.1|||", "305 99|ghost", "309 99|ghost", "311 1", "311 1", "341 77|x",
+		] {
+			try server.send(message)
+		}
+
+		for chat in 100..<200 {
+			try server.send("331 \(chat)|8")
+			try server.send("331 \(chat)|8")
+			try server.send("500 Failed")
+		}
+
+		try server.send("300 1|8|a\u{202E}b")
+		try await wait { self.text(session.publicChat).last == "Mira: a\u{FFFD}b" }
+
+		XCTAssertEqual(session.publicChat.people.map(\.nick), ["Alex", "Mira", "Mira"])
+		XCTAssertEqual(session.privateChats.count, 0)
+		XCTAssertEqual(session.invitations.count, 10)
+		XCTAssertNil(session.inspectedInfo)
+		XCTAssertNil(session.publicChat.people[1].icon)
+		XCTAssertEqual(session.news.items.count, 1)
+		XCTAssertEqual(session.messages.conversations.count, 0)
+		XCTAssertEqual(alerts.failure?.title, "Scripted: Server Error")
+		XCTAssertEqual(text(session.publicChat).count, 100)
+
+		alerts.dismiss()
+		XCTAssertNil(alerts.current)
+
+		// An error about a private chat must not leave the invitation for the next one.
+		session.startPrivateChat(with: session.publicChat.people[1])
+		for reply in ["202 Pong", "202 Pong", "500 Failed", "202 Pong", "330 12"] {
+			try server.send(reply)
+		}
+		try server.send("300 1|8|end")
+		try await wait { self.text(session.publicChat).last == "Mira: end" }
+		XCTAssertEqual(session.privateChats.count, 0)
+	}
+
+	/// Chat that comes before the list of users is complete.
+	func testChatBeforeUsers() {
+		let chat = Chat(Chat.publicID) { $0.nick == "Ignored" }
+		let user = "310 1|8|0|0|0|Mira|guest|127.0.0.1|||", ignored = "310 1|9|0|0|0|Ignored|guest|127.0.0.1|||"
+
+		chat.receive("one", isAction: false, from: 8)
+		chat.receive("two", isAction: false, from: 9)
+		chat.receive("three", isAction: true, from: 10)
+
+		for message in [user, ignored] {
+			guard case .user(_, let user) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) else { return XCTFail(message) }
+
+			chat.add(Person(user))
+		}
+
+		XCTAssertEqual(text(chat), [])
+		chat.finishLoading()
+		XCTAssertEqual(text(chat), ["Mira: one"])
+	}
+}

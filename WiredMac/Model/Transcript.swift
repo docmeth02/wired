@@ -1,0 +1,62 @@
+import Foundation
+
+/// What was said and what happened in a chat.
+struct Transcript {
+	struct Entry: Identifiable {
+		enum Content: Equatable {
+			case said(String, by: String)
+			case action(String, by: String)
+			case event(String)
+		}
+
+		let id: Int
+		let date: Date
+		let content: Content
+		/// The picture that the user had at that time.
+		let icon: Icon?
+	}
+
+	/// The characters after which the oldest entries are dropped.
+	private static let limit = 2_000_000
+
+	private(set) var entries: ArraySlice<Entry> = []
+	private var characterCount = 0
+	private var nextID = 0
+
+	mutating func append(_ content: Entry.Content, icon: Icon? = nil, date: Date = .now) {
+		let entry = Entry(id: nextID, date: date, content: content, icon: icon)
+
+		nextID += 1
+		characterCount += entry.characterCount
+		entries.append(entry)
+
+		if characterCount > Self.limit {
+			while characterCount > Self.limit * 9 / 10, entries.count > 1 {
+				characterCount -= entries.removeFirst().characterCount
+			}
+		}
+	}
+
+	mutating func clear() {
+		entries = []
+		characterCount = 0
+	}
+
+	var plainText: String {
+		entries.map { "[\($0.date.formatted(date: .abbreviated, time: .shortened))] \($0.plainText)\n" }.joined()
+	}
+}
+
+extension Transcript.Entry {
+	var plainText: String {
+		switch content {
+		case .said(let text, let nick): "\(nick): \(text)"
+		case .action(let text, let nick): "\(nick) \(text)"
+		case .event(let text): text
+		}
+	}
+
+	fileprivate var characterCount: Int {
+		plainText.utf16.count
+	}
+}

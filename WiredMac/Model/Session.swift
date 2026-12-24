@@ -1,95 +1,653 @@
 import Foundation
 import Observation
 
-struct Credentials: Equatable, Sendable {
-	static let guest = "guest"
-
-	var login: String
-	var password: String
+/// The pages of a server.
+enum SessionPage: Hashable {
+	case chat
+	case privateChat(Chat.ID)
+	case messages
+	case news
 }
 
-/// A login on a server.
+/// A server that the user has logged in to. It stays when the connection is lost, and can connect again.
 @MainActor @Observable
 final class Session: Identifiable {
-	let address: ServerAddress
-	let userID: UserID
-	private(set) var serverInfo: ServerInfo
+	enum Status {
+		case connected
+		case lost
+		/// Will connect again in a moment.
+		case waiting
+		case reconnecting
+	}
 
-	private let link: Link
+	struct Invitation: Identifiable {
+		let chatID: ChatID
+		let person: Person
+
+		var id: ChatID { chatID }
+	}
+
+	/// What the server is doing for the user. Everything it says meanwhile is about this, or for all users.
+	private enum Request {
+		case userInfo
+		case createChat(invitee: Person)
+		case join(Chat)
+	}
+
+	/// What the reply to a ping means. The server replies in order.
+	private enum Marker {
+		case login
+		case start(Request)
+		case end
+		case measurement(ContinuousClock.Instant, Chat)
+	}
+
+	private static let maximumInvitations = 10
+
+	let id = UUID()
+	let address: ServerAddress
+	private(set) var credentials: Credentials
+	var bookmarkID: Bookmark.ID?
+
+	private(set) var status = Status.connected
+	private(set) var userID: UserID
+	private(set) var serverInfo: ServerInfo
+	private(set) var security: LinkSecurity
+	/// Whether the certificate is trusted since this login.
+	private(set) var hasNewCertificate: Bool
+	private(set) var privileges = Privileges()
+
+	let publicChat: Chat
+	private(set) var privateChats: [Chat] = []
+	private(set) var invitations: [Invitation] = []
+	let messages = Messages()
+	let news = News()
+
+	/// The user whose details are shown, and the details when they have come.
+	private(set) var inspectedPerson: Person?
+	private(set) var inspectedInfo: UserInfo?
+
+	/// The page that the user sees, or `nil` if it is hidden.
+	@ObservationIgnored var shownPage: SessionPage? {
+		didSet { updateShownPage() }
+	}
+
+	/// Called when the user has to see a new page.
+	@ObservationIgnored var show: (SessionPage) -> Void = { _ in }
+
+	private let settings: Settings
+	private let certificates: CertificateStore
+	private let alerts: AlertQueue
+
+	/// Everybody on the server.
+	@ObservationIgnored private var people: [UserID: Person] = [:]
+	@ObservationIgnored private var link: Link
+	/// Follows the connection, or makes a new one.
+	@ObservationIgnored private var work: Task<Void, Never>?
+	@ObservationIgnored private var inspection: Task<Void, Never>?
+	@ObservationIgnored private var markers: [Marker] = []
+	@ObservationIgnored private var request: Request?
+	@ObservationIgnored private var wasRemoved = false
+	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
+
+	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
+		certificates: CertificateStore, alerts: AlertQueue, reconnectDelay: ClosedRange<Double> = 10...30) {
+		self.address = address
+		self.credentials = credentials
+		self.settings = settings
+		self.certificates = certificates
+		self.alerts = alerts
+		self.reconnectDelay = reconnectDelay
+		link = login.link
+		userID = login.userID
+		serverInfo = login.serverInfo
+		security = login.link.security
+		hasNewCertificate = acceptsCertificate || login.link.isNewServer
+		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
+		begin(login, acceptsCertificate: acceptsCertificate)
+	}
 
 	var name: String {
 		serverInfo.name.isEmpty ? address.displayName : serverInfo.name
 	}
 
-	/// Connects and logs in. If the task is cancelled, the connection is closed.
-	static func logIn(to address: ServerAddress, with credentials: Credentials, as profile: Profile,
-		certificates: CertificateStore) async throws -> Session {
-		let link = try await Link.open(address, certificates: certificates)
-		var serverInfo: ServerInfo?
+	var isConnected: Bool {
+		status == .connected
+	}
 
-		link.send(.hello)
+	// MARK: - Connection
 
-		for try await message in link.messages {
-			switch message {
-			case .serverInfo(let info):
-				if serverInfo == nil {
-					sendLogin(with: credentials, as: profile, to: info, over: link)
+	private func begin(_ login: Login, acceptsCertificate: Bool) {
+		link = login.link
+		userID = login.userID
+		serverInfo = login.serverInfo
+		security = login.link.security
+		hasNewCertificate = acceptsCertificate || login.link.isNewServer
+		wasRemoved = false
+		markers = [.login]
+		status = .connected
+
+		if hasNewCertificate {
+			publicChat.note(String(localized: "The certificate of \(address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(security.fingerprint)"))
+		}
+
+		publicChat.setTopic(nil)
+		send(.privileges)
+		send(.who(Chat.publicID))
+		loadNews()
+
+		work = Task { [link] in
+			do {
+				for try await message in link.messages {
+					receive(message)
 				}
-
-				serverInfo = info
-
-			case .loggedIn(let userID):
-				guard let serverInfo else { break }
-
-				return Session(address: address, userID: userID, serverInfo: serverInfo, link: link)
-
-			case .error(let error) where error.code == .loginFailed || error.code == .banned:
-				throw error
-
-			default:
-				break
-			}
-		}
-
-		throw CancellationError()
-	}
-
-	private static func sendLogin(with credentials: Credentials, as profile: Profile, to server: ServerInfo, over link: Link) {
-		link.send(.nick(profile.nick))
-
-		if server.protocolVersion >= 1.1 {
-			link.send(.status(profile.status))
-		}
-
-		link.send(.client(version: clientVersion))
-		link.send(.user(credentials.login))
-		link.send(.pass(PasswordHash(password: credentials.password)))
-	}
-
-	private static var clientVersion: String {
-		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-		let system = ProcessInfo.processInfo.operatingSystemVersion
-
-		return "Wired Mac/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); arm64)"
-	}
-
-	private init(address: ServerAddress, userID: UserID, serverInfo: ServerInfo, link: Link) {
-		self.address = address
-		self.userID = userID
-		self.serverInfo = serverInfo
-		self.link = link
-	}
-
-	/// Follows what the server says. Returns after `disconnect()`, and throws if the connection ends in another way.
-	func run() async throws {
-		for try await message in link.messages {
-			if case .serverInfo(let info) = message {
-				serverInfo = info
+			} catch {
+				lose()
 			}
 		}
 	}
 
-	func disconnect() {
+	private func lose() {
+		status = .lost
 		link.close()
+
+		for chat in privateChats {
+			chat.end(in: self)
+		}
+
+		markers = []
+		request = nil
+		people = [:]
+		invitations = []
+		inspect(nil)
+		news.stopLoading()
+		publicChat.removePeople()
+		publicChat.note(String(localized: "Lost connection to \(name)"))
+
+		reconnectAutomatically()
+	}
+
+	private func reconnectAutomatically() {
+		guard !wasRemoved, settings.bookmarks.contains(where: { $0.id == bookmarkID && $0.reconnectsAutomatically }) else { return }
+
+		let delay = Double.random(in: reconnectDelay)
+
+		publicChat.note(String(localized: "Reconnecting to \(name) in \(delay.formatted(.number.precision(.fractionLength(0)))) seconds…"))
+		status = .waiting
+
+		work = Task {
+			if (try? await Task.sleep(for: .seconds(delay))) != nil {
+				await reconnect(accepting: nil)
+			}
+		}
+	}
+
+	/// Connects again after the connection was lost, if necessary with another password.
+	func reconnect(with credentials: Credentials? = nil) {
+		reconnect(with: credentials, accepting: nil)
+	}
+
+	private func reconnect(with credentials: Credentials?, accepting change: CertificateChange?) {
+		guard status == .lost || status == .waiting else { return }
+
+		if let credentials {
+			self.credentials = credentials
+		}
+
+		work?.cancel()
+		status = .reconnecting
+		publicChat.note(String(localized: "Reconnecting to \(name)…"))
+		work = Task {
+			await reconnect(accepting: change)
+		}
+	}
+
+	private func reconnect(accepting change: CertificateChange?) async {
+		status = .reconnecting
+
+		do {
+			if let change {
+				try await certificates.accept(change)
+			}
+
+			let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
+
+			try Task.checkCancellation()
+			begin(login, acceptsCertificate: change != nil)
+			publicChat.note(String(localized: "Reconnected to \(name)"))
+		} catch {
+			guard !Task.isCancelled else { return }
+
+			status = .lost
+
+			if case LinkError.certificateChanged(let change) = error {
+				alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
+					self?.reconnect(with: nil, accepting: change)
+				}))
+			} else {
+				publicChat.note(error.fullDescription)
+
+				if !(error is ServerError) {
+					reconnectAutomatically()
+				}
+			}
+		}
+	}
+
+	/// Ends the connection for good.
+	func close() {
+		status = .lost
+		work?.cancel()
+		inspect(nil)
+		link.close()
+	}
+
+	// MARK: - Commands
+
+	private func send(_ command: Command) {
+		guard isConnected else { return }
+
+		link.send(command)
+	}
+
+	/// Sends commands between two pings, whose replies tell what the server says about them.
+	private func send(_ commands: Command..., for request: Request) {
+		guard isConnected else { return }
+
+		mark(.start(request))
+		commands.forEach(send)
+		mark(.end)
+	}
+
+	private func mark(_ marker: Marker) {
+		markers.append(marker)
+		link.send(.ping)
+	}
+
+	/// Says what the user has typed in a chat, or does what it asks for.
+	func submit(_ text: String, in chat: Chat) {
+		guard isConnected, !chat.hasEnded, !text.isEmpty else { return }
+
+		chat.history.append(text)
+		chat.draft = ""
+
+		switch ChatInput(text) {
+		case .say(let text): send(.say(chat.chatID, text))
+		case .action(let text): send(.me(chat.chatID, text))
+		case .execute(let command): execute(command, in: chat)
+		case .nick(let nick): send(.nick(nick))
+		case .status(let status): send(.status(status))
+		case .clear: chat.clear()
+		case .topic(let topic): send(.topic(chat.chatID, topic))
+		case .broadcast(let text): send(.broadcast(text))
+		case .ping: mark(.measurement(.now, chat))
+		}
+	}
+
+	private func execute(_ command: String, in chat: Chat) {
+		Task {
+			do {
+				let output = try await ShellCommand.output(of: command)
+
+				if !output.isEmpty, !chat.hasEnded {
+					send(.say(chat.chatID, String(output.prefix(ChatInput.characterLimit))))
+				}
+			} catch {
+				chat.note(error.localizedDescription)
+			}
+		}
+	}
+
+	func setTopic(_ topic: String, of chat: Chat) {
+		send(.topic(chat.chatID, topic))
+	}
+
+	func canSetTopic(of chat: Chat) -> Bool {
+		isConnected && !chat.hasEnded && (!chat.isPublic || privileges.setTopic)
+	}
+
+	// MARK: - Users
+
+	func isOnline(_ person: Person) -> Bool {
+		people[person.id] === person
+	}
+
+	func isOwn(_ person: Person) -> Bool {
+		isOnline(person) && person.id == userID
+	}
+
+	var canInspect: Bool {
+		isConnected && privileges.getUserInfo
+	}
+
+	/// Shows the details of a user, and keeps them up to date until this is called again.
+	func inspect(_ person: Person?) {
+		inspection?.cancel()
+		inspection = nil
+
+		if inspectedPerson != nil {
+			inspectedPerson = nil
+			inspectedInfo = nil
+		}
+
+		guard let person, canInspect, isOnline(person) else { return }
+
+		inspectedPerson = person
+		send(.info(person.id), for: .userInfo)
+
+		inspection = Task {
+			while (try? await Task.sleep(for: .seconds(inspectedInfo?.hasTransfers == true ? 2 : 4))) != nil {
+				if shownPage == .chat {
+					send(.info(person.id), for: .userInfo)
+				}
+			}
+		}
+	}
+
+	// MARK: - Private chats
+
+	func startPrivateChat(with person: Person) {
+		send(.privateChat, for: .createChat(invitee: person))
+	}
+
+	func invite(_ person: Person, to chat: Chat) {
+		guard !chat.hasEnded, isOnline(person), !chat.contains(person) else { return }
+
+		send(.invite(person.id, to: chat.chatID))
+	}
+
+	func leave(_ chat: Chat) {
+		if !chat.hasEnded {
+			send(.leave(chat.chatID))
+		}
+
+		privateChats.removeAll { $0 === chat }
+	}
+
+	func accept(_ invitation: Invitation) {
+		let chat = openPrivateChat(invitation.chatID)
+
+		ignore(invitation)
+		send(.join(chat.chatID), .who(chat.chatID), for: .join(chat))
+	}
+
+	func decline(_ invitation: Invitation) {
+		ignore(invitation)
+		send(.decline(invitation.chatID))
+	}
+
+	/// Removes an invitation without a reply.
+	func ignore(_ invitation: Invitation) {
+		invitations.removeAll { $0.id == invitation.id }
+	}
+
+	private func openPrivateChat(_ id: ChatID) -> Chat {
+		let chat = Chat(id) { [settings] in settings.ignores($0) }
+
+		privateChats.append(chat)
+		show(.privateChat(chat.id))
+
+		return chat
+	}
+
+	private func chat(_ id: ChatID) -> Chat? {
+		id == Chat.publicID ? publicChat : privateChats.first { $0.chatID == id && !$0.hasEnded }
+	}
+
+	// MARK: - Messages
+
+	func conversation(with person: Person) -> Conversation {
+		messages.conversation(with: person, kind: .messages, isOnline: isOnline)
+	}
+
+	/// Opens the private messages with a user, to write one.
+	func showConversation(with person: Person) {
+		messages.selection = conversation(with: person).id
+		show(.messages)
+	}
+
+	/// Sends a private message. The answer to a broadcast is one, too.
+	func reply(_ text: String, to conversation: Conversation) {
+		guard isConnected, !text.isEmpty else { return }
+
+		// The user may have connected again.
+		guard let person = isOnline(conversation.person) ? conversation.person : people.values.first(where: conversation.person.resembles) else {
+			show(ServerError(code: .clientNotFound, text: ""))
+
+			return
+		}
+
+		let target = self.conversation(with: person)
+
+		send(.message(text, to: person.id))
+		messages.add(text, to: target, isOwn: true)
+		messages.selection = target.id
+		conversation.draft = ""
+	}
+
+	func broadcast(_ text: String) {
+		send(.broadcast(text))
+	}
+
+	private func receive(_ text: String, from id: UserID, kind: Conversation.Kind) {
+		guard let person = people[id], !settings.ignores(person) else { return }
+
+		messages.add(text, to: messages.conversation(with: person, kind: kind, isOnline: isOnline), isOwn: id == userID)
+	}
+
+	// MARK: - News
+
+	func loadNews() {
+		guard isConnected, !news.isLoading else { return }
+
+		news.startLoading()
+		send(.news)
+	}
+
+	func post(_ text: String) {
+		send(.postNews(text))
+		news.draft = ""
+	}
+
+	func clearNews() {
+		send(.clearNews)
+		loadNews()
+	}
+
+	// MARK: - Replies
+
+	private func receive(_ message: ServerMessage) {
+		switch message {
+		case .serverInfo(let info): serverInfo = info
+		case .privileges(let privileges): self.privileges = privileges
+		case .pong: receivePong()
+		case .error(let error): receive(error)
+
+		case .chat(let chatID, let id, let text): chat(chatID)?.receive(text, isAction: false, from: id)
+		case .action(let chatID, let id, let text): chat(chatID)?.receive(text, isAction: true, from: id)
+		case .topic(let chatID, let topic): chat(chatID)?.setTopic(topic)
+		case .user(let chatID, let user), .userJoined(let chatID, let user): chat(chatID)?.add(person(for: user))
+		case .usersCompleted(let chatID): chat(chatID)?.finishLoading()
+		case .userLeft(let chatID, let id): remove(id, from: chatID)
+		case .userKicked(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: false)
+		case .userBanned(let id, let other, let reason): removeFromServer(id, by: other, reason: reason, isBanned: true)
+		case .userChanged(let change): receive(change)
+		case .userImageChanged(let id, let image): people[id]?.changeImage(image)
+		case .userInfo(let info): receive(info)
+
+		case .privateChatCreated(let chatID): receiveChat(chatID)
+		case .privateChatInvitation(let chatID, let id): receiveInvitation(to: chatID, from: id)
+		case .privateChatDeclined(let chatID, let id):
+			if let person = people[id] {
+				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
+			}
+
+		case .message(let id, let text): receive(text, from: id, kind: .messages)
+		case .broadcast(let id, let text): receive(text, from: id, kind: .broadcasts)
+
+		case .news(let post): news.receive(post)
+		case .newsCompleted: news.finishLoading()
+		case .newsPosted(let post): news.add(post)
+
+		default: break
+		}
+	}
+
+	private func receivePong() {
+		guard !markers.isEmpty else { return }
+
+		switch markers.removeFirst() {
+		case .login:
+			break
+
+		case .start(let request):
+			self.request = request
+
+		case .end:
+			if case .join(let chat) = request, chat.isLoading {
+				chat.end(in: self)
+			}
+
+			request = nil
+
+		case .measurement(let start, let chat):
+			let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
+
+			chat.note(String(localized: "Received ping reply after \(milliseconds.formatted(.number.precision(.fractionLength(2)))) ms"))
+		}
+	}
+
+	private func receive(_ error: ServerError) {
+		// The user may have left just before the question about them.
+		if case .userInfo = request, error.code == .clientNotFound {
+			return
+		}
+
+		show(error)
+	}
+
+	/// A server may send many errors at once. Only the first one interrupts the user.
+	private func show(_ error: ServerError) {
+		if alerts.current == nil {
+			alerts.show(error, of: name)
+		} else {
+			publicChat.note(error.fullDescription)
+		}
+	}
+
+	private func person(for user: User) -> Person {
+		if let person = people[user.id] { return person }
+
+		let person = Person(user)
+
+		people[user.id] = person
+
+		return person
+	}
+
+	private func receive(_ change: UserChange) {
+		guard let person = people[change.id] else { return }
+
+		let oldNick = person.nick
+
+		person.change(change)
+
+		if person.nick != oldNick {
+			for chat in [publicChat] + privateChats where chat.contains(person) {
+				chat.note(String(localized: "\(oldNick) is now known as \(person.nick)"))
+			}
+		}
+	}
+
+	private func remove(_ id: UserID, from chatID: ChatID) {
+		if chatID == Chat.publicID {
+			removeFromServer(id, note: nil)
+		} else {
+			chat(chatID)?.remove(id)
+		}
+	}
+
+	private func removeFromServer(_ id: UserID, by other: UserID, reason: String, isBanned: Bool) {
+		guard let nick = people[id]?.nick, let otherNick = people[other]?.nick else { return removeFromServer(id, note: nil) }
+
+		let note = switch (isBanned, reason.isEmpty) {
+		case (false, true): String(localized: "\(nick) was kicked by \(otherNick)")
+		case (false, false): String(localized: "\(nick) was kicked by \(otherNick) (\(reason))")
+		case (true, true): String(localized: "\(nick) was banned by \(otherNick)")
+		case (true, false): String(localized: "\(nick) was banned by \(otherNick) (\(reason))")
+		}
+
+		if id == userID {
+			wasRemoved = true
+		}
+
+		removeFromServer(id, note: note)
+	}
+
+	private func removeFromServer(_ id: UserID, note: String?) {
+		publicChat.remove(id, note: note)
+
+		for chat in privateChats {
+			chat.remove(id)
+		}
+
+		if inspectedPerson?.id == id {
+			inspect(nil)
+		}
+
+		people[id] = nil
+	}
+
+	private func receive(_ info: UserInfo) {
+		if info.id == inspectedPerson?.id {
+			inspectedInfo = info
+		}
+	}
+
+	private func receiveChat(_ id: ChatID) {
+		guard case .createChat(let invitee) = request, chat(id) == nil else { return }
+
+		let chat = openPrivateChat(id)
+
+		send(.who(id))
+		invite(invitee, to: chat)
+	}
+
+	private func receiveInvitation(to chatID: ChatID, from id: UserID) {
+		guard let person = people[id], !settings.ignores(person), chat(chatID) == nil, invitations.count < Self.maximumInvitations,
+			!invitations.contains(where: { $0.chatID == chatID }) else { return }
+
+		invitations.append(Invitation(chatID: chatID, person: person))
+	}
+
+	private func updateShownPage() {
+		messages.isShown = shownPage == .messages
+		news.isShown = shownPage == .news
+		publicChat.isShown = shownPage == .chat
+
+		for chat in privateChats {
+			chat.isShown = shownPage == .privateChat(chat.id)
+		}
+	}
+}
+
+extension Settings {
+	func ignores(_ person: Person) -> Bool {
+		ignoredUsers.contains { $0.fits(person) }
+	}
+
+	func ignore(_ person: Person) {
+		ignoredUsers.append(IgnoredUser(nick: person.nick, login: person.login, address: person.address))
+	}
+
+	func stopIgnoring(_ person: Person) {
+		ignoredUsers.removeAll { $0.fits(person) }
+	}
+}
+
+private extension IgnoredUser {
+	@MainActor
+	func fits(_ person: Person) -> Bool {
+		[(nick, person.nick), (login, person.login), (address, person.address)].allSatisfy { $0.isEmpty || $0 == $1 }
 	}
 }

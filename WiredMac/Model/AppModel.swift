@@ -1,7 +1,14 @@
 import Foundation
 import Observation
 
-/// The state of the application: the start screen and the connections.
+/// What is shown in the window.
+enum Page: Hashable {
+	case start
+	case bookmark(Bookmark.ID)
+	case session(Session.ID, SessionPage)
+}
+
+/// The state of the application: the start screen, the servers and what is shown.
 @MainActor @Observable
 final class AppModel {
 	/// The input on the start screen.
@@ -12,24 +19,59 @@ final class AppModel {
 		var savesBookmark = false
 	}
 
+	/// What is shown over the window.
+	enum Sheet: Identifiable {
+		case serverInfo(Session)
+		case topic(Session, Chat)
+		case newsPost(Session)
+		case broadcast(Session)
+
+		var id: String {
+			switch self {
+			case .serverInfo(let session): "info \(session.id)"
+			case .topic(let session, let chat): "topic \(session.id) \(chat.chatID)"
+			case .newsPost(let session): "news \(session.id)"
+			case .broadcast(let session): "broadcast \(session.id)"
+			}
+		}
+	}
+
+	enum Question {
+		case disconnect(Session)
+		case clearMessages(Session)
+		case clearNews(Session)
+	}
+
 	struct Request {
 		var address: ServerAddress
 		/// `nil` for the login of the bookmark, with the password in the keychain.
 		var credentials: Credentials?
 		var bookmark: Bookmark?
 		var savesBookmark = false
-	}
 
-	struct Connection: Identifiable {
-		var session: Session
-		var bookmarkID: Bookmark.ID?
-
-		var id: ObjectIdentifier { session.id }
+		var login: String {
+			credentials?.login ?? bookmark?.login ?? Credentials.guest
+		}
 	}
 
 	var form = Form()
 
-	private(set) var connections: [Connection] = []
+	/// The servers, in the order in which the user connected to them.
+	private(set) var sessions: [Session] = []
+
+	/// What the user has selected in the sidebar.
+	var page = Page.start {
+		didSet { updateShownPages() }
+	}
+
+	/// Whether the user is looking at the window.
+	var isWindowActive = false {
+		didSet { updateShownPages() }
+	}
+
+	var sheet: Sheet?
+	/// What the user has to confirm before it happens.
+	var question: Question?
 
 	let settings: Settings
 	let alerts = AlertQueue()
@@ -50,11 +92,43 @@ final class AppModel {
 		attempt != nil
 	}
 
-	/// The bookmarks of servers that are not connected.
+	/// The bookmarks of servers that are not in the list of servers.
 	var availableBookmarks: [Bookmark] {
 		settings.bookmarks.filter { bookmark in
-			!connections.contains { $0.bookmarkID == bookmark.id }
+			!sessions.contains { $0.bookmarkID == bookmark.id }
 		}
+	}
+
+	/// The server and its page that are shown.
+	var shownSession: (session: Session, page: SessionPage)? {
+		guard case .session(let id, let page) = page, let session = sessions.first(where: { $0.id == id }) else { return nil }
+
+		return (session, page)
+	}
+
+	/// The chat that is shown.
+	var shownChat: Chat? {
+		guard let (session, page) = shownSession else { return nil }
+
+		return switch page {
+		case .chat: session.publicChat
+		case .privateChat(let id): session.privateChats.first { $0.id == id }
+		case .messages, .news: nil
+		}
+	}
+
+	private func updateShownPages() {
+		for session in sessions {
+			let shownPage = isWindowActive && shownSession?.session === session ? shownSession?.page : nil
+
+			if session.shownPage != shownPage {
+				session.shownPage = shownPage
+			}
+		}
+	}
+
+	func show(_ page: SessionPage, of session: Session) {
+		self.page = .session(session.id, page)
 	}
 
 	// MARK: - Connecting
@@ -80,6 +154,14 @@ final class AppModel {
 		start(Request(address: bookmark.address, bookmark: bookmark))
 	}
 
+	/// Fills in the start screen with the server of a wired:// link. The user decides whether to connect.
+	func open(_ url: URL) {
+		guard !isConnecting else { return }
+
+		form = Form(address: ServerAddress(url.absoluteString)?.displayName ?? url.absoluteString)
+		page = .start
+	}
+
 	func cancel() {
 		attempt?.cancel()
 		attempt = nil
@@ -88,6 +170,16 @@ final class AppModel {
 	private func start(_ request: Request, accepting change: CertificateChange? = nil) {
 		guard !isConnecting else { return }
 
+		if let session = sessions.first(where: { $0.address == request.address && $0.credentials.login == request.login }) {
+			show(.chat, of: session)
+
+			if !session.isConnected {
+				session.reconnect(with: request.credentials)
+			}
+
+			return
+		}
+
 		attempt = Task { [self] in
 			do {
 				if let change {
@@ -95,12 +187,11 @@ final class AppModel {
 				}
 
 				let credentials = try await credentials(for: request)
-				let session = try await Session.logIn(to: request.address, with: credentials, as: settings.profile,
-					certificates: certificates)
+				let login = try await Login(to: request.address, with: credentials, as: settings.profile, certificates: certificates)
 
 				try Task.checkCancellation()
 				attempt = nil
-				finish(request, with: session, credentials: credentials)
+				finish(request, with: login, acceptsCertificate: change != nil, credentials: credentials)
 			} catch {
 				// After `cancel()`, there may already be another attempt.
 				guard !Task.isCancelled else { return }
@@ -127,33 +218,58 @@ final class AppModel {
 		return Credentials(login: bookmark.login, password: try await passwords.password(for: bookmark))
 	}
 
-	private func finish(_ request: Request, with session: Session, credentials: Credentials) {
-		var bookmark = request.bookmark
+	private func finish(_ request: Request, with login: Login, acceptsCertificate: Bool, credentials: Credentials) {
+		let session = Session(login, acceptsCertificate: acceptsCertificate, address: request.address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts)
 
-		if bookmark == nil {
+		session.bookmarkID = request.bookmark?.id
+		session.show = { [weak self, weak session] page in
+			if let self, let session {
+				show(page, of: session)
+			}
+		}
+
+		if request.bookmark == nil {
 			form = Form()
 		}
 
 		if request.savesBookmark {
-			let newBookmark = Bookmark(name: session.name, address: request.address, login: credentials.login)
+			let bookmark = Bookmark(name: session.name, address: request.address, login: credentials.login)
 
-			settings.bookmarks.append(newBookmark)
-			save(credentials.password, for: newBookmark)
-			bookmark = newBookmark
+			settings.bookmarks.append(bookmark)
+			save(credentials.password, for: bookmark)
+			session.bookmarkID = bookmark.id
 		}
 
-		let connection = Connection(session: session, bookmarkID: bookmark?.id)
+		sessions.append(session)
+		show(.chat, of: session)
+	}
 
-		connections.append(connection)
+	// MARK: - Disconnecting
 
-		Task {
-			do {
-				try await session.run()
-			} catch {
-				alerts.show(error, of: session.name)
-			}
+	/// Asks before a connection is closed, if the user wants that.
+	func disconnect(from session: Session) {
+		if session.isConnected, settings.confirmsDisconnect {
+			question = .disconnect(session)
+		} else {
+			close(session)
+		}
+	}
 
-			connections.removeAll { $0.id == connection.id }
+	func close(_ session: Session) {
+		session.close()
+		sessions.removeAll { $0 === session }
+
+		if case .session(session.id, _) = page {
+			page = .start
+		}
+	}
+
+	func leave(_ chat: Chat, of session: Session) {
+		session.leave(chat)
+
+		if page == .session(session.id, .privateChat(chat.id)) {
+			show(.chat, of: session)
 		}
 	}
 
@@ -162,6 +278,10 @@ final class AppModel {
 	func remove(_ bookmark: Bookmark) {
 		settings.bookmarks.removeAll { $0.id == bookmark.id }
 		save("", for: bookmark)
+
+		if page == .bookmark(bookmark.id) {
+			page = .start
+		}
 	}
 
 	private func save(_ password: String, for bookmark: Bookmark) {

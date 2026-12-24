@@ -1,0 +1,97 @@
+import Foundation
+
+struct Credentials: Equatable, Sendable {
+	static let guest = "guest"
+
+	var login: String
+	var password: String
+}
+
+/// A connection on which the server has accepted the login.
+struct Login: Sendable {
+	let link: Link
+	let userID: UserID
+	let serverInfo: ServerInfo
+
+	/// Connects and logs in. If the task is cancelled, the connection is closed.
+	///
+	/// The login ends with a ping. Its reply still comes, after the messages that follow the login.
+	init(to address: ServerAddress, with credentials: Credentials, as profile: Profile,
+		certificates: CertificateStore, timeLimit: Duration = .seconds(30)) async throws {
+		let link = try await Link.open(address, certificates: certificates)
+		let timer = Task {
+			try await Task.sleep(for: timeLimit)
+			link.close()
+		}
+
+		defer {
+			timer.cancel()
+		}
+
+		var serverInfo: ServerInfo?
+		var lastError: ServerError?
+
+		link.send(.hello)
+
+		for try await message in link.messages {
+			switch message {
+			case .serverInfo(let info):
+				if serverInfo == nil {
+					Self.send(credentials, profile, to: info, over: link)
+				}
+
+				serverInfo = info
+
+			case .loggedIn(let userID):
+				guard let serverInfo else { break }
+
+				self.link = link
+				self.userID = userID
+				self.serverInfo = serverInfo
+
+				return
+
+			case .error(let error):
+				// Without the server's greeting or with a rejected password there is no login. Another error may only
+				// be about the picture or the status.
+				guard serverInfo != nil, error.code != .loginFailed, error.code != .banned else { throw error }
+
+				lastError = error
+
+			case .pong:
+				throw lastError ?? LinkError.loginNotAnswered
+
+			default:
+				break
+			}
+		}
+
+		try Task.checkCancellation()
+
+		throw LinkError.loginNotAnswered
+	}
+
+	private static func send(_ credentials: Credentials, _ profile: Profile, to server: ServerInfo, over link: Link) {
+		link.send(.nick(profile.nick))
+
+		if server.protocolVersion >= 1.1 {
+			if let image = profile.image {
+				link.send(.icon(image))
+			}
+
+			link.send(.status(profile.status))
+		}
+
+		link.send(.client(version: clientVersion))
+		link.send(.user(credentials.login))
+		link.send(.pass(PasswordHash(password: credentials.password)))
+		link.send(.ping)
+	}
+
+	private static var clientVersion: String {
+		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+		let system = ProcessInfo.processInfo.operatingSystemVersion
+
+		return "Wired Mac/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); arm64)"
+	}
+}
