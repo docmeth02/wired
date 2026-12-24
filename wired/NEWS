@@ -25,6 +25,12 @@ NEWS
 - Write users, groups, news and banlist without risk of losing them, and
   users and groups readable by the server only
 - Register with the trackers again after a reload
+- Editing an account checks the privileges, group and folder that it has
+  afterwards, not only those that the client sends
+- When a queued download can't be opened, start it without data, so that the
+  client knows which one has failed
+- Never replace a file that appears while another is moved to its name
+- Keep the comments of a folder if they can't be read
 - Fix a crash when a user is banned twice
 - Fix the limit for news, which kept one post too many
 - Fix indexes and file counts above 4 GB, and indexes smaller than 1 KB

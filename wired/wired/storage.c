@@ -41,7 +41,7 @@
 
 /* This file is also part of trackerd, so it must not depend on other parts of wired */
 
-static wi_boolean_t				wd_storage_write_descriptor(int, const char *, size_t);
+static wi_boolean_t				wd_storage_resolve_link(wi_string_t *, char *, size_t);
 
 
 /* False for a link that leads nowhere, so that nothing gets created in its place */
@@ -98,11 +98,13 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 	int				fd;
 	wi_boolean_t	exists, result;
 	
-	/* replace what a link points to, not the link */
-	exists = (realpath(wi_string_cstring(path), target) != NULL && stat(target, &sb) == 0);
+	if(!wd_storage_resolve_link(path, target, sizeof(target))) {
+		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
 	
-	if(!exists)
-		strlcpy(target, wi_string_cstring(path), sizeof(target));
+	exists = (stat(target, &sb) == 0);
 	
 	if(snprintf(temporary, sizeof(temporary), "%s.XXXXXX", target) >= (int) sizeof(temporary)) {
 		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(ENAMETOOLONG));
@@ -140,7 +142,47 @@ wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t
 
 
 
-static wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_t length) {
+/* A link must stay a link, so what gets replaced is the file it leads to. Unlike realpath(), also works if there is
+   none yet. */
+static wi_boolean_t wd_storage_resolve_link(wi_string_t *path, char *target, size_t size) {
+	char		link[MAXPATHLEN], *slash;
+	size_t		folder;
+	ssize_t		length;
+	int			i;
+	
+	if(strlcpy(target, wi_string_cstring(path), size) >= size) {
+		errno = ENAMETOOLONG;
+		
+		return false;
+	}
+	
+	for(i = 0; i < MAXSYMLINKS; i++) {
+		length = readlink(target, link, sizeof(link) - 1);
+		
+		/* not a link, or nothing there */
+		if(length < 0)
+			return true;
+		
+		link[length] = '\0';
+		slash = strrchr(target, '/');
+		folder = (link[0] != '/' && slash) ? (size_t) (slash - target) + 1 : 0;
+		
+		if(strlcpy(target + folder, link, size - folder) >= size - folder) {
+			errno = ENAMETOOLONG;
+			
+			return false;
+		}
+	}
+	
+	errno = ELOOP;
+	
+	return false;
+}
+
+
+
+/* Sets errno if it fails; a part may have been written then */
+wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_t length) {
 	ssize_t		written;
 	
 	while(length > 0) {
@@ -158,6 +200,30 @@ static wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_
 	}
 	
 	return true;
+}
+
+
+
+/* Unlike rename(), does not replace an existing file. Sets errno if it fails. */
+wi_boolean_t wd_storage_move_file(wi_string_t *from_path, wi_string_t *to_path) {
+	struct stat		sb;
+	
+#ifdef RENAME_EXCL
+	if(renameatx_np(AT_FDCWD, wi_string_cstring(from_path), AT_FDCWD, wi_string_cstring(to_path), RENAME_EXCL) == 0)
+		return true;
+	
+	if(errno != ENOTSUP)
+		return false;
+#endif
+	
+	/* not every file system can do both at once */
+	if(lstat(wi_string_cstring(to_path), &sb) == 0) {
+		errno = EEXIST;
+		
+		return false;
+	}
+	
+	return (rename(wi_string_cstring(from_path), wi_string_cstring(to_path)) == 0);
 }
 
 

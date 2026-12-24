@@ -40,6 +40,7 @@
 #include "main.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "transfers.h"
 
 #define WD_TRANSFERS_TIMER_INTERVAL		1.0
@@ -361,7 +362,7 @@ static void wd_transfers_update_queue(void) {
 	wi_uinteger_t			position;
 	wi_uinteger_t			i, count;
 	wi_uinteger_t			total_downloads, total_uploads, active_downloads, active_uploads;
-	wi_boolean_t			queue;
+	wi_boolean_t			queue, queued;
 	
 	wi_array_wrlock(wd_transfers);
 	
@@ -439,12 +440,16 @@ static void wd_transfers_update_queue(void) {
 
 					position++;
 				} else {
+					queued = (transfer->queue > 0);
 					transfer->queue = 0;
 					transfer->waiting_time = wi_time_interval();
 					
 					wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
 					
-					if(wd_transfer_open(transfer)) {
+					/* An error only belongs to a file as the direct reply to its request. After a time in the queue,
+					   clients learn which download has failed if it starts and ends without data. An upload can't
+					   fail this way: clients take it for finished once they have sent everything. */
+					if(wd_transfer_open(transfer) || (queued && transfer->type == WD_TRANSFER_DOWNLOAD)) {
 						if(transfer->type == WD_TRANSFER_DOWNLOAD) {
 							active_downloads++;
 							wd_user_increase_downloads(user);
@@ -679,7 +684,9 @@ static inline void wd_transfer_limit_upload_speed(wd_transfer_t *transfer, wd_ac
 #pragma mark -
 
 void wd_transfer_loop(wd_transfer_t *transfer) {
-	if(transfer->type == WD_TRANSFER_DOWNLOAD)
+	if(transfer->fd < 0)
+		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
+	else if(transfer->type == WD_TRANSFER_DOWNLOAD)
 		wd_transfer_download(transfer);
 	else
 		wd_transfer_upload(transfer);
@@ -714,6 +721,9 @@ static wi_boolean_t wd_transfer_open(wd_transfer_t *transfer) {
 	
 	if(!S_ISREG(sb.st_mode)) {
 		wi_log_error(WI_STR("Could not open %@: Not a regular file"), transfer->realpath);
+		
+		close(transfer->fd);
+		transfer->fd = -1;
 		
 		return false;
 	}
@@ -879,7 +889,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, accountinterval;
 	wi_socket_state_t		state;
-	ssize_t					result, speedbytes, statsbytes;
+	ssize_t					speedbytes, statsbytes;
 	int						bytes;
 
 	pool = wi_pool_init(wi_pool_alloc());
@@ -951,13 +961,9 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 			bytes = transfer->size - transfer->transferred;
 
 		/* write data */
-		result = write(transfer->fd, buffer, bytes);
-		
-		if(result < bytes) {
-			if(result < 0) {
-				wi_log_error(WI_STR("Could not write upload to %@: %s"),
-					transfer->realpath, strerror(errno));
-			}
+		if(!wd_storage_write_descriptor(transfer->fd, buffer, bytes)) {
+			wi_log_error(WI_STR("Could not write upload to %@: %s"),
+				transfer->realpath, strerror(errno));
 			
 			break;
 		}
@@ -1023,24 +1029,20 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 
 
 
-/* The name may have been taken meanwhile, and an upload must not replace anything */
+/* The name may have been taken meanwhile, and an upload must not replace anything. Protocol 1.1 has no way to tell
+   the client: an error here would look like the reply to whatever it has requested last. */
 static void wd_transfer_finish_upload(wd_transfer_t *transfer) {
 	wi_string_t		*path;
-	wi_fs_stat_t	sb;
 	
 	path = wi_string_by_deleting_path_extension(transfer->realpath);
 	
-	if(wi_fs_lstat_path(path, &sb)) {
-		wi_log_warn(WI_STR("Could not move %@ to %@: File exists"),
-			transfer->realpath, path);
-	}
-	else if(wi_fs_rename_path(transfer->realpath, path)) {
+	if(wd_storage_move_file(transfer->realpath, path)) {
 		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 
 		wd_files_move_comment(path, transfer->path);
 	}
 	else {
-		wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
-			transfer->realpath, path);
+		wi_log_warn(WI_STR("Could not move %@ to %@: %s"),
+			transfer->realpath, path, strerror(errno));
 	}
 }

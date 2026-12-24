@@ -8,7 +8,8 @@ import stat
 import time
 
 import client
-from harness import ALL_PRIVILEGES, DaemonTestCase, account_line, user_fields, wait_until
+from harness import (ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, privilege_fields, user_fields,
+                     wait_until)
 
 HASHED = re.compile(r"^\$pbkdf2-sha256\$i=\d{6,}\$[\w+/=]{24}\$[\w+/=]{44}$")
 PLACEHOLDER = "*" * 40
@@ -325,6 +326,25 @@ class HardeningTest(DaemonTestCase):
         for path in ("/../readme.txt", "/deep/../../readme.txt"):
             self.assertTrue(all(code >= 500 for code in boxed.codes("GET", path, 0)), path)
 
+    def test_edit_checks_the_fields_that_were_not_sent(self):
+        """Fields that are missing keep their stored value, which may be more than the editor has."""
+        server = self.start_server(
+            files={"groups": account_line(group_fields("admins", **ALL_PRIVILEGES)) +
+                             account_line(group_fields("elsewhere") + ["/Uploads"])},
+            editor={"edit_accounts": 1, "files": "/folder"}, chief={"password": "secret", "group": "admins", "files": "/folder"},
+            other={"files": "/Uploads"}, member={"files": "/folder"})
+        editor = self.login(server, "editor")
+        before = server.read("users"), server.read("groups")
+        password = client.password_hash("mine")
+        for command in (("EDITUSER", "chief", password), ("EDITUSER", "chief"), ("EDITUSER", "other", password, ""),
+                        ("EDITUSER", *user_fields("member", group="admins")), ("EDITGROUP", "admins", *privilege_fields({}), "/"),
+                        ("EDITGROUP", "elsewhere"), ("EDITGROUP", *group_fields("elsewhere"))):
+            with self.subTest(command):
+                self.assert_error(516, editor, *command)
+        self.assertEqual(before, (server.read("users"), server.read("groups")))
+        self.assertEqual([], editor.exchange("EDITUSER", "member", password))
+        self.login(server, "member", "mine")
+
     def test_client_cannot_forge_log_lines(self):
         server = self.start_server()
         connection = self.connect(server).login("admin", "secret", nick="evil\nForged: nick\x1b[2J",
@@ -372,6 +392,87 @@ class HardeningTest(DaemonTestCase):
         self.login(server, "admin").exchange("CREATEUSER", *user_fields("new"))
         self.assertTrue(os.path.islink(server.path("link")))
         self.assertIn("\nnew:", server.read("users"))
+
+    def test_link_to_a_missing_file_stays_a_link(self):
+        for target in ("elsewhere/news", None):
+            with self.subTest(target):
+                server = self.start_server({"news": "link"}, start=False, files={"elsewhere/other": ""})
+                os.symlink(target or server.path("elsewhere/news"), server.path("link"))
+                server.start()
+                admin = self.login(server, "admin")
+                admin.request("POST", "Hello", reply=322)
+                self.assertTrue(os.path.islink(server.path("link")))
+                self.assertIn("Hello", server.read("elsewhere/news"))
+
+    def test_unreadable_comments_are_kept(self):
+        server = self.start_server()
+        admin = self.login(server, "admin")
+        self.assertEqual([], admin.exchange("COMMENT", "/folder", "keep"))
+        path = server.file(".wired", "comments")
+        os.chmod(path, 0)
+        self.assert_error(500, admin, "COMMENT", "/readme.txt", "text")
+        self.assert_error(500, admin, "COMMENT", "/readme.txt", "")
+        admin.exchange("DELETE", "/readme.txt")
+        os.chmod(path, 0o644)
+        self.assertIn("keep", server.read("files/.wired/comments"))
+
+    def test_upload_does_not_replace_a_new_file(self):
+        server = self.start_server()
+        guest = self.login(server)
+        transfer, _ = guest.start_upload("/Uploads/data", b"uploaded")
+        with transfer:
+            server.write("files/Uploads/data", "new")
+            transfer.write(b"uploaded")
+            transfer.wait_finished()
+        server.wait_log("Could not move")
+        self.assertEqual("new", server.read("files/Uploads/data"))
+        self.assertEqual("uploaded", server.read("files/Uploads/data.WiredTransfer"))
+
+    def start_limited(self, limit):
+        """A server that is started by a shell after this command."""
+        server = self.start_server(start=False)
+        command = server.command
+        server.command = lambda *options: ["/bin/sh", "-c", limit + ' && exec "$@"', "sh", *command(*options)]
+        return server.start()
+
+    def test_upload_to_a_full_volume(self):
+        """The last write before there is no more space stores a part of the data."""
+        server = self.start_limited("trap '' XFSZ && ulimit -f 100")
+        transfer, _ = self.login(server).start_upload("/Uploads/data", bytes(150000))
+        with transfer:
+            try:
+                transfer.write(bytes(150000))
+            except OSError:
+                pass        # the server has closed the connection
+            transfer.wait_finished()
+        server.wait_log("Could not write upload")
+        self.assertEqual(100 * 1024, os.path.getsize(server.file("Uploads", "data.WiredTransfer")))
+        self.assert_alive(server)
+
+    def test_low_limit_for_descriptors(self):
+        server = self.start_limited("ulimit -n 100")
+        server.wait_log('Limiting "total connections" to 18')
+        self.assert_alive(server)
+
+    # Transfers
+
+    def test_queued_download_that_can_not_be_opened(self):
+        """Clients can't tell which file a bare error is about, but they see a transfer that ends without data."""
+        server = self.start_server({"client downloads": 1}, files={"files/one": "one", "files/two": "two"})
+        guest = self.login(server)
+        running = guest.request("GET", "/readme.txt", 0, reply=400).fields[2]
+        for path in ("/one", "/two"):
+            guest.request("GET", path, 0, reply=401)
+        os.remove(server.file("one"))
+        with client.TransferConnection(server.port + 1, running) as transfer:
+            transfer.read_all()
+        _, key = guest.wait_transfer("/one")
+        with client.TransferConnection(server.port + 1, key) as transfer:
+            self.assertEqual(b"", transfer.read_all())
+        _, key = guest.wait_transfer("/two")
+        with client.TransferConnection(server.port + 1, key) as transfer:
+            self.assertEqual(b"two", transfer.read_all())
+        self.assert_alive(server)
 
     # Trackers
 
