@@ -1034,8 +1034,8 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 	wi_release(wd_files_index_dictionary);
 	
 	if(wd_files_index_failed) {
-		wi_log_warn(WI_STR("Could not index %@, keeping the old index"), realpath);
 		wi_fs_delete_path(path);
+		wi_log_warn(WI_STR("Could not index %@, keeping the old index"), realpath);
 		
 		return;
 	}
