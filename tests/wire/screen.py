@@ -15,7 +15,7 @@ def width(character):
 
 
 class Screen:
-    """Supports what wire and readline use. Anything else is collected in `unexpected`."""
+    """Supports what wire uses. Anything else is collected in `unexpected`."""
 
     def __init__(self, rows, columns):
         self.unexpected = []

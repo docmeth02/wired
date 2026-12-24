@@ -49,7 +49,7 @@ typedef enum _wr_completer				wr_completer_t;
 typedef void							wr_runloop_callback_func_t(wi_socket_t *);
 
 
-char *									wr_readline_bookmark_generator(const char *, int);
+wi_array_t *							wr_bookmark_completions(wi_string_t *);
 
 void									wr_runloop_init(void);
 
@@ -57,6 +57,7 @@ void									wr_runloop_add_socket(wi_socket_t *, wr_runloop_callback_func_t *);
 void									wr_runloop_remove_socket(wi_socket_t *);
 
 void									wr_runloop_run(void);
+void									wr_runloop_run_until_input(void);
 wi_boolean_t							wr_runloop_run_for_message(uint32_t, wi_time_interval_t);
 void									wr_runloop_received_message(uint32_t);
 

@@ -16,7 +16,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 Requires macOS 14 or later, Xcode and these Homebrew packages:
 
 ```sh
-brew install cmake ninja openssl@3 readline
+brew install cmake ninja openssl@3
 cmake -G Ninja -S . -B build
 ninja -C build
 ctest --test-dir build --output-on-failure
@@ -27,7 +27,7 @@ ctest --test-dir build --output-on-failure
 ## Releases
 
 ```sh
-scripts/build-dependencies.sh deps                 # OpenSSL and readline for macOS 14
+scripts/build-dependencies.sh deps                 # OpenSSL for macOS 14
 scripts/package.sh 1.4 deps build-release dist     # build, test and zip
 ```
 

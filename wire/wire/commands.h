@@ -36,7 +36,7 @@ void							wr_parse_command(wi_string_t *, wi_boolean_t);
 
 wr_completer_t					wr_command_completer(wi_string_t *);
 
-char *							wr_readline_command_generator(const char *, int);
+wi_array_t *					wr_command_completions(wi_string_t *);
 
 
 extern wi_string_t				*wr_last_command;

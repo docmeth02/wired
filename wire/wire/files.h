@@ -52,7 +52,8 @@ void								wr_files_clear(void);
 wi_boolean_t						wr_files_is_request(wr_request_t);
 void								wr_files_reset_cwd(wi_string_t *, wi_uinteger_t);
 
-char *								wr_readline_filename_generator(const char *, int);
+wi_array_t *						wr_file_completions(wi_string_t *, wi_boolean_t);
+wi_array_t *						wr_local_file_completions(wi_string_t *);
 
 wi_string_t *						wr_files_full_path(wi_string_t *);
 wi_array_t *						wr_files_full_paths(wi_array_t *);
@@ -77,6 +78,5 @@ extern wi_string_t					*wr_files_cwd;
 extern wi_mutable_array_t			*wr_files;
 
 extern wr_request_t					wr_files_request;
-extern wi_boolean_t					wr_files_completing_directory;
 
 #endif /* WR_FILES_H */

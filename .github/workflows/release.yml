@@ -27,7 +27,7 @@ jobs:
             command -v $tool || brew install $tool
           done
 
-      - name: Build OpenSSL and readline
+      - name: Build OpenSSL
         run: scripts/build-dependencies.sh "$RUNNER_TEMP/deps"
 
       - name: Build, test and pack

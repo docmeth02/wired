@@ -31,7 +31,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <readline/readline.h>
 #include <wired/wired.h>
 
 #include "text.h"
@@ -90,36 +89,24 @@ void wr_users_clear(void) {
 
 #pragma mark -
 
-char * wr_readline_nickname_generator(const char *text, int state) {
-	static wi_uinteger_t	index;
-	wi_array_t				*users;
-	wi_string_t				*name;
-	char					*cname;
-	wr_user_t				*user;
-	wi_uinteger_t			count;
+wi_array_t * wr_user_completions(wi_string_t *text) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*array;
+	wr_user_t			*user;
+	
+	array = wi_mutable_array();
 	
 	if(!wr_window_is_chat(wr_current_window))
-		return NULL;
+		return array;
 	
-	users = wr_chat_users(wr_console_window->chat);
+	enumerator = wi_array_data_enumerator(wr_chat_users(wr_console_window->chat));
 	
-	if(state == 0)
-		index = 0;
-
-	cname = ((*rl_filename_dequoting_function) ((char *) text, 0));
-	name = wi_string_with_cstring(cname);
-	free(cname);
-	
-	count = wi_array_count(users);
-	
-	while(index < count) {
-		user = WI_ARRAY(users, index++);
-		
-		if(wi_string_index_of_string(user->nick, name, WI_STRING_SMART_CASE_INSENSITIVE) == 0)
-			return strdup(wi_string_cstring(user->nick));
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_index_of_string(user->nick, text, WI_STRING_SMART_CASE_INSENSITIVE) == 0)
+			wi_mutable_array_add_data(array, user->nick);
 	}
 	
-	return NULL;
+	return array;
 }
 
 
