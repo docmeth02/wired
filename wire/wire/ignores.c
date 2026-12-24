@@ -86,26 +86,20 @@ wi_boolean_t wr_is_ignored(wi_string_t *string) {
 
 #pragma mark -
 
-char * wr_readline_ignore_generator(const char *text, int state) {
-	static wi_uinteger_t	index;
-	wi_string_t				*name;
-	wr_ignore_t				*ignore;
-	wi_uinteger_t			count;
+wi_array_t * wr_ignore_completions(wi_string_t *text) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*array;
+	wr_ignore_t			*ignore;
 	
-	if(state == 0)
-		index = 0;
-
-	name		= wi_string_with_cstring(text);
-	count		= wi_array_count(wr_ignores);
+	array		= wi_mutable_array();
+	enumerator	= wi_array_data_enumerator(wr_ignores);
 	
-	while(index < count) {
-		ignore = WI_ARRAY(wr_ignores, index++);
-		
-		if(wi_string_index_of_string(ignore->string, name, WI_STRING_SMART_CASE_INSENSITIVE) == 0)
-			return strdup(wi_string_cstring(ignore->string));
+	while((ignore = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_index_of_string(ignore->string, text, WI_STRING_SMART_CASE_INSENSITIVE) == 0)
+			wi_mutable_array_add_data(array, ignore->string);
 	}
 	
-	return NULL;
+	return array;
 }
 
 

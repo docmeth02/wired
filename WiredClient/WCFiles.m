@@ -44,6 +44,7 @@
 - (id)_initFilesWithConnection:(WCServerConnection *)connection path:(WCFile *)path selectPath:(NSString *)selectPath;
 
 - (void)_setCurrentPath:(WCFile *)path;
+- (BOOL)_folder:(WCFile *)folder containsName:(NSString *)name;
 - (WCFile *)_currentPath;
 - (void)_setSelectPath:(NSString *)path;
 - (NSString *)_selectPath;
@@ -113,6 +114,22 @@
 		[_browserPath release];
 		_browserPath = path;
 	}
+}
+
+
+
+- (BOOL)_folder:(WCFile *)folder containsName:(NSString *)name {
+	NSEnumerator	*enumerator;
+	WCFile			*file;
+	
+	enumerator = [[_browserFiles objectForKey:[folder path]] objectEnumerator];
+	
+	while((file = [enumerator nextObject])) {
+		if([[file name] caseInsensitiveCompare:name] == NSOrderedSame)
+			return YES;
+	}
+	
+	return NO;
 }
 
 
@@ -964,7 +981,8 @@
 		
 		type = (WCFileType) [_createFolderPopUpButton tagOfSelectedItem];
 		
-		if(type != WCFileDirectory) {
+		// --- the server refuses an existing name, but would still change the type
+		if(type != WCFileDirectory && ![self _folder:folder containsName:[path lastPathComponent]]) {
 			[[self connection] sendCommand:WCTypeCommand
 							  withArgument:path
 							  withArgument:[NSSWF:@"%u", type]];

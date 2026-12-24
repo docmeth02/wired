@@ -40,7 +40,6 @@
 
 static wi_string_t *					wr_text_by_replacing_controls(wi_string_t *, wi_boolean_t);
 static wi_uinteger_t					wr_text_decode(const unsigned char *, wi_uinteger_t, uint32_t *);
-static wi_boolean_t						wr_text_is_control(uint32_t);
 static wi_uinteger_t					wr_text_next(const char *, wi_uinteger_t, wi_uinteger_t *);
 
 
@@ -138,7 +137,7 @@ static wi_uinteger_t wr_text_decode(const unsigned char *bytes, wi_uinteger_t le
 
 
 
-static wi_boolean_t wr_text_is_control(uint32_t character) {
+wi_boolean_t wr_text_is_control(uint32_t character) {
 	return (character < 0x20 ||
 			(character >= 0x7F && character <= 0x9F) ||			/* DEL and C1 */
 			character == 0x061C ||								/* direction marks */

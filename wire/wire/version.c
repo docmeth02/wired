@@ -29,7 +29,7 @@
 #include "config.h"
 
 #include <openssl/ssl.h>
-#include <readline/readline.h>
+#include <histedit.h>
 #include <wired/wired.h>
 
 #include "version.h"
@@ -42,11 +42,11 @@ wi_string_t					*wr_client_version_string;
 void wr_version_init(void) {
 	wr_version_string			= wi_string_init_with_format(wi_string_alloc(), WI_STR("%s (%u)"), WR_VERSION, WI_REVISION);
 	wr_protocol_version_string	= wi_string_init_with_cstring(wi_string_alloc(), WR_PROTOCOL_VERSION);
-	wr_client_version_string	= wi_string_init_with_format(wi_string_alloc(), WI_STR("Wire/%s (%@; %@; %@) (%s; readline %s)"),
+	wr_client_version_string	= wi_string_init_with_format(wi_string_alloc(), WI_STR("Wire/%s (%@; %@; %@) (%s; libedit %d.%d)"),
 		WR_VERSION,
 		wi_process_os_name(wi_process()),
 		wi_process_os_release(wi_process()),
 		wi_process_os_arch(wi_process()),
 		SSLeay_version(SSLEAY_VERSION),
-		rl_library_version);
+		LIBEDIT_MAJOR, LIBEDIT_MINOR);
 }

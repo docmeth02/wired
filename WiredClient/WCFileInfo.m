@@ -374,6 +374,16 @@
 			file = [_info objectAtIndex:0];
 			path = [file path];
 			
+			// --- compare the existing comment with the one in the text field, before the file is
+			// --- moved: if the new name is taken, the comment would go to the other file
+			if(![[file comment] isEqualToString:[_commentTextField stringValue]]) {
+				if([[self connection] protocol] >= 1.1) {
+					[[self connection] sendCommand:WCCommentCommand
+									  withArgument:[file path]
+									  withArgument:[_commentTextField stringValue]];
+				}
+			}
+			
 			// --- compare the existing file name with the one in the text field
 			if(![[file name] isEqualToString:[_fileTextField stringValue]]) {
 				path = [parentPath stringByAppendingPathComponent:[_fileTextField stringValue]];
@@ -383,15 +393,6 @@
 								  withArgument:path];
 				
 				reload = YES;
-			}
-			
-			// --- compare the existing comment with the one in the text field
-			if(![[file comment] isEqualToString:[_commentTextField stringValue]]) {
-				if([[self connection] protocol] >= 1.1) {
-					[[self connection] sendCommand:WCCommentCommand
-									  withArgument:path
-									  withArgument:[_commentTextField stringValue]];
-				}
 			}
 		}
 	}

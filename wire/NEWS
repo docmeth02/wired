@@ -1,6 +1,10 @@
 NEWS
 ====
 
+1.1.5
+- Use the libedit of macOS instead of GNU readline: ~/.inputrc no longer applies, ~/.editrc does, see editrc(5)
+- Quit at once while connecting to a server
+
 1.1.4
 - Remember the certificate of every server, and refuse to connect if it changes; add /trust command to accept the new one
 - Require the same certificate for transfers as for the control connection

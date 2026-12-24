@@ -38,7 +38,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <openssl/ssl.h>
-#include <readline/readline.h>
+#include <histedit.h>
 #include <wired/wired.h>
 
 #include "buffers.h"
@@ -66,6 +66,7 @@ static void							wr_signals_set_handler(int, void (*)(int));
 static void							wr_sig_redraw(int);
 static void							wr_sig_quit(int);
 static void							wr_sig_crash(int);
+static wi_boolean_t					wr_is_interrupted(void);
 
 static void							wr_log_callback(wi_log_level_t, wi_string_t *);
 
@@ -76,6 +77,8 @@ static void							wr_runloop_signal_callback(wi_socket_t *);
 
 static wi_mutable_array_t			*wr_runloop_sockets;
 static wi_socket_t					*wr_runloop_signal_socket;
+static wi_pool_t					*wr_runloop_pool;
+static wi_boolean_t					wr_runloop_input;
 static uint32_t						wr_runloop_awaited_message;
 static wi_boolean_t					wr_runloop_received;
 
@@ -151,6 +154,7 @@ int main(int argc, const char **argv) {
 	/* init subsystems */
 	wr_locale_init();
 	wr_signals_init();
+	wi_socket_interrupt_callback = wr_is_interrupted;
 	
 	if(!wr_terminal_init()) {
 		fprintf(stderr, "wire: this type of terminal is not supported, check the TERM variable\n");
@@ -184,7 +188,7 @@ int main(int argc, const char **argv) {
 		wr_printf_prefix(WI_STR("%@: %m"), path);
 
 	/* read specified bookmark */
-	if(*argv) {
+	if(*argv && wr_running) {
 		path = wi_string_by_appending_path_component(wr_files_wire_path(), wi_string_with_cstring(*argv));
 		file = wi_file_for_reading(path);
 
@@ -238,11 +242,11 @@ By Axel Andersson <%s>\n", WR_BUGREPORT);
 
 
 static void wr_version(void) {
-	fprintf(stderr, "Wire %s, protocol %s, %s, readline %s\n",
+	fprintf(stderr, "Wire %s, protocol %s, %s, libedit %d.%d\n",
 		wi_string_cstring(wr_version_string),
 		wi_string_cstring(wr_protocol_version_string),
 		SSLeay_version(SSLEAY_VERSION),
-		rl_library_version);
+		LIBEDIT_MAJOR, LIBEDIT_MINOR);
 
 	exit(2);
 }
@@ -254,7 +258,7 @@ static void wr_version(void) {
 static void wr_locale_init(void) {
 	setlocale(LC_CTYPE, "");
 	
-	/* without a locale in the environment, readline and wcwidth(3) would only know ASCII */
+	/* without a locale in the environment, libedit and wcwidth(3) would only know ASCII */
 	if(strcmp(nl_langinfo(CODESET), "US-ASCII") == 0 || strcmp(nl_langinfo(CODESET), "ANSI_X3.4-1968") == 0) {
 		if(!setlocale(LC_CTYPE, "UTF-8"))
 			setlocale(LC_CTYPE, "C.UTF-8");
@@ -339,6 +343,13 @@ static void wr_sig_quit(int sigraised) {
 
 
 
+/* ends connection attempts */
+static wi_boolean_t wr_is_interrupted(void) {
+	return !wr_running;
+}
+
+
+
 /* restores the terminal with async-signal-safe functions only, then crashes again without a handler */
 static void wr_sig_crash(int sigraised) {
 	static const char	reset[] = "\033[r\033[0m\033[?2004l\033[999;1H\n";
@@ -363,35 +374,27 @@ static void wr_log_callback(wi_log_level_t level, wi_string_t *string) {
 
 #pragma mark -
 
-char * wr_readline_bookmark_generator(const char *text, int state) {
-	static wi_array_t		*bookmarks;
-	static wi_uinteger_t	index, count;
-	wi_string_t				*string, *bookmark;
-	char					*match = NULL;
+wi_array_t * wr_bookmark_completions(wi_string_t *text) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*array;
+	wi_array_t			*bookmarks;
+	wi_string_t			*bookmark;
 	
-	if(state == 0) {
-		wi_release(bookmarks);
-
-		bookmarks	= wi_retain(wi_fs_directory_contents_at_path(wr_files_wire_path()));
-		index		= 0;
-		count		= bookmarks ? wi_array_count(bookmarks) : 0;
-	}
+	array		= wi_mutable_array();
+	bookmarks	= wi_fs_directory_contents_at_path(wr_files_wire_path());
 	
-	string = wi_string_with_cstring(text);
-
-	while(index < count) {
-		bookmark = wi_array_data_at_index(bookmarks, index);
-		index++;
-
+	if(!bookmarks)
+		return array;
+	
+	enumerator = wi_array_data_enumerator(bookmarks);
+	
+	while((bookmark = wi_enumerator_next_data(enumerator))) {
 		if(!wi_is_equal(bookmark, WI_STR(WR_TRUST_FILE)) &&
-		   wi_string_index_of_string(bookmark, string, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
-			match = strdup(wi_string_cstring(bookmark));
-			
-			break;
-		}
+		   wi_string_index_of_string(bookmark, text, WI_STRING_SMART_CASE_INSENSITIVE) == 0)
+			wi_mutable_array_add_data(array, bookmark);
 	}
-
-	return match;
+	
+	return array;
 }
 
 
@@ -429,14 +432,30 @@ void wr_runloop_remove_socket(wi_socket_t *socket) {
 
 
 void wr_runloop_run(void) {
-	wi_pool_t			*pool;
-	wi_time_interval_t	interval, ping_interval;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-
-	ping_interval = wi_time_interval();
+	wr_runloop_pool = wi_pool_init(wi_pool_alloc());
 	
 	while(wr_running) {
+		wr_readline_read_line();
+		
+		wi_pool_drain(wr_runloop_pool);
+	}
+	
+	wi_release(wr_runloop_pool);
+}
+
+
+
+/* handles everything else while the user does not type; nothing that is autoreleased survives this */
+void wr_runloop_run_until_input(void) {
+	static wi_time_interval_t	ping_interval;
+	wi_time_interval_t			interval;
+	
+	if(ping_interval == 0.0)
+		ping_interval = wi_time_interval();
+	
+	wr_runloop_input = false;
+	
+	while(wr_running && !wr_runloop_input) {
 		wr_runloop(wr_runloop_sockets, 5.0);
 		
 		wr_transfers_stop_stalled();
@@ -449,10 +468,8 @@ void wr_runloop_run(void) {
 			ping_interval = interval;
 		}
 		
-		wi_pool_drain(pool);
+		wi_pool_drain(wr_runloop_pool);
 	}
-	
-	wi_release(pool);
 }
 
 
@@ -522,7 +539,7 @@ static void wr_runloop(wi_array_t *array, wi_time_interval_t timeout) {
 
 
 static void wr_runloop_stdin_callback(wi_socket_t *socket) {
-	wr_readline_read();
+	wr_runloop_input = true;
 }
 
 

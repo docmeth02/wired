@@ -38,7 +38,7 @@ typedef struct _wr_user				wr_user_t;
 void								wr_users_init(void);
 void								wr_users_clear(void);
 
-char *								wr_readline_nickname_generator(const char *, int);
+wi_array_t *						wr_user_completions(wi_string_t *);
 
 wr_user_t *							wr_user_alloc(void);
 wr_user_t *							wr_user_init_with_arguments(wr_user_t *, wi_array_t *);

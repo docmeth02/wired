@@ -163,6 +163,7 @@ static wi_string_t *					_wi_socket_description(wi_runtime_instance_t *);
 static wi_boolean_t						_wi_socket_begin_use(wi_socket_t *);
 static void								_wi_socket_end_use(wi_socket_t *);
 static wi_boolean_t						_wi_socket_is_closed(wi_socket_t *);
+static wi_boolean_t						_wi_socket_is_interrupted(void);
 
 static wi_boolean_t						_wi_socket_set_option_int(wi_socket_t *, int, int, int);
 static wi_boolean_t						_wi_socket_get_option_int(wi_socket_t *, int, int, int *);
@@ -190,6 +191,8 @@ static wi_runtime_class_t				_wi_socket_tls_runtime_class = {
 };
 
 #endif
+
+wi_socket_interrupt_func_t				*wi_socket_interrupt_callback = NULL;
 
 static wi_runtime_id_t					_wi_socket_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_socket_runtime_class = {
@@ -512,6 +515,17 @@ static wi_boolean_t _wi_socket_tls_wait(wi_socket_t *socket, int error, wi_time_
 			}
 		}
 		
+		if(wi_socket_interrupt_callback) {
+			if(_wi_socket_is_interrupted()) {
+				wi_error_set_errno(EINTR);
+				
+				return false;
+			}
+			
+			/* a signal just before the wait does not end it */
+			interval = (deadline > 0.0) ? WI_MIN(interval, 1.0) : 1.0;
+		}
+		
 		state = wi_socket_wait_descriptor(socket->sd, interval, (error == SSL_ERROR_WANT_READ), (error == SSL_ERROR_WANT_WRITE));
 		
 		if(state == WI_SOCKET_ERROR && wi_error_code() != EINTR)
@@ -714,6 +728,12 @@ static void _wi_socket_end_use(wi_socket_t *socket) {
 	}
 	
 	wi_lock_unlock(socket->lock);
+}
+
+
+
+static wi_boolean_t _wi_socket_is_interrupted(void) {
+	return (wi_socket_interrupt_callback && (*wi_socket_interrupt_callback)());
 }
 
 
@@ -1361,11 +1381,18 @@ static wi_boolean_t _wi_socket_connect(wi_socket_t *socket, wi_time_interval_t t
 			
 			deadline = wi_time_interval() + timeout;
 			
-			/* a signal does not end the attempt, and must not extend it */
+			/* a signal does not end the attempt unless the program wants it to, and must not extend it */
 			do {
 				interval	= WI_CLAMP(deadline - wi_time_interval(), 0.001, 1.0);
 				state		= wi_socket_wait_descriptor(socket->sd, interval, true, true);
 				interrupted	= (state == WI_SOCKET_ERROR && wi_error_code() == EINTR);
+				
+				/* the signal may also have arrived before the wait */
+				if(state != WI_SOCKET_READY && _wi_socket_is_interrupted()) {
+					wi_error_set_errno(EINTR);
+					
+					return false;
+				}
 			} while((state == WI_SOCKET_TIMEOUT || interrupted) &&
 					wi_time_interval() < deadline && !_wi_socket_is_closed(socket));
 			

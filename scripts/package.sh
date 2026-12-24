@@ -60,7 +60,6 @@ cp -R "$source/wired/run/" "$tools/"
 cp "$source/trackerd/run/categories" "$tools/"
 cp "$source/scripts/README-tools.txt" "$tools/README.txt"
 licenses "$tools" libwired wired trackerd wire
-cp "$dependencies/share/licenses/readline.txt" "$tools/Licenses/"
 
 # Nothing may depend on Homebrew, on a newer macOS or name the machine it was built on.
 failed=0

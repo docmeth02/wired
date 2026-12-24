@@ -11,14 +11,14 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `libwired` | Base library used by everything else | C, `wi_` / `WI_` |
 | `wired` | Server daemon (1.3.4, protocol 1.1) | C, `wd_` / `WD_` |
 | `trackerd` | Tracker daemon (1.0.2, protocol 1.0) | C, `wt_` / `WT_` |
-| `wire` | Terminal client (1.1.3) | C, `wr_` / `WR_` |
+| `wire` | Terminal client (1.1.5) | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Mac GUI client | Obj-C, `WC` |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
 ## Building and testing
 
-One CMake build covers everything. It needs `cmake`, `ninja`, `openssl@3` and `readline` from Homebrew; OpenSSL and readline are linked statically.
+One CMake build covers everything. It needs `cmake`, `ninja` and `openssl@3` from Homebrew; OpenSSL is linked statically. `wire` uses the libedit of the system.
 
 ```sh
 cmake -G Ninja -S . -B build                             # -G Xcode for an Xcode project
