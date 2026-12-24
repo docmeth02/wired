@@ -54,11 +54,22 @@ final class Files {
 		RemotePath.ancestors(of: folder)
 	}
 
-	/// The selected files, in no particular order.
+	/// The selected files, in no particular order. A selection in a folder that is not shown doesn't count.
 	var selectedFiles: [RemoteFile] {
-		guard let path = selection.first else { return [] }
+		guard let path = selection.first, isShown(RemotePath.parent(of: path)) else { return [] }
 
 		return listings[RemotePath.parent(of: path)]?.files.filter { selection.contains($0.path) } ?? []
+	}
+
+	private func isShown(_ folder: String) -> Bool {
+		settings?.filesStyle == .columns ? columns.contains(folder) : folder == self.folder
+	}
+
+	/// The list shows less than the columns.
+	func styleChanged() {
+		if let path = selection.first, !isShown(RemotePath.parent(of: path)) {
+			selection = []
+		}
 	}
 
 	/// What kind of folder this is. For one that was not found in a list, the server decides what is possible.
@@ -93,7 +104,7 @@ final class Files {
 		let previous = folder
 
 		position -= 1
-		show(history[position], selecting: previous)
+		show(history[position], selecting: RemotePath.parent(of: previous) == history[position] ? previous : nil)
 	}
 
 	func goForward() {
@@ -112,6 +123,7 @@ final class Files {
 
 	private func show(_ folder: String, selecting path: String? = nil) {
 		self.folder = folder
+		pendingSelection = nil
 		selection = path.map { [$0] } ?? []
 		load(folder)
 	}
@@ -231,12 +243,15 @@ final class Files {
 
 		listings[folder] = listing
 
-		if let path = pendingSelection, listing.files.contains(where: { $0.path == path }) {
+		if files != nil, let path = pendingSelection, RemotePath.parent(of: path) == folder {
 			pendingSelection = nil
-			selection = [path]
+
+			if isShown(folder) {
+				selection = [path]
+			}
 		}
 
-		// What is gone can't be selected any longer.
+		// What is gone or never came can't be selected.
 		if let path = selection.first, RemotePath.parent(of: path) == folder {
 			let existing = Set(listing.files.map(\.path))
 
@@ -293,15 +308,26 @@ final class Files {
 			commands.append(.setKind(kind, path: path))
 		}
 
-		change(commands, in: [folder], selecting: path)
+		change(commands, stopsAtError: true, in: [folder], selecting: path)
 	}
 
+	/// Deletes what the user has agreed to. What is gone or was replaced since the question stays.
 	func delete(_ files: [RemoteFile]) {
+		let folders = Set(files.map { RemotePath.parent(of: $0.path) })
+		let current = folders.reduce(into: [:]) { result, folder in
+			listings[folder]?.files.forEach { result[$0.path] = $0 }
+		}
+		let files = files.filter { file in
+			guard listings[RemotePath.parent(of: file.path)] != nil else { return true }
+
+			return current[file.path].map { $0.isFolder == file.isFolder && $0.created == file.created } ?? false
+		}
+
 		if let file = files.first(where: { RemotePath.isEqual(folder, orBelow: $0.path) }) {
 			open(RemotePath.parent(of: file.path))
 		}
 
-		change(files.map { .delete(path: $0.path) }, in: Set(files.map { RemotePath.parent(of: $0.path) }))
+		change(files.map { .delete(path: $0.path) }, in: folders)
 	}
 
 	/// Whether files can be moved to a folder.
@@ -328,15 +354,16 @@ final class Files {
 			commands.append(.setKind(kind, path: path))
 		}
 
+		if comment != info.comment {
+			commands.append(.setComment(comment, path: path))
+		}
+
+		// The server takes the type and the comment along.
 		if newPath != path {
 			commands.append(.move(from: path, to: newPath))
 		}
 
-		if comment != info.comment {
-			commands.append(.setComment(comment, path: newPath))
-		}
-
-		change(commands, in: [folder], selecting: newPath, renaming: newPath == path ? nil : path)
+		change(commands, stopsAtError: true, in: [folder], selecting: newPath, renaming: newPath == path ? nil : path)
 	}
 
 	func setKind(_ kind: RemoteFile.Kind, of files: [RemoteFile]) {
@@ -345,14 +372,18 @@ final class Files {
 		change(changed.map { .setKind(kind, path: $0.path) }, in: Set(changed.map { RemotePath.parent(of: $0.path) }))
 	}
 
-	/// Sends commands and shows what the server has made of them.
-	private func change(_ commands: [Command], in folders: Set<String>, selecting path: String? = nil, renaming oldPath: String? = nil) {
+	/// Sends commands and shows what the server has made of them. `stopsAtError` is for those that depend on each other.
+	private func change(_ commands: [Command], stopsAtError: Bool = false, in folders: Set<String>, selecting path: String? = nil,
+		renaming oldPath: String? = nil) {
 		guard let session, session.isConnected, !commands.isEmpty else { return }
 
 		Task {
 			do {
-				try await session.perform(commands)
-				pendingSelection = path
+				for step in stopsAtError ? commands.map({ [$0] }) : [commands] {
+					try await session.perform(step)
+				}
+
+				pendingSelection = path.flatMap { columns.contains(RemotePath.parent(of: $0)) ? $0 : nil }
 
 				if let path, let oldPath {
 					follow(path, from: oldPath)

@@ -49,6 +49,7 @@ final class FileTests: ServerTestCase {
 		XCTAssertFalse(files.canGoForward)
 
 		// In columns, a selected folder is opened.
+		session.settings.filesStyle = .columns
 		files.select(["/folder"], inColumn: "/")
 		XCTAssertEqual(files.folder, "/folder")
 		XCTAssertEqual(files.selectedFiles.map(\.name), ["folder"])
@@ -89,6 +90,7 @@ final class FileTests: ServerTestCase {
 		XCTAssertTrue(manager.fileExists(atPath: remote.appending(path: "Shelf/readme.txt").path))
 
 		// A folder that is open keeps being shown under its new name.
+		session.settings.filesStyle = .columns
 		files.select(["/Shelf"], inColumn: "/")
 		try await wait { files.details.info?.file.name == "Shelf" && !files.listing.isLoading }
 		files.change(try XCTUnwrap(files.details.info), name: "Attic", kind: .folder, comment: "Two\nlines")
@@ -104,6 +106,104 @@ final class FileTests: ServerTestCase {
 		// The server refuses what is already there.
 		files.createFolder("folder", kind: .folder, in: "/")
 		try await wait { self.alerts.failure != nil }
+	}
+
+	/// Commands only act on what the user can see.
+	func testSelection() async throws {
+		let (session, _) = try await start()
+		let files = session.files
+
+		for folder in ["/folder", "/folder/deep", "/folder"] {
+			files.open(folder)
+			try await wait { !files.listing.isLoading }
+		}
+
+		// The folder that the user comes from contains this one.
+		files.goBack()
+		try await wait { !files.listing.isLoading }
+		XCTAssertEqual(files.folder, "/folder/deep")
+		XCTAssertEqual(files.selectedFiles, [])
+		XCTAssertEqual(files.details.files, [])
+
+		// The columns show the folder in its parent, the list doesn't.
+		session.settings.filesStyle = .columns
+		files.reload()
+		try await wait { !files.columns.contains { files.listings[$0]?.isLoading != false } }
+		files.select(["/folder"], inColumn: "/")
+		XCTAssertEqual(files.selectedFiles.map(\.path), ["/folder"])
+		session.settings.filesStyle = .list
+		XCTAssertEqual(files.selectedFiles, [])
+		files.styleChanged()
+		XCTAssertEqual(files.selection, [])
+		XCTAssertEqual(files.details.files, [])
+	}
+
+	/// While the question is open, the list changes.
+	func testDeleteAfterChange() async throws {
+		let (session, remote) = try await start()
+		let files = session.files
+		let readme = remote.appending(path: "readme.txt")
+
+		files.loadIfNeeded()
+		try await wait { !files.listing.isLoading }
+
+		let selected = files.listing.files.filter { $0.name == "readme.txt" }
+
+		try FileManager.default.removeItem(at: readme)
+		try FileManager.default.createDirectory(at: readme, withIntermediateDirectories: false)
+		files.reload()
+		try await wait { files.listing.files.contains { $0.name == "readme.txt" && $0.isFolder } }
+		files.delete(selected)
+		try await session.perform([])
+		XCTAssertEqual(readme.kind, .folder)
+	}
+
+	/// A command that depends on another one must not reach a file that belongs to somebody else.
+	func testFailedChanges() async throws {
+		let (session, remote) = try await start()
+		let files = session.files
+
+		func comment(of path: String) async throws -> String? {
+			var result: String?
+
+			try await session.perform([.stat(path: path)]) { message in
+				if case .fileInfo(_, _, let comment) = message {
+					result = comment
+				}
+			}
+
+			return result
+		}
+
+		try Data("other".utf8).write(to: remote.appending(path: "other.txt"))
+		files.loadIfNeeded()
+		try await wait { !files.listing.isLoading }
+		try await session.perform([.setComment("precious", path: "/other.txt")])
+		files.selection = ["/readme.txt"]
+		try await wait { files.details.info != nil }
+		files.change(try XCTUnwrap(files.details.info), name: "other.txt", kind: .file, comment: "typed")
+		try await wait { self.alerts.failure != nil }
+
+		let otherComment = try await comment(of: "/other.txt")
+		let readmeComment = try await comment(of: "/readme.txt")
+
+		XCTAssertEqual(otherComment, "precious")
+		XCTAssertEqual(readmeComment, "typed")
+		alerts.dismiss()
+
+		files.createFolder("folder", kind: .dropBox, in: "/")
+		try await wait { self.alerts.failure != nil }
+		files.reload()
+		try await wait { !files.listing.isLoading }
+		XCTAssertEqual(files.kind(of: "/folder"), .folder)
+
+		// What was created may be gone before the list comes, and must not be selected much later.
+		files.createFolder("New", kind: .folder, in: "/")
+		try await wait { files.selection == ["/New"] }
+		files.selection = []
+		files.reload()
+		try await wait { !files.listing.isLoading }
+		XCTAssertEqual(files.selection, [])
 	}
 
 	func testPrivileges() async throws {

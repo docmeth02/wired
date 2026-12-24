@@ -34,6 +34,7 @@ struct FilesView: View {
 		.navigationSubtitle(subtitle)
 		.toolbar { toolbar }
 		.onAppear { files.loadIfNeeded() }
+		.onChange(of: model.settings.filesStyle) { files.styleChanged() }
 	}
 
 	@ViewBuilder
