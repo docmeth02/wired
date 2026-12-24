@@ -35,15 +35,22 @@
 #include "banlist.h"
 #include "chats.h"
 #include "commands.h"
+#include "connections.h"
 #include "files.h"
+#include "logins.h"
 #include "main.h"
 #include "news.h"
+#include "passwords.h"
 #include "server.h"
 #include "settings.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "users.h"
 #include "version.h"
+
+/* time for sending a single command */
+#define WD_COMMANDS_TIMEOUT		120.0
+
 
 struct _wd_commands {
 	const char					*name;
@@ -64,6 +71,11 @@ typedef struct _wd_commands		wd_commands_t;
 
 static void						wd_parse_command(wi_string_t *);
 static wi_uinteger_t			wd_command_index(wi_string_t *);
+
+static wi_string_t *			wd_path_argument(wi_string_t *);
+static wi_string_t *			wd_visible_path_argument(wi_string_t *);
+static void						wd_reply_accounts_result(wd_accounts_result_t);
+static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_ban(wi_array_t *);
 static void						wd_cmd_banner(wi_array_t *);
@@ -125,7 +137,7 @@ static wd_commands_t			wd_commands[] = {
  { "CLEARNEWS",
    WD_USER_LOGGED_IN,		0,		true,		wd_cmd_clearnews },
  { "CLIENT",
-   WD_USER_SAID_HELLO,		0,		true,		wd_cmd_client },
+   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_client },
  { "COMMENT",
    WD_USER_LOGGED_IN,		2,		true,		wd_cmd_comment },
  { "CREATEGROUP",
@@ -169,7 +181,7 @@ static wd_commands_t			wd_commands[] = {
  { "LISTRECURSIVE",
    WD_USER_LOGGED_IN,		1,		true,		wd_cmd_listrecursive },
  { "ME",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_me },
+   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_me },
  { "MOVE",
    WD_USER_LOGGED_IN,		2,		true,		wd_cmd_move },
  { "MSG",
@@ -195,7 +207,7 @@ static wd_commands_t			wd_commands[] = {
  { "READUSER",
    WD_USER_LOGGED_IN,		1,		true,		wd_cmd_readuser },
  { "SAY",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_say },
+   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_say },
  { "SEARCH",
    WD_USER_LOGGED_IN,		1,		true,		wd_cmd_search },
  { "STAT",
@@ -203,7 +215,7 @@ static wd_commands_t			wd_commands[] = {
  { "STATUS",
    WD_USER_SAID_HELLO,		1,		true,		wd_cmd_status },
  { "TOPIC",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_topic },
+   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_topic },
  { "TYPE",
    WD_USER_LOGGED_IN,		2,		true,		wd_cmd_type },
  { "USER",
@@ -217,58 +229,42 @@ static wd_commands_t			wd_commands[] = {
 
 void wd_command_loop_for_user(wd_user_t *user) {
 	wi_pool_t			*pool;
-	wi_socket_t			*socket;
+	wd_input_t			*input;
 	wi_string_t			*string;
-	wi_socket_state_t	state;
-	wi_time_interval_t	waittime, timeout;
-	wd_user_state_t		userstate;
+	wd_user_state_t		state;
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	
-	socket = wd_user_socket(user);
+	input = wi_retain(wd_input_with_socket(wd_user_socket(user)));
 
-	while((userstate = wd_user_state(user)) <= WD_USER_LOGGED_IN) {
-		waittime = 0.0;
-		timeout = (userstate == WD_USER_LOGGED_IN) ? 0.0 : 30.0;
-		
-		do {
-			state = wi_socket_wait(socket, 0.1);
-			waittime += 0.1;
-		} while(state == WI_SOCKET_TIMEOUT && wd_user_state(user) <= WD_USER_LOGGED_IN && (timeout == 0.0 || waittime < timeout));
-		
-		if(wd_user_state(user) > WD_USER_LOGGED_IN)
-			break;
-		
-		if(timeout > 0.0 && waittime >= timeout) {
-			wi_log_error(WI_STR("Could not wait for command from %@: Operation timed out"),
-				wd_user_ip(user));
-
-			break;
-		}
-
-		if(state == WI_SOCKET_ERROR) {
-			wi_log_error(WI_STR("Could not wait for command from %@: %m"),
-				wd_user_ip(user));
-
-			break;
-		}
-
-		string = wi_socket_read_to_string(socket, timeout, WI_STR(WD_MESSAGE_SEPARATOR_STR));
-		
-		if(!string || wi_string_length(string) == 0) {
-			if(!string) {
-				wi_log_info(WI_STR("Could not read command from %@: %m"),
-					wd_user_ip(user));
-			}
+	while((state = wd_user_state(user)) <= WD_USER_LOGGED_IN) {
+		if(state < WD_USER_LOGGED_IN && wi_time_interval() - wd_user_login_time(user) > wd_settings->logintimeout) {
+			wi_log_info(WI_STR("Disconnecting %@: Login timed out"), wd_user_ip(user));
 			
 			break;
 		}
 		
-		wd_parse_command(string);
+		if(wd_input_message_time(input) > WD_COMMANDS_TIMEOUT) {
+			wi_log_info(WI_STR("Disconnecting %@: Command timed out"), wd_user_ip(user));
+			
+			break;
+		}
 		
-		wi_pool_set_context(pool, string);
+		if(!wd_input_read_message(input, 0.1, &string)) {
+			wi_log_info(WI_STR("Could not read command from %@: %@"), wd_user_ip(user), wd_input_error(input));
+			
+			break;
+		}
+		
+		if(string) {
+			wd_parse_command(string);
+			
+			wi_pool_set_context(pool, string);
+		}
+		
 		wi_pool_drain(pool);
 	}
+	
+	wi_release(input);
 	
 	/* announce parting if user disconnected by itself */
 	if(wd_user_state(user) == WD_USER_LOGGED_IN) {
@@ -277,8 +273,8 @@ void wd_command_loop_for_user(wd_user_t *user) {
 		wd_chat_broadcast_user_leave(wd_public_chat, user);
 	}
 
-	/* update status for users logged in and above */
-	if(wd_user_state(user) >= WD_USER_LOGGED_IN) {
+	/* only a successful login sets the account */
+	if(wd_user_account(user)) {
 		wi_lock_lock(wd_status_lock);
 		wd_current_users--;
 		wd_write_status(true);
@@ -366,6 +362,61 @@ static wi_uinteger_t wd_command_index(wi_string_t *command) {
 
 #pragma mark -
 
+/* Returns a path in canonical form, or replies with an error */
+static wi_string_t * wd_path_argument(wi_string_t *path) {
+	if(!wd_files_path_is_valid(path)) {
+		wd_reply(520, WI_STR("File or Directory Not Found"));
+		
+		return NULL;
+	}
+	
+	return wd_files_canonical_path(path);
+}
+
+
+
+/* The same for commands that must not reach into drop boxes */
+static wi_string_t * wd_visible_path_argument(wi_string_t *path) {
+	path = wd_path_argument(path);
+	
+	if(path && !wd_user_account(wd_users_user_for_thread())->view_dropboxes && wd_files_path_is_dropbox(path)) {
+		wd_reply(520, WI_STR("File or Directory Not Found"));
+		
+		return NULL;
+	}
+	
+	return path;
+}
+
+
+
+static void wd_reply_accounts_result(wd_accounts_result_t result) {
+	switch(result) {
+		case WD_ACCOUNTS_OK:
+			break;
+		
+		case WD_ACCOUNTS_EXISTS:
+			wd_reply(514, WI_STR("Account Exists"));
+			break;
+		
+		case WD_ACCOUNTS_NOT_FOUND:
+			wd_reply(513, WI_STR("Account Not Found"));
+			break;
+		
+		case WD_ACCOUNTS_INVALID:
+			wd_reply(503, WI_STR("Syntax Error"));
+			break;
+		
+		case WD_ACCOUNTS_FAILED:
+			wd_reply(500, WI_STR("Command Failed"));
+			break;
+	}
+}
+
+
+
+#pragma mark -
+
 /*
 	BAN <uid> <reason>
 */
@@ -417,7 +468,7 @@ static void wd_cmd_ban(wi_array_t *arguments) {
 */
 
 static void wd_cmd_banner(wi_array_t *arguments) {
-	wd_reply(203, WI_STR("%#@"), wd_banner);
+	wd_reply(203, WI_STR("%#@"), wd_server_banner());
 }
 
 
@@ -482,34 +533,18 @@ static void wd_cmd_client(wi_array_t *arguments) {
 
 static void wd_cmd_comment(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wd_account_t	*account;
 	wi_string_t		*path;
 	
-	account = wd_user_account(user);
-
-	if(!account->alter_files) {
+	if(!wd_user_account(user)->alter_files) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	path = WI_ARRAY(arguments, 0);
-
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
-		return;
-	}
-
-	if(!account->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
-
-	wd_files_set_comment(wi_string_by_normalizing_path(path), WI_ARRAY(arguments, 1));
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
+	
+	if(path && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
+		wd_reply(500, WI_STR("Command Failed"));
 }
 
 
@@ -519,8 +554,9 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 */
 
 static void wd_cmd_creategroup(wi_array_t *arguments) {
-	wd_user_t			*user = wd_users_user_for_thread();
-	wd_account_t		*account;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wd_account_t			*account;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->create_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -528,9 +564,7 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 		return;
 	}
 	
-	account = wd_accounts_read_group(WI_ARRAY(arguments, 0));
-	
-	if(account) {
+	if(wd_accounts_read_group(WI_ARRAY(arguments, 0))) {
 		wd_reply(514, WI_STR("Account Exists"));
 		
 		return;
@@ -538,17 +572,21 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	if(!wd_accounts_check_privileges(account)) {
+	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_group_files(account)) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	if(wd_accounts_create_group(account)) {
+	result = wd_accounts_create_group(account);
+	
+	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ created the group \"%@\""),
 			wd_user_identifier(user),
 			account->name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -558,8 +596,9 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 */
 
 static void wd_cmd_createuser(wi_array_t *arguments) {
-	wd_user_t			*user = wd_users_user_for_thread();
-	wd_account_t		*account;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wd_account_t			*account;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->create_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -567,9 +606,7 @@ static void wd_cmd_createuser(wi_array_t *arguments) {
 		return;
 	}
 	
-	account = wd_accounts_read_user(WI_ARRAY(arguments, 0));
-	
-	if(account) {
+	if(wd_accounts_read_user(WI_ARRAY(arguments, 0))) {
 		wd_reply(514, WI_STR("Account Exists"));
 		
 		return;
@@ -577,17 +614,21 @@ static void wd_cmd_createuser(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
 	
-	if(!wd_accounts_check_privileges(account)) {
+	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_user_files(account)) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	if(wd_accounts_create_user(account)) {
+	result = wd_accounts_create_user(account);
+	
+	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ created the user \"%@\""),
 			wd_user_identifier(user),
 			account->name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -620,39 +661,29 @@ static void wd_cmd_decline(wi_array_t *arguments) {
 
 static void wd_cmd_delete(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*path, *properpath;
-	wd_account_t	*account;
-
-	account = wd_user_account(user);
+	wi_string_t		*path;
 	
-	if(!account->delete_files) {
+	if(!wd_user_account(user)->delete_files) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	path = WI_ARRAY(arguments, 0);
-
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
+	
+	if(!path)
+		return;
+	
+	if(wi_is_equal(path, WI_STR("/"))) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
 		return;
 	}
-
-	if(!account->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
-
-	properpath = wi_string_by_normalizing_path(path);
 	
-	if(wd_files_delete_path(properpath)) {
+	if(wd_files_delete_path(path)) {
 		wi_log_info(WI_STR("%@ deleted \"%@\""),
 			wd_user_identifier(user),
-			properpath);
+			path);
 	}
 }
 
@@ -663,8 +694,9 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 */
 
 static void wd_cmd_deletegroup(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*name;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wi_string_t				*name;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->delete_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -673,14 +705,17 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 	}
 	
 	name = WI_ARRAY(arguments, 0);
+	result = wd_accounts_delete_group(name);
 
-	if(wd_accounts_delete_group(name)) {
+	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_clear_group(name);
 
 		wi_log_info(WI_STR("%@ deleted the group \"%@\""),
 			wd_user_identifier(user),
 			name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -690,8 +725,9 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 */
 
 static void wd_cmd_deleteuser(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*name;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wi_string_t				*name;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->delete_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -700,12 +736,15 @@ static void wd_cmd_deleteuser(wi_array_t *arguments) {
 	}
 	
 	name = WI_ARRAY(arguments, 0);
+	result = wd_accounts_delete_user(name);
 
-	if(wd_accounts_delete_user(name)) {
+	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ deleted the user \"%@\""),
 			wd_user_identifier(user),
 			name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -715,8 +754,9 @@ static void wd_cmd_deleteuser(wi_array_t *arguments) {
 */
 
 static void wd_cmd_editgroup(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wd_account_t	*account;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wd_account_t			*account;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -726,17 +766,21 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	if(!wd_accounts_check_privileges(account)) {
+	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_group_files(account)) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	if(wd_accounts_edit_group(account)) {
+	result = wd_accounts_edit_group(account);
+	
+	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the group \"%@\""),
 			wd_user_identifier(user),
 			account->name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -746,8 +790,9 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 */
 
 static void wd_cmd_edituser(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wd_account_t	*account;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wd_account_t			*account;
+	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -757,17 +802,21 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
 	
-	if(!wd_accounts_check_privileges(account)) {
+	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_user_files(account)) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	if(wd_accounts_edit_user(account)) {
+	result = wd_accounts_edit_user(account);
+	
+	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the user \"%@\""),
 			wd_user_identifier(user),
 			account->name);
 	}
+	
+	wd_reply_accounts_result(result);
 }
 
 
@@ -778,26 +827,15 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 
 static void wd_cmd_folder(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*path, *parentpath, *realpath, *properpath;
+	wi_string_t		*path, *parentpath, *realpath;
 	wd_account_t	*account;
 	wd_file_type_t	type;
 	
-	path = WI_ARRAY(arguments, 0);
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
 	account = wd_user_account(user);
-
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
+	
+	if(!path)
 		return;
-	}
-
-	if(!account->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
 	
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
 	parentpath	= wi_string_by_deleting_last_path_component(realpath);
@@ -818,12 +856,10 @@ static void wd_cmd_folder(wi_array_t *arguments) {
 		}
 	}
 
-	properpath = wi_string_by_normalizing_path(path);
-
-	if(wd_files_create_path(properpath, type)) {
+	if(wd_files_create_path(path, type)) {
 		wi_log_info(WI_STR("%@ created \"%@\""),
 			wd_user_identifier(user),
-			properpath);
+			path);
 	}
 }
 
@@ -835,38 +871,23 @@ static void wd_cmd_folder(wi_array_t *arguments) {
 
 static void wd_cmd_get(wi_array_t *arguments) {
 	wd_user_t			*user = wd_users_user_for_thread();
-	wi_string_t			*path, *properpath;
-	wd_account_t		*account;
+	wi_string_t			*path;
 	wi_file_offset_t	offset;
 	
-	account = wd_user_account(user);
-
-	if(!account->download) {
+	if(!wd_user_account(user)->download) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
-	path = WI_ARRAY(arguments, 0);
-
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
+	
+	if(!path)
 		return;
-	}
 
-	if(!account->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
+	offset = wi_string_uint64(WI_ARRAY(arguments, 1));
 
-			return;
-		}
-	}
-
-	properpath	= wi_string_by_normalizing_path(path);
-	offset		= wi_string_uint64(WI_ARRAY(arguments, 1));
-
-	wd_transfers_queue_download(properpath, offset);
+	wd_transfers_queue_download(path, offset);
 }
 
 
@@ -962,7 +983,6 @@ static void wd_cmd_icon(wi_array_t *arguments) {
 
 static void wd_cmd_info(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
-	wi_socket_t				*socket;
 	wi_enumerator_t			*enumerator;
 	wi_mutable_string_t		*downloads, *uploads;
 	wi_string_t				*info, *login, *idle;
@@ -1024,7 +1044,6 @@ static void wd_cmd_info(wi_array_t *arguments) {
 	
 	wi_array_unlock(wd_transfers);
 	
-	socket	= wd_user_socket(other_user);
 	login	= wi_date_rfc3339_string(wi_date_with_time_interval(wd_user_login_time(other_user)));
 	idle	= wi_date_rfc3339_string(wi_date_with_time_interval(wd_user_idle_time(other_user)));
 
@@ -1038,8 +1057,8 @@ static void wd_cmd_info(wi_array_t *arguments) {
 			 wd_user_ip(other_user),			WD_FIELD_SEPARATOR,
 			 wd_user_host(other_user),			WD_FIELD_SEPARATOR,
 			 wd_user_version(other_user),		WD_FIELD_SEPARATOR,
-			 wi_socket_cipher_name(socket),		WD_FIELD_SEPARATOR,
-			 wi_socket_cipher_bits(socket),		WD_FIELD_SEPARATOR,
+			 wd_user_cipher_name(other_user),	WD_FIELD_SEPARATOR,
+			 wd_user_cipher_bits(other_user),	WD_FIELD_SEPARATOR,
 			 login,								WD_FIELD_SEPARATOR,
 			 idle,								WD_FIELD_SEPARATOR,
 			 downloads,							WD_FIELD_SEPARATOR,
@@ -1076,11 +1095,9 @@ static void wd_cmd_invite(wi_array_t *arguments) {
 	if(!chat || !wd_chat_contains_user(chat, user) || wd_chat_contains_user(chat, other_user))
 		return;
 
-	wd_user_lock_socket(other_user);
-	wd_sreply(wd_user_socket(other_user), 331, WI_STR("%u%c%u"),
+	wd_sreply(other_user, 331, WI_STR("%u%c%u"),
 			  cid,		WD_FIELD_SEPARATOR,
 			  wd_user_uid(user));
-	wd_user_unlock_socket(other_user);
 }
 
 
@@ -1162,7 +1179,7 @@ static void wd_cmd_leave(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 
-	if(!chat || chat == wd_public_chat)
+	if(!chat || chat == wd_public_chat || !wd_chat_contains_user(chat, user))
 		return;
 
 	wd_chat_remove_user(chat, user);
@@ -1178,15 +1195,10 @@ static void wd_cmd_leave(wi_array_t *arguments) {
 static void wd_cmd_list(wi_array_t *arguments) {
 	wi_string_t		*path;
 	
-	path = WI_ARRAY(arguments, 0);
+	path = wd_path_argument(WI_ARRAY(arguments, 0));
 	
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
-		return;
-	}
-	
-	wd_files_list_path(wi_string_by_normalizing_path(path), false);
+	if(path)
+		wd_files_list_path(path, false);
 }
 
 
@@ -1198,15 +1210,10 @@ static void wd_cmd_list(wi_array_t *arguments) {
 static void wd_cmd_listrecursive(wi_array_t *arguments) {
 	wi_string_t		*path;
 	
-	path = WI_ARRAY(arguments, 0);
+	path = wd_path_argument(WI_ARRAY(arguments, 0));
 	
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
-		return;
-	}
-	
-	wd_files_list_path(wi_string_by_normalizing_path(path), true);
+	if(path)
+		wd_files_list_path(path, true);
 }
 
 
@@ -1253,32 +1260,33 @@ static void wd_cmd_me(wi_array_t *arguments) {
 static void wd_cmd_move(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*frompath, *topath;
-	wi_string_t		*properfrompath, *propertopath;
 	
-	frompath	= WI_ARRAY(arguments, 0);
-	topath		= WI_ARRAY(arguments, 1);
-
-	if(!wd_files_path_is_valid(frompath) || !wd_files_path_is_valid(topath)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
+	if(!wd_user_account(user)->alter_files) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
+		return;
+	}
+	
+	frompath = wd_visible_path_argument(WI_ARRAY(arguments, 0));
+	
+	if(!frompath)
+		return;
+	
+	topath = wd_path_argument(WI_ARRAY(arguments, 1));
+	
+	if(!topath)
+		return;
+	
+	if(wi_is_equal(frompath, WI_STR("/"))) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
 		return;
 	}
 
-	if(!wd_user_account(user)->view_dropboxes) {
-		if(wd_files_path_is_dropbox(frompath)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
-
-	properfrompath	= wi_string_by_normalizing_path(frompath);
-	propertopath	= wi_string_by_normalizing_path(topath);
-
-	if(wd_files_move_path(properfrompath, propertopath)) {
+	if(wd_files_move_path(frompath, topath)) {
 		wi_log_info(WI_STR("%@ moved \"%@\" to \"%@\""),
 			wd_user_identifier(user),
-			properfrompath, propertopath);
+			frompath, topath);
 	}
 }
 
@@ -1302,11 +1310,9 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 		return;
 	}
 
-	wd_user_lock_socket(other_user);
-	wd_sreply(wd_user_socket(other_user), 305, WI_STR("%u%c%#@"),
+	wd_sreply(other_user, 305, WI_STR("%u%c%#@"),
 			  wd_user_uid(user),	WD_FIELD_SEPARATOR,
 			  WI_ARRAY(arguments, 1));
-	wd_user_unlock_socket(other_user);
 }
 
 
@@ -1350,33 +1356,32 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 
 static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*password, *version;
+	wi_string_t		*ip, *password, *version;
 	wd_account_t	*account;
 
 	if(wd_user_state(user) != WD_USER_GAVE_USER)
 		return;
 	
+	ip = wd_user_ip(user);
+	password = WI_ARRAY(arguments, 0);
 	account = wd_accounts_read_user_and_group(wd_user_login(user));
 	
-	if(!account) {
-		wd_reply(510, WI_STR("Login Failed"));
-		wi_log_info(WI_STR("Login from %@ failed: No such account"),
-			wd_user_identifier(user));
-
+	if(!wd_logins_check_password(account ? account->password : NULL, password, ip)) {
+		wd_refuse_login(user, account ? WI_STR("Wrong password") : WI_STR("No such account"));
+		
 		return;
 	}
+	
+	if(!wd_accounts_allow_login_from_ip(account, ip)) {
+		wd_refuse_login(user, WI_STR("An account that can administer the server needs a password"));
+		
+		return;
+	}
+	
+	if(!wd_password_is_empty(account->password) && !wd_password_is_hashed(account->password))
+		wd_accounts_upgrade_password(account, password);
 	
 	wd_user_set_account(user, account);
-	
-	password = WI_ARRAY(arguments, 0);
-	
-	if(!wi_is_equal(account->password, password)) {
-		wd_reply(510, WI_STR("Login Failed"));
-		wi_log_info(WI_STR("Login from %@ failed: Wrong password"),
-			wd_user_identifier(user));
-
-		return;
-	}
 	
 	version = wd_user_human_readable_version(user);
 	
@@ -1401,6 +1406,21 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	wd_chat_add_user_and_broadcast(wd_public_chat, user);
 	wd_chat_reply_topic(wd_public_chat);
+}
+
+
+
+/* The client can't tell the reasons apart */
+static void wd_refuse_login(wd_user_t *user, wi_string_t *reason) {
+	wd_reply(510, WI_STR("Login Failed"));
+	
+	if(wd_logins_ip_is_refused(wd_user_ip(user))) {
+		reason = WI_STR("Too many failures");
+		wd_user_set_state(user, WD_USER_DISCONNECTED);
+	}
+	
+	wi_log_info(WI_STR("Login from %@ failed: %@"),
+		wd_user_identifier(user), reason);
 }
 
 
@@ -1467,12 +1487,15 @@ static void wd_cmd_privileges(wi_array_t *arguments) {
 
 static void wd_cmd_put(wi_array_t *arguments) {
 	wd_user_t			*user = wd_users_user_for_thread();
-	wi_string_t			*path, *realpath, *parentpath, *properpath;
+	wi_string_t			*path, *realpath, *parentpath;
 	wi_file_offset_t	size;
 	
-	path = WI_ARRAY(arguments, 0);
+	path = wd_path_argument(WI_ARRAY(arguments, 0));
 
-	if(!wd_files_path_is_valid(path)) {
+	if(!path)
+		return;
+	
+	if(!wd_files_name_can_be_created(wi_string_last_path_component(path))) {
 		wd_reply(520, WI_STR("File or Directory Not Found"));
 
 		return;
@@ -1500,18 +1523,9 @@ static void wd_cmd_put(wi_array_t *arguments) {
 			break;
 	}
 
-	properpath	= wi_string_by_normalizing_path(path);
-	size		= wi_string_uint64(WI_ARRAY(arguments, 1));
+	size = wi_string_uint64(WI_ARRAY(arguments, 1));
 	
-	if(wd_transfers_transfer_with_path(WD_TRANSFER_UPLOAD, properpath)) {
-		wi_log_warn(WI_STR("Could not receive %@ from %@: Transfer exists"),
-			properpath, wd_user_identifier(user));
-		wd_reply(500, WI_STR("Command Failed"));
-		
-		return;
-	}
-
-	wd_transfers_queue_upload(properpath, size, WI_ARRAY(arguments, 2));
+	wd_transfers_queue_upload(path, size, WI_ARRAY(arguments, 2));
 }
 
 
@@ -1602,26 +1616,12 @@ static void wd_cmd_search(wi_array_t *arguments) {
 */
 
 static void wd_cmd_stat(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*path;
 	
-	path = WI_ARRAY(arguments, 0);
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
 
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
-		return;
-	}
-
-	if(!wd_user_account(user)->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
-
-	wd_files_stat_path(wi_string_by_normalizing_path(path));
+	if(path)
+		wd_files_stat_path(path);
 }
 
 
@@ -1688,7 +1688,7 @@ static void wd_cmd_topic(wi_array_t *arguments) {
 
 static void wd_cmd_type(wi_array_t *arguments) {
 	wd_user_t			*user = wd_users_user_for_thread();
-	wi_string_t			*path, *properpath;
+	wi_string_t			*path, *realpath;
 	wd_account_t		*account;
 	wd_file_type_t		type;
 	
@@ -1700,26 +1700,30 @@ static void wd_cmd_type(wi_array_t *arguments) {
 		return;
 	}
 
-	path = WI_ARRAY(arguments, 0);
-
-	if(!wd_files_path_is_valid(path)) {
-		wd_reply(520, WI_STR("File or Directory Not Found"));
-
+	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
+	
+	if(!path)
+		return;
+	
+	type = wi_string_uint32(WI_ARRAY(arguments, 1));
+	
+	if(type < WD_FILE_TYPE_DIR || type > WD_FILE_TYPE_DROPBOX) {
+		wd_reply(503, WI_STR("Syntax Error"));
+		
+		return;
+	}
+	
+	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	/* opening a drop box needs the same privilege as looking into it */
+	if(!account->view_dropboxes && wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
 		return;
 	}
 
-	if(!account->view_dropboxes) {
-		if(wd_files_path_is_dropbox(path)) {
-			wd_reply(520, WI_STR("File or Directory Not Found"));
-
-			return;
-		}
-	}
-
-	properpath	= wi_string_by_normalizing_path(path);
-	type		= wi_string_uint32(WI_ARRAY(arguments, 1));
-
-	wd_files_set_type(properpath, type);
+	if(!wd_files_set_type(path, type))
+		wd_reply_error();
 }
 
 

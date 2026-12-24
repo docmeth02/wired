@@ -28,12 +28,12 @@
 
 #include "config.h"
 
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
-#include <openssl/ssl.h>
-#include <openssl/err.h>
+#include <openssl/crypto.h>
 #include <wired/wired.h>
 
 #include "files.h"
@@ -42,13 +42,20 @@
 #include "settings.h"
 #include "transfers.h"
 
-#define WD_TRANSFERS_TIMER_INTERVAL		60.0
+#define WD_TRANSFERS_TIMER_INTERVAL		1.0
 #define WD_TRANSFERS_WAITING_INTERVAL	10.0
+
+/* transfers that a user may have queued at the same time */
+#define WD_TRANSFERS_MAX_QUEUED			100
 
 #define WD_TRANSFER_BUFFER_SIZE			8192
 
 
+static void								wd_transfers_queue_transfer(wd_transfer_t *);
+static void								wd_transfers_expire(wi_timer_t *);
 static void								wd_transfers_update_queue(void);
+static wi_uinteger_t					wd_transfers_limit(wi_uinteger_t, wi_uinteger_t);
+static wi_boolean_t						wd_transfers_limit_is_reached(wi_uinteger_t, wi_uinteger_t);
 static wi_integer_t						wd_transfers_compare_user(wi_runtime_instance_t *, wi_runtime_instance_t *);
 
 static wd_transfer_t *					wd_transfer_alloc(void);
@@ -58,20 +65,21 @@ static wd_transfer_t *					wd_transfer_init_upload_with_user(wd_transfer_t *, wd
 static void								wd_transfer_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					wd_transfer_description(wi_runtime_instance_t *);
 
-static void								wd_transfer_create_timer(wd_transfer_t *);
-static void								wd_transfer_remove_timer(wd_transfer_t *);
-static void								wd_transfer_expire_timer(wi_timer_t *);
 static void								wd_transfer_set_state(wd_transfer_t *, wd_transfer_state_t);
 static wd_transfer_state_t				wd_transfer_state(wd_transfer_t *);
 
+static uint32_t							wd_transfer_speed(ssize_t, wi_time_interval_t);
 static wi_boolean_t						wd_transfer_open(wd_transfer_t *);
+static void								wd_transfer_finish_upload(wd_transfer_t *);
 static void								wd_transfer_download(wd_transfer_t *);
 static void								wd_transfer_upload(wd_transfer_t *);
 
 
 wi_mutable_array_t						*wd_transfers;
 
+/* protects the order and the state of all transfers that are not running */
 static wi_lock_t						*wd_transfers_update_queue_lock;
+static wi_timer_t						*wd_transfers_timer;
 
 static wi_runtime_id_t					wd_transfer_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				wd_transfer_runtime_class = {
@@ -90,6 +98,17 @@ void wd_transfers_init(void) {
 	wd_transfers = wi_array_init(wi_mutable_array_alloc());
 
 	wd_transfers_update_queue_lock = wi_lock_init(wi_lock_alloc());
+	
+	wd_transfers_timer = wi_timer_init_with_function(wi_timer_alloc(),
+													 wd_transfers_expire,
+													 WD_TRANSFERS_TIMER_INTERVAL,
+													 true);
+}
+
+
+
+void wd_transfers_schedule(void) {
+	wi_timer_schedule(wd_transfers_timer);
 }
 
 
@@ -118,15 +137,7 @@ void wd_transfers_queue_download(wi_string_t *path, wi_file_offset_t offset) {
 	transfer->offset		= offset;
 	transfer->transferred	= offset;
 	
-	wi_lock_lock(wd_transfers_update_queue_lock);
-	
-	wi_array_wrlock(wd_transfers);
-	wi_mutable_array_add_data(wd_transfers, transfer);
-	wi_array_unlock(wd_transfers);
-	
-	wd_transfers_update_queue();
-
-	wi_lock_unlock(wd_transfers_update_queue_lock);
+	wd_transfers_queue_transfer(transfer);
 }
 
 
@@ -172,14 +183,83 @@ void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_stri
 	transfer->offset		= offset;
 	transfer->transferred	= offset;
 	
-	wi_lock_lock(wd_transfers_update_queue_lock);
+	wd_transfers_queue_transfer(transfer);
+}
 
+
+
+static void wd_transfers_queue_transfer(wd_transfer_t *transfer) {
+	wi_enumerator_t		*enumerator;
+	wd_transfer_t		*other_transfer;
+	wi_uinteger_t		count = 0;
+	wi_boolean_t		exists = false;
+	
+	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_wrlock(wd_transfers);
-	wi_mutable_array_add_data(wd_transfers, transfer);
+	
+	enumerator = wi_array_data_enumerator(wd_transfers);
+	
+	while((other_transfer = wi_enumerator_next_data(enumerator))) {
+		if(other_transfer->user == transfer->user)
+			count++;
+		
+		if(transfer->type == WD_TRANSFER_UPLOAD && other_transfer->type == WD_TRANSFER_UPLOAD &&
+		   wi_is_equal(other_transfer->realpath, transfer->realpath))
+			exists = true;
+	}
+	
+	if(!exists && count < WD_TRANSFERS_MAX_QUEUED)
+		wi_mutable_array_add_data(wd_transfers, transfer);
+	
 	wi_array_unlock(wd_transfers);
 	
-	wd_transfers_update_queue();
+	if(!exists && count < WD_TRANSFERS_MAX_QUEUED)
+		wd_transfers_update_queue();
+	
+	wi_lock_unlock(wd_transfers_update_queue_lock);
+	
+	if(exists) {
+		wi_log_warn(WI_STR("Could not receive %@ from %@: Transfer exists"),
+			transfer->path, wd_user_identifier(transfer->user));
+		wd_reply(500, WI_STR("Command Failed"));
+	}
+	else if(count >= WD_TRANSFERS_MAX_QUEUED) {
+		wd_reply(523, WI_STR("Queue Limit Exceeded"));
+	}
+}
 
+
+
+/* Transfers that the client was told to start but did not would block the queue for others */
+static void wd_transfers_expire(wi_timer_t *timer) {
+	wd_transfer_t			*transfer;
+	wi_time_interval_t		interval;
+	wi_uinteger_t			i, count;
+	wi_boolean_t			update = false;
+	
+	interval = wi_time_interval();
+	
+	wi_lock_lock(wd_transfers_update_queue_lock);
+	wi_array_wrlock(wd_transfers);
+	
+	count = wi_array_count(wd_transfers);
+	
+	for(i = count; i > 0; i--) {
+		transfer = WI_ARRAY(wd_transfers, i - 1);
+		
+		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
+		   interval - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL) {
+			wi_mutable_array_remove_data_at_index(wd_transfers, i - 1);
+			
+			update = true;
+		}
+	}
+	
+	wi_array_unlock(wd_transfers);
+	
+	if(update)
+		wd_transfers_update_queue();
+	
 	wi_lock_unlock(wd_transfers_update_queue_lock);
 }
 
@@ -213,9 +293,6 @@ void wd_transfers_remove_user(wd_user_t *user) {
 				wi_array_wrlock(wd_transfers);
 			}
 			else if(state == WD_TRANSFER_QUEUED || state == WD_TRANSFER_WAITING) {
-				if(transfer->timer)
-					wd_transfer_remove_timer(transfer);
-				
 				wi_mutable_array_remove_data_at_index(wd_transfers, i);
 
 				count--;
@@ -235,52 +312,39 @@ void wd_transfers_remove_user(wd_user_t *user) {
 
 
 
-wd_transfer_t * wd_transfers_transfer_with_hash(wi_string_t *hash) {
-	wd_transfer_t	*transfer, *value = NULL;
-	wi_uinteger_t	i, count;
+/* Only one connection gets a transfer, and only from the address of the user who asked for it */
+wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *socket) {
+	wi_enumerator_t		*enumerator;
+	wi_string_t			*ip;
+	wi_time_interval_t	interval;
+	wd_transfer_t		*transfer, *claimed_transfer = NULL;
+	
+	ip = wi_address_string(wi_socket_address(socket));
+	interval = wi_time_interval();
 
+	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_rdlock(wd_transfers);
 	
-	count = wi_array_count(wd_transfers);
+	enumerator = wi_array_data_enumerator(wd_transfers);
 	
-	for(i = 0; i < count; i++) {
-		transfer = WI_ARRAY(wd_transfers, i);
-		
-		if(wi_is_equal(transfer->hash, hash)) {
-			value = wi_autorelease(wi_retain(transfer));
-
-			break;          
-		}
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_length(hash) == wi_string_length(transfer->hash) &&
+		   CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
+		   wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
+		   interval - transfer->waiting_time <= WD_TRANSFERS_WAITING_INTERVAL &&
+		   wi_is_equal(ip, wd_user_ip(transfer->user)))
+			claimed_transfer = wi_autorelease(wi_retain(transfer));
+	}
+	
+	if(claimed_transfer) {
+		claimed_transfer->socket = wi_retain(socket);
+		wd_transfer_set_state(claimed_transfer, WD_TRANSFER_RUNNING);
 	}
 
 	wi_array_unlock(wd_transfers);
+	wi_lock_unlock(wd_transfers_update_queue_lock);
 
-	return value;
-}
-
-
-
-wd_transfer_t * wd_transfers_transfer_with_path(wd_transfer_type_t type, wi_string_t *path) {
-	wd_transfer_t	*transfer, *value = NULL;
-	wi_uinteger_t	i, count;
-	
-	wi_array_rdlock(wd_transfers);
-	
-	count = wi_array_count(wd_transfers);
-	
-	for(i = 0; i < count; i++) {
-		transfer = WI_ARRAY(wd_transfers, i);
-		
-		if(transfer->type == type && wi_is_equal(transfer->path, path)) {
-			value = wi_autorelease(wi_retain(transfer));
-			
-			break;          
-		}
-	}
-	
-	wi_array_unlock(wd_transfers);
-	
-	return value;
+	return claimed_transfer;
 }
 
 
@@ -292,17 +356,17 @@ static void wd_transfers_update_queue(void) {
 	wi_mutable_array_t		*sorted_users, *transfers_queue, *failed_transfers;
 	wd_transfer_t			*transfer;
 	wd_user_t				*user;
+	wd_account_t			*account;
+	wd_transfer_state_t		state;
 	wi_uinteger_t			position;
 	wi_uinteger_t			i, count;
-	wi_uinteger_t			total_downloads, total_uploads, user_downloads, user_uploads, active_downloads, active_uploads;
+	wi_uinteger_t			total_downloads, total_uploads, active_downloads, active_uploads;
 	wi_boolean_t			queue;
 	
-	wi_array_rdlock(wd_transfers);
+	wi_array_wrlock(wd_transfers);
 	
-	total_downloads		= wd_settings.totaldownloads;
-	user_downloads		= wd_settings.clientdownloads;
-	total_uploads		= wd_settings.totaluploads;
-	user_uploads		= wd_settings.clientuploads;
+	total_downloads		= wd_settings->totaldownloads;
+	total_uploads		= wd_settings->totaluploads;
 	active_downloads	= 0;
 	active_uploads		= 0;
 	
@@ -326,7 +390,9 @@ static void wd_transfers_update_queue(void) {
 	for(i = 0; i < count; i++) {
 		transfer = WI_ARRAY(wd_transfers, i);
 		
-		if(wd_transfer_state(transfer) == WD_TRANSFER_RUNNING) {
+		state = wd_transfer_state(transfer);
+		
+		if(state == WD_TRANSFER_WAITING || state == WD_TRANSFER_RUNNING) {
 			if(transfer->type == WD_TRANSFER_DOWNLOAD) {
 				active_downloads++;
 				wd_user_increase_downloads(transfer->user);
@@ -352,23 +418,23 @@ static void wd_transfers_update_queue(void) {
 				transfers_queue = wd_user_transfers_queue(user);
 				transfer = WI_ARRAY(transfers_queue, 0);
 				
+				account = wd_user_account(user);
+				
 				if(transfer->type == WD_TRANSFER_DOWNLOAD) {
-					queue = ((total_downloads > 0 && active_downloads >= total_downloads) ||
-							 (user_downloads > 0 && wd_user_downloads(transfer->user) >= user_downloads));
+					queue = (wd_transfers_limit_is_reached(active_downloads, total_downloads) ||
+							 wd_transfers_limit_is_reached(wd_user_downloads(user), wd_transfers_limit(wd_settings->clientdownloads, account->download_limit)));
 				} else {
-					queue = ((total_uploads > 0 && active_uploads >= total_uploads) ||
-							 (user_uploads > 0 && wd_user_uploads(transfer->user) >= user_uploads));
+					queue = (wd_transfers_limit_is_reached(active_uploads, total_uploads) ||
+							 wd_transfers_limit_is_reached(wd_user_uploads(user), wd_transfers_limit(wd_settings->clientuploads, account->upload_limit)));
 				}
 				
 				if(queue) {
 					if(transfer->queue != position) {
 						transfer->queue = position;
 						
-						wd_user_lock_socket(transfer->user);
-						wd_sreply(wd_user_socket(transfer->user), 401, WI_STR("%#@%c%u"),
+						wd_sreply(transfer->user, 401, WI_STR("%#@%c%u"),
 								  transfer->path,	WD_FIELD_SEPARATOR,
 								  transfer->queue);
-						wd_user_unlock_socket(transfer->user);
 					}
 
 					position++;
@@ -379,18 +445,20 @@ static void wd_transfers_update_queue(void) {
 					wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
 					
 					if(wd_transfer_open(transfer)) {
-						wd_transfer_create_timer(transfer);
+						if(transfer->type == WD_TRANSFER_DOWNLOAD) {
+							active_downloads++;
+							wd_user_increase_downloads(user);
+						} else {
+							active_uploads++;
+							wd_user_increase_uploads(user);
+						}
 						
-						wd_user_lock_socket(transfer->user);
-						wd_sreply(wd_user_socket(transfer->user), 400, WI_STR("%#@%c%llu%c%#@"),
+						wd_sreply(transfer->user, 400, WI_STR("%#@%c%llu%c%#@"),
 								  transfer->path,		WD_FIELD_SEPARATOR,
 								  transfer->offset,		WD_FIELD_SEPARATOR,
 								  transfer->hash);
-						wd_user_unlock_socket(transfer->user);
 					} else {
-						wd_user_lock_socket(transfer->user);
-						wd_sreply(wd_user_socket(transfer->user), 500, WI_STR("Command Failed"));
-						wd_user_unlock_socket(transfer->user);
+						wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
 						
 						wi_mutable_array_add_data(failed_transfers, transfer);
 					}
@@ -413,6 +481,22 @@ static void wd_transfers_update_queue(void) {
 	
 	wi_release(users);
 	wi_release(failed_transfers);
+}
+
+
+
+/* The lower one of two limits, where 0 means none */
+static wi_uinteger_t wd_transfers_limit(wi_uinteger_t limit1, wi_uinteger_t limit2) {
+	if(limit1 == 0 || limit2 == 0)
+		return WI_MAX(limit1, limit2);
+	
+	return WI_MIN(limit1, limit2);
+}
+
+
+
+static wi_boolean_t wd_transfers_limit_is_reached(wi_uinteger_t count, wi_uinteger_t limit) {
+	return (limit > 0 && count >= limit);
 }
 
 
@@ -448,7 +532,6 @@ static wd_transfer_t * wd_transfer_init_with_user(wd_transfer_t *transfer, wd_us
 	transfer->queue_time	= wi_time_interval();
 	transfer->user			= wi_retain(user);
 	transfer->hash			= wi_retain(wi_data_sha1(wi_data_with_random_bytes(1024)));
-	transfer->socket_lock	= wi_lock_init(wi_lock_alloc());
 	transfer->state_lock	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), transfer->state);
 	transfer->fd			= -1;
 
@@ -481,7 +564,6 @@ static void wd_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(transfer->socket);
 	wi_release(transfer->user);
 	wi_release(transfer->hash);
-	wi_release(transfer->timer);
 
 	wi_release(transfer->path);
 	wi_release(transfer->realpath);
@@ -508,49 +590,6 @@ static wi_string_t * wd_transfer_description(wi_runtime_instance_t *instance) {
 
 #pragma mark -
 
-static void wd_transfer_create_timer(wd_transfer_t *transfer) {
-	transfer->timer = wi_timer_init_with_function(wi_timer_alloc(),
-												  wd_transfer_expire_timer,
-												  WD_TRANSFERS_WAITING_INTERVAL,
-												  false);
-	wi_timer_set_data(transfer->timer, transfer);
-	wi_timer_schedule(transfer->timer);
-	
-	wi_retain(transfer);
-}
-
-
-
-static void wd_transfer_remove_timer(wd_transfer_t *transfer) {
-	wi_timer_invalidate(transfer->timer);
-	wi_release(transfer->timer);
-	transfer->timer = NULL;
-	
-	wi_release(transfer);
-}
-
-
-
-static void wd_transfer_expire_timer(wi_timer_t *timer) {
-	wd_transfer_t		*transfer;
-	
-	transfer = wi_timer_data(timer);
-	
-	wi_lock_lock(wd_transfers_update_queue_lock);
-	
-	wi_array_wrlock(wd_transfers);
-	wi_mutable_array_remove_data(wd_transfers, transfer);
-	wi_array_unlock(wd_transfers);
-	
-	wd_transfers_update_queue();
-	
-	wi_lock_unlock(wd_transfers_update_queue_lock);
-
-	wi_release(transfer);
-}
-
-
-
 static void wd_transfer_set_state(wd_transfer_t *transfer, wd_transfer_state_t state) {
 	wi_condition_lock_lock(transfer->state_lock);
 	transfer->state = state;
@@ -571,12 +610,22 @@ static wd_transfer_state_t wd_transfer_state(wd_transfer_t *transfer) {
 
 
 
+static uint32_t wd_transfer_speed(ssize_t bytes, wi_time_interval_t interval) {
+	double		speed;
+	
+	speed = (interval > 0.0) ? bytes / interval : bytes;
+	
+	return (speed < UINT32_MAX) ? speed : UINT32_MAX;
+}
+
+
+
 static inline void wd_transfer_limit_download_speed(wd_transfer_t *transfer, wd_account_t *account, ssize_t bytes, wi_time_interval_t now, wi_time_interval_t then) {
 	wi_uinteger_t	limit, totallimit;
 	
-	if(account->download_speed > 0 || wd_settings.totaldownloadspeed > 0) {
-		totallimit = (wd_settings.totaldownloadspeed > 0)
-			? (float) wd_settings.totaldownloadspeed / (float) wd_current_downloads
+	if(account->download_speed > 0 || wd_settings->totaldownloadspeed > 0) {
+		totallimit = (wd_settings->totaldownloadspeed > 0)
+			? (float) wd_settings->totaldownloadspeed / (float) wd_current_downloads
 			: 0;
 		
 		if(totallimit > 0 && account->download_speed > 0)
@@ -591,7 +640,7 @@ static inline void wd_transfer_limit_download_speed(wd_transfer_t *transfer, wd_
 				usleep(10000);
 				now += 0.01;
 				
-				transfer->speed = bytes / (now - then);
+				transfer->speed = wd_transfer_speed(bytes, now - then);
 			}
 		}
 	}
@@ -602,9 +651,9 @@ static inline void wd_transfer_limit_download_speed(wd_transfer_t *transfer, wd_
 static inline void wd_transfer_limit_upload_speed(wd_transfer_t *transfer, wd_account_t *account, ssize_t bytes, wi_time_interval_t now, wi_time_interval_t then) {
 	wi_uinteger_t	limit, totallimit;
 	
-	if(account->upload_speed > 0 || wd_settings.totaluploadspeed > 0) {
-		totallimit = (wd_settings.totaluploadspeed > 0)
-			? (float) wd_settings.totaluploadspeed / (float) wd_current_uploads
+	if(account->upload_speed > 0 || wd_settings->totaluploadspeed > 0) {
+		totallimit = (wd_settings->totaluploadspeed > 0)
+			? (float) wd_settings->totaluploadspeed / (float) wd_current_uploads
 			: 0;
 		
 		if(totallimit > 0 && account->upload_speed > 0)
@@ -619,7 +668,7 @@ static inline void wd_transfer_limit_upload_speed(wd_transfer_t *transfer, wd_ac
 				usleep(10000);
 				now += 0.01;
 				
-				transfer->speed = bytes / (now - then);
+				transfer->speed = wd_transfer_speed(bytes, now - then);
 			}
 		}
 	}
@@ -630,22 +679,10 @@ static inline void wd_transfer_limit_upload_speed(wd_transfer_t *transfer, wd_ac
 #pragma mark -
 
 void wd_transfer_loop(wd_transfer_t *transfer) {
-	if(transfer->timer)
-		wd_transfer_remove_timer(transfer);
-	
-	wi_condition_lock_lock(transfer->state_lock);
-
-	if(transfer->state == WD_TRANSFER_WAITING) {
-		transfer->state = WD_TRANSFER_RUNNING;
-		wi_condition_lock_unlock_with_condition(transfer->state_lock, transfer->state);
-
-		if(transfer->type == WD_TRANSFER_DOWNLOAD)
-			wd_transfer_download(transfer);
-		else
-			wd_transfer_upload(transfer);
-	} else {
-		wi_condition_lock_unlock(transfer->state_lock);
-	}
+	if(transfer->type == WD_TRANSFER_DOWNLOAD)
+		wd_transfer_download(transfer);
+	else
+		wd_transfer_upload(transfer);
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 
@@ -660,16 +697,24 @@ void wd_transfer_loop(wd_transfer_t *transfer) {
 
 
 
+/* Opening a pipe would block, and a device is nothing to transfer */
 static wi_boolean_t wd_transfer_open(wd_transfer_t *transfer) {
-	if(transfer->type == WD_TRANSFER_DOWNLOAD)
-		transfer->fd = open(wi_string_cstring(transfer->realpath), O_RDONLY, 0);
-	else
-		transfer->fd = open(wi_string_cstring(transfer->realpath), O_WRONLY | O_APPEND | O_CREAT, 0666);
+	struct stat		sb;
+	int				flags;
 	
-	if(transfer->fd < 0) {
+	flags = (transfer->type == WD_TRANSFER_DOWNLOAD) ? O_RDONLY : O_WRONLY | O_APPEND | O_CREAT;
+	transfer->fd = open(wi_string_cstring(transfer->realpath), flags | O_NONBLOCK | O_CLOEXEC, 0666);
+	
+	if(transfer->fd < 0 || fstat(transfer->fd, &sb) < 0) {
 		wi_log_error(WI_STR("Could not open %@: %s"),
 			transfer->realpath, strerror(errno));
 
+		return false;
+	}
+	
+	if(!S_ISREG(sb.st_mode)) {
+		wi_log_error(WI_STR("Could not open %@: Not a regular file"), transfer->realpath);
+		
 		return false;
 	}
 	
@@ -685,7 +730,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, accountinterval;
 	wi_socket_state_t		state;
 	ssize_t					bytes, speedbytes, statsbytes;
-	int						sd, result;
+	int						result;
 
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -696,10 +741,6 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_WRITE);
 	
-//	if(!wi_socket_set_blocking(transfer->socket, false))
-//		wi_log_warn(WI_STR("Could not set non-blocking for %@: %m"), wd_user_ip(transfer->user));
-
-	sd = wi_socket_descriptor(transfer->socket);
 	speedinterval = statusinterval = accountinterval = wi_time_interval();
 	speedbytes = statsbytes = 0;
 	account = wd_user_account(transfer->user);
@@ -720,7 +761,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 
 		if(bytes <= 0) {
 			if(bytes < 0) {
-				wi_log_error(WI_STR("Could not read download from %@: %m"),
+				wi_log_error(WI_STR("Could not read download from %@: %s"),
 					transfer->realpath, strerror(errno));
 			}
 			
@@ -731,7 +772,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 		timeout = 0.0;
 		
 		do {
-			state = wi_socket_wait_descriptor(sd, 0.1, false, true);
+			state = wi_socket_wait(transfer->socket, 0.1);
 			
 			if(state == WI_SOCKET_TIMEOUT) {
 				timeout += 0.1;
@@ -755,6 +796,10 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 			break;
 		}
 		
+		/* stopped while waiting, so reading or writing now would block */
+		if(state != WI_SOCKET_READY)
+			break;
+		
 		if((wi_file_offset_t) bytes > transfer->size - transfer->transferred)
 			bytes = transfer->size - transfer->transferred;
 
@@ -777,7 +822,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 		statsbytes += bytes;
 
 		/* update speed */
-		transfer->speed = speedbytes / (interval - speedinterval);
+		transfer->speed = wd_transfer_speed(speedbytes, interval - speedinterval);
 
 		wd_transfer_limit_download_speed(transfer, account, speedbytes, interval, speedinterval);
 		
@@ -830,13 +875,12 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 
 static void wd_transfer_upload(wd_transfer_t *transfer) {
 	wi_pool_t				*pool;
-	wi_string_t				*path;
 	wd_account_t			*account;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, accountinterval;
 	wi_socket_state_t		state;
 	ssize_t					result, speedbytes, statsbytes;
-	int						sd, bytes;
+	int						bytes;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -847,10 +891,6 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_READ);
 
-//	if(!wi_socket_set_blocking(transfer->socket, false))
-//		wi_log_warn(WI_STR("Could not set non-blocking for %@: %m"), wd_user_ip(transfer->user));
-
-	sd = wi_socket_descriptor(transfer->socket);
 	speedinterval = statusinterval = accountinterval = wi_time_interval();
 	speedbytes = statsbytes = 0;
 	account = wd_user_account(transfer->user);
@@ -867,7 +907,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 		timeout = 0.0;
 		
 		do {
-			state = wi_socket_wait_descriptor(sd, 0.1, true, false);
+			state = wi_socket_wait(transfer->socket, 0.1);
 			
 			if(state == WI_SOCKET_TIMEOUT) {
 				timeout += 0.1;
@@ -890,6 +930,10 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 			
 			break;
 		}
+		
+		/* stopped while waiting, so reading or writing now would block */
+		if(state != WI_SOCKET_READY)
+			break;
 
 		/* read data */
 		bytes = wi_socket_read_buffer(transfer->socket, 30.0, buffer, sizeof(buffer));
@@ -909,7 +953,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 		/* write data */
 		result = write(transfer->fd, buffer, bytes);
 		
-		if(result <= 0) {
+		if(result < bytes) {
 			if(result < 0) {
 				wi_log_error(WI_STR("Could not write upload to %@: %s"),
 					transfer->realpath, strerror(errno));
@@ -925,7 +969,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 		statsbytes += bytes;
 
 		/* update speed */
-		transfer->speed = speedbytes / (interval - speedinterval);
+		transfer->speed = wd_transfer_speed(speedbytes, interval - speedinterval);
 
 		wd_transfer_limit_upload_speed(transfer, account, speedbytes, interval, speedinterval);
 		
@@ -971,18 +1015,32 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 	wd_write_status(true);
 	wi_lock_unlock(wd_status_lock);
 
-	if(transfer->transferred == transfer->size) {
-		path = wi_string_by_deleting_path_extension(transfer->realpath);
-
-		if(wi_fs_rename_path(transfer->realpath, path)) {
-			path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
-
-			wd_files_move_comment(path, transfer->path);
-		} else {
-			wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
-				transfer->realpath, path);
-		}
-	}
+	if(transfer->transferred == transfer->size)
+		wd_transfer_finish_upload(transfer);
 
 	wi_release(pool);
+}
+
+
+
+/* The name may have been taken meanwhile, and an upload must not replace anything */
+static void wd_transfer_finish_upload(wd_transfer_t *transfer) {
+	wi_string_t		*path;
+	wi_fs_stat_t	sb;
+	
+	path = wi_string_by_deleting_path_extension(transfer->realpath);
+	
+	if(wi_fs_lstat_path(path, &sb)) {
+		wi_log_warn(WI_STR("Could not move %@ to %@: File exists"),
+			transfer->realpath, path);
+	}
+	else if(wi_fs_rename_path(transfer->realpath, path)) {
+		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
+
+		wd_files_move_comment(path, transfer->path);
+	}
+	else {
+		wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
+			transfer->realpath, path);
+	}
 }

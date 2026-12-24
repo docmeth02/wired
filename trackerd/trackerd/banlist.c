@@ -38,8 +38,8 @@ wi_boolean_t wt_ip_is_banned(wi_string_t *ip) {
 	wi_string_t		*string;
 	wi_boolean_t	banned = false;
 
-	if(wt_settings.banlist) {
-		file = wi_file_for_reading(wt_settings.banlist);
+	if(wt_settings->banlist) {
+		file = wi_file_for_reading(wt_settings->banlist);
 		
 		if(file) {
 			while((string = wi_file_read_config_line(file))) {
@@ -50,7 +50,7 @@ wi_boolean_t wt_ip_is_banned(wi_string_t *ip) {
 				}
 			}
 		} else {
-			wi_log_error(WI_STR("Could not open %@: %m"), wt_settings.banlist);
+			wi_log_error(WI_STR("Could not open %@: %m"), wt_settings->banlist);
 		}
 	}
 

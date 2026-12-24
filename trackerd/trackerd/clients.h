@@ -31,9 +31,6 @@
 
 #include <wired/wired.h>
 
-#define WT_CLIENT_BUFFER_INITIAL_SIZE	BUFSIZ
-#define WT_CLIENT_BUFFER_MAX_SIZE		131072
-
 
 enum _wt_client_state {
 	WT_CLIENT_STATE_CONNECTED			= 0,
@@ -52,10 +49,6 @@ struct _wt_client {
 	wi_string_t							*ip;
 	wi_string_t							*version;
 
-	char								*buffer;
-	wi_uinteger_t						buffer_size;
-	wi_uinteger_t						buffer_offset;
-
 	double								connect_time;
 };
 typedef struct _wt_client				wt_client_t;
@@ -67,6 +60,7 @@ wt_client_t *							wt_client_alloc(void);
 wt_client_t *							wt_client_init_with_socket(wt_client_t *, wi_socket_t *);
 
 void									wt_client_set(wt_client_t *);
+void									wt_client_unset(void);
 wt_client_t *							wt_client(void);
 
 #endif /* WT_CLIENTS */

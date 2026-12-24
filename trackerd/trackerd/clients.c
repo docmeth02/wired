@@ -92,6 +92,14 @@ void wt_client_set(wt_client_t *client) {
 
 
 
+/* Must be called at the end of the thread: Closing the socket of the last reference needs the error object of
+   libwired, which the thread frees along with everything that is still set */
+void wt_client_unset(void) {
+	wi_mutable_dictionary_remove_data_for_key(wi_thread_dictionary(), WI_STR(WT_CLIENTS_THREAD_KEY));
+}
+
+
+
 wt_client_t * wt_client(void) {
 	return wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(WT_CLIENTS_THREAD_KEY));
 }

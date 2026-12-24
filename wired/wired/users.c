@@ -29,6 +29,7 @@
 #include "config.h"
 
 #include <sys/types.h>
+#include <sys/socket.h>
 #include <stdlib.h>
 #include <string.h>
 #include <netinet/in.h>
@@ -37,12 +38,18 @@
 #include "chats.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "transfers.h"
 #include "users.h"
 
 #define WD_USERS_THREAD_KEY				"wd_user_t"
 
 #define WD_USERS_TIMER_INTERVAL			60.0
+
+/* bytes that may wait for a user who reads too slowly */
+#define WD_USER_OUTPUT_LIMIT			4194304
+#define WD_USER_OUTPUT_TIMEOUT			30.0
+#define WD_USER_OUTPUT_FINISH_TIMEOUT	5.0
 
 #define WD_USER_SET_VALUE(user, dst, src)				\
 	WI_STMT_START										\
@@ -88,9 +95,15 @@ struct _wd_user {
 	wi_runtime_base_t					base;
 	
 	wi_recursive_lock_t					*user_lock;
-	wi_lock_t							*socket_lock;
 	
 	wi_socket_t							*socket;
+	wi_string_t							*cipher_name;
+	wi_uinteger_t						cipher_bits;
+	
+	wi_condition_lock_t					*output_lock;
+	wi_mutable_array_t					*output;
+	wi_uinteger_t						output_size;
+	wi_boolean_t						output_closed;
 	
 	wd_uid_t							uid;
 	wd_user_state_t						state;
@@ -119,9 +132,17 @@ struct _wd_user {
 };
 
 
+enum _wd_user_output_state {
+	WD_USER_OUTPUT_IDLE					= 0,
+	WD_USER_OUTPUT_PENDING,
+	WD_USER_OUTPUT_FINISHED
+};
+
+
 static void								wd_users_update_idle(wi_timer_t *);
 
 static wi_boolean_t						wd_users_get_human_readable_version(wi_string_t *, wi_string_t **, wi_string_t **, wi_string_t **, wi_string_t **, wi_string_t **);
+static wi_boolean_t						wd_users_scan_version(wi_string_t *, wi_uinteger_t *, wi_string_t *, wi_string_t **);
 
 static wd_user_t *						wd_user_alloc(void);
 static wd_user_t *						wd_user_init_with_socket(wd_user_t *, wi_socket_t *);
@@ -129,6 +150,9 @@ static void								wd_user_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					wd_user_description(wi_runtime_instance_t *);
 
 static wd_uid_t							wd_user_next_uid(void);
+
+static void								wd_user_output_thread(wi_runtime_instance_t *);
+static wi_boolean_t						wd_user_write_messages(wd_user_t *, wi_array_t *);
 
 
 static wi_timer_t						*wd_users_timer;
@@ -175,28 +199,16 @@ static void wd_users_update_idle(wi_timer_t *timer) {
 	wd_user_t			*user;
 	wi_time_interval_t	interval;
 
-	wi_dictionary_rdlock(wd_users);
-
-	if(wi_dictionary_count(wd_users) > 0) {
-		interval = wi_time_interval();
-
-		enumerator = wi_dictionary_data_enumerator(wd_users);
-		
-		while((user = wi_enumerator_next_data(enumerator))) {
-			wi_recursive_lock_lock(user->user_lock);
-			
-			if(user->state == WD_USER_LOGGED_IN && !user->idle &&
-			   user->idle_time + wd_settings.idletime < interval) {
-				user->idle = true;
-
-				wd_user_broadcast_status(user);
-			}
-
-			wi_recursive_lock_unlock(user->user_lock);
+	interval = wi_time_interval();
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wd_user_state(user) == WD_USER_LOGGED_IN && !wd_user_is_idle(user) &&
+		   wd_user_idle_time(user) + wd_settings->idletime < interval) {
+			wd_user_set_idle(user, true);
+			wd_user_broadcast_status(user);
 		}
 	}
-		
-	wi_dictionary_unlock(wd_users);
 }
 
 
@@ -225,23 +237,29 @@ void wd_users_remove_user(wd_user_t *user) {
 void wd_users_remove_all_users(void) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
-
-	wi_dictionary_wrlock(wd_users);
 	
-	enumerator = wi_dictionary_data_enumerator(wd_users);
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
-	while((user = wi_enumerator_next_data(enumerator))) {
-		wd_chats_remove_user(user);
-		wd_transfers_remove_user(user);
-	}
-
-	wi_mutable_dictionary_remove_all_data(wd_users);
-	
-	wi_dictionary_unlock(wd_users);
+	while((user = wi_enumerator_next_data(enumerator)))
+		wd_users_remove_user(user);
 }
 
 
 
+/* A copy, so that the caller can take its time with each user */
+wi_array_t * wd_users_all_users(void) {
+	wi_array_t		*users;
+	
+	wi_dictionary_rdlock(wd_users);
+	users = wi_dictionary_all_values(wd_users);
+	wi_dictionary_unlock(wd_users);
+	
+	return users;
+}
+
+
+
+/* Users who have not logged in don't exist for others */
 wd_user_t * wd_users_user_with_uid(wd_uid_t uid) {
 	wd_user_t     *user;
 
@@ -249,7 +267,7 @@ wd_user_t * wd_users_user_with_uid(wd_uid_t uid) {
 	user = wi_autorelease(wi_retain(wi_dictionary_data_for_key(wd_users, wi_number_with_int32(uid))));
 	wi_dictionary_unlock(wd_users);
 	
-	return user;
+	return (user && wd_user_state(user) == WD_USER_LOGGED_IN) ? user : NULL;
 }
 
 
@@ -260,64 +278,47 @@ void wd_users_set_user_for_thread(wd_user_t *user) {
 
 
 
+/* Must be called at the end of the thread: Closing the socket of the last reference needs the error object of
+   libwired, which the thread frees along with everything that is still set */
+void wd_users_unset_user_for_thread(void) {
+	wi_mutable_dictionary_remove_data_for_key(wi_thread_dictionary(), WI_STR(WD_USERS_THREAD_KEY));
+}
+
+
+
 wd_user_t * wd_users_user_for_thread(void) {
 	return wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(WD_USERS_THREAD_KEY));
 }
 
 
 
+/* Splits "<application>/<version> (<system>; <version>; <processor>)" */
 static wi_boolean_t wd_users_get_human_readable_version(wi_string_t *version, wi_string_t **application_name, wi_string_t **application_version, wi_string_t **os_name, wi_string_t **os_version, wi_string_t **arch) {
+	wi_uinteger_t	location = 0;
+	
+	return (wd_users_scan_version(version, &location, WI_STR("/"), application_name) &&
+			wd_users_scan_version(version, &location, WI_STR(" ("), application_version) &&
+			wd_users_scan_version(version, &location, WI_STR("; "), os_name) &&
+			wd_users_scan_version(version, &location, WI_STR("; "), os_version) &&
+			wd_users_scan_version(version, &location, WI_STR(")"), arch));
+}
+
+
+
+/* Returns the part up to the separator and moves the location behind it */
+static wi_boolean_t wd_users_scan_version(wi_string_t *version, wi_uinteger_t *location, wi_string_t *separator, wi_string_t **part) {
 	wi_range_t		range;
 	wi_uinteger_t	index;
 	
-	range = wi_make_range(0, wi_string_length(version));
-	index = wi_string_index_of_string_in_range(version, WI_STR("/"), 0, range);
+	range = wi_make_range(*location, wi_string_length(version) - *location);
+	index = wi_string_index_of_string_in_range(version, separator, 0, range);
 	
-	if(index == WI_NOT_FOUND || index == range.length - 1)
+	if(index == WI_NOT_FOUND)
 		return false;
 	
-	*application_name = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
+	*part = wi_string_substring_with_range(version, wi_make_range(*location, index - *location));
+	*location = index + wi_string_length(separator);
 	
-	range.location = index + 1;
-	range.length -= index + 1;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR(" ("), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*application_version = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR("; "), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*os_name = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR("; "), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 2)
-		return false;
-	
-	*os_version = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-	
-	range.location = index + 2;
-	range.length -= index + 2;
-	
-	index = wi_string_index_of_string_in_range(version, WI_STR(")"), 0, range);
-	
-	if(index == WI_NOT_FOUND || index == range.length - 1)
-		return false;
-	
-	*arch = wi_string_substring_with_range(version, wi_make_range(range.location, index - range.location));
-
 	return true;
 }
 
@@ -345,15 +346,22 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	user->uid				= wd_user_next_uid();
 	user->socket			= wi_retain(socket);
 	user->state				= WD_USER_CONNECTED;
-	user->login_time		= wi_time_interval();
-	user->idle_time			= user->login_time;
 	
 	address					= wi_socket_address(socket);
 	user->ip				= wi_retain(wi_address_string(address));
 	user->host				= wi_retain(wi_address_hostname(address));
 	
+	/* finding the hostname may have taken a while */
+	user->login_time		= wi_time_interval();
+	user->idle_time			= user->login_time;
+	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
-	user->socket_lock		= wi_lock_init(wi_lock_alloc());
+	
+	user->cipher_name		= wi_retain(wi_socket_cipher_name(socket));
+	user->cipher_bits		= wi_socket_cipher_bits(socket);
+	
+	user->output_lock		= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), WD_USER_OUTPUT_IDLE);
+	user->output			= wi_array_init(wi_mutable_array_alloc());
 	
 	user->transfers_queue	= wi_array_init(wi_mutable_array_alloc());
 
@@ -366,9 +374,11 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wd_user_t		*user = instance;
 	
 	wi_release(user->user_lock);
-	wi_release(user->socket_lock);
+	wi_release(user->output_lock);
+	wi_release(user->output);
 
 	wi_release(user->socket);
+	wi_release(user->cipher_name);
 	
 	wi_release(user->account);
 	
@@ -377,6 +387,7 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(user->ip);
 	wi_release(user->host);
 	wi_release(user->version);
+	wi_release(user->human_readable_version);
 	wi_release(user->status);
 	wi_release(user->image);
 
@@ -430,14 +441,113 @@ void wd_user_broadcast_status(wd_user_t *user) {
 
 #pragma mark -
 
-void wd_user_lock_socket(wd_user_t *user) {
-	wi_lock_lock(user->socket_lock);
+wi_boolean_t wd_user_start_output(wd_user_t *user) {
+	return wi_thread_create_thread(wd_user_output_thread, user);
 }
 
 
 
-void wd_user_unlock_socket(wd_user_t *user) {
-	wi_lock_unlock(user->socket_lock);
+void wd_user_finish_output(wd_user_t *user) {
+	wi_condition_lock_lock(user->output_lock);
+	
+	if(!user->output_closed) {
+		user->output_closed = true;
+		wi_condition_lock_unlock_with_condition(user->output_lock, WD_USER_OUTPUT_PENDING);
+	} else {
+		wi_condition_lock_unlock(user->output_lock);
+	}
+	
+	if(!wi_condition_lock_lock_when_condition(user->output_lock, WD_USER_OUTPUT_FINISHED, WD_USER_OUTPUT_FINISH_TIMEOUT)) {
+		shutdown(wi_socket_descriptor(user->socket), SHUT_RDWR);
+		wi_condition_lock_lock_when_condition(user->output_lock, WD_USER_OUTPUT_FINISHED, 0.0);
+	}
+	
+	wi_condition_lock_unlock(user->output_lock);
+}
+
+
+
+/* A user who does not read must not stop others: either the caller waits for its own user, or the user is disconnected */
+void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
+	wi_condition_lock_lock(user->output_lock);
+	
+	while(wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_LIMIT) {
+		wi_condition_lock_unlock(user->output_lock);
+		wi_thread_sleep(0.01);
+		wi_condition_lock_lock(user->output_lock);
+	}
+	
+	if(user->output_closed) {
+		wi_condition_lock_unlock(user->output_lock);
+	} else {
+		if(user->output_size > WD_USER_OUTPUT_LIMIT) {
+			wi_log_warn(WI_STR("Disconnecting %@: Too many messages waiting to be read"), wd_user_ip(user));
+			
+			/* the threads of the user notice this and end the session */
+			shutdown(wi_socket_descriptor(user->socket), SHUT_RDWR);
+			
+			user->output_closed = true;
+		} else {
+			wi_mutable_array_add_data(user->output, string);
+			user->output_size += wi_string_length(string);
+		}
+		
+		wi_condition_lock_unlock_with_condition(user->output_lock, WD_USER_OUTPUT_PENDING);
+	}
+}
+
+
+
+static void wd_user_output_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wd_user_t		*user = argument;
+	wi_array_t		*messages;
+	wi_boolean_t	running = true;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while(running) {
+		wi_condition_lock_lock_when_condition(user->output_lock, WD_USER_OUTPUT_PENDING, 0.0);
+		messages		= user->output;
+		user->output	= wi_array_init(wi_mutable_array_alloc());
+		running			= !user->output_closed;
+		wi_condition_lock_unlock_with_condition(user->output_lock, WD_USER_OUTPUT_IDLE);
+		
+		if(!wd_user_write_messages(user, messages))
+			running = false;
+		
+		wi_release(messages);
+		wi_pool_drain(pool);
+	}
+	
+	wi_condition_lock_lock(user->output_lock);
+	user->output_closed = true;
+	wi_mutable_array_remove_all_data(user->output);
+	wi_condition_lock_unlock_with_condition(user->output_lock, WD_USER_OUTPUT_FINISHED);
+	
+	wi_release(pool);
+}
+
+
+
+static wi_boolean_t wd_user_write_messages(wd_user_t *user, wi_array_t *messages) {
+	wi_string_t		*message;
+	wi_uinteger_t	i, count;
+	
+	count = wi_array_count(messages);
+	
+	for(i = 0; i < count; i++) {
+		message = WI_ARRAY(messages, i);
+		
+		if(wi_socket_write_buffer(user->socket, WD_USER_OUTPUT_TIMEOUT, wi_string_cstring(message), wi_string_length(message)) <= 0)
+			return false;
+		
+		wi_condition_lock_lock(user->output_lock);
+		user->output_size -= wi_string_length(message);
+		wi_condition_lock_unlock(user->output_lock);
+	}
+	
+	return true;
 }
 
 
@@ -505,6 +615,8 @@ wd_account_t * wd_user_account(wd_user_t *user) {
 
 
 void wd_user_set_nick(wd_user_t *user, wi_string_t *nick) {
+	nick = wd_storage_printable_string(nick);
+	
 	WD_USER_SET_INSTANCE(user, user->nick, nick);
 }
 
@@ -517,6 +629,8 @@ wi_string_t * wd_user_nick(wd_user_t *user) {
 
 
 void wd_user_set_login(wd_user_t *user, wi_string_t *login) {
+	login = wd_storage_printable_string(login);
+	
 	WD_USER_SET_INSTANCE(user, user->login, login);
 }
 
@@ -530,6 +644,8 @@ wi_string_t * wd_user_login(wd_user_t *user) {
 
 void wd_user_set_version(wd_user_t *user, wi_string_t *version) {
 	wi_string_t		*human_readable_version, *application_name, *application_version, *os_name, *os_version, *arch;
+	
+	version = wd_storage_printable_string(version);
 	
 	WD_USER_SET_INSTANCE(user, user->version, version);
 	
@@ -641,6 +757,18 @@ wi_uinteger_t wd_user_uploads(wd_user_t *user) {
 
 wi_socket_t * wd_user_socket(wd_user_t *user) {
 	return user->socket;
+}
+
+
+
+wi_string_t * wd_user_cipher_name(wd_user_t *user) {
+	return user->cipher_name;
+}
+
+
+
+wi_uinteger_t wd_user_cipher_bits(wd_user_t *user) {
+	return user->cipher_bits;
 }
 
 

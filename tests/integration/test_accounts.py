@@ -1,7 +1,6 @@
 """Users and groups: create, read, edit, delete, and how they are stored."""
 
 import threading
-import unittest
 
 from harness import (ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, privilege_fields, user_fields)
 
@@ -128,13 +127,11 @@ class AccountTest(DaemonTestCase):
                                                for admin in range(4) for number in range(0, 10, 2)},
                          set(self.names(admins[0])))
 
-    @unittest.expectedFailure
     def test_edit_missing_account_reports_an_error(self):
         """wd_accounts_edit_user (accounts.c) returns without any reply."""
         admin = self.login(self.start_server(), "admin")
         self.assert_error(513, admin, "EDITUSER", *user_fields("missing"))
 
-    @unittest.expectedFailure
     def test_newline_does_not_create_a_second_account(self):
         """wd_accounts_create_user (accounts.c) writes the name as is, so a newline bypasses the privilege check."""
         server = self.start_server(limited={"create_accounts": 1})
@@ -142,7 +139,6 @@ class AccountTest(DaemonTestCase):
         self.login(server, "limited").exchange("CREATEUSER", *user_fields("x\n" + injected.strip() + "\ny"))
         self.assert_login_fails(server, "root")
 
-    @unittest.expectedFailure
     def test_colon_does_not_shift_fields(self):
         """wd_accounts_create_user (accounts.c) writes ':' as is, so a name can contain privileges."""
         server = self.start_server(limited={"create_accounts": 1})

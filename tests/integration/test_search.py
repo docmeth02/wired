@@ -2,7 +2,7 @@
 
 import os
 import signal
-import unittest
+import time
 
 from harness import DROPBOX, DaemonTestCase, FILE, FOLDER, wait_until
 
@@ -61,14 +61,24 @@ class SearchTest(DaemonTestCase):
         server.write("files/added.bin", "x" * 1000)
         self.assertEqual({}, guest.search("added"))
         server.send_signal(signal.SIGUSR2)
-        fields = guest.wait_for(200).fields
-        self.assertEqual(["4", "1026"], fields[5:])
+        # The announcement of the first index can still arrive.
+        guest.wait_for(200, match=lambda message: message.fields[5:] == ["4", "1026"])
         self.assertEqual(["/added.bin"], list(guest.search("added")))
         os.unlink(server.file("added.bin"))
         server.send_signal(signal.SIGUSR2)
-        self.assertEqual("3", guest.wait_for(200).fields[5])
+        guest.wait_for(200, match=lambda message: message.fields[5] == "3")
         self.assertEqual({}, guest.search("added"))
         self.assertFalse(os.path.exists(server.path("files.index~")))
+
+    def test_request_while_indexing_is_not_lost(self):
+        """A change that the running indexer may have passed already is found by one more run."""
+        server = self.start_indexed(files={"files/many/%04d.dat" % number: "" for number in range(1500)})
+        guest = self.login(server)
+        for number in range(10):
+            server.write("files/added%d.bin" % number, "")
+            server.send_signal(signal.SIGUSR2)
+            time.sleep(0.01)
+        guest.wait_for(200, match=lambda message: message.fields[5] == "1513")
 
     def test_search_while_indexing(self):
         server = self.start_indexed(files={"files/many/%04d.dat" % number: "" for number in range(1500)})
@@ -107,7 +117,6 @@ class SearchTest(DaemonTestCase):
             self.assertEqual(before, connection.hello().fields[5:])
         self.assertEqual(["/readme.txt"], list(self.login(server).search("readme")))
 
-    @unittest.expectedFailure
     def test_small_index_is_reused(self):
         """wd_files_update_index_size (files.c) seeks to offset - 1024, which fails for a file below 1 KB."""
         server = self.start_indexed({"index time": 3600})
@@ -116,7 +125,6 @@ class SearchTest(DaemonTestCase):
         with server.connect() as connection:
             self.assertEqual(["3", "26"], connection.hello().fields[5:])
 
-    @unittest.expectedFailure
     def test_large_total_size_is_kept(self):
         """wd_files_update_index_size (files.c) parses the total size as 32 bits; from 4 GB on it becomes 0."""
         size = 5 * 1024 ** 3
@@ -131,7 +139,6 @@ class SearchTest(DaemonTestCase):
         with server.connect() as connection:
             self.assertEqual(str(size + 26), connection.hello().fields[6])
 
-    @unittest.expectedFailure
     def test_index_respects_account_folder(self):
         """wd_files_search_index (files.c) also sends files outside the folder of the account."""
         server = self.start_indexed(limited={"files": "/folder"})

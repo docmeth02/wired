@@ -33,27 +33,32 @@
 #endif
 
 #include <sys/types.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <stdarg.h>
 #include <wired/wired.h>
 
 #include "accounts.h"
 #include "banlist.h"
+#include "certificate.h"
 #include "commands.h"
+#include "connections.h"
 #include "files.h"
 #include "main.h"
 #include "server.h"
 #include "settings.h"
+#include "storage.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "version.h"
 
-#define WD_SERVER_KEY_BITS				2048
+#define WD_TRANSFER_MESSAGE_TIMEOUT		5.0
 
 
-static wi_boolean_t					wd_server_load_certificate(void);
-static void							wd_server_create_certificate(void);
+static void							wd_server_load_certificate(void);
+static void							wd_server_create_temporary_certificate(void);
 static wi_boolean_t					wd_server_set_certificate(void);
+static void							wd_server_set_banner(wi_string_t *);
 
 #ifdef HAVE_DNS_SD_H
 static void							wd_server_register_dnssd(void);
@@ -64,6 +69,9 @@ static void							wd_control_listen_thread(wi_runtime_instance_t *);
 static void							wd_control_accept_thread(wi_runtime_instance_t *);
 static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
+static wi_string_t *				wd_transfer_read_message(wi_socket_t *);
+
+static wi_string_t *				wd_server_message(uint32_t, wi_string_t *, va_list);
 
 
 static wi_mutable_array_t			*wd_control_sockets;
@@ -72,10 +80,10 @@ static wi_mutable_array_t			*wd_transfer_sockets;
 static wi_socket_tls_t				*wd_control_socket_tls;
 static wi_socket_tls_t				*wd_transfer_socket_tls;
 
-static wi_rsa_t						*wd_private_key;
-static wi_x509_t					*wd_certificate;
+static wd_certificate_t				wd_certificate;
 
-wi_string_t							*wd_banner;
+static wi_lock_t					*wd_banner_lock;
+static wi_string_t					*wd_banner;
 
 
 void wd_server_init(void) {
@@ -90,11 +98,11 @@ void wd_server_init(void) {
 	wd_transfer_sockets	= wi_array_init(wi_mutable_array_alloc());
 	addresses			= wi_array_init(wi_mutable_array_alloc());
 
-	if(wi_array_count(wd_settings.address) > 0) {
+	if(wi_array_count(wd_settings->address) > 0) {
 		/* listen on configured addresses */
-		wi_array_rdlock(wd_settings.address);
+		wi_array_rdlock(wd_settings->address);
 		
-		enumerator = wi_array_data_enumerator(wd_settings.address);
+		enumerator = wi_array_data_enumerator(wd_settings->address);
 		
 		while((string = wi_enumerator_next_data(enumerator))) {
 			array = wi_host_addresses(wi_host_with_string(string));
@@ -105,7 +113,7 @@ void wd_server_init(void) {
 				wi_log_error(WI_STR("Could not resolve \"%@\": %m"), string);
 		}
 		
-		wi_array_unlock(wd_settings.address);
+		wi_array_unlock(wd_settings->address);
 	} else {
 		/* add wildcard addresses */
 		wi_mutable_array_add_data(addresses, wi_address_wildcard_for_family(WI_ADDRESS_IPV6));
@@ -123,10 +131,10 @@ void wd_server_init(void) {
 			continue;
 		
 		/* create sockets */
-		wi_address_set_port(address, wd_settings.port);
+		wi_address_set_port(address, wd_settings->port);
 		control_socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
 
-		wi_address_set_port(address, wd_settings.port + 1);
+		wi_address_set_port(address, wd_settings->port + 1);
 		transfer_socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
 	
 		if(!control_socket || !transfer_socket) {
@@ -158,7 +166,7 @@ void wd_server_init(void) {
 		wi_mutable_array_add_data(wd_transfer_sockets, transfer_socket);
 
 		wi_log_info(WI_STR("Listening on %@ ports %d-%d"),
-			ip, wd_settings.port, wd_settings.port + 1);
+			ip, wd_settings->port, wd_settings->port + 1);
 	}
 
 	if(wi_array_count(wd_control_sockets) == 0 || wi_array_count(wd_transfer_sockets) == 0)
@@ -167,7 +175,7 @@ void wd_server_init(void) {
 	wi_release(addresses);
 	
 #ifdef HAVE_DNS_SD_H
-	if(wd_settings.zeroconf)
+	if(wd_settings->zeroconf)
 		wd_server_register_dnssd();
 #endif
 }
@@ -186,133 +194,120 @@ void wd_server_apply_settings(void) {
 	wi_data_t		*data;
 
 	/* reload banner */
-	if(wd_settings.banner) {
-		if(wd_settings.banner_changed) {
-			data = wi_data_init_with_contents_of_file(wi_data_alloc(), wd_settings.banner);
+	if(wd_settings->banner) {
+		if(wd_settings->banner_changed) {
+			data = wi_autorelease(wi_data_init_with_contents_of_file(wi_data_alloc(), wd_settings->banner));
 			
-			if(data) {
-				wi_release(wd_banner);
-				wd_banner = wi_retain(wi_data_base64(data));
-			} else {
-				wi_log_error(WI_STR("Could not open %@: %m"), wd_settings.banner);
-			}
-
-			wi_release(data);
+			if(data)
+				wd_server_set_banner(wi_data_base64(data));
+			else
+				wi_log_error(WI_STR("Could not open %@: %m"), wd_settings->banner);
 		}
 	} else {
-		wi_release(wd_banner);
-		wd_banner = NULL;
+		wd_server_set_banner(NULL);
 	}
 
 	/* reload server name/description */
-	if(wd_settings.name_changed || wd_settings.description_changed)
+	if(wd_settings->name_changed || wd_settings->description_changed)
 		wd_server_send_server_info(true);
 
 	/* set SSL cipher list */
-	if(wd_settings.controlcipher) {
-		if(!wi_socket_tls_set_ciphers(wd_control_socket_tls, wd_settings.controlcipher)) {
+	if(wd_settings->controlcipher) {
+		if(!wi_socket_tls_set_ciphers(wd_control_socket_tls, wd_settings->controlcipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
-				wd_settings.controlcipher);
+				wd_settings->controlcipher);
 		}
 	}
 
-	if(wd_settings.transfercipher) {
-		if(!wi_socket_tls_set_ciphers(wd_transfer_socket_tls, wd_settings.transfercipher)) {
+	if(wd_settings->transfercipher) {
+		if(!wi_socket_tls_set_ciphers(wd_transfer_socket_tls, wd_settings->transfercipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
-				wd_settings.transfercipher);
+				wd_settings->transfercipher);
 	   }
 	}
 
 	/* load SSL certificate */
-	if(!wd_certificate) {
-		if(!wd_settings.certificate || !wd_server_load_certificate())
-			wd_server_create_certificate();
-	}
+	if(!wd_certificate.x509)
+		wd_server_load_certificate();
 }
 
 
 
-static wi_boolean_t wd_server_load_certificate(void) {
-	wd_private_key = wi_rsa_init_with_pem_file(wi_rsa_alloc(), wd_settings.certificate);
-	
-	if(!wd_private_key) {
-		wi_log_warn(WI_STR("Could not read RSA key from %@: %m"), wd_settings.certificate);
-		
-		return false;
+static void wd_server_load_certificate(void) {
+	if(!wd_test_config && wd_storage_is_missing(wd_settings->certificate)) {
+		wd_certificate_create(&wd_certificate);
+		wd_certificate_store(&wd_certificate, wd_settings->certificate, wd_settings->user, wd_settings->group);
+	}
+	else if(!wd_certificate_load(&wd_certificate, wd_settings->certificate)) {
+		wd_server_create_temporary_certificate();
 	}
 	
-	if(wi_rsa_bits(wd_private_key) < WD_SERVER_KEY_BITS) {
-		wi_log_error(WI_STR("RSA key in %@ has only %u bits, which is too weak for TLS: Replace the file with a new key of at least %u bits and its certificate"),
-			wd_settings.certificate, wi_rsa_bits(wd_private_key), WD_SERVER_KEY_BITS);
-		
-		return false;
-	}
+	if(wd_server_set_certificate())
+		return;
 	
-	wd_certificate = wi_x509_init_with_pem_file(wi_x509_alloc(), wd_settings.certificate);
-	
-	if(!wd_certificate) {
-		wi_log_warn(WI_STR("Could not read certificate from %@: %m"), wd_settings.certificate);
-		
-		return false;
-	}
-	
-	if(!wd_server_set_certificate()) {
-		wi_log_error(WI_STR("Could not use certificate in %@: %m"), wd_settings.certificate);
-		
-		return false;
-	}
-	
-	return true;
-}
-
-
-
-static void wd_server_create_certificate(void) {
-	wi_string_t		*hostname;
-	
-	wi_release(wd_private_key);
-	wi_release(wd_certificate);
-	
-	wd_certificate = NULL;
-	wd_private_key = wi_rsa_init_with_bits(wi_rsa_alloc(), WD_SERVER_KEY_BITS);
-	
-	if(!wd_private_key)
-		wi_log_fatal(WI_STR("Could not create RSA key: %m"));
-	
-	hostname = wi_process_hostname(wi_process());
-	wd_certificate = wi_x509_init_with_common_name(wi_x509_alloc(), wd_private_key, hostname);
-	
-	if(!wd_certificate)
-		wi_log_fatal(WI_STR("Could not create self-signed certificate: %m"));
+	wi_log_error(WI_STR("Could not use certificate in %@: %m"), wd_settings->certificate);
+	wd_server_create_temporary_certificate();
 	
 	if(!wd_server_set_certificate())
 		wi_log_fatal(WI_STR("Could not set TLS certificate: %m"));
+}
+
+
+
+static void wd_server_create_temporary_certificate(void) {
+	wd_certificate_create(&wd_certificate);
 	
 	wi_log_warn(WI_STR("Using a temporary %u-bit RSA key and self-signed certificate for %@ until the next restart"),
-		wi_rsa_bits(wd_private_key), hostname);
+		wi_rsa_bits(wd_certificate.key), wi_process_hostname(wi_process()));
 }
 
 
 
 static wi_boolean_t wd_server_set_certificate(void) {
-	return (wi_socket_tls_set_certificate(wd_control_socket_tls, wd_certificate, wd_private_key) &&
-			wi_socket_tls_set_certificate(wd_transfer_socket_tls, wd_certificate, wd_private_key));
+	return (wi_socket_tls_set_certificate(wd_control_socket_tls, wd_certificate.x509, wd_certificate.key) &&
+			wi_socket_tls_set_certificate(wd_transfer_socket_tls, wd_certificate.x509, wd_certificate.key));
+}
+
+
+
+static void wd_server_set_banner(wi_string_t *banner) {
+	wi_lock_lock(wd_banner_lock);
+	wi_retain(banner);
+	wi_release(wd_banner);
+	wd_banner = banner;
+	wi_lock_unlock(wd_banner_lock);
+}
+
+
+
+wi_string_t * wd_server_banner(void) {
+	wi_string_t		*banner;
+	
+	wi_lock_lock(wd_banner_lock);
+	banner = wi_autorelease(wi_retain(wd_banner));
+	wi_lock_unlock(wd_banner_lock);
+	
+	return banner;
 }
 
 
 
 void wd_server_send_server_info(wi_boolean_t broadcast) {
-	wi_string_t		*string, *start_date;
+	wi_string_t			*string, *start_date;
+	wi_uinteger_t		count;
+	wi_file_offset_t	size;
+	
+	wd_files_get_totals(&count, &size);
 	
 	start_date = wi_date_rfc3339_string(wd_start_date);
 	string = wi_string_with_format(WI_STR("%#@%c%#@%c%#@%c%#@%c%#@%c%u%c%llu"),
 		wd_server_version_string,		WD_FIELD_SEPARATOR,
 		wd_protocol_version_string,		WD_FIELD_SEPARATOR,
-		wd_settings.name,				WD_FIELD_SEPARATOR,
-		wd_settings.description,		WD_FIELD_SEPARATOR,
+		wd_settings->name,				WD_FIELD_SEPARATOR,
+		wd_settings->description,		WD_FIELD_SEPARATOR,
 		start_date,						WD_FIELD_SEPARATOR,
-		wd_files_count,					WD_FIELD_SEPARATOR,
-		wd_files_size);
+		count,							WD_FIELD_SEPARATOR,
+		size);
 	
 	if(broadcast)
 		wd_broadcast(wd_public_chat, 200, WI_STR("%#@"), string);
@@ -328,6 +323,7 @@ void wd_server_send_server_info(wi_boolean_t broadcast) {
 void wd_ssl_init(void) {
 	wd_control_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	wd_transfer_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
+	wd_banner_lock			= wi_lock_init(wi_lock_alloc());
 	
 	if(!wd_control_socket_tls || !wd_transfer_socket_tls)
 		wi_log_fatal(WI_STR("Could not create TLS context: %m"));
@@ -350,11 +346,11 @@ static void wd_server_register_dnssd(void) {
 #else
 							 0,
 #endif
-							 wi_string_cstring(wd_settings.name),
+							 wi_string_cstring(wd_settings->name),
 							 WD_DNSSD_NAME,
 							 NULL,
 							 NULL,
-							 htons(wd_settings.port),
+							 htons(wd_settings->port),
 							 0,
 							 NULL,
 							 wd_server_register_dnssd_reply,
@@ -377,39 +373,13 @@ static void wd_server_register_dnssd_reply(DNSServiceRef client, DNSServiceFlags
 #pragma mark -
 
 static void wd_control_listen_thread(wi_runtime_instance_t *argument) {
-	wi_pool_t			*pool;
-	wi_socket_t			*socket;
-	wi_address_t		*address;
-	
-	pool = wi_pool_init(wi_pool_alloc());
+	wd_connections_accept(wd_control_sockets, wd_control_accept_thread, &wd_running);
+}
 
-	while(wd_running) {
-		wi_pool_drain(pool);
 
-		socket = wi_socket_accept_multiple(wd_control_sockets, 30.0, &address);
 
-		if(!address) {
-			wi_log_error(WI_STR("Could not accept a connection: %m"));
-			
-			continue;
-		}
-		
-		if(!socket) {
-			wi_log_error(WI_STR("Could not accept a connection for %@: %m"),
-				wi_address_string(address));
-			
-			continue;
-		}
-		
-		if(!wi_thread_create_thread(wd_control_accept_thread, socket)) {
-			wi_log_error(WI_STR("Could not create a client thread for %@: %m"),
-				wi_address_string(address));
-			
-			continue;
-		}
-	}
-	
-	wi_release(pool);
+static void wd_transfer_listen_thread(wi_runtime_instance_t *argument) {
+	wd_connections_accept(wd_transfer_sockets, wd_transfer_accept_thread, &wd_running);
 }
 
 
@@ -424,7 +394,7 @@ static void wd_control_accept_thread(wi_runtime_instance_t *argument) {
 	
 	ip = wi_address_string(wi_socket_address(socket));
 	
-	if(!wi_socket_accept_tls(socket, wd_control_socket_tls, 30.0)) {
+	if(!wi_socket_accept_tls(socket, wd_control_socket_tls, wd_settings->logintimeout)) {
 		wi_log_error(WI_STR("Could not accept a TLS connection for %@: %m"), ip);
 		
 		goto end;
@@ -438,52 +408,25 @@ static void wd_control_accept_thread(wi_runtime_instance_t *argument) {
 	wi_log_info(WI_STR("Connect from %@"), ip);
 	
 	user = wd_user_with_socket(socket);
+	
+	if(!wd_user_start_output(user)) {
+		wi_log_error(WI_STR("Could not create an output thread for %@: %m"), ip);
+		
+		goto end;
+	}
 
 	wd_users_add_user(user);
 	wd_users_set_user_for_thread(user);
 	
 	wd_command_loop_for_user(user);
+	
+	wd_user_finish_output(user);
+	wd_users_unset_user_for_thread();
 
 end:
 	wi_socket_close(socket);
 	
-	wi_release(pool);
-}
-
-
-
-static void wd_transfer_listen_thread(wi_runtime_instance_t *argument) {
-	wi_pool_t			*pool;
-	wi_socket_t			*socket;
-	wi_address_t		*address;
-	
-	pool = wi_pool_init(wi_pool_alloc());
-
-	while(wd_running) {
-		wi_pool_drain(pool);
-
-		socket = wi_socket_accept_multiple(wd_transfer_sockets, 30.0, &address);
-		
-		if(!address) {
-			wi_log_error(WI_STR("Could not accept a connection: %m"));
-			
-			continue;
-		}
-		
-		if(!socket) {
-			wi_log_error(WI_STR("Could not accept a connection for %@: %m"),
-				wi_address_string(address));
-			
-			continue;
-		}
-
-		if(!wi_thread_create_thread(wd_transfer_accept_thread, socket)) {
-			wi_log_error(WI_STR("Could not create a transfer thread for %@: %m"),
-				wi_address_string(address));
-			
-			continue;
-		}
-	}
+	wd_connections_remove_ip(ip);
 	
 	wi_release(pool);
 }
@@ -501,7 +444,7 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	
 	ip = wi_address_string(wi_socket_address(socket));
 	
-	if(!wi_socket_accept_tls(socket, wd_transfer_socket_tls, 30.0)) {
+	if(!wi_socket_accept_tls(socket, wd_transfer_socket_tls, wd_settings->logintimeout)) {
 		wi_log_error(WI_STR("Could not accept a connection for %@: %m"), ip);
 		
 		goto end;
@@ -510,62 +453,87 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	if(!wi_socket_set_timeout(socket, 30.0))
 		wi_log_warn(WI_STR("Could not set timeout for %@: %m"), ip);
 	
-	string = wi_socket_read_to_string(socket, 5.0, WI_STR(WD_MESSAGE_SEPARATOR_STR));
+	string = wd_transfer_read_message(socket);
 	
-	if(!string || wi_string_length(string) == 0) {
-		if(!string)
-			wi_log_warn(WI_STR("Could not read from %@: %m"), ip);
-		
+	if(!string)
 		goto end;
-	}
 	
 	wi_parse_wired_command(string, &command, &arguments);
 	
 	if(wi_is_equal(command, WI_STR("TRANSFER")) && wi_array_count(arguments) >= 1) {
-		transfer = wd_transfers_transfer_with_hash(WI_ARRAY(arguments, 0));
+		transfer = wd_transfers_claim_transfer(WI_ARRAY(arguments, 0), socket);
 		
-		if(!transfer)
-			goto end;
-		
-		if(!wi_is_equal(ip, wd_user_ip(transfer->user)))
-			goto end;
-		
-		wi_lock_lock(transfer->socket_lock);
-		
-		if(!transfer->socket) {
-			transfer->socket = wi_retain(socket);
-			wi_lock_unlock(transfer->socket_lock);
-		
+		if(transfer) {
+			wd_users_set_user_for_thread(transfer->user);
 			wd_transfer_loop(transfer);
+			wd_users_unset_user_for_thread();
 		} else {
-			wi_lock_unlock(transfer->socket_lock);
+			wi_log_warn(WI_STR("Refused transfer connection from %@: No such transfer"), ip);
 		}
 	}
 
 end:
 	wi_socket_close(socket);
+	
+	wd_connections_remove_ip(ip);
 
 	wi_release(pool);
 }
 
 
 
+static wi_string_t * wd_transfer_read_message(wi_socket_t *socket) {
+	wd_input_t			*input;
+	wi_string_t			*ip, *string = NULL;
+	wi_time_interval_t	deadline;
+	
+	ip = wi_address_string(wi_socket_address(socket));
+	input = wd_input_with_socket(socket);
+	deadline = wi_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
+	
+	while(!string) {
+		if(wi_time_interval() > deadline) {
+			wi_log_warn(WI_STR("Could not read from %@: Timed out"), ip);
+			
+			return NULL;
+		}
+		
+		if(!wd_input_read_message(input, 1.0, &string)) {
+			wi_log_warn(WI_STR("Could not read from %@: %@"), ip, wd_input_error(input));
+			
+			return NULL;
+		}
+	}
+	
+	return string;
+}
+
+
+
 #pragma mark -
 
+static wi_string_t * wd_server_message(uint32_t n, wi_string_t *fmt, va_list ap) {
+	wi_string_t		*string, *message;
+	
+	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	message = wi_string_with_format(WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
+	wi_release(string);
+	
+	return message;
+}
+
+
+
+/* May wait until the user has read earlier replies, so don't call this with a lock held */
 void wd_reply(uint32_t n, wi_string_t *fmt, ...) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*string;
+	wi_string_t		*message;
 	va_list			ap;
 	
 	va_start(ap, fmt);
-	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	message = wd_server_message(n, fmt, ap);
 	va_end(ap);
 	
-	wd_user_lock_socket(user);
-	wi_socket_write_format(wd_user_socket(user), 0.0, WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
-	wd_user_unlock_socket(user);
-	
-	wi_release(string);
+	wd_user_write(wd_users_user_for_thread(), message, true);
 }
 
 
@@ -597,30 +565,28 @@ void wd_reply_errno(int error) {
 
 
 
-void wd_sreply(wi_socket_t *socket, uint32_t n, wi_string_t *fmt, ...) {
-	wi_string_t		*string;
+void wd_sreply(wd_user_t *user, uint32_t n, wi_string_t *fmt, ...) {
+	wi_string_t		*message;
 	va_list			ap;
 	
 	va_start(ap, fmt);
-	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	message = wd_server_message(n, fmt, ap);
 	va_end(ap);
 	
-	wi_socket_write_format(socket, 0.0, WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
-	
-	wi_release(string);	
+	wd_user_write(user, message, false);
 }
 
 
 
 void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
 	wi_enumerator_t	*enumerator;
-	wi_string_t		*string;
+	wi_string_t		*message;
 	wi_array_t		*users;
 	wd_user_t		*user;
 	va_list			ap;
 
 	va_start(ap, fmt);
-	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	message = wd_server_message(n, fmt, ap);
 	va_end(ap);
 	
 	users = wd_chat_users(chat);
@@ -630,14 +596,9 @@ void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
 	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wd_user_state(user) == WD_USER_LOGGED_IN) {
-			wd_user_lock_socket(user);
-			wi_socket_write_format(wd_user_socket(user), 0.0, WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
-			wd_user_unlock_socket(user);
-		}
+		if(wd_user_state(user) == WD_USER_LOGGED_IN)
+			wd_user_write(user, message, false);
 	}
 	
 	wi_array_unlock(users);
-
-	wi_release(string);
 }

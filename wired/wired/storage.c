@@ -1,0 +1,205 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <sys/param.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wired/wired.h>
+
+#include "storage.h"
+
+/* This file is also part of trackerd, so it must not depend on other parts of wired */
+
+static wi_boolean_t				wd_storage_write_descriptor(int, const char *, size_t);
+
+
+/* False for a link that leads nowhere, so that nothing gets created in its place */
+wi_boolean_t wd_storage_is_missing(wi_string_t *path) {
+	wi_fs_stat_t	sb;
+	
+	return (!wi_fs_lstat_path(path, &sb) && wi_error_code() == ENOENT);
+}
+
+
+
+/* Unlike wi_string_init_with_contents_of_file(), distinguishes an unreadable file (NULL) from an empty one */
+wi_string_t * wd_storage_read_file(wi_string_t *path) {
+	wi_mutable_string_t		*string;
+	char					buffer[WI_FILE_BUFFER_SIZE];
+	ssize_t					bytes;
+	int						fd;
+	
+	fd = open(wi_string_cstring(path), O_RDONLY | O_CLOEXEC);
+	
+	if(fd < 0) {
+		wi_log_error(WI_STR("Could not open %@: %s"), path, strerror(errno));
+		
+		return NULL;
+	}
+	
+	string = wi_mutable_string();
+	
+	while((bytes = read(fd, buffer, sizeof(buffer))) > 0)
+		wi_mutable_string_append_bytes(string, buffer, bytes);
+	
+	if(bytes < 0) {
+		wi_log_error(WI_STR("Could not read %@: %s"), path, strerror(errno));
+		string = NULL;
+	}
+	
+	close(fd);
+	
+	return string;
+}
+
+
+
+wi_boolean_t wd_storage_write_file(wi_string_t *path, wi_string_t *contents, uint32_t mode) {
+	return wd_storage_write_bytes(path, wi_string_cstring(contents), wi_string_length(contents), mode);
+}
+
+
+
+/* Readers see either the old or the new contents, and so does the disk after a crash */
+wi_boolean_t wd_storage_write_bytes(wi_string_t *path, const void *bytes, size_t length, uint32_t mode) {
+	struct stat		sb;
+	char			target[MAXPATHLEN], temporary[MAXPATHLEN];
+	int				fd;
+	wi_boolean_t	exists, result;
+	
+	/* replace what a link points to, not the link */
+	exists = (realpath(wi_string_cstring(path), target) != NULL && stat(target, &sb) == 0);
+	
+	if(!exists)
+		strlcpy(target, wi_string_cstring(path), sizeof(target));
+	
+	if(snprintf(temporary, sizeof(temporary), "%s.XXXXXX", target) >= (int) sizeof(temporary)) {
+		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(ENAMETOOLONG));
+		
+		return false;
+	}
+	
+	fd = mkstemp(temporary);
+	
+	if(fd < 0) {
+		wi_log_error(WI_STR("Could not create a file next to %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
+	
+	/* only root can keep a different owner */
+	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && geteuid() == 0)
+		wi_log_warn(WI_STR("Could not keep the owner of %@: %s"), path, strerror(errno));
+	
+	result = (wd_storage_write_descriptor(fd, bytes, length) &&
+			  fchmod(fd, mode) == 0 &&
+			  fsync(fd) == 0 &&
+			  rename(temporary, target) == 0);
+	
+	if(!result) {
+		wi_log_error(WI_STR("Could not write to %@: %s"), path, strerror(errno));
+		
+		unlink(temporary);
+	}
+	
+	close(fd);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t wd_storage_write_descriptor(int fd, const char *bytes, size_t length) {
+	ssize_t		written;
+	
+	while(length > 0) {
+		written = write(fd, bytes, length);
+		
+		if(written < 0) {
+			if(errno == EINTR)
+				continue;
+			
+			return false;
+		}
+		
+		bytes += written;
+		length -= written;
+	}
+	
+	return true;
+}
+
+
+
+#pragma mark -
+
+/* The flat files separate fields with colons and records with newlines */
+wi_boolean_t wd_storage_field_is_valid(wi_string_t *field) {
+	const unsigned char		*p;
+	
+	if(!field)
+		return true;
+	
+	for(p = (const unsigned char *) wi_string_cstring(field); *p; p++) {
+		if(*p < 32 || *p == 127 || *p == ':')
+			return false;
+	}
+	
+	return true;
+}
+
+
+
+/* Replaces control characters, with which a client could forge lines in the log */
+wi_string_t * wd_storage_printable_string(wi_string_t *string) {
+	wi_mutable_data_t		*data;
+	const char				*bytes = wi_string_cstring(string);
+	wi_uinteger_t			i, length = wi_string_length(string);
+	char					byte;
+	
+	data = wi_mutable_data();
+	
+	for(i = 0; i < length; i++) {
+		byte = ((unsigned char) bytes[i] < 32 || bytes[i] == 127) ? ' ' : bytes[i];
+		wi_mutable_data_append_bytes(data, &byte, 1);
+	}
+	
+	return wi_string_with_data(data);
+}
+
+
+
+wi_string_t * wd_storage_replace_separator(wi_string_t *string, wi_string_t *separator) {
+	return wi_array_components_joined_by_string(wi_string_components_separated_by_string(string, separator), WI_STR(" "));
+}

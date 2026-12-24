@@ -64,10 +64,6 @@ case $CMD in
 			exit 1
 		fi
 
-		if [ ! -f "$CERTIFICATE" ]; then
-			$0 certificate
-		fi
-
 		if $WIRED $WIREDFLAGS; then
 			echo "$PROG: $CMD: wired started"
 		else
@@ -145,7 +141,11 @@ case $CMD in
 
 	certificate)
 		HOSTNAME=$(hostname)
-		openssl req -x509 -newkey rsa:2048 -subj "/CN=$HOSTNAME" -days 365 -nodes -keyout "$CERTIFICATE" -out "$CERTIFICATE"
+		# the server must never see a partial file, nor others the key
+		umask 077
+		NEWCERTIFICATE="$CERTIFICATE.new"
+		openssl req -x509 -newkey rsa:2048 -subj "/CN=$HOSTNAME" -days 365 -nodes -keyout "$NEWCERTIFICATE" -out "$NEWCERTIFICATE" &&
+			mv -f "$NEWCERTIFICATE" "$CERTIFICATE"
 		;;
 
 	status)

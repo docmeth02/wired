@@ -122,8 +122,10 @@ A file containing a newline separated list of tracker categories. Categories wor
 .Dl category/subcategory 1
 .Dl category/subcategory 2
 .It Pa etc/certificate.pem
-The OpenSSL certificate as described in
+An RSA key and an OpenSSL certificate as described in
 .Xr req 1 .
+.Nm trackerd
+creates the file if it does not exist.
 .It Pa servers
 A file containing a list of all currently registered servers. Its format is private. Do not write to this file, the tracker will maintain it. If it exists at startup, the tracker will enter all the servers in it in its initial server list.
 .It Pa etc/trackerd.conf

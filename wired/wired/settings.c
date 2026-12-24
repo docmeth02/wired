@@ -28,56 +28,68 @@
 
 #include "config.h"
 
+#include <string.h>
 #include <wired/wired.h>
 
+#include "connections.h"
 #include "files.h"
 #include "main.h"
 #include "server.h"
 #include "settings.h"
 #include "trackers.h"
 
-wd_settings_t					wd_settings;
+/* the file is read into this struct, and wd_settings then points to a copy that never changes */
+static wd_settings_t			wd_new_settings;
+static wd_settings_t			wd_empty_settings;
+
+wd_settings_t					*_Atomic wd_settings = &wd_empty_settings;
 
 static wi_settings_t			*wd_wi_settings;
 
+static void						wd_settings_set_defaults(wd_settings_t *);
+
+
 static wi_settings_spec_t		wd_wi_settings_spec[] = {
-	{ "address",				WI_SETTINGS_STRING_ARRAY,	&wd_settings.address },
-	{ "ban time",				WI_SETTINGS_TIME_INTERVAL,	&wd_settings.bantime },
-	{ "bandwidth",				WI_SETTINGS_NUMBER,			&wd_settings.bandwidth },
-	{ "banlist",				WI_SETTINGS_PATH,			&wd_settings.banlist },
-	{ "banner",					WI_SETTINGS_PATH,			&wd_settings.banner },
-	{ "certificate",			WI_SETTINGS_PATH,			&wd_settings.certificate },
-	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_settings.clientdownloads },
-	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_settings.clientuploads },
-	{ "control cipher",			WI_SETTINGS_STRING,			&wd_settings.controlcipher },
-	{ "description",			WI_SETTINGS_STRING,			&wd_settings.description },
-	{ "files",					WI_SETTINGS_PATH,			&wd_settings.files },
-	{ "group",					WI_SETTINGS_GROUP,			&wd_settings.group },
-	{ "groups",					WI_SETTINGS_PATH,			&wd_settings.groups },
-	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_settings.idletime },
-	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_settings.ignoreexpression },
-	{ "index",					WI_SETTINGS_PATH,			&wd_settings.index },
-	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_settings.indextime },
-	{ "name",					WI_SETTINGS_STRING,			&wd_settings.name },
-	{ "news",					WI_SETTINGS_PATH,			&wd_settings.news },
-	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_settings.newslimit },
-	{ "pid",					WI_SETTINGS_PATH,			&wd_settings.pid },
-	{ "port",					WI_SETTINGS_PORT,			&wd_settings.port },
-	{ "register",				WI_SETTINGS_BOOL,			&wd_settings._register },
-	{ "search method",			WI_SETTINGS_STRING,			&wd_settings.searchmethod },
-	{ "show dot files",			WI_SETTINGS_BOOL,			&wd_settings.showdotfiles },
-	{ "show invisible files",	WI_SETTINGS_BOOL,			&wd_settings.showinvisiblefiles },
-	{ "status",					WI_SETTINGS_PATH,			&wd_settings.status },
-	{ "total download speed",	WI_SETTINGS_NUMBER,			&wd_settings.totaldownloadspeed },
-	{ "total downloads",		WI_SETTINGS_NUMBER,			&wd_settings.totaldownloads },
-	{ "total upload speed",		WI_SETTINGS_NUMBER,			&wd_settings.totaluploadspeed },
-	{ "total uploads",			WI_SETTINGS_NUMBER,			&wd_settings.totaluploads },
-	{ "tracker",				WI_SETTINGS_STRING_ARRAY,	&wd_settings.tracker },
-	{ "transfer cipher",		WI_SETTINGS_STRING,			&wd_settings.transfercipher },
-	{ "url",					WI_SETTINGS_STRING,			&wd_settings.url },
-	{ "user",					WI_SETTINGS_USER,			&wd_settings.user },
-	{ "users",					WI_SETTINGS_PATH,			&wd_settings.users },
-	{ "zeroconf",				WI_SETTINGS_BOOL,			&wd_settings.zeroconf },
+	{ "address",				WI_SETTINGS_STRING_ARRAY,	&wd_new_settings.address },
+	{ "ban time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.bantime },
+	{ "bandwidth",				WI_SETTINGS_NUMBER,			&wd_new_settings.bandwidth },
+	{ "banlist",				WI_SETTINGS_PATH,			&wd_new_settings.banlist },
+	{ "banner",					WI_SETTINGS_PATH,			&wd_new_settings.banner },
+	{ "certificate",			WI_SETTINGS_PATH,			&wd_new_settings.certificate, "etc/certificate.pem" },
+	{ "client connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientconnections },
+	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads },
+	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads },
+	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher },
+	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description },
+	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
+	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },
+	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups, "groups" },
+	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.idletime },
+	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_new_settings.ignoreexpression },
+	{ "index",					WI_SETTINGS_PATH,			&wd_new_settings.index },
+	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.indextime },
+	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
+	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name },
+	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
+	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_new_settings.newslimit },
+	{ "pid",					WI_SETTINGS_PATH,			&wd_new_settings.pid },
+	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port },
+	{ "register",				WI_SETTINGS_BOOL,			&wd_new_settings._register },
+	{ "search method",			WI_SETTINGS_STRING,			&wd_new_settings.searchmethod },
+	{ "show dot files",			WI_SETTINGS_BOOL,			&wd_new_settings.showdotfiles },
+	{ "show invisible files",	WI_SETTINGS_BOOL,			&wd_new_settings.showinvisiblefiles },
+	{ "status",					WI_SETTINGS_PATH,			&wd_new_settings.status },
+	{ "total connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.totalconnections },
+	{ "total download speed",	WI_SETTINGS_NUMBER,			&wd_new_settings.totaldownloadspeed },
+	{ "total downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.totaldownloads },
+	{ "total upload speed",		WI_SETTINGS_NUMBER,			&wd_new_settings.totaluploadspeed },
+	{ "total uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.totaluploads },
+	{ "tracker",				WI_SETTINGS_STRING_ARRAY,	&wd_new_settings.tracker },
+	{ "transfer cipher",		WI_SETTINGS_STRING,			&wd_new_settings.transfercipher },
+	{ "url",					WI_SETTINGS_STRING,			&wd_new_settings.url },
+	{ "user",					WI_SETTINGS_USER,			&wd_new_settings.user },
+	{ "users",					WI_SETTINGS_PATH,			&wd_new_settings.users, "users" },
+	{ "zeroconf",				WI_SETTINGS_BOOL,			&wd_new_settings.zeroconf },
 };
 
 
@@ -89,33 +101,48 @@ void wd_settings_init(void) {
 
 
 
+static void wd_settings_set_defaults(wd_settings_t *settings) {
+	if(settings->totalconnections == 0)
+		settings->totalconnections = WD_SETTINGS_TOTAL_CONNECTIONS;
+	
+	if(settings->clientconnections == 0)
+		settings->clientconnections = WD_SETTINGS_CLIENT_CONNECTIONS;
+	
+	if(settings->logintimeout <= 0.0)
+		settings->logintimeout = WD_SETTINGS_LOGIN_TIMEOUT;
+}
+
+
+
 wi_boolean_t wd_settings_read_config(void) {
-	wi_string_t		*banner, *name, *description;
-	wi_boolean_t	result;
+	wd_settings_t	*settings, *old_settings = wd_settings;
 	
-	name = wi_retain(wd_settings.name);
-	description = wi_retain(wd_settings.description);
-	banner = wi_retain(wd_settings.banner);
-
-	result = wi_settings_read_file(wd_wi_settings);
+	if(!wi_settings_read_file(wd_wi_settings))
+		return false;
 	
-	wd_settings.name_changed = !wi_is_equal(name, wd_settings.name);
-	wd_settings.description_changed = !wi_is_equal(description, wd_settings.description);
-	wd_settings.banner_changed = !wi_is_equal(banner, wd_settings.banner);
-		
-	wi_release(name);
-	wi_release(description);
-	wi_release(banner);
-
-    if(wi_is_equal(wd_settings.searchmethod, WI_STR("index")) && !wd_settings.index)
+	settings = wi_malloc(sizeof(wd_settings_t));
+	*settings = wd_new_settings;
+	memset(&wd_new_settings, 0, sizeof(wd_new_settings));
+	
+	wd_settings_set_defaults(settings);
+	
+	settings->name_changed = !wi_is_equal(old_settings->name, settings->name);
+	settings->description_changed = !wi_is_equal(old_settings->description, settings->description);
+	settings->banner_changed = !wi_is_equal(old_settings->banner, settings->banner);
+	
+	if(wi_is_equal(settings->searchmethod, WI_STR("index")) && !settings->index)
 		wi_log_warn(WI_STR("Search method is \"index\" but \"index\" setting is missing, search method will revert to live"));
 	
-	return result;
+	/* other threads may still use the old settings, so they are never released */
+	wd_settings = settings;
+	
+	return true;
 }
 
 
 
 void wd_settings_apply_settings(void) {
+	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections);
 	wd_files_apply_settings();
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
