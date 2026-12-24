@@ -106,7 +106,7 @@
 	
 	pool	= wi_pool_init(wi_pool_alloc());
 	string	= wi_string_with_cstring([path fileSystemRepresentation]);
-	spec	= wi_p7_spec_init_with_file(wi_p7_spec_alloc(), string, originator);
+	spec	= wi_p7_spec_init_with_file(wi_p7_spec_alloc(), string, (wi_p7_originator_t) originator);
 	
 	if(!spec) {
 		if(error) {
@@ -144,7 +144,7 @@
 	self = [super init];
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	spec = wi_p7_spec_init_with_string(wi_p7_spec_alloc(), [string wiredString], originator);
+	spec = wi_p7_spec_init_with_string(wi_p7_spec_alloc(), [string wiredString], (wi_p7_originator_t) originator);
 	
 	if(!spec) {
 		if(error) {
@@ -328,7 +328,7 @@
 	
 	_type		= wi_retain(type);
 	_name		= [[NSString alloc] initWithWiredString:wi_p7_spec_type_name(_type)];
-	_id			= wi_p7_spec_type_id(_type);
+	_id			= (WIP7Type) wi_p7_spec_type_id(_type);
 	
 	return self;
 }

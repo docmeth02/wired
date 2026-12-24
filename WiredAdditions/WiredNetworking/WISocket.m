@@ -39,7 +39,7 @@ static void _WISocketCallback(CFSocketRef, CFSocketCallBackType, CFDataRef, cons
 static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callbackType, CFDataRef address, const void *data, void *info) {
 	WISocket		*socket = info;
 	
-	[[socket delegate] socket:socket handleEvent:callbackType];
+	[[socket delegate] socket:socket handleEvent:(WISocketEvent) callbackType];
 }
 
 
@@ -173,7 +173,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 	wi_socket_t		*socket;
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	socket = wi_socket_init_with_address(wi_socket_alloc(), [address address], type);
+	socket = wi_socket_init_with_address(wi_socket_alloc(), [address address], (wi_socket_type_t) type);
 
 	self = [self _initWithSocket:socket address:address];
 	
@@ -515,7 +515,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (BOOL)writeString:(NSString *)string encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
 	NSData			*data;
 	wi_pool_t		*pool;
-	BOOL			result = NO;
+	BOOL			result = YES;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	data = [string dataUsingEncoding:encoding];
@@ -537,7 +537,8 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 #pragma mark -
 
 - (NSString *)readStringOfLength:(NSUInteger)length encoding:(NSStringEncoding)encoding timeout:(NSTimeInterval)timeout error:(WIError **)error {
-	NSMutableString		*string, *substring;
+	NSMutableString		*string;
+	NSString			*substring;
 	wi_pool_t			*pool;
 	char				buffer[WISocketBufferSize];
 	wi_integer_t		bytes = -1;

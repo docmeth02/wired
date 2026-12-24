@@ -281,7 +281,7 @@
 	buffer = [string UTF8String];
 	length = strlen(buffer);
 	
-	return wi_p7_message_write_binary(_message, buffer, length + 1, [_spec fieldIDForName:name]);
+	return wi_p7_message_write_binary(_message, buffer, (uint32_t) (length + 1), [_spec fieldIDForName:name]);
 }
 
 
@@ -299,7 +299,7 @@
 
 
 - (BOOL)setData:(NSData *)data forName:(NSString *)name {
-	return wi_p7_message_write_binary(_message, [data bytes], [data length], [_spec fieldIDForName:name]);
+	return wi_p7_message_write_binary(_message, [data bytes], (uint32_t) [data length], [_spec fieldIDForName:name]);
 }
 
 
