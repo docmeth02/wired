@@ -460,6 +460,29 @@ class FilesTest(ClientTestCase):
         wait_until(lambda: not {"one.txt", "two.txt"} & set(file_rows(client)))
 
 
+class PreviewTest(ClientTestCase):
+    def preview(self, name, content):
+        server, client = self.start_both(files={"files/" + name: content})
+        client.call("WCFile", "fileWithListArguments:", ["/" + name, "0", str(len(content)), "", ""], **{"as": "file"})
+        client.call("connection.transfers", "previewFile:", path("file"))
+        client.window("WCPreview")
+        return client
+
+    def test_html(self):
+        """A web view would run scripts of the server that can read local files."""
+        html = "<html><body><script>document.body.innerText = 'ran'</script></body></html>"
+        client = self.preview("page.HTML", html)
+        self.assertEqual(html, client.get("@WCPreview._textView.string"))
+
+    def test_links(self):
+        client = self.preview("page.rtf", r"{\rtf1 text}")
+        view = path("@WCPreview._textView")
+        for link, refused in (("file:///System/Applications/Calculator.app", True), ("smb://127.0.0.1/share", True),
+                              ("x-apple.systempreferences:", True), ("nothing", True),
+                              ("https://127.0.0.1/", False), ("WIRED://127.0.0.1/", False)):
+            self.assertEqual(refused, client.call("@WCPreview", "textView:clickedOnLink:atIndex:", view, link, 0), link)
+
+
 class HostileServer(fakeserver.FakeServer):
     """Announces files of 1000 bytes, but sends more, or starts beyond the end."""
 
