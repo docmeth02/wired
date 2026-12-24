@@ -50,7 +50,7 @@ typedef enum _wd_file_type				wd_file_type_t;
 
 
 void									wd_files_init(void);
-void									wd_files_apply_settings(void);
+void									wd_files_schedule(void);
 
 void									wd_files_list_path(wi_string_t *, wi_boolean_t);
 void									wd_files_stat_path(wi_string_t *);

@@ -280,7 +280,7 @@ int main(int argc, const char **argv) {
 	wd_block_signals();
 	wd_users_schedule();
 	wd_transfers_schedule();
-	wd_trackers_schedule();
+	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();
 	wd_write_status(true);

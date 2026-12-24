@@ -143,13 +143,15 @@ wi_boolean_t wd_settings_read_config(void) {
 
 void wd_settings_apply_settings(void) {
 	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections);
-	wd_files_apply_settings();
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
 }
 
 
 
+/* This starts a thread, which must not happen before the signals are blocked: it would get them instead of the main
+   thread, and end the server */
 void wd_settings_schedule_settings(void) {
+	wd_files_schedule();
 	wd_trackers_schedule();
 }
