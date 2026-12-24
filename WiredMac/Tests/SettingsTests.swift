@@ -13,7 +13,9 @@ final class SettingsTests: ServerTestCase {
 		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "harbor.example.com"), login: "guest")
 		let readable = String(decoding: try JSONEncoder().encode(bookmark), as: UTF8.self)
 
-		defaults.set(Data(#"[{"name": 7, "new": true}, \#(readable), "text"]"#.utf8), forKey: "Bookmarks")
+		let badPort = readable.replacing("2000", with: "-1")
+
+		defaults.set(Data(#"[{"name": 7, "new": true}, \#(readable), "text", \#(badPort)]"#.utf8), forKey: "Bookmarks")
 
 		let settings = Settings(defaults: defaults)
 
@@ -22,7 +24,7 @@ final class SettingsTests: ServerTestCase {
 
 		let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "Bookmarks"))) as? [Any])
 
-		XCTAssertEqual(saved.count, 3)
+		XCTAssertEqual(saved.count, 4)
 		XCTAssertEqual(saved[1] as? NSDictionary, ["name": 7, "new": true])
 		XCTAssertEqual(saved[2] as? String, "text")
 		XCTAssertEqual(Settings(defaults: defaults).bookmarks.map(\.name), ["Port"])

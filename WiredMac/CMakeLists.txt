@@ -1,6 +1,3 @@
-# Swift sources are compiled and linked in separate steps from this version on.
-cmake_minimum_required(VERSION 3.29)
-
 set(CMAKE_Swift_COMPILER_TARGET arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 enable_language(Swift)
@@ -68,6 +65,6 @@ if(BUILD_TESTING)
 
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_test(NAME wired-mac COMMAND wired-mac-tests)
-	set_tests_properties(wired-mac PROPERTIES ENVIRONMENT
+	set_tests_properties(wired-mac PROPERTIES TIMEOUT 300 ENVIRONMENT
 		"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py")
 endif()

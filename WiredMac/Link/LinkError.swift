@@ -7,6 +7,8 @@ enum LinkError: Error, Equatable {
 	case certificateMissing
 	case certificatesNotAccessible
 	case certificateChanged(CertificateChange)
+	/// The server did not say whether it accepts the login.
+	case loginNotAnswered
 	/// The server closed the connection.
 	case closedByServer
 	/// The connection broke, with the reason.
@@ -32,6 +34,8 @@ extension LinkError: LocalizedError {
 			String(localized: "Certificate Not Checked")
 		case .certificateChanged:
 			String(localized: "Certificate Changed")
+		case .loginNotAnswered:
+			String(localized: "Login Failed")
 		case .closedByServer, .lost:
 			String(localized: "Connection Lost")
 		}
@@ -49,6 +53,8 @@ extension LinkError: LocalizedError {
 			String(localized: "The connection was closed, because the remembered certificates could not be read or saved.")
 		case .certificateChanged:
 			String(localized: "The connection was closed, because the server has another certificate than before.")
+		case .loginNotAnswered:
+			String(localized: "The connection was closed, because the server did not answer the login.")
 		case .closedByServer:
 			String(localized: "The server has unexpectedly disconnected.")
 		}

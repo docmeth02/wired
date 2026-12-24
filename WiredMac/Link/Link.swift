@@ -10,7 +10,9 @@ final class Link: Sendable {
 
 	private static let waitingMessages = 100
 
-	let fingerprint: String
+	let security: LinkSecurity
+	/// Whether the server was not known before, so that its certificate is trusted from now on.
+	let isNewServer: Bool
 
 	/// Ends after `close()`, and throws a `LinkError` if the connection ends in another way.
 	let messages: Messages
@@ -26,19 +28,20 @@ final class Link: Sendable {
 	static func open(_ address: ServerAddress, certificates: CertificateStore,
 		pingInterval: Duration = .seconds(60)) async throws -> Link {
 		let socket = Socket()
-		let fingerprint = try await withTaskCancellationHandler {
+		let security = try await withTaskCancellationHandler {
 			try await runInThread { try socket.connect(to: address) }
 		} onCancel: {
 			socket.close()
 		}
 
-		try await certificates.check(fingerprint, of: address)
+		let isNewServer = try await certificates.check(security.fingerprint, of: address)
+
 		try Task.checkCancellation()
 
-		return Link(socket: socket, fingerprint: fingerprint, pingInterval: pingInterval)
+		return Link(socket: socket, security: security, isNewServer: isNewServer, pingInterval: pingInterval)
 	}
 
-	private init(socket: Socket, fingerprint: String, pingInterval: Duration) {
+	private init(socket: Socket, security: LinkSecurity, isNewServer: Bool, pingInterval: Duration) {
 		let (stream, incoming) = AsyncThrowingStream<ServerMessage, any Error>.makeStream()
 		let room = DispatchSemaphore(value: 0)
 		let writer = LinkWriter(socket: socket)
@@ -47,7 +50,8 @@ final class Link: Sendable {
 			room.signal()
 		}
 
-		self.fingerprint = fingerprint
+		self.security = security
+		self.isNewServer = isNewServer
 		self.writer = writer
 		self.incoming = incoming
 		self.room = room

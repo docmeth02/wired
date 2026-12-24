@@ -2,6 +2,18 @@ import Foundation
 import os
 import WiredNetworking
 
+/// How a connection is encrypted.
+struct LinkSecurity: Equatable, Sendable {
+	var protocolVersion: String
+	var cipher: String
+	var cipherBits: UInt
+	var certificateType: String
+	var certificateBits: UInt
+	var certificateHost: String
+	/// The SHA-256 fingerprint of the certificate.
+	var fingerprint: String
+}
+
 /// A TLS connection. Its methods block, except for `close()`, which also ends what other threads wait for.
 final class Socket: Sendable {
 	private struct State {
@@ -23,8 +35,8 @@ final class Socket: Sendable {
 		}
 	}
 
-	/// Connects and returns the fingerprint of the server's certificate. Nothing but the handshake is sent.
-	func connect(to address: ServerAddress) throws(LinkError) -> String {
+	/// Connects without sending anything but the handshake. The certificate still has to be checked.
+	func connect(to address: ServerAddress) throws(LinkError) -> LinkSecurity {
 		try withLibwired { () throws(LinkError) in
 			let socket = try open(address)
 			let tls = WISocketTLS.forClient()
@@ -38,7 +50,10 @@ final class Socket: Sendable {
 
 			guard let fingerprint = socket.certificateFingerprint(), !fingerprint.isEmpty else { throw .certificateMissing }
 
-			return fingerprint
+			return LinkSecurity(protocolVersion: (socket.cipherVersion() ?? "").printableLine,
+				cipher: (socket.cipherName() ?? "").printableLine, cipherBits: socket.cipherBits(),
+				certificateType: (socket.certificateName() ?? "").printableLine, certificateBits: socket.certificateBits(),
+				certificateHost: (socket.certificateHostname() ?? "").printableLine, fingerprint: fingerprint)
 		}
 	}
 
@@ -51,23 +66,35 @@ final class Socket: Sendable {
 
 		guard let socket = WISocket(address: resolved, type: WISocketTCP) else { throw .notConnected(Self.lastError()) }
 
-		let isClosed = state.withLockUnchecked { state in
-			state.socket = socket
-
-			return state.isClosed
-		}
-
-		guard !isClosed else { throw .notConnected("") }
+		guard use(socket) else { throw .notConnected("") }
 
 		socket.setInteractive(true)
 
 		guard socket.connect(withTimeout: Self.connectTimeout, error: &error) else {
 			let wasRefused = wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ECONNREFUSED
 
-			throw wasRefused && Self.isWired2Server(resolved) ? .wired2Server : .notConnected(Self.reason(error))
+			throw wasRefused && isWired2Server(resolved) ? .wired2Server : .notConnected(Self.reason(error))
 		}
 
 		return socket
+	}
+
+	/// Makes `close()` close this socket. Returns `false` if that has already been called.
+	private func use(_ socket: WISocket) -> Bool {
+		state.withLockUnchecked { state in
+			state.socket = socket
+
+			return !state.isClosed
+		}
+	}
+
+	/// Whether something listens on the port of Wired 2.0, on a computer that has no Wired 1.x server.
+	private func isWired2Server(_ address: WIAddress) -> Bool {
+		address.setPort(UInt(Self.wired2Port))
+
+		guard let socket = WISocket(address: address, type: WISocketTCP), use(socket) else { return false }
+
+		return socket.connect(withTimeout: 5, error: nil)
 	}
 
 	/// Returns what has arrived, or `nil` at the end of the connection.
@@ -105,13 +132,6 @@ final class Socket: Sendable {
 
 			socket?.close()
 		}
-	}
-
-	/// Whether something listens on the port of Wired 2.0, on a computer that has no Wired 1.x server.
-	private static func isWired2Server(_ address: WIAddress) -> Bool {
-		address.setPort(UInt(wired2Port))
-
-		return WISocket(address: address, type: WISocketTCP)?.connect(withTimeout: 5, error: nil) ?? false
 	}
 
 	private static func reason(_ error: WIError?) -> String {

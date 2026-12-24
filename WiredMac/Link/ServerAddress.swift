@@ -1,10 +1,24 @@
 import Foundation
 
-struct ServerAddress: Hashable, Codable, Sendable {
+struct ServerAddress: Hashable, Sendable {
 	static let defaultPort = 2000
+	private static let ports = 1...65535
 
 	var host: String
 	var port = defaultPort
+}
+
+extension ServerAddress: Codable {
+	init(from decoder: any Decoder) throws {
+		let values = try decoder.container(keyedBy: CodingKeys.self)
+
+		host = try values.decode(String.self, forKey: .host)
+		port = try values.decode(Int.self, forKey: .port)
+
+		guard Self.ports.contains(port) else {
+			throw DecodingError.dataCorruptedError(forKey: .port, in: values, debugDescription: "There is no port \(port)")
+		}
+	}
 }
 
 extension ServerAddress {
@@ -22,14 +36,23 @@ extension ServerAddress {
 
 		guard let components = URLComponents(string: text), components.scheme?.lowercased() == "wired", components.user == nil,
 			let host = components.host?.trimmingCharacters(in: ["[", "]"]), !host.isEmpty,
-			(1...65535).contains(components.port ?? Self.defaultPort) else { return nil }
+			Self.ports.contains(components.port ?? Self.defaultPort) else { return nil }
 
 		self.init(host: host, port: components.port ?? Self.defaultPort)
 	}
 
 	/// The address with its port.
 	var hostAndPort: String {
-		(host.contains(":") ? "[\(host)]" : host) + ":\(port)"
+		"\(urlHost):\(port)"
+	}
+
+	var url: String {
+		"wired://\(port == Self.defaultPort ? urlHost : hostAndPort)/"
+	}
+
+	/// An IPv6 address is in brackets within a URL.
+	private var urlHost: String {
+		host.contains(":") ? "[\(host)]" : host
 	}
 
 	/// The address as people write it.

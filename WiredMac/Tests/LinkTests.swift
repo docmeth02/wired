@@ -120,10 +120,15 @@ final class LinkTests: ServerTestCase {
 
 	func testCertificateIsRememberedAndRequired() async throws {
 		let server = try await startServer(.scripted)
-		let fingerprint = try await open(server).fingerprint
-		let again = try await open(server).fingerprint
+		let first = try await open(server)
+		let second = try await open(server)
+		let fingerprint = first.security.fingerprint
 
-		XCTAssertEqual(again, fingerprint)
+		XCTAssertTrue(first.isNewServer)
+		XCTAssertFalse(second.isNewServer)
+		XCTAssertEqual(second.security, first.security)
+		XCTAssertTrue(first.security.protocolVersion.hasPrefix("TLSv1."), first.security.protocolVersion)
+		XCTAssertGreaterThanOrEqual(first.security.cipherBits, 128)
 
 		let other = String(fingerprint.reversed())
 		let change = CertificateChange(address: server.address, knownFingerprint: other, newFingerprint: fingerprint)

@@ -10,16 +10,19 @@ actor CertificateStore {
 	}
 
 	/// Remembers the certificate of a new server, and throws if a known server has another one than before.
-	func check(_ fingerprint: String, of address: ServerAddress) throws(LinkError) {
+	/// Returns whether the server is new.
+	func check(_ fingerprint: String, of address: ServerAddress) throws(LinkError) -> Bool {
 		guard let known = try fingerprints()[Self.key(for: address)] else {
 			try remember(fingerprint, of: address)
 
-			return
+			return true
 		}
 
 		guard known == fingerprint else {
 			throw .certificateChanged(CertificateChange(address: address, knownFingerprint: known, newFingerprint: fingerprint))
 		}
+
+		return false
 	}
 
 	func accept(_ change: CertificateChange) throws(LinkError) {
