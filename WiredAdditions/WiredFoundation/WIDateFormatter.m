@@ -88,18 +88,17 @@
 - (NSString *)stringFromDate:(NSDate *)date {
 	NSMutableString			*string;
 	NSString				*timeString, *dateString;
+	NSCalendar				*calendar;
 	NSDateFormatterStyle	style;
-	NSUInteger				day, today;
 	
 	if(_naturalLanguageStyle != WIDateFormatterNoNaturalLanguageStyle) {
-		day = [[NSCalendar currentCalendar] ordinalityOfUnit:NSDayCalendarUnit inUnit:NSYearCalendarUnit forDate:date];
-		today = [[NSCalendar currentCalendar] ordinalityOfUnit:NSDayCalendarUnit inUnit:NSYearCalendarUnit forDate:[NSDate date]];
+		calendar = [NSCalendar currentCalendar];
 		
-		if(day == today)
+		if([calendar isDateInToday:date])
 			dateString = WILS(@"today", @"WIDateFormatter: this day");
-		else if(day == today - 1)
+		else if([calendar isDateInYesterday:date])
 			dateString = WILS(@"yesterday", @"WIDateFormatter: prior day");
-		else if(day == today + 1)
+		else if([calendar isDateInTomorrow:date])
 			dateString = WILS(@"tomorrow", @"WIDateFormatter: next day");
 		else
 			return [super stringFromDate:date];

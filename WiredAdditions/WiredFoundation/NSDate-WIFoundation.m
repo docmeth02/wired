@@ -28,6 +28,27 @@
 
 #import <WiredFoundation/NSDate-WIFoundation.h>
 
+@interface NSDate(WIFoundationPrivate)
+
+- (NSDate *)_dateAtStartOfUnit:(NSCalendarUnit)unit;
+
+@end
+
+
+@implementation NSDate(WIFoundationPrivate)
+
+- (NSDate *)_dateAtStartOfUnit:(NSCalendarUnit)unit {
+	NSDate		*date = NULL;
+	
+	[[NSCalendar currentCalendar] rangeOfUnit:unit startDate:&date interval:NULL forDate:self];
+	
+	return date;
+}
+
+@end
+
+
+
 @implementation NSDate(WIFoundation)
 
 + (NSDate *)dateAtStartOfCurrentDay {
@@ -57,62 +78,25 @@
 #pragma mark -
 
 - (NSDate *)dateAtStartOfDay {
-	NSDateComponents	*components;
-	
-	components = [[NSCalendar currentCalendar] components:NSHourCalendarUnit | NSMinuteCalendarUnit | NSSecondCalendarUnit fromDate:self];
-	
-	[components setHour:-[components hour]];
-	[components setMinute:-[components minute]];
-	[components setSecond:-[components second]];
-	
-	return [[NSCalendar currentCalendar] dateByAddingComponents:components toDate:self options:0];
+	return [self _dateAtStartOfUnit:NSCalendarUnitDay];
 }
 
 
 
 - (NSDate *)dateAtStartOfWeek {
-	NSDate				*date;
-	NSDateComponents	*components;
-	NSInteger			firstWeekday;
-	
-	date			= [self dateAtStartOfDay];
-	firstWeekday	= [[NSCalendar currentCalendar] firstWeekday];
-	components		= [[NSCalendar currentCalendar] components:NSWeekdayCalendarUnit fromDate:date];
-	
-	if([components weekday] < firstWeekday)
-		[components setWeekday:-[components weekday] + firstWeekday - 7];
-	else
-		[components setWeekday:-[components weekday] + firstWeekday];
-	
-	return [[NSCalendar currentCalendar] dateByAddingComponents:components toDate:date options:0];
+	return [self _dateAtStartOfUnit:NSCalendarUnitWeekOfYear];
 }
 
 
 
 - (NSDate *)dateAtStartOfMonth {
-	NSDate				*date;
-	NSDateComponents	*components;
-	
-	date			= [self dateAtStartOfDay];
-	components		= [[NSCalendar currentCalendar] components:NSDayCalendarUnit fromDate:date];
-	
-	[components setDay:-[components day] + 1];
-	
-	return [[NSCalendar currentCalendar] dateByAddingComponents:components toDate:date options:0];
+	return [self _dateAtStartOfUnit:NSCalendarUnitMonth];
 }
 
 
 
 - (NSDate *)dateAtStartOfYear {
-	NSDate				*date;
-	NSDateComponents	*components;
-	
-	date			= [self dateAtStartOfMonth];
-	components		= [[NSCalendar currentCalendar] components:NSMonthCalendarUnit fromDate:date];
-	
-	[components setMonth:-[components month] + 1];
-	
-	return [[NSCalendar currentCalendar] dateByAddingComponents:components toDate:date options:0];
+	return [self _dateAtStartOfUnit:NSCalendarUnitYear];
 }
 
 
