@@ -1,6 +1,36 @@
 NEWS
 ====
 
+1.3.4 (modernized)
+- Store passwords as salted hashes, which older versions can't read. Existing
+  passwords remain valid and are converted when a user logs in. Accounts sent
+  to clients contain asterisks instead of the password
+- Refuse logins from an address for a while after 5 failed ones
+- Refuse logins to administrator accounts without a password from other
+  computers, and warn about such accounts at startup
+- New settings "total connections", "client connections" and "login timeout"
+- Create the certificate at the first start if the file does not exist, and
+  keep it
+- Moving files requires the "alter files" privilege, as changing their
+  comments does
+- Hide the contents of folders inside drop boxes
+- Respect the files root directory of accounts when searching the index
+- Check the limits for downloads and uploads of accounts, and count
+  transfers that the client has not started yet
+- Clients can queue at most 100 transfers
+- Refuse the characters in account names and file names that separate fields
+- Deleting or moving the root of the files is refused
+- Report an error when an account to be edited or deleted does not exist
+- Disconnect clients that don't read, so that they no longer block others
+- Write users, groups, news and banlist without risk of losing them, and
+  users and groups readable by the server only
+- Register with the trackers again after a reload
+- Fix a crash when a user is banned twice
+- Fix the limit for news, which kept one post too many
+- Fix indexes and file counts above 4 GB, and indexes smaller than 1 KB
+- Fix many problems with settings, users and transfers being changed by
+  several threads at once
+
 1.3.4
 - Fix crash in indexing
 - Fix problem coexisting with 2.0 beta (Mac OS X)

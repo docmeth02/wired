@@ -70,6 +70,24 @@ strict lookup = no
 # (default "no")
 allow multiple = no
 
+# Maximum number of registered servers.
+# (default 1000)
+total servers = 1000
+
+# Maximum number of servers registered from one address if "allow multiple"
+# is set, or for IPv6 from one /64 network.
+# (default 10)
+client servers = 10
+
+# Maximum number of connections across all clients and servers.
+# (default 200)
+total connections = 200
+
+# Maximum number of connections from one address, or for IPv6 from one /64
+# network.
+# (default 50)
+client connections = 50
+
 # An OpenSSL cipher list to use for connections. See ciphers(1)
 # for information on its format.
 # Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Older
@@ -106,5 +124,7 @@ servers = servers
 
 # Path to an OpenSSL certificate PEM file. See req(1) for information
 # on its format. The file needs to contain an RSA key of at least 2048 bits.
+# If the file does not exist, the tracker creates it. Clients recognize the
+# tracker by this file, so keep it.
 # (default "etc/certificate.pem")
 certificate = etc/certificate.pem
