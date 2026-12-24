@@ -155,6 +155,46 @@ final class TrackerTests: ServerTestCase {
 		XCTAssertGreaterThan(tracker.servers.count, 6000)
 	}
 
+	/// A service can announce anything, also a port that can't be used.
+	func testUnusableService() async throws {
+		let service = NetService(domain: "local.", type: "_wired._tcp.", name: "WiredMacTest-\(UUID())", port: 0)
+		let resolution = Resolution(service)
+		let attempt = Task { try await resolution.address(timeout: 30) }
+
+		try await Task.sleep(for: .milliseconds(100))
+		resolution.netServiceDidResolveAddress(service)
+
+		let start = ContinuousClock.now
+		let results = [await attempt.result, await Task { try await Resolution(service).address(timeout: 0.3) }.result]
+
+		for result in results {
+			XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is LinkError) }
+		}
+
+		XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+	}
+
+	/// The question about a certificate goes away with its tracker.
+	func testQuestionOfRemovedTracker() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+
+		try await certificates.add([server.address: "00"])
+		model.addTracker(name: "Tracker", address: server.address)
+
+		let tracker = model.tracker(for: model.settings.trackers[0])
+
+		tracker.load()
+		try await wait { model.alerts.certificateQuestion != nil }
+
+		let question = try XCTUnwrap(model.alerts.certificateQuestion)
+
+		model.remove(model.settings.trackers[0])
+		XCTAssertNil(model.alerts.certificateQuestion)
+		question.accept()
+		XCTAssertFalse(tracker.isLoading)
+	}
+
 	/// An answer from an address that the user has changed meanwhile doesn't count.
 	func testChangedAddress() async throws {
 		let silence = try await startServer(.silent)

@@ -20,6 +20,15 @@ final class EventRecorder: EventPresenter {
 }
 
 final class EventTests: ServerTestCase {
+	/// One character can be as long as a whole message.
+	func testLongNotice() {
+		let text = "a" + String(repeating: "\u{301}", count: 50_000)
+		let notice = EventNotice(title: text, text: text, page: nil)
+
+		XCTAssertLessThanOrEqual(notice.title.utf8.count, 1000)
+		XCTAssertLessThanOrEqual(notice.text.utf8.count, 1000)
+	}
+
 	func testNoticePages() {
 		var pages = NoticePages()
 
@@ -149,7 +158,7 @@ final class EventTests: ServerTestCase {
 
 		center.post(.message, text: String(repeating: "x", count: 5000), page: nil, isSeen: false)
 		XCTAssertEqual(recorder.notices.count, 6)
-		XCTAssertEqual(recorder.notices.last?.text.count, 300)
+		XCTAssertEqual(recorder.notices.last?.text.count, 1000)
 	}
 
 	/// A new profile reaches the server, but not what was only changed for this connection.

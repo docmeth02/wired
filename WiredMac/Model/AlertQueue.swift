@@ -14,7 +14,8 @@ final class AlertQueue {
 	}
 
 	/// Whether to accept the new certificate of a server. The connection is already closed.
-	struct CertificateQuestion {
+	struct CertificateQuestion: Identifiable {
+		let id = UUID()
 		var change: CertificateChange
 		/// Whether it is about a tracker, which gets no password.
 		var isTracker = false
@@ -96,6 +97,15 @@ final class AlertQueue {
 			waiting[index] = .failure(failure)
 		} else {
 			show(.failure(failure))
+		}
+	}
+
+	/// Takes back a question that doesn't matter any more.
+	func withdraw(_ id: CertificateQuestion.ID) {
+		waiting.removeAll { if case .certificate(let question) = $0 { question.id == id } else { false } }
+
+		if certificateQuestion?.id == id {
+			dismiss()
 		}
 	}
 

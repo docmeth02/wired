@@ -103,13 +103,3 @@ private extension TrackedServer {
 		[category, url, name, description].reduce(0) { $0 + $1.utf8.count }
 	}
 }
-
-private extension String {
-	/// A single character can have any length, so counting characters is no limit.
-	func prefix(bytes count: Int) -> String {
-		guard let end = utf8.index(startIndex, offsetBy: count, limitedBy: endIndex) else { return self }
-
-		// This leaves out a part of a scalar.
-		return String(unicodeScalars[..<end])
-	}
-}

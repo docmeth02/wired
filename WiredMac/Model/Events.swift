@@ -48,7 +48,7 @@ struct EventOptions: Codable, Equatable, Sendable {
 
 /// A message of the system about an event.
 struct EventNotice: Equatable, Sendable {
-	private static let maximumCharacters = 300
+	private static let maximumBytes = 1000
 
 	var title: String
 	var text: String
@@ -56,8 +56,8 @@ struct EventNotice: Equatable, Sendable {
 	var page: Page?
 
 	init(title: String, text: String, page: Page?) {
-		self.title = title
-		self.text = String(text.prefix(Self.maximumCharacters))
+		self.title = title.prefix(bytes: Self.maximumBytes)
+		self.text = text.prefix(bytes: Self.maximumBytes)
 		self.page = page
 	}
 }

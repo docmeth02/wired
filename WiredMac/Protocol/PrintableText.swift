@@ -50,6 +50,16 @@ extension String {
 	}
 }
 
+extension String {
+	/// A single character can have any length, so counting characters is no limit.
+	func prefix(bytes count: Int) -> String {
+		guard let end = utf8.index(startIndex, offsetBy: count, limitedBy: endIndex) else { return self }
+
+		// This leaves out a part of a scalar.
+		return String(unicodeScalars[..<end])
+	}
+}
+
 private extension Unicode.Scalar {
 	/// Control characters, and characters that are invisible or change the direction of the text.
 	/// The joiners that emoji and some scripts need are not among them.

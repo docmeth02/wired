@@ -91,9 +91,10 @@ private final class Search: NSObject, NetServiceBrowserDelegate {
 }
 
 @MainActor
-private final class Resolution: NSObject, NetServiceDelegate {
+final class Resolution: NSObject, NetServiceDelegate {
 	private let service: NetService
 	private var continuation: CheckedContinuation<ServerAddress, any Error>?
+	private var timer: Task<Void, Never>?
 
 	init(_ service: NetService) {
 		self.service = service
@@ -106,6 +107,14 @@ private final class Resolution: NSObject, NetServiceDelegate {
 			self.continuation = continuation
 			service.delegate = self
 			service.resolve(withTimeout: timeout)
+
+			// The service should tell this itself, but nothing else would end the attempt.
+			timer = Task {
+				if (try? await Task.sleep(for: .seconds(timeout + 1))) != nil {
+					service.stop()
+					fail()
+				}
+			}
 		}
 	}
 
@@ -120,10 +129,13 @@ private final class Resolution: NSObject, NetServiceDelegate {
 
 		MainActor.assumeIsolated {
 			// The name ends with the dot of the root domain.
-			guard let host, let address = ServerAddress("\(host.trimmingCharacters(in: ["."])):\(port)") else { return }
+			if let host, let address = ServerAddress("\(host.trimmingCharacters(in: ["."])):\(port)") {
+				end(with: .success(address))
+			} else {
+				fail()
+			}
 
 			self.service.stop()
-			end(with: .success(address))
 		}
 	}
 
@@ -140,6 +152,7 @@ private final class Resolution: NSObject, NetServiceDelegate {
 	}
 
 	private func end(with result: Result<ServerAddress, any Error>) {
+		timer?.cancel()
 		continuation?.resume(with: result)
 		continuation = nil
 	}

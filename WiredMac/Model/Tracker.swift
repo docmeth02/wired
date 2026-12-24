@@ -58,6 +58,8 @@ final class Tracker {
 	private let certificates: CertificateStore
 	private let alerts: AlertQueue
 	@ObservationIgnored private var loading: Task<Void, Never>?
+	@ObservationIgnored private var questionID: AlertQueue.CertificateQuestion.ID?
+	@ObservationIgnored private var isCancelled = false
 
 	init(address: ServerAddress, certificates: CertificateStore, alerts: AlertQueue) {
 		self.address = address
@@ -79,17 +81,26 @@ final class Tracker {
 		load(accepting: nil)
 	}
 
+	/// The user has removed the tracker or changed its address.
 	func cancel() {
+		isCancelled = true
 		loading?.cancel()
 		isLoading = false
+
+		if let questionID {
+			alerts.withdraw(questionID)
+		}
 	}
 
 	private func load(accepting change: CertificateChange?) {
+		guard !isCancelled else { return }
+
 		loading?.cancel()
 		isLoading = true
 		loading = Task {
 			do {
 				if let change {
+					try Task.checkCancellation()
 					try await certificates.accept(change)
 				}
 
@@ -102,9 +113,12 @@ final class Tracker {
 				guard !Task.isCancelled else { return }
 
 				if case LinkError.certificateChanged(let change) = error {
-					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change, isTracker: true) { [self] in
+					let question = AlertQueue.CertificateQuestion(change: change, isTracker: true) { [self] in
 						load(accepting: change)
-					}))
+					}
+
+					questionID = question.id
+					alerts.show(.certificate(question))
 				} else {
 					alerts.show(error, of: address.displayName(of: .tracker))
 				}
