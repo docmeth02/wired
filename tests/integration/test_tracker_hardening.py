@@ -87,6 +87,15 @@ class TrackerHardeningTest(DaemonTestCase):
         self.assertTrue(category.startswith("line break xxx"), category[:20])
         self.assertLess(len(category), 256)
 
+    def test_updates_survive_a_restart(self):
+        """The time of the last update decides whether a server is still listed."""
+        tracker = self.start_tracker()
+        key = self.register(tracker)
+        self.update(tracker, key, 12, 1, 1, 0, 0)
+        wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
+        tracker.restart()
+        self.assertEqual("12", self.servers(tracker)[0]["users"])
+
     def test_datagrams_of_an_address_are_limited(self):
         """Each one costs a decryption in the only thread that receives them."""
         tracker = self.start_tracker()

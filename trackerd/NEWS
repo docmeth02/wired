@@ -8,6 +8,7 @@ NEWS
   "client connections"
 - Ignore repeated updates and updates from addresses without a server
 - Read at most 50 updates per second from an address
+- Save the updates of servers, so that a restart does not drop them
 - Fix duplicate servers with "allow multiple"
 - Refuse URLs that are not wired:// URLs or too long, and shorten other texts
   to 255 bytes
