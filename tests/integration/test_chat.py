@@ -16,7 +16,9 @@ class ChatTest(DaemonTestCase):
         return first, second
 
     def private_chat(self, owner):
-        return int(owner.request("PRIVCHAT", reply=330).fields[0])
+        cid = int(owner.request("PRIVCHAT", reply=330).fields[0])
+        self.assertLess(cid, 2 ** 31, "older clients read the id as a signed number")
+        return cid
 
     # Users
 
