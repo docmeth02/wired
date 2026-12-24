@@ -69,7 +69,7 @@ static void							wd_control_listen_thread(wi_runtime_instance_t *);
 static void							wd_control_accept_thread(wi_runtime_instance_t *);
 static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
-static wi_string_t *				wd_transfer_read_message(wi_socket_t *);
+static wi_string_t *				wd_transfer_read_message(wd_input_t *, wi_string_t *);
 
 static wi_string_t *				wd_server_message(uint32_t, wi_string_t *, va_list);
 
@@ -439,6 +439,7 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	wi_array_t			*arguments;
 	wi_string_t			*ip, *string, *command;
 	wd_transfer_t		*transfer;
+	wd_input_t			*input;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -453,7 +454,8 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	if(!wi_socket_set_timeout(socket, 30.0))
 		wi_log_warn(WI_STR("Could not set timeout for %@: %m"), ip);
 	
-	string = wd_transfer_read_message(socket);
+	input = wd_input_with_socket(socket);
+	string = wd_transfer_read_message(input, ip);
 	
 	if(!string)
 		goto end;
@@ -465,7 +467,7 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 		
 		if(transfer) {
 			wd_users_set_user_for_thread(transfer->user);
-			wd_transfer_loop(transfer);
+			wd_transfer_loop(transfer, input);
 			wd_users_unset_user_for_thread();
 		} else {
 			wi_log_warn(WI_STR("Refused transfer connection from %@: No such transfer"), ip);
@@ -482,13 +484,10 @@ end:
 
 
 
-static wi_string_t * wd_transfer_read_message(wi_socket_t *socket) {
-	wd_input_t			*input;
-	wi_string_t			*ip, *string = NULL;
+static wi_string_t * wd_transfer_read_message(wd_input_t *input, wi_string_t *ip) {
+	wi_string_t			*string = NULL;
 	wi_time_interval_t	deadline;
 	
-	ip = wi_address_string(wi_socket_address(socket));
-	input = wd_input_with_socket(socket);
 	deadline = wi_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
 	
 	while(!string) {

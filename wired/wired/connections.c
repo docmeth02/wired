@@ -67,6 +67,7 @@ struct _wd_input {
 
 static void								wd_input_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					wd_input_next_message(wd_input_t *);
+static void								wd_input_remove_data(wd_input_t *, size_t);
 
 
 static wi_mutable_dictionary_t			*wd_connections;
@@ -381,10 +382,37 @@ static wi_string_t * wd_input_next_message(wd_input_t *input) {
 	
 	message = wi_string_with_bytes(input->buffer, length);
 	
-	input->length -= size;
-	input->searched = 0;
+	wd_input_remove_data(input, size);
 	input->message_time = wi_time_interval();
-	memmove(input->buffer, input->buffer + size, input->length);
 	
 	return message;
+}
+
+
+
+/* Whether something came along with the last message, for which the socket will not become readable */
+wi_boolean_t wd_input_has_data(wd_input_t *input) {
+	return (input->length > 0);
+}
+
+
+
+/* For data that follows a message; the same as wi_socket_read_buffer() otherwise */
+wi_integer_t wd_input_read_buffer(wd_input_t *input, wi_time_interval_t timeout, void *buffer, size_t size) {
+	if(input->length == 0)
+		return wi_socket_read_buffer(input->socket, timeout, buffer, size);
+	
+	size = WI_MIN(size, input->length);
+	memcpy(buffer, input->buffer, size);
+	wd_input_remove_data(input, size);
+	
+	return size;
+}
+
+
+
+static void wd_input_remove_data(wd_input_t *input, size_t size) {
+	input->length -= size;
+	input->searched = 0;
+	memmove(input->buffer, input->buffer + size, input->length);
 }
