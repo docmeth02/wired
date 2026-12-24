@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSUnarchiver-WCAdditions.h"
 #import "WCFile.h"
 #import "WCFiles.h"
 #import "WCFilesTableView.h"
@@ -41,8 +42,8 @@
 	NSString			*path;
 	WCFile				*file;
 		
-	pasteboard	= [NSPasteboard pasteboardWithName:NSDragPboard];
-	sources		= [NSUnarchiver unarchiveObjectWithData:[pasteboard dataForType:WCFilePboardType]];
+	pasteboard	= [NSPasteboard pasteboardWithName:NSPasteboardNameDrag];
+	sources		= [NSUnarchiver unarchiveObjectOfClass:[NSArray class] withData:[pasteboard dataForType:WCFilePboardType]];
 	enumerator	= [sources objectEnumerator]; 
 	path		= [destination path];
 	files		= [[NSMutableArray alloc] initWithCapacity:[sources count]];

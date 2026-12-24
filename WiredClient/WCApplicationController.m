@@ -423,8 +423,8 @@ static WCApplicationController		*sharedController;
 	(void) [WCDock dock];
 	(void) [WCStats stats];
 	
-	[_deleteMenuItem setKeyEquivalent:[NSSWF:@"%C", NSBackspaceCharacter]];
-	[_deleteMenuItem setKeyEquivalentModifierMask:NSCommandKeyMask];
+	[_deleteMenuItem setKeyEquivalent:[NSSWF:@"%C", (unichar) NSBackspaceCharacter]];
+	[_deleteMenuItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
 	
 	[self _update];
 	[self _updateBookmarksMenu];
@@ -805,7 +805,7 @@ static WCApplicationController		*sharedController;
 
 		// --- create "Stats" header
 		style = [[[NSMutableParagraphStyle alloc] init] autorelease];
-		[style setAlignment:NSCenterTextAlignment];
+		[style setAlignment:NSTextAlignmentCenter];
 		attributes = [NSDictionary dictionaryWithObjectsAndKeys:
 			[NSFont boldSystemFontOfSize:11.0],	NSFontAttributeName,
 			[NSColor grayColor],					NSForegroundColorAttributeName,

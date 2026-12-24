@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSAlert-WCAdditions.h"
 #import "WCKeychain.h"
 #import "WCPreferences.h"
 #import "WCTrackers.h"
@@ -382,30 +383,30 @@
 	[_autoReconnectButton setState:[[WCSettings settings] boolForKey:WCAutoReconnect]];
 	
 	// --- interface/chat
-	[_chatTextColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatTextColor]]];
-	[_chatBackgroundColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatBackgroundColor]]];
-	[_chatURLsColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatURLsColor]]];
-	[_chatEventsColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatEventsColor]]];
-	[_chatFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatFont]] displayNameWithSize]];
-	[_chatUserListFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatUserListFont]] displayNameWithSize]];
+	[_chatTextColorWell setColor:[[WCSettings settings] colorForKey:WCChatTextColor]];
+	[_chatBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCChatBackgroundColor]];
+	[_chatURLsColorWell setColor:[[WCSettings settings] colorForKey:WCChatURLsColor]];
+	[_chatEventsColorWell setColor:[[WCSettings settings] colorForKey:WCChatEventsColor]];
+	[_chatFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCChatFont] displayNameWithSize]];
+	[_chatUserListFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCChatUserListFont] displayNameWithSize]];
 	[_chatUserListIconSizeMatrix selectCellWithTag:[[WCSettings settings] intForKey:WCChatUserListIconSize]];
 	[_chatUserListAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCChatUserListAlternateRows]];
 
 	// --- interface/messages
-	[_messagesTextColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesTextColor]]];
-	[_messagesBackgroundColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesBackgroundColor]]];
-	[_messagesFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]] displayNameWithSize]];
-	[_messagesListFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesListFont]] displayNameWithSize]];
+	[_messagesTextColorWell setColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
+	[_messagesBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCMessagesBackgroundColor]];
+	[_messagesFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCMessagesFont] displayNameWithSize]];
+	[_messagesListFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCMessagesListFont] displayNameWithSize]];
 	[_messagesListAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCMessagesListAlternateRows]];
 	
 	// --- interface/news
-	[_newsTextColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTextColor]]];
-	[_newsTitlesColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsTitlesColor]]];
-	[_newsBackgroundColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsBackgroundColor]]];
-	[_newsFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]] displayNameWithSize]];
+	[_newsTextColorWell setColor:[[WCSettings settings] colorForKey:WCNewsTextColor]];
+	[_newsTitlesColorWell setColor:[[WCSettings settings] colorForKey:WCNewsTitlesColor]];
+	[_newsBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCNewsBackgroundColor]];
+	[_newsFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCNewsFont] displayNameWithSize]];
 
 	// --- interface/files
-	[_filesFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCFilesFont]] displayNameWithSize]];
+	[_filesFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCFilesFont] displayNameWithSize]];
 	[_filesAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCFilesAlternateRows]];
 
 	// --- interface/transfers
@@ -413,9 +414,9 @@
 	[_transfersAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCTransfersAlternateRows]];
 
 	// --- interface/preview
-	[_previewTextColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewTextColor]]];
-	[_previewBackgroundColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewBackgroundColor]]];
-	[_previewFontTextField setStringValue:[[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewFont]] displayNameWithSize]];
+	[_previewTextColorWell setColor:[[WCSettings settings] colorForKey:WCPreviewTextColor]];
+	[_previewBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCPreviewBackgroundColor]];
+	[_previewFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCPreviewFont] displayNameWithSize]];
 	
 	// --- interface/trackers
 	[_trackersAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCTrackersAlternateRows]];
@@ -437,7 +438,7 @@
 	[_timestampChatIntervalTextField setStringValue:[NSSWF:@"%.0f",
 		[[WCSettings settings] doubleForKey:WCTimestampChatInterval] / 60.0]];
 	[_timestampEveryLineButton setState:[[WCSettings settings] boolForKey:WCTimestampEveryLine]];
-	[_timestampEveryLineColorWell setColor:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCTimestampEveryLineColor]]];
+	[_timestampEveryLineColorWell setColor:[[WCSettings settings] colorForKey:WCTimestampEveryLineColor]];
 	[_showSmileysButton setState:[[WCSettings settings] boolForKey:WCShowSmileys]];
 	
 	[_highlightsTableView reloadData];
@@ -450,7 +451,8 @@
 	[_downloadFolderTextField setStringValue:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByAbbreviatingWithTildeInPath]];
 	[_openFoldersInNewWindowsButton setState:[[WCSettings settings] boolForKey:WCOpenFoldersInNewWindows]];
 	[_queueTransfersButton setState:[[WCSettings settings] boolForKey:WCQueueTransfers]];
-	[_encryptTransfersButton setState:[[WCSettings settings] boolForKey:WCEncryptTransfers]];
+	[_encryptTransfersButton setState:NSControlStateValueOn];
+	[_encryptTransfersButton setEnabled:NO];
 	[_checkForResourceForksButton setState:[[WCSettings settings] boolForKey:WCCheckForResourceForks]];
 	[_removeTransfersButton setState:[[WCSettings settings] boolForKey:WCRemoveTransfers]];
 	
@@ -484,7 +486,7 @@
 	image = [_iconImageView image];
 	
 	if(image) {
-		data	= [[NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]] representationUsingType:NSPNGFileType properties:NULL];
+		data	= [[NSBitmapImageRep imageRepWithData:[image TIFFRepresentation]] representationUsingType:NSBitmapImageFileTypePNG properties:[NSDictionary dictionary]];
 		string	= [data base64EncodedString];
 		
 		if(!string)
@@ -512,7 +514,7 @@
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:[_chatBackgroundColorWell color]] forKey:WCChatBackgroundColor];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:[_chatURLsColorWell color]] forKey:WCChatURLsColor];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:[_chatEventsColorWell color]] forKey:WCChatEventsColor];
-	[[WCSettings settings] setInt:[[_chatUserListIconSizeMatrix selectedCell] tag] forKey:WCChatUserListIconSize];
+	[[WCSettings settings] setInteger:[[_chatUserListIconSizeMatrix selectedCell] tag] forKey:WCChatUserListIconSize];
 	[[WCSettings settings] setBool:[_chatUserListAlternateRowsButton state] forKey:WCChatUserListAlternateRows];
 
 	// --- interface/messages
@@ -540,9 +542,9 @@
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:[_previewBackgroundColorWell color]] forKey:WCPreviewBackgroundColor];
 
 	// --- chat
-	[[WCSettings settings] setInt:[[_chatStyleMatrix selectedCell] tag] forKey:WCChatStyle];
+	[[WCSettings settings] setInteger:[[_chatStyleMatrix selectedCell] tag] forKey:WCChatStyle];
 	[[WCSettings settings] setBool:[_historyScrollbackButton state] forKey:WCHistoryScrollback];
-	[[WCSettings settings] setInt:[[_historyScrollbackModifierPopUpButton selectedItem] tag]
+	[[WCSettings settings] setInteger:[[_historyScrollbackModifierPopUpButton selectedItem] tag]
 				forKey:WCHistoryScrollbackModifier];
 	[[WCSettings settings] setBool:[_tabCompleteNicksButton state] forKey:WCTabCompleteNicks];
 	[[WCSettings settings] setObject:[_tabCompleteNicksTextField stringValue] forKey:WCTabCompleteNicksString];
@@ -555,7 +557,7 @@
 	// --- events
 	tag = [_eventsPopUpButton tagOfSelectedItem];
 	event = [[[WCSettings settings] eventForTag:tag] mutableCopy];
-	[event setInt:tag forKey:WCEventsEvent];
+	[event setInteger:tag forKey:WCEventsEvent];
 	[event setBool:[_playSoundButton state] forKey:WCEventsPlaySound];
 	
 	string = [_soundsPopUpButton titleOfSelectedItem];
@@ -573,7 +575,6 @@
 	[[WCSettings settings] setObject:[_downloadFolderTextField stringValue] forKey:WCDownloadFolder];
 	[[WCSettings settings] setBool:[_openFoldersInNewWindowsButton state] forKey:WCOpenFoldersInNewWindows];
 	[[WCSettings settings] setBool:[_queueTransfersButton state] forKey:WCQueueTransfers];
-	[[WCSettings settings] setBool:[_encryptTransfersButton state] forKey:WCEncryptTransfers];
 	[[WCSettings settings] setBool:[_checkForResourceForksButton state] forKey:WCCheckForResourceForks];
 	[[WCSettings settings] setBool:[_removeTransfersButton state] forKey:WCRemoveTransfers];
 
@@ -630,8 +631,8 @@
 		[_bookmarksAddressTextField setStringValue:@""];
 		[_bookmarksLoginTextField setStringValue:@""];
 		[_bookmarksPasswordTextField setStringValue:@""];
-		[_bookmarksAutoConnectButton setState:NSOffState];
-		[_bookmarksAutoReconnectButton setState:NSOffState];
+		[_bookmarksAutoConnectButton setState:NSControlStateValueOff];
+		[_bookmarksAutoReconnectButton setState:NSControlStateValueOff];
 		[_bookmarksNickTextField setStringValue:@""];
 		[_bookmarksStatusTextField setStringValue:@""];
 	}
@@ -856,7 +857,7 @@
 	
 	[self _reloadEvents];
 	
-	sounds = [[NSFileManager defaultManager] libraryResourcesForTypes:[NSSound soundUnfilteredFileTypes]
+	sounds = [[NSFileManager defaultManager] libraryResourcesForTypes:[NSArray arrayWithObjects:@"aiff", @"aif", @"aifc", @"au", @"snd", @"wav", @"mp3", @"m4a", @"caf", NULL]
 														  inDirectory:@"Sounds"];
 	enumerator = [sounds objectEnumerator];
 
@@ -1018,31 +1019,31 @@
 	fontManager = [NSFontManager sharedFontManager];
 	
 	if(sender == _chatFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatFont]];
+		font = [[WCSettings settings] fontForKey:WCChatFont];
 		[fontManager setAction:@selector(changeChatFont:)];
 	}
 	if(sender == _chatUserListFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatUserListFont]];
+		font = [[WCSettings settings] fontForKey:WCChatUserListFont];
 		[fontManager setAction:@selector(changeChatUserListFont:)];
 	}
 	else if(sender == _messagesFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]];
+		font = [[WCSettings settings] fontForKey:WCMessagesFont];
 		[fontManager setAction:@selector(changeMessagesFont:)];
 	}
 	else if(sender == _messagesListFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesListFont]];
+		font = [[WCSettings settings] fontForKey:WCMessagesListFont];
 		[fontManager setAction:@selector(changeMessagesListFont:)];
 	}
 	else if(sender == _newsFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]];
+		font = [[WCSettings settings] fontForKey:WCNewsFont];
 		[fontManager setAction:@selector(changeNewsFont:)];
 	}
 	else if(sender == _filesFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCFilesFont]];
+		font = [[WCSettings settings] fontForKey:WCFilesFont];
 		[fontManager setAction:@selector(changeFilesFont:)];
 	}
 	else if(sender == _previewFontButton) {
-		font = [NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewFont]];
+		font = [[WCSettings settings] fontForKey:WCPreviewFont];
 		[fontManager setAction:@selector(changePreviewFont:)];
 	}
 	
@@ -1057,7 +1058,7 @@
 - (void)changeChatFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCChatFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCChatFont];
 	[_chatFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1069,7 +1070,7 @@
 - (void)changeChatUserListFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCChatUserListFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCChatUserListFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCChatUserListFont];
 	[_chatUserListFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1081,7 +1082,7 @@
 - (void)changeMessagesFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCMessagesFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCMessagesFont];
 	[_messagesFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1093,7 +1094,7 @@
 - (void)changeMessagesListFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCMessagesListFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCMessagesListFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCMessagesListFont];
 	[_messagesListFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1105,7 +1106,7 @@
 - (void)changeNewsFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCNewsFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCNewsFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCNewsFont];
 	[_newsFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1119,7 +1120,7 @@
 - (void)changeFilesFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCFilesFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCFilesFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCFilesFont];
 	[_filesFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1131,7 +1132,7 @@
 - (void)changePreviewFont:(id)sender {
 	NSFont		*font;
 	
-	font = [sender convertFont:[NSUnarchiver unarchiveObjectWithData:[[WCSettings settings] objectForKey:WCPreviewFont]]];
+	font = [sender convertFont:[[WCSettings settings] fontForKey:WCPreviewFont]];
 	[[WCSettings settings] setObject:[NSArchiver archivedDataWithRootObject:font] forKey:WCPreviewFont];
 	[_previewFontTextField setStringValue:[font displayNameWithSize]];
 	
@@ -1224,23 +1225,14 @@
 	[openPanel setCanChooseDirectories:YES];
 	[openPanel setCanChooseFiles:NO];
 	[openPanel setAllowsMultipleSelection:NO];
-	[openPanel beginSheetForDirectory:[_downloadFolderTextField stringValue]
-								 file:NULL
-								types:NULL
-					   modalForWindow:[self window]
-						modalDelegate:self
-					   didEndSelector:@selector(downloadFolderPanelDidEnd:returnCode:contextInfo:)
-						  contextInfo:NULL];
-}
-
-
-
-- (void)downloadFolderPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
-	if(returnCode == NSOKButton) {
-		[_downloadFolderTextField setStringValue:[[openPanel filename] stringByAbbreviatingWithTildeInPath]];
-	
-		[self _saveSettings];
-	}
+	[openPanel setDirectoryURL:[NSURL fileURLWithPath:[[_downloadFolderTextField stringValue] stringByStandardizingPath]]];
+	[openPanel beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		if(returnCode == NSModalResponseOK) {
+			[_downloadFolderTextField setStringValue:[[[openPanel URL] path] stringByAbbreviatingWithTildeInPath]];
+		
+			[self _saveSettings];
+		}
+	}];
 }
 
 
@@ -1274,6 +1266,7 @@
 
 
 - (IBAction)deleteBookmark:(id)sender {
+	NSAlert		*alert;
 	NSString	*name;
 	NSInteger	row;
 	
@@ -1284,24 +1277,22 @@
 	
 	name = [[[WCSettings settings] bookmarkAtIndex:row] objectForKey:WCBookmarksName];
 	
-	NSBeginAlertSheet([NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete bookmark dialog title (bookmark)"), name],
-					  NSLS(@"Delete", @"Delete bookmark dialog button title"),
-					  NSLS(@"Cancel", @"Delete bookmark dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteBookmarkSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete bookmark dialog description"));
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete bookmark dialog title (bookmark)"), name]
+						description:NSLS(@"This cannot be undone.", @"Delete bookmark dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete bookmark dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete bookmark dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		[self deleteBookmarkSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)deleteBookmarkSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteBookmarkSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
 	NSInteger	row;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		row = [_bookmarksTableView selectedRow];
 		
 		if(row < 0)
@@ -1346,24 +1337,24 @@
 
 
 - (IBAction)deleteHighlight:(id)sender {
-	NSBeginAlertSheet(NSLS(@"Are you sure you want to delete the selected highlight?", @"Delete highlight dialog title (bookmark)"),
-					  NSLS(@"Delete", @"Delete highlight dialog button title"),
-					  NSLS(@"Cancel", @"Delete highlight dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteHighlightSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete highlight dialog description"));
+	NSAlert		*alert;
+	
+	alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to delete the selected highlight?", @"Delete highlight dialog title (bookmark)")
+						description:NSLS(@"This cannot be undone.", @"Delete highlight dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete highlight dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete highlight dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		[self deleteHighlightSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)deleteHighlightSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteHighlightSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
 	NSInteger	row;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		row = [_highlightsTableView selectedRow];
 		
 		if(row < 0)
@@ -1398,24 +1389,24 @@
 
 
 - (IBAction)deleteIgnore:(id)sender {
-	NSBeginAlertSheet(NSLS(@"Are you sure you want to delete the selected ignore?", @"Delete ignore dialog title (bookmark)"),
-					  NSLS(@"Delete", @"Delete ignore dialog button title"),
-					  NSLS(@"Cancel", @"Delete ignore dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteIgnoreSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete ignore dialog description"));
+	NSAlert		*alert;
+	
+	alert = [NSAlert alertWithTitle:NSLS(@"Are you sure you want to delete the selected ignore?", @"Delete ignore dialog title (bookmark)")
+						description:NSLS(@"This cannot be undone.", @"Delete ignore dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete ignore dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete ignore dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		[self deleteIgnoreSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)deleteIgnoreSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteIgnoreSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
 	NSInteger	row;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		row = [_ignoresTableView selectedRow];
 		
 		if(row < 0)
@@ -1449,6 +1440,7 @@
 
 
 - (IBAction)deleteTrackerBookmark:(id)sender {
+	NSAlert		*alert;
 	NSString	*name;
 	NSInteger	row;
 	
@@ -1459,24 +1451,22 @@
 	
 	name = [[[WCSettings settings] trackerBookmarkAtIndex:row] objectForKey:WCTrackerBookmarksName];
 	
-	NSBeginAlertSheet([NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete tracker bookmark dialog title (bookmark)"), name],
-					  NSLS(@"Delete", @"Delete tracker bookmark dialog button title"),
-					  NSLS(@"Cancel", @"Delete tracker bookmark dialog button title"),
-					  NULL,
-					  [self window],
-					  self,
-					  @selector(deleteTrackerBookmarkSheetDidEnd:returnCode:contextInfo:),
-					  NULL,
-					  NULL,
-					  NSLS(@"This cannot be undone.", @"Delete tracker bookmark dialog description"));
+	alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete tracker bookmark dialog title (bookmark)"), name]
+						description:NSLS(@"This cannot be undone.", @"Delete tracker bookmark dialog description")
+					  defaultButton:NSLS(@"Delete", @"Delete tracker bookmark dialog button title")
+					   cancelButton:NSLS(@"Cancel", @"Delete tracker bookmark dialog button title")];
+	
+	[alert beginSheetModalForWindow:[self window] completionHandler:^(NSModalResponse returnCode) {
+		[self deleteTrackerBookmarkSheetDidEndWithReturnCode:returnCode];
+	}];
 }
 
 
 
-- (void)deleteTrackerBookmarkSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteTrackerBookmarkSheetDidEndWithReturnCode:(NSModalResponse)returnCode {
 	NSInteger	row;
 
-	if(returnCode == NSAlertDefaultReturn) {
+	if(returnCode == NSAlertFirstButtonReturn) {
 		row = [_trackerBookmarksTableView selectedRow];
 		
 		if(row < 0)
@@ -1603,16 +1593,16 @@
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRows:(NSArray *)items toPasteboard:(NSPasteboard *)pasteboard {
+- (BOOL)tableView:(NSTableView *)tableView writeRowsWithIndexes:(NSIndexSet *)indexes toPasteboard:(NSPasteboard *)pasteboard {
 	if(tableView == _bookmarksTableView) {
 		[pasteboard declareTypes:[NSArray arrayWithObject:WCBookmarkPboardType] owner:NULL];
-		[pasteboard setString:[NSSWF:@"%ld", [[items objectAtIndex:0] integerValue]] forType:WCBookmarkPboardType];
+		[pasteboard setString:[NSSWF:@"%lu", [indexes firstIndex]] forType:WCBookmarkPboardType];
 		
 		return YES;
 	}
 	else if(tableView == _trackerBookmarksTableView) {
 		[pasteboard declareTypes:[NSArray arrayWithObject:WCTrackerBookmarkPboardType] owner:NULL];
-		[pasteboard setString:[NSSWF:@"%ld", [[items objectAtIndex:0] integerValue]] forType:WCTrackerBookmarkPboardType];
+		[pasteboard setString:[NSSWF:@"%lu", [indexes firstIndex]] forType:WCTrackerBookmarkPboardType];
 		
 		return YES;
 	}

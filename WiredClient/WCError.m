@@ -293,7 +293,7 @@
 			
 			default:
 				return [NSSWF:NSLS(@"An unknown server error occured. The message we got back was: \"%u %@\".", @"Wired Protocol unknown error description (code, message)"),
-					[self code], argument];
+					(unsigned int) [self code], argument];
 				break;
 		}
 	}
