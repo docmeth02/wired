@@ -559,15 +559,19 @@ final class AppModel {
 		settings.bookmarks += new.map(\.bookmark)
 
 		if parts.contains(.passwords) {
-			await importPasswords(of: new)
+			await importPasswords(of: old.bookmarks)
 		}
 	}
 
+	/// Also looks for the passwords of bookmarks from an earlier import, at which the user may have refused.
 	private func importPasswords(of bookmarks: [OldBookmark]) async {
 		do {
 			for old in bookmarks {
+				guard let bookmark = settings.bookmarks.first(where: { $0.address == old.bookmark.address && $0.login == old.bookmark.login }),
+					await !hasPassword(for: bookmark) else { continue }
+
 				if let password = try await oldClient?.password(for: old), !password.isEmpty {
-					save(password, for: old.bookmark)
+					save(password, for: bookmark)
 				}
 			}
 		} catch {

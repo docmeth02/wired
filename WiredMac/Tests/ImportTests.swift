@@ -158,6 +158,16 @@ final class ImportTests: ServerTestCase {
 		XCTAssertEqual(model.settings.profile.nick, "Skipper")
 		XCTAssertEqual(passwords.passwords, [:])
 		XCTAssertEqual(model.alerts.failure?.title, "Not All Passwords Were Imported")
+
+		// Another import, at which the user agrees, completes the bookmarks.
+		client.refused = nil
+
+		let next = try makeModel(client)
+
+		next.askForImport()
+		await next.importSettings(try offered(by: next), parts: [.bookmarks, .passwords])
+		XCTAssertEqual(next.settings.bookmarks.count, 3)
+		try await wait { next.settings.bookmarks.map(self.passwords.password) == ["secret one", "secret two", "old"] }
 	}
 
 	func testParts() async throws {
