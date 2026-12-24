@@ -83,6 +83,8 @@
 }
 
 
+#define WCServerBannerMaxPixels						1024
+
 #define WCServerConnectionWillReconnect				@"WCServerConnectionWillReconnect"
 #define WCServerConnectionShouldHide				@"WCServerConnectionShouldHide"
 #define WCServerConnectionShouldUnhide				@"WCServerConnectionShouldUnhide"

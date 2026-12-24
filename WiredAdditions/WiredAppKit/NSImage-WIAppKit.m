@@ -38,6 +38,55 @@
 
 
 
+// --- for images from others: a small file can have a huge size, so it is checked before the image is decoded
++ (NSImage *)imageWithData:(NSData *)data maxPixels:(NSUInteger)maxPixels scaledToPixels:(NSUInteger)pixels {
+	NSImage				*image = NULL;
+	NSDictionary		*properties, *options;
+	CGImageSourceRef	source;
+	CGImageRef			imageRef;
+	NSUInteger			width, height;
+	size_t				index;
+	double				scale;
+	
+	if([data length] == 0)
+		return NULL;
+	
+	source = CGImageSourceCreateWithData((CFDataRef) data, NULL);
+	
+	if(!source)
+		return NULL;
+	
+	index		= CGImageSourceGetPrimaryImageIndex(source);
+	properties	= [(NSDictionary *) CGImageSourceCopyPropertiesAtIndex(source, index, NULL) autorelease];
+	width		= [[properties objectForKey:(id) kCGImagePropertyPixelWidth] unsignedIntegerValue];
+	height		= [[properties objectForKey:(id) kCGImagePropertyPixelHeight] unsignedIntegerValue];
+	
+	if(width > 0 && height > 0 && width <= maxPixels && height <= maxPixels) {
+		options = [NSDictionary dictionaryWithObjectsAndKeys:
+			[NSNumber numberWithBool:YES],							(id) kCGImageSourceCreateThumbnailFromImageAlways,
+			[NSNumber numberWithUnsignedInteger:MIN(MAX(width, height), pixels)],
+																	(id) kCGImageSourceThumbnailMaxPixelSize,
+			NULL];
+		imageRef = CGImageSourceCreateThumbnailAtIndex(source, index, (CFDictionaryRef) options);
+		
+		if(imageRef) {
+			// --- images can have more than one pixel per point
+			scale = MAX([[properties objectForKey:(id) kCGImagePropertyDPIWidth] doubleValue] / 72.0, 1.0);
+			image = [[[NSImage alloc] initWithCGImage:imageRef
+												 size:NSMakeSize(MAX(CGImageGetWidth(imageRef) / scale, 1.0),
+																 MAX(CGImageGetHeight(imageRef) / scale, 1.0))] autorelease];
+			
+			CGImageRelease(imageRef);
+		}
+	}
+	
+	CFRelease(source);
+	
+	return image;
+}
+
+
+
 + (NSImage *)imageWithContentsOfFile:(NSString *)file {
 	return [[[self alloc] initWithContentsOfFile:file] autorelease];
 }

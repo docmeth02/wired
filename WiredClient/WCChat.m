@@ -1082,8 +1082,6 @@ typedef enum _WCChatFormat			WCChatFormat;
 - (void)chatReceivedUserIconChange:(NSNotification *)notification {
 	NSString		*uid, *icon;
 	NSArray			*fields;
-	NSData			*data;
-	NSImage			*image;
 	WCUser			*user;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
@@ -1095,10 +1093,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 	if(!user)
 		return;
 
-	data = [NSData dataWithBase64EncodedString:icon];
-	image = [[NSImage alloc] initWithData:data];
-	[user setIcon:image];
-	[image release];
+	[user setIconWithBase64EncodedString:icon];
 
 	[_userListTableView setNeedsDisplay:YES];
 }

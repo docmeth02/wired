@@ -738,17 +738,12 @@
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
 	banner = [fields stringAtIndex:0];
 
-	data = [NSData dataWithBase64EncodedString:banner];
-	image = [[NSImage alloc] initWithData:data];
+	image = [NSImage imageWithData:[NSData dataWithBase64EncodedString:banner]
+						 maxPixels:WCServerBannerMaxPixels
+					scaledToPixels:WCServerBannerMaxPixels];
 	
-	if(image) {
-		size = [image size];
-		
-		if(size.width > 0.0 && size.height > 0.0)
-			[_server setBanner:image];
-		
-		[image release];
-	}
+	if(image)
+		[_server setBanner:image];
 
 	[self postNotificationName:WCServerConnectionBannerDidChange object:self];
 }
