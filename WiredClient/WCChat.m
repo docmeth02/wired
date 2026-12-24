@@ -491,8 +491,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 	else if([command isEqualToString:@"/ping"]) {
 		if(!_receivingPings) {
 			[[self connection] addObserver:self
-								  selector:@selector(serverConnectionReceivedPing:)
-									  name:WCServerConnectionReceivedPing];
+								  selector:@selector(serverConnectionReceivedPingReply:)
+									  name:WCServerConnectionReceivedPingReply];
 			
 			_receivingPings = YES;
 		}
@@ -866,7 +866,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 
-- (void)serverConnectionReceivedPing:(NSNotification *)notification {
+- (void)serverConnectionReceivedPingReply:(NSNotification *)notification {
 	NSTimeInterval		interval;
 	
 	interval = [NSDate timeIntervalSinceReferenceDate];
@@ -875,7 +875,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 		NSLS(@"Received ping reply after %.2fms", @"Ping received message (interval)"),
 		(interval - _pingInterval) * 1000.0]];
 	
-	[[self connection] removeObserver:self name:WCServerConnectionReceivedPing];
+	[[self connection] removeObserver:self name:WCServerConnectionReceivedPingReply];
 
 	_receivingPings = NO;
 }

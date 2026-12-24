@@ -366,6 +366,18 @@
 
 
 
+- (void)setListed:(BOOL)listed {
+	_listed = listed;
+}
+
+
+
+- (BOOL)isListed {
+	return _listed;
+}
+
+
+
 #pragma mark -
 
 - (void)setURL:(WIURL *)url {
@@ -699,6 +711,13 @@
 		[_files removeObjectAtIndex:index];
 		[_paths removeObjectAtIndex:index];
 	}
+}
+
+
+
+- (void)removeAllFiles {
+	[_files removeAllObjects];
+	[_paths removeAllObjects];
 }
 
 

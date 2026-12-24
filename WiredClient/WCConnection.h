@@ -109,6 +109,7 @@
 #define WCArgumentsKey					@"WCArgumentsKey"
 #define WCMessageKey					@"WCMessageKey"
 #define WCErrorKey						@"WCErrorKey"
+#define WCRequestKey					@"WCRequestKey"
 
 
 typedef uint32_t						WCProtocolInt32;

@@ -66,7 +66,12 @@
 	WCProtocolMessage								_ignoreErrorMessage;
 	NSTimeInterval									_ignoreErrorTime;
 	
+	NSMutableArray									*_pingRequests;
+	id												_sendingRequest;
+	id												_receivingRequest;
+	
 	BOOL											_sentLogin;
+	BOOL											_loggedIn;
 	BOOL											_loginFailed;
 	BOOL											_dismissingWindow;
 	BOOL											_closingWindow;
@@ -94,6 +99,8 @@
 #define WCServerConnectionReceivedServerInfo		@"WCServerConnectionReceivedServerInfo"
 #define WCServerConnectionReceivedSelf				@"WCServerConnectionReceivedSelf"
 #define WCServerConnectionReceivedPing				@"WCServerConnectionReceivedPing"
+#define WCServerConnectionReceivedPingReply			@"WCServerConnectionReceivedPingReply"
+#define WCServerConnectionRequestFailed				@"WCServerConnectionRequestFailed"
 #define WCServerConnectionReceivedBanner			@"WCServerConnectionReceivedBanner"
 #define WCServerConnectionReceivedPrivileges		@"WCServerConnectionReceivedPrivileges"
 
@@ -152,6 +159,8 @@
 
 - (IBAction)connect:(id)sender;
 
+- (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments forRequest:(id)request;
+
 - (void)reconnect;
 - (void)hide;
 - (void)unhide;
@@ -161,11 +170,13 @@
 - (void)triggerEvent:(int)event info1:(id)info1 info2:(id)info2;
 
 - (BOOL)isDisconnecting;
+- (BOOL)isLoggedIn;
 - (BOOL)isReconnecting;
 - (BOOL)isManuallyReconnecting;
 - (BOOL)isAutoReconnecting;
 - (BOOL)isHidden;
 - (void)setBookmark:(NSDictionary *)bookmark;
+- (id)receivingRequest;
 - (NSUInteger)connectionID;
 - (WCUserID)userID;
 - (NSDictionary *)bookmark;

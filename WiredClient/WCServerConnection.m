@@ -59,6 +59,8 @@
 - (void)_dismissCertificateAlert;
 - (void)_trustCertificateFingerprint:(NSString *)fingerprint;
 - (void)_login;
+- (void)_sendPingForRequest:(id)request;
+- (void)_setReceivingRequest:(id)request;
 
 @end
 
@@ -86,6 +88,7 @@
 	[_server setURL:url];
 	
 	_notificationCenter = [[NSNotificationCenter alloc] init];
+	_pingRequests = [[NSMutableArray alloc] init];
 	
 	[self window];
 
@@ -191,6 +194,9 @@
 
 		_chat			= [[WCPublicChat publicChatWithConnection:self] retain];
 	}
+
+	[self _setReceivingRequest:NULL];
+	[_pingRequests removeAllObjects];
 
 	_link = [[WCLink alloc] initLinkWithURL:[_server URL]];
 	[_link setDelegate:self];
@@ -344,6 +350,25 @@
 	[_link sendCommand:WCPassCommand withArgument:password];
 }
 
+
+
+- (void)_sendPingForRequest:(id)request {
+	_sendingRequest = request;
+	
+	[_link sendCommand:WCPingCommand];
+	
+	_sendingRequest = NULL;
+}
+
+
+
+- (void)_setReceivingRequest:(id)request {
+	[request retain];
+	[_receivingRequest release];
+	
+	_receivingRequest = request;
+}
+
 @end
 
 
@@ -371,6 +396,9 @@
 	[self removeObserver:self];
 	
 	[_bookmark release];
+	
+	[_pingRequests release];
+	[_receivingRequest release];
 	
 	[_server release];
 	[_certificateFingerprint release];
@@ -533,6 +561,8 @@
 	[_link release];
 	_link = NULL;
 	
+	_loggedIn = NO;
+	
 	[self _dismissCertificateAlert];
 
 	if(!_loginFailed) {
@@ -585,6 +615,17 @@
 	WCError		*error;
 	
 	error = [[notification userInfo] objectForKey:WCErrorKey];
+	
+	if(_receivingRequest && [[error domain] isEqualToString:WCWiredErrorDomain]) {
+		[self postNotificationName:WCServerConnectionRequestFailed
+							object:self
+						  userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+							  error,				WCErrorKey,
+							  _receivingRequest,	WCRequestKey,
+							  NULL]];
+		
+		return;
+	}
 	
 	if([[self window] isMiniaturized])
 		[self showWindow:self];
@@ -656,6 +697,7 @@
 	[[self window] close];
 	_dismissingWindow		= NO;
 	
+	_loggedIn				= YES;
 	_manuallyReconnecting	= NO;
 	_autoReconnecting		= NO;
 	_shouldAutoReconnect	= YES;
@@ -668,6 +710,20 @@
 
 
 - (void)serverConnectionReceivedPing:(NSNotification *)notification {
+	id		request = WCPingCommand;
+	
+	if([_pingRequests count] > 0) {
+		request = [[[_pingRequests objectAtIndex:0] retain] autorelease];
+		
+		[_pingRequests removeObjectAtIndex:0];
+	}
+	
+	if([request isEqual:WCPingCommand]) {
+		[self _setReceivingRequest:NULL];
+		[self postNotificationName:WCServerConnectionReceivedPingReply object:self];
+	} else {
+		[self _setReceivingRequest:(request == [NSNull null]) ? NULL : request];
+	}
 }
 
 
@@ -805,6 +861,21 @@
 
 
 
+- (id)receivingRequest {
+	return _receivingRequest;
+}
+
+
+
+// --- the server replies in order, so the replies between these pings belong to the request
+- (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments forRequest:(id)request {
+	[self _sendPingForRequest:request];
+	[_link sendCommand:command withArguments:arguments];
+	[self _sendPingForRequest:[NSNull null]];
+}
+
+
+
 - (void)ignoreError:(WCProtocolMessage)error {
 	_ignoreErrorMessage	= error;
 	_ignoreErrorTime	= [NSDate timeIntervalSinceReferenceDate];
@@ -836,6 +907,9 @@
 
 
 - (void)link:(WCLink *)link sentCommand:(NSString *)command {
+	if([command isEqualToString:WCPingCommand])
+		[_pingRequests addObject:_sendingRequest ? _sendingRequest : WCPingCommand];
+	
 	[self postNotificationName:WCConnectionSentCommand object:command];
 }
 
@@ -1186,6 +1260,12 @@
 
 - (BOOL)isDisconnecting {
 	return _disconnecting;
+}
+
+
+
+- (BOOL)isLoggedIn {
+	return _loggedIn;
 }
 
 
