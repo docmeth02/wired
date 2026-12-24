@@ -396,7 +396,7 @@ static void _wi_test_fuzz_setting(wi_string_t *string) {
 		_wi_test_fuzz_settings_spec, WI_ARRAY_SIZE(_wi_test_fuzz_settings_spec)));
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(string, wi_settings_config_path), "%m");
-	WI_TEST_ASSERT_TRUE(wi_settings_read_file(settings), "%m");
+	wi_settings_read_file(settings);
 	WI_TEST_ASSERT_TRUE(_wi_test_fuzz_port <= 65535, "");
 }
 

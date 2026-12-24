@@ -34,6 +34,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
+#include <math.h>
 #include <pwd.h>
 #include <grp.h>
 #include <netdb.h>
@@ -93,7 +94,10 @@ static wi_boolean_t					_wi_settings_set_port(wi_settings_t *, wi_uinteger_t, wi
 static wi_boolean_t					_wi_settings_set_regexp(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					_wi_settings_set_time_interval(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 
+static wi_boolean_t					_wi_settings_parse_number(wi_string_t *, wi_uinteger_t *);
+
 static void							_wi_settings_set_defaults(wi_settings_t *);
+static void							_wi_settings_discard(wi_settings_t *);
 static void							_wi_settings_apply(wi_settings_t *);
 static void							_wi_settings_apply_instance(wi_settings_t *, wi_uinteger_t);
 
@@ -161,9 +165,16 @@ static void _wi_settings_dealloc(wi_runtime_instance_t *instance) {
 
 #pragma mark -
 
+/*
+	Changes nothing if the file has a value that can't be used. A setting with an unknown name
+	is only a warning, as it can come from another version.
+*/
+
 wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 	wi_file_t		*file;
 	wi_string_t		*string;
+	char			byte;
+	wi_boolean_t	result = true;
 	
 	file = wi_file_for_reading(wi_settings_config_path);
 	
@@ -182,16 +193,33 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 	
 	while((string = wi_file_read_line(file))) {
 		settings->line++;
+		
+		if(wi_string_has_suffix(string, WI_STR("\r")))
+			string = wi_string_substring_to_index(string, wi_string_length(string) - 1);
+		
+		string = wi_string_by_deleting_surrounding_whitespace(string);
 
-		if(wi_string_length(string) > 0 && !wi_string_has_prefix(string, WI_STR("#")))
-			_wi_settings_parse_setting(settings, string);
+		if(wi_string_length(string) > 0 && !wi_string_has_prefix(string, WI_STR("#"))) {
+			if(!_wi_settings_parse_setting(settings, string))
+				result = false;
+		}
 	}
 
 	settings->file = NULL;
 	
-	_wi_settings_apply(settings);
+	/* the last line also ends the loop if the file could not be read any further */
+	if(wi_file_read_buffer(file, &byte, sizeof(byte)) < 0) {
+		wi_log_error(WI_STR("Could not read %@: %m"), wi_settings_config_path);
+		
+		result = false;
+	}
+	
+	if(result)
+		_wi_settings_apply(settings);
+	else
+		_wi_settings_discard(settings);
 
-	return true;
+	return result;
 }
 
 
@@ -218,8 +246,16 @@ static wi_boolean_t _wi_settings_parse_setting(wi_settings_t *settings, wi_strin
 	value	= wi_string_by_deleting_surrounding_whitespace(wi_string_substring_from_index(string, index + 1));
 	result	= _wi_settings_set_value(settings, name, value);
 	
-	if(!result)
+	if(!result) {
+		if(_wi_settings_index_of_name(settings, name) == WI_NOT_FOUND) {
+			wi_log_warn(WI_STR("Ignoring the unknown setting \"%@\" at %@ line %lu"),
+				name, settings->file, settings->line);
+			
+			return true;
+		}
+		
 		_wi_settings_log_error(settings, name);
+	}
 
 	return result;
 }
@@ -314,7 +350,7 @@ static wi_uinteger_t _wi_settings_index_of_name(wi_settings_t *settings, wi_stri
 
 
 static void _wi_settings_log_error(wi_settings_t *settings, wi_string_t *name) {
-	wi_log_warn(WI_STR("Could not interpret the setting \"%@\" at %@ line %lu: %m"),
+	wi_log_error(WI_STR("Could not interpret the setting \"%@\" at %@ line %lu: %m"),
 		name, settings->file, settings->line);
 }
 
@@ -323,7 +359,24 @@ static void _wi_settings_log_error(wi_settings_t *settings, wi_string_t *name) {
 #pragma mark -
 
 wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	settings->values[index].boolean = wi_string_bool(value);
+	wi_uinteger_t	number;
+	
+	if(wi_string_case_insensitive_compare(value, WI_STR("yes")) == 0 ||
+	   wi_string_case_insensitive_compare(value, WI_STR("true")) == 0) {
+		settings->values[index].boolean = true;
+	}
+	else if(wi_string_case_insensitive_compare(value, WI_STR("no")) == 0 ||
+	        wi_string_case_insensitive_compare(value, WI_STR("false")) == 0) {
+		settings->values[index].boolean = false;
+	}
+	else if(_wi_settings_parse_number(value, &number)) {
+		settings->values[index].boolean = (number > 0);
+	}
+	else {
+		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDBOOLEAN);
+		
+		return false;
+	}
 	
 	return true;
 }
@@ -331,9 +384,7 @@ wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index,
 
 
 wi_boolean_t _wi_settings_set_number(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	settings->values[index].number = wi_string_uint32(value);
-	
-	return true;
+	return _wi_settings_parse_number(value, &settings->values[index].number);
 }
 
 
@@ -449,6 +500,11 @@ static wi_boolean_t _wi_settings_set_port(wi_settings_t *settings, wi_uinteger_t
 
 wi_boolean_t _wi_settings_set_regexp(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
 	wi_release(settings->values[index].instance);
+	settings->values[index].instance = NULL;
+	
+	if(wi_string_length(value) == 0)
+		return true;
+	
 	settings->values[index].instance = wi_regexp_init_with_string(wi_regexp_alloc(), value);
 
 	return (settings->values[index].instance != NULL);
@@ -457,7 +513,44 @@ wi_boolean_t _wi_settings_set_regexp(wi_settings_t *settings, wi_uinteger_t inde
 
 
 wi_boolean_t _wi_settings_set_time_interval(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	settings->values[index].time_interval = wi_string_double(value);
+	const char			*cstring;
+	char				*end;
+	wi_time_interval_t	interval;
+	
+	cstring		= wi_string_cstring(value);
+	interval	= strtod(cstring, &end);
+	
+	if(*end != '\0' || !isfinite(interval) || interval < 0.0) {
+		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDNUMBER);
+		
+		return false;
+	}
+	
+	settings->values[index].time_interval = interval;
+	
+	return true;
+}
+
+
+
+/* like a missing setting, an empty value is 0 */
+
+static wi_boolean_t _wi_settings_parse_number(wi_string_t *value, wi_uinteger_t *number) {
+	const char		*cstring;
+	char			*end;
+	unsigned long	ul;
+	
+	cstring	= wi_string_cstring(value);
+	errno	= 0;
+	ul		= strtoul(cstring, &end, 0);
+	
+	if(*end != '\0' || errno == ERANGE || ul > UINT32_MAX || cstring[0] == '-') {
+		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDNUMBER);
+		
+		return false;
+	}
+	
+	*number = ul;
 	
 	return true;
 }
@@ -482,6 +575,27 @@ static void _wi_settings_set_defaults(wi_settings_t *settings) {
 		/* an array has no default, as values in the file are added to it */
 		if(settings->spec[i].default_value && settings->spec[i].type != WI_SETTINGS_STRING_ARRAY)
 			_wi_settings_set_value(settings, wi_string_with_cstring(settings->spec[i].name), wi_string_with_cstring(settings->spec[i].default_value));
+	}
+}
+
+
+
+static void _wi_settings_discard(wi_settings_t *settings) {
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < settings->count; i++) {
+		switch(settings->spec[i].type) {
+			case WI_SETTINGS_STRING:
+			case WI_SETTINGS_STRING_ARRAY:
+			case WI_SETTINGS_PATH:
+			case WI_SETTINGS_REGEXP:
+				wi_release(settings->values[i].instance);
+				settings->values[i].instance = NULL;
+				break;
+				
+			default:
+				break;
+		}
 	}
 }
 

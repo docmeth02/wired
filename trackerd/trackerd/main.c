@@ -451,8 +451,12 @@ static void wt_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 				
-				if(wt_settings_read_config())
-					wt_settings_apply_settings();
+				if(!wt_settings_read_config()) {
+					wi_log_error(WI_STR("Keeping the previous settings"));
+					break;
+				}
+				
+				wt_settings_apply_settings();
 				break;
 
 			case SIGINT:

@@ -48,15 +48,27 @@ class SignalTest(DaemonTestCase):
     def test_reload_with_broken_config(self):
         server = self.start_server()
         guest = self.login(server)
-        server.write(server.config_path, server.read(server.config_path)
-                     + "nonsense\n= x\nno such setting = 1\nport = 99999999\n")
-        server.send_signal(signal.SIGHUP)
-        guest.wait_for(602)
-        server.check()
+        config = server.read(server.config_path).replace("name = Test Server", "name = Renamed")
+        self.assertIn("name = Renamed", config)
+        for number, line in enumerate(("nonsense", "port = 99999999", "user = no-such-user", "bandwidth = fast"), 1):
+            server.write(server.config_path, config + line + "\n")
+            server.send_signal(signal.SIGHUP)
+            server.wait_log("Keeping the previous settings", number)
+            self.assertRegex(server.log(), r'Error: Could not interpret the setting "%s" at .* line \d+: '
+                             % line.split(" =")[0])
         os.unlink(server.config_path)
         server.send_signal(signal.SIGHUP)
-        server.wait_log("Could not open")
+        server.wait_log("Keeping the previous settings", 5)
         guest.sync()
+        self.assertEqual([], [code for code in guest.codes("PING") if code == 602])
+        with server.connect() as connection:
+            self.assertEqual("Test Server", connection.hello().fields[2])
+        # a setting of another version is no reason to refuse the file
+        server.write(server.config_path, config + "= x\nno such setting = 1\n")
+        server.send_signal(signal.SIGHUP)
+        guest.wait_for(602)
+        with server.connect() as connection:
+            self.assertEqual("Renamed", connection.hello().fields[2])
         server.check()
 
     def test_reload_under_load(self):
@@ -160,6 +172,21 @@ class CommandLineTest(DaemonTestCase):
         server = self.start_server(start=False)
         result = server.run_to_completion("-t")
         self.assertEqual((0, "Config OK\n"), (result.returncode, result.stdout), result.stderr)
+
+    def test_broken_config(self):
+        for start in (self.start_server, self.start_tracker):
+            for line in ("nonsense", "user = no-such-user", "group = no-such-group", "port = none"):
+                with self.subTest(start=start.__name__, line=line):
+                    daemon = start(start=False)
+                    config = daemon.read(daemon.config_path) + "no such setting = 1\n"
+                    daemon.write(daemon.config_path, config)
+                    self.assertEqual(0, daemon.run_to_completion("-t").returncode)
+                    daemon.write(daemon.config_path, config + line + "\n")
+                    for options in (("-t",), ()):
+                        result = daemon.run_to_completion(*options)
+                        self.assertNotEqual(0, result.returncode)
+                        self.assertNotIn("Config OK", result.stdout)
+                        self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
         for start in (self.start_server, self.start_tracker):

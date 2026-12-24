@@ -49,6 +49,8 @@ otherwise they are relative to the server root. Boolean values should be either
 or
 .Sq no .
 .Pp
+Settings with an unknown name are ignored with a warning. If any other line can not be used, the tracker does not start, and when it reloads the file, it keeps all of its previous settings.
+.Pp
 The possible keywords and their meanings are as follows:
 .Bl -tag -width
 .It Va address

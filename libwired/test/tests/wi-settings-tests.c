@@ -32,21 +32,34 @@ WI_TEST_EXPORT void						wi_test_settings(void);
 WI_TEST_EXPORT void						wi_test_settings_equal_signs(void);
 WI_TEST_EXPORT void						wi_test_settings_unknown(void);
 WI_TEST_EXPORT void						wi_test_settings_reload(void);
+WI_TEST_EXPORT void						wi_test_settings_invalid(void);
+WI_TEST_EXPORT void						wi_test_settings_booleans(void);
+WI_TEST_EXPORT void						wi_test_settings_empty_values(void);
 WI_TEST_EXPORT void						wi_test_config_equal_signs(void);
 
 
 static void								_wi_test_settings_read(wi_string_t *);
 static void								_wi_test_settings_read_with_settings(wi_string_t *, wi_settings_t *);
 
+static wi_boolean_t						_wi_test_settings_register;
+static gid_t							_wi_test_settings_group;
+static wi_time_interval_t				_wi_test_settings_idletime;
+static wi_uinteger_t					_wi_test_settings_limit;
 static wi_string_t						*_wi_test_settings_name;
 static wi_uinteger_t					_wi_test_settings_port;
 static wi_regexp_t						*_wi_test_settings_regexp;
+static uid_t							_wi_test_settings_user;
 static wi_string_t						*_wi_test_settings_users;
 
 static wi_settings_spec_t				_wi_test_settings_spec[] = {
+	{ "group",		WI_SETTINGS_GROUP,		&_wi_test_settings_group },
+	{ "idle time",	WI_SETTINGS_TIME_INTERVAL,	&_wi_test_settings_idletime },
+	{ "limit",		WI_SETTINGS_NUMBER,		&_wi_test_settings_limit },
 	{ "name",		WI_SETTINGS_STRING,		&_wi_test_settings_name },
 	{ "port",		WI_SETTINGS_PORT,		&_wi_test_settings_port },
 	{ "regexp",		WI_SETTINGS_REGEXP,		&_wi_test_settings_regexp },
+	{ "register",	WI_SETTINGS_BOOL,		&_wi_test_settings_register },
+	{ "user",		WI_SETTINGS_USER,		&_wi_test_settings_user },
 	{ "users",		WI_SETTINGS_PATH,		&_wi_test_settings_users,	"etc/users" }
 };
 
@@ -88,9 +101,6 @@ void wi_test_settings_equal_signs(void) {
 	
 	_wi_test_settings_read(WI_STR("name =\n"));
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR(""), "");
-	
-	_wi_test_settings_read(WI_STR("name\n"));
-	WI_TEST_ASSERT_NULL(_wi_test_settings_name, "");
 }
 
 
@@ -125,6 +135,85 @@ void wi_test_settings_reload(void) {
 	WI_TEST_ASSERT_TRUE(_wi_test_settings_name == name, "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_users, WI_STR("etc/users"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(users, WI_STR("b"), "");
+}
+
+
+
+void wi_test_settings_invalid(void) {
+	static const char	*lines[] = {
+		"nonsense",
+		"user = no-such-user", "user =", "group = no-such-group",
+		"limit = ten", "limit = 10x", "limit = -1", "limit = 4294967296",
+		"idle time = soon", "idle time = -1", "idle time = nan",
+		"port = 0", "port = 65536", "port = no-such-service",
+		"register = maybe",
+		"regexp = a", "regexp = /(/", "regexp = /a/q"
+	};
+	wi_settings_t		*settings;
+	wi_string_t			*log;
+	wi_uinteger_t		i;
+	
+	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
+		_wi_test_settings_spec, WI_ARRAY_SIZE(_wi_test_settings_spec)));
+	
+	_wi_test_settings_read_with_settings(WI_STR("name = a\nlimit = 10\nregexp = /a/\nregister = yes\nidle time = 1.5\n"), settings);
+	
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(lines); i++) {
+		wi_log_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+		wi_log_file = true;
+		
+		wi_string_write_to_file(wi_string_with_format(WI_STR("name = b\n%s\nlimit = 20\n"), lines[i]), wi_settings_config_path);
+		
+		WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "%s", lines[i]);
+		
+		wi_log_file = false;
+		log = wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
+		
+		WI_TEST_ASSERT_TRUE(wi_string_contains_string(log, WI_STR(" line 2: "), 0), "%s", lines[i]);
+		WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
+		
+		/* everything is as before */
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "%s", lines[i]);
+		WI_TEST_ASSERT_EQUALS(_wi_test_settings_limit, 10U, "%s", lines[i]);
+		WI_TEST_ASSERT_TRUE(_wi_test_settings_register, "%s", lines[i]);
+		WI_TEST_ASSERT_EQUAL_INSTANCES(wi_regexp_string(_wi_test_settings_regexp), WI_STR("/a/"), "%s", lines[i]);
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
+	
+	/* a folder can be opened, but not read */
+	wi_settings_config_path = WI_STR("/tmp");
+	
+	WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "");
+}
+
+
+
+void wi_test_settings_booleans(void) {
+	_wi_test_settings_read(WI_STR("register = True\nname = a\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read(WI_STR("register = false\nname = a\n"));
+	WI_TEST_ASSERT_FALSE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read(WI_STR("register = 1\nname = a\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_register, "");
+}
+
+
+
+void wi_test_settings_empty_values(void) {
+	/* as if they were missing; lines can end like on Windows */
+	_wi_test_settings_read(WI_STR("limit =\r\nidle time =\r\nregister =\r\nregexp =\r\n\r\n  \n  # comment\nname = a\r\n"));
+	
+	WI_TEST_ASSERT_EQUALS(_wi_test_settings_limit, 0U, "");
+	WI_TEST_ASSERT_EQUALS(_wi_test_settings_idletime, 0.0, "");
+	WI_TEST_ASSERT_FALSE(_wi_test_settings_register, "");
+	WI_TEST_ASSERT_NULL(_wi_test_settings_regexp, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "");
 }
 
 
