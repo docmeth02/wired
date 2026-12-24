@@ -26,12 +26,12 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCPreferences.h"
 #import "WCPreview.h"
 
-#define WCPreviewPlainTextExtensions	@"1 2 3 4 5 6 7 8 9 c cc cgi conf css diff h in java log m patch pem php pl plist pod rb s sh status strings tcl text txt xml"
+#define WCPreviewPlainTextExtensions	@"1 2 3 4 5 6 7 8 9 c cc cgi conf css diff h htm html in java log m patch pem php pl plist pod rb s sh shtm shtml status strings tcl text txt xml"
 #define WCPreviewRTFExtensions			@"rtf"
-#define WCPreviewHTMLExtensions			@"htm html shtm shtml"
 #define WCPreviewPDFExtensions			@"pdf"
 #define WCPreviewNFOExtensions			@"nfo"
 #define WCPreviewImageExtensions		@"bmp eps jpg jpeg tif tiff gif pict pct png"
@@ -143,22 +143,6 @@
 
 		[rtf release];
 	}
-	else if([[WCPreview HTMLFileTypes] containsObject:extension]) {
-		NSData				*data;
-
-		data = [NSData dataWithContentsOfFile:path];
-
-		if(!data) {
-			*error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientOpenFailed argument:path];
-
-			return NO;
-		}
-
-		[[_htmlView mainFrame] loadData:data MIMEType:NULL textEncodingName:NULL baseURL:NULL];
-
-		[_htmlWindow setTitleWithRepresentedFilename:path];
-		[self setWindow:_htmlWindow];
-	}
 	else if([[WCPreview PDFFileTypes] containsObject:extension]) {
 		PDFDocument		*document;
 		
@@ -263,7 +247,6 @@
 		extensions = [[NSMutableArray alloc] init];
 		[extensions addObjectsFromArray:[self textFileTypes]];
 		[extensions addObjectsFromArray:[self RTFFileTypes]];
-		[extensions addObjectsFromArray:[self HTMLFileTypes]];
 		[extensions addObjectsFromArray:[self PDFFileTypes]];
 		[extensions addObjectsFromArray:[self NFOFileTypes]];
 		[extensions addObjectsFromArray:[self imageFileTypes]];
@@ -298,22 +281,6 @@
 		[extensions addObjectsFromArray:[[WCPreviewRTFExtensions lowercaseString]
 			componentsSeparatedByString:@" "]];
 		[extensions addObjectsFromArray:[[WCPreviewRTFExtensions uppercaseString]
-			componentsSeparatedByString:@" "]];
-	}
-
-	return extensions;
-}
-
-
-
-+ (NSArray *)HTMLFileTypes {
-	static NSMutableArray	*extensions;
-
-	if(!extensions) {
-		extensions = [[NSMutableArray alloc] init];
-		[extensions addObjectsFromArray:[[WCPreviewHTMLExtensions lowercaseString]
-			componentsSeparatedByString:@" "]];
-		[extensions addObjectsFromArray:[[WCPreviewHTMLExtensions uppercaseString]
 			componentsSeparatedByString:@" "]];
 	}
 
@@ -392,6 +359,9 @@
 #pragma mark -
 
 - (void)windowDidLoad {
+	[_textView setDelegate:self];
+	[_pdfView setDelegate:self];
+	
 	[self _update];
 	
 	[super windowDidLoad];
@@ -403,6 +373,20 @@
 	[super connectionWillTerminate:notification];
 
 	[self close];
+}
+
+
+
+// --- links in RTF documents
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+	return ![NSURL canOpenLink:link];
+}
+
+
+
+- (void)PDFViewWillClickOnLink:(PDFView *)view withURL:(NSURL *)url {
+	if([NSURL canOpenLink:url])
+		[[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 

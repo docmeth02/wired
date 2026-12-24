@@ -29,6 +29,24 @@
 #import "NSString-WCAdditions.h"
 #import "WCApplicationController.h"
 
+@implementation NSURL(WCAdditions)
+
+// --- links come from others, and other schemes can start programs or mount volumes
++ (BOOL)canOpenLink:(id)link {
+	NSString	*scheme;
+	
+	if([link isKindOfClass:[NSString class]])
+		link = [NSURL URLWithString:link];
+	
+	scheme = [[link scheme] lowercaseString];
+	
+	return ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"] ||
+			[scheme isEqualToString:@"wired"] || [scheme isEqualToString:@"wiredtracker"]);
+}
+
+@end
+
+
 @implementation NSMutableAttributedString(WCAdditions)
 
 - (void)filterWiredChat:(WITextFilter *)filter {
