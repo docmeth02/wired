@@ -77,6 +77,7 @@ static void							wr_runloop_signal_callback(wi_socket_t *);
 static wi_mutable_array_t			*wr_runloop_sockets;
 static wi_socket_t					*wr_runloop_signal_socket;
 static uint32_t						wr_runloop_awaited_message;
+static wi_boolean_t					wr_runloop_received;
 
 static int							wr_signal_pipe[2];
 static volatile sig_atomic_t		wr_signal_redraw;
@@ -456,11 +457,11 @@ void wr_runloop_run(void) {
 
 
 
-/* waits for a reply from the server while the user can't type, for at most the given time */
+/* waits for a reply from the server while the user can't type, for at most the given time; returns false if an
+   error or nothing arrived instead */
 wi_boolean_t wr_runloop_run_for_message(uint32_t message, wi_time_interval_t timeout) {
 	wi_array_t				*array;
 	wi_time_interval_t		deadline, interval;
-	wi_boolean_t			received;
 	
 	if(!wr_connected)
 		return false;
@@ -469,6 +470,7 @@ wi_boolean_t wr_runloop_run_for_message(uint32_t message, wi_time_interval_t tim
 	deadline	= wi_time_interval() + timeout;
 	
 	wr_runloop_awaited_message = message;
+	wr_runloop_received = false;
 	
 	while(wr_running && wr_connected && wr_runloop_awaited_message != 0) {
 		interval = deadline - wi_time_interval();
@@ -479,18 +481,24 @@ wi_boolean_t wr_runloop_run_for_message(uint32_t message, wi_time_interval_t tim
 		wr_runloop(array, interval);
 	}
 	
-	received = (wr_connected && wr_runloop_awaited_message == 0);
 	wr_runloop_awaited_message = 0;
 	
 	wi_release(array);
 	
-	return received;
+	return (wr_connected && wr_runloop_received);
 }
 
 
 
+/* a message of the request that wire waits for */
 void wr_runloop_received_message(uint32_t message) {
-	if(message == wr_runloop_awaited_message || (message >= 500 && message < 600))
+	if(wr_runloop_awaited_message == 0)
+		return;
+	
+	if(message == wr_runloop_awaited_message)
+		wr_runloop_received = true;
+	
+	if(wr_runloop_received || (message >= 500 && message < 600))
 		wr_runloop_awaited_message = 0;
 }
 

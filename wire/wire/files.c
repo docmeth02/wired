@@ -133,7 +133,15 @@ static wi_boolean_t wr_files_list(wi_string_t *path, wi_time_interval_t timeout)
 	wr_send_command(WI_STR("LIST %@"), path);
 	wr_send_ping(WR_REQUEST_NONE);
 	
-	return wr_runloop_run_for_message(411, timeout);
+	if(!wr_runloop_run_for_message(411, timeout)) {
+		/* also drops what still arrives */
+		wr_files_request = WR_REQUEST_LISTING;
+		wr_files_clear();
+		
+		return false;
+	}
+	
+	return true;
 }
 
 
