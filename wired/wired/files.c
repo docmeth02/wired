@@ -1374,12 +1374,17 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 	if(comment)
 		comment = wd_storage_replace_separator(comment, WI_STR(WD_FILES_COMMENT_SEPARATOR));
 	
+	if(comment && wi_string_contains_string(name, WI_STR(WD_FILES_COMMENT_SEPARATOR), 0))
+		return false;
+	
+	/* also covers the folder, which is removed with its last comment */
+	wi_lock_lock(wd_files_comments_lock);
+	
 	if(comment && wi_string_length(comment) > 0) {
-		if(wi_string_contains_string(name, WI_STR(WD_FILES_COMMENT_SEPARATOR), 0))
-			return false;
-		
 		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
 			wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
+			
+			wi_lock_unlock(wd_files_comments_lock);
 			
 			return false;
 		}
@@ -1388,8 +1393,6 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 										name,		WD_FILES_COMMENT_FIELD_SEPARATOR,
 										comment,	WD_FILES_COMMENT_SEPARATOR);
 	}
-	
-	wi_lock_lock(wd_files_comments_lock);
 	
 	enumerator = wi_array_data_enumerator(wd_files_comments_at_path(commentpath));
 	
