@@ -75,16 +75,15 @@ static mode_t WTMode(NSString *path) {
 
 
 
-/* Listens on the port; pass 0 to get a free one */
-static int WTListen(int *port) {
+/* Listens on the port, or returns -1 if it is in use */
+static int WTListen(int port) {
 	struct sockaddr_in	sin;
-	socklen_t			length = sizeof(sin);
 	int					fd;
 	
 	memset(&sin, 0, sizeof(sin));
 	sin.sin_len			= sizeof(sin);
 	sin.sin_family		= AF_INET;
-	sin.sin_port		= htons(*port);
+	sin.sin_port		= htons(port);
 	sin.sin_addr.s_addr	= htonl(INADDR_LOOPBACK);
 	
 	fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -95,30 +94,28 @@ static int WTListen(int *port) {
 		return -1;
 	}
 	
-	getsockname(fd, (struct sockaddr *) &sin, &length);
-	*port = ntohs(sin.sin_port);
-	
 	return fd;
 }
 
 
 
 static int WTFreePort(void) {
-	int		fd, transferfd, port, transferPort;
+	int		fd, transferfd, port;
 	
 	while(YES) {
-		port			= 0;
-		fd				= WTListen(&port);
-		transferPort	= port + 1;
-		transferfd		= WTListen(&transferPort);
+		/* Below the ports that the system hands out by itself */
+		port		= 20000 + arc4random_uniform(25000);
+		fd			= WTListen(port);
+		transferfd	= WTListen(port + 1);
 		
-		close(fd);
+		if(fd >= 0)
+			close(fd);
 		
-		if(transferfd >= 0) {
+		if(transferfd >= 0)
 			close(transferfd);
-			
+		
+		if(fd >= 0 && transferfd >= 0)
 			return port;
-		}
 	}
 }
 
@@ -280,6 +277,7 @@ static void WTTestAccounts(void) {
 	NSString	*text;
 	WCAccounts	*users, *groups;
 	WCAccount	*account;
+	NSString	*password;
 	NSError		*error = NULL;
 	
 	text = @"# users\n\nadmin:$pbkdf2-sha256$600000$c2FsdA$aGFzaA::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1:files/ä:future\n"
@@ -307,6 +305,12 @@ static void WTTestAccounts(void) {
 	account = [users accountWithName:@"guest"];
 	WTAssert([account downloadSpeed] == 100000);
 	[account setPassword:@"wired"];
+	password = [[[account password] retain] autorelease];
+	WTAssert([password hasPrefix:@"$pbkdf2-sha256$i=600000$"] && [password length] == 24 + 24 + 1 + 44);
+	WTAssert(![password containsString:[@"wired" SHA1]]);
+	[account setPassword:@"wired"];
+	WTAssert(![[account password] isEqualToString:password]);
+	password = [account password];
 	
 	/* The server upgrades a password while the application has the old one */
 	WTWrite([text stringByReplacingOccurrencesOfString:@"da39a3ee5e6b4b0d3255bfef95601890afd80709" withString:@"$new$hash"], @"test.users");
@@ -323,7 +327,7 @@ static void WTTestAccounts(void) {
 		@"jörg:$new$hash:staff:1:0:0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0\n"
 		@"guest:%@::1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:100000:0:0:0:0\n"
 		@"newuser:::1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0\n",
-		[@"wired" SHA1]];
+		password];
 	WTAssert([WTRead(@"test.users") isEqualToString:text]);
 	WTAssert(WTMode(@"test.users") == 0600);
 	
@@ -341,6 +345,30 @@ static void WTTestAccounts(void) {
 	[account setBroadcast:YES];
 	WTAssert([groups save:&error]);
 	WTAssert([WTRead(@"test.groups") isEqualToString:@"staff:1:1:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1\n"]);
+	
+	/* Names are unique, and a renamed group keeps its members */
+	WTWrite(@"anna::staff:0\nbert::other:0\n", @"test.users");
+	users = [[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error];
+	WTAssert(![users renameAccount:[users accountWithName:@"anna"] toName:@"bert"]);
+	WTAssert(![users renameAccount:[users accountWithName:@"anna"] toName:@"#be:rt"]);
+	WTAssert(![users renameAccount:[users accountWithName:@"anna"] toName:@":"]);
+	WTAssert([users accountWithName:@"anna"] && ![users isChanged]);
+	WTAssert([users renameAccount:[users accountWithName:@"anna"] toName:@"anne"]);
+	WTAssert([groups renameAccount:account toName:@"crew"]);
+	[users replaceGroup:@"staff" withGroup:@"crew"];
+	WTAssert([users save:&error] && [groups save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"anne::crew:0"] && [WTRead(@"test.users") containsString:@"\nbert::other:0"]);
+	WTAssert([WTRead(@"test.groups") hasPrefix:@"crew:1:1:"]);
+	
+	/* Rights can come from the group */
+	WTAssert(![users administratorWithoutPasswordInGroups:groups]);
+	[account setKickUsers:YES];
+	WTAssert([users administratorWithoutPasswordInGroups:groups] == [users accountWithName:@"anne"]);
+	[[users accountWithName:@"anne"] setPassword:@"wired"];
+	WTAssert(![users administratorWithoutPasswordInGroups:groups]);
+	[[users accountWithName:@"bert"] setBanUsers:YES];
+	WTAssert([users administratorWithoutPasswordInGroups:groups] == [users accountWithName:@"bert"]);
+	[users release];
 	[groups release];
 }
 
@@ -348,7 +376,7 @@ static void WTTestAccounts(void) {
 
 static void WTTestInstaller(void) {
 	NSFileManager	*manager;
-	NSString		*root, *oldPath;
+	NSString		*root, *oldPath, *outside;
 	WCConfig		*config;
 	NSError			*error = NULL;
 	NSArray			*before;
@@ -378,21 +406,53 @@ static void WTTestInstaller(void) {
 	WTAssert([config save:&error]);
 	[@"not a server" writeToFile:[oldPath stringByAppendingPathComponent:@"wired"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 	[@"photo" writeToFile:[oldPath stringByAppendingPathComponent:@"files/photo"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	
+	/* Files in other places, one of them outside of the old folder */
+	outside = [root stringByAppendingPathExtension:@"outside"];
+	[@"old::staff:1\n" writeToFile:[oldPath stringByAppendingPathComponent:@"etc/accounts"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[@"old news" writeToFile:outside atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[config setString:@"etc/accounts" forKey:@"users"];
+	[config setString:outside forKey:@"news"];
+	[config setString:@"/var/run/wired.pid" forKey:@"pid"];
+	WTAssert([config save:&error]);
 	before = [manager subpathsOfDirectoryAtPath:oldPath error:NULL];
+	
+	/* A failed import leaves nothing that a new start could adopt */
+	chmod([[oldPath stringByAppendingPathComponent:@"files/photo"] fileSystemRepresentation], 0);
+	WTAssert(![WCInstaller importInstallationAtPath:oldPath error:&error] && ![manager fileExistsAtPath:root]);
+	WTAssert(![manager fileExistsAtPath:[root stringByAppendingPathExtension:@"new"]]);
+	chmod([[oldPath stringByAppendingPathComponent:@"files/photo"] fileSystemRepresentation], 0644);
+	
+	/* What an interrupted one left is not used, and unknown data is set aside */
+	[manager createDirectoryAtPath:[root stringByAppendingPathExtension:@"new"] withIntermediateDirectories:YES attributes:NULL error:NULL];
+	[@"partial" writeToFile:[root stringByAppendingString:@".new/users"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[manager createDirectoryAtPath:root withIntermediateDirectories:YES attributes:NULL error:NULL];
+	WTWrite(@"mine", @"users");
 	
 	WTAssert([WCInstaller hasInstallationAtPath:oldPath]);
 	WTAssert([WCInstaller importInstallationAtPath:oldPath error:&error]);
 	WTAssert([[manager subpathsOfDirectoryAtPath:oldPath error:NULL] isEqualToArray:before]);
 	WTAssert([WTRead(@"files/photo") isEqualToString:@"photo"]);
+	WTAssert([WTRead(@"users") isEqualToString:@"old::staff:1\n"] && WTMode(@"users") == 0600);
+	WTAssert([WTRead(@"news") isEqualToString:@"old news"]);
+	WTAssert([[NSString stringWithContentsOfFile:outside encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"old news"]);
+	WTAssert([[NSString stringWithContentsOfFile:[oldPath stringByAppendingString:@" 2/users"] encoding:NSUTF8StringEncoding error:NULL]
+		isEqualToString:@"mine"]);
 	WTAssert(![manager fileExistsAtPath:WCExpandWiredPath(@"wired")]);
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:&error] autorelease];
 	WTAssert([[config stringForKey:@"name"] isEqualToString:@"Old"]);
 	WTAssert([[config stringForKey:@"files"] isEqualToString:@"files"]);
+	WTAssert([[config stringForKey:@"users"] isEqualToString:@"users"] && [[config stringForKey:@"news"] isEqualToString:@"news"]);
+	WTAssert([[config stringForKey:@"pid"] isEqualToString:@"wired.pid"]);
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
 	WTAssert(WTMode(@"etc/wired.conf") == 0600);
 	
 	[manager removeItemAtPath:oldPath error:NULL];
+	[manager removeItemAtPath:[oldPath stringByAppendingString:@" 2"] error:NULL];
+	[manager removeItemAtPath:outside error:NULL];
+	[manager removeItemAtPath:root error:NULL];
+	WTAssert([WCInstaller installDefaults:&error]);
 }
 
 
@@ -401,6 +461,7 @@ static void WTTestServer(void) {
 	WCServer		*server;
 	WCConfig		*config;
 	WCCertificate	*certificate;
+	NSString		*path, *other;
 	NSError			*error = NULL;
 	pid_t			pid;
 	int				fd, port;
@@ -428,7 +489,7 @@ static void WTTestServer(void) {
 	WTAssert(![server administratorNameWithoutPassword]);
 	
 	/* Port in use */
-	fd = WTListen(&port);
+	fd = WTListen(port);
 	error = NULL;
 	WTAssert(![server start:&error] && [[error localizedDescription] containsString:@"in use"]);
 	close(fd);
@@ -459,6 +520,16 @@ static void WTTestServer(void) {
 	WTAssert(pid > 0 && [server isRunning]);
 	WTAssert([server port] == port);
 	WTAssert([[server status] count] == 9);
+	
+	/* The process of another data folder is not ours, although it is a Wired server */
+	path = [[WCDataPath() retain] autorelease];
+	other = [path stringByAppendingPathComponent:@"other"];
+	[[NSFileManager defaultManager] createDirectoryAtPath:other withIntermediateDirectories:YES attributes:NULL error:NULL];
+	setenv([WCDataPathEnvironmentKey UTF8String], [other fileSystemRepresentation], 1);
+	WTWrite([NSString stringWithFormat:@"%d\n", pid], @"wired.pid");
+	WTAssert(![server isRunning] && ![server stop:NULL]);
+	setenv([WCDataPathEnvironmentKey UTF8String], [path fileSystemRepresentation], 1);
+	WTAssert([server processIdentifier] == pid);
 	WTAssert(WTLogin(port, @"admin", @"stopped") == 201);
 	WTAssert(WTLogin(port, @"admin", @"") >= 500);
 	
@@ -533,7 +604,10 @@ static void WTTestUpdate(void) {
 	WTAssert(WTWaitUntilRunning());
 	
 	/* A changed setting reaches the file for the next login */
-	[[WCSettings settings] setLogFileLines:500];
+	chmod([WCDataPath() fileSystemRepresentation], 0500);
+	WTAssert(![[WCSettings settings] setLogFile:@"wired.log" lines:500 error:&error] && [[WCSettings settings] logFileLines] == 0);
+	chmod([WCDataPath() fileSystemRepresentation], 0700);
+	WTAssert([[WCSettings settings] setLogFile:@"wired.log" lines:500 error:&error] && [[WCSettings settings] logFileLines] == 500);
 	WTAssert([agent isOutdated] && [server updateLaunchAgent:&error] && ![agent isOutdated]);
 	
 	/* The application was moved: the file still names the old place */
@@ -541,7 +615,7 @@ static void WTTestUpdate(void) {
 	WTAssert([[[NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL]
 		stringByReplacingOccurrencesOfString:path withString:@"/moved/wired"]
 		writeToFile:[agent loginPath] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-	WTAssert([agent isOutdated] && [server restart:&error] && ![agent isOutdated]);
+	WTAssert([agent isOutdated] && [server updateLaunchAgent:&error] && ![agent isOutdated]);
 	
 	/* A server that ends without a word */
 	WTAssert([server stop:&error]);
@@ -561,24 +635,45 @@ static void WTTestUpdate(void) {
 
 
 
+/*
+ * The checks run in a copy of this program, because they replace the server next to it: several tests
+ * can then run at once, and nothing stays behind if one of them crashes.
+ */
+static int WTRunCopy(void) {
+	NSFileManager	*manager;
+	NSString		*path, *programPath;
+	int				status = 1;
+	
+	manager		= [NSFileManager defaultManager];
+	path		= [NSTemporaryDirectory() stringByAppendingPathComponent:
+		[NSString stringWithFormat:@"WiredServerTest-%@", [[NSUUID UUID] UUIDString]]];
+	programPath	= [path stringByAppendingPathComponent:@"program"];
+	
+	[manager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:NULL error:NULL];
+	setenv([WCDataPathEnvironmentKey UTF8String],
+		[[path stringByAppendingPathComponent:[path lastPathComponent]] fileSystemRepresentation], 1);
+	
+	if([manager copyItemAtPath:[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent] toPath:programPath error:NULL])
+		status = WTRun([programPath stringByAppendingPathComponent:@"wired-server-test"], [NSArray arrayWithObject:@"--run"]);
+	
+	[[WCLaunchAgent launchAgent] remove:NULL];
+	[manager removeItemAtPath:path error:NULL];
+	
+	return status;
+}
+
+
+
 int main(int argc, const char *argv[]) {
 	@autoreleasepool {
-		NSString	*path;
-		
-		path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-			[NSString stringWithFormat:@"WiredServerTest-%@", [[NSUUID UUID] UUIDString]]];
-		setenv([WCDataPathEnvironmentKey UTF8String], [path fileSystemRepresentation], 1);
+		if(argc < 2 || strcmp(argv[1], "--run") != 0 || ![WCSettings hasCustomDataPath])
+			return WTRunCopy();
 		
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
 		WTTestServer();
 		WTTestUpdate();
-		
-		/* Also after a failure nothing may stay behind */
-		[[WCLaunchAgent launchAgent] remove:NULL];
-		
-		[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
 	}
 	
 	if(failures > 0)
