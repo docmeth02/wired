@@ -470,6 +470,7 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	wi_string_t				*path;
 	wi_fs_stat_t			sb;
 	wi_boolean_t			result = false;
+	int						error = 0;
 	
 	if(!wd_files_name_can_be_created(wi_string_last_path_component(topath))) {
 		wd_reply(520, WI_STR("File or Directory Not Found"));
@@ -509,10 +510,17 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 								  realfromname));
 		
 		if(path) {
-			result = wi_fs_rename_path(realfrompath, path);
-		
-			if(result)
-				result = wi_fs_rename_path(path, realtopath);
+			result = wd_storage_move_file(realfrompath, path);
+			error = errno;
+			
+			if(result) {
+				result = wd_storage_move_file(path, realtopath);
+				error = errno;
+				
+				/* on a case-sensitive volume the other name may be taken */
+				if(!result && !wd_storage_move_file(path, realfrompath))
+					wi_log_error(WI_STR("Could not rename %@ back to %@: %s"), path, realfrompath, strerror(errno));
+			}
 		}
 	} else {
 		if(wi_fs_lstat_path(realtopath, &sb)) {
@@ -521,13 +529,14 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			return false;
 		}
 		
-		result = wi_fs_rename_path(realfrompath, realtopath);
+		result = wd_storage_move_file(realfrompath, realtopath);
+		error = errno;
 	}
 	
 	if(result) {
 		wd_files_move_comment(frompath, topath);
 	} else {
-		if(wi_error_code() == EXDEV) {
+		if(error == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
 											frompath,
 											topath,
@@ -545,9 +554,9 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			
 			result = true;
 		} else {
-			wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
-				realfrompath, realtopath);
-			wd_reply_error();
+			wi_log_warn(WI_STR("Could not rename %@ to %@: %s"),
+				realfrompath, realtopath, strerror(error));
+			wd_reply_errno(error);
 		}
 	}
 	
@@ -1325,6 +1334,7 @@ wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 
 wi_string_t * wd_files_comment(wi_string_t *path) {
 	wi_enumerator_t	*enumerator;
+	wi_array_t		*comments;
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
 	wi_string_t		*realpath, *comment;
 #endif
@@ -1343,7 +1353,12 @@ wi_string_t * wd_files_comment(wi_string_t *path) {
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	realdirpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(dirpath));
 	commentpath	= wi_string_by_appending_path_component(realdirpath, WI_STR(WD_FILES_META_COMMENTS_PATH));
-	enumerator	= wi_array_data_enumerator(wd_files_comments_at_path(commentpath));
+	comments	= wd_files_comments_at_path(commentpath);
+	
+	if(!comments)
+		return NULL;
+	
+	enumerator = wi_array_data_enumerator(comments);
 
 	while((string = wi_enumerator_next_data(enumerator))) {
 		if(wd_files_read_comment(string, &eachname, &eachcomment) && wi_is_equal(name, eachname))
@@ -1360,6 +1375,7 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 	wi_string_t				*realpath;
 #endif
 	wi_enumerator_t			*enumerator;
+	wi_array_t				*old_comments;
 	wi_mutable_string_t		*comments;
 	wi_string_t				*name, *dirpath, *realdirpath, *metapath, *commentpath;
 	wi_string_t				*string, *eachname, *eachcomment;
@@ -1382,6 +1398,15 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 	/* also covers the folder, which is removed with its last comment */
 	wi_lock_lock(wd_files_comments_lock);
 	
+	old_comments = wd_files_comments_at_path(commentpath);
+	
+	/* writing now would lose the comments of all other files */
+	if(!old_comments) {
+		wi_lock_unlock(wd_files_comments_lock);
+		
+		return false;
+	}
+	
 	if(comment && wi_string_length(comment) > 0) {
 		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
 			wi_log_warn(WI_STR("Could not create %@: %m"), metapath);
@@ -1396,7 +1421,7 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 										comment,	WD_FILES_COMMENT_SEPARATOR);
 	}
 	
-	enumerator = wi_array_data_enumerator(wd_files_comments_at_path(commentpath));
+	enumerator = wi_array_data_enumerator(old_comments);
 	
 	while((string = wi_enumerator_next_data(enumerator))) {
 		if(wd_files_read_comment(string, &eachname, &eachcomment) && !wi_is_equal(name, eachname))
@@ -1438,23 +1463,24 @@ void wd_files_move_comment(wi_string_t *frompath, wi_string_t *topath) {
 	
 	comment = wd_files_comment(frompath);
 	
-	if(comment) {
+	if(comment && wd_files_set_comment(topath, comment))
 		wd_files_set_comment(frompath, NULL);
-		wd_files_set_comment(topath, comment);
-	}
 }
 
 
 
+/* Returns NULL if there are comments but they can't be read */
 static wi_array_t * wd_files_comments_at_path(wi_string_t *path) {
-	wi_string_t		*contents = NULL;
+	wi_string_t		*contents;
 	
-	if(wi_fs_path_exists(path, NULL))
-		contents = wd_storage_read_file(path);
+	if(wd_storage_is_missing(path))
+		return wi_array();
+	
+	contents = wd_storage_read_file(path);
 	
 	return contents
 		? wi_string_components_separated_by_string(contents, WI_STR(WD_FILES_COMMENT_SEPARATOR))
-		: wi_array();
+		: NULL;
 }
 
 

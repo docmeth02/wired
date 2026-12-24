@@ -38,7 +38,7 @@
 #define WD_NEWS_SEPARATOR		"\35"
 
 
-static wi_array_t *				wd_news_posts(void);
+static wi_array_t *				wd_news_posts(wi_string_t *);
 
 
 static wi_rwlock_t				*wd_news_lock;
@@ -58,7 +58,7 @@ void wd_news_reply_news(void) {
 	wi_string_t			*string;
 	
 	wi_rwlock_rdlock(wd_news_lock);
-	posts = wd_news_posts();
+	posts = wd_news_posts(wd_settings->news);
 	wi_rwlock_unlock(wd_news_lock);
 	
 	if(posts) {
@@ -74,17 +74,17 @@ void wd_news_reply_news(void) {
 
 
 /* Returns NULL if there is a file but it can't be read. Must be called with the lock held. */
-static wi_array_t * wd_news_posts(void) {
+static wi_array_t * wd_news_posts(wi_string_t *path) {
 	wi_enumerator_t			*enumerator;
 	wi_mutable_array_t		*posts;
 	wi_string_t				*contents, *post;
 	
 	posts = wi_mutable_array();
 	
-	if(!wi_fs_path_exists(wd_settings->news, NULL))
+	if(!wi_fs_path_exists(path, NULL))
 		return posts;
 	
-	contents = wd_storage_read_file(wd_settings->news);
+	contents = wd_storage_read_file(path);
 	
 	if(!contents)
 		return NULL;
@@ -103,6 +103,7 @@ static wi_array_t * wd_news_posts(void) {
 
 void wd_news_post_news(wi_string_t *news) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wd_settings_t			*settings = wd_settings;
 	wi_string_t				*post;
 	wi_mutable_array_t		*posts;
 	wi_array_t				*old_posts;
@@ -119,7 +120,7 @@ void wd_news_post_news(wi_string_t *news) {
 	
 	wi_rwlock_wrlock(wd_news_lock);
 	
-	old_posts = wd_news_posts();
+	old_posts = wd_news_posts(settings->news);
 	
 	if(old_posts) {
 		posts = wi_mutable_array();
@@ -128,10 +129,10 @@ void wd_news_post_news(wi_string_t *news) {
 		
 		count = wi_array_count(posts);
 		
-		if(wd_settings->newslimit > 0 && count > wd_settings->newslimit)
-			wi_mutable_array_remove_data_in_range(posts, wi_make_range(wd_settings->newslimit, count - wd_settings->newslimit));
+		if(settings->newslimit > 0 && count > settings->newslimit)
+			wi_mutable_array_remove_data_in_range(posts, wi_make_range(settings->newslimit, count - settings->newslimit));
 		
-		result = wd_storage_write_file(wd_settings->news, wi_array_components_joined_by_string(posts, WI_STR(WD_NEWS_SEPARATOR)), 0644);
+		result = wd_storage_write_file(settings->news, wi_array_components_joined_by_string(posts, WI_STR(WD_NEWS_SEPARATOR)), 0644);
 	}
 	
 	wi_rwlock_unlock(wd_news_lock);

@@ -7,6 +7,7 @@ NEWS
 - New settings "total servers", "client servers", "total connections" and
   "client connections"
 - Ignore repeated updates and updates from addresses without a server
+- Read at most 50 updates per second from an address
 - Fix duplicate servers with "allow multiple"
 - Refuse URLs that are not wired:// URLs or too long, and shorten other texts
   to 255 bytes

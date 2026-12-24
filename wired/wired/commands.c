@@ -407,6 +407,10 @@ static void wd_reply_accounts_result(wd_accounts_result_t result) {
 			wd_reply(503, WI_STR("Syntax Error"));
 			break;
 		
+		case WD_ACCOUNTS_DENIED:
+			wd_reply(516, WI_STR("Permission Denied"));
+			break;
+		
 		case WD_ACCOUNTS_FAILED:
 			wd_reply(500, WI_STR("Command Failed"));
 			break;
@@ -564,19 +568,7 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 		return;
 	}
 	
-	if(wd_accounts_read_group(WI_ARRAY(arguments, 0))) {
-		wd_reply(514, WI_STR("Account Exists"));
-		
-		return;
-	}
-	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
-	
-	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_group_files(account)) {
-		wd_reply(516, WI_STR("Permission Denied"));
-		
-		return;
-	}
 	
 	result = wd_accounts_create_group(account);
 	
@@ -606,19 +598,7 @@ static void wd_cmd_createuser(wi_array_t *arguments) {
 		return;
 	}
 	
-	if(wd_accounts_read_user(WI_ARRAY(arguments, 0))) {
-		wd_reply(514, WI_STR("Account Exists"));
-		
-		return;
-	}
-	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
-	
-	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_user_files(account)) {
-		wd_reply(516, WI_STR("Permission Denied"));
-		
-		return;
-	}
 	
 	result = wd_accounts_create_user(account);
 	
@@ -766,12 +746,6 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_group_files(account)) {
-		wd_reply(516, WI_STR("Permission Denied"));
-		
-		return;
-	}
-	
 	result = wd_accounts_edit_group(account);
 	
 	if(result == WD_ACCOUNTS_OK) {
@@ -801,12 +775,6 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 	}
 	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
-	
-	if(!wd_accounts_check_privileges(account) || !wd_accounts_check_user_files(account)) {
-		wd_reply(516, WI_STR("Permission Denied"));
-		
-		return;
-	}
 	
 	result = wd_accounts_edit_user(account);
 	

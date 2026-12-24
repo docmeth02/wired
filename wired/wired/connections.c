@@ -95,17 +95,22 @@ void wd_connections_init(void) {
 
 void wd_connections_set_limits(wi_uinteger_t total_limit, wi_uinteger_t client_limit) {
 	struct rlimit	limit;
-	rlim_t			descriptors;
+	rlim_t			descriptors, available;
 	wi_uinteger_t	maximum = total_limit;
 	
 	descriptors = (rlim_t) total_limit * WD_CONNECTIONS_DESCRIPTORS + WD_CONNECTIONS_RESERVED;
 	
 	if(getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < descriptors) {
-		maximum = (WI_MAX(limit.rlim_cur, 256) - WD_CONNECTIONS_RESERVED) / WD_CONNECTIONS_DESCRIPTORS;
-		limit.rlim_cur = descriptors;
+		available = limit.rlim_cur;
+		limit.rlim_cur = WI_MIN(descriptors, limit.rlim_max);
 		
 		if(setrlimit(RLIMIT_NOFILE, &limit) == 0)
-			maximum = total_limit;
+			available = limit.rlim_cur;
+		
+		if(available < WD_CONNECTIONS_RESERVED + WD_CONNECTIONS_DESCRIPTORS)
+			maximum = 1;
+		else
+			maximum = (available - WD_CONNECTIONS_RESERVED) / WD_CONNECTIONS_DESCRIPTORS;
 	}
 	
 	wi_dictionary_wrlock(wd_connections);

@@ -79,6 +79,27 @@ class TrackerHardeningTest(DaemonTestCase):
                 self.register(tracker, url=url)
                 self.assertEqual("wired://127.0.0.1/", self.servers(tracker)[0]["url"])
 
+    def test_category_is_limited(self):
+        """Without a list of categories the tracker accepts any."""
+        tracker = self.start_tracker({"categories": "missing"})
+        self.register(tracker, category="line\nbreak\x07" + "x" * 5000)
+        category = self.servers(tracker)[0]["category"]
+        self.assertTrue(category.startswith("line break xxx"), category[:20])
+        self.assertLess(len(category), 256)
+
+    def test_datagrams_of_an_address_are_limited(self):
+        """Each one costs a decryption in the only thread that receives them."""
+        tracker = self.start_tracker()
+        key = self.register(tracker)
+        forged, genuine = rsa_encrypt(b"x"), self.datagram(key, 12, 1, 1, 0, 0)
+        for _ in range(200):
+            self.send_datagram(tracker, forged)
+        self.send_datagram(tracker, genuine)
+        time.sleep(1.1)
+        self.assertNotEqual("12", self.servers(tracker)[0]["users"])
+        self.send_datagram(tracker, genuine)
+        wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
+
     def test_connections_are_limited(self):
         tracker = self.start_tracker({"client connections": 2})
         for _ in range(2):

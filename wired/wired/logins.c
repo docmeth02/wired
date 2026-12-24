@@ -165,15 +165,23 @@ static wd_login_failures_t * wd_logins_create_failures(wi_string_t *client) {
 
 
 
+/* Forgets a client that is not refused at the moment; otherwise failures from many addresses would lift refusals */
 static void wd_logins_make_room(void) {
 	wi_enumerator_t		*enumerator;
 	wd_login_failures_t	*failures, *oldest = NULL;
+	wi_time_interval_t	interval;
+	wi_boolean_t		refused, oldest_refused = false;
 	
+	interval = wi_time_interval();
 	enumerator = wi_array_data_enumerator(wi_dictionary_all_values(wd_logins_failures));
 	
 	while((failures = wi_enumerator_next_data(enumerator))) {
-		if(!oldest || failures->last_time < oldest->last_time)
+		refused = (failures->refused_until > interval);
+		
+		if(!oldest || (oldest_refused && !refused) || (oldest_refused == refused && failures->last_time < oldest->last_time)) {
 			oldest = failures;
+			oldest_refused = refused;
+		}
 	}
 	
 	wi_mutable_dictionary_remove_data_for_key(wd_logins_failures, oldest->client);
