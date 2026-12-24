@@ -14,7 +14,7 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `wire` | Terminal client (1.1.3) | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Mac GUI client | Obj-C, `WC` |
-| `WiredServer` | Preference pane code for `wired`, being turned into an app | Obj-C, `WC` |
+| `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
 ## Building and testing
 
@@ -29,6 +29,7 @@ ctest --test-dir build --output-on-failure
 build/libwired/test/libwired-tests wi_test_set           # a single libwired test
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
+ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
 ```
 
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
@@ -72,7 +73,7 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 - `main.c` initialises the subsystems, reads the config, binds sockets, drops privileges, starts the threads and then handles signals on the main thread.
 - One listen thread each for control and transfer sockets, and one thread per connection. Handlers find their user via thread-local `wd_users_user_for_thread()`.
 - A transfer starts on the control connection (`GET` / `PUT`), is queued, and is then claimed on the transfer port with `TRANSFER <hash>` from the same IP address.
-- State is flat files under the server root: `users`, `groups`, `news`, `banlist`, `etc/wired.conf`. File type and comments are stored in a `.wired/` folder inside each directory.
+- State is flat files under the server root: `users`, `groups`, `news`, `banlist`, `etc/wired.conf`, `etc/certificate.pem` (created once, never overwritten). Clients send a SHA-1 of the password; `users` stores a salted PBKDF2 hash of that (`passwords.c`). File type and comments are stored in a `.wired/` folder inside each directory.
 - A config setting consists of a field in `settings.h`, an entry in the `wd_wi_settings_spec` table in `settings.c`, and documentation in `wired.conf.in` and `man/wired.conf.5`.
 
 `trackerd` has the same structure, plus UDP for server updates.
@@ -83,6 +84,8 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
 
-### Preference pane (`WiredServer`)
+### Server app (`WiredServer`)
 
-It does not speak the protocol: it reads and writes `wired.conf` and the account files under `/Library/Wired` directly and controls the daemon through `wiredctl`. Changes to those file formats in `wired` must therefore be mirrored in `WCConfig*` and `WCAccounts*`.
+- It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there.
+- It contains its own copy of `wired` and runs it as a launchd agent of the user (`WCLaunchAgent`). Data is in `~/Library/Application Support/Wired Server/`. SMAppService does not work here, because macOS ties it to one ad hoc signature.
+- The app would use the real data folder and ports, so never start it in tests. `-DWIRED_SERVER_TEST=ON` builds a version with its own folder, preferences and agent label that stays off screen.

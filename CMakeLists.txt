@@ -59,6 +59,17 @@ if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
 endif()
 
+if(BUILD_TESTING AND TARGET WiredClient)
+	add_library(uidriver SHARED tests/client/uidriver.m)
+	target_compile_options(uidriver PRIVATE -fobjc-arc)
+	target_link_libraries(uidriver PRIVATE "-framework Cocoa" "-framework UserNotifications")
+
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+	add_test(NAME client COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/client/run.py)
+	set_tests_properties(client PROPERTIES
+		ENVIRONMENT "CLIENT_APP=$<TARGET_BUNDLE_DIR:WiredClient>;CLIENT_CONSOLE=$<CONFIG:Debug>;UIDRIVER_LIBRARY=$<TARGET_FILE:uidriver>;WIRED_BIN=$<TARGET_FILE:wired>")
+endif()
+
 if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_test(NAME wire COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)

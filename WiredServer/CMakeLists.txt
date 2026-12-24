@@ -28,7 +28,7 @@ set_target_properties(WiredServer PROPERTIES
 wired_objc_target(WiredServer prefix.pch)
 target_include_directories(WiredServer PRIVATE .)
 wired_add_localizations(WiredServer ${CMAKE_CURRENT_SOURCE_DIR})
-wired_add_resources(WiredServer ${images} ${PROJECT_SOURCE_DIR}/WiredClient/WiredClient.icns)
+wired_add_resources(WiredServer ${images} WiredServer.icns)
 
 set(frameworks WiredFoundation WiredAppKit)
 target_link_libraries(WiredServer PRIVATE

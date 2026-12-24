@@ -27,9 +27,16 @@
  */
 
 #import "WCAccounts.h"
+#import <CommonCrypto/CommonKeyDerivation.h>
 #import <WiredFoundation/WiredFoundation.h>
 
 #define WCAccountFields				26
+
+/* The format of wired/wired/passwords.c */
+#define WCPasswordPrefix			@"$pbkdf2-sha256$i="
+#define WCPasswordIterations		600000
+#define WCPasswordSaltSize			16
+#define WCPasswordHashSize			32
 
 @interface WCAccount(Private)
 
@@ -41,6 +48,8 @@
 - (BOOL)_boolAtIndex:(NSUInteger)index;
 - (void)_setInt:(int)value atIndex:(NSUInteger)index;
 - (int)_intAtIndex:(NSUInteger)index;
+
+- (NSString *)_hashOfPassword:(NSString *)password;
 
 - (NSString *)_savedName;
 - (void)_setSaved:(BOOL)saved;
@@ -124,6 +133,30 @@
 
 - (int)_intAtIndex:(NSUInteger)index {
 	return [[_fields objectAtIndex:index] intValue];
+}
+
+
+
+#pragma mark -
+
+/* Clients send the SHA-1 digest, which is as good as the password, so the file holds a slow, salted hash of it */
+- (NSString *)_hashOfPassword:(NSString *)password {
+	NSMutableData	*salt, *hash;
+	const char		*token;
+	
+	token	= [[password SHA1] UTF8String];
+	salt	= [NSMutableData dataWithLength:WCPasswordSaltSize];
+	hash	= [NSMutableData dataWithLength:WCPasswordHashSize];
+	
+	arc4random_buf([salt mutableBytes], [salt length]);
+	CCKeyDerivationPBKDF(kCCPBKDF2, token, strlen(token), [salt bytes], [salt length],
+						 kCCPRFHmacAlgSHA256, WCPasswordIterations, [hash mutableBytes], [hash length]);
+	
+	return [NSString stringWithFormat:@"%@%d$%@$%@",
+		WCPasswordPrefix,
+		WCPasswordIterations,
+		[salt base64EncodedStringWithOptions:0],
+		[hash base64EncodedStringWithOptions:0]];
 }
 
 
@@ -249,7 +282,7 @@
 
 
 - (void)setPassword:(NSString *)password {
-	[self _setString:([password length] > 0) ? [password SHA1] : @"" atIndex:1];
+	[self _setString:([password length] > 0) ? [self _hashOfPassword:password] : @"" atIndex:1];
 }
 
 
@@ -674,6 +707,57 @@
 	}
 	
 	return NULL;
+}
+
+
+
+- (WCAccount *)administratorWithoutPasswordInGroups:(WCAccounts *)groups {
+	WCAccount		*account, *group;
+	
+	for(account in _accounts) {
+		group = ([[account group] length] > 0) ? [groups accountWithName:[account group]] : NULL;
+		
+		if(![account hasPassword] && [(group ? group : account) canAdministerServer])
+			return account;
+	}
+	
+	return NULL;
+}
+
+
+
+#pragma mark -
+
+/* Two accounts with one name could not be told apart in the file */
+- (BOOL)renameAccount:(WCAccount *)account toName:(NSString *)name {
+	NSString		*oldName;
+	WCAccount		*other;
+	
+	oldName = [[[account name] retain] autorelease];
+	[account setName:name];
+	
+	for(other in _accounts) {
+		if(other != account && [[other name] isEqualToString:[account name]])
+			break;
+	}
+	
+	if(!other && [[account name] length] > 0)
+		return YES;
+	
+	[account setName:oldName];
+	
+	return NO;
+}
+
+
+
+- (void)replaceGroup:(NSString *)group withGroup:(NSString *)newGroup {
+	WCAccount		*account;
+	
+	for(account in _accounts) {
+		if([[account group] isEqualToString:group])
+			[account setGroup:newGroup];
+	}
 }
 
 

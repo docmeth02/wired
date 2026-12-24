@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "NSUnarchiver-WCAdditions.h"
 #import "WCAccount.h"
@@ -273,7 +274,7 @@
 
 	[self _updateMenu];
 	
-	[[self window] setTitle:[[self _currentPath] path] withSubtitle:[[self connection] name]];
+	[[self window] setTitle:[[[self _currentPath] path] printableLine] withSubtitle:[[self connection] name]];
 }
 
 
@@ -399,6 +400,7 @@
 	[_allFiles release];
 	[_browserFiles release];
 	
+	[_rootPath release];
 	[_listPath release];
 	[_browserPath release];
 	[_selectPath release];
@@ -438,7 +440,7 @@
 	[self setShouldCascadeWindows:YES];
 	[self setWindowFrameAutosaveName:@"Files"];
 
-	[[self window] setTitle:[[self _currentPath] path] withSubtitle:[[self connection] name]];
+	[[self window] setTitle:[[[self _currentPath] path] printableLine] withSubtitle:[[self connection] name]];
 
 	if(_type == WCFilesStyleList) 
 		[self _showList];
@@ -507,7 +509,7 @@
 
 
 - (void)serverConnectionServerInfoDidChange:(NSNotification *)notification {
-	[[self window] setTitle:[[self _currentPath] path] withSubtitle:[[self connection] name]];
+	[[self window] setTitle:[[[self _currentPath] path] printableLine] withSubtitle:[[self connection] name]];
 }
 
 
@@ -520,8 +522,8 @@
 	if(![[[file path] stringByDeletingLastPathComponent] isEqualToString:[[self _currentPath] path]])
 		return;
 
-	if(![_allFiles objectForKey:[file name]])
-		[_allFiles setObject:file forKey:[file name]];
+	if(![_allFiles objectForKey:[file path]])
+		[_allFiles setObject:file forKey:[file path]];
 }
 
 
@@ -1078,7 +1080,7 @@
 			if(![[[source path] stringByDeletingLastPathComponent] isEqualTo:[destination path]]) {
 				[[self connection] sendCommand:WCMoveCommand
 								  withArgument:[source path]
-								  withArgument:[[destination path] stringByAppendingPathComponent:[source name]]];
+								  withArgument:[[destination path] stringByAppendingPathComponent:[[source path] lastPathComponent]]];
 				
 				reload = YES;
 			}

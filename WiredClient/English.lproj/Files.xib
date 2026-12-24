@@ -178,7 +178,7 @@
                         </buttonCell>
                         <cells>
                             <column>
-                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="List" imagePosition="above" alignment="center" state="on" borderStyle="border" toolTip="List View" inset="2" id="197">
+                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="ListTemplate" imagePosition="above" alignment="center" state="on" borderStyle="border" toolTip="List View" inset="2" id="197">
                                     <behavior key="behavior" lightByBackground="YES" lightByGray="YES" changeBackground="YES" changeGray="YES"/>
                                     <font key="font" metaFont="label"/>
                                     <connections>
@@ -187,7 +187,7 @@
                                 </buttonCell>
                             </column>
                             <column>
-                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="Columns" imagePosition="only" alignment="center" borderStyle="border" toolTip="Column View" tag="1" inset="2" id="206">
+                                <buttonCell type="square" bezelStyle="shadowlessSquare" image="ColumnsTemplate" imagePosition="only" alignment="center" borderStyle="border" toolTip="Column View" tag="1" inset="2" id="206">
                                     <behavior key="behavior" lightByBackground="YES" lightByGray="YES" changeBackground="YES" changeGray="YES"/>
                                     <font key="font" metaFont="label"/>
                                     <connections>
@@ -218,18 +218,18 @@
                                                         <rect key="frame" x="0.0" y="0.0" width="434" height="313"/>
                                                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                         <size key="intercellSpacing" width="3" height="2"/>
-                                                        <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                        <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                         <color key="gridColor" name="separatorColor" catalog="System" colorSpace="catalog"/>
                                                         <tableColumns>
                                                             <tableColumn identifier="Name" editable="NO" width="105" minWidth="30" maxWidth="1000" id="219">
                                                                 <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Name">
                                                                     <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                    <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                 </tableHeaderCell>
                                                                 <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" title="Text Cell" id="312">
                                                                     <font key="font" metaFont="system"/>
                                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                 </textFieldCell>
                                                                 <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                             </tableColumn>
@@ -272,12 +272,12 @@
                                                             <tableColumn identifier="Size" editable="NO" width="78" minWidth="29.538000106811523" maxWidth="80" id="217">
                                                                 <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="right" title="Size">
                                                                     <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                    <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                                 </tableHeaderCell>
                                                                 <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="right" title="Text Cell" id="310">
                                                                     <font key="font" metaFont="system"/>
                                                                     <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                                 </textFieldCell>
                                                                 <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                             </tableColumn>
@@ -365,7 +365,7 @@
                         </connections>
                     </textField>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="56">
-                        <rect key="frame" x="204" y="12" width="84" height="32"/>
+                        <rect key="frame" x="208" y="12" width="76" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Create" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="304">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -379,7 +379,7 @@ DQ
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="57">
-                        <rect key="frame" x="122" y="12" width="82" height="32"/>
+                        <rect key="frame" x="126" y="12" width="74" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Cancel" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="305">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -456,12 +456,12 @@ Gw
     </objects>
     <resources>
         <image name="Back" width="128" height="128"/>
-        <image name="Columns" width="128" height="128"/>
+        <image name="ColumnsTemplate" width="128" height="128"/>
         <image name="DeleteFile" width="128" height="128"/>
         <image name="Download" width="128" height="128"/>
         <image name="FileInfo" width="128" height="128"/>
         <image name="Forward" width="128" height="128"/>
-        <image name="List" width="128" height="128"/>
+        <image name="ListTemplate" width="128" height="128"/>
         <image name="NewFolder" width="128" height="128"/>
         <image name="Preview" width="128" height="128"/>
         <image name="Reload" width="128" height="128"/>

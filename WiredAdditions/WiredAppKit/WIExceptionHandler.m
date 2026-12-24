@@ -58,7 +58,7 @@
 		
 		backtrace = [symbols componentsJoinedByString:@"\n"];
 		
-		NSLog(@"%@", backtrace);
+		NSLog(@"%@: %@\n%@", [exception name], [exception reason], backtrace);
 		
 		if([delegate respondsToSelector:@selector(exceptionHandler:receivedException:withBacktrace:)])
 			[delegate exceptionHandler:self receivedException:exception withBacktrace:backtrace];

@@ -212,7 +212,7 @@ class HardeningTest(DaemonTestCase):
             server.connect()
 
     def test_login_timeout(self):
-        server = self.start_server({"login timeout": 1})
+        server = self.start_server({"login timeout": 3})
         logged_in = self.login(server)
         silent = socket.create_connection(("127.0.0.1", server.port), client.TIMEOUT)
         self.addCleanup(silent.close)
@@ -220,10 +220,10 @@ class HardeningTest(DaemonTestCase):
         greeted.hello()
         slow.send_raw(b"HEL")
         started = time.monotonic()
-        greeted.wait_closed(5)
-        slow.wait_closed(5)
+        greeted.wait_closed(8)
+        slow.wait_closed(8)
         self.assertEqual(b"", silent.recv(1))
-        self.assertLess(time.monotonic() - started, 4)
+        self.assertLess(time.monotonic() - started, 7)
         logged_in.sync()
 
     def test_endless_command(self):

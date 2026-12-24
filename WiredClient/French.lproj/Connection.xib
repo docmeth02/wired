@@ -24,12 +24,12 @@
             <rect key="contentRect" x="440" y="111" width="353" height="162"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1280" height="1002"/>
             <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="11">
+            <view key="contentView" id="11">
                 <rect key="frame" x="1" y="9" width="353" height="162"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="13">
-                        <rect key="frame" x="230" y="12" width="109" height="32"/>
+                        <rect key="frame" x="234" y="12" width="101" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Connexion" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="37">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -43,7 +43,7 @@ DQ
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="17">
-                        <rect key="frame" x="140" y="12" width="90" height="32"/>
+                        <rect key="frame" x="144" y="12" width="82" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Annuler" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="41">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>

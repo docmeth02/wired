@@ -141,7 +141,7 @@
 	// --- accounts
 	item = [NSToolbarItem toolbarItemWithIdentifier:@"Accounts"
 											   name:NSLS(@"Accounts", @"Accounts toolbar item")
-											content:[NSImage imageNamed:@"Accounts"]
+											content:[NSImage imageNamed:@"AccountsTemplate"]
 											 target:self
 											 action:@selector(accounts:)];
 	[_toolbarItems setObject:item forKey:[item itemIdentifier]];
@@ -235,6 +235,7 @@
 #pragma mark -
 
 - (void)windowDidLoad {
+	[[self window] setToolbarStyle:NSWindowToolbarStyleExpanded];
 	[[self window] setToolbar:[self _toolbar]];
 
 	[super windowDidLoad];
@@ -317,6 +318,8 @@
 - (void)connectionDidClose:(NSNotification *)notification {
 	WCError		*error;
 	
+	[super connectionDidClose:notification];
+	
 	[[self window] setTitle:[[self connection] name] withSubtitle:[NSSWF:@"%@ %C %@",
 		NSLS(@"Chat", @"Chat window title"),
 		0x2014,
@@ -340,8 +343,6 @@
 			}
 		}
 	}
-	
-	[self validate];
 }
 
 

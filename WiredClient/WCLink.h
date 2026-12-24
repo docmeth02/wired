@@ -41,6 +41,7 @@
 	BOOL					_delegateLinkSentCommand;
 	BOOL					_delegateLinkReceivedMessage;
 	
+	BOOL					_trusted;
 	BOOL					_reading;
 	BOOL					_closing;
 	BOOL					_terminating;
@@ -55,6 +56,9 @@
 - (WIURL *)URL;
 - (WISocket *)socket;
 - (BOOL)isReading;
+
+- (void)setTrusted:(BOOL)trusted;
+- (BOOL)isTrusted;
 
 - (void)connect;
 - (void)disconnect;

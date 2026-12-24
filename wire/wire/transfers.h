@@ -29,9 +29,11 @@
 #ifndef WR_TRANSFERS_H
 #define WR_TRANSFERS_H 1
 
+#include "client.h"
 #include "files.h"
 
 #define WR_TRANSFERS_SUFFIX			".WiredTransfer"
+#define WR_TRANSFERS_TIMEOUT		30.0
 
 
 enum _wr_transfer_type {
@@ -59,6 +61,7 @@ struct _wr_transfer {
 	wr_tid_t						tid;
 	wr_transfer_state_t				state;
 	wr_transfer_type_t				type;
+	wr_request_t					request;
 	wi_boolean_t					recursive;
 	wi_boolean_t					listed;
 	
@@ -71,11 +74,13 @@ struct _wr_transfer {
 	wi_mutable_array_t				*remote_paths;
 	wi_mutable_array_t				*local_paths;
 	wi_mutable_array_t				*files;
+	wi_mutable_array_t				*listing;
 	
 	wi_string_t						*checksum;
 	
 	uint32_t						queue;
 	wi_time_interval_t				start_time;
+	wi_time_interval_t				activity_time;
 
 	wi_file_offset_t				file_offset;
 	wi_file_offset_t				total_offset;
@@ -93,8 +98,9 @@ void								wr_transfers_clear(void);
 void								wr_runloop_download_callback(wi_socket_t *);
 void								wr_runloop_upload_callback(wi_socket_t *);
 
-void								wr_transfers_request_failed(void);
-void								wr_transfers_forget_request(void);
+void								wr_transfers_request_failed(wr_request_t);
+void								wr_transfers_request_ignored(wr_request_t);
+void								wr_transfers_stop_stalled(void);
 
 void								wr_transfers_set_download_path(wi_string_t *);
 
@@ -102,6 +108,7 @@ void								wr_transfers_download(wi_string_t *);
 void								wr_transfers_upload(wi_string_t *);
 
 wr_transfer_t *						wr_transfers_transfer_with_tid(wr_tid_t);
+wr_transfer_t *						wr_transfers_transfer_with_request(wr_request_t);
 wr_transfer_t *						wr_transfers_transfer_with_remote_path(wi_string_t *);
 wr_transfer_t *						wr_transfers_transfer_with_socket(wi_socket_t *);
 
@@ -110,10 +117,9 @@ wr_transfer_t *						wr_transfer_init(wr_transfer_t *);
 wr_transfer_t *						wr_transfer_init_download(wr_transfer_t *);
 wr_transfer_t *						wr_transfer_init_upload(wr_transfer_t *);
 
-void								wr_transfer_download_add_files(wr_transfer_t *, wi_array_t *);
+void								wr_transfer_add_listing(wr_transfer_t *);
 void								wr_transfer_download_add_file(wr_transfer_t *, wr_file_t *);
 wi_boolean_t						wr_transfer_upload_add_file(wr_transfer_t *, wr_file_t *);
-void								wr_transfer_upload_remove_files(wr_transfer_t *, wi_array_t *);
 
 void								wr_transfer_start(wr_transfer_t *);
 void								wr_transfer_send_request(wr_transfer_t *, wi_string_t *);
@@ -125,6 +131,5 @@ void								wr_transfer_stop(wr_transfer_t *);
 
 extern wi_string_t					*wr_download_path;
 extern wi_array_t					*wr_transfers;
-extern wi_boolean_t					wr_transfers_recursive_upload;
 
 #endif /* WR_TRANSFERS_H */

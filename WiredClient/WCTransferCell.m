@@ -134,6 +134,7 @@
 					   range:NSMakeRange(0, [string length])];
 	}
 	
+	[_nameCell setBackgroundStyle:[self backgroundStyle]];
 	[_nameCell setAttributedStringValue:string];
 	[_nameCell drawWithFrame:rect inView:view];
 
@@ -141,6 +142,7 @@
 		offset = [string size].width;
 		size = [icon size];
 		rect = NSMakeRect(frame.origin.x + offset + 8.0, frame.origin.y + 2.0, size.width, size.height);
+		[_imageCell setBackgroundStyle:[self backgroundStyle]];
 		[_imageCell setImage:icon];
 		[_imageCell drawWithFrame:rect inView:view];
 	}
@@ -166,6 +168,7 @@
 					   range:NSMakeRange(0, [string length])];
 	}
 	
+	[_statusCell setBackgroundStyle:[self backgroundStyle]];
 	[_statusCell setAttributedStringValue:string];
 	[_statusCell drawWithFrame:rect inView:view];
 }

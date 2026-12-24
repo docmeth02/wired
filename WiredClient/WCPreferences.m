@@ -45,6 +45,7 @@
 - (void)_reloadEvents;
 - (void)_selectTab:(NSString *)identifier;
 - (void)_selectTabViewItem:(NSTabViewItem *)item;
+- (CGFloat)_minimumWidth;
 
 - (void)_loadSettings;
 - (void)_saveSettings;
@@ -304,9 +305,9 @@
 			
 			if([event boolForKey:WCEventsPlaySound]  || [event boolForKey:WCEventsBounceInDock] ||
 			   [event boolForKey:WCEventsPostInChat] || [event boolForKey:WCEventsShowDialog])
-				[item setImage:[NSImage imageNamed:@"EventOn"]];
+				[item setImage:[NSImage imageNamed:@"EventOnTemplate"]];
 			else
-				[item setImage:[NSImage imageNamed:@"EventOff"]];
+				[item setImage:[NSImage imageNamed:@"EventOffTemplate"]];
 			
 			[[_eventsPopUpButton menu] addItem:item];
 			[item release];
@@ -335,6 +336,7 @@
 - (void)_selectTabViewItem:(NSTabViewItem *)item {
 	NSBox		*box;
 	NSRect		rect;
+	CGFloat		offset;
 
 	if(_selectedTabViewItem != item) {
 		if([[_selectedTabViewItem identifier] isEqualToString:@"Bookmarks"])
@@ -343,7 +345,10 @@
 			[self _unselectTrackerBookmark];
 		
 		box = [[[item view] subviews] objectAtIndex:0];
-		rect = [[self window] frameRectForContentRect:[box frame]];
+		rect = [box frame];
+		offset = floor(MAX(0.0, ([self _minimumWidth] - rect.size.width) / 2.0));
+		rect.size.width += 2.0 * offset;
+		rect = [[self window] frameRectForContentRect:rect];
 		rect.origin = [[self window] frame].origin;
 		rect.origin.y -= rect.size.height - [[self window] frame].size.height;
 
@@ -353,13 +358,31 @@
 		[_preferencesTabView selectTabViewItem:item];
 		[[self window] setFrame:rect display:YES animate:YES];
 
-		[box setFrameOrigin:NSZeroPoint];
+		[box setFrameOrigin:NSMakePoint(offset, 0.0)];
 		[box setNeedsDisplay:YES];
 
 		[[self window] setTitle:[item label]];
 
 		_selectedTabViewItem = item;
 	}
+}
+
+
+
+// --- the width at which all toolbar items are visible
+- (CGFloat)_minimumWidth {
+	NSEnumerator	*enumerator;
+	NSDictionary	*attributes;
+	NSToolbarItem	*item;
+	CGFloat			width = 40.0;
+	
+	attributes = [NSDictionary dictionaryWithObject:[NSFont systemFontOfSize:[NSFont smallSystemFontSize]] forKey:NSFontAttributeName];
+	enumerator = [[[[self window] toolbar] items] objectEnumerator];
+	
+	while((item = [enumerator nextObject]))
+		width += MAX(32.0, [[item label] sizeWithAttributes:attributes].width) + 14.0;
+	
+	return width;
 }
 
 
@@ -383,26 +406,26 @@
 	[_autoReconnectButton setState:[[WCSettings settings] boolForKey:WCAutoReconnect]];
 	
 	// --- interface/chat
-	[_chatTextColorWell setColor:[[WCSettings settings] colorForKey:WCChatTextColor]];
-	[_chatBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCChatBackgroundColor]];
-	[_chatURLsColorWell setColor:[[WCSettings settings] colorForKey:WCChatURLsColor]];
-	[_chatEventsColorWell setColor:[[WCSettings settings] colorForKey:WCChatEventsColor]];
+	[_chatTextColorWell setColor:[[WCSettings settings] storedColorForKey:WCChatTextColor]];
+	[_chatBackgroundColorWell setColor:[[WCSettings settings] storedColorForKey:WCChatBackgroundColor]];
+	[_chatURLsColorWell setColor:[[WCSettings settings] storedColorForKey:WCChatURLsColor]];
+	[_chatEventsColorWell setColor:[[WCSettings settings] storedColorForKey:WCChatEventsColor]];
 	[_chatFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCChatFont] displayNameWithSize]];
 	[_chatUserListFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCChatUserListFont] displayNameWithSize]];
 	[_chatUserListIconSizeMatrix selectCellWithTag:[[WCSettings settings] intForKey:WCChatUserListIconSize]];
 	[_chatUserListAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCChatUserListAlternateRows]];
 
 	// --- interface/messages
-	[_messagesTextColorWell setColor:[[WCSettings settings] colorForKey:WCMessagesTextColor]];
-	[_messagesBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCMessagesBackgroundColor]];
+	[_messagesTextColorWell setColor:[[WCSettings settings] storedColorForKey:WCMessagesTextColor]];
+	[_messagesBackgroundColorWell setColor:[[WCSettings settings] storedColorForKey:WCMessagesBackgroundColor]];
 	[_messagesFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCMessagesFont] displayNameWithSize]];
 	[_messagesListFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCMessagesListFont] displayNameWithSize]];
 	[_messagesListAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCMessagesListAlternateRows]];
 	
 	// --- interface/news
-	[_newsTextColorWell setColor:[[WCSettings settings] colorForKey:WCNewsTextColor]];
-	[_newsTitlesColorWell setColor:[[WCSettings settings] colorForKey:WCNewsTitlesColor]];
-	[_newsBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCNewsBackgroundColor]];
+	[_newsTextColorWell setColor:[[WCSettings settings] storedColorForKey:WCNewsTextColor]];
+	[_newsTitlesColorWell setColor:[[WCSettings settings] storedColorForKey:WCNewsTitlesColor]];
+	[_newsBackgroundColorWell setColor:[[WCSettings settings] storedColorForKey:WCNewsBackgroundColor]];
 	[_newsFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCNewsFont] displayNameWithSize]];
 
 	// --- interface/files
@@ -414,8 +437,8 @@
 	[_transfersAlternateRowsButton setState:[[WCSettings settings] boolForKey:WCTransfersAlternateRows]];
 
 	// --- interface/preview
-	[_previewTextColorWell setColor:[[WCSettings settings] colorForKey:WCPreviewTextColor]];
-	[_previewBackgroundColorWell setColor:[[WCSettings settings] colorForKey:WCPreviewBackgroundColor]];
+	[_previewTextColorWell setColor:[[WCSettings settings] storedColorForKey:WCPreviewTextColor]];
+	[_previewBackgroundColorWell setColor:[[WCSettings settings] storedColorForKey:WCPreviewBackgroundColor]];
 	[_previewFontTextField setStringValue:[[[WCSettings settings] fontForKey:WCPreviewFont] displayNameWithSize]];
 	
 	// --- interface/trackers
@@ -438,7 +461,7 @@
 	[_timestampChatIntervalTextField setStringValue:[NSSWF:@"%.0f",
 		[[WCSettings settings] doubleForKey:WCTimestampChatInterval] / 60.0]];
 	[_timestampEveryLineButton setState:[[WCSettings settings] boolForKey:WCTimestampEveryLine]];
-	[_timestampEveryLineColorWell setColor:[[WCSettings settings] colorForKey:WCTimestampEveryLineColor]];
+	[_timestampEveryLineColorWell setColor:[[WCSettings settings] storedColorForKey:WCTimestampEveryLineColor]];
 	[_showSmileysButton setState:[[WCSettings settings] boolForKey:WCShowSmileys]];
 	
 	[_highlightsTableView reloadData];
@@ -451,8 +474,6 @@
 	[_downloadFolderTextField setStringValue:[[[WCSettings settings] objectForKey:WCDownloadFolder] stringByAbbreviatingWithTildeInPath]];
 	[_openFoldersInNewWindowsButton setState:[[WCSettings settings] boolForKey:WCOpenFoldersInNewWindows]];
 	[_queueTransfersButton setState:[[WCSettings settings] boolForKey:WCQueueTransfers]];
-	[_encryptTransfersButton setState:NSControlStateValueOn];
-	[_encryptTransfersButton setEnabled:NO];
 	[_checkForResourceForksButton setState:[[WCSettings settings] boolForKey:WCCheckForResourceForks]];
 	[_removeTransfersButton setState:[[WCSettings settings] boolForKey:WCRemoveTransfers]];
 	
@@ -732,7 +753,7 @@
 	BOOL	on;
 	
 	on = ([_playSoundButton state] || [_bounceInDockButton state] || [_postInChatButton state] || [_showDialogButton state]);
-	[[_eventsPopUpButton selectedItem] setImage:[NSImage imageNamed:on ? @"EventOn" : @"EventOff"]];
+	[[_eventsPopUpButton selectedItem] setImage:[NSImage imageNamed:on ? @"EventOnTemplate" : @"EventOffTemplate"]];
 	
 	[_soundsPopUpButton setEnabled:[_playSoundButton state]];
 }
@@ -866,6 +887,7 @@
 	while((path = [enumerator nextObject]))
 		[_soundsPopUpButton addItemWithTitle:[[path lastPathComponent] stringByDeletingPathExtension]];
 
+	[[self window] setToolbarStyle:NSWindowToolbarStylePreference];
 	[[self window] setToolbar:[self _toolbar]];
 	[[self window] center];
 

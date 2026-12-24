@@ -436,12 +436,14 @@ void wr_runloop_run(void) {
 	ping_interval = wi_time_interval();
 	
 	while(wr_running) {
-		wr_runloop(wr_runloop_sockets, 30.0);
+		wr_runloop(wr_runloop_sockets, 5.0);
+		
+		wr_transfers_stop_stalled();
 		
 		interval = wi_time_interval();
 		
 		if(wr_connected && interval - ping_interval > 60.0) {
-			wr_send_command(WI_STR("PING"));
+			wr_send_ping(WR_REQUEST_NONE);
 			
 			ping_interval = interval;
 		}

@@ -41,7 +41,7 @@
             <rect key="contentRect" x="87" y="102" width="666" height="321"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1920" height="1178"/>
             <value key="minSize" type="size" width="216.437" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="146">
+            <view key="contentView" id="146">
                 <rect key="frame" x="1" y="9" width="666" height="321"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -49,7 +49,7 @@
                         <rect key="frame" x="15" y="15" width="642" height="291"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <customView autoresizesSubviews="NO" id="240">
+                            <customView id="240">
                                 <rect key="frame" x="0.0" y="0.0" width="427" height="291"/>
                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                 <subviews>
@@ -81,7 +81,7 @@
                                         </textFieldCell>
                                     </textField>
                                     <textField verticalHuggingPriority="750" id="236">
-                                        <rect key="frame" x="26" y="277" width="35" height="14"/>
+                                        <rect key="frame" x="23" y="277" width="38" height="14"/>
                                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="Sujet:" id="274">
                                             <font key="font" metaFont="smallSystemBold"/>
@@ -100,7 +100,7 @@
                                                     <rect key="frame" x="1" y="1" width="423" height="210"/>
                                                     <autoresizingMask key="autoresizingMask"/>
                                                     <subviews>
-                                                        <customView autoresizesSubviews="NO" id="143" customClass="WCChatTextView">
+                                                        <customView id="143" customClass="WCChatTextView">
                                                             <rect key="frame" x="0.0" y="-117" width="423" height="210"/>
                                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                             <connections>
@@ -139,7 +139,7 @@
                                                             </connections>
                                                         </textView>
                                                     </subviews>
-                                                    <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                    <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                 </clipView>
                                                 <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="YES" id="285">
                                                     <rect key="frame" x="-100" y="-100" width="87" height="18"/>
@@ -161,7 +161,7 @@
                                     </splitView>
                                 </subviews>
                             </customView>
-                            <customView autoresizesSubviews="NO" id="148">
+                            <customView id="148">
                                 <rect key="frame" x="436" y="0.0" width="206" height="291"/>
                                 <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                 <subviews>
@@ -204,12 +204,12 @@
                                                         <tableColumn editable="NO" width="32" minWidth="32" maxWidth="32" id="134">
                                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left">
                                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                                             </tableHeaderCell>
                                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="281">
                                                                 <font key="font" metaFont="system"/>
                                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                             </textFieldCell>
                                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                                         </tableColumn>
@@ -300,7 +300,7 @@
             <rect key="contentRect" x="157" y="357" width="372" height="179"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1920" height="1178"/>
             <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="247">
+            <view key="contentView" id="247">
                 <rect key="frame" x="1" y="1" width="372" height="179"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -324,7 +324,7 @@
                                     </connections>
                                 </textView>
                             </subviews>
-                            <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                            <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                         </clipView>
                         <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="YES" id="289">
                             <rect key="frame" x="-100" y="-100" width="87" height="18"/>
@@ -336,7 +336,7 @@
                         </scroller>
                     </scrollView>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="248">
-                        <rect key="frame" x="184" y="12" width="90" height="32"/>
+                        <rect key="frame" x="188" y="12" width="82" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Annuler" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="278">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -350,7 +350,7 @@ Gw
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="249">
-                        <rect key="frame" x="274" y="12" width="84" height="32"/>
+                        <rect key="frame" x="278" y="12" width="76" height="32"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
                         <buttonCell key="cell" type="push" title="Valider" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="279">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>

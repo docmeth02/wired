@@ -625,21 +625,21 @@
 		// --- has bookmark?
 		if([connection bookmark]) {
 			[images addObject:[connection isHidden]
-				? [_bookmarkImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_bookmarkImage dimmedImage]
 				: _bookmarkImage];
 		}
 
 		// --- has unread posts?
 		if([[connection news] numberOfUnreadPosts] > 0) {
 			[images addObject:[connection isHidden]
-				? [_postsImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_postsImage dimmedImage]
 				: _postsImage];
 		}
 
 		// --- has unread messages?
 		if([[connection messages] numberOfUnreadMessages] > 0) {
 			[images addObject:[connection isHidden]
-				? [_messagesImage tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]]
+				? [_messagesImage dimmedImage]
 				: _messagesImage];
 		}
 		
@@ -661,14 +661,14 @@
 		image = [connection isConnected] ? _connectedImage : _disconnectedImage;
 
 		if([connection isHidden])
-			image = [image tintedImageWithColor:[NSColor colorWithDeviceWhite:1.0 alpha:0.5]];
+			image = [image dimmedImage];
 		
 		[cell setImage:image];
 	}
 
 	if([cell respondsToSelector:@selector(setTextColor:)]) {
 		[cell setTextColor:[connection isHidden]
-			? [NSColor grayColor]
+			? [NSColor secondaryLabelColor]
 			: [NSColor controlTextColor]];
 	}
 }

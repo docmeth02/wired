@@ -65,7 +65,7 @@ typedef enum WCIndexItem	WCIndexItem;
 - (BOOL)_saveLogSettings;
 
 - (void)_setBanner:(NSImage *)banner;
-- (void)_deleteBannerFile:(NSString *)name;
+- (void)_deleteOldBanners;
 
 @end
 
@@ -98,9 +98,19 @@ typedef enum WCIndexItem	WCIndexItem;
 			[certificate keyType],
 			(unsigned int) [certificate keyBits],
 			[certificate name]]];
-		[_fingerprintTextField setStringValue:[NSSWF:@"SHA-256: %@", [certificate fingerprint]]];
-	} else {
+		
+		/* 32 bytes, half of them in each line */
+		[_fingerprintTextField setStringValue:[NSSWF:@"SHA-256: %@\n%@",
+			[[certificate fingerprint] substringToIndex:48],
+			[[certificate fingerprint] substringFromIndex:48]]];
+	}
+	else if([[NSFileManager defaultManager] fileExistsAtPath:[_config pathForKey:@"certificate"]]) {
 		[_certificateImageView setImage:[NSImage imageNamed:@"Error"]];
+		[_certificateTextField setStringValue:WCLS(@"The certificate cannot be read", @"Certificate error")];
+		[_fingerprintTextField setStringValue:@""];
+	}
+	else {
+		[_certificateImageView setImage:[NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:NULL]];
 		[_certificateTextField setStringValue:WCLS(@"The server creates it when it starts", @"Certificate error")];
 		[_fingerprintTextField setStringValue:@""];
 	}
@@ -326,10 +336,13 @@ typedef enum WCIndexItem	WCIndexItem;
 	if([path isEqualToString:[settings logFile]] && lines == [settings logFileLines])
 		return NO;
 	
-	[settings setLogFile:path];
-	[settings setLogFileLines:lines];
+	if(![settings setLogFile:path lines:lines error:&error]) {
+		[NSApp presentError:error];
+		
+		return NO;
+	}
 	
-	if(![settings save:&error] || ![[WCServer server] updateLaunchAgent:&error])
+	if(![[WCServer server] updateLaunchAgent:&error])
 		[NSApp presentError:error];
 	
 	[[NSNotificationCenter defaultCenter] postNotificationName:WCLogConfigDidChange object:self];
@@ -360,7 +373,6 @@ typedef enum WCIndexItem	WCIndexItem;
 		return;
 	}
 	
-	[self _deleteBannerFile:[_config stringForKey:@"banner"]];
 	[_config setString:name forKey:@"banner"];
 	[_bannerImageView setImage:banner];
 	
@@ -369,9 +381,14 @@ typedef enum WCIndexItem	WCIndexItem;
 
 
 
-- (void)_deleteBannerFile:(NSString *)name {
-	if([name hasPrefix:WCBannerPrefix])
-		[[NSFileManager defaultManager] removeItemAtPath:WCExpandWiredPath(name) error:NULL];
+/* Only after the configuration with the new name was saved */
+- (void)_deleteOldBanners {
+	NSString	*name;
+	
+	for(name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL]) {
+		if([name hasPrefix:WCBannerPrefix] && ![name isEqualToString:[[_config stringForKey:@"banner"] lastPathComponent]])
+			[[NSFileManager defaultManager] removeItemAtPath:WCExpandWiredPath(name) error:NULL];
+	}
 }
 
 @end
@@ -461,6 +478,9 @@ typedef enum WCIndexItem	WCIndexItem;
 		
 		[self _readFile];
 		
+		if(![_config isChanged] && ![_config isChangedOnDisk])
+			[self _deleteOldBanners];
+		
 		if(![port isEqualToString:[_shownValues objectForKey:@"port"]] ||
 		   ![zeroconf isEqualToString:[_shownValues objectForKey:@"zeroconf"]])
 			restart = YES;
@@ -549,7 +569,6 @@ typedef enum WCIndexItem	WCIndexItem;
 
 
 - (IBAction)clearBanner:(id)sender {
-	[self _deleteBannerFile:[_config stringForKey:@"banner"]];
 	[_config setString:@"" forKey:@"banner"];
 	[_bannerImageView setImage:NULL];
 	

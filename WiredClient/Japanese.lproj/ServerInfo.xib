@@ -15,6 +15,8 @@
                 <outlet property="_cipherTitleTextField" destination="116" id="133"/>
                 <outlet property="_descriptionTextField" destination="99" id="134"/>
                 <outlet property="_descriptionTitleTextField" destination="95" id="135"/>
+                <outlet property="_fingerprintTextField" destination="900" id="904"/>
+                <outlet property="_fingerprintTitleTextField" destination="902" id="905"/>
                 <outlet property="_filesTextField" destination="155" id="157"/>
                 <outlet property="_filesTitleTextField" destination="154" id="158"/>
                 <outlet property="_nameTextField" destination="91" id="136"/>
@@ -41,7 +43,7 @@
             <rect key="contentRect" x="634" y="225" width="283" height="273"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1280" height="1002"/>
             <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="6">
+            <view key="contentView" id="6">
                 <rect key="frame" x="1" y="9" width="283" height="273"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -180,6 +182,24 @@
                         <rect key="frame" x="17" y="20" width="92" height="14"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="証明書：" id="181">
+                            <font key="font" metaFont="smallSystem"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <textField verticalHuggingPriority="750" id="900">
+                        <rect key="frame" x="111" y="20" width="155" height="14"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" selectable="YES" sendsActionOnEndEditing="YES" alignment="left" id="901">
+                            <font key="font" metaFont="smallSystem"/>
+                            <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                        </textFieldCell>
+                    </textField>
+                    <textField verticalHuggingPriority="750" id="902">
+                        <rect key="frame" x="17" y="20" width="92" height="14"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="フィンガープリント：" id="903">
                             <font key="font" metaFont="smallSystem"/>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>

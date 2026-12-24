@@ -12,7 +12,7 @@ NEWS
 - Use the character set of the locale, or UTF-8, by default, and align wide characters correctly
 - Support files larger than 4 GB
 - Compare the checksum before resuming a download
-- Continue with the next transfer when one fails, and fix /stop on a running transfer
+- Continue with the next transfer when one fails or stalls for 30 seconds, and fix /stop on a running transfer
 - Fix /ls with a path and /news -ALL
 - Fix crashes on malformed messages, after disconnecting, and on window resizes
 

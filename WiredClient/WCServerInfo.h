@@ -50,6 +50,8 @@
 	IBOutlet NSTextField			*_cipherTextField;
 	IBOutlet NSTextField			*_certificateTitleTextField;
 	IBOutlet NSTextField			*_certificateTextField;
+	IBOutlet NSTextField			*_fingerprintTitleTextField;
+	IBOutlet NSTextField			*_fingerprintTextField;
 	
 	WIDateFormatter					*_dateFormatter;
 	NSRect							_fieldFrame;

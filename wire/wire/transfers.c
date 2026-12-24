@@ -46,16 +46,16 @@ static wr_tid_t						wr_transfer_tid(void);
 
 static wi_string_t *				wr_transfer_local_path(wr_transfer_t *, wr_file_t *);
 static wi_boolean_t					wr_transfer_path_is_link(wi_string_t *);
+static void							wr_transfer_download_add_files(wr_transfer_t *, wi_array_t *);
+static void							wr_transfer_upload_remove_files(wr_transfer_t *, wi_array_t *);
 static void							wr_transfer_close_connection(wr_transfer_t *);
 static void							wr_transfer_skip_file(wr_transfer_t *);
 
 
 wi_string_t							*wr_download_path;
 wi_mutable_array_t					*wr_transfers;
-wi_boolean_t						wr_transfers_recursive_upload;
 
-/* the transfer that sent the last command, to which an error from the server refers */
-static wr_transfer_t				*wr_transfers_requested;
+static wr_request_t					wr_transfers_next_request = WR_REQUEST_TRANSFER;
 
 static wi_runtime_id_t				wr_transfer_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wr_transfer_runtime_class = {
@@ -81,8 +81,6 @@ void wr_transfers_init(void) {
 
 void wr_transfers_clear(void) {
 	wi_mutable_array_remove_all_data(wr_transfers);
-	
-	wr_transfers_recursive_upload = false;
 }
 
 
@@ -109,6 +107,8 @@ void wr_runloop_download_callback(wi_socket_t *socket) {
 	remote_path = wi_array_first_data(transfer->remote_paths);
 	
 	if(bytes > 0) {
+		transfer->activity_time = wi_time_interval();
+		
 		if((wi_file_offset_t) bytes > transfer->file_size - transfer->file_transferred) {
 			wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: The server sent more than the size of the file"),
 				remote_path);
@@ -164,7 +164,10 @@ void wr_runloop_upload_callback(wi_socket_t *socket) {
 		if(bytes > 0 || (bytes < 0 && wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT))
 			return;
 
-		transfer->state = WR_TRANSFER_FINISHED;
+		if(bytes == 0)
+			transfer->state = WR_TRANSFER_FINISHED;
+		else
+			wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: %m"), remote_path);
 		
 		wr_transfer_skip_file(transfer);
 		
@@ -197,6 +200,7 @@ void wr_runloop_upload_callback(wi_socket_t *socket) {
 		return;
 	}
 	
+	transfer->activity_time = wi_time_interval();
 	transfer->file_transferred += bytes;
 	transfer->total_transferred += bytes;
 	wr_transferred_bytes += bytes;
@@ -212,24 +216,62 @@ void wr_runloop_upload_callback(wi_socket_t *socket) {
 #pragma mark -
 
 /* the server has replied with an error */
-void wr_transfers_request_failed(void) {
-	wr_transfer_t		*transfer = wr_transfers_requested;
+void wr_transfers_request_failed(wr_request_t request) {
+	wr_transfer_t		*transfer;
 	
-	wr_transfers_requested = NULL;
+	transfer = wr_transfers_transfer_with_request(request);
 	
 	if(!transfer)
 		return;
 	
-	if(wi_array_count(transfer->remote_paths) > 0)
-		wr_transfer_skip_file(transfer);
-	else
+	if(transfer->recursive && !transfer->listed) {
+		wr_printf_prefix(WI_STR("Could not list \"%@\", transfer stopped"), transfer->master_path);
+		
 		wr_transfer_stop(transfer);
+	}
+	else if(wi_array_count(transfer->remote_paths) > 0) {
+		wr_transfer_skip_file(transfer);
+	}
+	else {
+		wr_transfer_stop(transfer);
+	}
 }
 
 
 
-void wr_transfers_forget_request(void) {
-	wr_transfers_requested = NULL;
+/* the server has gone on to the next command, but a file that was requested may still be queued */
+void wr_transfers_request_ignored(wr_request_t request) {
+	wr_transfer_t		*transfer;
+	
+	transfer = wr_transfers_transfer_with_request(request);
+	
+	if(transfer && !transfer->file) {
+		wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: Invalid reply from server"), transfer->master_path);
+		
+		wr_transfers_request_failed(request);
+	}
+}
+
+
+
+void wr_transfers_stop_stalled(void) {
+	wi_enumerator_t		*enumerator;
+	wr_transfer_t		*transfer;
+	
+	enumerator = wi_array_data_enumerator(wr_transfers);
+	
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->state == WR_TRANSFER_RUNNING &&
+		   wi_time_interval() - transfer->activity_time > WR_TRANSFERS_TIMEOUT) {
+			wr_printf_prefix(WI_STR("Transfer of \"%@\" failed: No data for %.0f seconds"),
+				wi_array_first_data(transfer->remote_paths), WR_TRANSFERS_TIMEOUT);
+			
+			wr_transfer_skip_file(transfer);
+			
+			/* the list of transfers has changed */
+			return;
+		}
+	}
 }
 
 
@@ -313,6 +355,7 @@ wr_transfer_t * wr_transfer_init(wr_transfer_t *transfer) {
 	transfer->remote_paths = wi_array_init(wi_mutable_array_alloc());
 	transfer->local_paths = wi_array_init(wi_mutable_array_alloc());
 	transfer->files = wi_array_init(wi_mutable_array_alloc());
+	transfer->listing = wi_array_init(wi_mutable_array_alloc());
 	
 	return transfer;
 }
@@ -342,9 +385,6 @@ wr_transfer_t * wr_transfer_init_upload(wr_transfer_t *transfer) {
 static void wr_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wr_transfer_t		*transfer = instance;
 	
-	if(wr_transfers_requested == transfer)
-		wr_transfers_requested = NULL;
-	
 	wr_transfer_close_connection(transfer);
 
 	wi_release(transfer->name);
@@ -353,6 +393,7 @@ static void wr_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(transfer->remote_paths);
 	wi_release(transfer->local_paths);
 	wi_release(transfer->files);
+	wi_release(transfer->listing);
 }
 
 
@@ -375,7 +416,23 @@ static wr_tid_t wr_transfer_tid(void) {
 
 #pragma mark -
 
-void wr_transfer_download_add_files(wr_transfer_t *transfer, wi_array_t *files) {
+/* the server has sent the listing of the folder */
+void wr_transfer_add_listing(wr_transfer_t *transfer) {
+	if(transfer->type == WR_TRANSFER_DOWNLOAD)
+		wr_transfer_download_add_files(transfer, transfer->listing);
+	else
+		wr_transfer_upload_remove_files(transfer, transfer->listing);
+	
+	wi_mutable_array_remove_all_data(transfer->listing);
+	
+	transfer->listed = true;
+	
+	wr_transfer_start_next_or_stop(transfer);
+}
+
+
+
+static void wr_transfer_download_add_files(wr_transfer_t *transfer, wi_array_t *files) {
 	wi_enumerator_t	*enumerator;
 	wr_file_t		*file;
 	
@@ -494,7 +551,6 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 		
 		transfer->total_size += wr_file_size(file);
 	} else {
-		wr_transfers_recursive_upload = true;
 		transfer->recursive = true;
 
 		paths[0] = (char *) wi_string_cstring(wr_file_path(file));
@@ -511,6 +567,8 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 			
 			return false;
 		}
+		
+		wr_send_ping(WR_REQUEST_FOLDERS);
 		
 		while((p = wi_fts_read(fts))) {
 			if(p->fts_level > 10) {
@@ -573,6 +631,8 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 		}
 		
 		wi_fts_close(fts);
+		
+		wr_send_ping(WR_REQUEST_NONE);
 	}
 	
 	return true;
@@ -580,7 +640,7 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 
 
 
-void wr_transfer_upload_remove_files(wr_transfer_t *transfer, wi_array_t *files) {
+static void wr_transfer_upload_remove_files(wr_transfer_t *transfer, wi_array_t *files) {
 	wi_enumerator_t		*enumerator;
 	wr_file_t			*file;
 	wi_uinteger_t		i, count;
@@ -603,8 +663,6 @@ void wr_transfer_upload_remove_files(wr_transfer_t *transfer, wi_array_t *files)
 			}
 		}
 	}
-	
-	wr_transfers_recursive_upload = false;
 }
 
 
@@ -622,9 +680,6 @@ void wr_transfer_start(wr_transfer_t *transfer) {
 				: wi_array_first_data(transfer->remote_paths)));
 	}
 	else if(transfer->recursive && !transfer->listed) {
-		wr_ls_state = WR_LS_TRANSFER;
-		
-		wr_files_clear();
 		wr_transfer_send_request(transfer, wi_string_with_format(WI_STR("LISTRECURSIVE %#@"), transfer->master_path));
 	}
 	else {
@@ -636,10 +691,11 @@ void wr_transfer_start(wr_transfer_t *transfer) {
 
 void wr_transfer_send_request(wr_transfer_t *transfer, wi_string_t *command) {
 	transfer->state = WR_TRANSFER_REQUESTED;
+	transfer->request = wr_transfers_next_request++;
 	
+	wr_send_ping(transfer->request);
 	wr_send_command(WI_STR("%@"), command);
-	
-	wr_transfers_requested = transfer;
+	wr_send_ping(WR_REQUEST_NONE);
 }
 
 
@@ -772,6 +828,7 @@ void wr_transfer_open(wr_transfer_t *transfer, wi_file_offset_t offset, wi_strin
 	transfer->file_transferred	= offset;
 	transfer->total_transferred	+= offset;
 	transfer->start_time		= wi_time_interval();
+	transfer->activity_time		= transfer->start_time;
 	transfer->socket			= wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP);
 	
 	if(!transfer->socket ||
@@ -885,6 +942,26 @@ wr_transfer_t * wr_transfers_transfer_with_tid(wr_tid_t tid) {
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
 		if(transfer->tid == tid)
+			return transfer;
+	}
+
+	return NULL;
+}
+
+
+
+/* the transfer that waits for the reply to the request */
+wr_transfer_t * wr_transfers_transfer_with_request(wr_request_t request) {
+	wi_enumerator_t	*enumerator;
+	wr_transfer_t   *transfer;
+
+	if(request < WR_REQUEST_TRANSFER)
+		return NULL;
+
+	enumerator = wi_array_data_enumerator(wr_transfers);
+	
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->request == request && transfer->state == WR_TRANSFER_REQUESTED)
 			return transfer;
 	}
 

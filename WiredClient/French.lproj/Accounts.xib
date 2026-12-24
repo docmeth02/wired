@@ -29,7 +29,7 @@
             <rect key="contentRect" x="471" y="508" width="347" height="285"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1280" height="1002"/>
             <value key="minSize" type="size" width="307" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="6">
+            <view key="contentView" id="6">
                 <rect key="frame" x="1" y="9" width="347" height="285"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -50,12 +50,12 @@
                                         <tableColumn identifier="Name" editable="NO" width="237" minWidth="25" maxWidth="1000" id="9">
                                             <tableHeaderCell key="headerCell" lineBreakMode="truncatingTail" borderStyle="border" alignment="left" title="Nom">
                                                 <color key="textColor" name="headerTextColor" catalog="System" colorSpace="catalog"/>
-                                                <color key="backgroundColor" white="0.33333299" alpha="1" colorSpace="calibratedWhite"/>
+                                                <color key="backgroundColor" name="headerColor" catalog="System" colorSpace="catalog"/>
                                             </tableHeaderCell>
                                             <textFieldCell key="dataCell" scrollable="YES" lineBreakMode="clipping" selectable="YES" editable="YES" alignment="left" id="80">
                                                 <font key="font" metaFont="system"/>
                                                 <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
-                                                <color key="backgroundColor" white="1" alpha="1" colorSpace="calibratedWhite"/>
+                                                <color key="backgroundColor" name="controlBackgroundColor" catalog="System" colorSpace="catalog"/>
                                             </textFieldCell>
                                             <tableColumnResizingMask key="resizingMask" resizeWithTable="YES" userResizable="YES"/>
                                         </tableColumn>
@@ -108,7 +108,7 @@
                     <button imageHugsTitle="YES" id="14">
                         <rect key="frame" x="187" y="15" width="67" height="26"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
-                        <buttonCell key="cell" type="bevel" title="Editer" bezelStyle="regularSquare" image="EditAccount" imagePosition="leading" alignment="left" controlSize="small" enabled="NO" borderStyle="border" inset="2" id="76">
+                        <buttonCell key="cell" type="bevel" title="Editer" bezelStyle="regularSquare" image="EditAccountTemplate" imagePosition="leading" alignment="left" controlSize="small" enabled="NO" borderStyle="border" inset="2" id="76">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                             <font key="font" metaFont="smallSystem"/>
                         </buttonCell>
@@ -141,7 +141,7 @@
                     <button imageHugsTitle="YES" id="27">
                         <rect key="frame" x="258" y="15" width="76" height="26"/>
                         <autoresizingMask key="autoresizingMask" flexibleMinX="YES" flexibleMaxY="YES"/>
-                        <buttonCell key="cell" type="bevel" title="Ajouter" bezelStyle="regularSquare" image="AddAccount" imagePosition="leading" alignment="left" controlSize="small" borderStyle="border" inset="2" id="79">
+                        <buttonCell key="cell" type="bevel" title="Ajouter" bezelStyle="regularSquare" image="AddAccountTemplate" imagePosition="leading" alignment="left" controlSize="small" borderStyle="border" inset="2" id="79">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
                             <font key="font" metaFont="smallSystem"/>
                         </buttonCell>
@@ -157,9 +157,9 @@
         </window>
     </objects>
     <resources>
-        <image name="AddAccount" width="128" height="128"/>
+        <image name="AddAccountTemplate" width="128" height="128"/>
         <image name="Delete" width="128" height="128"/>
-        <image name="EditAccount" width="128" height="128"/>
+        <image name="EditAccountTemplate" width="128" height="128"/>
         <image name="Reply" width="128" height="128"/>
     </resources>
 </document>

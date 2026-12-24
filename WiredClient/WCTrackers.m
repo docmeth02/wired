@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCPreferences.h"
 #import "WCTracker.h"
@@ -400,7 +401,7 @@
 	WCTracker		*tracker;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	category	= [fields stringAtIndex:0];
+	category	= [[fields stringAtIndex:0] printableLine];
 	tracker		= [[[notification object] tracker] categoryForPath:[category stringByDeletingLastPathComponent]];
 	
 	[tracker addChild:[WCTracker trackerCategoryWithName:[category lastPathComponent]]];
@@ -419,7 +420,7 @@
 	WCTracker		*tracker;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	category	= [fields stringAtIndex:0];
+	category	= [[fields stringAtIndex:0] printableLine];
 	tracker		= [[[notification object] tracker] categoryForPath:category];
 
 	[tracker addChild:[WCTracker trackerServerWithArguments:fields]];

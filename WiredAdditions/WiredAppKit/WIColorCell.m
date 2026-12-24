@@ -31,7 +31,7 @@
 @implementation WIColorCell
 
 - (void)drawWithFrame:(NSRect)frame inView:(NSView *)controlView {
-	[[NSColor blackColor] set];
+	[[NSColor secondaryLabelColor] set];
 	[NSBezierPath strokeRect:NSInsetRect(frame, 0.5, 0.5)];
 	
 	[(NSColor *) [self objectValue] drawSwatchInRect:NSInsetRect(frame, 2.5, 2.5)];

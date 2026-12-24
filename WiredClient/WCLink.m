@@ -179,6 +179,21 @@
 
 #pragma mark -
 
+// --- until the certificate has been checked, nothing is sent and nothing received is processed
+- (void)setTrusted:(BOOL)trusted {
+	_trusted = trusted;
+}
+
+
+
+- (BOOL)isTrusted {
+	return _trusted;
+}
+
+
+
+#pragma mark -
+
 - (void)connect {
 	_reading = YES;
 	_terminating = NO;
@@ -227,15 +242,19 @@
 
 - (void)sendCommand:(NSString *)command withArguments:(NSArray *)arguments {
 	NSString	*string;
+	
+	if(!_trusted)
+		return;
 
 	if([arguments count] > 0)
 		string = [NSSWF:@"%@ %@", command, [arguments componentsJoinedByString:WCFieldSeparator]];
 	else
 		string = command;
 
+	// --- this blocks the main thread; a failed write closes the connection
 	[[self socket] writeString:[string stringByAppendingString:WCMessageSeparator]
 					  encoding:NSUTF8StringEncoding
-					   timeout:0.0
+					   timeout:5.0
 						 error:NULL];
 	
 	if(_delegateLinkSentCommand)
@@ -327,7 +346,7 @@
 			partial = NO;
 		}
 		else if([[self class] _parseMessage:string message:&message arguments:&arguments]) {
-			if(_delegateLinkReceivedMessage)
+			if(_trusted && _delegateLinkReceivedMessage)
 				[_delegate link:self receivedMessage:message arguments:arguments];
 		}
 		

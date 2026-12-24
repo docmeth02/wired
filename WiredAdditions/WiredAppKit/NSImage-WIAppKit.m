@@ -107,6 +107,20 @@
 
 #pragma mark -
 
+- (NSImage *)dimmedImage {
+	NSImage		*image;
+	
+	image = [[NSImage alloc] initWithSize:[self size]];
+	
+	[image lockFocus];
+	[self drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositeSourceOver fraction:0.5];
+	[image unlockFocus];
+	
+	return [image autorelease];
+}
+
+
+
 - (NSImage *)tintedImageWithColor:(NSColor *)color {
 	NSImage		*image;
 	NSSize		size;

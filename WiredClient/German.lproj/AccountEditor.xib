@@ -49,7 +49,7 @@
             <rect key="contentRect" x="666" y="128" width="413" height="625"/>
             <rect key="screenRect" x="0.0" y="0.0" width="1680" height="1028"/>
             <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" autoresizesSubviews="NO" id="6">
+            <view key="contentView" id="6">
                 <rect key="frame" x="1" y="9" width="413" height="625"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
@@ -75,7 +75,7 @@
                         </connections>
                     </textField>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="39">
-                        <rect key="frame" x="211" y="12" width="108" height="32"/>
+                        <rect key="frame" x="215" y="12" width="100" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Abbrechen" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="222">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -89,7 +89,7 @@ Gw
                         </connections>
                     </button>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="40">
-                        <rect key="frame" x="316" y="12" width="84" height="32"/>
+                        <rect key="frame" x="320" y="12" width="76" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="OK" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="223">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -99,7 +99,7 @@ DQ
 </string>
                         </buttonCell>
                     </button>
-                    <box autoresizesSubviews="NO" title="Allgemein" id="44">
+                    <box title="Allgemein" id="44">
                         <rect key="frame" x="17" y="378" width="379" height="97"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <view key="contentView" id="Cjh-oL-4a4">
@@ -150,7 +150,7 @@ DQ
                         </view>
                         <font key="titleFont" metaFont="system"/>
                     </box>
-                    <box autoresizesSubviews="NO" title="Dateien &amp; Ordner" id="49">
+                    <box title="Dateien &amp; Ordner" id="49">
                         <rect key="frame" x="17" y="253" width="380" height="115"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <view key="contentView" id="yz2-ao-PLZ">
@@ -217,7 +217,7 @@ DQ
                         </view>
                         <font key="titleFont" metaFont="system"/>
                     </box>
-                    <box autoresizesSubviews="NO" title="Benutzer &amp; Gruppen" id="59">
+                    <box title="Benutzer &amp; Gruppen" id="59">
                         <rect key="frame" x="17" y="130" width="380" height="115"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <view key="contentView" id="oqj-gx-hbE">
@@ -357,14 +357,13 @@ DQ
                         <autoresizingMask key="autoresizingMask"/>
                         <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" id="229">
                             <font key="font" metaFont="system"/>
-                            <string key="title">Gruppe:
-</string>
+                            <string key="title">Gruppe:</string>
                             <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
                             <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
                         </textFieldCell>
                     </textField>
                     <button imageHugsTitle="YES" verticalHuggingPriority="750" id="138">
-                        <rect key="frame" x="14" y="12" width="135" height="32"/>
+                        <rect key="frame" x="18" y="12" width="127" height="32"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <buttonCell key="cell" type="push" title="Alle auswählen" bezelStyle="rounded" alignment="center" borderStyle="border" inset="2" id="230">
                             <behavior key="behavior" pushIn="YES" lightByBackground="YES" lightByGray="YES"/>
@@ -374,7 +373,7 @@ DQ
                             <action selector="selectAll:" target="-2" id="139"/>
                         </connections>
                     </button>
-                    <box autoresizesSubviews="NO" title="Begrenzungen" id="141">
+                    <box title="Begrenzungen" id="141">
                         <rect key="frame" x="17" y="56" width="380" height="63"/>
                         <autoresizingMask key="autoresizingMask"/>
                         <view key="contentView" id="pMH-rd-gVo">

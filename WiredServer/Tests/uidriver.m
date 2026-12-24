@@ -11,6 +11,7 @@
 #import "WCSettings.h"
 #import <dlfcn.h>
 #import <objc/runtime.h>
+#import <sys/stat.h>
 
 static NSString					*outputPath;
 
@@ -90,6 +91,17 @@ static void UIStep(NSTimeInterval seconds, void (^block)(void)) {
 
 
 
+/* Until the server has started or stopped and the application is done with it; a new key can take a while */
+static void UIWaitForServer(NSWindow *window, BOOL running) {
+	__block BOOL	busy = YES;
+	NSUInteger		i;
+	
+	for(i = 0; i < 40 && (busy || [[WCServer server] isRunning] != running); i++)
+		UIStep(1.0, ^{ busy = ([window attachedSheet] != NULL); });
+}
+
+
+
 static id UIOutlet(id object, NSString *name) {
 	return [object valueForKey:name];
 }
@@ -150,6 +162,13 @@ static NSString * UIRead(NSString *path) {
 
 
 
+static NSArray * UIBanners(void) {
+	return [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL]
+		filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'banner-'"]];
+}
+
+
+
 static void UIRun(void) {
 	WCApplicationController		*controller = [WCApplicationController applicationController];
 	WCServer					*server = [WCServer server];
@@ -161,11 +180,21 @@ static void UIRun(void) {
 	id							accounts = UIOutlet(controller, @"_accountsController");
 	NSString					*port = [[[NSProcessInfo processInfo] environment] objectForKey:@"UIDRIVER_PORT"];
 	
+	NSString					*users;
+	NSArray						*banner;
+	
+	/* Shows the interface in light mode, too */
+	if(getenv("UIDRIVER_LIGHT"))
+		UIStep(0.5, ^{ [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]]; });
+	
 	UICheck([UIRead(@"etc/wired.conf") containsString:@"port = 2000"], @"first start creates the folder");
 	
 	/* Without a password the server does not start, however often the user cancels */
 	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-first-start", NSAlertSecondButtonReturn); });
 	UIStep(1.0, ^{ UISaveWindow(window, @"tab-1-no-password"); });
+	UIStep(0.5, ^{ [tabView selectTabViewItemAtIndex:1]; });
+	UIStep(0.5, ^{ UISaveWindow(window, @"tab-2-no-certificate"); });
+	UIStep(0.5, ^{ [tabView selectTabViewItemAtIndex:0]; });
 	UIStep(1.0, ^{ [dashboard start:NULL]; });
 	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-password", NSAlertSecondButtonReturn); });
 	UICheck(![server isRunning] && [server administratorNameWithoutPassword], @"no start without a password");
@@ -195,9 +224,10 @@ static void UIRun(void) {
 	}
 	
 	UIStep(1.0, ^{ [dashboard start:NULL]; });
-	UIStep(8.0, ^{ UIAnswerDialog(@"dialog-password", NSAlertFirstButtonReturn); });
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-password", NSAlertFirstButtonReturn); });
+	UIWaitForServer(window, YES);
 	UICheck([server isRunning], @"start after setting a password");
-	UICheck([UIRead(@"users") containsString:@"admin:e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4::"], @"administrator password");
+	UICheck([UIRead(@"users") containsString:@"admin:$pbkdf2-sha256$i=600000$"], @"administrator password");
 	
 	for(NSUInteger i = 0; i < 5; i++) {
 		UIStep(1.5, ^{ [tabView selectTabViewItemAtIndex:i]; });
@@ -217,8 +247,49 @@ static void UIRun(void) {
 		UISetText(UIOutlet(accounts, @"_passwordTextField"), @"secret");
 		[controller save];
 	});
-	UICheck([UIRead(@"users") containsString:@"\njörg:e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4::1:0:1:"], @"new account");
+	UICheck([UIRead(@"users") containsString:@"\njörg:$pbkdf2-sha256$i=600000$"], @"new account");
 	UICheck([UIRead(@"users") containsString:@"# This file contains"], @"comments are kept");
+	
+	/* Rights without a password are not saved while the server runs, and neither is an emptied password */
+	users = UIRead(@"users");
+	UIStep(0.5, ^{
+		[accounts add:NULL];
+		[UIOutlet(accounts, @"_kickUsersButton") setState:NSControlStateValueOn];
+		[controller save];
+	});
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-rights", NSAlertSecondButtonReturn); });
+	UICheck([UIRead(@"users") isEqualToString:users], @"no rights without a password");
+	UIStep(0.5, ^{
+		[UIOutlet(accounts, @"_kickUsersButton") setState:NSControlStateValueOff];
+		[UIOutlet(accounts, @"_tableView") selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+		UISetText(UIOutlet(accounts, @"_passwordTextField"), @"");
+		[controller save];
+	});
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-empty-password", NSAlertSecondButtonReturn); });
+	UICheck([UIRead(@"users") isEqualToString:users], @"the password is not emptied");
+	UIStep(0.5, ^{ [controller save]; });
+	UIStep(1.5, ^{ UIAnswerDialog(@"dialog-empty-password", NSAlertFirstButtonReturn); });
+	UICheck(![UIRead(@"users") isEqualToString:users] && ![server administratorNameWithoutPassword], @"new password");
+	
+	/* A name that exists */
+	UIStep(0.5, ^{
+		[UIOutlet(accounts, @"_nameTextField") setStringValue:@"guest"];
+		[controller save];
+	});
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-name", NSAlertFirstButtonReturn); });
+	UICheck([UIRead(@"users") containsString:@"\nadmin:"], @"the name stays");
+	
+	/* The old banner survives until the configuration names the new one */
+	UIStep(1.0, ^{ [config performSelector:@selector(_setBanner:) withObject:[NSImage imageNamed:@"Wired"]]; });
+	banner = UIBanners();
+	chmod([WCExpandWiredPath(@"etc") fileSystemRepresentation], 0500);
+	UIStep(1.0, ^{ [config performSelector:@selector(_setBanner:) withObject:[NSImage imageNamed:@"Wired"]]; });
+	UIStep(1.0, ^{ UIAnswerDialog(@"dialog-save-error", NSAlertFirstButtonReturn); });
+	chmod([WCExpandWiredPath(@"etc") fileSystemRepresentation], 0700);
+	UICheck([banner count] == 1 && [UIBanners() containsObject:[banner firstObject]], @"the old banner is kept");
+	UIStep(1.0, ^{ [controller save]; });
+	UICheck([UIBanners() count] == 1 && ![UIBanners() isEqualToArray:banner] &&
+			[UIRead(@"etc/wired.conf") containsString:[UIBanners() firstObject]], @"saving again works");
 	
 	UIStep(0.5, ^{
 		[tabView selectTabViewItemAtIndex:0];
@@ -230,9 +301,11 @@ static void UIRun(void) {
 		UIStep(0.5, ^{ UISaveWindow(window, [NSString stringWithFormat:@"large-%lu", (unsigned long) i + 1]); });
 	}
 	
-	UIStep(5.0, ^{ [dashboard start:NULL]; });
+	UIStep(1.0, ^{ [dashboard start:NULL]; });
+	UIWaitForServer(window, NO);
 	UICheck(![server isRunning], @"stop");
-	UIStep(5.0, ^{ [dashboard start:NULL]; });
+	UIStep(1.0, ^{ [dashboard start:NULL]; });
+	UIWaitForServer(window, YES);
 	UICheck([server isRunning], @"start again");
 	
 	/* The server must outlive the application; the script checks that and stops it */

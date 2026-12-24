@@ -11,6 +11,9 @@ wired_objc_target(WiredClient prefix.pch)
 wired_add_localizations(WiredClient ${CMAKE_CURRENT_SOURCE_DIR})
 wired_add_resources(WiredClient ${images})
 
+# DEBUG adds the console window, RELEASE hides the debug menu.
+target_compile_definitions(WiredClient PRIVATE $<IF:$<CONFIG:Debug>,DEBUG,RELEASE>)
+
 set(frameworks WiredFoundation WiredAppKit WiredNetworking)
 target_link_libraries(WiredClient PRIVATE
 	${frameworks} "-framework Cocoa" "-framework Quartz" "-framework Security"
