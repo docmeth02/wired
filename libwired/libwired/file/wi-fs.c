@@ -66,9 +66,12 @@
 #include <wired/wi-fs.h>
 #include <wired/wi-pool.h>
 #include <wired/wi-private.h>
+#include <wired/wi-random.h>
 #include <wired/wi-runtime.h>
 #include <wired/wi-string.h>
 #include <wired/wi-system.h>
+
+#define _WI_FS_TEMPORARY_PATH_ATTEMPTS	100
 
 #ifdef HAVE_CARBON_CARBON_H
 
@@ -97,15 +100,43 @@ static wi_boolean_t						_wi_fs_copy_directory(wi_string_t *, wi_string_t *, wi_
 static wi_boolean_t						_wi_fs_stat_path(wi_string_t *, wi_fs_stat_t *, wi_boolean_t);
 
 
+/* replaces each X at the end; the path does not exist yet, but another process could create it at any time */
+
 wi_string_t * wi_fs_temporary_path_with_template(wi_string_t *template) {
-	char		path[WI_PATH_SIZE];
+	static const char		characters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+	wi_mutable_string_t		*path;
+	wi_string_t				*prefix;
+	unsigned char			byte;
+	wi_uinteger_t			i, length, attempt;
 	
-	wi_strlcpy(path, wi_string_cstring(template), sizeof(path));
+	length = wi_string_length(template);
 	
-	if(!mktemp(path))
-		return NULL;
+	while(length > 0 && wi_string_character_at_index(template, length - 1) == 'X')
+		length--;
 	
-	return wi_string_with_cstring(path);
+	prefix = wi_string_substring_to_index(template, length);
+	
+	for(attempt = 0; attempt < _WI_FS_TEMPORARY_PATH_ATTEMPTS; attempt++) {
+		path = wi_autorelease(wi_mutable_copy(prefix));
+		
+		for(i = length; i < wi_string_length(template); i++) {
+			wi_random_get_bytes(&byte, sizeof(byte));
+			wi_mutable_string_append_bytes(path, &characters[byte % (sizeof(characters) - 1)], 1);
+		}
+		
+		if(!wi_fs_lstat_path(path, NULL)) {
+			if(wi_error_domain() != WI_ERROR_DOMAIN_ERRNO || wi_error_code() != ENOENT)
+				return NULL;
+			
+			wi_runtime_make_immutable(path);
+			
+			return path;
+		}
+	}
+	
+	wi_error_set_errno(EEXIST);
+	
+	return NULL;
 }
 
 
@@ -183,13 +214,14 @@ static wi_boolean_t _wi_fs_delete_directory(wi_string_t *path, wi_fs_delete_path
 	paths[0] = (char *) wi_string_cstring(path);
 	paths[1] = NULL;
 	
-	errno = 0;
-
 	/* delete symbolic links, not what they point to, and keep the working directory, which all threads share */
 	fts = wi_fts_open(paths, WI_FTS_PHYSICAL | WI_FTS_NOCHDIR, NULL);
 
-	if(!fts || errno != 0)
+	if(!fts) {
+		wi_error_set_errno(errno);
+		
 		return false;
+	}
 	
 	while((p = wi_fts_read(fts))) {
 		switch(p->fts_info) {
@@ -371,8 +403,11 @@ static wi_boolean_t _wi_fs_copy_directory(wi_string_t *frompath, wi_string_t *to
 
 	fts = wi_fts_open(paths, WI_FTS_LOGICAL | WI_FTS_NOSTAT, NULL);
 
-	if(!fts)
+	if(!fts) {
+		wi_error_set_errno(errno);
+		
 		return false;
+	}
 	
 	pathlength = wi_string_length(frompath);
 
@@ -386,7 +421,7 @@ static wi_boolean_t _wi_fs_copy_directory(wi_string_t *frompath, wi_string_t *to
 			case WI_FTS_NS:
 			case WI_FTS_ERR:
 			case WI_FTS_DNR:
-				errno = p->fts_errno;
+				wi_error_set_errno(p->fts_errno);
 				result = false;
 				break;
 			
