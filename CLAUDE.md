@@ -14,11 +14,12 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `wire` | Terminal client (1.1.3) | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Mac GUI client | Obj-C, `WC` |
+| `WiredMac` | New Mac client in SwiftUI, in development and not part of the releases (`-DWIRED_MAC=OFF` leaves it out) | Swift |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
 ## Building and testing
 
-One CMake build covers everything. It needs `cmake`, `ninja` and `openssl@3` from Homebrew; OpenSSL is linked statically. `wire` uses the libedit of the system.
+One CMake build covers everything. It needs `cmake` (3.29 or later), `ninja` and `openssl@3` from Homebrew; OpenSSL is linked statically. `wire` uses the libedit of the system.
 
 ```sh
 cmake -G Ninja -S . -B build                             # -G Xcode for an Xcode project
@@ -30,6 +31,7 @@ build/libwired/test/libwired-tests wi_test_set           # a single libwired tes
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
+WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac$'   # new Mac client, one test for everything; the folder for images of its views is optional
 ```
 
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
@@ -83,6 +85,12 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 - `WCLink` owns the socket and its reader thread and sends commands. `WCServerConnection` is its delegate, one per server.
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
+
+### New Mac client (`WiredMac`)
+
+- `Link` is the connection: `Socket` wraps `WISocket` from WiredNetworking, and blocking calls run in threads of their own. `Protocol` turns bytes into `ServerMessage` values and `Command` values into text, without any state.
+- `Model` holds the state in observable classes on the main actor: `AppModel` has a `Session` for each server, which handles its messages. `Views` only show the model; AppKit is wrapped where SwiftUI is not enough.
+- Swift 6 with strict concurrency. Everything but the entry point in `App` is in the library `WiredMacKit`, which the tests in `Tests` use.
 
 ### Server app (`WiredServer`)
 
