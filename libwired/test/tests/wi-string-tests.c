@@ -302,6 +302,10 @@ void wi_test_string_backwards(void) {
 	
 	/* a match has to lie inside of the range */
 	WI_TEST_ASSERT_EQUALS(wi_string_index_of_string_in_range(WI_STR("abcabc"), WI_STR("cab"), WI_STRING_BACKWARDS, range), WI_NOT_FOUND, "");
+	
+	/* ranges beyond the end */
+	WI_TEST_ASSERT_EQUALS(wi_string_index_of_string_in_range(WI_STR("abcabc"), WI_STR("bc"), 0, wi_make_range(2, (wi_uinteger_t) -2)), 4U, "");
+	WI_TEST_ASSERT_EQUALS(wi_string_index_of_string_in_range(WI_STR("abcabc"), WI_STR("bc"), 0, wi_make_range(7, 1)), WI_NOT_FOUND, "");
 }
 
 

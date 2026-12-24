@@ -1107,7 +1107,11 @@ wi_uinteger_t wi_string_index_of_string_in_range(wi_string_t *string, wi_string_
 	wi_uinteger_t	i, index, count;
 	wi_boolean_t	insensitive = false;
 
-	_WI_STRING_RANGE_ASSERT(string, range);
+	/* callers often compute the range from received text, so search only the valid part of it */
+	if(range.location >= string->length)
+		return WI_NOT_FOUND;
+	
+	range.length = WI_MIN(range.length, string->length - range.location);
 	
 	if(range.length == 0)
 		return WI_NOT_FOUND;

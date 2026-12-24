@@ -228,7 +228,6 @@ class HostileTest(DaemonTestCase):
                     server.check()
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_smallest_integer_as_id(self):
         """wi_hash_int (wi-base.c) negates -2147483648, to which the id 2147483648 is converted."""
         server = self.start_server()
@@ -317,7 +316,6 @@ class HostileTest(DaemonTestCase):
             with self.subTest(path):
                 self.assert_error(520, tester, "STAT", path)
 
-    @unittest.expectedFailure
     def test_path_with_user_name(self):
         """wi_mutable_string_expand_tilde_in_path (wi-string.c) changes an immutable string for "~name": crash."""
         server = self.start_server()
@@ -328,7 +326,6 @@ class HostileTest(DaemonTestCase):
             pass
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_string_that_fills_its_buffer(self):
         """_wi_string_grow (wi-string.c) allocates 2^n - 1 bytes without counting the final NUL: a string of exactly
         that length writes behind its buffer. No login is needed."""
@@ -339,7 +336,6 @@ class HostileTest(DaemonTestCase):
             time.sleep(0.5)
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_deep_path(self):
         """The same error of _wi_string_grow: a path is joined character by character and meets every length."""
         server = self.start_server()
