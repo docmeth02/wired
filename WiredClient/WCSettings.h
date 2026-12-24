@@ -141,7 +141,6 @@
 #define WCDownloadFolder						@"WCDownloadFolder"
 #define WCOpenFoldersInNewWindows				@"WCOpenFoldersInNewWindows"
 #define WCQueueTransfers						@"WCQueueTransfers"
-#define WCEncryptTransfers						@"WCEncryptTransfers"
 #define WCCheckForResourceForks					@"WCCheckForResourceForks"
 #define WCRemoveTransfers						@"WCRemoveTransfers"
 #define WCFilesStyle							@"WCFilesStyle"
@@ -156,12 +155,13 @@
 #define WCWindowTemplatesDefault					@"WCWindowTemplatesDefault"
 
 #define WCSSLControlCiphers						@"WCSSLControlCiphers"
-#define WCSSLNullControlCiphers					@"WCSSLNullControlCiphers"
 #define WCSSLTransferCiphers					@"WCSSLTransferCiphers"
-#define WCSSLNullTransferCiphers				@"WCSSLNullTransferCiphers"
 
 #define WCDebug									@"WCDebug"
 
+
+- (NSColor *)colorForKey:(id)key;
+- (NSFont *)fontForKey:(id)key;
 
 - (NSDictionary *)eventForTag:(NSUInteger)tag;
 - (void)setEvent:(NSDictionary *)event forTag:(NSUInteger)tag;
