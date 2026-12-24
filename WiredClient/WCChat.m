@@ -825,12 +825,15 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 - (void)connectionDidClose:(NSNotification *)notification {
-	[self validate];
-	
 	_receivedUserList = NO;
 	
+	[_users removeAllObjects];
 	[_allUsers removeAllObjects];
+	[_shownUsers removeAllObjects];
 	[_queuedChatNotifications removeAllObjects];
+	[_userListTableView reloadData];
+	
+	[self validate];
 }
 
 
@@ -857,10 +860,6 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 - (void)serverConnectionLoggedIn:(NSNotification *)notification {
 	[self windowTemplate];
-
-	[_users removeAllObjects];
-	[_shownUsers removeAllObjects];
-	[_userListTableView reloadData];
 
 	[self validate];
 }

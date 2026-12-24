@@ -41,10 +41,13 @@
 	BOOL					_delegateLinkSentCommand;
 	BOOL					_delegateLinkReceivedMessage;
 	
-	BOOL					_trusted;
-	BOOL					_reading;
-	BOOL					_closing;
-	BOOL					_terminating;
+	dispatch_queue_t		_writeQueue;
+	
+	// --- shared by the main and the link thread
+	_Atomic(BOOL)			_trusted;
+	_Atomic(BOOL)			_reading;
+	_Atomic(BOOL)			_closing;
+	_Atomic(BOOL)			_terminating;
 }
 
 

@@ -13,6 +13,9 @@
 /* Stats message */
 "%@ downloaded, %@/s max download speed, %@ uploaded, %@/s max upload speed, %@ chat, %@ online, %lu %@ received, %lu %@ sent" = "%1$@ téléchargé, à une vitesse maximum %2$@/s, %3$@ envoyé, à une vitesse maximum %4$@/s, %5$@ discussion, %6$@ en ligne, %7$lu %8$@ reçu, %9$lu %10$@ envoyé";
 
+/* Private chat ended message */
+"The private chat has ended" = "La discussion privée est terminée";
+
 /* Private chat decline message (nick) */
 "%@ has declined invitation" = "%@ a décliné l’invitation";
 

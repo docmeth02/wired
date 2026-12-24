@@ -102,6 +102,17 @@ class LoginTest(ClientTestCase):
         wait_until(lambda: client.get("connection._link") is None)
         self.assertFalse(client.get("connection.isConnected"))
 
+    def test_unsaved_certificate(self):
+        """A certificate that could not be remembered is not trusted later either."""
+        server = self.start_server()
+        client = self.start_client()
+        client.call("NSString", "stringWithString:", "yes", **{"as": "preferencesFail"})
+        client.open(server)
+        client.press(client.sheet(), "OK")
+        client.wait_no_sheet()
+        wait_until(lambda: client.get("connection._link") is None)
+        self.assertEqual({}, client.call("WCSettings.settings", "objectForKey:", "WCCertificateFingerprints"))
+
     def test_changed_certificate(self):
         server, client = self.start_both("admin")
         other = server.path("other.pem")
@@ -163,14 +174,17 @@ class LoginTest(ClientTestCase):
         wait_until(lambda: client.get("connection._certificateAlert") is None, message="the alert is still open")
 
     def test_other_certificate_for_transfer(self):
-        server, client = self.start_both()
+        server, client = self.start_both(files={"files/empty.txt": ""})
         client.call("connection", "_trustCertificateFingerprint:", "00")
         client.action("connection.chat", "files:")
         client.window("WCFiles")
-        wait_until(lambda: client.get("@WCFiles._filesTableView.numberOfRows") == 4)
-        download(client, "readme.txt")
-        wait_until(lambda: any("Certificate Mismatch" in client.texts(window) for window in client.windows()),
-                   message="no error")
+        wait_until(lambda: client.get("@WCFiles._filesTableView.numberOfRows") == 5)
+        for name in ("readme.txt", "empty.txt"):
+            download(client, name)
+            wait_until(lambda: any("Certificate Mismatch" in client.texts(window) for window in client.windows()),
+                       message="no error")
+            client.press(client.sheet("WCTransfers"), "OK")
+            client.wait_no_sheet()
         self.assertEqual([], [name for name in os.listdir(client.downloads) if not name.endswith(".WiredTransfer")])
 
     def test_wrong_password(self):
@@ -233,6 +247,27 @@ class ChatTest(ClientTestCase):
         client.type_text("@WCPrivateChat._chatInputTextView", "secret")
         message = other.wait_for(300)
         self.assertEqual((cid, "secret"), (message.fields[0], message.fields[2]))
+
+    def test_private_chat_ends(self):
+        """The server forgets private chats, and may use their IDs again."""
+        server, client = self.start_both("admin")
+        client.call("WCPrivateChat", "privateChatWithConnection:", path("connection"), **{"as": "private"})
+        client.call("connection", "sendCommand:", "PRIVCHAT")
+        client.window("WCPrivateChat")
+        wait_until(lambda: client.get("private.shownUsers.count") == 1)
+        client.call("connection", "disconnect")
+        self.wait_text(client, "private._chatOutputTextView", "The private chat has ended")
+        self.assertFalse(client.get("private._chatInputTextView.isEditable"))
+        for chat in ("private", "connection.chat"):
+            self.assertEqual(0, client.get(chat + "._userListTableView.numberOfRows"))
+        client.call("connection", "reconnect")
+        client.wait_connected()
+        wait_until(lambda: client.get("connection.accounts._shownAccounts.count") == 2)
+        self.assertEqual(0, client.get("private.chatID"))
+        self.assertEqual(0, client.get("private.shownUsers.count"))
+        client.call("private", "close")
+        wait_until(lambda: not client.windows("WCPrivateChat"))
+        self.assertTrue(client.get("connection.isConnected"))
 
     def test_large_chat_id(self):
         """The server uses the whole range of 32 bits."""
@@ -452,9 +487,9 @@ class HostileServer(fakeserver.FakeServer):
 
 
 class HostileServerTest(ClientTestCase):
-    def download(self, server):
+    def download(self, server, client=None):
         self.addCleanup(server.close)
-        client = self.start_client()
+        client = client or self.start_client()
         client.login(server)
         client.call("WCFile", "fileWithPath:", "/file.bin", **{"as": "file"})
         client.call("connection.transfers", "downloadFile:", path("file"))
@@ -492,13 +527,28 @@ class HostileServerTest(ClientTestCase):
             client.wait_no_sheet()
         client.call("WCFile", "fileWithListArguments:", ["/a\u202ebin.exe", "0", "1", "", ""], **{"as": "file"})
         self.assertEqual("a\ufffdbin.exe", client.get("file.name"))
+        client.call("WCFile", "fileWithPath:", "/\u061c\u200e\u200f\u2060\u2064 \U0001f468\u200d\U0001f469", **{"as": "marks"})
+        self.assertEqual("\ufffd" * 5 + " \U0001f468\u200d\U0001f469", client.get("marks.name"))
         for name in ("linked", ".."):
             client.call("connection.transfers", "downloadFile:toPath:completionHandler:",
                         path("file"), client.downloads + "/" + name, None)
             self.assertIn("Create Failed", client.texts(client.sheet("WCTransfers")))
             client.press(client.sheet("WCTransfers"), "OK")
             client.wait_no_sheet()
+        self.assertIsNone(client.call("WCTransfers", "_localPathForRemotePath:inFolder:destination:",
+                                      "/a/bc/x", "/a/b", client.downloads))
         self.assertEqual([], os.listdir(outside))
+
+    def test_offset_before_the_local_end(self):
+        server = HostileServer(100)
+        self.addCleanup(server.close)
+        client = self.start_client()
+        with open(os.path.join(client.downloads, "file.bin.WiredTransfer"), "wb") as file:
+            file.write(b"y" * 1500)
+        self.download(server, client)
+        wait_until(lambda: client.get("connection.transfers._transfers.0.state") == FINISHED)
+        with open(os.path.join(client.downloads, "file.bin"), "rb") as file:
+            self.assertEqual(b"y" * 100 + b"x" * 900, file.read())
 
     def test_offset_beyond_the_file(self):
         for offset in (1000, 1 << 50):
@@ -606,6 +656,39 @@ class AccountsTest(ClientTestCase):
         wait_until(lambda: not client.windows("WCAccountEditor"))
         wait_until(lambda: server.log().count("modified the user") == 2)
         self.assertEqual(before, users())
+
+    def test_group(self):
+        server, client = self.start_both("admin", files={"groups": harness.account_line(harness.group_fields("team", broadcast=1))},
+                                         accounts={"member": {"group": "team"}})
+        accounts = "connection.accounts"
+        client.action("connection.chat", "accounts:")
+        client.window("WCAccounts")
+        wait_until(lambda: client.get(accounts + "._shownAccounts.count") == 4)
+        editor = "@WCAccountEditor."
+
+        def choose(group):
+            client.call(editor + "_groupPopUpButton", "selectItemWithTitle:", group)
+            client.action("@WCAccountEditor", "group:")
+
+        # A new account does not keep the privileges of a group.
+        client.action(accounts, "add:")
+        client.window("WCAccountEditor")
+        choose("team")
+        wait_until(lambda: client.get(editor + "_broadcastButton.state") == 1)
+        choose("none")
+        wait_until(lambda: client.get(editor + "_broadcastButton.isEnabled"))
+        self.assertEqual(0, client.get(editor + "_broadcastButton.state"))
+        client.call("@WCAccountEditor", "close")
+        wait_until(lambda: not client.windows("WCAccountEditor"))
+
+        # A user stays in a group that is not in the list yet.
+        names = [client.get("%s._shownAccounts.%d.name" % (accounts, row)) for row in range(4)]
+        client.call("%s._shownAccounts.%d" % (accounts, names.index("member")), "self", **{"as": "account"})
+        client.call(accounts + "._shownAccounts", "removeAllObjects")
+        client.call("WCAccountEditor", "accountEditorWithConnection:account:", path("connection"), path("account"))
+        client.window("WCAccountEditor")
+        wait_until(lambda: client.get(editor + "_okButton.isEnabled"))
+        self.assertEqual("team", client.get(editor + "_groupPopUpButton.titleOfSelectedItem"))
 
 
 class AppearanceTest(ClientTestCase):

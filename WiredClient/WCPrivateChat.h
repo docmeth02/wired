@@ -33,6 +33,7 @@
 @interface WCPrivateChat : WCChat {
 	WCUser				*_user;
 	WCChatID			_cid;
+	BOOL				_ended;
 }
 
 

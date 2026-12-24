@@ -85,8 +85,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 + (void)_transferThread:(NSArray *)arguments;
 - (void)_transferThreadDidEnd:(WCTransfer *)transfer;
 
-- (void)_runDownload:(WCTransfer *)transfer;
-- (void)_runUpload:(WCTransfer *)transfer;
+- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
+- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
 
 @end
 
@@ -482,6 +482,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 						   withObject:[NSArray arrayWithObjects:
 							   [NSValue valueWithNonretainedObject:self],
 							   [NSValue valueWithNonretainedObject:transfer],
+							   [[self connection] certificateFingerprint],
 							   NULL]];
 
 	[[self connection] triggerEvent:WCEventsTransferStarted info1:transfer];
@@ -512,7 +513,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		[transfer setAverageRequestTime:interval];
 	}
 	
-	if([file transferred] == [file size]) {
+	// --- an empty file is complete even if the connection failed
+	if([file transferred] == [file size] && ([file size] > 0 || [transfer state] == WCTransferRunning)) {
 		if([transfer type] == WCTransferDownload) {
 			newPath = [path stringByDeletingPathExtension];
 			
@@ -614,6 +616,9 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 + (NSString *)_localPathForRemotePath:(NSString *)path inFolder:(NSString *)folder destination:(NSString *)destination {
 	NSEnumerator	*enumerator;
 	NSString		*component, *localPath;
+	
+	if(![folder hasSuffix:@"/"])
+		folder = [folder stringByAppendingString:@"/"];
 	
 	if(![path hasPrefix:folder])
 		return NULL;
@@ -851,16 +856,19 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 	NSAutoreleasePool		*pool;
 	WCTransfers				*transfers;
 	WCTransfer				*transfer;
+	NSString				*certificateFingerprint;
 	
 	pool = [[NSAutoreleasePool alloc] init];
 	
 	transfers	= [[arguments objectAtIndex:0] nonretainedObjectValue];
 	transfer	= [[arguments objectAtIndex:1] nonretainedObjectValue];
 	
+	certificateFingerprint = [arguments objectAtIndex:2];
+	
 	if([transfer type] == WCTransferDownload)
-		[transfers _runDownload:transfer];
+		[transfers _runDownload:transfer certificateFingerprint:certificateFingerprint];
 	else
-		[transfers _runUpload:transfer];
+		[transfers _runUpload:transfer certificateFingerprint:certificateFingerprint];
 	
 	[pool release];
 	
@@ -880,7 +888,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 
 
 
-- (void)_runDownload:(WCTransfer *)transfer {
+- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
@@ -923,7 +931,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
-	if(![fileHandle seekToOffset:[file offset] error:NULL]) {
+	// --- the server may continue before the end of the local file; this also seeks
+	if(![fileHandle truncateAtOffset:[file offset] error:NULL]) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientOpenFailed argument:path];
 		
 		[transfer setState:WCTransferStopping];
@@ -965,7 +974,7 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
-	if(![[socket certificateFingerprint] isEqualToString:[[self connection] certificateFingerprint]]) {
+	if(![[socket certificateFingerprint] isEqualToString:certificateFingerprint]) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
 		
 		[transfer setState:WCTransferStopping];
@@ -973,10 +982,14 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
-	[socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
-			   encoding:NSUTF8StringEncoding
-				timeout:30.0
-				  error:&error];
+	if(![socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
+				   encoding:NSUTF8StringEncoding
+					timeout:30.0
+					  error:&error]) {
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
 	
 	state = [transfer state];
 	
@@ -1076,7 +1089,7 @@ end:
 
 
 
-- (void)_runUpload:(WCTransfer *)transfer {
+- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
@@ -1150,7 +1163,7 @@ end:
 		goto end;
 	}
 	
-	if(![[socket certificateFingerprint] isEqualToString:[[self connection] certificateFingerprint]]) {
+	if(![[socket certificateFingerprint] isEqualToString:certificateFingerprint]) {
 		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
 		
 		[transfer setState:WCTransferStopping];
@@ -1158,10 +1171,14 @@ end:
 		goto end;
 	}
 	
-	[socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
-			   encoding:NSUTF8StringEncoding
-				timeout:30.0
-				  error:&error];
+	if(![socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
+				   encoding:NSUTF8StringEncoding
+					timeout:30.0
+					  error:&error]) {
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
 	
 	state = [transfer state];
 	
@@ -1427,10 +1444,8 @@ end:
 	[transfer setOffset:[transfer offset] + offset];
 	[transfer setHash:hash];
 	
-	if([file transferred] == 0) {
-		[file setTransferred:offset];
-		[transfer setTransferred:[transfer transferred] + offset];
-	}
+	[transfer setTransferred:[transfer transferred] - [file transferred] + offset];
+	[file setTransferred:offset];
 
 	[self _startTransfer:transfer];
 }
