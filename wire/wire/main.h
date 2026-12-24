@@ -57,7 +57,7 @@ void									wr_runloop_add_socket(wi_socket_t *, wr_runloop_callback_func_t *);
 void									wr_runloop_remove_socket(wi_socket_t *);
 
 void									wr_runloop_run(void);
-void									wr_runloop_run_for_message(uint32_t, wi_time_interval_t);
+wi_boolean_t							wr_runloop_run_for_message(uint32_t, wi_time_interval_t);
 void									wr_runloop_received_message(uint32_t);
 
 

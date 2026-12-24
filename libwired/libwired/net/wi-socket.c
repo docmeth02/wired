@@ -1335,10 +1335,11 @@ wi_boolean_t wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) 
 
 static wi_boolean_t _wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) {
 	struct sockaddr		*sa;
+	wi_time_interval_t	deadline, interval;
 	wi_socket_state_t	state;
 	wi_uinteger_t		length;
 	int					err;
-	wi_boolean_t		blocking;
+	wi_boolean_t		blocking, interrupted;
 	
 	sa		= wi_address_sa(socket->address);
 	length	= wi_address_sa_length(socket->address);
@@ -1352,16 +1353,24 @@ static wi_boolean_t _wi_socket_connect(wi_socket_t *socket, wi_time_interval_t t
 		err = connect(socket->sd, sa, length);
 		
 		if(err < 0) {
-			if(errno != EINPROGRESS) {
+			if(errno != EINPROGRESS && errno != EINTR) {
 				wi_error_set_errno(errno);
 				
 				return false;
 			}
 			
+			deadline = wi_time_interval() + timeout;
+			
+			/* a signal does not end the attempt, and must not extend it */
 			do {
-				state = wi_socket_wait_descriptor(socket->sd, 1.0, true, true);
-				timeout -= 1.0;
-			} while(state == WI_SOCKET_TIMEOUT && timeout >= 0.0 && !_wi_socket_is_closed(socket));
+				interval	= WI_CLAMP(deadline - wi_time_interval(), 0.001, 1.0);
+				state		= wi_socket_wait_descriptor(socket->sd, interval, true, true);
+				interrupted	= (state == WI_SOCKET_ERROR && wi_error_code() == EINTR);
+			} while((state == WI_SOCKET_TIMEOUT || interrupted) &&
+					wi_time_interval() < deadline && !_wi_socket_is_closed(socket));
+			
+			if(interrupted)
+				state = WI_SOCKET_TIMEOUT;
 			
 			if(state == WI_SOCKET_ERROR)
 				return false;

@@ -457,12 +457,13 @@ void wr_runloop_run(void) {
 
 
 /* waits for a reply from the server while the user can't type, for at most the given time */
-void wr_runloop_run_for_message(uint32_t message, wi_time_interval_t timeout) {
+wi_boolean_t wr_runloop_run_for_message(uint32_t message, wi_time_interval_t timeout) {
 	wi_array_t				*array;
 	wi_time_interval_t		deadline, interval;
+	wi_boolean_t			received;
 	
 	if(!wr_connected)
-		return;
+		return false;
 	
 	array		= wi_array_init_with_data(wi_array_alloc(), wr_runloop_signal_socket, wr_socket, NULL);
 	deadline	= wi_time_interval() + timeout;
@@ -478,9 +479,12 @@ void wr_runloop_run_for_message(uint32_t message, wi_time_interval_t timeout) {
 		wr_runloop(array, interval);
 	}
 	
+	received = (wr_connected && wr_runloop_awaited_message == 0);
 	wr_runloop_awaited_message = 0;
 	
 	wi_release(array);
+	
+	return received;
 }
 
 

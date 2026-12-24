@@ -50,12 +50,11 @@ static void							wr_transfer_download_add_files(wr_transfer_t *, wi_array_t *);
 static void							wr_transfer_upload_remove_files(wr_transfer_t *, wi_array_t *);
 static void							wr_transfer_close_connection(wr_transfer_t *);
 static void							wr_transfer_skip_file(wr_transfer_t *);
+static void							wr_transfer_next_file(wr_transfer_t *);
 
 
 wi_string_t							*wr_download_path;
 wi_mutable_array_t					*wr_transfers;
-
-static wr_request_t					wr_transfers_next_request = WR_REQUEST_TRANSFER;
 
 static wi_runtime_id_t				wr_transfer_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wr_transfer_runtime_class = {
@@ -250,6 +249,18 @@ void wr_transfers_request_ignored(wr_request_t request) {
 		
 		wr_transfers_request_failed(request);
 	}
+}
+
+
+
+/* the server could not open a file whose turn has come */
+void wr_transfers_queued_failed(void) {
+	wr_transfer_t		*transfer;
+	
+	transfer = wr_transfers_queued_transfer();
+	
+	if(transfer)
+		wr_transfer_skip_file(transfer);
 }
 
 
@@ -453,6 +464,8 @@ void wr_transfer_download_add_file(wr_transfer_t *transfer, wr_file_t *file) {
 		wr_printf_prefix(WI_STR("get: Skipping \"%@\", it could be written outside of the download directory"),
 			wr_file_path(file));
 		
+		transfer->skipped++;
+		
 		return;
 	}
 
@@ -466,6 +479,18 @@ void wr_transfer_download_add_file(wr_transfer_t *transfer, wr_file_t *file) {
 	else if(!wi_fs_path_exists(local_path, NULL) && !wi_fs_create_directory(local_path, 0755)) {
 		wr_printf_prefix(WI_STR("get: Unable to create directory at %@: %m"),
 			local_path);
+		
+		transfer->skipped++;
+	}
+	
+	/* the server does not list what is in it */
+	if(wr_file_type(file) != WR_FILE_FILE && wr_file_size(file) > 0 &&
+	   wi_array_count(wi_string_path_components(wr_file_path(file))) >=
+	   wi_array_count(wi_string_path_components(transfer->master_path)) + WR_FILES_MAX_LEVEL) {
+		wr_printf_prefix(WI_STR("get: Skipping the contents of \"%@\", it is more than %u folders deep"),
+			wr_file_path(file), WR_FILES_MAX_LEVEL);
+		
+		transfer->skipped++;
 	}
 }
 
@@ -571,7 +596,14 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 		wr_send_ping(WR_REQUEST_FOLDERS);
 		
 		while((p = wi_fts_read(fts))) {
-			if(p->fts_level > 10) {
+			if(p->fts_level > WR_FILES_MAX_LEVEL) {
+				if(p->fts_info != WI_FTS_DP && p->fts_name[0] != '.') {
+					wr_printf_prefix(WI_STR("put: Skipping %s, it is more than %u folders deep"),
+						p->fts_path, WR_FILES_MAX_LEVEL);
+					
+					transfer->skipped++;
+				}
+				
 				wi_fts_set(fts, p, WI_FTS_SKIP);
 				
 				continue;
@@ -584,6 +616,8 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 					wr_printf_prefix(WI_STR("put: Could not read %s: %s"),
 						p->fts_path, strerror(errno));
 					
+					transfer->skipped++;
+					
 					continue;
 					break;
 					
@@ -595,6 +629,8 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 				case WI_FTS_ERR:
 					wr_printf_prefix(WI_STR("put: Could not read %s: %s"),
 						p->fts_path, strerror(p->fts_errno));
+					
+					transfer->skipped++;
 					
 					continue;
 					break;
@@ -617,6 +653,8 @@ wi_boolean_t wr_transfer_upload_add_file(wr_transfer_t *transfer, wr_file_t *fil
 				
 				if(!fts_file) {
 					wr_printf_prefix(WI_STR("put: Could not open %@: %m"), local_path);
+					
+					transfer->skipped++;
 					
 					continue;
 				}
@@ -691,7 +729,7 @@ void wr_transfer_start(wr_transfer_t *transfer) {
 
 void wr_transfer_send_request(wr_transfer_t *transfer, wi_string_t *command) {
 	transfer->state = WR_TRANSFER_REQUESTED;
-	transfer->request = wr_transfers_next_request++;
+	transfer->request = wr_request_number();
 	
 	wr_send_ping(transfer->request);
 	wr_send_command(WI_STR("%@"), command);
@@ -707,13 +745,15 @@ void wr_transfer_start_next_or_stop(wr_transfer_t *transfer) {
 		wr_transfer_start(transfer);
 	} else {
 		if(transfer->recursive) {
-			if(transfer->type == WR_TRANSFER_DOWNLOAD) {
-				wr_printf_prefix(WI_STR("Finished directory download of \"%@\""),
-					transfer->master_path);
-			} else {
-				wr_printf_prefix(WI_STR("Finished directory upload of \"%@\""),
-					transfer->master_path);
-			}
+			wr_printf_prefix(WI_STR("Finished directory %@ of \"%@\"%@"),
+				transfer->type == WR_TRANSFER_DOWNLOAD ? WI_STR("download") : WI_STR("upload"),
+				transfer->master_path,
+				transfer->skipped == 0
+					? WI_STR("")
+					: wi_string_with_format(WI_STR(", but %@ not transferred"),
+						transfer->skipped == 1
+							? WI_STR("1 item was")
+							: wi_string_with_format(WI_STR("%lu items were"), transfer->skipped)));
 		}
 
 		wr_transfer_stop(transfer);
@@ -745,7 +785,7 @@ void wr_transfer_request(wr_transfer_t *transfer) {
 					 local_path);
 			}
 			
-			wr_transfer_skip_file(transfer);
+			wr_transfer_next_file(transfer);
 			
 			return;
 		}
@@ -885,8 +925,16 @@ static void wr_transfer_skip_file(wr_transfer_t *transfer) {
 			wr_printf_prefix(WI_STR("Transfer of \"%@\" completed"),
 				wi_array_first_data(transfer->remote_paths));
 		}
+	} else {
+		transfer->skipped++;
 	}
 	
+	wr_transfer_next_file(transfer);
+}
+
+
+
+static void wr_transfer_next_file(wr_transfer_t *transfer) {
 	wr_transfer_close_connection(transfer);
 	
 	wi_mutable_array_remove_data_at_index(transfer->remote_paths, 0);
@@ -955,13 +1003,30 @@ wr_transfer_t * wr_transfers_transfer_with_request(wr_request_t request) {
 	wi_enumerator_t	*enumerator;
 	wr_transfer_t   *transfer;
 
-	if(request < WR_REQUEST_TRANSFER)
+	if(request < WR_REQUEST_NUMBERED)
 		return NULL;
 
 	enumerator = wi_array_data_enumerator(wr_transfers);
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
 		if(transfer->request == request && transfer->state == WR_TRANSFER_REQUESTED)
+			return transfer;
+	}
+
+	return NULL;
+}
+
+
+
+/* the transfer that waits until the server starts it */
+wr_transfer_t * wr_transfers_queued_transfer(void) {
+	wi_enumerator_t	*enumerator;
+	wr_transfer_t   *transfer;
+
+	enumerator = wi_array_data_enumerator(wr_transfers);
+	
+	while((transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->file && (transfer->state == WR_TRANSFER_REQUESTED || transfer->state == WR_TRANSFER_QUEUED))
 			return transfer;
 	}
 
