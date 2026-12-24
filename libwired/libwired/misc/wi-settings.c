@@ -176,13 +176,14 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 #pragma mark -
 
 static wi_boolean_t _wi_settings_parse_setting(wi_settings_t *settings, wi_string_t *string) {
-	wi_array_t		*array;
 	wi_string_t		*name, *value;
+	wi_uinteger_t	index;
 	wi_boolean_t	result = false;
 	
-	array = wi_string_components_separated_by_string(string, WI_STR("="));
+	/* the value can contain more of them */
+	index = wi_string_index_of_string(string, WI_STR("="), 0);
 	
-	if(wi_array_count(array) != 2) {
+	if(index == WI_NOT_FOUND) {
 		wi_error_set_libwired_error(WI_ERROR_SETTINGS_SYNTAXERROR);
 		
 		_wi_settings_log_error(settings, string);
@@ -190,8 +191,8 @@ static wi_boolean_t _wi_settings_parse_setting(wi_settings_t *settings, wi_strin
 		return false;
 	}
 	
-	name	= wi_string_by_deleting_surrounding_whitespace(WI_ARRAY(array, 0));
-	value	= wi_string_by_deleting_surrounding_whitespace(WI_ARRAY(array, 1));
+	name	= wi_string_by_deleting_surrounding_whitespace(wi_string_substring_to_index(string, index));
+	value	= wi_string_by_deleting_surrounding_whitespace(wi_string_substring_from_index(string, index + 1));
 	result	= _wi_settings_set_value(settings, name, value);
 	
 	if(!result)
@@ -270,19 +271,19 @@ static wi_uinteger_t _wi_settings_index_of_name(wi_settings_t *settings, wi_stri
 
 	cstring = wi_string_cstring(name);
 	min = 0;
-	max = settings->count - 1;
+	max = settings->count;
 
-	do {
+	while(min < max) {
 		i = (min + max) / 2;
 		cmp	= strcasecmp(cstring, settings->spec[i].name);
 
 		if(cmp == 0)
 			return i;
-		else if(cmp < 0 && max > 0)
-			max = i - 1;
+		else if(cmp < 0)
+			max = i;
 		else
 			min = i + 1;
-	} while(min <= max);
+	}
 
 	return WI_NOT_FOUND;
 }
@@ -421,7 +422,7 @@ static wi_boolean_t _wi_settings_set_port(wi_settings_t *settings, wi_uinteger_t
 			return false;
 		}
 		
-		port = servent->s_port;
+		port = ntohs(servent->s_port);
 	}
 	
 	*(wi_uinteger_t *) settings->spec[index].setting = port;
@@ -434,6 +435,7 @@ static wi_boolean_t _wi_settings_set_port(wi_settings_t *settings, wi_uinteger_t
 wi_boolean_t _wi_settings_set_regexp(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
 	wi_regexp_t		**regexp = (wi_regexp_t **) settings->spec[index].setting;
 	
+	wi_release(*regexp);
 	*regexp = wi_regexp_init_with_string(wi_regexp_alloc(), value);
 
 	return (*regexp != NULL);
