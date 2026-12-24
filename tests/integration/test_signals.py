@@ -72,7 +72,6 @@ class SignalTest(DaemonTestCase):
             self.assertEqual("Name 19", connection.hello().fields[2])
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_reload_does_not_disturb_requests(self):
         """wi_settings_read_file (wi-settings.c) clears all settings before it reads them again, without a lock, so
         requests at that moment see no files folder ("Could not open (null)") or use a freed string."""

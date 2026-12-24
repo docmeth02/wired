@@ -902,7 +902,7 @@ static wi_boolean_t _wi_p7_spec_load_types(wi_p7_spec_t *p7_spec, xmlNodePtr nod
 			if(wi_dictionary_data_for_key(p7_spec->types_id, (void *) type->id)) {
 				wi_error_set_libwired_error_with_format(WI_ERROR_P7_INVALIDSPEC,
 					WI_STR("Type with id %lu (name \"%@\") already exists"),
-					type->name, type->id);
+					type->id, type->name);
 				
 				return false;
 			}
@@ -1672,9 +1672,10 @@ wi_boolean_t wi_p7_spec_verify_message(wi_p7_spec_t *p7_spec, wi_p7_message_t *p
 	wi_p7_spec_message_t	*message;
 	wi_p7_spec_field_t		*field;
 	wi_p7_spec_parameter_t	*parameter;
-	unsigned char			*buffer, *start;
-	wi_uinteger_t			required_parameters = 0;
-	uint32_t				message_size, field_id, field_size;
+	wi_mutable_set_t		*parameters;
+	unsigned char			*buffer;
+	wi_uinteger_t			required_parameters, offset = 0;
+	uint32_t				field_size;
 	
 	message = wi_dictionary_data_for_key(p7_spec->messages_id, (void *) (intptr_t) p7_message->binary_id);
 	
@@ -1686,36 +1687,21 @@ wi_boolean_t wi_p7_spec_verify_message(wi_p7_spec_t *p7_spec, wi_p7_message_t *p
 		return false;
 	}
 
-	message_size = p7_message->binary_size - WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-	buffer = start = p7_message->binary_buffer + WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-
-	while((uint32_t) (buffer - start) < message_size) {
-		field_id	= wi_read_swap_big_to_host_int32(buffer, 0);
-		buffer		+= sizeof(field_id);
-		field		= wi_p7_spec_field_with_id(p7_spec, field_id);
+	/* a repeated parameter counts only once */
+	parameters = wi_autorelease(wi_set_init_with_capacity_and_callbacks(wi_mutable_set_alloc(), 0, false, wi_set_null_callbacks));
 	
-		if(!field)
-			continue;
-
-		field_size	= wi_p7_spec_field_size(field);
-		
-		if(field_size == 0) {
-			field_size = wi_read_swap_big_to_host_int32(buffer, 0);
-			
-			buffer += sizeof(field_size);
-		}
-		
-		parameter = wi_dictionary_data_for_key(message->parameters_id, (void *) (intptr_t) field_id);
+	while(wi_p7_message_next_field(p7_message, p7_spec, &offset, &field, &buffer, &field_size)) {
+		parameter = wi_dictionary_data_for_key(message->parameters_id, (void *) (intptr_t) field->id);
 		
 		if(parameter && parameter->required)
-			required_parameters++;
-		
-		buffer += field_size;
+			wi_mutable_set_add_data(parameters, parameter);
 	}
+	
+	required_parameters = wi_set_count(parameters);
 	
 	if(required_parameters != message->required_parameters) {
 		wi_error_set_libwired_error_with_format(WI_ERROR_P7_INVALIDMESSAGE,
-			WI_STR("%u out of %u required parameters in message \"%@\""),
+			WI_STR("%lu out of %lu required parameters in message \"%@\""),
 			required_parameters, message->required_parameters, message->name);
 		
 		return false;
@@ -1960,6 +1946,7 @@ static void _wi_p7_spec_field_dealloc(wi_runtime_instance_t *instance) {
 
 	wi_release(field->name);
 	wi_release(field->type);
+	wi_release(field->listtype);
 	wi_release(field->enums_name);
 	wi_release(field->enums_value);
 }

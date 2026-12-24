@@ -30,16 +30,14 @@
 
 #include <sys/types.h>
 #include <sys/socket.h>
-#include <stdlib.h>
-#include <stdio.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <string.h>
-#include <math.h>
 
 #include <wired/wi-array.h>
 #include <wired/wi-compat.h>
 #include <wired/wi-ip.h>
+#include <wired/wi-macros.h>
 #include <wired/wi-string.h>
 
 static wi_boolean_t				_wi_ipv4_match_wildcard(wi_string_t *, wi_string_t *);
@@ -47,8 +45,7 @@ static wi_boolean_t				_wi_ipv4_match_netmask(wi_string_t *, wi_string_t *);
 static wi_boolean_t				_wi_ipv4_match_literal(wi_string_t *, wi_string_t *);
 static wi_boolean_t				_wi_ipv6_match_literal(wi_string_t *, wi_string_t *);
 
-static uint32_t					_wi_ipv4_uint32(wi_string_t *);
-static wi_string_t *			_wi_ipv6_expanded_value(wi_string_t *);
+static wi_boolean_t				_wi_ipv4_get_value(wi_string_t *, uint32_t *);
 
 
 
@@ -125,27 +122,34 @@ static wi_boolean_t _wi_ipv4_match_wildcard(wi_string_t *ip, wi_string_t *patter
 
 
 static wi_boolean_t _wi_ipv4_match_netmask(wi_string_t *ip, wi_string_t *pattern) {
-	wi_string_t		*pattern_ip, *pattern_netmask;
+	wi_string_t		*pattern_netmask;
 	wi_array_t		*array;
-	uint32_t		cidr, netmask;
+	uint32_t		ip_value, pattern_value, cidr, netmask;
 	
 	array = wi_string_components_separated_by_string(pattern, WI_STR("/"));
 	
 	if(wi_array_count(array) != 2)
 		return false;
 	
-	pattern_ip		= WI_ARRAY(array, 0);
+	if(!_wi_ipv4_get_value(ip, &ip_value) || !_wi_ipv4_get_value(WI_ARRAY(array, 0), &pattern_value))
+		return false;
+	
 	pattern_netmask	= WI_ARRAY(array, 1);
 	
 	if(wi_string_contains_string(pattern_netmask, WI_STR("."), 0)) {
-		netmask = _wi_ipv4_uint32(pattern_netmask);
+		if(!_wi_ipv4_get_value(pattern_netmask, &netmask))
+			return false;
 	} else {
-		cidr	= wi_string_uint32(pattern_netmask);
-		netmask	= pow(2.0, 32.0) - pow(2.0, 32.0 - cidr);
+		cidr = wi_string_uint32(pattern_netmask);
+		
+		/* an invalid number is converted to 0, which would match every address */
+		if(cidr > 32 || (cidr == 0 && !wi_is_equal(pattern_netmask, WI_STR("0"))))
+			return false;
+		
+		netmask = (cidr == 0) ? 0 : UINT32_MAX << (32 - cidr);
 	}
 	
-	return ((_wi_ipv4_uint32(ip) & netmask) ==
-			(_wi_ipv4_uint32(pattern_ip) & netmask));
+	return ((ip_value & netmask) == (pattern_value & netmask));
 }
 
 
@@ -157,66 +161,26 @@ static wi_boolean_t _wi_ipv4_match_literal(wi_string_t *ip, wi_string_t *pattern
 
 
 static wi_boolean_t _wi_ipv6_match_literal(wi_string_t *ip, wi_string_t *pattern) {
-	wi_string_t		*ip_expanded, *pattern_expanded;
+	struct in6_addr		ip_addr, pattern_addr;
 	
-	ip_expanded			= _wi_ipv6_expanded_value(ip);
-	pattern_expanded	= _wi_ipv6_expanded_value(pattern);
+	if(inet_pton(AF_INET6, wi_string_cstring(ip), &ip_addr) <= 0 ||
+	   inet_pton(AF_INET6, wi_string_cstring(pattern), &pattern_addr) <= 0)
+		return false;
 	
-	return (ip_expanded && pattern_expanded && wi_is_equal(ip_expanded, pattern_expanded));
+	return (memcmp(&ip_addr, &pattern_addr, sizeof(ip_addr)) == 0);
 }
 
 
 
 #pragma mark -
 
-static uint32_t _wi_ipv4_uint32(wi_string_t *ip) {
-	const char		*cstring;
-	uint32_t		a, b, c, d;
+static wi_boolean_t _wi_ipv4_get_value(wi_string_t *ip, uint32_t *value) {
+	struct in_addr		addr;
 	
-	cstring = wi_string_cstring(ip);
-
-	if(sscanf(cstring, "%u.%u.%u.%u", &a, &b, &c, &d) == 4)
-		return (a << 24) + (b << 16) + (c << 8) + d;
-
-	return 0;
-}
-
-
-
-static wi_string_t * _wi_ipv6_expanded_value(wi_string_t *ip) {
-	wi_mutable_array_t		*octets;
-	wi_mutable_string_t		*octet;
-	wi_uinteger_t			i, count;
+	if(inet_pton(AF_INET, wi_string_cstring(ip), &addr) <= 0)
+		return false;
 	
-	octets		= wi_autorelease(wi_mutable_copy(wi_string_components_separated_by_string(ip, WI_STR(":"))));
-	count		= wi_array_count(octets);
+	*value = ntohl(addr.s_addr);
 	
-	if(count < 3)
-		return NULL;
-	
-	while(count > 0 && wi_string_length(WI_ARRAY(octets, 0)) == 0) {
-		wi_mutable_array_remove_data_at_index(octets, 0);
-		count--;
-	}
-	
-	for(i = 0; i < count; i++) {
-		octet = wi_mutable_copy(WI_ARRAY(octets, i));
-		
-		while(wi_string_length(octet) < 4)
-			wi_mutable_string_insert_string_at_index(octet, WI_STR("0"), 0);
-		
-		wi_mutable_array_replace_data_at_index(octets, octet, i);
-		wi_release(octet);
-	}
-	
-	while(count < 8) {
-		if(count == 0)
-			wi_mutable_array_add_data(octets, WI_STR("0000"));
-		else
-			wi_mutable_array_insert_data_at_index(octets, WI_STR("0000"), 0);
-
-		count++;
-	}
-	
-	return wi_array_components_joined_by_string(octets, WI_STR(":"));
+	return true;
 }
