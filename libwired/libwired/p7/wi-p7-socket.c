@@ -1793,7 +1793,7 @@ wi_integer_t wi_p7_socket_read_oobdata(wi_p7_socket_t *p7_socket, wi_time_interv
 	result = wi_socket_read_buffer(p7_socket->socket, timeout, receive_buffer, receive_size);
 	
 	if(result <= 0)
-		return false;
+		return result;
 	
 #ifdef WI_RSA
 	if(p7_socket->encryption_enabled) {
