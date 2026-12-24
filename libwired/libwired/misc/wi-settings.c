@@ -50,16 +50,32 @@
 #include <wired/wi-regexp.h>
 #include <wired/wi-runtime.h>
 
+union _wi_settings_value {
+	wi_boolean_t					boolean;
+	wi_uinteger_t					number;
+	wi_time_interval_t				time_interval;
+	uid_t							uid;
+	gid_t							gid;
+	wi_runtime_instance_t			*instance;
+};
+typedef union _wi_settings_value	_wi_settings_value_t;
+
+
 struct _wi_settings {
 	wi_runtime_base_t				base;
 	
 	wi_settings_spec_t				*spec;
 	wi_uinteger_t					count;
 	
+	_wi_settings_value_t			*values;
+	wi_mutable_array_t				*replaced_instances;
+	
 	wi_string_t						*file;
 	wi_uinteger_t					line;
 };
 
+
+static void							_wi_settings_dealloc(wi_runtime_instance_t *);
 
 static wi_boolean_t					_wi_settings_parse_setting(wi_settings_t *, wi_string_t *);
 static wi_boolean_t					_wi_settings_set_value(wi_settings_t *, wi_string_t *, wi_string_t *);
@@ -77,15 +93,9 @@ static wi_boolean_t					_wi_settings_set_port(wi_settings_t *, wi_uinteger_t, wi
 static wi_boolean_t					_wi_settings_set_regexp(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					_wi_settings_set_time_interval(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 
-static void							_wi_settings_clear(wi_settings_t *);
-static void							_wi_settings_clear_bool(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_number(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_string(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_string_array(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_user(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_group(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_regexp(wi_settings_t *, wi_uinteger_t);
-static void							_wi_settings_clear_time_interval(wi_settings_t *, wi_uinteger_t);
+static void							_wi_settings_set_defaults(wi_settings_t *);
+static void							_wi_settings_apply(wi_settings_t *);
+static void							_wi_settings_apply_instance(wi_settings_t *, wi_uinteger_t);
 
 
 wi_string_t							*wi_settings_config_path = NULL;
@@ -93,7 +103,7 @@ wi_string_t							*wi_settings_config_path = NULL;
 static wi_runtime_id_t				_wi_settings_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			_wi_settings_runtime_class = {
 	"wi_settings_t",
-	NULL,
+	_wi_settings_dealloc,
 	NULL,
 	NULL,
 	NULL,
@@ -132,8 +142,19 @@ wi_settings_t * wi_settings_alloc(void) {
 wi_settings_t * wi_settings_init_with_spec(wi_settings_t *settings, wi_settings_spec_t *spec, wi_uinteger_t count) {
 	settings->spec = spec;
 	settings->count = count;
+	settings->values = wi_malloc(count * sizeof(_wi_settings_value_t));
+	settings->replaced_instances = wi_array_init(wi_mutable_array_alloc());
 	
 	return settings;
+}
+
+
+
+static void _wi_settings_dealloc(wi_runtime_instance_t *instance) {
+	wi_settings_t		*settings = instance;
+	
+	wi_free(settings->values);
+	wi_release(settings->replaced_instances);
 }
 
 
@@ -154,7 +175,7 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 	}
 	
 	wi_log_info(WI_STR("Reading %@"), wi_settings_config_path);
-	_wi_settings_clear(settings);
+	_wi_settings_set_defaults(settings);
 	
 	settings->file		= wi_settings_config_path;
 	settings->line		= 0;
@@ -167,6 +188,8 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 	}
 
 	settings->file = NULL;
+	
+	_wi_settings_apply(settings);
 
 	return true;
 }
@@ -300,7 +323,7 @@ static void _wi_settings_log_error(wi_settings_t *settings, wi_string_t *name) {
 #pragma mark -
 
 wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	*(wi_boolean_t *) settings->spec[index].setting = wi_string_bool(value);
+	settings->values[index].boolean = wi_string_bool(value);
 	
 	return true;
 }
@@ -308,7 +331,7 @@ wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index,
 
 
 wi_boolean_t _wi_settings_set_number(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	*(wi_uinteger_t *) settings->spec[index].setting = wi_string_uint32(value);
+	settings->values[index].number = wi_string_uint32(value);
 	
 	return true;
 }
@@ -316,10 +339,8 @@ wi_boolean_t _wi_settings_set_number(wi_settings_t *settings, wi_uinteger_t inde
 
 
 wi_boolean_t _wi_settings_set_string(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	wi_string_t		**string = (wi_string_t **) settings->spec[index].setting;
-
-	wi_release(*string);
-	*string = wi_retain(value);
+	wi_release(settings->values[index].instance);
+	settings->values[index].instance = wi_retain(value);
 	
 	return true;
 }
@@ -327,9 +348,7 @@ wi_boolean_t _wi_settings_set_string(wi_settings_t *settings, wi_uinteger_t inde
 
 
 wi_boolean_t _wi_settings_set_string_array(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	wi_mutable_array_t		**array = (wi_mutable_array_t **) settings->spec[index].setting;
-
-	wi_mutable_array_add_data(*array, value);
+	wi_mutable_array_add_data(settings->values[index].instance, value);
 
 	return true;
 }
@@ -337,12 +356,8 @@ wi_boolean_t _wi_settings_set_string_array(wi_settings_t *settings, wi_uinteger_
 
 
 wi_boolean_t _wi_settings_set_path(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	wi_string_t		**string = (wi_string_t **) settings->spec[index].setting;
-	
-	if(*string)
-		wi_release(*string);
-
-	*string = wi_retain(value);
+	wi_release(settings->values[index].instance);
+	settings->values[index].instance = wi_retain(value);
 	
 	return true;
 }
@@ -368,7 +383,7 @@ wi_boolean_t _wi_settings_set_user(wi_settings_t *settings, wi_uinteger_t index,
 		return false;
 	}
 
-	*(uid_t *) settings->spec[index].setting = user->pw_uid;
+	settings->values[index].uid = user->pw_uid;
 	
 	return true;
 }
@@ -394,7 +409,7 @@ wi_boolean_t _wi_settings_set_group(wi_settings_t *settings, wi_uinteger_t index
 		return false;
 	}
 
-	*(gid_t *) settings->spec[index].setting = group->gr_gid;
+	settings->values[index].gid = group->gr_gid;
 	
 	return true;
 }
@@ -425,7 +440,7 @@ static wi_boolean_t _wi_settings_set_port(wi_settings_t *settings, wi_uinteger_t
 		port = ntohs(servent->s_port);
 	}
 	
-	*(wi_uinteger_t *) settings->spec[index].setting = port;
+	settings->values[index].number = port;
 	
 	return true;
 }
@@ -433,18 +448,16 @@ static wi_boolean_t _wi_settings_set_port(wi_settings_t *settings, wi_uinteger_t
 
 
 wi_boolean_t _wi_settings_set_regexp(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	wi_regexp_t		**regexp = (wi_regexp_t **) settings->spec[index].setting;
-	
-	wi_release(*regexp);
-	*regexp = wi_regexp_init_with_string(wi_regexp_alloc(), value);
+	wi_release(settings->values[index].instance);
+	settings->values[index].instance = wi_regexp_init_with_string(wi_regexp_alloc(), value);
 
-	return (*regexp != NULL);
+	return (settings->values[index].instance != NULL);
 }
 
 
 
 wi_boolean_t _wi_settings_set_time_interval(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	*(wi_time_interval_t *) settings->spec[index].setting = wi_string_double(value);
+	settings->values[index].time_interval = wi_string_double(value);
 	
 	return true;
 }
@@ -453,43 +466,62 @@ wi_boolean_t _wi_settings_set_time_interval(wi_settings_t *settings, wi_uinteger
 
 #pragma mark -
 
-static void _wi_settings_clear(wi_settings_t *settings) {
+static void _wi_settings_set_defaults(wi_settings_t *settings) {
 	wi_uinteger_t	i;
 	
+	memset(settings->values, 0, settings->count * sizeof(_wi_settings_value_t));
+	
 	for(i = 0; i < settings->count; i++) {
+		if(settings->spec[i].type == WI_SETTINGS_USER)
+			settings->values[i].uid = geteuid();
+		else if(settings->spec[i].type == WI_SETTINGS_GROUP)
+			settings->values[i].gid = getegid();
+		else if(settings->spec[i].type == WI_SETTINGS_STRING_ARRAY)
+			settings->values[i].instance = wi_array_init(wi_mutable_array_alloc());
+		
+		/* an array has no default, as values in the file are added to it */
+		if(settings->spec[i].default_value && settings->spec[i].type != WI_SETTINGS_STRING_ARRAY)
+			_wi_settings_set_value(settings, wi_string_with_cstring(settings->spec[i].name), wi_string_with_cstring(settings->spec[i].default_value));
+	}
+}
+
+
+
+static void _wi_settings_apply(wi_settings_t *settings) {
+	void			*setting;
+	wi_uinteger_t	i;
+	
+	/* other threads read the settings without a lock, so they change in one step from the old value to the new one */
+	for(i = 0; i < settings->count; i++) {
+		setting = settings->spec[i].setting;
+		
 		switch(settings->spec[i].type) {
 			case WI_SETTINGS_NUMBER:
 			case WI_SETTINGS_PORT:
-				_wi_settings_clear_number(settings, i);
+				*(wi_uinteger_t *) setting = settings->values[i].number;
 				break;
 				
 			case WI_SETTINGS_BOOL:
-				_wi_settings_clear_bool(settings, i);
-				break;
-				
-			case WI_SETTINGS_STRING:
-			case WI_SETTINGS_PATH:
-				_wi_settings_clear_string(settings, i);
-				break;
-				
-			case WI_SETTINGS_STRING_ARRAY:
-				_wi_settings_clear_string_array(settings, i);
+				*(wi_boolean_t *) setting = settings->values[i].boolean;
 				break;
 				
 			case WI_SETTINGS_USER:
-				_wi_settings_clear_user(settings, i);
+				*(uid_t *) setting = settings->values[i].uid;
 				break;
 				
 			case WI_SETTINGS_GROUP:
-				_wi_settings_clear_group(settings, i);
-				break;
-				
-			case WI_SETTINGS_REGEXP:
-				_wi_settings_clear_regexp(settings, i);
+				*(gid_t *) setting = settings->values[i].gid;
 				break;
 				
 			case WI_SETTINGS_TIME_INTERVAL:
-				_wi_settings_clear_time_interval(settings, i);
+				*(wi_time_interval_t *) setting = settings->values[i].time_interval;
+				break;
+				
+			case WI_SETTINGS_STRING:
+			case WI_SETTINGS_STRING_ARRAY:
+			case WI_SETTINGS_PATH:
+			case WI_SETTINGS_REGEXP:
+				_wi_settings_apply_instance(settings, i);
 				break;
 		}
 	}
@@ -497,57 +529,26 @@ static void _wi_settings_clear(wi_settings_t *settings) {
 
 
 
-static void _wi_settings_clear_bool(wi_settings_t *settings, wi_uinteger_t index) {
-	*(wi_boolean_t *) settings->spec[index].setting = false;
-}
-
-
-
-static void _wi_settings_clear_number(wi_settings_t *settings, wi_uinteger_t index) {
-	*(wi_uinteger_t *) settings->spec[index].setting = 0;
-}
-
-
-
-static void _wi_settings_clear_string(wi_settings_t *settings, wi_uinteger_t index) {
-	wi_string_t		**string = (wi_string_t **) settings->spec[index].setting;
-				
-	wi_release(*string);
-	*string = NULL;
-}
-
-
-
-static void _wi_settings_clear_string_array(wi_settings_t *settings, wi_uinteger_t index) {
-	wi_mutable_array_t		**array = (wi_mutable_array_t **) settings->spec[index].setting;
+static void _wi_settings_apply_instance(wi_settings_t *settings, wi_uinteger_t index) {
+	wi_runtime_instance_t	**setting, *old_instance, *new_instance;
+	
+	setting			= settings->spec[index].setting;
+	old_instance	= *setting;
+	new_instance	= settings->values[index].instance;
+	
+	settings->values[index].instance = NULL;
+	
+	if(wi_is_equal(old_instance, new_instance)) {
+		wi_release(new_instance);
 		
-	wi_release(*array);
-	*array = wi_array_init(wi_mutable_array_alloc());
-}
-
-
-
-static void _wi_settings_clear_user(wi_settings_t *settings, wi_uinteger_t index) {
-	*(uid_t *) settings->spec[index].setting = geteuid();
-}
-
-
-
-static void _wi_settings_clear_group(wi_settings_t *settings, wi_uinteger_t index) {
-	*(gid_t *) settings->spec[index].setting = getegid();
-}
-
-
-
-static void _wi_settings_clear_regexp(wi_settings_t *settings, wi_uinteger_t index) {
-	wi_regexp_t		**regexp = (wi_regexp_t **) settings->spec[index].setting;
-		
-	wi_release(*regexp);
-	*regexp = NULL;
-}
-
-
-
-static void _wi_settings_clear_time_interval(wi_settings_t *settings, wi_uinteger_t index) {
-	*(wi_time_interval_t *) settings->spec[index].setting = 0.0;
+		return;
+	}
+	
+	/* other threads can still use the old instance, so keep it */
+	if(old_instance) {
+		wi_mutable_array_add_data(settings->replaced_instances, old_instance);
+		wi_release(old_instance);
+	}
+	
+	__atomic_store_n(setting, new_instance, __ATOMIC_RELEASE);
 }

@@ -31,28 +31,36 @@
 WI_TEST_EXPORT void						wi_test_settings(void);
 WI_TEST_EXPORT void						wi_test_settings_equal_signs(void);
 WI_TEST_EXPORT void						wi_test_settings_unknown(void);
+WI_TEST_EXPORT void						wi_test_settings_reload(void);
 WI_TEST_EXPORT void						wi_test_config_equal_signs(void);
 
 
 static void								_wi_test_settings_read(wi_string_t *);
+static void								_wi_test_settings_read_with_settings(wi_string_t *, wi_settings_t *);
 
 static wi_string_t						*_wi_test_settings_name;
 static wi_uinteger_t					_wi_test_settings_port;
 static wi_regexp_t						*_wi_test_settings_regexp;
+static wi_string_t						*_wi_test_settings_users;
 
 static wi_settings_spec_t				_wi_test_settings_spec[] = {
 	{ "name",		WI_SETTINGS_STRING,		&_wi_test_settings_name },
 	{ "port",		WI_SETTINGS_PORT,		&_wi_test_settings_port },
-	{ "regexp",		WI_SETTINGS_REGEXP,		&_wi_test_settings_regexp }
+	{ "regexp",		WI_SETTINGS_REGEXP,		&_wi_test_settings_regexp },
+	{ "users",		WI_SETTINGS_PATH,		&_wi_test_settings_users,	"etc/users" }
 };
 
 
 
 static void _wi_test_settings_read(wi_string_t *string) {
-	wi_settings_t	*settings;
-	
+	_wi_test_settings_read_with_settings(string, wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
+		_wi_test_settings_spec, WI_ARRAY_SIZE(_wi_test_settings_spec))));
+}
+
+
+
+static void _wi_test_settings_read_with_settings(wi_string_t *string, wi_settings_t *settings) {
 	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
-	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(), _wi_test_settings_spec, 3));
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(string, wi_settings_config_path), "%m");
 	WI_TEST_ASSERT_TRUE(wi_settings_read_file(settings), "%m");
@@ -93,6 +101,30 @@ void wi_test_settings_unknown(void) {
 	
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("b"), "");
 	WI_TEST_ASSERT_EQUALS(_wi_test_settings_port, 0U, "");
+}
+
+
+
+void wi_test_settings_reload(void) {
+	wi_settings_t	*settings;
+	wi_string_t		*name, *users;
+	
+	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
+		_wi_test_settings_spec, WI_ARRAY_SIZE(_wi_test_settings_spec)));
+	
+	_wi_test_settings_read_with_settings(WI_STR("name = a\nusers = b\n"), settings);
+	
+	name	= _wi_test_settings_name;
+	users	= _wi_test_settings_users;
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(users, WI_STR("b"), "");
+	
+	/* an equal value is kept, a replaced one stays valid */
+	_wi_test_settings_read_with_settings(WI_STR("name = a\n"), settings);
+	
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_name == name, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_users, WI_STR("etc/users"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(users, WI_STR("b"), "");
 }
 
 
