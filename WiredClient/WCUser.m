@@ -186,6 +186,16 @@
 
 
 
+// --- after another login; guests share the login, and can share the address
+- (BOOL)isSameUserAsUser:(WCUser *)user {
+	return ([_login length] > 0 && [_address length] > 0 &&
+			[_login isEqualToString:[user login]] &&
+			[_address isEqualToString:[user address]] &&
+			[_nick isEqualToString:[user nick]]);
+}
+
+
+
 #pragma mark -
 
 - (void)setIdle:(BOOL)value {

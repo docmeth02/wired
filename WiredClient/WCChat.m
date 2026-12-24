@@ -1584,15 +1584,36 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 // --- after a restart the server gives the IDs to other users
-- (BOOL)containsUser:(WCUser *)user {
-	WCUser		*currentUser;
+- (WCUser *)currentUserForUser:(WCUser *)user {
+	NSEnumerator	*enumerator;
+	WCUser			*currentUser;
+	
+	if(!user)
+		return NULL;
 	
 	currentUser = [self userWithUserID:[user userID]];
 	
-	return (currentUser == user ||
-			([[currentUser nick] isEqualToString:[user nick]] &&
-			 [[currentUser login] isEqualToString:[user login]] &&
-			 [[currentUser address] isEqualToString:[user address]]));
+	if(currentUser == user || [currentUser isSameUserAsUser:user])
+		return currentUser;
+	
+	enumerator = [_users objectEnumerator];
+	
+	while((currentUser = [enumerator nextObject])) {
+		if([currentUser isSameUserAsUser:user])
+			return currentUser;
+	}
+	
+	return NULL;
+}
+
+
+
+- (BOOL)containsUser:(WCUser *)user {
+	WCUser		*currentUser;
+	
+	currentUser = [self currentUserForUser:user];
+	
+	return (currentUser && [currentUser userID] == [user userID]);
 }
 
 
@@ -1750,10 +1771,16 @@ typedef enum _WCChatFormat			WCChatFormat;
 
 
 - (IBAction)sendPrivateMessage:(id)sender {
+	WCUser		*user;
+	
 	if(![_privateMessageButton isEnabled] || ![self selectedUser])
 		return;
 	
-	[[[self connection] messages] showPrivateMessageToUser:[self selectedUser]];
+	// --- private chats have their own objects for the same users
+	user = [[[self connection] chat] userWithUserID:[[self selectedUser] userID]];
+	
+	if(user)
+		[[[self connection] messages] showPrivateMessageToUser:user];
 }
 
 

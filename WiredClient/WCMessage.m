@@ -35,6 +35,7 @@
 - (id)_initWithType:(WCMessageType)type direction:(WCMessageDirection)direction;
 
 - (void)_setUserID:(WCUserID)userID;
+- (void)_setUser:(WCUser *)user;
 - (void)_setUserNick:(NSString *)userNick;
 - (void)_setMessage:(NSString *)message;
 - (void)_setDate:(NSDate *)date;
@@ -60,6 +61,15 @@
 
 - (void)_setUserID:(WCUserID)userID {
 	_userID = userID;
+}
+
+
+
+- (void)_setUser:(WCUser *)user {
+	[user retain];
+	[_user release];
+
+	_user = user;
 }
 
 
@@ -108,6 +118,7 @@
 
 	message = [[self alloc] _initWithType:WCMessagePrivateMessage direction:WCMessageFrom];
 	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
+	[message _setUser:user];
 	[message _setUserNick:[user nick]];
 	[message _setMessage:[[arguments stringAtIndex:1] printableString]];
 	[message _setDate:[NSDate date]];
@@ -123,6 +134,7 @@
 
 	message = [[self alloc] _initWithType:WCMessageBroadcast direction:WCMessageFrom];
 	[message _setUserID:[[arguments stringAtIndex:0] unsignedIntValue]];
+	[message _setUser:user];
 	[message _setUserNick:[user nick]];
 	[message _setMessage:[[arguments stringAtIndex:1] printableString]];
 	[message _setDate:[NSDate date]];
@@ -138,6 +150,7 @@
 	
 	message = [[self alloc] _initWithType:WCMessagePrivateMessage direction:WCMessageTo];
 	[message _setUserID:[user userID]];
+	[message _setUser:user];
 	[message _setUserNick:[user nick]];
 	[message _setDate:[NSDate date]];
 	[message _setMessage:string];
@@ -151,6 +164,7 @@
 
 
 - (void)dealloc {
+	[_user release];
 	[_userNick release];
 	[_message release];
 	[_date release];
@@ -175,6 +189,7 @@
 	_message		= [[coder decodeObject] retain];
 	_date			= [[coder decodeObject] retain];
 	_conversation	= [[coder decodeObject] retain];
+	_user			= [[coder decodeObject] retain];
 
 	return self;
 }
@@ -190,6 +205,7 @@
 	[coder encodeObject:_message];
 	[coder encodeObject:_date];
 	[coder encodeObject:_conversation];
+	[coder encodeObject:_user];
 }
 
 
@@ -235,6 +251,12 @@
 
 - (WCUserID)userID {
 	return _userID;
+}
+
+
+
+- (WCUser *)user {
+	return _user;
 }
 
 

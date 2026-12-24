@@ -940,11 +940,9 @@ static NSInteger _WCMessagesCompareMessages(id message1, id message2, void *cont
 	if(!message)
 		return;
 	
-	user = [[[self connection] chat] userWithUserID:[message userID]];
+	user = [[[self connection] chat] currentUserForUser:[message user]];
 	
-	// --- after a restart the server gives the IDs to other users
-	if([[[message conversation] key] isEqualToString:[WCConversation keyForType:[message type] user:user connection:[self connection]]] ||
-	   [[user nick] isEqualToString:[message userNick]])
+	if(user)
 		[self showPrivateMessageToUser:user];
 	else
 		[self beginErrorSheetWithCode:WCWiredClientClientNotFound modalForWindow:[self window]];
