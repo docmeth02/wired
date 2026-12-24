@@ -453,8 +453,8 @@ class HostileTest(DaemonTestCase):
         server = self.start_server()
         first, second, _attacker = (self.login(server) for _ in range(3))
         try:
-            for _ in range(20):     # more than the socket buffers of the attacker hold
-                first.send("SAY", 1, "x" * 200000)
+            for _ in range(60):     # more than the socket buffers of the attacker hold
+                first.send("SAY", 1, "x" * 65000)
                 first.wait_for(300, timeout=3)
                 second.wait_for(300, timeout=3)
         except client.ReplyTimeout as error:

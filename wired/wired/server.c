@@ -466,6 +466,7 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 		transfer = wd_transfers_claim_transfer(WI_ARRAY(arguments, 0), socket);
 		
 		if(transfer) {
+			wd_connections_establish_ip(ip);
 			wd_users_set_user_for_thread(transfer->user);
 			wd_transfer_loop(transfer, input);
 			wd_users_unset_user_for_thread();

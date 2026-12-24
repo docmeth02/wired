@@ -72,6 +72,51 @@ class DaemonRaceTest(DaemonTestCase):
 
     # Transfers
 
+    def start_slow_upload(self, server, user):
+        """The server has received much more of this upload than it writes in the next seconds."""
+        data = os.urandom(300000)
+        transfer, _ = user.start_upload("/Uploads/data", data)
+        transfer.write(data[:200000])
+        partial = server.file("Uploads", "data.WiredTransfer")
+        wait_until(lambda: os.path.exists(partial) and os.path.getsize(partial) > 0)
+        return transfer, data
+
+    def test_resume_while_the_old_transfer_is_busy(self):
+        """Clients do this at once after their connection was cut."""
+        for whole_session in (False, True):
+            with self.subTest(whole_session=whole_session):
+                server = self.start_server(member={"upload": 1, "upload_speed": 20000})
+                user, other = self.login(server, "member"), self.login(server, "member")
+                transfer, data = self.start_slow_upload(server, user)
+                transfer.close()
+                if whole_session:
+                    user.close()
+                    user = other
+                started = time.monotonic()
+                resumed, offset = user.start_upload("/Uploads/data", data)
+                self.assertLess(time.monotonic() - started, 4)
+                self.assertLess(offset, 200000, "the old transfer was not busy any more")
+                self.login(server, "admin").exchange("EDITUSER", *user_fields("member", upload=1))
+                with resumed:
+                    resumed.write(data[offset:])
+                    resumed.wait_finished()
+                with open(server.file("Uploads", "data"), "rb") as file:
+                    self.assertEqual(data, file.read())
+                self.assert_alive(server)
+
+    def test_running_upload_keeps_its_file(self):
+        server = self.start_server(member={"upload": 1, "upload_speed": 20000})
+        user, other = self.login(server, "member"), self.login(server, "member")
+        transfer, data = self.start_slow_upload(server, user)
+        for connection in (user, other):
+            self.assert_error(500, connection, "PUT", "/Uploads/data", len(data), client.file_checksum(data))
+        self.login(server, "admin").exchange("EDITUSER", *user_fields("member", upload=1))
+        with transfer:
+            transfer.write(data[200000:])
+            transfer.wait_finished()
+        with open(server.file("Uploads", "data"), "rb") as file:
+            self.assertEqual(data, file.read())
+
     def test_upload_under_another_name_of_the_same_file(self):
         server = self.start_server()
         if not os.path.exists(server.file("UPLOADS")):

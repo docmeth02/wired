@@ -93,7 +93,6 @@ int main(int argc, const char **argv) {
 	wi_initialize();
 	wi_load(argc, argv);
 	
-	wi_pool_debug			= true;
 	pool					= wi_pool_init(wi_pool_alloc());
 	wi_log_syslog			= true;
 	wi_log_syslog_facility	= LOG_DAEMON;

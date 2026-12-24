@@ -59,7 +59,10 @@ static wi_string_t *				wd_accounts_name_in_line(wi_string_t *);
 static void							wd_accounts_reply_names(wi_string_t *, wi_lock_t *, uint32_t);
 static wi_boolean_t					wd_accounts_may_store_user(wd_account_t *);
 static wi_boolean_t					wd_accounts_may_store_group(wd_account_t *);
+static wi_boolean_t					wd_accounts_may_delete_group(wd_settings_t *, wi_string_t *);
 static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd_account_t *);
+static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
+static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
 static wi_boolean_t					wd_accounts_files_are_inside(wi_string_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_admin_privileges(wd_account_t *);
 static void							wd_accounts_reload_account_with_user(wi_string_t *);
@@ -374,7 +377,11 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	
 	if(!wd_accounts_find_group(settings->groups, name)) {
 		result = WD_ACCOUNTS_NOT_FOUND;
-	} else {
+	}
+	else if(!wd_accounts_may_delete_group(settings, name)) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else {
 		users = wd_storage_read_file(settings->users);
 		
 		if(users && wd_accounts_replace_field(settings->users, 2, NULL, name, WI_STR(""))) {
@@ -509,7 +516,7 @@ static wi_boolean_t wd_accounts_may_store_user(wd_account_t *account) {
 	
 	return (wd_accounts_has_privileges_of_account(user_account, account) &&
 			wd_accounts_files_are_inside(account->files, user_account) &&
-			(!group || wd_accounts_may_store_group(group)));
+			(group ? wd_accounts_may_store_group(group) : wd_accounts_has_limits_of_account(user_account, account)));
 }
 
 
@@ -524,9 +531,48 @@ static wi_boolean_t wd_accounts_may_store_group(wd_account_t *account) {
 	
 	/* a group without a folder leaves its users in their own */
 	return (wd_accounts_has_privileges_of_account(user_account, account) &&
+			wd_accounts_has_limits_of_account(user_account, account) &&
 			(!account->files ||
 			 wi_string_length(account->files) == 0 ||
 			 wd_accounts_files_are_inside(account->files, user_account)));
+}
+
+
+
+/* The members get the privileges in their own lines back. Must be called with the lock of the users held. */
+static wi_boolean_t wd_accounts_may_delete_group(wd_settings_t *settings, wi_string_t *name) {
+	wi_enumerator_t	*enumerator;
+	wi_array_t		*fields;
+	wi_string_t		*contents, *line;
+	wd_account_t	*user_account, *account;
+	
+	user_account = wd_user_account(wd_users_user_for_thread());
+	
+	if(user_account->elevate_privileges)
+		return true;
+	
+	contents = wd_storage_read_file(settings->users);
+	
+	if(!contents)
+		return false;
+	
+	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	
+	while((line = wi_enumerator_next_data(enumerator))) {
+		if(!wd_accounts_name_in_line(line))
+			continue;
+		
+		fields	= wi_string_components_separated_by_string(line, WI_STR(":"));
+		account	= wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), fields));
+		
+		if(wi_is_equal(account->group, name) &&
+		   (!wd_accounts_has_privileges_of_account(user_account, account) ||
+			!wd_accounts_has_limits_of_account(user_account, account) ||
+			!wd_accounts_files_are_inside(account->files, user_account)))
+			return false;
+	}
+	
+	return true;
 }
 
 
@@ -590,6 +636,22 @@ static wi_boolean_t wd_accounts_has_privileges_of_account(wd_account_t *user_acc
 		return false;
 	
 	return true;
+}
+
+
+
+static wi_boolean_t wd_accounts_has_limits_of_account(wd_account_t *user_account, wd_account_t *account) {
+	return (wd_accounts_limit_is_inside(account->download_speed, user_account->download_speed) &&
+			wd_accounts_limit_is_inside(account->upload_speed, user_account->upload_speed) &&
+			wd_accounts_limit_is_inside(account->download_limit, user_account->download_limit) &&
+			wd_accounts_limit_is_inside(account->upload_limit, user_account->upload_limit));
+}
+
+
+
+/* 0 is no limit */
+static wi_boolean_t wd_accounts_limit_is_inside(wi_uinteger_t limit, wi_uinteger_t user_limit) {
+	return (user_limit == 0 || (limit > 0 && limit <= user_limit));
 }
 
 

@@ -93,6 +93,7 @@ void									wd_transfers_init(void);
 void									wd_transfers_schedule(void);
 
 void									wd_transfers_queue_download(wi_string_t *, wi_file_offset_t);
+wi_boolean_t							wd_transfers_upload_path_is_valid(wi_string_t *);
 void									wd_transfers_queue_upload(wi_string_t *, wi_file_offset_t, wi_string_t *);
 void									wd_transfers_remove_user(wd_user_t *);
 wd_transfer_t *							wd_transfers_claim_transfer(wi_string_t *, wi_socket_t *);

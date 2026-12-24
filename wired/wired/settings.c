@@ -143,7 +143,7 @@ wi_boolean_t wd_settings_read_config(void) {
 
 
 void wd_settings_apply_settings(void) {
-	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections);
+	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections, WD_SETTINGS_PENDING_CONNECTIONS);
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
 }

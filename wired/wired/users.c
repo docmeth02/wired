@@ -46,8 +46,12 @@
 
 #define WD_USERS_TIMER_INTERVAL			60.0
 
-/* bytes that may wait for a user who reads too slowly */
+/* Bytes that may wait for a user who reads too slowly. Its own replies wait at the first limit, others who write to it
+   are slowed down at the second one, and the user is disconnected at the last. */
+#define WD_USER_OUTPUT_REPLY_LIMIT		1048576
+#define WD_USER_OUTPUT_SLOW_LIMIT		2097152
 #define WD_USER_OUTPUT_LIMIT			4194304
+#define WD_USER_OUTPUT_SLOW_DELAY		1.0
 #define WD_USER_OUTPUT_TIMEOUT			30.0
 #define WD_USER_OUTPUT_FINISH_TIMEOUT	5.0
 
@@ -104,6 +108,7 @@ struct _wd_user {
 	wi_mutable_array_t					*output;
 	wi_uinteger_t						output_size;
 	wi_boolean_t						output_closed;
+	_Atomic wi_boolean_t				recipient_is_slow;
 	
 	wd_uid_t							uid;
 	wd_user_state_t						state;
@@ -469,13 +474,18 @@ void wd_user_finish_output(wd_user_t *user) {
 
 /* A user who does not read must not stop others: either the caller waits for its own user, or the user is disconnected */
 void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
+	wd_user_t		*sender;
+	wi_boolean_t	slow;
+	
 	wi_condition_lock_lock(user->output_lock);
 	
-	while(wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_LIMIT) {
+	while(wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_REPLY_LIMIT) {
 		wi_condition_lock_unlock(user->output_lock);
 		wi_thread_sleep(0.01);
 		wi_condition_lock_lock(user->output_lock);
 	}
+	
+	slow = (!wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_SLOW_LIMIT);
 	
 	if(user->output_closed) {
 		wi_condition_lock_unlock(user->output_lock);
@@ -494,6 +504,38 @@ void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
 		
 		wi_condition_lock_unlock_with_condition(user->output_lock, WD_USER_OUTPUT_PENDING);
 	}
+	
+	if(slow) {
+		sender = wd_users_user_for_thread();
+		
+		if(sender && sender != user)
+			sender->recipient_is_slow = true;
+	}
+}
+
+
+
+/* Whoever floods others has to wait, and not until they have read everything, as they may never do that. Must be
+   called without locks. */
+void wd_user_wait_for_recipients(wd_user_t *user) {
+	if(user->recipient_is_slow) {
+		wi_thread_sleep(WD_USER_OUTPUT_SLOW_DELAY);
+		
+		user->recipient_is_slow = false;
+	}
+}
+
+
+
+/* There is no point in long work for a user who is gone */
+wi_boolean_t wd_user_output_is_closed(wd_user_t *user) {
+	wi_boolean_t	closed;
+	
+	wi_condition_lock_lock(user->output_lock);
+	closed = user->output_closed;
+	wi_condition_lock_unlock(user->output_lock);
+	
+	return closed;
 }
 
 

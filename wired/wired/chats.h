@@ -45,6 +45,7 @@ void									wd_chats_init(void);
 void									wd_chats_add_chat(wd_chat_t *);
 wd_chat_t *								wd_chats_chat_with_cid(wd_cid_t);
 void									wd_chats_remove_user(wd_user_t *);
+wi_boolean_t							wd_chats_user_may_enter_private_chat(wd_user_t *);
 
 wd_chat_t *								wd_chat_private_chat(void);
 

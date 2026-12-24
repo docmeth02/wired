@@ -54,6 +54,9 @@
 
 #define WT_SERVERS_UPDATE_INTERVAL		60.0
 
+/* a server registers again each hour, which nobody can prevent with forged updates */
+#define WT_SERVERS_REGISTER_INTERVAL	3600.0
+
 
 struct _wt_server_packed {
 	char								key[WT_SERVER_KEY_SIZE];
@@ -271,6 +274,11 @@ static void wt_update_servers(wi_timer_t *timer) {
 	while((server = wi_enumerator_next_data(enumerator))) {
 		age = wt_server_age(server);
 		
+		/* its updates may have been among those that were not read */
+		if(age <= WT_SERVERS_REGISTER_INTERVAL + wt_settings->minupdatetime &&
+		   wi_time_interval() - server->missed_time <= wt_settings->minupdatetime)
+			continue;
+		
 		if(age > wt_settings->minupdatetime) {
 			wi_log_warn(WI_STR("Deleting \"%@\" with URL %@: Last update %.0f seconds ago considered too slow"),
 				server->name, server->url, age);
@@ -413,6 +421,25 @@ void wt_servers_update_server(wi_string_t *ip, wi_array_t *arguments, wi_string_
 	wi_lock_unlock(wt_status_lock);
 
 end:
+	wi_dictionary_unlock(wt_servers);
+}
+
+
+
+/* Too many datagrams came from this address to read all of them */
+void wt_servers_miss_updates_from_ip(wi_string_t *ip) {
+	wi_enumerator_t		*enumerator;
+	wt_server_t			*server;
+	
+	wi_dictionary_wrlock(wt_servers);
+	
+	enumerator = wi_dictionary_data_enumerator(wt_servers);
+	
+	while((server = wi_enumerator_next_data(enumerator))) {
+		if(wi_is_equal(server->ip, ip))
+			server->missed_time = wi_time_interval();
+	}
+	
 	wi_dictionary_unlock(wt_servers);
 }
 

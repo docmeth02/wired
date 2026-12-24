@@ -22,6 +22,21 @@ NEWS
 - Deleting or moving the root of the files is refused
 - Report an error when an account to be edited or deleted does not exist
 - Disconnect clients that don't read, so that they no longer block others
+- Slow down clients that send more messages than the recipients can read, and
+  refuse chat and private messages longer than 64 KB
+- A user can be in at most 16 private chats
+- At most 50 connections from an address may be waiting to log in
+- Users who don't start a transfer when it is their turn go to the end of the
+  queue
+- Accounts without "elevate privileges" can't give others higher speeds or
+  more transfers than their own, or delete a group if that would give its
+  members more than they have themselves
+- Temporary bans of IPv6 addresses cover the /64 network
+- No longer change the comments of files in the Finder. Those that were
+  entered there are shown if a file has no other
+- Refuse uploads with the name of a partial file whose complete name is
+  reserved
+- Use much less memory when listing and searching large folders
 - Write users, groups, news and banlist without risk of losing them, and
   users and groups readable by the server only
 - Register with the trackers again after a reload
@@ -32,6 +47,7 @@ NEWS
 - Continue uploads that were queued at the size that the file has when they
   start, and refuse impossible uploads before they are queued
 - Refuse a second upload to the same file under another name
+- An upload can be resumed at once after its connection was cut
 - Accept data that a client sends together with the TRANSFER command
 - Changed speed limits apply to running transfers at once
 - Keep the old index if a new one can't be completed

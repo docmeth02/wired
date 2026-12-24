@@ -143,6 +143,7 @@ void wd_files_schedule(void) {
 
 void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_pool_t				*pool;
 	WI_FTS					*fts = NULL;
 	WI_FTSENT				*p;
 	wi_string_t				*realpath, *filepath, *virtualpath, *birthtime, *mtime;
@@ -183,7 +184,11 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	if(pathlength == 1)
 		pathlength--;
 	
-	while((p = wi_fts_read(fts))) {
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while(!wd_user_output_is_closed(user) && (p = wi_fts_read(fts))) {
+		wi_pool_drain(pool);
+		
 		/* skip item? */
 		action = wd_files_fts_action(p, &error);
 		
@@ -278,6 +283,8 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 		}
 	}
 	
+	wi_release(pool);
+	
 done:
 	/* if user can upload, get amount of free space */
 	if(account->upload_anywhere)
@@ -304,6 +311,7 @@ error:
 
 
 static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t interactive) {
+	wi_pool_t				*pool;
 	wi_string_t				*filepath;
 	DIR						*dir;
 	struct dirent			*dep;
@@ -321,7 +329,11 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 		return 0;
 	}
 	
+	pool = wi_pool_init(wi_pool_alloc());
+	
 	while((dep = readdir(dir))) {
+		wi_pool_drain(pool);
+		
 		if(wd_files_name_is_metadata(dep->d_name))
 			continue;
 		
@@ -348,6 +360,7 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 		count++;
 	}
 
+	wi_release(pool);
 	closedir(dir);
 	
 	return count;
@@ -669,6 +682,7 @@ void wd_files_search(wi_string_t *query) {
 
 static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_string_t *pathprefix, wi_uinteger_t level) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_pool_t				*pool;
 	WI_FTS					*fts;
 	WI_FTSENT				*p;
 	wi_string_t				*filepath, *virtualpath, *resolvedpath, *newpathprefix, *name, *birthtime, *mtime;
@@ -700,7 +714,11 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 	
 	account = wd_user_account(user);
 
-	while((p = wi_fts_read(fts))) {
+	pool = wi_pool_init(wi_pool_alloc());
+
+	while(!wd_user_output_is_closed(user) && (p = wi_fts_read(fts))) {
+		wi_pool_drain(pool);
+		
 		/* skip item? */
 		action = wd_files_fts_action(p, &error);
 		
@@ -802,6 +820,8 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 		}
 	}
 	
+	wi_release(pool);
+	
 	if(!pathprefix)
 		wd_reply(421, WI_STR("Done"));
 	
@@ -835,7 +855,7 @@ static void wd_files_search_index(wi_string_t *query) {
 	sensitive	= (pathconf(wi_string_cstring(wd_settings->files), _PC_CASE_SENSITIVE) != 0);
 	pool		= wi_pool_init(wi_pool_alloc());
 
-	while((string = wi_file_read_line(file))) {
+	while(!wd_user_output_is_closed(user) && (string = wi_file_read_line(file))) {
 		/* the last line starts with a slash and has the totals */
 		if(!wi_string_has_prefix(string, WI_STR("/")) && wd_files_name_matches_query(string, query, true)) {
 			index	= wi_string_index_of_char(string, WD_FIELD_SEPARATOR, 0);
@@ -1375,19 +1395,11 @@ wi_string_t * wd_files_comment(wi_string_t *path) {
 	wi_enumerator_t	*enumerator;
 	wi_array_t		*comments;
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
-	wi_string_t		*realpath, *comment;
+	wi_string_t		*realpath;
 #endif
 	wi_string_t		*name, *dirpath, *realdirpath, *commentpath;
 	wi_string_t		*string, *eachname, *eachcomment;
 
-#ifdef HAVE_CORESERVICES_CORESERVICES_H
-	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
-	comment		= wi_fs_finder_comment_for_path(realpath);
-	
-	if(comment)
-		return comment;
-#endif
-	
 	name		= wi_string_last_path_component(path);
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	realdirpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(dirpath));
@@ -1404,15 +1416,19 @@ wi_string_t * wd_files_comment(wi_string_t *path) {
 			return eachcomment;
 	}
 	
+#ifdef HAVE_CORESERVICES_CORESERVICES_H
+	/* the administrator may have commented files in the Finder */
+	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	return wi_fs_finder_comment_for_path(realpath);
+#else
 	return NULL;
+#endif
 }
 
 
 
 wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
-#ifdef HAVE_CORESERVICES_CORESERVICES_H
-	wi_string_t				*realpath;
-#endif
 	wi_enumerator_t			*enumerator;
 	wi_array_t				*old_comments;
 	wi_mutable_string_t		*comments;
@@ -1476,15 +1492,6 @@ wi_boolean_t wd_files_set_comment(wi_string_t *path, wi_string_t *comment) {
 	}
 	
 	wi_lock_unlock(wd_files_comments_lock);
-
-#ifdef HAVE_CORESERVICES_CORESERVICES_H
-	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
-
-	if(wi_fs_path_exists(realpath, NULL)) {
-		if(!wi_fs_set_finder_comment_for_path(realpath, comment))
-			wi_log_error(WI_STR("Could not set Finder comment: %m"));
-	}
-#endif
 	
 	return result;
 }
