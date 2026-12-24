@@ -68,7 +68,15 @@
 
 #define WR_READLINE_MAX_LENGTH			30000
 #define WR_READLINE_HISTORY_SIZE		10000
-#define WR_READLINE_KEY_TIMEOUT			50
+#define WR_READLINE_PASSWORD_LENGTH		1024
+
+/* in milliseconds, after the escape key by itself, and after more of a sequence */
+#define WR_READLINE_ESCAPE_TIMEOUT		50
+#define WR_READLINE_SEQUENCE_TIMEOUT	1000
+#define WR_READLINE_SEQUENCE_LENGTH		32
+
+/* how often a paste is offered to libedit, which may take the key for the second one of a combination */
+#define WR_READLINE_PASTE_ATTEMPTS		3
 
 #define WR_READLINE_PASTE_ON			"\033[?2004h"
 #define WR_READLINE_PASTE_OFF			"\033[?2004l"
@@ -82,8 +90,12 @@ enum _wr_readline_key_character {
 	WR_READLINE_KEY_PAGE_DOWN,
 	WR_READLINE_KEY_HOME,
 	WR_READLINE_KEY_END,
+	WR_READLINE_KEY_UP,
+	WR_READLINE_KEY_DOWN,
 	WR_READLINE_KEY_LEFT,
 	WR_READLINE_KEY_RIGHT,
+	WR_READLINE_KEY_WORD_LEFT,
+	WR_READLINE_KEY_WORD_RIGHT,
 	WR_READLINE_KEY_DELETE,
 	WR_READLINE_KEY_LINE_START,
 	WR_READLINE_KEY_LINE_END,
@@ -104,6 +116,7 @@ typedef struct _wr_readline_key			wr_readline_key_t;
 struct _wr_readline_binding {
 	wchar_t								character;
 	const wchar_t						*function;
+	wi_boolean_t						commands;
 };
 typedef struct _wr_readline_binding		wr_readline_binding_t;
 
@@ -128,9 +141,16 @@ static void							wr_terminal_draw(void);
 
 static void								wr_readline_read_settings(void);
 
+static void								wr_readline_bind(wchar_t, const wchar_t *, wi_boolean_t);
+
 static int								wr_readline_getc(EditLine *, wchar_t *);
+static wi_boolean_t						wr_readline_read_character(wchar_t *);
 static wr_readline_input_t				wr_readline_decode(const char *, wi_uinteger_t, wchar_t *, wi_uinteger_t *);
-static wi_boolean_t						wr_readline_wait_for_rest(void);
+static wi_boolean_t						wr_readline_wait_for_rest(wi_uinteger_t);
+static wi_boolean_t						wr_readline_read_paste(void);
+static void								wr_readline_clear_paste(void);
+static wi_boolean_t						wr_readline_edit_password(wchar_t);
+static void								wr_readline_add_to_password(const wchar_t *, wi_uinteger_t);
 static wchar_t							wr_readline_character_for_byte(char);
 static wi_boolean_t						wr_readline_character_is_byte(wchar_t);
 static wi_string_t *					wr_readline_string(const wchar_t *, wi_uinteger_t);
@@ -178,6 +198,13 @@ static struct termios				wr_readline_termios;
 static wi_boolean_t					wr_readline_editing;
 static wi_boolean_t					wr_readline_pasting;
 
+static wchar_t						wr_readline_password[WR_READLINE_PASSWORD_LENGTH];
+static wi_uinteger_t				wr_readline_password_length;
+
+/* a paste that is not in the line yet */
+static wchar_t						wr_readline_pasted[WR_READLINE_MAX_LENGTH + 1];
+static wi_uinteger_t				wr_readline_pasted_length, wr_readline_paste_attempts;
+
 static char							wr_readline_input[4096];
 static wi_uinteger_t				wr_readline_input_offset, wr_readline_input_length;
 
@@ -200,10 +227,18 @@ static const wr_readline_key_t		wr_readline_keys[] = {
 	{ "\033[6~",		WR_READLINE_KEY_PAGE_DOWN,				L"wire-scroll" },
 	{ "\033[1~",		WR_READLINE_KEY_HOME,					L"wire-scroll" },
 	{ "\033[4~",		WR_READLINE_KEY_END,					L"wire-scroll" },
+	{ "\033[A",			WR_READLINE_KEY_UP,						NULL },
+	{ "\033OA",			WR_READLINE_KEY_UP,						NULL },
+	{ "\033[B",			WR_READLINE_KEY_DOWN,					NULL },
+	{ "\033OB",			WR_READLINE_KEY_DOWN,					NULL },
 	{ "\033[D",			WR_READLINE_KEY_LEFT,					L"wire-left" },
 	{ "\033OD",			WR_READLINE_KEY_LEFT,					L"wire-left" },
 	{ "\033[C",			WR_READLINE_KEY_RIGHT,					L"wire-right" },
 	{ "\033OC",			WR_READLINE_KEY_RIGHT,					L"wire-right" },
+	{ "\033[1;5D",		WR_READLINE_KEY_WORD_LEFT,				L"ed-prev-word" },
+	{ "\033[1;3D",		WR_READLINE_KEY_WORD_LEFT,				L"ed-prev-word" },
+	{ "\033[1;5C",		WR_READLINE_KEY_WORD_RIGHT,				L"em-next-word" },
+	{ "\033[1;3C",		WR_READLINE_KEY_WORD_RIGHT,				L"em-next-word" },
 	{ "\033[3~",		WR_READLINE_KEY_DELETE,					L"wire-delete" },
 	{ "\033[H",			WR_READLINE_KEY_LINE_START,				L"ed-move-to-beg" },
 	{ "\033OH",			WR_READLINE_KEY_LINE_START,				L"ed-move-to-beg" },
@@ -214,28 +249,29 @@ static const wr_readline_key_t		wr_readline_keys[] = {
 };
 
 static const wr_readline_binding_t	wr_readline_default_bindings[] = {
-	{ 'R' & 0x1F,		L"em-inc-search-prev" },
-	{ 'U' & 0x1F,		L"vi-kill-line-prev" },
-	{ 'W' & 0x1F,		L"wire-delete-word" },
+	{ 'R' & 0x1F,		L"em-inc-search-prev",		false },
+	{ 'U' & 0x1F,		L"vi-kill-line-prev",		false },
+	{ 'W' & 0x1F,		L"wire-delete-word",		false },
 };
 
+/* the last column tells if the key is the same in the command mode of vi */
 static const wr_readline_binding_t	wr_readline_bindings[] = {
-	{ 'B' & 0x1F,		L"wire-left" },
-	{ 'F' & 0x1F,		L"wire-right" },
-	{ 'H' & 0x1F,		L"wire-backspace" },
-	{ 0x7F,				L"wire-backspace" },
-	{ 'D' & 0x1F,		L"wire-delete" },
-	{ 'I' & 0x1F,		L"wire-complete" },
-	{ 'L' & 0x1F,		L"wire-redraw" },
-	{ 'N' & 0x1F,		L"wire-next-window" },
-	{ 'P' & 0x1F,		L"wire-previous-window" },
+	{ 'B' & 0x1F,		L"wire-left",				false },
+	{ 'F' & 0x1F,		L"wire-right",				false },
+	{ 'H' & 0x1F,		L"wire-backspace",			false },
+	{ 0x7F,				L"wire-backspace",			false },
+	{ 'D' & 0x1F,		L"wire-delete",				true },
+	{ 'I' & 0x1F,		L"wire-complete",			false },
+	{ 'L' & 0x1F,		L"wire-redraw",				true },
+	{ 'N' & 0x1F,		L"wire-next-window",		true },
+	{ 'P' & 0x1F,		L"wire-previous-window",	true },
 	
-	{ WR_READLINE_KEY_PREVIOUS_CHARACTER,	L"ed-prev-char" },
-	{ WR_READLINE_KEY_NEXT_CHARACTER,		L"ed-next-char" },
-	{ WR_READLINE_KEY_DELETE_CHARACTER,		L"ed-delete-next-char" },
+	{ WR_READLINE_KEY_PREVIOUS_CHARACTER,	L"ed-prev-char",		true },
+	{ WR_READLINE_KEY_NEXT_CHARACTER,		L"ed-next-char",		true },
+	{ WR_READLINE_KEY_DELETE_CHARACTER,		L"ed-delete-next-char",	true },
 	
 	/* a letter, but libedit takes it for the key of a function that the terminal has disabled */
-	{ 0xFF,									L"ed-insert" },
+	{ 0xFF,									L"ed-insert",			false },
 };
 
 
@@ -373,7 +409,7 @@ void wr_readline_init(void) {
 	
 	for(i = 0; i < WI_ARRAY_SIZE(wr_readline_default_bindings); i++) {
 		binding = &wr_readline_default_bindings[i];
-		el_wset(wr_editline, EL_BIND, (wchar_t []) { binding->character, 0 }, binding->function, NULL);
+		wr_readline_bind(binding->character, binding->function, binding->commands);
 	}
 	
 	wr_readline_read_settings();
@@ -386,12 +422,12 @@ void wr_readline_init(void) {
 		key = &wr_readline_keys[i];
 		
 		if(key->function)
-			el_wset(wr_editline, EL_BIND, (wchar_t []) { key->character, 0 }, key->function, NULL);
+			wr_readline_bind(key->character, key->function, true);
 	}
 	
 	for(i = 0; i < WI_ARRAY_SIZE(wr_readline_bindings); i++) {
 		binding = &wr_readline_bindings[i];
-		el_wset(wr_editline, EL_BIND, (wchar_t []) { binding->character, 0 }, binding->function, NULL);
+		wr_readline_bind(binding->character, binding->function, binding->commands);
 	}
 	
 	/* keys arrive at once and unchanged, but those for signals and flow control keep their meaning */
@@ -413,6 +449,18 @@ void wr_readline_close(void) {
 	wi_terminal_printf(wr_terminal, WI_STR(WR_READLINE_PASTE_OFF));
 	
 	tcsetattr(STDIN_FILENO, TCSADRAIN, &wr_terminal_termios);
+}
+
+
+
+static void wr_readline_bind(wchar_t character, const wchar_t *function, wi_boolean_t commands) {
+	const wchar_t	key[] = { character, 0 };
+	
+	el_wset(wr_editline, EL_BIND, key, function, NULL);
+	
+	/* the command mode of vi has a table of its own */
+	if(commands)
+		el_wset(wr_editline, EL_BIND, L"-a", key, function, NULL);
 }
 
 
@@ -490,7 +538,12 @@ void wr_readline_read_line(void) {
 		callback = wr_readline_password_callback;
 		wr_readline_password_callback = NULL;
 		
-		memset_s((wchar_t *) line, count * sizeof(wchar_t), 0, count * sizeof(wchar_t));
+		string = wr_readline_string(wr_readline_password, wr_readline_password_length);
+		wr_readline_password_length = 0;
+		
+		/* everything before the offset has been used, including the password */
+		memset_s(wr_readline_password, sizeof(wr_readline_password), 0, sizeof(wr_readline_password));
+		memset_s(wr_readline_input, sizeof(wr_readline_input), 0, wr_readline_input_offset);
 		
 		(*callback)(string);
 	}
@@ -517,14 +570,14 @@ void wr_readline_ask_password(wr_readline_password_func_t *callback) {
 	libedit gets its input here. Bytes that are not valid in the character set of the
 	locale become characters from WR_READLINE_BYTE up, which wr_readline_string() turns
 	into the same bytes again, for users of /charset. Key sequences become a single
-	character, so that the escape key works by itself.
+	character, so that the escape key works by itself. The text of a paste, which must
+	not be taken for keys, waits in wr_readline_pasted for the key of the paste. A
+	password never gets to libedit, which would keep deleted text.
 */
 
 static int wr_readline_getc(EditLine *editline, wchar_t *character) {
 	const LineInfoW	*info;
-	const char		*input;
-	wi_uinteger_t	count, length;
-	ssize_t			bytes;
+	wi_uinteger_t	count;
 	
 	info	= el_wline(editline);
 	count	= info->lastchar - info->buffer;
@@ -532,6 +585,55 @@ static int wr_readline_getc(EditLine *editline, wchar_t *character) {
 	/* libedit reads beyond a row that typing has filled, unless it displays everything again */
 	if(count * WR_READLINE_CHARACTER_COLUMNS >= WR_READLINE_COLUMNS)
 		el_wset(editline, EL_REFRESH);
+	
+	while(true) {
+		if(wr_readline_pasted_length > 0) {
+			if(wr_readline_paste_attempts < WR_READLINE_PASTE_ATTEMPTS) {
+				wr_readline_paste_attempts++;
+				*character = WR_READLINE_KEY_PASTE;
+				
+				return 1;
+			}
+			
+			wr_readline_clear_paste();
+			wr_readline_beep();
+		}
+		
+		if(!wr_readline_read_character(character))
+			return 0;
+		
+		if(*character == WR_READLINE_KEY_PASTE) {
+			if(!wr_readline_read_paste())
+				return 0;
+			
+			if(wr_readline_password_callback) {
+				wr_readline_add_to_password(wr_readline_pasted, wr_readline_pasted_length);
+				wr_readline_clear_paste();
+			}
+		}
+		else if(wr_readline_password_callback) {
+			if(*character == WR_READLINE_KEY_END_OF_FILE && wr_readline_password_length == 0)
+				return 0;
+			
+			if(wr_readline_edit_password(*character))
+				return 1;
+		}
+		else if(count >= WR_READLINE_MAX_LENGTH && !iswcntrl(*character)) {
+			wr_readline_beep();
+		}
+		else {
+			return 1;
+		}
+	}
+}
+
+
+
+/* returns false at the end of the input */
+static wi_boolean_t wr_readline_read_character(wchar_t *character) {
+	const char		*input;
+	wi_uinteger_t	length;
+	ssize_t			bytes;
 	
 	while(wr_running) {
 		input	= wr_readline_input + wr_readline_input_offset;
@@ -541,13 +643,7 @@ static int wr_readline_getc(EditLine *editline, wchar_t *character) {
 			case WR_READLINE_CHARACTER:
 				wr_readline_input_offset += length;
 				
-				if(count >= WR_READLINE_MAX_LENGTH && !wr_readline_pasting && !iswcntrl(*character)) {
-					wr_readline_beep();
-					
-					continue;
-				}
-				
-				return 1;
+				return true;
 			
 			case WR_READLINE_SKIP:
 				wr_readline_input_offset += length;
@@ -562,20 +658,18 @@ static int wr_readline_getc(EditLine *editline, wchar_t *character) {
 		wr_readline_input_length = length;
 		wr_readline_input_offset = 0;
 		
-		/* the rest of a key sequence or character follows at once */
-		if(length > 0 && !wr_readline_wait_for_rest()) {
-			*character = wr_readline_character_for_byte(wr_readline_input[0]);
-			wr_readline_input_offset = 1;
-			
-			return 1;
-		}
-		
-		if(length == 0) {
+		if(length == 0 || wr_readline_pasting) {
 			wr_readline_redisplay();
 			wr_runloop_run_until_input();
 			
 			if(!wr_running)
 				break;
+		}
+		else if(!wr_readline_wait_for_rest(length)) {
+			*character = wr_readline_character_for_byte(wr_readline_input[0]);
+			wr_readline_input_offset = 1;
+			
+			return true;
 		}
 		
 		bytes = read(STDIN_FILENO, wr_readline_input + length, sizeof(wr_readline_input) - length);
@@ -587,7 +681,7 @@ static int wr_readline_getc(EditLine *editline, wchar_t *character) {
 			wr_readline_input_length += bytes;
 	}
 	
-	return 0;
+	return false;
 }
 
 
@@ -616,10 +710,34 @@ static wr_readline_input_t wr_readline_decode(const char *input, wi_uinteger_t a
 				if(available < key_length)
 					return WR_READLINE_INCOMPLETE;
 				
+				/* libedit has these keys itself, and users can bind the sequences in ~/.editrc */
+				if((key->character == WR_READLINE_KEY_UP || key->character == WR_READLINE_KEY_DOWN) &&
+				   !wr_readline_password_callback) {
+					*character	= '\033';
+					*length		= 1;
+					
+					return WR_READLINE_CHARACTER;
+				}
+				
 				*character	= key->character;
 				*length		= key_length;
 				
 				return WR_READLINE_CHARACTER;
+			}
+		}
+		
+		/* the sequences of all other keys mean nothing, and must not end up in the line */
+		if(!wr_readline_pasting && available > 1 && (input[1] == '[' || input[1] == 'O')) {
+			for(i = 2; i < available && i < WR_READLINE_SEQUENCE_LENGTH && input[i] >= 0x20 && input[i] < 0x40; i++)
+				;
+			
+			if(i == available)
+				return WR_READLINE_INCOMPLETE;
+			
+			if(input[i] >= 0x40 && input[i] < 0x7F) {
+				*length = i + 1;
+				
+				return WR_READLINE_SKIP;
 			}
 		}
 	}
@@ -646,16 +764,130 @@ static wr_readline_input_t wr_readline_decode(const char *input, wi_uinteger_t a
 
 
 
-static wi_boolean_t wr_readline_wait_for_rest(void) {
-	struct pollfd	pfd;
+/* the rest of a key sequence or character follows at once, but not always together with its start */
+static wi_boolean_t wr_readline_wait_for_rest(wi_uinteger_t length) {
+	struct pollfd		pfd;
+	wi_time_interval_t	deadline, interval;
+	int					result;
 	
 	pfd.fd		= STDIN_FILENO;
 	pfd.events	= POLLIN;
 	
-	return (poll(&pfd, 1, WR_READLINE_KEY_TIMEOUT) > 0);
+	interval	= ((length > 1) ? WR_READLINE_SEQUENCE_TIMEOUT : WR_READLINE_ESCAPE_TIMEOUT) / 1000.0;
+	deadline	= wi_time_interval() + interval;
+	
+	do {
+		result		= poll(&pfd, 1, interval * 1000.0);
+		interval	= deadline - wi_time_interval();
+	} while(result < 0 && errno == EINTR && interval > 0.0 && wr_running);
+	
+	return (result > 0);
 }
 
 
+
+#pragma mark -
+
+/* returns false at the end of the input */
+static wi_boolean_t wr_readline_read_paste(void) {
+	wchar_t			character, previous = 0;
+	wi_boolean_t	result;
+	
+	wr_readline_pasting = true;
+	
+	while((result = wr_readline_read_character(&character)) && character != WR_READLINE_KEY_PASTE_END) {
+		/* the terminal may translate both characters of a line break */
+		if(character == '\r' || character == '\n') {
+			if((previous == '\r' || previous == '\n') && previous != character) {
+				previous = 0;
+				
+				continue;
+			}
+			
+			previous = character;
+			character = '\n';
+		} else {
+			previous = character;
+		}
+		
+		if(character != 0 && wr_readline_pasted_length < WR_READLINE_MAX_LENGTH)
+			wr_readline_pasted[wr_readline_pasted_length++] = character;
+	}
+	
+	wr_readline_pasting = false;
+	
+	return result;
+}
+
+
+
+static void wr_readline_clear_paste(void) {
+	memset_s(wr_readline_pasted, sizeof(wr_readline_pasted), 0, wr_readline_pasted_length * sizeof(wchar_t));
+	
+	wr_readline_pasted_length	= 0;
+	wr_readline_paste_attempts	= 0;
+}
+
+
+
+/* returns true if the key is for libedit, whose line stays empty */
+static wi_boolean_t wr_readline_edit_password(wchar_t character) {
+	switch(character) {
+		case '\r':
+		case '\n':
+		case 'L' & 0x1F:
+		case 'N' & 0x1F:
+		case 'P' & 0x1F:
+		case WR_READLINE_KEY_PAGE_UP:
+		case WR_READLINE_KEY_PAGE_DOWN:
+		case WR_READLINE_KEY_HOME:
+		case WR_READLINE_KEY_END:
+			return true;
+		
+		case 'H' & 0x1F:
+		case 0x7F:
+			while(wr_readline_password_length > 0) {
+				if(!wr_readline_character_is_combining(wr_readline_password[--wr_readline_password_length]))
+					break;
+			}
+			break;
+		
+		case 'U' & 0x1F:
+		case 'W' & 0x1F:
+			wr_readline_password_length = 0;
+			break;
+		
+		case '\033':
+			/* a combination with the meta key */
+			if(wr_readline_input_offset < wr_readline_input_length && wr_readline_input[wr_readline_input_offset] != '\033')
+				wr_readline_read_character(&character);
+			break;
+		
+		default:
+			if(!iswcntrl(character))
+				wr_readline_add_to_password(&character, 1);
+			break;
+	}
+	
+	return false;
+}
+
+
+
+static void wr_readline_add_to_password(const wchar_t *characters, wi_uinteger_t count) {
+	if(count > WR_READLINE_PASSWORD_LENGTH - wr_readline_password_length) {
+		wr_readline_beep();
+		
+		return;
+	}
+	
+	wmemcpy(wr_readline_password + wr_readline_password_length, characters, count);
+	wr_readline_password_length += count;
+}
+
+
+
+#pragma mark -
 
 static wchar_t wr_readline_character_for_byte(char byte) {
 	return ((unsigned char) byte < 0x80) ? byte : WR_READLINE_BYTE + (unsigned char) byte;
@@ -679,6 +911,10 @@ static wi_string_t * wr_readline_string(const wchar_t *characters, wi_uinteger_t
 	string = wi_mutable_string();
 	
 	for(i = 0; i < count; i++) {
+		/* a key, which libedit inserts after Control-V */
+		if(characters[i] >= 0x80 && characters[i] < 0xA0)
+			continue;
+		
 		if(wr_readline_character_is_byte(characters[i])) {
 			buffer[0]	= characters[i] - WR_READLINE_BYTE;
 			size		= 1;
@@ -892,53 +1128,26 @@ static unsigned char wr_readline_scroll(EditLine *editline, wint_t key) {
 
 /* line breaks in the text don't end the line */
 static unsigned char wr_readline_paste(EditLine *editline, wint_t key) {
-	wchar_t			character, previous = 0, *characters = NULL;
 	const LineInfoW	*info;
-	wi_uinteger_t	available, count = 0, capacity = 0;
-	int				result;
+	wi_uinteger_t	count;
 	
-	info		= el_wline(editline);
-	available	= WR_READLINE_MAX_LENGTH - WI_MIN(info->lastchar - info->buffer, WR_READLINE_MAX_LENGTH);
+	info = el_wline(editline);
 	
-	wr_readline_pasting = true;
-	
-	while((result = el_wgetc(editline, &character)) == 1 && character != WR_READLINE_KEY_PASTE_END) {
-		/* the terminal may translate both characters of a line break */
-		if(character == '\r' || character == '\n') {
-			if((previous == '\r' || previous == '\n') && previous != character) {
-				previous = 0;
-				
-				continue;
-			}
-			
-			previous = character;
-			character = '\n';
-		} else {
-			previous = character;
-		}
-		
-		if(character == 0 || count >= available)
-			continue;
-		
-		if(count + 1 >= capacity) {
-			capacity	= WI_MAX(capacity * 2, 256);
-			characters	= wi_realloc(characters, capacity * sizeof(wchar_t));
-		}
-		
-		characters[count++] = character;
+	/* the key itself after Control-V */
+	if(info->cursor > info->buffer && info->cursor[-1] == WR_READLINE_KEY_PASTE) {
+		el_deletestr(editline, 1);
+		info = el_wline(editline);
 	}
 	
-	wr_readline_pasting = false;
+	count = WR_READLINE_MAX_LENGTH - WI_MIN(info->lastchar - info->buffer, WR_READLINE_MAX_LENGTH);
 	
-	if(count > 0) {
-		characters[count] = 0;
-		el_winsertstr(editline, characters);
-		memset_s(characters, count * sizeof(wchar_t), 0, count * sizeof(wchar_t));
-	}
+	if(count < wr_readline_pasted_length)
+		wr_readline_pasted[count] = 0;
 	
-	wi_free(characters);
+	el_winsertstr(editline, wr_readline_pasted);
+	wr_readline_clear_paste();
 	
-	return (result == 1) ? CC_REFRESH : CC_EOF;
+	return CC_REFRESH;
 }
 
 
@@ -1060,7 +1269,7 @@ static unsigned char wr_readline_complete(EditLine *editline, wint_t key) {
 	wi_mutable_string_t		*insertion;
 	wchar_t					*characters;
 	wr_completer_t			completer;
-	wi_uinteger_t			start, count;
+	wi_uinteger_t			start, count, length;
 	wi_boolean_t			quoting;
 	char					quote;
 	
@@ -1101,7 +1310,16 @@ static unsigned char wr_readline_complete(EditLine *editline, wint_t key) {
 	/* the listing of the files may have taken a while, but the user could not type */
 	info = el_wline(editline);
 	characters = wr_readline_characters(insertion);
-	el_deletestr(editline, (info->cursor - info->buffer) - start);
+	length = (info->cursor - info->buffer) - start;
+	
+	if((info->lastchar - info->buffer) - length + wcslen(characters) > WR_READLINE_MAX_LENGTH) {
+		wi_free(characters);
+		wr_readline_beep();
+		
+		return CC_NORM;
+	}
+	
+	el_deletestr(editline, length);
 	el_winsertstr(editline, characters);
 	wi_free(characters);
 	

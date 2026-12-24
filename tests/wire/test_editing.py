@@ -133,10 +133,78 @@ class EditingTest(WireTestCase):
         self.wire.quit()
         self.assertTrue(self.wire.raw.rstrip().rfind(b"\x1b[?2004l") > self.wire.raw.rfind(b"\x1b[?2004h"))
 
+    def test_paste_after_the_start_of_a_combination(self):
+        self.start()
+        for key in ("\x1b", "\x18", "\x16", "\x12"):
+            with self.subTest(key=key):
+                self.wire.type("<>" + LEFT + key)
+                time.sleep(0.2)
+                self.wire.type(PASTE + "one\r/quit\r" + PASTE_END)
+                if key == "\x12":
+                    # The search ends, and leaves the line as it was.
+                    self.wire.expect("one^J/quit^J")
+                    self.wire.type("\x05\x15")
+                else:
+                    self.line("<one^J/quit^J>", 13)
+                    self.wire.type("\x05\x15")
+                self.assertEqual("next", self.sent("next"))
+        self.assertEqual([], self.other.pending)
+
+    def test_paste_in_the_command_mode_of_vi(self):
+        self.write(".editrc", b"bind -v\n")
+        self.start()
+        self.wire.type("abc\x1b")
+        time.sleep(0.2)
+        self.wire.type(PASTE + "ione\r/quit\rx" + PASTE_END)
+        self.line("abione^J/quit^Jxc")
+        self.wire.type("0D")
+        self.line("", 0)
+        # Other keys of wire.
+        self.wire.type("iabc\x1b")
+        time.sleep(0.2)
+        self.wire.type(LEFT + LEFT)
+        self.line("abc", 0)
+        self.wire.type(RIGHT + "\x1b[3~")
+        self.line("ac", 1)
+        self.wire.type("\x0c")
+        self.assertEqual("xac", self.sent("I", "x"))
+        self.assertEqual([], self.other.pending)
+
+    def test_split_sequences(self):
+        self.start()
+        for start in range(2, len(PASTE)):
+            for key, end in ((PASTE, PASTE_END), (PASTE_END, "")):
+                with self.subTest(key=key, start=start):
+                    self.wire.type("" if key == PASTE else PASTE + "one\r")
+                    self.wire.type(key[:start])
+                    self.wire.resize(30, 100 + start)
+                    time.sleep(0.15)
+                    self.wire.type(key[start:] + ("one\r" if key == PASTE else "") + end)
+                    self.line("one^J")
+                    self.wire.type("\x15")
+                    self.assertEqual("next", self.sent("next"))
+        self.wire.type("abc\x1b[")
+        time.sleep(0.15)
+        self.wire.type("D")
+        self.line("abc", 2)
+
+    def test_words_and_unknown_keys(self):
+        self.start()
+        for left, right in (("\x1b[1;5D", "\x1b[1;5C"), ("\x1b[1;3D", "\x1b[1;3C")):
+            self.wire.type("one two three" + left + left)
+            self.line("one two three", 4)
+            self.wire.type(right)
+            self.line("one two three", 7)
+            self.wire.type("\x05\x15")
+        self.assertEqual("ab", self.sent("a", *("\x1b" + key for key in ("OP", "[15~", "[24;2~", "[1;2A", "[Z", "[I")), "b"))
+
     def test_input_beyond_the_limit(self):
         self.start()
         self.wire.type(PASTE + "x" * 40000 + PASTE_END + "\x19y")
         self.assertEqual("x" * 29999, self.sent("\x7f"))
+        # A completion does not make it longer either.
+        text = "x" * 29996 + " mô"
+        self.assertEqual(text, self.sent(PASTE + text + PASTE_END, "\t"))
 
     def test_escape_key_does_not_stop_anything(self):
         self.start()
@@ -182,6 +250,25 @@ class EditingTest(WireTestCase):
         self.assertEqual("a", self.sent("a"))
 
 
+class PasswordEditingTest(WireTestCase):
+    def test_password(self):
+        server = self.start_server(secret={"password": "pässword x"})
+        wire = self.start_wire()
+        wire.command("/open -l secret -P %d 127.0.0.1" % server.port)
+        wire.expect("Password: ")
+        for text in ("wrong\x15", "wrong\x17", "wrong\x1bb" + LEFT + UP + "\x15", "päss\t\x0c", PASTE + "woxe\u0301" + PASTE_END,
+                     "\x7f\x08", "rd ", "\x04", "x"):
+            wire.type(text)
+            time.sleep(0.05)
+        self.assertEqual("Password:", wire.screen.lines()[22])
+        wire.type("\r")
+        wire.expect("Logged in")
+        # Deleted text is not kept either.
+        wire.type("<\x19>")
+        wire.expect_screen(lambda lines: lines[22] == "<>")
+        self.assertNotIn(b"wrong", wire.raw)
+
+
 class InterruptionTest(WireTestCase):
     def quits(self, target, *actions):
         for action in actions:
@@ -205,3 +292,15 @@ class InterruptionTest(WireTestCase):
     def test_during_the_handshake(self):
         with socket.create_server(("127.0.0.1", 0)) as listener:
             self.quits(listener.getsockname(), lambda wire: wire.type("\x03"))
+
+    def test_signal_before_the_wait(self):
+        with socket.create_server(("127.0.0.1", 0)) as listener:
+            for delay in range(20):
+                wire = self.start_wire()
+                wire.sync()
+                wire.command("/open -P %d 127.0.0.1" % listener.getsockname()[1])
+                time.sleep(delay * 0.0002)
+                start = time.monotonic()
+                wire.process.send_signal(signal.SIGINT)
+                self.assertEqual(0, wire.wait_exit())
+                self.assertLess(time.monotonic() - start, 5)
