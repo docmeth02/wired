@@ -85,7 +85,7 @@ class Client:
             with open(self.log_path, "wb") as log:
                 self.process = subprocess.Popen(
                     [os.path.join(app, "Contents", "MacOS", "Wired Client"),
-                     "-AppleLanguages", "(%s)" % language, "-ApplePersistenceIgnoreState", "YES"],
+                     "-AppleLanguages", "(%s)" % language, "-AppleLocale", language, "-ApplePersistenceIgnoreState", "YES"],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environment, cwd=self.root)
 
             def accept():
@@ -132,7 +132,7 @@ class Client:
     def check(self):
         """Raise an AssertionError if the client died or reported an error."""
         problems = [line for line in self.log().splitlines()
-                    if harness.FAILURE_PATTERN.search(line) or "*** " in line or "unrecognized selector" in line]
+                    if harness.ERROR_REPORT.search(line) or "*** " in line or "unrecognized selector" in line]
         if problems or self.process.poll() is not None:
             raise AssertionError("the client failed (status %s): %s\n%s"
                                  % (self.process.poll(), problems[:3], self.log_tail()))
