@@ -486,13 +486,13 @@
 	NSString	*version, *protocol, *name, *description, *started, *files, *size;
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
-	version		= [fields safeObjectAtIndex:0];
-	protocol	= [fields safeObjectAtIndex:1];
-	name		= [fields safeObjectAtIndex:2];
-	description = [fields safeObjectAtIndex:3];
-	started		= [fields safeObjectAtIndex:4];
-	files		= [fields safeObjectAtIndex:5];
-	size		= [fields safeObjectAtIndex:6];
+	version		= [fields stringAtIndex:0];
+	protocol	= [fields stringAtIndex:1];
+	name		= [fields stringAtIndex:2];
+	description = [fields stringAtIndex:3];
+	started		= [fields stringAtIndex:4];
+	files		= [fields stringAtIndex:5];
+	size		= [fields stringAtIndex:6];
 
 	[_server setName:name];
 	[_server setServerDescription:description];
@@ -524,7 +524,7 @@
 	NSArray		*fields;
 	
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
-	_userID = [[fields safeObjectAtIndex:0] unsignedIntValue];
+	_userID = [[fields stringAtIndex:0] unsignedIntValue];
 
 	[_link sendCommand:WCPrivilegesCommand];
 
@@ -556,7 +556,7 @@
 	NSSize			size;
 
 	fields = [[notification userInfo] objectForKey:WCArgumentsKey];
-	banner = [fields safeObjectAtIndex:0];
+	banner = [fields stringAtIndex:0];
 
 	data = [NSData dataWithBase64EncodedString:banner];
 	image = [[NSImage alloc] initWithData:data];
@@ -724,7 +724,7 @@
 	
 	userInfo = [NSMutableDictionary dictionaryWithObjectsAndKeys:
 		arguments,							WCArgumentsKey,
-		[NSNumber numberWithInt:message],	WCMessageKey,
+		[NSNumber numberWithUnsignedInt:message],	WCMessageKey,
 		NULL];
 
 	switch(message) {
@@ -887,7 +887,7 @@
 					error = [WCError errorWithDomain:WCWiredErrorDomain
 												code:message
 											userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
-												[arguments safeObjectAtIndex:0],	WIArgumentErrorKey,
+												[arguments stringAtIndex:0],	WIArgumentErrorKey,
 												NULL]];
 					
 					[userInfo setObject:error forKey:WCErrorKey];

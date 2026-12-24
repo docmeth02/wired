@@ -108,7 +108,7 @@
 	WCAccount	*account;
 	
 	account = [[self alloc] _initWithType:WCAccountUser];
-	[account _setName:[arguments safeObjectAtIndex:0]];
+	[account _setName:[arguments stringAtIndex:0]];
 	
 	return [account autorelease];
 }
@@ -119,7 +119,7 @@
 	WCAccount	*account;
 	
 	account = [[self alloc] _initWithType:WCAccountGroup];
-	[account _setName:[arguments safeObjectAtIndex:0]];
+	[account _setName:[arguments stringAtIndex:0]];
 	
 	return [account autorelease];
 }
@@ -130,10 +130,12 @@
 	WCAccount	*account;
 	
 	account = [[self alloc] _initWithType:WCAccountUser];
-	[account _setName:[arguments safeObjectAtIndex:0]];
-	[account _setPassword:[arguments safeObjectAtIndex:1]];
-	[account _setGroup:[arguments safeObjectAtIndex:2]];
-	[account _setPrivileges:[arguments subarrayWithRange:NSMakeRange(3, [arguments count] - 3)]];
+	[account _setName:[arguments stringAtIndex:0]];
+	[account _setPassword:[arguments stringAtIndex:1]];
+	[account _setGroup:[arguments stringAtIndex:2]];
+	
+	if([arguments count] > 3)
+		[account _setPrivileges:[arguments subarrayWithRange:NSMakeRange(3, [arguments count] - 3)]];
 	
 	return [account autorelease];
 }
@@ -144,8 +146,10 @@
 	WCAccount	*account;
 	
 	account = [[self alloc] _initWithType:WCAccountGroup];
-	[account _setName:[arguments safeObjectAtIndex:0]];
-	[account _setPrivileges:[arguments subarrayWithRange:NSMakeRange(1, [arguments count] - 1)]];
+	[account _setName:[arguments stringAtIndex:0]];
+	
+	if([arguments count] > 1)
+		[account _setPrivileges:[arguments subarrayWithRange:NSMakeRange(1, [arguments count] - 1)]];
 	
 	return [account autorelease];
 }
