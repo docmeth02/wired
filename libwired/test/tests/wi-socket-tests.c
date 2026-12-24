@@ -26,9 +26,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <sys/resource.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <arpa/inet.h>
 #include <errno.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef WI_SSL
 #include <openssl/err.h>
@@ -37,11 +41,17 @@
 
 #include <wired/wired.h>
 
+WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
+WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
+WI_TEST_EXPORT void						wi_test_socket_errors(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_cipher_lists(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_certificates(void);
+
+static wi_socket_t *					_wi_test_socket_pair(int *);
+
 
 #ifdef WI_SSL
 
@@ -78,6 +88,106 @@ static _wi_test_socket_peer_t			_wi_test_socket_peer;
 static wi_condition_lock_t				*_wi_test_socket_running_lock;
 
 #endif
+
+
+
+static wi_socket_t * _wi_test_socket_pair(int *peer) {
+	wi_socket_t		*socket;
+	int				sds[2];
+	
+	WI_TEST_ASSERT_EQUALS(socketpair(AF_UNIX, SOCK_STREAM, 0, sds), 0, "");
+	
+	socket = wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sds[0]));
+	wi_socket_set_direction(socket, WI_SOCKET_READ);
+	
+	*peer = sds[1];
+	
+	return socket;
+}
+
+
+
+void wi_test_socket_read_to_string(void) {
+	wi_socket_t		*socket;
+	int				peer;
+	
+	socket = _wi_test_socket_pair(&peer);
+	
+	/* NUL bytes are dropped, and don't take the rest of the text with them */
+	WI_TEST_ASSERT_EQUALS(write(peer, "a\0b\4c\4\0\0d", 9), 9, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_read_to_string(socket, 1.0, WI_STR("\4")), WI_STR("ab\4"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_read_to_string(socket, 1.0, WI_STR("\4")), WI_STR("c\4"), "");
+	WI_TEST_ASSERT_NULL(wi_socket_read_to_string(socket, 0.05, WI_STR("\4")), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+	
+	/* the first half of the separator is already in the buffer */
+	WI_TEST_ASSERT_EQUALS(write(peer, "\r", 1), 1, "");
+	WI_TEST_ASSERT_NULL(wi_socket_read_to_string(socket, 0.05, WI_STR("\r\n")), "");
+	WI_TEST_ASSERT_EQUALS(write(peer, "\n", 1), 1, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_read_to_string(socket, 1.0, WI_STR("\r\n")), WI_STR("d\r\n"), "");
+	
+	close(peer);
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_read_to_string(socket, 1.0, WI_STR("\4")), WI_STR(""), "");
+}
+
+
+
+void wi_test_socket_many_descriptors(void) {
+	struct rlimit	rl;
+	wi_socket_t		*socket;
+	int				peer, sd;
+	
+	/* select() can't handle descriptors this large */
+	sd = FD_SETSIZE + 100;
+	
+	WI_TEST_ASSERT_EQUALS(getrlimit(RLIMIT_NOFILE, &rl), 0, "");
+	
+	if(rl.rlim_cur <= (rlim_t) sd) {
+		rl.rlim_cur = sd + 1;
+		WI_TEST_ASSERT_EQUALS(setrlimit(RLIMIT_NOFILE, &rl), 0, "");
+	}
+	
+	socket = _wi_test_socket_pair(&peer);
+	WI_TEST_ASSERT_EQUALS(dup2(wi_socket_descriptor(socket), sd), sd, "");
+	socket = wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sd));
+	wi_socket_set_direction(socket, WI_SOCKET_READ);
+	
+	WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 0.01), WI_SOCKET_TIMEOUT, "");
+	WI_TEST_ASSERT_NULL(wi_socket_wait_multiple(wi_array_with_data(socket, NULL), 0.01), "");
+	WI_TEST_ASSERT_EQUALS(write(peer, "a", 1), 1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 1.0), WI_SOCKET_READY, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_wait_multiple(wi_array_with_data(socket, NULL), 1.0), socket, "");
+	
+	close(sd);
+	close(peer);
+}
+
+
+
+void wi_test_socket_errors(void) {
+	wi_socket_t		*socket;
+	wi_address_t	*address;
+	char			buffer[1];
+	int				peer;
+	
+	socket = wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), -1));
+	wi_socket_set_direction(socket, WI_SOCKET_READ);
+	
+	/* another thread can close a socket at any time, so all of this has to fail */
+	WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 1.0), WI_SOCKET_ERROR, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(socket, 1.0, buffer, sizeof(buffer)), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_write_buffer(socket, 1.0, "a", 1), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), EBADF, "");
+	
+	WI_TEST_ASSERT_NULL(wi_socket_accept(socket, 1.0, &address), "");
+	WI_TEST_ASSERT_NULL(address, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_recvfrom(socket, buffer, sizeof(buffer), &address), -1, "");
+	WI_TEST_ASSERT_NULL(address, "");
+	
+	socket = _wi_test_socket_pair(&peer);
+	WI_TEST_ASSERT_EQUALS(wi_socket_write_buffer(socket, 1.0, "", 0), 0, "");
+	close(peer);
+}
 
 
 

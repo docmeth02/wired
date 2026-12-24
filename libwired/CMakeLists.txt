@@ -35,7 +35,6 @@ wired_check_symbols("unistd.h" getpagesize setproctitle)
 unset(CMAKE_REQUIRED_LIBRARIES)
 
 set(socket_headers "sys/types.h;sys/socket.h;netinet/in.h")
-wired_check_member("struct sockaddr" sa_len "${socket_headers}")
 wired_check_member("struct sockaddr_in" sin_len "${socket_headers}")
 wired_check_member("struct sockaddr_in6" sin6_len "${socket_headers}")
 wired_check_member("struct stat" st_birthtime "sys/types.h;sys/stat.h")
