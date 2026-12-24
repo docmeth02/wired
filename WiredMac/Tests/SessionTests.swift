@@ -304,6 +304,21 @@ final class SessionTests: ServerTestCase {
 		try server.send("511 Banned")
 		try await wait { session.status == .lost }
 		XCTAssertEqual(text(session.publicChat).last, "Banned: Could not log in, you are banned from this server.")
+
+		// A certificate that has changed needs the consent of the user.
+		CFPreferencesSetAppValue("CertificateFingerprints" as CFString, [server.address.hostAndPort: "00"] as CFDictionary,
+			applicationID as CFString)
+		session.reconnect()
+		try await wait { self.alerts.certificateQuestion != nil }
+		XCTAssertEqual(session.status, .lost)
+
+		let question = try XCTUnwrap(alerts.certificateQuestion)
+
+		alerts.dismiss()
+		question.accept()
+		try await answerLogin(from: server, users: ["Alex"])
+		try await wait { session.isConnected }
+		XCTAssertTrue(session.hasNewCertificate)
 	}
 
 	/// What nobody has asked for, or what makes no sense.

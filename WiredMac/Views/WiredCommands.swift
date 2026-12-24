@@ -32,6 +32,11 @@ struct WiredCommands: Commands {
 			.disabled(transcript == nil)
 		}
 
+		CommandGroup(before: .windowList) {
+			Button("Main Window") { openWindow(id: "main") }
+				.keyboardShortcut("0")
+		}
+
 		CommandMenu("Server") {
 			Button("Chat") { show(.chat) }
 				.keyboardShortcut("t")
