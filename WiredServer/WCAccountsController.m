@@ -466,12 +466,13 @@ static WCAccountsController			*sharedAccountsController;
 					  @selector(deleteSheetDidEnd:returnCode:contextInfo:),
 					  NULL,
 					  NULL,
+					  @"%@",
 					  WCLS(@"This cannot be undone.", @"Delete account dialog description"));
 }
 
 
 
-- (void)deleteSheetDidEnd:(NSWindow *)sheet returnCode:(int)returnCode contextInfo:(void *)contextInfo {
+- (void)deleteSheetDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo {
 	NSEnumerator	*enumerator;
 	WCAccount		*account, *user;
 	NSInteger		row;
@@ -514,7 +515,7 @@ static WCAccountsController			*sharedAccountsController;
 	WCAccount   *account;
 	
 	account = [self _selectedAccount];
-	[account setType:[[_typePopUpButton selectedItem] tag]];
+	[account setType:(WCAccountType) [[_typePopUpButton selectedItem] tag]];
 	
 	switch([account type]) {
 		case WCAccountUser:

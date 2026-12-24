@@ -90,13 +90,13 @@
 
 
 - (id)initWithContentsOfFile:(NSString *)file {
-	return [self initWithString:[NSString stringWithContentsOfFile:file]];
+	return [self initWithString:[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:NULL]];
 }
 
 
 
 - (id)initWithContentsOfURL:(NSURL *)url {
-	return [self initWithString:[NSString stringWithContentsOfURL:url]];
+	return [self initWithString:[NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL]];
 }
 
 
@@ -104,6 +104,7 @@
 - (void)dealloc {
 	[_config release];
 	[_lock release];
+	[_dateFormatter release];
 	
 	[super dealloc];
 }
