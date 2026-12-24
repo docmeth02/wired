@@ -26,11 +26,10 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@class WCAccounts;
+@class WCAccount, WCAccounts;
 
-@interface WCAccountsController : NSObject {
+@interface WCAccountsController : NSObject <NSTableViewDataSource, NSTableViewDelegate> {
 	IBOutlet NSTableView			*_tableView;
-	IBOutlet NSButton				*_addButton;
 	IBOutlet NSButton				*_deleteButton;
 	
 	IBOutlet NSPopUpButton			*_typePopUpButton;
@@ -58,19 +57,13 @@
 	IBOutlet NSButton				*_cannotBeKickedButton;
 	IBOutlet NSButton				*_setTopicButton;
 	
-//	IBOutlet NSTextField			*_downloadsTextField;
 	IBOutlet NSTextField			*_downloadSpeedTextField;
-//	IBOutlet NSTextField			*_uploadsTextField;
 	IBOutlet NSTextField			*_uploadSpeedTextField;
 
 	NSMutableArray					*_accounts;
 	WCAccounts						*_users;
 	WCAccounts						*_groups;
-	BOOL							_selected;
-	
-	NSImage							*_userImage, *_groupImage;
-	
-	BOOL							_touched;
+	WCAccount						*_shownAccount;
 }
 
 
@@ -80,9 +73,11 @@
 + (WCAccountsController *)accountsController;
 
 - (void)awakeFromController;
+- (void)reloadFromController;
 - (BOOL)saveFromController;
 
-- (IBAction)touch:(id)sender;
+- (BOOL)ensureAdministratorPassword;
+
 - (IBAction)add:(id)sender;
 - (IBAction)delete:(id)sender;
 - (IBAction)selectType:(id)sender;
