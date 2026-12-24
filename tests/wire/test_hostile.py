@@ -160,6 +160,40 @@ class HostileTest(WireTestCase):
         for sequence in (b"\x1b]", b"\x1b[31m", b"\x9b2J", b"\xe2\x80\xae", b"\xe2\x81\xa6", b"\x00", b"\x0e", b"\x07PW"):
             self.assertNotIn(sequence, wire.raw)
 
+    def test_control_characters_are_replaced(self):
+        """Every kind of text is displayed, with all C0, DEL and C1 characters replaced."""
+        controls = "".join(map(chr, [*range(1, 4), *range(5, 9), *range(11, 13), *range(14, 28), 0x7f, *range(0x80, 0xa0)]))
+        text = "<" + controls + ">"
+        shown = "<" + "\ufffd" * len(controls) + ">"
+        server, wire = self.start_connected(replies={
+            "NEWS": [(320, "nick", DATE, "news" + text), (321,)],
+            "LIST": [(410, "/file" + text, 0, 5, DATE, DATE), (411, "/", 0)],
+            "INFO": [(308, 8, 0, 0, 0, "info" + text, "login", "::1", "host", "client", "cipher", 1, DATE, DATE, "", "",
+                      "status")]})
+        for message, start in (((300, 1, 8, "chat" + text), "chat"), ((301, 1, 8, "action" + text), "action"),
+                               ((309, 8, "broadcast" + text), "broadcast"),
+                               ((341, 1, "nick", "login", "::1", DATE, "topic" + text), "topic"),
+                               ((322, "nick", DATE, "posted" + text), "posted"),
+                               ((304, 8, 0, 0, 0, "nick" + text, ""), "nick")):
+            with self.subTest(text=start):
+                server.send(message)
+                wire.expect(start + shown)
+        for command, start in (("/news", "news"), ("/ls", "file"), ("/info nick\t", "info")):
+            with self.subTest(text=start):
+                wire.command(command)
+                wire.expect(start + shown)
+        server.send((305, 8, "message" + text))
+        self.sync(server, wire)
+        wire.type("\x0e")   # the next window
+        wire.expect("message" + shown)
+        wire.type("\x10")
+        server.send((200, "app", "1.1", "server" + text, "description" + text, DATE, 1, 1))
+        self.sync(server, wire)
+        wire.command("/serverinfo")
+        wire.expect("server" + shown)
+        wire.expect("description" + shown)
+        self.assertEqual([], wire.screen.unexpected)
+
     def test_a_message_cannot_imitate_another(self):
         server, wire = self.start_connected()
         server.send((300, 1, 8, "hello\n12:00 [wire] Forged"))

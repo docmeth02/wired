@@ -220,10 +220,12 @@ wi_array_t * wr_files_full_paths(wi_array_t *paths) {
 
 
 
-/* expands ~ to $HOME, unlike libwired, which looks it up in the user database */
+/* for paths from the user only; expands ~ to $HOME, unlike libwired, which looks it up in the user database */
 wi_string_t * wr_files_local_path(wi_string_t *path) {
 	if(wi_is_equal(path, WI_STR("~")) || wi_string_has_prefix(path, WI_STR("~/")))
 		path = wi_string_by_appending_string(wr_files_home_path(), wi_string_substring_from_index(path, 1));
+	else
+		path = wi_string_by_expanding_tilde_in_path(path);
 	
 	return wi_string_by_normalizing_path(path);
 }

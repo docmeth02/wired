@@ -23,6 +23,7 @@ class HostileServer:
         self.transfers = []         # what arrived on the transfer port
         self.connections = []
         self.transfer = transfer
+        self._sending = threading.Lock()    # tests send while the login is answered
         self.replies = {
             "HELLO": [(200, *HELLO)],
             "PASS": [(201, 7)],
@@ -94,7 +95,8 @@ class HostileServer:
         """Send a message on the newest control connection."""
         if not isinstance(message, bytes):
             message = b"%d " % message[0] + client.FS.join(map(client.encode, message[1:])) + client.EOT
-        self.control.sendall(message)
+        with self._sending:
+            self.control.sendall(message)
 
     def commands(self, name):
         return [arguments for command, arguments in list(self.received) if command == name]
