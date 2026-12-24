@@ -178,16 +178,18 @@ void wr_buffer_rewrap(wr_buffer_t *buffer) {
 
 
 static void wr_buffer_wrap_line(wr_buffer_t *buffer, wi_string_t *line) {
-	wi_uinteger_t	index, width;
+	wi_uinteger_t	start, end, length, width;
 	
-	width = wi_terminal_size(wr_terminal).width;
+	width	= wi_terminal_size(wr_terminal).width;
+	length	= wi_string_length(line);
+	start	= 0;
 	
-	while((index = wr_text_index_for_width(line, width)) < wi_string_length(line)) {
-		wi_mutable_array_add_data(buffer->rows, wi_string_substring_to_index(line, index));
-		line = wi_string_substring_from_index(line, index);
+	while((end = wr_text_index_for_width(line, start, width)) < length) {
+		wi_mutable_array_add_data(buffer->rows, wi_string_substring_with_range(line, wi_make_range(start, end - start)));
+		start = end;
 	}
 	
-	wi_mutable_array_add_data(buffer->rows, line);
+	wi_mutable_array_add_data(buffer->rows, start == 0 ? line : wi_string_substring_from_index(line, start));
 }
 
 

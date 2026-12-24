@@ -141,6 +141,9 @@ static wi_uinteger_t wr_text_decode(const unsigned char *bytes, wi_uinteger_t le
 static wi_boolean_t wr_text_is_control(uint32_t character) {
 	return (character < 0x20 ||
 			(character >= 0x7F && character <= 0x9F) ||			/* DEL and C1 */
+			character == 0x061C ||								/* direction marks */
+			character == 0x200E || character == 0x200F ||
+			(character >= 0x2060 && character <= 0x2064) ||		/* invisible operators, but not the joiner of emoji */
 			character == 0x2028 || character == 0x2029 ||		/* line and paragraph separator */
 			(character >= 0x202A && character <= 0x202E) ||		/* bidirectional embedding and override */
 			(character >= 0x2066 && character <= 0x2069));		/* bidirectional isolates */
@@ -165,14 +168,15 @@ wi_uinteger_t wr_text_width(wi_string_t *string) {
 
 
 
-wi_uinteger_t wr_text_index_for_width(wi_string_t *string, wi_uinteger_t limit) {
+/* returns the end of the part that starts at index and fits into the width */
+wi_uinteger_t wr_text_index_for_width(wi_string_t *string, wi_uinteger_t index, wi_uinteger_t limit) {
 	const char		*cstring;
 	wi_uinteger_t	i, size, length, width, total = 0;
 	
 	cstring	= wi_string_cstring(string);
 	length	= wi_string_length(string);
 	
-	for(i = 0; i < length; i += size) {
+	for(i = index; i < length; i += size) {
 		size = wr_text_next(cstring + i, length - i, &width);
 		
 		if(total + width > limit)
@@ -192,7 +196,7 @@ wi_string_t * wr_text_by_fitting_width(wi_string_t *string, wi_string_t *suffix,
 	
 	suffix_width	= wr_text_width(suffix);
 	width			= width > suffix_width ? width - suffix_width : 0;
-	result			= wi_autorelease(wi_mutable_copy(wi_string_substring_to_index(string, wr_text_index_for_width(string, width))));
+	result			= wi_autorelease(wi_mutable_copy(wi_string_substring_to_index(string, wr_text_index_for_width(string, 0, width))));
 	width			-= wr_text_width(result);
 	
 	while(width-- > 0)
