@@ -61,6 +61,8 @@ WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 static wi_socket_t *					_wi_test_socket_pair(int *);
 static wi_boolean_t						_wi_test_socket_interrupt(void);
 
+static wi_time_interval_t				_wi_test_socket_interrupt_time;
+
 
 #ifdef WI_SSL
 
@@ -290,7 +292,7 @@ static void _wi_test_socket_signal_handler(int signal) {
 
 
 static wi_boolean_t _wi_test_socket_interrupt(void) {
-	return true;
+	return (wi_time_interval() >= _wi_test_socket_interrupt_time);
 }
 
 
@@ -328,9 +330,13 @@ void wi_test_socket_connect_interrupted(void) {
 
 
 
-/* a program can end the attempt */
+/* a program can end the attempt, also when no signal ends the wait */
 void wi_test_socket_interrupt_callback(void) {
 	wi_socket_t				*socket;
+#ifdef WI_SSL
+	wi_socket_t				*listen_socket;
+	wi_socket_tls_t			*tls;
+#endif
 	wi_address_t			*address;
 	wi_time_interval_t		interval;
 	
@@ -340,6 +346,7 @@ void wi_test_socket_interrupt_callback(void) {
 	
 	wi_socket_interrupt_callback = _wi_test_socket_interrupt;
 	interval = wi_time_interval();
+	_wi_test_socket_interrupt_time = interval + 0.3;
 	
 	WI_TEST_ASSERT_FALSE(wi_socket_connect(socket, 10.0), "");
 	WI_TEST_ASSERT_EQUALS(wi_error_code(), EINTR, "");
@@ -348,6 +355,31 @@ void wi_test_socket_interrupt_callback(void) {
 	wi_socket_interrupt_callback = NULL;
 	
 	WI_TEST_ASSERT_TRUE(interval < 5.0, "%f", interval);
+	
+#ifdef WI_SSL
+	/* a server that never answers */
+	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	tls				= _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	
+	socket = wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_connect(socket, 10.0), "%m");
+	
+	wi_socket_interrupt_callback = _wi_test_socket_interrupt;
+	interval = wi_time_interval();
+	_wi_test_socket_interrupt_time = interval + 0.3;
+	
+	WI_TEST_ASSERT_FALSE(wi_socket_connect_tls(socket, tls, 10.0), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), EINTR, "");
+	
+	interval = wi_time_interval() - interval;
+	wi_socket_interrupt_callback = NULL;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 5.0, "%f", interval);
+#endif
 }
 
 

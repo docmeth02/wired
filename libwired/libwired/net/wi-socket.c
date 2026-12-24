@@ -515,9 +515,20 @@ static wi_boolean_t _wi_socket_tls_wait(wi_socket_t *socket, int error, wi_time_
 			}
 		}
 		
+		if(wi_socket_interrupt_callback) {
+			if(_wi_socket_is_interrupted()) {
+				wi_error_set_errno(EINTR);
+				
+				return false;
+			}
+			
+			/* a signal just before the wait does not end it */
+			interval = (deadline > 0.0) ? WI_MIN(interval, 1.0) : 1.0;
+		}
+		
 		state = wi_socket_wait_descriptor(socket->sd, interval, (error == SSL_ERROR_WANT_READ), (error == SSL_ERROR_WANT_WRITE));
 		
-		if(state == WI_SOCKET_ERROR && (wi_error_code() != EINTR || _wi_socket_is_interrupted()))
+		if(state == WI_SOCKET_ERROR && wi_error_code() != EINTR)
 			return false;
 	} while(state != WI_SOCKET_READY);
 	

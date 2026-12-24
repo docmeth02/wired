@@ -144,7 +144,7 @@ WI_EXPORT wi_integer_t					wi_socket_read_buffer(wi_socket_t *, wi_time_interval
 WI_EXPORT wi_integer_t					wi_socket_read_full_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 
 
-/* Called when a signal arrives while a socket connects or waits for TLS. Returning true makes that fail with EINTR. */
+/* Called at least once a second while a socket connects or waits for TLS. Returning true makes that fail with EINTR. */
 WI_EXPORT wi_socket_interrupt_func_t	*wi_socket_interrupt_callback;
 
 #endif /* WI_SOCKET_H */
