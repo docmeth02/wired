@@ -35,6 +35,7 @@ PRIVILEGES = (
 LIMITS = ("download_speed", "upload_speed", "download_limit", "upload_limit")
 ALL_PRIVILEGES = {name: 1 for name in PRIVILEGES if name not in LIMITS}
 
+LOG_LINE = re.compile(r"\w{3} [ \d]\d [\d:]{8} (?:wired|trackerd)\[\d+\]: ")
 ERROR_REPORT = re.compile(
     r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed).*$", re.MULTILINE)
 
@@ -241,12 +242,14 @@ class Daemon:
     def log(self):
         return self.read(self.log_path) if os.path.exists(self.log_path) else ""
 
-    def log_tail(self, lines=40):
+    def log_tail(self, lines=60):
         """The last lines of the log, or the first error report if there is one."""
         log = self.log()
         match = ERROR_REPORT.search(log)
         if match:
-            selected = log[:match.start()].splitlines()[-5:] + log[match.start():].splitlines()[:lines]
+            report = log[match.start():].splitlines()
+            selected = log[:match.start()].splitlines()[-5:] + report[:1] + [
+                line for line in report[1:] if not LOG_LINE.match(line)][:lines]
         else:
             selected = log.splitlines()[-lines:]
         return "--- output of %s\n%s\n---" % (self.name, "\n".join(selected))

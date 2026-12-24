@@ -160,9 +160,10 @@ class TrackerTest(DaemonTestCase):
 
     @unittest.expectedFailure
     def test_multiple_servers_can_register_again(self):
-        """wt_cmd_register (commands.c) looks only at the first server of an address and adds the others again."""
+        """wt_cmd_register (commands.c) looks only at one server of an address, in random order, and adds the
+        others again."""
         tracker = self.start_tracker({"allow multiple": "yes"})
-        for _ in range(2):
+        for _ in range(10):
             for port in (2100, 2200):
                 self.register(tracker, url="wired://127.0.0.1:%d/" % port)
         self.assertEqual(2, len(self.servers(tracker)))
@@ -287,6 +288,7 @@ class TrackerTest(DaemonTestCase):
         tracker, server = self.start_both()
         guest = self.login(server)
         guest.sync()
+        server.wait_log("Indexed ")
         server.send_signal(signal.SIGUSR1)
         server.wait_log("Registered with the tracker", count=2)
         entry = wait_until(lambda: [entry for entry in self.servers(tracker) if entry["users"] == "1"])[0]

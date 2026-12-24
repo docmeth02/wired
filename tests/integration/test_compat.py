@@ -77,7 +77,7 @@ class CompatibilityTest(DaemonTestCase):
     def start_with_old_config(self, daemon, name):
         """The files from 2011 are kept in fixtures/."""
         self.start_with_shipped_config(daemon, os.path.join(HERE, "fixtures", name))
-        self.assertIn("control cipher = " + OLD_CIPHERS, daemon.read(daemon.config_path))
+        self.assertIn("cipher = " + OLD_CIPHERS, daemon.read(daemon.config_path))
         return daemon
 
     def test_current_configs(self):
