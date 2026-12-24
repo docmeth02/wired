@@ -29,6 +29,7 @@
 #include "config.h"
 
 #include <sys/stat.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +45,7 @@
 #include "client.h"
 #include "files.h"
 #include "main.h"
-
+#include "text.h"
 #include "windows.h"
 
 struct _wr_file {
@@ -83,7 +84,6 @@ wi_string_t *						wr_files_ld;
 wi_mutable_array_t					*wr_files;
 
 wr_ls_state_t						wr_ls_state;
-wr_stat_state_t						wr_stat_state;
 
 static wi_runtime_id_t				wr_file_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wr_file_runtime_class = {
@@ -143,7 +143,7 @@ char * wr_readline_filename_generator(const char *text, int state) {
 
 		wr_files_clear();
 		wr_send_command(WI_STR("LIST %@"), full_path);
-		wr_runloop_run_for_socket(wr_socket, 3.0, 411);
+		wr_runloop_run_for_message(411, 3.0);
 	}
 
 	if(wi_string_has_suffix(path, WI_STR("/")))
@@ -158,6 +158,10 @@ char * wr_readline_filename_generator(const char *text, int state) {
 		file = WI_ARRAY(wr_files, index++);
 
 		if(file->type == WR_FILE_FILE && wr_ls_state == WR_LS_COMPLETING_DIRECTORY)
+			continue;
+		
+		/* readline would write the control characters to the terminal */
+		if(!wi_is_equal(wr_text_printable_line(file->name), file->name))
 			continue;
 
 		if(root || wi_string_index_of_string(file->name, name, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
@@ -216,6 +220,52 @@ wi_array_t * wr_files_full_paths(wi_array_t *paths) {
 
 
 
+/* expands ~ to $HOME, unlike libwired, which looks it up in the user database */
+wi_string_t * wr_files_local_path(wi_string_t *path) {
+	if(wi_is_equal(path, WI_STR("~")) || wi_string_has_prefix(path, WI_STR("~/")))
+		path = wi_string_by_appending_string(wr_files_home_path(), wi_string_substring_from_index(path, 1));
+	
+	return wi_string_by_normalizing_path(path);
+}
+
+
+
+wi_string_t * wr_files_home_path(void) {
+	wi_string_t		*path;
+	
+	path = wi_getenv(WI_STR("HOME"));
+	
+	if(path && wi_string_has_prefix(path, WI_STR("/")))
+		return path;
+	
+	return wi_user_home();
+}
+
+
+
+wi_string_t * wr_files_wire_path(void) {
+	return wi_string_by_appending_path_component(wr_files_home_path(), WI_STR(WR_WIRE_PATH));
+}
+
+
+
+/* opens a file for writing that only the user can read, also if it exists with other permissions */
+wi_file_t * wr_files_private_file(wi_string_t *path, wi_boolean_t append) {
+	wi_file_t		*file;
+	mode_t			mask;
+	
+	mask = umask(077);
+	file = wi_autorelease(wi_file_init_with_path(wi_file_alloc(), path, WI_FILE_WRITING | (append ? WI_FILE_UPDATING : 0)));
+	umask(mask);
+	
+	if(!file || !wi_fs_set_mode_for_path(path, 0600))
+		return NULL;
+	
+	return file;
+}
+
+
+
 wi_string_t * wr_files_string_for_size(wi_file_offset_t size) {
 	double      kb, mb, gb, tb, pb;
 
@@ -258,7 +308,7 @@ wi_string_t * wr_files_string_for_size(wi_file_offset_t size) {
 
 
 wi_string_t * wr_files_string_for_count(wi_uinteger_t count) {
-	return wi_string_with_format(WI_STR("%u %@"),
+	return wi_string_with_format(WI_STR("%lu %@"),
 		count,
 		count == 1
 			? WI_STR("item")
@@ -278,13 +328,14 @@ static wi_array_t * wr_files_glob(wi_string_t *pattern) {
 	wi_uinteger_t			i;
 	int						status;
 	
+	memset(&gl, 0, sizeof(gl));
 	gl.gl_opendir		= wr_files_glob_opendir;
 	gl.gl_readdir		= wr_files_glob_readdir;
 	gl.gl_closedir		= wr_files_glob_closedir;
 	gl.gl_lstat			= wr_files_glob_stat;
 	gl.gl_stat			= wr_files_glob_stat;
 	
-	status = glob(wi_string_cstring(pattern), GLOB_NOCHECK | GLOB_ALTDIRFUNC, NULL, &gl);
+	status = glob(wi_string_cstring(pattern), GLOB_NOCHECK | GLOB_NOESCAPE | GLOB_ALTDIRFUNC, NULL, &gl);
 	
 	if(status != 0) {
 		wr_printf_prefix(WI_STR("glob: %s"), strerror(errno));
@@ -318,7 +369,7 @@ static void * wr_files_glob_opendir(const char *path) {
 	wr_ls_state = WR_LS_GLOBBING;
 	wr_files_clear();
 	wr_send_command(WI_STR("LIST %@"), dir->path);
-	wr_runloop_run_for_socket(wr_socket, 3.0, 411);
+	wr_runloop_run_for_message(411, 3.0);
 	
 	dir->count = wi_array_count(wr_files);
 	dir->entries = wi_malloc(sizeof(struct dirent *) * (dir->count + 1));
@@ -327,7 +378,7 @@ static void * wr_files_glob_opendir(const char *path) {
 		file = WI_ARRAY(wr_files, i);
 		
 		dir->entries[i] = wi_malloc(sizeof(struct dirent));
-		dir->entries[i]->d_ino = random();
+		dir->entries[i]->d_ino = i + 1;
 		dir->entries[i]->d_reclen = sizeof(struct dirent);
 		dir->entries[i]->d_type = (file->type == WR_FILE_FILE) ? DT_REG : DT_DIR;
 		dir->entries[i]->d_namlen = wi_strlcpy(dir->entries[i]->d_name, wi_string_cstring(file->name), sizeof(dir->entries[i]->d_name));
@@ -381,7 +432,7 @@ wr_file_t * wr_file_alloc(void) {
 
 wr_file_t * wr_file_init_with_arguments(wr_file_t *file, wi_array_t *arguments) {
 	file->type = wi_string_uint32(WI_ARRAY(arguments, 1));
-	file->size = wi_string_uint32(WI_ARRAY(arguments, 2));
+	file->size = wi_string_uint64(WI_ARRAY(arguments, 2));
 	file->path = wi_retain(WI_ARRAY(arguments, 0));
 	file->name = wi_retain(wi_string_last_path_component(file->path));
 

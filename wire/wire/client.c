@@ -28,6 +28,9 @@
 
 #include "config.h"
 
+#include <errno.h>
+#include <langinfo.h>
+#include <string.h>
 #include <wired/wired.h>
 
 #include "client.h"
@@ -36,14 +39,30 @@
 #include "ignores.h"
 #include "main.h"
 #include "server.h"
+#include "terminal.h"
 #include "transfers.h"
+#include "trust.h"
 #include "users.h"
 #include "version.h"
 #include "windows.h"
 
-static wi_integer_t					wr_runloop_server_callback(wi_socket_t *);
+struct _wr_message {
+	uint32_t						message;
+	wi_uinteger_t					fields;			/* minimum number, handlers check for the others */
 
-static uint32_t						wr_parse_message(wi_string_t *);
+	void							(*action)(wi_array_t *);
+};
+typedef struct _wr_message			wr_message_t;
+
+
+static wi_boolean_t					wr_needs_conversion(void);
+
+static wi_socket_t *				wr_connect_to_address(wi_address_t *);
+
+static void							wr_runloop_server_callback(wi_socket_t *);
+
+static void							wr_parse_message(wi_string_t *);
+static void							wr_parse_error(uint32_t);
 
 static void							wr_msg_200(wi_array_t *);
 static void							wr_msg_201(wi_array_t *);
@@ -74,6 +93,40 @@ static void							wr_msg_410(wi_array_t *);
 static void							wr_msg_411(wi_array_t *);
 static void							wr_msg_420(wi_array_t *);
 static void							wr_msg_421(wi_array_t *);
+
+static const wr_message_t			wr_messages[] = {
+	{ 200, 7, wr_msg_200 },
+	{ 201, 0, wr_msg_201 },
+	{ 202, 0, wr_msg_202 },
+	{ 300, 3, wr_msg_300 },
+	{ 301, 3, wr_msg_301 },
+	{ 302, 8, wr_msg_302 },
+	{ 303, 2, wr_msg_303 },
+	{ 304, 5, wr_msg_304 },
+	{ 305, 2, wr_msg_305 },
+	{ 306, 3, wr_msg_306 },
+	{ 307, 3, wr_msg_307 },
+	{ 308, 15, wr_msg_308 },
+	{ 309, 2, wr_msg_309 },
+	{ 310, 8, wr_msg_310 },
+	{ 311, 1, wr_msg_311 },
+	{ 320, 3, wr_msg_320 },
+	{ 321, 0, wr_msg_321 },
+	{ 322, 3, wr_msg_322 },
+	{ 330, 1, wr_msg_330 },
+	{ 331, 2, wr_msg_331 },
+	{ 332, 2, wr_msg_332 },
+	{ 340, 0, NULL },
+	{ 341, 6, wr_msg_341 },
+	{ 400, 3, wr_msg_400 },
+	{ 401, 2, wr_msg_401 },
+	{ 402, 6, wr_msg_402 },
+	{ 410, 3, wr_msg_410 },
+	{ 411, 2, wr_msg_411 },
+	{ 420, 3, wr_msg_420 },
+	{ 421, 0, wr_msg_421 },
+	{ 602, 0, NULL },
+};
 
 
 wi_string_encoding_t				*wr_client_string_encoding;
@@ -141,6 +194,9 @@ static const char					wr_default_icon[] =
 wi_socket_tls_t						*wr_socket_tls;
 wi_socket_t							*wr_socket;
 wi_address_t						*wr_address;
+wi_string_t							*wr_fingerprint;
+
+static wi_mutable_string_t			*wr_receive_buffer;
 
 uint64_t							wr_received_bytes;
 uint64_t							wr_transferred_bytes;
@@ -165,7 +221,10 @@ void wr_client_init(void) {
 		WI_STR("UTF-8"),
 		WI_STRING_ENCODING_IGNORE | WI_STRING_ENCODING_TRANSLITERATE);
 	
-	wr_set_charset(WI_STR("UTF-8"));
+	if(!wr_set_charset(wi_string_with_cstring(nl_langinfo(CODESET))))
+		wr_set_charset(WI_STR("UTF-8"));
+	
+	wr_receive_buffer = wi_string_init(wi_mutable_string_alloc());
 	
 	wr_nick = wi_retain(wi_user_name());
 	wr_icon = wi_string_init_with_cstring(wi_string_alloc(), wr_default_icon);
@@ -200,14 +259,40 @@ wi_boolean_t wr_set_charset(wi_string_t *charset) {
 
 
 
+wi_string_t * wr_string_by_converting_to_client(wi_string_t *string) {
+	if(!wr_needs_conversion())
+		return string;
+	
+	return wi_string_by_converting_encoding(string, wr_server_string_encoding, wr_client_string_encoding);
+}
+
+
+
+wi_string_t * wr_string_by_converting_from_client(wi_string_t *string) {
+	if(!wr_needs_conversion())
+		return string;
+	
+	return wi_string_by_converting_encoding(string, wr_client_string_encoding, wr_server_string_encoding);
+}
+
+
+
+/* converting between equal character sets would drop invalid characters, which file names may contain */
+static wi_boolean_t wr_needs_conversion(void) {
+	return (wr_client_string_encoding &&
+			!wi_is_equal(wi_string_encoding_charset(wr_client_string_encoding), wi_string_encoding_charset(wr_server_string_encoding)));
+}
+
+
+
 #pragma mark -
 
 void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, wi_string_t *password) {
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*addresses;
 	wi_address_t		*address;
-	wi_socket_t			*socket;
-	wi_string_t			*ip;
+	wi_socket_t			*socket = NULL;
+	wi_string_t			*fingerprint;
 	
 	if(wr_connected)
 		wr_disconnect();
@@ -228,244 +313,307 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 	
 	enumerator = wi_array_data_enumerator(addresses);
 	
-	while((address = wi_enumerator_next_data(enumerator))) {
-		ip = wi_address_string(address);
-
-		wr_printf_prefix(WI_STR("Trying %@ at port %u..."), ip, port);
-		
+	while(!socket && wr_running && (address = wi_enumerator_next_data(enumerator))) {
 		wi_address_set_port(address, port);
 		
-		socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
+		socket = wr_connect_to_address(address);
+	}
+	
+	if(!socket)
+		return;
+	
+	fingerprint = wi_socket_certificate_fingerprint(socket);
+	
+	/* nothing is sent to the server before this check */
+	if(!wr_trust_check(hostname, port, fingerprint)) {
+		wi_socket_close(socket);
 		
-		if(!socket) {
-			wr_printf_prefix(WI_STR("Could not open a socket to %@: %m"), ip);
-			
-			continue;
-		}
-		
-		wi_socket_set_interactive(socket, true);
-		
-		if(!wi_socket_connect(socket, 10.0)) {
-			wr_printf_prefix(WI_STR("Could not connect to %@: %m"), ip);
-
-			continue;
-		}
-
-		if(!wi_socket_connect_tls(socket, wr_socket_tls, 10.0)) {
-			wr_printf_prefix(WI_STR("Could not connect to %@: %m"), ip);
-
-			continue;
-		}
-
-		wr_printf_prefix(WI_STR("Connected using %@/%@/%u bits, logging in..."),
-			wi_socket_cipher_version(socket),
-			wi_socket_cipher_name(socket),
-			wi_socket_cipher_bits(socket));
-
-		wr_connected	= true;
-		wr_host			= wi_retain(hostname);
-		wr_port			= port;
-		wr_login		= wi_retain(login);
-		wr_password		= wi_retain(password);
-		wr_socket		= wi_retain(socket);
-		wr_address		= wi_retain(address);
-		
-		wr_runloop_add_socket(wr_socket, &wr_runloop_server_callback);
-		wr_send_command(WI_STR("HELLO"));
-
-		break;
+		return;
 	}
 
-	if(wr_socket)
-		wi_socket_set_direction(wr_socket, WI_SOCKET_READ);
+	wr_printf_prefix(WI_STR("Connected using %@/%@/%lu bits, logging in..."),
+		wi_socket_cipher_version(socket),
+		wi_socket_cipher_name(socket),
+		wi_socket_cipher_bits(socket));
+
+	wr_connected	= true;
+	wr_host			= wi_retain(hostname);
+	wr_port			= port;
+	wr_login		= wi_retain(login);
+	wr_password		= wi_retain(password);
+	wr_socket		= wi_retain(socket);
+	wr_address		= wi_retain(wi_socket_address(socket));
+	wr_fingerprint	= wi_retain(fingerprint);
+	
+	wi_socket_set_direction(wr_socket, WI_SOCKET_READ);
+	wr_runloop_add_socket(wr_socket, wr_runloop_server_callback);
+	wr_send_command(WI_STR("HELLO"));
+}
+
+
+
+static wi_socket_t * wr_connect_to_address(wi_address_t *address) {
+	wi_socket_t		*socket;
+	wi_string_t		*ip;
+	sigset_t		signals, old_signals;
+	wi_boolean_t	connected;
+	
+	ip = wi_address_string(address);
+	
+	wr_printf_prefix(WI_STR("Trying %@ at port %lu..."), ip, wi_address_port(address));
+	
+	socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
+	
+	if(!socket) {
+		wr_printf_prefix(WI_STR("Could not open a socket to %@: %m"), ip);
+		
+		return NULL;
+	}
+	
+	wi_socket_set_interactive(socket, true);
+	
+	/* a change of the window size must not interrupt the connection attempt */
+	sigemptyset(&signals);
+	sigaddset(&signals, SIGWINCH);
+	sigprocmask(SIG_BLOCK, &signals, &old_signals);
+	
+	connected = (wi_socket_connect(socket, 10.0) && wi_socket_connect_tls(socket, wr_socket_tls, 10.0));
+	
+	sigprocmask(SIG_SETMASK, &old_signals, NULL);
+	
+	if(!connected) {
+		wr_printf_prefix(WI_STR("Could not connect to %@: %m"), ip);
+		
+		return NULL;
+	}
+	
+	return socket;
 }
 
 
 
 void wr_disconnect(void) {
+	if(!wr_connected)
+		return;
+	
+	wr_transfers_clear();
+
 	wr_runloop_remove_socket(wr_socket);
 	wi_socket_close(wr_socket);
-	wi_release(wr_socket);
-
-	if(wr_connected) {
-		wr_wprintf_prefix(wr_console_window, WI_STR("Connection to %@ closed"),
-			wr_host);
-	}
-
-	wi_release(wr_server);
-
-	wi_release(wr_host);
-	wi_release(wr_login);
-	wi_release(wr_password);
-	wi_release(wr_address);
-
-	wr_windows_clear();
-	wr_chats_clear();
-	wr_files_clear();
-	wr_transfers_clear();
-	wr_users_clear();
 
 	wr_connected = false;
 	wr_logged_in = false;
 	
-	wr_draw_header();
-	wr_draw_divider();
+	wr_wprintf_prefix(wr_console_window, WI_STR("Connection to %@ closed"),
+		wr_host);
+	
+	wi_release(wr_socket);
+	wi_release(wr_address);
+	wi_release(wr_fingerprint);
+	wi_release(wr_server);
+	wi_release(wr_host);
+	wi_release(wr_login);
+	wi_release(wr_password);
+	
+	wr_socket		= NULL;
+	wr_address		= NULL;
+	wr_fingerprint	= NULL;
+	wr_server		= NULL;
+	wr_host			= NULL;
+	wr_login		= NULL;
+	wr_password		= NULL;
+	
+	wi_mutable_string_set_string(wr_receive_buffer, WI_STR(""));
+
+	wr_windows_clear();
+	wr_chats_clear();
+	wr_files_clear();
+	wr_users_clear();
+	
+	wr_terminal_redraw();
 }
 
 
 
 #pragma mark -
 
-static wi_integer_t wr_runloop_server_callback(wi_socket_t *socket) {
+static void wr_runloop_server_callback(wi_socket_t *socket) {
 	wi_string_t		*string;
-	uint32_t		message = 0;
+	const char		*start, *end;
+	char			buffer[8192];
+	wi_integer_t	bytes;
 	
-	string = wi_socket_read_to_string(wr_socket, 0.0, WI_STR(WR_MESSAGE_SEPARATOR_STR));
+	/* don't wait for the rest of an incomplete message or TLS record, more will be read when it arrives */
+	bytes = wi_socket_read_buffer(socket, 0.1, buffer, sizeof(buffer));
 	
-	if(string && wi_string_length(string) > 0) {
-		message = wr_parse_message(string);
-	} else {
-		if(!string)
+	if(bytes < 0 && wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ETIMEDOUT)
+		return;
+	
+	if(bytes <= 0) {
+		if(bytes < 0)
 			wr_printf_prefix(WI_STR("Could not read from server: %m"));
 
 		wr_disconnect();
+		
+		return;
 	}
 	
-	return message;
+	wr_received_bytes += bytes;
+	
+	wi_mutable_string_append_bytes(wr_receive_buffer, buffer, bytes);
+	
+	while(wr_connected) {
+		start	= wi_string_cstring(wr_receive_buffer);
+		end		= memchr(start, WR_MESSAGE_SEPARATOR, wi_string_length(wr_receive_buffer));
+		
+		if(!end)
+			break;
+		
+		string = wi_string_substring_to_index(wr_receive_buffer, end - start);
+		wi_mutable_string_delete_characters_to_index(wr_receive_buffer, end - start + 1);
+		
+		wr_parse_message(string);
+	}
+	
+	if(wr_connected && wi_string_length(wr_receive_buffer) > WR_MESSAGE_MAX_SIZE) {
+		wr_printf_prefix(WI_STR("The server sent a message that is too long"));
+		
+		wr_disconnect();
+	}
 }
 
 
 
 #pragma mark -
 
-static uint32_t wr_parse_message(wi_string_t *buffer) {
-	wi_array_t		*arguments;
-	wi_string_t		*string;
-	uint32_t		message;
+static void wr_parse_message(wi_string_t *buffer) {
+	const wr_message_t	*entry = NULL;
+	wi_array_t			*arguments;
+	uint32_t			message;
+	wi_uinteger_t		i;
 	
-	string = wi_string_by_converting_encoding(buffer, wr_server_string_encoding, wr_client_string_encoding);
+	wi_parse_wired_message(wr_string_by_converting_to_client(buffer), &message, &arguments);
+	
+	if(message >= 500 && message < 600) {
+		wr_parse_error(message);
+	} else {
+		for(i = 0; i < WI_ARRAY_SIZE(wr_messages); i++) {
+			if(wr_messages[i].message == message)
+				entry = &wr_messages[i];
+		}
+		
+		if(!entry) {
+			wr_printf_prefix(WI_STR("Unknown message from server: %u %@"),
+				message, wi_array_components_joined_by_string(arguments, WI_STR(" ")));
+		}
+		else if(wi_array_count(arguments) < entry->fields || (!wr_server && message != 200)) {
+			wr_printf_prefix(WI_STR("Invalid message from server: %u"), message);
+		}
+		else if(entry->action) {
+			(*entry->action)(arguments);
+		}
+	}
+	
+	wr_runloop_received_message(message);
+}
 
-	wi_parse_wired_message(string, &message, &arguments);
 
+
+static void wr_parse_error(uint32_t message) {
+	wi_string_t		*string;
+	
 	switch(message) {
-		case 200:		wr_msg_200(arguments);		break;
-		case 201:		wr_msg_201(arguments);		break;
-		case 202:		wr_msg_202(arguments);		break;
-		case 300:		wr_msg_300(arguments);		break;
-		case 301:		wr_msg_301(arguments);		break;
-		case 302:		wr_msg_302(arguments);		break;
-		case 303:		wr_msg_303(arguments);		break;
-		case 304:		wr_msg_304(arguments);		break;
-		case 305:		wr_msg_305(arguments);		break;
-		case 306:		wr_msg_306(arguments);		break;
-		case 307:		wr_msg_307(arguments);		break;
-		case 308:		wr_msg_308(arguments);		break;
-		case 309:		wr_msg_309(arguments);		break;
-		case 310:		wr_msg_310(arguments);		break;
-		case 311:		wr_msg_311(arguments);		break;
-		case 320:		wr_msg_320(arguments);		break;
-		case 321:		wr_msg_321(arguments);		break;
-		case 322:		wr_msg_322(arguments);		break;
-		case 330:		wr_msg_330(arguments);		break;
-		case 331:		wr_msg_331(arguments);		break;
-		case 332:		wr_msg_332(arguments);		break;
-		case 340:									break;
-		case 341:		wr_msg_341(arguments);		break;
-		case 400:		wr_msg_400(arguments);		break;
-		case 401:		wr_msg_401(arguments);		break;
-		case 402:		wr_msg_402(arguments);		break;
-		case 410:		wr_msg_410(arguments);		break;
-		case 411:		wr_msg_411(arguments);		break;
-		case 420:		wr_msg_420(arguments);		break;
-		case 421:		wr_msg_421(arguments);		break;
-			
-		case 500:
-		case 501:
-		case 502:
-		case 503:
-			wr_printf_prefix(WI_STR("%@: Command failed (%d)"),
-				wr_last_command, message);
-			break;
-
 		case 510:
-			wr_printf_prefix(WI_STR("%@: Login failed, wrong login or password"),
-				wr_last_command);
-			
-			wr_disconnect();
+			string = WI_STR("Login failed, wrong login or password");
 			break;
 
 		case 511:
-			wr_printf_prefix(WI_STR("%@: Login failed, host is banned"),
-				wr_last_command);
-
-			wr_disconnect();
+			string = WI_STR("Login failed, host is banned");
 			break;
 
 		case 512:
-			wr_printf_prefix(WI_STR("%@: Client not found"),
-				wr_last_command);
+			string = WI_STR("Client not found");
 			break;
 
 		case 513:
-			wr_printf_prefix(WI_STR("%@: Account not found"),
-				wr_last_command);
+			string = WI_STR("Account not found");
 			break;
 
 		case 514:
-			wr_printf_prefix(WI_STR("%@: Account already exists"),
-				wr_last_command);
+			string = WI_STR("Account already exists");
 			break;
 
 		case 515:
-			wr_printf_prefix(WI_STR("%@: User cannot be disconnected"),
-				wr_last_command);
+			string = WI_STR("User cannot be disconnected");
 			break;
 
 		case 516:
-			wr_printf_prefix(WI_STR("%@: Permission denied"),
-				wr_last_command);
+			string = WI_STR("Permission denied");
 			break;
 
 		case 520:
-			wr_printf_prefix(WI_STR("%@: File or directory not found"),
-				wr_last_command);
+			string = WI_STR("File or directory not found");
 			break;
 
 		case 521:
-			if(!wr_transfers_recursive_upload) {
-				wr_printf_prefix(WI_STR("%@: File or directory already exists"),
-					wr_last_command);
-			}
+			string = WI_STR("File or directory already exists");
 			break;
 
 		case 522:
-			wr_printf_prefix(WI_STR("%@: Checksum mismatch"),
-				wr_last_command);
+			string = WI_STR("Checksum mismatch");
 			break;
 
 		case 523:
-			wr_printf_prefix(WI_STR("%@: Queue limit exceeded"),
-				wr_last_command);
+			string = WI_STR("Queue limit exceeded");
 			break;
-		
-		case 602:									break;
 
 		default:
-			string = wi_array_components_joined_by_string(arguments, WI_STR(" "));
-			
-			wr_printf_prefix(WI_STR("%@: Unknown message: %d %@"),
-				wr_last_command, message, string);
+			string = wi_string_with_format(WI_STR("Command failed (%u)"), message);
 			break;
 	}
-
-	wr_received_bytes += wi_string_length(buffer);
 	
-	return message;
+	/* folders that already exist are no problem when uploading into them */
+	if(message == 521 && wr_transfers_recursive_upload)
+		return;
+	
+	wr_printf_prefix(WI_STR("%@: %@"), wr_last_command ? wr_last_command : WI_STR("server"), string);
+	
+	if(message == 510 || message == 511)
+		wr_disconnect();
+	else
+		wr_transfers_request_failed();
 }
 
 
 
 wi_boolean_t wr_send_command(wi_string_t *fmt, ...) {
+	wi_string_t		*string;
+	wi_boolean_t	result;
+	va_list			ap;
+	
+	/* the connection may have been lost while the command was waiting for a file listing */
+	if(!wr_connected)
+		return false;
+
+	va_start(ap, fmt);
+	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
+	va_end(ap);
+	
+	wr_transfers_forget_request();
+	
+	result = wr_send_command_on_socket(wr_socket, WI_STR("%@"), string);
+
+	if(result)
+		wr_transferred_bytes += wi_string_length(string);
+	
+	wi_release(string);
+
+	return result;
+}
+
+
+
+wi_boolean_t wr_send_command_on_socket(wi_socket_t *socket, wi_string_t *fmt, ...) {
 	wi_string_t		*string;
 	wi_integer_t	result;
 	va_list			ap;
@@ -474,30 +622,7 @@ wi_boolean_t wr_send_command(wi_string_t *fmt, ...) {
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
 	
-	result = wr_send_command_on_socket(wr_socket, WI_STR("%@"), string);
-
-	if(result > 0)
-		wr_transferred_bytes += wi_string_length(string);
-	
-	wi_release(string);
-
-	return (result > 0);
-}
-
-
-
-wi_boolean_t wr_send_command_on_socket(wi_socket_t *socket, wi_string_t *fmt, ...) {
-	wi_mutable_string_t		*string;
-	wi_integer_t			result;
-	va_list					ap;
-
-	va_start(ap, fmt);
-	string = wi_string_init_with_format_and_arguments(wi_mutable_string_alloc(), fmt, ap);
-	va_end(ap);
-	
-	wi_mutable_string_convert_encoding(string, wr_client_string_encoding, wr_server_string_encoding);
-
-	result = wi_socket_write_format(socket, 15.0, WI_STR("%@%c"), string, WR_MESSAGE_SEPARATOR);
+	result = wi_socket_write_format(socket, 15.0, WI_STR("%@%c"), wr_string_by_converting_from_client(string), WR_MESSAGE_SEPARATOR);
 
 	if(result <= 0)
 		wr_printf_prefix(WI_STR("Could not write to server: %m"));
@@ -511,12 +636,40 @@ wi_boolean_t wr_send_command_on_socket(wi_socket_t *socket, wi_string_t *fmt, ..
 
 #pragma mark -
 
+/* dates from the server may be missing or invalid */
+
+wi_string_t * wr_string_for_date(wi_date_t *date) {
+	if(!date)
+		return WI_STR("unknown");
+	
+	return wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
+}
+
+
+
+wi_string_t * wr_string_for_interval_since_date(wi_date_t *date) {
+	wi_time_interval_t	interval;
+	
+	if(!date)
+		return WI_STR("unknown");
+	
+	interval = wi_date_time_interval_since_now(date);
+	
+	return wi_string_with_format(WI_STR("%@, since %@"),
+		wi_time_interval_string(WI_MAX(interval, 0.0)), wr_string_for_date(date));
+}
+
+
+
+#pragma mark -
+
 static void wr_msg_200(wi_array_t *arguments) {
 	wi_string_t		*password;
 	double			protocol;
 	
 	protocol = wi_string_double(wr_protocol_version_string);
 	
+	wi_release(wr_server);
 	wr_server = wr_server_init(wr_server_alloc());
 	wr_server->version = wi_retain(WI_ARRAY(arguments, 0));
 	wr_server->protocol = wi_string_double(WI_ARRAY(arguments, 1));
@@ -585,7 +738,7 @@ static void wr_msg_300(wi_array_t *arguments) {
 	uid = wi_string_uint32(WI_ARRAY(arguments, 1));
 
 	chat = wr_chats_chat_with_cid(cid);
-	user = wr_chat_user_with_uid(chat, uid);
+	user = chat ? wr_chat_user_with_uid(chat, uid) : NULL;
 	
 	if(user && !wr_is_ignored(wr_user_nick(user)))
 		wr_wprint_say(wr_windows_window_with_chat(chat), wr_user_nick(user), WI_ARRAY(arguments, 2));
@@ -603,7 +756,7 @@ static void wr_msg_301(wi_array_t *arguments) {
 	uid = wi_string_uint32(WI_ARRAY(arguments, 1));
 
 	chat = wr_chats_chat_with_cid(cid);
-	user = wr_chat_user_with_uid(chat, uid);
+	user = chat ? wr_chat_user_with_uid(chat, uid) : NULL;
 	
 	if(user && !wr_is_ignored(wr_user_nick(user)))
 		wr_wprint_me(wr_windows_window_with_chat(chat), wr_user_nick(user), WI_ARRAY(arguments, 2));
@@ -618,6 +771,9 @@ static void wr_msg_302(wi_array_t *arguments) {
 	
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wr_chats_chat_with_cid(cid);
+	
+	if(!chat)
+		return;
 
 	user = wr_user_init_with_arguments(wr_user_alloc(), arguments);
 	wr_chat_add_user(chat, user);
@@ -640,7 +796,7 @@ static void wr_msg_303(wi_array_t *arguments) {
 	uid = wi_string_uint32(WI_ARRAY(arguments, 1));
 
 	chat = wr_chats_chat_with_cid(cid);
-	user = wr_chat_user_with_uid(chat, uid);
+	user = chat ? wr_chat_user_with_uid(chat, uid) : NULL;
 
 	if(user) {
 		wr_wprintf_prefix(wr_windows_window_with_chat(chat), WI_STR("%@ has left"),
@@ -673,7 +829,9 @@ static void wr_msg_304(wi_array_t *arguments) {
 
 		wr_user_set_idle(user, wi_string_bool(WI_ARRAY(arguments, 1)));
 		wr_user_set_admin(user, wi_string_bool(WI_ARRAY(arguments, 2)));
-		wr_user_set_status(user, WI_ARRAY(arguments, 5));
+		
+		if(wi_array_count(arguments) > 5)
+			wr_user_set_status(user, WI_ARRAY(arguments, 5));
 	}
 }
 
@@ -765,18 +923,16 @@ static void wr_msg_307(wi_array_t *arguments) {
 
 static void wr_msg_308(wi_array_t *arguments) {
 	wi_enumerator_t		*enumerator;
-	wi_date_t			*date;
 	wi_array_t			*array, *transfers;
-	wi_string_t			*string, *interval, *name, *transferred, *size, *speed;
+	wi_string_t			*string, *name, *transferred, *size, *speed;
 	wi_uinteger_t		n;
 	wi_boolean_t		first;
 	
-	wr_printf_prefix(WI_STR("User info:"),
-		WI_ARRAY(arguments, 4));
+	wr_printf_prefix(WI_STR("User info:"));
 
 	wr_printf_block(WI_STR("Nick:        %@"), WI_ARRAY(arguments, 4));
 
-	if(wr_server->protocol >= 1.1)
+	if(wi_array_count(arguments) > 15)
 		wr_printf_block(WI_STR("Status:      %@"), WI_ARRAY(arguments, 15));
 
 	wr_printf_block(WI_STR("Login:       %@"), WI_ARRAY(arguments, 5));
@@ -786,15 +942,11 @@ static void wr_msg_308(wi_array_t *arguments) {
 	wr_printf_block(WI_STR("Client:      %@"), WI_ARRAY(arguments, 8));
 	wr_printf_block(WI_STR("Cipher:      %@/%@ bits"), WI_ARRAY(arguments, 9), WI_ARRAY(arguments, 10));
 
-	date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 11));
-	interval = wi_time_interval_string(wi_date_time_interval_since_now(date));
-    string = wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
-	wr_printf_block(WI_STR("Login Time:  %@, since %@"), interval, string);
+	wr_printf_block(WI_STR("Login Time:  %@"),
+		wr_string_for_interval_since_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 11))));
 
-	date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 12));
-	interval = wi_time_interval_string(wi_date_time_interval_since_now(date));
-    string = wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
-	wr_printf_block(WI_STR("Idle Time:   %@, since %@"), interval, string);
+	wr_printf_block(WI_STR("Idle Time:   %@"),
+		wr_string_for_interval_since_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 12))));
 	
 	for(n = WR_TRANSFER_DOWNLOAD; n <= WR_TRANSFER_UPLOAD; n++) {
 		string		= WI_ARRAY(arguments, (n == WR_TRANSFER_DOWNLOAD) ? 13 : 14);
@@ -856,6 +1008,9 @@ static void wr_msg_310(wi_array_t *arguments) {
 
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wr_chats_chat_with_cid(cid);
+	
+	if(!chat)
+		return;
 
 	user = wr_user_init_with_arguments(wr_user_alloc(), arguments);
 	wr_chat_add_user(chat, user);
@@ -870,6 +1025,9 @@ static void wr_msg_311(wi_array_t *arguments) {
 
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wr_chats_chat_with_cid(cid);
+	
+	if(!chat)
+		return;
 
 	wr_draw_divider();
 	wr_print_users(wr_windows_window_with_chat(chat));
@@ -878,14 +1036,11 @@ static void wr_msg_311(wi_array_t *arguments) {
 
 
 static void wr_msg_320(wi_array_t *arguments) {
-	wi_date_t		*date;
-	wi_string_t		*string;
-	
 	if(wr_news_count >= 0) {
 		wr_news_count++;
 
-		if(wr_news_count > wr_news_limit) {
-			wr_printf_prefix(WI_STR("news: Displayed %u %@, use /news -ALL to see more"),
+		if(wr_news_limit > 0 && wr_news_count > wr_news_limit) {
+			wr_printf_prefix(WI_STR("news: Displayed %ld %@, use /news -ALL to see more"),
 				wr_news_limit,
 				wr_news_limit == 1
 					? WI_STR("post")
@@ -893,10 +1048,8 @@ static void wr_msg_320(wi_array_t *arguments) {
 
 			wr_news_count = -1;
 		} else {
-			date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 1));
-			string = wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
-
-			wr_printf_prefix(WI_STR("From %@ (%@):"), WI_ARRAY(arguments, 0), string);
+			wr_printf_prefix(WI_STR("From %@ (%@):"), WI_ARRAY(arguments, 0),
+				wr_string_for_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 1))));
 			wr_printf_block(WI_STR("%@"), WI_ARRAY(arguments, 2));
 		}
 	}
@@ -920,16 +1073,16 @@ static void wr_msg_322(wi_array_t *arguments) {
 static void wr_msg_330(wi_array_t *arguments) {
 	wr_cid_t		cid;
 	
-	if(wr_private_chat) {
-		cid = wi_string_int32(WI_ARRAY(arguments, 0));
-		
+	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
+	
+	if(wr_private_chat && cid > 0 && !wr_chats_chat_with_cid(cid)) {
 		wr_chat_set_id(wr_private_chat, cid);
 		wr_chats_add_chat(wr_private_chat);
 
 		wr_send_command(WI_STR("WHO %u"), cid);
 		
 		if(wr_private_chat_invite_uid > 0) {
-			wr_send_command(WI_STR("INVITE %u%c%u"),
+			wr_send_command(WI_STR("INVITE %lu%c%u"),
 				wr_private_chat_invite_uid,		WR_FIELD_SEPARATOR,
 				cid);
 		}
@@ -955,7 +1108,7 @@ static void wr_msg_331(wi_array_t *arguments) {
 
 	user = wr_chat_user_with_uid(wr_public_chat, uid);
 
-	if(user) {
+	if(user && cid > 0 && !wr_chats_chat_with_cid(cid)) {
 		wr_send_command(WI_STR("JOIN %u"), cid);
 		wr_send_command(WI_STR("WHO %u"), cid);
 	
@@ -994,7 +1147,6 @@ static void wr_msg_332(wi_array_t *arguments) {
 
 
 static void wr_msg_341(wi_array_t *arguments) {
-	wi_date_t		*date;
 	wr_chat_t		*chat;
 	wr_window_t		*window;
 	wr_cid_t		cid;
@@ -1010,14 +1162,13 @@ static void wr_msg_341(wi_array_t *arguments) {
 			window->topic.nick = wi_retain(WI_ARRAY(arguments, 1));
 			
 			wi_release(window->topic.date);
-			date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 4));
-			window->topic.date = wi_retain(wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y")));
+			window->topic.date = wi_retain(wr_string_for_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 4))));
 
 			wi_release(window->topic.topic);
 			window->topic.topic = wi_retain(WI_ARRAY(arguments, 5));
 			
 			wr_draw_header();
-			wr_print_topic();
+			wr_print_topic(window);
 		}
 	}
 }
@@ -1029,7 +1180,7 @@ static void wr_msg_400(wi_array_t *arguments) {
 
 	transfer = wr_transfers_transfer_with_remote_path(WI_ARRAY(arguments, 0));
 
-	if(!transfer)
+	if(!transfer || !transfer->file || transfer->state == WR_TRANSFER_RUNNING)
 		return;
 	
 	wr_transfer_open(transfer, wi_string_uint64(WI_ARRAY(arguments, 1)), WI_ARRAY(arguments, 2));
@@ -1042,7 +1193,7 @@ static void wr_msg_401(wi_array_t *arguments) {
 
 	transfer = wr_transfers_transfer_with_remote_path(WI_ARRAY(arguments, 0));
 
-	if(transfer) {
+	if(transfer && transfer->file && transfer->state != WR_TRANSFER_RUNNING) {
 		transfer->state = WR_TRANSFER_QUEUED;
 		transfer->queue = wi_string_uint32(WI_ARRAY(arguments, 1));
 	}
@@ -1051,7 +1202,6 @@ static void wr_msg_401(wi_array_t *arguments) {
 
 
 static void wr_msg_402(wi_array_t *arguments) {
-	wi_date_t			*date;
 	wi_string_t			*path, *kind, *string;
 	wr_file_t			*file;
 	wr_transfer_t		*transfer;
@@ -1062,7 +1212,10 @@ static void wr_msg_402(wi_array_t *arguments) {
 	type = wi_string_uint32(WI_ARRAY(arguments, 1));
 	size = wi_string_uint64(WI_ARRAY(arguments, 2));
 
-	if(wr_stat_state == WR_STAT_FILE) {
+	transfer = wr_transfers_transfer_with_remote_path(path);
+	
+	/* also the reply to /stat, unless a transfer is waiting for it */
+	if(!transfer || transfer->type != WR_TRANSFER_DOWNLOAD || transfer->state != WR_TRANSFER_REQUESTED || transfer->file) {
 		wr_printf_prefix(WI_STR("File info for %@:"), wi_string_last_path_component(path));
 		
 		wr_printf_block(WI_STR("Path:      %@"), path);
@@ -1085,7 +1238,7 @@ static void wr_msg_402(wi_array_t *arguments) {
 				break;
 			
 			default:
-				kind = NULL;
+				kind = WI_STR("Unknown");
 				break;
 		}
 
@@ -1098,49 +1251,32 @@ static void wr_msg_402(wi_array_t *arguments) {
 		
 		wr_printf_block(WI_STR("Size:      %@"), string);
 
-		date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 3));
-		string = wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
-		wr_printf_block(WI_STR("Created:   %@"), string);
-
-		date = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 4));
-		string = wi_date_string_with_format(date, WI_STR("%a %b %e %T %Y"));
-		wr_printf_block(WI_STR("Modified:  %@"), string);
-
+		wr_printf_block(WI_STR("Created:   %@"), wr_string_for_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 3))));
+		wr_printf_block(WI_STR("Modified:  %@"), wr_string_for_date(wi_date_with_rfc3339_string(WI_ARRAY(arguments, 4))));
 		if(type == WR_FILE_FILE)
 			wr_printf_block(WI_STR("Checksum:  %@"), WI_ARRAY(arguments, 5));
 
-		if(wr_server->protocol >= 1.1)
+		if(wi_array_count(arguments) > 6)
 			wr_printf_block(WI_STR("Comment:   %@"), WI_ARRAY(arguments, 6));
 	}
-	else if(wr_stat_state == WR_STAT_TRANSFER) {
-		transfer = wr_transfers_transfer_with_remote_path(WI_ARRAY(arguments, 0));
+	else if(type == WR_FILE_FILE) {
+		wi_release(transfer->checksum);
+		transfer->checksum = wi_retain(WI_ARRAY(arguments, 5));
 		
-		if(transfer) {
-			if(type == WR_FILE_FILE) {
-				if(transfer->checksum && !wi_is_equal(transfer->checksum, WI_ARRAY(arguments, 5))) {
-					wr_printf_prefix(WI_STR("get: Checksum mismatch for \"%@\""),
-						transfer->name);
-					
-					wr_transfer_stop(transfer);
-					
-					return;
-				}
-				
-				if(!transfer->recursive) {
-					file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
-					wr_transfer_download_add_file(transfer, file, false);
-					wi_release(file);
-				}
-				
-				wr_transfer_request(transfer);
-			} else {
-				wr_ls_state = WR_LS_TRANSFER;
-				transfer->recursive = true;
-				
-				wr_files_clear();
-				wr_send_command(WI_STR("LISTRECURSIVE %#@"), path);
-			}
+		if(!transfer->recursive) {
+			file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
+			wr_transfer_download_add_file(transfer, file);
+			wi_release(file);
 		}
+		
+		wr_transfer_request(transfer);
+	}
+	else if(!transfer->recursive) {
+		wr_ls_state = WR_LS_TRANSFER;
+		transfer->recursive = true;
+		
+		wr_files_clear();
+		wr_transfer_send_request(transfer, wi_string_with_format(WI_STR("LISTRECURSIVE %#@"), transfer->master_path));
 	}
 }
 
@@ -1169,20 +1305,21 @@ static void wr_msg_411(wi_array_t *arguments) {
 			wr_printf_block(WI_STR("(empty)"));
 		else
 			wr_print_files();
+		
+		wr_files_clear();
 	}
 	else if(wr_ls_state == WR_LS_TRANSFER) {
 		transfer = wr_transfers_transfer_with_remote_path(WI_ARRAY(arguments, 0));
 		
-		if(transfer) {
+		if(transfer && transfer->state == WR_TRANSFER_REQUESTED) {
 			if(transfer->type == WR_TRANSFER_DOWNLOAD)
 				wr_transfer_download_add_files(transfer, wr_files);
 			else
 				wr_transfer_upload_remove_files(transfer, wr_files);
 				
-			transfer->state = WR_TRANSFER_WAITING;
 			transfer->listed = true;
 			
-			wr_transfer_request(transfer);
+			wr_transfer_start_next_or_stop(transfer);
 		}
 	}
 }
@@ -1206,4 +1343,6 @@ static void wr_msg_421(wi_array_t *arguments) {
 		wr_printf_block(WI_STR("(none)"));
 	else
 		wr_print_files();
+	
+	wr_files_clear();
 }

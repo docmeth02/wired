@@ -43,8 +43,7 @@
 #define WR_TRANSFER_PORT				2001
 #define WR_TRACKER_PORT					2002
 
-#define WR_BUFFER_INITIAL_SIZE			BUFSIZ
-#define WR_BUFFER_MAX_SIZE				131072
+#define WR_MESSAGE_MAX_SIZE				1048576
 
 #define WR_CHECKSUM_SIZE				1048576
 
@@ -52,12 +51,17 @@
 void									wr_client_init(void);
 
 wi_boolean_t							wr_set_charset(wi_string_t *);
+wi_string_t *							wr_string_by_converting_to_client(wi_string_t *);
+wi_string_t *							wr_string_by_converting_from_client(wi_string_t *);
 
 void									wr_connect(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 void									wr_disconnect(void);
 
 wi_boolean_t							wr_send_command(wi_string_t *, ...);
 wi_boolean_t							wr_send_command_on_socket(wi_socket_t *, wi_string_t *, ...);
+
+wi_string_t *							wr_string_for_date(wi_date_t *);
+wi_string_t *							wr_string_for_interval_since_date(wi_date_t *);
 
 
 extern wi_string_encoding_t				*wr_client_string_encoding;
@@ -88,6 +92,7 @@ extern wi_time_interval_t				wr_ping_time;
 extern wi_socket_tls_t					*wr_socket_tls;
 extern wi_socket_t						*wr_socket;
 extern wi_address_t						*wr_address;
+extern wi_string_t						*wr_fingerprint;
 
 extern wi_boolean_t						wr_connected;
 extern wi_boolean_t						wr_logged_in;
