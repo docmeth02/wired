@@ -188,6 +188,7 @@ and never outside of it. Files that already exist are not replaced.
 While a file is not complete, its name ends in
 .Sq .WiredTransfer .
 Downloading it again resumes it if it has at least 1 MB and the checksum of the first MB matches. Smaller files are downloaded from the start.
+A transfer that does not make progress for 30 seconds is given up, and the next one starts.
 .Pp
 Example: /get "/Uploads/a file.txt"
 .It Nm help Op Ar command

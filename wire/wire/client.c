@@ -204,7 +204,10 @@ uint64_t							wr_transferred_bytes;
 wi_integer_t						wr_news_count;
 wi_integer_t						wr_news_limit;
 
-wi_time_interval_t					wr_ping_time;
+/* the requests that follow the PINGs without a reply, and the one that the server is replying to */
+static wi_mutable_array_t			*wr_requests;
+static wr_request_t					wr_request;
+static wi_time_interval_t			wr_ping_time;
 
 wi_boolean_t						wr_connected;
 wi_boolean_t						wr_logged_in;
@@ -225,6 +228,7 @@ void wr_client_init(void) {
 		wr_set_charset(WI_STR("UTF-8"));
 	
 	wr_receive_buffer = wi_string_init(wi_mutable_string_alloc());
+	wr_requests = wi_array_init(wi_mutable_array_alloc());
 	
 	wr_nick = wi_retain(wi_user_name());
 	wr_icon = wi_string_init_with_cstring(wi_string_alloc(), wr_default_icon);
@@ -424,6 +428,8 @@ void wr_disconnect(void) {
 	wr_password		= NULL;
 	
 	wi_mutable_string_set_string(wr_receive_buffer, WI_STR(""));
+	wi_mutable_array_remove_all_data(wr_requests);
+	wr_request = WR_REQUEST_NONE;
 
 	wr_windows_clear();
 	wr_chats_clear();
@@ -491,8 +497,11 @@ static void wr_parse_message(wi_string_t *buffer) {
 	wi_array_t			*arguments;
 	uint32_t			message;
 	wi_uinteger_t		i;
+	wi_boolean_t		transfer;
 	
 	wi_parse_wired_message(wr_string_by_converting_to_client(buffer), &message, &arguments);
+	
+	transfer = (wr_request != WR_REQUEST_NONE);
 	
 	if(message >= 500 && message < 600) {
 		wr_parse_error(message);
@@ -514,7 +523,9 @@ static void wr_parse_message(wi_string_t *buffer) {
 		}
 	}
 	
-	wr_runloop_received_message(message);
+	/* a completion does not wait for the listing of a transfer */
+	if(!transfer)
+		wr_runloop_received_message(message);
 }
 
 
@@ -573,7 +584,7 @@ static void wr_parse_error(uint32_t message) {
 	}
 	
 	/* folders that already exist are no problem when uploading into them */
-	if(message == 521 && wr_transfers_recursive_upload)
+	if(message == 521 && wr_request == WR_REQUEST_FOLDERS)
 		return;
 	
 	wr_printf_prefix(WI_STR("%@: %@"), wr_last_command ? wr_last_command : WI_STR("server"), string);
@@ -581,7 +592,19 @@ static void wr_parse_error(uint32_t message) {
 	if(message == 510 || message == 511)
 		wr_disconnect();
 	else
-		wr_transfers_request_failed();
+		wr_transfers_request_failed(wr_request);
+}
+
+
+
+/* the request is what the commands after this one are for */
+void wr_send_ping(wr_request_t request) {
+	if(request == WR_REQUEST_PING)
+		wr_ping_time = wi_time_interval();
+	
+	wi_mutable_array_add_data(wr_requests, wi_number_with_integer(request));
+	
+	wr_send_command(WI_STR("PING"));
 }
 
 
@@ -598,8 +621,6 @@ wi_boolean_t wr_send_command(wi_string_t *fmt, ...) {
 	va_start(ap, fmt);
 	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
 	va_end(ap);
-	
-	wr_transfers_forget_request();
 	
 	result = wr_send_command_on_socket(wr_socket, WI_STR("%@"), string);
 
@@ -666,7 +687,9 @@ wi_string_t * wr_string_for_interval_since_date(wi_date_t *date) {
 static void wr_msg_200(wi_array_t *arguments) {
 	wi_string_t		*password;
 	double			protocol;
+	wi_boolean_t	login;
 	
+	login = !wr_server;
 	protocol = wi_string_double(wr_protocol_version_string);
 	
 	wi_release(wr_server);
@@ -681,7 +704,7 @@ static void wr_msg_200(wi_array_t *arguments) {
 
 	wr_draw_divider();
 	
-	if(!wr_logged_in) {
+	if(login) {
 		if(wr_server->protocol > protocol) {
 			wr_wprintf_prefix(wr_console_window, WI_STR("Server protocol version %.1f may not be fully compatible with client protocol version %.1f"),
 				wr_server->protocol, protocol);
@@ -702,28 +725,39 @@ static void wr_msg_200(wi_array_t *arguments) {
 		
 		wr_send_command(WI_STR("WHO %u"), 1);
 
-		wr_logged_in = true;
 	}
 }
 
 
 
 static void wr_msg_201(wi_array_t *arguments) {
+	wr_logged_in = true;
+	
 	wr_wprintf_prefix(wr_console_window, WI_STR("Logged in, welcome to %@"), wr_server->name);
 }
 
 
 
 static void wr_msg_202(wi_array_t *arguments) {
-	wi_time_interval_t	interval;
-
-	if(wr_ping_time > 0.0) {
-		interval = wi_time_interval() - wr_ping_time;
+	wr_request_t	request;
+	
+	if(wi_array_count(wr_requests) == 0)
+		return;
+	
+	/* the server has skipped the last request if the transfer is still waiting */
+	wr_transfers_request_ignored(wr_request);
+	
+	request = wi_number_integer(wi_array_first_data(wr_requests));
+	wi_mutable_array_remove_data_at_index(wr_requests, 0);
+	
+	if(request == WR_REQUEST_PING) {
+		wr_wprintf_prefix(wr_console_window, WI_STR("Ping reply after %.2fms"),
+			(wi_time_interval() - wr_ping_time) * 1000.0);
 		
-		wr_wprintf_prefix(wr_console_window, WI_STR("Ping reply after %.2fms"), interval * 1000.0);
-		
-		wr_ping_time = 0.0;
+		request = WR_REQUEST_NONE;
 	}
+	
+	wr_request = request;
 }
 
 
@@ -1075,7 +1109,13 @@ static void wr_msg_330(wi_array_t *arguments) {
 	
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	
-	if(wr_private_chat && cid > 0 && !wr_chats_chat_with_cid(cid)) {
+	if(cid == 0 || wr_chats_chat_with_cid(cid))
+		return;
+	
+	if(!wr_private_chat) {
+		/* its window has been closed already */
+		wr_send_command(WI_STR("LEAVE %u"), cid);
+	} else {
 		wr_chat_set_id(wr_private_chat, cid);
 		wr_chats_add_chat(wr_private_chat);
 
@@ -1212,10 +1252,11 @@ static void wr_msg_402(wi_array_t *arguments) {
 	type = wi_string_uint32(WI_ARRAY(arguments, 1));
 	size = wi_string_uint64(WI_ARRAY(arguments, 2));
 
-	transfer = wr_transfers_transfer_with_remote_path(path);
+	transfer = wr_transfers_transfer_with_request(wr_request);
 	
 	/* also the reply to /stat, unless a transfer is waiting for it */
-	if(!transfer || transfer->type != WR_TRANSFER_DOWNLOAD || transfer->state != WR_TRANSFER_REQUESTED || transfer->file) {
+	if(!transfer || transfer->type != WR_TRANSFER_DOWNLOAD || transfer->file ||
+	   transfer != wr_transfers_transfer_with_remote_path(path)) {
 		wr_printf_prefix(WI_STR("File info for %@:"), wi_string_last_path_component(path));
 		
 		wr_printf_block(WI_STR("Path:      %@"), path);
@@ -1272,10 +1313,8 @@ static void wr_msg_402(wi_array_t *arguments) {
 		wr_transfer_request(transfer);
 	}
 	else if(!transfer->recursive) {
-		wr_ls_state = WR_LS_TRANSFER;
 		transfer->recursive = true;
 		
-		wr_files_clear();
 		wr_transfer_send_request(transfer, wi_string_with_format(WI_STR("LISTRECURSIVE %#@"), transfer->master_path));
 	}
 }
@@ -1283,10 +1322,17 @@ static void wr_msg_402(wi_array_t *arguments) {
 
 
 static void wr_msg_410(wi_array_t *arguments) {
+	wr_transfer_t	*transfer;
 	wr_file_t		*file;
 	
 	file = wr_file_init_with_arguments(wr_file_alloc(), arguments);
-	wi_mutable_array_add_data(wr_files, file);
+	transfer = wr_transfers_transfer_with_request(wr_request);
+	
+	if(!transfer)
+		wi_mutable_array_add_data(wr_files, file);
+	else if(transfer->recursive && !transfer->listed)
+		wi_mutable_array_add_data(transfer->listing, file);
+	
 	wi_release(file);
 }
 
@@ -1296,7 +1342,13 @@ static void wr_msg_411(wi_array_t *arguments) {
 	wr_transfer_t		*transfer;
 	wi_file_offset_t	free;
 
-	if(wr_ls_state == WR_LS_LISTING) {
+	transfer = wr_transfers_transfer_with_request(wr_request);
+	
+	if(transfer) {
+		if(transfer->recursive && !transfer->listed)
+			wr_transfer_add_listing(transfer);
+	}
+	else if(wr_ls_state == WR_LS_LISTING) {
 		free = wi_string_uint64(WI_ARRAY(arguments, 1));
 
 		wr_printf_prefix(WI_STR("Listing of %@ (%@ available):"), wr_files_ld, wr_files_string_for_size(free));
@@ -1307,20 +1359,7 @@ static void wr_msg_411(wi_array_t *arguments) {
 			wr_print_files();
 		
 		wr_files_clear();
-	}
-	else if(wr_ls_state == WR_LS_TRANSFER) {
-		transfer = wr_transfers_transfer_with_remote_path(WI_ARRAY(arguments, 0));
-		
-		if(transfer && transfer->state == WR_TRANSFER_REQUESTED) {
-			if(transfer->type == WR_TRANSFER_DOWNLOAD)
-				wr_transfer_download_add_files(transfer, wr_files);
-			else
-				wr_transfer_upload_remove_files(transfer, wr_files);
-				
-			transfer->listed = true;
-			
-			wr_transfer_start_next_or_stop(transfer);
-		}
+		wr_ls_state = WR_LS_NOTHING;
 	}
 }
 

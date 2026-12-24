@@ -44,8 +44,7 @@ enum _wr_ls_state {
 	WR_LS_LISTING,
 	WR_LS_COMPLETING,
 	WR_LS_COMPLETING_DIRECTORY,
-	WR_LS_GLOBBING,
-	WR_LS_TRANSFER
+	WR_LS_GLOBBING
 };
 typedef enum _wr_ls_state			wr_ls_state_t;
 

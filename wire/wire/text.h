@@ -33,7 +33,7 @@ wi_string_t *							wr_text_printable(wi_string_t *);
 wi_string_t *							wr_text_printable_line(wi_string_t *);
 
 wi_uinteger_t							wr_text_width(wi_string_t *);
-wi_uinteger_t							wr_text_index_for_width(wi_string_t *, wi_uinteger_t);
+wi_uinteger_t							wr_text_index_for_width(wi_string_t *, wi_uinteger_t, wi_uinteger_t);
 wi_string_t *							wr_text_by_fitting_width(wi_string_t *, wi_string_t *, wi_uinteger_t);
 
 #endif /* WR_TEXT_H */

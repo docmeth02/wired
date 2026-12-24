@@ -48,6 +48,22 @@
 #define WR_CHECKSUM_SIZE				1048576
 
 
+/*
+	What the commands after a PING are for. The server handles commands in order, so that
+	everything between two replies to PING belongs to the commands between the two PINGs.
+	Transfers use this to recognize their errors and listings, which do not say what they
+	refer to. Every request of a transfer has its own number, from WR_REQUEST_TRANSFER up.
+*/
+
+enum _wr_request {
+	WR_REQUEST_PING					= -1,	/* the user wants to see the reply */
+	WR_REQUEST_NONE					= 0,
+	WR_REQUEST_FOLDERS				= 1,	/* the folders of an upload, which may exist */
+	WR_REQUEST_TRANSFER				= 2
+};
+typedef wi_integer_t				wr_request_t;
+
+
 void									wr_client_init(void);
 
 wi_boolean_t							wr_set_charset(wi_string_t *);
@@ -57,6 +73,7 @@ wi_string_t *							wr_string_by_converting_from_client(wi_string_t *);
 void									wr_connect(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 void									wr_disconnect(void);
 
+void									wr_send_ping(wr_request_t);
 wi_boolean_t							wr_send_command(wi_string_t *, ...);
 wi_boolean_t							wr_send_command_on_socket(wi_socket_t *, wi_string_t *, ...);
 
@@ -86,8 +103,6 @@ extern uint64_t							wr_transferred_bytes;
 
 extern wi_integer_t						wr_news_count;
 extern wi_integer_t						wr_news_limit;
-
-extern wi_time_interval_t				wr_ping_time;
 
 extern wi_socket_tls_t					*wr_socket_tls;
 extern wi_socket_t						*wr_socket;

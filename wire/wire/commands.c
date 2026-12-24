@@ -182,7 +182,7 @@ static wr_commands_t			wr_commands[] = {
 	  wr_cmd_rm },
 	{ "disconnect",
 	  true, "Disconnect from the server", "",	
-	  true, 0, -1, WR_COMPLETER_NONE,
+	  false, 0, -1, WR_COMPLETER_NONE,
 	  wr_cmd_disconnect },
 	{ "download",
 	  true, "Set the directory where downloads will be created", "<path>",
@@ -421,8 +421,8 @@ void wr_parse_command(wi_string_t *buffer, wi_boolean_t chat) {
 		return;
 	}
 	
-	if(wr_commands[index].connected && !wr_connected) {
-		wr_printf_prefix(WI_STR("%@: %@"), command, WI_STR("Not connected"));
+	if(wr_commands[index].connected && !wr_logged_in) {
+		wr_printf_prefix(WI_STR("%@: %@"), command, wr_connected ? WI_STR("Not logged in") : WI_STR("Not connected"));
 
 		return;
 	}
@@ -674,12 +674,14 @@ static void wr_cmd_clearnews(wi_array_t *arguments) {
 
 static void wr_cmd_close(wi_array_t *arguments) {
 	if(wr_window_is_public_chat(wr_current_window)) {
-		if(wr_connected)
-			wr_disconnect();
-		else
-			wr_printf_prefix(WI_STR("%@: %@"), wr_last_command, WI_STR("Not connected"));
+		wr_cmd_disconnect(arguments);
 	} else {
-		if(wr_window_is_private_chat(wr_current_window)) {
+		if(wr_window_is_private_chat(wr_current_window) && wr_current_window->chat == wr_private_chat) {
+			/* the server has not created the chat yet, wire leaves it when it does */
+			wi_release(wr_private_chat);
+			wr_private_chat = NULL;
+		}
+		else if(wr_window_is_private_chat(wr_current_window)) {
 			wr_send_command(WI_STR("LEAVE %u"), wr_chat_id(wr_current_window->chat));
 			wr_chats_remove_chat(wr_current_window->chat);
 		}
@@ -726,7 +728,10 @@ static void wr_cmd_comment(wi_array_t *arguments) {
 */
 
 static void wr_cmd_disconnect(wi_array_t *arguments) {
-	wr_disconnect();
+	if(wr_connected)
+		wr_disconnect();
+	else
+		wr_printf_prefix(WI_STR("%@: %@"), wr_last_command, WI_STR("Not connected"));
 }
 
 
@@ -1353,9 +1358,7 @@ static void wr_open_with_password(wi_string_t *password) {
 */
 
 static void wr_cmd_ping(wi_array_t *arguments) {
-	wr_ping_time = wi_time_interval();
-	
-	wr_send_command(WI_STR("PING"));
+	wr_send_ping(WR_REQUEST_PING);
 }
 
 
