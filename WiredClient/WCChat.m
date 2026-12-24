@@ -810,6 +810,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 	[_userListTableView setTarget:self];
 	[_userListTableView setDoubleAction:@selector(sendPrivateMessage:)];
 
+	[_chatOutputTextView setDelegate:self];
+
 	_chatFilter = [[WITextFilter alloc] initWithSelectors:@selector(filterWiredChat:), @selector(filterURLs:), @selector(filterWiredSmilies:), NULL];
 	_topicFilter = [[WITextFilter alloc] initWithSelectors:@selector(filterURLs:), @selector(filterWiredSmallSmilies:), NULL];
 

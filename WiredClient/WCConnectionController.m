@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCConnectionController.h"
 #import "WCFile.h"
@@ -253,6 +254,12 @@
 - (void)connectionDidTerminate:(NSNotification *)notification {
 	[_connection removeObserver:self];
 	_connection = NULL;
+}
+
+
+
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+	return ![NSURL canOpenLink:link];
 }
 
 

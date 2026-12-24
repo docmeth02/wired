@@ -377,13 +377,6 @@
 
 
 
-// --- links in RTF documents
-- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
-	return ![NSURL canOpenLink:link];
-}
-
-
-
 - (void)PDFViewWillClickOnLink:(PDFView *)view withURL:(NSURL *)url {
 	if([NSURL canOpenLink:url])
 		[[NSWorkspace sharedWorkspace] openURL:url];

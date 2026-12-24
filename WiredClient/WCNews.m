@@ -225,6 +225,7 @@
 
 - (void)windowDidLoad {
 	[_newsTextView setEditable:NO];
+	[_newsTextView setDelegate:self];
 	[_newsTextView setUsesFindPanel:YES];
 	[_newsTextView setTextContainerInset:NSMakeSize(0.0, 5.0)];
 	
@@ -405,7 +406,7 @@
 - (BOOL)textView:(NSTextView *)sender doCommandBySelector:(SEL)selector {
 	BOOL		value = NO;
 
-	if(selector == @selector(insertNewline:)) {
+	if(sender == _postTextView && selector == @selector(insertNewline:)) {
 		if([[[NSApp currentEvent] characters] characterAtIndex:0] == NSEnterCharacter) {
 			[self submitSheet:_postTextView];
 

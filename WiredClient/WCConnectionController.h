@@ -26,7 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCConnectionController : WIWindowController {
+@interface WCConnectionController : WIWindowController <NSTextViewDelegate> {
 	NSString				*_name;
 	NSString				*_identifier;
 	WCServerConnection		*_connection;
