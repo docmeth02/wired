@@ -12,7 +12,7 @@ final class Previews: NSObject, NSWindowDelegate {
 		var session: Session.ID
 	}
 
-	private static let size = NSSize(width: 640, height: 700)
+	static let size = NSSize(width: 640, height: 700)
 
 	private var previews: [Preview] = []
 
@@ -86,30 +86,27 @@ struct PreviewView: View {
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.task { content = await load() }
+		.task { content = await Self.load(url, as: kind) }
 	}
 
-	private func load() async -> Content {
-		let url = url
-
+	/// Not on the main actor, because a large file takes some time.
+	private nonisolated static func load(_ url: URL, as kind: PreviewKind) async -> sending Content {
 		if kind == .image {
-			let image = try? await runInThread { Self.image(at: url) }
-
-			return image.flatMap { $0 }.map(Content.image) ?? .none
+			return image(at: url).map(Content.image) ?? .none
 		}
 
-		guard let data = try? await runInThread({ try Data(contentsOf: url) }) else { return .none }
+		guard let data = try? Data(contentsOf: url) else { return .none }
 
 		switch kind {
 		case .text:
 			let text = [String.Encoding.utf8, .windowsCP1252, .isoLatin1].lazy.compactMap { String(data: data, encoding: $0) }.first
 
-			return text.map { .text(Self.plainText($0)) } ?? .none
+			return text.map { .text(plainText($0)) } ?? .none
 
 		case .dosText:
 			let encoding = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosLatinUS.rawValue))
 
-			return String(data: data, encoding: String.Encoding(rawValue: encoding)).map { .text(Self.plainText($0)) } ?? .none
+			return String(data: data, encoding: String.Encoding(rawValue: encoding)).map { .text(plainText($0)) } ?? .none
 
 		case .richText:
 			guard let text = try? NSMutableAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
@@ -127,7 +124,7 @@ struct PreviewView: View {
 		}
 	}
 
-	private static func plainText(_ text: String) -> NSAttributedString {
+	private nonisolated static func plainText(_ text: String) -> NSAttributedString {
 		NSAttributedString(string: text.printableText, attributes: [
 			.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.black,
 		])
