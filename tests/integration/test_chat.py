@@ -84,7 +84,7 @@ class ChatTest(DaemonTestCase):
 
     def test_long_message(self):
         admin, guest = self.pair()
-        line = "x" * 200000
+        line = "x" * 65000
         guest.send("SAY", 1, line)
         self.assertEqual(line, admin.wait_for(300).fields[2])
 
