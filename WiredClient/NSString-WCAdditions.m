@@ -402,3 +402,22 @@ next:
 }
 
 @end
+
+
+
+@implementation NSString(WCAdditions)
+
+- (NSString *)readableFingerprint {
+	NSMutableArray	*bytes;
+	NSUInteger		i, length;
+	
+	bytes = [NSMutableArray array];
+	length = [self length];
+	
+	for(i = 0; i + 2 <= length; i += 2)
+		[bytes addObject:[self substringWithRange:NSMakeRange(i, 2)]];
+	
+	return [[bytes componentsJoinedByString:@":"] uppercaseString];
+}
+
+@end

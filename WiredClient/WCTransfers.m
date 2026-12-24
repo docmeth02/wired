@@ -931,6 +931,14 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 		goto end;
 	}
 	
+	if(![[socket certificateFingerprint] isEqualToString:[[self connection] certificateFingerprint]]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
+		
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
 	[socket writeString:[NSSWF:@"%@ %@%@", WCTransferCommand, [transfer hash], WCMessageSeparator]
 			   encoding:NSUTF8StringEncoding
 				timeout:30.0
@@ -1098,6 +1106,14 @@ end:
 	}
 	
 	if(![socket connectWithTLS:tls timeout:30.0 error:&error]) {
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
+	if(![[socket certificateFingerprint] isEqualToString:[[self connection] certificateFingerprint]]) {
+		error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClientCertificateMismatch argument:[transfer name]];
+		
 		[transfer setState:WCTransferStopping];
 		
 		goto end;

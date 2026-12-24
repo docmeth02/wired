@@ -103,6 +103,7 @@
 #pragma mark -
 
 - (void)connectionDidConnect:(NSNotification *)notification {
+	[_link setTrusted:YES];
 	[_link sendCommand:WCHelloCommand];
 }
 

@@ -330,6 +330,24 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 
+- (NSString *)certificateFingerprint {
+	NSString		*string = NULL;
+	wi_pool_t		*pool;
+	wi_string_t		*wstring;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	wstring = wi_socket_certificate_fingerprint(_socket);
+	
+	if(wstring)
+		string = [NSString stringWithWiredString:wstring];
+	
+	wi_release(pool);
+	
+	return string;
+}
+
+
+
 #pragma mark -
 
 - (void)setDelegate:(id <WISocketDelegate>)newDelegate {

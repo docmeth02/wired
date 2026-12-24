@@ -67,6 +67,10 @@
 				return NSLS(@"Client Not Found", @"WCWiredClientClientNotFound title");
 				break;
 				
+			case WCWiredClientCertificateMismatch:
+				return NSLS(@"Certificate Mismatch", @"WCWiredClientCertificateMismatch title");
+				break;
+				
 			case WCWiredClientTransferExists:
 				return NSLS(@"Transfer Exists", @"WCWiredClientTransferExists title");
 				break;
@@ -202,6 +206,11 @@
 				
 			case WCWiredClientClientNotFound:
 				return NSLS(@"Could not find the client you referred to. Perhaps that client left before the command could be completed.", @"WCWiredClientClientNotFound description");
+				break;
+				
+			case WCWiredClientCertificateMismatch:
+				return [NSSWF:NSLS(@"\"%@\" was not transferred, because the transfer connection uses another certificate than the server.", @"WCWiredClientCertificateMismatch description (name)"),
+					argument];
 				break;
 
 			case WCWiredClientTransferExists:

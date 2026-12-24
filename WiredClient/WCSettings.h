@@ -151,6 +151,8 @@
 #define WCTrackerBookmarksName						@"Name"
 #define WCTrackerBookmarksAddress					@"Address"
 
+#define WCCertificateFingerprints				@"WCCertificateFingerprints"
+
 #define WCWindowTemplates						@"WCWindowTemplates"
 #define WCWindowTemplatesDefault					@"WCWindowTemplatesDefault"
 
@@ -186,6 +188,9 @@
 - (void)addIgnore:(NSDictionary *)ignore;
 - (void)setIgnore:(NSDictionary *)ignore atIndex:(NSUInteger)index;
 - (void)removeIgnoreAtIndex:(NSUInteger)index;
+
+- (NSString *)certificateFingerprintForURL:(WIURL *)url;
+- (void)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url;
 
 - (NSDictionary *)windowTemplateForKey:(NSString *)key;
 - (void)setWindowTemplate:(NSDictionary *)windowTemplate forKey:(NSString *)key;

@@ -35,6 +35,7 @@
 
 + (NSDictionary *)_systemColors;
 + (NSArray *)_textAndBackgroundColorKeysForKey:(id)key;
++ (NSString *)_certificateKeyForURL:(WIURL *)url;
 
 - (void)_convert;
 - (id)_unarchivedObjectOfClass:(Class)class forKey:(id)key;
@@ -77,6 +78,12 @@
 		return [NSArray arrayWithObjects:WCNewsTextColor, WCNewsBackgroundColor, NULL];
 	
 	return [NSArray arrayWithObjects:WCPreviewTextColor, WCPreviewBackgroundColor, NULL];
+}
+
+
+
++ (NSString *)_certificateKeyForURL:(WIURL *)url {
+	return [NSSWF:@"%@:%lu", [[url host] lowercaseString], (unsigned long) [url port]];
 }
 
 
@@ -452,6 +459,10 @@
 		[NSArray array],
 			WCTrackerBookmarks,
 		
+		// --- certificates
+		[NSDictionary dictionary],
+			WCCertificateFingerprints,
+		
 		// --- window templates
 		[NSDictionary dictionary],
 			WCWindowTemplates,
@@ -707,6 +718,25 @@
 	[ignores removeObjectAtIndex:index];
 	[self setObject:ignores forKey:WCIgnores];
 	[ignores release];
+}
+
+
+
+#pragma mark -
+
+- (NSString *)certificateFingerprintForURL:(WIURL *)url {
+	return [[self objectForKey:WCCertificateFingerprints] objectForKey:[[self class] _certificateKeyForURL:url]];
+}
+
+
+
+- (void)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url {
+	NSMutableDictionary		*fingerprints;
+	
+	fingerprints = [[self objectForKey:WCCertificateFingerprints] mutableCopy];
+	[fingerprints setObject:fingerprint forKey:[[self class] _certificateKeyForURL:url]];
+	[self setObject:fingerprints forKey:WCCertificateFingerprints];
+	[fingerprints release];
 }
 
 

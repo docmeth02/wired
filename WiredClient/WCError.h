@@ -39,7 +39,8 @@ enum {
 	WCWiredClientTransferWithResourceFork,
 	WCWiredClientTransferFailed,
 	WCWiredClientChecksumMismatch,
-	WCWiredClientClientNotFound
+	WCWiredClientClientNotFound,
+	WCWiredClientCertificateMismatch
 };
 
 

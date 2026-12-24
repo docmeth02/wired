@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccounts.h"
@@ -51,6 +52,10 @@
 - (id)_initServerConnectionWithURL:(WIURL *)url bookmark:(NSDictionary *)bookmark;
 
 - (void)_connect;
+- (void)_verifyCertificate;
+- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint;
+- (void)_dismissCertificateAlert;
+- (void)_trustCertificateFingerprint:(NSString *)fingerprint;
 - (void)_login;
 
 @end
@@ -192,6 +197,105 @@
 
 
 
+- (void)_verifyCertificate {
+	NSString	*fingerprint, *knownFingerprint;
+	
+	fingerprint = [[self socket] certificateFingerprint];
+	
+	if(!fingerprint) {
+		[_link disconnect];
+		
+		return;
+	}
+	
+	knownFingerprint = [[WCSettings settings] certificateFingerprintForURL:[_server URL]];
+	
+	if([fingerprint isEqualToString:knownFingerprint])
+		[self _trustCertificateFingerprint:fingerprint];
+	else
+		[self _showAlertForCertificateFingerprint:fingerprint knownFingerprint:knownFingerprint];
+}
+
+
+
+- (void)_showAlertForCertificateFingerprint:(NSString *)fingerprint knownFingerprint:(NSString *)knownFingerprint {
+	NSAlert			*alert;
+	NSString		*address;
+	NSWindow		*window;
+	NSModalResponse	trustResponse;
+	
+	address = [[_server URL] hostpair];
+	
+	if(!knownFingerprint) {
+		alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"Connect to %@ for the first time?", @"New certificate dialog title (server)"), address]
+							description:[NSSWF:NSLS(@"The server identifies itself with a certificate that has this SHA-256 fingerprint:\n\n%@\n\nIf you can, compare it with the fingerprint from the server's administrator. It will be remembered, and you will be warned if it changes.", @"New certificate dialog description (fingerprint)"),
+											[fingerprint readableFingerprint]]
+						  defaultButton:NSLS(@"Connect", @"New certificate dialog button title")
+						   cancelButton:NSLS(@"Cancel", @"New certificate dialog button title")];
+		trustResponse = NSAlertFirstButtonReturn;
+	} else {
+		alert = [NSAlert alertWithTitle:[NSSWF:NSLS(@"The certificate of %@ has changed", @"Changed certificate dialog title (server)"), address]
+							description:[NSSWF:NSLS(@"Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. Only accept the new certificate if the server's administrator confirms its fingerprint.\n\nRemembered SHA-256 fingerprint:\n%@\n\nNew SHA-256 fingerprint:\n%@", @"Changed certificate dialog description (old fingerprint, new fingerprint)"),
+											[knownFingerprint readableFingerprint], [fingerprint readableFingerprint]]
+						  defaultButton:NSLS(@"Disconnect", @"Changed certificate dialog button title")
+						   cancelButton:NSLS(@"Accept New Certificate", @"Changed certificate dialog button title")];
+		[alert setAlertStyle:NSAlertStyleCritical];
+		[[[alert buttons] objectAtIndex:0] setKeyEquivalent:@"\e"];
+		[[[alert buttons] objectAtIndex:1] setKeyEquivalent:@""];
+		[[[alert buttons] objectAtIndex:1] setHasDestructiveAction:YES];
+		trustResponse = NSAlertSecondButtonReturn;
+	}
+	
+	window = [[_chat window] isVisible] ? [_chat window] : [self window];
+	
+	if(![window isVisible])
+		[self showWindow:self];
+	
+	_certificateAlert = [alert retain];
+	
+	[alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse returnCode) {
+		[_certificateAlert release];
+		_certificateAlert = NULL;
+		
+		if(returnCode == trustResponse) {
+			[[WCSettings settings] setCertificateFingerprint:fingerprint forURL:[_server URL]];
+			
+			[self _trustCertificateFingerprint:fingerprint];
+		}
+		else if(_link) {
+			_loginFailed	= YES;
+			_disconnecting	= YES;
+			
+			[_link disconnect];
+		}
+	}];
+}
+
+
+
+- (void)_dismissCertificateAlert {
+	NSWindow	*sheet;
+	
+	sheet = [_certificateAlert window];
+	
+	[[sheet sheetParent] endSheet:sheet];
+}
+
+
+
+- (void)_trustCertificateFingerprint:(NSString *)fingerprint {
+	// --- read by the transfer threads
+	@synchronized(self) {
+		[_certificateFingerprint release];
+		_certificateFingerprint = [fingerprint copy];
+	}
+	
+	[_link setTrusted:YES];
+	[_link sendCommand:WCHelloCommand];
+}
+
+
+
 - (void)_login {
 	NSString	*user, *password, *nick, *status;
 	WIURL		*url;
@@ -254,6 +358,7 @@
 	[_bookmark release];
 	
 	[_server release];
+	[_certificateFingerprint release];
 	[_cache release];
 	
 	[_notificationCenter release];
@@ -365,12 +470,14 @@
 
 
 - (void)connectionDidConnect:(NSNotification *)notification {
-	[_link sendCommand:WCHelloCommand];
+	[self _verifyCertificate];
 }
 
 
 
 - (void)connectionWillTerminate:(NSNotification *)notification {
+	[self _dismissCertificateAlert];
+	
 	if(!_closingWindow)
 		[self close];
 }
@@ -410,6 +517,8 @@
 	
 	[_link release];
 	_link = NULL;
+	
+	[self _dismissCertificateAlert];
 
 	if(!_loginFailed) {
 		error = [[notification userInfo] objectForKey:WCErrorKey];
@@ -447,10 +556,10 @@
 	
 			[self performSelector:@selector(autoReconnect) afterDelay:time];
 		}
-		
-		_manuallyReconnecting = NO;
-		_autoReconnecting = NO;
 	}
+	
+	_manuallyReconnecting = NO;
+	_autoReconnecting = NO;
 	
 	[_connectButton setEnabled:YES];
 }
@@ -1140,6 +1249,18 @@
 
 - (WCServer *)server {
 	return _server;
+}
+
+
+
+- (NSString *)certificateFingerprint {
+	NSString	*fingerprint;
+	
+	@synchronized(self) {
+		fingerprint = [_certificateFingerprint retain];
+	}
+	
+	return [fingerprint autorelease];
 }
 
 

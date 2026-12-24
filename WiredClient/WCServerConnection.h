@@ -47,6 +47,8 @@
 	NSDictionary									*_bookmark;
 	
 	WCServer										*_server;
+	NSString										*_certificateFingerprint;
+	NSAlert											*_certificateAlert;
 	WCCache											*_cache;
 	
 	WCLink											*_link;
@@ -171,6 +173,7 @@
 - (NSString *)identifier;
 - (WCAccount *)account;
 - (WCServer *)server;
+- (NSString *)certificateFingerprint;
 - (WCCache *)cache;
 
 - (WCAccounts *)accounts;

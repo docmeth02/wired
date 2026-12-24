@@ -98,6 +98,7 @@ typedef enum _WISocketEvent			WISocketEvent;
 - (NSString *)certificateName;
 - (NSUInteger)certificateBits;
 - (NSString *)certificateHostname;
+- (NSString *)certificateFingerprint;
 
 - (void)setDelegate:(id <WISocketDelegate>)delegate;
 - (id <WISocketDelegate>)delegate;

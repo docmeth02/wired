@@ -29,3 +29,10 @@
 @interface NSMutableAttributedString(WCAdditions)
 
 @end
+
+
+@interface NSString(WCAdditions)
+
+- (NSString *)readableFingerprint;
+
+@end
