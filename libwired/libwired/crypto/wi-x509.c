@@ -40,10 +40,15 @@ int wi_x509_dummy = 0;
 #include <wired/wi-system.h>
 #include <wired/wi-x509.h>
 
+#include <openssl/bn.h>
+#include <openssl/err.h>
+#include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/rand.h>
-#include <openssl/rsa.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
+
+#define _WI_X509_SERIAL_BITS			127
+#define _WI_X509_VALID_DAYS				3650
 
 struct _wi_x509 {
 	wi_runtime_base_t					base;
@@ -53,6 +58,9 @@ struct _wi_x509 {
 
 static void								_wi_x509_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					_wi_x509_description(wi_runtime_instance_t *);
+
+static wi_boolean_t						_wi_x509_set_names(X509 *, wi_string_t *);
+static wi_boolean_t						_wi_x509_set_extensions(X509 *);
 
 static wi_runtime_id_t					_wi_x509_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_x509_runtime_class = {
@@ -94,96 +102,115 @@ wi_x509_t * wi_x509_alloc(void) {
 
 
 wi_x509_t * wi_x509_init_with_common_name(wi_x509_t *x509, wi_rsa_t *rsa, wi_string_t *common_name) {
-	X509_REQ		*req;
-	EVP_PKEY		*pkey = NULL;
-	X509_NAME		*name = NULL;
-	BIGNUM			*bn = NULL;
+	BIGNUM			*bn;
+	wi_boolean_t	result;
 	
-	req = X509_REQ_new();
-	
-	if(!req)
-		goto err;
-
-	if(X509_REQ_set_version(req, 0) != 1)
-		goto err;
-	
-	name = X509_NAME_new();
-	
-	if(X509_NAME_add_entry_by_NID(name,
-								  NID_commonName,
-								  MBSTRING_ASC,
-								  (unsigned char *) wi_string_cstring(common_name),
-								  -1,
-								  -1,
-								  0) != 1)
-		goto err;
-
-	if(X509_REQ_set_subject_name(req, name) != 1)
-		goto err;
-
-	pkey = EVP_PKEY_new();
-	EVP_PKEY_set1_RSA(pkey, wi_rsa_rsa(rsa));
-	
-	if(X509_REQ_set_pubkey(req, pkey) != 1)
-		goto err;
+	ERR_clear_error();
 	
 	x509->x509 = X509_new();
-	
-	if(!x509->x509)
-		goto err;
-	
 	bn = BN_new();
 	
-	if(!bn)
-		goto err;
+	result = (x509->x509 && bn &&
+			  X509_set_version(x509->x509, X509_VERSION_3) == 1 &&
+			  BN_rand(bn, _WI_X509_SERIAL_BITS, BN_RAND_TOP_ONE, BN_RAND_BOTTOM_ANY) == 1 &&
+			  BN_to_ASN1_INTEGER(bn, X509_get_serialNumber(x509->x509)) &&
+			  X509_time_adj_ex(X509_getm_notBefore(x509->x509), 0, 0, NULL) &&
+			  X509_time_adj_ex(X509_getm_notAfter(x509->x509), _WI_X509_VALID_DAYS, 0, NULL) &&
+			  X509_set_pubkey(x509->x509, wi_rsa_pkey(rsa)) == 1 &&
+			  _wi_x509_set_names(x509->x509, common_name) &&
+			  _wi_x509_set_extensions(x509->x509) &&
+			  X509_sign(x509->x509, wi_rsa_pkey(rsa), EVP_sha256()) > 0);
 	
-	if(BN_pseudo_rand(bn, 64, 0, 0) != 1)
-		goto err;
+	BN_free(bn);
 	
-	if(!BN_to_ASN1_INTEGER(bn, X509_get_serialNumber(x509->x509)))
-		goto err;
-	
-	if(X509_set_issuer_name(x509->x509, X509_REQ_get_subject_name(req)) != 1)
-		goto err;
-
-	if(!X509_gmtime_adj(X509_get_notBefore(x509->x509), 0))
-		goto err;
-
-	if(!X509_gmtime_adj(X509_get_notAfter(x509->x509), 3600 * 24 * 365))
-		goto err;
-
-	if(X509_set_subject_name(x509->x509, X509_REQ_get_subject_name(req)) != 1)
-		goto end;
-
-	if(X509_set_pubkey(x509->x509, pkey) != 1)
-		goto err;
-	
-	if(X509_sign(x509->x509, pkey, EVP_sha1()) == 0)
-		goto err;
-	
-	goto end;
-	
-err:
-	wi_error_set_openssl_error();
-
-	wi_release(x509);
-
-	x509 = NULL;
-	
-end:
-	if(req)
-		X509_REQ_free(req);
-	
-	if(pkey)
-		EVP_PKEY_free(pkey);
-	
-	if(name)
-		X509_NAME_free(name);
-
-	if(bn)
-		BN_free(bn);
+	if(!result) {
+		wi_error_set_openssl_error();
+		
+		wi_release(x509);
+		
+		return NULL;
+	}
 	
 	return x509;
+}
+
+
+
+static wi_boolean_t _wi_x509_set_names(X509 *x509, wi_string_t *common_name) {
+	X509_NAME		*name;
+	GENERAL_NAMES	*alternative_names;
+	GENERAL_NAME	*alternative_name;
+	ASN1_IA5STRING	*string;
+	wi_boolean_t	result;
+	
+	name				= X509_NAME_new();
+	alternative_names	= GENERAL_NAMES_new();
+	alternative_name	= GENERAL_NAME_new();
+	string				= ASN1_IA5STRING_new();
+	
+	result = (name && alternative_names && alternative_name && string &&
+			  X509_NAME_add_entry_by_NID(name,
+										 NID_commonName,
+										 MBSTRING_ASC,
+										 (const unsigned char *) wi_string_cstring(common_name),
+										 WI_MIN(wi_string_length(common_name), ub_common_name),
+										 -1,
+										 0) == 1 &&
+			  X509_set_subject_name(x509, name) == 1 &&
+			  X509_set_issuer_name(x509, name) == 1 &&
+			  ASN1_STRING_set(string, wi_string_cstring(common_name), wi_string_length(common_name)) == 1);
+	
+	if(result) {
+		GENERAL_NAME_set0_value(alternative_name, GEN_DNS, string);
+		string = NULL;
+		
+		result = (sk_GENERAL_NAME_push(alternative_names, alternative_name) > 0);
+		
+		if(result) {
+			alternative_name = NULL;
+			
+			result = (X509_add1_ext_i2d(x509, NID_subject_alt_name, alternative_names, 0, X509V3_ADD_DEFAULT) == 1);
+		}
+	}
+	
+	X509_NAME_free(name);
+	GENERAL_NAMES_free(alternative_names);
+	GENERAL_NAME_free(alternative_name);
+	ASN1_IA5STRING_free(string);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t _wi_x509_set_extensions(X509 *x509) {
+	static const struct {
+		int			nid;
+		const char	*value;
+	} extensions[] = {
+		{ NID_basic_constraints,		"critical,CA:FALSE" },
+		{ NID_key_usage,				"critical,digitalSignature,keyEncipherment" },
+		{ NID_ext_key_usage,			"serverAuth" },
+		{ NID_subject_key_identifier,	"hash" },
+	};
+	X509V3_CTX		ctx;
+	X509_EXTENSION	*extension;
+	wi_uinteger_t	i;
+	wi_boolean_t	result;
+	
+	X509V3_set_ctx(&ctx, x509, x509, NULL, NULL, 0);
+	
+	for(i = 0; i < WI_ARRAY_SIZE(extensions); i++) {
+		extension	= X509V3_EXT_conf_nid(NULL, &ctx, extensions[i].nid, extensions[i].value);
+		result		= (extension && X509_add_ext(x509, extension, -1) == 1);
+		
+		X509_EXTENSION_free(extension);
+		
+		if(!result)
+			return false;
+	}
+	
+	return true;
 }
 
 
@@ -201,6 +228,8 @@ wi_x509_t * wi_x509_init_with_pem_file(wi_x509_t *x509, wi_string_t *path) {
 		return NULL;
 	}
 	
+	ERR_clear_error();
+	
 	x509->x509 = PEM_read_X509(fp, NULL, NULL, NULL);
 	
 	fclose(fp);
@@ -212,6 +241,14 @@ wi_x509_t * wi_x509_init_with_pem_file(wi_x509_t *x509, wi_string_t *path) {
 		
 		return NULL;
 	}
+	
+	return x509;
+}
+
+
+
+wi_x509_t * wi_x509_init_with_x509(wi_x509_t *x509, void *_x509) {
+	x509->x509 = _x509;
 	
 	return x509;
 }
@@ -241,6 +278,31 @@ static wi_string_t * _wi_x509_description(wi_runtime_instance_t *instance) {
 
 void * wi_x509_x509(wi_x509_t *x509) {
 	return x509->x509;
+}
+
+
+
+wi_string_t * wi_x509_fingerprint(wi_x509_t *x509) {
+	wi_mutable_string_t		*string;
+	unsigned char			buffer[EVP_MAX_MD_SIZE];
+	unsigned int			i, length;
+	
+	ERR_clear_error();
+	
+	if(X509_digest(x509->x509, EVP_sha256(), buffer, &length) != 1) {
+		wi_error_set_openssl_error();
+		
+		return NULL;
+	}
+	
+	string = wi_mutable_string();
+	
+	for(i = 0; i < length; i++)
+		wi_mutable_string_append_format(string, WI_STR("%02x"), buffer[i]);
+	
+	wi_runtime_make_immutable(string);
+	
+	return string;
 }
 
 #endif

@@ -78,9 +78,7 @@ WI_EXPORT wi_runtime_id_t				wi_socket_tls_runtime_id(void);
 WI_EXPORT wi_socket_tls_t *				wi_socket_tls_alloc(void);
 WI_EXPORT wi_socket_tls_t *				wi_socket_tls_init_with_type(wi_socket_tls_t *, wi_socket_tls_type_t);
 
-WI_EXPORT wi_boolean_t					wi_socket_tls_set_certificate(wi_socket_tls_t *, wi_x509_t *);
-WI_EXPORT wi_boolean_t					wi_socket_tls_set_private_key(wi_socket_tls_t *, wi_rsa_t *);
-WI_EXPORT wi_boolean_t					wi_socket_tls_set_dh(wi_socket_tls_t *, const unsigned char *, size_t, const unsigned char *, size_t);
+WI_EXPORT wi_boolean_t					wi_socket_tls_set_certificate(wi_socket_tls_t *, wi_x509_t *, wi_rsa_t *);
 WI_EXPORT wi_boolean_t					wi_socket_tls_set_ciphers(wi_socket_tls_t *, wi_string_t *);
 
 
@@ -102,6 +100,7 @@ WI_EXPORT wi_uinteger_t					wi_socket_cipher_bits(wi_socket_t *);
 WI_EXPORT wi_string_t *					wi_socket_certificate_name(wi_socket_t *);
 WI_EXPORT wi_uinteger_t					wi_socket_certificate_bits(wi_socket_t *);
 WI_EXPORT wi_string_t *					wi_socket_certificate_hostname(wi_socket_t *);
+WI_EXPORT wi_string_t *					wi_socket_certificate_fingerprint(wi_socket_t *);
 
 WI_EXPORT void							wi_socket_set_port(wi_socket_t *, wi_uinteger_t);
 WI_EXPORT wi_uinteger_t					wi_socket_port(wi_socket_t *);

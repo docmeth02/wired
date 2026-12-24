@@ -160,9 +160,6 @@ void wr_client_init(void) {
 	if(!wr_socket_tls)
 		wi_log_error(WI_STR("Could not create TLS context: %m"));
 	
-	if(!wi_socket_tls_set_ciphers(wr_socket_tls, WI_STR("ALL:NULL:!MD5:@STRENGTH")))
-		wi_log_error(WI_STR("Could not set TLS ciphers: %m"));
-	
 	wr_server_string_encoding = wi_string_encoding_init_with_charset(
 		wi_string_encoding_alloc(),
 		WI_STR("UTF-8"),

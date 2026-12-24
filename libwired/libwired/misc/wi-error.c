@@ -207,13 +207,6 @@ void wi_error_register(void) {
 
 
 void wi_error_initialize(void) {
-#ifdef HAVE_OPENSSL_SSL_H
-	SSL_load_error_strings();
-#endif
-	
-#ifdef HAVE_OPENSSL_SHA_H
-	ERR_load_crypto_strings();
-#endif
 }
 
 
@@ -319,23 +312,26 @@ void wi_error_set_errno(int code) {
 
 void wi_error_set_openssl_error(void) {
 	wi_string_t		*string;
-	const char		*file;
+	const char		*file, *reason;
 	unsigned long	code;
 	int				line;
 
-	if(ERR_peek_error() == 0) {
+	code = ERR_get_error_all(&file, &line, NULL, NULL, NULL);
+	
+	if(code == 0) {
 		wi_error_set_errno(errno);
+	}
+	else if(ERR_SYSTEM_ERROR(code)) {
+		wi_error_set_errno(ERR_GET_REASON(code));
 	} else {
-		code		= ERR_get_error_line(&file, &line);
-		string		= wi_string_with_format(WI_STR("%s:%d: %s: %s (%u)"),
+		reason		= ERR_reason_error_string(code);
+		string		= wi_string_with_format(WI_STR("%s:%d: %s (%u)"),
 			file,
 			line,
-			ERR_func_error_string(code),
-			ERR_reason_error_string(code),
+			reason ? reason : "Unknown error",
 			ERR_GET_REASON(code));
 		
 		wi_error_set_error_with_string(WI_ERROR_DOMAIN_OPENSSL, code, string);
-
 	}
 	
 	ERR_clear_error();
@@ -355,7 +351,7 @@ void wi_error_set_openssl_ssl_error_with_result(void *ssl, int result) {
 	
 	if(code == SSL_ERROR_SYSCALL) {
 		if(ERR_peek_error() == 0) {
-			if(result == 0)
+			if(result == 0 || errno == 0)
 				wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
 			else
 				wi_error_set_errno(errno);
@@ -365,16 +361,15 @@ void wi_error_set_openssl_ssl_error_with_result(void *ssl, int result) {
 	}
 	else if(code == SSL_ERROR_SSL) {
 		wi_error_set_openssl_error();
+	}
+	else if(code == SSL_ERROR_ZERO_RETURN) {
+		wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
 	} else {
 		switch(code) {
 			case SSL_ERROR_NONE:
 				string = WI_STR("SSL: No error");
 				break;
 
-			case SSL_ERROR_ZERO_RETURN:
-				string = WI_STR("SSL: Zero return");
-				break;
-				
 			case SSL_ERROR_WANT_READ:
 				string = WI_STR("SSL: Want read");
 				break;

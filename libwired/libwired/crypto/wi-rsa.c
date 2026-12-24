@@ -40,14 +40,15 @@ int wi_rsa_dummy = 0;
 #include <wired/wi-string.h>
 #include <wired/wi-system.h>
 
+#include <openssl/err.h>
+#include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/rand.h>
 #include <openssl/rsa.h>
 
 struct _wi_rsa {
 	wi_runtime_base_t					base;
 	
-	RSA									*rsa;
+	EVP_PKEY							*pkey;
 	wi_data_t							*public_key;
 	wi_data_t							*private_key;
 };
@@ -55,6 +56,8 @@ struct _wi_rsa {
 static void								_wi_rsa_dealloc(wi_runtime_instance_t *);
 static wi_runtime_instance_t *			_wi_rsa_copy(wi_runtime_instance_t *);
 static wi_string_t *					_wi_rsa_description(wi_runtime_instance_t *);
+
+static EVP_PKEY_CTX *					_wi_rsa_oaep_ctx(wi_rsa_t *, int (*)(EVP_PKEY_CTX *));
 
 static wi_runtime_id_t					_wi_rsa_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_rsa_runtime_class = {
@@ -96,45 +99,9 @@ wi_rsa_t * wi_rsa_alloc(void) {
 
 
 wi_rsa_t * wi_rsa_init_with_bits(wi_rsa_t *rsa, wi_uinteger_t size) {
-	rsa->rsa = RSA_generate_key(size, RSA_F4, NULL, NULL);
+	rsa->pkey = EVP_RSA_gen(size);
 	
-	if(!rsa->rsa) {
-		wi_release(rsa);
-		
-		return NULL;
-	}
-	
-	return rsa;
-}
-
-
-
-wi_rsa_t * wi_rsa_init_with_rsa(wi_rsa_t *rsa, void *_rsa) {
-	rsa->rsa = _rsa;
-	
-	return rsa;
-}
-
-
-
-wi_rsa_t * wi_rsa_init_with_pem_file(wi_rsa_t *rsa, wi_string_t *path) {
-	FILE		*fp;
-	
-	fp = fopen(wi_string_cstring(path), "r");
-	
-	if(!fp) {
-		wi_error_set_errno(errno);
-		
-		wi_release(rsa);
-		
-		return NULL;
-	}
-	
-	rsa->rsa = PEM_read_RSAPrivateKey(fp, NULL, NULL, NULL);
-	
-	fclose(fp);
-	
-	if(!rsa->rsa) {
+	if(!rsa->pkey) {
 		wi_error_set_openssl_error();
 		
 		wi_release(rsa);
@@ -147,6 +114,56 @@ wi_rsa_t * wi_rsa_init_with_pem_file(wi_rsa_t *rsa, wi_string_t *path) {
 
 
 
+wi_rsa_t * wi_rsa_init_with_pkey(wi_rsa_t *rsa, void *pkey) {
+	rsa->pkey = pkey;
+	
+	if(!EVP_PKEY_is_a(rsa->pkey, "RSA")) {
+		ERR_raise(ERR_LIB_EVP, EVP_R_EXPECTING_AN_RSA_KEY);
+		wi_error_set_openssl_error();
+		
+		wi_release(rsa);
+		
+		return NULL;
+	}
+	
+	return rsa;
+}
+
+
+
+wi_rsa_t * wi_rsa_init_with_pem_file(wi_rsa_t *rsa, wi_string_t *path) {
+	EVP_PKEY	*pkey;
+	FILE		*fp;
+	
+	fp = fopen(wi_string_cstring(path), "r");
+	
+	if(!fp) {
+		wi_error_set_errno(errno);
+		
+		wi_release(rsa);
+		
+		return NULL;
+	}
+	
+	ERR_clear_error();
+	
+	pkey = PEM_read_PrivateKey(fp, NULL, NULL, NULL);
+	
+	fclose(fp);
+	
+	if(!pkey) {
+		wi_error_set_openssl_error();
+		
+		wi_release(rsa);
+		
+		return NULL;
+	}
+	
+	return wi_rsa_init_with_pkey(rsa, pkey);
+}
+
+
+
 wi_rsa_t * wi_rsa_init_with_private_key(wi_rsa_t *rsa, wi_data_t *data) {
 	const unsigned char	*buffer;
 	long				length;
@@ -154,9 +171,9 @@ wi_rsa_t * wi_rsa_init_with_private_key(wi_rsa_t *rsa, wi_data_t *data) {
 	buffer = wi_data_bytes(data);
 	length = wi_data_length(data);
 	
-	rsa->rsa = d2i_RSAPrivateKey(NULL, &buffer, length);
+	rsa->pkey = d2i_PrivateKey(EVP_PKEY_RSA, NULL, &buffer, length);
 
-	if(!rsa->rsa) {
+	if(!rsa->pkey) {
 		wi_error_set_openssl_error();
 		
 		wi_release(rsa);
@@ -178,9 +195,9 @@ wi_rsa_t * wi_rsa_init_with_public_key(wi_rsa_t *rsa, wi_data_t *data) {
 	buffer = wi_data_bytes(data);
 	length = wi_data_length(data);
 	
-	rsa->rsa = d2i_RSAPublicKey(NULL, (const unsigned char **) &buffer, length);
+	rsa->pkey = d2i_PublicKey(EVP_PKEY_RSA, NULL, &buffer, length);
 
-	if(!rsa->rsa) {
+	if(!rsa->pkey) {
 		wi_error_set_openssl_error();
 		
 		wi_release(rsa);
@@ -198,7 +215,7 @@ wi_rsa_t * wi_rsa_init_with_public_key(wi_rsa_t *rsa, wi_data_t *data) {
 static void _wi_rsa_dealloc(wi_runtime_instance_t *instance) {
 	wi_rsa_t		*rsa = instance;
 	
-	RSA_free(rsa->rsa);
+	EVP_PKEY_free(rsa->pkey);
 	
 	wi_release(rsa->public_key);
 	wi_release(rsa->private_key);
@@ -209,7 +226,9 @@ static void _wi_rsa_dealloc(wi_runtime_instance_t *instance) {
 static wi_runtime_instance_t * _wi_rsa_copy(wi_runtime_instance_t *instance) {
 	wi_rsa_t		*rsa = instance;
 	
-	return wi_rsa_init_with_private_key(wi_rsa_alloc(), wi_rsa_private_key(rsa));
+	EVP_PKEY_up_ref(rsa->pkey);
+	
+	return wi_rsa_init_with_pkey(wi_rsa_alloc(), rsa->pkey);
 }
 
 
@@ -220,7 +239,7 @@ static wi_string_t * _wi_rsa_description(wi_runtime_instance_t *instance) {
 	return wi_string_with_format(WI_STR("<%@ %p>{key = %p, bits = %lu}"),
         wi_runtime_class_name(rsa),
 		rsa,
-		rsa->rsa,
+		rsa->pkey,
 		wi_rsa_bits(rsa));
 }
 
@@ -228,8 +247,8 @@ static wi_string_t * _wi_rsa_description(wi_runtime_instance_t *instance) {
 
 #pragma mark -
 
-void * wi_rsa_rsa(wi_rsa_t *rsa) {
-	return rsa->rsa;
+void * wi_rsa_pkey(wi_rsa_t *rsa) {
+	return rsa->pkey;
 }
 
 
@@ -240,7 +259,7 @@ wi_data_t * wi_rsa_public_key(wi_rsa_t *rsa) {
 
 	if(!rsa->public_key) {
 		buffer = NULL;
-		length = i2d_RSAPublicKey(rsa->rsa, &buffer);
+		length = i2d_PublicKey(rsa->pkey, &buffer);
 		
 		if(length <= 0) {
 			wi_error_set_openssl_error();
@@ -264,7 +283,7 @@ wi_data_t * wi_rsa_private_key(wi_rsa_t *rsa) {
 
 	if(!rsa->private_key) {
 		buffer = NULL;
-		length = i2d_RSAPrivateKey(rsa->rsa, &buffer);
+		length = i2d_PrivateKey(rsa->pkey, &buffer);
 		
 		if(length <= 0) {
 			wi_error_set_openssl_error();
@@ -283,12 +302,36 @@ wi_data_t * wi_rsa_private_key(wi_rsa_t *rsa) {
 
 
 wi_uinteger_t wi_rsa_bits(wi_rsa_t *rsa) {
-	return RSA_size(rsa->rsa) * 8;
+	return EVP_PKEY_get_bits(rsa->pkey);
 }
 
 
 
 #pragma mark -
+
+static EVP_PKEY_CTX * _wi_rsa_oaep_ctx(wi_rsa_t *rsa, int (*init)(EVP_PKEY_CTX *)) {
+	EVP_PKEY_CTX	*ctx;
+	
+	ERR_clear_error();
+	
+	ctx = EVP_PKEY_CTX_new_from_pkey(NULL, rsa->pkey, NULL);
+	
+	/* both ends of the wire format use OAEP with its default SHA-1 digest */
+	if(!ctx ||
+	   init(ctx) <= 0 ||
+	   EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_OAEP_PADDING) <= 0 ||
+	   EVP_PKEY_CTX_set_rsa_oaep_md(ctx, EVP_sha1()) <= 0) {
+		wi_error_set_openssl_error();
+		
+		EVP_PKEY_CTX_free(ctx);
+		
+		return NULL;
+	}
+	
+	return ctx;
+}
+
+
 
 wi_data_t * wi_rsa_encrypt(wi_rsa_t *rsa, wi_data_t *decrypted_data) {
 	const void		*decrypted_buffer;
@@ -307,19 +350,28 @@ wi_data_t * wi_rsa_encrypt(wi_rsa_t *rsa, wi_data_t *decrypted_data) {
 
 
 wi_boolean_t wi_rsa_encrypt_bytes(wi_rsa_t *rsa, const void *decrypted_buffer, wi_uinteger_t decrypted_length, void **out_buffer, wi_uinteger_t *out_length) {
-	void		*encrypted_buffer;
-	int32_t		encrypted_length;
-
-	encrypted_buffer = wi_malloc(RSA_size(rsa->rsa));
-	encrypted_length = RSA_public_encrypt(decrypted_length, decrypted_buffer, encrypted_buffer, rsa->rsa, RSA_PKCS1_OAEP_PADDING);
+	EVP_PKEY_CTX	*ctx;
+	void			*encrypted_buffer;
+	size_t			encrypted_length;
 	
-	if(encrypted_length == -1) {
+	ctx = _wi_rsa_oaep_ctx(rsa, EVP_PKEY_encrypt_init);
+	
+	if(!ctx)
+		return false;
+	
+	encrypted_length = EVP_PKEY_get_size(rsa->pkey);
+	encrypted_buffer = wi_malloc(encrypted_length);
+	
+	if(EVP_PKEY_encrypt(ctx, encrypted_buffer, &encrypted_length, decrypted_buffer, decrypted_length) <= 0) {
 		wi_error_set_openssl_error();
 		
 		wi_free(encrypted_buffer);
+		EVP_PKEY_CTX_free(ctx);
 		
 		return false;
 	}
+	
+	EVP_PKEY_CTX_free(ctx);
 	
 	*out_buffer = encrypted_buffer;
 	*out_length = encrypted_length;
@@ -346,19 +398,28 @@ wi_data_t * wi_rsa_decrypt(wi_rsa_t *rsa, wi_data_t *encrypted_data) {
 
 
 wi_boolean_t wi_rsa_decrypt_bytes(wi_rsa_t *rsa, const void *encrypted_buffer, wi_uinteger_t encrypted_length, void **out_buffer, wi_uinteger_t *out_length) {
-	void		*decrypted_buffer;
-	int32_t		decrypted_length;
+	EVP_PKEY_CTX	*ctx;
+	void			*decrypted_buffer;
+	size_t			decrypted_length;
 	
-	decrypted_buffer = wi_malloc(RSA_size(rsa->rsa));
-	decrypted_length = RSA_private_decrypt(encrypted_length, encrypted_buffer, decrypted_buffer, rsa->rsa, RSA_PKCS1_OAEP_PADDING);
-
-	if(decrypted_length == -1) {
+	ctx = _wi_rsa_oaep_ctx(rsa, EVP_PKEY_decrypt_init);
+	
+	if(!ctx)
+		return false;
+	
+	decrypted_length = EVP_PKEY_get_size(rsa->pkey);
+	decrypted_buffer = wi_malloc(decrypted_length);
+	
+	if(EVP_PKEY_decrypt(ctx, decrypted_buffer, &decrypted_length, encrypted_buffer, encrypted_length) <= 0) {
 		wi_error_set_openssl_error();
 		
 		wi_free(decrypted_buffer);
-
+		EVP_PKEY_CTX_free(ctx);
+		
 		return false;
 	}
+	
+	EVP_PKEY_CTX_free(ctx);
 	
 	*out_buffer = decrypted_buffer;
 	*out_length = decrypted_length;

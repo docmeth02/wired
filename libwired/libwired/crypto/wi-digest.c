@@ -45,8 +45,7 @@
 #include <string.h>
 
 #ifdef HAVE_OPENSSL_SHA_H
-#include <openssl/md5.h>
-#include <openssl/sha.h>
+#include <openssl/evp.h>
 #endif
 
 #ifdef HAVE_COMMONCRYPTO_COMMONDIGEST_H
@@ -63,7 +62,7 @@
 
 struct _wi_md5_ctx {
 #ifdef WI_DIGEST_OPENSSL
-	MD5_CTX								openssl_ctx;
+	EVP_MD_CTX							*openssl_ctx;
 #endif
 	
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -75,7 +74,7 @@ typedef struct _wi_md5_ctx				_wi_md5_ctx_t;
 
 struct _wi_sha1_ctx {
 #ifdef WI_DIGEST_OPENSSL
-	SHA_CTX								openssl_ctx;
+	EVP_MD_CTX							*openssl_ctx;
 #endif
 	
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -111,11 +110,14 @@ static void								_wi_md5_ctx_init(_wi_md5_ctx_t *);
 static void								_wi_md5_ctx_update(_wi_md5_ctx_t *, const void *, unsigned long);
 static void								_wi_md5_ctx_final(unsigned char *, _wi_md5_ctx_t *);
 
+static void								_wi_md5_dealloc(wi_runtime_instance_t *);
+static void								_wi_sha1_dealloc(wi_runtime_instance_t *);
+
 
 static wi_runtime_id_t					_wi_md5_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_md5_runtime_class = {
 	"wi_md5_t",
-	NULL,
+	_wi_md5_dealloc,
 	NULL,
 	NULL,
 	NULL,
@@ -125,7 +127,7 @@ static wi_runtime_class_t				_wi_md5_runtime_class = {
 static wi_runtime_id_t					_wi_sha1_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_sha1_runtime_class = {
 	"wi_sha1_t",
-	NULL,
+	_wi_sha1_dealloc,
 	NULL,
 	NULL,
 	NULL,
@@ -150,7 +152,8 @@ void wi_digest_initialize(void) {
 
 static void _wi_md5_ctx_init(_wi_md5_ctx_t *ctx) {
 #ifdef WI_DIGEST_OPENSSL
-	MD5_Init(&ctx->openssl_ctx);
+	ctx->openssl_ctx = EVP_MD_CTX_new();
+	EVP_DigestInit_ex(ctx->openssl_ctx, EVP_md5(), NULL);
 #endif
 
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -162,7 +165,7 @@ static void _wi_md5_ctx_init(_wi_md5_ctx_t *ctx) {
 
 static void _wi_md5_ctx_update(_wi_md5_ctx_t *ctx, const void *data, unsigned long length) {
 #ifdef WI_DIGEST_OPENSSL
-	MD5_Update(&ctx->openssl_ctx, data, length);
+	EVP_DigestUpdate(ctx->openssl_ctx, data, length);
 #endif
 
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -174,7 +177,9 @@ static void _wi_md5_ctx_update(_wi_md5_ctx_t *ctx, const void *data, unsigned lo
 
 static void _wi_md5_ctx_final(unsigned char *buffer, _wi_md5_ctx_t *ctx) {
 #ifdef WI_DIGEST_OPENSSL
-	MD5_Final(buffer, &ctx->openssl_ctx);
+	EVP_DigestFinal_ex(ctx->openssl_ctx, buffer, NULL);
+	EVP_MD_CTX_free(ctx->openssl_ctx);
+	ctx->openssl_ctx = NULL;
 #endif
 	
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -188,7 +193,8 @@ static void _wi_md5_ctx_final(unsigned char *buffer, _wi_md5_ctx_t *ctx) {
 
 static void _wi_sha1_ctx_init(_wi_sha1_ctx_t *ctx) {
 #ifdef WI_DIGEST_OPENSSL
-	SHA1_Init(&ctx->openssl_ctx);
+	ctx->openssl_ctx = EVP_MD_CTX_new();
+	EVP_DigestInit_ex(ctx->openssl_ctx, EVP_sha1(), NULL);
 #endif
 
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -200,7 +206,7 @@ static void _wi_sha1_ctx_init(_wi_sha1_ctx_t *ctx) {
 
 static void _wi_sha1_ctx_update(_wi_sha1_ctx_t *ctx, const void *data, unsigned long length) {
 #ifdef WI_DIGEST_OPENSSL
-	SHA1_Update(&ctx->openssl_ctx, data, length);
+	EVP_DigestUpdate(ctx->openssl_ctx, data, length);
 #endif
 
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -212,7 +218,9 @@ static void _wi_sha1_ctx_update(_wi_sha1_ctx_t *ctx, const void *data, unsigned 
 
 static void _wi_sha1_ctx_final(unsigned char *buffer, _wi_sha1_ctx_t *ctx) {
 #ifdef WI_DIGEST_OPENSSL
-	SHA1_Final(buffer, &ctx->openssl_ctx);
+	EVP_DigestFinal_ex(ctx->openssl_ctx, buffer, NULL);
+	EVP_MD_CTX_free(ctx->openssl_ctx);
+	ctx->openssl_ctx = NULL;
 #endif
 
 #ifdef WI_DIGEST_COMMONCRYPTO
@@ -267,6 +275,16 @@ wi_md5_t * wi_md5_init(wi_md5_t *md5) {
 	_wi_md5_ctx_init(&md5->ctx);
 	
 	return md5;
+}
+
+
+
+static void _wi_md5_dealloc(wi_runtime_instance_t *instance) {
+#ifdef WI_DIGEST_OPENSSL
+	wi_md5_t		*md5 = instance;
+	
+	EVP_MD_CTX_free(md5->ctx.openssl_ctx);
+#endif
 }
 
 
@@ -373,6 +391,16 @@ wi_sha1_t * wi_sha1_init(wi_sha1_t *sha1) {
 	_wi_sha1_ctx_init(&sha1->ctx);
 	
 	return sha1;
+}
+
+
+
+static void _wi_sha1_dealloc(wi_runtime_instance_t *instance) {
+#ifdef WI_DIGEST_OPENSSL
+	wi_sha1_t		*sha1 = instance;
+	
+	EVP_MD_CTX_free(sha1->ctx.openssl_ctx);
+#endif
 }
 
 
