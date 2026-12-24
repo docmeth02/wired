@@ -35,6 +35,7 @@
 
 - (id)_initConsoleWithConnection:(WCServerConnection *)connection;
 
+- (NSString *)_commandWithoutPassword:(NSString *)command;
 - (void)_log:(NSString *)string color:(NSColor *)color;
 - (void)_print:(NSAttributedString *)string;
 
@@ -82,6 +83,26 @@
 
 
 #pragma mark -
+
+- (NSString *)_commandWithoutPassword:(NSString *)command {
+	NSMutableArray		*fields;
+	
+	if([command hasPrefix:WCPassCommand @" "])
+		return WCPassCommand @" ***";
+	
+	if([command hasPrefix:WCCreateUserCommand @" "] || [command hasPrefix:WCEditUserCommand @" "]) {
+		fields = [[[command componentsSeparatedByString:WCFieldSeparator] mutableCopy] autorelease];
+		
+		if([fields count] > 1)
+			[fields replaceObjectAtIndex:1 withObject:@"***"];
+		
+		return [fields componentsJoinedByString:WCFieldSeparator];
+	}
+	
+	return command;
+}
+
+
 
 - (void)_log:(NSString *)string color:(NSColor *)color {
 	static NSArray		*separators;
@@ -164,7 +185,7 @@
 
 
 - (void)connectionSentCommand:(NSNotification *)notification {
-	[self _log:[notification object] color:[WCConsole _outputColor]];
+	[self _log:[self _commandWithoutPassword:[notification object]] color:[WCConsole _outputColor]];
 }
 
 

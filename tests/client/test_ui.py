@@ -596,6 +596,13 @@ class AppearanceTest(ClientTestCase):
         if problems:
             self.fail("\n".join([language] + problems))
 
+        if HAS_CONSOLE:
+            console = client.get("connection.console._consoleTextView.string")
+            for command in ("PASS ***", "CREATEUSER neu\t***\t", "EDITUSER neu\t***\t"):
+                self.assertIn(command, console)
+            for password in ("secret", "geheim", "anders"):
+                self.assertNotIn(hashlib.sha1(password.encode()).hexdigest(), console)
+
 
 for code, language_name in driver.LANGUAGES.items():
     setattr(AppearanceTest, "test_" + language_name.lower(), lambda self, code=code: self.render(code))
