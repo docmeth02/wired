@@ -95,12 +95,14 @@
 		imageFrame.origin.x += 3.0;
 		imageFrame.size = imageSize;
 		
-		if([view isFlipped])
-			imageFrame.origin.y += ceil((frame.size.height + imageFrame.size.height) / 2.0);
-		else
-			imageFrame.origin.y += ceil((frame.size.height - imageFrame.size.height) / 2.0);
+		imageFrame.origin.y += ceil((frame.size.height - imageFrame.size.height) / 2.0);
 		
-		[_arrowImage compositeToPoint:imageFrame.origin operation:NSCompositeSourceOver];
+		[_arrowImage drawInRect:imageFrame
+					   fromRect:NSZeroRect
+					  operation:NSCompositeSourceOver
+					   fraction:1.0
+				 respectFlipped:YES
+						  hints:NULL];
 	}
 	
 	[super drawWithFrame:frame inView:view];

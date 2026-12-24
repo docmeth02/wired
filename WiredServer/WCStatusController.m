@@ -128,7 +128,7 @@ static WCStatusController			*sharedStatusController;
 	NSString	*command;
 	BOOL		running;
 	
-	pid = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.pid")];
+	pid = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.pid") encoding:NSUTF8StringEncoding error:NULL];
 	
 	if(!pid) {
 		running = NO;
@@ -161,7 +161,7 @@ static WCStatusController			*sharedStatusController;
 	NSString	*status;
 	NSDate		*date;
 	
-	status = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.status")];
+	status = [NSString stringWithContentsOfFile:WCExpandWiredPath(@"wired.status") encoding:NSUTF8StringEncoding error:NULL];
 	
 	if(!status) {
 		[_status removeAllObjects];
@@ -367,7 +367,7 @@ static WCStatusController			*sharedStatusController;
 	if(_running)
 		[self _updateStatus];
 	
-	if(_running && [_status count] > 0)
+	if(_running && [_status count] > 8)
 		[self _updateInterface];
 	
 	[_timer setFireDate:[NSDate dateWithTimeIntervalSinceNow:[[WCSettings settings] doubleForKey:WCUpdateInterval]]];

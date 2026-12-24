@@ -28,6 +28,7 @@
 
 #import <WiredFoundation/NSScanner-WIFoundation.h>
 #import <WiredFoundation/NSString-WIFoundation.h>
+#import <WiredFoundation/WITextFilter.h>
 
 @implementation NSString(WIFoundation)
 
@@ -154,6 +155,8 @@
 	invertedSet = [set invertedSet];
 		
 	while(![scanner isAtEnd]) {
+		string = NULL;
+		
 		[scanner scanUpToCharactersFromSet:set intoString:&string];
 		[scanner scanUpToCharactersFromSet:invertedSet intoString:NULL];
 		
@@ -278,7 +281,7 @@
 	NSUInteger				i;
 	
 	CC_SHA1_Init(&c);
-	CC_SHA1_Update(&c, [self UTF8String], [self UTF8StringLength]);
+	CC_SHA1_Update(&c, [self UTF8String], (CC_LONG) [self UTF8StringLength]);
 	CC_SHA1_Final(sha, &c);
 	
 	for(i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
@@ -614,7 +617,7 @@
 
 
 - (void)applyFilter:(WITextFilter *)filter {
-	[filter performSelector:@selector(filter:) withObject:self];
+	[filter filter:self];
 }
 
 @end

@@ -190,11 +190,14 @@ static WCLogController		*sharedLogController;
 	char			buffer[BUFSIZ];
 	
 	if(_fileHandle) {
-		fp = fdopen([_fileHandle fileDescriptor], "r");
+		fp = fdopen(dup([_fileHandle fileDescriptor]), "r");
 		
 		if(fp) {
 			while(fgets(buffer, sizeof(buffer), fp) != NULL) {
 				string = [NSString stringWithUTF8String:buffer];
+				
+				if(!string)
+					continue;
 
 				if([_filter length] == 0 && [_userFilter length] == 0) {
 					[_buffer appendString:string];
@@ -213,6 +216,8 @@ static WCLogController		*sharedLogController;
 				}
 			}
 			
+			fclose(fp);
+			
 			if([_buffer length] > 0)
 				[self _flush];
 		}
@@ -224,6 +229,9 @@ static WCLogController		*sharedLogController;
 #pragma mark -
 
 - (void)log:(NSString *)string {
+	if(!string)
+		return;
+	
 	[_buffer appendString:string];
 	
 	[self _flush];
@@ -253,10 +261,8 @@ static WCLogController		*sharedLogController;
 
 
 - (IBAction)filter:(id)sender {
-	[[sender stringValue] retain];
 	[_userFilter release];
-	
-	_userFilter = [sender stringValue];
+	_userFilter = [[sender stringValue] copy];
 	
 	[self _openLog];
 }

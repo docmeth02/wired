@@ -96,7 +96,7 @@
 				  NSForegroundColorAttributeName,
 				  NULL];
 	
-	[[NSSWF:@"%u", count] drawInRect:NSMakeRect(6.0, 0.0, size.width, size.height) withAttributes:attributes];
+	[[NSSWF:@"%lu", count] drawInRect:NSMakeRect(6.0, 0.0, size.width, size.height) withAttributes:attributes];
 	
 	[image unlockFocus];
 	
@@ -118,7 +118,10 @@
 	[[NSGraphicsContext currentContext] setImageInterpolation:NSImageInterpolationNone];
 	[[NSGraphicsContext currentContext] setShouldAntialias:NO];
 
-	[self compositeToPoint:NSZeroPoint operation:NSCompositeSourceOver];
+	[self drawAtPoint:NSZeroPoint
+			 fromRect:NSZeroRect
+			operation:NSCompositeSourceOver
+			 fraction:1.0];
 
 	[color set];
 	NSRectFillUsingOperation(NSMakeRect(0, 0, size.width, size.height), NSCompositeSourceAtop);
@@ -172,7 +175,7 @@
 		badgeRect.size		= small ? NSMakeSize(14.0, 14.0) : [badge size];
 		stringPoint			= small ? NSMakePoint(21.0, 23.0) : NSMakePoint(84.0, 96.0);
 	}
-	else if(unread < 10) {
+	else {
 		badgeRect.origin	= small ? NSMakePoint(18.0, 18.0) : NSMakePoint(72.0, 77.0);
 		badgeRect.size		= small ? NSMakeSize(14.0, 14.0) : [badge size];
 		stringPoint			= small ? NSMakePoint(23.0, 23.0) : NSMakePoint(92.0, 96.0);

@@ -28,34 +28,7 @@
 
 #import <WiredFoundation/NSThread-WIFoundation.h>
 
-static NSThread			*WIMainThread;
-
-
 @implementation NSThread(WIFoundation)
-
-+ (void)load {
-	WIMainThread = [NSThread currentThread];
-}
-
-
-
-+ (void)_setMainThread {
-	WIMainThread = [NSThread currentThread];
-}
-
-
-
-+ (NSThread *)mainThread {
-	return WIMainThread;
-}
-
-
-
-+ (BOOL)isMainThread {
-	return ([NSThread currentThread] == WIMainThread);
-}
-
-
 
 - (NSNumber *)threadIdentifier {
 	return [NSNumber numberWithUnsignedLong:((unsigned long) pthread_self())];

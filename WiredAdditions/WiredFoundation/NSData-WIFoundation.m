@@ -161,7 +161,7 @@
 	NSUInteger				i;
 
 	CC_SHA1_Init(&c);
-	CC_SHA1_Update(&c, [self bytes], [self length]);
+	CC_SHA1_Update(&c, [self bytes], (CC_LONG) [self length]);
 	CC_SHA1_Final(sha, &c);
 
 	for(i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {

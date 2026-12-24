@@ -230,11 +230,11 @@
 
 
 - (void)encodeWithCoder:(NSCoder *)coder {
-	[coder encodeInt:[[self class] version] forKey:@"WIURLVersion"];
+	[coder encodeInt:(int) [[self class] version] forKey:@"WIURLVersion"];
 	
 	[coder encodeObject:_scheme forKey:@"WIURLScheme"];
 	[coder encodeObject:_host forKey:@"WIURLHost"];
-	[coder encodeInt:_port forKey:@"WIURLPort"];
+	[coder encodeInt:(int) _port forKey:@"WIURLPort"];
 	[coder encodeObject:_user forKey:@"WIURLUser"];
 	[coder encodeObject:_password forKey:@"WIURLPassword"];
 	[coder encodeObject:_path forKey:@"WIURLPath"];
@@ -433,8 +433,8 @@
 		port = 0;
 	}
 	
-    if(port == 0)
-        port = [[[WIURL _portmap] objectForKey:_scheme] unsignedIntValue];
+	if(port == 0)
+		port = [[[WIURL _portmap] objectForKey:_scheme] unsignedIntValue];
 
 	[self setHost:host];
 	[self setPort:port];

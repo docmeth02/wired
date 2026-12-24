@@ -31,6 +31,8 @@
 	NSUInteger				_count;
 }
 
-- (id)initWithSelectors:(SEL)selector, ...;
+- (id)initWithSelectors:(SEL)selector, ... NS_REQUIRES_NIL_TERMINATION;
+
+- (void)filter:(id)string;
 
 @end

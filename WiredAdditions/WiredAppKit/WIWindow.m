@@ -32,7 +32,7 @@
 
 @implementation WIWindow
 
-- (void)setDelegate:(id)delegate {
+- (void)setDelegate:(id <NSWindowDelegate>)delegate {
 	[super setDelegate:delegate];
 	
 	_delegateWindowTitleBarMenu = [[self delegate] respondsToSelector:@selector(windowTitleBarMenu:)];
@@ -59,7 +59,7 @@
 			NSEvent		*menuEvent;
 			NSPoint		menuPoint;
 			
-			menu = [[self delegate] windowTitleBarMenu:self];
+			menu = [(id) [self delegate] windowTitleBarMenu:self];
 			
 			if(menu) {
 				menuPoint = NSMakePoint((frame.size.width / 2.0) - (size.width / 2.0),
@@ -70,12 +70,12 @@
 										  modifierFlags:[event modifierFlags]
 											  timestamp:[event timestamp]
 										   windowNumber:[event windowNumber]
-												context:[event context]
+												context:NULL
 											eventNumber:[event eventNumber]
 											 clickCount:[event clickCount]
 											   pressure:[event pressure]];
 				
-				[NSMenu popUpContextMenu:menu withEvent:menuEvent forView:NULL];
+				[NSMenu popUpContextMenu:menu withEvent:menuEvent forView:[self contentView]];
 				
 				handled = YES;
 			}

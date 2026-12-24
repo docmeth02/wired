@@ -176,12 +176,14 @@
 		imageFrame.origin.x += 4.0;
 		imageFrame.size = imageSize;
 		
-		if([view isFlipped])
-			imageFrame.origin.y += ceil((textFrame.size.height + imageFrame.size.height) / 2.0);
-		else
-			imageFrame.origin.y += ceil((textFrame.size.height - imageFrame.size.height) / 2.0);
+		imageFrame.origin.y += ceil((textFrame.size.height - imageFrame.size.height) / 2.0);
 		
-		[_image compositeToPoint:imageFrame.origin operation:NSCompositeSourceOver];
+		[_image drawInRect:imageFrame
+				  fromRect:NSZeroRect
+				 operation:NSCompositeSourceOver
+				  fraction:1.0
+			respectFlipped:YES
+					 hints:NULL];
 	}
 	
 	textFrame.origin.y		+= _verticalTextOffset;

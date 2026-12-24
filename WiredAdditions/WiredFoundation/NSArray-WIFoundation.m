@@ -27,6 +27,7 @@
  */
 
 #import <WiredFoundation/NSArray-WIFoundation.h>
+#import <objc/message.h>
 
 @implementation NSArray(WIFoundation)
 
@@ -127,7 +128,7 @@
 	enumerator = [self objectEnumerator];
 
 	while((object = [enumerator nextObject]))
-		objc_msgSend(object, selector, object1, object2);
+		((void (*)(id, SEL, id, id)) objc_msgSend)(object, selector, object1, object2);
 }
 
 
@@ -139,7 +140,7 @@
 	enumerator = [self objectEnumerator];
 
 	while((object = [enumerator nextObject]))
-		objc_msgSend(object, selector, value);
+		((void (*)(id, SEL, BOOL)) objc_msgSend)(object, selector, value);
 }
 
 
@@ -256,7 +257,7 @@
 @implementation NSMutableArray(WIFoundation)
 
 - (void)addObject:(id)object sortedUsingSelector:(SEL)selector {
-	IMP					method;
+	NSComparisonResult	(*method)(id, SEL, id);
 	NSComparisonResult	result;
 	NSUInteger			i, count;
 
@@ -265,10 +266,10 @@
 	if(count == 0) {
 		[self addObject:object];
 	} else {
-		method = [object methodForSelector:selector];
+		method = (NSComparisonResult (*)(id, SEL, id)) [object methodForSelector:selector];
 
 		for(i = 0; i < count; i++) {
-			result = (NSComparisonResult) method(object, selector, [self objectAtIndex:i]);
+			result = method(object, selector, [self objectAtIndex:i]);
 			
 			if(result < 0) {
 				[self insertObject:object atIndex:i];

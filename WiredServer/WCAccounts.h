@@ -43,6 +43,8 @@ typedef enum WCAccountType	WCAccountType;
 - (id)initWithRecord:(NSString *)record type:(WCAccountType)type;
 - (id)initWithName:(NSString *)name type:(WCAccountType)type;
 
+- (NSComparisonResult)compareName:(WCAccount *)other;
+
 - (void)setType:(WCAccountType)type;
 - (WCAccountType)type;
 - (void)setName:(NSString *)name;

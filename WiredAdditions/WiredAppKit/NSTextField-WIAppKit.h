@@ -30,7 +30,4 @@
 
 - (void)sizeToFitFromContent;
 
-- (void)setPlaceholderString:(NSString *)string;
-- (NSString *)placeholderString;
-
 @end

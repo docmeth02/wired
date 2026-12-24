@@ -359,6 +359,7 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 	[tableView setDelegate:self];
 	[tableView setDataSource:self];
 	[tableView setHeaderView:NULL];
+	[tableView setStyle:NSTableViewStylePlain];
 	[tableView setAllowsMultipleSelection:YES];
 	[tableView setFocusRingType:NSFocusRingTypeNone];
 	[tableView setTarget:self];
@@ -974,13 +975,14 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 	if(_selectingProgrammatically || _reloadingData || _inChangedSelection)
 		return;
 	
-	_inChangedSelection		= YES;
-	tableView				= [notification object];
-	indexes					= [tableView selectedRowIndexes];
-	path					= [self _pathForTableView:tableView];
+	tableView	= [notification object];
+	indexes		= [tableView selectedRowIndexes];
+	path		= [self _pathForTableView:tableView];
 	
 	if(!path)
 		return;
+	
+	_inChangedSelection = YES;
 	
 	if([indexes count] == 1) {
 		index		= [indexes firstIndex];
@@ -1215,7 +1217,7 @@ NSString * const WIFileModificationDate					= @"WIFileModificationDate";
 
 - (void)drawRect:(NSRect)rect {
 	[[NSColor whiteColor] set];
-	NSRectFill(rect);
+	NSRectFill([self bounds]);
 }
 
 @end

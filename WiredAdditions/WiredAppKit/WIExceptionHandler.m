@@ -44,64 +44,24 @@
 #pragma mark -
 
 - (BOOL)exceptionHandler:(NSExceptionHandler *)exceptionHandler shouldLogException:(NSException *)exception mask:(NSUInteger)mask {
-	NSArray				*stacks;
-	NSMutableString		*backtrace;
-	NSString			*trace;
-	FILE				*fp;
-	char				buffer[BUFSIZ];
-	NSUInteger			i = 0;
-	BOOL				handled = NO;
+	NSArray			*symbols;
+	NSString		*backtrace;
 	
 	if(!_loggingException) {
 		_loggingException = YES;
 		
-		trace = [[exception userInfo] objectForKey:NSStackTraceKey];
+		// --- not set yet if we are called while the exception is being raised
+		symbols = [exception callStackSymbols];
 		
-		if(trace) {
-			stacks	= [trace componentsSeparatedByString:@"  "];
-			fp		= popen([[NSSWF:@"/usr/bin/atos -p %d %@", getpid(), trace] UTF8String], "r");
-			
-			if(fp) {
-				backtrace = [NSMutableString string];
-				
-				while(fgets(buffer, (int) sizeof(buffer), fp) != NULL) {
-					[backtrace appendFormat:@"%d%*s%@ in %s",
-					 i,
-					 i < 10 ? 3 : i < 100 ? 2 : i < 1000 ? 3 : 1,
-					 " ",
-					 [stacks objectAtIndex:i],
-					 buffer];
-					
-					i++;
-				}
-				
-				[backtrace trimCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-				
-				if([backtrace length] > 0) {
-					if([delegate respondsToSelector:@selector(exceptionHandler:receivedException:withBacktrace:)]) {
-						[delegate exceptionHandler:self receivedException:exception withBacktrace:backtrace];
-						
-						handled = YES;
-					}
-					
-					NSLog(@"%@", backtrace);
-				}
-				
-				pclose(fp);
-			} else {
-				NSLog(@"*** %@: popen() failed", [self class]);
-			}
-		} else {
-			NSLog(@"*** %@: Exception has no backtrace", [self class]);
-		}
+		if(!symbols)
+			symbols = [NSThread callStackSymbols];
 		
-		if(i == 0)
-			NSLog(@"*** %@: Unable to log backtrace \"%@\"", [self class], trace);
+		backtrace = [symbols componentsJoinedByString:@"\n"];
 		
-		if(!handled) {
-			if([delegate respondsToSelector:@selector(exceptionHandler:receivedException:withBacktrace:)])
-				[delegate exceptionHandler:self receivedException:exception withBacktrace:NULL];
-		}
+		NSLog(@"%@", backtrace);
+		
+		if([delegate respondsToSelector:@selector(exceptionHandler:receivedException:withBacktrace:)])
+			[delegate exceptionHandler:self receivedException:exception withBacktrace:backtrace];
 		
 		_loggingException = NO;
 	}
@@ -147,7 +107,7 @@
 #pragma mark -
 
 - (void)crash {
-	*((char *) NULL) = 0;
+	*((volatile char *) NULL) = 0;
 }
 
 @end

@@ -117,7 +117,7 @@ static WCConfigController		*sharedConfigController;
 	 FILE			*fp;
 	 X509			*x509;
 	 EVP_PKEY		*key;
-	 char			*path, hostname[MAXHOSTNAMELEN];
+	 char			*path, hostname[MAXHOSTNAMELEN] = "";
 	 int			size = 0;
 	 
 	 path = (char *) [WCExpandWiredPath(@"etc/certificate.pem") UTF8String];
@@ -131,24 +131,32 @@ static WCConfigController		*sharedConfigController;
 									   NID_commonName, hostname, sizeof(hostname));
 			 
 			 key = X509_get_pubkey(x509);
-			 size = 8 * EVP_PKEY_size(key);
 			 
-			 switch(EVP_PKEY_type(key->type)) {
-				 case EVP_PKEY_RSA:
-				 default:
-					 type = @"RSA";
-					 break;
-					 
-				 case EVP_PKEY_DSA:
-					 type = @"DSA";
-					 break;
-					 
-				 case EVP_PKEY_DH:
-					 type = @"DH";
-					 break;
+			 if(key) {
+				 size = EVP_PKEY_bits(key);
+				 
+				 switch(EVP_PKEY_base_id(key)) {
+					 case EVP_PKEY_RSA:
+					 default:
+						 type = @"RSA";
+						 break;
+						 
+					 case EVP_PKEY_DSA:
+						 type = @"DSA";
+						 break;
+						 
+					 case EVP_PKEY_DH:
+						 type = @"DH";
+						 break;
+						 
+					 case EVP_PKEY_EC:
+						 type = @"EC";
+						 break;
+				 }
+				 
+				 EVP_PKEY_free(key);
 			 }
 			 
-			 EVP_PKEY_free(key);
 			 X509_free(x509);
 		 }
 		 
@@ -259,7 +267,7 @@ static WCConfigController		*sharedConfigController;
 	// --- config
 	[[WCSettings settings] setBool:([_limitNewsButton state] == NSOnState) forKey:WCLimitNews];
 	
-	[[WCSettings settings] setInt:[[_logMethodMatrix selectedCell] tag] forKey:WCLogMethod];
+	[[WCSettings settings] setInt:(int) [[_logMethodMatrix selectedCell] tag] forKey:WCLogMethod];
 	[[WCSettings settings] setObject:[_syslogPopUpButton titleOfSelectedItem] forKey:WCSyslogFacility];
 	[[WCSettings settings] setObject:[_logFileTextField stringValue] forKey:WCLogFile];
 	[[WCSettings settings] setBool:([_limitLogFileButton state] == NSOnState) forKey:WCLimitLogFile];
@@ -283,7 +291,7 @@ static WCConfigController		*sharedConfigController;
 	// --- advanced
 	[_config setBool:([_registerWithTrackersButton state] == NSOnState) forKey:@"register"];
 	[_config setString:[_urlTextField stringValue] forKey:@"url"];
-	[_config setInt:[[_bandwidthPopUpButton selectedItem] tag] forKey:@"bandwidth"];
+	[_config setInt:(int) [[_bandwidthPopUpButton selectedItem] tag] forKey:@"bandwidth"];
 	
 	if([[_searchMethodMatrix selectedCell] tag] == 0)
 		[_config setString:@"live" forKey:@"search method"];
@@ -385,7 +393,7 @@ static WCConfigController		*sharedConfigController;
 	BOOL					success = NO;
 
 	banner		= [banner scaledImageWithSize:NSMakeSize(200.0, 32.0)];
-	data		= [[NSBitmapImageRep imageRepWithData:[banner TIFFRepresentation]] representationUsingType:NSPNGFileType properties:NULL];
+	data		= [[NSBitmapImageRep imageRepWithData:[banner TIFFRepresentation]] representationUsingType:NSPNGFileType properties:[NSDictionary dictionary]];
 	path		= WCExpandWiredPath(@"banner.png");
 	controller	= [WCDashboardController dashboardController];
 	temp		= [NSFileManager temporaryPathWithPrefix:@"banner" suffix:@"png"];
@@ -438,7 +446,7 @@ static WCConfigController		*sharedConfigController;
 	if(![controller changeOwnerOfPath:path toUser:user group:group])
 		return;
 	
-	enumerator = [[[NSFileManager defaultManager] directoryContentsAtPath:path] objectEnumerator];
+	enumerator = [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:path error:NULL] objectEnumerator];
 	
 	while((file = [enumerator nextObject])) {
 		if(![controller changeOwnerOfPath:[path stringByAppendingPathComponent:file] toUser:user group:group])
@@ -483,7 +491,7 @@ static WCConfigController		*sharedConfigController;
 	[_userPopUpButton removeAllItems];
 	
 	while((user = getpwent()))
-		[array addObject:[NSString stringWithCString:user->pw_name]];
+		[array addObject:[NSString stringWithUTF8String:user->pw_name]];
 	
 	[array sortUsingSelector:@selector(compare:)];
 	[_userPopUpButton addItemsWithTitles:array];
@@ -492,7 +500,7 @@ static WCConfigController		*sharedConfigController;
 	[_groupPopUpButton removeAllItems];
 	
 	while((group = getgrent()))
-		[array addObject:[NSString stringWithCString:group->gr_name]];
+		[array addObject:[NSString stringWithUTF8String:group->gr_name]];
 	
 	[array sortUsingSelector:@selector(compare:)];
 	[_groupPopUpButton addItemsWithTitles:array];
@@ -501,7 +509,7 @@ static WCConfigController		*sharedConfigController;
 	[_syslogPopUpButton removeAllItems];
 
 	for(i = 0; facilitynames[i].c_name != NULL; i++)
-		[array addObject:[NSString stringWithCString:facilitynames[i].c_name]];
+		[array addObject:[NSString stringWithUTF8String:facilitynames[i].c_name]];
 	
 	[array sortUsingSelector:@selector(compare:)];
 	[_syslogPopUpButton addItemsWithTitles:array];
@@ -625,7 +633,7 @@ static WCConfigController		*sharedConfigController;
 
 
 
-- (void)filesPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
+- (void)filesPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(NSInteger)returnCode contextInfo:(void  *)contextInfo {
 	if(returnCode == NSOKButton) {
 		[_filesTextField setStringValue:[[openPanel filenames] objectAtIndex:0]];
 	
@@ -635,7 +643,7 @@ static WCConfigController		*sharedConfigController;
 
 
 
-- (void)logFilePanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
+- (void)logFilePanelDidEnd:(NSOpenPanel *)openPanel returnCode:(NSInteger)returnCode contextInfo:(void  *)contextInfo {
 	if(returnCode == NSOKButton) {
 		[_logFileTextField setStringValue:[[openPanel filenames] objectAtIndex:0]];
 		
@@ -690,7 +698,7 @@ static WCConfigController		*sharedConfigController;
 
 
 
-- (void)bannerPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(int)returnCode contextInfo:(void  *)contextInfo {
+- (void)bannerPanelDidEnd:(NSOpenPanel *)openPanel returnCode:(NSInteger)returnCode contextInfo:(void  *)contextInfo {
 	NSData		*data;
 	NSImage		*image;
 
@@ -754,7 +762,7 @@ static WCConfigController		*sharedConfigController;
 		@"req",
 		@"-x509",
 		@"-newkey",
-			@"rsa:1024",
+			@"rsa:2048",
 		@"-subj",
 			[NSSWF:@"/CN=%@", [[NSHost currentHost] name]],
 		@"-days",
@@ -817,7 +825,7 @@ static WCConfigController		*sharedConfigController;
 - (IBAction)detectURL:(id)sender {
 	NSString	*ip;
 	
-	ip = [[NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://www.zankasoftware.com/wired/ip.pl"]]
+	ip = [[NSString stringWithContentsOfURL:[NSURL URLWithString:@"http://www.zankasoftware.com/wired/ip.pl"] encoding:NSUTF8StringEncoding error:NULL]
 		  stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 	
 	if(!ip)

@@ -97,7 +97,7 @@ static WCDashboardController		*sharedDashboardController;
 		@"/usr/sbin/chown",
 		NULL];
 
-	rights.count = [tasks count];
+	rights.count = (UInt32) [tasks count];
 	rights.items = (AuthorizationItem *) malloc(rights.count * sizeof(AuthorizationItem));
 	
 	for(i = 0; i < rights.count; i++) {
