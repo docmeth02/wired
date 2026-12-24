@@ -114,6 +114,7 @@ void wi_test_log_limit(void) {
 		wi_log_info(WI_STR("line %lu"), i);
 	
 	wi_log_file		= false;
+	wi_log_limit	= 0;
 	string			= wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
 	
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");

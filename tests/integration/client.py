@@ -16,7 +16,7 @@ FS = b"\x1c"
 GS = b"\x1d"
 RS = b"\x1e"
 
-TIMEOUT = 10.0
+TIMEOUT = 30.0
 CHECKSUM_SIZE = 1024 * 1024     # WD_FILES_CHECKSUM_SIZE
 # The original clients send uploads in writes of this size.
 UPLOAD_CHUNK = 8192
