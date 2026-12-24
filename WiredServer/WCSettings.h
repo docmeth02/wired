@@ -44,13 +44,11 @@ NSString * WCExpandWiredPath(NSString *);
 + (BOOL)hasCustomDataPath;
 + (WCSettings *)settings;
 
-- (void)setLogFile:(NSString *)path;
 - (NSString *)logFile;
-- (void)setLogFileLines:(int)lines;
 - (int)logFileLines;
 
 - (NSArray *)launchArguments;
 
-- (BOOL)save:(NSError **)error;
+- (BOOL)setLogFile:(NSString *)path lines:(int)lines error:(NSError **)error;
 
 @end
