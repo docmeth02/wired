@@ -159,6 +159,33 @@ class SignalTest(DaemonTestCase):
         for _ in range(8):
             self.assertFalse(os.path.exists(self.stop_during_transfers().path("wired.status")))
 
+    def remove_settings(self, server, *names):
+        for name in names:
+            del server.settings[name]
+        server.write_config()
+
+    def test_default_pid_and_status(self):
+        """wired.conf documents wired.pid and wired.status as defaults, and wiredctl relies on them."""
+        server = self.start_server()
+        self.assertEqual(0, server.stop())
+        settings = dict(server.settings)
+        self.remove_settings(server, "pid", "status")
+        server.settings = settings      # start() waits for the file that is named here
+        server.start()
+        self.assertEqual(0, server.status()["users"])
+        self.login(server)
+        wait_until(lambda: server.status()["users"] == 1)
+        self.assert_stops_cleanly(server)
+
+    def test_unwritable_pid_and_status(self):
+        """The server is still useful without these files, so it only warns."""
+        server = self.start_server()
+        self.reload(server, pid="missing/wired.pid", status="missing/wired.status")
+        self.login(server)
+        server.wait_log("Could not write to missing/wired.status")
+        self.assert_alive(server)
+        self.assertEqual(0, server.stop())
+
     def test_restart_uses_same_ports(self):
         server = self.start_server()
         guest = self.login(server)

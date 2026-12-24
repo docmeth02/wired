@@ -161,7 +161,7 @@ Example: news limit = 100
 .It Va pid
 Path to a file in which to place the process id of the running
 .Xr wired 8
-daemon.
+daemon. The default is wired.pid.
 .Pp
 Example: pid = wired.pid
 .It Va port
@@ -187,6 +187,7 @@ Example: show invisible files = no
 .It Va status
 Path to a file in which to place the current status. Its file format is described in
 .Xr wired 8 .
+The default is wired.status.
 .Pp
 Example: status = wired.status
 .It Va total connections
