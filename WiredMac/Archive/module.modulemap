@@ -1,0 +1,4 @@
+module OldArchive {
+	header "OldArchive.h"
+	export *
+}

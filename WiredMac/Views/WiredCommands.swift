@@ -22,6 +22,10 @@ struct WiredCommands: Commands {
 			}
 		}
 
+		CommandGroup(after: .appSettings) {
+			Button("Import from Wired Client…") { showWindow(model.askForImport) }
+		}
+
 		CommandGroup(after: .textEditing) {
 			Section {
 				Button("Find…") { transcript?.find(.showFindInterface) }

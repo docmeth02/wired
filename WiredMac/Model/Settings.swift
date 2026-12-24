@@ -67,6 +67,7 @@ final class Settings {
 		static let opensMessages = "OpensMessages"
 		static let reconnectsAutomatically = "ReconnectsAutomatically"
 		static let checksResourceForks = "ChecksResourceForks"
+		static let offeredImport = "OfferedImport"
 		static let ignoredUsers = "IgnoredUsers"
 		static let confirmsDisconnect = "ConfirmsDisconnect"
 		static let filesStyle = "FilesStyle"
@@ -117,6 +118,11 @@ final class Settings {
 		didSet { defaults.set(checksResourceForks, forKey: Key.checksResourceForks) }
 	}
 
+	/// Whether the user was asked about the settings of Wired Client.
+	var offeredImport: Bool {
+		didSet { defaults.set(offeredImport, forKey: Key.offeredImport) }
+	}
+
 	var ignoredUsers: [IgnoredUser] {
 		didSet { save(ignoredUsers, for: Key.ignoredUsers) }
 	}
@@ -164,6 +170,7 @@ final class Settings {
 		opensMessages = defaults.bool(forKey: Key.opensMessages)
 		reconnectsAutomatically = defaults.bool(forKey: Key.reconnectsAutomatically)
 		checksResourceForks = defaults.object(forKey: Key.checksResourceForks) as? Bool ?? true
+		offeredImport = defaults.bool(forKey: Key.offeredImport)
 		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
 		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true
 		filesStyle = defaults.string(forKey: Key.filesStyle).flatMap(FilesStyle.init) ?? .list

@@ -29,10 +29,21 @@ actor CertificateStore {
 		try remember(change.newFingerprint, of: change.address)
 	}
 
+	/// Trusts the certificates that another application knows, but keeps what is already known.
+	func add(_ certificates: [ServerAddress: String]) throws(LinkError) {
+		let known = try fingerprints()
+		let new = certificates.map { (Self.key(for: $0), $1) }
+
+		try save(known.merging(new) { known, _ in known }, insteadOf: known)
+	}
+
 	private func remember(_ fingerprint: String, of address: ServerAddress) throws(LinkError) {
 		let previous = try fingerprints()
-		let changed = previous.merging([Self.key(for: address): fingerprint]) { $1 }
 
+		try save(previous.merging([Self.key(for: address): fingerprint]) { $1 }, insteadOf: previous)
+	}
+
+	private func save(_ changed: [String: String], insteadOf previous: [String: String]) throws(LinkError) {
 		CFPreferencesSetAppValue(preferencesKey, changed as CFDictionary, applicationID)
 
 		guard CFPreferencesAppSynchronize(applicationID) else {

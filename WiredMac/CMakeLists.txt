@@ -13,10 +13,18 @@ add_custom_command(OUTPUT Headers.swift
 	DEPENDS ${headers} ${PROJECT_SOURCE_DIR}/WiredAdditions/module.modulemap
 	VERBATIM)
 
+# Reads the colors and fonts in the preferences of Wired Client.
+add_library(OldArchive STATIC Archive/OldArchive.m ${PROJECT_SOURCE_DIR}/WiredClient/NSUnarchiver-WCAdditions.m)
+target_include_directories(OldArchive PUBLIC Archive PRIVATE ${PROJECT_SOURCE_DIR}/WiredClient)
+target_compile_options(OldArchive PRIVATE "SHELL:-include Foundation/Foundation.h" -Wno-deprecated-declarations)
+target_link_libraries(OldArchive PUBLIC "-framework Foundation")
+# Otherwise the linker leaves out the category.
+target_link_options(OldArchive INTERFACE LINKER:-ObjC)
+
 # Everything but the entry point, so that the tests can use it.
 file(GLOB sources CONFIGURE_DEPENDS Files/*.swift Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
 add_library(WiredMacKit STATIC ${sources} ${CMAKE_CURRENT_BINARY_DIR}/Headers.swift)
-target_link_libraries(WiredMacKit PUBLIC WiredNetworking)
+target_link_libraries(WiredMacKit PUBLIC WiredNetworking OldArchive)
 
 target_compile_options(WiredMacKit PRIVATE $<$<BOOL:${BUILD_TESTING}>:-enable-testing>)
 

@@ -34,7 +34,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
 
 		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
-			passwords: Keychain(service: identifier), eventPresenter: presenter)
+			passwords: Keychain(service: identifier), eventPresenter: presenter,
+			oldClient: InstalledOldClient())
 
 		super.init()
 
@@ -45,6 +46,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	public func applicationDidFinishLaunching(_ notification: Notification) {
+		model.offerImport()
 		Task { await model.connectAtStart() }
 	}
 

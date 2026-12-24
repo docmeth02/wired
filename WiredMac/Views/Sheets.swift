@@ -14,6 +14,7 @@ struct SheetView: View {
 		case .newFolder(let session): NewFolderView(session: session)
 		case .kick(let person, let session): RemoveView(session: session, person: person, isBan: false)
 		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
+		case .importSettings(let old): ImportView(model: model, old: old)
 		case .newTracker(let address): NewTrackerView(model: model, address: address)
 		}
 	}

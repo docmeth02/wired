@@ -31,6 +31,7 @@ final class AppModel {
 		case kick(Person, Session)
 		case ban(Person, Session)
 		case newTracker(address: String)
+		case importSettings(OldSettings)
 
 		var id: String {
 			switch self {
@@ -42,6 +43,7 @@ final class AppModel {
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
 			case .newTracker: "tracker"
+			case .importSettings: "import"
 			}
 		}
 	}
@@ -90,6 +92,7 @@ final class AppModel {
 	let settings: Settings
 	let alerts = AlertQueue()
 	private let events: EventCenter
+	private let oldClient: (any OldClient)?
 	/// Shows the window, which the user may have closed.
 	@ObservationIgnored var openWindow: () -> Void = {}
 
@@ -108,11 +111,13 @@ final class AppModel {
 	private var passwordChange: Task<Void, Never>?
 
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
-		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil) {
+		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
+		oldClient: (any OldClient)? = nil) {
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
 		localServers = LocalServers(browser: serviceBrowser)
+		self.oldClient = oldClient
 		events = EventCenter(settings: settings, presenter: eventPresenter)
 		alerts.didFail = { [weak self] failure in
 			if let self {
@@ -502,6 +507,73 @@ final class AppModel {
 				attempt = nil
 				alerts.show(error, of: server.name.printableLine)
 			}
+		}
+	}
+
+	// MARK: - Import
+
+	/// Asks once about the settings of Wired Client, if there are any.
+	func offerImport() {
+		guard !settings.offeredImport else { return }
+
+		settings.offeredImport = true
+
+		if let old = OldSettings(oldClient?.preferences()) {
+			sheet = .importSettings(old)
+		}
+	}
+
+	func askForImport() {
+		if let old = OldSettings(oldClient?.preferences()) {
+			sheet = .importSettings(old)
+		} else {
+			alerts.show(.failure(AlertQueue.Failure(title: String(localized: "Nothing to Import"),
+				message: String(localized: "There are no settings of Wired Client on this Mac."))))
+		}
+	}
+
+	/// Takes over what the user has chosen. Passwords come last, because the user may refuse them.
+	func importSettings(_ old: OldSettings, parts: Set<OldSettings.Part>) async {
+		if parts.contains(.settings) {
+			old.apply(to: settings)
+		}
+
+		if parts.contains(.trackers) {
+			settings.trackers += old.trackers.filter { tracker in !settings.trackers.contains { $0.address == tracker.address } }
+		}
+
+		if parts.contains(.certificates) {
+			do {
+				try await certificates.add(old.certificates)
+			} catch {
+				alerts.show(error)
+			}
+		}
+
+		guard parts.contains(.bookmarks) else { return }
+
+		let new = old.bookmarks.filter { old in
+			!settings.bookmarks.contains { $0.address == old.bookmark.address && $0.login == old.bookmark.login }
+		}
+
+		settings.bookmarks += new.map(\.bookmark)
+
+		if parts.contains(.passwords) {
+			await importPasswords(of: new)
+		}
+	}
+
+	private func importPasswords(of bookmarks: [OldBookmark]) async {
+		do {
+			for old in bookmarks {
+				if let password = try await oldClient?.password(for: old), !password.isEmpty {
+					save(password, for: old.bookmark)
+				}
+			}
+		} catch {
+			// Asking again for each of the others would only annoy a user who has refused.
+			alerts.show(.failure(AlertQueue.Failure(title: String(localized: "Not All Passwords Were Imported"),
+				message: String(localized: "Everything else was. You can enter the missing passwords in the settings of the bookmarks."))))
 		}
 	}
 
