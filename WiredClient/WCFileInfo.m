@@ -370,10 +370,12 @@
 		
 		if([_info count] == 1) {
 			file = [_info objectAtIndex:0];
-			path = [parentPath stringByAppendingPathComponent:[_fileTextField stringValue]];
+			path = [file path];
 			
 			// --- compare the existing file name with the one in the text field
 			if(![[file name] isEqualToString:[_fileTextField stringValue]]) {
+				path = [parentPath stringByAppendingPathComponent:[_fileTextField stringValue]];
+				
 				[[self connection] sendCommand:WCMoveCommand
 								  withArgument:[file path]
 								  withArgument:path];
