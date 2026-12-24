@@ -314,20 +314,39 @@ final class Files {
 	/// Deletes what the user has agreed to. What is gone or was replaced since the question stays.
 	func delete(_ files: [RemoteFile]) {
 		let folders = Set(files.map { RemotePath.parent(of: $0.path) })
-		let current = folders.reduce(into: [:]) { result, folder in
-			listings[folder]?.files.forEach { result[$0.path] = $0 }
-		}
-		let files = files.filter { file in
-			guard listings[RemotePath.parent(of: file.path)] != nil else { return true }
 
-			return current[file.path].map { $0.isFolder == file.isFolder && $0.created == file.created } ?? false
-		}
+		Task {
+			// Lists that are loading may already have something else.
+			for folder in folders {
+				while let request = requests[folder] {
+					await request.value
+				}
+			}
 
+			delete(unchanged(files), in: folders)
+		}
+	}
+
+	private func delete(_ files: [RemoteFile], in folders: Set<String>) {
 		if let file = files.first(where: { RemotePath.isEqual(folder, orBelow: $0.path) }) {
 			open(RemotePath.parent(of: file.path))
 		}
 
 		change(files.map { .delete(path: $0.path) }, in: folders)
+	}
+
+	/// Those that are still the same, or in a folder whose list is not known.
+	private func unchanged(_ files: [RemoteFile]) -> [RemoteFile] {
+		let folders = Set(files.map { RemotePath.parent(of: $0.path) })
+		let current = folders.reduce(into: [:]) { result, folder in
+			listings[folder]?.files.forEach { result[$0.path] = $0 }
+		}
+
+		return files.filter { file in
+			guard listings[RemotePath.parent(of: file.path)] != nil else { return true }
+
+			return current[file.path].map { $0.isFolder == file.isFolder && $0.created == file.created } ?? false
+		}
 	}
 
 	/// Whether files can be moved to a folder.

@@ -35,6 +35,8 @@ final class Session: Identifiable {
 		case userInfo
 		case createChat(invitee: Person)
 		case join(Chat)
+		/// Something that is only answered if it fails.
+		case command
 		case exchange(Exchange)
 	}
 
@@ -299,7 +301,12 @@ final class Session: Identifiable {
 	private func send(_ command: Command) {
 		guard isConnected else { return }
 
-		link.send(command)
+		// The server also reports failures of the transfers in its queue, without saying what has failed.
+		if transfers.isWaitingForServer {
+			send(command, for: .command)
+		} else {
+			link.send(command)
+		}
 	}
 
 	/// Sends commands between two pings, whose replies tell what the server says about them.
@@ -307,22 +314,22 @@ final class Session: Identifiable {
 		guard isConnected else { return }
 
 		mark(.start(request))
-		commands.forEach(send)
+		commands.forEach(link.send)
 		mark(.end)
 	}
 
 	/// Sends commands and waits until the server has replied to all of them. Throws the first error, after which the
 	/// server has still done what the other commands ask for.
-	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil, isTransferRequest: Bool = false,
+	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
 		guard isConnected else { throw LinkError.closedByServer }
 
-		let exchange = Exchange(ignoring: ignoredError, isTransferRequest: isTransferRequest, receive: receive)
+		let exchange = Exchange(commandCount: commands.count, ignoring: ignoredError, receive: receive)
 
 		try await withCheckedThrowingContinuation { continuation in
 			exchange.start(continuation)
 			mark(.start(.exchange(exchange)))
-			commands.forEach(send)
+			commands.forEach(link.send)
 			mark(.end)
 		}
 	}
@@ -625,11 +632,17 @@ final class Session: Identifiable {
 				chat.end(in: self)
 			}
 
-			if case .exchange(let exchange) = request {
-				exchange.finish()
-			}
+			let ended = request
 
 			request = nil
+
+			if case .exchange(let exchange) = ended {
+				if let failure = exchange.takeStrayFailure() {
+					receiveStray(failure)
+				}
+
+				exchange.finish()
+			}
 
 		case .measurement(let start, let chat):
 			let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
@@ -639,18 +652,22 @@ final class Session: Identifiable {
 	}
 
 	private func receive(_ error: ServerError) {
-		// The user may have left just before the question about them.
-		if case .userInfo = request, error.code == .clientNotFound {
-			return
-		}
-
-		if case .exchange(let exchange) = request {
+		switch request {
+		case .exchange(let exchange):
 			exchange.receive(error)
+		case .userInfo where error.code == .clientNotFound:
+			// The user may have left just before the question about them.
+			break
+		case nil, .userInfo:
+			receiveStray(error)
+		case .createChat, .join, .command:
+			show(error)
+		}
+	}
 
-			if error.code == .commandFailed, !exchange.isTransferRequest {
-				transfers.receiveFailure()
-			}
-		} else if error.code != .commandFailed || !transfers.receiveFailure() {
+	/// An error that answers no command can be about what is in the queue of the server.
+	private func receiveStray(_ error: ServerError) {
+		if error.code != .commandFailed || !transfers.receiveFailure() {
 			show(error)
 		}
 	}

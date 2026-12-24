@@ -336,6 +336,11 @@ final class Transfers {
 		}
 	}
 
+	/// Whether the server has been asked for a transfer that has not begun.
+	var isWaitingForServer: Bool {
+		!waiting.isEmpty
+	}
+
 	/// The server could not begin with something in its queue, but it doesn't say with what. That must be the first
 	/// one, for which it is asked again. Servers of today only do this with uploads. Returns whether there is one.
 	@discardableResult
@@ -526,9 +531,16 @@ final class Transfers {
 
 			transfer.begin(size: info.size, offset: ticket.offset, progress: connection.progress)
 
-			let isComplete = try await connection.receive(info.size - ticket.offset, with: ticket, into: file)
+			let end = try await connection.receive(info.size - ticket.offset, with: ticket, into: file)
 
 			measure(transfer)
+
+			let isComplete = switch end {
+			case .clean: true
+			case .more: false
+			// Everything has arrived that was there at first. If the file is gone now, there can't be more of it.
+			case .unknown: try await visibleFileInfo(item.remotePath).map { $0.size == info.size } ?? true
+			}
 
 			if isComplete {
 				let url = try await runInThread({ try location.complete() }, onCancel: {})
@@ -687,18 +699,18 @@ final class Transfers {
 		waiter.hasAnswer = false
 
 		do {
-			try await perform([command], isTransferRequest: true)
+			try await perform([command])
 		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer {
 			// The server has accepted this one, so it means another.
 			receiveFailure()
 		}
 	}
 
-	private func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil, isTransferRequest: Bool = false,
+	private func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
 		guard let session else { throw CancellationError() }
 
-		try await session.perform(commands, ignoring: ignoredError, isTransferRequest: isTransferRequest, receive: receive)
+		try await session.perform(commands, ignoring: ignoredError, receive: receive)
 		try Task.checkCancellation()
 	}
 

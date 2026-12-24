@@ -622,6 +622,17 @@ final class TransferTests: ServerTestCase {
 		try await wait { session.transfers.transfers[0].state == .stopped }
 	}
 
+	/// The file has grown, but its server doesn't send the rest in time and doesn't close the connection either.
+	func testLateContent() async throws {
+		let session = try await logIn("Alex", to: try await startServer(.hostile))
+		let downloads = try makeFolder("Downloads")
+
+		session.settings.downloadFolder = downloads
+		session.transfers.download(try file("/late"))
+		try await wait { session.transfers.unfinished.isEmpty }
+		XCTAssertEqual(try Data(contentsOf: downloads.appending(path: "late")).count, 14_000)
+	}
+
 	/// What the server says about its queue at the wrong moment.
 	func testQueueOfServer() async throws {
 		let server = try await startServer(.hostile)
@@ -649,6 +660,27 @@ final class TransferTests: ServerTestCase {
 		try await wait { transfers.unfinished.isEmpty }
 		XCTAssertEqual(try Data(contentsOf: downloads.appending(path: "growing")).count, 14_000)
 		XCTAssertEqual(transfers.transfers[3].size, 14_000)
+
+		// Errors that answer other commands don't cost a transfer its place. It would be refused the second time.
+		transfers.download(try file("/patient"))
+
+		let patient = transfers.transfers[4]
+
+		try await wait { patient.state == .queuedByServer(position: 1) }
+		session.submit("Hello", in: session.publicChat)
+		try await wait { self.alerts.failure != nil }
+		alerts.dismiss()
+
+		do {
+			try await session.perform([.setComment("", path: "/fine")])
+			XCTFail("no error")
+		} catch let error as ServerError {
+			XCTAssertEqual(error.code, .commandFailed)
+		}
+
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(patient.state, .queuedByServer(position: 1))
+		transfers.remove(patient)
 
 		// The connection ends just after the server has put the second file of the folder into its queue.
 		transfers.download(try file("/pair", kind: .folder))

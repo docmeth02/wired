@@ -152,12 +152,15 @@ class HostileFiles:
     def __init__(self, certificate=None):
         self.requested = set()      # paths
         self.described = set()
+        self.claimed = set()
         self.server = hostileserver.HostileServer(transfer_certificate=certificate, transfer=self.transfer, replies={
             "PRIVILEGES": [(602, *[1] * 18, 0, 0, 0, 0, 1)],
             "LIST": self.list,
             "LISTRECURSIVE": self.list_recursively,
             "STAT": self.stat,
             "GET": self.get,
+            "COMMENT": [(500, "Command Failed")],
+            "SAY": [(500, "Command Failed")],
             "PUT": lambda arguments: [(400, arguments[0], 0 if "far" not in arguments[0] else 10 ** 12, arguments[0])],
         })
 
@@ -177,7 +180,7 @@ class HostileFiles:
         return [self.file(folder + path) for path in paths] + [self.file("/elsewhere"), (411, folder, 0)]
 
     def content(self, path):
-        return self.CONTENT * 2 if "growing" in path else self.CONTENT
+        return self.CONTENT * 2 if "growing" in path or "late" in path else self.CONTENT
 
     def stat(self, arguments):
         path = arguments[0]
@@ -204,6 +207,8 @@ class HostileFiles:
             return [(400, path, 10 ** 12, path)]
         if "refused" in path:
             return [(516, "Permission Denied")]
+        if "patient" in path:
+            return [(401, path, 1)] if is_first else [(516, "Permission Denied")]
         if "queued" in path:
             return [(401, path, 3), (401, "/nothing", 1), (400, "/nothing", 0, "x")]
         return [(400, path, 0, path)]
@@ -215,6 +220,10 @@ class HostileFiles:
         elif "endless" in path:
             for _ in range(200):
                 connection.sendall(self.CONTENT)
+        elif "late" in path and data not in self.claimed:
+            self.claimed.add(data)
+            connection.sendall(self.CONTENT)
+            time.sleep(4)
         elif "slow" in path:
             connection.sendall(self.CONTENT[:100])
             time.sleep(1.5)

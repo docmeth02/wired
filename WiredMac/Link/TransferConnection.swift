@@ -26,6 +26,16 @@ struct TransferTicket: Equatable, Sendable {
 ///
 /// The server must have the same certificate as on the connection where the user has logged in.
 struct TransferConnection: Sendable {
+	/// What comes after the content that was asked for.
+	enum End {
+		/// The server has closed the connection.
+		case clean
+		/// The file has grown.
+		case more
+		/// The connection was lost, or nothing came for some time.
+		case unknown
+	}
+
 	private static let timeout: TimeInterval = 30
 	private static let endTimeout: TimeInterval = 3
 	private static let blockSize = 16 * 1024
@@ -36,9 +46,9 @@ struct TransferConnection: Sendable {
 
 	private let socket = Socket()
 
-	/// Writes `count` bytes to a file, and returns whether that was all that the server has. If the task is cancelled,
-	/// what has arrived stays in the file.
-	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws -> Bool {
+	/// Writes `count` bytes to a file, and returns what comes after them. If the task is cancelled, what has arrived stays
+	/// in the file.
+	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws -> End {
 		try await run {
 			try claim(ticket)
 
@@ -54,10 +64,11 @@ struct TransferConnection: Sendable {
 				rest -= UInt64(data.count)
 			}
 
-			// The server closes the connection now, unless the file has grown.
-			let more = try? socket.read(atMost: 1, timeout: Self.endTimeout)
-
-			return more?.isEmpty ?? true
+			do {
+				return try socket.read(atMost: 1, timeout: Self.endTimeout) == nil ? .clean : .more
+			} catch {
+				return .unknown
+			}
 		}
 	}
 

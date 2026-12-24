@@ -156,6 +156,19 @@ final class FileTests: ServerTestCase {
 		files.delete(selected)
 		try await session.perform([])
 		XCTAssertEqual(readme.kind, .folder)
+
+		// The new list has not come yet.
+		let folder = files.listing.files.filter { $0.name == "folder" }
+
+		try FileManager.default.removeItem(at: remote.appending(path: "folder"))
+		try Data("new".utf8).write(to: remote.appending(path: "folder"))
+		files.reload()
+		files.delete(folder)
+		XCTAssertTrue(files.listing.isLoading)
+		try await wait { !files.listing.isLoading }
+		try await Task.sleep(for: .milliseconds(100))
+		try await session.perform([])
+		XCTAssertEqual(remote.appending(path: "folder").kind, .other)
 	}
 
 	/// A command that depends on another one must not reach a file that belongs to somebody else.
