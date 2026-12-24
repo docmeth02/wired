@@ -408,8 +408,9 @@ final class ViewTests: ServerTestCase {
 		transfers.pause(running)
 		transfers.start(running)
 		try await wait { running.state == .running && running.speed > 0 && transfers.transfers[4].state == .finished }
+		XCTAssertTrue(running.statusDescription.hasSuffix(" left"), running.statusDescription)
 		transfers.download(try file("/Welcome.txt"))
-		try await draw(model, name: "transfers", showing: "Mixtape 14.m4a", "Queued", "Show in Finder", "of 20 GB", "Interrupted", "2 files", "left")
+		try await draw(model, name: "transfers", showing: "Mixtape 14.m4a", "Queued", "Show in Finder", "of 20 GB", "Interrupted", "2 files")
 		model.show(.news, of: session)
 		try await draw(model, name: "transfer-strip", showing: "of 20 GB", "1 queued")
 		transfers.remove(running)

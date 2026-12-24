@@ -106,8 +106,8 @@ final class LinkTests: ServerTestCase {
 
 		let received = try await receive(from: link) { $0.last == .trackedServersCompleted }
 
-		XCTAssertEqual(received.dropFirst(), [.trackerCategory("Chat"), .trackerCategory("Files"), .trackerCategoriesCompleted,
-			.trackedServersCompleted])
+		XCTAssertEqual(received.dropFirst(), [.trackerCategory("Chat"), .trackerCategory("Regional"), .trackerCategory("Regional/Europe"),
+			.trackerCategoriesCompleted, .trackedServersCompleted])
 	}
 
 	// MARK: - Certificates
