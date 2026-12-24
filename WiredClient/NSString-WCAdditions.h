@@ -26,6 +26,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+@interface NSURL(WCAdditions)
+
++ (BOOL)canOpenLink:(id)link;
+
+@end
+
+
 @interface NSMutableAttributedString(WCAdditions)
 
 @end

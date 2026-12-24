@@ -32,6 +32,8 @@ extern NSString * const WIFileKind;
 extern NSString * const WIFileCreationDate;
 extern NSString * const WIFileModificationDate;
 
+@class WebView;
+
 
 @interface WITreeView : NSControl <NSTableViewDataSource, NSTableViewDelegate> {
 	IBOutlet NSView					*_detailView;

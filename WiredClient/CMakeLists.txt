@@ -17,7 +17,7 @@ target_compile_definitions(WiredClient PRIVATE $<IF:$<CONFIG:Debug>,DEBUG,RELEAS
 set(frameworks WiredFoundation WiredAppKit WiredNetworking)
 target_link_libraries(WiredClient PRIVATE
 	${frameworks} "-framework Cocoa" "-framework Quartz" "-framework Security"
-	"-framework UniformTypeIdentifiers" "-framework UserNotifications" "-framework WebKit")
+	"-framework UniformTypeIdentifiers" "-framework UserNotifications")
 
 # Embed the frameworks and sign the finished bundle. This always runs, because a
 # changed framework resource does not relink the application.

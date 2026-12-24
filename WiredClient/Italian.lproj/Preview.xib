@@ -3,15 +3,12 @@
     <dependencies>
         <deployment version="140000" identifier="macosx"/>
         <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25408"/>
-        <plugIn identifier="com.apple.WebKitIBPlugin" version="25408"/>
         <plugIn identifier="com.apple.pdfkit.ibplugin" version="25408"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <objects>
         <customObject id="-2" userLabel="File's Owner" customClass="WCPreview">
             <connections>
-                <outlet property="_htmlView" destination="60" id="61"/>
-                <outlet property="_htmlWindow" destination="54" id="58"/>
                 <outlet property="_imageView" destination="31" id="36"/>
                 <outlet property="_imageWindow" destination="9" id="35"/>
                 <outlet property="_pdfView" destination="50" id="52"/>
@@ -213,27 +210,6 @@
             </view>
             <connections>
                 <outlet property="delegate" destination="-2" id="29"/>
-            </connections>
-        </window>
-        <window title="HTML" allowsToolTipsWhenApplicationIsInactive="NO" autorecalculatesKeyViewLoop="NO" releasedWhenClosed="NO" visibleAtLaunch="NO" animationBehavior="default" id="54" userLabel="HTML">
-            <windowStyleMask key="styleMask" titled="YES" closable="YES" miniaturizable="YES" resizable="YES"/>
-            <windowPositionMask key="initialPositionMask" leftStrut="YES" rightStrut="YES" topStrut="YES" bottomStrut="YES"/>
-            <rect key="contentRect" x="561" y="144" width="475" height="450"/>
-            <rect key="screenRect" x="0.0" y="0.0" width="1440" height="878"/>
-            <value key="minSize" type="size" width="213" height="107"/>
-            <view key="contentView" id="55">
-                <rect key="frame" x="1" y="9" width="475" height="450"/>
-                <autoresizingMask key="autoresizingMask"/>
-                <subviews>
-                    <webView id="60">
-                        <rect key="frame" x="0.0" y="0.0" width="475" height="451"/>
-                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <webPreferences key="preferences" defaultFontSize="12" defaultFixedFontSize="12" plugInsEnabled="NO" javaEnabled="NO"/>
-                    </webView>
-                </subviews>
-            </view>
-            <connections>
-                <outlet property="delegate" destination="-2" id="59"/>
             </connections>
         </window>
     </objects>
