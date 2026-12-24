@@ -47,6 +47,12 @@ int wi_x509_dummy = 0;
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include <sys/param.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
 #define _WI_X509_SERIAL_BITS			127
 #define _WI_X509_VALID_DAYS				3650
 
@@ -61,6 +67,7 @@ static wi_string_t *					_wi_x509_description(wi_runtime_instance_t *);
 
 static wi_boolean_t						_wi_x509_set_names(X509 *, wi_string_t *);
 static wi_boolean_t						_wi_x509_set_extensions(X509 *);
+static wi_boolean_t						_wi_x509_write_pem(FILE *, X509 *, EVP_PKEY *);
 
 static wi_runtime_id_t					_wi_x509_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				_wi_x509_runtime_class = {
@@ -303,6 +310,76 @@ wi_string_t * wi_x509_fingerprint(wi_x509_t *x509) {
 	wi_runtime_make_immutable(string);
 	
 	return string;
+}
+
+
+
+#pragma mark -
+
+/* Stores a private key and its certificate for the owner only, and never replaces an existing file */
+wi_boolean_t wi_x509_write_to_pem_file(wi_x509_t *x509, wi_rsa_t *rsa, wi_string_t *path, uid_t uid, gid_t gid) {
+	char			temporary_path[MAXPATHLEN];
+	FILE			*fp;
+	int				fd;
+	wi_boolean_t	result = false;
+	
+	if(snprintf(temporary_path, sizeof(temporary_path), "%s.XXXXXX", wi_string_cstring(path)) >= (int) sizeof(temporary_path)) {
+		wi_error_set_errno(ENAMETOOLONG);
+		
+		return false;
+	}
+	
+	/* creates the file with mode 0600 */
+	fd = mkstemp(temporary_path);
+	
+	if(fd < 0) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+	
+	fp = fdopen(fd, "w");
+	
+	if(!fp) {
+		wi_error_set_errno(errno);
+		close(fd);
+	}
+	else {
+		if(_wi_x509_write_pem(fp, x509->x509, wi_rsa_pkey(rsa))) {
+			result = ((geteuid() != 0 || fchown(fd, uid, gid) == 0) &&
+					  fsync(fd) == 0 &&
+					  link(temporary_path, wi_string_cstring(path)) == 0);
+			
+			if(!result)
+				wi_error_set_errno(errno);
+		}
+		
+		fclose(fp);
+	}
+	
+	(void) unlink(temporary_path);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t _wi_x509_write_pem(FILE *fp, X509 *x509, EVP_PKEY *pkey) {
+	ERR_clear_error();
+	
+	if(PEM_write_PrivateKey(fp, pkey, NULL, NULL, 0, NULL, NULL) != 1 || PEM_write_X509(fp, x509) != 1) {
+		wi_error_set_openssl_error();
+		
+		return false;
+	}
+	
+	if(fflush(fp) != 0) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+	
+	return true;
 }
 
 #endif
