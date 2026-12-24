@@ -389,6 +389,7 @@ static void wd_delete_pid(void) {
 
 void wd_write_status(wi_boolean_t force) {
 	static wi_time_interval_t	update;
+	static wi_string_t			*failed_path;
 	wi_string_t					*string;
 	wi_time_interval_t			interval;
 
@@ -420,8 +421,14 @@ void wd_write_status(wi_boolean_t force) {
 									   wd_downloads_traffic,
 									   wd_uploads_traffic);
 		
-		if(!wi_string_write_to_file(string, wd_settings->status))
+		if(wi_string_write_to_file(string, wd_settings->status)) {
+			failed_path = NULL;
+		}
+		else if(failed_path != wd_settings->status) {
+			/* once is enough, until it works again or a reload brings another path */
+			failed_path = wd_settings->status;
 			wi_log_warn(WI_STR("Could not write to %@: %m"), wd_settings->status);
+		}
 	}
 }
 

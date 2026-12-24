@@ -32,6 +32,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -81,6 +82,35 @@ wi_string_t * wd_storage_read_file(wi_string_t *path) {
 	close(fd);
 	
 	return string;
+}
+
+
+
+/* For the ban list, which every connection reads: a missing file is an empty list, and any other error is logged only
+   once, until the file can be read again or a reload brings another path */
+wi_file_t * wd_storage_open_list(wi_string_t *path) {
+	static wi_string_t		*_Atomic failed_path;
+	wi_file_t				*file;
+	wi_boolean_t			is_directory = false;
+	int						error;
+	
+	file = wi_file_for_reading(path);
+	
+	/* a folder can be opened, but not read */
+	if(file && !(wi_fs_path_exists(path, &is_directory) && is_directory)) {
+		failed_path = NULL;
+		
+		return file;
+	}
+	
+	error = file ? EISDIR : wi_error_code();
+	
+	if(wd_storage_is_missing(path))
+		failed_path = NULL;
+	else if(atomic_exchange(&failed_path, path) != path)
+		wi_log_error(WI_STR("Could not read %@: %s"), path, strerror(error));
+	
+	return NULL;
 }
 
 

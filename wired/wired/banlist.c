@@ -32,6 +32,7 @@
 
 #include "banlist.h"
 #include "settings.h"
+#include "storage.h"
 
 static void								wd_banlist_remove_expired_bans(void);
 
@@ -63,11 +64,9 @@ wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
 		return banned;
 
 	if(wd_settings->banlist) {
-		file = wi_file_for_reading(wd_settings->banlist);
+		file = wd_storage_open_list(wd_settings->banlist);
 		
-		if(!file) {
-			wi_log_error(WI_STR("Could not open %@: %m"), wd_settings->banlist);
-		} else {
+		if(file) {
 			while((string = wi_file_read_config_line(file))) {
 				if(wi_ip_matches_string(ip, string)) {
 					banned = true;

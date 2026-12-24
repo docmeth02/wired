@@ -1,5 +1,6 @@
 """Kicking, temporary bans and the banlist."""
 
+import os
 import time
 
 import client
@@ -26,9 +27,55 @@ class BanTest(DaemonTestCase):
                     connection.hello()
         self.assert_alive(server)
 
+    def test_default_banlist(self):
+        server = self.start_server({"banlist": None}, files={"banlist": "127.0.0.1\n"})
+        self.assert_banned(server)
+
     def test_missing_banlist(self):
-        server = self.start_server({"banlist": "missing"})
+        """No file is the same as an empty one, and bans still work."""
+        for name in (None, "missing", ""):
+            with self.subTest(name):
+                server = self.start_server({"banlist": name})
+                os.remove(server.path("banlist"))
+                admin, victim = self.login(server, "admin"), self.login(server)
+                self.assertNotIn("Error: ", server.log())
+                admin.send("BAN", victim.uid, "")
+                victim.wait_closed()
+                self.assert_banned(server)
+
+    def test_banlist_created_later(self):
+        server = self.start_server()
+        os.remove(server.path("banlist"))
         self.assert_alive(server)
+        server.write("banlist", "127.0.0.1\n")
+        self.assert_banned(server)
+
+    def test_unreadable_banlist(self):
+        """Logged once, not at each connection, and again after it could be read."""
+        for name, message in (("folder", "Could not read folder: Is a directory"),
+                              ("denied", "Could not read denied: Permission denied")):
+            with self.subTest(name):
+                server = self.start_server({"banlist": name}, files={"denied": ""})
+                os.mkdir(server.path("folder"))
+                os.chmod(server.path("denied"), 0)
+                for _ in range(3):
+                    self.assert_alive(server)
+                self.assertEqual(1, server.log().count(message), server.log_tail())
+                os.rename(server.path(name), server.path("moved"))
+                server.write(name, "127.0.0.1\n")
+                self.assert_banned(server)
+                os.remove(server.path(name))
+                os.rename(server.path("moved"), server.path(name))
+                self.assert_alive(server)
+                self.assertEqual(2, server.log().count(message), server.log_tail())
+
+    def test_default_ban_time(self):
+        """Without a duration, a temporary ban must not end at once."""
+        server = self.start_server({"ban time": None})
+        admin, victim = self.login(server, "admin"), self.login(server)
+        admin.send("BAN", victim.uid, "")
+        victim.wait_closed()
+        self.assert_banned(server)
 
     def test_kick(self):
         server = self.start_server()

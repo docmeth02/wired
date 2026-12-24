@@ -51,29 +51,29 @@ static void						wd_settings_set_defaults(wd_settings_t *);
 
 static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "address",				WI_SETTINGS_STRING_ARRAY,	&wd_new_settings.address },
-	{ "ban time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.bantime },
+	{ "ban time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.bantime, "1800" },
 	{ "bandwidth",				WI_SETTINGS_NUMBER,			&wd_new_settings.bandwidth },
-	{ "banlist",				WI_SETTINGS_PATH,			&wd_new_settings.banlist },
+	{ "banlist",				WI_SETTINGS_PATH,			&wd_new_settings.banlist, "banlist" },
 	{ "banner",					WI_SETTINGS_PATH,			&wd_new_settings.banner },
 	{ "certificate",			WI_SETTINGS_PATH,			&wd_new_settings.certificate, "etc/certificate.pem" },
 	{ "client connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientconnections },
-	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads },
-	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads },
-	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher },
-	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description },
+	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads, "1" },
+	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads, "1" },
+	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher, "HIGH" },
+	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description, "Wired Server" },
 	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
 	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },
 	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups, "groups" },
-	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.idletime },
+	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.idletime, "600" },
 	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_new_settings.ignoreexpression },
 	{ "index",					WI_SETTINGS_PATH,			&wd_new_settings.index },
 	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.indextime },
 	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
-	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name },
+	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name, "Wired Server" },
 	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
 	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_new_settings.newslimit },
 	{ "pid",					WI_SETTINGS_PATH,			&wd_new_settings.pid, "wired.pid" },
-	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port },
+	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port, "2000" },
 	{ "register",				WI_SETTINGS_BOOL,			&wd_new_settings._register },
 	{ "search method",			WI_SETTINGS_STRING,			&wd_new_settings.searchmethod },
 	{ "show dot files",			WI_SETTINGS_BOOL,			&wd_new_settings.showdotfiles },
@@ -81,11 +81,11 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "status",					WI_SETTINGS_PATH,			&wd_new_settings.status, "wired.status" },
 	{ "total connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.totalconnections },
 	{ "total download speed",	WI_SETTINGS_NUMBER,			&wd_new_settings.totaldownloadspeed },
-	{ "total downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.totaldownloads },
+	{ "total downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.totaldownloads, "10" },
 	{ "total upload speed",		WI_SETTINGS_NUMBER,			&wd_new_settings.totaluploadspeed },
-	{ "total uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.totaluploads },
+	{ "total uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.totaluploads, "10" },
 	{ "tracker",				WI_SETTINGS_STRING_ARRAY,	&wd_new_settings.tracker },
-	{ "transfer cipher",		WI_SETTINGS_STRING,			&wd_new_settings.transfercipher },
+	{ "transfer cipher",		WI_SETTINGS_STRING,			&wd_new_settings.transfercipher, "HIGH" },
 	{ "url",					WI_SETTINGS_STRING,			&wd_new_settings.url },
 	{ "user",					WI_SETTINGS_USER,			&wd_new_settings.user },
 	{ "users",					WI_SETTINGS_PATH,			&wd_new_settings.users, "users" },
@@ -110,6 +110,13 @@ static void wd_settings_set_defaults(wd_settings_t *settings) {
 	
 	if(settings->logintimeout <= 0.0)
 		settings->logintimeout = WD_SETTINGS_LOGIN_TIMEOUT;
+	
+	/* an empty path stands for no file */
+	if(wi_string_length(settings->pid) == 0)
+		settings->pid = NULL;
+	
+	if(wi_string_length(settings->status) == 0)
+		settings->status = NULL;
 }
 
 

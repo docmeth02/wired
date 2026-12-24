@@ -21,11 +21,11 @@ description = Wired Server
 port = 2000
 
 # Name or id of the user that the server should operate as.
-# (default "@WD_USER@")
+# (default: the user who starts the server)
 user = @WD_USER@
 
 # Name or id of the group that the server should operate as.
-# (default "@WD_GROUP@")
+# (default: the group of the user who starts the server)
 group = @WD_GROUP@
 
 # Number of seconds after which to mark inactive clients as idle.
@@ -65,7 +65,7 @@ transfer cipher = HIGH
 
 # If set, enables the use of Zeroconf service publication to allow
 # clients on the local network to automatically find the server.
-# (default "yes")
+# (default "no")
 zeroconf = yes
 
 
@@ -107,7 +107,7 @@ show invisible files = no
 
 ### TRACKERS ##########################################################
 
-# If set, registers will all configured trackers.
+# If set, registers with all configured trackers.
 # (default "no")
 register = no
 
@@ -131,19 +131,19 @@ register = no
 
 ### TRANSFERS #########################################################
 
-# Maximum number of downloads across all clients.
+# Maximum number of downloads across all clients. 0 means no limit.
 # (default 10)
 total downloads = 10
 
-# Maximum number of uploads across all clients.
+# Maximum number of uploads across all clients. 0 means no limit.
 # (default 10)
 total uploads = 10
 
-# Maximum number of downloads per client.
+# Maximum number of downloads per client. 0 means no limit.
 # (default 1)
 client downloads = 1
 
-# Maximum number of uploads per client.
+# Maximum number of uploads per client. 0 means no limit.
 # (default 1)
 client uploads = 1
 
@@ -162,10 +162,12 @@ client uploads = 1
 # path (-d flag).
 
 # Path to a file in which place to process id of the running daemon.
+# If empty, the file is not written.
 # (default "wired.pid")
 pid = wired.pid
 
 # Path to a file in which to place the current status.
+# If empty, the file is not written.
 # (default "wired.status")
 status = wired.status
 
@@ -181,7 +183,7 @@ groups = groups
 # (default "news")
 news = news
 
-# Path to the banlist file.
+# Path to the banlist file. If it does not exist, no address is banned.
 # (default "banlist")
 banlist = banlist
 

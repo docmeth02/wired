@@ -58,7 +58,7 @@ A specific address, host name or interface name to bind to, instead of binding t
 .Pp
 Example: address = 127.0.0.1, address = localhost, address = eth0
 .It Va ban time
-Number of seconds a temporary ban lasts.
+Number of seconds a temporary ban lasts. The default is 1800.
 .Pp
 Example: ban time = 1800
 .It Va bandwidth
@@ -68,6 +68,7 @@ Example: bandwidth = 64000
 .It Va banlist
 Path to the banlist file. Its format is described in
 .Xr wired 8 .
+If the file does not exist, no address is banned. The default is banlist.
 .Pp
 Example: banlist = banlist
 .It Va banner
@@ -89,11 +90,11 @@ Maximum number of connections from one address, or for IPv6 from one /64 network
 .Pp
 Example: client connections = 100
 .It Va client downloads
-Maximum number of downloads per client.
+Maximum number of downloads per client. 0 means no limit. The default is 1.
 .Pp
 Example: client downloads = 1
 .It Va client uploads
-Maximum number of uploads per client.
+Maximum number of uploads per client. 0 means no limit. The default is 1.
 .Pp
 Example: client uploads = 1
 .It Va control cipher
@@ -115,7 +116,7 @@ Example: files = files
 .It Va group
 Name or id of the group that
 .Xr wired 8
-should operate as.
+should operate as. The default is the group of the user who starts the server.
 .Pp
 Example: group = daemon
 .It Va groups
@@ -161,7 +162,7 @@ Example: news limit = 100
 .It Va pid
 Path to a file in which to place the process id of the running
 .Xr wired 8
-daemon. The default is wired.pid.
+daemon. The default is wired.pid. If empty, the file is not written.
 .Pp
 Example: pid = wired.pid
 .It Va port
@@ -187,7 +188,7 @@ Example: show invisible files = no
 .It Va status
 Path to a file in which to place the current status. Its file format is described in
 .Xr wired 8 .
-The default is wired.status.
+The default is wired.status. If empty, the file is not written.
 .Pp
 Example: status = wired.status
 .It Va total connections
@@ -195,7 +196,7 @@ Maximum number of connections across all clients. Each transfer uses one as well
 .Pp
 Example: total connections = 400
 .It Va total downloads
-Maximum number of downloads across all clients.
+Maximum number of downloads across all clients. 0 means no limit. The default is 10.
 .Pp
 Example: total downloads = 10
 .It Va total download speed
@@ -203,7 +204,7 @@ Maximum speed of downloads in bytes/sec.
 .Pp
 Example: total download speed = 64000
 .It Va total uploads
-Maximum number of uploads across all clients.
+Maximum number of uploads across all clients. 0 means no limit. The default is 10.
 .Pp
 Example: total uploads = 10
 .It Va total upload speed
@@ -231,7 +232,7 @@ Example: wired://my.server.com/
 .It Va user
 Name or id of the user that
 .Xr wired 8
-should operate as.
+should operate as. The default is the user who starts the server.
 .Pp
 Example: user = wired
 .It Va users
@@ -240,7 +241,7 @@ Path to the users file. Its format is described in
 .Pp
 Example: users = users
 .It Va zeroconf
-If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server.
+If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server. The default is no.
 .Pp
 Example: zeroconf = yes
 .El
