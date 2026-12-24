@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.28)
+
+set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version")
+
+project(Wired LANGUAGES C OBJC)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+	set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+set(WIRED_ROOT "/usr/local/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
+set(TRACKERD_ROOT "/usr/local/trackerd" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(WIRED_SANITIZE)
+	add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+	add_link_options(-fsanitize=address,undefined)
+endif()
+
+# Homebrew's OpenSSL and readline are keg-only.
+if(APPLE)
+	find_program(BREW brew)
+
+	if(BREW)
+		execute_process(COMMAND ${BREW} --prefix OUTPUT_VARIABLE brew_prefix OUTPUT_STRIP_TRAILING_WHITESPACE)
+		list(APPEND CMAKE_PREFIX_PATH "${brew_prefix}/opt/openssl@3" "${brew_prefix}/opt/readline")
+	endif()
+endif()
+
+# Link statically so that the products run without Homebrew.
+set(OPENSSL_USE_STATIC_LIBS ON)
+find_package(OpenSSL 3 REQUIRED)
+
+include(CTest)
+include(cmake/WiredConfig.cmake)
+
+add_subdirectory(libwired)
+add_subdirectory(wired)
+add_subdirectory(trackerd)
+add_subdirectory(wire)
