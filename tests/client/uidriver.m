@@ -24,6 +24,16 @@ static NSWindow					*actionWindow;
 
 #pragma mark Replacements
 
+// Lets a test see what happens if the preferences can not be written.
+static Boolean UIPreferencesSynchronize(CFStringRef application) {
+	return variables[@"preferencesFail"] ? false : CFPreferencesAppSynchronize(application);
+}
+
+__attribute__((used, section("__DATA,__interpose")))
+static const void * const UIInterposed[] = { (const void *) UIPreferencesSynchronize, (const void *) CFPreferencesAppSynchronize };
+
+
+
 static void UIReplaceMethod(Class class, SEL selector, id block) {
 	Method		method = class_getInstanceMethod(class, selector);
 	

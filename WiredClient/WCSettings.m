@@ -747,15 +747,23 @@
 
 
 - (BOOL)setCertificateFingerprint:(NSString *)fingerprint forURL:(WIURL *)url {
+	NSDictionary			*previousFingerprints;
 	NSMutableDictionary		*fingerprints;
 	
-	fingerprints = [[self objectForKey:WCCertificateFingerprints] mutableCopy];
+	previousFingerprints = [[[self objectForKey:WCCertificateFingerprints] retain] autorelease];
+	
+	fingerprints = [previousFingerprints mutableCopy];
 	[fingerprints setObject:fingerprint forKey:[[self class] _certificateKeyForURL:url]];
 	[self setObject:fingerprints forKey:WCCertificateFingerprints];
 	[fingerprints release];
 	
 	// --- unlike -synchronize, this reports errors
-	return CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+	if(CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication))
+		return YES;
+	
+	[self setObject:previousFingerprints forKey:WCCertificateFingerprints];
+	
+	return NO;
 }
 
 

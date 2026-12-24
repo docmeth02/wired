@@ -102,6 +102,17 @@ class LoginTest(ClientTestCase):
         wait_until(lambda: client.get("connection._link") is None)
         self.assertFalse(client.get("connection.isConnected"))
 
+    def test_unsaved_certificate(self):
+        """A certificate that could not be remembered is not trusted later either."""
+        server = self.start_server()
+        client = self.start_client()
+        client.call("NSString", "stringWithString:", "yes", **{"as": "preferencesFail"})
+        client.open(server)
+        client.press(client.sheet(), "OK")
+        client.wait_no_sheet()
+        wait_until(lambda: client.get("connection._link") is None)
+        self.assertEqual({}, client.call("WCSettings.settings", "objectForKey:", "WCCertificateFingerprints"))
+
     def test_changed_certificate(self):
         server, client = self.start_both("admin")
         other = server.path("other.pem")
