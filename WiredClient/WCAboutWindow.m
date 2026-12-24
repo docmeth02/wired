@@ -46,6 +46,7 @@
 	NSDictionary				*attributes;
 	NSView						*view;
 	NSImage						*leftImage, *rightImage;
+	NSImageView					*imageView;
 	NSEnumerator				*enumerator;
 	NSScreen					*screen, *last = NULL;
 	NSRect						viewRect, leftRect, rightRect;
@@ -78,7 +79,7 @@
 
 	// --- create window
 	self = [super initWithContentRect:viewRect
-		                    styleMask:NSBorderlessWindowMask
+		                    styleMask:NSWindowStyleMaskBorderless
 		                      backing:NSBackingStoreBuffered
 		                        defer:NO];
 
@@ -123,14 +124,16 @@
 	[rightString drawInRect:leftRect];
 	[rightImage unlockFocus];
 
-	// --- display window
-	[self display];
-
-	// --- draw images in view
-	[view lockFocus];
-	[leftImage compositeToPoint:leftRect.origin operation:NSCompositeSourceOver];
-	[[rightImage mirroredImage] compositeToPoint:rightRect.origin operation:NSCompositeSourceOver];
-	[view unlockFocus];
+	// --- show images in view
+	imageView = [[NSImageView alloc] initWithFrame:leftRect];
+	[imageView setImage:leftImage];
+	[view addSubview:imageView];
+	[imageView release];
+	
+	imageView = [[NSImageView alloc] initWithFrame:rightRect];
+	[imageView setImage:[rightImage mirroredImage]];
+	[view addSubview:imageView];
+	[imageView release];
 
 	// --- subscribe to these
 	[[NSNotificationCenter defaultCenter]
