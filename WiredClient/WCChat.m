@@ -1739,6 +1739,7 @@ typedef enum _WCChatFormat			WCChatFormat;
 				[user address],	WCIgnoresAddress,
 				NULL];
 	[[WCSettings settings] addIgnore:ignore];
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCIgnoresDidChange object:self];
 
 	[_userListTableView setNeedsDisplay:YES];
 }
@@ -1857,6 +1858,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 			[user status],		WCUserCellStatusKey,
 			NULL];
 	}
+	
+	[[NSNotificationCenter defaultCenter] postNotificationName:WCIgnoresDidChange object:self];
 
 	return NULL;
 }
