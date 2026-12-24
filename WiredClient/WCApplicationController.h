@@ -26,15 +26,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@interface WCApplicationController : WIObject <GrowlApplicationBridgeDelegate> {
+@interface WCApplicationController : WIObject <UNUserNotificationCenterDelegate> {
 	IBOutlet NSMenu						*_bookmarksMenu;
 	IBOutlet NSMenu						*_insertSmileyMenu;
 	IBOutlet NSMenu						*_debugMenu;
 	
 	IBOutlet NSMenuItem					*_disconnectMenuItem;
 	IBOutlet NSMenuItem					*_deleteMenuItem;
-	
-	IBOutlet SUUpdater					*_updater;
 	
 	NSString							*_clientVersion;
 	NSMutableDictionary					*_smileys;

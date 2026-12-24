@@ -55,8 +55,7 @@
 
 - (void)openConnection:(WCServerConnection *)connection;
 - (WCServerConnection *)connectionWithURL:(WIURL *)url;
-- (WCServerConnection *)connectionAtIndex:(NSUInteger)index;
-- (NSUInteger)indexOfConnection:(WCServerConnection *)connection;
+- (WCServerConnection *)connectionWithIdentifier:(NSString *)identifier;
 - (NSUInteger)connectedConnections;
 
 - (IBAction)open:(id)sender;

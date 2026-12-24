@@ -389,14 +389,18 @@
 
 
 
-- (WCServerConnection *)connectionAtIndex:(NSUInteger)index {
-	return [_shownConnections objectAtIndex:index];
-}
-
-
-
-- (NSUInteger)indexOfConnection:(WCServerConnection *)connection {
-	return [_shownConnections indexOfObject:connection];
+- (WCServerConnection *)connectionWithIdentifier:(NSString *)identifier {
+	NSEnumerator		*enumerator;
+	WCServerConnection	*connection;
+	
+	enumerator = [_shownConnections objectEnumerator];
+	
+	while((connection = [enumerator nextObject])) {
+		if([[connection identifier] isEqualToString:identifier])
+			return connection;
+	}
+	
+	return NULL;
 }
 
 

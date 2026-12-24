@@ -32,8 +32,6 @@
 #define WCStatus								@"WCStatus"
 #define WCCustomIcon							@"WCCustomIcon"
 
-#define WCCheckForUpdate						@"WCCheckForUpdate"
-
 #define WCShowConnectAtStartup					@"WCShowConnectAtStartup"
 #define WCShowDockAtStartup						@"WCShowDockAtStartup"
 #define WCShowTrackersAtStartup					@"WCShowTrackersAtStartup"
@@ -137,6 +135,8 @@
 #define WCEventsBounceInDock						@"WCEventsBounceInDock"
 #define WCEventsPostInChat							@"WCEventsPostInChat"
 #define WCEventsShowDialog							@"WCEventsShowDialog"
+
+#define WCNotificationEvents					@"WCNotificationEvents"
 
 #define WCDownloadFolder						@"WCDownloadFolder"
 #define WCOpenFoldersInNewWindows				@"WCOpenFoldersInNewWindows"

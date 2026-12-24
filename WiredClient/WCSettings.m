@@ -215,9 +215,6 @@
 			WCConfirmDisconnect,
 		[NSNumber numberWithBool:NO],
 			WCAutoReconnect,
-			
-		[NSNumber numberWithBool:YES],
-			WCCheckForUpdate,
 		
 		// --- interface/chat
 		[NSArchiver archivedDataWithRootObject:[NSColor blackColor]],
@@ -372,6 +369,17 @@
 				NULL],
 		 NULL],
 			WCEvents,
+
+		// --- events shown in Notification Center
+		[NSArray arrayWithObjects:
+			[NSNumber numberWithInt:WCEventsServerDisconnected],
+			[NSNumber numberWithInt:WCEventsHighlightedChatReceived],
+			[NSNumber numberWithInt:WCEventsMessageReceived],
+			[NSNumber numberWithInt:WCEventsNewsPosted],
+			[NSNumber numberWithInt:WCEventsBroadcastReceived],
+			[NSNumber numberWithInt:WCEventsTransferFinished],
+			NULL],
+			WCNotificationEvents,
 
 		// --- files
 		[downloadFolder stringByStandardizingPath],
