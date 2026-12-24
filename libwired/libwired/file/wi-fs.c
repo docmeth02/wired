@@ -185,7 +185,8 @@ static wi_boolean_t _wi_fs_delete_directory(wi_string_t *path, wi_fs_delete_path
 	
 	errno = 0;
 
-	fts = wi_fts_open(paths, WI_FTS_NOSTAT | WI_FTS_LOGICAL, NULL);
+	/* delete symbolic links, not what they point to, and keep the working directory, which all threads share */
+	fts = wi_fts_open(paths, WI_FTS_PHYSICAL | WI_FTS_NOCHDIR, NULL);
 
 	if(!fts || errno != 0)
 		return false;
@@ -696,6 +697,7 @@ static wi_boolean_t _wi_fs_set_finder_info_for_cpath(wi_data_t *info, const char
 	struct attrlist			attrs;
 	_wi_fs_finderinfo_t		finderinfo;
 	
+	memset(&finderinfo, 0, sizeof(finderinfo));
 	wi_data_get_bytes(info, finderinfo.data, sizeof(finderinfo.data));
 	
 	attrs.bitmapcount		= ATTR_BIT_MAP_COUNT;

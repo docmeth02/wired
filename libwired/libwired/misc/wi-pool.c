@@ -214,25 +214,29 @@ static void _wi_pool_drain_pool(wi_pool_t *pool) {
 	_wi_pool_array_t			*array, *next_array;
 	wi_uinteger_t				i, length;
 	
-	for(array = pool->array; array; array = next_array) {
-		next_array	= array->next;
-		length		= array->length;
-		instances	= array->instances;
+	/* deallocating an instance can autorelease new ones into this pool */
+	while((array = pool->array)) {
+		pool->array = NULL;
 		
-		for(i = 0; i < length; i++) {
-			instance = *instances++;
+		for(; array; array = next_array) {
+			next_array	= array->next;
+			length		= array->length;
+			instances	= array->instances;
 			
-			if(WI_RUNTIME_BASE(instance)->magic != WI_RUNTIME_MAGIC)
-				_wi_pool_invalid_abort(pool, instance);
+			for(i = 0; i < length; i++) {
+				instance = *instances++;
+				
+				if(WI_RUNTIME_BASE(instance)->magic != WI_RUNTIME_MAGIC)
+					_wi_pool_invalid_abort(pool, instance);
+				
+				wi_release(instance);
+			}
 			
-			wi_release(instance);
+			wi_free(array);
 		}
-		
-		wi_free(array);
 	}
 
 	pool->count = 0;
-	pool->array = NULL;
 	
 	if(pool->locations)
 		wi_mutable_dictionary_remove_all_data(pool->locations);

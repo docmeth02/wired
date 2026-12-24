@@ -130,7 +130,12 @@ wi_file_t * wi_file_temporary_file(void) {
 #pragma mark -
 
 wi_file_t * wi_file_alloc(void) {
-	return wi_runtime_create_instance(_wi_file_runtime_id, sizeof(wi_file_t));
+	wi_file_t		*file;
+	
+	file = wi_runtime_create_instance(_wi_file_runtime_id, sizeof(wi_file_t));
+	file->fd = -1;
+	
+	return file;
 }
 
 
@@ -182,6 +187,7 @@ wi_file_t * wi_file_init_with_file_descriptor(wi_file_t *file, int fd) {
 
 wi_file_t * wi_file_init_temporary_file(wi_file_t *file) {
 	FILE		*fp;
+	int			fd;
 	
 	fp = wi_tmpfile();
 	
@@ -193,9 +199,19 @@ wi_file_t * wi_file_init_temporary_file(wi_file_t *file) {
 		return NULL;
 	}
 
-	return wi_file_init_with_file_descriptor(file, fileno(fp));
-}
+	fd = dup(fileno(fp));
+	fclose(fp);
+	
+	if(fd < 0) {
+		wi_error_set_errno(errno);
 
+		wi_release(file);
+		
+		return NULL;
+	}
+
+	return wi_file_init_with_file_descriptor(file, fd);
+}
 
 
 
@@ -231,42 +247,29 @@ int wi_file_descriptor(wi_file_t *file) {
 wi_string_t * wi_file_read(wi_file_t *file, wi_uinteger_t length) {
 	wi_mutable_string_t		*string;
 	char					buffer[WI_FILE_BUFFER_SIZE];
-	wi_integer_t			bytes = -1;
+	wi_integer_t			bytes;
 	
 	_WI_FILE_ASSERT_OPEN(file);
 	
-	string = wi_string_init_with_capacity(wi_mutable_string_alloc(), length);
+	string = wi_mutable_string();
 	
-	while(length > sizeof(buffer)) {
-		bytes = wi_file_read_buffer(file, buffer, sizeof(buffer));
+	while(length > 0) {
+		bytes = wi_file_read_buffer(file, buffer, WI_MIN(length, sizeof(buffer)));
 		
 		if(bytes <= 0)
-			goto end;
+			break;
 		
 		wi_mutable_string_append_bytes(string, buffer, bytes);
 		
 		length -= bytes;
 	}
 	
-	if(length > 0) {
-		bytes = wi_file_read_buffer(file, buffer, sizeof(buffer));
-		
-		if(bytes <= 0)
-			goto end;
-		
-		wi_mutable_string_append_bytes(string, buffer, bytes);
-	}
-	
-end:
-	if(bytes <= 0) {
-		wi_release(string);
-		
-		string = NULL;
-	}
+	if(wi_string_length(string) == 0)
+		return NULL;
 	
 	wi_runtime_make_immutable(string);
 
-	return wi_autorelease(string);
+	return string;
 }
 
 
@@ -278,7 +281,7 @@ wi_string_t * wi_file_read_to_end_of_file(wi_file_t *file) {
 	
 	string = wi_string_init(wi_mutable_string_alloc());
 	
-	while((bytes = wi_file_read_buffer(file, buffer, sizeof(buffer))))
+	while((bytes = wi_file_read_buffer(file, buffer, sizeof(buffer))) > 0)
 		wi_mutable_string_append_bytes(string, buffer, bytes);
 	
 	wi_runtime_make_immutable(string);
@@ -310,34 +313,36 @@ wi_string_t * wi_file_read_config_line(wi_file_t *file) {
 
 
 wi_string_t * wi_file_read_to_string(wi_file_t *file, wi_string_t *separator) {
-	wi_mutable_string_t		*totalstring = NULL;
-	wi_string_t				*string;
-	wi_uinteger_t			index, length;
+	wi_mutable_string_t		*string;
+	char					buffer[WI_FILE_BUFFER_SIZE];
+	wi_file_offset_t		offset;
+	wi_integer_t			bytes;
+	wi_uinteger_t			index, length, separator_length;
 	
 	_WI_FILE_ASSERT_OPEN(file);
 	
-	while((string = wi_file_read(file, WI_FILE_BUFFER_SIZE))) {
-		if(!totalstring)
-			totalstring = wi_string_init(wi_mutable_string_alloc());
+	string				= wi_mutable_string();
+	offset				= wi_file_offset(file);
+	separator_length	= wi_string_length(separator);
+	length				= 0;
+	
+	while((bytes = wi_file_read_buffer(file, buffer, sizeof(buffer))) > 0) {
+		wi_mutable_string_append_bytes(string, buffer, bytes);
 		
-		index = wi_string_index_of_string(string, separator, 0);
+		/* the separator can begin in the previous buffer */
+		index	= (length >= separator_length) ? length - separator_length + 1 : 0;
+		length	+= bytes;
+		index	= wi_string_index_of_string_in_range(string, separator, 0, wi_make_range(index, length - index));
 		
-		if(index == WI_NOT_FOUND) {
-			wi_mutable_string_append_string(totalstring, string);
-		} else {
-			length = wi_string_length(string);
+		if(index != WI_NOT_FOUND) {
+			wi_mutable_string_delete_characters_from_index(string, index);
+			wi_file_seek(file, offset + index + separator_length);
 			
-			wi_mutable_string_append_string(totalstring, wi_string_substring_to_index(string, index));
-
-			wi_file_seek(file, wi_file_offset(file) - length + index + 1);
-			
-			break;
+			return string;
 		}
 	}
 	
-	wi_runtime_make_immutable(string);
-
-	return wi_autorelease(totalstring);
+	return (length > 0) ? string : NULL;
 }
 
 

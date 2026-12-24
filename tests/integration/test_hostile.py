@@ -223,7 +223,6 @@ class HostileTest(DaemonTestCase):
                     server.check()
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_smallest_integer_as_id(self):
         """wi_hash_int (wi-base.c) negates -2147483648, to which the id 2147483648 is converted."""
         server = self.start_server()
@@ -332,7 +331,6 @@ class HostileTest(DaemonTestCase):
             time.sleep(0.5)
         self.assert_alive(server)
 
-    @unittest.expectedFailure
     def test_deep_path(self):
         """The same error of _wi_string_grow: a path is joined character by character and meets every length."""
         server = self.start_server()

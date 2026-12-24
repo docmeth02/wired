@@ -60,6 +60,7 @@ int wi_p7_socket_dummy = 0;
 #define _WI_P7_SOCKET_XML_MAGIC								0x3C3F786D
 #define _WI_P7_SOCKET_LENGTH_SIZE							4
 #define _WI_P7_SOCKET_MAX_BINARY_SIZE						(10 * 1024 * 1024)
+#define _WI_P7_SOCKET_MAX_INFLATED_SIZE						(16 * _WI_P7_SOCKET_MAX_BINARY_SIZE)
 
 #define _WI_P7_SOCKET_CHECKSUM_LENGTH						WI_SHA1_DIGEST_LENGTH
 
@@ -1438,11 +1439,17 @@ static wi_integer_t _wi_p7_socket_deflate(wi_p7_socket_t *p7_socket, const void 
 
 
 static wi_integer_t _wi_p7_socket_inflate(wi_p7_socket_t *p7_socket, const void *in_buffer, uint32_t in_size) {
-	wi_uinteger_t	multiple, bytes;
-	int				err, enderr;
+	wi_uinteger_t	multiple, length, bytes;
+	int				err = Z_BUF_ERROR, enderr;
 	
-	for(multiple = 2; multiple < 16; multiple++) {
-		p7_socket->compression_buffer_length = in_size * (1 << multiple);
+	for(multiple = 2; multiple < 16 && in_size > 0; multiple++) {
+		length = (wi_uinteger_t) in_size << multiple;
+		
+		/* a small message can expand to a very large one */
+		if(length > _WI_P7_SOCKET_MAX_INFLATED_SIZE)
+			break;
+		
+		p7_socket->compression_buffer_length = length;
 
 		if(!p7_socket->compression_buffer)
 			p7_socket->compression_buffer = wi_malloc(p7_socket->compression_buffer_length);
@@ -1459,10 +1466,12 @@ static wi_integer_t _wi_p7_socket_inflate(wi_p7_socket_t *p7_socket, const void 
 		enderr	= inflateReset(&p7_socket->inflate_stream);
 		
 		if(err == Z_STREAM_END && enderr != Z_BUF_ERROR)
-			break;
+			return bytes;
 	}
+	
+	wi_error_set_zlib_error(err);
 
-	return bytes;
+	return -1;
 }
 
 
@@ -1784,7 +1793,7 @@ wi_integer_t wi_p7_socket_read_oobdata(wi_p7_socket_t *p7_socket, wi_time_interv
 	result = wi_socket_read_buffer(p7_socket->socket, timeout, receive_buffer, receive_size);
 	
 	if(result <= 0)
-		return false;
+		return result;
 	
 #ifdef WI_RSA
 	if(p7_socket->encryption_enabled) {

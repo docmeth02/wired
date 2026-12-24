@@ -29,13 +29,18 @@
 #include <wired/wired.h>
 
 WI_TEST_EXPORT void						wi_test_timer(void);
+WI_TEST_EXPORT void						wi_test_timer_repeats(void);
+WI_TEST_EXPORT void						wi_test_timer_invalidate(void);
 
 
 #ifdef WI_PTHREADS
 static void								_wi_test_timer_function(wi_timer_t *);
+static void								_wi_test_timer_repeats_function(wi_timer_t *);
+static void								_wi_test_timer_count_function(wi_timer_t *);
 
 
 static wi_uinteger_t					_wi_test_timer_hits;
+static wi_uinteger_t					_wi_test_timer_count;
 static wi_condition_lock_t				*_wi_test_timer_lock;
 #endif
 
@@ -61,6 +66,46 @@ void wi_test_timer(void) {
 
 
 
+void wi_test_timer_repeats(void) {
+#ifdef WI_PTHREADS
+	wi_timer_t		*timer;
+	
+	/* invalidating a repeating timer in its own function has to stop it */
+	_wi_test_timer_count = 0;
+	
+	timer = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), _wi_test_timer_repeats_function, 0.005, true));
+	wi_timer_schedule(timer);
+	wi_thread_sleep(0.2);
+	
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_count, 3U, "");
+#endif
+}
+
+
+
+void wi_test_timer_invalidate(void) {
+#ifdef WI_PTHREADS
+	wi_timer_t		*timer1, *timer2;
+	
+	_wi_test_timer_count = 0;
+	
+	/* the timers have to be sorted by the time they fire at */
+	timer1 = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), _wi_test_timer_count_function, 60.0, false));
+	timer2 = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), _wi_test_timer_count_function, 0.05, false));
+	wi_timer_schedule(timer1);
+	wi_timer_schedule(timer2);
+	wi_thread_sleep(0.3);
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_count, 1U, "");
+	
+	wi_timer_reschedule(timer1, 0.1);
+	wi_timer_invalidate(timer1);
+	wi_thread_sleep(0.3);
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_count, 1U, "");
+#endif
+}
+
+
+
 #ifdef WI_PTHREADS
 
 static void _wi_test_timer_function(wi_timer_t *timer) {
@@ -73,6 +118,19 @@ static void _wi_test_timer_function(wi_timer_t *timer) {
 		wi_timer_schedule(timer);
 		wi_condition_lock_unlock_with_condition(_wi_test_timer_lock, 0);
 	}
+}
+
+
+
+static void _wi_test_timer_repeats_function(wi_timer_t *timer) {
+	if(++_wi_test_timer_count == 3)
+		wi_timer_invalidate(timer);
+}
+
+
+
+static void _wi_test_timer_count_function(wi_timer_t *timer) {
+	_wi_test_timer_count++;
 }
 
 #endif

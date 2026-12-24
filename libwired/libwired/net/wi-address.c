@@ -51,29 +51,6 @@
 #include <wired/wi-runtime.h>
 #include <wired/wi-string.h>
 
-#ifndef SA_LEN  
-#ifdef HAVE_STRUCT_SOCKADDR_SA_LEN  
-#define SA_LEN(sa)						((sa)->sa_len)  
-#else
-static size_t sa_len(const struct sockaddr *sa) {  
-	switch(sa->sa_family) {  
-		case AF_INET:  
-			return sizeof(struct sockaddr_in);
-			break;
-	                 
-		case AF_INET6:
-			return sizeof(struct sockaddr_in6);
-			break;
-
-		default:
-			return sizeof(struct sockaddr);
-			break;
-	}  
-}
-#define SA_LEN(sa)						(sa_len(sa))
-#endif 
-#endif
-
 
 struct _wi_address {
 	wi_runtime_base_t					base;
@@ -86,6 +63,9 @@ static wi_runtime_instance_t *			_wi_address_copy(wi_runtime_instance_t *);
 static wi_boolean_t						_wi_address_is_equal(wi_runtime_instance_t *, wi_runtime_instance_t *);
 static wi_string_t *					_wi_address_description(wi_runtime_instance_t *);
 static wi_hash_code_t					_wi_address_hash(wi_runtime_instance_t *);
+
+
+static size_t							_wi_address_sa_length_for_family(int);
 
 
 static wi_runtime_id_t					_wi_address_runtime_id = WI_RUNTIME_ID_NULL;
@@ -144,7 +124,8 @@ wi_address_t * wi_address_init_with_sa(wi_address_t *address, struct sockaddr *s
 		return NULL;
 	}
 	
-	memcpy(&address->ss, sa, SA_LEN(sa));
+	/* the length in the address itself can't be relied on */
+	memcpy(&address->ss, sa, _wi_address_sa_length_for_family(sa->sa_family));
 
 	return address;
 }
@@ -283,8 +264,14 @@ struct sockaddr * wi_address_sa(wi_address_t *address) {
 
 
 
+static size_t _wi_address_sa_length_for_family(int family) {
+	return (family == AF_INET6) ? sizeof(struct sockaddr_in6) : sizeof(struct sockaddr_in);
+}
+
+
+
 wi_uinteger_t wi_address_sa_length(wi_address_t *address) {
-	return SA_LEN((struct sockaddr *) &address->ss);
+	return _wi_address_sa_length_for_family(address->ss.ss_family);
 }
 
 

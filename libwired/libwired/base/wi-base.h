@@ -171,7 +171,7 @@ WI_STATIC_INLINE wi_uinteger_t wi_log2(wi_uinteger_t n) {
 
 
 WI_STATIC_INLINE wi_uinteger_t wi_exp2m1(wi_uinteger_t n) {
-	return (1 << n) - 1;
+	return ((wi_uinteger_t) 1 << n) - 1;
 }
 
 	

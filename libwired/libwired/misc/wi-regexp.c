@@ -266,6 +266,10 @@ wi_string_t * wi_regexp_string_by_matching_string(wi_regexp_t *regexp, wi_string
 
 	if(regexec(&regexp->regex, wi_string_cstring(string), 32, matches, 0) != 0)
 		return NULL;
+	
+	/* the group took no part in the match */
+	if(matches[index].rm_so < 0)
+		return NULL;
 
 	return wi_string_substring_with_range(string,
 		wi_make_range(matches[index].rm_so, matches[index].rm_eo - matches[index].rm_so));

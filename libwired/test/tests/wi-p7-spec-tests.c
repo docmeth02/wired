@@ -26,11 +26,13 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <string.h>
 #include <wired/wired.h>
 #include "test.h"
 
 WI_TEST_EXPORT void						wi_test_p7_spec_builtin(void);
 WI_TEST_EXPORT void						wi_test_p7_spec_string(void);
+WI_TEST_EXPORT void						wi_test_p7_message_bounds(void);
 
 
 void wi_test_p7_spec_builtin(void) {
@@ -127,5 +129,53 @@ void wi_test_p7_spec_string(void) {
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_dictionary_data_for_key(wi_p7_spec_field_enums_by_value(wi_p7_spec_field_with_name(p7_spec, WI_STR("test.enum"))), (void *) 2), WI_STR("test.enum.2"), "");
 	WI_TEST_ASSERT_NULL(wi_dictionary_data_for_key(wi_p7_spec_field_enums_by_name(wi_p7_spec_field_with_name(p7_spec, WI_STR("test.enum"))), WI_STR("test.enum.1000")), "");
 	WI_TEST_ASSERT_NULL(wi_dictionary_data_for_key(wi_p7_spec_field_enums_by_value(wi_p7_spec_field_with_name(p7_spec, WI_STR("test.enum"))), (void *) 1000), "");
+#endif
+}
+
+
+
+void wi_test_p7_message_bounds(void) {
+#ifdef WI_P7
+	static const struct {
+		wi_uinteger_t	length;
+		const char		*bytes;
+	} messages[] = {
+		/* shorter than a header, a string without and with a too large size, and a cut off enum */
+		{ 2,	"\0\0" },
+		{ 8,	"\0\0\3\350" "\0\0\3\352" },
+		{ 13,	"\0\0\3\350" "\0\0\3\352" "\177\377\377\377" "a" },
+		{ 13,	"\0\0\3\350" "\0\0\3\352" "\377\377\377\377" "a" },
+		{ 10,	"\0\0\3\350" "\0\0\3\351" "\0\0" },
+		/* the same bool twice, where a string is required too */
+		{ 14,	"\0\0\3\350" "\0\0\3\350" "\1" "\0\0\3\350" "\1" },
+		/* lists of strings with a too large size and with the size 0 */
+		{ 17,	"\0\0\3\350" "\0\0\3\355" "\0\0\0\5" "\0\0\0\7" "a" },
+		{ 16,	"\0\0\3\350" "\0\0\3\355" "\0\0\0\4" "\0\0\0\0" }
+	};
+	wi_p7_spec_t		*p7_spec;
+	wi_p7_message_t		*p7_message;
+	void				*bytes;
+	wi_uinteger_t		i;
+	
+	p7_spec = wi_autorelease(wi_p7_spec_init_with_string(wi_p7_spec_alloc(),
+		wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(),
+			wi_string_by_appending_path_component(wi_test_fixture_path, WI_STR("wi-p7-spec-tests-2.xml")))), WI_P7_BOTH));
+	
+	WI_TEST_ASSERT_NOT_NULL(p7_spec, "%m");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(messages); i++) {
+		/* a buffer of the exact size, so that reading past the end is detected */
+		bytes = wi_malloc(messages[i].length);
+		memcpy(bytes, messages[i].bytes, messages[i].length);
+		p7_message = wi_p7_message_with_bytes(bytes, messages[i].length, WI_P7_BINARY, p7_spec);
+		wi_free(bytes);
+		
+		if(p7_message) {
+			WI_TEST_ASSERT_FALSE(wi_p7_spec_verify_message(p7_spec, p7_message), "%lu", i);
+			WI_TEST_ASSERT_NULL(wi_p7_message_string_for_name(p7_message, WI_STR("test.string")), "%lu", i);
+			WI_TEST_ASSERT_NOT_NULL(wi_p7_message_fields(p7_message), "%lu", i);
+			WI_TEST_ASSERT_NOT_NULL(wi_p7_message_data_with_serialization(p7_message, WI_P7_XML), "%lu", i);
+		}
+	}
 #endif
 }
