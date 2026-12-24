@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCNewsPost.h"
 
 @interface WCNewsPost(Private)
@@ -40,9 +41,9 @@
 - (id)_initNewsPostWithArguments:(NSArray *)arguments {
 	self = [self init];
 	
-	_userNick	= [[arguments safeObjectAtIndex:0] retain];
+	_userNick	= [[[arguments safeObjectAtIndex:0] printableLine] retain];
 	_date		= [arguments safeObjectAtIndex:1] ? [[[WIDateFormatter dateFormatterForRFC3339] dateFromString:[arguments safeObjectAtIndex:1]] retain] : NULL;
-	_message	= [[arguments safeObjectAtIndex:2] retain];
+	_message	= [[[arguments safeObjectAtIndex:2] printableString] retain];
 	
 	if(!_userNick || !_date || !_message) {
 		NSLog(@"*** WCNewsPost: invalid arguments: %@", arguments);

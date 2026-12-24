@@ -128,7 +128,6 @@
 	IBOutlet NSTextField				*_downloadFolderTextField;
 	IBOutlet NSButton					*_openFoldersInNewWindowsButton;
 	IBOutlet NSButton					*_queueTransfersButton;
-	IBOutlet NSButton					*_encryptTransfersButton;
 	IBOutlet NSButton					*_checkForResourceForksButton;
 	IBOutlet NSButton					*_removeTransfersButton;
 

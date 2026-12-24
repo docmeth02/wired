@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCCache.h"
 #import "WCFile.h"
 
@@ -276,7 +277,7 @@
 	[file _setCreationDateString:[arguments stringAtIndex:3]];
 	[file _setModificationDateString:[arguments stringAtIndex:4]];
 	[file _setChecksum:[arguments stringAtIndex:5]];
-	[file _setComment:[arguments stringAtIndex:6]];
+	[file _setComment:[[arguments stringAtIndex:6] printableString]];
 	
 	return [file autorelease];
 }
@@ -438,7 +439,7 @@
 
 - (NSString *)name {
 	if(!_name)
-		_name = [[[self path] lastPathComponent] retain];
+		_name = [[[[self path] lastPathComponent] printableLine] retain];
 	
 	return _name;
 }

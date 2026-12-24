@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "NSAlert-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCAccountEditor.h"
@@ -57,8 +58,8 @@
 
 	_allAccounts	= [[NSMutableArray alloc] init];
 	_shownAccounts	= [[NSMutableArray alloc] init];
-	_userImage		= [[NSImage imageNamed:@"User"] retain];
-	_groupImage		= [[NSImage imageNamed:@"Group"] retain];
+	_userImage		= [[NSImage imageNamed:@"UserTemplate"] retain];
+	_groupImage		= [[NSImage imageNamed:@"GroupTemplate"] retain];
 
 	[self window];
 
@@ -289,6 +290,7 @@
 
 	[_allAccounts removeAllObjects];
 	[_shownAccounts removeAllObjects];
+	[_accountsTableView reloadData];
 	
 	_users = _groups = 0;
 	
@@ -470,7 +472,7 @@
 	if([_accountsTableView numberOfSelectedRows] == 1) {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete \"%@\"?", @"Delete account dialog title (filename)"),
-			[[self _selectedAccount] name]];
+			[[[self _selectedAccount] name] printableLine]];
 	} else {
 		title = [NSSWF:
 			NSLS(@"Are you sure you want to delete %lu items?", @"Delete account dialog title (count)"),
@@ -529,7 +531,7 @@
 	account = [self _accountAtIndex:row];
 
 	if(tableColumn == _nameTableColumn) {
-		return [account name];
+		return [[account name] printableLine];
 	}
 	else if(tableColumn == _typeTableColumn) {
 		switch([account type]) {

@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
 #import "WCUser.h"
 #import "WCUserInfo.h"
 
@@ -109,7 +110,7 @@
 	WIFileOffset		transferred, size, speed, bytes;
 
 	fields		= [transfer componentsSeparatedByString:WCRecordSeparator];
-	path		= [fields stringAtIndex:0];
+	path		= [[fields stringAtIndex:0] printableLine];
 	transferred	= [[fields stringAtIndex:1] unsignedLongLongValue];
 	size		= [[fields stringAtIndex:2] unsignedLongLongValue];
 	speed		= [[fields stringAtIndex:3] unsignedLongLongValue];
@@ -265,9 +266,9 @@
 
 	fields		= [[notification userInfo] objectForKey:WCArgumentsKey];
 	uid			= [fields stringAtIndex:0];
-	host		= [fields stringAtIndex:7];
-	version		= [fields stringAtIndex:8];
-	cipher		= [fields stringAtIndex:9];
+	host		= [[fields stringAtIndex:7] printableLine];
+	version		= [[fields stringAtIndex:8] printableLine];
+	cipher		= [[fields stringAtIndex:9] printableLine];
 	cipherBits	= [fields stringAtIndex:10];
 	loginTime	= [fields stringAtIndex:11];
 	idleTime	= [fields stringAtIndex:12];

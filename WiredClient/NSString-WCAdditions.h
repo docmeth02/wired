@@ -29,3 +29,13 @@
 @interface NSMutableAttributedString(WCAdditions)
 
 @end
+
+
+@interface NSString(WCAdditions)
+
+- (NSString *)printableString;
+- (NSString *)printableLine;
+
+- (NSString *)wrappedFingerprint;
+
+@end

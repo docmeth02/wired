@@ -67,6 +67,7 @@
 	
 	if(string)
 		[_releaseNotesTextView setAttributedString:string];
+		[_releaseNotesTextView setUsesAdaptiveColorMappingForDarkAppearance:YES];
 	
 	[string release];
 }

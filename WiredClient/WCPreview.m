@@ -132,6 +132,9 @@
 			return NO;
 		}
 
+		// --- the document has its own colors, made for paper
+		[_textWindow setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]];
+		[_textView setBackgroundColor:[NSColor whiteColor]];
 		[[_textView textStorage] setAttributedString:rtf];
 		[_textWindow setTitleWithRepresentedFilename:path];
 		[self setWindow:_textWindow];

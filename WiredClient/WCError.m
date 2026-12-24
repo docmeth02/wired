@@ -26,6 +26,8 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSString-WCAdditions.h"
+
 @implementation WCError
 
 - (NSString *)localizedDescription {
@@ -65,6 +67,18 @@
 				
 			case WCWiredClientClientNotFound:
 				return NSLS(@"Client Not Found", @"WCWiredClientClientNotFound title");
+				break;
+				
+			case WCWiredClientCertificateMismatch:
+				return NSLS(@"Certificate Mismatch", @"WCWiredClientCertificateMismatch title");
+				break;
+				
+			case WCWiredClientCertificateMissing:
+				return NSLS(@"No Certificate", @"WCWiredClientCertificateMissing title");
+				break;
+				
+			case WCWiredClientCertificatesNotAccessible:
+				return NSLS(@"Certificate Not Checked", @"WCWiredClientCertificatesNotAccessible title");
 				break;
 				
 			case WCWiredClientTransferExists:
@@ -160,6 +174,9 @@
 	id		argument;
 	
 	argument = [[self userInfo] objectForKey:WIArgumentErrorKey];
+	
+	if([argument isKindOfClass:[NSString class]])
+		argument = [argument printableLine];
 
 	if([[self domain] isEqualToString:WCWiredClientErrorDomain]) {
 		switch([self code]) {
@@ -172,7 +189,7 @@
 				break;
 
 			case WCWiredClient2_0Server:
-				return NSLS(@"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please download a newer version of the client from the Zanka Software website.", @"WCWiredClient2_0Server description");
+				return NSLS(@"This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please use a Wired 2.0 client instead.", @"WCWiredClient2_0Server description");
 				break;
 				
 			case WCWiredClientOpenFailed:
@@ -203,7 +220,20 @@
 			case WCWiredClientClientNotFound:
 				return NSLS(@"Could not find the client you referred to. Perhaps that client left before the command could be completed.", @"WCWiredClientClientNotFound description");
 				break;
+				
+			case WCWiredClientCertificateMismatch:
+				return [NSSWF:NSLS(@"\"%@\" was not transferred, because the transfer connection uses another certificate than the server.", @"WCWiredClientCertificateMismatch description (name)"),
+					argument];
+				break;
 
+			case WCWiredClientCertificateMissing:
+				return NSLS(@"The connection was closed, because the server did not present a usable certificate.", @"WCWiredClientCertificateMissing description");
+				break;
+				
+			case WCWiredClientCertificatesNotAccessible:
+				return NSLS(@"The connection was closed, because the remembered certificates could not be read or saved.", @"WCWiredClientCertificatesNotAccessible description");
+				break;
+				
 			case WCWiredClientTransferExists:
 				return [NSSWF:NSLS(@"You are already transferring \"%@\".", @"WCWiredClientTransferExists description (path)"),
 					argument];

@@ -1244,8 +1244,8 @@ static void _WITableViewManagerShader(void *info, const CGFloat *in, CGFloat *ou
 	if(color) {
 		rect = [_tableView labelRectForRow:row];
 
-		[self _drawRowBackgroundGradientWithStartingColor:[color blendedColorWithFraction:0.6 ofColor:[NSColor whiteColor]]
-											  endingColor:[color blendedColorWithFraction:0.2 ofColor:[NSColor whiteColor]]
+		[self _drawRowBackgroundGradientWithStartingColor:[color blendedColorWithFraction:0.6 ofColor:[NSColor controlBackgroundColor]]
+											  endingColor:[color blendedColorWithFraction:0.2 ofColor:[NSColor controlBackgroundColor]]
 												   inRect:rect];
 	}
 }
