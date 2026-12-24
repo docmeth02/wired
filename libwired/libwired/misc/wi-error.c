@@ -67,7 +67,6 @@
 #include <wired/wi-string.h>
 #include <wired/wi-thread.h>
 
-#define _WI_ERROR_THREAD_KEY			"_wi_error_t"
 
 
 struct _wi_error {
@@ -241,7 +240,7 @@ static void _wi_error_dealloc(wi_runtime_instance_t *instance) {
 static wi_error_t * _wi_error_get_error(void) {
 	wi_error_t		*error;
 	
-	error = wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(_WI_ERROR_THREAD_KEY));
+	error = wi_dictionary_data_for_key(wi_thread_dictionary(), WI_STR(WI_ERROR_THREAD_KEY));
 
 	WI_ASSERT(error != NULL, "no wi_error_t created for thread", 0);
 	
@@ -265,7 +264,7 @@ void wi_error_enter_thread(void) {
 	wi_error_t		*error;
 
 	error = _wi_error_init(_wi_error_alloc());
-	wi_mutable_dictionary_set_data_for_key(wi_thread_dictionary(), error, WI_STR(_WI_ERROR_THREAD_KEY));
+	wi_mutable_dictionary_set_data_for_key(wi_thread_dictionary(), error, WI_STR(WI_ERROR_THREAD_KEY));
 	wi_release(error);
 	
 	wi_error_set_error(WI_ERROR_DOMAIN_NONE, WI_ERROR_NONE);

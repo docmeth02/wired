@@ -26,8 +26,10 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <errno.h>
 #include <math.h>
 #include <wired/wired.h>
+#include <wired/wi-private.h>
 
 WI_TEST_EXPORT void						wi_test_runtime_initialize(void);
 
@@ -38,6 +40,7 @@ WI_TEST_EXPORT void						wi_test_runtime_retain(void);
 WI_TEST_EXPORT void						wi_test_runtime_retain_many(void);
 WI_TEST_EXPORT void						wi_test_runtime_pool_autorelease_in_dealloc(void);
 WI_TEST_EXPORT void						wi_test_runtime_thread_argument(void);
+WI_TEST_EXPORT void						wi_test_runtime_thread_dictionary(void);
 WI_TEST_EXPORT void						wi_test_runtime_hash(void);
 WI_TEST_EXPORT void						wi_test_runtime_backtrace(void);
 
@@ -47,6 +50,7 @@ struct _wi_runtimetest {
 	wi_runtime_base_t					base;
 	
 	wi_uinteger_t						value;
+	wi_boolean_t						sets_error;
 };
 typedef struct _wi_runtimetest			_wi_runtimetest_t;
 typedef struct _wi_runtimetest			_wi_mutable_runtimetest_t;
@@ -61,6 +65,7 @@ static wi_hash_code_t					_wi_runtimetest_hash(wi_runtime_instance_t *);
 static wi_string_t *					_wi_runtimetest_description(wi_runtime_instance_t *);
 
 static void								_wi_runtimetest_thread(wi_runtime_instance_t *);
+static void								_wi_runtimetest_dictionary_thread(wi_runtime_instance_t *);
 
 static wi_uinteger_t					_wi_runtimetest_deallocs;
 static _wi_runtimetest_t				*_wi_runtimetest_autorelease;
@@ -100,6 +105,11 @@ static _wi_runtimetest_t * _wi_runtimetest_init_with_value(_wi_runtimetest_t *ru
 
 
 static void _wi_runtimetest_dealloc(wi_runtime_instance_t *instance) {
+	_wi_runtimetest_t	*runtimetest = instance;
+	
+	if(runtimetest->sets_error)
+		wi_error_set_errno(EINVAL);
+	
 	wi_autorelease(_wi_runtimetest_autorelease);
 	_wi_runtimetest_autorelease = NULL;
 	
@@ -310,6 +320,43 @@ void wi_test_runtime_thread_argument(void) {
 	
 	WI_TEST_ASSERT_EQUALS(_wi_runtimetest_deallocs, 2U, "");
 #endif
+}
+
+
+
+void wi_test_runtime_thread_dictionary(void) {
+#ifdef WI_PTHREADS
+	wi_uinteger_t			i;
+	
+	_wi_runtimetest_deallocs = 0;
+	
+	WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_runtimetest_dictionary_thread, NULL), "%m");
+	
+	for(i = 0; i < 500 && _wi_runtimetest_deallocs < 20; i++)
+		wi_thread_sleep(0.01);
+	
+	WI_TEST_ASSERT_EQUALS(_wi_runtimetest_deallocs, 20U, "");
+#endif
+}
+
+
+
+/* leaves objects in the dictionary that set an error when they are deallocated, whatever the order is */
+static void _wi_runtimetest_dictionary_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t				*pool;
+	_wi_runtimetest_t		*runtimetest;
+	wi_uinteger_t			i;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	for(i = 0; i < 20; i++) {
+		runtimetest = _wi_runtimetest_init_with_value(_wi_runtimetest_alloc(), i);
+		runtimetest->sets_error = true;
+		wi_mutable_dictionary_set_data_for_key(wi_thread_dictionary(), runtimetest, wi_string_with_format(WI_STR("key %lu"), i));
+		wi_release(runtimetest);
+	}
+	
+	wi_release(pool);
 }
 
 
