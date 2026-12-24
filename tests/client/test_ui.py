@@ -25,6 +25,7 @@ MEGABYTE = 1024 * 1024
 # WCTransferState
 FINISHED = 11
 STOPPED = 8
+DROPBOX = 3
 
 # Images of all windows are saved here if it is set.
 IMAGES = os.environ.get("UITEST_IMAGES")
@@ -879,6 +880,53 @@ class FilesTest(ClientTestCase):
         self.wait_text(client, "connection.chat._chatOutputTextView", "Lost connection")
         for _ in range(2):
             client.call("@WCFileInfo", "close")
+
+    def confirm_existing_name(self, client):
+        def alerts():
+            return [window for window in client.windows() if "File or Folder Exists" in client.texts(window)]
+        client.press(wait_until(alerts)[0], "OK")
+        wait_until(lambda: not alerts())
+
+    def test_new_folder_with_existing_name(self):
+        server, client = self.start_both("admin")
+        self.open_files(client)
+        wait_until(lambda: "folder" in file_rows(client))
+        # Only the case differs, which the volume ignores.
+        for name, exists in (("Folder", True), ("New folder", False)):
+            client.action("@WCFiles", "createFolder:")
+            sheet = client.sheet("WCFiles")
+            client.call("@WCFiles._createFolderTextField", "setStringValue:", name)
+            client.call("@WCFiles._createFolderPopUpButton", "selectItemWithTag:", DROPBOX)
+            client.press(sheet, "Create")
+            if exists:
+                self.confirm_existing_name(client)
+        # The type of the new folder is the last thing that the server is told.
+        wait_until(lambda: os.path.exists(server.file("New folder", ".wired", "type")))
+        self.assertFalse(os.path.exists(server.file("folder", ".wired")))
+
+    def test_rename_to_existing_name_with_comment(self):
+        server, client = self.start_both("admin", files={"files/other.txt": "other\n"})
+        client.call("connection", "sendCommand:withArgument:withArgument:", "COMMENT", "/other.txt", "precious")
+        comments = server.file(".wired", "comments")
+        wait_until(lambda: os.path.exists(comments) and "precious" in server.read(comments))
+        self.open_files(client)
+        for name in ("other.txt", "new.txt"):
+            rows = wait_until(lambda: "readme.txt" in file_rows(client) and file_rows(client))
+            client.select("@WCFiles._filesTableView", rows["readme.txt"])
+            client.action("@WCFiles", "getInfo:")
+            client.window("WCFileInfo")
+            wait_until(lambda: client.get("@WCFileInfo._fileTextField.stringValue") == "readme.txt")
+            client.call("@WCFileInfo._fileTextField", "setStringValue:", name)
+            client.call("@WCFileInfo._commentTextField", "setStringValue:", "comment for " + name)
+            client.call("@WCFileInfo", "close")
+            wait_until(lambda: "comment for " + name in server.read(comments))
+            self.assertIn("precious", server.read(comments))
+            if name == "other.txt":
+                self.confirm_existing_name(client)
+        # The comment moves with the file.
+        wait_until(lambda: "readme.txt" not in server.read(comments))
+        self.assertIn("comment for new.txt", server.read(comments))
+        self.assertTrue(os.path.exists(server.file("new.txt")))
 
     def test_delete_with_changed_selection(self):
         server, client = self.start_both("admin", files={"files/Uploads/keep.txt": "keep\n"})
