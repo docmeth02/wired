@@ -167,6 +167,10 @@ class Client:
     def setting(self, key, value):
         self.call("WCSettings.settings", "setObject:forKey:", value, key)
 
+    def drag(self, table_view, *rows, variable="drag"):
+        """Start to drag rows; the variable can be dropped."""
+        self.execute("drag", path=table_view, rows=rows, **{"as": variable})
+
     def appearance(self, name):
         self.execute("appearance", name=name)
 

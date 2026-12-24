@@ -214,7 +214,7 @@
                                                 <rect key="frame" x="1" y="29" width="434" height="313"/>
                                                 <autoresizingMask key="autoresizingMask"/>
                                                 <subviews>
-                                                    <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" autosaveColumns="NO" headerView="315" id="221" customClass="WCFilesTableView">
+                                                    <tableView verticalHuggingPriority="750" allowsExpansionToolTips="YES" autosaveColumns="NO" headerView="315" id="221" customClass="WITableView">
                                                         <rect key="frame" x="0.0" y="0.0" width="434" height="313"/>
                                                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                                                         <size key="intercellSpacing" width="3" height="2"/>

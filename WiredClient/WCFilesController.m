@@ -30,6 +30,7 @@
 #import "WCFile.h"
 #import "WCFilesController.h"
 #import "WCFileInfo.h"
+#import "WCFilePromiseProvider.h"
 #import "WCPreferences.h"
 #import "WCTransfers.h"
 
@@ -362,35 +363,29 @@
 
 
 
-- (BOOL)tableView:(NSTableView *)tableView writeRowsWithIndexes:(NSIndexSet *)indexes toPasteboard:(NSPasteboard *)pasteboard {
-	NSMutableArray		*sources;
-	NSMutableString		*string;
-	WCFile				*file;
-	NSUInteger			index;
+- (id <NSPasteboardWriting>)tableView:(NSTableView *)tableView pasteboardWriterForRow:(NSInteger)row {
+	return [[[WCFilePromiseProvider alloc] initWithFile:[self fileAtIndex:row] delegate:self] autorelease];
+}
 
-	sources = [NSMutableArray array];
-	string = [NSMutableString string];
-	index = [indexes firstIndex];
-	
-	while(index != NSNotFound) {
-		file = [self fileAtIndex:index];
-		
-		if([string length] > 0)
-			[string appendString:@"\n"];
 
-		[string appendString:[file name]];
-		[sources addObject:file];
-		
-		index = [indexes indexGreaterThanIndex:index];
-	}
 
-	[pasteboard declareTypes:[NSArray arrayWithObjects:
-		WCFilePboardType, NSPasteboardTypeString, NSFilesPromisePboardType, NULL] owner:NULL];
-	[pasteboard setData:[NSArchiver archivedDataWithRootObject:sources] forType:WCFilePboardType];
-	[pasteboard setString:string forType:NSPasteboardTypeString];
-	[pasteboard setPropertyList:[NSArray arrayWithObject:NSFileTypeForHFSTypeCode('\0\0\0\0')] forType:NSFilesPromisePboardType];
+#pragma mark -
 
-	return YES;
+- (NSString *)filePromiseProvider:(NSFilePromiseProvider *)provider fileNameForType:(NSString *)type {
+	return [[(WCFilePromiseProvider *) provider file] name];
+}
+
+
+
+- (void)filePromiseProvider:(NSFilePromiseProvider *)provider writePromiseToURL:(NSURL *)url completionHandler:(void (^)(NSError *error))completionHandler {
+	if(![[[self connection] transfers] downloadFile:[(WCFilePromiseProvider *) provider file] toPath:[url path] completionHandler:completionHandler])
+		completionHandler([NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]);
+}
+
+
+
+- (NSOperationQueue *)operationQueueForFilePromiseProvider:(NSFilePromiseProvider *)provider {
+	return [NSOperationQueue mainQueue];
 }
 
 @end

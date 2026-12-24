@@ -357,6 +357,72 @@ class FilesTest(ClientTestCase):
             wait_until(lambda: os.path.exists(server.path("files/Uploads/Mappe/" + name)))
             self.assertEqual(name, server.read("files/Uploads/Mappe/" + name))
 
+    def drag(self, client, *names):
+        rows = wait_until(lambda: set(names) <= set(file_rows(client)) and file_rows(client))
+        client.drag("@WCFiles._filesTableView", *(rows[name] for name in names))
+
+    def test_drag_to_folder(self):
+        content = os.urandom(MEGABYTE)
+        server, client = self.start_both(files={"files/large.bin": content})
+        folder = os.path.join(client.root, "Finder")
+        os.mkdir(folder)
+        self.open_files(client)
+        self.drag(client, "readme.txt", "large.bin", "folder")
+        types = client.get("drag.fileTypes")
+        self.assertEqual(["public.plain-text", "public.folder"], [types[0], types[2]])
+        client.call("drag", "dropInFolder:", folder)
+        wait_until(lambda: client.get("drag.names.count") + client.get("drag.errors.count") == 3)
+        self.assertEqual([], client.get("drag.errors"))
+        self.assertEqual({"readme.txt", "large.bin", "folder"}, set(client.get("drag.names")))
+        self.assertEqual({"readme.txt", "large.bin", "folder"}, set(os.listdir(folder)))
+        with open(os.path.join(folder, "large.bin"), "rb") as file:
+            self.assertEqual(content, file.read())
+        with open(os.path.join(folder, "folder", "deep", "deeper.txt")) as file:
+            self.assertEqual("deeper\n", file.read())
+        self.assertEqual([], os.listdir(client.downloads))
+        self.assertIn("less than a second", client.get("connection.transfers._transfers.0.status"))
+
+    def test_drag_to_new_name(self):
+        """The receiver chooses the name, for example if the file exists."""
+        server, client = self.start_both()
+        folder = os.path.join(client.root, "Finder")
+        os.mkdir(folder)
+        client.call("WCFile", "fileWithListArguments:", ["/folder", "1", "2", "", ""], **{"as": "file"})
+        client.call("connection.transfers", "downloadFile:toPath:completionHandler:",
+                    path("file"), os.path.join(folder, "folder 2"), None)
+        self.wait_transfers(client)
+        self.assertEqual(["folder 2"], os.listdir(folder))
+        with open(os.path.join(folder, "folder 2", "deep", "deeper.txt")) as file:
+            self.assertEqual("deeper\n", file.read())
+
+    def test_drag_stopped(self):
+        server = self.start_server(files={"files/large.bin": bytes(20 * MEGABYTE)},
+                                   slow={"download": 1, "download_speed": 1000000})
+        client = self.start_client()
+        client.login(server, "slow")
+        folder = os.path.join(client.root, "Finder")
+        os.mkdir(folder)
+        self.open_files(client)
+        self.drag(client, "large.bin")
+        client.call("drag", "dropInFolder:", folder)
+        wait_until(lambda: client.get("connection.transfers._transfers.count") == 1
+                   and client.get("connection.transfers._transfers.0.transferred") > 0)
+        self.assertEqual(0, client.get("drag.names.count") + client.get("drag.errors.count"))
+        client.select("connection.transfers._transfersTableView", 0)
+        client.action("connection.transfers", "stop:")
+        wait_until(lambda: client.get("drag.errors.count") == 1)
+        self.assertEqual([], client.get("drag.names"))
+
+    def test_drag_within_the_server(self):
+        server, client = self.start_both("admin", files={"files/one.txt": "1", "files/two.txt": "2"})
+        self.open_files(client)
+        self.drag(client, "one.txt", "two.txt")
+        table = path("@WCFiles._filesTableView")
+        self.assertTrue(client.call("@WCFiles", "tableView:acceptDrop:row:dropOperation:",
+                                    table, path("drag"), file_rows(client)["folder"], 0))
+        wait_until(lambda: os.path.exists(server.file("folder", "one.txt")) and os.path.exists(server.file("folder", "two.txt")))
+        wait_until(lambda: not {"one.txt", "two.txt"} & set(file_rows(client)))
+
 
 class HostileServer(fakeserver.FakeServer):
     """Announces files of 1000 bytes, but sends more, or starts beyond the end."""
@@ -423,6 +489,14 @@ class HostileServerTest(ClientTestCase):
             self.assertIn("Create Failed", client.texts(client.sheet("WCTransfers")))
             client.press(client.sheet("WCTransfers"), "OK")
             client.wait_no_sheet()
+        client.call("WCFile", "fileWithListArguments:", ["/a\u202ebin.exe", "0", "1", "", ""], **{"as": "file"})
+        self.assertEqual("a\ufffdbin.exe", client.get("file.name"))
+        for name in ("linked", ".."):
+            client.call("connection.transfers", "downloadFile:toPath:completionHandler:",
+                        path("file"), client.downloads + "/" + name, None)
+            self.assertIn("Create Failed", client.texts(client.sheet("WCTransfers")))
+            client.press(client.sheet("WCTransfers"), "OK")
+            client.wait_no_sheet()
         self.assertEqual([], os.listdir(outside))
 
     def test_offset_beyond_the_file(self):
@@ -484,6 +558,13 @@ class AccountsTest(ClientTestCase):
         client.press(client.sheet("WCAccounts"), "Delete")
         wait_until(lambda: "neu" not in rows())
         self.assertIsNone(user("neu"))
+
+        if HAS_CONSOLE:
+            console = client.get("connection.console._consoleTextView.string")
+            for command in ("PASS ***", "CREATEUSER neu\t***\t", "EDITUSER neu\t***\t"):
+                self.assertIn(command, console)
+            for password in ("secret", "geheim", "anders"):
+                self.assertNotIn(hashlib.sha1(password.encode()).hexdigest(), console)
 
 
 class AppearanceTest(ClientTestCase):

@@ -320,11 +320,14 @@
 /* Files toolbar item */
 "Files" = "Fichiers";
 
-/* Transfer finished (files, transferred, speed, time) */
-"Finished %@, average %@/s, took %@" = "Achevé %1$@, à environ %2$@/s, restant %3$@";
+/* Transfer time */
+"less than a second" = "moins d'une seconde";
 
 /* Transfer finished (files, transferred, speed, time) */
-"Finished %lu files, %@, average %@/s, took %@" = "Achevé %1$lu fichiers, %2$@, à environ %3$@/s, restant %4$@";
+"Finished %@, average %@/s, took %@" = "Achevé %1$@, à environ %2$@/s, en %3$@";
+
+/* Transfer finished (files, transferred, speed, time) */
+"Finished %lu files, %@, average %@/s, took %@" = "Achevé %1$lu fichiers, %2$@, à environ %3$@/s, en %4$@";
 
 /* Error */
 "Folder Exists" = "Dossier existant";
