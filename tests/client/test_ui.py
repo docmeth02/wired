@@ -728,9 +728,13 @@ class FilesTest(ClientTestCase):
                 self.assertEqual(other.read(), file.read())
 
     def test_names_that_differ_in_case(self):
-        server, client = self.start_both()
+        # The first download is still running when the second one starts.
+        server = self.start_server(files={"files/folder/a.txt": bytes(MEGABYTE), "files/A.txt": bytes(MEGABYTE)},
+                                   slow={"download": 1, "download_speed": 100000})
+        client = self.start_client()
+        client.login(server, "slow")
         for name in ("/folder/a.txt", "/A.txt"):
-            client.call("WCFile", "fileWithListArguments:", [name, "0", "10", "", ""], **{"as": "file"})
+            client.call("WCFile", "fileWithListArguments:", [name, "0", str(MEGABYTE), "", ""], **{"as": "file"})
             client.call("connection.transfers", "downloadFile:", path("file"), later=True)
         wait_until(lambda: any("Transfer Exists" in client.texts(window) for window in client.windows(sheet=True)))
         self.assertEqual(1, client.get("connection.transfers._transfers.count"))
@@ -1296,6 +1300,7 @@ class AppearanceTest(ClientTestCase):
 
         alert = client.sheet()
         client.appearance("dark")
+        time.sleep(0.5)
         save("certificate", client.window(alert["parent"]), "dark")
         client.appearance("light")
         client.call("connection._certificateAlert.window.sheetParent", "endSheet:returnCode:",
