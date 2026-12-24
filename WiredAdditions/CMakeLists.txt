@@ -20,7 +20,7 @@ wired_add_framework(WiredFoundation)
 target_link_libraries(WiredFoundation PUBLIC "-framework Foundation" "-framework CoreServices" icucore)
 
 wired_add_framework(WiredAppKit)
-target_link_libraries(WiredAppKit PUBLIC WiredFoundation "-framework Cocoa" "-framework Carbon" "-framework Quartz" "-framework ExceptionHandling" "-framework WebKit")
+target_link_libraries(WiredAppKit PUBLIC WiredFoundation "-framework Cocoa" "-framework Carbon" "-framework Quartz" "-framework ExceptionHandling" PRIVATE "-framework WebKit")
 file(GLOB images CONFIGURE_DEPENDS WiredAppKit/*.tiff WiredAppKit/*.icns WiredAppKit/*.html)
 wired_add_resources(WiredAppKit ${images})
 
