@@ -688,8 +688,6 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 	result = wd_accounts_delete_group(name);
 
 	if(result == WD_ACCOUNTS_OK) {
-		wd_accounts_clear_group(name);
-
 		wi_log_info(WI_STR("%@ deleted the group \"%@\""),
 			wd_user_identifier(user),
 			name);
@@ -1349,7 +1347,11 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	if(!wd_password_is_empty(account->password) && !wd_password_is_hashed(account->password))
 		wd_accounts_upgrade_password(account, password);
 	
-	wd_user_set_account(user, account);
+	if(!wd_accounts_set_account_for_login()) {
+		wd_refuse_login(user, WI_STR("No such account"));
+		
+		return;
+	}
 	
 	version = wd_user_human_readable_version(user);
 	
@@ -1361,7 +1363,6 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 			wd_user_identifier(user));
 	}
 	
-	wd_user_set_admin(user, (account->kick_users || account->ban_users));
 	wd_user_set_state(user, WD_USER_LOGGED_IN);
 
 	wi_lock_lock(wd_status_lock);

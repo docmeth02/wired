@@ -77,6 +77,9 @@ static void							wd_account_dealloc(wi_runtime_instance_t *);
 static wi_lock_t					*wd_users_lock;
 static wi_lock_t					*wd_groups_lock;
 
+/* held while accounts are read and given to users, so that nobody gets an older one than others have read */
+static wi_lock_t					*wd_reload_lock;
+
 static wi_runtime_id_t				wd_account_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_account_runtime_class = {
 	"wd_account_t",
@@ -93,6 +96,7 @@ void wd_accounts_init(void) {
 
 	wd_users_lock = wi_lock_init(wi_lock_alloc());
 	wd_groups_lock = wi_lock_init(wi_lock_alloc());
+	wd_reload_lock = wi_lock_init(wi_lock_alloc());
 }
 
 
@@ -359,30 +363,33 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 
 
 
+/* Either deletes the group and removes its members from it, or does nothing */
 wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
+	wd_settings_t			*settings = wd_settings;
+	wi_string_t				*users;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
-	wi_string_t				*path = wd_settings->groups;
-	
-	wi_lock_lock(wd_groups_lock);
-	
-	if(!wd_accounts_find_group(path, name))
-		result = WD_ACCOUNTS_NOT_FOUND;
-	else if(wd_accounts_replace_line(path, name, NULL))
-		result = WD_ACCOUNTS_OK;
-	
-	wi_lock_unlock(wd_groups_lock);
-	
-	return result;
-}
-
-
-
-wi_boolean_t wd_accounts_clear_group(wi_string_t *name) {
-	wi_boolean_t	result;
 	
 	wi_lock_lock(wd_users_lock);
-	result = wd_accounts_replace_field(wd_settings->users, 2, NULL, name, WI_STR(""));
+	wi_lock_lock(wd_groups_lock);
+	
+	if(!wd_accounts_find_group(settings->groups, name)) {
+		result = WD_ACCOUNTS_NOT_FOUND;
+	} else {
+		users = wd_storage_read_file(settings->users);
+		
+		if(users && wd_accounts_replace_field(settings->users, 2, NULL, name, WI_STR(""))) {
+			if(wd_accounts_replace_line(settings->groups, name, NULL))
+				result = WD_ACCOUNTS_OK;
+			else
+				wd_storage_write_file(settings->users, users, 0600);
+		}
+	}
+	
+	wi_lock_unlock(wd_groups_lock);
 	wi_lock_unlock(wd_users_lock);
+	
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_reload_account_with_group(name);
 	
 	return result;
 }
@@ -394,6 +401,7 @@ static wi_boolean_t wd_accounts_replace_field(wi_string_t *path, wi_uinteger_t i
 	wi_mutable_array_t		*lines, *fields;
 	wi_string_t				*contents, *line, *line_name;
 	wi_uinteger_t			i, count;
+	wi_boolean_t			changed = false;
 	
 	contents = wd_storage_read_file(path);
 	
@@ -415,10 +423,12 @@ static wi_boolean_t wd_accounts_replace_field(wi_string_t *path, wi_uinteger_t i
 		if(wi_array_count(fields) > index && wi_is_equal(WI_ARRAY(fields, index), old_value)) {
 			wi_mutable_array_replace_data_at_index(fields, new_value, index);
 			wi_mutable_array_replace_data_at_index(lines, wi_array_components_joined_by_string(fields, WI_STR(":")), i);
+			
+			changed = true;
 		}
 	}
 	
-	return wd_storage_write_file(path, wi_array_components_joined_by_string(lines, WI_STR("\n")), 0600);
+	return (!changed || wd_storage_write_file(path, wi_array_components_joined_by_string(lines, WI_STR("\n")), 0600));
 }
 
 
@@ -590,10 +600,33 @@ static wi_boolean_t wd_accounts_files_are_inside(wi_string_t *files, wd_account_
 
 
 
+/* For a login, during which the account may have changed or been deleted */
+wi_boolean_t wd_accounts_set_account_for_login(void) {
+	wd_user_t		*user = wd_users_user_for_thread();
+	wd_account_t	*account;
+	
+	wi_lock_lock(wd_reload_lock);
+	
+	account = wd_accounts_read_user_and_group(wd_user_login(user));
+	
+	if(account) {
+		wd_user_set_account(user, account);
+		wd_user_set_admin(user, (account->kick_users || account->ban_users));
+	}
+	
+	wi_lock_unlock(wd_reload_lock);
+	
+	return (account != NULL);
+}
+
+
+
 void wd_accounts_reload_accounts_for_all_users(void) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
 	wd_account_t		*account;
+	
+	wi_lock_lock(wd_reload_lock);
 	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
@@ -603,6 +636,8 @@ void wd_accounts_reload_accounts_for_all_users(void) {
 		if(account)
 			wd_accounts_reload_account_for_user(account, user);
 	}
+	
+	wi_lock_unlock(wd_reload_lock);
 }
 
 
@@ -670,6 +705,8 @@ static void wd_accounts_reload_account_with_user(wi_string_t *name) {
 	wd_user_t			*user;
 	wd_account_t		*account;
 	
+	wi_lock_lock(wd_reload_lock);
+	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
@@ -678,6 +715,8 @@ static void wd_accounts_reload_account_with_user(wi_string_t *name) {
 		if(account && wi_is_equal(account->name, name))
 			wd_accounts_reload_account_for_user(account, user);
 	}
+	
+	wi_lock_unlock(wd_reload_lock);
 }
 
 
@@ -687,6 +726,8 @@ static void wd_accounts_reload_account_with_group(wi_string_t *name) {
 	wd_user_t			*user;
 	wd_account_t		*account;
 	
+	wi_lock_lock(wd_reload_lock);
+	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
@@ -695,10 +736,13 @@ static void wd_accounts_reload_account_with_group(wi_string_t *name) {
 		if(account && wi_is_equal(account->group, name))
 			wd_accounts_reload_account_for_user(account, user);
 	}
+	
+	wi_lock_unlock(wd_reload_lock);
 }
 
 
 
+/* Must be called with the reload lock held */
 static void wd_accounts_reload_account_for_user(wd_account_t *account, wd_user_t *user) {
 	wd_account_t	*new_account;
 	wi_boolean_t	admin, new_admin;
