@@ -90,6 +90,13 @@
 
 
 
+- (void)connectionDidClose:(NSNotification *)notification {
+	[self close];
+	[self autorelease];
+}
+
+
+
 - (void)connectionWillTerminate:(NSNotification *)notification {
 	[super connectionWillTerminate:notification];
 

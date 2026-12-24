@@ -119,7 +119,8 @@
 
 
 - (void)windowWillClose:(NSNotification *)notification {
-	[_connection sendCommand:WCLeaveCommand withArgument:[NSSWF:@"%u", [self chatID]]];
+	if(!_ended)
+		[_connection sendCommand:WCLeaveCommand withArgument:[NSSWF:@"%u", [self chatID]]];
 }
 
 
@@ -128,6 +129,31 @@
 	[super serverConnectionServerInfoDidChange:notification];
 	
 	[[self window] setTitle:[_connection name] withSubtitle:[self name]];
+}
+
+
+
+// --- the server ends a private chat when its users have left, and may give its ID to another one
+- (void)connectionDidClose:(NSNotification *)notification {
+	[super connectionDidClose:notification];
+	
+	if(_ended)
+		return;
+	
+	_ended = YES;
+	
+	if([self chatID] == 0) {
+		[self close];
+		
+		return;
+	}
+	
+	_cid = 0;
+	
+	[_chatInputTextView setString:@""];
+	[_chatInputTextView setEditable:NO];
+	
+	[self printEvent:NSLS(@"The private chat has ended", @"Private chat ended message")];
 }
 
 
@@ -212,6 +238,9 @@
 #pragma mark -
 
 - (NSDragOperation)tableView:(NSTableView *)tableView validateDrop:(id <NSDraggingInfo>)info proposedRow:(NSInteger)row proposedDropOperation:(NSTableViewDropOperation)operation {
+	if(_ended)
+		return NSDragOperationNone;
+	
 	if(row >= 0)
 		[tableView setDropRow:-1 dropOperation:NSTableViewDropOn];
 

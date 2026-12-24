@@ -237,6 +237,27 @@ class ChatTest(ClientTestCase):
         message = other.wait_for(300)
         self.assertEqual((cid, "secret"), (message.fields[0], message.fields[2]))
 
+    def test_private_chat_ends(self):
+        """The server forgets private chats, and may use their IDs again."""
+        server, client = self.start_both("admin")
+        client.call("WCPrivateChat", "privateChatWithConnection:", path("connection"), **{"as": "private"})
+        client.call("connection", "sendCommand:", "PRIVCHAT")
+        client.window("WCPrivateChat")
+        wait_until(lambda: client.get("private.shownUsers.count") == 1)
+        client.call("connection", "disconnect")
+        self.wait_text(client, "private._chatOutputTextView", "The private chat has ended")
+        self.assertFalse(client.get("private._chatInputTextView.isEditable"))
+        for chat in ("private", "connection.chat"):
+            self.assertEqual(0, client.get(chat + "._userListTableView.numberOfRows"))
+        client.call("connection", "reconnect")
+        client.wait_connected()
+        wait_until(lambda: client.get("connection.accounts._shownAccounts.count") == 2)
+        self.assertEqual(0, client.get("private.chatID"))
+        self.assertEqual(0, client.get("private.shownUsers.count"))
+        client.call("private", "close")
+        wait_until(lambda: not client.windows("WCPrivateChat"))
+        self.assertTrue(client.get("connection.isConnected"))
+
     def test_large_chat_id(self):
         """The server uses the whole range of 32 bits."""
         client = self.start_client()
