@@ -419,6 +419,9 @@ next:
 	
 	characterSet = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0x00, 0x20)];
 	[characterSet addCharactersInRange:NSMakeRange(0x7F, 0x21)];		// --- DEL and C1
+	[characterSet addCharactersInRange:NSMakeRange(0x061C, 1)];			// --- direction marks
+	[characterSet addCharactersInRange:NSMakeRange(0x200E, 2)];
+	[characterSet addCharactersInRange:NSMakeRange(0x2060, 5)];			// --- invisible operators, but not the joiner of emoji
 	[characterSet addCharactersInRange:NSMakeRange(0x2028, 7)];			// --- line and paragraph separator, bidirectional embedding and override
 	[characterSet addCharactersInRange:NSMakeRange(0x2066, 4)];			// --- bidirectional isolates
 	[characterSet removeCharactersInString:string];

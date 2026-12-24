@@ -527,6 +527,8 @@ class HostileServerTest(ClientTestCase):
             client.wait_no_sheet()
         client.call("WCFile", "fileWithListArguments:", ["/a\u202ebin.exe", "0", "1", "", ""], **{"as": "file"})
         self.assertEqual("a\ufffdbin.exe", client.get("file.name"))
+        client.call("WCFile", "fileWithPath:", "/\u061c\u200e\u200f\u2060\u2064 \U0001f468\u200d\U0001f469", **{"as": "marks"})
+        self.assertEqual("\ufffd" * 5 + " \U0001f468\u200d\U0001f469", client.get("marks.name"))
         for name in ("linked", ".."):
             client.call("connection.transfers", "downloadFile:toPath:completionHandler:",
                         path("file"), client.downloads + "/" + name, None)
