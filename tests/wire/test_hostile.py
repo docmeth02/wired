@@ -76,12 +76,11 @@ class HostileTest(HostileTestCase):
             self.sync(server, wire)
 
     def test_results_are_displayed_once(self):
-        server, wire = self.start_connected()
-        for number in range(20):
-            server.send((420, "/result%d." % number, 0, 1, DATE, DATE))
-        for _ in range(50):
-            server.send((421,))
-        self.sync(server, wire)
+        server, wire = self.start_connected(replies={
+            "SEARCH": [(420, "/result%d." % number, 0, 1, DATE, DATE) for number in range(20)] + [(421,)] * 50})
+        wire.command("/search result")
+        wire.command("/ping")
+        wire.expect("Ping reply")
         self.assertEqual(1, wire.output.count("result5."))
 
     def test_refused_login(self):

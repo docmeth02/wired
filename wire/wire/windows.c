@@ -44,6 +44,8 @@ static void							wr_window_dealloc(wi_runtime_instance_t *);
 
 static wr_wid_t						wr_window_wid(void);
 
+static int							wr_column_padding(wi_string_t *, wi_uinteger_t);
+
 
 wi_mutable_array_t					*wr_windows;
 
@@ -598,6 +600,18 @@ void wr_print_topic(wr_window_t *window) {
 
 
 
+/* one long name must not make every other line as long */
+static int wr_column_padding(wi_string_t *string, wi_uinteger_t max_length) {
+	wi_uinteger_t	width;
+	
+	width		= wr_text_width(string);
+	max_length	= WI_MIN(max_length, wi_terminal_size(wr_terminal).width);
+	
+	return (max_length > width ? max_length - width : 0) + 4;
+}
+
+
+
 void wr_print_users(wr_window_t *window) {
 	wi_enumerator_t	*enumerator;
 	wi_array_t		*users;
@@ -643,7 +657,7 @@ void wr_print_user(wr_window_t *window, wr_user_t *user, wi_uinteger_t max_lengt
 		color,
 		nick,
 		WR_END_COLOR,
-		(int) (max_length - wr_text_width(nick) + 4),
+		wr_column_padding(nick, max_length),
 		" ",
 		wr_text_printable_line(wr_user_status(user))));
 }
@@ -706,7 +720,7 @@ void wr_print_file(wr_file_t *file, wi_boolean_t path, wi_uinteger_t max_length)
 		wr_file_type(file) != WR_FILE_FILE
 			? WI_STR("/")
 			: WI_STR(" "),
-		(int) (max_length - wr_text_width(name) + 4),
+		wr_column_padding(name, max_length),
 		" ",
 		size));
 }

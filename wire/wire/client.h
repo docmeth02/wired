@@ -45,21 +45,28 @@
 
 #define WR_MESSAGE_MAX_SIZE				1048576
 
+/* the size of the paths in a listing, and what wire needs for each file besides that */
+#define WR_LISTING_MAX_SIZE				268435456
+#define WR_LISTING_FILE_SIZE			256
+
 #define WR_CHECKSUM_SIZE				1048576
 
 
 /*
 	What the commands after a PING are for. The server handles commands in order, so that
 	everything between two replies to PING belongs to the commands between the two PINGs.
-	Transfers use this to recognize their errors and listings, which do not say what they
-	refer to. Every request of a transfer has its own number, from WR_REQUEST_TRANSFER up.
+	This tells what errors and listings refer to, which they do not say themselves. Requests
+	of transfers and listings that wire waits for have their own numbers, from
+	WR_REQUEST_NUMBERED up, so that late replies are not taken for those to a later request.
 */
 
 enum _wr_request {
 	WR_REQUEST_PING					= -1,	/* the user wants to see the reply */
 	WR_REQUEST_NONE					= 0,
 	WR_REQUEST_FOLDERS				= 1,	/* the folders of an upload, which may exist */
-	WR_REQUEST_TRANSFER				= 2
+	WR_REQUEST_LISTING				= 2,	/* files that the user wants to see */
+	WR_REQUEST_COMMAND				= 3,	/* any other command, while a transfer waits to be started */
+	WR_REQUEST_NUMBERED				= 4
 };
 typedef wi_integer_t				wr_request_t;
 
@@ -73,6 +80,7 @@ wi_string_t *							wr_string_by_converting_from_client(wi_string_t *);
 void									wr_connect(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 void									wr_disconnect(void);
 
+wr_request_t							wr_request_number(void);
 void									wr_send_ping(wr_request_t);
 wi_boolean_t							wr_send_command(wi_string_t *, ...);
 wi_boolean_t							wr_send_command_on_socket(wi_socket_t *, wi_string_t *, ...);

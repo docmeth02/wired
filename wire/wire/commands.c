@@ -67,6 +67,7 @@ typedef struct _wr_commands		wr_commands_t;
 static wi_uinteger_t			wr_command_index(wi_string_t *);
 static void						wr_command_usage(wi_string_t *);
 static wi_string_t *			wr_command_quoted_argument(wi_string_t *);
+static wi_string_t *			wr_command_escaped_wildcards(wi_string_t *);
 
 static void						wr_open_with_password(wi_string_t *);
 
@@ -139,6 +140,9 @@ static void						wr_cmd_who(wi_array_t *);
 #define WR_CMD_RM_DESCRIPTION	"Delete the path"
 #define WR_CMD_RM_USAGE			"<path>"
 
+/* the arguments of the current command for wr_files_full_paths(), where a backslash precedes quoted wildcards */
+static wi_array_t				*wr_command_patterns;
+
 static wr_commands_t			wr_commands[] = {
 	{ "ban",
 	  true, "Ban the user from the server with a message", "<user> <message>",
@@ -150,7 +154,7 @@ static wr_commands_t			wr_commands[] = {
 	  wr_cmd_broadcast },
 	{ "cd",
 	  true, "Change the working directory", "<path>",
-	  true, 1, -1, WR_COMPLETER_DIRECTORY,
+	  false, 1, -1, WR_COMPLETER_DIRECTORY,
 	  wr_cmd_cd },
 	{ "charset",
 	  true, "Set the character set that is used to convert text from the server", "<charset>",
@@ -435,6 +439,10 @@ void wr_parse_command(wi_string_t *buffer, wi_boolean_t chat) {
 		return;
 	}
 	
+	wi_release(wr_command_patterns);
+	wr_command_patterns = wi_array_init_with_argument_string(wi_array_alloc(),
+		wr_command_escaped_wildcards(arguments), wr_commands[index].optindex);
+	
 	wi_release(wr_last_command);
 	wr_last_command = wi_string_init_with_cstring(wi_string_alloc(), wr_commands[index].name);
 
@@ -498,6 +506,40 @@ static wi_string_t * wr_command_quoted_argument(wi_string_t *argument) {
 	for(p = wi_string_cstring(argument); *p; p++) {
 		if(strchr(" \t\"'\\", *p))
 			wi_mutable_string_append_cstring(string, "\\");
+		
+		wi_mutable_string_append_bytes(string, p, 1);
+	}
+	
+	return string;
+}
+
+
+
+/* the quotes are gone after the arguments are separated, so that wildcards inside of them are marked before */
+static wi_string_t * wr_command_escaped_wildcards(wi_string_t *arguments) {
+	wi_mutable_string_t		*string;
+	const char				*p;
+	char					quote = '\0';
+	
+	string = wi_mutable_string();
+	
+	for(p = wi_string_cstring(arguments); *p; p++) {
+		if(quote) {
+			if(*p == quote)
+				quote = '\0';
+			else if(strchr(WR_FILES_WILDCARDS "\\", *p))
+				wi_mutable_string_append_cstring(string, "\\");
+		}
+		else if(*p == '\'' || *p == '"') {
+			quote = *p;
+		}
+		else if(*p == '\\' && *(p + 1)) {
+			if(strchr(WR_FILES_WILDCARDS "\\", *(p + 1)))
+				wi_mutable_string_append_cstring(string, "\\\\");
+			
+			wi_mutable_string_append_bytes(string, p, 1);
+			p++;
+		}
 		
 		wi_mutable_string_append_bytes(string, p, 1);
 	}
@@ -708,10 +750,10 @@ static void wr_cmd_comment(wi_array_t *arguments) {
 		comment = WI_STR("");
 	} else {
 		comment = wi_array_last_data(arguments);
-		arguments = wi_array_subarray_with_range(arguments, wi_make_range(0, count - 1));
+		count--;
 	}
 	
-	paths = wr_files_full_paths(arguments);
+	paths = wr_files_full_paths(wi_array_subarray_with_range(wr_command_patterns, wi_make_range(0, count)));
 	enumerator = wi_array_data_enumerator(paths);
 	
 	while((path = wi_enumerator_next_data(enumerator))) {
@@ -764,7 +806,7 @@ static void wr_cmd_get(wi_array_t *arguments) {
 	wi_enumerator_t	*enumerator;
 	wi_string_t		*path;
 	
-	enumerator = wi_array_data_enumerator(wr_files_full_paths(arguments));
+	enumerator = wi_array_data_enumerator(wr_files_full_paths(wr_command_patterns));
 	
 	while((path = wi_enumerator_next_data(enumerator)))
 		wr_transfers_download(path);
@@ -990,6 +1032,7 @@ static void wr_cmd_kick(wi_array_t *arguments) {
 
 static void wr_cmd_ls(wi_array_t *arguments) {
 	wi_mutable_array_t		*argv;
+	wi_string_t				*path;
 	const char				**xargv;
 	int						ch;
 	wi_boolean_t			recursive = false;
@@ -1024,15 +1067,14 @@ static void wr_cmd_ls(wi_array_t *arguments) {
 	
 	wi_array_destroy_argv(wi_array_count(argv), xargv);
 	
-	wr_files_clear();
-	wr_ls_state = WR_LS_LISTING;
-	
 	if((wi_uinteger_t) optind >= wi_array_count(argv))
-		wr_files_ld = wi_retain(wr_files_cwd);
+		path = wr_files_cwd;
 	else
-		wr_files_ld = wi_retain(wr_files_full_path(WI_ARRAY(argv, optind)));
+		path = wr_files_full_path(WI_ARRAY(argv, optind));
 
-	wr_send_command(WI_STR("%@ %@"), recursive ? WI_STR("LISTRECURSIVE") : WI_STR("LIST"), wr_files_ld);
+	wr_send_ping(WR_REQUEST_LISTING);
+	wr_send_command(WI_STR("%@ %@"), recursive ? WI_STR("LISTRECURSIVE") : WI_STR("LIST"), path);
+	wr_send_ping(WR_REQUEST_NONE);
 }
 
 
@@ -1176,7 +1218,7 @@ static void wr_cmd_mv(wi_array_t *arguments) {
 				topath);
 		}
 	} else {
-		paths	= wr_files_full_paths(arguments);
+		paths	= wr_files_full_paths(wr_command_patterns);
 		count	= wi_array_count(paths);
 		topath	= wi_array_last_data(paths);
 		
@@ -1488,7 +1530,7 @@ static void wr_cmd_rm(wi_array_t *arguments) {
 	wi_enumerator_t	*enumerator;
 	wi_string_t		*path;
 	
-	enumerator = wi_array_data_enumerator(wr_files_full_paths(arguments));
+	enumerator = wi_array_data_enumerator(wr_files_full_paths(wr_command_patterns));
 	
 	while((path = wi_enumerator_next_data(enumerator)))
 		wr_send_command(WI_STR("DELETE %#@"), path);
@@ -1580,9 +1622,9 @@ static void wr_cmd_say(wi_array_t *arguments) {
 */
 
 static void wr_cmd_search(wi_array_t *arguments) {
-	wr_files_clear();
-	
+	wr_send_ping(WR_REQUEST_LISTING);
 	wr_send_command(WI_STR("SEARCH %#@"), WI_ARRAY(arguments, 0));
+	wr_send_ping(WR_REQUEST_NONE);
 }
 
 
@@ -1642,7 +1684,7 @@ static void wr_cmd_stat(wi_array_t *arguments) {
 	wi_enumerator_t	*enumerator;
 	wi_string_t		*path;
 	
-	enumerator = wi_array_data_enumerator(wr_files_full_paths(arguments));
+	enumerator = wi_array_data_enumerator(wr_files_full_paths(wr_command_patterns));
 	
 	while((path = wi_enumerator_next_data(enumerator)))
 		wr_send_command(WI_STR("STAT %#@"), path);
@@ -1778,7 +1820,7 @@ static void wr_cmd_type(wi_array_t *arguments) {
 		return;
 	}
 	
-	paths = wr_files_full_paths(wi_array_subarray_with_range(arguments, wi_make_range(0, wi_array_count(arguments) - 1)));
+	paths = wr_files_full_paths(wi_array_subarray_with_range(wr_command_patterns, wi_make_range(0, wi_array_count(arguments) - 1)));
 	enumerator = wi_array_data_enumerator(paths);
 	
 	while((path = wi_enumerator_next_data(enumerator))) {

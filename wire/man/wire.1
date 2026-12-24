@@ -125,6 +125,28 @@ command, and connect again. The other way is to delete the line of the server fr
 .Pa ~/.wire/certificates .
 .Pp
 A server that has no usable certificate file, for example because its key has only 1024 bits, makes a temporary certificate whenever it starts. Its fingerprint is then different after every restart, until the administrator installs a permanent certificate.
+.Sh PATHS
+Arguments are separated by spaces. A backslash makes the next character literal, and single or double quotes everything between them. Pressing
+.Pa Tab
+completes a path, and quotes it where necessary.
+.Pp
+The commands
+.Nm comment ,
+.Nm get ,
+.Nm mv
+with more than two paths,
+.Nm rm ,
+.Nm stat
+and
+.Nm type
+accept the wildcards
+.Sq * ,
+.Sq \&?
+and
+.Sq []
+in paths on the server, as in
+.Xr sh 1 .
+If there is a file with exactly the name that was typed, only this file is used, even if the name contains wildcards. Quoted wildcards are always literal. If the server does not list the files, the command does nothing.
 .Sh COMMANDS
 The following commands can be given to
 .Nm wire :
@@ -141,7 +163,9 @@ Broadcast a message to all users.
 .Pp
 Example: /broadcast restarting server
 .It Nm cd Ar path
-Changes the working directory.
+Changes the working directory. It is kept when connecting to the same server again, and
+.Sq /
+after connecting to another one.
 .Pp
 Example: /cd /Uploads
 .It Nm charset Ar charset
@@ -189,6 +213,8 @@ While a file is not complete, its name ends in
 .Sq .WiredTransfer .
 Downloading it again resumes it if it has at least 1 MB and the checksum of the first MB matches. Smaller files are downloaded from the start.
 A transfer that does not make progress for 30 seconds is given up, and the next one starts.
+.Pp
+Servers do not list what is more than 20 folders deep in a directory. The number of files and folders that were not transferred is displayed at the end.
 .Pp
 Example: /get "/Uploads/a file.txt"
 .It Nm help Op Ar command
@@ -295,7 +321,7 @@ Posts a new entry to the server news.
 .Pp
 Example: /post check out /Uploads/a file.txt
 .It Nm put Ar path
-Uploads a file or a directory to the current working directory. If a transfer is already running, adds the upload to the transfer queue.
+Uploads a file or a directory to the current working directory. If a transfer is already running, adds the upload to the transfer queue. Files that are more than 20 folders deep in a directory are not uploaded, because servers do not list them. The number of files and folders that were not transferred is displayed at the end.
 .Pp
 Example: /put ~/a\ file.txt
 .It Nm privchat Op Ar user
