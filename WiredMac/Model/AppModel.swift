@@ -12,22 +12,12 @@ final class AppModel {
 		var savesBookmark = false
 	}
 
-	struct Failure: Equatable {
-		var title: String
-		var message: String
-	}
-
 	struct Request {
 		var address: ServerAddress
-		var credentials: Credentials
+		/// `nil` for the login of the bookmark, with the password in the keychain.
+		var credentials: Credentials?
 		var bookmark: Bookmark?
 		var savesBookmark = false
-	}
-
-	/// Whether to accept the new certificate of a server. The connection is already closed.
-	struct CertificateQuestion {
-		var change: CertificateChange
-		var request: Request
 	}
 
 	struct Connection: Identifiable {
@@ -38,16 +28,17 @@ final class AppModel {
 	}
 
 	var form = Form()
-	var failure: Failure?
-	var certificateQuestion: CertificateQuestion?
 
 	private(set) var connections: [Connection] = []
 
 	let settings: Settings
+	let alerts = AlertQueue()
 
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
 	private var attempt: Task<Void, Never>?
+	/// The last change of a password. The next one waits for it.
+	private var passwordChange: Task<Void, Never>?
 
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore) {
 		self.settings = settings
@@ -71,8 +62,9 @@ final class AppModel {
 	/// Connects to the server in the form.
 	func connect() {
 		guard let address = ServerAddress(form.address) else {
-			failure = Failure(title: String(localized: "Invalid Address"),
-				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))
+			alerts.show(.failure(AlertQueue.Failure(
+				title: String(localized: "Invalid Address"),
+				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))))
 
 			return
 		}
@@ -85,14 +77,7 @@ final class AppModel {
 	}
 
 	func connect(to bookmark: Bookmark) {
-		do {
-			let password = try passwords.password(for: bookmark)
-
-			start(Request(address: bookmark.address, credentials: Credentials(login: bookmark.login, password: password),
-				bookmark: bookmark))
-		} catch {
-			show(error)
-		}
+		start(Request(address: bookmark.address, bookmark: bookmark))
 	}
 
 	func cancel() {
@@ -100,26 +85,22 @@ final class AppModel {
 		attempt = nil
 	}
 
-	/// Trusts the new certificate and connects again.
-	func accept(_ question: CertificateQuestion) {
-		start(question.request, accepting: question.change)
-	}
-
 	private func start(_ request: Request, accepting change: CertificateChange? = nil) {
 		guard !isConnecting else { return }
 
-		attempt = Task {
+		attempt = Task { [self] in
 			do {
 				if let change {
 					try await certificates.accept(change)
 				}
 
-				let session = try await Session.logIn(to: request.address, with: request.credentials, as: settings.profile,
+				let credentials = try await credentials(for: request)
+				let session = try await Session.logIn(to: request.address, with: credentials, as: settings.profile,
 					certificates: certificates)
 
 				try Task.checkCancellation()
 				attempt = nil
-				finish(request, with: session)
+				finish(request, with: session, credentials: credentials)
 			} catch {
 				// After `cancel()`, there may already be another attempt.
 				guard !Task.isCancelled else { return }
@@ -127,22 +108,39 @@ final class AppModel {
 				attempt = nil
 
 				if case LinkError.certificateChanged(let change) = error {
-					certificateQuestion = CertificateQuestion(change: change, request: request)
+					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
+						self?.start(request, accepting: change)
+					}))
 				} else {
-					show(error)
+					alerts.show(error)
 				}
 			}
 		}
 	}
 
-	private func finish(_ request: Request, with session: Session) {
+	private func credentials(for request: Request) async throws -> Credentials {
+		if let credentials = request.credentials { return credentials }
+		guard let bookmark = request.bookmark else { return Credentials(login: Credentials.guest, password: "") }
+
+		await passwordChange?.value
+
+		return Credentials(login: bookmark.login, password: try await passwords.password(for: bookmark))
+	}
+
+	private func finish(_ request: Request, with session: Session, credentials: Credentials) {
 		var bookmark = request.bookmark
 
-		if request.savesBookmark {
-			bookmark = save(request, named: session.name)
+		if bookmark == nil {
+			form = Form()
 		}
 
-		form = Form()
+		if request.savesBookmark {
+			let newBookmark = Bookmark(name: session.name, address: request.address, login: credentials.login)
+
+			settings.bookmarks.append(newBookmark)
+			save(credentials.password, for: newBookmark)
+			bookmark = newBookmark
+		}
 
 		let connection = Connection(session: session, bookmarkID: bookmark?.id)
 
@@ -152,7 +150,7 @@ final class AppModel {
 			do {
 				try await session.run()
 			} catch {
-				show(error, of: session)
+				alerts.show(error, of: session.name)
 			}
 
 			connections.removeAll { $0.id == connection.id }
@@ -162,35 +160,19 @@ final class AppModel {
 	// MARK: - Bookmarks
 
 	func remove(_ bookmark: Bookmark) {
-		do {
-			try passwords.setPassword("", for: bookmark)
-			settings.bookmarks.removeAll { $0.id == bookmark.id }
-		} catch {
-			show(error)
-		}
+		settings.bookmarks.removeAll { $0.id == bookmark.id }
+		save("", for: bookmark)
 	}
 
-	private func save(_ request: Request, named name: String) -> Bookmark? {
-		let bookmark = Bookmark(name: name, address: request.address, login: request.credentials.login)
+	private func save(_ password: String, for bookmark: Bookmark) {
+		passwordChange = Task { [passwordChange] in
+			await passwordChange?.value
 
-		do {
-			try passwords.setPassword(request.credentials.password, for: bookmark)
-			settings.bookmarks.append(bookmark)
-
-			return bookmark
-		} catch {
-			show(error)
-
-			return nil
+			do {
+				try await passwords.setPassword(password, for: bookmark)
+			} catch {
+				alerts.show(error)
+			}
 		}
-	}
-
-	// MARK: - Errors
-
-	private func show(_ error: any Error, of session: Session? = nil) {
-		let localized = error as? any LocalizedError
-		let title = localized?.errorDescription ?? error.localizedDescription
-
-		failure = Failure(title: session.map { "\($0.name): \(title)" } ?? title, message: localized?.failureReason ?? "")
 	}
 }

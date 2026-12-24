@@ -12,32 +12,42 @@ struct MainView: View {
 			StartView(model: model)
 		}
 		.frame(minWidth: 760, minHeight: 480)
-		.modifier(Alerts(model: model))
+		.modifier(Alerts(alerts: model.alerts))
 	}
 }
 
 private struct Alerts: ViewModifier {
-	@Bindable var model: AppModel
+	let alerts: AlertQueue
 
 	func body(content: Content) -> some View {
 		content
-			.alert(model.failure?.title ?? "", isPresented: $model.failure.isPresent(), presenting: model.failure) { _ in
+			.alert(alerts.failure?.title ?? "", isPresented: isPresented(alerts.failure), presenting: alerts.failure) { _ in
 				Button("OK") {}
 			} message: { failure in
 				Text(failure.message)
 			}
-			.alert(certificateTitle, isPresented: $model.certificateQuestion.isPresent(),
-				presenting: model.certificateQuestion) { question in
+			.alert(certificateTitle, isPresented: isPresented(alerts.certificateQuestion),
+				presenting: alerts.certificateQuestion) { question in
 				Button("Disconnect", role: .cancel) {}
-				Button("Accept New Certificate", role: .destructive) { model.accept(question) }
+				Button("Accept New Certificate", role: .destructive) { question.accept() }
 			} message: { question in
 				Text(certificateMessage(for: question.change))
 			}
 			.dialogSeverity(.critical)
 	}
 
+	private func isPresented<Value>(_ value: Value?) -> Binding<Bool> {
+		let isPresented = value != nil
+
+		return Binding(get: { isPresented }, set: { newValue in
+			if isPresented, !newValue {
+				alerts.dismiss()
+			}
+		})
+	}
+
 	private var certificateTitle: String {
-		guard let change = model.certificateQuestion?.change else { return "" }
+		guard let change = alerts.certificateQuestion?.change else { return "" }
 
 		return String(localized: "The certificate of \(change.address.displayName) has changed")
 	}
@@ -53,17 +63,6 @@ private struct Alerts: ViewModifier {
 			New SHA-256 fingerprint:
 			\(change.newFingerprint.inTwoLines)
 			""")
-	}
-}
-
-private extension Binding {
-	/// Whether there is a value. Setting this to `false` removes the value.
-	func isPresent<Wrapped: Sendable>() -> Binding<Bool> where Value == Wrapped? {
-		Binding<Bool>(get: { wrappedValue != nil }, set: { isPresent in
-			if !isPresent {
-				wrappedValue = nil
-			}
-		})
 	}
 }
 

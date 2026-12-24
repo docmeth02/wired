@@ -1,3 +1,4 @@
+import WiredNetworking
 import XCTest
 
 @testable import WiredMacKit
@@ -155,6 +156,31 @@ final class LinkTests: ServerTestCase {
 
 	// MARK: - Connecting and closing
 
+	func testNoFileDescriptors() async throws {
+		let server = try await startServer(.silent)
+		let address = try XCTUnwrap(WIAddress(string: "127.0.0.1", error: nil))
+		var limit = rlimit()
+
+		getrlimit(RLIMIT_NOFILE, &limit)
+
+		var noFiles = limit
+
+		noFiles.rlim_cur = 0
+		setrlimit(RLIMIT_NOFILE, &noFiles)
+
+		let socket = WISocket(address: address, type: WISocketTCP)
+		let result = Result { () throws(LinkError) in try Socket().connect(to: server.address) }
+
+		setrlimit(RLIMIT_NOFILE, &limit)
+
+		XCTAssertNil(socket)
+		XCTAssertThrowsError(try result.get()) { error in
+			guard case LinkError.notConnected(let reason) = error else { return XCTFail("\(error)") }
+
+			XCTAssertFalse(reason.isEmpty)
+		}
+	}
+
 	func testNothingListens() async throws {
 		let server = try await TestServer(.silent)
 
@@ -168,7 +194,7 @@ final class LinkTests: ServerTestCase {
 		}
 	}
 
-	/// The task ends at once, although the server never answers.
+	/// The task and the connection end at once, although the server never answers.
 	func testCancel() async throws {
 		let server = try await startServer(.silent)
 		let task = Task { try await open(server) }
@@ -183,6 +209,10 @@ final class LinkTests: ServerTestCase {
 
 		XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
 		XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+
+		let end = await server.nextLine()
+
+		XCTAssertEqual(end, "closed")
 	}
 
 	/// What was sent before still arrives.

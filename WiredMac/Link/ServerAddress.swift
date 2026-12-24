@@ -20,7 +20,7 @@ extension ServerAddress {
 			text = "wired://\(text)"
 		}
 
-		guard let components = URLComponents(string: text), components.scheme == "wired", components.user == nil,
+		guard let components = URLComponents(string: text), components.scheme?.lowercased() == "wired", components.user == nil,
 			let host = components.host?.trimmingCharacters(in: ["[", "]"]), !host.isEmpty,
 			(1...65535).contains(components.port ?? Self.defaultPort) else { return nil }
 

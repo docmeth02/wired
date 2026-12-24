@@ -62,9 +62,7 @@ final class ViewTests: ServerTestCase {
 		model.form.address = server.address.hostAndPort
 		model.connect()
 
-		while model.isConnecting {
-			try await Task.sleep(for: .milliseconds(10))
-		}
+		try await wait { !model.isConnecting }
 
 		XCTAssertEqual(model.connections.count, 1)
 		try await draw(model, name: "connected")

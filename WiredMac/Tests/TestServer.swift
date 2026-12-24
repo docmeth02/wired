@@ -50,7 +50,7 @@ final class TestServer {
 		XCTAssertEqual(process.terminationStatus, 0)
 	}
 
-	private func nextLine() async -> String? {
+	func nextLine() async -> String? {
 		for await line in output {
 			return line
 		}
@@ -100,6 +100,20 @@ class ServerTestCase: XCTestCase {
 
 	var certificates: CertificateStore {
 		CertificateStore(applicationID: applicationID)
+	}
+
+	func wait(line: UInt = #line, until condition: @escaping () -> Bool) async throws {
+		let deadline = ContinuousClock.now + .seconds(20)
+
+		while !condition() {
+			if ContinuousClock.now > deadline {
+				XCTFail("timeout", line: line)
+
+				throw CancellationError()
+			}
+
+			try await Task.sleep(for: .milliseconds(10))
+		}
 	}
 
 	func startServer(_ kind: TestServer.Kind) async throws -> TestServer {

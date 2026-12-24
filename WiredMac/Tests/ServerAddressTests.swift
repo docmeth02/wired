@@ -10,6 +10,7 @@ final class ServerAddressTests: XCTestCase {
 			("192.0.2.1:65535", "192.0.2.1", 65535, "192.0.2.1:65535"),
 			("2001:db8::1", "2001:db8::1", 2000, "2001:db8::1"),
 			("[2001:db8::1]:3000", "2001:db8::1", 3000, "[2001:db8::1]:3000"),
+			("WIRED://harbor.example.com", "harbor.example.com", 2000, "harbor.example.com"),
 			("wired://harbor.example.com:3000/", "harbor.example.com", 3000, "harbor.example.com:3000"),
 		]
 

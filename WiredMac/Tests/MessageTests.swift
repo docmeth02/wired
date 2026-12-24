@@ -229,6 +229,23 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}\u{301}a".utf8)), .message(from: 7, text: "\u{301}a"))
 	}
 
+	func testInvisibleText() {
+		for scalar in ["\u{AD}", "\u{115F}", "\u{200B}", "\u{2065}", "\u{3164}", "\u{FEFF}", "\u{FFA0}", "\u{E0001}", "\u{E0061}"] {
+			XCTAssertEqual("a\(scalar)b".printableText, "a\u{FFFD}b", scalar)
+		}
+
+		let scotland = "🏴󠁧󠁢󠁳󠁣󠁴󠁿"
+
+		for text in [scotland, "a\(scotland)\(scotland)b", "🇩🇪🏴🏴‍☠️", "می\u{200C}خواهم", "क्\u{200D}ष"] {
+			XCTAssertEqual(text.printableLine, text)
+		}
+
+		// Tags that don't make a flag could hide text.
+		XCTAssertEqual("🏴\u{E0067}\u{E0062}".printableLine, "🏴\u{FFFD}\u{FFFD}")
+		XCTAssertEqual("🏴\u{E0067}\u{E007F}".printableLine, "🏴\u{FFFD}\u{FFFD}")
+		XCTAssertFalse("🏴\(String(repeating: "\u{E0067}", count: 7))\u{E007F}".printableLine.unicodeScalars.contains("\u{E0067}"))
+	}
+
 	/// Nothing that a server sends may stop the client.
 	func testRandomBytes() {
 		var generator = SystemRandomNumberGenerator()

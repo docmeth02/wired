@@ -25,20 +25,6 @@ final class AppModelTests: ServerTestCase {
 		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords)
 	}
 
-	private func wait(line: UInt = #line, until condition: () -> Bool) async throws {
-		let deadline = ContinuousClock.now + .seconds(20)
-
-		while !condition() {
-			if ContinuousClock.now > deadline {
-				XCTFail("timeout", line: line)
-
-				throw CancellationError()
-			}
-
-			try await Task.sleep(for: .milliseconds(10))
-		}
-	}
-
 	func testConnectAndSaveBookmark() async throws {
 		let server = try await startServer(.wired)
 		let model = try makeModel()
@@ -48,7 +34,7 @@ final class AppModelTests: ServerTestCase {
 		XCTAssertTrue(model.isConnecting)
 		try await wait { !model.isConnecting }
 
-		XCTAssertNil(model.failure)
+		XCTAssertNil(model.alerts.failure)
 		XCTAssertEqual(model.form, AppModel.Form())
 
 		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
@@ -61,21 +47,23 @@ final class AppModelTests: ServerTestCase {
 		model.connections[0].session.disconnect()
 		try await wait { model.connections.isEmpty }
 
-		XCTAssertNil(model.failure)
+		XCTAssertNil(model.alerts.failure)
 		XCTAssertEqual(model.availableBookmarks, [bookmark])
 
 		// As after a new start of the application.
 		let nextModel = try makeModel()
 
 		XCTAssertEqual(nextModel.availableBookmarks, [bookmark])
+		nextModel.form.address = "typed"
 		nextModel.connect(to: bookmark)
 		try await wait { !nextModel.isConnecting }
+		XCTAssertEqual(nextModel.form.address, "typed")
 		XCTAssertEqual(nextModel.connections.count, 1)
 		nextModel.connections[0].session.disconnect()
 
 		nextModel.remove(bookmark)
 		XCTAssertEqual(try makeModel().settings.bookmarks, [])
-		XCTAssertEqual(passwords.passwords, [:])
+		try await wait { self.passwords.passwords.isEmpty }
 	}
 
 	func testWrongPassword() async throws {
@@ -89,7 +77,7 @@ final class AppModelTests: ServerTestCase {
 		model.connect()
 		try await wait { !model.isConnecting }
 
-		XCTAssertEqual(model.failure?.title, "Login Failed")
+		XCTAssertEqual(model.alerts.failure?.title, "Login Failed")
 		XCTAssertEqual(model.connections.count, 0)
 		XCTAssertEqual(model.settings.bookmarks, [])
 		XCTAssertEqual(model.form, form)
@@ -102,7 +90,7 @@ final class AppModelTests: ServerTestCase {
 		model.connect()
 
 		XCTAssertFalse(model.isConnecting)
-		XCTAssertEqual(model.failure?.title, "Invalid Address")
+		XCTAssertEqual(model.alerts.failure?.title, "Invalid Address")
 	}
 
 	func testCancel() async throws {
@@ -120,7 +108,7 @@ final class AppModelTests: ServerTestCase {
 		try server.send("200 a|1.1|b")
 		try await Task.sleep(for: .milliseconds(200))
 
-		XCTAssertNil(model.failure)
+		XCTAssertNil(model.alerts.failure)
 		XCTAssertEqual(model.connections.count, 0)
 	}
 
@@ -136,12 +124,13 @@ final class AppModelTests: ServerTestCase {
 		model.connect()
 		try await wait { !model.isConnecting }
 
-		XCTAssertNil(model.failure)
+		XCTAssertNil(model.alerts.failure)
 
-		let question = try XCTUnwrap(model.certificateQuestion)
+		let question = try XCTUnwrap(model.alerts.certificateQuestion)
 
 		XCTAssertEqual(question.change.knownFingerprint, "00")
-		model.accept(question)
+		model.alerts.dismiss()
+		question.accept()
 		try server.answerLogin(await server.nextCommand())
 
 		for command in ["NICK \(NSUserName())", "STATUS "] {
@@ -155,6 +144,30 @@ final class AppModelTests: ServerTestCase {
 
 		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Mac/"), true)
 		XCTAssertEqual(user, "USER guest")
+	}
+
+	/// Several connections can end at once.
+	func testAlertsWaitForEachOther() async throws {
+		let alerts = AlertQueue()
+		let change = CertificateChange(address: ServerAddress(host: "a"), knownFingerprint: "0", newFingerprint: "1")
+
+		alerts.show(LinkError.closedByServer, of: "A")
+		alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) {}))
+		alerts.show(LinkError.closedByServer, of: "B")
+
+		XCTAssertEqual(alerts.failure?.title, "A: Connection Lost")
+		XCTAssertNil(alerts.certificateQuestion)
+
+		alerts.dismiss()
+		XCTAssertNil(alerts.current)
+		try await wait { alerts.certificateQuestion != nil }
+
+		alerts.dismiss()
+		try await wait { alerts.failure?.title == "B: Connection Lost" }
+
+		alerts.dismiss()
+		try await Task.sleep(for: .milliseconds(50))
+		XCTAssertNil(alerts.current)
 	}
 
 	func testLostConnection() async throws {
@@ -173,7 +186,7 @@ final class AppModelTests: ServerTestCase {
 		try server.closeConnection()
 		try await wait { model.connections.isEmpty }
 
-		XCTAssertEqual(model.failure?.title, "Renamed: Connection Lost")
+		XCTAssertEqual(model.alerts.failure?.title, "Renamed: Connection Lost")
 	}
 }
 

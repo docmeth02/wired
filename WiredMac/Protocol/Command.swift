@@ -71,9 +71,10 @@ enum Command: Equatable, Sendable {
 		return name + " " + arguments.map(Self.withoutSeparators).joined(separator: "\u{1C}") + "\u{4}"
 	}
 
-	/// A separator within an argument, for example in pasted text, would begin another argument or command.
+	/// A separator within an argument, for example in pasted text, would begin another argument or command, and
+	/// servers read an argument only up to a null character.
 	private static func withoutSeparators(_ argument: String) -> String {
-		String(String.UnicodeScalarView(argument.unicodeScalars.filter { $0 != "\u{4}" && $0 != "\u{1C}" }))
+		String(String.UnicodeScalarView(argument.unicodeScalars.filter { !["\u{0}", "\u{4}", "\u{1C}"].contains($0) }))
 	}
 
 	private var parts: (name: String, arguments: [String]) {

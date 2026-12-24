@@ -85,6 +85,6 @@ final class CommandTests: XCTestCase {
 
 	/// Pasted text can't begin another command or argument.
 	func testSeparatorsInArguments() {
-		XCTAssertEqual(encoded(.say(1, "a\u{4}DELETE /\u{1C}b\u{4}\u{301}")), "SAY 1|aDELETE /b\u{301}")
+		XCTAssertEqual(encoded(.say(1, "a\u{4}DELETE /\u{1C}b\u{0}\u{4}\u{301}")), "SAY 1|aDELETE /b\u{301}")
 	}
 }
