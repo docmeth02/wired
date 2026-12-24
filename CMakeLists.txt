@@ -26,13 +26,13 @@ endif()
 add_compile_options($<$<CONFIG:Release>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>)
 add_link_options($<$<CONFIG:Release>:-Wl,-S>)
 
-# Homebrew's OpenSSL and readline are keg-only. Others can be given in CMAKE_PREFIX_PATH.
+# Homebrew's OpenSSL is keg-only. Another one can be given in CMAKE_PREFIX_PATH.
 if(APPLE)
 	find_program(BREW brew)
 
 	if(BREW)
 		execute_process(COMMAND ${BREW} --prefix OUTPUT_VARIABLE brew_prefix OUTPUT_STRIP_TRAILING_WHITESPACE)
-		list(APPEND CMAKE_PREFIX_PATH "${brew_prefix}/opt/openssl@3" "${brew_prefix}/opt/readline")
+		list(APPEND CMAKE_PREFIX_PATH "${brew_prefix}/opt/openssl@3")
 	endif()
 endif()
 

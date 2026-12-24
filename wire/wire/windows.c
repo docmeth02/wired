@@ -29,7 +29,6 @@
 #include "config.h"
 
 #include <stdio.h>
-#include <readline/readline.h>
 #include <wired/wired.h>
 
 #include "buffers.h"

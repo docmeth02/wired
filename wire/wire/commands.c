@@ -32,7 +32,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <openssl/ssl.h>
-#include <readline/readline.h>
+#include <histedit.h>
 #include <wired/wired.h>
 
 #include "client.h"
@@ -583,40 +583,26 @@ wr_completer_t wr_command_completer(wi_string_t *buffer) {
 
 #pragma mark -
 
-char * wr_readline_command_generator(const char *text, int state) {
-	static wi_integer_t		i, max, length;
-	const char				*name;
-	char					*match;
-	wi_integer_t			bytes;
-	wi_boolean_t			help;
-
-	if(state == 0) {
-		i		= 0;
-		max		= WI_ARRAY_SIZE(wr_commands);
-		length	= strlen(text);
+/* with or without the slash */
+wi_array_t * wr_command_completions(wi_string_t *text) {
+	wi_mutable_array_t	*array;
+	wi_string_t			*prefix, *name;
+	wi_uinteger_t		i;
+	
+	array	= wi_mutable_array();
+	prefix	= wi_string_has_prefix(text, WI_STR("/")) ? WI_STR("/") : WI_STR("");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(wr_commands); i++) {
+		if(!wr_commands[i].help)
+			continue;
+		
+		name = wi_string_with_format(WI_STR("%@%s"), prefix, wr_commands[i].name);
+		
+		if(strncasecmp(wi_string_cstring(name), wi_string_cstring(text), wi_string_length(text)) == 0)
+			wi_mutable_array_add_data(array, name);
 	}
-
-	while(i < max) {
-		name = wr_commands[i].name;
-		help = wr_commands[i].help;
-
-		i++;
-
-		if(*text == '/') {
-			if(help && strncasecmp(name, text + 1, length - 1) == 0) {
-				bytes = strlen(name) + 2;
-				match = wi_malloc(bytes);
-				snprintf(match, bytes, "/%s", name);
-
-				return match;
-			}
-		} else {
-			if(help && strncasecmp(name, text, length) == 0)
-				return strdup(name);
-		}
-	}
-
-	return NULL;
+	
+	return array;
 }
 
 
@@ -1899,11 +1885,11 @@ static void wr_cmd_uptime(wi_array_t *arguments) {
 */
 
 static void wr_cmd_version(wi_array_t *arguments) {
-	wr_printf_prefix(WI_STR("Wire %@, protocol %@, %s, readline %s"),
+	wr_printf_prefix(WI_STR("Wire %@, protocol %@, %s, libedit %d.%d"),
 		wr_version_string,
 		wr_protocol_version_string,
 		SSLeay_version(SSLEAY_VERSION),
-		rl_library_version);
+		LIBEDIT_MAJOR, LIBEDIT_MINOR);
 }
 
 

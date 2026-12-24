@@ -88,6 +88,23 @@ or
 .Pa Control-D
 on an empty line, quits.
 .Pp
+The input line has the usual keys of Emacs:
+.Pa Control-A
+and
+.Pa Control-E
+move to its start and end,
+.Pa Control-W
+and
+.Pa Control-U
+delete the word or everything before the cursor, and
+.Pa Control-Y
+inserts the deleted text again. The up and down arrows recall earlier lines, and
+.Pa Control-R
+searches them. Line breaks in pasted text do not send it. Other keys, or those of vi, can be set in
+.Pa ~/.editrc ,
+see
+.Xr editrc 5 .
+.Pp
 Control characters and escape sequences in text from the server are displayed as a replacement character, so that they have no effect on the terminal.
 .Sh CERTIFICATES
 Connections are encrypted, but servers use certificates that they made themselves. To detect that someone else answers in place of a server,
@@ -447,6 +464,12 @@ command. Consists of a newline separated list of commands.
 .It Pa ~/.wire/certificates
 The fingerprints of the certificates of known servers. See
 .Sx CERTIFICATES .
+.It Pa ~/.editrc
+Keys for editing the input line. Lines that start with
+.Dq wire:\&
+apply to
+.Nm wire
+only.
 .El
 .Sh AUTHORS
 .Nm wire

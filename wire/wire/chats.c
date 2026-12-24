@@ -31,7 +31,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <readline/readline.h>
 #include <wired/wired.h>
 
 #include "chats.h"
@@ -250,18 +249,12 @@ wr_user_t * wr_chat_user_with_uid(wr_chat_t *chat, wr_uid_t uid) {
 
 wr_user_t * wr_chat_user_with_nick(wr_chat_t *chat, wi_string_t *nick) {
 	wi_enumerator_t	*enumerator;
-	wi_string_t		*name;
 	wr_user_t       *user, *value = NULL;
-	char			*cname;
-
-	cname = ((*rl_filename_dequoting_function) ((char *) wi_string_cstring(nick), 0));
-	name = wi_string_with_cstring(cname);
-	free(cname);
 
 	enumerator = wi_array_data_enumerator(chat->users_array);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wi_is_equal(wr_user_nick(user), name)) {
+		if(wi_is_equal(wr_user_nick(user), nick)) {
 			value = user;
 
 			break;

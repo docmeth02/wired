@@ -29,8 +29,11 @@
 #ifndef WR_TEXT_H
 #define WR_TEXT_H 1
 
+#define WR_TEXT_REPLACEMENT_CHARACTER	0xFFFD
+
 wi_string_t *							wr_text_printable(wi_string_t *);
 wi_string_t *							wr_text_printable_line(wi_string_t *);
+wi_boolean_t							wr_text_is_control(uint32_t);
 
 wi_uinteger_t							wr_text_width(wi_string_t *);
 wi_uinteger_t							wr_text_index_for_width(wi_string_t *, wi_uinteger_t, wi_uinteger_t);

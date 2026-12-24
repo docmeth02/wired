@@ -34,7 +34,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <readline/readline.h>
 #include <wired/wired.h>
 
 #include "client.h"
@@ -69,8 +68,6 @@ wi_mutable_array_t					*wr_files;
 
 /* the listing that wire waits for */
 wr_request_t						wr_files_request = WR_REQUEST_LISTING;
-
-wi_boolean_t						wr_files_completing_directory;
 
 static wi_string_t					*wr_files_server;
 
@@ -148,62 +145,86 @@ static wi_boolean_t wr_files_list(wi_string_t *path, wi_time_interval_t timeout)
 
 #pragma mark -
 
-char * wr_readline_filename_generator(const char *text, int state) {
-	static wi_string_t		*directory_path;
-	static wi_uinteger_t	index;
-	wi_string_t				*path, *full_path, *name;
-	wr_file_t				*file;
-	char					*cname;
-	wi_boolean_t			root;
-	wi_uinteger_t			count;
+/* names of folders end with a slash */
+wi_array_t * wr_file_completions(wi_string_t *text, wi_boolean_t directories) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*array;
+	wi_string_t			*directory_path, *name, *path;
+	wr_file_t			*file;
+	wi_boolean_t		root;
 	
-	cname = ((*rl_filename_dequoting_function) ((char *) text, 0));
-	path = wi_string_with_cstring(cname);
-	free(cname);
+	array = wi_mutable_array();
 	
-	if(state == 0) {
-		wi_release(directory_path);
-		
-		if(wi_string_has_suffix(path, WI_STR("/")))
-			directory_path = wi_retain(path);
-		else
-			directory_path = wi_retain(wi_string_by_deleting_last_path_component(path));
-		
-		full_path	= wr_files_full_path(directory_path);
-		index		= 0;
-
-		if(!wr_files_list(full_path, 3.0))
-			return NULL;
+	if(wi_string_has_suffix(text, WI_STR("/"))) {
+		directory_path	= text;
+		name			= WI_STR("");
+	} else {
+		directory_path	= wi_string_by_deleting_last_path_component(text);
+		name			= wi_string_last_path_component(text);
 	}
-
-	if(wi_string_has_suffix(path, WI_STR("/")))
-		name = WI_STR("");
-	else
-		name = wi_string_last_path_component(path);
 	
-	root = wi_is_equal(name, WI_STR("/"));
-	count = wi_array_count(wr_files);
-
-	while(index < count) {
-		file = WI_ARRAY(wr_files, index++);
-
-		if(file->type == WR_FILE_FILE && wr_files_completing_directory)
+	if(!wr_files_list(wr_files_full_path(directory_path), 3.0))
+		return array;
+	
+	root		= wi_is_equal(name, WI_STR("/"));
+	enumerator	= wi_array_data_enumerator(wr_files);
+	
+	while((file = wi_enumerator_next_data(enumerator))) {
+		if(file->type == WR_FILE_FILE && directories)
 			continue;
 		
-		/* readline would write the control characters to the terminal */
+		/* the user could not see what the name contains */
 		if(!wi_is_equal(wr_text_printable_line(file->name), file->name))
 			continue;
-
+		
 		if(root || wi_string_index_of_string(file->name, name, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
-			rl_completion_append_character = (file->type != WR_FILE_FILE) ? '/' : ' ';
-
-			full_path = wi_string_by_appending_path_component(directory_path, file->name);
-
-			return strdup(wi_string_cstring(full_path));
+			path = wi_string_by_appending_path_component(directory_path, file->name);
+			
+			if(file->type != WR_FILE_FILE)
+				path = wi_string_by_appending_string(path, WI_STR("/"));
+			
+			wi_mutable_array_add_data(array, path);
 		}
 	}
 	
-	return NULL;
+	return array;
+}
+
+
+
+wi_array_t * wr_local_file_completions(wi_string_t *text) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*array;
+	wi_array_t			*names;
+	wi_string_t			*directory, *path, *prefix, *name, *match;
+	wi_uinteger_t		index;
+	wi_boolean_t		is_directory;
+	
+	array		= wi_mutable_array();
+	index		= wi_string_index_of_string(text, WI_STR("/"), WI_STRING_BACKWARDS);
+	directory	= (index == WI_NOT_FOUND) ? WI_STR("") : wi_string_substring_to_index(text, index + 1);
+	prefix		= (index == WI_NOT_FOUND) ? text : wi_string_substring_from_index(text, index + 1);
+	path		= (index == WI_NOT_FOUND) ? WI_STR(".") : wr_files_local_path(directory);
+	names		= wi_fs_directory_contents_at_path(path);
+	
+	if(!names)
+		return array;
+	
+	enumerator = wi_array_data_enumerator(names);
+	
+	while((name = wi_enumerator_next_data(enumerator))) {
+		if(!wi_string_has_prefix(name, prefix))
+			continue;
+		
+		match = wi_string_by_appending_string(directory, name);
+		
+		if(wi_fs_path_exists(wi_string_by_appending_path_component(path, name), &is_directory) && is_directory)
+			match = wi_string_by_appending_string(match, WI_STR("/"));
+		
+		wi_mutable_array_add_data(array, match);
+	}
+	
+	return array;
 }
 
 

@@ -18,7 +18,7 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 
 ## Building and testing
 
-One CMake build covers everything. It needs `cmake`, `ninja`, `openssl@3` and `readline` from Homebrew; OpenSSL and readline are linked statically.
+One CMake build covers everything. It needs `cmake`, `ninja` and `openssl@3` from Homebrew; OpenSSL is linked statically. `wire` uses the libedit of the system.
 
 ```sh
 cmake -G Ninja -S . -B build                             # -G Xcode for an Xcode project

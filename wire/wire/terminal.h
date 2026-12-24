@@ -48,7 +48,7 @@ void									wr_readline_init(void);
 void									wr_readline_close(void);
 void									wr_readline_resume(void);
 
-void									wr_readline_read(void);
+void									wr_readline_read_line(void);
 void									wr_readline_ask_password(wr_readline_password_func_t *);
 
 

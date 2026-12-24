@@ -37,7 +37,7 @@ typedef struct _wr_ignore			wr_ignore_t;
 void								wr_ignores_init(void);
 wi_boolean_t						wr_is_ignored(wi_string_t *);
 
-char *								wr_readline_ignore_generator(const char *, int);
+wi_array_t *						wr_ignore_completions(wi_string_t *);
 
 wr_ignore_t *						wr_ignore_alloc(void);
 wr_ignore_t *						wr_ignore_init_with_string(wr_ignore_t *, wi_string_t *);
