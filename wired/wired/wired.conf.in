@@ -42,9 +42,12 @@ ban time = 1800
 
 # OpenSSL cipher lists to use for control and transfer connections.
 # See ciphers(1) for information on its format.
-# (default "ALL:NULL:!MD5:@STRENGTH")
-control cipher = ALL:NULL:!MD5:@STRENGTH
-transfer cipher = ALL:NULL:!MD5:@STRENGTH
+# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Older
+# versions are not supported. Suites without encryption, authentication or
+# forward secrecy and other weak ones are always excluded, even if listed.
+# (default "HIGH")
+control cipher = HIGH
+transfer cipher = HIGH
 
 # If set, enables the use of Zeroconf service publication to allow
 # clients on the local network to automatically find the server.
@@ -169,7 +172,7 @@ news = news
 banlist = banlist
 
 # Path to an OpenSSL certificate PEM file. See req(1) for information
-# on its format.
+# on its format. The file needs to contain an RSA key of at least 2048 bits.
 # (default "etc/certificate.pem")
 certificate = etc/certificate.pem
 
