@@ -411,12 +411,10 @@
 
 - (NSString *)pathForSetting:(NSString *)key defaultPath:(NSString *)path {
 	WCConfig	*config;
-	NSString	*string;
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:NULL] autorelease];
-	string = [config stringForKey:key];
 	
-	return WCExpandWiredPath([string length] > 0 ? string : path);
+	return config ? [config pathForKey:key] : WCExpandWiredPath(path);
 }
 
 

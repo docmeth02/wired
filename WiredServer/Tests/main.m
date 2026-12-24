@@ -238,6 +238,11 @@ static void WTTestConfig(void) {
 	WTAssert([config boolForKey:@"zeroconf"]);
 	WTAssert([[config arrayForKey:@"tracker"] count] == 2);
 	
+	/* The server uses its defaults for what is missing */
+	WTAssert([[config stringForKey:@"client downloads"] isEqualToString:@"1"]);
+	WTAssert([[config pathForKey:@"files"] isEqualToString:WCExpandWiredPath(@"files")]);
+	WTAssert([[config stringForKey:@"total download speed"] isEqualToString:@""]);
+	
 	/* Setting the same values changes nothing */
 	[config setString:@"2000" forKey:@"port"];
 	[config setString:@"" forKey:@"missing"];
