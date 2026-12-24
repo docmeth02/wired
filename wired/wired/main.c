@@ -487,8 +487,10 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 
-				if(!wd_settings_read_config())
+				if(!wd_settings_read_config()) {
+					wi_log_error(WI_STR("Keeping the previous settings"));
 					break;
+				}
 				
 				wd_settings_apply_settings();
 				wd_settings_schedule_settings();

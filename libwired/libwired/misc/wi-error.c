@@ -161,6 +161,10 @@ static const char 						*_wi_error_strings[] = {
 	"Port is not in 1-65535 range",
 	/* WI_ERROR_SETTINGS_NOSUCHSERVICE */
 	"Service not found",
+	/* WI_ERROR_SETTINGS_INVALIDNUMBER */
+	"Invalid number",
+	/* WI_ERROR_SETTINGS_INVALIDBOOLEAN */
+	"Neither \"yes\" nor \"no\"",
 
 	/* WI_ERROR_SOCKET_NOVALIDCIPHER */
 	"No valid cipher",
