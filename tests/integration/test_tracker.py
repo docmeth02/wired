@@ -172,6 +172,36 @@ class TrackerTest(DaemonTestCase):
         connection.request("HELLO", reply=511)
         connection.wait_closed()
 
+    def test_default_banlist(self):
+        tracker = self.start_tracker({"banlist": None}, files={"banlist": "127.0.0.1\n"})
+        self.connect(tracker).request("HELLO", reply=511)
+
+    def test_missing_banlist(self):
+        tracker = self.start_tracker({"banlist": None})
+        os.remove(tracker.path("banlist"))
+        for _ in range(3):
+            self.assert_tracker_alive(tracker)
+        self.assertNotIn("Error: ", tracker.log())
+        tracker.write("banlist", "127.0.0.1\n")
+        self.connect(tracker).request("HELLO", reply=511)
+
+    def test_unreadable_banlist(self):
+        tracker = self.start_tracker({"banlist": "folder"})
+        os.mkdir(tracker.path("folder"))
+        for _ in range(3):
+            self.assert_tracker_alive(tracker)
+        self.assertEqual(1, tracker.log().count("Could not read folder: Is a directory"), tracker.log_tail())
+
+    def test_default_lookup(self):
+        """Without the setting, a server must not be able to register under the name of another one."""
+        tracker = self.start_tracker({"lookup": None, "strict lookup": "yes"})
+        connection = self.hello(tracker)
+        connection.request("REGISTER", "Chat", "wired://no-such-host.invalid/", "Name", 64000, "", reply=531)
+
+    def test_default_name(self):
+        connection = self.connect(self.start_tracker({"name": None, "description": None}))
+        self.assertEqual(["Wired Tracker"] * 2, connection.request("HELLO", reply=200).fields[2:4])
+
     def test_servers_survive_restart(self):
         tracker = self.start_tracker()
         self.register(tracker, description="ü" * 100)
@@ -202,13 +232,15 @@ class TrackerTest(DaemonTestCase):
                          (entry["guest"], entry["download"], entry["files"], entry["size"]))
 
     def test_too_frequent_update_removes_the_server(self):
-        tracker = self.start_tracker()
-        key = self.register(tracker)
-        self.update(tracker, key, 12, 1, 1, 0, 0)
-        wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
-        self.update(tracker, key, 13, 1, 1, 0, 0)
-        wait_until(lambda: self.servers(tracker) == [])
-        self.assert_tracker_alive(tracker)
+        for config in ({}, {"max update time": None}):
+            with self.subTest(config):
+                tracker = self.start_tracker(config)
+                key = self.register(tracker)
+                self.update(tracker, key, 12, 1, 1, 0, 0)
+                wait_until(lambda: self.servers(tracker)[0]["users"] == "12")
+                self.update(tracker, key, 13, 1, 1, 0, 0)
+                wait_until(lambda: self.servers(tracker) == [])
+                self.assert_tracker_alive(tracker)
 
     def test_hostile_datagrams(self):
         tracker = self.start_tracker()

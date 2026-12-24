@@ -219,6 +219,22 @@ class TransferTest(DaemonTestCase):
         slow.wait_transfer("/slow1.bin", timeout=15)
         self.assertEqual(["/slow2.bin", "1"], slow.wait_for(401).fields)
 
+    def test_default_limits(self):
+        """One transfer for each client and ten in all, as wired.conf documents; 0 stands for no limit."""
+        names = ("total downloads", "total uploads", "client downloads", "client uploads")
+        server = self.start_slow(dict.fromkeys(names))
+        slow = self.login(server, "slow")
+        slow.request("GET", "/slow0.bin", 0, reply=400)
+        slow.request("GET", "/slow1.bin", 0, reply=401)
+        for _ in range(9):
+            self.login(server).request("GET", "/readme.txt", 0, reply=400)
+        self.login(server).request("GET", "/readme.txt", 0, reply=401)
+
+        server = self.start_slow(dict.fromkeys(names, 0))
+        slow = self.login(server, "slow")
+        for _ in range(12):
+            slow.request("GET", "/readme.txt", 0, reply=400)
+
     def test_queue_for_all_clients(self):
         server = self.start_slow({"total downloads": 1, "total uploads": 1})
         slow, waiting, leaving = self.login(server, "slow"), self.login(server), self.login(server)

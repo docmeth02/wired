@@ -3,6 +3,7 @@
 import os
 import signal
 import socket
+import time
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
@@ -158,6 +159,70 @@ class SignalTest(DaemonTestCase):
         a race, therefore several attempts."""
         for _ in range(8):
             self.assertFalse(os.path.exists(self.stop_during_transfers().path("wired.status")))
+
+    def update_status(self, daemon):
+        """Have the status written a few times, which happens at most once in a second."""
+        for _ in range(3):
+            with daemon.connect() as connection:
+                if daemon.name == "wired":
+                    connection.login()
+                else:
+                    connection.request("HELLO", reply=200)
+                    connection.request("REGISTER", "Chat", "wired://127.0.0.1/", "Name", 64000, "", reply=700)
+            time.sleep(1.1)
+
+    def test_default_pid_and_status(self):
+        """wired.conf and trackerd.conf document these defaults, and wiredctl and trackerdctl rely on them."""
+        for start in (self.start_server, self.start_tracker):
+            with self.subTest(start.__name__):
+                daemon = start(start=False)
+                del daemon.settings["pid"], daemon.settings["status"]
+                daemon.write_config()
+                daemon.start()
+                paths = [daemon.path(daemon.name + suffix) for suffix in (".pid", ".status")]
+                self.assertEqual([True, True], [os.path.exists(path) for path in paths])
+                self.assertEqual(0, daemon.stop())
+                self.assertEqual([False, False], [os.path.exists(path) for path in paths])
+
+    def test_empty_pid_and_status(self):
+        """Nothing is written then, and nothing is wrong."""
+        for start in (self.start_server, self.start_tracker):
+            with self.subTest(start.__name__):
+                daemon = start({"pid": "", "status": ""})
+                files = set(os.listdir(daemon.root))
+                self.update_status(daemon)
+                self.assertFalse([name for name in files | set(os.listdir(daemon.root))
+                                  if name.endswith((".pid", ".status", "~"))])
+                self.assertEqual(0, daemon.stop())
+                self.assertNotRegex(daemon.log(), "Could not (write|delete)")
+
+    def test_unwritable_status(self):
+        """The daemons are still useful without this file, so they only warn, and not at each update."""
+        for start in (self.start_server, self.start_tracker):
+            with self.subTest(start.__name__):
+                daemon = start({"status": "missing/status"})
+                message = "Could not write to missing/status: No such file or directory"
+                self.update_status(daemon)
+                self.assertEqual(1, daemon.log().count(message), daemon.log_tail())
+                os.mkdir(daemon.path("missing"))
+                self.update_status(daemon)
+                self.assertTrue(os.path.exists(daemon.path("missing", "status")))
+                os.rename(daemon.path("missing"), daemon.path("moved"))
+                self.update_status(daemon)
+                self.assertEqual(2, daemon.log().count(message), daemon.log_tail())
+                self.assertEqual(0, daemon.stop())
+
+    def test_unwritable_pid_and_status(self):
+        """The server is still useful without these files, so it only warns."""
+        server = self.start_server()
+        self.reload(server, pid="missing/wired.pid", status="missing/wired.status")
+        self.login(server)
+        server.wait_log("Could not write to missing/wired.status")
+        self.reload(server, status="other/wired.status")
+        self.login(server)
+        server.wait_log("Could not write to other/wired.status")
+        self.assert_alive(server)
+        self.assertEqual(0, server.stop())
 
     def test_restart_uses_same_ports(self):
         server = self.start_server()

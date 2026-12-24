@@ -21,11 +21,11 @@ description = Wired Tracker
 port = 2002
 
 # Name or id of the user that the tracker should operate as.
-# (default "@WT_USER@")
+# (default: the user who starts the tracker)
 user = @WT_USER@
 
 # Name or id of the group that the tracker should operate as.
-# (default "@WT_GROUP@")
+# (default: the group of the user who starts the tracker)
 group = @WT_GROUP@
 
 # Number of seconds a server may go between updating. After this
@@ -103,14 +103,16 @@ cipher = HIGH
 # path (-d flag).
 
 # Path to the file in which place to process id of the running daemon.
+# If empty, the file is not written.
 # (default "trackerd.pid")
 pid = trackerd.pid
 
 # Path to the file in which to place the current status.
+# If empty, the file is not written.
 # (default "trackerd.status")
 status = trackerd.status
 
-# Path to the banlist file.
+# Path to the banlist file. If it does not exist, no address is banned.
 # (default "banlist")
 banlist = banlist
 

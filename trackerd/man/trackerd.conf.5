@@ -64,6 +64,7 @@ Example: allow multiple = no
 .It Va banlist
 Path to the banlist file. Its format is described in
 .Xr trackerd 8 .
+If the file does not exist, no address is banned. The default is banlist.
 .Pp
 Example: banlist = banlist
 .It Va categories
@@ -106,11 +107,11 @@ Example: description = My Wired Tracker
 .It Va group
 Name or id of the group that
 .Xr trackerd 8
-should operate as.
+should operate as. The default is the group of the user who starts the tracker.
 .Pp
 Example: group = daemon
 .It Va lookup
-If set, enables hostname lookup. This requires that the hostname a server tries to register with must resolve back to the IP it is connecting from.
+If set, enables hostname lookup. This requires that the hostname a server tries to register with must resolve back to the IP it is connecting from. The default is yes.
 .Pp
 Example: lookup = yes
 .It Va max bandwidth
@@ -118,7 +119,7 @@ Maximum bandwidth in bytes/sec a server may be registered with.
 .Pp
 Example: max bandwidth = 1280000
 .It Va max update time
-Number of seconds a server must wait between updating. If a server attempts to update more often than this, it is removed from the list.
+Number of seconds a server must wait between updating. If a server attempts to update more often than this, it is removed from the list. The default is 10.
 .Pp
 Example: max update time = 30
 .It Va min bandwidth
@@ -136,7 +137,7 @@ Example: name = Wired Tracker
 .It Va pid
 Path to a file in which to place the process id of the running
 .Xr trackerd 8
-daemon.
+daemon. The default is trackerd.pid. If empty, the file is not written.
 .Pp
 Example: pid = trackerd.pid
 .It Va port
@@ -155,6 +156,7 @@ Example: servers = servers
 .It Va status
 Path to a file in which to place the current status. Its file format is described in
 .Xr trackerd 8 .
+The default is trackerd.status. If empty, the file is not written.
 .Pp
 Example: status = trackerd.status
 .It Va strict lookup
@@ -172,7 +174,7 @@ Example: total servers = 1000
 .It Va user
 Name or id of the user that
 .Xr trackerd 8
-should operate as.
+should operate as. The default is the user who starts the tracker.
 .Pp
 Example: user = wired
 .El

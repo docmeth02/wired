@@ -51,25 +51,25 @@ static void						wt_settings_set_defaults(wt_settings_t *);
 static wi_settings_spec_t		wt_wi_settings_spec[] = {
 	{ "address",			WI_SETTINGS_STRING_ARRAY,	&wt_new_settings.address },
 	{ "allow multiple",		WI_SETTINGS_BOOL,			&wt_new_settings.allowmultiple },
-	{ "banlist",			WI_SETTINGS_PATH,			&wt_new_settings.banlist },
+	{ "banlist",			WI_SETTINGS_PATH,			&wt_new_settings.banlist, "banlist" },
 	{ "categories",			WI_SETTINGS_PATH,			&wt_new_settings.categories, "categories" },
 	{ "certificate",		WI_SETTINGS_PATH,			&wt_new_settings.certificate, "etc/certificate.pem" },
-	{ "cipher",				WI_SETTINGS_STRING,			&wt_new_settings.cipher },
+	{ "cipher",				WI_SETTINGS_STRING,			&wt_new_settings.cipher, "HIGH" },
 	{ "client connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.clientconnections },
 	{ "client servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.clientservers },
-	{ "description",		WI_SETTINGS_STRING,			&wt_new_settings.description },
+	{ "description",		WI_SETTINGS_STRING,			&wt_new_settings.description, "Wired Tracker" },
 	{ "group",				WI_SETTINGS_GROUP,			&wt_new_settings.group },
-	{ "lookup",				WI_SETTINGS_BOOL,			&wt_new_settings.lookup },
+	{ "lookup",				WI_SETTINGS_BOOL,			&wt_new_settings.lookup, "yes" },
 	{ "max bandwidth",		WI_SETTINGS_NUMBER,			&wt_new_settings.maxbandwidth },
-	{ "max update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.maxupdatetime },
+	{ "max update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.maxupdatetime, "10" },
 	{ "min bandwidth",		WI_SETTINGS_NUMBER,			&wt_new_settings.minbandwidth },
 	{ "min update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.minupdatetime },
-	{ "name",				WI_SETTINGS_STRING,			&wt_new_settings.name },
-	{ "pid",				WI_SETTINGS_PATH,			&wt_new_settings.pid },
-	{ "port",				WI_SETTINGS_PORT,			&wt_new_settings.port },
+	{ "name",				WI_SETTINGS_STRING,			&wt_new_settings.name, "Wired Tracker" },
+	{ "pid",				WI_SETTINGS_PATH,			&wt_new_settings.pid, "trackerd.pid" },
+	{ "port",				WI_SETTINGS_PORT,			&wt_new_settings.port, "2002" },
 	{ "reverse lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.reverselookup },
 	{ "servers",			WI_SETTINGS_PATH,			&wt_new_settings.servers, "servers" },
-	{ "status",				WI_SETTINGS_PATH,			&wt_new_settings.status },
+	{ "status",				WI_SETTINGS_PATH,			&wt_new_settings.status, "trackerd.status" },
 	{ "strict lookup",		WI_SETTINGS_BOOL,			&wt_new_settings.strictlookup },
 	{ "total connections",	WI_SETTINGS_NUMBER,			&wt_new_settings.totalconnections },
 	{ "total servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.totalservers },
@@ -100,6 +100,13 @@ static void wt_settings_set_defaults(wt_settings_t *settings) {
 	
 	if(settings->clientservers == 0)
 		settings->clientservers = WT_SETTINGS_CLIENT_SERVERS;
+	
+	/* an empty path stands for no file */
+	if(wi_string_length(settings->pid) == 0)
+		settings->pid = NULL;
+	
+	if(wi_string_length(settings->status) == 0)
+		settings->status = NULL;
 }
 
 

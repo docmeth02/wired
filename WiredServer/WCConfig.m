@@ -117,11 +117,44 @@
 
 #pragma mark -
 
+/* What the server uses for a setting that is not in the file, see wd_wi_settings_spec in wired/wired/settings.c */
++ (NSDictionary *)_defaultValues {
+	static NSDictionary		*values;
+	static dispatch_once_t	onceToken;
+	
+	dispatch_once(&onceToken, ^{
+		values = [[NSDictionary alloc] initWithObjectsAndKeys:
+			@"Wired Server",		@"name",
+			@"Wired Server",		@"description",
+			@"2000",				@"port",
+			@"10",					@"total downloads",
+			@"10",					@"total uploads",
+			@"1",					@"client downloads",
+			@"1",					@"client uploads",
+			@"files",				@"files",
+			@"wired.pid",			@"pid",
+			@"wired.status",		@"status",
+			@"users",				@"users",
+			@"groups",				@"groups",
+			@"news",				@"news",
+			@"banlist",				@"banlist",
+			@"etc/certificate.pem",	@"certificate",
+			NULL];
+	});
+	
+	return values;
+}
+
+
+
 - (NSString *)stringForKey:(NSString *)key {
 	NSString	*string;
 	
 	/* The server uses the last one if a setting appears more than once */
 	string = [[_values objectForKey:key] lastObject];
+	
+	if(!string)
+		string = [[[self class] _defaultValues] objectForKey:key];
 	
 	return string ? string : @"";
 }

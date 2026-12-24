@@ -168,7 +168,8 @@ class Daemon:
         return environment
 
     def start(self):
-        pid_path = self.path(self.settings["pid"])
+        pid_name = self.settings.get("pid", self.name + ".pid")
+        pid_path = self.path(pid_name)
         with open(self.log_path, "ab") as log:
             self.process = subprocess.Popen(self.command(), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                             env=self.environment(), cwd=self.root)
@@ -177,6 +178,9 @@ class Daemon:
             if self.process.poll() is not None:
                 raise AssertionError("%s exited with status %s at startup\n%s"
                                      % (self.name, self.process.returncode, self.log_tail()))
+            if not pid_name:
+                with socket.socket() as probe:
+                    return probe.connect_ex(("127.0.0.1", self.port)) == 0
             # Written once the listen threads run.
             return os.path.exists(pid_path) and self.read(pid_path).strip() == str(self.process.pid)
 
