@@ -264,6 +264,16 @@ class TrackerTest(DaemonTestCase):
                 return connection.request("HELLO", reply=200).fields[2] == "Renamed"
         wait_until(renamed)
 
+    def test_reload_with_broken_config(self):
+        tracker = self.start_tracker()
+        config = tracker.read(tracker.config_path).replace("name = ", "name = New ", 1)
+        tracker.write(tracker.config_path, config + "user = no-such-user\n")
+        tracker.send_signal(signal.SIGHUP)
+        tracker.wait_log("Keeping the previous settings")
+        with tracker.connect() as connection:
+            self.assertFalse(connection.request("HELLO", reply=200).fields[2].startswith("New "))
+        tracker.check()
+
     # wired and trackerd together
 
     def start_both(self):
