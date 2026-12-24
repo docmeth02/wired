@@ -3,7 +3,7 @@
 /*
  *  Copyright (c) 2003-2006 Axel Andersson
  *  All rights reserved.
- * 
+ *
  *  Redistribution and use in source and binary forms, with or without
  *  modification, are permitted provided that the following conditions
  *  are met:
@@ -12,7 +12,7 @@
  *  2. Redistributions in binary form must reproduce the above copyright
  *     notice, this list of conditions and the following disclaimer in the
  *     documentation and/or other materials provided with the distribution.
- * 
+ *
  * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
  * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
  * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
@@ -26,36 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-// --- Frameworks
-#import <Cocoa/Cocoa.h>
-#import <PreferencePanes/PreferencePanes.h>
-#import <Security/Authorization.h>
-#import <Security/AuthorizationTags.h>
-#import <SecurityInterface/SFAuthorizationView.h>
-#import <WebKit/WebKit.h>
-#import <WiredFoundation/WiredFoundation.h>
-#import <WiredAppKit/WiredAppKit.h>
 
-// --- BSD layer
-#import <sys/param.h>
-#import <sys/types.h>
-#import <sys/time.h>
-#import <stdlib.h>
-#import <unistd.h>
-#import <fcntl.h>
-#import <pwd.h>
-#import <grp.h>
-
-// --- OpenSSL
-#import <openssl/pem.h>
-#import <openssl/rsa.h>
-
-// --- Macros
-#define NSLS		NSLocalizedString
-#define NSSWF		NSString stringWithFormat
-
-#define WPLS(string, comment) \
-	NSLocalizedStringFromTableInBundle(string, NULL, \
-	[NSBundle bundleWithIdentifier:@"com.zanka.WiredServer"], \
-	comment)
-#define WCLS		WPLS
+int main(int argc, const char *argv[]) {
+	return NSApplicationMain(argc, argv);
+}

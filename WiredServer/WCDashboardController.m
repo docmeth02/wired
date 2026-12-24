@@ -26,11 +26,12 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+
 #import "WCAccountsController.h"
+#import "WCApplicationController.h"
 #import "WCConfigController.h"
 #import "WCDashboardController.h"
-#import "WCLogController.h"
-#import "WCSettings.h"
+#import "WCServer.h"
 #import "WCStatusController.h"
 
 static WCDashboardController		*sharedDashboardController;
@@ -39,6 +40,8 @@ static WCDashboardController		*sharedDashboardController;
 @interface WCDashboardController(Private)
 
 - (void)_update;
+- (void)_runServerTask:(BOOL (^)(NSError **error))task message:(NSString *)message;
+- (void)_presentErrorIfFailed:(BOOL)success error:(NSError *)error;
 
 @end
 
@@ -46,20 +49,36 @@ static WCDashboardController		*sharedDashboardController;
 @implementation WCDashboardController(Private)
 
 - (void)_update {
-	BOOL	enabled;
-
-	if([_statusController isRunning])
-		[_startButton setTitle:WCLS(@"Stop", "Stop button title")];
-	else
-		[_startButton setTitle:WCLS(@"Start", "Start button title")];
+	BOOL	available, running;
 	
-	enabled = [self isAuthorized] && [_statusController isAvailable];
-	[_startButton setEnabled:enabled];
-	enabled = [self isAuthorized] && [_statusController isAvailable] && [_statusController isRunning];
-	[_restartButton setEnabled:enabled];
-	[_reloadButton setEnabled:enabled];
-	[_registerButton setEnabled:enabled];
-	[_indexButton setEnabled:enabled];
+	available	= [_statusController isAvailable];
+	running		= [_statusController isRunning];
+
+	if(running)
+		[_startButton setTitle:WCLS(@"Stop", @"Stop button title")];
+	else
+		[_startButton setTitle:WCLS(@"Start", @"Start button title")];
+	
+	[_startButton setEnabled:available];
+	[_restartButton setEnabled:(available && running)];
+	[_reloadButton setEnabled:(available && running)];
+	[_registerButton setEnabled:(available && running)];
+	[_indexButton setEnabled:(available && running)];
+}
+
+
+
+- (void)_runServerTask:(BOOL (^)(NSError **error))task message:(NSString *)message {
+	[[WCApplicationController applicationController] runTask:task message:message completion:^(BOOL success) {
+		[_statusController updateFromController];
+	}];
+}
+
+
+
+- (void)_presentErrorIfFailed:(BOOL)success error:(NSError *)error {
+	if(!success)
+		[NSApp presentError:error];
 }
 
 @end
@@ -84,33 +103,6 @@ static WCDashboardController		*sharedDashboardController;
 
 
 - (void)awakeFromNib {
-	NSArray					*tasks;
-	AuthorizationRights		rights;
-	unsigned int			i;
-	
-	tasks = [NSArray arrayWithObjects:
-		WCExpandWiredPath(@"wiredctl"),
-		@"/usr/bin/touch",
-		@"/bin/mv",
-		@"/bin/rm",
-		@"/usr/bin/openssl",
-		@"/usr/sbin/chown",
-		NULL];
-
-	rights.count = (UInt32) [tasks count];
-	rights.items = (AuthorizationItem *) malloc(rights.count * sizeof(AuthorizationItem));
-	
-	for(i = 0; i < rights.count; i++) {
-		rights.items[i].name = kAuthorizationRightExecute;
-		rights.items[i].flags = 0;
-		rights.items[i].value = (char *) [[tasks objectAtIndex:i] UTF8String];
-		rights.items[i].valueLength = strlen(rights.items[i].value);
-	}
-
-	[_authorizationView setAuthorizationRights:&rights];
-	[_authorizationView setDelegate:self];
-	[_authorizationView updateStatus:self];
-
 	[[NSNotificationCenter defaultCenter]
 		addObserver:self
 		   selector:@selector(wiredStatusDidChange:)
@@ -128,6 +120,8 @@ static WCDashboardController		*sharedDashboardController;
 		   selector:@selector(accountsDidChange:)
 			   name:WCAccountsDidChange
 			 object:NULL];
+	
+	[self _update];
 }
 
 
@@ -138,27 +132,15 @@ static WCDashboardController		*sharedDashboardController;
 
 
 
+- (void)dealloc {
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	
+	[super dealloc];
+}
+
+
+
 #pragma mark -
-
-- (void)authorizationViewDidAuthorize:(SFAuthorizationView *)view {
-	_authorized = YES;
-	
-	[self _update];
-	
-	[[NSNotificationCenter defaultCenter] postNotificationName:WCAuthorizationStatusDidChange object:[NSNumber numberWithBool:_authorized]];
-}
-
-
-
-- (void)authorizationViewDidDeauthorize:(SFAuthorizationView *)view {
-	_authorized = NO;
-	
-	[self _update];
-	
-	[[NSNotificationCenter defaultCenter] postNotificationName:WCAuthorizationStatusDidChange object:[NSNumber numberWithBool:_authorized]];
-}
-
-
 
 - (void)wiredStatusDidChange:(NSNotification *)notification {
 	[self _update];
@@ -167,146 +149,51 @@ static WCDashboardController		*sharedDashboardController;
 
 
 - (void)configDidChange:(NSNotification *)notification {
-	if([_statusController isAvailable] && [_statusController isRunning])
+	if([[WCServer server] isRunning])
 		[self reload:self];
 }
 
 
 
 - (void)accountsDidChange:(NSNotification *)notification {
-	if([_statusController isAvailable] && [_statusController isRunning])
+	if([[WCServer server] isRunning])
 		[self reload:self];
 }
 
 
 
-#pragma mark -
-
-- (NSArray *)launchArguments {
-	NSMutableArray	*arguments;
-	
-	arguments = [NSMutableArray array];
-	
-	switch([[[WCSettings settings] objectForKey:WCLogMethod] intValue]) {
-		case WCLogMethodSyslog:
-			[arguments addObject:@"-s"];
-			[arguments addObject:[[WCSettings settings] objectForKey:WCSyslogFacility]];
-			break;
-			
-		case WCLogMethodFile:
-			[arguments addObject:@"-L"];
-			[arguments addObject:[[[WCSettings settings] objectForKey:WCLogFile] stringByExpandingTildeInPath]];
-			
-			if([[WCSettings settings] boolForKey:WCLimitLogFile]) {
-				[arguments addObject:@"-i"];
-				[arguments addObject:[NSSWF:@"%u", [[WCSettings settings] intForKey:WCLimitLogFileLines]]];
-			}
-			break;
-	}
-	
-	return arguments;
-}
-
-
-
-#pragma mark -
-
-- (BOOL)isAuthorized {
-	return _authorized;
-}
-
-
-
-- (BOOL)launchTaskWithPath:(NSString *)path arguments:(NSArray *)arguments {
-	NSFileHandle	*fileHandle;
-	NSData			*data;
-	OSStatus		err;
-	FILE			*fp = NULL;
-	char			**argv;
-	NSUInteger		i, argc;
-	int				status;
-	pid_t			pid;
-
-	argc = [arguments count];
-	argv = (char **) malloc(sizeof(char *) * (argc + 1));
-	
-	for(i = 0; i < argc; i++)
-		argv[i] = (char *) [[[arguments objectAtIndex:i] description] UTF8String];
-	
-	argv[i] = NULL;
-	
-	err = AuthorizationExecuteWithPrivileges([[_authorizationView authorization] authorizationRef],
-											 [path UTF8String],
-											 kAuthorizationFlagDefaults,
-											 argv,
-											 &fp);
-	free(argv);
-	
-	if(err != errAuthorizationSuccess) {
-		NSLog(@"AuthorizationExecuteWithPrivileges: %d", err);
-		
+- (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
+	if([[_startButton window] attachedSheet])
 		return NO;
+	
+	if([menuItem action] == @selector(start:)) {
+		[menuItem setTitle:[_startButton title]];
+		
+		return [_startButton isEnabled];
 	}
 	
-	pid = wait3(&status, WNOHANG, NULL);
-
-	if(pid > 0) {
-		fileHandle = [[NSFileHandle alloc] initWithFileDescriptor:fileno(fp) closeOnDealloc:NO];
-		data = [fileHandle availableData];
-		[[WCLogController logController] log:[NSString stringWithData:data encoding:NSUTF8StringEncoding]];
-		[fileHandle release];
-	}
-	
-	fclose(fp);
-	
-	return YES;
+	return [_restartButton isEnabled];
 }
 
 
 
-- (BOOL)createFileAtPath:(NSString *)path {
-	return [self launchTaskWithPath:@"/usr/bin/touch" arguments:[NSArray arrayWithObject:path]];
-}
+#pragma mark -
 
-
-
-- (BOOL)movePath:(NSString *)fromPath toPath:(NSString *)toPath {
-	NSArray		*arguments;
+- (void)restartAfterChange {
+	NSAlert		*alert;
 	
-	arguments = [NSArray arrayWithObjects:
-		@"-f",
-		fromPath,
-		toPath,
-		NULL];
+	if(_restarting)
+		return;
 	
-	return [self launchTaskWithPath:@"/bin/mv" arguments:arguments];
-}
-
-
-
-- (BOOL)removeFileAtPath:(NSString *)path {
-	NSArray		*arguments;
+	alert = [[[NSAlert alloc] init] autorelease];
+	[alert setMessageText:WCLS(@"Do you want to restart the server?", @"Restart dialog title")];
+	[alert setInformativeText:
+		WCLS(@"Some of your changes take effect only after a restart, which disconnects all users.", @"Restart dialog description")];
+	[alert addButtonWithTitle:WCLS(@"Restart", @"Restart button title")];
+	[alert addButtonWithTitle:WCLS(@"Later", @"Restart dialog button title")];
 	
-	arguments = [NSArray arrayWithObjects:
-		@"-rf",
-		path,
-		NULL];
-	
-	return [self launchTaskWithPath:@"/bin/rm" arguments:arguments];
-}
-
-
-
-- (BOOL)changeOwnerOfPath:(NSString *)path toUser:(NSString *)user group:(NSString *)group {
-	NSArray		*arguments;
-	
-	arguments = [NSArray arrayWithObjects:
-		@"-h",
-		[NSSWF:@"%@:%@", user, group],
-		path,
-		NULL];
-	
-	return [self launchTaskWithPath:@"/usr/sbin/chown" arguments:arguments];
+	if([alert runModal] == NSAlertFirstButtonReturn)
+		[self restart:self];
 }
 
 
@@ -314,50 +201,62 @@ static WCDashboardController		*sharedDashboardController;
 #pragma mark -
 
 - (IBAction)start:(id)sender {
-	NSMutableArray	*arguments;
+	if([[WCServer server] isRunning]) {
+		[self _runServerTask:^BOOL(NSError **error) {
+			return [[WCServer server] stop:error];
+		} message:WCLS(@"Stopping the server…", @"Progress message")];
+		
+		return;
+	}
 	
-	arguments = [NSMutableArray array];
+	if(![[WCApplicationController applicationController] save] || ![_accountsController ensureAdministratorPassword])
+		return;
 	
-	if([_statusController isRunning])
-		[arguments addObject:@"stop"];
-	else
-		[arguments addObject:@"start"];
-	
-	[self launchTaskWithPath:WCExpandWiredPath(@"wiredctl")
-				   arguments:arguments];
+	[self _runServerTask:^BOOL(NSError **error) {
+		return [[WCServer server] start:error];
+	} message:WCLS(@"Starting the server…", @"Progress message")];
 }
 
 
 
 - (IBAction)restart:(id)sender {
-	NSMutableArray	*arguments;
+	BOOL	saved;
 	
-	arguments = [NSMutableArray array];
-	[arguments addObject:@"restart"];
+	/* Saving changes need not ask for the restart that follows anyway */
+	_restarting = YES;
+	saved = [[WCApplicationController applicationController] save];
+	_restarting = NO;
 	
-	[self launchTaskWithPath:WCExpandWiredPath(@"wiredctl")
-				   arguments:arguments];
+	if(!saved)
+		return;
+	
+	[self _runServerTask:^BOOL(NSError **error) {
+		return [[WCServer server] restart:error];
+	} message:WCLS(@"Restarting the server…", @"Progress message")];
 }
 
 
 
 - (IBAction)reload:(id)sender {
-	[self launchTaskWithPath:WCExpandWiredPath(@"wiredctl")
-				   arguments:[NSArray arrayWithObject:@"reload"]];
+	NSError		*error = NULL;
+	
+	[self _presentErrorIfFailed:[[WCServer server] reload:&error] error:error];
 }
 
 
 
 - (IBAction)registerWithTracker:(id)sender {
-	[self launchTaskWithPath:WCExpandWiredPath(@"wiredctl")
-				   arguments:[NSArray arrayWithObject:@"register"]];
+	NSError		*error = NULL;
+	
+	[self _presentErrorIfFailed:[[WCServer server] registerWithTrackers:&error] error:error];
 }
 
 
 
 - (IBAction)indexFiles:(id)sender {
-	[self launchTaskWithPath:WCExpandWiredPath(@"wiredctl")
-				   arguments:[NSArray arrayWithObject:@"index"]];
+	NSError		*error = NULL;
+	
+	[self _presentErrorIfFailed:[[WCServer server] indexFiles:&error] error:error];
 }
 
 @end

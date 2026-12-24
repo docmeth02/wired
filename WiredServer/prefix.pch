@@ -26,21 +26,14 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@class WCAccountsController, WCConfigController, WCDashboardController;
-@class WCLogController, WCStatusController;
 
-@interface WPWired : NSPreferencePane {
-	IBOutlet WCAccountsController	*_accountsController;
-	IBOutlet WCConfigController		*_configController;
-	IBOutlet WCDashboardController	*_dashboardController;
-	IBOutlet WCLogController		*_logController;
-	IBOutlet WCStatusController		*_statusController;
+// --- Frameworks
+#import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <WebKit/WebKit.h>
+#import <WiredFoundation/WiredFoundation.h>
+#import <WiredAppKit/WiredAppKit.h>
 
-	IBOutlet NSTabView				*_tabView;
-	IBOutlet NSTabView				*_accountsTabView;
-}
-
-
-- (IBAction)help:(id)sender;
-
-@end
+// --- Macros
+#define NSSWF		NSString stringWithFormat
+#define WCLS		NSLocalizedString

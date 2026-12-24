@@ -26,9 +26,11 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-@class WCStatusController;
 
-@interface WCDashboardController : NSObject {
+@class WCAccountsController, WCStatusController;
+
+@interface WCDashboardController : NSObject <NSMenuItemValidation> {
+	IBOutlet WCAccountsController		*_accountsController;
 	IBOutlet WCStatusController			*_statusController;
 	
 	IBOutlet NSButton					*_startButton;
@@ -37,27 +39,15 @@
 	IBOutlet NSButton					*_registerButton;
 	IBOutlet NSButton					*_indexButton;
 	
-	IBOutlet SFAuthorizationView		*_authorizationView;
-	
-	BOOL								_authorized;
+	BOOL								_restarting;
 }
-
-
-#define WCAuthorizationStatusDidChange	@"WCAuthorizationStatusDidChange"
 
 
 + (WCDashboardController *)dashboardController;
 
 - (void)awakeFromController;
 
-- (NSArray *)launchArguments;
-
-- (BOOL)isAuthorized;
-- (BOOL)launchTaskWithPath:(NSString *)path arguments:(NSArray *)arguments;
-- (BOOL)createFileAtPath:(NSString *)path;
-- (BOOL)movePath:(NSString *)fromPath toPath:(NSString *)toPath;
-- (BOOL)removeFileAtPath:(NSString *)path;
-- (BOOL)changeOwnerOfPath:(NSString *)path toUser:(NSString *)user group:(NSString *)group;
+- (void)restartAfterChange;
 
 - (IBAction)start:(id)sender;
 - (IBAction)restart:(id)sender;
