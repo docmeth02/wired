@@ -290,6 +290,17 @@ class TransferTest(DaemonTestCase):
         wait_until(lambda: (server.status()["downloads"], server.status()["uploads"]) == (0, 0))
         self.assertEqual((1, 1), (server.status()["total_downloads"], server.status()["total_uploads"]))
 
+    def test_silent_upload_ends_with_its_user(self):
+        """The server must not wait for data of a user who has left."""
+        server = self.start_slow()
+        slow = self.login(server, "slow")
+        upload, _ = slow.start_upload("/up.bin", bytes(SLOW_SIZE))
+        upload.write(bytes(100))
+        wait_until(lambda: server.status()["uploads"] == 1)
+        time.sleep(0.5)     # the server waits for more now
+        slow.close()
+        wait_until(lambda: server.status()["uploads"] == 0, 3)
+
     def test_traffic_in_status_file(self):
         server = self.start_server(files={"files/data": bytes(100000)})
         guest = self.login(server)

@@ -796,6 +796,10 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 			break;
 		}
 		
+		/* stopped while waiting, so reading or writing now would block */
+		if(state != WI_SOCKET_READY)
+			break;
+		
 		if((wi_file_offset_t) bytes > transfer->size - transfer->transferred)
 			bytes = transfer->size - transfer->transferred;
 
@@ -926,6 +930,10 @@ static void wd_transfer_upload(wd_transfer_t *transfer) {
 			
 			break;
 		}
+		
+		/* stopped while waiting, so reading or writing now would block */
+		if(state != WI_SOCKET_READY)
+			break;
 
 		/* read data */
 		bytes = wi_socket_read_buffer(transfer->socket, 30.0, buffer, sizeof(buffer));
