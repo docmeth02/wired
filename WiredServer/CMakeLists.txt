@@ -23,7 +23,8 @@ set_target_properties(WiredServer PROPERTIES
 	MACOSX_BUNDLE_GUI_IDENTIFIER ${bundle_identifier}
 	MACOSX_BUNDLE_BUNDLE_VERSION "1.4.${WIRED_REVISION}"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
-	BUILD_RPATH "@executable_path/../Frameworks")
+	INSTALL_RPATH "@executable_path/../Frameworks"
+	BUILD_WITH_INSTALL_RPATH TRUE)
 
 wired_objc_target(WiredServer prefix.pch)
 target_include_directories(WiredServer PRIVATE .)

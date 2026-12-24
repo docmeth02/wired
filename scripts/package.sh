@@ -75,7 +75,7 @@ while IFS= read -r -d '' file; do
 		echo "$file: wrong minimum macOS version" >&2; failed=1
 	fi
 
-	if strings - "$file" | grep -F -e "$source" -e "$HOME" -e "$dependencies"; then
+	if strings - "$file" | grep -F -e "$source" -e "$HOME" -e "$dependencies" -e "$build"; then
 		echo "$file: contains a local path" >&2; failed=1
 	fi
 done < <(find "$stage" -type f -print0)

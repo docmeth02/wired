@@ -8,7 +8,8 @@ function(wired_add_framework name)
 		FRAMEWORK_VERSION A
 		MACOSX_FRAMEWORK_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/${name}/Info.plist
 		INSTALL_NAME_DIR "@rpath"
-		BUILD_WITH_INSTALL_NAME_DIR TRUE)
+		BUILD_WITH_INSTALL_NAME_DIR TRUE
+		BUILD_WITH_INSTALL_RPATH TRUE)
 
 	# Headers are included as <Framework/Header.h> straight from the source tree.
 	target_include_directories(${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${name})

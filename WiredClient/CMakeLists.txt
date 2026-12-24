@@ -5,7 +5,8 @@ add_executable(WiredClient MACOSX_BUNDLE ${sources})
 set_target_properties(WiredClient PROPERTIES
 	OUTPUT_NAME "Wired Client"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
-	BUILD_RPATH "@executable_path/../Frameworks")
+	INSTALL_RPATH "@executable_path/../Frameworks"
+	BUILD_WITH_INSTALL_RPATH TRUE)
 
 wired_objc_target(WiredClient prefix.pch)
 wired_add_localizations(WiredClient ${CMAKE_CURRENT_SOURCE_DIR})
