@@ -1456,6 +1456,7 @@ class AppearanceTest(ClientTestCase):
         server = self.start_server()
         client = self.start_client(language)
         self.expect_other_certificate(client, server.port)
+        client.appearance("dark")   # macOS 26 does not redraw all of an alert that is already open
         client.open(server, "admin", "secret")
         problems = []
         folder = IMAGES or client.root
@@ -1467,7 +1468,6 @@ class AppearanceTest(ClientTestCase):
                 problems.append("%s: brightness %.2f in %s appearance" % (name, brightness, appearance))
 
         alert = client.sheet()
-        client.appearance("dark")
         time.sleep(0.5)
         save("certificate", client.window(alert["parent"]), "dark")
         client.appearance("light")
