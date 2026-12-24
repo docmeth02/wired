@@ -79,6 +79,11 @@ final class Tracker {
 		load(accepting: nil)
 	}
 
+	func cancel() {
+		loading?.cancel()
+		isLoading = false
+	}
+
 	private func load(accepting change: CertificateChange?) {
 		loading?.cancel()
 		isLoading = true

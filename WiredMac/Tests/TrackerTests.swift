@@ -101,6 +101,9 @@ final class TrackerTests: ServerTestCase {
 		}
 
 		for index in 0..<10_100 {
+			// Everybody would have to wait for this much text otherwise.
+			let long = index < 1000 ? long : ""
+
 			try server.send("720 \(long)|wired://h\(index)/|a\u{202E}\(long)|1|1|1|1|1|1|\(long)")
 		}
 
@@ -108,11 +111,74 @@ final class TrackerTests: ServerTestCase {
 		XCTAssertTrue(tracker.isIncomplete)
 		XCTAssertEqual(tracker.categories.count, 1000)
 		XCTAssertEqual(tracker.servers.count, 10_000)
-		XCTAssertLessThanOrEqual(tracker.servers.map { max($0.name.count, $0.server.category.count, $0.server.description.count) }.max() ?? 0, 500)
+		XCTAssertLessThanOrEqual(tracker.servers.map { max($0.name.count, $0.server.category.count, $0.server.description.count) }.max() ?? 0, 1500)
 		XCTAssertFalse(tracker.servers.contains { $0.name.contains("\u{202E}") })
 		tracker.searchText = "ok"
 		XCTAssertEqual(tracker.servers.compactMap(\.address), [ServerAddress(host: "ok", port: 3000)])
 		XCTAssertNil(alerts.failure)
+	}
+
+	/// One character can be as long as a whole message, and a part of an address is another one.
+	func testLongTextsOfTracker() async throws {
+		let server = try await startServer(.scripted)
+		let tracker = Tracker(address: server.address, certificates: certificates, alerts: alerts)
+		let marks = "a" + String(repeating: "\u{301}", count: 15_000)
+
+		XCTAssertEqual(marks.count, 1)
+		tracker.load()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+
+		for message in ["200 a|1.0|Tracker", "710 \(marks)", "720 \(marks)|wired://\(String(repeating: "h", count: 5000))/|\(marks)|1|1|1|1|1|1|\(marks)", "721 Done"] {
+			try server.send(message)
+		}
+
+		try await wait { tracker.isLoaded }
+
+		let listed = try XCTUnwrap(tracker.servers.first)
+
+		XCTAssertNil(listed.address)
+		XCTAssertEqual(listed.server.url, "")
+		XCTAssertLessThanOrEqual(tracker.categories[0].utf8.count, 500)
+		XCTAssertLessThanOrEqual(listed.name.utf8.count, 500)
+		XCTAssertLessThanOrEqual(listed.server.description.utf8.count, 1500)
+
+		// All of it together has a limit, too.
+		let text = String(repeating: "x", count: 1500)
+		let servers = Data(String(repeating: "720 \(text)\u{1C}wired://a/\u{1C}\(text)\u{1C}1\u{1C}1\u{1C}1\u{1C}1\u{1C}1\u{1C}1\u{1C}\(text)\u{4}", count: 100).utf8)
+
+		tracker.load()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		try server.send("200 a|1.0|Tracker")
+		try (0..<80).forEach { _ in try server.send(servers) }
+		try await wait { tracker.isIncomplete }
+		XCTAssertLessThan(tracker.servers.count, 7000)
+		XCTAssertGreaterThan(tracker.servers.count, 6000)
+	}
+
+	/// An answer from an address that the user has changed meanwhile doesn't count.
+	func testChangedAddress() async throws {
+		let silence = try await startServer(.silent)
+		let model = try makeModel()
+
+		model.addTracker(name: "Tracker", address: silence.address)
+
+		let old = model.tracker(for: model.settings.trackers[0])
+
+		old.loadIfNeeded()
+		XCTAssertTrue(old.isLoading)
+		// It has to be connected first.
+		try await Task.sleep(for: .milliseconds(300))
+		model.settings.trackers[0].address.port = 1
+
+		let new = model.tracker(for: model.settings.trackers[0])
+
+		XCTAssertFalse(old === new)
+		XCTAssertFalse(old.isLoading)
+
+		let line = await silence.nextLine()
+
+		XCTAssertEqual(line, "closed")
+		XCTAssertNil(model.alerts.failure)
 	}
 
 	func testRefusals() async throws {

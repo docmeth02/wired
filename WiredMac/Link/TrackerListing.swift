@@ -4,12 +4,14 @@ import Foundation
 struct TrackerListing: Sendable {
 	private static let maximumServers = 10_000
 	private static let maximumCategories = 1000
+	private static let maximumBytes = 16_000_000
 
 	/// The paths of the categories, for example "Regional/Europe".
 	private(set) var categories: [String] = []
 	private(set) var servers: [TrackedServer] = []
 	/// Whether the tracker has more, or did not come to the end in time.
 	private(set) var isIncomplete = false
+	private var byteCount = 0
 
 	/// Asks a tracker. If the task is cancelled, the connection is closed.
 	init(from address: ServerAddress, certificates: CertificateStore, timeLimit: Duration = .seconds(30)) async throws {
@@ -49,17 +51,21 @@ struct TrackerListing: Sendable {
 
 		case .trackerCategory(let category):
 			if categories.count < Self.maximumCategories, !category.isEmpty {
-				categories.append(String(category.prefix(200)))
+				categories.append(category.prefix(bytes: 500))
 			}
 
 		case .trackedServer(let server):
-			guard servers.count < Self.maximumServers else {
+			let server = server.shortened
+
+			byteCount += server.byteCount
+
+			guard servers.count < Self.maximumServers, byteCount <= Self.maximumBytes else {
 				isIncomplete = true
 
 				return true
 			}
 
-			servers.append(server.shortened)
+			servers.append(server)
 
 		case .trackedServersCompleted:
 			return true
@@ -81,10 +87,29 @@ private extension TrackedServer {
 	var shortened: Self {
 		var server = self
 
-		server.category = String(category.prefix(200))
-		server.name = String(name.prefix(200))
-		server.description = String(description.prefix(500))
+		server.category = category.prefix(bytes: 500)
+		server.name = name.prefix(bytes: 500)
+		server.description = description.prefix(bytes: 1500)
+
+		// A part of an address would be another one.
+		if url.utf8.count > 500 {
+			server.url = ""
+		}
 
 		return server
+	}
+
+	var byteCount: Int {
+		[category, url, name, description].reduce(0) { $0 + $1.utf8.count }
+	}
+}
+
+private extension String {
+	/// A single character can have any length, so counting characters is no limit.
+	func prefix(bytes count: Int) -> String {
+		guard let end = utf8.index(startIndex, offsetBy: count, limitedBy: endIndex) else { return self }
+
+		// This leaves out a part of a scalar.
+		return String(unicodeScalars[..<end])
 	}
 }

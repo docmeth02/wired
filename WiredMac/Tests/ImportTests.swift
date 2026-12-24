@@ -211,6 +211,73 @@ final class ImportTests: ServerTestCase {
 		XCTAssertNil(model.settings.chatAppearance.textColor)
 	}
 
+	/// "nan" and "inf" are numbers for the system.
+	func testNumbersThatAreNone() async throws {
+		var preferences = try FakeOldClient.usualPreferences()
+
+		for number in ["nan", "inf", "-inf", "1e300"] {
+			preferences["WCTimestampChatInterval"] = number
+			preferences["WCFilesStyle"] = number
+			preferences["WCNotificationEvents"] = [Double.nan, Double.infinity]
+			preferences["WCHighlights"] = [["WCHighlightsPattern": number, "WCHighlightsColor": "NSColor \(number) nan \(number) 1"]]
+
+			let model = try makeModel(FakeOldClient(preferences))
+
+			model.askForImport()
+			await model.importSettings(try offered(by: model), parts: [.settings])
+			XCTAssertTrue((1...120).contains(model.settings.chatOptions.pauseMinutes ?? 0))
+		}
+
+		XCTAssertEqual(try makeModel(nil).settings.chatOptions.highlights.count, 4)
+	}
+
+	/// The keychain has a password, but doesn't give it out now.
+	func testPasswordsAreNotReplaced() async throws {
+		struct LockedPasswords: PasswordStore {
+			let changed: @Sendable () -> Void
+
+			func password(for bookmark: Bookmark) throws -> String { throw KeychainError(status: errSecInteractionNotAllowed) }
+			func setPassword(_ password: String, for bookmark: Bookmark) { changed() }
+		}
+
+		let change = expectation(description: "no password is changed")
+
+		change.isInverted = true
+
+		let client = try FakeOldClient(["WCBookmarks": [["Address": "a.example.com", "Login": "x", "Password": "old"]]])
+		let model = AppModel(settings: Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID))), certificates: certificates,
+			passwords: LockedPasswords { change.fulfill() }, serviceBrowser: FakeBrowser(), oldClient: client)
+
+		model.settings.bookmarks = [Bookmark(name: "a", address: ServerAddress(host: "a.example.com"), login: "x")]
+		model.askForImport()
+		await model.importSettings(try offered(by: model), parts: [.bookmarks, .passwords])
+		await fulfillment(of: [change], timeout: 0.3)
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+	}
+
+	func testSimilarBookmarks() async throws {
+		func bookmark(_ name: String, _ identifier: String) -> [String: Any] {
+			["Name": name, "Address": "a.example.com", "Login": "x", "Identifier": identifier]
+		}
+
+		var client = try FakeOldClient(["WCBookmarks": [bookmark("One", "1"), bookmark("Two", "2"), bookmark("Two", "3")]])
+
+		client.passwords = ["1": "first", "2": "second", "3": "third"]
+
+		let model = try makeModel(client)
+		let existing = Bookmark(name: "Two", address: ServerAddress(host: "a.example.com"), login: "x")
+
+		model.settings.bookmarks = [existing]
+
+		for _ in 0..<2 {
+			model.askForImport()
+			await model.importSettings(try offered(by: model), parts: [.bookmarks, .passwords])
+			try await wait { self.passwords.passwords.count == 2 }
+			XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Two", "One"])
+			XCTAssertEqual(model.settings.bookmarks.map(passwords.password), ["second", "first"])
+		}
+	}
+
 	func testNothingToImport() throws {
 		for client in [nil, try FakeOldClient([:]), try FakeOldClient(["AppleLanguages": ["en"]])] {
 			let model = try makeModel(client)

@@ -103,9 +103,9 @@ final class AppModel {
 	private var attempt: Task<Void, Never>?
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
-	/// What the trackers have told since the start.
 	/// Tells the servers about a new profile when the user has finished typing.
 	@ObservationIgnored private var profileUpdate: Task<Void, Never>?
+	/// What the trackers have told since the start.
 	@ObservationIgnored private var trackers: [TrackerBookmark.ID: Tracker] = [:]
 	/// The last change of a password. The next one waits for it.
 	private var passwordChange: Task<Void, Never>?
@@ -414,10 +414,15 @@ final class AppModel {
 		session.bookmarkID = bookmark.id
 	}
 
+	/// Whether there is a password, also if the keychain doesn't give it out now.
 	func hasPassword(for bookmark: Bookmark) async -> Bool {
 		await passwordChange?.value
 
-		return (try? await passwords.password(for: bookmark))?.isEmpty == false
+		do {
+			return try await !passwords.password(for: bookmark).isEmpty
+		} catch {
+			return true
+		}
 	}
 
 	func remove(_ bookmark: Bookmark) {
@@ -449,6 +454,8 @@ final class AppModel {
 	func tracker(for bookmark: TrackerBookmark) -> Tracker {
 		if let tracker = trackers[bookmark.id], tracker.address == bookmark.address { return tracker }
 
+		trackers[bookmark.id]?.cancel()
+
 		let tracker = Tracker(address: bookmark.address, certificates: certificates, alerts: alerts)
 
 		trackers[bookmark.id] = tracker
@@ -469,7 +476,7 @@ final class AppModel {
 
 	func remove(_ tracker: TrackerBookmark) {
 		settings.trackers.removeAll { $0.id == tracker.id }
-		trackers[tracker.id] = nil
+		trackers.removeValue(forKey: tracker.id)?.cancel()
 
 		if page == .tracker(tracker.id) {
 			page = .start
@@ -552,26 +559,44 @@ final class AppModel {
 
 		guard parts.contains(.bookmarks) else { return }
 
-		let new = old.bookmarks.filter { old in
-			!settings.bookmarks.contains { $0.address == old.bookmark.address && $0.login == old.bookmark.login }
-		}
+		let bookmarks = matchBookmarks(old.bookmarks)
 
-		settings.bookmarks += new.map(\.bookmark)
+		settings.bookmarks += bookmarks.map(\.bookmark).filter { bookmark in !settings.bookmarks.contains { $0.id == bookmark.id } }
 
 		if parts.contains(.passwords) {
-			await importPasswords(of: old.bookmarks)
+			await importPasswords(of: bookmarks)
 		}
+	}
+
+	/// Finds the bookmarks that are already there, for example from an earlier import. Each of them belongs to one of the
+	/// old bookmarks, if possible to that with the same name.
+	private func matchBookmarks(_ bookmarks: [OldBookmark]) -> [OldBookmark] {
+		var bookmarks = bookmarks
+		var existing = settings.bookmarks
+		var unmatched = Set(bookmarks.indices)
+
+		for comparesNames in [true, false] {
+			for index in unmatched.sorted() {
+				let old = bookmarks[index].bookmark
+
+				if let match = existing.firstIndex(where: {
+					$0.address == old.address && $0.login == old.login && (!comparesNames || $0.name == old.name)
+				}) {
+					bookmarks[index].bookmark = existing.remove(at: match)
+					unmatched.remove(index)
+				}
+			}
+		}
+
+		return bookmarks
 	}
 
 	/// Also looks for the passwords of bookmarks from an earlier import, at which the user may have refused.
 	private func importPasswords(of bookmarks: [OldBookmark]) async {
 		do {
 			for old in bookmarks {
-				guard let bookmark = settings.bookmarks.first(where: { $0.address == old.bookmark.address && $0.login == old.bookmark.login }),
-					await !hasPassword(for: bookmark) else { continue }
-
-				if let password = try await oldClient?.password(for: old), !password.isEmpty {
-					save(password, for: bookmark)
+				if await !hasPassword(for: old.bookmark), let password = try await oldClient?.password(for: old), !password.isEmpty {
+					save(password, for: old.bookmark)
 				}
 			}
 		} catch {
@@ -581,7 +606,10 @@ final class AppModel {
 		}
 	}
 
+	/// An empty password removes the old one. A bookmark that was removed gets none any more.
 	func save(_ password: String, for bookmark: Bookmark) {
+		guard password.isEmpty || settings.bookmarks.contains(where: { $0.id == bookmark.id }) else { return }
+
 		passwordChange = Task { [passwordChange] in
 			await passwordChange?.value
 

@@ -25,6 +25,21 @@ final class AppModelTests: ServerTestCase {
 		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords)
 	}
 
+	/// The settings may still save a password that was being typed when the bookmark was removed.
+	func testPasswordOfRemovedBookmark() async throws {
+		let model = try makeModel()
+		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "harbor.example.com"), login: "alex")
+
+		model.settings.bookmarks = [bookmark]
+		model.save("typed", for: bookmark)
+		model.remove(bookmark)
+		model.save("late", for: bookmark)
+
+		let hasPassword = await model.hasPassword(for: bookmark)
+
+		XCTAssertFalse(hasPassword)
+	}
+
 	func testConnectAndSaveBookmark() async throws {
 		let server = try await startServer(.wired)
 		let model = try makeModel()

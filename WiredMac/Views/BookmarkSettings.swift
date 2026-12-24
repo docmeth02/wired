@@ -53,9 +53,7 @@ struct BookmarkSettings: View {
 
 	var body: some View {
 		SettingsList(title: "Bookmarks", items: settings.bookmarks, name: \.name, selection: $selection, add: add, remove: remove) { bookmark in
-			if let index = settings.bookmarks.firstIndex(where: { $0.id == bookmark.id }) {
-				BookmarkForm(model: model, bookmark: $settings.bookmarks[safe: index, default: bookmark])
-			}
+			BookmarkForm(model: model, bookmark: $settings.bookmarks[like: bookmark])
 		}
 	}
 
@@ -72,15 +70,41 @@ struct BookmarkSettings: View {
 	}
 }
 
-private extension Array {
-	/// The view of an element may read it once more after it was removed.
-	subscript(safe index: Int, default value: Element) -> Element {
-		get { indices.contains(index) ? self[index] : value }
+private extension Array where Element: Identifiable {
+	/// The element with the same ID. A view may still read or change it once after it was removed.
+	subscript(like element: Element) -> Element {
+		get { first { $0.id == element.id } ?? element }
 		set {
-			if indices.contains(index) {
+			if let index = firstIndex(where: { $0.id == element.id }) {
 				self[index] = newValue
 			}
 		}
+	}
+}
+
+private extension View {
+	/// Calls `action` when the user is done with a field: with the Return key, in another field, page or window.
+	func onEditingEnd(isFocused: Bool, perform action: @escaping () -> Void) -> some View {
+		modifier(EditingEnd(isFocused: isFocused, action: action))
+	}
+}
+
+private struct EditingEnd: ViewModifier {
+	let isFocused: Bool
+	let action: () -> Void
+
+	@Environment(\.controlActiveState) private var windowState
+
+	func body(content: Content) -> some View {
+		content
+			.onSubmit(action)
+			.onChange(of: isFocused) {
+				if !isFocused { action() }
+			}
+			.onChange(of: windowState) {
+				if windowState == .inactive { action() }
+			}
+			.onDisappear(perform: action)
 	}
 }
 
@@ -108,6 +132,7 @@ private struct BookmarkForm: View {
 				LabeledField("Password") {
 					PasswordField(change: $passwordChange, isSet: hasPassword)
 						.focused($isEditingPassword)
+						.onEditingEnd(isFocused: isEditingPassword, perform: savePassword)
 				}
 			}
 
@@ -126,14 +151,11 @@ private struct BookmarkForm: View {
 		}
 		.textFieldStyle(.roundedBorder)
 		.task { hasPassword = await model.hasPassword(for: bookmark) }
-		.onSubmit(savePassword)
-		.onChange(of: isEditingPassword) { savePassword() }
 		.onChange(of: passwordChange) {
 			if passwordChange == .removed {
 				savePassword()
 			}
 		}
-		.onDisappear(perform: savePassword)
 	}
 
 	/// The keychain gets a password when it is complete.
@@ -161,18 +183,16 @@ struct TrackerSettings: View {
 
 	var body: some View {
 		SettingsList(title: "Trackers", items: settings.trackers, name: \.name, selection: $selection, add: add, remove: remove) { tracker in
-			if let index = settings.trackers.firstIndex(where: { $0.id == tracker.id }) {
-				let tracker = $settings.trackers[safe: index, default: tracker]
+			let tracker = $settings.trackers[like: tracker]
 
-				VStack(alignment: .leading, spacing: 11) {
-					LabeledField("Name") {
-						TextField("Name", text: tracker.name)
-					}
-
-					AddressField(address: tracker.address, service: .tracker)
+			VStack(alignment: .leading, spacing: 11) {
+				LabeledField("Name") {
+					TextField("Name", text: tracker.name)
 				}
-				.textFieldStyle(.roundedBorder)
+
+				AddressField(address: tracker.address, service: .tracker)
 			}
+			.textFieldStyle(.roundedBorder)
 		}
 	}
 
@@ -190,12 +210,13 @@ struct TrackerSettings: View {
 	}
 }
 
-/// An address, which changes whenever the text is a valid one.
-private struct AddressField: View {
+/// An address, which changes when the user is done and the text is a valid one. A part of it could be another host.
+struct AddressField: View {
 	@Binding var address: ServerAddress
 	let service: ServerAddress.Service
 
 	@State private var text: String
+	@FocusState private var isFocused
 
 	init(address: Binding<ServerAddress>, service: ServerAddress.Service) {
 		_address = address
@@ -206,17 +227,20 @@ private struct AddressField: View {
 	var body: some View {
 		LabeledField("Address") {
 			TextField("Address", text: $text)
-				.onChange(of: text) {
-					if let newAddress = ServerAddress(text, of: service) {
-						address = newAddress
-					}
-				}
+				.focused($isFocused)
+				.onEditingEnd(isFocused: isFocused, perform: save)
 
 			if ServerAddress(text, of: service) == nil {
 				Text("This is not a valid address. The last one is kept.")
 					.font(.callout)
 					.foregroundStyle(.red)
 			}
+		}
+	}
+
+	private func save() {
+		if let newAddress = ServerAddress(text, of: service), newAddress != address {
+			address = newAddress
 		}
 	}
 }

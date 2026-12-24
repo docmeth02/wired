@@ -20,7 +20,11 @@ struct OldSettings {
 		guard let preferences, preferences.keys.contains(where: { $0.hasPrefix("WC") }) else { return nil }
 
 		values = Values(preferences)
-		bookmarks = values.dictionaries("WCBookmarks").compactMap(OldBookmark.init)
+		bookmarks = values.dictionaries("WCBookmarks").compactMap(OldBookmark.init).reduce(into: []) { bookmarks, new in
+			if !bookmarks.contains(where: { $0.looksLike(new) }) {
+				bookmarks.append(new)
+			}
+		}
 		trackers = values.dictionaries("WCTrackerBookmarks").compactMap { values in
 			guard let address = ServerAddress(values.string("Address") ?? "", of: .tracker) else { return nil }
 
@@ -67,8 +71,7 @@ struct OldSettings {
 		for values in values.dictionaries("WCIgnores") {
 			let user = IgnoredUser(nick: values.string("Nick") ?? "", login: values.string("Login") ?? "", address: values.string("Address") ?? "")
 
-			// Without any field, this would be everybody.
-			if user != IgnoredUser(nick: "", login: "", address: ""), !settings.ignoredUsers.contains(user) {
+			if !user.isEmpty, !settings.ignoredUsers.contains(user) {
 				settings.ignoredUsers.append(user)
 			}
 		}
@@ -88,7 +91,7 @@ struct OldSettings {
 	private func applyChat(to settings: Settings) {
 		if let font: NSFont = values.archived("WCChatFont") {
 			settings.chatAppearance.fontName = font.fontName
-			settings.chatAppearance.textSize = min(max(font.pointSize, 9), 36)
+			settings.chatAppearance.textSize = font.pointSize
 		}
 
 		let textColor = values.color("WCChatTextColor"), backgroundColor = values.color("WCChatBackgroundColor")
@@ -105,7 +108,7 @@ struct OldSettings {
 		if let isShown = values.bool("WCTimestampChat") {
 			let seconds = values.number("WCTimestampChatInterval") ?? 300
 
-			settings.chatOptions.pauseMinutes = isShown ? Int(min(max(seconds / 60, 1), 120)) : nil
+			settings.chatOptions.pauseMinutes = isShown ? Int(seconds.clamped(to: 60...7200) / 60) : nil
 		}
 
 		settings.chatOptions.showsTimes = values.bool("WCTimestampEveryLine") ?? settings.chatOptions.showsTimes
@@ -164,7 +167,7 @@ private struct Values {
 	}
 
 	func number(_ key: String) -> Double? {
-		(dictionary[key] as? NSNumber)?.doubleValue ?? string(key).flatMap(Double.init)
+		((dictionary[key] as? NSNumber)?.doubleValue ?? string(key).flatMap(Double.init)).flatMap { $0.isFinite ? $0 : nil }
 	}
 
 	func bool(_ key: String) -> Bool? {
@@ -194,7 +197,7 @@ private struct Values {
 	/// The color of a highlight, which is saved as "NSColor hue saturation brightness alpha".
 	var highlightColor: ChatAppearance.Color {
 		let fields = string("WCHighlightsColor")?.split(separator: " ") ?? []
-		let numbers = fields.dropFirst().compactMap { Double($0) }.map { min(max($0, 0), 1) }
+		let numbers = fields.dropFirst().compactMap { Double($0) }.filter(\.isFinite).map { $0.clamped(to: 0...1) }
 
 		guard fields.first == "NSColor", numbers.count == 4 else { return ChatAppearance.Color(red: 1, green: 0.8, blue: 0) }
 
@@ -203,6 +206,15 @@ private struct Values {
 }
 
 private extension OldBookmark {
+	/// Whether the user could not tell them apart.
+	func looksLike(_ other: Self) -> Bool {
+		var bookmark = other.bookmark
+
+		bookmark.id = self.bookmark.id
+
+		return bookmark == self.bookmark
+	}
+
 	init?(_ values: Values) {
 		guard let address = ServerAddress(values.string("Address") ?? "") else { return nil }
 
