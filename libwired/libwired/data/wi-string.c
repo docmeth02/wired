@@ -1048,23 +1048,23 @@ wi_string_t * wi_string_substring_to_index(wi_string_t *string, wi_uinteger_t in
 
 
 wi_array_t * wi_string_components_separated_by_string(wi_string_t *string, wi_string_t *separator) {
-	wi_string_t		*component;
-	wi_array_t		*array;
-	const char		*cstring;
-	char			*s, *ss, *ap;
+	wi_string_t			*component;
+	wi_mutable_array_t	*array;
+	wi_uinteger_t		i, start;
 	
-	array		= wi_array_init(wi_mutable_array_alloc());
-	cstring		= wi_string_cstring(separator);
+	array = wi_array_init(wi_mutable_array_alloc());
+	start = 0;
 	
-	s = ss = strdup(string->string);
-	
-	while((ap = wi_strsep(&s, cstring))) {
-		component = wi_string_init_with_cstring(wi_string_alloc(), ap);
-		wi_mutable_array_add_data(array, component);
-		wi_release(component);
+	/* each character of the separator separates */
+	for(i = 0; i <= string->length; i++) {
+		if(i == string->length || memchr(separator->string, string->string[i], separator->length)) {
+			component = wi_string_init_with_bytes(wi_string_alloc(), string->string + start, i - start);
+			wi_mutable_array_add_data(array, component);
+			wi_release(component);
+			
+			start = i + 1;
+		}
 	}
-	
-	free(ss);
 	
 	wi_runtime_make_immutable(array);
 	
@@ -1103,8 +1103,8 @@ wi_uinteger_t wi_string_index_of_string(wi_string_t *string, wi_string_t *others
 
 
 wi_uinteger_t wi_string_index_of_string_in_range(wi_string_t *string, wi_string_t *otherstring, wi_uinteger_t options, wi_range_t range) {
-	char			*p;
-	wi_uinteger_t	i, index;
+	const char		*p;
+	wi_uinteger_t	i, index, count;
 	wi_boolean_t	insensitive = false;
 
 	_WI_STRING_RANGE_ASSERT(string, range);
@@ -1127,27 +1127,21 @@ wi_uinteger_t wi_string_index_of_string_in_range(wi_string_t *string, wi_string_
 		}
 	}
 
-	if(options & WI_STRING_BACKWARDS) {
-		if(insensitive)
-			p = wi_strrncasestr(string->string + range.location, otherstring->string, range.length);
-		else
-			p = wi_strrnstr(string->string + range.location, otherstring->string, range.length);
-	} else {
-		if(insensitive)
-			p = wi_strncasestr(string->string + range.location, otherstring->string, range.length);
-		else
-			p = wi_strnstr(string->string + range.location, otherstring->string, range.length);
+	if(otherstring->length > range.length)
+		return WI_NOT_FOUND;
+	
+	count = range.length - otherstring->length + 1;
+	
+	for(i = 0; i < count; i++) {
+		index	= range.location + ((options & WI_STRING_BACKWARDS) ? count - i - 1 : i);
+		p		= string->string + index;
+		
+		if(insensitive ? strncasecmp(p, otherstring->string, otherstring->length) == 0
+					   : memcmp(p, otherstring->string, otherstring->length) == 0)
+			return index;
 	}
 	
-	if(!p)
-		return WI_NOT_FOUND;
-	
-	index = p - string->string;
-	
-	if(index > range.location + range.length)
-		return WI_NOT_FOUND;
-	
-	return index;
+	return WI_NOT_FOUND;
 }
 
 
@@ -1166,7 +1160,7 @@ wi_uinteger_t wi_string_index_of_char(wi_string_t *string, int ch, wi_uinteger_t
 
 	p = string->string;
 	
-	for(i = 0; *p; p++, i++) {
+	for(i = 0; i < string->length; p++, i++) {
 		c = insensitive ? tolower((unsigned int) *p) : *p;
 		
 		if(c == ch) {

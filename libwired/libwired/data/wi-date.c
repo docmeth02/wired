@@ -141,7 +141,8 @@ wi_string_t * wi_time_interval_string_with_format(wi_time_interval_t interval, w
 	else
 		localtime_r(&time, &tm);
 	
-	(void) strftime(string, sizeof(string), wi_string_cstring(format), &tm);
+	if(strftime(string, sizeof(string), wi_string_cstring(format), &tm) == 0)
+		string[0] = '\0';
 	
 	return wi_string_with_cstring(string);
 }
@@ -153,7 +154,9 @@ wi_string_t * wi_time_interval_rfc3339_string(wi_time_interval_t interval) {
 
 	string = wi_mutable_copy(wi_time_interval_string_with_format(interval, WI_STR("%Y-%m-%dT%H:%M:%S%z")));
 
-	wi_mutable_string_insert_string_at_index(string, WI_STR(":"), 22);
+	/* the string ends with the time zone as "+hhmm" */
+	if(wi_string_length(string) > 2)
+		wi_mutable_string_insert_string_at_index(string, WI_STR(":"), wi_string_length(string) - 2);
 
 	wi_runtime_make_immutable(string);
 

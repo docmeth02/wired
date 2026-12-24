@@ -696,6 +696,7 @@ static wi_boolean_t _wi_fs_set_finder_info_for_cpath(wi_data_t *info, const char
 	struct attrlist			attrs;
 	_wi_fs_finderinfo_t		finderinfo;
 	
+	memset(&finderinfo, 0, sizeof(finderinfo));
 	wi_data_get_bytes(info, finderinfo.data, sizeof(finderinfo.data));
 	
 	attrs.bitmapcount		= ATTR_BIT_MAP_COUNT;
