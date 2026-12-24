@@ -4,6 +4,7 @@
         <deployment version="140000" identifier="macosx"/>
         <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="25408"/>
         <plugIn identifier="com.apple.WebKitIBPlugin" version="25408"/>
+        <plugIn identifier="com.apple.pdfkit.ibplugin" version="25408"/>
         <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
     </dependencies>
     <objects>
@@ -96,29 +97,10 @@
                 <rect key="frame" x="1" y="9" width="475" height="473"/>
                 <autoresizingMask key="autoresizingMask"/>
                 <subviews>
-                    <scrollView horizontalLineScroll="10" horizontalPageScroll="10" verticalLineScroll="10" verticalPageScroll="10" hasHorizontalScroller="NO" usesPredominantAxisScrolling="NO" id="51">
-                        <rect key="frame" x="0.0" y="0.0" width="475" height="474"/>
+                    <pdfView autoresizesSubviews="NO" wantsLayer="YES" id="50">
+                        <rect key="frame" x="0.0" y="0.0" width="475" height="473"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <clipView key="contentView" id="gbi-UV-ioG">
-                            <rect key="frame" x="1" y="1" width="473" height="472"/>
-                            <autoresizingMask key="autoresizingMask"/>
-                            <subviews>
-                                <customView id="50" customClass="WIPDFView">
-                                    <rect key="frame" x="0.0" y="-14" width="458" height="471"/>
-                                    <autoresizingMask key="autoresizingMask"/>
-                                </customView>
-                            </subviews>
-                            <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
-                        </clipView>
-                        <scroller key="horizontalScroller" hidden="YES" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="YES" id="66">
-                            <rect key="frame" x="-100" y="-100" width="114" height="15"/>
-                            <autoresizingMask key="autoresizingMask"/>
-                        </scroller>
-                        <scroller key="verticalScroller" wantsLayer="YES" verticalHuggingPriority="750" doubleValue="1" horizontal="NO" id="67">
-                            <rect key="frame" x="457" y="1" width="17" height="472"/>
-                            <autoresizingMask key="autoresizingMask"/>
-                        </scroller>
-                    </scrollView>
+                    </pdfView>
                 </subviews>
             </view>
             <connections>

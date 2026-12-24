@@ -10,7 +10,6 @@
         <customObject id="-2" userLabel="File's Owner" customClass="WCPublicChat">
             <connections>
                 <outlet property="_banButton" destination="225" id="346"/>
-                <outlet property="_banMenuItem" destination="110" id="380"/>
                 <outlet property="_banMessagePanel" destination="276" id="347"/>
                 <outlet property="_banMessageTextField" destination="274" id="348"/>
                 <outlet property="_chatInputScrollView" destination="216" id="366"/>
@@ -24,7 +23,6 @@
                 <outlet property="_ignoreMenuItem" destination="290" id="378"/>
                 <outlet property="_infoButton" destination="220" id="353"/>
                 <outlet property="_kickButton" destination="219" id="354"/>
-                <outlet property="_kickMenuItem" destination="111" id="379"/>
                 <outlet property="_kickMessagePanel" destination="266" id="355"/>
                 <outlet property="_kickMessageTextField" destination="262" id="356"/>
                 <outlet property="_nickTableColumn" destination="433" id="435"/>
@@ -33,7 +31,6 @@
                 <outlet property="_sendPrivateMessageMenuItem" destination="106" id="375"/>
                 <outlet property="_setTopicPanel" destination="407" id="418"/>
                 <outlet property="_setTopicTextView" destination="412" id="419"/>
-                <outlet property="_startPrivateChatMenuItem" destination="107" id="376"/>
                 <outlet property="_topicNickTextField" destination="423" id="429"/>
                 <outlet property="_topicTextField" destination="394" id="402"/>
                 <outlet property="_userListMenu" destination="105" id="374"/>
