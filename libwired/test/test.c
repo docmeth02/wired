@@ -53,5 +53,6 @@ int main(int argc, const char **argv) {
 	
 	wi_release(pool);
 	
-	return wi_tests_failed;
+	/* an unknown test name must not count as success */
+	return (wi_tests_failed > 0 || wi_tests_passed == 0);
 }

@@ -1,0 +1,29 @@
+# Wired
+
+Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to date for current macOS on Apple Silicon. The original sources from 2011 are the first commit of this repository.
+
+| Folder | Program |
+|---|---|
+| `WiredClient` | Mac client |
+| `WiredServer` | Mac app for running a server (in progress) |
+| `wired` | Server daemon |
+| `trackerd` | Tracker daemon |
+| `wire` | Terminal client |
+| `libwired`, `WiredAdditions` | Shared C library and Objective-C frameworks |
+
+## Building
+
+Requires macOS 14 or later, Xcode and these Homebrew packages:
+
+```sh
+brew install cmake ninja openssl@3 readline
+cmake -G Ninja -S . -B build
+ninja -C build
+ctest --test-dir build --output-on-failure
+```
+
+`cmake -G Xcode -S . -B build-xcode` creates an Xcode project instead.
+
+## Compatibility
+
+Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect.

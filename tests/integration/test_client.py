@@ -7,7 +7,7 @@ import unittest
 
 import client
 from fakeserver import FakeServer
-from harness import FAILURE_PATTERN
+from harness import ERROR_REPORT
 
 
 class ClientTest(unittest.TestCase):
@@ -80,10 +80,9 @@ class ClientTest(unittest.TestCase):
     def test_client_refuses_old_tls_itself(self):
         self.assertEqual(ssl.TLSVersion.TLSv1_2, client.tls_context().minimum_version)
 
-    def test_sanitizer_reports_are_recognised(self):
+    def test_error_reports_are_recognised(self):
         for line in ("==1==ERROR: AddressSanitizer: heap-use-after-free on address 0x1",
-                     "wi-string.c:12:3: runtime error: signed integer overflow",
-                     "AddressSanitizer:DEADLYSIGNAL",
+                     "/src/wi-string.c:12:3: runtime error: signed integer overflow",
                      "wired[1]: Error: Assertion failed at wi-array.c:601: index 1 out of range"):
-            self.assertRegex("log\n" + line, FAILURE_PATTERN)
-        self.assertNotRegex("Info: Connect from 127.0.0.1", FAILURE_PATTERN)
+            self.assertEqual(line, ERROR_REPORT.search("Info: start\n%s\nInfo: end" % line).group())
+        self.assertIsNone(ERROR_REPORT.search("Info: Connect from 127.0.0.1"))

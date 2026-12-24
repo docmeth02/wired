@@ -33,6 +33,9 @@
 #include <sys/time.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <poll.h>
+#include <math.h>
+#include <limits.h>
 
 #ifdef HAVE_NETINET_IN_SYSTM_H
 #include <netinet/in_systm.h>
@@ -147,6 +150,10 @@ static wi_boolean_t						_wi_socket_get_option_int(wi_socket_t *, int, int, int 
 
 static wi_boolean_t						_wi_socket_has_buffered_data(wi_socket_t *);
 static wi_integer_t						_wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
+static void								_wi_socket_append_string(wi_socket_t *, wi_string_t *);
+
+static short							_wi_socket_poll_events(wi_boolean_t, wi_boolean_t);
+static int								_wi_socket_poll_timeout(wi_time_interval_t);
 
 
 #ifdef HAVE_OPENSSL_SSL_H
@@ -345,6 +352,12 @@ static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_
 static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_operation_t operation, wi_time_interval_t timeout, void *buffer, size_t length) {
 	wi_time_interval_t	deadline;
 	int					result = 0, error;
+	
+	if(length > INT_MAX) {
+		wi_error_set_errno(EINVAL);
+		
+		return -1;
+	}
 	
 	if(timeout <= 0.0)
 		timeout = wi_socket_timeout(socket);
@@ -916,65 +929,50 @@ static wi_boolean_t _wi_socket_has_buffered_data(wi_socket_t *socket) {
 
 
 wi_socket_t * wi_socket_wait_multiple(wi_array_t *array, wi_time_interval_t timeout) {
-	wi_enumerator_t		*enumerator;
+	wi_array_t			*sockets;
 	wi_socket_t			*socket, *waiting_socket = NULL;
-	struct timeval		tv;
-	fd_set				rfds, wfds;
-	int					state, max_sd;
+	struct pollfd		*fds;
+	wi_uinteger_t		i, count;
+	int					state;
 
-	tv = wi_dtotv(timeout);
-	max_sd = -1;
-
-	FD_ZERO(&rfds);
-	FD_ZERO(&wfds);
-
+	/* another thread can change the array while this one waits */
 	wi_array_rdlock(array);
+	sockets = wi_autorelease(wi_copy(array));
+	wi_array_unlock(array);
 	
-	enumerator = wi_array_data_enumerator(array);
+	count	= wi_array_count(sockets);
+	fds		= wi_malloc((count + 1) * sizeof(struct pollfd));
 	
-	while((socket = wi_enumerator_next_data(enumerator))) {
+	for(i = 0; i < count; i++) {
+		socket = WI_ARRAY(sockets, i);
+		
 		if(_wi_socket_has_buffered_data(socket)) {
 			waiting_socket = socket;
 			
 			break;
 		}
 		
-		if(socket->direction & WI_SOCKET_READ)
-			FD_SET(socket->sd, &rfds);
-
-		if(socket->direction & WI_SOCKET_WRITE)
-			FD_SET(socket->sd, &wfds);
-
-		if(socket->sd > max_sd)
-			max_sd = socket->sd;
-	}
-
-	wi_array_unlock(array);
-	
-	if(waiting_socket)
-		return waiting_socket;
-	
-	state = select(max_sd + 1, &rfds, &wfds, NULL, (timeout > 0.0) ? &tv : NULL);
-	
-	if(state < 0) {
-		wi_error_set_errno(errno);
-
-		return NULL;
+		fds[i].fd		= socket->sd;
+		fds[i].events	= _wi_socket_poll_events((socket->direction & WI_SOCKET_READ), (socket->direction & WI_SOCKET_WRITE));
+		
+		/* a negative descriptor is ignored */
+		if(fds[i].events == 0)
+			fds[i].fd = -1;
 	}
 	
-	wi_array_rdlock(array);
-
-	enumerator = wi_array_data_enumerator(array);
-	
-	while((socket = wi_enumerator_next_data(enumerator))) {
-		if(FD_ISSET(socket->sd, &rfds) || FD_ISSET(socket->sd, &wfds)) {
-			waiting_socket = socket;
-
-			break;
+	if(!waiting_socket) {
+		state = poll(fds, count, _wi_socket_poll_timeout(timeout));
+		
+		if(state < 0)
+			wi_error_set_errno(errno);
+		
+		for(i = 0; state > 0 && !waiting_socket && i < count; i++) {
+			if(fds[i].revents != 0)
+				waiting_socket = WI_ARRAY(sockets, i);
 		}
 	}
 	
-	wi_array_unlock(array);
+	wi_free(fds);
 	
 	return waiting_socket;
 }
@@ -994,26 +992,21 @@ wi_socket_state_t wi_socket_wait(wi_socket_t *socket, wi_time_interval_t timeout
 
 
 wi_socket_state_t wi_socket_wait_descriptor(int sd, wi_time_interval_t timeout, wi_boolean_t read, wi_boolean_t write) {
-	struct timeval	tv;
-	fd_set			rfds, wfds;
+	struct pollfd	fd;
 	int				state;
 	
-	tv = wi_dtotv(timeout);
+	fd.fd		= sd;
+	fd.events	= _wi_socket_poll_events(read, write);
+	fd.revents	= 0;
 	
-	FD_ZERO(&rfds);
-	FD_ZERO(&wfds);
+	/* poll() would ignore a descriptor that was closed by another thread, and wait */
+	if(sd < 0) {
+		wi_error_set_errno(EBADF);
+		
+		return WI_SOCKET_ERROR;
+	}
 	
-	WI_ASSERT(sd >= 0, "%d should be positive", sd);
-	WI_ASSERT(sd < (int) FD_SETSIZE, "%d should be less than %d", sd, FD_SETSIZE);
-	WI_ASSERT(read || write, "read and write can't both be false");
-	
-	if(read)
-		FD_SET(sd, &rfds);
-	
-	if(write)
-		FD_SET(sd, &wfds);
-	
-	state = select(sd + 1, &rfds, &wfds, NULL, (timeout > 0.0) ? &tv : NULL);
+	state = poll(&fd, 1, _wi_socket_poll_timeout(timeout));
 	
 	if(state < 0) {
 		wi_error_set_errno(errno);
@@ -1024,7 +1017,28 @@ wi_socket_state_t wi_socket_wait_descriptor(int sd, wi_time_interval_t timeout, 
 	if(state == 0)
 		return WI_SOCKET_TIMEOUT;
 	
+	if(fd.revents & POLLNVAL) {
+		wi_error_set_errno(EBADF);
+		
+		return WI_SOCKET_ERROR;
+	}
+	
 	return WI_SOCKET_READY;
+}
+
+
+
+static short _wi_socket_poll_events(wi_boolean_t read, wi_boolean_t write) {
+	return (read ? POLLIN : 0) | (write ? POLLOUT : 0);
+}
+
+
+
+static int _wi_socket_poll_timeout(wi_time_interval_t timeout) {
+	if(timeout <= 0.0)
+		return -1;
+	
+	return (timeout < INT_MAX / 1000) ? (int) ceil(timeout * 1000.0) : INT_MAX;
 }
 
 
@@ -1169,18 +1183,25 @@ wi_socket_t * wi_socket_accept(wi_socket_t *accept_socket, wi_time_interval_t ti
 	wi_socket_t					*socket;
 	struct sockaddr_storage		ss;
 	socklen_t					length;
-	int							sd, err = 0;
+	int							sd;
 	
+	*address = NULL;
 	length = sizeof(ss);
 	sd = accept(accept_socket->sd, (struct sockaddr *) &ss, &length);
 	
-	if(sd < 0)
-		err = errno;
-
-	*address = (length > 0) ? wi_autorelease(wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss)) : NULL;
-
 	if(sd < 0) {
-		wi_error_set_errno(err);
+		wi_error_set_errno(errno);
+		
+		return NULL;
+	}
+	
+	/* there is no address if the client has already disconnected */
+	if(length > 0)
+		*address = wi_autorelease(wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss));
+	
+	if(!*address) {
+		close(sd);
+		wi_error_set_errno(ECONNABORTED);
 		
 		return NULL;
 	}
@@ -1302,13 +1323,16 @@ wi_integer_t wi_socket_recvfrom(wi_socket_t *socket, char *buffer, size_t length
 	
 	sslength	= sizeof(ss);
 	bytes		= recvfrom(socket->sd, buffer, length, 0, (struct sockaddr *) &ss, &sslength);
-	*address	= (sslength > 0) ? wi_autorelease(wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss)) : NULL;
+	*address	= NULL;
 
 	if(bytes < 0) {
 		wi_error_set_errno(errno);
 		
 		return -1;
 	}
+	
+	if(sslength > 0)
+		*address = wi_autorelease(wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss));
 
 	return bytes;
 }
@@ -1340,8 +1364,10 @@ wi_integer_t wi_socket_write_buffer(wi_socket_t *socket, wi_time_interval_t time
 	wi_uinteger_t		offset;
 	wi_integer_t		bytes;
 	
-	WI_ASSERT(buffer != NULL, "buffer of length %u should not be NULL", length);
-	WI_ASSERT(socket->sd >= 0, "socket %@ should be valid", socket);
+	WI_ASSERT(buffer != NULL, "buffer of length %lu should not be NULL", length);
+	
+	if(length == 0)
+		return 0;
 	
 #ifdef HAVE_OPENSSL_SSL_H
 	if(socket->ssl_lock) {
@@ -1418,44 +1444,61 @@ wi_string_t * wi_socket_read_string(wi_socket_t *socket, wi_time_interval_t time
 
 wi_string_t * wi_socket_read_to_string(wi_socket_t *socket, wi_time_interval_t timeout, wi_string_t *separator) {
 	wi_string_t		*string, *substring;
-	wi_uinteger_t	index;
+	wi_uinteger_t	index, length, separator_length;
 	
-	index = wi_string_index_of_string(socket->buffer, separator, 0);
+	index				= 0;
+	separator_length	= wi_string_length(separator);
 	
-	if(index != WI_NOT_FOUND) {
-		substring = wi_string_substring_to_index(socket->buffer, index + wi_string_length(separator));
+	while(true) {
+		length	= wi_string_length(socket->buffer);
+		index	= wi_string_index_of_string_in_range(socket->buffer, separator, 0, wi_make_range(index, length - index));
 		
-		wi_mutable_string_delete_characters_in_range(socket->buffer, wi_make_range(0, wi_string_length(substring)));
-
-		return substring;
-	}
-	
-	while((string = wi_socket_read_string(socket, timeout))) {
-		if(wi_string_length(string) == 0)
-			return string;
-
-		wi_mutable_string_append_string(socket->buffer, string);
-
-		index = wi_string_index_of_string(socket->buffer, separator, 0);
-		
-		if(index == WI_NOT_FOUND) {
-			if(wi_string_length(socket->buffer) > _WI_SOCKET_BUFFER_MAX_SIZE) {
-				wi_error_set_libwired_error_with_format(WI_ERROR_SOCKET_OVERFLOW, WI_STR("Buffer is %u bytes"), wi_string_length(socket->buffer));
-				
-				wi_mutable_string_set_string(socket->buffer, WI_STR(""));
+		if(index != WI_NOT_FOUND) {
+			substring = wi_string_substring_to_index(socket->buffer, index + separator_length);
 			
-				return NULL;
-			}
-		} else {
-			substring = wi_string_substring_to_index(socket->buffer, index + wi_string_length(separator));
-			
-			wi_mutable_string_delete_characters_in_range(socket->buffer, wi_make_range(0, wi_string_length(substring)));
+			wi_mutable_string_delete_characters_to_index(socket->buffer, index + separator_length);
 			
 			return substring;
 		}
+		
+		if(length > _WI_SOCKET_BUFFER_MAX_SIZE) {
+			wi_error_set_libwired_error_with_format(WI_ERROR_SOCKET_OVERFLOW, WI_STR("Buffer is %lu bytes"), length);
+			
+			wi_mutable_string_set_string(socket->buffer, WI_STR(""));
+		
+			return NULL;
+		}
+		
+		/* search only the new part, and the beginning of a separator in front of it */
+		index	= (length >= separator_length) ? length - separator_length + 1 : 0;
+		string	= wi_socket_read_string(socket, timeout);
+		
+		if(!string || wi_string_length(string) == 0)
+			return string;
+		
+		_wi_socket_append_string(socket, string);
 	}
+}
+
+
+
+static void _wi_socket_append_string(wi_socket_t *socket, wi_string_t *string) {
+	const char		*p, *end, *nul;
 	
-	return NULL;
+	p		= wi_string_cstring(string);
+	end		= p + wi_string_length(string);
+	
+	/* NUL is not valid in text, and would hide the rest of it from C functions */
+	while(p < end) {
+		nul = memchr(p, '\0', end - p);
+		
+		if(!nul)
+			nul = end;
+		
+		wi_mutable_string_append_bytes(socket->buffer, p, nul - p);
+		
+		p = nul + 1;
+	}
 }
 
 
@@ -1464,8 +1507,7 @@ wi_integer_t wi_socket_read_buffer(wi_socket_t *socket, wi_time_interval_t timeo
 	wi_uinteger_t		offset;
 	wi_integer_t		bytes;
 	
-	WI_ASSERT(buffer != NULL, "buffer of length %u should not be NULL", length);
-	WI_ASSERT(socket->sd >= 0, "socket %@ should be valid", socket);
+	WI_ASSERT(buffer != NULL, "buffer of length %lu should not be NULL", length);
 	
 #ifdef HAVE_OPENSSL_SSL_H
 	if(socket->ssl_lock) {

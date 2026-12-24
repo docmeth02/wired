@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS): a 2011 Mercurial export of a Subversion repository, extracted from the parent `zanka-master` folder. It is not a git repository. The sources were identical to `../trunk/*` when this file was written; `../tags/` holds releases and `../branches/P7/` the unreleased Wired 2.0.
+The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 14+ on Apple Silicon. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
 
 | Folder | What | Language / prefix |
 |---|---|---|
@@ -14,65 +14,34 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS): a 
 | `wire` | Terminal client (1.1.3) | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Mac GUI client | Obj-C, `WC` |
-| `WiredServer` | Preference pane plus installer package for `wired` | Obj-C, `WC` |
-| `WiredTracker` | Installer package for `trackerd` | shell / Xcode |
+| `WiredServer` | Preference pane code for `wired`, being turned into an app | Obj-C, `WC` |
 
-## Missing nested checkouts
+## Building and testing
 
-The projects expect their dependencies *inside* their own folder (formerly nested Subversion checkouts). Here they are siblings, so nothing except `libwired` configures or builds in place. Expected layout:
-
-- `wired/libwired`, `trackerd/libwired`, `wire/libwired`
-- `WiredAdditions/libwired`
-- `WiredClient/WiredAdditions` (with its own `libwired`)
-- `WiredServer/WiredAdditions` (with `libwired`) and `WiredServer/wired` (with `libwired`)
-- `WiredTracker/trackerd` (with `libwired`)
-
-Use the `libwired` from this folder. The older copies in `../tags/*/libwired` lack functions the current sources call (for example `wi_log_error` and the `wi_mutable_*` family).
-
-## Building the C projects
-
-Builds are in-tree (`obj/`, `run/`, `Makefile`, `config.h`), and `wired/run` and `trackerd/run` also contain checked-in default data files. Building in a copy keeps the sources clean.
+One CMake build covers everything. It needs `cmake`, `ninja`, `openssl@3` and `readline` from Homebrew; OpenSSL and readline are linked statically.
 
 ```sh
-# libwired, without OpenSSL: builds and passes all tests on Apple Silicon
-cd libwired
-./configure --build=x86_64-apple-darwin --enable-pthreads --enable-iconv \
-  --enable-termcap --enable-libxml2 --enable-sqlite3 --enable-p7
-make          # run/lib/libwired.a, headers in run/include/wired
-make test     # builds and runs run/test
+cmake -G Ninja -S . -B build                             # -G Xcode for an Xcode project
+cmake -G Ninja -S . -B build-asan -DWIRED_SANITIZE=ON    # AddressSanitizer and UBSan
+ninja -C build
+ctest --test-dir build --output-on-failure
 
-# wired / trackerd / wire: configures and builds the nested libwired too
-cd wired && ./configure --enable-warnings && make
+build/libwired/test/libwired-tests wi_test_set           # a single libwired test
+WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
+  python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ```
 
-- `--build=...` is required on Apple Silicon: the bundled `config.guess` does not know the platform. It is only a label; the compiler still produces native code.
-- `wired`, `trackerd` and `wire` require OpenSSL and **do not build against OpenSSL 3**. Configure stops at the `SSL_library_init` probe; with that bypassed (`ac_cv_lib_ssl_SSL_library_init=yes`), `libwired/libwired/net/wi-socket.c` fails because it accesses the now opaque `DH` and `EVP_PKEY` structs. `wire` additionally needs GNU readline (macOS's libedit is rejected).
-- libwired features are compile-time switches (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) set by the `--enable-*` flags.
-- `configure` and `config.h.in` are generated from `configure.in` (autoconf/autoheader) and checked in. Shared macros for all C projects live in `libwired/config.m4`.
-- `--enable-maintainer-mode` turns on header dependency tracking and automatic regeneration. Without it, changing a header does not rebuild dependent objects; run `make clean`.
-
-### Tests
-
-Only libwired has automated tests (`libwired/test/tests/*.c`). A test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT`; `make test` greps those declarations into the generated `test/testlist.h` and `test/testlist.inc`.
-
-There is no filter option. To run a single test, reduce the generated list after a first `make test`:
-
-```sh
-grep '"wi_test_set"' test/testlist.inc > x && mv x test/testlist.inc && make test
-touch test/testlist.h && sleep 1 && make test    # back to the full list
-```
-
-`wired/test/transfertest` is a manual load-test client for a running server, built only in maintainer mode.
+- Never build inside the source folders. Use a sanitizer build when testing changes to C code.
+- `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
+- A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
+- `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
+- libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.
+- Objective-C uses manual retain/release (`-fno-objc-arc`).
+- TLS 1.2 is the minimum. Compatibility with old clients is kept where sensible, but never by weakening encryption.
 
 ### Running the server
 
-`run/wired -D -d <root> -f <config>` stays in the foreground and logs to stderr; `-t` only checks the config. Default config path is `etc/wired.conf`, relative to the root. Signals: HUP reloads the config, USR1 registers with trackers, USR2 rebuilds the file index. `wiredctl` wraps this for installed servers.
-
-## Building the Mac projects
-
-Xcode 3 era projects: gcc 4.0, 10.4/10.5 SDKs, i386/ppc architectures and PackageMaker, none of which current Xcode provides. Configurations are `Debug/Native`, `Test/Universal` and `Release/Universal`; the original build system built target `Distribution` with `Test/Universal`. The `Localization` targets regenerate `English.lproj/Localizable.strings` with `genstrings` (macros `NSLS` in the client, `WILS` in WiredAdditions). `WiredServer/install.sh` runs `sudo` and `version.pl` requires `svn`.
-
-`xcodebuild -list` writes a `project.xcworkspace` into the `.xcodeproj`.
+`wired -D -d <root> -f <config>` stays in the foreground and logs to stderr; `-t` only checks the config. Default config path is `etc/wired.conf`, relative to the root. Signals: HUP reloads the config, USR1 registers with trackers, USR2 rebuilds the file index. `wiredctl` wraps this for installed servers.
 
 ## Architecture
 

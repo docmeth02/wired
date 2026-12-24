@@ -24,7 +24,7 @@ COMMANDS = {
 # These crash the server with too few arguments and have tests of their own.
 CRASH_WITHOUT_ARGUMENT = {("CLIENT", 0), ("SAY", 1), ("ME", 1), ("TOPIC", 1)}
 
-NUMBERS = ("", "-1", "0", "0x10", "1e9", "99999999999999999999", "18446744073709551615", "4294967296", "2147483648",
+NUMBERS = ("", "-1", "0", "0x10", "1e9", "99999999999999999999", "18446744073709551615", "4294967296", "2147483647",
            "-9223372036854775808", " 1", "1 ", "abc")
 
 
@@ -36,7 +36,25 @@ class HostileTest(DaemonTestCase):
                 connection.login(*login)
             try:
                 connection.send_raw(data)
-                connection.sync()
+                connection.sync(timeout=0.5)
+            except (client.ProtocolError, OSError):
+                pass
+        self.assert_alive(server)
+
+    def assert_survives_all(self, server, messages):
+        """Like assert_survives, for messages without an answer: all connections share one timeout."""
+        connections = []
+        for login in (False, True):
+            for data in messages:
+                connection = self.connect(server)
+                if login:
+                    connection.login()
+                connection.send_raw(data)
+                connections.append(connection)
+        deadline = time.monotonic() + 1
+        for connection in connections:
+            try:
+                connection.sync(timeout=max(0.01, deadline - time.monotonic()))
             except (client.ProtocolError, OSError):
                 pass
         self.assert_alive(server)
@@ -172,7 +190,12 @@ class HostileTest(DaemonTestCase):
         self.check_text(b"\xff\xfe\xc3\x28 \xed\xa0\x80")
 
     def test_nul_bytes(self):
-        self.check_text(b"a\x00b\x00")
+        """The server does not find the end of a message behind a NUL, so each one needs its own connection."""
+        self.assert_survives_all(self.start_server(), [
+            client.encode(command) + data + EOT
+            for command in ("NICK ", "SAY 1\x1c", "POST ", "LIST /", "LIST /..", "GET /readme.txt\x1c0", "SEARCH ",
+                            "USER ", "PASS ", "")
+            for data in (b"\x00", b"a\x00b", b"\x00" * 5000)])
 
     def test_separators_and_control_characters(self):
         self.check_text(b"a\x1db\x1ec\r\n\x07\x1b[31m:|")
@@ -203,6 +226,13 @@ class HostileTest(DaemonTestCase):
                 with self.subTest(command, number=number):
                     tester.exchange(command, *before, number, *after)
                     server.check()
+        self.assert_alive(server)
+
+    def test_smallest_integer_as_id(self):
+        """wi_hash_int (wi-base.c) negates -2147483648, to which the id 2147483648 is converted."""
+        server = self.start_server()
+        self.require_sanitizer(server)
+        self.assert_error(512, self.login(server), "INFO", 2147483648)
         self.assert_alive(server)
 
     def test_download_offsets(self):
@@ -237,7 +267,7 @@ class HostileTest(DaemonTestCase):
         tester = self.login(server, "tester")
         for path in ("..", "../", "/..", "/../secret.txt", "../secret.txt", "/folder/../../secret.txt",
                      "/folder/..", "/./../secret.txt", "//..//secret.txt", "/../outside/file", "/../files/readme.txt",
-                     "/folder/../..", "..\x00/secret.txt", "/..\x00", "./../secret.txt", server.path("..", "secret.txt")):
+                     "/folder/../..", "./../secret.txt", server.path("..", "secret.txt")):
             for command in (("LIST", path), ("LISTRECURSIVE", path), ("STAT", path), ("GET", path, 0),
                             ("PUT", path, 1, ""), ("PUT", path + "/new", 1, ""), ("FOLDER", path + "/new"),
                             ("FOLDER", path), ("DELETE", path), ("COMMENT", path, "x"), ("TYPE", path, 2),
@@ -252,19 +282,75 @@ class HostileTest(DaemonTestCase):
                                                 if os.path.isdir(server.path(name))})
         self.assert_alive(server)
 
+    def test_path_traversal_with_nul_bytes(self):
+        """The server does not answer these; all connections wait at the same time."""
+        server = self.start_server(tester=ALL_PRIVILEGES, files={"secret.txt": "secret"})
+        connections = []
+        for path in ("..\x00/secret.txt", "/..\x00", "/../secret.txt\x00"):
+            for command in (("LIST", path), ("STAT", path), ("GET", path, 0), ("PUT", path, 1, ""), ("FOLDER", path),
+                            ("DELETE", path), ("COMMENT", path, "x"), ("MOVE", path, "/stolen"),
+                            ("MOVE", "/readme.txt", path)):
+                connection = self.login(server, "tester")
+                connection.send(*command)
+                connections.append((command, connection))
+        time.sleep(1)
+        for command, connection in connections:
+            with self.subTest(command):
+                try:
+                    connection.sync(timeout=0.01)
+                except client.ReplyTimeout:
+                    pass
+                self.assertEqual([], [message for message in connection.pending
+                                      if message.code not in (302, 303) and not 500 <= message.code < 600])
+        self.assertEqual("secret", server.read("secret.txt"))
+        self.assertEqual("Hello, Wired\n", server.read("files/readme.txt"))
+        self.assertFalse(os.path.exists(server.path("files/stolen")))
+        self.assert_alive(server)
+
     def test_absolute_paths_stay_inside(self):
         """Paths are always relative to the files folder, whatever they look like."""
         server = self.start_server(tester=ALL_PRIVILEGES, files={"secret.txt": "secret"})
         tester = self.login(server, "tester")
-        for path in (server.path("secret.txt"), "/etc/passwd", "~/", "~root/", "secret.txt", "/%2e%2e/secret.txt",
+        for path in (server.path("secret.txt"), "/etc/passwd", "~/", "secret.txt", "/%2e%2e/secret.txt",
                      "/...", "\\..\\secret.txt"):
             with self.subTest(path):
                 self.assert_error(520, tester, "STAT", path)
 
+    def test_path_with_user_name(self):
+        """wi_mutable_string_expand_tilde_in_path (wi-string.c) changes an immutable string for "~name": crash."""
+        server = self.start_server()
+        connection = self.login(server)
+        try:
+            connection.exchange("STAT", "~root/")
+        except (client.ProtocolError, OSError):
+            pass
+        self.assert_alive(server)
+
+    def test_string_that_fills_its_buffer(self):
+        """_wi_string_grow (wi-string.c) allocates 2^n - 1 bytes without counting the final NUL: a string of exactly
+        that length writes behind its buffer. No login is needed."""
+        server = self.start_server()
+        self.require_sanitizer(server)
+        with server.connect() as connection:
+            connection.send_raw(b"x" * 2047)
+            time.sleep(0.5)
+        self.assert_alive(server)
+
+    def test_deep_path(self):
+        """The same error of _wi_string_grow: a path is joined character by character and meets every length."""
+        server = self.start_server()
+        self.require_sanitizer(server)
+        connection = self.login(server)
+        try:
+            connection.exchange("LIST", "/x" * 2000)
+        except (client.ProtocolError, OSError):
+            pass
+        self.assert_alive(server)
+
     def test_long_paths(self):
         server = self.start_server(tester=ALL_PRIVILEGES)
         tester = self.login(server, "tester")
-        for path in ("/" + "x" * 300, "/x" * 2000, "/" * 5000, "/folder" + "/" * 2000 + "inner.txt"):
+        for path in ("/" + "x" * 300, "/" * 5000, "/folder" + "/" * 2000 + "inner.txt"):
             for command in (("LIST", path), ("STAT", path), ("GET", path, 0), ("PUT", path, 0, ""), ("FOLDER", path),
                             ("MOVE", "/readme.txt", path), ("COMMENT", path, "x"), ("TYPE", path, 2)):
                 with self.subTest(command[0], path=path[:10]):
@@ -274,8 +360,11 @@ class HostileTest(DaemonTestCase):
 
     @unittest.expectedFailure
     def test_delete_root(self):
-        """wd_cmd_delete (commands.c) accepts "/" and "" and deletes the files folder itself."""
-        server = self.start_server(tester=ALL_PRIVILEGES)
+        """wd_cmd_delete (commands.c) accepts "/" and deletes the files folder itself if its setting is absolute."""
+        server = self.start_server(start=False, tester=ALL_PRIVILEGES)
+        server.settings["files"] = server.path("files")
+        server.write_config()
+        server.start()
         self.login(server, "tester").exchange("DELETE", "/")
         self.assertTrue(os.path.exists(server.file("readme.txt")))
 
@@ -358,10 +447,7 @@ class HostileTest(DaemonTestCase):
             connection.wait_for(300, timeout=3, match=lambda message: message.fields[2] == "still there?")
         server.check()
 
-    @unittest.expectedFailure
     def test_incomplete_command_does_not_block_others(self):
-        """wd_command_loop_for_user (commands.c) holds the socket lock of the user while it waits for the rest of a
-        command, so everything sent to all users stops there."""
         server = self.start_server()
         first, second, attacker = (self.login(server) for _ in range(3))
         attacker.send_raw(b"SA")
@@ -382,13 +468,9 @@ class HostileTest(DaemonTestCase):
             self.fail("chat is blocked: %s" % str(error)[:100])
         self.assert_chat_works(server, first, second)
 
-    @unittest.expectedFailure
     def test_command_after_full_read_buffer(self):
-        """wi_socket_wait (wi-socket.c) does not see data that OpenSSL has already decrypted.
-
-        The server reads 1024 bytes at a time. If a command ends exactly there, the next one from the same TLS record
-        waits until the client sends something else.
-        """
+        """The server reads 1024 bytes at a time. If a command ends exactly there, the next one is still in the buffer
+        of OpenSSL, where select() does not see it."""
         guest = self.login(self.start_server())
         first = b"SAY 1" + FS
         guest.send_raw(first + b"x" * (1023 - len(first)) + EOT + b"PING" + EOT)

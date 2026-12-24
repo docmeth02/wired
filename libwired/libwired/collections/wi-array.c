@@ -50,14 +50,11 @@
 #endif
 
 #define _WI_ARRAY_MIN_COUNT				10
-#define _WI_ARRAY_MAX_COUNT				16777213
 
 #define _WI_ARRAY_CHECK_OPTIMIZE(array)									\
 	WI_STMT_START														\
-		if((array->items_count >= 3 * array->data_count &&				\
-			array->items_count >  array->min_count) ||					\
-		   (array->data_count  >= 3 * array->items_count &&				\
-			array->items_count <  _WI_ARRAY_MAX_COUNT))					\
+		if(array->items_count >= 3 * array->data_count &&				\
+		   array->items_count >  array->min_count)						\
 			_wi_array_optimize(array);									\
     WI_STMT_END
 
@@ -82,6 +79,13 @@
 	WI_ASSERT((index) < (array)->data_count,							\
 		"index %ld out of range (count %lu) in %@",						\
 		(index), (array)->data_count, (array))
+
+#define _WI_ARRAY_ASSERT_RANGE(array, range)							\
+	WI_ASSERT((range).location <= (array)->data_count &&				\
+			  (range).length <= (array)->data_count - (range).location,	\
+		"range %lu-%lu out of range (count %lu) in %@",					\
+		(range).location, (range).location + (range).length,			\
+		(array)->data_count, (array))
 
 #define _WI_ARRAY_ASSERT_INSERT_DATA_NOT_NULL(array, data)				\
 	WI_ASSERT((data) != NULL,											\
@@ -650,11 +654,10 @@ void wi_array_get_data(wi_array_t *array, void **data) {
 void wi_array_get_data_in_range(wi_array_t *array, void **data, wi_range_t range) {
 	wi_uinteger_t	i;
 	
-	_WI_ARRAY_ASSERT_INDEX(array, range.location);
-	_WI_ARRAY_ASSERT_INDEX(array, range.location + range.length - 1);
+	_WI_ARRAY_ASSERT_RANGE(array, range);
 	
-	for(i = range.location; i < range.location + range.length; i++)
-		data[i] = array->items[i]->data;
+	for(i = 0; i < range.length; i++)
+		data[i] = array->items[range.location + i]->data;
 }
 
 
@@ -743,7 +746,7 @@ void * wi_enumerator_array_data_enumerator(wi_runtime_instance_t *instance, wi_e
 	wi_array_t		*array = instance;
 	void			*data;
 	
-	if(context->index == array->data_count)
+	if(context->index >= array->data_count)
 		return NULL;
 	
 	data = wi_array_data_at_index(array, context->index);
@@ -759,7 +762,7 @@ void * wi_enumerator_array_reverse_data_enumerator(wi_runtime_instance_t *instan
 	wi_array_t		*array = instance;
 	void			*data;
 	
-	if(context->index == array->data_count)
+	if(context->index >= array->data_count)
 		return NULL;
 	
 	data = wi_array_data_at_index(array, array->data_count - context->index - 1);
@@ -777,8 +780,7 @@ wi_array_t * wi_array_subarray_with_range(wi_array_t *array, wi_range_t range) {
 	wi_array_t		*newarray;
 	wi_uinteger_t	i;
 	
-	_WI_ARRAY_ASSERT_INDEX(array, range.location);
-	_WI_ARRAY_ASSERT_INDEX(array, range.location + range.length - 1);
+	_WI_ARRAY_ASSERT_RANGE(array, range);
 	
 	newarray = wi_array_init_with_capacity(wi_array_alloc(), range.length);
 	
@@ -794,7 +796,7 @@ wi_array_t * wi_array_by_adding_data(wi_array_t *array, void *data) {
 	wi_mutable_array_t		*newarray;
 	
 	newarray = wi_mutable_copy(array);
-	wi_mutable_array_add_data(array, data);
+	wi_mutable_array_add_data(newarray, data);
 	
 	wi_runtime_make_immutable(newarray);
 	
@@ -807,7 +809,7 @@ wi_array_t * wi_array_by_adding_data_from_array(wi_array_t *array, wi_array_t *o
 	wi_mutable_array_t		*newarray;
 	
 	newarray = wi_mutable_copy(array);
-	wi_mutable_array_add_data_from_array(array, otherarray);
+	wi_mutable_array_add_data_from_array(newarray, otherarray);
 	
 	wi_runtime_make_immutable(newarray);
 	
@@ -858,7 +860,7 @@ static void _wi_array_grow(wi_array_t *array, wi_uinteger_t index) {
 static void _wi_array_optimize(wi_array_t *array) {
 	wi_uinteger_t		items_count;
 
-	items_count			= WI_CLAMP(array->data_count, array->min_count, _WI_ARRAY_MAX_COUNT);
+	items_count			= WI_MAX(array->data_count, array->min_count);
 	array->items		= wi_realloc(array->items, items_count * sizeof(_wi_array_item_t *));
 	array->items_count	= items_count;
 }

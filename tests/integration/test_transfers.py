@@ -180,18 +180,15 @@ class TransferTest(DaemonTestCase):
         self.assert_alive(server)
 
     def test_unclaimed_transfer_expires(self):
-        """After 10 s the next transfer in the queue takes the place."""
-        server = self.start_server({"client downloads": 1})
+        """The hash of a transfer is valid for 10 s."""
+        server = self.start_server()
         guest = self.login(server)
         guest.send("GET", "/readme.txt", 0)
         _, key = guest.wait_transfer("/readme.txt")
-        guest.send("GET", "/folder/inner.txt", 0)
-        guest.wait_for(401)
-        _, next_key = guest.wait_transfer("/folder/inner.txt", timeout=15)
-        with client.TransferConnection(server.port + 1, key) as expired:
-            self.assertEqual(b"", expired.read_all())
-        with client.TransferConnection(server.port + 1, next_key) as transfer:
-            self.assertEqual(b"inner\n", transfer.read_all())
+        time.sleep(10.5)
+        with client.TransferConnection(server.port + 1, key) as transfer:
+            self.assertEqual(b"", transfer.read_all())
+        self.assertEqual(b"Hello, Wired\n", guest.download("/readme.txt"))
         self.assert_alive(server)
 
     # Queue and limits
@@ -210,8 +207,20 @@ class TransferTest(DaemonTestCase):
         self.assertEqual(b"Hello, Wired\n", other.download("/readme.txt"))
         running.close()
         slow.wait_transfer("/slow1.bin")
-        self.assertEqual(["/slow2.bin", "1"], slow.wait_for(401).fields)
         self.assert_alive(server)
+
+    @unittest.expectedFailure
+    def test_unclaimed_transfers_count(self):
+        """wd_transfers_update_queue (transfers.c) counts only running transfers. Whoever requests several before
+        claiming the first one gets around every limit."""
+        server = self.start_slow({"client downloads": 1})
+        slow = self.login(server, "slow")
+        slow.request("GET", "/slow0.bin", 0, reply=400)
+        self.assertEqual(401, slow.request("GET", "/slow1.bin", 0, reply=(400, 401)).code)
+        self.assertEqual(["/slow2.bin", "2"], slow.request("GET", "/slow2.bin", 0, reply=401).fields)
+        # The unclaimed transfer expires after 10 s and the others move up.
+        slow.wait_transfer("/slow1.bin", timeout=15)
+        self.assertEqual(["/slow2.bin", "1"], slow.wait_for(401).fields)
 
     def test_queue_for_all_clients(self):
         server = self.start_slow({"total downloads": 1, "total uploads": 1})
@@ -234,6 +243,7 @@ class TransferTest(DaemonTestCase):
         server = self.start_slow({"client uploads": 1})
         slow = self.login(server, "slow")
         first, _ = slow.start_upload("/first", b"x" * 1000)
+        wait_until(lambda: server.status()["uploads"] == 1)
         slow.send("PUT", "/second", 6, client.file_checksum(b"second"))
         self.assertEqual(["/second", "1"], slow.wait_for(401).fields)
         first.write(b"x" * 1000)
@@ -278,7 +288,7 @@ class TransferTest(DaemonTestCase):
         self.assertGreater(int(transferred), 1000)
         self.assertGreater(int(speed), 0)
         self.assertEqual(("/up.bin", str(SLOW_SIZE)), tuple(info["uploads"].split("\x1e")[index] for index in (0, 2)))
-        self.assertEqual((1, 1), (server.status()["downloads"], server.status()["uploads"]))
+        wait_until(lambda: (server.status()["downloads"], server.status()["uploads"]) == (1, 1))
         slow.close()
         wait_until(lambda: (server.status()["downloads"], server.status()["uploads"]) == (0, 0))
         self.assertEqual((1, 1), (server.status()["total_downloads"], server.status()["total_uploads"]))
@@ -293,8 +303,8 @@ class TransferTest(DaemonTestCase):
     @unittest.expectedFailure
     def test_transfer_limit_of_account(self):
         """wd_transfers_update_queue (transfers.c) ignores the "download limit" of the account."""
-        files = {"files/data%d" % number: bytes(1000) for number in range(2)}
-        server = self.start_server(files=files, limited={"download": 1, "download_limit": 1})
+        server = self.start_server({"client downloads": 5}, files={"files/data": bytes(SLOW_SIZE)},
+                                   limited={"download": 1, "download_limit": 1, "download_speed": SLOW})
         limited = self.login(server, "limited")
-        limited.request("GET", "/data0", 0, reply=400)
-        self.assertEqual(401, limited.request("GET", "/data1", 0, reply=(400, 401)).code)
+        self.assertTrue(limited.start_download("/data").read_some(1))
+        self.assertEqual(401, limited.request("GET", "/data", 0, reply=(400, 401)).code)
