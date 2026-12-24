@@ -3,6 +3,7 @@
 import hashlib
 import os
 import random
+import subprocess
 import time
 
 from hostileserver import HELLO, HostileServer
@@ -21,7 +22,7 @@ OTHER_CODES = [code for code in CODES if code not in LOGIN_REFUSED]
 INJECTION = ("\x1b[2J\x1b]0;PWNED\x07\x1b[31m\x1b]52;c;UFdORUQ=\x07\x9b2J\x90q\x9c\r\b\x7f\x00\x0e\u202e\u2066\u2028").encode()
 
 
-class HostileTest(WireTestCase):
+class HostileTestCase(WireTestCase):
     def start_connected(self, replies=None, transfer=None, login=True, **options):
         server = HostileServer(replies=replies, transfer=transfer)
         self.addCleanup(server.close)
@@ -47,6 +48,23 @@ class HostileTest(WireTestCase):
             found += [os.path.relpath(os.path.join(folder, name), self.home) for name in names]
         return sorted(name for name in found if not name.startswith((".wire/", "sanitizer")))
 
+    def folder(self, *paths, data=b"data"):
+        """Replies that make a download of /folder find these paths."""
+        def stat(arguments):
+            if arguments[0] == "/folder":
+                return [(402, "/folder", 1, len(paths), DATE, DATE, "", "")]
+            return [(402, arguments[0], 0, len(data), DATE, DATE, hashlib.sha1(data).hexdigest(), "")]
+
+        return {"STAT": stat,
+                "LISTRECURSIVE": [(410, path, 0, len(data), DATE, DATE) for path in paths] + [(411, "/folder", 0)],
+                "GET": lambda arguments: [(400, arguments[0], arguments[1], "key")]}
+
+    @staticmethod
+    def sender(data):
+        return lambda connection, request: connection.sendall(data)
+
+
+class HostileTest(HostileTestCase):
     # Messages
 
     def test_every_number_of_fields(self):
@@ -115,6 +133,30 @@ class HostileTest(WireTestCase):
         wire.expect("Connection to 127.0.0.1 closed")
         wire.sync()
 
+    def test_long_line(self):
+        """Wrapping takes memory and time in proportion to the length of the line."""
+        server, wire = self.start_connected(rows=24, columns=40)
+        server.send((300, 1, 8, "x" * 900000))
+        largest = 0
+        while "handled" not in wire.output:
+            if largest == 0:
+                server.send((299, "handled"))
+            largest = max(largest, int(subprocess.run(["ps", "-o", "rss=", "-p", str(wire.process.pid)],
+                                                      capture_output=True).stdout))
+        self.assertLess(largest, 500000)
+
+    def test_many_fields(self):
+        server, wire = self.start_connected()
+        server.send(b"300 " + b"\x1c" * 900000 + b"\x04")
+        started = time.monotonic()
+        self.sync(server, wire)
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_joined_emoji_are_kept(self):
+        server, wire = self.start_connected()
+        server.send((300, 1, 8, "\U0001f469\u200d\U0001f680"))
+        wire.expect("\U0001f469\u200d\U0001f680")
+
     def test_messages_before_the_login(self):
         for reply in ([(300, 1, 8, "hi")], [(201, 1)], [(400, "/x", 0, "key")], [(200, *HELLO[:3])], [(200,)]):
             with self.subTest(reply=reply):
@@ -162,7 +204,8 @@ class HostileTest(WireTestCase):
 
     def test_control_characters_are_replaced(self):
         """Every kind of text is displayed, with all C0, DEL and C1 characters replaced."""
-        controls = "".join(map(chr, [*range(1, 4), *range(5, 9), *range(11, 13), *range(14, 28), 0x7f, *range(0x80, 0xa0)]))
+        controls = "".join(map(chr, [*range(1, 4), *range(5, 9), *range(11, 13), *range(14, 28), 0x7f, *range(0x80, 0xa0), 0x61c, 0x200e, 0x200f,
+                                     *range(0x2060, 0x2065)]))
         text = "<" + controls + ">"
         shown = "<" + "\ufffd" * len(controls) + ">"
         server, wire = self.start_connected(replies={
@@ -202,21 +245,6 @@ class HostileTest(WireTestCase):
                            and not any(line.startswith("12:00 [wire] Forged") for line in lines))
 
     # Downloads
-
-    def folder(self, *paths, data=b"data"):
-        """Replies that make a download of /folder find these paths."""
-        def stat(arguments):
-            if arguments[0] == "/folder":
-                return [(402, "/folder", 1, len(paths), DATE, DATE, "", "")]
-            return [(402, arguments[0], 0, len(data), DATE, DATE, hashlib.sha1(data).hexdigest(), "")]
-
-        return {"STAT": stat,
-                "LISTRECURSIVE": [(410, path, 0, len(data), DATE, DATE) for path in paths] + [(411, "/folder", 0)],
-                "GET": lambda arguments: [(400, arguments[0], arguments[1], "key")]}
-
-    @staticmethod
-    def sender(data):
-        return lambda connection, request: connection.sendall(data)
 
     def test_paths_stay_in_the_download_folder(self):
         self.write("outside", b"mine")
