@@ -88,7 +88,10 @@ final class TestServer {
 /// Preferences and servers that are removed after each test.
 @MainActor
 class ServerTestCase: XCTestCase {
-	private let folder = FileManager.default.temporaryDirectory.appending(path: "WiredMacTest-\(UUID().uuidString)")
+	/// The folder for all tests. It is removed at the end, because the system may write preferences late.
+	nonisolated static let commonFolder = FileManager.default.temporaryDirectory.appending(path: "WiredMacTest-\(UUID().uuidString)")
+
+	private let folder = commonFolder.appending(path: UUID().uuidString)
 
 	let alerts = AlertQueue()
 	/// Those of each user, by nick.
