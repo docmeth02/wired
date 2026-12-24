@@ -29,7 +29,9 @@
 #include "config.h"
 
 #include <sys/stat.h>
+#include <sys/socket.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <string.h>
 #include <errno.h>
@@ -44,6 +46,7 @@
 #include "transfers.h"
 
 #define WD_TRANSFERS_TIMER_INTERVAL		1.0
+#define WD_TRANSFERS_END_TIMEOUT		5.0
 #define WD_TRANSFERS_WAITING_INTERVAL	10.0
 
 /* transfers that a user may have queued at the same time */
@@ -58,6 +61,10 @@ static void								wd_transfers_move_user_to_end_of_queue(wd_user_t *, wi_time_i
 static void								wd_transfers_update_queue(void);
 static wi_uinteger_t					wd_transfers_limit(wi_uinteger_t, wi_uinteger_t);
 static wi_uinteger_t					wd_transfers_share(wi_uinteger_t, wi_uinteger_t);
+static void								wd_transfers_end_abandoned_upload(wd_user_t *, wi_string_t *);
+static wi_boolean_t						wd_transfers_stop_abandoned_upload(wd_user_t *, uint64_t, uint64_t);
+static wi_boolean_t						wd_transfers_user_is_connected(wd_user_t *);
+static wi_boolean_t						wd_transfers_socket_is_disconnected(wi_socket_t *);
 static wi_boolean_t						wd_transfers_upload_exists(wd_transfer_t *);
 static wi_boolean_t						wd_transfers_limit_is_reached(wi_uinteger_t, wi_uinteger_t);
 static wi_integer_t						wd_transfers_compare_user(wi_runtime_instance_t *, wi_runtime_instance_t *);
@@ -165,21 +172,24 @@ wi_boolean_t wd_transfers_upload_path_is_valid(wi_string_t *path) {
 
 void wd_transfers_queue_upload(wi_string_t *path, wi_file_offset_t size, wi_string_t *checksum) {
 	wd_user_t			*user = wd_users_user_for_thread();
-	wi_string_t			*realpath;
+	wi_string_t			*filepath, *realpath;
 	wd_transfer_t		*transfer;
 	wi_fs_stat_t		sb;
 	wi_boolean_t		valid;
 	
-	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	filepath = realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
 	
-	if(wi_fs_stat_path(realpath, &sb)) {
+	if(!wi_string_has_suffix(realpath, WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION)))
+		realpath = wi_string_by_appending_path_extension(realpath, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
+	
+	wd_transfers_end_abandoned_upload(user, realpath);
+	
+	/* only now, as the old transfer may have completed the file */
+	if(wi_fs_stat_path(filepath, &sb)) {
 		wd_reply(521, WI_STR("File or Directory Exists"));
 
 		return;
 	}
-	
-	if(!wi_string_has_suffix(realpath, WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION)))
-		realpath = wi_string_by_appending_path_extension(realpath, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 	
 	transfer				= wi_autorelease(wd_transfer_init_upload_with_user(wd_transfer_alloc(), user));
 	transfer->path			= wi_retain(path);
@@ -549,6 +559,99 @@ static wi_uinteger_t wd_transfers_share(wi_uinteger_t limit, wi_uinteger_t count
 
 
 /* The same file may have several names, for example in upper and lower case. Must be called with the transfers locked. */
+/* After its connection was cut, a client resumes an upload at once, but the old transfer may still have data to write.
+   Two threads must never write to a file, so the old one has to be gone before the new one starts. */
+static void wd_transfers_end_abandoned_upload(wd_user_t *user, wi_string_t *realpath) {
+	wi_time_interval_t		interval;
+	struct stat				sb;
+	
+	if(stat(wi_string_cstring(realpath), &sb) < 0)
+		return;
+	
+	interval = wi_time_interval();
+	
+	while(wd_transfers_stop_abandoned_upload(user, sb.st_dev, sb.st_ino) &&
+		  wi_time_interval() - interval < WD_TRANSFERS_END_TIMEOUT)
+		wi_thread_sleep(0.01);
+}
+
+
+
+/* Returns false if there is none (any longer) */
+static wi_boolean_t wd_transfers_stop_abandoned_upload(wd_user_t *user, uint64_t device, uint64_t inode) {
+	wi_enumerator_t		*enumerator;
+	wd_transfer_t		*transfer;
+	wd_transfer_state_t	state;
+	wi_boolean_t		result = false;
+	
+	/* transfers get their sockets and states with this lock held, and leave the array before the socket is closed */
+	wi_lock_lock(wd_transfers_update_queue_lock);
+	wi_array_rdlock(wd_transfers);
+	
+	enumerator = wi_array_data_enumerator(wd_transfers);
+	
+	while(!result && (transfer = wi_enumerator_next_data(enumerator))) {
+		if(transfer->type != WD_TRANSFER_UPLOAD || transfer->device != device || transfer->inode != inode ||
+		   !wi_is_equal(wd_user_login(transfer->user), wd_user_login(user)))
+			continue;
+		
+		state = wd_transfer_state(transfer);
+		
+		if(state == WD_TRANSFER_RUNNING &&
+		   (!wd_transfers_user_is_connected(transfer->user) || wd_transfers_socket_is_disconnected(transfer->socket))) {
+			wd_transfer_set_state(transfer, WD_TRANSFER_STOP);
+			shutdown(wi_socket_descriptor(transfer->socket), SHUT_RDWR);
+			
+			result = true;
+		}
+		else if(state == WD_TRANSFER_STOP || state == WD_TRANSFER_STOPPED) {
+			result = true;
+		}
+		else if(state == WD_TRANSFER_QUEUED || state == WD_TRANSFER_WAITING) {
+			/* the thread of the user removes it */
+			result = !wd_transfers_user_is_connected(transfer->user);
+		}
+	}
+	
+	wi_array_unlock(wd_transfers);
+	wi_lock_unlock(wd_transfers_update_queue_lock);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t wd_transfers_user_is_connected(wd_user_t *user) {
+	return (wd_user_state(user) == WD_USER_LOGGED_IN && !wd_transfers_socket_is_disconnected(wd_user_socket(user)));
+}
+
+
+
+/* Also if there is data left to read */
+static wi_boolean_t wd_transfers_socket_is_disconnected(wi_socket_t *socket) {
+	struct pollfd	pollfd;
+	
+	pollfd.fd		= wi_socket_descriptor(socket);
+	pollfd.events	= POLLIN;
+	pollfd.revents	= 0;
+	
+#ifdef POLLRDHUP
+	pollfd.events	|= POLLRDHUP;
+#endif
+	
+	if(poll(&pollfd, 1, 0) <= 0)
+		return false;
+	
+#ifdef POLLRDHUP
+	if(pollfd.revents & POLLRDHUP)
+		return true;
+#endif
+	
+	return ((pollfd.revents & (POLLHUP | POLLERR)) != 0);
+}
+
+
+
 static wi_boolean_t wd_transfers_upload_exists(wd_transfer_t *transfer) {
 	wi_enumerator_t		*enumerator;
 	wd_transfer_t		*other_transfer;

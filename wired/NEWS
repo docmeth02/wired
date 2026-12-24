@@ -47,6 +47,7 @@ NEWS
 - Continue uploads that were queued at the size that the file has when they
   start, and refuse impossible uploads before they are queued
 - Refuse a second upload to the same file under another name
+- An upload can be resumed at once after its connection was cut
 - Accept data that a client sends together with the TRANSFER command
 - Changed speed limits apply to running transfers at once
 - Keep the old index if a new one can't be completed
