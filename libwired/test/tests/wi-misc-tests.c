@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <math.h>
 #include <string.h>
 #include <wired/wired.h>
 #include <wired/wi-private.h>
@@ -34,6 +35,7 @@ WI_TEST_EXPORT void						wi_test_date_rfc3339(void);
 WI_TEST_EXPORT void						wi_test_regexp_groups(void);
 WI_TEST_EXPORT void						wi_test_error_string(void);
 WI_TEST_EXPORT void						wi_test_random(void);
+WI_TEST_EXPORT void						wi_test_log_limit(void);
 
 
 
@@ -49,6 +51,9 @@ void wi_test_date_rfc3339(void) {
 	WI_TEST_ASSERT_EQUALS(wi_string_character_at_index(string, wi_string_length(string) - 3), ':', "");
 	string = wi_date_rfc3339_string(wi_date_with_time_interval(1e12));
 	WI_TEST_ASSERT_EQUALS(wi_string_character_at_index(string, wi_string_length(string) - 3), ':', "");
+	
+	WI_TEST_ASSERT_NOT_NULL(wi_time_interval_string_with_format(INFINITY, WI_STR("%Y")), "");
+	WI_TEST_ASSERT_NOT_NULL(wi_time_interval_string(-1e300), "");
 	
 	/* the result does not fit into the buffer */
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_string_with_format(date, WI_STR("")), WI_STR(""), "");
@@ -92,4 +97,25 @@ void wi_test_random(void) {
 	
 	WI_TEST_ASSERT_TRUE(memcmp(bytes1, zero, sizeof(zero)) != 0, "");
 	WI_TEST_ASSERT_TRUE(memcmp(bytes1, bytes2, sizeof(bytes1)) != 0, "");
+}
+
+
+
+void wi_test_log_limit(void) {
+	wi_string_t		*string;
+	wi_uinteger_t	i;
+	
+	wi_log_path		= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_file		= true;
+	wi_log_limit	= 5;
+	
+	for(i = 0; i < 20; i++)
+		wi_log_info(WI_STR("line %lu"), i);
+	
+	wi_log_file		= false;
+	string			= wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
+	WI_TEST_ASSERT_FALSE(wi_string_contains_string(string, WI_STR("line 1\n"), 0), "%@", string);
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, WI_STR("line 19\n"), 0), "%@", string);
 }

@@ -94,5 +94,6 @@ void wi_test_data_base64(void) {
 	}
 	
 	WI_TEST_ASSERT_EQUALS(wi_data_length(wi_data_with_base64(WI_STR("="))), 0U, "");
+	WI_TEST_ASSERT_EQUALS(wi_data_length(wi_data_with_base64(WI_STR("a==="))), 0U, "");
 	WI_TEST_ASSERT_EQUALS(wi_data_length(wi_data_with_base64(WI_STR("!!!!"))), 0U, "");
 }

@@ -29,6 +29,7 @@
 #include "config.h"
 
 #include <sys/time.h>
+#include <math.h>
 #include <string.h>
 #include <time.h>
 
@@ -93,10 +94,17 @@ wi_time_interval_t wi_time_interval(void) {
 
 
 
+static time_t _wi_time_interval_seconds(wi_time_interval_t interval) {
+	/* more than any calendar covers, but still in the range of time_t */
+	return (fabs(interval) < 1e15) ? (time_t) interval : 0;
+}
+
+
+
 wi_string_t * wi_time_interval_string(wi_time_interval_t interval) {
 	wi_uinteger_t	days, hours, minutes, seconds;
 	
-	seconds = interval;
+	seconds = WI_MAX(_wi_time_interval_seconds(interval), 0);
 	
 	days = seconds / 86400;
 	seconds -= days * 86400;
@@ -132,7 +140,7 @@ wi_string_t * wi_time_interval_string_with_format(wi_time_interval_t interval, w
 	char		string[1024];
 	time_t		time;
 	
-	time = interval;
+	time = _wi_time_interval_seconds(interval);
 
 	memset(&tm, 0, sizeof(tm));
 	

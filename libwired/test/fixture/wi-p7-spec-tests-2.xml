@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<p7:protocol xmlns:p7="http://www.zankasoftware.com/P7/Specification"
+			 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+			 xsi:schemaLocation="http://www.zankasoftware.com/P7/Specification p7-specification.xsd"
+			 name="test"
+			 version="1.0">
+	<p7:fields>
+		<p7:field name="test.bool" type="bool" id="1000" />
+		<p7:field name="test.enum" type="enum" id="1001">
+			<p7:enum name="test.enum.1" value="1" />
+		</p7:field>
+		<p7:field name="test.string" type="string" id="1002" />
+		<p7:field name="test.data" type="data" id="1003" />
+		<p7:field name="test.date" type="date" id="1004" />
+		<p7:field name="test.list" type="list" listtype="string" id="1005" />
+	</p7:fields>
+
+	<p7:collections>
+		<p7:collection name="test.collection">
+			<p7:member field="test.data" />
+			<p7:member field="test.date" />
+		</p7:collection>
+	</p7:collections>
+
+	<p7:messages>
+		<p7:message name="test.request" id="1000">
+			<p7:parameter field="test.string" use="required" />
+			<p7:parameter field="test.bool" use="required" />
+			<p7:parameter field="test.enum" />
+			<p7:parameter field="test.list" />
+			<p7:parameter collection="test.collection" />
+		</p7:message>
+		<p7:message name="test.reply" id="1001" />
+		<p7:message name="test.error" id="1002" />
+	</p7:messages>
+
+	<p7:transactions>
+		<p7:transaction message="test.request" originator="client" use="required">
+			<p7:or>
+				<p7:reply message="test.reply" count="1" use="required" />
+				<p7:reply message="test.error" count="?" use="optional" />
+			</p7:or>
+		</p7:transaction>
+	</p7:transactions>
+
+	<p7:broadcasts>
+		<p7:broadcast message="test.reply" />
+	</p7:broadcasts>
+</p7:protocol>
