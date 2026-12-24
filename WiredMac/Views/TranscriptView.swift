@@ -266,7 +266,7 @@ private extension NSAttributedString.Key {
 
 /// Turns what happens in a chat into text with the look that the user has chosen.
 @MainActor
-private struct TranscriptStyle {
+struct TranscriptStyle {
 	static let avatarSize = 30.0
 	private static let textIndent = 42.0
 
@@ -275,16 +275,17 @@ private struct TranscriptStyle {
 	private let font: NSFont
 	private let nickFont: NSFont
 	private let smallFont: NSFont
-	private let color: NSColor
+	let color: NSColor
 	private let secondaryColor: NSColor
-	private let backgroundColor: NSColor
+	let backgroundColor: NSColor
 	private let linkColor: NSColor
 
 	init(_ look: ChatLook) {
 		let appearance = look.appearance
 		let size = appearance.textSize
 		let font = appearance.fontName.flatMap { NSFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
-		let color = appearance.textColor.map(NSColor.init)
+		// A color that fits only one appearance needs a partner that doesn't change either.
+		let color = (appearance.textColor ?? appearance.backgroundColor?.opposite).map(NSColor.init)
 
 		isCompact = appearance.isCompact
 		options = look.options
@@ -294,7 +295,7 @@ private struct TranscriptStyle {
 		smallFont = NSFontManager.shared.convert(font, toSize: max(size - 2, 9))
 		self.color = color ?? .labelColor
 		secondaryColor = color?.withAlphaComponent(0.7) ?? .secondaryLabelColor
-		backgroundColor = appearance.backgroundColor.map(NSColor.init) ?? .textBackgroundColor
+		backgroundColor = (appearance.backgroundColor ?? appearance.textColor?.opposite).map(NSColor.init) ?? .textBackgroundColor
 		linkColor = color ?? .linkColor
 	}
 
@@ -397,6 +398,20 @@ private struct TranscriptStyle {
 		first.setParagraphStyle(style)
 		first.paragraphSpacingBefore = isCompact ? 3 : 12
 		text.addAttribute(.paragraphStyle, value: first, range: (text.string as NSString).paragraphRange(for: NSRange()))
+	}
+}
+
+private extension ChatAppearance.Color {
+	/// Black or white, whichever has more contrast to this color.
+	var opposite: Self {
+		func light(_ value: Double) -> Double {
+			value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+		}
+
+		let luminance = 0.2126 * light(red) + 0.7152 * light(green) + 0.0722 * light(blue)
+		let value = luminance > 0.179 ? 0.0 : 1.0
+
+		return Self(red: value, green: value, blue: value)
 	}
 }
 

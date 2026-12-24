@@ -4,8 +4,7 @@ import UserNotifications
 /// Shows events as notifications, sounds and in the Dock.
 @MainActor
 final class SystemEventPresenter: NSObject, EventPresenter {
-	/// The pages of the notices since the start, by their identifiers.
-	private var pages: [String: Page] = [:]
+	private var pages = NoticePages()
 	private var sound: NSSound?
 
 	/// Called with the page of a notice that the user has clicked.
@@ -37,7 +36,7 @@ final class SystemEventPresenter: NSObject, EventPresenter {
 
 		content.title = notice.title
 		content.body = notice.text
-		pages[identifier] = notice.page
+		pages.add(notice.page, for: identifier)
 
 		let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
 
@@ -62,7 +61,7 @@ extension SystemEventPresenter: UNUserNotificationCenterDelegate {
 		let identifier = response.notification.request.identifier
 
 		await MainActor.run {
-			open(pages.removeValue(forKey: identifier))
+			open(pages.remove(identifier))
 		}
 	}
 }

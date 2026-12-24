@@ -3,6 +3,8 @@ import SwiftUI
 struct ChatSettings: View {
 	@Bindable var settings: Settings
 
+	@State private var editedRule: IgnoreRule?
+
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 14) {
@@ -41,7 +43,7 @@ struct ChatSettings: View {
 						.monospacedDigit()
 						.fixedSize()
 						.accessibilityHidden(true)
-					Stepper("Text size", value: $settings.chatAppearance.textSize, in: 9...36)
+					Stepper("Text size", value: $settings.chatAppearance.textSize, in: ChatAppearance.textSizes)
 				}
 			}
 
@@ -84,7 +86,7 @@ struct ChatSettings: View {
 				Toggle("Show the time after a pause of", isOn: Binding(
 					get: { settings.chatOptions.pauseMinutes != nil }, set: { settings.chatOptions.pauseMinutes = $0 ? 5 : nil }))
 
-				Stepper(value: Binding(get: { settings.chatOptions.pauseMinutes ?? 5 }, set: { settings.chatOptions.pauseMinutes = $0 }), in: 1...120) {
+				Stepper(value: Binding(get: { settings.chatOptions.pauseMinutes ?? 5 }, set: { settings.chatOptions.pauseMinutes = $0 }), in: ChatOptions.pauses) {
 					Text("\(settings.chatOptions.pauseMinutes ?? 5) minutes")
 						.monospacedDigit()
 				}
@@ -126,27 +128,104 @@ struct ChatSettings: View {
 			Text("Ignored users")
 				.fontWeight(.semibold)
 
-			ForEach(Array(settings.ignoredUsers.enumerated()), id: \.offset) { index, user in
+			ForEach(Array(settings.ignoredUsers.enumerated()), id: \.offset) { _, user in
 				HStack {
 					Text(user.description)
 						.lineLimit(1)
 					Spacer()
-					Button("Stop Ignoring") {
-						if settings.ignoredUsers.indices.contains(index) {
-							settings.ignoredUsers.remove(at: index)
-						}
-					}
+					Button("Edit…") { editedRule = IgnoreRule(original: user) }
+					Button("Stop Ignoring") { settings.replace(user, with: nil) }
 				}
 			}
 
-			SettingsNote("Choose Ignore in the menu of a user to add someone. Their chat and messages are not shown.")
+			Button("Ignore User…") { editedRule = IgnoreRule(original: nil) }
+			SettingsNote("You can also choose Ignore in the menu of a user. Their chat and messages are not shown.")
 		}
+		.sheet(item: $editedRule) { IgnoreRuleForm(settings: settings, rule: $0) }
+	}
+}
+
+private struct IgnoreRule: Identifiable {
+	let id = UUID()
+	/// `nil` for a new one.
+	var original: IgnoredUser?
+}
+
+/// Edits whom to ignore. Nothing changes before the user is done, as a part of a name can fit others.
+struct IgnoreRuleForm: View {
+	private let settings: Settings
+	private let original: IgnoredUser?
+
+	@State private var user: IgnoredUser
+	@Environment(\.dismiss) private var dismiss
+
+	fileprivate init(settings: Settings, rule: IgnoreRule) {
+		self.init(settings: settings, original: rule.original)
+	}
+
+	init(settings: Settings, original: IgnoredUser?) {
+		self.settings = settings
+		self.original = original
+		user = original ?? IgnoredUser(nick: "", login: "", address: "")
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			Text(original == nil ? "Ignore User" : "Edit Ignored User")
+				.font(.headline)
+
+			LabeledField("Nick") { TextField("Nick", text: $user.nick, prompt: Text("Any")) }
+			LabeledField("Login") { TextField("Login", text: $user.login, prompt: Text("Any")) }
+			LabeledField("Address") { TextField("Address", text: $user.address, prompt: Text("Any")) }
+			SettingsNote("A user is ignored if all fields fit that are not empty.")
+
+			HStack {
+				Spacer()
+				Button("Cancel", role: .cancel) { dismiss() }
+					.keyboardShortcut(.cancelAction)
+				Button("Save") {
+					settings.replace(original, with: user.trimmed)
+					dismiss()
+				}
+				.keyboardShortcut(.defaultAction)
+				.disabled(user.trimmed.isEmpty)
+			}
+		}
+		.textFieldStyle(.roundedBorder)
+		.padding(20)
+		.frame(width: 340)
+	}
+}
+
+extension Settings {
+	/// Changes, adds or removes a rule. The list may have changed since it was shown.
+	func replace(_ old: IgnoredUser?, with new: IgnoredUser?) {
+		var users = ignoredUsers
+		let index = old.flatMap(users.firstIndex) ?? users.endIndex
+
+		if index < users.endIndex {
+			users.remove(at: index)
+		}
+
+		if let new, !users.contains(new) {
+			users.insert(new, at: index)
+		}
+
+		ignoredUsers = users
 	}
 }
 
 private extension IgnoredUser {
 	var description: String {
-		[nick, login, address].filter { !$0.isEmpty }.map(\.printableLine).joined(separator: " · ")
+		let fields = [(nick, String(localized: "Nick")), (login, String(localized: "Login")), (address, String(localized: "Address"))]
+
+		return fields.filter { !$0.0.isEmpty }.map { "\($0.1): \($0.0.printableLine)" }.joined(separator: " · ")
+	}
+
+	var trimmed: Self {
+		func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+		return Self(nick: trim(nick), login: trim(login), address: trim(address))
 	}
 }
 
@@ -178,7 +257,7 @@ extension ChatAppearance.Color {
 	init(_ color: NSColor) {
 		let color = color.usingColorSpace(.sRGB) ?? .black
 
-		self.init(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent)
+		self = Self(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent).valid
 	}
 
 	var cgColor: CGColor {

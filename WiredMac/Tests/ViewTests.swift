@@ -340,6 +340,72 @@ final class ViewTests: ServerTestCase {
 		}
 	}
 
+	/// An address counts when it is complete, as each part of it could be another host.
+	func testAddressField() async throws {
+		var saved: [ServerAddress] = []
+		let first = ServerAddress(host: "one.example.com")
+		let field = AddressField(address: Binding(get: { saved.last ?? first }, set: { saved.append($0) }), service: .server)
+		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 300, height: 100), styleMask: .titled, backing: .buffered, defer: false)
+
+		window.isReleasedWhenClosed = false
+		window.animationBehavior = .none
+		window.contentView = NSHostingView(rootView: field)
+		window.alphaValue = 0
+		window.orderBack(nil)
+		defer { window.close() }
+
+		func findField(in view: NSView?) -> NSTextField? {
+			view.flatMap { view in view as? NSTextField ?? view.subviews.lazy.compactMap { findField(in: $0) }.first }
+		}
+
+		try await wait { findField(in: window.contentView) != nil }
+		window.makeFirstResponder(findField(in: window.contentView))
+		try await wait { window.firstResponder is NSTextView }
+
+		let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+
+		func type(_ text: String) async throws {
+			editor.selectAll(nil)
+			editor.insertText("", replacementRange: editor.selectedRange())
+
+			for character in text {
+				editor.insertText(String(character), replacementRange: editor.selectedRange())
+				try await Task.sleep(for: .milliseconds(10))
+			}
+		}
+
+		try await type("two.example.com:3000")
+		XCTAssertEqual(saved, [])
+		editor.doCommand(by: #selector(NSResponder.insertNewline))
+		try await wait { saved == [ServerAddress(host: "two.example.com", port: 3000)] }
+
+		// Something that is no address is not saved, and what is there when the page goes away is.
+		try await type("a b:x")
+		window.contentView = NSView()
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(saved.count, 1)
+	}
+
+	/// One own color must be readable in both appearances, as the other one doesn't follow the system then.
+	func testSingleOwnColor() throws {
+		let white = ChatAppearance.Color(red: 1, green: 1, blue: 1), black = ChatAppearance.Color(red: 0, green: 0, blue: 0)
+		let yellow = ChatAppearance.Color(red: 1, green: 1, blue: 0), blue = ChatAppearance.Color(red: 0, green: 0, blue: 0.6)
+
+		for (color, opposite) in [(white, black), (black, white), (yellow, black), (blue, white)] {
+			XCTAssertEqual(TranscriptStyle(ChatLook(appearance: ChatAppearance(textColor: color))).backgroundColor, NSColor(opposite))
+			XCTAssertEqual(TranscriptStyle(ChatLook(appearance: ChatAppearance(backgroundColor: color))).color, NSColor(opposite))
+		}
+
+		XCTAssertEqual(TranscriptStyle(ChatLook()).backgroundColor, .textBackgroundColor)
+	}
+
+	func testIgnoreRuleForm() async throws {
+		let model = try makeModel(bookmarks: [])
+
+		try await draw(IgnoreRuleForm(settings: model.settings, original: IgnoredUser(nick: "Gull", login: "", address: "")).background(.background),
+			name: "ignore-rule", size: NSSize(width: 340, height: 320), showing: ["Edit Ignored User", "Gull", "Address"])
+	}
+
 	func testImport() async throws {
 		let model = try makeModel(bookmarks: [])
 		let old = try XCTUnwrap(OldSettings(FakeOldClient.usualPreferences()))

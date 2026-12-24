@@ -20,6 +20,18 @@ final class EventRecorder: EventPresenter {
 }
 
 final class EventTests: ServerTestCase {
+	func testNoticePages() {
+		var pages = NoticePages()
+
+		pages.add(nil, for: "none")
+		(0..<1000).forEach { pages.add($0 == 999 ? .localServers : .start, for: "\($0)") }
+		XCTAssertNil(pages.remove("none"))
+		XCTAssertNil(pages.remove("0"))
+		XCTAssertEqual(pages.remove("999"), .localServers)
+		XCTAssertNil(pages.remove("999"))
+		XCTAssertEqual(pages.remove("900"), .start)
+	}
+
 	private let recorder = EventRecorder()
 
 	private func makeModel() throws -> AppModel {

@@ -77,4 +77,44 @@ final class SettingsTests: ServerTestCase {
 
 		XCTAssertEqual(removed, "")
 	}
+
+	func testInvalidNumbers() throws {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: applicationID))
+		let settings = Settings(defaults: defaults)
+
+		settings.chatAppearance = ChatAppearance(textSize: .nan, textColor: ChatAppearance.Color(red: .nan, green: .infinity, blue: 0.5))
+		XCTAssertEqual(settings.chatAppearance.textSize, 14)
+		XCTAssertEqual(settings.chatAppearance.textColor, ChatAppearance.Color(red: 0, green: 0, blue: 0.5))
+		settings.chatOptions.highlights = [Highlight(text: "a", color: ChatAppearance.Color(red: .nan, green: 2, blue: -1))]
+		XCTAssertEqual(Settings(defaults: defaults).chatOptions.highlights[0].color, ChatAppearance.Color(red: 0, green: 1, blue: 0))
+
+		defaults.set(Data(#"{"textSize": 1e200, "isCompact": false}"#.utf8), forKey: "ChatAppearance")
+		defaults.set(Data(#"{"showsTimes": true, "pauseMinutes": -5, "showsSmileys": false, "highlights": []}"#.utf8), forKey: "ChatOptions")
+		XCTAssertEqual(Settings(defaults: defaults).chatAppearance.textSize, 36)
+		XCTAssertEqual(Settings(defaults: defaults).chatOptions.pauseMinutes, 1)
+	}
+
+	func testIgnoreRules() throws {
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let user = try Person(User(Fields("1|7|0|0|0|Mira|mira|192.0.2.7|||".replacing("|", with: "\u{1C}"))))
+		let rule = IgnoredUser(nick: "", login: "mira", address: "")
+
+		// Without any field, it would be everybody.
+		settings.ignoredUsers = [IgnoredUser(nick: "", login: "", address: "")]
+		XCTAssertFalse(settings.ignores(user))
+
+		settings.ignoredUsers = []
+		settings.replace(nil, with: rule)
+		XCTAssertTrue(settings.ignores(user))
+		settings.replace(nil, with: rule)
+		XCTAssertEqual(settings.ignoredUsers, [rule])
+
+		let other = IgnoredUser(nick: "Mira", login: "", address: "192.0.2.8")
+
+		settings.replace(rule, with: other)
+		XCTAssertEqual(settings.ignoredUsers, [other])
+		XCTAssertFalse(settings.ignores(user))
+		settings.replace(other, with: nil)
+		XCTAssertEqual(settings.ignoredUsers, [])
+	}
 }

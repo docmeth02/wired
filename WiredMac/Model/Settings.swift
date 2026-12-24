@@ -23,6 +23,8 @@ struct ChatAppearance: Codable, Equatable, Sendable {
 	var backgroundColor: Color?
 	/// One line for each message, without pictures.
 	var isCompact = false
+
+	static let textSizes = 9.0...36
 }
 
 /// What the chat shows besides the text.
@@ -34,6 +36,8 @@ struct ChatOptions: Codable, Equatable, Sendable {
 	/// Whether smileys such as :-) become pictures.
 	var showsSmileys = false
 	var highlights: [Highlight] = []
+
+	static let pauses = 1...120
 }
 
 /// A word that gets a colour, and events of its own.
@@ -43,11 +47,15 @@ struct Highlight: Codable, Equatable, Sendable, Identifiable {
 	var color: ChatAppearance.Color
 }
 
-/// Somebody whose chat and messages are not shown. Empty fields fit anybody.
+/// Somebody whose chat and messages are not shown. Empty fields fit anybody, but not all of them can be empty.
 struct IgnoredUser: Codable, Equatable, Sendable {
 	var nick: String
 	var login: String
 	var address: String
+
+	var isEmpty: Bool {
+		nick.isEmpty && login.isEmpty && address.isEmpty
+	}
 }
 
 enum FilesStyle: String {
@@ -92,11 +100,20 @@ final class Settings {
 	}
 
 	var chatAppearance: ChatAppearance {
-		didSet { save(chatAppearance, for: Key.chatAppearance) }
+		didSet {
+			let valid = chatAppearance.valid
+
+			// This is also what the text view gets.
+			if valid != chatAppearance {
+				chatAppearance = valid
+			}
+
+			save(valid, for: Key.chatAppearance)
+		}
 	}
 
 	var chatOptions: ChatOptions {
-		didSet { save(chatOptions, for: Key.chatOptions) }
+		didSet { save(chatOptions.valid, for: Key.chatOptions) }
 	}
 
 	/// What happens at which event. Events that are missing do what is usual.
@@ -170,8 +187,8 @@ final class Settings {
 		self.defaults = defaults
 		profile = Self.decode(defaults.data(forKey: Key.profile)) ?? Profile(nick: NSUserName(), status: "")
 		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
-		chatAppearance = Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()
-		chatOptions = Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()
+		chatAppearance = (Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()).valid
+		chatOptions = (Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()).valid
 		events = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
 		opensMessages = defaults.bool(forKey: Key.opensMessages)
 		reconnectsAutomatically = defaults.bool(forKey: Key.reconnectsAutomatically)
@@ -268,5 +285,48 @@ final class Settings {
 		} catch {
 			preconditionFailure("\(value) can't be encoded: \(error)")
 		}
+	}
+}
+
+/// Numbers from the preferences or an import can be anything, also none, which can neither be drawn nor saved.
+extension ChatAppearance {
+	fileprivate var valid: Self {
+		var result = self
+
+		result.textSize = textSize.isFinite ? textSize.clamped(to: Self.textSizes) : Self().textSize
+		result.textColor = textColor?.valid
+		result.backgroundColor = backgroundColor?.valid
+
+		return result
+	}
+}
+
+extension ChatAppearance.Color {
+	var valid: Self {
+		func component(_ value: Double) -> Double {
+			value.isFinite ? value.clamped(to: 0...1) : 0
+		}
+
+		return Self(red: component(red), green: component(green), blue: component(blue))
+	}
+}
+
+extension ChatOptions {
+	fileprivate var valid: Self {
+		var result = self
+
+		result.pauseMinutes = pauseMinutes?.clamped(to: Self.pauses)
+
+		for index in highlights.indices {
+			result.highlights[index].color = highlights[index].color.valid
+		}
+
+		return result
+	}
+}
+
+extension Comparable {
+	func clamped(to range: ClosedRange<Self>) -> Self {
+		min(max(self, range.lowerBound), range.upperBound)
 	}
 }

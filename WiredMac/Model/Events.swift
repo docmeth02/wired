@@ -62,6 +62,24 @@ struct EventNotice: Equatable, Sendable {
 	}
 }
 
+/// The pages of the last notices, by their identifiers. Most notices are never clicked, and nobody is told about that.
+struct NoticePages {
+	private static let maximumPages = 200
+
+	private var pages: [(identifier: String, page: Page)] = []
+
+	mutating func add(_ page: Page?, for identifier: String) {
+		guard let page else { return }
+
+		pages.append((identifier, page))
+		pages.removeFirst(max(pages.count - Self.maximumPages, 0))
+	}
+
+	mutating func remove(_ identifier: String) -> Page? {
+		pages.firstIndex { $0.identifier == identifier }.map { pages.remove(at: $0).page }
+	}
+}
+
 /// How the user gets to know about events. Tests must not use the real one.
 @MainActor
 protocol EventPresenter {
