@@ -73,6 +73,8 @@ for next. The
 .Nm close
 command closes the current window, or, if in the main window, disconnects from the server.
 .Pp
+Others can open up to 50 windows for private messages and 50 for private chats. Messages and invitations that need another window are ignored, while those in the existing windows continue.
+.Pp
 .Pa Page Up ,
 .Pa Page Down ,
 .Pa Home
@@ -281,7 +283,15 @@ will create a new window when sending or receiving a private message for every u
 .Pp
 Example: /msg morris hey!
 .It Nm mv Ar from Ar to
-Moves or renames one path to another.
+Moves or renames one path to another. If the second path ends in
+.Sq / ,
+or is
+.Sq \&.
+or
+.Sq .. ,
+the first one is moved into this folder. With two paths, wildcards are taken literally.
+.It Nm mv Ar path Ar path ... Ar folder
+Moves all paths into the folder, which is the last one.
 .Pp
 Example: /mv /Uploads "/Old Uploads"
 .It Nm news Op Fl Ar number | Fl ALL

@@ -17,6 +17,7 @@ NEWS
 - Upload directories that are up to 20 levels deep, and tell which files were left out of a transfer
 - Start in the top folder after connecting to another server
 - Do not mix up the replies to several file listings and searches
+- Limit the windows that others can open, and the size of the user list
 - Fix /ls with a path and /news -ALL
 - Fix crashes on malformed messages, after disconnecting, and on window resizes
 

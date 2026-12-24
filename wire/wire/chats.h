@@ -31,6 +31,9 @@
 
 #include "users.h"
 
+/* no server has as many users */
+#define WR_CHAT_MAX_USERS			5000
+
 typedef uint32_t					wr_cid_t;
 
 typedef struct _wr_chat				wr_chat_t;
@@ -53,7 +56,7 @@ void								wr_chat_set_id(wr_chat_t *, wr_cid_t);
 wr_cid_t							wr_chat_id(wr_chat_t *);
 wi_array_t *						wr_chat_users(wr_chat_t *);
 
-void								wr_chat_add_user(wr_chat_t *, wr_user_t *);
+wi_boolean_t						wr_chat_add_user(wr_chat_t *, wr_user_t *);
 void								wr_chat_remove_user(wr_chat_t *, wr_user_t *);
 void								wr_chat_remove_all_users(wr_chat_t *);
 wr_user_t *							wr_chat_user_with_uid(wr_chat_t *, wr_uid_t);
