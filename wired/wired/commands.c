@@ -253,9 +253,7 @@ void wd_command_loop_for_user(wd_user_t *user) {
 			break;
 		}
 
-		wd_user_lock_socket(user);
 		string = wi_socket_read_to_string(socket, timeout, WI_STR(WD_MESSAGE_SEPARATOR_STR));
-		wd_user_unlock_socket(user);
 		
 		if(!string || wi_string_length(string) == 0) {
 			if(!string) {

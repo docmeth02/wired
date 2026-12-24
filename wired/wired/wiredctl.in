@@ -145,7 +145,7 @@ case $CMD in
 
 	certificate)
 		HOSTNAME=$(hostname)
-		openssl req -x509 -newkey rsa:1024 -subj "/CN=$HOSTNAME" -days 365 -nodes -keyout "$CERTIFICATE" -out "$CERTIFICATE"
+		openssl req -x509 -newkey rsa:2048 -subj "/CN=$HOSTNAME" -days 365 -nodes -keyout "$CERTIFICATE" -out "$CERTIFICATE"
 		;;
 
 	status)

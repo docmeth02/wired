@@ -80,7 +80,7 @@ void wi_test_string_digest(void) {
 void wi_test_string_format(void) {
 	WI_TEST_ASSERT_EQUAL_INSTANCES(
 		wi_string_with_format(WI_STR("'%d' '%u' '%p' '%.5f' '%@' '%@' '%#@' '%s' '%s' '%#s'"),
-			-5, 5, 0xAC1DFEED, 3.1415926, WI_STR("hello world"), NULL, NULL, "hello world", NULL, NULL),
+			-5, 5, (void *) 0xAC1DFEED, 3.1415926, WI_STR("hello world"), NULL, NULL, "hello world", NULL, NULL),
 		WI_STR("'-5' '5' '0xac1dfeed' '3.14159' 'hello world' '(null)' '' 'hello world' '(null)' ''"),
 		"");
 }

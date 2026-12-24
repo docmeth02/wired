@@ -68,7 +68,7 @@ void wi_random_initialize(void) {
 	
 	gettimeofday(&tv, NULL);
 	
-	_WI_DATA_SRANDOM((getpid() << 16) ^ getuid() ^ tv.tv_sec ^ tv.tv_usec);
+	_WI_DATA_SRANDOM(((unsigned int) getpid() << 16) ^ getuid() ^ tv.tv_sec ^ tv.tv_usec);
 	
 	for(i = (tv.tv_sec ^ tv.tv_usec) & 0x1F; i > 0; i--)
 		_WI_DATA_RANDOM();

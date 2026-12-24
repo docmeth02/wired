@@ -59,24 +59,10 @@
 #include "config.h"
 
 #include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/ioctl.h>
-
-#ifdef HAVE_SYS_SOCKIO_H
-#include <sys/sockio.h>
-#endif
-
-#include <unistd.h>
+#include <sys/time.h>
 #include <stdlib.h>
-#include <fcntl.h>
 #include <string.h>
-#include <netinet/in.h>
-#include <net/if.h>
 #include <inttypes.h>
-
-#ifdef HAVE_NET_IF_DL_H
-#include <net/if_dl.h>
-#endif
 
 #include <wired/wi-compat.h>
 #include <wired/wi-macros.h>
@@ -89,14 +75,6 @@
 
 #define _WI_UUID_NODE_SIZE				6
 #define _WI_UUID_CLOCK_MAX_ADJUSTMENT	10
-
-#ifdef HAVE_STRUCT_SOCKADDR_SA_LEN
-#define _WI_UUID_IFREQ_SIZE(i) \
-	WI_MAX(sizeof(struct ifreq), sizeof((i).ifr_name) + (i).ifr_addr.sa_len)
-#else
-#define _WI_UUID_IFREQ_SIZE(i) \
-	sizeof(struct ifreq)
-#endif
 
 
 struct _wi_uuid {
@@ -122,7 +100,6 @@ static wi_string_t *					_wi_uuid_description(wi_runtime_instance_t *);
 static wi_string_t *					_wi_uuid_string(wi_uuid_t *);
 static void								_wi_uuid_pack_buffer(wi_uuid_t *);
 static void								_wi_uuid_get_random_buffer(void *, size_t);
-static wi_boolean_t						_wi_uuid_get_node(unsigned char *);
 static void								_wi_uuid_get_clock(uint32_t *, uint32_t *, uint16_t *);
 
 
@@ -150,11 +127,10 @@ void wi_uuid_register(void) {
 void wi_uuid_initialize(void) {
 	_wi_uuid_clock_lock = wi_lock_init(wi_lock_alloc());
 	
-	if(!_wi_uuid_get_node(_wi_uuid_node)) {
-		_wi_uuid_get_random_buffer(_wi_uuid_node, sizeof(_wi_uuid_node));
-		
-		_wi_uuid_node[0] |= 0x01;
-	}
+	_wi_uuid_get_random_buffer(_wi_uuid_node, sizeof(_wi_uuid_node));
+	
+	/* the multicast bit marks a node that is not a hardware address */
+	_wi_uuid_node[0] |= 0x01;
 }
 
 
@@ -410,76 +386,6 @@ static void _wi_uuid_get_random_buffer(void *buffer, size_t size) {
 	data = wi_data_init_with_random_bytes(wi_data_alloc(), size);
 	memcpy(buffer, wi_data_bytes(data), size);
 	wi_release(data);
-}
-
-
-
-static wi_boolean_t _wi_uuid_get_node(unsigned char *node) {
-	struct ifconf		ifc;
-	struct ifreq		ifr, *ifrp;
-#if !defined(SIOCGIFHWADDR) && !defined(SIOCGENADDR) && defined(HAVE_NET_IF_DL_H)
-	struct sockaddr_dl	*sdlp;
-#endif
-	char				buffer[1024];
-	unsigned char		*a;
-	int					sd = -1, i;
-	wi_boolean_t		result = false;
-
-#if !defined(SIOCGIFHWADDR) && !defined(SIOCGENADDR) && !defined(HAVE_NET_IF_DL_H)
-	goto end;
-#endif
-	
-	sd = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-	
-	if(sd < 0)
-		goto end;
-
-	memset(buffer, 0, sizeof(buffer));
-	ifc.ifc_len = sizeof(buffer);
-	ifc.ifc_buf = buffer;
-
-	if(ioctl(sd, SIOCGIFCONF, (char *) &ifc) < 0)
-		goto end;
-
-	for(i = 0; i < ifc.ifc_len; i += _WI_UUID_IFREQ_SIZE(*ifrp)) {
-		ifrp = (struct ifreq *) ((char *) ifc.ifc_buf + i);
-
-		wi_strlcpy(ifr.ifr_name, ifrp->ifr_name, IFNAMSIZ);
-
-#if defined(SIOCGIFHWADDR)
-		if(ioctl(sd, SIOCGIFHWADDR, &ifr) < 0)
-			continue;
-		
-		a = (unsigned char *) &ifr.ifr_hwaddr.sa_data;
-#elif defined(SIOCGENADDR)
-		if(ioctl(sd, SIOCGENADDR, &ifr) < 0)
-			continue;
-		
-		a = (unsigned char *) ifr.ifr_enaddr;
-#elif defined(HAVE_NET_IF_DL_H)
-		sdlp = (struct sockaddr_dl *) &ifrp->ifr_addr;
-		
-		if(sdlp->sdl_family != AF_LINK || sdlp->sdl_alen != _WI_UUID_NODE_SIZE)
-			continue;
-
-		a = (unsigned char *) &sdlp->sdl_data[sdlp->sdl_nlen];
-#endif
-		
-		if(!a[0] && !a[1] && !a[2] && !a[3] && !a[4] && !a[5])
-			continue;
-
-		memcpy(_wi_uuid_node, a, sizeof(_wi_uuid_node));
-		
-		result = true;
-		
-		goto end;
-	}
-
-end:
-	if(sd >= 0)
-		close(sd);
-	
-	return result;
 }
 
 
