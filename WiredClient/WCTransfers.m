@@ -1073,6 +1073,15 @@ static NSHashTable				*_WCTransfersWindows;
 	}
 
 	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	
+	if(!socket) {
+		error = (WCError *) [WIError errorWithDomain:WILibWiredErrorDomain];
+		
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
 	[socket setInteractive:NO];
 	
 	if(![socket connectWithTimeout:30.0 error:&error]) {
@@ -1262,6 +1271,15 @@ end:
 	}
 
 	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	
+	if(!socket) {
+		error = (WCError *) [WIError errorWithDomain:WILibWiredErrorDomain];
+		
+		[transfer setState:WCTransferStopping];
+		
+		goto end;
+	}
+	
 	[socket setInteractive:NO];
 	
 	if(![socket connectWithTimeout:30.0 error:&error]) {
