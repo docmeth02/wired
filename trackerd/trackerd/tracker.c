@@ -44,6 +44,9 @@
 
 #define WT_TRACKER_TIMEOUT				30.0
 
+/* a server rarely sends an update, but there may be many servers at one address */
+#define WT_TRACKER_DATAGRAMS_PER_SECOND	50
+
 
 static void							wt_tracker_load_certificate(void);
 static void							wt_tracker_create_temporary_certificate(void);
@@ -53,10 +56,15 @@ static void							wt_listen_thread(wi_runtime_instance_t *);
 static void							wt_accept_thread(wi_runtime_instance_t *);
 static void							wt_receive_thread(wi_runtime_instance_t *);
 static void							wt_tracker_receive_datagram(wi_data_t *, wi_string_t *);
+static wi_boolean_t					wt_tracker_allow_datagram_from_ip(wi_string_t *);
 
 
 static wi_mutable_array_t			*wt_tcp_sockets;
 static wi_mutable_array_t			*wt_udp_sockets;
+
+/* only used by the receive thread */
+static wi_mutable_dictionary_t		*wt_datagram_counts;
+static wi_time_interval_t			wt_datagram_counts_time;
 
 static wi_socket_tls_t				*wt_socket_tls;
 
@@ -279,6 +287,8 @@ static void wt_receive_thread(wi_runtime_instance_t *arg) {
 	wi_integer_t		bytes;
 
 	pool = wi_pool_init(wi_pool_alloc());
+	
+	wt_datagram_counts = wi_dictionary_init(wi_mutable_dictionary_alloc());
 
 	while(wt_running) {
 		wi_pool_drain(pool);
@@ -314,7 +324,9 @@ static void wt_tracker_receive_datagram(wi_data_t *datagram, wi_string_t *ip) {
 	wi_string_t		*command;
 	wi_array_t		*arguments;
 	
-	if(wi_data_length(datagram) != wi_rsa_bits(wt_certificate.key) / 8 || !wt_servers_ip_is_registered(ip))
+	if(wi_data_length(datagram) != wi_rsa_bits(wt_certificate.key) / 8 ||
+	   !wt_servers_ip_is_registered(ip) ||
+	   !wt_tracker_allow_datagram_from_ip(ip))
 		return;
 	
 	data = wi_rsa_decrypt(wt_certificate.key, datagram);
@@ -329,6 +341,34 @@ static void wt_tracker_receive_datagram(wi_data_t *datagram, wi_string_t *ip) {
 		return;
 	
 	wt_servers_update_server(ip, arguments, wi_data_sha1(datagram));
+}
+
+
+
+/* Keeps one address from occupying the thread that all updates go through. The counts can't become many, as they
+   last for a second and only exist for addresses of registered servers. */
+static wi_boolean_t wt_tracker_allow_datagram_from_ip(wi_string_t *ip) {
+	wi_time_interval_t	interval;
+	wi_number_t			*number;
+	wi_integer_t		count;
+	
+	interval = wi_time_interval();
+	
+	/* also if the clock was set back */
+	if(interval - wt_datagram_counts_time >= 1.0 || interval < wt_datagram_counts_time) {
+		wi_mutable_dictionary_remove_all_data(wt_datagram_counts);
+		wt_datagram_counts_time = interval;
+	}
+	
+	number = wi_dictionary_data_for_key(wt_datagram_counts, ip);
+	count = number ? wi_number_integer(number) : 0;
+	
+	if(count >= WT_TRACKER_DATAGRAMS_PER_SECOND)
+		return false;
+	
+	wi_mutable_dictionary_set_data_for_key(wt_datagram_counts, wi_number_with_integer(count + 1), ip);
+	
+	return true;
 }
 
 

@@ -410,7 +410,7 @@ failed:
 	server->register_time	= wi_time_interval();
 	server->ip				= wi_retain(client->ip);
 	server->category		= wt_servers_category_is_valid(WI_ARRAY(arguments, 0))
-		? wi_retain(WI_ARRAY(arguments, 0))
+		? wi_retain(wt_server_field(WI_ARRAY(arguments, 0)))
 		: wi_string_init(wi_string_alloc());
 	server->name			= wi_retain(name);
 	server->description		= wi_retain(wt_server_field(WI_ARRAY(arguments, 4)));
