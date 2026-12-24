@@ -13,19 +13,23 @@ struct MainView: View {
 		} detail: {
 			if let (session, page) = model.shownSession {
 				SessionView(model: model, session: session, page: page)
+			} else if case .tracker(let id) = model.page, let bookmark = model.settings.trackers.first(where: { $0.id == id }) {
+				TrackerView(model: model, name: bookmark.name, tracker: model.tracker(for: bookmark))
+			} else if model.page == .localServers {
+				LocalServersView(model: model, localServers: model.localServers)
 			} else {
 				StartView(model: model)
 			}
 		}
 		.frame(minWidth: 860, minHeight: 480)
 		.environment(\.openURL, OpenURLAction { url in
-			guard url.scheme?.lowercased() == "wired" else { return .systemAction }
+			guard url.scheme.flatMap({ ServerAddress.Service(rawValue: $0.lowercased()) }) != nil else { return .systemAction }
 
 			model.open(url)
 
 			return .handled
 		})
-		.sheet(item: $model.sheet, content: SheetView.init)
+		.sheet(item: $model.sheet) { SheetView(model: model, sheet: $0) }
 		.modifier(Questions(model: model))
 		.modifier(Alerts(alerts: model.alerts))
 		.onChange(of: activeState, initial: true) { model.isWindowActive = activeState != .inactive }
@@ -97,7 +101,7 @@ private struct Alerts: ViewModifier {
 				Button("Disconnect", role: .cancel) {}
 				Button("Accept New Certificate", role: .destructive) { question.accept() }
 			} message: { question in
-				Text(certificateMessage(for: question.change))
+				Text(certificateMessage(for: question))
 			}
 			.dialogSeverity(.critical)
 	}
@@ -118,9 +122,12 @@ private struct Alerts: ViewModifier {
 		return String(localized: "The certificate of \(change.address.displayName) has changed")
 	}
 
-	private func certificateMessage(for change: CertificateChange) -> String {
-		String(localized: """
-			Someone may be intercepting the connection, or the server has a new certificate. Your password has not been sent. \
+	private func certificateMessage(for question: AlertQueue.CertificateQuestion) -> String {
+		let change = question.change
+		let nothingSent = question.isTracker ? String(localized: "Nothing has been sent.") : String(localized: "Your password has not been sent.")
+
+		return String(localized: """
+			Someone may be intercepting the connection, or the server has a new certificate. \(nothingSent) \
 			Only accept the new certificate if the server's administrator confirms its fingerprint.
 
 			Remembered SHA-256 fingerprint:

@@ -42,6 +42,7 @@ final class Settings {
 	private enum Key {
 		static let profile = "Profile"
 		static let bookmarks = "Bookmarks"
+		static let trackers = "Trackers"
 		static let chatAppearance = "ChatAppearance"
 		static let ignoredUsers = "IgnoredUsers"
 		static let confirmsDisconnect = "ConfirmsDisconnect"
@@ -59,6 +60,10 @@ final class Settings {
 
 	var bookmarks: [Bookmark] {
 		didSet { save(bookmarks) }
+	}
+
+	var trackers: [TrackerBookmark] {
+		didSet { save(trackers, for: Key.trackers) }
 	}
 
 	var chatAppearance: ChatAppearance {
@@ -105,6 +110,7 @@ final class Settings {
 	init(defaults: UserDefaults) {
 		self.defaults = defaults
 		profile = Self.decode(defaults.data(forKey: Key.profile)) ?? Profile(nick: NSUserName(), status: "")
+		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
 		chatAppearance = Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()
 		ignoredUsers = Self.decode(defaults.data(forKey: Key.ignoredUsers)) ?? []
 		confirmsDisconnect = defaults.object(forKey: Key.confirmsDisconnect) as? Bool ?? true

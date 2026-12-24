@@ -5,7 +5,7 @@ struct TextLink: Equatable {
 	// Swift's own regular expressions are too slow for a long chat.
 	private static let expression = {
 		do {
-			return try NSRegularExpression(pattern: #"\b(?:(?:https?|wired)://|www\.)[^\s<>"]+"#, options: .caseInsensitive)
+			return try NSRegularExpression(pattern: #"\b(?:(?:https?|wired|wiredtracker)://|www\.)[^\s<>"]+"#, options: .caseInsensitive)
 		} catch {
 			preconditionFailure("\(error)")
 		}

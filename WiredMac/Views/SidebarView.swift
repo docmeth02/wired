@@ -21,6 +21,17 @@ struct SidebarView: View {
 					}
 				}
 			}
+
+			Section("Trackers") {
+				ForEach(model.settings.trackers) { tracker in
+					Label(tracker.name, systemImage: "globe")
+						.help(tracker.address.displayName(of: .tracker))
+						.tag(Page.tracker(tracker.id))
+				}
+
+				Label("On This Network", systemImage: "network")
+					.tag(Page.localServers)
+			}
 		}
 		.listStyle(.sidebar)
 		.contextMenu(forSelectionType: Page.self) { pages in
@@ -61,6 +72,10 @@ struct SidebarView: View {
 			ReconnectToggle(settings: model.settings, bookmarkID: bookmark.id)
 			Divider()
 			Button("Remove Bookmark", role: .destructive) { model.remove(bookmark) }
+		} else if case .tracker(let id) = pages.first, let tracker = model.settings.trackers.first(where: { $0.id == id }) {
+			Button("Reload") { model.tracker(for: tracker).load() }
+			Divider()
+			Button("Remove Tracker", role: .destructive) { model.remove(tracker) }
 		} else if case .session(let id, .privateChat(let chatID)) = pages.first,
 			let session = model.sessions.first(where: { $0.id == id }),
 			let chat = session.privateChats.first(where: { $0.id == chatID }) {

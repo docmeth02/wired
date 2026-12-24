@@ -6,7 +6,7 @@ import XCTest
 
 /// Draws the window without showing it. If WIRED_MAC_IMAGES names a folder, the images are saved there.
 final class ViewTests: ServerTestCase {
-	private func makeModel(bookmarks: [String]) throws -> AppModel {
+	private func makeModel(bookmarks: [String], browser: FakeBrowser = FakeBrowser()) throws -> AppModel {
 		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
 
 		settings.profile = Profile(nick: "Alex", status: "Keeping the lights on")
@@ -14,7 +14,7 @@ final class ViewTests: ServerTestCase {
 			Bookmark(name: name, address: ServerAddress(host: "\(name.lowercased()).example.com"), login: "guest")
 		}
 
-		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords())
+		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
 	}
 
 	/// Checks that the texts can be read in the window.
@@ -162,7 +162,7 @@ final class ViewTests: ServerTestCase {
 			(AppModel.Sheet.serverInfo(session), "server-info"), (.topic(session, session.publicChat), "topic"),
 			(.newsPost(session), "news-post"), (.broadcast(session), "broadcast"),
 		] {
-			try await draw(SheetView(sheet: sheet).background(.background), name: name, size: NSSize(width: 500, height: 440))
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 500, height: 440))
 		}
 
 		model.show(.chat, of: session)
@@ -240,7 +240,7 @@ final class ViewTests: ServerTestCase {
 		files.open("/Empty Shelf")
 		try await waitForList(session)
 		try await draw(model, name: "files-empty", showing: "No files")
-		try await draw(SheetView(sheet: .newFolder(session)).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
+		try await draw(SheetView(model: model, sheet: .newFolder(session)).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
 			showing: ["New Folder", "Create"])
 
 		session.search.text = "mix"
@@ -297,11 +297,44 @@ final class ViewTests: ServerTestCase {
 
 		let person = session.publicChat.people[0]
 
-		try await draw(SheetView(sheet: .kick(person, session)).background(.background), name: "kick", size: NSSize(width: 460, height: 220),
+		try await draw(SheetView(model: model, sheet: .kick(person, session)).background(.background), name: "kick", size: NSSize(width: 460, height: 220),
 			showing: ["Kick", "Message"])
-		try await draw(SheetView(sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
+		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
 			showing: ["can't come back"])
 		model.close(session)
+	}
+
+	func testTrackers() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: ["Owls"], browser: FakeBrowser([
+			LocalServer(name: "Attic", domain: "local."), LocalServer(name: "Harbor Lights", domain: "local."),
+		]))
+
+		model.addTracker(name: "Lighthouse Tracker", address: server.address)
+
+		let tracker = model.tracker(for: model.settings.trackers[0])
+
+		tracker.load()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+
+		for message in [
+			"200 a|1.0|Lighthouse|", "710 Regional", "710 Regional/Europe", "710 Music", "711 Done",
+			"720 Regional/Europe|wired://harbor.example.com/|Harbor Lights|12|12500000|1|1|1482|149700000000|Field recordings, zines and quiet conversation",
+			"720 Music|wired://owls.example.com:3000/|Night Owls|7|1250000|0|1|312|48200000000|Mixtapes until late",
+			"720 Regional|wired://attic.example.com/|The Attic|0|0|1|0|0|0|", "721 Done",
+		] {
+			try server.send(message)
+		}
+
+		try await wait { tracker.isLoaded }
+		tracker.selection = 0
+		try await draw(model, name: "tracker", showing: "Lighthouse Tracker", "3 servers", "Mixtapes until late", "149,7", "Regional/Europe", "Guests")
+		tracker.searchText = "zzz"
+		try await draw(model, name: "tracker-nothing", showing: "No servers")
+		model.page = .localServers
+		try await draw(model, name: "local-servers", showing: "Attic", "Harbor Lights", "On This Network")
+		try await draw(SheetView(model: model, sheet: .newTracker(address: "tracker.example.com")).background(.background), name: "new-tracker",
+			size: NSSize(width: 420, height: 260), showing: ["Add Tracker"])
 	}
 
 	func testTransfers() async throws {

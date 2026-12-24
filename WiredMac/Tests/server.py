@@ -6,6 +6,8 @@ The first line of output is the port. A scripted server says nothing by itself: 
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
 line of output, encoded in the same way.
 
+A tracker registers a server for each line "category|url|name|description", and answers with "ok".
+
 A proxied server is wired behind a proxy, and prints its folder with files after the port. These lines of input
 say what happens to the next transfer connection, and "ok" is the answer to each:
 
@@ -243,6 +245,25 @@ def run_hostile(certificate=None):
         sys.exit("a transfer was claimed: %r" % received)
 
 
+def run_tracker():
+    tracker = harness.Tracker({"allow multiple": "yes"}, categories="Chat\nRegional\nRegional/Europe\n")
+    connections = []
+    try:
+        tracker.start()
+        print(tracker.port, flush=True)
+        for line in sys.stdin:
+            connection = tracker.connect()
+            connections.append(connection)
+            connection.request("HELLO", reply=200)
+            category, url, name, description = line.rstrip("\n").split("|")
+            connection.request("REGISTER", category, url, name, "1000000", description, reply=700)
+            print("ok", flush=True)
+    finally:
+        for connection in connections:
+            connection.close()
+        tracker.dispose()
+
+
 def run_scripted():
     server = hostileserver.HostileServer()
     server.received = Output()
@@ -280,7 +301,7 @@ def wait_for_closing(listener):
 
 {
     "wired": lambda: run_daemon(harness.WiredServer()),
-    "trackerd": lambda: run_daemon(harness.Tracker()),
+    "trackerd": run_tracker,
     "proxied": run_proxied,
     "scripted": run_scripted,
     "hostile": run_hostile,

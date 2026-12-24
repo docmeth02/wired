@@ -14,6 +14,8 @@ final class AlertQueue {
 	/// Whether to accept the new certificate of a server. The connection is already closed.
 	struct CertificateQuestion {
 		var change: CertificateChange
+		/// Whether it is about a tracker, which gets no password.
+		var isTracker = false
 		var accept: @MainActor () -> Void
 	}
 

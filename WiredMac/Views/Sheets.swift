@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The sheet that the model asks for.
 struct SheetView: View {
+	let model: AppModel
 	let sheet: AppModel.Sheet
 
 	var body: some View {
@@ -13,6 +14,7 @@ struct SheetView: View {
 		case .newFolder(let session): NewFolderView(session: session)
 		case .kick(let person, let session): RemoveView(session: session, person: person, isBan: false)
 		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
+		case .newTracker(let address): NewTrackerView(model: model, address: address)
 		}
 	}
 }

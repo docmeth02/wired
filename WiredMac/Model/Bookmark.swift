@@ -10,6 +10,13 @@ struct Bookmark: Identifiable, Equatable, Sendable {
 	var reconnectsAutomatically = false
 }
 
+/// A tracker, which lists servers.
+struct TrackerBookmark: Identifiable, Codable, Equatable, Sendable {
+	var id = UUID()
+	var name: String
+	var address: ServerAddress
+}
+
 extension Bookmark: Codable {
 	init(from decoder: any Decoder) throws {
 		let values = try decoder.container(keyedBy: CodingKeys.self)

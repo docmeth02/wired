@@ -6,6 +6,8 @@ enum Page: Hashable {
 	case start
 	case bookmark(Bookmark.ID)
 	case session(Session.ID, SessionPage)
+	case tracker(TrackerBookmark.ID)
+	case localServers
 }
 
 /// The state of the application: the start screen, the servers and what is shown.
@@ -28,6 +30,7 @@ final class AppModel {
 		case newFolder(Session)
 		case kick(Person, Session)
 		case ban(Person, Session)
+		case newTracker(address: String)
 
 		var id: String {
 			switch self {
@@ -38,6 +41,7 @@ final class AppModel {
 			case .newFolder(let session): "folder \(session.id)"
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
+			case .newTracker: "tracker"
 			}
 		}
 	}
@@ -80,6 +84,7 @@ final class AppModel {
 	/// What the user has to confirm before it happens.
 	var question: Question?
 
+	let localServers: LocalServers
 	let settings: Settings
 	let alerts = AlertQueue()
 
@@ -90,13 +95,17 @@ final class AppModel {
 	private var attempt: Task<Void, Never>?
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
+	/// What the trackers have told since the start.
+	@ObservationIgnored private var trackers: [TrackerBookmark.ID: Tracker] = [:]
 	/// The last change of a password. The next one waits for it.
 	private var passwordChange: Task<Void, Never>?
 
-	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore) {
+	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
+		serviceBrowser: any ServiceBrowser = BonjourBrowser()) {
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
+		localServers = LocalServers(browser: serviceBrowser)
 	}
 
 	var isConnecting: Bool {
@@ -165,8 +174,14 @@ final class AppModel {
 		start(Request(address: bookmark.address, bookmark: bookmark))
 	}
 
-	/// Fills in the start screen with the server of a wired:// link. The user decides whether to connect.
+	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
 	func open(_ url: URL) {
+		guard url.scheme?.lowercased() != ServerAddress.Service.tracker.rawValue else {
+			sheet = .newTracker(address: ServerAddress(url.absoluteString, of: .tracker)?.displayName(of: .tracker) ?? url.absoluteString)
+
+			return
+		}
+
 		guard !isConnecting else { return }
 
 		form = Form(address: ServerAddress(url.absoluteString)?.displayName ?? url.absoluteString)
@@ -325,6 +340,87 @@ final class AppModel {
 
 		if page == .bookmark(bookmark.id) {
 			page = .start
+		}
+	}
+
+	/// Remembers a server without connecting to it.
+	func addBookmark(name: String, address: ServerAddress) {
+		if bookmark(of: address) == nil {
+			settings.bookmarks.append(Bookmark(name: name, address: address, login: Credentials.guest))
+		}
+	}
+
+	private func bookmark(of address: ServerAddress) -> Bookmark? {
+		settings.bookmarks.first { $0.address == address }
+	}
+
+	func hasBookmark(of address: ServerAddress) -> Bool {
+		bookmark(of: address) != nil
+	}
+
+	// MARK: - Trackers
+
+	func tracker(for bookmark: TrackerBookmark) -> Tracker {
+		if let tracker = trackers[bookmark.id], tracker.address == bookmark.address { return tracker }
+
+		let tracker = Tracker(address: bookmark.address, certificates: certificates, alerts: alerts)
+
+		trackers[bookmark.id] = tracker
+
+		return tracker
+	}
+
+	func addTracker(name: String, address: ServerAddress) {
+		let tracker = settings.trackers.first { $0.address == address } ??
+			TrackerBookmark(name: name.isEmpty ? address.displayName(of: .tracker) : name, address: address)
+
+		if !settings.trackers.contains(tracker) {
+			settings.trackers.append(tracker)
+		}
+
+		page = .tracker(tracker.id)
+	}
+
+	func remove(_ tracker: TrackerBookmark) {
+		settings.trackers.removeAll { $0.id == tracker.id }
+		trackers[tracker.id] = nil
+
+		if page == .tracker(tracker.id) {
+			page = .start
+		}
+	}
+
+	/// Connects to a server that the user has found, with its bookmark if there is one. The user fills in the form if
+	/// the server has no guests.
+	func connect(to address: ServerAddress, allowsGuests: Bool) {
+		if let bookmark = bookmark(of: address) {
+			connect(to: bookmark)
+		} else if allowsGuests {
+			start(Request(address: address, credentials: Credentials(login: Credentials.guest, password: "")))
+		} else if !isConnecting {
+			form = Form(address: address.displayName)
+			page = .start
+		}
+	}
+
+	/// Connects to a server of the local network.
+	func connect(to server: LocalServer) {
+		guard !isConnecting else { return }
+
+		attempt = Task {
+			do {
+				let address = try await localServers.address(of: server)
+
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+				connect(to: address, allowsGuests: true)
+			} catch {
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+				alerts.show(error, of: server.name.printableLine)
+			}
 		}
 	}
 

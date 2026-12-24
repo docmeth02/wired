@@ -24,6 +24,10 @@
 	<string>public.app-category.social-networking</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_wired._tcp</string>
+	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>UTExportedTypeDeclarations</key>
@@ -50,6 +54,6 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Wired Mac connects to Wired servers on your local network.</string>
+	<string>Wired Mac finds and connects to Wired servers on your local network.</string>
 </dict>
 </plist>

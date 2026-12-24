@@ -93,7 +93,8 @@ struct Login: Sendable {
 		link.send(.ping)
 	}
 
-	private static var clientVersion: String {
+	/// How this application introduces itself.
+	static var clientVersion: String {
 		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
 		let system = ProcessInfo.processInfo.operatingSystemVersion
 

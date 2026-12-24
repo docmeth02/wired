@@ -22,6 +22,15 @@ final class ServerAddressTests: XCTestCase {
 		}
 	}
 
+	func testTrackerAddresses() {
+		XCTAssertEqual(ServerAddress("tracker.example.com", of: .tracker), ServerAddress(host: "tracker.example.com", port: 2002))
+		XCTAssertEqual(ServerAddress("wiredtracker://tracker.example.com:3000/", of: .tracker)?.port, 3000)
+		XCTAssertEqual(ServerAddress(host: "a", port: 2002).displayName(of: .tracker), "a")
+		XCTAssertEqual(ServerAddress(host: "a", port: 2000).displayName(of: .tracker), "a:2000")
+		XCTAssertNil(ServerAddress("wired://tracker.example.com", of: .tracker))
+		XCTAssertNil(ServerAddress("wiredtracker://tracker.example.com"))
+	}
+
 	func testInvalidAddresses() {
 		for text in ["", " ", ":3000", "a:0", "a:65536", "a:-1", "a:b", "http://example.com", "wired://", "user@example.com"] {
 			XCTAssertNil(ServerAddress(text), text)

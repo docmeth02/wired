@@ -17,6 +17,9 @@ struct WiredCommands: Commands {
 				showWindow { model.page = .start }
 			}
 			.keyboardShortcut("k")
+			Button("Add Tracker…") {
+				showWindow { model.sheet = .newTracker(address: "") }
+			}
 		}
 
 		CommandGroup(after: .textEditing) {

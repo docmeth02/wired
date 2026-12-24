@@ -1,7 +1,20 @@
 import Foundation
 
 struct ServerAddress: Hashable, Sendable {
-	static let defaultPort = 2000
+	/// What answers at an address.
+	enum Service: String {
+		case server = "wired"
+		case tracker = "wiredtracker"
+
+		var defaultPort: Int {
+			switch self {
+			case .server: 2000
+			case .tracker: 2002
+			}
+		}
+	}
+
+	static let defaultPort = Service.server.defaultPort
 	private static let ports = 1...65535
 
 	var host: String
@@ -22,8 +35,9 @@ extension ServerAddress: Codable {
 }
 
 extension ServerAddress {
-	/// Reads "host", "host:port", an IPv6 address, with brackets if there is a port, or a wired:// URL without a login.
-	init?(_ text: String) {
+	/// Reads "host", "host:port", an IPv6 address, with brackets if there is a port, or a URL without a login, whose
+	/// scheme fits the service.
+	init?(_ text: String, of service: Service = .server) {
 		var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
 		if text.count(where: { $0 == ":" }) > 1, !text.contains("["), !text.contains("/") {
@@ -31,14 +45,14 @@ extension ServerAddress {
 		}
 
 		if !text.contains("://") {
-			text = "wired://\(text)"
+			text = "\(service.rawValue)://\(text)"
 		}
 
-		guard let components = URLComponents(string: text), components.scheme?.lowercased() == "wired", components.user == nil,
+		guard let components = URLComponents(string: text), components.scheme?.lowercased() == service.rawValue, components.user == nil,
 			let host = components.host?.trimmingCharacters(in: ["[", "]"]), !host.isEmpty,
-			Self.ports.contains(components.port ?? Self.defaultPort) else { return nil }
+			Self.ports.contains(components.port ?? service.defaultPort) else { return nil }
 
-		self.init(host: host, port: components.port ?? Self.defaultPort)
+		self.init(host: host, port: components.port ?? service.defaultPort)
 	}
 
 	/// The address with its port.
@@ -57,6 +71,10 @@ extension ServerAddress {
 
 	/// The address as people write it.
 	var displayName: String {
-		port == Self.defaultPort ? host : hostAndPort
+		displayName(of: .server)
+	}
+
+	func displayName(of service: Service) -> String {
+		port == service.defaultPort ? host : hostAndPort
 	}
 }
