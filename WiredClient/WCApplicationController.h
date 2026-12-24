@@ -43,7 +43,7 @@
 
 #define WCDateDidChange					@"WCDateDidChange"
 
-#define WCApplicationSupportPath		@"~/Library/Application Support/Wired Client"
+#define WCApplicationSupportPath		@"~/Library/Application Support/com.zanka.WiredClient"
 
 
 + (WCApplicationController *)sharedController;
