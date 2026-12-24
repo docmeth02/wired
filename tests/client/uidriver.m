@@ -431,6 +431,36 @@ static NSArray * UIWindows(void) {
 
 
 
+// The selected tab has a glass background, and its label is missing in the image of the view.
+static void UIDrawSelectedTabs(NSView *view, NSView *windowView) {
+	if([view isHiddenOrHasHiddenAncestor])
+		return;
+	
+	if([view isKindOfClass:[NSTabView class]] && [(NSTabView *) view tabViewType] == NSTopTabsBezelBorder) {
+		NSTabView		*tabView = (NSTabView *) view;
+		NSTabViewItem	*item = [tabView selectedTabViewItem];
+		NSRect			tab = NSZeroRect;
+		
+		for(CGFloat y = 0.0; y < [tabView bounds].size.height; y += 2.0) {
+			for(CGFloat x = 0.0; x < [tabView bounds].size.width; x += 1.0) {
+				if([tabView tabViewItemAtPoint:NSMakePoint(x, y)] == item)
+					tab = NSUnionRect(tab, NSMakeRect(x, y, 1.0, 2.0));
+			}
+		}
+		
+		NSDictionary	*attributes = @{ NSFontAttributeName: [tabView font], NSForegroundColorAttributeName: [NSColor labelColor] };
+		NSSize			size = [[item label] sizeWithAttributes:attributes];
+		
+		tab = [windowView convertRect:[tabView convertRect:tab toView:nil] fromView:nil];
+		[[item label] drawAtPoint:NSMakePoint(NSMidX(tab) - size.width / 2.0, NSMidY(tab) - size.height / 2.0) withAttributes:attributes];
+	}
+	
+	for(NSView *subview in [view subviews])
+		UIDrawSelectedTabs(subview, windowView);
+}
+
+
+
 static NSImage * UIImageOfWindow(NSWindow *window, CGFloat scale) {
 	NSView				*view = [[window contentView] superview];
 	NSRect				bounds = [view bounds];
@@ -443,6 +473,11 @@ static NSImage * UIImageOfWindow(NSWindow *window, CGFloat scale) {
 		bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
 	[imageRep setSize:bounds.size];
 	[view cacheDisplayInRect:bounds toBitmapImageRep:imageRep];
+	
+	[NSGraphicsContext saveGraphicsState];
+	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:imageRep]];
+	UIDrawSelectedTabs(view, view);
+	[NSGraphicsContext restoreGraphicsState];
 	
 	image = [[NSImage alloc] initWithSize:bounds.size];
 	[image addRepresentation:imageRep];
@@ -472,7 +507,8 @@ static NSNumber * UISaveWindow(NSWindow *window, NSString *path, CGFloat scale) 
 	[[window effectiveAppearance] performAsCurrentDrawingAppearance:^{
 		for(NSWindow *each in sheet ? @[window, sheet] : @[window]) {
 			NSRect			rect = NSOffsetRect([each frame], -frame.origin.x, -frame.origin.y);
-			NSBezierPath	*shape = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:10.0 yRadius:10.0];
+			CGFloat			radius = [[each delegate] isKindOfClass:[NSAlert class]] ? 26.0 : 10.0;
+			NSBezierPath	*shape = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius];
 			
 			[NSGraphicsContext saveGraphicsState];
 			
