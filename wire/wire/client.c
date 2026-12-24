@@ -60,6 +60,7 @@ static wi_boolean_t					wr_needs_conversion(void);
 static wi_boolean_t					wr_send_string(wi_string_t *);
 
 static void							wr_add_listed_file(wi_mutable_array_t *, wi_array_t *);
+static void							wr_print_limit(wi_boolean_t *, wi_string_t *);
 
 static wi_socket_t *				wr_connect_to_address(wi_address_t *);
 
@@ -215,6 +216,11 @@ static wr_request_t					wr_sent_request;
 
 /* what the server has sent of the listing for wr_request */
 static wi_uinteger_t				wr_listing_size;
+
+/* what the user has been told about on this connection */
+static wi_boolean_t					wr_users_limited;
+static wi_boolean_t					wr_messages_limited;
+static wi_boolean_t					wr_invitations_limited;
 static wi_time_interval_t			wr_ping_time;
 
 wi_boolean_t						wr_connected;
@@ -430,6 +436,10 @@ void wr_disconnect(void) {
 	wi_mutable_array_remove_all_data(wr_requests);
 	wr_request = WR_REQUEST_NONE;
 	wr_sent_request = WR_REQUEST_NONE;
+	
+	wr_users_limited = false;
+	wr_messages_limited = false;
+	wr_invitations_limited = false;
 
 	wr_windows_clear();
 	wr_chats_clear();
@@ -827,10 +837,20 @@ static void wr_msg_301(wi_array_t *arguments) {
 
 
 
+static void wr_print_limit(wi_boolean_t *printed, wi_string_t *string) {
+	if(!*printed)
+		wr_wprintf_prefix(wr_console_window, WI_STR("%@"), string);
+	
+	*printed = true;
+}
+
+
+
 static void wr_msg_302(wi_array_t *arguments) {
-	wr_chat_t	*chat;
-	wr_user_t	*user;
-	wr_cid_t	cid;
+	wr_chat_t		*chat;
+	wr_user_t		*user;
+	wr_cid_t		cid;
+	wi_boolean_t	added;
 	
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wr_chats_chat_with_cid(cid);
@@ -839,8 +859,14 @@ static void wr_msg_302(wi_array_t *arguments) {
 		return;
 
 	user = wr_user_init_with_arguments(wr_user_alloc(), arguments);
-	wr_chat_add_user(chat, user);
+	added = wr_chat_add_user(chat, user);
 	wi_release(user);
+	
+	if(!added) {
+		wr_print_limit(&wr_users_limited, WI_STR("The user list is full, ignoring more users"));
+		
+		return;
+	}
 
 	wr_draw_divider();
 	wr_wprintf_prefix(wr_windows_window_with_chat(chat), WI_STR("%@ has joined"),
@@ -912,6 +938,12 @@ static void wr_msg_305(wi_array_t *arguments) {
 		window = wr_windows_window_with_user(user);
 		
 		if(!window) {
+			if(wr_windows_count(wr_window_is_user) >= WR_WINDOWS_MAX_COUNT) {
+				wr_print_limit(&wr_messages_limited, WI_STR("Too many message windows, ignoring messages from other users"));
+				
+				return;
+			}
+			
 			window = wr_window_init_with_user(wr_window_alloc(), user);
 			wr_windows_add_window(window);
 			wi_release(window);
@@ -1076,7 +1108,10 @@ static void wr_msg_310(wi_array_t *arguments) {
 		return;
 
 	user = wr_user_init_with_arguments(wr_user_alloc(), arguments);
-	wr_chat_add_user(chat, user);
+	
+	if(!wr_chat_add_user(chat, user))
+		wr_print_limit(&wr_users_limited, WI_STR("The user list is full, ignoring more users"));
+	
 	wi_release(user);
 }
 
@@ -1178,6 +1213,12 @@ static void wr_msg_331(wi_array_t *arguments) {
 	user = wr_chat_user_with_uid(wr_public_chat, uid);
 
 	if(user && cid > 0 && !wr_chats_chat_with_cid(cid)) {
+		if(wr_windows_count(wr_window_is_private_chat) >= WR_WINDOWS_MAX_COUNT) {
+			wr_print_limit(&wr_invitations_limited, WI_STR("Too many private chats, ignoring invitations"));
+			
+			return;
+		}
+		
 		wr_send_command(WI_STR("JOIN %u"), cid);
 		wr_send_command(WI_STR("WHO %u"), cid);
 	

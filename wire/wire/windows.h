@@ -58,6 +58,10 @@
 #define WR_END_COLOR					"\033[0m"
 
 
+/* windows of each type that others can open */
+#define WR_WINDOWS_MAX_COUNT			50
+
+
 enum _wr_window_type {
 	WR_WINDOW_TYPE_CHAT,
 	WR_WINDOW_TYPE_USER
@@ -111,6 +115,7 @@ void									wr_windows_add_window(wr_window_t *);
 void									wr_windows_close_window(wr_window_t *);
 wr_window_t *							wr_windows_window_with_chat(wr_chat_t *);
 wr_window_t *							wr_windows_window_with_user(wr_user_t *);
+wi_uinteger_t							wr_windows_count(wi_boolean_t (*)(wr_window_t *));
 void									wr_windows_show_next(void);
 void									wr_windows_show_previous(void);
 void									wr_windows_show_window(wr_window_t *);

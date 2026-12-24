@@ -75,6 +75,69 @@ class HostileTest(HostileTestCase):
                     server.send(b"%d " % code + b"\x1c".join([field] * count) + b"\x04")
             self.sync(server, wire)
 
+    def join(self, server, uid, nick=None):
+        server.send((302, 1, uid, 0, 0, 0, nick or "user%d" % uid, "guest", "127.0.0.1", "", "", ""))
+
+    def test_message_window_limit(self):
+        server, wire = self.start_connected()
+        for uid in range(100, 160):
+            self.join(server, uid)
+            server.send((305, uid, "hello"))
+        self.sync(server, wire)
+        self.assertEqual(1, wire.output.count("Too many message windows"))
+        # The first conversation goes on, in the second window.
+        server.send((305, 100, "still here"))
+        self.sync(server, wire)
+        wire.type("\x0e")
+        wire.expect("still here")
+        wire.command("answer")
+        self.assertEqual(["100", "answer"], server.wait_command("MSG"))
+        # The last window that was opened is the previous one of the first.
+        wire.type("\x10\x10")
+        wire.expect("private messages with user149")
+
+    def test_invitation_limit(self):
+        server, wire = self.start_connected()
+        for cid in range(100, 160):
+            for _ in range(3):
+                server.send((331, cid, 7))
+        self.sync(server, wire)
+        # The current window is the last chat, which still works.
+        wire.command("anyone?")
+        self.assertEqual(["149", "anyone?"], server.wait_command("SAY"))
+        self.assertEqual([[str(cid)] for cid in range(100, 150)], server.commands("JOIN"))
+        # A closed window makes room for another chat.
+        wire.command("/close")
+        server.wait_command("LEAVE")
+        server.send((331, 200, 7))
+        server.wait_command("JOIN", 51)
+        wire.type("\x0e")
+        wire.expect("Too many private chats, ignoring invitations")
+        self.assertEqual(1, wire.output.count("Too many private chats"))
+
+    def test_user_limit(self):
+        server, wire = self.start_connected()
+        for uid in range(100, 5200):
+            server.send((310, 1, uid, 0, 0, 0, "user%d" % uid, "guest", "127.0.0.1", "", "", ""))
+        self.join(server, 6000, "latecomer")
+        self.sync(server, wire)
+        self.assertEqual(1, wire.output.count("The user list is full"))
+        self.assertNotIn("latecomer", wire.output)
+        self.assertIn("5000 users", wire.output)
+        # Users who are in the list already can change, and others can take the place of those who leave.
+        self.join(server, 100, "renamed")
+        server.send((303, 1, 101))
+        self.join(server, 6001, "successor")
+        self.sync(server, wire)
+        self.assertIn("renamed has joined", wire.output)
+        self.assertIn("successor has joined", wire.output)
+
+    def test_long_nick_is_cut_off(self):
+        server, wire = self.start_connected()
+        self.join(server, 100, "x" * 100000)
+        self.sync(server, wire)
+        self.assertLess(wire.output.count("x"), 5000)
+
     def test_results_are_displayed_once(self):
         server, wire = self.start_connected(replies={
             "SEARCH": [(420, "/result%d." % number, 0, 1, DATE, DATE) for number in range(20)] + [(421,)] * 50})

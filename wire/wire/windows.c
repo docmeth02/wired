@@ -192,6 +192,23 @@ wr_window_t * wr_windows_window_with_user(wr_user_t *user) {
 
 
 
+wi_uinteger_t wr_windows_count(wi_boolean_t (*function)(wr_window_t *)) {
+	wi_enumerator_t	*enumerator;
+	wr_window_t		*window;
+	wi_uinteger_t	count = 0;
+	
+	enumerator = wi_array_data_enumerator(wr_windows);
+	
+	while((window = wi_enumerator_next_data(enumerator))) {
+		if((*function)(window))
+			count++;
+	}
+	
+	return count;
+}
+
+
+
 void wr_windows_show_next(void) {
 	wi_uinteger_t	index, next_index;
 	
