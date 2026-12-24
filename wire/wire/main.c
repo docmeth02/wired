@@ -28,13 +28,20 @@
 
 #include "config.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <locale.h>
+#include <langinfo.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <termios.h>
 #include <unistd.h>
 #include <openssl/ssl.h>
 #include <readline/readline.h>
 #include <wired/wired.h>
 
+#include "buffers.h"
 #include "chats.h"
 #include "client.h"
 #include "commands.h"
@@ -43,6 +50,7 @@
 #include "main.h"
 #include "terminal.h"
 #include "transfers.h"
+#include "trust.h"
 #include "users.h"
 #include "version.h"
 #include "windows.h"
@@ -51,19 +59,29 @@ static void							wr_cleanup(void);
 static void							wr_usage(void);
 static void							wr_version(void);
 
+static void							wr_locale_init(void);
+
 static void							wr_signals_init(void);
-static void							wr_sig_winch(int);
-static void							wr_sig_pipe(int);
-static void							wr_sig_int(int);
+static void							wr_signals_set_handler(int, void (*)(int));
+static void							wr_sig_redraw(int);
+static void							wr_sig_quit(int);
 static void							wr_sig_crash(int);
 
 static void							wr_log_callback(wi_log_level_t, wi_string_t *);
 
-static wi_integer_t					wr_runloop(wi_array_t *, wi_time_interval_t);
-static wi_integer_t					wr_runloop_stdin_callback(wi_socket_t *);
+static void							wr_runloop(wi_array_t *, wi_time_interval_t);
+static void							wr_runloop_stdin_callback(wi_socket_t *);
+static void							wr_runloop_signal_callback(wi_socket_t *);
 
 
 static wi_mutable_array_t			*wr_runloop_sockets;
+static wi_socket_t					*wr_runloop_signal_socket;
+static uint32_t						wr_runloop_awaited_message;
+
+static int							wr_signal_pipe[2];
+static volatile sig_atomic_t		wr_signal_redraw;
+static volatile sig_atomic_t		wr_signal_resume;
+static struct termios				wr_signal_termios;
 
 volatile sig_atomic_t				wr_running = 1;
 
@@ -73,7 +91,7 @@ wi_date_t							*wr_start_date;
 
 int main(int argc, const char **argv) {
 	wi_pool_t			*pool;
-	wi_string_t			*homepath, *wirepath, *path, *component;
+	wi_string_t			*path;
 	wi_file_t			*file;	
 	int					ch;
 
@@ -82,7 +100,6 @@ int main(int argc, const char **argv) {
 	wi_load(argc, argv);
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	wi_log_callback = wr_log_callback;
 	
 	/* init core systems */
 	wr_version_init();
@@ -97,7 +114,6 @@ int main(int argc, const char **argv) {
 				wi_log_level = WI_LOG_DEBUG;
 				wi_log_file = true;
 				wi_log_path = WI_STR("wire.out");
-				wi_log_callback = NULL;
 				break;
 
 			case 'V':
@@ -116,22 +132,41 @@ int main(int argc, const char **argv) {
 	argc -= optind;
 	argv += optind;
 
+	if(!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
+		fprintf(stderr, "wire: standard input and output must be a terminal\n");
+		
+		return 1;
+	}
+	
+	/* keep options of commands from writing over the screen */
+	opterr = 0;
+
 	/* open log */
 	wi_log_open();
 	
 	/* create ~/.wire */
-	homepath = wi_user_home();
-	wirepath = wi_string_by_appending_path_component(homepath, WI_STR(WR_WIRE_PATH));
-	wi_fs_create_directory(wirepath, 0700);
+	wi_fs_create_directory(wr_files_wire_path(), 0700);
 	
 	/* init subsystems */
+	wr_locale_init();
 	wr_signals_init();
-	wr_terminal_init();
+	
+	if(!wr_terminal_init()) {
+		fprintf(stderr, "wire: this type of terminal is not supported, check the TERM variable\n");
+		
+		return 1;
+	}
+	
+	wr_runloop_init();
 	wr_readline_init();
 	wr_chats_init();
+	wr_buffers_init();
 	wr_windows_init();
+	
+	if(!wr_debug)
+		wi_log_callback = wr_log_callback;
+
 	wr_client_init();
-	wr_runloop_init();
 	wr_users_init();
 	wr_ignores_init();
 	wr_files_init();
@@ -139,7 +174,7 @@ int main(int argc, const char **argv) {
 	wr_servers_init();
 	
 	/* open default settings */
-	path = wi_string_by_appending_path_component(homepath, WI_STR(WR_WIRE_CONFIG_PATH));
+	path = wi_string_by_appending_path_component(wr_files_wire_path(), WI_STR(WR_WIRE_CONFIG));
 	file = wi_file_for_reading(path);
 
 	if(file)
@@ -149,9 +184,8 @@ int main(int argc, const char **argv) {
 
 	/* read specified bookmark */
 	if(*argv) {
-		component	= wi_string_with_cstring(*argv);
-		path		= wi_string_by_appending_path_component(wirepath, component);
-		file		= wi_file_for_reading(path);
+		path = wi_string_by_appending_path_component(wr_files_wire_path(), wi_string_with_cstring(*argv));
+		file = wi_file_for_reading(path);
 
 		if(file)
 			wr_parse_file(file);
@@ -175,8 +209,11 @@ int main(int argc, const char **argv) {
 
 
 static void wr_cleanup(void) {
-	wr_terminal_close();
+	if(wr_connected)
+		wr_disconnect();
+
 	wr_readline_close();
+	wr_terminal_close();
 }
 
 
@@ -213,41 +250,104 @@ static void wr_version(void) {
 
 #pragma mark -
 
+static void wr_locale_init(void) {
+	setlocale(LC_CTYPE, "");
+	
+	/* without a locale in the environment, readline and wcwidth(3) would only know ASCII */
+	if(strcmp(nl_langinfo(CODESET), "US-ASCII") == 0 || strcmp(nl_langinfo(CODESET), "ANSI_X3.4-1968") == 0) {
+		if(!setlocale(LC_CTYPE, "UTF-8"))
+			setlocale(LC_CTYPE, "C.UTF-8");
+	}
+}
+
+
+
+#pragma mark -
+
 static void wr_signals_init(void) {
-	signal(SIGPIPE, wr_sig_pipe);
-	signal(SIGWINCH, wr_sig_winch);
-	signal(SIGINT, wr_sig_int);
-	signal(SIGTERM, wr_sig_int);
-	signal(SIGQUIT, wr_sig_int);
-	signal(SIGILL, wr_sig_crash);
-	signal(SIGBUS, wr_sig_crash);
-	signal(SIGSEGV, wr_sig_crash);
-	signal(SIGABRT, wr_sig_crash);
+	int			i;
+	
+	if(pipe(wr_signal_pipe) < 0) {
+		perror("wire: pipe");
+		
+		exit(1);
+	}
+	
+	for(i = 0; i < 2; i++) {
+		fcntl(wr_signal_pipe[i], F_SETFL, O_NONBLOCK);
+		fcntl(wr_signal_pipe[i], F_SETFD, FD_CLOEXEC);
+	}
+	
+	tcgetattr(STDIN_FILENO, &wr_signal_termios);
+	
+	signal(SIGPIPE, SIG_IGN);
+	
+	wr_signals_set_handler(SIGWINCH, wr_sig_redraw);
+	wr_signals_set_handler(SIGCONT, wr_sig_redraw);
+	wr_signals_set_handler(SIGINT, wr_sig_quit);
+	wr_signals_set_handler(SIGTERM, wr_sig_quit);
+	wr_signals_set_handler(SIGQUIT, wr_sig_quit);
+	wr_signals_set_handler(SIGHUP, wr_sig_quit);
+	wr_signals_set_handler(SIGILL, wr_sig_crash);
+	wr_signals_set_handler(SIGBUS, wr_sig_crash);
+	wr_signals_set_handler(SIGSEGV, wr_sig_crash);
+	wr_signals_set_handler(SIGABRT, wr_sig_crash);
 }
 
 
 
-static void wr_sig_winch(int sigraised) {
-	wr_terminal_resize();
+static void wr_signals_set_handler(int signum, void (*handler)(int)) {
+	struct sigaction	action;
+	
+	memset(&action, 0, sizeof(action));
+	action.sa_handler = handler;
+	action.sa_flags = SA_RESTART;
+	sigemptyset(&action.sa_mask);
+	
+	sigaction(signum, &action, NULL);
 }
 
 
 
-static void wr_sig_pipe(int sigraised) {
+/* the handlers only set a flag and wake up the run loop, which does the work */
+
+static void wr_sig_redraw(int sigraised) {
+	int			error = errno;
+	
+	wr_signal_redraw = 1;
+	
+	if(sigraised == SIGCONT)
+		wr_signal_resume = 1;
+	
+	(void) write(wr_signal_pipe[1], "", 1);
+	
+	errno = error;
 }
 
 
 
-static void wr_sig_int(int sigraised) {
+static void wr_sig_quit(int sigraised) {
+	int			error = errno;
+	
 	wr_running = 0;
+	
+	(void) write(wr_signal_pipe[1], "", 1);
+	
+	errno = error;
 }
 
 
 
+/* restores the terminal with async-signal-safe functions only, then crashes again without a handler */
 static void wr_sig_crash(int sigraised) {
-	wr_cleanup();
+	static const char	reset[] = "\033[r\033[0m\033[?2004l\033[999;1H\n";
+	
+	tcsetattr(STDIN_FILENO, TCSANOW, &wr_signal_termios);
+	
+	(void) write(STDOUT_FILENO, reset, sizeof(reset) - 1);
 	
 	signal(sigraised, SIG_DFL);
+	raise(sigraised);
 }
 
 
@@ -264,18 +364,16 @@ static void wr_log_callback(wi_log_level_t level, wi_string_t *string) {
 
 char * wr_readline_bookmark_generator(const char *text, int state) {
 	static wi_array_t		*bookmarks;
-	static wi_uinteger_t	index, count, length;
-	wi_string_t				*path, *string, *bookmark;
+	static wi_uinteger_t	index, count;
+	wi_string_t				*string, *bookmark;
 	char					*match = NULL;
 	
 	if(state == 0) {
 		wi_release(bookmarks);
 
-		path		= wi_string_by_appending_path_component(wi_user_home(), WI_STR(WR_WIRE_PATH));
-		bookmarks	= wi_retain(wi_fs_directory_contents_at_path(path));
+		bookmarks	= wi_retain(wi_fs_directory_contents_at_path(wr_files_wire_path()));
 		index		= 0;
-		count		= wi_array_count(bookmarks);
-		length		= strlen(text);
+		count		= bookmarks ? wi_array_count(bookmarks) : 0;
 	}
 	
 	string = wi_string_with_cstring(text);
@@ -284,7 +382,8 @@ char * wr_readline_bookmark_generator(const char *text, int state) {
 		bookmark = wi_array_data_at_index(bookmarks, index);
 		index++;
 
-		if(wi_string_index_of_string(bookmark, string, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
+		if(!wi_is_equal(bookmark, WI_STR(WR_TRUST_FILE)) &&
+		   wi_string_index_of_string(bookmark, string, WI_STRING_SMART_CASE_INSENSITIVE) == 0) {
 			match = strdup(wi_string_cstring(bookmark));
 			
 			break;
@@ -299,7 +398,18 @@ char * wr_readline_bookmark_generator(const char *text, int state) {
 #pragma mark -
 
 void wr_runloop_init(void) {
+	wi_socket_t			*socket;
+	
 	wr_runloop_sockets = wi_array_init(wi_mutable_array_alloc());
+	
+	wr_runloop_signal_socket = wi_socket_init_with_descriptor(wi_socket_alloc(), wr_signal_pipe[0]);
+	wi_socket_set_direction(wr_runloop_signal_socket, WI_SOCKET_READ);
+	wr_runloop_add_socket(wr_runloop_signal_socket, wr_runloop_signal_callback);
+
+	socket = wi_socket_init_with_descriptor(wi_socket_alloc(), STDIN_FILENO);
+	wi_socket_set_direction(socket, WI_SOCKET_READ);
+	wr_runloop_add_socket(socket, wr_runloop_stdin_callback);
+	wi_release(socket);
 }
 
 
@@ -319,37 +429,24 @@ void wr_runloop_remove_socket(wi_socket_t *socket) {
 
 void wr_runloop_run(void) {
 	wi_pool_t			*pool;
-	wi_socket_t			*socket;
 	wi_time_interval_t	interval, ping_interval;
-	wi_uinteger_t		i = 0;
-	wi_integer_t		result;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 
-	socket = wi_socket_init_with_descriptor(wi_socket_alloc(), STDIN_FILENO);
-	wi_socket_set_direction(socket, WI_SOCKET_READ);
-	wr_runloop_add_socket(socket, &wr_runloop_stdin_callback);
-	wi_release(socket);
-	
 	ping_interval = wi_time_interval();
 	
 	while(wr_running) {
-		result = wr_runloop(wr_runloop_sockets, 30.0);
+		wr_runloop(wr_runloop_sockets, 30.0);
 		
-		if(result < 0 && wr_connected) {
-			interval = wi_time_interval();
+		interval = wi_time_interval();
+		
+		if(wr_connected && interval - ping_interval > 60.0) {
+			wr_send_command(WI_STR("PING"));
 			
-			if(interval - ping_interval > 60.0) {
-				wr_send_command(WI_STR("PING"));
-				
-				ping_interval = interval;
-			}
-			
-			wi_pool_drain(pool);
+			ping_interval = interval;
 		}
 		
-		if(++i % 100 == 0)
-			wi_pool_drain(pool);
+		wi_pool_drain(pool);
 	}
 	
 	wi_release(pool);
@@ -357,27 +454,45 @@ void wr_runloop_run(void) {
 
 
 
-void wr_runloop_run_for_socket(wi_socket_t *socket, wi_time_interval_t timeout, wi_uinteger_t message) {
-	wi_array_t		*array;
-	wi_integer_t	result;
+/* waits for a reply from the server while the user can't type, for at most the given time */
+void wr_runloop_run_for_message(uint32_t message, wi_time_interval_t timeout) {
+	wi_array_t				*array;
+	wi_time_interval_t		deadline, interval;
 	
-	array = wi_array_init_with_data(wi_array_alloc(), socket, NULL);
+	if(!wr_connected)
+		return;
 	
-	while(wr_running) {
-		result = wr_runloop(array, timeout);
+	array		= wi_array_init_with_data(wi_array_alloc(), wr_runloop_signal_socket, wr_socket, NULL);
+	deadline	= wi_time_interval() + timeout;
+	
+	wr_runloop_awaited_message = message;
+	
+	while(wr_running && wr_connected && wr_runloop_awaited_message != 0) {
+		interval = deadline - wi_time_interval();
 		
-		if(result < 0 || (wi_uinteger_t) result == message || (result >= 500 && result < 600))
+		if(interval <= 0.0)
 			break;
+		
+		wr_runloop(array, interval);
 	}
+	
+	wr_runloop_awaited_message = 0;
 	
 	wi_release(array);
 }
 
 
 
+void wr_runloop_received_message(uint32_t message) {
+	if(message == wr_runloop_awaited_message || (message >= 500 && message < 600))
+		wr_runloop_awaited_message = 0;
+}
+
+
+
 #pragma mark -
 
-static wi_integer_t wr_runloop(wi_array_t *array, wi_time_interval_t timeout) {
+static void wr_runloop(wi_array_t *array, wi_time_interval_t timeout) {
 	wi_socket_t					*socket;
 	wr_runloop_callback_func_t	*callback;
 	
@@ -386,16 +501,33 @@ static wi_integer_t wr_runloop(wi_array_t *array, wi_time_interval_t timeout) {
 	if(socket) {
 		callback = wi_socket_data(socket);
 		
-		return (*callback)(socket);
+		(*callback)(socket);
 	}
-	
-	return -1;
 }
 
 
 
-static wi_integer_t wr_runloop_stdin_callback(wi_socket_t *socket) {
+static void wr_runloop_stdin_callback(wi_socket_t *socket) {
 	wr_readline_read();
+}
+
+
+
+static void wr_runloop_signal_callback(wi_socket_t *socket) {
+	char		buffer[64];
 	
-	return 1;
+	while(read(wi_socket_descriptor(socket), buffer, sizeof(buffer)) > 0)
+		;
+	
+	if(wr_signal_resume) {
+		wr_signal_resume = 0;
+		
+		wr_readline_resume();
+	}
+	
+	if(wr_signal_redraw) {
+		wr_signal_redraw = 0;
+		
+		wr_terminal_resize();
+	}
 }

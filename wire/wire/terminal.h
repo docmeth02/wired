@@ -29,9 +29,16 @@
 #ifndef WR_TERM_H
 #define WR_TERM_H 1
 
-void									wr_terminal_init(void);
+#define WR_TERMINAL_MIN_WIDTH			20
+#define WR_TERMINAL_MIN_HEIGHT			8
+
+typedef void							wr_readline_password_func_t(wi_string_t *);
+
+
+wi_boolean_t							wr_terminal_init(void);
 void									wr_terminal_close(void);
 
+void									wr_terminal_update_scroll(void);
 void									wr_terminal_resize(void);
 void									wr_terminal_redraw(void);
 void									wr_terminal_clear(void);
@@ -39,8 +46,10 @@ void									wr_terminal_reset_location(void);
 
 void									wr_readline_init(void);
 void									wr_readline_close(void);
+void									wr_readline_resume(void);
 
 void									wr_readline_read(void);
+void									wr_readline_ask_password(wr_readline_password_func_t *);
 
 
 extern wi_terminal_t					*wr_terminal;

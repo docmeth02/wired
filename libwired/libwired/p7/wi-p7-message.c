@@ -330,44 +330,64 @@ static wi_string_t * _wi_p7_message_field_string_value(wi_p7_message_t *p7_messa
 
 
 
+/* advances offset, which starts at 0, over one field; false at the end or if the rest is invalid */
+
+wi_boolean_t wi_p7_message_next_field(wi_p7_message_t *p7_message, wi_p7_spec_t *p7_spec, wi_uinteger_t *offset, wi_p7_spec_field_t **out_field, unsigned char **out_buffer, uint32_t *out_field_size) {
+	wi_p7_spec_field_t		*field;
+	wi_uinteger_t			position;
+	uint32_t				field_id, field_size;
+	
+	position = WI_MAX(*offset, WI_P7_MESSAGE_BINARY_HEADER_SIZE);
+	
+	if(position + sizeof(field_id) > p7_message->binary_size)
+		return false;
+	
+	field_id	= wi_read_swap_big_to_host_int32(p7_message->binary_buffer, position);
+	position	+= sizeof(field_id);
+	field		= wi_p7_spec_field_with_id(p7_spec, field_id);
+	
+	/* the size of an unknown field is unknown too, so nothing after it can be read */
+	if(!field) {
+		wi_error_set_libwired_error_with_format(WI_ERROR_P7_UNKNOWNFIELD,
+			WI_STR("No field found for ID %u"), field_id);
+		
+		if(wi_p7_message_debug)
+			wi_log_debug(WI_STR("wi_p7_message_next_field: %m"));
+		
+		return false;
+	}
+	
+	field_size = wi_p7_spec_field_size(field);
+	
+	if(field_size == 0) {
+		if(position + sizeof(field_size) > p7_message->binary_size)
+			return false;
+		
+		field_size	= wi_read_swap_big_to_host_int32(p7_message->binary_buffer, position);
+		position	+= sizeof(field_size);
+	}
+	
+	if(field_size > p7_message->binary_size - position)
+		return false;
+	
+	*out_field		= field;
+	*out_buffer		= p7_message->binary_buffer + position;
+	*out_field_size	= field_size;
+	*offset			= position + field_size;
+	
+	return true;
+}
+
+
+
 static wi_boolean_t _wi_p7_message_get_binary_buffer_for_reading_for_id(wi_p7_message_t *p7_message, uint32_t in_field_id, unsigned char **out_buffer, uint32_t *out_field_size) {
 	wi_p7_spec_field_t		*field;
-	unsigned char			*buffer, *start;
-	uint32_t				message_size, field_id, field_size;
+	unsigned char			*buffer;
+	wi_uinteger_t			offset = 0;
+	uint32_t				field_size;
 	
-	message_size = p7_message->binary_size - WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-	buffer = start = p7_message->binary_buffer + WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-	
-	while((uint32_t) (buffer - start) < message_size) {
-		field_id	= wi_read_swap_big_to_host_int32(buffer, 0);
-		field		= wi_p7_spec_field_with_id(p7_message->spec, field_id);
-		
-		if(!field) {
-			wi_error_set_libwired_error_with_format(WI_ERROR_P7_UNKNOWNFIELD,
-				WI_STR("No field found for ID %u"), field_id);
-			
-			if(wi_p7_message_debug)
-				wi_log_debug(WI_STR("_wi_p7_message_get_binary_buffer_for_reading_for_id: %m"));
-			
-			break;
-		}
-		
-		if((uint32_t) (buffer - start) + message_size < sizeof(field_id))
-			break;
-
-		buffer		+= sizeof(field_id);
-		field_size	= wi_p7_spec_field_size(field);
-	
-		if(field_size == 0) {
-			field_size = wi_read_swap_big_to_host_int32(buffer, 0);
-			
-			if((uint32_t) (buffer - start) + message_size < sizeof(field_size))
-				break;
-			
-			buffer += sizeof(field_size);
-		}
-		
-		if(field_id == in_field_id) {
+	while(wi_p7_message_next_field(p7_message, p7_message->spec, &offset, &field, &buffer, &field_size)) {
+		if(wi_p7_spec_field_id(field) == in_field_id) {
 			if(out_buffer)
 				*out_buffer = buffer;
 			
@@ -376,11 +396,6 @@ static wi_boolean_t _wi_p7_message_get_binary_buffer_for_reading_for_id(wi_p7_me
 			
 			return true;
 		}
-		
-		if((uint32_t) (buffer - start) + message_size < field_size)
-			break;
-		
-		buffer += field_size;
 	}
 	
 	return false;
@@ -480,7 +495,7 @@ void wi_p7_message_serialize(wi_p7_message_t *p7_message, wi_p7_serialization_t 
 	wi_p7_spec_type_t		*type;
 	wi_runtime_instance_t	*instance;
 	wi_string_t				*field_name, *field_value;
-	unsigned char			*buffer, *start;
+	unsigned char			*buffer;
 	wi_uuid_t				*uuid;
 	wi_date_t				*date;
 	wi_p7_boolean_t			p7_bool;
@@ -493,8 +508,8 @@ void wi_p7_message_serialize(wi_p7_message_t *p7_message, wi_p7_serialization_t 
 	wi_string_t				*string;
 	wi_data_t				*data;
 	wi_array_t				*list;
-	wi_uinteger_t			i, count;
-	uint32_t				message_size, field_id, field_size;
+	wi_uinteger_t			i, count, offset = 0;
+	uint32_t				field_size;
 	
 	if(serialization == WI_P7_XML && !p7_message->xml_buffer) {
 		doc			= xmlNewDoc((xmlChar *) "1.0");
@@ -507,25 +522,7 @@ void wi_p7_message_serialize(wi_p7_message_t *p7_message, wi_p7_serialization_t 
 		
 		xmlSetProp(root_node, (xmlChar *) "name", (xmlChar *) wi_string_cstring(p7_message->name));
 		
-		message_size = p7_message->binary_size - WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-		buffer = start = p7_message->binary_buffer + WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-		
-		while((uint32_t) (buffer - start) < message_size) {
-			field_id		= wi_read_swap_big_to_host_int32(buffer, 0);
-			buffer			+= sizeof(field_id);
-			field			= wi_p7_spec_field_with_id(p7_message->spec, field_id);
-
-			if(!field)
-				continue;
-			
-			field_size		= wi_p7_spec_field_size(field);
-			
-			if(field_size == 0) {
-				field_size = wi_read_swap_big_to_host_int32(buffer, 0);
-				
-				buffer += sizeof(field_size);
-			}
-			
+		while(wi_p7_message_next_field(p7_message, p7_message->spec, &offset, &field, &buffer, &field_size)) {
 			field_name		= wi_p7_spec_field_name(field);
 			field_value		= NULL;
 			type			= wi_p7_spec_field_type(field);
@@ -640,8 +637,6 @@ void wi_p7_message_serialize(wi_p7_message_t *p7_message, wi_p7_serialization_t 
 				xmlNodeSetContent(item_node, (xmlChar *) wi_string_cstring(field_value));
 
 			}
-			
-			buffer += field_size;
 		}
 		
 		xmlDocDumpMemoryEnc(doc, &p7_message->xml_buffer, &p7_message->xml_length, "UTF-8");
@@ -654,7 +649,7 @@ void wi_p7_message_serialize(wi_p7_message_t *p7_message, wi_p7_serialization_t 
 void wi_p7_message_deserialize(wi_p7_message_t *p7_message, wi_p7_serialization_t serialization) {
 	xmlDocPtr					doc;
 	xmlNodePtr					root_node, field_node;
-	wi_string_t					*field_name, *field_value;
+	wi_string_t					*message_name, *field_name, *field_value;
 	wi_p7_spec_message_t		*message;
 	wi_p7_spec_field_t			*field;
 	wi_uuid_t					*uuid;
@@ -662,6 +657,9 @@ void wi_p7_message_deserialize(wi_p7_message_t *p7_message, wi_p7_serialization_
 	wi_data_t					*data;
 	
 	if(serialization == WI_P7_BINARY) {
+		if(p7_message->binary_size < WI_P7_MESSAGE_BINARY_HEADER_SIZE)
+			return;
+		
 		p7_message->binary_id = wi_read_swap_big_to_host_int32(p7_message->binary_buffer, 0);
 		
 		message = wi_p7_spec_message_with_id(p7_message->spec, p7_message->binary_id);
@@ -677,16 +675,19 @@ void wi_p7_message_deserialize(wi_p7_message_t *p7_message, wi_p7_serialization_
 		root_node					= xmlDocGetRootElement(doc);
 		
 		if(root_node) {
-			wi_p7_message_set_name(p7_message, wi_xml_node_attribute_with_name(root_node, WI_STR("name")));
+			message_name = wi_xml_node_attribute_with_name(root_node, WI_STR("name"));
+			
+			if(message_name)
+				wi_p7_message_set_name(p7_message, message_name);
 			
 			for(field_node = root_node->children; field_node != NULL; field_node = field_node->next) {
 				if(field_node->type == XML_ELEMENT_NODE) {
 					if(wi_is_equal(wi_xml_node_name(field_node), WI_STR("field"))) {
 						field_name		= wi_xml_node_attribute_with_name(field_node, WI_STR("name"));
 						field_value		= wi_xml_node_content(field_node);
-						field			= wi_p7_spec_field_with_name(p7_message->spec, field_name);
+						field			= field_name ? wi_p7_spec_field_with_name(p7_message->spec, field_name) : NULL;
 						
-						if(!field_name || !field_value || !field)
+						if(!field_value || !field)
 							continue;
 						
 						switch(wi_p7_spec_type_id(wi_p7_spec_field_type(field))) {
@@ -748,7 +749,7 @@ void wi_p7_message_deserialize(wi_p7_message_t *p7_message, wi_p7_serialization_
 								break;
 							
 							case WI_P7_LIST:
-								WI_ASSERT(0, "Can't deserialize XML with lists at the moment");
+								/* lists can't be deserialized from XML */
 								break;
 						}
 					}
@@ -805,30 +806,13 @@ wi_dictionary_t * wi_p7_message_fields(wi_p7_message_t *p7_message) {
 	wi_p7_spec_field_t			*field;
 	wi_mutable_dictionary_t		*fields;
 	wi_string_t					*field_name, *field_value;
-	unsigned char				*buffer, *start;
-	uint32_t					message_size, field_id, field_size;
+	unsigned char				*buffer;
+	wi_uinteger_t				offset = 0;
+	uint32_t					field_size;
 	
 	fields = wi_dictionary_init(wi_mutable_dictionary_alloc());
 
-	message_size = p7_message->binary_size - WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-	buffer = start = p7_message->binary_buffer + WI_P7_MESSAGE_BINARY_HEADER_SIZE;
-	
-	while((uint32_t) (buffer - start) < message_size) {
-		field_id	= wi_read_swap_big_to_host_int32(buffer, 0);
-		buffer		+= sizeof(field_id);
-		field		= wi_p7_spec_field_with_id(p7_message->spec, field_id);
-
-		if(!field)
-			continue;
-		
-		field_size	= wi_p7_spec_field_size(field);
-		
-		if(field_size == 0) {
-			field_size = wi_read_swap_big_to_host_int32(buffer, 0);
-			
-			buffer += sizeof(field_size);
-		}
-		
+	while(wi_p7_message_next_field(p7_message, p7_message->spec, &offset, &field, &buffer, &field_size)) {
 		field_name		= wi_p7_spec_field_name(field);
 		field_value		= _wi_p7_message_field_string_value(p7_message, field);
 		
@@ -839,8 +823,6 @@ wi_dictionary_t * wi_p7_message_fields(wi_p7_message_t *p7_message) {
 			field_value = WI_STR("<unknown value>");
 
 		wi_mutable_dictionary_set_data_for_key(fields, field_value, field_name);
-
-		buffer += field_size;
 	}
 	
 	return wi_autorelease(fields);
@@ -1090,7 +1072,7 @@ wi_string_t * wi_p7_message_string_for_name(wi_p7_message_t *p7_message, wi_stri
 	if(!_wi_p7_message_get_binary_buffer_for_reading_for_name(p7_message, field_name, &binary, &field_size))
 		return NULL;
 	
-	return wi_string_with_bytes(binary, field_size - 1);
+	return wi_string_with_bytes(binary, (field_size > 0) ? field_size - 1 : 0);
 }
 
 
@@ -1455,10 +1437,8 @@ wi_boolean_t wi_p7_message_set_list_for_name(wi_p7_message_t *p7_message, wi_arr
 wi_array_t * wi_p7_message_list_for_name(wi_p7_message_t *p7_message, wi_string_t *field_name) {
 	wi_p7_spec_field_t		*field;
 	wi_p7_spec_type_t		*listtype;
-	wi_array_t				*list;
-	wi_runtime_instance_t	*instance;
+	wi_mutable_array_t		*list;
 	unsigned char			*binary;
-	wi_p7_type_t			listtype_id;
 	uint32_t				field_size, list_size, string_size;
 	
 	field = wi_p7_spec_field_with_name(p7_message->spec, field_name);
@@ -1473,12 +1453,11 @@ wi_array_t * wi_p7_message_list_for_name(wi_p7_message_t *p7_message, wi_string_
 		return NULL;
 	}
 	
-	listtype		= wi_p7_spec_field_listtype(field);
-	listtype_id		= wi_p7_spec_type_id(listtype);
+	listtype = wi_p7_spec_field_listtype(field);
 
-	if(listtype_id != WI_P7_STRING) {
+	if(!listtype || wi_p7_spec_type_id(listtype) != WI_P7_STRING) {
 		wi_error_set_libwired_error_with_format(WI_ERROR_P7_UNKNOWNFIELD,
-			WI_STR("Unhandled type %@ in list"), wi_p7_spec_type_name(listtype));
+			WI_STR("Unhandled type %@ in list"), listtype ? wi_p7_spec_type_name(listtype) : NULL);
 		
 		if(wi_p7_message_debug)
 			wi_log_debug(WI_STR("wi_p7_message_list_for_name: %m"));
@@ -1493,18 +1472,16 @@ wi_array_t * wi_p7_message_list_for_name(wi_p7_message_t *p7_message, wi_string_
 	
 	list_size = 0;
 	
-	while(list_size < field_size) {
-		if(listtype_id == WI_P7_STRING) {
-			string_size = wi_read_swap_big_to_host_int32(binary, list_size);
-			
-			list_size += 4;
-			
-			instance = wi_string_with_bytes(binary + list_size, string_size - 1);
-			
-			list_size += string_size;
-		}
+	while(field_size - list_size >= sizeof(string_size)) {
+		string_size = wi_read_swap_big_to_host_int32(binary, list_size);
+		list_size += sizeof(string_size);
 		
-		wi_mutable_array_add_data(list, instance);
+		/* the size includes the terminating NUL */
+		if(string_size == 0 || string_size > field_size - list_size)
+			break;
+		
+		wi_mutable_array_add_data(list, wi_string_with_bytes(binary + list_size, string_size - 1));
+		list_size += string_size;
 	}
 	
 	wi_runtime_make_immutable(list);

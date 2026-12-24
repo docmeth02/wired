@@ -40,7 +40,9 @@
 #include "ignores.h"
 #include "main.h"
 #include "terminal.h"
+#include "text.h"
 #include "transfers.h"
+#include "trust.h"
 #include "users.h"
 #include "version.h"
 #include "windows.h"
@@ -64,6 +66,9 @@ typedef struct _wr_commands		wr_commands_t;
 
 static wi_uinteger_t			wr_command_index(wi_string_t *);
 static void						wr_command_usage(wi_string_t *);
+static wi_string_t *			wr_command_quoted_argument(wi_string_t *);
+
+static void						wr_open_with_password(wi_string_t *);
 
 static void						wr_cmd_ban(wi_array_t *);
 static void						wr_cmd_broadcast(wi_array_t *);
@@ -111,6 +116,7 @@ static void						wr_cmd_status(wi_array_t *);
 static void						wr_cmd_stop(wi_array_t *);
 static void						wr_cmd_timestamp(wi_array_t *);
 static void						wr_cmd_topic(wi_array_t *);
+static void						wr_cmd_trust(wi_array_t *);
 static void						wr_cmd_type(wi_array_t *);
 static void						wr_cmd_unignore(wi_array_t *);
 static void						wr_cmd_uptime(wi_array_t *);
@@ -350,6 +356,10 @@ static wr_commands_t			wr_commands[] = {
 	  true, "Set or print the chat topic", "[<topic>]",
 	  true, 0, 0, WR_COMPLETER_NICKNAME,
 	  wr_cmd_topic },
+	{ "trust",
+	  true, "Accept the new certificate of the server that was refused last", "",
+	  false, 0, -1, WR_COMPLETER_NONE,
+	  wr_cmd_trust },
 	{ "type",
 	  true, "Set the folder type for the path", "<path> (folder | uploads | dropbox)",
 	  true, 2, -1, WR_COMPLETER_FILENAME,
@@ -377,6 +387,11 @@ static wr_commands_t			wr_commands[] = {
 };
 
 wi_string_t					*wr_last_command;
+
+/* the arguments of /open while the user types the password */
+static wi_string_t			*wr_open_host;
+static wi_uinteger_t		wr_open_port;
+static wi_string_t			*wr_open_login;
 
 
 void wr_parse_file(wi_file_t *file) {
@@ -435,6 +450,10 @@ static wi_uinteger_t wr_command_index(wi_string_t *command) {
 	cstring = wi_string_cstring(command);
 	length = wi_string_length(command);
 	max = WI_ARRAY_SIZE(wr_commands);
+	
+	/* would match any command */
+	if(length == 0)
+		return WI_NOT_FOUND;
 
 	for(i = 0; i < max; i++) {
 		if(strncasecmp(cstring, wr_commands[i].name, length) == 0)
@@ -462,6 +481,28 @@ static void wr_command_usage(wi_string_t *command) {
 	
 	wr_printf_prefix(WI_STR("Usage: %s %s"),
 		wr_commands[index].name, wr_commands[index].usage);
+}
+
+
+
+/* the reverse of how wi_array_init_with_argument_string() splits a line */
+static wi_string_t * wr_command_quoted_argument(wi_string_t *argument) {
+	wi_mutable_string_t		*string;
+	const char				*p;
+	
+	if(!argument || wi_string_length(argument) == 0)
+		return WI_STR("\"\"");
+	
+	string = wi_mutable_string();
+	
+	for(p = wi_string_cstring(argument); *p; p++) {
+		if(strchr(" \t\"'\\", *p))
+			wi_mutable_string_append_cstring(string, "\\");
+		
+		wi_mutable_string_append_bytes(string, p, 1);
+	}
+	
+	return string;
 }
 
 
@@ -563,7 +604,7 @@ static void wr_cmd_ban(wi_array_t *arguments) {
 	else
 		message = NULL;
 	
-	wr_send_command(WI_STR("BAN %u%c%#@"),
+	wr_send_command(WI_STR("BAN %lu%c%#@"),
 		wr_user_id(user),		WR_FIELD_SEPARATOR,
 		message);
 }
@@ -638,8 +679,10 @@ static void wr_cmd_close(wi_array_t *arguments) {
 		else
 			wr_printf_prefix(WI_STR("%@: %@"), wr_last_command, WI_STR("Not connected"));
 	} else {
-		if(wr_window_is_private_chat(wr_current_window))
+		if(wr_window_is_private_chat(wr_current_window)) {
 			wr_send_command(WI_STR("LEAVE %u"), wr_chat_id(wr_current_window->chat));
+			wr_chats_remove_chat(wr_current_window->chat);
+		}
 		
 		wr_windows_close_window(wr_current_window);
 	}
@@ -652,36 +695,27 @@ static void wr_cmd_close(wi_array_t *arguments) {
 */
 
 static void wr_cmd_comment(wi_array_t *arguments) {
+	wi_enumerator_t	*enumerator;
 	wi_array_t		*paths;
 	wi_string_t		*path, *comment;
-	wi_uinteger_t	i, count;
+	wi_uinteger_t	count;
 	
 	count = wi_array_count(arguments);
 	
 	if(count == 1) {
-		paths = wr_files_full_paths(arguments);
-		count = wi_array_count(paths);
 		comment = WI_STR("");
-
-		for(i = 0; i < count; i++) {
-			path = WI_ARRAY(paths, i);
-			
-			wr_send_command(WI_STR("COMMENT %#@%c%#@"),
-				path,		WR_FIELD_SEPARATOR,
-				comment);
-		}
 	} else {
-		paths = wr_files_full_paths(arguments);
-		count = wi_array_count(paths);
 		comment = wi_array_last_data(arguments);
-		
-		for(i = 0; i < count - 1; i++) {
-			path = WI_ARRAY(paths, i);
-			
-			wr_send_command(WI_STR("COMMENT %#@%c%#@"),
-				path,		WR_FIELD_SEPARATOR,
-				comment);
-		}
+		arguments = wi_array_subarray_with_range(arguments, wi_make_range(0, count - 1));
+	}
+	
+	paths = wr_files_full_paths(arguments);
+	enumerator = wi_array_data_enumerator(paths);
+	
+	while((path = wi_enumerator_next_data(enumerator))) {
+		wr_send_command(WI_STR("COMMENT %#@%c%#@"),
+			path,		WR_FIELD_SEPARATOR,
+			comment);
 	}
 }
 
@@ -742,7 +776,7 @@ static void wr_cmd_get(wi_array_t *arguments) {
 static void wr_cmd_help(wi_array_t *arguments) {
 	wi_mutable_string_t		*string;
 	wi_size_t				size;
-	wi_uinteger_t			i, x, max, length, max_length;
+	wi_uinteger_t			i, max, length, max_length;
 
 	if(wi_array_count(arguments) > 0) {
 		wr_command_usage(WI_ARRAY(arguments, 0));
@@ -762,18 +796,14 @@ static void wr_cmd_help(wi_array_t *arguments) {
 		size		= wi_terminal_size(wr_terminal);
 		string		= wi_mutable_string();
 
-		for(i = 0, x = 0; i < max; i++) {
+		for(i = 0; i < max; i++) {
 			if(wr_commands[i].help) {
-				if(!string)
-					string = wi_string_init(wi_string_alloc());
-
 				wi_mutable_string_append_format(string, WI_STR("   %s%*s"),
 					wr_commands[i].name,
-					max_length - strlen(wr_commands[i].name) + 1,
+					(int) (max_length - strlen(wr_commands[i].name) + 1),
 					" ");
 
-				if(wi_terminal_width_of_string(wr_terminal, string) >=
-				   size.width - max_length - max_length) {
+				if(wr_text_width(string) + max_length + max_length >= size.width) {
 					wr_printf(WI_STR("%@"), string);
 					
 					wi_mutable_string_set_string(string, WI_STR(""));
@@ -795,7 +825,7 @@ static void wr_cmd_help(wi_array_t *arguments) {
 static void wr_cmd_icon(wi_array_t *arguments) {
 	wi_string_t		*path, *string;
 
-	path = wi_string_by_normalizing_path(WI_ARRAY(arguments, 0));
+	path = wr_files_local_path(WI_ARRAY(arguments, 0));
 	string = wi_string_init_with_contents_of_file(wi_string_alloc(), path);
 	
 	if(string) {
@@ -848,7 +878,7 @@ static void wr_cmd_ignore(wi_array_t *arguments) {
 			enumerator = wi_array_data_enumerator(wr_ignores);
 			
 			while((ignore = wi_enumerator_next_data(enumerator)))
-				wr_printf_block(WI_STR("%u: %@"), wr_ignore_id(ignore), wr_ignore_string(ignore));
+				wr_printf_block(WI_STR("%lu: %@"), wr_ignore_id(ignore), wr_ignore_string(ignore));
 		}
 	}
 }
@@ -876,7 +906,7 @@ static void wr_cmd_info(wi_array_t *arguments) {
 			continue;
 		}
 
-		wr_send_command(WI_STR("INFO %u"), wr_user_id(user));
+		wr_send_command(WI_STR("INFO %lu"), wr_user_id(user));
 	}
 }
 
@@ -911,7 +941,7 @@ static void wr_cmd_invite(wi_array_t *arguments) {
 			continue;
 		}
 
-		wr_send_command(WI_STR("INVITE %u%c%u"),
+		wr_send_command(WI_STR("INVITE %lu%c%u"),
 			wr_user_id(user),		WR_FIELD_SEPARATOR,
 			wr_chat_id(chat));
 	}
@@ -942,7 +972,7 @@ static void wr_cmd_kick(wi_array_t *arguments) {
 	else
 		message = NULL;
 	
-	wr_send_command(WI_STR("KICK %u%c%#@"),
+	wr_send_command(WI_STR("KICK %lu%c%#@"),
 		wr_user_id(user),		WR_FIELD_SEPARATOR,
 		message);
 }
@@ -979,6 +1009,7 @@ static void wr_cmd_ls(wi_array_t *arguments) {
 			case '?':
 			case 'h':
 			default:
+				wi_array_destroy_argv(wi_array_count(argv), xargv);
 				wr_command_usage(WI_STR("ls"));
 				
 				return;
@@ -991,10 +1022,10 @@ static void wr_cmd_ls(wi_array_t *arguments) {
 	wr_files_clear();
 	wr_ls_state = WR_LS_LISTING;
 	
-	if((wi_uinteger_t) optind >= wi_array_count(arguments))
+	if((wi_uinteger_t) optind >= wi_array_count(argv))
 		wr_files_ld = wi_retain(wr_files_cwd);
 	else
-		wr_files_ld = wi_retain(wr_files_full_path(WI_ARRAY(arguments, optind)));
+		wr_files_ld = wi_retain(wr_files_full_path(WI_ARRAY(argv, optind)));
 
 	wr_send_command(WI_STR("%@ %@"), recursive ? WI_STR("LISTRECURSIVE") : WI_STR("LIST"), wr_files_ld);
 }
@@ -1006,13 +1037,10 @@ static void wr_cmd_ls(wi_array_t *arguments) {
 */
 
 static void wr_cmd_load(wi_array_t *arguments) {
-	wi_mutable_string_t		*path;
-	wi_file_t				*file;
+	wi_string_t		*path;
+	wi_file_t		*file;
 	
-	path = wi_user_home();
-	path = wi_string_by_appending_path_component(path, WI_STR(WR_WIRE_PATH));
-	path = wi_string_by_appending_path_component(path, WI_ARRAY(arguments, 0));
-	
+	path = wi_string_by_appending_path_component(wr_files_wire_path(), WI_ARRAY(arguments, 0));
 	file = wi_file_for_reading(path);
 	
 	if(file)
@@ -1031,10 +1059,9 @@ static void wr_cmd_log(wi_array_t *arguments) {
 	wi_mutable_string_t		*string;
 	wi_string_t				*path;
 	
-	path = wi_user_home();
-	path = wi_string_by_appending_path_component(path, WI_ARRAY(arguments, 0));
+	path = wi_string_by_appending_path_component(wr_files_home_path(), WI_ARRAY(arguments, 0));
 
-	string = wi_mutable_copy(wi_terminal_buffer_string(wr_current_window->buffer));
+	string = wi_mutable_copy(wr_buffer_string(wr_current_window->buffer));
 
 	wi_mutable_string_append_string(string, WI_STR("\n"));
 	
@@ -1071,7 +1098,7 @@ static void wr_cmd_mkdir(wi_array_t *arguments) {
 	enumerator = wi_array_data_enumerator(arguments);
 	
 	while((path = wi_enumerator_next_data(enumerator)))
-		wr_send_command(WI_STR("FOLDER %#@"), path);
+		wr_send_command(WI_STR("FOLDER %#@"), wr_files_full_path(path));
 }
 
 
@@ -1097,7 +1124,7 @@ static void wr_cmd_msg(wi_array_t *arguments) {
 
 	message = WI_ARRAY(arguments, 1);
 	
-	wr_send_command(WI_STR("MSG %u%c%#@"),
+	wr_send_command(WI_STR("MSG %lu%c%#@"),
 		wr_user_id(user),		WR_FIELD_SEPARATOR,
 		message);
 	
@@ -1148,7 +1175,7 @@ static void wr_cmd_mv(wi_array_t *arguments) {
 		count	= wi_array_count(paths);
 		topath	= wi_array_last_data(paths);
 		
-		for(i = 0; i < count - 1; i++) {
+		for(i = 0; i + 1 < count; i++) {
 			frompath = WI_ARRAY(paths, i);
 
 			wr_send_command(WI_STR("MOVE %#@%c%#@/%#@"),
@@ -1191,6 +1218,8 @@ static void wr_cmd_news(wi_array_t *arguments) {
 			return;
 		}
 	}
+	
+	wr_news_count = 0;
 	
 	wr_send_command(WI_STR("NEWS"));
 }
@@ -1261,6 +1290,7 @@ static void wr_cmd_open(wi_array_t *arguments) {
 			case '?':
 			case 'h':
 			default:
+				wi_array_destroy_argv(wi_array_count(argv), xargv);
 				wr_command_usage(WI_STR("open"));
 
 				return;
@@ -1288,7 +1318,32 @@ static void wr_cmd_open(wi_array_t *arguments) {
 		return;
 	}
 	
-	wr_connect(host, port, login, password);
+	/* the transfer port is the next one */
+	if(port >= 65535) {
+		wr_printf_prefix(WI_STR("open: %lu is not a valid port"), port);
+		
+		return;
+	}
+	
+	if(login && !password) {
+		wi_release(wr_open_host);
+		wr_open_host = wi_retain(host);
+		
+		wi_release(wr_open_login);
+		wr_open_login = wi_retain(login);
+		
+		wr_open_port = port;
+		
+		wr_readline_ask_password(wr_open_with_password);
+	} else {
+		wr_connect(host, port, login, password);
+	}
+}
+
+
+
+static void wr_open_with_password(wi_string_t *password) {
+	wr_connect(wr_open_host, wr_open_port, wr_open_login, password);
 }
 
 
@@ -1324,6 +1379,8 @@ static void wr_cmd_privchat(wi_array_t *arguments) {
 	wr_user_t		*user;
 	wr_window_t		*window;
 	
+	wr_private_chat_invite_uid = 0;
+	
 	if(wi_array_count(arguments) > 0) {
 		nick = WI_ARRAY(arguments, 0);
 		user = wr_chat_user_with_nick(wr_public_chat, nick);
@@ -1340,6 +1397,7 @@ static void wr_cmd_privchat(wi_array_t *arguments) {
 	
 	wr_send_command(WI_STR("PRIVCHAT"));
 	
+	wi_release(wr_private_chat);
 	wr_private_chat = wr_chat_init_private_chat(wr_chat_alloc());
 
 	window = wr_window_init_with_chat(wr_window_alloc(), wr_private_chat);
@@ -1410,7 +1468,7 @@ static void wr_cmd_reply(wi_array_t *arguments) {
 		return;
 	}
 
-	wr_send_command(WI_STR("MSG %u%c%#@"),
+	wr_send_command(WI_STR("MSG %lu%c%#@"),
 		wr_user_id(user),		WR_FIELD_SEPARATOR,
 		WI_ARRAY(arguments, 0));
 
@@ -1440,52 +1498,51 @@ static void wr_cmd_rm(wi_array_t *arguments) {
  */
 
 static void wr_cmd_save(wi_array_t *arguments) {
-	wi_file_t		*file;
-	wi_string_t		*path, *login, *password, *port;
+	wi_mutable_string_t		*string;
+	wi_file_t				*file;
+	wi_string_t				*path;
 	
-	path = wi_user_home();
-	path = wi_string_by_appending_path_component(path, WI_STR(WR_WIRE_PATH));
-	path = wi_string_by_appending_path_component(path, WI_ARRAY(arguments, 0));
-	
-	file = wi_file_for_writing(path);
-	
-	if(!file) {
-		wr_printf_prefix(WI_STR("save: %@: %m"), path);
+	if(wi_is_equal(WI_ARRAY(arguments, 0), WI_STR(WR_TRUST_FILE))) {
+		wr_printf_prefix(WI_STR("save: \"%@\" is reserved for the certificates of servers"), WI_ARRAY(arguments, 0));
 		
 		return;
 	}
 	
-	wi_file_write_format(file, WI_STR("charset %@\n"), wi_string_encoding_charset(wr_client_string_encoding));
-	wi_file_write_format(file, WI_STR("timestamp %@\n"), wr_timestamp_format);
-	wi_file_write_format(file, WI_STR("download %@\n"), wr_download_path);
-	wi_file_write_format(file, WI_STR("nick %@\n"), wr_nick);
+	path	= wi_string_by_appending_path_component(wr_files_wire_path(), WI_ARRAY(arguments, 0));
+	string	= wi_mutable_string();
+	
+	wi_mutable_string_append_format(string, WI_STR("charset %@\n"), wi_string_encoding_charset(wr_client_string_encoding));
+	wi_mutable_string_append_format(string, WI_STR("timestamp %@\n"), wr_timestamp_format);
+	wi_mutable_string_append_format(string, WI_STR("download %@\n"), wr_command_quoted_argument(wr_download_path));
+	wi_mutable_string_append_format(string, WI_STR("nick %@\n"), wr_nick);
 	
 	if(wi_string_length(wr_status) > 0)
-		wi_file_write_format(file, WI_STR("status %@\n"), wr_status);
+		wi_mutable_string_append_format(string, WI_STR("status %@\n"), wr_status);
 	
 	if(wr_icon_path)
-		wi_file_write_format(file, WI_STR("icon %@\n"), wr_icon_path);
+		wi_mutable_string_append_format(string, WI_STR("icon %@\n"), wr_command_quoted_argument(wr_icon_path));
 	
 	if(wr_connected) {
-		if(wi_string_length(wr_login) > 0)
-			login = wi_string_with_format(WI_STR("-l %@"), wr_login);
-		else
-			login = NULL;
+		wi_mutable_string_append_cstring(string, "open");
 		
-		if(wi_string_length(wr_password) > 0)
-			password = wi_string_with_format(WI_STR("-p %@"), wr_password);
-		else
-			password = NULL;
+		if(wr_login) {
+			wi_mutable_string_append_format(string, WI_STR(" -l %@ -p %@"),
+				wr_command_quoted_argument(wr_login), wr_command_quoted_argument(wr_password));
+		}
 		
 		if(wr_port != WR_CONTROL_PORT)
-			port = wi_string_with_format(WI_STR("-P %u"), wr_port);
-		else
-			port = NULL;
+			wi_mutable_string_append_format(string, WI_STR(" -P %lu"), wr_port);
 		
-		wi_file_write_format(file, WI_STR("open %#@ %#@ %#@ %@\n"), login, password, port, wr_host);
+		wi_mutable_string_append_format(string, WI_STR(" %@\n"), wr_host);
 	}
 	
-	wr_printf_prefix(WI_STR("save: \"%@\" saved"), path);
+	/* contains the password */
+	file = wr_files_private_file(path, false);
+	
+	if(!file || wi_file_write_buffer(file, wi_string_cstring(string), wi_string_length(string)) < 0)
+		wr_printf_prefix(WI_STR("save: %@: %m"), path);
+	else
+		wr_printf_prefix(WI_STR("save: \"%@\" saved"), path);
 }
 
 
@@ -1505,7 +1562,7 @@ static void wr_cmd_say(wi_array_t *arguments) {
 			chat);
 	}
 	else if(wr_window_is_user(wr_current_window)) {
-		wr_send_command(WI_STR("MSG %u%c%#@"),
+		wr_send_command(WI_STR("MSG %lu%c%#@"),
 			wr_user_id(wr_current_window->user),		WR_FIELD_SEPARATOR,
 			chat);
 		
@@ -1548,7 +1605,7 @@ static void wr_cmd_start(wi_array_t *arguments) {
 	tid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	
 	if(tid == 0) {
-		wr_command_usage(WI_STR("stop"));
+		wr_command_usage(WI_STR("start"));
 
 		return;
 	}
@@ -1556,7 +1613,7 @@ static void wr_cmd_start(wi_array_t *arguments) {
 	transfer = wr_transfers_transfer_with_tid(tid);
 
 	if(!transfer) {
-		wr_printf_prefix(WI_STR("start: Could not find transfer with id %u"),
+		wr_printf_prefix(WI_STR("start: Could not find transfer with id %lu"),
 			tid);
 
 		return;
@@ -1582,8 +1639,6 @@ static void wr_cmd_stat(wi_array_t *arguments) {
 	wi_enumerator_t	*enumerator;
 	wi_string_t		*path;
 	
-	wr_stat_state = WR_STAT_FILE;
-
 	enumerator = wi_array_data_enumerator(wr_files_full_paths(arguments));
 	
 	while((path = wi_enumerator_next_data(enumerator)))
@@ -1634,7 +1689,7 @@ static void wr_cmd_stop(wi_array_t *arguments) {
 	transfer = wr_transfers_transfer_with_tid(tid);
 
 	if(!transfer) {
-		wr_printf_prefix(WI_STR("stop: Could not find transfer with id %u"),
+		wr_printf_prefix(WI_STR("stop: Could not find transfer with id %lu"),
 			tid);
 
 		return;
@@ -1675,13 +1730,23 @@ static void wr_cmd_timestamp(wi_array_t *arguments) {
 static void wr_cmd_topic(wi_array_t *arguments) {
 	if(wr_window_is_chat(wr_current_window)) {
 		if(wi_array_count(arguments) == 0) {
-			wr_print_topic();
+			wr_print_topic(wr_current_window);
 		} else {
 			wr_send_command(WI_STR("TOPIC %u%c%#@"),
 				wr_chat_id(wr_current_window->chat),	WR_FIELD_SEPARATOR,
 				WI_ARRAY(arguments, 0));
 		}
 	}
+}
+
+
+
+/*
+	/trust
+*/
+
+static void wr_cmd_trust(wi_array_t *arguments) {
+	wr_trust_accept();
 }
 
 
@@ -1758,7 +1823,7 @@ static void wr_cmd_unignore(wi_array_t *arguments) {
 			enumerator = wi_array_data_enumerator(wr_ignores);
 			
 			while((ignore = wi_enumerator_next_data(enumerator)))
-				wr_printf_block(WI_STR("%u: %@"), wr_ignore_id(ignore), wr_ignore_string(ignore));
+				wr_printf_block(WI_STR("%lu: %@"), wr_ignore_id(ignore), wr_ignore_string(ignore));
 		}
 	}
 }

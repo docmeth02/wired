@@ -99,8 +99,8 @@ class FilesTest(DaemonTestCase):
         self.assertTrue(os.path.isdir(server.file(UNICODE)))
         self.assert_error(521, admin, "FOLDER", "/folder")
         # A folder in an upload folder gets the same type, so that uploads into it work.
-        for parent, kind in (("Uploads", UPLOADS), ("Drop Box", DROPBOX)):
-            self.assertEqual([], guest.exchange("FOLDER", "/%s/new" % parent))
+        for connection, parent, kind in ((guest, "Uploads", UPLOADS), (admin, "Drop Box", DROPBOX)):
+            self.assertEqual([], connection.exchange("FOLDER", "/%s/new" % parent))
             self.assertEqual("%d\n" % kind, server.read(server.file(parent, "new", ".wired", "type")))
 
     def test_move(self):
@@ -244,7 +244,6 @@ class SymlinkTest(DaemonTestCase):
             self.assertFalse(os.path.lexists(server.file(name)))
         self.assertEqual("precious", server.read("outside/precious.txt"))
 
-    @unittest.expectedFailure
     def test_deleting_a_folder_keeps_targets_of_links_in_it(self):
         """_wi_fs_delete_directory (wi-fs.c) walks with WI_FTS_LOGICAL and deletes what links point to."""
         server = self.start({"folder/link": "{root}/outside"})

@@ -33,6 +33,7 @@
 
 #include <sys/param.h>
 #include <inttypes.h>
+#include <string.h>
 
 #if defined(BYTE_ORDER) && defined(BIG_ENDIAN) && defined(LITTLE_ENDIAN)
 #if BYTE_ORDER == BIG_ENDIAN
@@ -111,10 +112,12 @@
 #endif
 
 
+/* memcpy, as the address may not be aligned */
+
 static inline uint16_t wi_read_swap_big_to_host_int16(void *base, uintptr_t offset) {
 	uint16_t	n;
 
-	n = *(uint16_t *) ((uintptr_t) base + offset);
+	memcpy(&n, (char *) base + offset, sizeof(n));
 	
 	return WI_SWAP_BIG_TO_HOST_INT16(n);
 }
@@ -124,7 +127,7 @@ static inline uint16_t wi_read_swap_big_to_host_int16(void *base, uintptr_t offs
 static inline uint32_t wi_read_swap_big_to_host_int32(void *base, uintptr_t offset) {
 	uint32_t	n;
 	
-	n = *(uint32_t *) ((uintptr_t) base + offset);
+	memcpy(&n, (char *) base + offset, sizeof(n));
 	
 	return WI_SWAP_BIG_TO_HOST_INT32(n);
 }
@@ -134,7 +137,7 @@ static inline uint32_t wi_read_swap_big_to_host_int32(void *base, uintptr_t offs
 static inline uint64_t wi_read_swap_big_to_host_int64(void *base, uintptr_t offset) {
 	uint64_t		n;
 	
-	n = *(uint64_t *) ((uintptr_t) base + offset);
+	memcpy(&n, (char *) base + offset, sizeof(n));
 	
 	return WI_SWAP_BIG_TO_HOST_INT64(n);
 }
@@ -142,19 +145,25 @@ static inline uint64_t wi_read_swap_big_to_host_int64(void *base, uintptr_t offs
 
 
 static inline void wi_write_swap_host_to_big_int16(void *base, uintptr_t offset, uint16_t n) {
-	*(uint16_t *) ((uintptr_t) base + offset) = WI_SWAP_HOST_TO_BIG_INT16(n);
+	n = WI_SWAP_HOST_TO_BIG_INT16(n);
+	
+	memcpy((char *) base + offset, &n, sizeof(n));
 }
 
 
 
 static inline void wi_write_swap_host_to_big_int32(void *base, uintptr_t offset, uint32_t n) {
-	*(uint32_t *) ((uintptr_t) base + offset) = WI_SWAP_HOST_TO_BIG_INT32(n);
+	n = WI_SWAP_HOST_TO_BIG_INT32(n);
+	
+	memcpy((char *) base + offset, &n, sizeof(n));
 }
 
 
 
 static inline void wi_write_swap_host_to_big_int64(void *base, uintptr_t offset, uint64_t n) {
-	*(uint64_t *) ((uintptr_t) base + offset) = WI_SWAP_HOST_TO_BIG_INT64(n);
+	n = WI_SWAP_HOST_TO_BIG_INT64(n);
+	
+	memcpy((char *) base + offset, &n, sizeof(n));
 }
 
 

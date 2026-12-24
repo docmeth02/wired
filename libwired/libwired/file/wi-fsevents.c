@@ -47,6 +47,7 @@
 #include <wired/wi-error.h>
 #include <wired/wi-fsevents.h>
 #include <wired/wi-private.h>
+#include <wired/wi-socket.h>
 #include <wired/wi-string.h>
 
 #if defined(HAVE_SYS_EVENT_H)
@@ -197,11 +198,9 @@ wi_boolean_t wi_fsevents_run_with_timeout(wi_fsevents_t *fsevents, wi_time_inter
 #elif defined(_WI_FSEVENTS_INOTIFY)
 	wi_string_t				*path;
 	struct inotify_event	*event;
-	struct timeval			tv;
+	wi_socket_state_t		state;
 	char					buffer[1024];
-	fd_set					rfds;
 	ssize_t					i, result;
-	int						state;
 #endif
 	
 #if defined(_WI_FSEVENTS_KQUEUE)
@@ -223,18 +222,12 @@ wi_boolean_t wi_fsevents_run_with_timeout(wi_fsevents_t *fsevents, wi_time_inter
 	} while(timeout == 0.0);
 #elif defined(_WI_FSEVENTS_INOTIFY)
 	do {
-		FD_ZERO(&rfds);
-		FD_SET(fsevents->inotify, &rfds);
+		state = wi_socket_wait_descriptor(fsevents->inotify, timeout, true, false);
 
-		tv = wi_dtotv(timeout);
-		state = select(fsevents->inotify + 1, &rfds, NULL, NULL, (timeout > 0.0) ? &tv : NULL);
-
-		if(state < 0) {
-			wi_error_set_errno(errno);
-
+		if(state == WI_SOCKET_ERROR) {
 			return false;
 		}
-		else if(state > 0) {
+		else if(state == WI_SOCKET_READY) {
 			result = read(fsevents->inotify, buffer, sizeof(buffer));
 
 			if(result < 0) {

@@ -238,8 +238,14 @@ wi_data_t * wi_data_init_with_contents_of_file(wi_data_t *data, wi_string_t *pat
 	
 	data = wi_data_init_with_capacity(data, sb.size);
 	
-	while((bytes = wi_file_read_buffer(file, buffer, sizeof(buffer))))
+	while((bytes = wi_file_read_buffer(file, buffer, sizeof(buffer))) > 0)
 		_wi_data_append_bytes(data, buffer, bytes);
+	
+	if(bytes < 0) {
+		wi_release(data);
+		
+		return NULL;
+	}
 	
 	return data;
 }
@@ -321,7 +327,7 @@ wi_uinteger_t wi_data_length(wi_data_t *data) {
 
 
 void wi_data_get_bytes(wi_data_t *data, void *bytes, wi_uinteger_t length) {
-	memcpy(bytes, data->bytes, length);
+	memcpy(bytes, data->bytes, WI_MIN(length, data->length));
 }
 
 
@@ -329,9 +335,19 @@ void wi_data_get_bytes(wi_data_t *data, void *bytes, wi_uinteger_t length) {
 #pragma mark -
 
 static void _wi_data_append_bytes(wi_mutable_data_t *data, const void *bytes, wi_uinteger_t length) {
+	wi_uinteger_t	capacity;
+	
 	if(data->length + length > data->capacity) {
-		data->capacity		= data->length + length;
-		data->bytes			= wi_realloc(data->bytes, data->capacity);
+		capacity = WI_MAX(data->length + length, data->capacity * 2);
+		
+		if(data->free) {
+			data->bytes		= wi_realloc(data->bytes, capacity);
+		} else {
+			data->bytes		= memcpy(wi_malloc(capacity), data->bytes, data->length);
+			data->free		= true;
+		}
+		
+		data->capacity = capacity;
 	}
 	
 	memcpy(data->bytes + data->length, bytes, length);
@@ -349,7 +365,7 @@ wi_data_t * wi_data_by_appending_data(wi_data_t *data, wi_data_t *append_data) {
 	newdata = wi_mutable_copy(data);
 	wi_mutable_data_append_bytes(newdata, append_data->bytes, append_data->length);
 	
-	wi_runtime_make_immutable(data);
+	wi_runtime_make_immutable(newdata);
 	
 	return wi_autorelease(newdata);
 }
@@ -359,10 +375,10 @@ wi_data_t * wi_data_by_appending_data(wi_data_t *data, wi_data_t *append_data) {
 wi_data_t * wi_data_by_appending_bytes(wi_data_t *data, const void *bytes, wi_uinteger_t length) {
 	wi_mutable_data_t		*newdata;
 	
-	newdata = wi_copy(data);
+	newdata = wi_mutable_copy(data);
 	wi_mutable_data_append_bytes(newdata, bytes, length);
 	
-	wi_runtime_make_immutable(data);
+	wi_runtime_make_immutable(newdata);
 
 	return wi_autorelease(newdata);
 }
@@ -398,6 +414,7 @@ wi_string_t * wi_data_base64(wi_data_t *data) {
 wi_boolean_t wi_data_write_to_file(wi_data_t *data, wi_string_t *path) {
 	FILE			*fp;
 	wi_string_t		*fullpath;
+	wi_boolean_t	result;
 	
 	fullpath = wi_string_by_appending_string(path, WI_STR("~"));
 	
@@ -409,16 +426,24 @@ wi_boolean_t wi_data_write_to_file(wi_data_t *data, wi_string_t *path) {
 		return false;
 	}
 	
-	fwrite(data->bytes, 1, data->length, fp);
-	fclose(fp);
+	result = (fwrite(data->bytes, 1, data->length, fp) == data->length);
 	
-	if(!wi_fs_rename_path(fullpath, path)) {
-		wi_fs_delete_path(fullpath);
+	if(!result)
+		wi_error_set_errno(errno);
+	
+	if(fclose(fp) != 0 && result) {
+		wi_error_set_errno(errno);
 		
-		return false;
+		result = false;
 	}
 	
-	return true;
+	if(result)
+		result = wi_fs_rename_path(fullpath, path);
+	
+	if(!result)
+		(void) unlink(wi_string_cstring(fullpath));
+	
+	return result;
 }
 
 

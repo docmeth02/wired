@@ -24,7 +24,7 @@
 .\" TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 .\" USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd Jan 22, 2006
+.Dd December 24, 2026
 .Dt WIRE 1
 .Os
 .Sh NAME
@@ -33,6 +33,7 @@
 Wired client
 .Sh SYNOPSIS
 .Nm wire
+.Op Fl Dhv
 .Op Ar bookmark
 .Sh DESCRIPTION
 .Nm wire
@@ -55,7 +56,8 @@ The options are as follows:
 .It Fl D
 Enables debug mode.
 .Nm wire
-will log extra debug messages to the chat window.
+will write extra debug messages to the file
+.Pa wire.out .
 .It Fl h
 Displays a brief help message and exits.
 .It Fl v
@@ -70,6 +72,59 @@ for previous and
 for next. The
 .Nm close
 command closes the current window, or, if in the main window, disconnects from the server.
+.Pp
+.Pa Page Up ,
+.Pa Page Down ,
+.Pa Home
+and
+.Pa End
+scroll the current window.
+.Pa Control-L
+redraws the screen.
+.Pa Control-C ,
+or
+.Pa Control-D
+on an empty line, quits.
+.Pp
+Control characters and escape sequences in text from the server are displayed as a replacement character, so that they have no effect on the terminal.
+.Sh CERTIFICATES
+Connections are encrypted, but servers use certificates that they made themselves. To detect that someone else answers in place of a server,
+.Nm wire
+remembers the certificate of every server, and only connects if it is still the same:
+.Bl -bullet
+.It
+Certificates are identified by their fingerprint, the SHA-256 checksum of the certificate in DER form, written as 64 lowercase hexadecimal digits. The name, the dates and the issuer in the certificate are not checked.
+.It
+Fingerprints are stored in
+.Pa ~/.wire/certificates ,
+one line for each server, in the form
+.Dq Ar host : Ns Ar port fingerprint .
+The host is the one given to
+.Nm open ,
+in lowercase, and not the address it resolves to. IPv6 addresses are enclosed in brackets. The port is the one of the control connection. If a server is listed more than once, the first line counts. Only the user can read the file.
+.It
+The certificate is checked after the encrypted connection is established and before anything is sent to the server, including login and password.
+.It
+If the server is not listed yet, its fingerprint is displayed and added to the file, and the connection continues. To be sure about the first connection, compare the fingerprint with the one the administrator of the server gives you.
+.It
+If the fingerprint is the one in the file, the connection continues.
+.It
+If the fingerprint is another one, both are displayed, and
+.Nm wire
+does not connect.
+.It
+.Nm wire
+also does not connect if the server has no certificate, or if the file cannot be read or written.
+.It
+The connection for a transfer has to present the same certificate as the control connection. Otherwise the transfer is stopped before its key is sent.
+.El
+.Pp
+To accept the new certificate of a server, compare its fingerprint with the one the administrator of the server gives you, use the
+.Nm trust
+command, and connect again. The other way is to delete the line of the server from
+.Pa ~/.wire/certificates .
+.Pp
+A server that has no usable certificate file, for example because its key has only 1024 bits, makes a temporary certificate whenever it starts. Its fingerprint is then different after every restart, until the administrator installs a permanent certificate.
 .Sh COMMANDS
 The following commands can be given to
 .Nm wire :
@@ -92,12 +147,14 @@ Example: /cd /Uploads
 .It Nm charset Ar charset
 Sets the character set that
 .Nm wire
-will convert all text from the server to. This string is passed directly to the
+will convert all text from the server to, and all typed text from. This string is passed directly to the
 .Xr iconv 3
 character conversion system. The default value is
-.Sq ISO-8859-1 .
+the character set of the locale, or
+.Sq UTF-8
+if the locale does not specify one.
 .Pp
-Example: /charset UTF-8
+Example: /charset ISO-8859-1
 .It Nm clear
 Clears all output.
 .Pp
@@ -111,11 +168,26 @@ If in main window, disconnects from the current server. Otherwise, closes the wi
 .Pp
 Example: /close
 .It Nm comment Ar path Ar comment
-Sets a file comment. The first argument is the path, the second is the comment to set.
+Sets a file comment. The last argument is the comment to set, all others are paths.
 .Pp
-Example: /comment "/Uploads/a file.txt" uploaded by morris
+Example: /comment "/Uploads/a file.txt" "uploaded by morris"
+.It Nm disconnect
+Disconnects from the current server.
+.Pp
+Example: /disconnect
+.It Nm download Ar path
+Sets the local directory that files are downloaded into. The default is
+.Pa ~/Downloads .
+.Pp
+Example: /download ~/Desktop
 .It Nm get Ar path
-Downloads a file. If a transfer is already running, queue the download. Files are downloaded into the directory from which Wire was started.
+Downloads a file or a directory. If a transfer is already running, queue the download. Files are downloaded into the directory set with
+.Nm download ,
+and never outside of it. Files that already exist are not replaced.
+.Pp
+While a file is not complete, its name ends in
+.Sq .WiredTransfer .
+Downloading it again resumes it if it has at least 1 MB and the checksum of the first MB matches. Smaller files are downloaded from the start.
 .Pp
 Example: /get "/Uploads/a file.txt"
 .It Nm help Op Ar command
@@ -160,10 +232,12 @@ Example: /load myserver
 Saves a copy of the current output to the file provided.
 .Pp
 Example: /log myserver.log
-.It Nm ls Op Ar path
-Lists the current directory, or if an argument is provided, the path.
+.It Nm ls Oo Fl r Oc Op Ar path
+Lists the current directory, or if an argument is provided, the path. With
+.Fl r ,
+includes the contents of all directories in it.
 .Pp
-Example: /ls, /ls Uploads
+Example: /ls, /ls Uploads, /ls -r Uploads
 .It Nm me Ar chat
 Sends the argument as action chat.
 .Pp
@@ -194,18 +268,23 @@ Sets the current nick name.
 .Pp
 Example: /nick morris
 .It Xo
-.Nm open Ar host Ns Op Ns : Ns Ar port
+.Nm open
 .Op Fl l Ar login
 .Op Fl p Ar password
 .Op Fl P Ar port
+.Ar host Ns Op : Ns Ar port
 .Xc
 Opens a new connection to a server. The current connection is closed. Login and password can be set with the
 .Fl l
-and 
+and
 .Fl p
-flags.
+flags. If there is a login but no password,
+.Nm wire
+asks for the password, and does not display it while it is typed. See
+.Sx CERTIFICATES
+for how the server is verified.
 .Pp
-Example: /open my.server.com, /open my.server.com:3000 -l morris -p p4ssw0rd
+Example: /open my.server.com, /open -l morris my.server.com:3000
 .It Nm ping
 Pings the server to determine latency.
 .Pp
@@ -215,7 +294,7 @@ Posts a new entry to the server news.
 .Pp
 Example: /post check out /Uploads/a file.txt
 .It Nm put Ar path
-Uploads a file to the current working directory. If a transfer is already running, adds the upload to the transfer queue.
+Uploads a file or a directory to the current working directory. If a transfer is already running, adds the upload to the transfer queue.
 .Pp
 Example: /put ~/a\ file.txt
 .It Nm privchat Op Ar user
@@ -244,6 +323,7 @@ Example: /rm /Uploads
 .It Nm save Ar bookmark
 Saves the current settings and connection as a bookmark in
 .Pa ~/.wire/ .
+The bookmark contains the password, and only the user can read it.
 .Pp
 Example: /save myserver
 .It Nm search Ar query
@@ -281,6 +361,13 @@ Example: /timestamp %H:%M:%S
 Without arguments, prints the current chat topic. With an argument, sets a new topic.
 .Pp
 Example: /topic, /topic welcome to my.server.com
+.It Nm trust
+Accepts the new certificate of the server that was refused last. Use
+.Nm open
+to connect again. See
+.Sx CERTIFICATES .
+.Pp
+Example: /trust
 .It Nm type Ar path Ar type
 Sets the folder type. The first argument is the path, the second is one of
 .Sq folder ,
@@ -293,7 +380,7 @@ Example: /type /Uploads uploads
 .It Nm unignore Op Ar ignore
 Removes an ignored user by id.
 .Pp
-Example: /uignore 1
+Example: /unignore 1
 .Pp
 See also:
 .Nm ignore
@@ -320,6 +407,9 @@ A named bookmark. Read at startup if
 is specified. Read at runtime using the
 .Nm load
 command. Consists of a newline separated list of commands.
+.It Pa ~/.wire/certificates
+The fingerprints of the certificates of known servers. See
+.Sx CERTIFICATES .
 .El
 .Sh AUTHORS
 .Nm wire

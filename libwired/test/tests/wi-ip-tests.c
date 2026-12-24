@@ -29,6 +29,8 @@
 #include <wired/wired.h>
 
 WI_TEST_EXPORT void						wi_test_ip(void);
+WI_TEST_EXPORT void						wi_test_ip_netmask(void);
+WI_TEST_EXPORT void						wi_test_ip_ipv6(void);
 
 
 void wi_test_ip(void) {
@@ -38,4 +40,30 @@ void wi_test_ip(void) {
 	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("127.0.0.1"), WI_STR("127.0.0.0/24")), "");
 	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("255.0.0.1"), WI_STR("127.0.0.0/24")), "");
 	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("::1"), WI_STR("0000:0000:0000:0000:0000:0000:0000:0001")), "");
+}
+
+
+
+void wi_test_ip_netmask(void) {
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("10.0.0.0/8")), "");
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("10.1.0.0/255.255.0.0")), "");
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("10.1.2.3/32")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("10.1.2.4/32")), "");
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("0.0.0.0/0")), "");
+	
+	/* a malformed pattern must not match everyone */
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("10.1.2.4/33")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("192.168.0.0/abc")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("192.168.0.0/")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("10.1.2.3"), WI_STR("192.168.0.0/a.b.c.d")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("0.0.0.1"), WI_STR("nonsense/8")), "");
+}
+
+
+
+void wi_test_ip_ipv6(void) {
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("fe80::1:2"), WI_STR("fe80:0:0:0:0:0:1:2")), "");
+	WI_TEST_ASSERT_TRUE(wi_ip_matches_string(WI_STR("FE80::1"), WI_STR("fe80::1")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("1::2"), WI_STR("::1:0:2")), "");
+	WI_TEST_ASSERT_FALSE(wi_ip_matches_string(WI_STR("::1"), WI_STR(":::")), "");
 }

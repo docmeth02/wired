@@ -6,7 +6,7 @@ import ssl
 import warnings
 
 import client
-from harness import DaemonTestCase, REPOSITORY
+from harness import DaemonTestCase, HERE, REPOSITORY
 
 OLD_CIPHERS = "ALL:NULL:!MD5:@STRENGTH"
 DEFAULT_DATA = os.path.join(REPOSITORY, "wired", "run")
@@ -40,9 +40,9 @@ def read(*components):
         return file.read()
 
 
-def shipped_config(daemon, overrides):
-    """The configuration file that was installed with the daemon in 2011, with the settings a test must change."""
-    source = client.text(read(REPOSITORY, daemon, daemon, daemon + ".conf.in"))
+def shipped_config(path, overrides):
+    """A configuration file as it is installed with a daemon, with the settings a test must change."""
+    source = client.text(read(path))
     lines = []
     remaining = dict(overrides)
     for line in source.splitlines():
@@ -68,15 +68,29 @@ class CompatibilityTest(DaemonTestCase):
                 with connect(context=context) as connection:
                     connection.request("HELLO", reply=200)
 
-    def start_with_shipped_config(self, daemon, name):
-        daemon.write(daemon.config_path, shipped_config(name, {
+    def start_with_shipped_config(self, daemon, path):
+        daemon.write(daemon.config_path, shipped_config(path, {
             key: daemon.settings[key] for key in ("address", "port", "user", "group", "certificate")}
-            | ({"zeroconf": "no"} if name == "wired" else {})))
-        self.assertIn(OLD_CIPHERS, daemon.read(daemon.config_path))
+            | ({"zeroconf": "no"} if daemon.name == "wired" else {})))
         return daemon.start()
 
-    def test_shipped_wired_config(self):
-        server = self.start_with_shipped_config(self.start_server(start=False), "wired")
+    def start_with_old_config(self, daemon, name):
+        """The files from 2011 are kept in fixtures/."""
+        self.start_with_shipped_config(daemon, os.path.join(HERE, "fixtures", name))
+        self.assertIn("cipher = " + OLD_CIPHERS, daemon.read(daemon.config_path))
+        return daemon
+
+    def test_current_configs(self):
+        for daemon in (self.start_server(start=False), self.start_tracker(start=False)):
+            with self.subTest(daemon.name):
+                self.start_with_shipped_config(
+                    daemon, os.path.join(REPOSITORY, daemon.name, daemon.name, daemon.name + ".conf.in"))
+                self.assert_modern_tls_accepted(daemon.connect)
+                self.assert_weak_tls_refused(daemon.port)
+                daemon.check()
+
+    def test_old_wired_config(self):
+        server = self.start_with_old_config(self.start_server(start=False), "wired-1.3.4.conf.in")
         self.assert_modern_tls_accepted(server.connect)
         self.assert_weak_tls_refused(server.port)
         self.assert_weak_tls_refused(server.port + 1)
@@ -84,8 +98,8 @@ class CompatibilityTest(DaemonTestCase):
         self.assertEqual(b"Hello, Wired\n", connection.download("/readme.txt"))
         self.assert_alive(server)
 
-    def test_shipped_trackerd_config(self):
-        tracker = self.start_with_shipped_config(self.start_tracker(start=False), "trackerd")
+    def test_old_trackerd_config(self):
+        tracker = self.start_with_old_config(self.start_tracker(start=False), "trackerd-1.0.2.conf.in")
         self.assert_modern_tls_accepted(tracker.connect)
         self.assert_weak_tls_refused(tracker.port)
         tracker.check()

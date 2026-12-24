@@ -51,6 +51,7 @@ struct _wi_settings_spec {
 	const char						*name;
 	wi_settings_type_t				type;
 	void							*setting;
+	const char						*default_value;
 };
 typedef struct _wi_settings_spec	wi_settings_spec_t;
 

@@ -58,3 +58,10 @@ if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py
 	set_tests_properties(integration PROPERTIES
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
 endif()
+
+if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+	add_test(NAME wire COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/wire/run.py)
+	set_tests_properties(wire PROPERTIES
+		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;WIRE_BIN=$<TARGET_FILE:wire>")
+endif()

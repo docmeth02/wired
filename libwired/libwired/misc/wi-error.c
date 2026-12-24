@@ -100,6 +100,9 @@ static const char 						*_wi_error_strings[] = {
 	/* WI_ERROR_CIPHER_CIPHERNOTSUPP */
 	"Cipher not supported",
 	
+	/* WI_ERROR_CIPHER_INVALIDKEY */
+	"Invalid length of cipher key or initialization vector",
+	
 	/* WI_ERROR_FILE_NOCARBON */
 	"Carbon not supported",
 
@@ -296,8 +299,9 @@ void wi_error_set_error_with_string(wi_error_domain_t domain, int code, wi_strin
 	error->domain	= domain;
 	error->code		= code;
 
+	wi_retain(string);
 	wi_release(error->string);
-	error->string = wi_retain(string);
+	error->string = string;
 }
 
 
@@ -454,6 +458,12 @@ void wi_error_set_libxml2_error(void) {
 
 	xml_error = xmlGetLastError();
 	
+	if(!xml_error || !xml_error->message) {
+		wi_error_set_error(WI_ERROR_DOMAIN_LIBXML2, xml_error ? xml_error->code : 0);
+		
+		return;
+	}
+	
 	wi_error_set_error_with_string(WI_ERROR_DOMAIN_LIBXML2,
 								   xml_error->code,
 								   wi_string_by_deleting_surrounding_whitespace(wi_string_with_cstring(xml_error->message)));
@@ -604,6 +614,9 @@ wi_string_t * wi_error_string(void) {
 				error->string = wi_string_init_with_format(wi_string_alloc(), WI_STR("Unknown error domain: %d"), error->code);
 				break;
 		}
+		
+		if(!error->string)
+			error->string = wi_string_init_with_cstring(wi_string_alloc(), "Unknown error");
 	}
 
 	return error->string;
