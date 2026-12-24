@@ -1,0 +1,412 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2007-2009 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <string.h>
+
+#ifdef WI_SSL
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#endif
+
+#include <wired/wired.h>
+
+WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_cipher_lists(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_certificates(void);
+
+#ifdef WI_SSL
+
+#define _WI_TEST_SOCKET_TIMEOUT			10.0
+#define _WI_TEST_SOCKET_TLS_SIZE		1000000
+#define _WI_TEST_SOCKET_OLD_CIPHERS		"ALL:NULL:!MD5:@STRENGTH"
+
+struct _wi_test_socket_peer {
+	wi_socket_tls_type_t				type;
+	int									min_version;
+	int									max_version;
+	const char							*ciphers;
+};
+typedef struct _wi_test_socket_peer		_wi_test_socket_peer_t;
+
+static void								_wi_test_socket_initialize(void);
+static wi_socket_tls_t *				_wi_test_socket_tls(wi_socket_tls_type_t, wi_string_t *);
+static void								_wi_test_socket_connect(wi_thread_func_t *);
+static void								_wi_test_socket_wait_for_thread(void);
+static void								_wi_test_socket_thread_finished(void);
+
+static void								_wi_test_socket_echo_thread(wi_runtime_instance_t *);
+static void								_wi_test_socket_write_thread(wi_runtime_instance_t *);
+static void								_wi_test_socket_peer_thread(wi_runtime_instance_t *);
+
+static wi_boolean_t						_wi_test_socket_handshake(wi_socket_tls_type_t, wi_string_t *, int, int, const char *);
+
+static wi_rsa_t							*_wi_test_socket_rsa;
+static wi_x509_t						*_wi_test_socket_x509;
+static wi_socket_tls_t					*_wi_test_socket_server_tls;
+static wi_socket_t						*_wi_test_socket;
+static wi_data_t						*_wi_test_socket_data;
+static _wi_test_socket_peer_t			_wi_test_socket_peer;
+static wi_condition_lock_t				*_wi_test_socket_running_lock;
+
+#endif
+
+
+
+void wi_test_socket_tls_loopback(void) {
+#ifdef WI_SSL
+	wi_mutable_data_t	*data;
+	char				buffer[8192];
+	wi_integer_t		bytes;
+	
+	_wi_test_socket_initialize();
+	
+	_wi_test_socket_server_tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, WI_STR(_WI_TEST_SOCKET_OLD_CIPHERS));
+	_wi_test_socket_connect(_wi_test_socket_echo_thread);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_connect_tls(_wi_test_socket, _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL), _WI_TEST_SOCKET_TIMEOUT), "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_cipher_version(_wi_test_socket), WI_STR("TLSv1.3"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_certificate_name(_wi_test_socket), WI_STR("RSA"), "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_certificate_bits(_wi_test_socket), 2048U, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_certificate_hostname(_wi_test_socket), WI_STR("localhost"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_socket_certificate_fingerprint(_wi_test_socket), wi_x509_fingerprint(_wi_test_socket_x509), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_rsa_public_key(wi_socket_ssl_public_key(_wi_test_socket)), wi_rsa_public_key(_wi_test_socket_rsa), "");
+	
+	WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(_wi_test_socket, 0.1, buffer, sizeof(buffer)), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_error_domain(), WI_ERROR_DOMAIN_ERRNO, "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+	
+	/* more than the socket buffers hold, so this thread has to read while the other one writes */
+	_wi_test_socket_data = wi_data_with_random_bytes(_WI_TEST_SOCKET_TLS_SIZE);
+	
+	wi_condition_lock_lock(_wi_test_socket_running_lock);
+	wi_condition_lock_unlock_with_condition(_wi_test_socket_running_lock, 2);
+	WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_socket_write_thread, NULL), "%m");
+	
+	data = wi_mutable_data();
+	
+	while(wi_data_length(data) < _WI_TEST_SOCKET_TLS_SIZE) {
+		bytes = wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, buffer, sizeof(buffer));
+		
+		WI_TEST_ASSERT_TRUE(bytes > 0, "%m");
+		
+		wi_mutable_data_append_bytes(data, buffer, bytes);
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_is_equal(data, _wi_test_socket_data), "");
+	
+	wi_socket_close(_wi_test_socket);
+	_wi_test_socket_wait_for_thread();
+#endif
+}
+
+
+
+void wi_test_socket_tls_versions(void) {
+#ifdef WI_SSL
+	_wi_test_socket_initialize();
+	
+	WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_2_VERSION, TLS1_2_VERSION, "DEFAULT"), "%m");
+	WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_CLIENT, NULL, TLS1_2_VERSION, TLS1_2_VERSION, "DEFAULT"), "%m");
+	WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_3_VERSION, TLS1_3_VERSION, "DEFAULT"), "%m");
+	WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_CLIENT, NULL, TLS1_3_VERSION, TLS1_3_VERSION, "DEFAULT"), "%m");
+	
+	WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_1_VERSION, "ALL"), "");
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("unsupported protocol"), 0), "%m");
+	WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_CLIENT, NULL, TLS1_VERSION, TLS1_1_VERSION, "ALL"), "");
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("alert protocol version"), 0), "%m");
+#endif
+}
+
+
+
+void wi_test_socket_tls_weak_ciphers(void) {
+#ifdef WI_SSL
+	static const char	*weak_ciphers[] = { "eNULL", "aNULL", "kRSA" };
+	wi_string_t			*lists[] = { NULL, WI_STR(_WI_TEST_SOCKET_OLD_CIPHERS), WI_STR("ALL:NULL:@SECLEVEL=0") };
+	wi_uinteger_t		i, j;
+	
+	_wi_test_socket_initialize();
+	
+	for(i = 0; i < WI_ARRAY_SIZE(lists); i++) {
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, lists[i], TLS1_2_VERSION, TLS1_2_VERSION, "DHE+AESGCM"), "%m");
+		
+		for(j = 0; j < WI_ARRAY_SIZE(weak_ciphers); j++) {
+			WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, lists[i], TLS1_2_VERSION, TLS1_2_VERSION, weak_ciphers[j]), "");
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("no shared cipher"), 0), "%m");
+			WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_CLIENT, lists[i], TLS1_2_VERSION, TLS1_2_VERSION, weak_ciphers[j]), "");
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("handshake failure"), 0), "%m");
+		}
+	}
+#endif
+}
+
+
+
+void wi_test_socket_tls_cipher_lists(void) {
+#ifdef WI_SSL
+	wi_socket_tls_t		*tls;
+	
+	_wi_test_socket_initialize();
+	
+	tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_tls_set_ciphers(tls, WI_STR(_WI_TEST_SOCKET_OLD_CIPHERS)), "%m");
+	WI_TEST_ASSERT_FALSE(wi_socket_tls_set_ciphers(tls, WI_STR("NULL")), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_SOCKET_NOVALIDCIPHER, "");
+	
+	/* the default list is used instead */
+	_wi_test_socket_server_tls = tls;
+	WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_2_VERSION, TLS1_2_VERSION, "DEFAULT"), "%m");
+#endif
+}
+
+
+
+void wi_test_socket_tls_certificates(void) {
+#ifdef WI_SSL
+	wi_socket_tls_t		*tls;
+	wi_rsa_t			*rsa;
+	wi_x509_t			*x509;
+	
+	_wi_test_socket_initialize();
+	
+	tls = wi_autorelease(wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER));
+	
+	/* key that does not match the certificate */
+	rsa = wi_autorelease(wi_rsa_init_with_bits(wi_rsa_alloc(), 2048));
+	
+	WI_TEST_ASSERT_FALSE(wi_socket_tls_set_certificate(tls, _wi_test_socket_x509, rsa), "");
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("mismatch"), 0), "%m");
+	
+	/* key that is too small */
+	rsa = wi_autorelease(wi_rsa_init_with_bits(wi_rsa_alloc(), 1024));
+	x509 = wi_autorelease(wi_x509_init_with_common_name(wi_x509_alloc(), rsa, WI_STR("localhost")));
+	
+	WI_TEST_ASSERT_NOT_NULL(x509, "%m");
+	WI_TEST_ASSERT_FALSE(wi_socket_tls_set_certificate(tls, x509, rsa), "");
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("key too small"), 0), "%m");
+	
+	/* a rejected certificate does not get in the way of the next one */
+	WI_TEST_ASSERT_TRUE(wi_socket_tls_set_certificate(tls, _wi_test_socket_x509, _wi_test_socket_rsa), "%m");
+#endif
+}
+
+
+
+#ifdef WI_SSL
+
+static void _wi_test_socket_initialize(void) {
+	if(!_wi_test_socket_rsa) {
+		_wi_test_socket_rsa				= wi_rsa_init_with_bits(wi_rsa_alloc(), 2048);
+		_wi_test_socket_x509			= wi_x509_init_with_common_name(wi_x509_alloc(), _wi_test_socket_rsa, WI_STR("localhost"));
+		_wi_test_socket_running_lock	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), 0);
+	}
+	
+	_wi_test_socket_server_tls = NULL;
+	
+	WI_TEST_ASSERT_NOT_NULL(_wi_test_socket_x509, "%m");
+}
+
+
+
+static wi_socket_tls_t * _wi_test_socket_tls(wi_socket_tls_type_t type, wi_string_t *ciphers) {
+	wi_socket_tls_t		*tls;
+	
+	tls = wi_autorelease(wi_socket_tls_init_with_type(wi_socket_tls_alloc(), type));
+	
+	WI_TEST_ASSERT_NOT_NULL(tls, "%m");
+	
+	if(type == WI_SOCKET_TLS_SERVER)
+		WI_TEST_ASSERT_TRUE(wi_socket_tls_set_certificate(tls, _wi_test_socket_x509, _wi_test_socket_rsa), "%m");
+	
+	if(ciphers)
+		WI_TEST_ASSERT_TRUE(wi_socket_tls_set_ciphers(tls, ciphers), "%m");
+	
+	return tls;
+}
+
+
+
+static void _wi_test_socket_connect(wi_thread_func_t *function) {
+	wi_socket_t		*listen_socket, *thread_socket;
+	wi_address_t	*address;
+	
+	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	
+	_wi_test_socket = wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_connect(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT), "%m");
+	
+	thread_socket = wi_socket_accept(listen_socket, _WI_TEST_SOCKET_TIMEOUT, &address);
+	
+	WI_TEST_ASSERT_NOT_NULL(thread_socket, "%m");
+	
+	wi_condition_lock_lock(_wi_test_socket_running_lock);
+	wi_condition_lock_unlock_with_condition(_wi_test_socket_running_lock, 1);
+	
+	WI_TEST_ASSERT_TRUE(wi_thread_create_thread(function, thread_socket), "%m");
+}
+
+
+
+static void _wi_test_socket_wait_for_thread(void) {
+	WI_TEST_ASSERT_TRUE(wi_condition_lock_lock_when_condition(_wi_test_socket_running_lock, 0, _WI_TEST_SOCKET_TIMEOUT), "");
+	
+	wi_condition_lock_unlock(_wi_test_socket_running_lock);
+}
+
+
+
+static void _wi_test_socket_thread_finished(void) {
+	int		running;
+	
+	wi_condition_lock_lock(_wi_test_socket_running_lock);
+	running = wi_condition_lock_condition(_wi_test_socket_running_lock);
+	wi_condition_lock_unlock_with_condition(_wi_test_socket_running_lock, running - 1);
+}
+
+
+
+static void _wi_test_socket_echo_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_socket_t		*socket = argument;
+	char			buffer[8192];
+	wi_integer_t	bytes;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	if(wi_socket_accept_tls(socket, _wi_test_socket_server_tls, _WI_TEST_SOCKET_TIMEOUT)) {
+		while((bytes = wi_socket_read_buffer(socket, _WI_TEST_SOCKET_TIMEOUT, buffer, sizeof(buffer))) > 0) {
+			if(wi_socket_write_buffer(socket, _WI_TEST_SOCKET_TIMEOUT, buffer, bytes) != bytes)
+				break;
+		}
+	}
+	
+	wi_socket_close(socket);
+	
+	_wi_test_socket_thread_finished();
+	
+	wi_release(pool);
+}
+
+
+
+static void _wi_test_socket_write_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_socket_write_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, wi_data_bytes(_wi_test_socket_data), wi_data_length(_wi_test_socket_data));
+	
+	_wi_test_socket_thread_finished();
+	
+	wi_release(pool);
+}
+
+
+
+static void _wi_test_socket_peer_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_socket_t		*socket = argument;
+	SSL_CTX			*ctx;
+	SSL				*ssl;
+	char			byte;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_socket_set_timeout(socket, _WI_TEST_SOCKET_TIMEOUT);
+	
+	ctx = SSL_CTX_new(TLS_method());
+	SSL_CTX_set_security_level(ctx, 0);
+	SSL_CTX_set_min_proto_version(ctx, _wi_test_socket_peer.min_version);
+	SSL_CTX_set_max_proto_version(ctx, _wi_test_socket_peer.max_version);
+	SSL_CTX_set_cipher_list(ctx, _wi_test_socket_peer.ciphers);
+	SSL_CTX_use_certificate(ctx, wi_x509_x509(_wi_test_socket_x509));
+	SSL_CTX_use_PrivateKey(ctx, wi_rsa_pkey(_wi_test_socket_rsa));
+	SSL_CTX_set_dh_auto(ctx, 1);
+	
+	ssl = SSL_new(ctx);
+	SSL_set_fd(ssl, wi_socket_descriptor(socket));
+	
+	/* closes without a close_notify alert, like Wired 1.x */
+	if((_wi_test_socket_peer.type == WI_SOCKET_TLS_SERVER ? SSL_accept(ssl) : SSL_connect(ssl)) == 1)
+		SSL_read(ssl, &byte, sizeof(byte));
+	
+	SSL_free(ssl);
+	SSL_CTX_free(ctx);
+	ERR_clear_error();
+	
+	wi_socket_close(socket);
+	
+	_wi_test_socket_thread_finished();
+	
+	wi_release(pool);
+}
+
+
+
+/* does a handshake with a plain OpenSSL peer that is limited to the given versions and ciphers */
+static wi_boolean_t _wi_test_socket_handshake(wi_socket_tls_type_t type, wi_string_t *ciphers, int min_version, int max_version, const char *peer_ciphers) {
+	wi_socket_tls_t		*tls;
+	char				byte = 0;
+	wi_boolean_t		result;
+	
+	_wi_test_socket_peer.type			= (type == WI_SOCKET_TLS_SERVER) ? WI_SOCKET_TLS_CLIENT : WI_SOCKET_TLS_SERVER;
+	_wi_test_socket_peer.min_version	= min_version;
+	_wi_test_socket_peer.max_version	= max_version;
+	_wi_test_socket_peer.ciphers		= peer_ciphers;
+	
+	tls = _wi_test_socket_server_tls ? _wi_test_socket_server_tls : _wi_test_socket_tls(type, ciphers);
+	
+	_wi_test_socket_connect(_wi_test_socket_peer_thread);
+	
+	if(type == WI_SOCKET_TLS_SERVER)
+		result = wi_socket_accept_tls(_wi_test_socket, tls, _WI_TEST_SOCKET_TIMEOUT);
+	else
+		result = wi_socket_connect_tls(_wi_test_socket, tls, _WI_TEST_SOCKET_TIMEOUT);
+	
+	if(result) {
+		WI_TEST_ASSERT_EQUALS(wi_socket_write_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 1, "%m");
+		WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 0, "%m");
+		WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_SOCKET_EOF, "");
+	}
+	
+	wi_socket_close(_wi_test_socket);
+	_wi_test_socket_wait_for_thread();
+	
+	return result;
+}
+
+#endif

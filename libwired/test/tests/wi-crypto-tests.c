@@ -26,10 +26,16 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#ifdef WI_RSA
+#include <openssl/x509v3.h>
+#endif
+
 #include <wired/wired.h>
 
 WI_TEST_EXPORT void						wi_test_crypto_cipher(void);
 WI_TEST_EXPORT void						wi_test_crypto_rsa(void);
+WI_TEST_EXPORT void						wi_test_crypto_rsa_oaep(void);
+WI_TEST_EXPORT void						wi_test_crypto_x509(void);
 
 #ifdef WI_CIPHERS
 static void								_wi_test_crypto_cipher(wi_cipher_type_t, wi_string_t *, wi_uinteger_t, wi_data_t *, wi_data_t *);
@@ -122,5 +128,72 @@ void wi_test_crypto_rsa(void) {
 
 	WI_TEST_ASSERT_NOT_NULL(rsa, "");
 	WI_TEST_ASSERT_EQUALS(wi_rsa_bits(rsa), 512U, "");
+#endif
+}
+
+
+
+void wi_test_crypto_rsa_oaep(void) {
+#ifdef WI_RSA
+	wi_rsa_t		*rsa, *public_rsa;
+	wi_data_t		*data;
+	
+	/* encrypted by RSA_public_encrypt() with RSA_PKCS1_OAEP_PADDING, as Wired 1.x does */
+	rsa = wi_autorelease(wi_rsa_init_with_private_key(wi_rsa_alloc(), wi_data_with_base64(WI_STR("MIIBOwIBAAJBANlpi/JRzsGFCHyHARWkjg6qLnNjvgo84Shha4aOKQlQVON6LjVUTKuTGodkp7yZK0W4gfoNF/5CNbXb1Qo4xcUCAwEAAQJAafHFAJBc8HCjcgtXu/Q0RXEosZIpSVPhZIwUmb0swhw9LULNarL244HT2WJ/pSSUu3uIx+sT6mpNL+OtunQJAQIhAPSgtPWiWbHE7Bf3F4GS87PuVD2uYj9nbHuGAqfkrTaLAiEA44Tzb52/2dKz56sOW/ga/4ydsQeIQAxVBmr3uHK9zu8CIQDzQviQp5CQUeYBcurCJHMKA79r0wTKTju3niz37lQ9PwIhANdjtv5UzhpNgalxY++nSw/gtCyy38capaekvo2seoqbAiBYCzlmjq02JpohH29ijG52ecfb88uS9eUufUVoOfTC/A=="))));
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(
+		wi_rsa_decrypt(rsa, wi_data_with_base64(WI_STR("QdgTDCfdmBkDLWNnHTPThIElnX4Q9LIEptY5UIgxrLupnMnKUzRmbiHgL011SBNEfg0WvK4ChW78SpO9C/wVwg=="))),
+		wi_string_data(WI_STR("hello world")),
+		"%m");
+	
+	rsa = wi_autorelease(wi_rsa_init_with_bits(wi_rsa_alloc(), 2048));
+	public_rsa = wi_autorelease(wi_rsa_init_with_public_key(wi_rsa_alloc(), wi_rsa_public_key(rsa)));
+	
+	/* the most that fits a 2048-bit key with SHA-1 */
+	data = wi_data_with_random_bytes(214);
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_rsa_decrypt(rsa, wi_rsa_encrypt(public_rsa, data)), data, "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_rsa_decrypt(wi_autorelease(wi_copy(rsa)), wi_rsa_encrypt(rsa, data)), data, "%m");
+	WI_TEST_ASSERT_NULL(wi_rsa_encrypt(public_rsa, wi_data_with_random_bytes(215)), "");
+	WI_TEST_ASSERT_NULL(wi_rsa_decrypt(rsa, wi_data_with_random_bytes(256)), "");
+	WI_TEST_ASSERT_NULL(wi_rsa_decrypt(public_rsa, wi_rsa_encrypt(rsa, data)), "");
+#endif
+}
+
+
+
+void wi_test_crypto_x509(void) {
+#ifdef WI_RSA
+	wi_rsa_t		*rsa;
+	wi_x509_t		*x509;
+	wi_string_t		*hostname;
+	X509			*certificate;
+	int				days, seconds;
+	
+	rsa			= wi_autorelease(wi_rsa_init_with_bits(wi_rsa_alloc(), 2048));
+	x509		= wi_autorelease(wi_x509_init_with_common_name(wi_x509_alloc(), rsa, WI_STR("wired.example.com")));
+	
+	WI_TEST_ASSERT_NOT_NULL(x509, "%m");
+	WI_TEST_ASSERT_EQUALS(wi_string_length(wi_x509_fingerprint(x509)), 64U, "");
+	
+	certificate	= wi_x509_x509(x509);
+	
+	WI_TEST_ASSERT_EQUALS(X509_get_version(certificate), X509_VERSION_3, "");
+	WI_TEST_ASSERT_EQUALS(X509_get_signature_nid(certificate), NID_sha256WithRSAEncryption, "");
+	WI_TEST_ASSERT_EQUALS(EVP_PKEY_get_bits(X509_get0_pubkey(certificate)), 2048, "");
+	WI_TEST_ASSERT_EQUALS(X509_verify(certificate, X509_get0_pubkey(certificate)), 1, "");
+	WI_TEST_ASSERT_EQUALS(X509_check_host(certificate, "wired.example.com", 0, 0, NULL), 1, "");
+	WI_TEST_ASSERT_EQUALS(X509_check_purpose(certificate, X509_PURPOSE_SSL_SERVER, 0), 1, "");
+	WI_TEST_ASSERT_EQUALS(ASN1_TIME_diff(&days, &seconds, X509_get0_notBefore(certificate), NULL), 1, "");
+	WI_TEST_ASSERT_TRUE(days == 0 && seconds >= 0, "");
+	WI_TEST_ASSERT_EQUALS(ASN1_TIME_diff(&days, &seconds, X509_get0_notBefore(certificate), X509_get0_notAfter(certificate)), 1, "");
+	WI_TEST_ASSERT_EQUALS(days, 3650, "");
+	
+	/* longer than a common name can be */
+	hostname	= WI_STR("a-very-long-label-that-makes-the-name.of-the-host-too-long-for-it.example.com");
+	x509		= wi_autorelease(wi_x509_init_with_common_name(wi_x509_alloc(), rsa, hostname));
+	
+	WI_TEST_ASSERT_NOT_NULL(x509, "%m");
+	WI_TEST_ASSERT_EQUALS(X509_check_host(wi_x509_x509(x509), wi_string_cstring(hostname), 0, 0, NULL), 1, "");
 #endif
 }
