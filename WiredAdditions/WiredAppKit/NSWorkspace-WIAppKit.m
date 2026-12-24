@@ -38,10 +38,10 @@
 	int					mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
 	
 	if(sysctl(mib, 3, NULL, &size, NULL, 0) == 0) {
-		entries = size / sizeof(struct kinfo_proc);
 		procs = (struct kinfo_proc *) malloc(size);
 		
 		if(sysctl(mib, 3, procs, &size, NULL, 0) == 0) {
+			entries = size / sizeof(struct kinfo_proc);
 			name = [processName UTF8String];
 			
 			for(i = 0; i < entries; i++) {
@@ -77,6 +77,9 @@
 		return NULL;
 	}
 	
+	if(size == 0)
+		return NULL;
+	
 	return [NSString stringWithUTF8String:proc.kp_proc.p_comm];
 }
 
@@ -85,63 +88,20 @@
 #pragma mark -
 
 - (BOOL)changeDesktopPicture:(NSString *)path {
-	AppleEvent		event = { typeNull, NULL }, replyEvent = { typeNull, NULL };
-	AEDesc			desc = { typeNull, NULL };
-	AEBuildError	buildError;
-	AliasHandle		alias;
-	FSRef			fsRef;
-	OSType			type = 'MACS';
-	OSStatus		status;
-	OSErr			err;
-	char			state;
-
-	status = FSPathMakeRef((UInt8 *) [path fileSystemRepresentation], &fsRef, NULL);
-
-	if(status != noErr) {
-		NSLog(@"*** FSPathMakeRef(): %d", status);
-
-		return NO;
-	}
-
-	err = FSNewAlias(NULL, &fsRef, &alias);
-
-	if(err != noErr || !alias) {
-		NSLog(@"*** FSNewAlias(): %d", err);
-
-		return NO;
-	}
-
-	state = HGetState((Handle) alias);
-	HLock((Handle) alias);
-	err = AECreateDesc(typeAlias, *alias, GetHandleSize((Handle) alias), &desc);
-	HSetState((Handle) alias, state);
-	DisposeHandle((Handle) alias);
-
-	if(err != noErr) {
-		NSLog(@"*** AECreateDesc(): %d", err);
-
-		return NO;
-	}
-
-	err = AEBuildAppleEvent(kAECoreSuite, kAESetData, typeApplSignature, &type, sizeof(type),
-							kAutoGenerateReturnID, kAnyTransactionID, &event, &buildError,
-							"'----':'obj '{want:type(prop),form:prop,seld:type('dpic'),from:'null'()},data:(@)",
-							&desc);
-
-	if(err != noErr) {
-		NSLog(@"AEBuildAppleEvent(): %d", err);
-		AEDisposeDesc(&event);
-
-		return NO;
-	}
-
-	err = AESend(&event, &replyEvent, kAENoReply, kAENormalPriority, kNoTimeOut, NULL, NULL);
-	AEDisposeDesc(&event);
-
-	if(err != noErr) {
-		NSLog(@"AESend(): %d", err);
-
-		return NO;
+	NSEnumerator	*enumerator;
+	NSScreen		*screen;
+	NSURL			*url;
+	NSError			*error;
+	
+	url = [NSURL fileURLWithPath:path];
+	enumerator = [[NSScreen screens] objectEnumerator];
+	
+	while((screen = [enumerator nextObject])) {
+		if(![self setDesktopImageURL:url forScreen:screen options:[NSDictionary dictionary] error:&error]) {
+			NSLog(@"*** setDesktopImageURL: %@", error);
+			
+			return NO;
+		}
 	}
 	
 	return YES;

@@ -49,8 +49,7 @@ NSString * const WIApplicationDidChangeFlagsNotification	= @"WIApplicationDidCha
 	_terminationDelay--;
 	
 	if(_terminationDelay > 0.0) {
-		[[[[[NSApp keyWindow] contentView] subviews] objectAtIndex:2] setStringValue:
-			[self _terminationDelayStringValue]];
+		[[timer userInfo] setInformativeText:[self _terminationDelayStringValue]];
 	} else {
 		[NSApp abortModal];
 		[timer invalidate];
@@ -175,36 +174,38 @@ NSString * const WIApplicationDidChangeFlagsNotification	= @"WIApplicationDidCha
 
 
 - (NSApplicationTerminateReply)runTerminationDelayPanelWithTimeInterval:(NSTimeInterval)delay message:(NSString *)message {
-	NSPanel		*panel;
+	NSAlert		*alert;
 	NSTimer		*timer;
 	NSInteger	result;
 	
 	_terminationDelay = delay;
 	_terminationMessage = [message retain];
 
+	alert = [[NSAlert alloc] init];
+	[alert setMessageText:WILS(@"Are you sure you want to quit?", @"WIApplication: termination delay panel")];
+	[alert setInformativeText:[self _terminationDelayStringValue]];
+	[alert addButtonWithTitle:WILS(@"Quit", @"WIApplication: termination delay panel")];
+	[alert addButtonWithTitle:WILS(@"Cancel", @"WIApplication: termination delay panel")];
+	
 	timer = [NSTimer timerWithTimeInterval:1.0
 									target:self
 								  selector:@selector(_terminationDelayTimer:)
-								  userInfo:NULL
+								  userInfo:alert
 								   repeats:YES];
 	[[NSRunLoop currentRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
 
-	panel = NSGetAlertPanel(WILS(@"Are you sure you want to quit?", @"WIApplication: termination delay panel"),
-							[self _terminationDelayStringValue],
-							WILS(@"Quit", @"WIApplication: termination delay panel"),
-							WILS(@"Cancel", @"WIApplication: termination delay panel"),
-							NULL);
-	result = [self runModalForWindow:panel];
-	NSReleaseAlertPanel(panel);
-	
-	[_terminationMessage release];
+	result = [alert runModal];
 	
 	[timer invalidate];
+	[alert release];
 	
-	if(result == NSAlertDefaultReturn)
-		return NSTerminateNow;
+	[_terminationMessage release];
+	_terminationMessage = NULL;
 	
-	return NSTerminateCancel;
+	if(result == NSAlertSecondButtonReturn)
+		return NSTerminateCancel;
+	
+	return NSTerminateNow;
 }
 
 @end

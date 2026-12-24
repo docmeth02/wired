@@ -27,6 +27,7 @@
  */
 
 #import <WiredAppKit/NSFileManager-WIAppKit.h>
+#import <sys/xattr.h>
 
 struct _WIFileManagerFinderInfo {
     UInt32									length;
@@ -60,15 +61,11 @@ typedef struct _WIFileManagerFinderInfo		_WIFileManagerFinderInfo;
 #pragma mark -
 
 - (WIFileOffset)resourceForkSizeAtPath:(NSString *)path {
-	FSRef			fsRef;
-	FSCatalogInfo   fsInfo;
+	ssize_t		size;
 	
-	if(FSPathMakeRef((unsigned char *) [path fileSystemRepresentation], &fsRef, NULL) == noErr) {
-		if(FSGetCatalogInfo(&fsRef, kFSCatInfoRsrcSizes, &fsInfo, NULL, NULL, NULL) == noErr)
-			return fsInfo.rsrcLogicalSize;
-	}
+	size = getxattr([path fileSystemRepresentation], XATTR_RESOURCEFORK_NAME, NULL, 0, 0, 0);
 	
-	return 0;
+	return size > 0 ? size : 0;
 }
 
 
