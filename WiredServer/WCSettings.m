@@ -26,7 +26,29 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+
 #import "WCSettings.h"
+
+#define WCSettingsFile				@"settings.plist"
+
+#define WCLogFile					@"LogFile"
+#define WCLogFileLines				@"LogFileLines"
+
+
+NSString * WCDataPath(void) {
+	NSString	*path;
+	
+	path = [[[NSProcessInfo processInfo] environment] objectForKey:WCDataPathEnvironmentKey];
+	
+	if([path length] > 0)
+		return [path stringByStandardizingPath];
+	
+	path = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) objectAtIndex:0];
+	
+	return [path stringByAppendingPathComponent:@"Wired Server"];
+}
+
+
 
 NSString * WCExpandWiredPath(NSString *path) {
 	path = [path stringByExpandingTildeInPath];
@@ -34,48 +56,116 @@ NSString * WCExpandWiredPath(NSString *path) {
 	if([path hasPrefix:@"/"])
 		return path;
 	
-	return [[[WCSettings settings] objectForKey:WCPrefixPath] stringByAppendingPathComponent:path];
+	return [WCDataPath() stringByAppendingPathComponent:path];
 }
 
 
 
 @implementation WCSettings
 
-+ (id)settings {
-	return [WCSettings settingsWithIdentifier:[[self bundle] bundleIdentifier]];
++ (BOOL)hasCustomDataPath {
+	return ([[[[NSProcessInfo processInfo] environment] objectForKey:WCDataPathEnvironmentKey] length] > 0);
+}
+
+
+
++ (WCSettings *)settings {
+	static WCSettings	*settings;
+	
+	@synchronized(self) {
+		if(!settings)
+			settings = [[self alloc] init];
+	}
+	
+	return settings;
+}
+
+
+
+- (id)init {
+	self = [super init];
+	
+	_values = [[NSMutableDictionary alloc] initWithContentsOfFile:WCExpandWiredPath(WCSettingsFile)];
+	
+	if(!_values)
+		_values = [[NSMutableDictionary alloc] init];
+	
+	return self;
+}
+
+
+
+- (void)dealloc {
+	[_values release];
+	
+	[super dealloc];
 }
 
 
 
 #pragma mark -
 
-- (NSDictionary *)defaults {
-	return [NSDictionary dictionaryWithObjectsAndKeys:
-		@"/Library/Wired",
-			WCPrefixPath,
-		
-		[NSNumber numberWithBool:NO],
-			WCLaunchAtStartup,
+- (void)setLogFile:(NSString *)path {
+	[_values setObject:path forKey:WCLogFile];
+}
 
-		[NSNumber numberWithInt:WCLogMethodFile],
-			WCLogMethod,
-		@"daemon",
-			WCSyslogFacility,
-		@"/var/log/system.log",
-			WCSyslogFile,
-		@"/Library/Wired/wired.log",
-			WCLogFile,
-		[NSNumber numberWithBool:NO],
-			WCLimitLogFile,
-		[NSNumber numberWithInt:0],
-			WCLimitLogFileLines,
 
-		[NSNumber numberWithBool:NO],
-			WCLimitNews,
-		
-		[NSNumber numberWithDouble:1.0],
-			WCUpdateInterval,
+
+- (NSString *)logFile {
+	NSString	*path;
+	
+	path = [_values objectForKey:WCLogFile];
+	
+	return WCExpandWiredPath([path length] > 0 ? path : @"wired.log");
+}
+
+
+
+- (void)setLogFileLines:(int)lines {
+	[_values setObject:[NSNumber numberWithInt:lines] forKey:WCLogFileLines];
+}
+
+
+
+- (int)logFileLines {
+	return [[_values objectForKey:WCLogFileLines] intValue];
+}
+
+
+
+#pragma mark -
+
+- (NSArray *)launchArguments {
+	NSMutableArray	*arguments;
+	
+	arguments = [NSMutableArray arrayWithObjects:
+		@"-D",
+		@"-d", WCDataPath(),
+		@"-f", WCExpandWiredPath(@"etc/wired.conf"),
+		@"-L", [self logFile],
 		NULL];
+	
+	if([self logFileLines] > 0) {
+		[arguments addObject:@"-i"];
+		[arguments addObject:[NSString stringWithFormat:@"%d", [self logFileLines]]];
+	}
+	
+	return arguments;
+}
+
+
+
+#pragma mark -
+
+- (BOOL)save:(NSError **)error {
+	NSData		*data;
+	
+	data = [NSPropertyListSerialization dataWithPropertyList:_values
+													  format:NSPropertyListXMLFormat_v1_0
+													 options:0
+													   error:error];
+	
+	return [data writeToFile:WCExpandWiredPath(WCSettingsFile) options:NSDataWritingAtomic error:error];
 }
 
 @end
