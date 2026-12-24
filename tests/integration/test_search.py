@@ -13,7 +13,7 @@ class SearchTest(DaemonTestCase):
     def start_indexed(self, config=None, **options):
         server = self.start_server(dict({"index": "files.index", "search method": "index"}, **(config or {})),
                                    **options)
-        server.wait_log("Indexed")
+        server.wait_log("Indexed", timeout=120)    # it gives way to everything else on a busy machine
         return server
 
     def both_methods(self, **options):

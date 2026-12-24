@@ -182,7 +182,7 @@ class DaemonRaceTest(DaemonTestCase):
 
     def start_indexed(self, config=None, **options):
         server = self.start_server({"index": "files.index", "search method": "index", **(config or {})}, **options)
-        server.wait_log("Indexed")
+        server.wait_log("Indexed", timeout=120)    # it gives way to everything else on a busy machine
         return server
 
     def test_signals_with_index_timer(self):
@@ -208,12 +208,11 @@ class DaemonRaceTest(DaemonTestCase):
         files = {"files/many/%04d" % number: "" for number in range(3000)}
         server = self.start_indexed(files={**files, "other/new.txt": ""})
         server.send_signal(signal.SIGUSR2)
-        server.wait_log("Indexing files", count=2)
+        server.wait_log("Indexing files", count=2, timeout=120)
         server.settings["files"] = "other"
         server.write_config()
         server.send_signal(signal.SIGHUP)
         guest = self.login(server)
-        # The indexer has the lowest priority and gets hardly any time on a busy machine.
         wait_until(lambda: "/new.txt" in guest.search("new"), timeout=120)
         self.assertEqual({}, guest.search("0001"))
 
