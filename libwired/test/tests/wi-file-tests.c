@@ -28,6 +28,7 @@
 
 #include <wired/wired.h>
 
+WI_TEST_EXPORT void						wi_test_fs_temporary_path(void);
 WI_TEST_EXPORT void						wi_test_fs_delete_links(void);
 WI_TEST_EXPORT void						wi_test_file_read(void);
 WI_TEST_EXPORT void						wi_test_file_read_to_string(void);
@@ -122,4 +123,22 @@ void wi_test_fs_delete_links(void) {
 	WI_TEST_ASSERT_FALSE(wi_fs_path_exists(path, NULL), "");
 	WI_TEST_ASSERT_TRUE(wi_fs_path_exists(file, NULL), "");
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(outside), "%m");
+}
+
+
+
+void wi_test_fs_temporary_path(void) {
+	wi_string_t		*path1, *path2;
+	
+	path1 = wi_fs_temporary_path_with_template(WI_STR("/tmp/X.libwired-tests.XXXXXXXX"));
+	path2 = wi_fs_temporary_path_with_template(WI_STR("/tmp/X.libwired-tests.XXXXXXXX"));
+	
+	WI_TEST_ASSERT_EQUALS(wi_string_length(path1), 30U, "");
+	WI_TEST_ASSERT_TRUE(wi_string_has_prefix(path1, WI_STR("/tmp/X.libwired-tests.")), "");
+	WI_TEST_ASSERT_FALSE(wi_is_equal(path1, path2), "");
+	WI_TEST_ASSERT_FALSE(wi_fs_path_exists(path1, NULL), "");
+	
+	/* nothing to replace, and the path exists */
+	WI_TEST_ASSERT_NULL(wi_fs_temporary_path_with_template(WI_STR("/tmp")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_temporary_path_with_template(WI_STR("/dev/null/XXXXXXXX")), "");
 }

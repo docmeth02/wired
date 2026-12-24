@@ -139,5 +139,6 @@ WI_EXPORT wi_integer_t					wi_socket_write_buffer(wi_socket_t *, wi_time_interva
 WI_EXPORT wi_string_t *					wi_socket_read_string(wi_socket_t *, wi_time_interval_t);
 WI_EXPORT wi_string_t *					wi_socket_read_to_string(wi_socket_t *, wi_time_interval_t, wi_string_t *);
 WI_EXPORT wi_integer_t					wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
+WI_EXPORT wi_integer_t					wi_socket_read_full_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 
 #endif /* WI_SOCKET_H */
