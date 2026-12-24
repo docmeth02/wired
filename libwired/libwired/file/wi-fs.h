@@ -96,6 +96,7 @@ WI_EXPORT wi_boolean_t					wi_fs_delete_path(wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_delete_path_with_callback(wi_string_t *, wi_fs_delete_path_callback_t *);
 WI_EXPORT wi_boolean_t					wi_fs_clear_path(wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_rename_path(wi_string_t *, wi_string_t *);
+WI_EXPORT wi_boolean_t					wi_fs_rename_path_without_replacing(wi_string_t *, wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_symlink_path(wi_string_t *, wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_copy_path(wi_string_t *, wi_string_t *);
 WI_EXPORT wi_boolean_t					wi_fs_copy_path_with_callback(wi_string_t *, wi_string_t *, wi_fs_copy_path_callback_t);

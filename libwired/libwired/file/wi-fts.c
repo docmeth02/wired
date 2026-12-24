@@ -577,7 +577,7 @@ static WI_FTSENT * wi_fts_build(WI_FTS *sp, int type) {
 	void *oldaddr;
 	size_t len, maxlen;
 	int nitems, cderrno, descend, level, nlinks, nostat, doadjust;
-	int saved_errno;
+	int saved_errno, read_errno = 0;
 	char *cp = NULL;
 	
 	/* Set current node pointer. */
@@ -666,7 +666,7 @@ static WI_FTSENT * wi_fts_build(WI_FTS *sp, int type) {
 	
 	/* Read the directory, attaching each entry to the `link' pointer. */
 	doadjust = 0;
-	for (head = tail = NULL, nitems = 0; dirp && (readdir_r(dirp, de, &dp) == 0 && dp);) {
+	for (head = tail = NULL, nitems = 0; dirp && ((read_errno = readdir_r(dirp, de, &dp)) == 0 && dp);) {
 		if (!ISSET(WI_FTS_SEEDOT) && ISDOT(dp->d_name))
 			continue;
 		
@@ -767,6 +767,10 @@ mem1:                           saved_errno = errno;
 	if (dirp)
 		(void)closedir(dirp);
 
+	/* Entries are missing, so the directory ends with FTS_ERR. */
+	if (read_errno)
+		cur->fts_errno = read_errno;
+
 	/*
 	 * If realloc() changed the address of the path, adjust the
 	 * addresses for the rest of the tree and the dir list.
@@ -802,7 +806,7 @@ mem1:                           saved_errno = errno;
 	/* If didn't find anything, return NULL. */
 	if (!nitems) {
 		if (type == BREAD)
-			cur->fts_info = WI_FTS_DP;
+			cur->fts_info = read_errno ? WI_FTS_ERR : WI_FTS_DP;
 		return (NULL);
 	}
 
