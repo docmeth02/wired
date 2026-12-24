@@ -271,6 +271,7 @@ static void wt_cmd_register(wi_array_t *arguments) {
 	wt_server_t					*server;
 	wt_servers_result_t			result;
 	wi_boolean_t				failed = false, passed;
+	wi_uinteger_t				port;
 	uint32_t					bandwidth;
 
 	url			= wi_autorelease(wi_url_init_with_string(wi_mutable_url_alloc(), WI_ARRAY(arguments, 1)));
@@ -388,8 +389,12 @@ failed:
 
 	/* rewrite URL if host verification failed */
 	if(failed) {
+		port = wi_url_port(url);
+		url = wi_autorelease(wi_url_init(wi_mutable_url_alloc()));
+		
 		wi_mutable_url_set_scheme(url, WI_STR("wired"));
 		wi_mutable_url_set_host(url, client->ip);
+		wi_mutable_url_set_port(url, port);
 
 		if(wi_string_length(url_string) == 0)
 			wi_log_info(WI_STR("Rewriting URL to %@"), wi_url_string(url));
