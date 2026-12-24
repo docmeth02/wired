@@ -472,7 +472,6 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	wi_string_t				*path;
 	wi_fs_stat_t			sb;
 	wi_boolean_t			result = false;
-	int						error = 0;
 	
 	if(!wd_files_name_can_be_created(wi_string_last_path_component(topath))) {
 		wd_reply(520, WI_STR("File or Directory Not Found"));
@@ -512,16 +511,14 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 								  realfromname));
 		
 		if(path) {
-			result = wd_storage_move_file(realfrompath, path);
-			error = errno;
+			result = wi_fs_rename_path_without_replacing(realfrompath, path);
 			
 			if(result) {
-				result = wd_storage_move_file(path, realtopath);
-				error = errno;
+				result = wi_fs_rename_path_without_replacing(path, realtopath);
 				
 				/* on a case-sensitive volume the other name may be taken */
-				if(!result && !wd_storage_move_file(path, realfrompath))
-					wi_log_error(WI_STR("Could not rename %@ back to %@: %s"), path, realfrompath, strerror(errno));
+				if(!result && !wi_fs_rename_path_without_replacing(path, realfrompath))
+					wi_log_error(WI_STR("Could not rename %@ back to %@: %m"), path, realfrompath);
 			}
 		}
 	} else {
@@ -531,14 +528,13 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			return false;
 		}
 		
-		result = wd_storage_move_file(realfrompath, realtopath);
-		error = errno;
+		result = wi_fs_rename_path_without_replacing(realfrompath, realtopath);
 	}
 	
 	if(result) {
 		wd_files_move_comment(frompath, topath);
 	} else {
-		if(error == EXDEV) {
+		if(wi_error_code() == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
 											frompath,
 											topath,
@@ -556,9 +552,9 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 			
 			result = true;
 		} else {
-			wi_log_warn(WI_STR("Could not rename %@ to %@: %s"),
-				realfrompath, realtopath, strerror(error));
-			wd_reply_errno(error);
+			wi_log_warn(WI_STR("Could not rename %@ to %@: %m"),
+				realfrompath, realtopath);
+			wd_reply_error();
 		}
 	}
 	

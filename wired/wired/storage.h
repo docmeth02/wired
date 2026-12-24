@@ -36,7 +36,6 @@ wi_string_t *						wd_storage_read_file(wi_string_t *);
 wi_boolean_t						wd_storage_write_file(wi_string_t *, wi_string_t *, uint32_t);
 wi_boolean_t						wd_storage_write_bytes(wi_string_t *, const void *, size_t, uint32_t);
 wi_boolean_t						wd_storage_write_descriptor(int, const char *, size_t);
-wi_boolean_t						wd_storage_move_file(wi_string_t *, wi_string_t *);
 
 wi_boolean_t						wd_storage_field_is_valid(wi_string_t *);
 wi_string_t *						wd_storage_printable_string(wi_string_t *);

@@ -1060,13 +1060,13 @@ static void wd_transfer_finish_upload(wd_transfer_t *transfer) {
 		wi_log_warn(WI_STR("Could not move %@ to %@: The file was deleted or replaced during the upload"),
 			transfer->realpath, path);
 	}
-	else if(wd_storage_move_file(transfer->realpath, path)) {
+	else if(wi_fs_rename_path_without_replacing(transfer->realpath, path)) {
 		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 
 		wd_files_move_comment(path, transfer->path);
 	}
 	else {
-		wi_log_warn(WI_STR("Could not move %@ to %@: %s"),
-			transfer->realpath, path, strerror(errno));
+		wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
+			transfer->realpath, path);
 	}
 }
