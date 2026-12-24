@@ -1298,6 +1298,8 @@ end:
 	[_infoTableColumn setDataCell:transferCell];
 	[transferCell release];
 
+	[[_transfersTableView enclosingScrollView] setAutomaticallyAdjustsContentInsets:NO];
+	[[_transfersTableView enclosingScrollView] setContentInsets:NSEdgeInsetsMake(5.0, 0.0, 0.0, 0.0)];
 	[_transfersTableView setTarget:self];
 	[_transfersTableView setDoubleAction:@selector(start:)];
 	[_transfersTableView setEscapeAction:@selector(stop:)];

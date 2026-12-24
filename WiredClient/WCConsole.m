@@ -64,6 +64,8 @@
 
 	[self window];
 	
+	[_consoleTextView setTextContainerInset:NSMakeSize(0.0, 5.0)];
+	
 	[[self connection] addObserver:self
 						  selector:@selector(connectionReceivedMessage:)
 							  name:WCConnectionReceivedMessage];
