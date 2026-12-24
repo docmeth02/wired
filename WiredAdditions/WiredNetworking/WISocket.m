@@ -290,7 +290,14 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 - (NSUInteger)certificateBits {
-	return wi_socket_certificate_bits(_socket);
+	NSUInteger		bits;
+	wi_pool_t		*pool;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	bits = wi_socket_certificate_bits(_socket);
+	wi_release(pool);
+	
+	return bits;
 }
 
 

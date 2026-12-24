@@ -124,6 +124,12 @@ wr_ignore_t * wr_ignore_init_with_string(wr_ignore_t *ignore, wi_string_t *strin
 	ignore->regexp		= wi_regexp_init_with_string(wi_regexp_alloc(),
 		wi_string_with_format(WI_STR("/%@/i"), string));
 	
+	if(!ignore->regexp) {
+		wi_release(ignore);
+		
+		return NULL;
+	}
+	
 	return ignore;
 }
 

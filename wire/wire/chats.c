@@ -210,6 +210,13 @@ wi_array_t * wr_chat_users(wr_chat_t *chat) {
 #pragma mark -
 
 void wr_chat_add_user(wr_chat_t *chat, wr_user_t *user) {
+	wr_user_t		*old_user;
+	
+	old_user = wr_chat_user_with_uid(chat, wr_user_id(user));
+	
+	if(old_user)
+		wr_chat_remove_user(chat, old_user);
+	
 	wi_mutable_array_add_data(chat->users_array, user);
 	wi_mutable_dictionary_set_data_for_key(chat->users_dictionary, user, wi_number_with_integer(wr_user_id(user)));
 }

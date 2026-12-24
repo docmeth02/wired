@@ -91,7 +91,14 @@ struct _wi_socket_tls {
 	wi_runtime_base_t					base;
 	
 #ifdef HAVE_OPENSSL_SSL_H
+	wi_socket_tls_type_t				type;
+	wi_string_t							*ciphers;
+	wi_x509_t							*x509;
+	wi_rsa_t							*rsa;
+	
+	/* never changed once connections use it, only replaced */
 	SSL_CTX								*ssl_ctx;
+	wi_lock_t							*ssl_ctx_lock;
 #endif
 };
 
@@ -115,6 +122,11 @@ struct _wi_socket {
 	wi_socket_type_t					type;
 	wi_uinteger_t						direction;
 	int									sd;
+	
+	/* the descriptor and ssl stay valid until the last use has ended, even if the socket is closed before */
+	wi_lock_t							*lock;
+	wi_uinteger_t						uses;
+	wi_boolean_t						closed;
 
 #ifdef HAVE_OPENSSL_SSL_H
 	SSL									*ssl;
@@ -134,21 +146,30 @@ struct _wi_socket {
 #ifdef HAVE_OPENSSL_SSL_H
 static void								_wi_socket_tls_dealloc(wi_runtime_instance_t *);
 
-static wi_boolean_t						_wi_socket_tls_set_cipher_list(wi_socket_tls_t *, wi_string_t *);
+static wi_boolean_t						_wi_socket_tls_set_context(wi_socket_tls_t *, wi_string_t *, wi_x509_t *, wi_rsa_t *);
+static wi_boolean_t						_wi_socket_tls_set_cipher_list(SSL_CTX *, wi_string_t *);
 
 static wi_boolean_t						_wi_socket_tls_handshake(wi_socket_t *, wi_socket_tls_t *, wi_socket_tls_type_t, wi_time_interval_t);
 static wi_integer_t						_wi_socket_tls_perform(wi_socket_t *, _wi_socket_tls_operation_t, wi_time_interval_t, void *, size_t);
 static wi_boolean_t						_wi_socket_tls_wait(wi_socket_t *, int, wi_time_interval_t);
-static X509 *							_wi_socket_tls_peer_certificate(wi_socket_t *);
+static SSL *							_wi_socket_tls_lock_ssl(wi_socket_t *);
+static void								_wi_socket_tls_unlock_ssl(wi_socket_t *);
+static wi_x509_t *						_wi_socket_tls_peer_certificate(wi_socket_t *);
 #endif
 
 static void								_wi_socket_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					_wi_socket_description(wi_runtime_instance_t *);
 
+static wi_boolean_t						_wi_socket_begin_use(wi_socket_t *);
+static void								_wi_socket_end_use(wi_socket_t *);
+static wi_boolean_t						_wi_socket_is_closed(wi_socket_t *);
+
 static wi_boolean_t						_wi_socket_set_option_int(wi_socket_t *, int, int, int);
 static wi_boolean_t						_wi_socket_get_option_int(wi_socket_t *, int, int, int *);
 
 static wi_boolean_t						_wi_socket_has_buffered_data(wi_socket_t *);
+static wi_boolean_t						_wi_socket_connect(wi_socket_t *, wi_time_interval_t);
+static wi_integer_t						_wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
 static wi_integer_t						_wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 static void								_wi_socket_append_string(wi_socket_t *, wi_string_t *);
 
@@ -230,30 +251,14 @@ wi_socket_tls_t * wi_socket_tls_alloc(void) {
 
 
 wi_socket_tls_t * wi_socket_tls_init_with_type(wi_socket_tls_t *tls, wi_socket_tls_type_t type) {
-	ERR_clear_error();
+	tls->type			= type;
+	tls->ssl_ctx_lock	= wi_lock_init(wi_lock_alloc());
 	
-	tls->ssl_ctx = SSL_CTX_new((type == WI_SOCKET_TLS_SERVER) ? TLS_server_method() : TLS_client_method());
-	
-	if(!tls->ssl_ctx ||
-	   SSL_CTX_set_min_proto_version(tls->ssl_ctx, TLS1_2_VERSION) != 1 ||
-	   !_wi_socket_tls_set_cipher_list(tls, WI_STR(_WI_SOCKET_TLS_CIPHERS))) {
-		wi_error_set_openssl_error();
-		
+	if(!_wi_socket_tls_set_context(tls, WI_STR(_WI_SOCKET_TLS_CIPHERS), NULL, NULL)) {
 		wi_release(tls);
 		
 		return NULL;
 	}
-	
-	SSL_CTX_set_dh_auto(tls->ssl_ctx, 1);
-	
-	/* connections are never resumed, and a peer that closes with an unread ticket
-	   in its receive buffer would reset the connection and lose data */
-	SSL_CTX_set_session_cache_mode(tls->ssl_ctx, SSL_SESS_CACHE_OFF);
-	SSL_CTX_set_num_tickets(tls->ssl_ctx, 0);
-	
-	/* Wired 1.x peers close without a close_notify alert. A truncated connection is still
-	   noticed, as messages end with a separator and the size of transfers is known. */
-	SSL_CTX_set_options(tls->ssl_ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
 	
 	return tls;
 }
@@ -264,6 +269,11 @@ static void _wi_socket_tls_dealloc(wi_runtime_instance_t *instance) {
 	wi_socket_tls_t		*tls = instance;
 	
 	SSL_CTX_free(tls->ssl_ctx);
+	
+	wi_release(tls->ssl_ctx_lock);
+	wi_release(tls->ciphers);
+	wi_release(tls->x509);
+	wi_release(tls->rsa);
 }
 
 
@@ -271,22 +281,14 @@ static void _wi_socket_tls_dealloc(wi_runtime_instance_t *instance) {
 #pragma mark -
 
 wi_boolean_t wi_socket_tls_set_certificate(wi_socket_tls_t *tls, wi_x509_t *x509, wi_rsa_t *rsa) {
-	ERR_clear_error();
-	
-	if(SSL_CTX_use_cert_and_key(tls->ssl_ctx, wi_x509_x509(x509), wi_rsa_pkey(rsa), NULL, 1) != 1) {
-		wi_error_set_openssl_error();
-
-		return false;
-	}
-	
-	return true;
+	return _wi_socket_tls_set_context(tls, tls->ciphers, x509, rsa);
 }
 
 
 
 wi_boolean_t wi_socket_tls_set_ciphers(wi_socket_tls_t *tls, wi_string_t *ciphers) {
-	if(!_wi_socket_tls_set_cipher_list(tls, ciphers)) {
-		_wi_socket_tls_set_cipher_list(tls, WI_STR(_WI_SOCKET_TLS_CIPHERS));
+	if(!_wi_socket_tls_set_context(tls, ciphers, tls->x509, tls->rsa)) {
+		_wi_socket_tls_set_context(tls, WI_STR(_WI_SOCKET_TLS_CIPHERS), tls->x509, tls->rsa);
 		
 		wi_error_set_libwired_error(WI_ERROR_SOCKET_NOVALIDCIPHER);
 
@@ -298,16 +300,72 @@ wi_boolean_t wi_socket_tls_set_ciphers(wi_socket_tls_t *tls, wi_string_t *cipher
 
 
 
-static wi_boolean_t _wi_socket_tls_set_cipher_list(wi_socket_tls_t *tls, wi_string_t *ciphers) {
+/* other threads can be in a handshake, which reads the context, so a change needs a new one */
+
+static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t *ciphers, wi_x509_t *x509, wi_rsa_t *rsa) {
+	SSL_CTX		*ssl_ctx, *old_ssl_ctx;
+	
+	ERR_clear_error();
+	
+	ssl_ctx = SSL_CTX_new((tls->type == WI_SOCKET_TLS_SERVER) ? TLS_server_method() : TLS_client_method());
+	
+	if(!ssl_ctx ||
+	   SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_2_VERSION) != 1 ||
+	   !_wi_socket_tls_set_cipher_list(ssl_ctx, ciphers) ||
+	   (x509 && SSL_CTX_use_cert_and_key(ssl_ctx, wi_x509_x509(x509), wi_rsa_pkey(rsa), NULL, 1) != 1)) {
+		wi_error_set_openssl_error();
+		
+		SSL_CTX_free(ssl_ctx);
+		
+		return false;
+	}
+	
+	SSL_CTX_set_dh_auto(ssl_ctx, 1);
+	
+	/* connections are never resumed, and a peer that closes with an unread ticket
+	   in its receive buffer would reset the connection and lose data */
+	SSL_CTX_set_session_cache_mode(ssl_ctx, SSL_SESS_CACHE_OFF);
+	SSL_CTX_set_num_tickets(ssl_ctx, 0);
+	
+	/* Wired 1.x peers close without a close_notify alert. A truncated connection is still
+	   noticed, as messages end with a separator and the size of transfers is known. */
+	SSL_CTX_set_options(ssl_ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
+	
+	wi_retain(ciphers);
+	wi_release(tls->ciphers);
+	tls->ciphers = ciphers;
+	
+	wi_retain(x509);
+	wi_release(tls->x509);
+	tls->x509 = x509;
+	
+	wi_retain(rsa);
+	wi_release(tls->rsa);
+	tls->rsa = rsa;
+	
+	wi_lock_lock(tls->ssl_ctx_lock);
+	old_ssl_ctx		= tls->ssl_ctx;
+	tls->ssl_ctx	= ssl_ctx;
+	wi_lock_unlock(tls->ssl_ctx_lock);
+	
+	/* connections have their own reference */
+	SSL_CTX_free(old_ssl_ctx);
+	
+	return true;
+}
+
+
+
+static wi_boolean_t _wi_socket_tls_set_cipher_list(SSL_CTX *ssl_ctx, wi_string_t *ciphers) {
 	wi_string_t		*string;
 	wi_boolean_t	result;
 	
 	string = wi_string_with_format(WI_STR("%@%s"), ciphers, _WI_SOCKET_TLS_EXCLUDED_CIPHERS);
-	result = (SSL_CTX_set_cipher_list(tls->ssl_ctx, wi_string_cstring(string)) == 1);
+	result = (SSL_CTX_set_cipher_list(ssl_ctx, wi_string_cstring(string)) == 1);
 	
 	/* a cipher list can contain @SECLEVEL */
-	if(SSL_CTX_get_security_level(tls->ssl_ctx) < _WI_SOCKET_TLS_SECURITY_LEVEL)
-		SSL_CTX_set_security_level(tls->ssl_ctx, _WI_SOCKET_TLS_SECURITY_LEVEL);
+	if(SSL_CTX_get_security_level(ssl_ctx) < _WI_SOCKET_TLS_SECURITY_LEVEL)
+		SSL_CTX_set_security_level(ssl_ctx, _WI_SOCKET_TLS_SECURITY_LEVEL);
 	
 	return result;
 }
@@ -317,13 +375,21 @@ static wi_boolean_t _wi_socket_tls_set_cipher_list(wi_socket_tls_t *tls, wi_stri
 #pragma mark -
 
 static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_t *tls, wi_socket_tls_type_t type, wi_time_interval_t timeout) {
+	SSL				*ssl;
+	wi_boolean_t	result = false;
+	
+	if(!_wi_socket_begin_use(socket))
+		return false;
+	
 	/* the locks mark this as a TLS socket, nothing is sent in plain text from here on */
+	wi_lock_lock(socket->lock);
 	socket->ssl_lock		= wi_lock_init(wi_lock_alloc());
 	socket->ssl_write_lock	= wi_lock_init(wi_lock_alloc());
+	wi_lock_unlock(socket->lock);
 	
 	/* stays non-blocking, so that ssl_lock is never held while waiting for the peer */
 	if(!wi_socket_set_blocking(socket, false))
-		return false;
+		goto end;
 	
 #ifdef SO_NOSIGPIPE
 	_wi_socket_set_option_int(socket, SOL_SOCKET, SO_NOSIGPIPE, 1);
@@ -331,20 +397,33 @@ static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_
 	
 	ERR_clear_error();
 	
-	socket->ssl = SSL_new(tls->ssl_ctx);
+	wi_lock_lock(tls->ssl_ctx_lock);
+	ssl = SSL_new(tls->ssl_ctx);
+	wi_lock_unlock(tls->ssl_ctx_lock);
 	
-	if(!socket->ssl || SSL_set_fd(socket->ssl, socket->sd) != 1) {
+	if(!ssl || SSL_set_fd(ssl, socket->sd) != 1) {
 		wi_error_set_openssl_error();
 		
-		return false;
+		SSL_free(ssl);
+		
+		goto end;
 	}
 	
 	if(type == WI_SOCKET_TLS_SERVER)
-		SSL_set_accept_state(socket->ssl);
+		SSL_set_accept_state(ssl);
 	else
-		SSL_set_connect_state(socket->ssl);
+		SSL_set_connect_state(ssl);
 	
-	return (_wi_socket_tls_perform(socket, _WI_SOCKET_TLS_HANDSHAKE, timeout, NULL, 0) == 1);
+	wi_lock_lock(socket->ssl_lock);
+	socket->ssl = ssl;
+	wi_lock_unlock(socket->ssl_lock);
+	
+	result = (_wi_socket_tls_perform(socket, _WI_SOCKET_TLS_HANDSHAKE, timeout, NULL, 0) == 1);
+	
+end:
+	_wi_socket_end_use(socket);
+	
+	return result;
 }
 
 
@@ -367,7 +446,7 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 	while(true) {
 		wi_lock_lock(socket->ssl_lock);
 		
-		if(!socket->ssl) {
+		if(!socket->ssl || _wi_socket_is_closed(socket)) {
 			wi_lock_unlock(socket->ssl_lock);
 			wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
 			
@@ -444,8 +523,50 @@ static wi_boolean_t _wi_socket_tls_wait(wi_socket_t *socket, int error, wi_time_
 
 
 
-static X509 * _wi_socket_tls_peer_certificate(wi_socket_t *socket) {
-	return socket->ssl ? SSL_get0_peer_certificate(socket->ssl) : NULL;
+/* returns NULL, and does not lock anything, if there is no TLS connection */
+
+static SSL * _wi_socket_tls_lock_ssl(wi_socket_t *socket) {
+	if(!_wi_socket_begin_use(socket))
+		return NULL;
+	
+	if(socket->ssl_lock) {
+		wi_lock_lock(socket->ssl_lock);
+		
+		if(socket->ssl)
+			return socket->ssl;
+		
+		wi_lock_unlock(socket->ssl_lock);
+	}
+	
+	_wi_socket_end_use(socket);
+	
+	return NULL;
+}
+
+
+
+static void _wi_socket_tls_unlock_ssl(wi_socket_t *socket) {
+	wi_lock_unlock(socket->ssl_lock);
+	
+	_wi_socket_end_use(socket);
+}
+
+
+
+static wi_x509_t * _wi_socket_tls_peer_certificate(wi_socket_t *socket) {
+	SSL		*ssl;
+	X509	*x509;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return NULL;
+	
+	x509 = SSL_get1_peer_certificate(ssl);
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return x509 ? wi_autorelease(wi_x509_init_with_x509(wi_x509_alloc(), x509)) : NULL;
 }
 
 #endif
@@ -471,7 +592,12 @@ wi_socket_t * wi_socket_with_address(wi_address_t *address, wi_socket_type_t typ
 #pragma mark -
 
 wi_socket_t * wi_socket_alloc(void) {
-	return wi_runtime_create_instance(_wi_socket_runtime_id, sizeof(wi_socket_t));
+	wi_socket_t		*socket;
+	
+	socket = wi_runtime_create_instance(_wi_socket_runtime_id, sizeof(wi_socket_t));
+	socket->lock = wi_lock_init(wi_lock_alloc());
+	
+	return socket;
 }
 
 
@@ -527,6 +653,7 @@ static void _wi_socket_dealloc(wi_runtime_instance_t *instance) {
 	
 	wi_release(socket->address);
 	wi_release(socket->buffer);
+	wi_release(socket->lock);
 	
 #ifdef HAVE_OPENSSL_SSL_H
 	wi_release(socket->ssl_lock);
@@ -549,6 +676,65 @@ static wi_string_t * _wi_socket_description(wi_runtime_instance_t *instance) {
 
 
 #pragma mark -
+
+static wi_boolean_t _wi_socket_begin_use(wi_socket_t *socket) {
+	wi_boolean_t	result = false;
+	
+	wi_lock_lock(socket->lock);
+	
+	if(socket->closed) {
+		wi_error_set_libwired_error(WI_ERROR_SOCKET_EOF);
+	}
+	else if(socket->sd < 0) {
+		wi_error_set_errno(EBADF);
+	}
+	else {
+		socket->uses++;
+		result = true;
+	}
+	
+	wi_lock_unlock(socket->lock);
+	
+	return result;
+}
+
+
+
+static void _wi_socket_end_use(wi_socket_t *socket) {
+	wi_lock_lock(socket->lock);
+	
+	if(--socket->uses == 0 && socket->closed) {
+#ifdef HAVE_OPENSSL_SSL_H
+		SSL_free(socket->ssl);
+		
+		ERR_clear_error();
+		
+		socket->ssl = NULL;
+#endif
+		
+		if(socket->close && socket->sd >= 0) {
+			close(socket->sd);
+			
+			socket->sd = -1;
+		}
+	}
+	
+	wi_lock_unlock(socket->lock);
+}
+
+
+
+static wi_boolean_t _wi_socket_is_closed(wi_socket_t *socket) {
+	wi_boolean_t	closed;
+	
+	wi_lock_lock(socket->lock);
+	closed = socket->closed;
+	wi_lock_unlock(socket->lock);
+	
+	return closed;
+}
+
+
 
 static wi_boolean_t _wi_socket_set_option_int(wi_socket_t *socket, int level, int name, int option) {
 	if(setsockopt(socket->sd, level, name, &option, sizeof(option)) < 0) {
@@ -589,7 +775,13 @@ wi_address_t * wi_socket_address(wi_socket_t *socket) {
 
 
 int wi_socket_descriptor(wi_socket_t *socket) {
-	return socket->sd;
+	int		sd;
+	
+	wi_lock_lock(socket->lock);
+	sd = socket->sd;
+	wi_lock_unlock(socket->lock);
+	
+	return sd;
 }
 
 
@@ -606,13 +798,13 @@ void * wi_socket_ssl(wi_socket_t *socket) {
 
 wi_rsa_t * wi_socket_ssl_public_key(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	X509		*x509;
+	wi_x509_t	*x509;
 	EVP_PKEY	*pkey;
 	
 	ERR_clear_error();
 	
 	x509 = _wi_socket_tls_peer_certificate(socket);
-	pkey = x509 ? X509_get_pubkey(x509) : NULL;
+	pkey = x509 ? X509_get_pubkey(wi_x509_x509(x509)) : NULL;
 	
 	if(!pkey) {
 		wi_error_set_openssl_error();
@@ -630,7 +822,19 @@ wi_rsa_t * wi_socket_ssl_public_key(wi_socket_t *socket) {
 
 wi_string_t * wi_socket_cipher_version(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	return wi_string_with_cstring(SSL_get_cipher_version(socket->ssl));
+	SSL				*ssl;
+	wi_string_t		*string;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return NULL;
+	
+	string = wi_string_with_cstring(SSL_get_cipher_version(ssl));
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return string;
 #else
 	return NULL;
 #endif
@@ -640,7 +844,19 @@ wi_string_t * wi_socket_cipher_version(wi_socket_t *socket) {
 
 wi_string_t * wi_socket_cipher_name(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	return wi_string_with_cstring(SSL_get_cipher_name(socket->ssl));
+	SSL				*ssl;
+	wi_string_t		*string;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return NULL;
+	
+	string = wi_string_with_cstring(SSL_get_cipher_name(ssl));
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return string;
 #else
 	return NULL;
 #endif
@@ -650,7 +866,19 @@ wi_string_t * wi_socket_cipher_name(wi_socket_t *socket) {
 
 wi_uinteger_t wi_socket_cipher_bits(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	return SSL_get_cipher_bits(socket->ssl, NULL);
+	SSL				*ssl;
+	wi_uinteger_t	bits;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return 0;
+	
+	bits = SSL_get_cipher_bits(ssl, NULL);
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return bits;
 #else
 	return 0;
 #endif
@@ -660,12 +888,12 @@ wi_uinteger_t wi_socket_cipher_bits(wi_socket_t *socket) {
 
 wi_string_t * wi_socket_certificate_name(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	X509		*x509;
+	wi_x509_t	*x509;
 	EVP_PKEY	*pkey;
 	const char	*name;
 	
 	x509 = _wi_socket_tls_peer_certificate(socket);
-	pkey = x509 ? X509_get0_pubkey(x509) : NULL;
+	pkey = x509 ? X509_get0_pubkey(wi_x509_x509(x509)) : NULL;
 	name = pkey ? EVP_PKEY_get0_type_name(pkey) : NULL;
 	
 	return name ? wi_string_with_cstring(name) : NULL;
@@ -678,11 +906,11 @@ wi_string_t * wi_socket_certificate_name(wi_socket_t *socket) {
 
 wi_uinteger_t wi_socket_certificate_bits(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	X509		*x509;
+	wi_x509_t	*x509;
 	EVP_PKEY	*pkey;
 	
 	x509 = _wi_socket_tls_peer_certificate(socket);
-	pkey = x509 ? X509_get0_pubkey(x509) : NULL;
+	pkey = x509 ? X509_get0_pubkey(wi_x509_x509(x509)) : NULL;
 	
 	return pkey ? EVP_PKEY_get_bits(pkey) : 0;
 #else
@@ -695,7 +923,7 @@ wi_uinteger_t wi_socket_certificate_bits(wi_socket_t *socket) {
 wi_string_t * wi_socket_certificate_hostname(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
 	const X509_NAME		*name;
-	X509				*x509;
+	wi_x509_t			*x509;
 	wi_string_t			*string;
 	unsigned char		*hostname;
 	int					index, length;
@@ -705,7 +933,7 @@ wi_string_t * wi_socket_certificate_hostname(wi_socket_t *socket) {
 	if(!x509)
 		return NULL;
 	
-	name	= X509_get_subject_name(x509);
+	name	= X509_get_subject_name(wi_x509_x509(x509));
 	index	= X509_NAME_get_index_by_NID(name, NID_commonName, -1);
 	
 	if(index < 0)
@@ -733,16 +961,11 @@ wi_string_t * wi_socket_certificate_hostname(wi_socket_t *socket) {
 
 wi_string_t * wi_socket_certificate_fingerprint(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	X509		*x509;
+	wi_x509_t	*x509;
 	
 	x509 = _wi_socket_tls_peer_certificate(socket);
 	
-	if(!x509)
-		return NULL;
-	
-	X509_up_ref(x509);
-	
-	return wi_x509_fingerprint(wi_autorelease(wi_x509_init_with_x509(wi_x509_alloc(), x509)));
+	return x509 ? wi_x509_fingerprint(x509) : NULL;
 #else
 	return NULL;
 #endif
@@ -932,7 +1155,7 @@ wi_socket_t * wi_socket_wait_multiple(wi_array_t *array, wi_time_interval_t time
 	wi_array_t			*sockets;
 	wi_socket_t			*socket, *waiting_socket = NULL;
 	struct pollfd		*fds;
-	wi_uinteger_t		i, count;
+	wi_uinteger_t		i, count, prepared;
 	int					state;
 
 	/* another thread can change the array while this one waits */
@@ -943,21 +1166,19 @@ wi_socket_t * wi_socket_wait_multiple(wi_array_t *array, wi_time_interval_t time
 	count	= wi_array_count(sockets);
 	fds		= wi_malloc((count + 1) * sizeof(struct pollfd));
 	
-	for(i = 0; i < count; i++) {
-		socket = WI_ARRAY(sockets, i);
+	for(prepared = 0; prepared < count && !waiting_socket; prepared++) {
+		socket = WI_ARRAY(sockets, prepared);
 		
-		if(_wi_socket_has_buffered_data(socket)) {
+		if(_wi_socket_has_buffered_data(socket))
 			waiting_socket = socket;
-			
-			break;
-		}
 		
-		fds[i].fd		= socket->sd;
-		fds[i].events	= _wi_socket_poll_events((socket->direction & WI_SOCKET_READ), (socket->direction & WI_SOCKET_WRITE));
+		fds[prepared].fd		= -1;
+		fds[prepared].events	= _wi_socket_poll_events((socket->direction & WI_SOCKET_READ), (socket->direction & WI_SOCKET_WRITE));
+		fds[prepared].revents	= 0;
 		
-		/* a negative descriptor is ignored */
-		if(fds[i].events == 0)
-			fds[i].fd = -1;
+		/* poll() ignores the negative descriptor of any other socket */
+		if(fds[prepared].events != 0 && _wi_socket_begin_use(socket))
+			fds[prepared].fd = socket->sd;
 	}
 	
 	if(!waiting_socket) {
@@ -972,6 +1193,11 @@ wi_socket_t * wi_socket_wait_multiple(wi_array_t *array, wi_time_interval_t time
 		}
 	}
 	
+	for(i = 0; i < prepared; i++) {
+		if(fds[i].fd >= 0)
+			_wi_socket_end_use(WI_ARRAY(sockets, i));
+	}
+	
 	wi_free(fds);
 	
 	return waiting_socket;
@@ -980,13 +1206,22 @@ wi_socket_t * wi_socket_wait_multiple(wi_array_t *array, wi_time_interval_t time
 
 
 wi_socket_state_t wi_socket_wait(wi_socket_t *socket, wi_time_interval_t timeout) {
+	wi_socket_state_t	state;
+	
 	if(_wi_socket_has_buffered_data(socket))
 		return WI_SOCKET_READY;
-
-	return wi_socket_wait_descriptor(socket->sd,
-									 timeout,
-									 (socket->direction & WI_SOCKET_READ),
-									 (socket->direction & WI_SOCKET_WRITE));
+	
+	if(!_wi_socket_begin_use(socket))
+		return WI_SOCKET_ERROR;
+	
+	state = wi_socket_wait_descriptor(socket->sd,
+									  timeout,
+									  (socket->direction & WI_SOCKET_READ),
+									  (socket->direction & WI_SOCKET_WRITE));
+	
+	_wi_socket_end_use(socket);
+	
+	return state;
 }
 
 
@@ -1091,6 +1326,21 @@ wi_boolean_t wi_socket_listen(wi_socket_t *socket) {
 
 
 wi_boolean_t wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) {
+	wi_boolean_t	result;
+	
+	if(!_wi_socket_begin_use(socket))
+		return false;
+	
+	result = _wi_socket_connect(socket, timeout);
+	
+	_wi_socket_end_use(socket);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t _wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) {
 	struct sockaddr		*sa;
 	wi_socket_state_t	state;
 	wi_uinteger_t		length;
@@ -1118,7 +1368,7 @@ wi_boolean_t wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) 
 			do {
 				state = wi_socket_wait_descriptor(socket->sd, 1.0, true, true);
 				timeout -= 1.0;
-			} while(state == WI_SOCKET_TIMEOUT && timeout >= 0.0);
+			} while(state == WI_SOCKET_TIMEOUT && timeout >= 0.0 && !_wi_socket_is_closed(socket));
 			
 			if(state == WI_SOCKET_ERROR)
 				return false;
@@ -1230,30 +1480,41 @@ wi_boolean_t wi_socket_accept_tls(wi_socket_t *socket, wi_socket_tls_t *tls, wi_
 
 
 void wi_socket_close(wi_socket_t *socket) {
+	wi_boolean_t	used;
 #ifdef HAVE_OPENSSL_SSL_H
-	if(socket->ssl_lock) {
-		wi_lock_lock(socket->ssl_lock);
+	SSL				*ssl;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(ssl) {
+		if(!(SSL_get_shutdown(ssl) & SSL_RECEIVED_SHUTDOWN))
+			SSL_shutdown(ssl);
 		
-		if(socket->ssl) {
-			if(!(SSL_get_shutdown(socket->ssl) & SSL_RECEIVED_SHUTDOWN))
-				SSL_shutdown(socket->ssl);
-			
-			SSL_free(socket->ssl);
-			
-			ERR_clear_error();
-			
-			socket->ssl = NULL;
-		}
+		ERR_clear_error();
 		
-		wi_lock_unlock(socket->ssl_lock);
+		_wi_socket_tls_unlock_ssl(socket);
 	}
 #endif
-
-	if(socket->close && socket->sd >= 0) {
-		close(socket->sd);
+	
+	wi_lock_lock(socket->lock);
+	
+	if(socket->closed) {
+		wi_lock_unlock(socket->lock);
 		
-		socket->sd = -1;
+		return;
 	}
+	
+	used			= (socket->uses > 0);
+	socket->closed	= true;
+	socket->uses++;
+	
+	wi_lock_unlock(socket->lock);
+	
+	/* wakes the threads that wait for the socket, the last of them closes the descriptor */
+	if(used && socket->close)
+		shutdown(socket->sd, SHUT_RDWR);
+	
+	_wi_socket_end_use(socket);
 }
 
 
@@ -1360,14 +1621,29 @@ wi_integer_t wi_socket_write_format(wi_socket_t *socket, wi_time_interval_t time
 
 
 wi_integer_t wi_socket_write_buffer(wi_socket_t *socket, wi_time_interval_t timeout, const void *buffer, size_t length) {
-	wi_socket_state_t	state;
-	wi_uinteger_t		offset;
 	wi_integer_t		bytes;
 	
 	WI_ASSERT(buffer != NULL, "buffer of length %lu should not be NULL", length);
 	
 	if(length == 0)
 		return 0;
+	
+	if(!_wi_socket_begin_use(socket))
+		return -1;
+	
+	bytes = _wi_socket_write_buffer(socket, timeout, buffer, length);
+	
+	_wi_socket_end_use(socket);
+	
+	return bytes;
+}
+
+
+
+static wi_integer_t _wi_socket_write_buffer(wi_socket_t *socket, wi_time_interval_t timeout, const void *buffer, size_t length) {
+	wi_socket_state_t	state;
+	wi_uinteger_t		offset;
+	wi_integer_t		bytes;
 	
 #ifdef HAVE_OPENSSL_SSL_H
 	if(socket->ssl_lock) {
@@ -1428,7 +1704,7 @@ wi_string_t * wi_socket_read_string(wi_socket_t *socket, wi_time_interval_t time
 	int						bytes = -1;
 	
 	string = wi_autorelease(wi_string_init_with_capacity(wi_mutable_string_alloc(), WI_SOCKET_BUFFER_SIZE));
-	bytes = _wi_socket_read_buffer(socket, timeout, buffer, WI_SOCKET_BUFFER_SIZE);
+	bytes = wi_socket_read_buffer(socket, timeout, buffer, WI_SOCKET_BUFFER_SIZE);
 	
 	if(bytes < 0)
 		return NULL;
@@ -1503,34 +1779,41 @@ static void _wi_socket_append_string(wi_socket_t *socket, wi_string_t *string) {
 
 
 
+/* returns as soon as there is any data, with up to length bytes */
+
 wi_integer_t wi_socket_read_buffer(wi_socket_t *socket, wi_time_interval_t timeout, void *buffer, size_t length) {
-	wi_uinteger_t		offset;
 	wi_integer_t		bytes;
 	
 	WI_ASSERT(buffer != NULL, "buffer of length %lu should not be NULL", length);
 	
-#ifdef HAVE_OPENSSL_SSL_H
-	if(socket->ssl_lock) {
-		return _wi_socket_tls_perform(socket, _WI_SOCKET_TLS_READ, timeout, buffer, length);
-	} else {
-#endif
-		offset = 0;
-		
-		while(offset < length) {
-			bytes = _wi_socket_read_buffer(socket, timeout, buffer + offset, length - offset);
-			
-			if(bytes <= 0)
-				return bytes;
-			
-			offset += bytes;
-		}
-		
-		return offset;
-#ifdef HAVE_OPENSSL_SSL_H
-	}
-#endif
+	if(!_wi_socket_begin_use(socket))
+		return -1;
+	
+	bytes = _wi_socket_read_buffer(socket, timeout, buffer, length);
+	
+	_wi_socket_end_use(socket);
+	
+	return bytes;
+}
 
-	return 0;
+
+
+/* waits for all length bytes; returns 0 if the connection was closed before the first one, and -1 if it was closed later */
+
+wi_integer_t wi_socket_read_full_buffer(wi_socket_t *socket, wi_time_interval_t timeout, void *buffer, size_t length) {
+	wi_uinteger_t		offset = 0;
+	wi_integer_t		bytes;
+	
+	while(offset < length) {
+		bytes = wi_socket_read_buffer(socket, timeout, (char *) buffer + offset, length - offset);
+		
+		if(bytes <= 0)
+			return (offset > 0) ? -1 : bytes;
+		
+		offset += bytes;
+	}
+	
+	return offset;
 }
 
 
