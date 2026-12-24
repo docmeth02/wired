@@ -185,7 +185,8 @@ static wi_boolean_t _wi_fs_delete_directory(wi_string_t *path, wi_fs_delete_path
 	
 	errno = 0;
 
-	fts = wi_fts_open(paths, WI_FTS_NOSTAT | WI_FTS_LOGICAL, NULL);
+	/* delete symbolic links, not what they point to */
+	fts = wi_fts_open(paths, WI_FTS_NOSTAT | WI_FTS_PHYSICAL, NULL);
 
 	if(!fts || errno != 0)
 		return false;
