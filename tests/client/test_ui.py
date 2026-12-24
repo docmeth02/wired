@@ -163,14 +163,17 @@ class LoginTest(ClientTestCase):
         wait_until(lambda: client.get("connection._certificateAlert") is None, message="the alert is still open")
 
     def test_other_certificate_for_transfer(self):
-        server, client = self.start_both()
+        server, client = self.start_both(files={"files/empty.txt": ""})
         client.call("connection", "_trustCertificateFingerprint:", "00")
         client.action("connection.chat", "files:")
         client.window("WCFiles")
-        wait_until(lambda: client.get("@WCFiles._filesTableView.numberOfRows") == 4)
-        download(client, "readme.txt")
-        wait_until(lambda: any("Certificate Mismatch" in client.texts(window) for window in client.windows()),
-                   message="no error")
+        wait_until(lambda: client.get("@WCFiles._filesTableView.numberOfRows") == 5)
+        for name in ("readme.txt", "empty.txt"):
+            download(client, name)
+            wait_until(lambda: any("Certificate Mismatch" in client.texts(window) for window in client.windows()),
+                       message="no error")
+            client.press(client.sheet("WCTransfers"), "OK")
+            client.wait_no_sheet()
         self.assertEqual([], [name for name in os.listdir(client.downloads) if not name.endswith(".WiredTransfer")])
 
     def test_wrong_password(self):
@@ -452,9 +455,9 @@ class HostileServer(fakeserver.FakeServer):
 
 
 class HostileServerTest(ClientTestCase):
-    def download(self, server):
+    def download(self, server, client=None):
         self.addCleanup(server.close)
-        client = self.start_client()
+        client = client or self.start_client()
         client.login(server)
         client.call("WCFile", "fileWithPath:", "/file.bin", **{"as": "file"})
         client.call("connection.transfers", "downloadFile:", path("file"))
@@ -498,7 +501,20 @@ class HostileServerTest(ClientTestCase):
             self.assertIn("Create Failed", client.texts(client.sheet("WCTransfers")))
             client.press(client.sheet("WCTransfers"), "OK")
             client.wait_no_sheet()
+        self.assertIsNone(client.call("WCTransfers", "_localPathForRemotePath:inFolder:destination:",
+                                      "/a/bc/x", "/a/b", client.downloads))
         self.assertEqual([], os.listdir(outside))
+
+    def test_offset_before_the_local_end(self):
+        server = HostileServer(100)
+        self.addCleanup(server.close)
+        client = self.start_client()
+        with open(os.path.join(client.downloads, "file.bin.WiredTransfer"), "wb") as file:
+            file.write(b"y" * 1500)
+        self.download(server, client)
+        wait_until(lambda: client.get("connection.transfers._transfers.0.state") == FINISHED)
+        with open(os.path.join(client.downloads, "file.bin"), "rb") as file:
+            self.assertEqual(b"y" * 100 + b"x" * 900, file.read())
 
     def test_offset_beyond_the_file(self):
         for offset in (1000, 1 << 50):
