@@ -348,7 +348,8 @@
 - (void)dealloc {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	
-	[[NSFileManager defaultManager] removeItemAtPath:_path error:NULL];
+	// --- the folder was made for this file
+	[[NSFileManager defaultManager] removeItemAtPath:[_path stringByDeletingLastPathComponent] error:NULL];
 	[_path release];
 
 	[super dealloc];

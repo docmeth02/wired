@@ -132,11 +132,7 @@
 
 // --- the results of an earlier search can still arrive after another one was started
 - (BOOL)_isReceivingRequest {
-	id		request;
-	
-	request = [[self connection] receivingRequest];
-	
-	return (!request || request == _request);
+	return (_request && [[self connection] receivingRequest] == _request);
 }
 
 @end

@@ -147,6 +147,10 @@
 - (void)setState:(WCTransferState)state {
 	// --- also called by the transfer thread
 	@synchronized(self) {
+		// --- it only waits for its thread
+		if(_state == WCTransferRemoving)
+			return;
+		
 		_state = state;
 
 		if(_state == WCTransferRunning) {
