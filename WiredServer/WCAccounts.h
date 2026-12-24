@@ -125,5 +125,9 @@ typedef enum WCAccountType	WCAccountType;
 
 - (NSArray *)accounts;
 - (WCAccount *)accountWithName:(NSString *)name;
+- (WCAccount *)administratorWithoutPasswordInGroups:(WCAccounts *)groups;
+
+- (BOOL)renameAccount:(WCAccount *)account toName:(NSString *)name;
+- (void)replaceGroup:(NSString *)group withGroup:(NSString *)newGroup;
 
 @end

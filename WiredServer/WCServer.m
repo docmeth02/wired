@@ -39,6 +39,7 @@
 #import <signal.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
+#import <sys/sysctl.h>
 
 #define WCServerStartTimeout		30.0
 #define WCServerStopTimeout			15.0
@@ -50,6 +51,9 @@
 - (NSString *)_problemsInLog:(NSString *)log;
 - (NSString *)_logFromOffset:(unsigned long long)offset;
 - (unsigned long long)_logSize;
+
+- (NSArray *)_argumentsOfProcess:(pid_t)pid;
+- (BOOL)_isServerForDataPath:(NSArray *)arguments;
 
 - (BOOL)_checkPasswords:(NSError **)error;
 - (BOOL)_isPortInUse:(int)port;
@@ -129,6 +133,62 @@
 	data = [fileHandle readDataToEndOfFile];
 	
 	return [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+}
+
+
+
+#pragma mark -
+
+/* The number of arguments, the path of the program, padding and the arguments, separated by null characters */
+- (NSArray *)_argumentsOfProcess:(pid_t)pid {
+	NSMutableArray	*arguments;
+	NSMutableData	*data;
+	NSString		*string;
+	const char		*p, *end;
+	size_t			size;
+	int				mib[] = { CTL_KERN, KERN_PROCARGS2, pid };
+	int				count;
+	
+	if(sysctl(mib, 3, NULL, &size, NULL, 0) < 0 || size <= sizeof(count))
+		return NULL;
+	
+	data = [NSMutableData dataWithLength:size];
+	
+	if(sysctl(mib, 3, [data mutableBytes], &size, NULL, 0) < 0 || size <= sizeof(count))
+		return NULL;
+	
+	memcpy(&count, [data bytes], sizeof(count));
+	p			= (const char *) [data bytes] + sizeof(count);
+	end			= (const char *) [data bytes] + size;
+	p			+= strnlen(p, end - p);
+	arguments	= [NSMutableArray array];
+	
+	while(p < end && *p == '\0')
+		p++;
+	
+	while(p < end && (int) [arguments count] < count) {
+		string = [[[NSString alloc] initWithBytes:p length:strnlen(p, end - p) encoding:NSUTF8StringEncoding] autorelease];
+		[arguments addObject:string ? string : @""];
+		p += strnlen(p, end - p) + 1;
+	}
+	
+	return arguments;
+}
+
+
+
+/* The path of the program is no help: an update may have moved or deleted it */
+- (BOOL)_isServerForDataPath:(NSArray *)arguments {
+	NSUInteger		index;
+	
+	if(![[[arguments firstObject] lastPathComponent] isEqualToString:@"wired"])
+		return NO;
+	
+	index = [arguments indexOfObject:@"-d"];
+	
+	return (index != NSNotFound && index + 1 < [arguments count] &&
+			[[[arguments objectAtIndex:index + 1] stringByResolvingSymlinksInPath]
+				isEqualToString:[WCDataPath() stringByResolvingSymlinksInPath]]);
 }
 
 
@@ -308,22 +368,15 @@
 
 - (pid_t)processIdentifier {
 	NSString	*string;
-	struct proc_bsdinfo	info;
-	pid_t				pid;
+	pid_t		pid;
 	
 	string	= [NSString stringWithContentsOfFile:[self pathForSetting:@"pid" defaultPath:@"wired.pid"]
 										encoding:NSUTF8StringEncoding
 										   error:NULL];
 	pid		= [string intValue];
 	
-	/*
-	 * The file stays behind after a crash and the number may belong to another process now.
-	 * The path of the process is not known any more once an update has replaced the server.
-	 */
-	if(pid <= 0 || proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) < (int) sizeof(info))
-		return 0;
-	
-	if(strcmp(info.pbi_name, "wired") != 0)
+	/* The file stays behind after a crash and the number may belong to another process now, even another server */
+	if(pid <= 0 || ![self _isServerForDataPath:[self _argumentsOfProcess:pid]])
 		return 0;
 	
 	return pid;
@@ -393,7 +446,6 @@
 
 - (NSString *)administratorNameWithoutPassword {
 	WCAccounts	*users, *groups;
-	WCAccount	*account, *group;
 	
 	users	= [[[WCAccounts alloc] initWithContentsOfFile:[self pathForSetting:@"users" defaultPath:@"users"]
 												  type:WCAccountUser
@@ -402,14 +454,7 @@
 												  type:WCAccountGroup
 												 error:NULL] autorelease];
 	
-	for(account in [users accounts]) {
-		group = ([[account group] length] > 0) ? [groups accountWithName:[account group]] : NULL;
-		
-		if(![account hasPassword] && [(group ? group : account) canAdministerServer])
-			return [account name];
-	}
-	
-	return NULL;
+	return [[users administratorWithoutPasswordInGroups:groups] name];
 }
 
 
@@ -427,7 +472,7 @@
 	
 	offset = [self _logSize];
 	
-	if(![[WCLaunchAgent launchAgent] start:error] || ![[WCLaunchAgent launchAgent] update:error])
+	if(![[WCLaunchAgent launchAgent] start:error])
 		return NO;
 	
 	date = [NSDate dateWithTimeIntervalSinceNow:WCServerStartTimeout];

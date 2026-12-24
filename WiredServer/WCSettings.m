@@ -105,24 +105,12 @@ NSString * WCExpandWiredPath(NSString *path) {
 
 #pragma mark -
 
-- (void)setLogFile:(NSString *)path {
-	[_values setObject:path forKey:WCLogFile];
-}
-
-
-
 - (NSString *)logFile {
 	NSString	*path;
 	
 	path = [_values objectForKey:WCLogFile];
 	
 	return WCExpandWiredPath([path length] > 0 ? path : @"wired.log");
-}
-
-
-
-- (void)setLogFileLines:(int)lines {
-	[_values setObject:[NSNumber numberWithInt:lines] forKey:WCLogFileLines];
 }
 
 
@@ -157,15 +145,26 @@ NSString * WCExpandWiredPath(NSString *path) {
 
 #pragma mark -
 
-- (BOOL)save:(NSError **)error {
-	NSData		*data;
+/* The values only change if they could be saved, so that saving can be tried again */
+- (BOOL)setLogFile:(NSString *)path lines:(int)lines error:(NSError **)error {
+	NSMutableDictionary		*values;
+	NSData					*data;
 	
-	data = [NSPropertyListSerialization dataWithPropertyList:_values
+	values = [[_values mutableCopy] autorelease];
+	[values setObject:path forKey:WCLogFile];
+	[values setObject:[NSNumber numberWithInt:lines] forKey:WCLogFileLines];
+	
+	data = [NSPropertyListSerialization dataWithPropertyList:values
 													  format:NSPropertyListXMLFormat_v1_0
 													 options:0
 													   error:error];
 	
-	return [data writeToFile:WCExpandWiredPath(WCSettingsFile) options:NSDataWritingAtomic error:error];
+	if(![data writeToFile:WCExpandWiredPath(WCSettingsFile) options:NSDataWritingAtomic error:error])
+		return NO;
+	
+	[_values setDictionary:values];
+	
+	return YES;
 }
 
 @end
