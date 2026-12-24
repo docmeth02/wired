@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "WCMessages.h"
 #import "WCMessagesWindow.h"
 
 @implementation WCMessagesWindow
@@ -33,17 +34,17 @@
 - (void)sendEvent:(NSEvent *)event {
 	BOOL	handled = NO;
 	
-	if([event type] == NSKeyDown) {
+	if([event type] == NSEventTypeKeyDown) {
 		if([event character] == ' ') {
 			if([event shiftKeyModifier])
-				[[self delegate] showPreviousUnreadMessage];
+				[(WCMessages *) [self delegate] showPreviousUnreadMessage];
 			else
-				[[self delegate] showNextUnreadMessage];
+				[(WCMessages *) [self delegate] showNextUnreadMessage];
 			
 			handled = YES;
 		}
 		else if([event character] == 'r') {
-			[[self delegate] showPrivateMessageReply];
+			[(WCMessages *) [self delegate] reply:self];
 				
 			handled = YES;
 		}

@@ -99,8 +99,8 @@ class FilesTest(DaemonTestCase):
         self.assertTrue(os.path.isdir(server.file(UNICODE)))
         self.assert_error(521, admin, "FOLDER", "/folder")
         # A folder in an upload folder gets the same type, so that uploads into it work.
-        for parent, kind in (("Uploads", UPLOADS), ("Drop Box", DROPBOX)):
-            self.assertEqual([], guest.exchange("FOLDER", "/%s/new" % parent))
+        for connection, parent, kind in ((guest, "Uploads", UPLOADS), (admin, "Drop Box", DROPBOX)):
+            self.assertEqual([], connection.exchange("FOLDER", "/%s/new" % parent))
             self.assertEqual("%d\n" % kind, server.read(server.file(parent, "new", ".wired", "type")))
 
     def test_move(self):

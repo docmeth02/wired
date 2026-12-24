@@ -97,7 +97,7 @@
 	[_cipherTextField setStringValue:[NSSWF:NSLS(@"%@/%lu bits", @"Cipher description (name, bits)"),
 		[socket cipherName],
 		[socket cipherBits]]];
-	[_filesTextField setIntValue:[server files]];
+	[_filesTextField setIntegerValue:[server files]];
 	[_sizeTextField setStringValue:
 		[NSString humanReadableStringForSizeInBytes:[server size]]];
 	

@@ -30,14 +30,17 @@
 
 @implementation NSAlert(WCAdditions)
 
-- (void)runNonModal {
-	[self beginSheetModalForWindow:NULL];
++ (NSAlert *)alertWithTitle:(NSString *)title description:(NSString *)description defaultButton:(NSString *)defaultButton cancelButton:(NSString *)cancelButton {
+	NSAlert		*alert;
+	
+	alert = [[self alloc] init];
+	[alert setMessageText:title];
+	[alert setInformativeText:description];
+	[alert addButtonWithTitle:defaultButton];
+	[[alert addButtonWithTitle:cancelButton] setKeyEquivalent:@"\e"];
+	
+	return [alert autorelease];
 }
 
-
-
-- (void)beginSheetModalForWindow:(NSWindow *)window {
-	[self beginSheetModalForWindow:window modalDelegate:NULL didEndSelector:NULL contextInfo:NULL];
-}
 
 @end

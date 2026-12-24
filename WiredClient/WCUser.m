@@ -99,18 +99,18 @@
 	NSSize			size;
 
 	user = [[self alloc] init];
-	[user _setChatID:[[arguments safeObjectAtIndex:0] unsignedIntValue]];
-	[user _setUserID:[[arguments safeObjectAtIndex:1] unsignedIntValue]];
-	[user setIdle:[[arguments safeObjectAtIndex:2] isEqualToString:@"1"]];
-	[user setAdmin:[[arguments safeObjectAtIndex:3] isEqualToString:@"1"]];
-	[user setNick:[arguments safeObjectAtIndex:5]];
-	[user _setLogin:[arguments safeObjectAtIndex:6]];
-	[user _setAddress:[arguments safeObjectAtIndex:7]];
-	[user _setHost:[arguments safeObjectAtIndex:8]];
-	[user setStatus:[arguments safeObjectAtIndex:9]];
+	[user _setChatID:[[arguments stringAtIndex:0] unsignedIntValue]];
+	[user _setUserID:[[arguments stringAtIndex:1] unsignedIntValue]];
+	[user setIdle:[[arguments stringAtIndex:2] isEqualToString:@"1"]];
+	[user setAdmin:[[arguments stringAtIndex:3] isEqualToString:@"1"]];
+	[user setNick:[arguments stringAtIndex:5]];
+	[user _setLogin:[arguments stringAtIndex:6]];
+	[user _setAddress:[arguments stringAtIndex:7]];
+	[user _setHost:[arguments stringAtIndex:8]];
+	[user setStatus:[arguments stringAtIndex:9]];
 	[user _setJoinDate:[NSDate date]];
 
-	data = [NSData dataWithBase64EncodedString:[arguments safeObjectAtIndex:10]];
+	data = [NSData dataWithBase64EncodedString:[arguments stringAtIndex:10]];
 	image = [[NSImage alloc] initWithData:data];
 	
 	if(image) {
@@ -324,7 +324,7 @@
 	else if([self isAdmin])
 		return [NSColor colorWithCalibratedHue:0.0 saturation:1.0 brightness:1.0 alpha:1.0];
 
-	return [NSColor colorWithCalibratedHue:0.0 saturation:0.0 brightness:0.0 alpha:1.0];
+	return [NSColor controlTextColor];
 }
 
 

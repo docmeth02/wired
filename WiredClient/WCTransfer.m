@@ -114,23 +114,26 @@
 
 
 - (void)setState:(WCTransferState)state {
-	_state = state;
+	// --- also called by the transfer thread
+	@synchronized(self) {
+		_state = state;
 
-	if(_state < WCTransferRunning)
-		[[self progressIndicator] setIndeterminate:YES];
+		if(_state == WCTransferRunning) {
+			if(!_startDate)
+				_startDate = [[NSDate date] retain];
+		}
+		else if(_startDate) {
+			_accumulatedTime += [[NSDate date] timeIntervalSinceDate:_startDate];
+
+			[_startDate release];
+			_startDate = NULL;
+		}
+	}
+	
+	if([NSThread isMainThread])
+		[self updateProgressIndicator];
 	else
-		[[self progressIndicator] setIndeterminate:NO];
-
-	if(_state == WCTransferRunning) {
-		if(!_startDate)
-			_startDate = [[NSDate date] retain];
-	}
-	else if(_startDate) {
-		_accumulatedTime += [[NSDate date] timeIntervalSinceDate:_startDate];
-
-		[_startDate release];
-		_startDate = NULL;
-	}
+		[self performSelectorOnMainThread:@selector(updateProgressIndicator) withObject:NULL waitUntilDone:NO];
 }
 
 
@@ -315,6 +318,18 @@
 
 
 
+- (void)setThreadRunning:(BOOL)threadRunning {
+	_threadRunning = threadRunning;
+}
+
+
+
+- (BOOL)isThreadRunning {
+	return _threadRunning;
+}
+
+
+
 #pragma mark -
 
 - (void)setURL:(WIURL *)url {
@@ -463,6 +478,15 @@
 
 - (NSProgressIndicator *)progressIndicator {
 	return _progressIndicator;
+}
+
+
+
+- (void)updateProgressIndicator {
+	[_progressIndicator setIndeterminate:([self state] < WCTransferRunning)];
+	
+	if([self size] > 0)
+		[_progressIndicator setDoubleValue:(double) [self transferred] / (double) [self size]];
 }
 
 

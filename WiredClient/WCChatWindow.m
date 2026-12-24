@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "WCChat.h"
 #import "WCChatWindow.h"
 
 @implementation WCChatWindow
@@ -35,7 +36,7 @@
 	NSTextView						*textView;
 	BOOL							handled = NO;
 	
-	if([event type] == NSKeyDown) {
+	if([event type] == NSEventTypeKeyDown) {
 		if(!characterSet) {
 			characterSet = [[NSMutableCharacterSet alphanumericCharacterSet] retain];
 			[characterSet formUnionWithCharacterSet:[NSCharacterSet punctuationCharacterSet]];
@@ -44,7 +45,7 @@
 			[characterSet removeCharactersInString:@"\t"];
 		}
 		
-		textView = [[self delegate] insertionTextView];
+		textView = [(WCChat *) [self delegate] insertionTextView];
 		
 		if([self firstResponder] != textView) {
 			if([[event characters] isComposedOfCharactersFromSet:characterSet])
@@ -61,7 +62,7 @@
 - (void)paste:(id)sender {
 	NSTextView		*textView;
 
-	textView = [[self delegate] insertionTextView];
+	textView = [(WCChat *) [self delegate] insertionTextView];
 	
 	[self makeFirstResponder:textView];
 	[textView paste:sender];

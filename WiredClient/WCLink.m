@@ -34,12 +34,62 @@
 - (void)_schedulePingTimer;
 - (void)_invalidatePingTimer;
 
-- (void)_parseMessage:(NSString *)string;
++ (BOOL)_parseMessage:(NSString *)string message:(WCProtocolMessage *)message arguments:(NSArray **)arguments;
+
+- (void)_setSocket:(WISocket *)socket;
 
 @end
 
 
 @implementation WCLink(Private)
+
++ (BOOL)_parseMessage:(NSString *)string message:(WCProtocolMessage *)message arguments:(NSArray **)arguments {
+	NSRange			range;
+	NSUInteger		i;
+	unichar			ch;
+	
+	// --- "NNN arguments" followed by the separator
+	if(![string hasSuffix:WCMessageSeparator] || [string length] < WCMessageLength + 1 + [WCMessageSeparator length])
+		return NO;
+	
+	*message = 0;
+	
+	for(i = 0; i < WCMessageLength; i++) {
+		ch = [string characterAtIndex:i];
+		
+		if(ch < '0' || ch > '9')
+			return NO;
+		
+		*message = (*message * 10) + (ch - '0');
+	}
+	
+	if([string characterAtIndex:WCMessageLength] != ' ')
+		return NO;
+	
+	range.location	= WCMessageLength + 1;
+	range.length	= [string length] - [WCMessageSeparator length] - range.location;
+	
+	*arguments = [[string substringWithRange:range] componentsSeparatedByString:WCFieldSeparator];
+	
+	return YES;
+}
+
+
+
+#pragma mark -
+
+- (void)_setSocket:(WISocket *)socket {
+	@synchronized(self) {
+		[socket retain];
+		[_socket release];
+		
+		_socket = socket;
+	}
+}
+
+
+
+#pragma mark -
 
 - (void)_schedulePingTimer {
 	_pingTimer = [[NSTimer scheduledTimerWithTimeInterval:60.0
@@ -53,20 +103,6 @@
 
 - (void)_invalidatePingTimer {
 	[_pingTimer invalidate];
-}
-
-
-
-#pragma mark -
-
-- (void)_parseMessage:(NSString *)string {
-	NSArray				*arguments;
-	WCProtocolMessage	message;
-
-	message = [[string substringToIndex:WCMessageLength] unsignedIntValue];
-	arguments = [[string substringFromIndex:WCMessageLength + 1] componentsSeparatedByString:WCFieldSeparator];
-		
-	[_delegate link:self receivedMessage:message arguments:arguments];
 }
 
 @end
@@ -85,6 +121,7 @@
 
 
 - (void)dealloc {
+	[_socket release];
 	[_url release];
 	[_pingTimer release];
 	
@@ -122,7 +159,14 @@
 
 
 - (WISocket *)socket {
-	return _socket;
+	WISocket	*socket;
+	
+	// --- set and cleared by the link thread
+	@synchronized(self) {
+		socket = [_socket retain];
+	}
+	
+	return [socket autorelease];
 }
 
 
@@ -189,10 +233,10 @@
 	else
 		string = command;
 
-	[_socket writeString:[string stringByAppendingString:WCMessageSeparator]
-				encoding:NSUTF8StringEncoding
-				 timeout:0.0
-				   error:NULL];
+	[[self socket] writeString:[string stringByAppendingString:WCMessageSeparator]
+					  encoding:NSUTF8StringEncoding
+					   timeout:0.0
+						 error:NULL];
 	
 	if(_delegateLinkSentCommand)
 		[_delegate link:self sentCommand:string];
@@ -204,14 +248,15 @@
 
 - (void)linkThread:(id)arg {
 	NSAutoreleasePool	*pool, *loopPool = NULL;
-	NSString			*string, *arguments;
+	NSArray				*arguments;
+	NSString			*string;
 	WIError				*error = NULL, *otherError;
-	WISocket			*socket;
+	WISocket			*socket, *otherSocket;
 	WISocketTLS			*tls;
 	WIAddress			*address;
 	WCProtocolMessage	message;
 	NSUInteger			i = 0;
-	BOOL				failed = NO;
+	BOOL				partial = NO;
 
 	pool = [[NSAutoreleasePool alloc] init];
 	
@@ -227,31 +272,29 @@
 	
 	[address setPort:[_url port]];
 
-	_socket = [[WISocket alloc] initWithAddress:address type:WISocketTCP];
-	[_socket setInteractive:YES];
+	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	[socket setInteractive:YES];
 	
-	if(![_socket connectWithTimeout:30.0 error:&error]) {
+	if(![socket connectWithTimeout:30.0 error:&error]) {
 		[address setPort:4871];
 		
-		socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
-		[socket setInteractive:YES];
+		otherSocket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+		[otherSocket setInteractive:YES];
 		
-		if([socket connectWithTimeout:30.0 error:&otherError])
+		if([otherSocket connectWithTimeout:30.0 error:&otherError])
 			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClient2_0Server];
-		
-		failed = YES;
 		
 		goto close;
 	}
 	
-	if(![_socket connectWithTLS:tls timeout:30.0 error:&error]) {
+	if(![socket connectWithTLS:tls timeout:30.0 error:&error]) {
 		if([_url port] == 4871)
 			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClient2_0Server];
 
-		failed = YES;
-		
 		goto close;
 	}
+	
+	[self _setSocket:socket];
 	
 	if(_delegateLinkConnected)
 		[_delegate linkConnected:self];
@@ -263,7 +306,7 @@
 			loopPool = [[NSAutoreleasePool alloc] init];
 		
 		error = NULL;
-		string = [_socket readStringUpToString:WCMessageSeparator encoding:NSUTF8StringEncoding timeout:1.0 error:&error];
+		string = [socket readStringUpToString:WCMessageSeparator encoding:NSUTF8StringEncoding timeout:1.0 error:&error];
 		
 		if(_closing || _terminating || (string && [string length] == 0)) {
 			goto close;
@@ -272,17 +315,21 @@
 			if([[[error userInfo] objectForKey:WILibWiredErrorKey] code] == ETIMEDOUT) {
 				continue;
 			} else {
-				failed = YES;
-				
 				goto close;
 			}
 		}
 		
-		message = [[string substringToIndex:WCMessageLength] unsignedIntValue];
-		arguments = [string substringWithRange:NSMakeRange(WCMessageLength + 1, [string length] - WCMessageLength - 2)];
-		
-		if(_delegateLinkReceivedMessage)
-			[_delegate link:self receivedMessage:message arguments:[arguments componentsSeparatedByString:WCFieldSeparator]];
+		// --- oversized messages arrive in parts, the last one of which has the separator
+		if(![string hasSuffix:WCMessageSeparator]) {
+			partial = YES;
+		}
+		else if(partial) {
+			partial = NO;
+		}
+		else if([[self class] _parseMessage:string message:&message arguments:&arguments]) {
+			if(_delegateLinkReceivedMessage)
+				[_delegate link:self receivedMessage:message arguments:arguments];
+		}
 		
 		if(++i % 100 == 0) {
 			[loopPool release];
@@ -303,15 +350,14 @@ close:
 	
 	_reading = NO;
 
-	if(!failed)
-		[_socket close];
+	// --- closes the socket, unless the main thread is still using it
+	[self _setSocket:NULL];
 	
-	[_socket release];
-	_socket = NULL;
-	
-	[_delegate release];
 	[loopPool release];
 	[pool release];
+	
+	// --- the delegate may be a window controller, so the last release has to be on the main thread
+	[_delegate performSelectorOnMainThread:@selector(release) withObject:NULL waitUntilDone:NO];
 }
 
 

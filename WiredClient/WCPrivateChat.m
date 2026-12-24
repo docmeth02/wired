@@ -26,6 +26,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "NSUnarchiver-WCAdditions.h"
 #import "WCAccount.h"
 #import "WCPrivateChat.h"
 #import "WCPublicChat.h"
@@ -123,7 +124,9 @@
 
 
 
-- (void)connectionServerInfoDidChange:(NSNotification *)notification {
+- (void)serverConnectionServerInfoDidChange:(NSNotification *)notification {
+	[super serverConnectionServerInfoDidChange:notification];
+	
 	[[self window] setTitle:[_connection name] withSubtitle:[self name]];
 }
 
@@ -142,7 +145,7 @@
 	NSArray		*fields;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
+	cid		= [fields stringAtIndex:0];
 	_cid	= [cid unsignedIntValue];
 	
 	[[self connection] removeObserver:self name:WCPrivateChatReceivedCreate];
@@ -169,8 +172,8 @@
 	WCUser		*user;
 
 	fields	= [[notification userInfo] objectForKey:WCArgumentsKey];
-	cid		= [fields safeObjectAtIndex:0];
-	uid		= [fields safeObjectAtIndex:1];
+	cid		= [fields stringAtIndex:0];
+	uid		= [fields stringAtIndex:1];
 	
 	if([cid unsignedIntValue] != [self chatID])
 		return;
@@ -187,7 +190,7 @@
 
 
 
-- (float)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(float)proposedMax ofSubviewAt:(int)offset {
+- (CGFloat)splitView:(NSSplitView *)splitView constrainMaxCoordinate:(CGFloat)proposedMax ofSubviewAt:(NSInteger)offset {
 	if(splitView == _userListSplitView)
 		return proposedMax - 64;
 	else if(splitView == _chatSplitView)
@@ -224,7 +227,10 @@
 
 	pasteboard = [info draggingPasteboard];
 	data = [pasteboard dataForType:WCUserPboardType];
-	user = [NSUnarchiver unarchiveObjectWithData:data];
+	user = [NSUnarchiver unarchiveObjectOfClass:[WCUser class] withData:data];
+	
+	if(!user)
+		return NO;
 
 	[_connection sendCommand:WCInviteCommand
 				withArgument:[NSSWF:@"%u", [user userID]]

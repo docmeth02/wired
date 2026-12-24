@@ -61,6 +61,7 @@ typedef enum _WCTransferState		WCTransferState;
 	BOOL							_folder;
 	BOOL							_preview;
 	BOOL							_secure;
+	BOOL							_threadRunning;
 	WIURL							*_url;
 	WIAddress						*_address;
 	NSString						*_name;
@@ -129,6 +130,8 @@ typedef enum _WCTransferState		WCTransferState;
 - (BOOL)isPreview;
 - (void)setSecure:(BOOL)value;
 - (BOOL)isSecure;
+- (void)setThreadRunning:(BOOL)value;
+- (BOOL)isThreadRunning;
 
 - (void)setURL:(WIURL *)url;
 - (WIURL *)URL;
@@ -150,6 +153,7 @@ typedef enum _WCTransferState		WCTransferState;
 - (NSString *)hash;
 - (void)setProgressIndicator:(NSProgressIndicator *)progressIndicator;
 - (NSProgressIndicator *)progressIndicator;
+- (void)updateProgressIndicator;
 
 - (BOOL)isWorking;
 - (NSString *)status;

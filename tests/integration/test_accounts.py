@@ -67,7 +67,7 @@ class AccountTest(DaemonTestCase):
         self.assertEqual("1", member.request("PRIVILEGES", reply=602).fields[1])
 
         fields = group_fields("group", post_news=1)
-        self.assertEqual([302], [message.code for message in admin.exchange("EDITGROUP", *fields)])
+        self.assertEqual([], admin.exchange("EDITGROUP", *fields))
         self.assertEqual(fields, admin.request("READGROUP", "group", reply=601).fields)
         self.assertEqual(fields[1:], member.wait_for(602).fields)
 

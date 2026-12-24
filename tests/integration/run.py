@@ -12,6 +12,7 @@ import argparse
 import concurrent.futures
 import fnmatch
 import os
+import re
 import sys
 import time
 import unittest
@@ -80,6 +81,12 @@ def selected(test, patterns):
     return not patterns or any(fnmatch.fnmatchcase(test.id(), "*%s*" % pattern) for pattern in patterns)
 
 
+def cause(description):
+    """The first line of the error in a traceback."""
+    lines = [line for line in description.splitlines() if re.match(r"[\w.]+(Error|Exception|Closed|Timeout|Failed)\b", line)]
+    return lines[-1] if lines else description.strip().splitlines()[-1]
+
+
 def run(test):
     result = Result()
     test.run(result)
@@ -118,7 +125,7 @@ def main():
                 print("%-18s %5.1f s  %s" % (outcome, result.seconds, test.id()), flush=True)
             if options.verbose:
                 for _, description in result.expectedFailures:
-                    print("    " + description.strip().splitlines()[-1][:200])
+                    print("    " + cause(description)[:250])
             problems += [(str(failed), description) for failed, description in result.errors + result.failures]
 
     for name, description in problems:

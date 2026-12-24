@@ -28,7 +28,7 @@
 
 @class WCTracker;
 
-@interface WCTrackers : WIWindowController {
+@interface WCTrackers : WIWindowController <NSNetServiceBrowserDelegate, NSNetServiceDelegate> {
 	IBOutlet NSTextField					*_statusTextField;
 
 	IBOutlet WIOutlineView					*_trackersOutlineView;
