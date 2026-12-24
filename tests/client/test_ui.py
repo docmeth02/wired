@@ -21,6 +21,7 @@ FINISHED = 11
 
 # Images of all windows are saved here if it is set.
 IMAGES = os.environ.get("UITEST_IMAGES")
+HAS_CONSOLE = os.environ.get("CLIENT_CONSOLE", "1") == "1"  # only in debug builds
 
 
 def certificate_fingerprint(certificate):
@@ -502,6 +503,8 @@ class AppearanceTest(ClientTestCase):
                                            ("accounts", "accounts:", "WCAccounts"), ("search", "search:", "WCSearch"),
                                            ("server-info", "serverInfo:", "WCServerInfo"),
                                            ("console", "console:", "WCConsole")):
+            if name == "console" and not HAS_CONSOLE:
+                continue
             client.action("connection.chat", selector)
             yield name, client.window(controller)
         client.select("connection.chat._userListTableView", 0)
