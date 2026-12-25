@@ -230,7 +230,7 @@ Example: transfer cipher = HIGH
 .It Va url
 The URL of this server to send to trackers. If this does not resolve back to the address the server is connecting from, the tracker may rewrite the URL or deny registration altogether. An IPv6 address needs brackets.
 .Pp
-Without this setting, the tracker lists the address that the server connects from, with its port. That is only one address, either IPv4 or IPv6, which not everybody can reach. A server with both should have a name with an A and an AAAA record, and set it here.
+Without this setting, the tracker lists the address that the server connects from, with its port. If the server only listens on some addresses, it connects from one of them, and does not register with a tracker that it can only reach over the other kind. That is only one address, either IPv4 or IPv6, which not everybody can reach. A server with both should have a name with an A and an AAAA record, and set it here.
 .Pp
 Example: url = wired://my.server.com/, url = wired://[2001:db8::1]:2000/
 .It Va user

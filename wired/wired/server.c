@@ -295,6 +295,34 @@ wi_string_t * wd_server_banner(void) {
 
 
 
+/* Returns the address if the server listens on it, or else another one of the same kind on which it does */
+wi_address_t * wd_server_reachable_address(wi_address_t *address) {
+	wi_enumerator_t		*enumerator;
+	wi_socket_t			*socket;
+	wi_address_t		*other_address, *result = NULL;
+	wi_string_t			*ip, *wildcard_ip, *other_ip;
+	
+	ip			= wi_address_string(address);
+	wildcard_ip	= wi_address_string(wi_address_wildcard_for_family(wi_address_family(address)));
+	enumerator	= wi_array_data_enumerator(wd_control_sockets);
+	
+	while((socket = wi_enumerator_next_data(enumerator))) {
+		other_address	= wi_socket_address(socket);
+		other_ip		= wi_address_string(other_address);
+		
+		if(wi_is_equal(other_ip, ip) || wi_is_equal(other_ip, wildcard_ip))
+			return address;
+		
+		if(!result && wi_address_family(other_address) == wi_address_family(address) &&
+		   wd_connections_ip_is_loopback(other_ip) == wd_connections_ip_is_loopback(ip))
+			result = other_address;
+	}
+	
+	return result;
+}
+
+
+
 void wd_server_send_server_info(wi_boolean_t broadcast) {
 	wi_string_t			*string, *start_date;
 	wi_uinteger_t		count;

@@ -42,6 +42,7 @@ NEWS
   devices change their address
 - Tell trackers the port if "url" is not set, so that they list it, and try
   the next address of a tracker that does not accept the first one
+- Without "url", only register under an address on which the server listens
 - No longer change the comments of files in the Finder. Those that were
   entered there are shown if a file has no other
 - Refuse uploads with the name of a partial file whose complete name is

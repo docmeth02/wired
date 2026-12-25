@@ -1315,6 +1315,24 @@ static int _wi_socket_poll_timeout(wi_time_interval_t timeout) {
 
 #pragma mark -
 
+/* Sets the own address of a socket that is not connected yet. The system chooses the port. */
+wi_boolean_t wi_socket_bind(wi_socket_t *socket, wi_address_t *address) {
+	wi_address_t	*local_address;
+	
+	local_address = wi_autorelease(wi_copy(address));
+	wi_address_set_port(local_address, 0);
+	
+	if(bind(socket->sd, wi_address_sa(local_address), wi_address_sa_length(local_address)) < 0) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
 wi_boolean_t wi_socket_listen(wi_socket_t *socket) {
 	struct sockaddr				*sa;
 	wi_address_t				*address;

@@ -53,6 +53,7 @@ struct _wd_tracker {
 	wi_socket_tls_t						*tls;
 	wi_socket_t							*socket;
 	wi_address_t						*address;
+	wi_address_t						*local_address;
 
 	wi_array_t							*addresses;
 
@@ -75,6 +76,8 @@ static void								wd_trackers_update(void);
 static wi_array_t *						wd_trackers_all_trackers(void);
 
 static void								wd_tracker_register(wd_tracker_t *);
+static wi_boolean_t						wd_tracker_connect(wd_tracker_t *, wi_address_t *);
+static wi_boolean_t						wd_tracker_connect_from(wd_tracker_t *, wi_address_t *, wi_address_t *);
 static wi_string_t *					wd_tracker_url(wd_tracker_t *);
 static void								wd_tracker_update(wd_tracker_t *);
 static void								wd_tracker_send_update(wd_tracker_t *);
@@ -225,6 +228,7 @@ static void wd_tracker_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(tracker->public_key);
 	wi_release(tracker->tls);
 
+	wi_release(tracker->local_address);
 	wi_release(tracker->addresses);
 	wi_release(tracker->host);
 	wi_release(tracker->category);
@@ -347,21 +351,8 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 		wi_log_info(WI_STR("Trying %@ for tracker %@..."),
 			ip, tracker->host);
 		
-		tracker->socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
-
-		if(!tracker->socket) {
-			wi_log_error(WI_STR("Could not create socket for tracker %@: %m"),
-				tracker->host);
-			
+		if(!wd_tracker_connect(tracker, address))
 			continue;
-		}
-
-		if(!wi_socket_connect(tracker->socket, 30.0)) {
-			wi_log_error(WI_STR("Could not connect to tracker %@: %m"),
-				tracker->host);
-			
-			continue;
-		}
 		
 		if(!wi_socket_connect_tls(tracker->socket, tracker->tls, 30.0)) {
 			wi_log_error(WI_STR("Could not connect to tracker %@: %m"),
@@ -438,6 +429,68 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 
 
 
+/* Without a URL, the tracker lists the address of this side of the connection, so the server has to listen on it */
+static wi_boolean_t wd_tracker_connect(wd_tracker_t *tracker, wi_address_t *address) {
+	wi_address_t		*local_address, *reachable_address;
+	
+	wi_release(tracker->local_address);
+	tracker->local_address = NULL;
+	
+	if(!wd_tracker_connect_from(tracker, address, NULL))
+		return false;
+	
+	if(wd_settings->url && wi_string_length(wd_settings->url) > 0)
+		return true;
+	
+	local_address = wi_socket_local_address(tracker->socket);
+	
+	if(!local_address)
+		return true;
+	
+	reachable_address = wd_server_reachable_address(local_address);
+	
+	if(reachable_address == local_address)
+		return true;
+	
+	wi_socket_close(tracker->socket);
+	
+	if(!reachable_address) {
+		wi_log_error(WI_STR("Could not register with tracker %@: The server does not listen on an address that %@ could list, set \"url\""),
+			tracker->host, wi_address_string(address));
+		
+		return false;
+	}
+	
+	tracker->local_address = wi_retain(reachable_address);
+	
+	return wd_tracker_connect_from(tracker, address, reachable_address);
+}
+
+
+
+static wi_boolean_t wd_tracker_connect_from(wd_tracker_t *tracker, wi_address_t *address, wi_address_t *local_address) {
+	tracker->socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
+	
+	if(!tracker->socket) {
+		wi_log_error(WI_STR("Could not create socket for tracker %@: %m"),
+			tracker->host);
+		
+		return false;
+	}
+	
+	if((local_address && !wi_socket_bind(tracker->socket, local_address)) ||
+	   !wi_socket_connect(tracker->socket, 30.0)) {
+		wi_log_error(WI_STR("Could not connect to tracker %@: %m"),
+			tracker->host);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
 /* Without a setting, the address towards the tracker. The tracker replaces it if it knows this server by another one,
    as behind NAT, but only learns the port from here. */
 static wi_string_t * wd_tracker_url(wd_tracker_t *tracker) {
@@ -497,6 +550,14 @@ static void wd_tracker_send_update(wd_tracker_t *tracker) {
 	
 	if(!socket) {
 		wi_log_error(WI_STR("Could not create a socket for tracker %@: %m"),
+			tracker->host);
+		
+		return;
+	}
+	
+	/* the tracker only accepts updates from the address of the registration */
+	if(tracker->local_address && !wi_socket_bind(socket, tracker->local_address)) {
+		wi_log_error(WI_STR("Could not send message to tracker %@: %m"),
 			tracker->host);
 		
 		return;

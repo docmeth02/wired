@@ -124,8 +124,8 @@ register = no
 # resolve back to the address the server is connecting from, the
 # tracker may rewrite the URL or deny registration altogether. Without
 # it, the tracker lists the address that the server connects from, with
-# its port, so either an IPv4 or an IPv6 address. A server with both
-# should set a name that has both.
+# its port, so either an IPv4 or an IPv6 address. That is always one on
+# which it listens. A server with both should set a name that has both.
 # (no default)
 #url = wired://127.0.0.1/
 

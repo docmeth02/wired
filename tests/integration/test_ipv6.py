@@ -219,9 +219,9 @@ class TrackerTest(DaemonTestCase):
         server.wait_log("Registered with the tracker")
         return tracker, server
 
-    def assert_listed(self, tracker, server, host):
+    def assert_listed(self, tracker, server, host, over=None):
         """The server is listed, has sent an update, and can be reached at the URL."""
-        entry = wait_until(lambda: [entry for entry in self.servers(tracker, host) if entry["guest"] == "1"])[0]
+        entry = wait_until(lambda: [entry for entry in self.servers(tracker, over or host) if entry["guest"] == "1"])[0]
         self.assertEqual("wired://%s:%d/" % ("[%s]" % host if ":" in host else host, server.port), entry["url"])
         with server.connect(host=host) as connection:
             connection.login()
@@ -243,6 +243,25 @@ class TrackerTest(DaemonTestCase):
                 server.wait_log("Registered with the tracker", count=2)
                 self.assert_listed(tracker, server, host)
                 self.assertEqual(1, len(self.servers(tracker, host)))
+
+    def test_wired_lists_an_address_on_which_it_listens(self):
+        """The tracker could be reached from other addresses as well."""
+        cases = [([host], BOTH, "localhost", host) for host in BOTH]
+        if has_address("127.0.0.2"):
+            cases.append((["127.0.0.2"], ["127.0.0.1"], "127.0.0.1", "127.0.0.2"))
+        if has_address(OTHER_ADDRESS):
+            cases.append((["::1", "127.0.0.1", OTHER_ADDRESS], [ADDRESS], "[%s]" % ADDRESS, OTHER_ADDRESS))
+        for server_addresses, tracker_addresses, host, expected in cases:
+            with self.subTest(server_addresses):
+                tracker, server = self.start_both(server_addresses, tracker_addresses, host)
+                self.assert_listed(tracker, server, expected, over=tracker_addresses[0])
+
+    def test_wired_is_not_listed_without_an_address(self):
+        tracker = self.start_tracker()
+        server = self.start_server({"address": "::1", "register": "yes",
+                                    "tracker": "wiredtracker://127.0.0.1:%d/" % tracker.port})
+        server.wait_log("does not listen on an address")
+        self.assertEqual([], self.servers(tracker, "127.0.0.1"))
 
     def test_wired_with_a_url_of_one_kind(self):
         """A strict tracker refuses the registration from the other address of the server."""
