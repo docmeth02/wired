@@ -274,7 +274,7 @@ static wi_boolean_t wd_storage_resolve_link(wi_string_t *path, char *target, siz
 	ssize_t		length;
 	int			i;
 	
-	if(strlcpy(target, wi_string_cstring(path), size) >= size) {
+	if(wi_strlcpy(target, wi_string_cstring(path), size) >= size) {
 		errno = ENAMETOOLONG;
 		
 		return false;
@@ -291,7 +291,7 @@ static wi_boolean_t wd_storage_resolve_link(wi_string_t *path, char *target, siz
 		slash = strrchr(target, '/');
 		folder = (link[0] != '/' && slash) ? (size_t) (slash - target) + 1 : 0;
 		
-		if(strlcpy(target + folder, link, size - folder) >= size - folder) {
+		if(wi_strlcpy(target + folder, link, size - folder) >= size - folder) {
 			errno = ENAMETOOLONG;
 			
 			return false;
@@ -315,7 +315,7 @@ static wi_boolean_t wd_storage_resolve_folder(wi_string_t *path, char *folder, s
 	slash = strrchr(folder, '/');
 	
 	if(!slash)
-		strlcpy(folder, ".", size);
+		wi_strlcpy(folder, ".", size);
 	else if(slash == folder)
 		folder[1] = '\0';
 	else

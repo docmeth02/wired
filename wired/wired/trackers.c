@@ -332,7 +332,6 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 	wi_array_t			*arguments;
 	wi_string_t			*ip, *string;
 	uint32_t			message;
-	wi_boolean_t		fatal = false;
 	
 	if(!wi_lock_trylock(tracker->register_lock))
 		return;
@@ -381,7 +380,6 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 			wi_log_error(WI_STR("Could not register with tracker %@: Unexpected reply \"%u %@\""),
 				tracker->host, message, string);
 			
-			fatal = true;
 			continue;
 		}
 		

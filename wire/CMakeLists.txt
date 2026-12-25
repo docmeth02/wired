@@ -1,3 +1,6 @@
+set(config_names)
+wired_check_headers(pty.h util.h)
+
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
 	"WR_VERSION \"1.1.5\""
 	"WR_PROTOCOL_VERSION \"1.1\""

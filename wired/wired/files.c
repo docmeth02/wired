@@ -30,11 +30,14 @@
 
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
 #import <CoreFoundation/CoreFoundation.h>
+#else
+#include <unicase.h>
 #endif
 
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
@@ -172,9 +175,10 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	fts = wd_files_fts_open(realpath, true);
 	
 	if(!fts) {
+		error = errno;
 		wi_log_warn(WI_STR("Could not open %@: %s"),
-			realpath, strerror(errno));
-		wd_reply_error();
+			realpath, strerror(error));
+		wd_reply_errno(error);
 
 		goto error;
 	}
@@ -316,15 +320,17 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 	DIR						*dir;
 	struct dirent			*dep;
 	wi_file_offset_t		count = 0;
+	int						error;
 	
 	dir = opendir(wi_string_cstring(path));
 	
 	if(!dir) {
+		error = errno;
 		wi_log_warn(WI_STR("Could not open %@: %s"),
-			path, strerror(errno));
+			path, strerror(error));
 		
 		if(interactive)
-			wd_reply_error();
+			wd_reply_errno(error);
 		
 		return 0;
 	}
@@ -481,7 +487,7 @@ wi_boolean_t wd_files_delete_path(wi_string_t *path) {
 wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	wi_array_t				*array;
 	wi_mutable_string_t		*realfrompath, *realtopath;
-	wi_string_t				*realfromname, *realtoname;
+	wi_string_t				*realfromname;
 	wi_string_t				*path;
 	wi_fs_stat_t			sb;
 	wi_boolean_t			result = false;
@@ -495,7 +501,6 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	realfrompath	= wi_autorelease(wi_mutable_copy(wd_files_real_path(frompath)));
 	realtopath		= wi_autorelease(wi_mutable_copy(wd_files_real_path(topath)));
 	realfromname	= wi_string_last_path_component(realfrompath);
-	realtoname		= wi_string_last_path_component(realtopath);
 
 	wi_mutable_string_delete_last_path_component(realfrompath);
 	wi_mutable_string_resolve_aliases_in_path(realfrompath);
@@ -698,11 +703,12 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 	fts = wd_files_fts_open(path, false);
 
 	if(!fts) {
+		error = errno;
 		wi_log_warn(WI_STR("Could not open %@: %s"),
-			path, strerror(errno));
+			path, strerror(error));
 
 		if(!pathprefix)
-			wd_reply_error();
+			wd_reply_errno(error);
 		
 		return;
 	}
@@ -852,7 +858,11 @@ static void wd_files_search_index(wi_string_t *query) {
 	}
 	
 	folder		= wd_files_canonical_path(wd_user_account(user)->files);
+#ifdef _PC_CASE_SENSITIVE
 	sensitive	= (pathconf(wi_string_cstring(wd_settings->files), _PC_CASE_SENSITIVE) != 0);
+#else
+	sensitive	= true;
+#endif
 	pool		= wi_pool_init(wi_pool_alloc());
 
 	while(!wd_user_output_is_closed(user) && (string = wi_file_read_line(file))) {
@@ -1706,17 +1716,25 @@ wi_boolean_t wd_files_name_matches_query(wi_string_t *name, wi_string_t *query, 
 	
 	return matches;
 #else
-	wi_range_t				range;
+	uint8_t					*foldedName, *foldedQuery;
+	size_t					nameLength, queryLength;
+	wi_uinteger_t			length;
+	wi_boolean_t			matches;
 	
-	if(index)
-		range = wi_make_range(0, wi_string_index_of_char(name, WD_FIELD_SEPARATOR, 0));
-	else
-		range = wi_make_range(0, wi_string_length(name));
+	length = index ? wi_string_index_of_char(name, WD_FIELD_SEPARATOR, 0) : wi_string_length(name);
 	
-	if(range.length == WI_NOT_FOUND)
+	if(length == WI_NOT_FOUND || wi_string_length(query) == 0)
 		return false;
-	else
-		return (wi_string_index_of_string_in_range(name, query, WI_STRING_CASE_INSENSITIVE, range) != WI_NOT_FOUND);
+	
+	/* these are NULL for text that is not UTF-8 */
+	foldedName	= u8_casefold((const uint8_t *) wi_string_cstring(name), length, NULL, UNINORM_NFC, NULL, &nameLength);
+	foldedQuery	= u8_casefold((const uint8_t *) wi_string_cstring(query), wi_string_length(query), NULL, UNINORM_NFC, NULL, &queryLength);
+	matches		= (foldedName && foldedQuery && memmem(foldedName, nameLength, foldedQuery, queryLength));
+	
+	free(foldedName);
+	free(foldedQuery);
+	
+	return matches;
 #endif
 }
 

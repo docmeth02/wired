@@ -33,7 +33,6 @@
 #include <errno.h>
 #include <limits.h>
 #include <poll.h>
-#include <util.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +42,14 @@
 #include <wchar.h>
 #include <wctype.h>
 #include <histedit.h>
+#include <openssl/crypto.h>
+
+#if defined(HAVE_UTIL_H)
+#include <util.h>
+#elif defined(HAVE_PTY_H)
+#include <pty.h>
+#endif
+
 #include <wired/wired.h>
 
 #include "buffers.h"
@@ -435,7 +442,9 @@ void wr_readline_init(void) {
 	wr_readline_termios.c_iflag &= ~(ICRNL | INLCR | IGNCR);
 	wr_readline_termios.c_lflag &= ~(ECHO | ICANON);
 	wr_readline_termios.c_cc[VLNEXT] = _POSIX_VDISABLE;
+#ifdef VDSUSP
 	wr_readline_termios.c_cc[VDSUSP] = _POSIX_VDISABLE;
+#endif
 	wr_readline_termios.c_cc[VDISCARD] = _POSIX_VDISABLE;
 	wr_readline_termios.c_cc[VMIN] = 1;
 	wr_readline_termios.c_cc[VTIME] = 0;
@@ -542,8 +551,8 @@ void wr_readline_read_line(void) {
 		wr_readline_password_length = 0;
 		
 		/* everything before the offset has been used, including the password */
-		memset_s(wr_readline_password, sizeof(wr_readline_password), 0, sizeof(wr_readline_password));
-		memset_s(wr_readline_input, sizeof(wr_readline_input), 0, wr_readline_input_offset);
+		OPENSSL_cleanse(wr_readline_password, sizeof(wr_readline_password));
+		OPENSSL_cleanse(wr_readline_input, wr_readline_input_offset);
 		
 		(*callback)(string);
 	}
@@ -822,7 +831,7 @@ static wi_boolean_t wr_readline_read_paste(void) {
 
 
 static void wr_readline_clear_paste(void) {
-	memset_s(wr_readline_pasted, sizeof(wr_readline_pasted), 0, wr_readline_pasted_length * sizeof(wchar_t));
+	OPENSSL_cleanse(wr_readline_pasted, wr_readline_pasted_length * sizeof(wchar_t));
 	
 	wr_readline_pasted_length	= 0;
 	wr_readline_paste_attempts	= 0;

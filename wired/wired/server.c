@@ -28,7 +28,7 @@
 
 #include "config.h"
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 #include <dns_sd.h>
 #endif
 
@@ -60,7 +60,7 @@ static void							wd_server_create_temporary_certificate(void);
 static wi_boolean_t					wd_server_set_certificate(void);
 static void							wd_server_set_banner(wi_string_t *);
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 static void							wd_server_register_dnssd(void);
 static void							wd_server_register_dnssd_reply(DNSServiceRef, DNSServiceFlags, DNSServiceErrorType, const char *, const char *, const char *, void *);
 #endif
@@ -174,10 +174,13 @@ void wd_server_init(void) {
 	
 	wi_release(addresses);
 	
-#ifdef HAVE_DNS_SD_H
-	if(wd_settings->zeroconf)
+	if(wd_settings->zeroconf) {
+#ifdef HAVE_DNSSERVICEREGISTER
 		wd_server_register_dnssd();
+#else
+		wi_log_warn(WI_STR("Ignoring \"zeroconf\", which is not supported on this system"));
 #endif
+	}
 }
 
 
@@ -333,7 +336,7 @@ void wd_ssl_init(void) {
 
 #pragma mark -
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 
 static void wd_server_register_dnssd(void) {
 	DNSServiceRef			service;
