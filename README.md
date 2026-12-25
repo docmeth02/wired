@@ -128,7 +128,7 @@ The server registers with the tracker next to it, `wiredtracker://your.host/`, a
 
 The server and the tracker accept IPv4 and IPv6 without further settings, on hosts with either or both.
 
-- To be reachable over both, give a DNS name an A and an AAAA record and set `url = wired://your.host/` in the config. Without `url` the tracker lists the one address that the server registers from. Clients try all addresses of a name; the old Mac client only the first.
+- To be reachable over both, give a DNS name an A and an AAAA record and set `url = wired://your.host/` in the config. Without `url` the tracker lists the one address that the server registers from. Clients try the addresses of a name, up to eight; the old Mac client only the first.
 - An IPv6 address with a port is written in brackets: `[2001:db8::1]:2010`, `wired://[2001:db8::1]:2010/`.
 - A device can use any address of its /64 network and changes it by itself, so that bans, the limits on logins and connections, and the check of transfers apply to the whole network. In `banlist`, `2001:db8:1:2::/64` or `2001:db8:1::/48` ban a network.
 - If the server should only listen on some addresses, set `address`, once for each of them.

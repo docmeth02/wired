@@ -372,3 +372,18 @@ wi_array_t * wi_host_addresses(wi_host_t *host) {
 	
 	return addresses;
 }
+
+
+
+/* Those that are worth trying. A name may have hundreds, and each attempt needs a descriptor. As the kinds alternate,
+   both are among them. */
+wi_array_t * wi_host_connect_addresses(wi_host_t *host) {
+	wi_array_t		*addresses;
+	
+	addresses = wi_host_addresses(host);
+	
+	if(!addresses || wi_array_count(addresses) <= WI_HOST_MAX_CONNECT_ADDRESSES)
+		return addresses;
+	
+	return wi_array_subarray_with_range(addresses, wi_make_range(0, WI_HOST_MAX_CONNECT_ADDRESSES));
+}

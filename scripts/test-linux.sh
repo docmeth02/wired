@@ -28,9 +28,15 @@ volume=wired-linux-build-$arch
 
 docker build --quiet --platform "linux/$arch" --tag "$image" - < "$source/tests/linux/Dockerfile" > /dev/null
 
+# A name with many addresses of both kinds.
+hosts=()
+for i in {1..20}; do
+	hosts+=(--add-host "many-addresses.test:127.0.1.$i" --add-host "many-addresses.test:2001:db8:3::$i")
+done
+
 # Containers have no IPv6 loopback address by default, and some tests need a link-local one as well, or two networks.
 docker run --rm --init --platform "linux/$arch" --network none --sysctl net.ipv6.conf.all.disable_ipv6=0 \
-	--cap-add NET_ADMIN --tmpfs /tmp:exec --env LANG=C.UTF-8 --env SANITIZE=$sanitize \
+	--cap-add NET_ADMIN --tmpfs /tmp:exec --env LANG=C.UTF-8 --env SANITIZE=$sanitize "${hosts[@]}" \
 	--volume "$source:/source:ro" --volume "$volume:/build" "$image" bash -euc '
 		for address in fe80::1 fe80::2 2001:db8:1::1 2001:db8:1::2 2001:db8:2::1; do
 			ip address add $address/64 dev lo nodad

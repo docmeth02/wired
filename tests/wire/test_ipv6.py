@@ -1,10 +1,22 @@
 """Servers with IPv6, on its own and together with IPv4."""
 
 import os
+import socket
+import unittest
 
 import harness
 from test_trust import fingerprint
 from wiretest import WireTestCase
+
+
+MANY_ADDRESSES = "many-addresses.test"      # in the hosts file of scripts/test-linux.sh
+
+
+def resolves(name):
+    try:
+        return bool(socket.getaddrinfo(name, None))
+    except socket.gaierror:
+        return False
 
 
 class AddressTest(WireTestCase):
@@ -43,3 +55,13 @@ class AddressTest(WireTestCase):
                 self.connect(wire, "localhost:%d" % server.port)
                 wire.transfer("/get readme.txt", "completed")
                 os.remove(self.path("Downloads/readme.txt"))
+
+    @unittest.skipUnless(resolves(MANY_ADDRESSES), "needs the hosts of scripts/test-linux.sh")
+    def test_name_with_many_addresses(self):
+        port, lock = harness.reserve_ports()
+        self.addCleanup(lock.close)
+        wire = self.start_wire()
+        wire.command("/open %s:%d" % (MANY_ADDRESSES, port))
+        wire.expect("Could not connect to " + MANY_ADDRESSES)
+        tried = [line.split()[3] for line in wire.screen.lines() if "Trying" in line]
+        self.assertEqual([4, 4], [sum(":" in address for address in tried), sum("." in address for address in tried)])

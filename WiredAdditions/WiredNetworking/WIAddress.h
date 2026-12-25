@@ -44,7 +44,7 @@ typedef enum _WIAddressFamily		WIAddressFamily;
 
 + (WIAddress *)addressWildcardForFamily:(WIAddressFamily)family;
 + (WIAddress *)addressWithString:(NSString *)address error:(WIError **)error;
-+ (NSArray *)addressesWithString:(NSString *)string error:(WIError **)error;
++ (NSArray *)connectAddressesWithString:(NSString *)string error:(WIError **)error;
 + (WIAddress *)addressWithNetService:(NSNetService *)netService error:(WIError **)error;
 
 - (id)initWildcardForFamily:(WIAddressFamily)family;

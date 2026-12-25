@@ -32,6 +32,9 @@
 #include <wired/wi-base.h>
 #include <wired/wi-runtime.h>
 
+#define WI_HOST_MAX_CONNECT_ADDRESSES	8
+
+
 typedef struct _wi_host				wi_host_t;
 
 
@@ -46,5 +49,6 @@ WI_EXPORT wi_host_t *				wi_host_init_with_string(wi_host_t *, wi_string_t *);
 
 WI_EXPORT wi_address_t *			wi_host_address(wi_host_t *);
 WI_EXPORT wi_array_t *				wi_host_addresses(wi_host_t *);
+WI_EXPORT wi_array_t *				wi_host_connect_addresses(wi_host_t *);
 
 #endif /* WI_HOST_H */

@@ -43,6 +43,7 @@
 
 #include <wired/wired.h>
 
+WI_TEST_EXPORT void						wi_test_host_connect_addresses(void);
 WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
 WI_TEST_EXPORT void						wi_test_socket_errors(void);
@@ -124,6 +125,33 @@ static wi_socket_t * _wi_test_socket_pair(int *peer) {
 	*peer = sds[1];
 	
 	return socket;
+}
+
+
+
+void wi_test_host_connect_addresses(void) {
+	wi_array_t			*all, *addresses;
+	wi_uinteger_t		i;
+	
+	addresses = wi_host_connect_addresses(wi_host_with_string(WI_STR("localhost")));
+	
+	WI_TEST_ASSERT_NOT_NULL(addresses, "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(addresses, wi_host_addresses(wi_host_with_string(WI_STR("localhost"))), "");
+	
+	/* in the hosts file of scripts/test-linux.sh */
+	all = wi_host_addresses(wi_host_with_string(WI_STR("many-addresses.test")));
+	
+	if(!all)
+		return;
+	
+	WI_TEST_ASSERT_EQUALS(wi_array_count(all), 40U, "");
+	
+	addresses = wi_host_connect_addresses(wi_host_with_string(WI_STR("many-addresses.test")));
+	
+	WI_TEST_ASSERT_EQUALS(wi_array_count(addresses), 8U, "");
+	
+	for(i = 1; i < 8; i++)
+		WI_TEST_ASSERT_TRUE(wi_address_family(WI_ARRAY(addresses, i)) != wi_address_family(WI_ARRAY(addresses, i - 1)), "");
 }
 
 

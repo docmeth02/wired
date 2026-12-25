@@ -81,15 +81,15 @@
 
 
 
-// --- all addresses of a host, in the order in which they should be tried
-+ (NSArray *)addressesWithString:(NSString *)string error:(WIError **)error {
+// --- the addresses of a host to connect to, in the order in which they should be tried
++ (NSArray *)connectAddressesWithString:(NSString *)string error:(WIError **)error {
 	NSMutableArray		*result = NULL;
 	wi_pool_t			*pool;
 	wi_array_t			*addresses;
 	wi_uinteger_t		i;
 	
 	pool = wi_pool_init(wi_pool_alloc());
-	addresses = wi_host_addresses(wi_host_with_string([string wiredString]));
+	addresses = wi_host_connect_addresses(wi_host_with_string([string wiredString]));
 	
 	if(addresses) {
 		result = [NSMutableArray array];

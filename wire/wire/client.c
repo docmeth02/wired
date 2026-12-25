@@ -318,7 +318,7 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 	if(port == 0)
 		port = WR_CONTROL_PORT;
 	
-	addresses = wi_host_addresses(wi_host_with_string(hostname));
+	addresses = wi_host_connect_addresses(wi_host_with_string(hostname));
 	
 	if(!addresses) {
 		wr_printf_prefix(WI_STR("Could not resolve \"%@\": %m"),
