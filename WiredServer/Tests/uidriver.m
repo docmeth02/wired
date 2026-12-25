@@ -181,7 +181,7 @@ static void UIRun(void) {
 	id							accounts = UIOutlet(controller, @"_accountsController");
 	NSString					*port = [[[NSProcessInfo processInfo] environment] objectForKey:@"UIDRIVER_PORT"];
 	
-	NSString					*users;
+	NSString					*users, *file;
 	NSArray						*banner;
 	__block int					lock = -1;
 	
@@ -234,6 +234,20 @@ static void UIRun(void) {
 	for(NSUInteger i = 0; i < 5; i++) {
 		UIStep(1.5, ^{ [tabView selectTabViewItemAtIndex:i]; });
 		UIStep(0.5, ^{ UISaveWindow(window, [NSString stringWithFormat:@"tab-%lu", (unsigned long) i + 1]); });
+	}
+	
+	/* Old clients */
+	file = UIRead(@"etc/wired.conf");
+	
+	for(NSString *value in @[@"yes", @"no"]) {
+		UIStep(1.0, ^{
+			[UIOutlet(config, @"_legacyTLSButton") performClick:NULL];
+			[controller save];
+		});
+		UICheck([file containsString:@"\nlegacy tls = no\n"] &&
+				[UIRead(@"etc/wired.conf") isEqualToString:[file stringByReplacingOccurrencesOfString:@"\nlegacy tls = no\n"
+					withString:[NSString stringWithFormat:@"\nlegacy tls = %@\n", value]]],
+			[NSString stringWithFormat:@"only legacy tls changes to %@", value]);
 	}
 	
 	UIStep(0.5, ^{ [tabView selectTabViewItemAtIndex:2]; });

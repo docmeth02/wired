@@ -182,7 +182,9 @@
 	
 	string = [self stringForKey:key];
 	
-	return ([string caseInsensitiveCompare:@"yes"] == NSOrderedSame || [string intValue] > 0);
+	return ([string caseInsensitiveCompare:@"yes"] == NSOrderedSame ||
+			[string caseInsensitiveCompare:@"true"] == NSOrderedSame ||
+			[string intValue] > 0);
 }
 
 

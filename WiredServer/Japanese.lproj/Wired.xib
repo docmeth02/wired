@@ -1780,6 +1780,40 @@
                                             <rect key="frame" x="20" y="238" width="505" height="5"/>
                                             <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMinY="YES"/>
                                         </box>
+                                        <box verticalHuggingPriority="750" boxType="separator" id="1676">
+                                            <rect key="frame" x="20" y="158" width="505" height="5"/>
+                                            <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMinY="YES"/>
+                                        </box>
+                                        <textField verticalHuggingPriority="750" id="1677">
+                                            <rect key="frame" x="17" y="126" width="101" height="17"/>
+                                            <autoresizingMask key="autoresizingMask" flexibleMinY="YES"/>
+                                            <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="right" title="旧クライアント：" id="1678">
+                                                <font key="font" metaFont="system"/>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
+                                        <button imageHugsTitle="YES" id="1679">
+                                            <rect key="frame" x="120" y="125" width="405" height="18"/>
+                                            <autoresizingMask key="autoresizingMask" flexibleMinY="YES"/>
+                                            <buttonCell key="cell" type="check" title="古いクライアントの接続を許可する（TLS 1.0 と 1.1）" bezelStyle="regularSquare" imagePosition="leading" alignment="left" inset="2" id="1680">
+                                                <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>
+                                                <font key="font" metaFont="system"/>
+                                            </buttonCell>
+                                            <connections>
+                                                <action selector="touch:" target="920" id="1683"/>
+                                            </connections>
+                                        </button>
+                                        <textField verticalHuggingPriority="750" id="1681">
+                                            <rect key="frame" x="119" y="36" width="407" height="84"/>
+                                            <autoresizingMask key="autoresizingMask" flexibleMinY="YES" widthSizable="YES"/>
+                                            <textFieldCell key="cell" sendsActionOnEndEditing="YES" alignment="left" id="1682">
+                                                <font key="font" metaFont="smallSystem"/>
+                                                <string key="title">2011 年のものなど、新しい方式に対応していないクライアントのための設定です。暗号化が古く、証明書も確認されないため、通信経路の途中にいる第三者が、管理者のものを含むログイン情報を盗み、サーバを操作できるおそれがあります。新しいクライアントを使えない人がいる場合にだけ使ってください。</string>
+                                                <color key="textColor" name="controlTextColor" catalog="System" colorSpace="catalog"/>
+                                                <color key="backgroundColor" name="controlColor" catalog="System" colorSpace="catalog"/>
+                                            </textFieldCell>
+                                        </textField>
                                     </subviews>
                                 </view>
                             </tabViewItem>
@@ -1885,6 +1919,7 @@
                 <outlet property="_downloadSpeedTextField" destination="186" id="933"/>
                 <outlet property="_filesTextField" destination="206" id="928"/>
                 <outlet property="_indexPopUpButton" destination="428" id="941"/>
+                <outlet property="_legacyTLSButton" destination="1679" id="1684"/>
                 <outlet property="_startAtLoginButton" destination="1222" id="1233"/>
                 <outlet property="_limitLogFileButton" destination="540" id="953"/>
                 <outlet property="_limitLogFileTextField" destination="541" id="954"/>

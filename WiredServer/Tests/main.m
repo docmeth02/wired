@@ -281,7 +281,7 @@ static void WTTestConfig(void) {
 	
 	text = @"# comment ä\nname = Müllers Server\nunknown key = keep me\nport=2000\n\n"
 		@"tracker = wiredtracker://a/\n# between\ntracker = wiredtracker://b/Chat\n"
-		@"#url = wired://example/\nindex = files.index\nzeroconf = YES\ndescription = a = b\n";
+		@"#url = wired://example/\nindex = files.index\nzeroconf = YES\nregister = True\ndescription = a = b\n";
 	WTWrite(text, @"test.conf");
 	
 	config = [[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.conf") error:&error];
@@ -289,6 +289,8 @@ static void WTTestConfig(void) {
 	WTAssert([[config stringForKey:@"description"] isEqualToString:@"a = b"]);
 	WTAssert([config intForKey:@"port"] == 2000);
 	WTAssert([config boolForKey:@"zeroconf"]);
+	WTAssert([config boolForKey:@"register"]);
+	WTAssert(![config boolForKey:@"legacy tls"]);
 	WTAssert([[config arrayForKey:@"tracker"] count] == 2);
 	
 	/* The server uses its defaults for what is missing */
@@ -312,6 +314,7 @@ static void WTTestConfig(void) {
 	[config setString:@"wired://me/" forKey:@"url"];
 	[config setString:@"" forKey:@"index"];
 	[config setString:@"5" forKey:@"total downloads"];
+	[config setString:@"yes" forKey:@"legacy tls"];
 	[config setArray:[NSArray arrayWithObject:@"wiredtracker://c/"] forKey:@"tracker"];
 	WTAssert([config isChanged]);
 	WTAssert([config save:&error]);
@@ -319,7 +322,7 @@ static void WTTestConfig(void) {
 	WTAssert([WTRead(@"test.conf") isEqualToString:
 		@"# comment ä\nname = 日本語 サーバ\nunknown key = changed outside\nport=2000\n\n"
 		@"tracker = wiredtracker://c/\n# between\n"
-		@"#url = wired://example/\nurl = wired://me/\nzeroconf = YES\ndescription = a = b\ntotal downloads = 5\n"]);
+		@"#url = wired://example/\nurl = wired://me/\nzeroconf = YES\nregister = True\ndescription = a = b\nlegacy tls = yes\ntotal downloads = 5\n"]);
 	
 	[config release];
 	
