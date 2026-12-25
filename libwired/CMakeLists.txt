@@ -98,6 +98,11 @@ target_compile_definitions(libwired
 		$<$<PLATFORM_ID:Darwin>:WI_CORESERVICES>
 	PRIVATE HAVE_CONFIG_H)
 target_compile_options(libwired PRIVATE -Wall -Wno-unknown-pragmas)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	# the path is only NULL if there is a descriptor
+	set_source_files_properties(libwired/file/wi-fts.c PROPERTIES COMPILE_OPTIONS -Wno-nonnull)
+endif()
+
 target_link_libraries(libwired PUBLIC
 	OpenSSL::SSL OpenSSL::Crypto LibXml2::LibXml2 SQLite::SQLite3 ZLIB::ZLIB
 	Iconv::Iconv ${CURSES_LIBRARIES} Threads::Threads

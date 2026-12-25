@@ -1,0 +1,2 @@
+u @WD_USER@ - "Wired server" @WIRED_ROOT@
+u @WT_USER@ - "Wired tracker" @TRACKERD_ROOT@

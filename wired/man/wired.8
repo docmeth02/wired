@@ -32,7 +32,7 @@
 .Nd Wired server
 .Sh SYNOPSIS
 .Nm wired
-.Op Fl 46Dlhtuv
+.Op Fl 46DlhtuvX
 .Op Fl d Ar server_root
 .Op Fl f Ar config_file
 .Op Fl i Ar log_lines
@@ -98,6 +98,10 @@ for information on possible values. The default is
 Runs a configuration syntax test and exit.
 .It Fl v
 Displays version information and exits.
+.It Fl X
+Do not daemonize, but log to
+.Xr syslog 3 .
+This is for programs that supervise services.
 .El
 .Sh CONFIGURATION FILE
 .Nm wired

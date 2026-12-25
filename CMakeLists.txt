@@ -13,8 +13,28 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+# Defaults of Linux; those that follow are for macOS.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	include(GNUInstallDirs)
+
+	set(WIRED_ROOT "/var/lib/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
+	set(TRACKERD_ROOT "/var/lib/trackerd" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
+	set(WD_USER "wired" CACHE STRING "User that wired runs as")
+	set(WD_GROUP "wired" CACHE STRING "Group that wired runs as")
+	set(WT_USER "trackerd" CACHE STRING "User that trackerd runs as")
+	set(WT_GROUP "trackerd" CACHE STRING "Group that trackerd runs as")
+	set(wiredbin "${CMAKE_INSTALL_FULL_SBINDIR}/wired")
+	set(trackerdbin "${CMAKE_INSTALL_FULL_SBINDIR}/trackerd")
+endif()
+
 set(WIRED_ROOT "/usr/local/wired" CACHE STRING "Default server root compiled into wired and wiredctl")
 set(TRACKERD_ROOT "/usr/local/wired" CACHE STRING "Default tracker root compiled into trackerd and trackerdctl")
+
+if(NOT wiredbin)
+	set(wiredbin "${WIRED_ROOT}/wired")
+	set(trackerdbin "${TRACKERD_ROOT}/trackerd")
+endif()
 
 set(WIRED_SIGN_IDENTITY "-" CACHE STRING "Code signing identity; \"-\" signs ad hoc")
 
@@ -24,6 +44,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_compile_definitions(_GNU_SOURCE)
 	list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+	if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+		add_compile_options(-Wno-maybe-uninitialized -Wno-unused-result)
+	endif()
+
+	add_compile_options("$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3;-fstack-protector-strong;-fstack-clash-protection>")
+	add_link_options($<$<CONFIG:Release>:LINKER:-z,relro,-z,now>)
 endif()
 
 if(WIRED_SANITIZE)
@@ -57,6 +83,10 @@ add_subdirectory(libwired)
 add_subdirectory(wired)
 add_subdirectory(trackerd)
 add_subdirectory(wire)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_subdirectory(linux)
+endif()
 
 if(APPLE)
 	include(cmake/WiredBundle.cmake)

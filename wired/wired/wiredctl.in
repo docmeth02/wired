@@ -13,7 +13,7 @@ STATUSFILE="@wireddir@/wired.status"
 CERTIFICATE="@wireddir@/etc/certificate.pem"
 
 # The path to your wired binary
-WIRED="@wireddir@/wired"
+WIRED="@wiredbin@"
 
 # Flags to pass to wired
 WIREDFLAGS="-d @wireddir@ -l"

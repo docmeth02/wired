@@ -31,6 +31,13 @@ target_compile_options(wired PRIVATE -Wall -Wno-unknown-pragmas)
 target_link_libraries(wired PRIVATE libwired ${UNISTRING_LIBRARY})
 
 set(wireddir "${WIRED_ROOT}")
+
+if(HAVE_DNSSERVICEREGISTER)
+	set(zeroconf "yes")
+else()
+	set(zeroconf "no")
+endif()
+
 configure_file(wired/wiredctl.in wiredctl @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 configure_file(wired/wired.conf.in etc/wired.conf @ONLY)
 

@@ -65,8 +65,9 @@ transfer cipher = HIGH
 
 # If set, enables the use of Zeroconf service publication to allow
 # clients on the local network to automatically find the server.
+# Only available on Mac OS X.
 # (default "no")
-zeroconf = yes
+zeroconf = @zeroconf@
 
 
 ### FILES #############################################################
