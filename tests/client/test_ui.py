@@ -295,8 +295,9 @@ class AddressTest(ClientTestCase):
     def test_give_up(self):
         """The end of an attempt neither waits for an answer nor shows an error."""
         with socket.create_server(("127.0.0.1", 0)) as silent:
-            # The first address does not answer at all, the second one not to the TLS handshake.
-            for host, port in (("127.0.0.2", self.closed_port()), ("127.0.0.1", silent.getsockname()[1])):
+            # The lookup of the name takes a few seconds, the first address does not answer at all, and the second one
+            # not to the TLS handshake.
+            for host, port in (("no-such-computer.local", self.closed_port()), ("127.0.0.2", self.closed_port()), ("127.0.0.1", silent.getsockname()[1])):
                 for selector in ("disconnect", "terminate"):
                     with self.subTest(host=host, selector=selector):
                         client = self.start_client()

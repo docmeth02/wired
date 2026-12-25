@@ -31,6 +31,11 @@
 @interface WCLink : WIObject {
 	WISocket				*_socket;
 	NSArray					*_connectingSockets;
+	
+	NSCondition				*_lookupCondition;
+	NSArray					*_addresses;
+	WIError					*_lookupError;
+	
 	WIURL					*_url;
 	
 	NSTimer					*_pingTimer;
