@@ -43,7 +43,7 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 - An ordinary build is only for the architecture of the machine. Releases are universal, see `scripts/package.sh`; `-DCMAKE_OSX_ARCHITECTURES=x86_64` needs an OpenSSL from `scripts/build-dependencies.sh`. `arch -x86_64 env ctest ...` runs the tests with Rosetta.
 - `BOOL` is a `signed char` on Intel: a pointer, a count or a masked flag that is assigned to it can become `NO`. Compare it first.
 - Objective-C uses manual retain/release (`-fno-objc-arc`).
-- TLS 1.2 is the minimum. Compatibility with old clients is kept where sensible, but never by weakening encryption.
+- TLS 1.2 is the minimum. Only the servers can accept TLS 1.0 and 1.1, from clients that offer nothing newer, if `legacy tls` is on (off by default). Compatibility with old clients must never weaken the encryption of others.
 
 ### Running the server
 
