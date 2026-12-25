@@ -106,15 +106,29 @@ File names are case-sensitive on Linux, and two names that look the same but are
 
 ## Docker
 
-The server and a public tracker run on a Linux host, arm64 or x86-64, with Docker Engine 25 or later and the Buildx and Compose plugins (`docker-buildx-plugin` and `docker-compose-plugin` in the repository of Docker):
+The server and a public tracker run on a Linux host, arm64 or x86-64, with Docker Engine 25 or later and the Compose plugin (`docker-compose-plugin` in the repository of Docker). With the ready-made images, `compose.yaml` is the only file you need:
 
 ```sh
-git clone <this repository> wired && cd wired
+mkdir wired && cd wired
+curl -fO https://raw.githubusercontent.com/docmeth02/wired/main/compose.yaml
 docker compose up -d
 docker compose logs wired | grep password
 ```
 
 The first start creates the configuration, a certificate and the account `admin` with a random password, which is printed to the log only that once. Note it, and change it in the client. Guests may chat, read news and download, nothing else.
+
+**Keep the name of the folder.** Compose names the volumes with your data after it, `wired_wired` and `wired_trackerd` in a folder `wired`. In a folder with another name it would start with new, empty volumes. If you have to rename the folder, put `COMPOSE_PROJECT_NAME=` with the old name into a file `.env` next to `compose.yaml`.
+
+### Building from source
+
+This also needs the Buildx plugin (`docker-buildx-plugin`):
+
+```sh
+git clone https://github.com/docmeth02/wired.git && cd wired
+docker compose up -d --build
+```
+
+The images you build have the names of the ready-made ones and take their place, until you run `docker compose pull`.
 
 Both use the network of the host. Open these ports in the firewall:
 
@@ -160,14 +174,27 @@ To serve a folder of the host instead, give it to user 1000 (`sudo chown -R 1000
 ### Updates, logs, backup
 
 ```sh
+docker compose pull
+docker compose up -d
+```
+
+An update keeps the volumes as they are. Run it now and then even without a new version of Wired, as the images are built again from time to time with the security updates of Debian.
+
+If you build from source:
+
+```sh
 git pull
 docker compose build --pull --no-cache   # also fetches the security updates of Debian
 docker compose up -d
-
-docker compose logs -f
 ```
 
-The logs are rotated. An update keeps the volumes as they are.
+To go back to an older version, or to stay with one, name it in `.env` and run the two commands of an update. `1.4.2` is that version, `1.4` the newest one that starts with 1.4; 1.4.2 is the first with ready-made images. Make a backup before you go back.
+
+```sh
+WIRED_VERSION=1.4.2
+```
+
+`docker compose logs -f` shows the logs, which are rotated.
 
 A backup holds the accounts, their password hashes and the private key of the certificate, so keep it safe:
 
@@ -223,7 +250,7 @@ Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.
 |---|---|
 | Wired Server.app | "Let Old Clients Connect" in the tab "System" |
 | Linux | Change or add the line in `/var/lib/wired/etc/wired.conf` and `/var/lib/trackerd/etc/trackerd.conf`, then `sudo systemctl reload wired trackerd` |
-| Docker | `cp .env.example .env`, remove the `#` before `LEGACY_TLS=yes` there, then `docker compose up -d` |
+| Docker | Put the line `LEGACY_TLS=yes` into the file `.env` next to `compose.yaml`, then `docker compose up -d` |
 
 With Docker, `LEGACY_TLS` sets the line in both configs at each start, `no` as well as `yes`. Without a value, the configs stay as they are.
 

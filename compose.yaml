@@ -1,4 +1,6 @@
-# The Wired server and a public tracker, see "Docker" in README.md.
+# The Wired server and a public tracker, see "Docker" in https://github.com/docmeth02/wired#readme.
+# "docker compose up -d" uses the published images, with --build it builds them from the source next to this file.
+# The names of the volumes start with the name of this folder, so keep it.
 
 x-service: &service
   # The server needs the real addresses of clients: for bans, for the limits on logins and connections, and to
@@ -11,7 +13,7 @@ x-service: &service
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   environment:
-    # "yes" lets the original clients from 2011 connect, whose logins can be stolen: see .env.example.
+    # "yes" lets the original clients from 2011 connect, whose logins can be stolen: see README.md.
     LEGACY_TLS: ${LEGACY_TLS:-}
   logging:
     driver: json-file
@@ -22,6 +24,7 @@ x-service: &service
 services:
   wired:
     <<: *service
+    image: ghcr.io/docmeth02/wired:${WIRED_VERSION:-latest}
     build:
       context: .
       target: wired
@@ -45,6 +48,7 @@ services:
   # Remove this service (and "depends_on" above) if you don't want to run a tracker.
   trackerd:
     <<: *service
+    image: ghcr.io/docmeth02/wired-trackerd:${WIRED_VERSION:-latest}
     build:
       context: .
       target: trackerd

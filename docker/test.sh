@@ -1,21 +1,27 @@
 #!/bin/bash
 # Builds the images and tests them as a throwaway Compose project, "wired-docker-test", which is removed again.
+# With a folder as argument, the tested images are saved there, with $VERSION as their version.
 # The ports 12000 to 12002 of this computer are used, and only there: not those of compose.yaml.
 
 set -euo pipefail
 
+images=${1:-}
+[ -z "$images" ] || { mkdir -p "$images" && images=$(cd "$images" && pwd); }
 cd "$(dirname "$0")/.."
 
 # Takes precedence over an .env file.
 export LEGACY_TLS=
 
 override=$(mktemp)
-# The server shares the network of the tracker, as both share that of the host in compose.yaml.
+# The server shares the network of the tracker, as both share that of the host in compose.yaml. Without the names of the
+# published images, only those built here can be used.
 cat > "$override" <<'END'
 services:
   wired:
+    image: !reset null
     network_mode: service:trackerd
   trackerd:
+    image: !reset null
     network_mode: !reset null
     ports:
       - "127.0.0.1:12000:2000"
@@ -86,7 +92,14 @@ tracker_setting() {
 }
 
 step "build"
-compose build --quiet
+# Not with Compose, which would add labels with the name of this project to the images.
+for service in wired trackerd; do
+	docker build --quiet --target $service --build-arg VERSION="${VERSION:-}" -t wired-docker-test-$service . > /dev/null
+done
+if [ -n "$images" ]; then
+	docker save -o "$images/wired.tar" wired-docker-test-wired
+	docker save -o "$images/wired-trackerd.tar" wired-docker-test-trackerd
+fi
 
 step "interrupted first starts"
 compose up -d trackerd
