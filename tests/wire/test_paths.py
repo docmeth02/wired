@@ -260,7 +260,9 @@ class ListingTest(HostileTestCase):
         # An error of another command is not about the transfer.
         wire.command("/rm /x")
         wire.expect("Command failed")
-        self.sync(server, wire)
+        # Until the server has answered everything about that command, another error would be about it as well.
+        wire.command("/ping")
+        wire.expect("Ping reply")
         self.assertEqual(1, len(server.commands("GET")))
         server.send((500, "Command failed"))
         wire.expect('"/second" completed')
