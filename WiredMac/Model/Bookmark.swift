@@ -14,6 +14,16 @@ struct Bookmark: Identifiable, Hashable, Sendable {
 	var nick = ""
 	var status = ""
 
+	/// The login for the server. Guests need not type theirs.
+	var loginOrGuest: String {
+		Credentials.name(for: login)
+	}
+
+	/// The server and login that a password is for. It must not be sent to another server.
+	var passwordOwner: String {
+		"\(address.key) \(loginOrGuest)"
+	}
+
 	/// Whether the user can't tell them apart. What they do when the application starts or the connection is lost doesn't count.
 	func looksLike(_ other: Self) -> Bool {
 		(name, address, login, nick, status) == (other.name, other.address, other.login, other.nick, other.status)

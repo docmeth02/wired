@@ -65,7 +65,7 @@ final class AppModel {
 		var savesBookmark = false
 
 		var login: String {
-			credentials?.login ?? bookmark?.login ?? Credentials.guest
+			credentials?.login ?? bookmark?.loginOrGuest ?? Credentials.guest
 		}
 	}
 
@@ -127,6 +127,12 @@ final class AppModel {
 	@ObservationIgnored private var trackers: [TrackerBookmark.ID: Tracker] = [:]
 	/// The last change of a password. The next one waits for it.
 	private var passwordChange: Task<Void, Never>?
+	private var unsavedPasswordCount = 0
+	/// Whether the application waits for the passwords before it ends.
+	private var isFinishing = false
+	/// Why a password was not saved while the application waited.
+	private var finishingError: (any Error)?
+	let unfinishedEdits = UnfinishedEdits()
 
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
 		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
@@ -295,10 +301,8 @@ final class AppModel {
 			return
 		}
 
-		let login = form.login.trimmingCharacters(in: .whitespaces)
-
 		start(Request(address: address,
-			credentials: Credentials(login: login.isEmpty ? Credentials.guest : login, password: form.password),
+			credentials: Credentials(login: Credentials.name(for: form.login), password: form.password),
 			savesBookmark: form.savesBookmark))
 	}
 
@@ -320,11 +324,13 @@ final class AppModel {
 		show(.start)
 	}
 
-	/// Connects to the bookmarks that the user wants at the start, one after the other.
+	/// Connects to the bookmarks that the user wants at the start, one after the other, until the user cancels that.
 	func connectAtStart() async {
 		for bookmark in settings.bookmarks where bookmark.connectsAtStart {
 			while let attempt {
 				await attempt.value
+
+				if attempt.isCancelled { return }
 			}
 
 			connect(to: bookmark)
@@ -355,6 +361,10 @@ final class AppModel {
 					sessionsToSave.insert(session.id)
 				}
 
+				if let bookmark = request.bookmark {
+					session.bookmarkID = bookmark.id
+				}
+
 				session.reconnect(with: request.credentials)
 			}
 
@@ -362,12 +372,15 @@ final class AppModel {
 		}
 
 		attempt = Task { [self] in
+			var credentials = Credentials(login: request.login, password: "")
+
 			do {
 				if let change {
 					try await certificates.accept(change)
 				}
 
-				let credentials = try await credentials(for: request)
+				credentials = try await self.credentials(for: request)
+
 				let login = try await Login(to: request.address, with: credentials, as: settings.profile(for: request.bookmark?.id), certificates: certificates)
 
 				try Task.checkCancellation()
@@ -384,7 +397,7 @@ final class AppModel {
 						self?.start(request, accepting: change)
 					}))
 				} else {
-					alerts.show(error)
+					alerts.show(credentials.explain(error, for: request.bookmark))
 				}
 			}
 		}
@@ -394,9 +407,22 @@ final class AppModel {
 		if let credentials = request.credentials { return credentials }
 		guard let bookmark = request.bookmark else { return Credentials(login: Credentials.guest, password: "") }
 
+		return try await credentials(of: bookmark)
+	}
+
+	private func credentials(of bookmark: Bookmark) async throws -> Credentials {
 		await passwordChange?.value
 
-		return Credentials(login: bookmark.login, password: try await passwords.password(for: bookmark))
+		return Credentials(login: bookmark.loginOrGuest, password: try await passwords.password(for: bookmark))
+	}
+
+	/// What the bookmark of a session has now, unless it is for another server by now.
+	private func savedCredentials(for session: Session) async throws -> Credentials? {
+		guard let bookmark = settings.bookmarks.first(where: { $0.id == session.bookmarkID }), bookmark.address.key == session.address.key else {
+			return nil
+		}
+
+		return try await credentials(of: bookmark)
 	}
 
 	private func finish(_ request: Request, with login: Login, acceptsCertificate: Bool, credentials: Credentials) {
@@ -424,6 +450,12 @@ final class AppModel {
 
 		if request.bookmark == nil {
 			form = Form()
+		}
+
+		session.savedCredentials = { [weak self, weak session] in
+			guard let self, let session else { return nil }
+
+			return try await savedCredentials(for: session)
 		}
 
 		session.didReconnect = { [weak self, weak session] in
@@ -688,14 +720,55 @@ final class AppModel {
 	func save(_ password: String, for bookmark: Bookmark) {
 		guard password.isEmpty || settings.bookmarks.contains(where: { $0.id == bookmark.id }) else { return }
 
+		unsavedPasswordCount += 1
 		passwordChange = Task { [passwordChange] in
 			await passwordChange?.value
 
 			do {
 				try await passwords.setPassword(password, for: bookmark)
 			} catch {
-				alerts.show(error)
+				if isFinishing {
+					finishingError = error
+				} else {
+					alerts.show(error, of: bookmark.name)
+				}
 			}
+
+			unsavedPasswordCount -= 1
 		}
+	}
+
+	var isSavingPasswords: Bool {
+		unsavedPasswordCount > 0
+	}
+
+	/// Waits until the passwords are saved, before the application ends. Returns why one was not saved. The keychain may
+	/// be asking the user, who doesn't have to answer.
+	func finishSavingPasswords(within limit: Duration) async -> (any Error)? {
+		let (ends, end) = AsyncStream<(any Error)?>.makeStream()
+
+		isFinishing = true
+		finishingError = nil
+
+		Task {
+			await passwordChange?.value
+			end.yield(finishingError)
+		}
+
+		let timer = Task {
+			try await Task.sleep(for: limit)
+			end.yield(KeychainTimeout())
+		}
+
+		defer {
+			timer.cancel()
+			isFinishing = false
+		}
+
+		for await error in ends {
+			return error
+		}
+
+		return nil
 	}
 }

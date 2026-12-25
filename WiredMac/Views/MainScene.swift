@@ -28,6 +28,9 @@ public struct MainScene: Scene {
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
 	let model: AppModel
+	/// How long the application waits for the keychain before it ends.
+	private static let savingTimeLimit = Duration.seconds(10)
+
 	private let presenter = SystemEventPresenter()
 
 	public override init() {
@@ -62,9 +65,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	public func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
 		let losesChanges = model.sessions.contains { $0.accounts.hasChanges }
 
-		guard losesChanges || model.settings.confirmsDisconnect && model.sessions.contains(where: \.isConnected) else { return .terminateNow }
+		if losesChanges || model.settings.confirmsDisconnect && model.sessions.contains(where: \.isConnected) {
+			guard Self.quitAlert(losesChanges: losesChanges).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+		}
 
-		return Self.quitAlert(losesChanges: losesChanges).runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+		model.unfinishedEdits.save()
+
+		guard model.isSavingPasswords else { return .terminateNow }
+
+		Task {
+			let error = await model.finishSavingPasswords(within: Self.savingTimeLimit)
+
+			application.reply(toApplicationShouldTerminate: error.map { Self.passwordAlert($0).runModal() == .alertFirstButtonReturn } ?? true)
+		}
+
+		return .terminateLater
+	}
+
+	/// Asks whether to quit although a password was not saved.
+	static func passwordAlert(_ error: any Error) -> NSAlert {
+		let alert = NSAlert()
+
+		alert.messageText = String(localized: "A password could not be saved. Do you want to quit anyway?")
+		alert.informativeText = error.fullDescription
+
+		let quitButton = alert.addButton(withTitle: String(localized: "Quit"))
+
+		quitButton.hasDestructiveAction = true
+		quitButton.keyEquivalent = ""
+		alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1B}"
+
+		return alert
 	}
 
 	/// Asks whether to quit. The Return key must not lose what isn't saved.

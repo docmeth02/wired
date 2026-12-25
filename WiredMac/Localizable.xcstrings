@@ -3595,6 +3595,35 @@
         }
       }
     },
+    "A password could not be saved. Do you want to quit anyway?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Passwort konnte nicht gesichert werden. Möchten Sie trotzdem beenden?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un mot de passe n’a pas pu être enregistré. Voulez-vous quand même quitter ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile salvare una password. Vuoi uscire comunque?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードを保存できませんでした。それでも終了しますか？"
+          }
+        }
+      }
+    },
     "A user is ignored if all fields fit that are not empty." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13927,6 +13956,35 @@
         }
       }
     },
+    "The bookmark “%@” has no password for this server and login. You can enter it in the settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Lesezeichen „%@“ hat kein Passwort für diesen Server und dieses Login. Sie können es in den Einstellungen eingeben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le favori « %@ » n’a pas de mot de passe pour ce serveur et ce nom d’utilisateur. Vous pouvez le saisir dans les réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il preferito “%@” non ha una password per questo server e questo identificativo. Puoi inserirla nelle impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマーク“%@”には、このサーバとログイン名のパスワードがありません。設定で入力できます。"
+          }
+        }
+      }
+    },
     "The certificate of %@ has changed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14358,6 +14416,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "特権はグループの設定に従います。"
+          }
+        }
+      }
+    },
+    "The keychain did not answer in time." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Schlüsselbund hat nicht rechtzeitig geantwortet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le trousseau n’a pas répondu à temps."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il portachiavi non ha risposto in tempo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キーチェーンが時間内に応答しませんでした。"
           }
         }
       }

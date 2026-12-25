@@ -6,13 +6,26 @@ import XCTest
 @MainActor
 final class TestPasswords: PasswordStore {
 	private(set) var passwords: [Bookmark.ID: String] = [:]
+	private var owners: [Bookmark.ID: String] = [:]
+	var error: KeychainError?
+	/// Whether the user has not answered a question of the keychain yet.
+	var isAsking = false
 
-	func password(for bookmark: Bookmark) -> String {
-		passwords[bookmark.id] ?? ""
+	func password(for bookmark: Bookmark) throws -> String {
+		if let error { throw error }
+
+		return owners[bookmark.id] == bookmark.passwordOwner ? passwords[bookmark.id] ?? "" : ""
 	}
 
-	func setPassword(_ password: String, for bookmark: Bookmark) {
+	func setPassword(_ password: String, for bookmark: Bookmark) async throws {
+		while isAsking {
+			try await Task.sleep(for: .milliseconds(10))
+		}
+
+		if let error { throw error }
+
 		passwords[bookmark.id] = password.isEmpty ? nil : password
+		owners[bookmark.id] = bookmark.passwordOwner
 	}
 }
 
@@ -100,6 +113,204 @@ final class AppModelTests: ServerTestCase {
 		XCTAssertEqual(model.sessions.count, 0)
 		XCTAssertEqual(model.settings.bookmarks, [])
 		XCTAssertEqual(model.form, form)
+	}
+
+	/// Refuses the next login, and returns what the client has sent for it.
+	private func refuseLogin(at server: TestServer) async throws -> (user: String?, password: String?) {
+		while let command = await server.nextCommand(), command != "HELLO" {}
+
+		try server.send("200 a|1.1|Scripted")
+
+		var user: String?
+
+		while let command = await server.nextCommand() {
+			if command.hasPrefix("USER ") {
+				user = String(command.dropFirst(5))
+			} else if command.hasPrefix("PASS") {
+				try server.send("510 Login Failed")
+
+				// Without a password, there is nothing after the name of the command.
+				return (user, String(command.dropFirst(5)))
+			}
+		}
+
+		return (user, nil)
+	}
+
+	/// A server could use the password at the one that it belongs to.
+	func testPasswordStaysWithServer() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let (secret, nothing) = (PasswordHash(password: "secret").string, PasswordHash(password: "").string)
+		var bookmark = Bookmark(name: "Harbor", address: server.address, login: "alex")
+
+		func connect() async throws -> (user: String?, password: String?) {
+			model.settings.bookmarks = [bookmark]
+			model.connect(to: bookmark)
+
+			let sent = try await refuseLogin(at: server)
+
+			try await wait { !model.isConnecting && model.alerts.failure != nil }
+
+			return sent
+		}
+
+		model.settings.bookmarks = [bookmark]
+		model.save("secret", for: bookmark)
+
+		let first = try await connect()
+
+		XCTAssertEqual(first.password, secret)
+		XCTAssertEqual(model.alerts.failure?.message.contains("rejected"), true)
+		model.alerts.dismiss()
+
+		// It is for another server now, which has the same address only for this test.
+		var other = bookmark
+
+		other.address.host = "other.example.com"
+		model.save("other", for: other)
+
+		let second = try await connect()
+
+		XCTAssertEqual(second.password, nothing)
+		XCTAssertEqual(model.alerts.failure?.message, """
+			The bookmark “Harbor” has no password for this server and login. You can enter it in the settings.
+			""")
+		model.alerts.dismiss()
+
+		let hasPassword = await model.hasPassword(for: bookmark), otherHasPassword = await model.hasPassword(for: other)
+
+		XCTAssertFalse(hasPassword)
+		XCTAssertTrue(otherHasPassword)
+
+		model.save("secret", for: bookmark)
+		bookmark.login = "mira"
+
+		let third = try await connect()
+
+		XCTAssertEqual(third.user, "mira")
+		XCTAssertEqual(third.password, nothing)
+		model.alerts.dismiss()
+		bookmark.login = "alex"
+
+		let fourth = try await connect()
+
+		XCTAssertEqual(fourth.password, secret)
+		model.alerts.dismiss()
+
+		// Without a login, it is that of a guest.
+		bookmark.login = " "
+
+		let fifth = try await connect()
+
+		XCTAssertEqual(fifth.user, "guest")
+	}
+
+	/// Connecting again uses what the bookmark has by now.
+	func testReconnectWithNewPassword() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "alex")
+
+		model.settings.bookmarks = [bookmark]
+		model.save("first", for: bookmark)
+		model.connect(to: bookmark)
+		try server.answerLogin(await server.nextCommand())
+		try server.send("201 7")
+		try await wait { model.sessions.count == 1 }
+
+		let session = model.sessions[0]
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		model.save("second", for: bookmark)
+		session.reconnect()
+
+		let second = try await refuseLogin(at: server)
+
+		XCTAssertEqual(second.password, PasswordHash(password: "second").string)
+		try await wait { session.status == .lost }
+
+		// What was typed for the session counts until the server refuses it.
+		session.reconnect(with: Credentials(login: "alex", password: "typed"))
+
+		let typed = try await refuseLogin(at: server)
+
+		XCTAssertEqual(typed.password, PasswordHash(password: "typed").string)
+		try await wait { session.status == .lost }
+
+		// The user can't be asked by the keychain now.
+		passwords.error = KeychainError(status: errSecInteractionNotAllowed)
+		model.settings.bookmarks[0].reconnectsAutomatically = true
+		session.reconnect()
+		try await wait { model.alerts.failure?.title.contains("Keychain") == true }
+		XCTAssertEqual(session.status, .lost)
+		XCTAssertEqual(model.sessions.count, 1)
+		passwords.error = nil
+
+		// The bookmark is for another server now, so its password is, too.
+		model.settings.bookmarks[0].address.host = "other.example.com"
+		model.save("other", for: model.settings.bookmarks[0])
+		session.reconnect()
+
+		let last = try await refuseLogin(at: server)
+
+		XCTAssertEqual(last.password, PasswordHash(password: "typed").string)
+		model.close(session)
+	}
+
+	/// The application ends when the passwords are saved, but doesn't wait for ever.
+	func testPasswordsBeforeTheEnd() async throws {
+		let model = try makeModel()
+		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "harbor.example.com"), login: "alex")
+
+		model.settings.bookmarks = [bookmark]
+		XCTAssertFalse(model.isSavingPasswords)
+		passwords.isAsking = true
+		model.save("secret", for: bookmark)
+		XCTAssertTrue(model.isSavingPasswords)
+
+		let timeout = await model.finishSavingPasswords(within: .milliseconds(100))
+
+		XCTAssertTrue(timeout is KeychainTimeout)
+		XCTAssertTrue(model.isSavingPasswords)
+		passwords.isAsking = false
+
+		let end = await model.finishSavingPasswords(within: .seconds(20))
+
+		XCTAssertNil(end)
+		XCTAssertFalse(model.isSavingPasswords)
+		XCTAssertEqual(passwords.passwords[bookmark.id], "secret")
+
+		passwords.error = KeychainError(status: errSecUserCanceled)
+		model.save("other", for: bookmark)
+
+		let refusal = await model.finishSavingPasswords(within: .seconds(20))
+
+		XCTAssertTrue(refusal is KeychainError)
+		XCTAssertNil(model.alerts.failure)
+		XCTAssertEqual(AppDelegate.passwordAlert(KeychainTimeout()).buttons.map(\.keyEquivalent), ["", "\u{1B}"])
+	}
+
+	/// Cancel ends all attempts, but a server that is not there only its own.
+	func testConnectAtStart() async throws {
+		let missing = try await TestServer(.silent)
+		let servers = [try await startServer(.silent), try await startServer(.scripted)]
+		let model = try makeModel()
+
+		missing.stop()
+		model.settings.bookmarks = ([missing] + servers).map { server in
+			Bookmark(name: "Harbor", address: server.address, login: "guest", connectsAtStart: true)
+		}
+
+		let start = Task { await model.connectAtStart() }
+
+		// The first one has failed.
+		try await wait { model.alerts.failure != nil && model.isConnecting }
+		model.cancel()
+		await start.value
+		XCTAssertFalse(model.isConnecting)
+		XCTAssertEqual(model.sessions.count, 0)
 	}
 
 	func testInvalidAddress() throws {

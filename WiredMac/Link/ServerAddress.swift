@@ -60,6 +60,11 @@ extension ServerAddress {
 		"\(urlHost):\(port)"
 	}
 
+	/// The same for all ways to write a host.
+	var key: String {
+		hostAndPort.lowercased()
+	}
+
 	var url: String {
 		"wired://\(port == Self.defaultPort ? urlHost : hostAndPort)/"
 	}

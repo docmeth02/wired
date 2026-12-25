@@ -72,15 +72,18 @@ struct BookmarkSettings: View {
 
 private extension View {
 	/// Calls `action` when the user is done with a field: with the Return key, in another field, page or window.
-	func onEditingEnd(isFocused: Bool, perform action: @escaping () -> Void) -> some View {
-		modifier(EditingEnd(isFocused: isFocused, action: action))
+	/// `edits` also calls it when the application ends.
+	func onEditingEnd(isFocused: Bool, in edits: UnfinishedEdits, perform action: @escaping () -> Void) -> some View {
+		modifier(EditingEnd(isFocused: isFocused, edits: edits, action: action))
 	}
 }
 
 private struct EditingEnd: ViewModifier {
 	let isFocused: Bool
+	let edits: UnfinishedEdits
 	let action: () -> Void
 
+	@State private var id = UUID()
 	@Environment(\.controlActiveState) private var windowState
 
 	func body(content: Content) -> some View {
@@ -92,7 +95,11 @@ private struct EditingEnd: ViewModifier {
 			.onChange(of: windowState) {
 				if windowState == .inactive { action() }
 			}
-			.onDisappear(perform: action)
+			.onAppear { edits.add(id, save: action) }
+			.onDisappear {
+				edits.remove(id)
+				action()
+			}
 	}
 }
 
@@ -100,8 +107,15 @@ private struct BookmarkForm: View {
 	let model: AppModel
 	@Binding var bookmark: Bookmark
 
+	/// The keychain is only asked again when the user has stopped typing.
+	private static let typingDelay = Duration.milliseconds(500)
+
 	@State private var passwordChange = AccountEditor.PasswordChange.unchanged
+	/// The bookmark with the server and login for which the password was typed.
+	@State private var changedBookmark: Bookmark?
 	@State private var hasPassword = false
+	/// The server and login for which `hasPassword` is known.
+	@State private var knownOwner: String?
 	@FocusState private var isEditingPassword
 
 	var body: some View {
@@ -111,7 +125,7 @@ private struct BookmarkForm: View {
 					.accessibilityLabel("Name")
 			}
 
-			AddressField(address: $bookmark.address, service: .server)
+			AddressField(address: $bookmark.address, service: .server, edits: model.unfinishedEdits)
 
 			HStack(spacing: 12) {
 				LabeledField("Login") {
@@ -120,9 +134,12 @@ private struct BookmarkForm: View {
 				}
 
 				LabeledField("Password") {
-					PasswordField(change: $passwordChange, isSet: hasPassword)
+					PasswordField(change: Binding(get: { passwordChange }, set: { change in
+						passwordChange = change
+						changedBookmark = bookmark
+					}), isSet: hasPassword)
 						.focused($isEditingPassword)
-						.onEditingEnd(isFocused: isEditingPassword, perform: savePassword)
+						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, perform: savePassword)
 				}
 			}
 
@@ -142,7 +159,7 @@ private struct BookmarkForm: View {
 			}
 		}
 		.textFieldStyle(.roundedBorder)
-		.task { hasPassword = await model.hasPassword(for: bookmark) }
+		.task(id: bookmark.passwordOwner) { await checkPassword() }
 		.onChange(of: passwordChange) {
 			if passwordChange == .removed {
 				savePassword()
@@ -150,17 +167,37 @@ private struct BookmarkForm: View {
 		}
 	}
 
+	/// A password is only for one server and login.
+	private func checkPassword() async {
+		if knownOwner != nil {
+			try? await Task.sleep(for: Self.typingDelay)
+		}
+
+		guard !Task.isCancelled else { return }
+
+		let bookmark = bookmark
+		let hasPassword = await model.hasPassword(for: bookmark)
+
+		if !Task.isCancelled {
+			self.hasPassword = hasPassword
+			knownOwner = bookmark.passwordOwner
+		}
+	}
+
 	/// The keychain gets a password when it is complete.
 	private func savePassword() {
+		let changedBookmark = changedBookmark ?? bookmark
+		let isCurrent = changedBookmark.passwordOwner == bookmark.passwordOwner
+
 		switch passwordChange {
 		case .unchanged:
 			return
 		case .removed:
-			model.save("", for: bookmark)
+			model.save("", for: changedBookmark)
 			hasPassword = false
 		case .new(let password):
-			model.save(password, for: bookmark)
-			hasPassword = true
+			model.save(password, for: changedBookmark)
+			hasPassword = isCurrent
 		}
 
 		passwordChange = .unchanged
@@ -183,7 +220,7 @@ struct TrackerSettings: View {
 						.accessibilityLabel("Name")
 				}
 
-				AddressField(address: tracker.address, service: .tracker)
+				AddressField(address: tracker.address, service: .tracker, edits: model.unfinishedEdits)
 			}
 			.textFieldStyle(.roundedBorder)
 		}
@@ -207,13 +244,15 @@ struct TrackerSettings: View {
 struct AddressField: View {
 	@Binding var address: ServerAddress
 	let service: ServerAddress.Service
+	let edits: UnfinishedEdits
 
 	@State private var text: String
 	@FocusState private var isFocused
 
-	init(address: Binding<ServerAddress>, service: ServerAddress.Service) {
+	init(address: Binding<ServerAddress>, service: ServerAddress.Service, edits: UnfinishedEdits) {
 		_address = address
 		self.service = service
+		self.edits = edits
 		text = address.wrappedValue.displayName(of: service)
 	}
 
@@ -222,7 +261,7 @@ struct AddressField: View {
 			TextField("Address", text: $text)
 				.accessibilityLabel("Address")
 				.focused($isFocused)
-				.onEditingEnd(isFocused: isFocused, perform: save)
+				.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
 
 			if ServerAddress(text, of: service) == nil {
 				Text("This is not a valid address. The last one is kept.")

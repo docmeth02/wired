@@ -119,7 +119,7 @@ final class ImportTests: ServerTestCase {
 		XCTAssertEqual(settings.profile(for: settings.bookmarks[0].id).nick, "Lex")
 		XCTAssertEqual(settings.profile(for: settings.bookmarks[1].id).nick, "Skipper")
 		XCTAssertEqual(settings.trackers.map(\.address.port), [2002, 3002])
-		try await wait { settings.bookmarks.map(self.passwords.password) == ["secret one", "secret two", "old"] }
+		try await wait { settings.bookmarks.map { try? self.passwords.password(for: $0) } == ["secret one", "secret two", "old"] }
 
 		// The certificates count from the first connection on.
 		let isNew = try await certificates.check("aa:bb", of: ServerAddress(host: "harbor.example.com"))
@@ -167,7 +167,7 @@ final class ImportTests: ServerTestCase {
 		next.askForImport()
 		await next.importSettings(try offered(by: next), parts: [.bookmarks, .passwords])
 		XCTAssertEqual(next.settings.bookmarks.count, 3)
-		try await wait { next.settings.bookmarks.map(self.passwords.password) == ["secret one", "secret two", "old"] }
+		try await wait { next.settings.bookmarks.map { try? self.passwords.password(for: $0) } == ["secret one", "secret two", "old"] }
 	}
 
 	func testParts() async throws {
@@ -276,7 +276,7 @@ final class ImportTests: ServerTestCase {
 			await model.importSettings(try offered(by: model), parts: [.bookmarks, .passwords])
 			try await wait { self.passwords.passwords.count == 3 }
 			XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Two", "One", "Two"])
-			XCTAssertEqual(model.settings.bookmarks.map(passwords.password), ["second", "first", "fourth"])
+			XCTAssertEqual(try model.settings.bookmarks.map(passwords.password), ["second", "first", "fourth"])
 		}
 	}
 

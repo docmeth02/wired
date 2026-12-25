@@ -5,6 +5,29 @@ struct Credentials: Equatable, Sendable {
 
 	var login: String
 	var password: String
+
+	/// The login that somebody means who has typed this.
+	static func name(for text: String) -> String {
+		let login = text.trimmingCharacters(in: .whitespaces)
+
+		return login.isEmpty ? guest : login
+	}
+
+	/// Tells what is missing, if the server has refused a login for which the bookmark has no password.
+	func explain(_ error: any Error, for bookmark: Bookmark?) -> any Error {
+		guard let bookmark, password.isEmpty, (error as? ServerError)?.code == .loginFailed else { return error }
+
+		return MissingPassword(bookmarkName: bookmark.name)
+	}
+}
+
+struct MissingPassword: LocalizedError {
+	var bookmarkName: String
+
+	var errorDescription: String? { String(localized: "Login Failed") }
+	var failureReason: String? {
+		String(localized: "The bookmark “\(bookmarkName)” has no password for this server and login. You can enter it in the settings.")
+	}
 }
 
 /// A connection on which the server has accepted the login.

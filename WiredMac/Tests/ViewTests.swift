@@ -9,7 +9,7 @@ final class ViewTests: ViewTestCase {
 	func testAddressField() async throws {
 		var saved: [ServerAddress] = []
 		let first = ServerAddress(host: "one.example.com")
-		let field = AddressField(address: Binding(get: { saved.last ?? first }, set: { saved.append($0) }), service: .server)
+		let field = AddressField(address: Binding(get: { saved.last ?? first }, set: { saved.append($0) }), service: .server, edits: UnfinishedEdits())
 		let window = openWindow(NSHostingView(rootView: field), width: 300, height: 100)
 
 		func findField(in view: NSView?) -> NSTextField? {
@@ -42,6 +42,47 @@ final class ViewTests: ViewTestCase {
 		window.contentView = NSView()
 		try await Task.sleep(for: .milliseconds(200))
 		XCTAssertEqual(saved.count, 1)
+	}
+
+	/// What is typed in the settings when the application ends.
+	func testUnfinishedEdits() async throws {
+		let passwords = TestPasswords()
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let model = AppModel(settings: settings, certificates: certificates, passwords: passwords, serviceBrowser: FakeBrowser())
+		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "one.example.com"), login: "alex")
+
+		settings.bookmarks = [bookmark]
+
+		let window = openWindow(NSHostingView(rootView: SettingsView(model: model, page: .bookmarks)), width: 790, height: 520)
+
+		func fields(in view: NSView?) -> [NSTextField] {
+			view.map { view in (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) } ?? []
+		}
+
+		func type(_ text: String, in field: NSTextField?) async throws {
+			window.makeFirstResponder(try XCTUnwrap(field))
+			try await wait { window.firstResponder is NSTextView }
+			(window.firstResponder as? NSTextView)?.selectAll(nil)
+			(window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+			try await Task.sleep(for: .milliseconds(100))
+		}
+
+		try await wait { fields(in: window.contentView).contains { $0 is NSSecureTextField } }
+		try await type("secret", in: fields(in: window.contentView).first { $0 is NSSecureTextField })
+		XCTAssertFalse(model.isSavingPasswords)
+		model.unfinishedEdits.save()
+		XCTAssertTrue(model.isSavingPasswords)
+
+		let error = await model.finishSavingPasswords(within: .seconds(20))
+
+		XCTAssertNil(error)
+		XCTAssertEqual(try passwords.password(for: bookmark), "secret")
+
+		try await type("two.example.com", in: fields(in: window.contentView).first { $0.stringValue == "one.example.com" })
+		XCTAssertEqual(settings.bookmarks[0].address.host, "one.example.com")
+		model.unfinishedEdits.save()
+		XCTAssertEqual(settings.bookmarks[0].address.host, "two.example.com")
+		XCTAssertEqual(try passwords.password(for: settings.bookmarks[0]), "")
 	}
 
 	/// A page or sheet can be used at once with the keys.

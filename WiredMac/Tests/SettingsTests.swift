@@ -71,11 +71,66 @@ final class SettingsTests: ServerTestCase {
 		let second = try await keychain.password(for: bookmark)
 
 		XCTAssertEqual(second, "sécond")
+
+		// It is only for the server and login that it was saved for.
+		for change in [{ $0.address.host = "other.example.com" }, { $0.address.port = 3000 }, { $0.login = "other" }] as [(inout Bookmark) -> Void] {
+			var changed = bookmark
+
+			change(&changed)
+
+			let password = try await keychain.password(for: changed)
+
+			XCTAssertEqual(password, "")
+		}
+
+		var renamed = bookmark
+
+		renamed.name = "Renamed"
+		renamed.address.host = "TEST.example.com"
+
+		let same = try await keychain.password(for: renamed)
+
+		XCTAssertEqual(same, "sécond")
 		try await keychain.setPassword("", for: bookmark)
 
 		let removed = try await keychain.password(for: bookmark)
 
 		XCTAssertEqual(removed, "")
+	}
+
+	/// Items of the first versions don't say whom they are for.
+	func testOldKeychainItem() async throws {
+		let service = "com.zanka.WiredMacTest.\(UUID().uuidString)"
+		let keychain = Keychain(service: service)
+		var bookmark = Bookmark(name: "Test", address: ServerAddress(host: "test.example.com"), login: "test")
+		let status = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: bookmark.id.uuidString,
+			kSecAttrLabel: "Test", kSecAttrComment: "kept", kSecValueData: Data("old".utf8)] as CFDictionary, nil)
+
+		guard status == errSecSuccess else { throw XCTSkip("The keychain is not available: \(status)") }
+
+		addTeardownBlock { [bookmark] in
+			try await keychain.setPassword("", for: bookmark)
+		}
+
+		let old = try await keychain.password(for: bookmark)
+
+		XCTAssertEqual(old, "old")
+		bookmark.address.host = "other.example.com"
+
+		let other = try await keychain.password(for: bookmark)
+
+		XCTAssertEqual(other, "")
+
+		// A new password changes the item. If it were removed first, the old password could get lost.
+		try await keychain.setPassword("new", for: bookmark)
+
+		let new = try await keychain.password(for: bookmark)
+		var attributes: CFTypeRef?
+
+		XCTAssertEqual(new, "new")
+		XCTAssertEqual(SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecReturnAttributes: true] as CFDictionary,
+			&attributes), errSecSuccess)
+		XCTAssertEqual((attributes as? [CFString: Any])?[kSecAttrComment] as? String, "kept")
 	}
 
 	func testInvalidNumbers() throws {

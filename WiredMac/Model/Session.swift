@@ -99,6 +99,8 @@ final class Session: Identifiable {
 		didSet { updateShownPage() }
 	}
 
+	/// The login and password that the bookmark has now, if there is one.
+	@ObservationIgnored var savedCredentials: () async throws -> Credentials? = { nil }
 	/// Called when the server has accepted the login after a reconnect.
 	@ObservationIgnored var didReconnect: () -> Void = {}
 	/// Called with what the user may want to be told about, and the page where it is.
@@ -119,6 +121,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private var inspection: Task<Void, Never>?
 	@ObservationIgnored private var markers: [Marker] = []
 	@ObservationIgnored private var request: Request?
+	/// Whether the user has typed other credentials for this session. They count until the server refuses them.
+	@ObservationIgnored private var hasTypedCredentials = false
 	/// Whether the user was kicked or banned.
 	@ObservationIgnored private var wasRemoved = false
 	/// Whether this session is over, whatever still happens.
@@ -255,6 +259,7 @@ final class Session: Identifiable {
 
 		if let credentials {
 			self.credentials = credentials
+			hasTypedCredentials = true
 		}
 
 		work?.cancel()
@@ -273,6 +278,11 @@ final class Session: Identifiable {
 				try await certificates.accept(change)
 			}
 
+			if !hasTypedCredentials, let saved = try await savedCredentials() {
+				try Task.checkCancellation()
+				credentials = saved
+			}
+
 			let login = try await Login(to: address, with: credentials, as: settings.profile(for: bookmarkID), certificates: certificates)
 
 			try Task.checkCancellation()
@@ -285,12 +295,21 @@ final class Session: Identifiable {
 
 			status = .lost
 
+			if (error as? ServerError)?.code == .loginFailed {
+				hasTypedCredentials = false
+			}
+
 			if case LinkError.certificateChanged(let change) = error {
 				alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
 					self?.reconnect(with: nil, accepting: change)
 				}))
+			} else if error is KeychainError {
+				// The next attempt would ask the user again.
+				alerts.show(error, of: name)
 			} else {
-				publicChat.note(error.fullDescription)
+				let bookmark = settings.bookmarks.first { $0.id == bookmarkID }
+
+				publicChat.note(credentials.explain(error, for: bookmark).fullDescription)
 
 				if !(error is ServerError) {
 					reconnectAutomatically()

@@ -12,7 +12,7 @@ actor CertificateStore {
 	/// Remembers the certificate of a new server, and throws if a known server has another one than before.
 	/// Returns whether the server is new.
 	func check(_ fingerprint: String, of address: ServerAddress) throws(LinkError) -> Bool {
-		guard let known = try fingerprints()[Self.key(for: address)] else {
+		guard let known = try fingerprints()[address.key] else {
 			try remember(fingerprint, of: address)
 
 			return true
@@ -32,7 +32,7 @@ actor CertificateStore {
 	/// Trusts the certificates that another application knows, but keeps what is already known.
 	func add(_ certificates: [ServerAddress: String]) throws(LinkError) {
 		let known = try fingerprints()
-		let new = certificates.map { (Self.key(for: $0), $1) }
+		let new = certificates.map { ($0.key, $1) }
 
 		try save(known.merging(new) { known, _ in known }, insteadOf: known)
 	}
@@ -40,7 +40,7 @@ actor CertificateStore {
 	private func remember(_ fingerprint: String, of address: ServerAddress) throws(LinkError) {
 		let previous = try fingerprints()
 
-		try save(previous.merging([Self.key(for: address): fingerprint]) { $1 }, insteadOf: previous)
+		try save(previous.merging([address.key: fingerprint]) { $1 }, insteadOf: previous)
 	}
 
 	private func save(_ changed: [String: String], insteadOf previous: [String: String]) throws(LinkError) {
@@ -58,9 +58,5 @@ actor CertificateStore {
 		guard let fingerprints = value as? [String: String] else { throw .certificatesNotAccessible }
 
 		return fingerprints
-	}
-
-	private static func key(for address: ServerAddress) -> String {
-		address.hostAndPort.lowercased()
 	}
 }
