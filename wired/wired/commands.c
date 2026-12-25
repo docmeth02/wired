@@ -308,6 +308,7 @@ static void wd_parse_command(wi_string_t *buffer) {
 	wi_array_t		*arguments;
 	wi_string_t		*command;
 	wi_uinteger_t	index;
+	wd_user_state_t	state;
 	
 	wi_parse_wired_command(buffer, &command, &arguments);
 
@@ -319,7 +320,10 @@ static void wd_parse_command(wi_string_t *buffer) {
 		return;
 	}
 
-	if(wd_user_state(user) < wd_commands[index].state)
+	/* the account may have been deleted while the command was read */
+	state = wd_user_state(user);
+	
+	if(state < wd_commands[index].state || state > WD_USER_LOGGED_IN)
 		return;
 
 	if(wi_array_count(arguments) < wd_commands[index].args) {

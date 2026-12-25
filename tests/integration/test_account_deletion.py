@@ -38,6 +38,21 @@ class AccountDeletionTest(DaemonTestCase):
         self.assertEqual([600, 202], [message.code for message in target.wait_closed() if message.code in (600, 202)])
         self.assert_left(admin, target)
 
+    def test_command_after_the_deletion(self):
+        """The server may already be waiting for the next command of the user then."""
+        server = self.start_server()
+        admin = self.login(server, "admin")
+        for number in range(10):
+            self.assertEqual([], admin.exchange("CREATEUSER", *user_fields("target", "secret", **ALL_PRIVILEGES)))
+            target = self.login(server, "target", "secret")
+            self.assertEqual([], admin.exchange("DELETEUSER", "target"))
+            try:
+                target.send("CREATEUSER", *user_fields("created%d" % number, "secret", **ALL_PRIVILEGES))
+            except OSError:
+                pass
+            target.wait_closed()
+        self.assertNotIn("created", server.read("users"))
+
     def test_account_that_cannot_be_kicked(self):
         server = self.start_server(target={"cannot_be_kicked": 1})
         admin, target = self.login(server, "admin"), self.login(server, "target")
