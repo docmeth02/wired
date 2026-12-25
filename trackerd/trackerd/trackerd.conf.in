@@ -65,8 +65,8 @@ reverse lookup = no
 # (default "no")
 strict lookup = no
 
-# If set, allows a single IP to register multiple servers under
-# different ports.
+# If set, allows a single IPv4 address, or a /64 network of IPv6
+# addresses, to register multiple servers.
 # (default "no")
 allow multiple = no
 

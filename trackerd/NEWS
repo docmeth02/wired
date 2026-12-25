@@ -20,6 +20,8 @@ NEWS
 - Accept IPv6 networks such as 2001:db8::/64 in the banlist
 - Accept a server and its updates from any IPv6 address of the same /64
   network, as computers change their address
+- Without "allow multiple", list only one server per /64 network of IPv6
+  addresses
 - List a server once if it registers with IPv4 and IPv6 under the same name
 
 1.0.2

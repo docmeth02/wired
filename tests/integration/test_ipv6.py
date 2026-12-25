@@ -192,9 +192,17 @@ class TrackerTest(DaemonTestCase):
 
     @needs_networks
     def test_limit_of_a_network(self):
-        tracker = self.start_tracker({"address": ADDRESS, "client servers": 1})
+        tracker = self.start_tracker({"address": ADDRESS, "allow multiple": "yes", "client servers": 1})
         self.register(tracker, "wired://[%s]/" % ADDRESS, host=ADDRESS, source=ADDRESS)
         self.register(tracker, "wired://[%s]/" % NEW_ADDRESS, host=ADDRESS, source=NEW_ADDRESS, reply=516)
+        self.register(tracker, "wired://[%s]/" % OTHER_ADDRESS, host=ADDRESS, source=OTHER_ADDRESS)
+
+    @needs_networks
+    def test_one_server_per_network(self):
+        tracker = self.start_tracker({"address": ADDRESS})
+        self.register(tracker, "wired://[%s]/" % ADDRESS, host=ADDRESS, source=ADDRESS)
+        self.register(tracker, "wired://[%s]/" % NEW_ADDRESS, host=ADDRESS, source=NEW_ADDRESS, reply=530)
+        self.register(tracker, "wired://[%s]/" % ADDRESS, host=ADDRESS, source=ADDRESS)
         self.register(tracker, "wired://[%s]/" % OTHER_ADDRESS, host=ADDRESS, source=OTHER_ADDRESS)
 
     def test_banlist(self):
