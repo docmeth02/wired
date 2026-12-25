@@ -232,7 +232,7 @@ scripts/package.sh 1.4.2 deps build-release dist     # build, test and zip
 
 The programs run on Apple Silicon and Intel. With Rosetta installed, the tests run for both. The products are signed ad hoc and not notarized.
 
-Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Mac build time is limited while the repository is private, so nothing runs on ordinary pushes.
+Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Nothing runs on ordinary pushes.
 
 The same tag also builds the Docker images for arm64 and x86-64, tests both with `docker/test.sh` and publishes them as `ghcr.io/docmeth02/wired` and `ghcr.io/docmeth02/wired-trackerd` (`.github/workflows/images.yml`). `v1.4.2` becomes `1.4.2`, `1.4` and `latest`, a prerelease only its own version. To build the images of a version again with the security updates of Debian, run the workflow "Docker images" by hand with its tag; an older version doesn't replace a newer one.
 
@@ -261,3 +261,7 @@ The log names each login with an old version, also whether the account can admin
 ```sh
 journalctl -u wired | grep outdated       # or: docker compose logs wired | grep outdated
 ```
+
+## License
+
+Wired is under the BSD license, see [LICENSE](LICENSE). The ready-made programs contain OpenSSL, which is under the Apache License 2.0.

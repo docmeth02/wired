@@ -12,7 +12,7 @@ permissions:
 jobs:
   release:
     runs-on: macos-26
-    timeout-minutes: 45     # macOS minutes are expensive in a private repository
+    timeout-minutes: 45
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
