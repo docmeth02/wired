@@ -517,7 +517,9 @@
 
 
 - (void)connectionDidConnect:(NSNotification *)notification {
-	[self _verifyCertificate];
+	// --- the user may have given up in the meantime
+	if([_link isReading])
+		[self _verifyCertificate];
 }
 
 

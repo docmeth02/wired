@@ -277,7 +277,9 @@ class AddressTest(ClientTestCase):
     def test_refused_at_all_addresses(self):
         client = self.start_client()
         client.open(types.SimpleNamespace(port=self.closed_port()), host="localhost")
-        self.assertTrue(any("Connection refused" in text for text in client.texts(client.sheet())))
+        [message] = [text for text in client.texts(client.sheet()) if "Connection refused" in text]
+        for address in ("127.0.0.1", "::1"):
+            self.assertIn(address, message)
 
     def test_wired_2(self):
         """A computer without this server that listens on the port of Wired 2.0."""
@@ -302,6 +304,8 @@ class AddressTest(ClientTestCase):
                         time.sleep(0.5)
                         self.assertTrue(client.get("connection.isConnected"))       # or on the way to it
                         client.call("connection", selector)
+                        # What the link thread reports if it got an answer just before that.
+                        client.call("connection", "connectionDidConnect:", None)
                         wait_until(lambda: not client.get("connection.isConnected"), 3, "the attempt did not end")
                         time.sleep(0.5)
                         self.assertFalse(client.windows(sheet=True))

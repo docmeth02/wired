@@ -120,6 +120,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (id)_initWithSocket:(wi_socket_t *)socket address:(WIAddress *)address;
 
 - (WIError *)_errorWithCode:(NSInteger)code;
++ (WIError *)_errorWithCode:(NSInteger)code argument:(NSString *)argument;
 
 @end
 
@@ -140,12 +141,18 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 #pragma mark -
 
 - (WIError *)_errorWithCode:(NSInteger)code {
+	return [[self class] _errorWithCode:code argument:[_address string]];
+}
+
+
+
++ (WIError *)_errorWithCode:(NSInteger)code argument:(NSString *)argument {
 	return [WIError errorWithDomain:WIWiredNetworkingErrorDomain
 							   code:code
 						   userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
 									 [WIError errorWithDomain:WILibWiredErrorDomain],
 										 WILibWiredErrorKey,
-									 [_address string],
+									 argument,
 										 WIArgumentErrorKey,
 									 NULL]];
 }
@@ -184,7 +191,8 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 		}
 	}
 	else if(error) {
-		*error = [[sockets lastObject] _errorWithCode:WISocketConnectFailed];
+		*error = [self _errorWithCode:WISocketConnectFailed
+							 argument:[[sockets valueForKeyPath:@"address.string"] componentsJoinedByString:@", "]];
 	}
 	
 	wi_release(pool);
