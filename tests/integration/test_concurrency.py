@@ -117,3 +117,16 @@ class ConcurrencyTest(DaemonTestCase):
         self.run_clients(work)
         self.assertEqual({"/folder/deep", "/folder/inner.txt"}, set(connections[0].list("/folder")[0]))
         self.assert_alive(server)
+
+    def test_user_list_during_a_login(self):
+        """A user list that is requested because of the news about a user contains that user."""
+        server = self.start_server({"client connections": 100})
+        observer = self.login(server)
+        for _ in range(60):     # who also have to be told, before the user gets into the list
+            self.login(server)
+        observer.sync()
+        for _ in range(20):
+            with server.connect() as connection:
+                threading.Thread(target=connection.login).start()
+                uid = int(observer.wait_for(302).fields[1])
+                self.assertIn(uid, observer.users())

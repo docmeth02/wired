@@ -1,6 +1,10 @@
 NEWS
 ====
 
+2.0
+- A user list that is requested while somebody logs in or joins a chat no longer
+  lacks this user
+
 1.4.2
 - The version is now the same as that of the other Wired programs
 - New setting "legacy tls": lets the original clients connect, which only know

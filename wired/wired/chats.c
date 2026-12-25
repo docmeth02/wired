@@ -338,9 +338,12 @@ void wd_chat_reply_user_list(wd_chat_t *chat) {
 	wi_array_t		*users;
 	wd_user_t		*user;
 	
+	/* A user who is just joining was announced already and must not be missing */
+	wi_lock_lock(wd_chats_join_lock);
 	wi_array_rdlock(chat->users);
 	users = wi_autorelease(wi_copy(chat->users));
 	wi_array_unlock(chat->users);
+	wi_lock_unlock(wd_chats_join_lock);
 	
 	enumerator = wi_array_data_enumerator(users);
 	
