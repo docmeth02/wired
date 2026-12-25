@@ -570,7 +570,7 @@ WI_FTSENT * wi_fts_children(WI_FTS *sp, int instr) {
  */
 
 static WI_FTSENT * wi_fts_build(WI_FTS *sp, int type) {
-	struct dirent *de, *dp;
+	struct dirent *dp;
 	WI_FTSENT *p, *head;
 	WI_FTSENT *cur, *tail;
 	DIR *dirp;
@@ -662,11 +662,9 @@ static WI_FTSENT * wi_fts_build(WI_FTS *sp, int type) {
 	
 	level = cur->fts_level + 1;
 
-	de = malloc(sizeof(struct dirent) + MAXPATHLEN);
-	
 	/* Read the directory, attaching each entry to the `link' pointer. */
 	doadjust = 0;
-	for (head = tail = NULL, nitems = 0; dirp && ((read_errno = readdir_r(dirp, de, &dp)) == 0 && dp);) {
+	for (head = tail = NULL, nitems = 0; dirp && (errno = 0, dp = readdir(dirp));) {
 		if (!ISSET(WI_FTS_SEEDOT) && ISDOT(dp->d_name))
 			continue;
 		
@@ -683,7 +681,6 @@ static WI_FTSENT * wi_fts_build(WI_FTS *sp, int type) {
 mem1:                           saved_errno = errno;
 				if (p)
 					free(p);
-				free(de);
 				wi_fts_lfree(head);
 				(void)closedir(dirp);
 				cur->fts_info = WI_FTS_ERR;
@@ -710,7 +707,6 @@ mem1:                           saved_errno = errno;
 			 * out with ENAMETOOLONG.
 			 */
 			free(p);
-			free(de);
 			wi_fts_lfree(head);
 			(void)closedir(dirp);
 			cur->fts_info = WI_FTS_ERR;
@@ -762,7 +758,8 @@ mem1:                           saved_errno = errno;
 		++nitems;
 	}
 
-	free(de);
+	/* readdir(3) returns NULL for the end and for an error. */
+	read_errno = dirp ? errno : 0;
 
 	if (dirp)
 		(void)closedir(dirp);

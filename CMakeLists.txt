@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 3.28)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version")
 
-project(Wired LANGUAGES C OBJC)
+project(Wired LANGUAGES C)
+
+if(APPLE)
+	enable_language(OBJC)
+endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 	set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
@@ -16,6 +20,11 @@ set(WIRED_SIGN_IDENTITY "-" CACHE STRING "Code signing identity; \"-\" signs ad 
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_compile_definitions(_GNU_SOURCE)
+	list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+endif()
 
 if(WIRED_SANITIZE)
 	add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -34,10 +43,11 @@ if(APPLE)
 		execute_process(COMMAND ${BREW} --prefix OUTPUT_VARIABLE brew_prefix OUTPUT_STRIP_TRAILING_WHITESPACE)
 		list(APPEND CMAKE_PREFIX_PATH "${brew_prefix}/opt/openssl@3")
 	endif()
+
+	# Link statically so that the products run without Homebrew. Elsewhere, the system updates the library.
+	set(OPENSSL_USE_STATIC_LIBS ON)
 endif()
 
-# Link statically so that the products run without Homebrew.
-set(OPENSSL_USE_STATIC_LIBS ON)
 find_package(OpenSSL 3 REQUIRED)
 
 include(CTest)

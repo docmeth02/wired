@@ -269,10 +269,13 @@ static wi_array_t * _wi_host_addresses_for_interface_string(wi_string_t *string)
 static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 	wi_mutable_array_t		*array;
 	wi_address_t			*address;
-	struct addrinfo			*aiap, *aip;
+	struct addrinfo			hints, *aiap, *aip;
 	int						err;
+	
+	/* without hints, glibc turns IPv4 addresses into IPv6 ones if the system only has addresses of that kind */
+	memset(&hints, 0, sizeof(hints));
 
-	err = getaddrinfo(wi_string_cstring(string), NULL, NULL, &aiap);
+	err = getaddrinfo(wi_string_cstring(string), NULL, &hints, &aiap);
 
 	if(err != 0) {
 		wi_error_set_error(WI_ERROR_DOMAIN_GAI, err);

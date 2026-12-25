@@ -59,6 +59,7 @@ WI_TEST_EXPORT void						wi_test_socket_tls_reload(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 
 static wi_socket_t *					_wi_test_socket_pair(int *);
+static wi_address_t *					_wi_test_socket_silent_address(void);
 static wi_boolean_t						_wi_test_socket_interrupt(void);
 
 static wi_time_interval_t				_wi_test_socket_interrupt_time;
@@ -286,6 +287,32 @@ void wi_test_socket_listen(void) {
 
 
 
+/* the address of a socket with a full queue, so that the system leaves further connections unanswered */
+static wi_address_t * _wi_test_socket_silent_address(void) {
+	wi_socket_t		*socket;
+	wi_address_t	*address;
+	wi_uinteger_t	i;
+	
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(socket), "%m");
+	WI_TEST_ASSERT_EQUALS(listen(wi_socket_descriptor(socket), 1), 0, "");
+	
+	address = wi_socket_address(socket);
+	
+	for(i = 0; i < 100; i++) {
+		if(!wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 0.2))
+			break;
+	}
+	
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+	
+	return address;
+}
+
+
+
 static void _wi_test_socket_signal_handler(int signal) {
 }
 
@@ -300,15 +327,11 @@ static wi_boolean_t _wi_test_socket_interrupt(void) {
 /* a signal neither ends a connection attempt nor extends it */
 void wi_test_socket_connect_interrupted(void) {
 	wi_socket_t				*socket;
-	wi_address_t			*address;
 	wi_time_interval_t		interval;
 	struct sigaction		action;
 	struct itimerval		timer = { { 0, 100000 }, { 0, 100000 } }, no_timer = { { 0, 0 }, { 0, 0 } };
 	
-	/* only 127.0.0.1 is assigned, so that nothing answers here */
-	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
-	wi_address_set_port(address, 9);
-	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	socket = wi_socket_with_address(_wi_test_socket_silent_address(), WI_SOCKET_TCP);
 	
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = _wi_test_socket_signal_handler;
@@ -336,13 +359,11 @@ void wi_test_socket_interrupt_callback(void) {
 #ifdef WI_SSL
 	wi_socket_t				*listen_socket;
 	wi_socket_tls_t			*tls;
-#endif
 	wi_address_t			*address;
+#endif
 	wi_time_interval_t		interval;
 	
-	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
-	wi_address_set_port(address, 9);
-	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	socket = wi_socket_with_address(_wi_test_socket_silent_address(), WI_SOCKET_TCP);
 	
 	wi_socket_interrupt_callback = _wi_test_socket_interrupt;
 	interval = wi_time_interval();

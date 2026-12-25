@@ -2073,7 +2073,7 @@ void wi_mutable_string_delete_path_extension(wi_mutable_string_t *path) {
 
 void wi_mutable_string_convert_encoding(wi_mutable_string_t *string, wi_string_encoding_t *from, wi_string_encoding_t *to) {
 	char		*in, *out, *buffer;
-	size_t		bytes, inbytes, outbytes, inbytesleft, outbytesleft;
+	size_t		bytes, outbytes, inbytesleft, outbytesleft;
 	iconv_t		conv;
 	
 	WI_RUNTIME_ASSERT_MUTABLE(string);
@@ -2083,7 +2083,7 @@ void wi_mutable_string_convert_encoding(wi_mutable_string_t *string, wi_string_e
 	if(conv == (iconv_t) -1)
 		return;
 	
-	inbytes = inbytesleft = string->length;
+	inbytesleft = string->length;
 	outbytes = outbytesleft = string->length * 4;
 	
 	buffer = wi_malloc(outbytes);

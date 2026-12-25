@@ -45,7 +45,7 @@
 #include <wired/wi-string.h>
 #include <wired/wi-system.h>
 
-#if defined(HAVE_QSORT_R) && !defined(HAVE_GLIBC)
+#ifdef HAVE_BSD_QSORT_R
 #define _WI_ARRAY_USE_QSORT_R
 #endif
 
