@@ -48,7 +48,7 @@ max update time = 10
 
 # If set, enables hostname lookup. This requires that the hostname
 # a server tries to register with must resolve back to the IP it is
-# connecting from.
+# connecting from, or for IPv6 to an address in the same /64 network.
 # (default "yes")
 lookup = yes
 
@@ -60,7 +60,7 @@ reverse lookup = no
 
 # If set, servers that fail any of the lookup tests will be denied
 # registration. If not set, the tracker will instead generate a new
-# proper URL based on the source IP and the default port and enter
+# proper URL based on the source IP and the port of the URL and enter
 # this into the list.
 # (default "no")
 strict lookup = no

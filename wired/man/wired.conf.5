@@ -55,8 +55,9 @@ The possible keywords and their meanings are as follows:
 .Bl -tag -width
 .It Va address
 A specific address, host name or interface name to bind to, instead of binding to all available addresses. Can be specified more than once, for each address the server should listen on.
+Without this setting, the server accepts connections with IPv4 and IPv6. An IPv6 address is written without brackets, and a link-local one with its interface.
 .Pp
-Example: address = 127.0.0.1, address = localhost, address = eth0
+Example: address = 127.0.0.1, address = 2001:db8::1, address = localhost, address = eth0
 .It Va ban time
 Number of seconds a temporary ban lasts. The default is 1800.
 .Pp
@@ -213,8 +214,9 @@ Maximum speed of upload in bytes/sec.
 Example: total upload speed = 64000
 .It Va tracker
 A URL of a tracker to register with. The tracker is connected to at startup, and then periodically informed with status updates. The path of the URL is the category to register as. Can be specified more than once, for each tracker that the server should register with.
+An IPv6 address needs brackets. If the name of a tracker has several addresses, they are tried one after the other until a registration succeeds.
 .Pp
-Example: tracker = wiredtracker://my.tracker.com/Regional/Europe
+Example: tracker = wiredtracker://my.tracker.com/Regional/Europe, tracker = wiredtracker://[2001:db8::1]:2002/Regional/Europe
 .It Va transfer cipher
 An OpenSSL cipher list to use for the transfer connection. Its format is described in the OpenSSL
 .Xr ciphers 1
@@ -226,9 +228,11 @@ for the suites that are always excluded.
 .Pp
 Example: transfer cipher = HIGH
 .It Va url
-The URL of this server to send to trackers. If this does not resolve back to the address the server is connecting from, the tracker may rewrite the URL or deny registration altogether.
+The URL of this server to send to trackers. If this does not resolve back to the address the server is connecting from, the tracker may rewrite the URL or deny registration altogether. An IPv6 address needs brackets.
 .Pp
-Example: wired://my.server.com/
+Without this setting, the tracker lists the address that the server connects from, with its port. That is only one address, either IPv4 or IPv6, which not everybody can reach. A server with both should have a name with an A and an AAAA record, and set it here.
+.Pp
+Example: url = wired://my.server.com/, url = wired://[2001:db8::1]:2000/
 .It Va user
 Name or id of the user that
 .Xr wired 8

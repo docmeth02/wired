@@ -329,34 +329,43 @@ static void wt_servers_remove_server(wt_server_t *server) {
 
 
 
-/* Adds the server, or replaces the one that is registered with the same address and port */
+/* Adds the server, or replaces the one that is registered with the same address and port. With several addresses, a
+   server may come from another one than before, but still has the same URL. */
 wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 	wi_enumerator_t			*enumerator;
-	wi_string_t				*client;
-	wt_server_t				*other_server, *old_server = NULL;
+	wi_mutable_array_t		*old_servers;
+	wt_server_t				*other_server;
 	wi_uinteger_t			address_count = 0, client_count = 0;
+	wi_boolean_t			is_same_address, is_same_client;
 	wt_servers_result_t		result = WT_SERVERS_REGISTERED;
 	
-	client = wd_connections_client_for_ip(server->ip);
+	old_servers = wi_mutable_array();
 	
 	wi_dictionary_wrlock(wt_servers);
 	
 	enumerator = wi_dictionary_data_enumerator(wt_servers);
 	
 	while((other_server = wi_enumerator_next_data(enumerator))) {
-		if(wi_is_equal(other_server->ip, server->ip)) {
-			address_count++;
-			
-			if(other_server->port == server->port)
-				old_server = wi_autorelease(wi_retain(other_server));
-		}
+		is_same_address	= wi_is_equal(other_server->ip, server->ip);
+		is_same_client	= wi_is_equal(other_server->client, server->client);
 		
-		if(wi_is_equal(wd_connections_client_for_ip(other_server->ip), client))
+		if((is_same_address && other_server->port == server->port) ||
+		   ((is_same_client || server->verified) && wi_is_equal(other_server->url, server->url)))
+			wi_mutable_array_add_data(old_servers, other_server);
+		
+		if(is_same_address)
+			address_count++;
+		
+		if(is_same_client)
 			client_count++;
 	}
 	
-	if(old_server)
-		wt_servers_remove_server(old_server);
+	if(wi_array_count(old_servers) > 0) {
+		enumerator = wi_array_data_enumerator(old_servers);
+		
+		while((other_server = wi_enumerator_next_data(enumerator)))
+			wt_servers_remove_server(other_server);
+	}
 	else if(address_count > 0 && !wt_settings->allowmultiple)
 		result = WT_SERVERS_ADDRESS_REGISTERED;
 	else if(client_count >= wt_settings->clientservers || wi_dictionary_count(wt_servers) >= wt_settings->totalservers)
@@ -375,7 +384,7 @@ wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 
 
 /* The arguments are those of UPDATE: <key> <users> <guest> <download> <files> <size> */
-void wt_servers_update_server(wi_string_t *ip, wi_array_t *arguments, wi_string_t *digest) {
+void wt_servers_update_server(wi_string_t *client, wi_array_t *arguments, wi_string_t *digest) {
 	wt_server_t			*server;
 	wi_time_interval_t	interval;
 	
@@ -386,7 +395,7 @@ void wt_servers_update_server(wi_string_t *ip, wi_array_t *arguments, wi_string_
 	server = wi_autorelease(wi_retain(wi_dictionary_data_for_key(wt_servers, WI_ARRAY(arguments, 0))));
 	
 	/* someone who repeats a recorded update must not get the server deleted for updating too quickly */
-	if(!server || !wi_is_equal(server->ip, ip) || wi_set_contains_data(server->datagrams, digest))
+	if(!server || !wi_is_equal(server->client, client) || wi_set_contains_data(server->datagrams, digest))
 		goto end;
 	
 	if(server->update_time > 0.0 && interval - server->update_time < wt_settings->maxupdatetime) {
@@ -426,8 +435,8 @@ end:
 
 
 
-/* Too many datagrams came from this address to read all of them */
-void wt_servers_miss_updates_from_ip(wi_string_t *ip) {
+/* Too many datagrams came from there to read all of them */
+void wt_servers_miss_updates_from_client(wi_string_t *client) {
 	wi_enumerator_t		*enumerator;
 	wt_server_t			*server;
 	
@@ -436,7 +445,7 @@ void wt_servers_miss_updates_from_ip(wi_string_t *ip) {
 	enumerator = wi_dictionary_data_enumerator(wt_servers);
 	
 	while((server = wi_enumerator_next_data(enumerator))) {
-		if(wi_is_equal(server->ip, ip))
+		if(wi_is_equal(server->client, client))
 			server->missed_time = wi_time_interval();
 	}
 	
@@ -445,7 +454,7 @@ void wt_servers_miss_updates_from_ip(wi_string_t *ip) {
 
 
 
-wi_boolean_t wt_servers_ip_is_registered(wi_string_t *ip) {
+wi_boolean_t wt_servers_client_is_registered(wi_string_t *client) {
 	wi_enumerator_t		*enumerator;
 	wt_server_t			*server;
 	wi_boolean_t		result = false;
@@ -455,7 +464,7 @@ wi_boolean_t wt_servers_ip_is_registered(wi_string_t *ip) {
 	enumerator = wi_dictionary_data_enumerator(wt_servers);
 	
 	while((server = wi_enumerator_next_data(enumerator))) {
-		if(wi_is_equal(server->ip, ip)) {
+		if(wi_is_equal(server->client, client)) {
 			result = true;
 
 			break;
@@ -563,6 +572,7 @@ static wt_server_t * wt_server_init_with_packed(wt_server_t *server, wt_server_p
 	server->register_time	= server_packed->register_time;
 
 	server->ip				= wt_server_copy_packed_string(server_packed->ip, sizeof(server_packed->ip));
+	server->client			= wi_retain(wd_connections_client_for_ip(server->ip));
 	server->port			= server_packed->port;
 
 	server->category		= wt_server_copy_packed_string(server_packed->category, sizeof(server_packed->category));
@@ -593,6 +603,7 @@ static void wt_server_dealloc(wi_runtime_instance_t *instance) {
 	
 	wi_release(server->key);
 	wi_release(server->ip);
+	wi_release(server->client);
 	wi_release(server->category);
 	wi_release(server->url);
 	wi_release(server->name);
@@ -637,6 +648,8 @@ wi_boolean_t wt_server_url_is_valid(wi_string_t *string) {
 	
 	return (wi_is_equal(string, wt_server_field(string)) &&
 			wi_url_is_valid(url) &&
+			wi_string_length(wi_url_host(url)) > 0 &&
+			wi_url_port(url) <= UINT16_MAX &&
 			wi_is_equal(wi_url_scheme(url), WI_STR("wired")));
 }
 

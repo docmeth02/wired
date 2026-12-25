@@ -265,20 +265,22 @@ static void wt_cmd_register(wi_array_t *arguments) {
 	wt_client_t					*client = wt_client();
 	wi_enumerator_t				*enumerator;
 	wi_array_t					*array;
-	wi_address_t				*address, *hostaddress;
+	wi_address_t				*address;
 	wi_mutable_url_t			*url;
-	wi_string_t					*hostname, *name, *url_string;
+	wi_string_t					*hostname, *name, *url_string, *server_client;
 	wt_server_t					*server;
 	wt_servers_result_t			result;
-	wi_boolean_t				failed = false, passed;
+	wi_boolean_t				failed = false, passed = false;
 	wi_uinteger_t				port;
 	uint32_t					bandwidth;
 
 	url			= wi_autorelease(wi_url_init_with_string(wi_mutable_url_alloc(), WI_ARRAY(arguments, 1)));
 	hostname	= wi_url_host(url);
-	address		= wi_socket_address(client->socket);
 	name		= wt_server_field(WI_ARRAY(arguments, 2));
 	url_string	= wt_server_field(WI_ARRAY(arguments, 1));
+	
+	/* a server with IPv6 may use another address for connections than the one it can be reached at */
+	server_client = wd_connections_client_for_ip(client->ip);
 	
 	if(!wt_server_url_is_valid(WI_ARRAY(arguments, 1))) {
 		/* invalid URL */
@@ -297,7 +299,7 @@ static void wt_cmd_register(wi_array_t *arguments) {
 
 	if(wi_ip_version(hostname) > 0) {
 		/* hostname is numeric, compare with source address */
-		if(!wi_is_equal(hostname, client->ip)) {
+		if(!wi_is_equal(wd_connections_client_for_ip(hostname), server_client)) {
 			/* IP mismatch */
 			if(wt_settings->strictlookup) {
 				wt_reply(531, WI_STR("Address Mismatch"));
@@ -315,14 +317,13 @@ static void wt_cmd_register(wi_array_t *arguments) {
 		/* hostname is symbolic */
 		if(wt_settings->lookup) {
 			/* look up and compare with source address */
-			passed = false;
 			array = wi_host_addresses(wi_host_with_string(hostname));
 			
 			if(array) {
 				enumerator = wi_array_data_enumerator(array);
 				
-				while((hostaddress = wi_enumerator_next_data(enumerator))) {
-					if(wi_is_equal(hostaddress, address)) {
+				while((address = wi_enumerator_next_data(enumerator))) {
+					if(wi_is_equal(wd_connections_client_for_ip(wi_address_string(address)), server_client)) {
 						passed = true;
 						
 						break;
@@ -348,7 +349,7 @@ static void wt_cmd_register(wi_array_t *arguments) {
 
 		if(wt_settings->reverselookup) {
 			/* reverse look up and compare to hostname */
-			if(!wi_is_equal(wi_address_hostname(address), hostname)) {
+			if(!wi_is_equal(wi_address_hostname(wi_socket_address(client->socket)), hostname)) {
 				/* reverse lookup failed */
 				if(wt_settings->strictlookup) {
 					wt_reply(531, WI_STR("Address Mismatch"));
@@ -394,7 +395,7 @@ failed:
 		
 		wi_mutable_url_set_scheme(url, WI_STR("wired"));
 		wi_mutable_url_set_host(url, client->ip);
-		wi_mutable_url_set_port(url, port);
+		wi_mutable_url_set_port(url, (port <= UINT16_MAX) ? port : 0);
 
 		if(wi_string_length(url_string) == 0)
 			wi_log_info(WI_STR("Rewriting URL to %@"), wi_url_string(url));
@@ -409,6 +410,8 @@ failed:
 	server->bandwidth		= bandwidth;
 	server->register_time	= wi_time_interval();
 	server->ip				= wi_retain(client->ip);
+	server->client			= wi_retain(server_client);
+	server->verified		= (passed && !failed);
 	server->category		= wt_servers_category_is_valid(WI_ARRAY(arguments, 0))
 		? wi_retain(wt_server_field(WI_ARRAY(arguments, 0)))
 		: wi_string_init(wi_string_alloc());

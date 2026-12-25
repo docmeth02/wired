@@ -75,6 +75,7 @@ static void								wd_trackers_update(void);
 static wi_array_t *						wd_trackers_all_trackers(void);
 
 static void								wd_tracker_register(wd_tracker_t *);
+static wi_string_t *					wd_tracker_url(wd_tracker_t *);
 static void								wd_tracker_update(wd_tracker_t *);
 static void								wd_tracker_send_update(wd_tracker_t *);
 
@@ -388,7 +389,7 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 		
 		if(!wd_tracker_write(tracker, WI_STR("REGISTER %#@%c%#@%c%#@%c%u%c%#@"),
 							 tracker->category,			WD_FIELD_SEPARATOR,
-							 wd_settings->url,			WD_FIELD_SEPARATOR,
+							 wd_tracker_url(tracker),	WD_FIELD_SEPARATOR,
 							 wd_settings->name,			WD_FIELD_SEPARATOR,
 							 wd_settings->bandwidth,		WD_FIELD_SEPARATOR,
 							 wd_settings->description))
@@ -402,6 +403,10 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 			string = wi_array_components_joined_by_string(arguments, WI_STR(" "));
 			wi_log_error(WI_STR("Could not register with tracker %@: Unexpected reply \"%u %@\""),
 				tracker->host, message, string);
+			
+			/* the URL may belong to an address of the other kind */
+			if(message == 531)
+				continue;
 			
 			break;
 		}
@@ -429,6 +434,32 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 	}
 	
 	wi_lock_unlock(tracker->register_lock);
+}
+
+
+
+/* Without a setting, the address towards the tracker. The tracker replaces it if it knows this server by another one,
+   as behind NAT, but only learns the port from here. */
+static wi_string_t * wd_tracker_url(wd_tracker_t *tracker) {
+	wi_mutable_url_t	*url;
+	wi_address_t		*address;
+	
+	if(wd_settings->url && wi_string_length(wd_settings->url) > 0)
+		return wd_settings->url;
+	
+	address = wi_socket_local_address(tracker->socket);
+	
+	if(!address)
+		return NULL;
+	
+	url = wi_autorelease(wi_url_init(wi_mutable_url_alloc()));
+	wi_mutable_url_set_scheme(url, WI_STR("wired"));
+	wi_mutable_url_set_host(url, wi_address_string(address));
+	
+	if(wd_settings->port != WD_SERVER_PORT)
+		wi_mutable_url_set_port(url, wd_settings->port);
+	
+	return wi_url_string(url);
 }
 
 

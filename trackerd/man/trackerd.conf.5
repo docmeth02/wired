@@ -111,7 +111,7 @@ should operate as. The default is the group of the user who starts the tracker.
 .Pp
 Example: group = daemon
 .It Va lookup
-If set, enables hostname lookup. This requires that the hostname a server tries to register with must resolve back to the IP it is connecting from. The default is yes.
+If set, enables hostname lookup. This requires that the hostname a server tries to register with must resolve back to the IP it is connecting from, or for IPv6 to an address in the same /64 network. The default is yes.
 .Pp
 Example: lookup = yes
 .It Va max bandwidth
@@ -160,7 +160,7 @@ The default is trackerd.status. If empty, the file is not written.
 .Pp
 Example: status = trackerd.status
 .It Va strict lookup
-If set, servers that fail any of the lookup tests will be denied registration. If not set, the tracker will instead generate a new proper URL based on the source IP and the default port and enter this into the list.
+If set, servers that fail any of the lookup tests will be denied registration. If not set, the tracker will instead generate a new proper URL based on the source IP and the port of the URL and enter this into the list.
 .Pp
 Example: strict lookup = no
 .It Va total connections

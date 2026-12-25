@@ -12,7 +12,7 @@ description = Wired Server
 
 # A specific address to bind to, instead of binding to all available
 # addresses. Can be specified more than once, for each address the
-# server should listen on.
+# server should listen on. Without it, both IPv4 and IPv6 are used.
 # (no default)
 #address = localhost
 
@@ -115,13 +115,17 @@ register = no
 # A URL of a tracker to register with. The tracker is connected to at
 # startup, and then periodically informed with status updates. The
 # path of the URL is the category to register as. Can be specified more
-# than once, for each tracker that the server should register with.
+# than once, for each tracker that the server should register with. An
+# IPv6 address needs brackets: wiredtracker://[2001:db8::1]/
 # The tracker of Zanka Software no longer exists, so none is set.
 #tracker = wiredtracker://tracker.example.com/
 
 # The URL of this server to send to trackers. If this does not
 # resolve back to the address the server is connecting from, the
-# tracker may rewrite the URL or deny registration altogether.
+# tracker may rewrite the URL or deny registration altogether. Without
+# it, the tracker lists the address that the server connects from, with
+# its port, so either an IPv4 or an IPv6 address. A server with both
+# should set a name that has both.
 # (no default)
 #url = wired://127.0.0.1/
 

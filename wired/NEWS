@@ -35,7 +35,13 @@ NEWS
 - Accounts without "elevate privileges" can't give others higher speeds or
   more transfers than their own, or delete a group if that would give its
   members more than they have themselves
-- Temporary bans of IPv6 addresses cover the /64 network
+- Temporary bans of IPv6 addresses cover the /64 network, except for
+  link-local ones, which all computers of a link would share
+- Accept IPv6 networks such as 2001:db8::/64 in the banlist
+- Accept transfers from another IPv6 address of the same /64 network, as
+  devices change their address
+- Tell trackers the port if "url" is not set, so that they list it, and try
+  the next address of a tracker that does not accept the first one
 - No longer change the comments of files in the Finder. Those that were
   entered there are shown if a file has no other
 - Refuse uploads with the name of a partial file whose complete name is
