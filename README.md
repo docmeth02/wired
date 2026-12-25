@@ -254,7 +254,7 @@ Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.
 | Linux | Change or add the line in `/var/lib/wired/etc/wired.conf` and `/var/lib/trackerd/etc/trackerd.conf`, then `sudo systemctl reload wired trackerd` |
 | Docker | Put the line `LEGACY_TLS=yes` into the file `.env` next to `compose.yaml`, then `docker compose up -d` |
 
-With Docker, `LEGACY_TLS` sets the line in both configs at each start, `no` as well as `yes`. Without a value, the configs stay as they are.
+With Docker, `LEGACY_TLS` sets the line in both configs at each start. **To switch it off again, change it to `LEGACY_TLS=no`**: if you only remove the line from `.env`, the configs stay as they are, with old clients allowed.
 
 The log names each login with an old version, also whether the account can administer the server, so that you can see if anybody still needs the setting:
 
