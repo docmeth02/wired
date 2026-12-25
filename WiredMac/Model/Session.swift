@@ -50,6 +50,8 @@ final class Session: Identifiable {
 		case measurement(ContinuousClock.Instant, Chat)
 	}
 
+	/// More users are not shown. All chats have the same ones.
+	private static let maximumPeople = 10_000
 	private static let maximumInvitations = 30
 	private static let maximumInvitationsOfUser = 3
 
@@ -800,8 +802,11 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func person(for user: User) -> Person {
+	/// Returns `nil` if there are too many.
+	private func person(for user: User) -> Person? {
 		if let person = people[user.id] { return person }
+
+		guard people.count < Self.maximumPeople else { return nil }
 
 		let person = Person(user)
 
@@ -829,9 +834,9 @@ final class Session: Identifiable {
 	}
 
 	private func add(_ user: User, to chatID: ChatID) {
-		let person = person(for: user)
+		guard let chat = chat(chatID), let person = person(for: user) else { return }
 
-		if let chat = chat(chatID), chat.add(person) {
+		if chat.add(person) {
 			tell(.joined, String(localized: "\(person.nick) has joined"), about: person.id, in: [chat])
 		}
 	}

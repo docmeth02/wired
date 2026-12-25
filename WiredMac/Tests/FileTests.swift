@@ -340,6 +340,15 @@ final class FileTests: ServerTestCase {
 		XCTAssertEqual(RemotePath.names(of: "/a/b/c", below: "/a"), ["b", "c"])
 		XCTAssertNil(RemotePath.names(of: "/ab/c", below: "/a"))
 		XCTAssertEqual(RemotePath.ancestors(of: "/a/b"), ["/", "/a", "/a/b"])
+
+		// The longest one that macOS allows, and others that don't exist anywhere.
+		let long = String(repeating: "/a", count: 512)
+
+		XCTAssertEqual(long.utf8.count, 1024)
+		XCTAssertTrue(RemotePath.isValid(long))
+		XCTAssertNoThrow(try file(long))
+		XCTAssertThrowsError(try file(long + "/a"))
+		XCTAssertThrowsError(try file("/" + String(repeating: "é", count: 3000)))
 		XCTAssertFalse(RemotePath.isValidName("a/b"))
 		XCTAssertFalse(RemotePath.isValidName(".."))
 	}

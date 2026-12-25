@@ -39,11 +39,11 @@ struct User: Equatable, Sendable {
 		id = try fields.number(1)
 		isIdle = fields.flag(2)
 		isAdmin = fields.flag(3)
-		nick = fields.line(5)
-		login = fields.line(6)
-		address = fields.line(7)
-		host = fields.line(8)
-		status = fields.line(9)
+		nick = fields.shortLine(5)
+		login = fields.shortLine(6)
+		address = fields.shortLine(7)
+		host = fields.shortLine(8)
+		status = fields.shortLine(9)
 		icon = fields.icon(10)
 	}
 }
@@ -59,8 +59,8 @@ struct UserChange: Equatable, Sendable {
 		id = try fields.number(0)
 		isIdle = fields.flag(1)
 		isAdmin = fields.flag(2)
-		nick = fields.line(4)
-		status = fields.line(5)
+		nick = fields.shortLine(4)
+		status = fields.shortLine(5)
 	}
 }
 
@@ -165,7 +165,7 @@ struct RemoteFile: Hashable, Sendable {
 	var modified: Date?
 
 	init(_ fields: Fields) throws {
-		guard !fields[0].isEmpty, let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
+		guard RemotePath.isValid(fields[0]), let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
 
 		path = fields[0]
 		self.kind = kind

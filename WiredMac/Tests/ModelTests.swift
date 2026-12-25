@@ -114,6 +114,16 @@ final class ModelTests: XCTestCase {
 		news.finishLoading()
 		XCTAssertEqual(news.items.count, 5000)
 		XCTAssertEqual(news.items.first?.post.text, "0")
+
+		// Long posts are the reason to keep fewer.
+		let long = String(repeating: "x", count: 100_000)
+
+		news.startLoading()
+		(0..<1000).forEach { _ in news.receive(post(long)) }
+		news.finishLoading()
+		XCTAssertEqual(news.items.count, 200)
+		(0..<300).forEach { _ in news.add(post(long)) }
+		XCTAssertEqual(news.items.count, 200)
 	}
 
 	/// The colors of the file are for a white background, whatever the chat looks like.

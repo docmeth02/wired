@@ -345,6 +345,80 @@ final class SessionTests: ServerTestCase {
 		XCTAssertFalse(session.canInspect)
 	}
 
+	/// A server can invent users, but not fill the memory with them.
+	func testManyUsers() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex"])
+		let settings = session.settings
+
+		settings[.joined] = EventOptions()
+
+		func user(_ id: Int, chat: Int, nick: String = "x") -> Data {
+			Data("302 \(chat)|\(id)|0|0|0|\(nick)|guest|127.0.0.1|||\u{4}".replacing("|", with: "\u{1C}").utf8)
+		}
+
+		// Those of a chat that doesn't exist leave the room to others.
+		for start in stride(from: 100, to: 12_100, by: 1000) {
+			try server.send((start..<start + 1000).reduce(into: Data()) { $0 += user($1, chat: 77) })
+		}
+
+		try server.send(user(50, chat: 1, nick: String(repeating: "long", count: 1000)))
+		try await wait { session.publicChat.people.count == 2 }
+		XCTAssertEqual(session.publicChat.people[1].nick.utf8.count, 1000)
+
+		for start in stride(from: 100, to: 12_100, by: 1000) {
+			try server.send((start..<start + 1000).reduce(into: Data()) { $0 += user($1, chat: 1) })
+		}
+
+		try server.send("300 1|50|end")
+		try await wait { self.text(session.publicChat).last?.hasSuffix(": end") == true }
+		XCTAssertEqual(session.publicChat.people.count, 10_000)
+	}
+
+	/// The errors of a server are counted, but not all of them are kept.
+	func testManyErrors() async throws {
+		let failure = ServerError(code: .commandFailed, text: ""), denial = ServerError(code: .permissionDenied, text: "")
+
+		func result(of commands: [Command], errors: [ServerError],
+			ignoring: ServerError.Code? = nil) async -> (strays: Int, isDoubtful: Bool, error: (any Error)?) {
+			let exchange = Exchange(commands, ignoring: ignoring) { _ in }
+
+			errors.forEach(exchange.receive)
+
+			let strays = exchange.takeStrayFailures().count, isDoubtful = exchange.hasDoubtfulFailure
+
+			do {
+				try await withCheckedThrowingContinuation { continuation in
+					exchange.start(continuation)
+					exchange.finish()
+				}
+			} catch {
+				return (strays, isDoubtful, error)
+			}
+
+			return (strays, isDoubtful, nil)
+		}
+
+		let flood = await result(of: [.stat(path: "/a")], errors: Array(repeating: failure, count: 100_000))
+
+		XCTAssertEqual(flood.strays, 100)
+
+		// The first answer is the one of the command.
+		let first = await result(of: [.stat(path: "/a")], errors: [denial, failure])
+
+		XCTAssertEqual(first.strays, 1)
+		XCTAssertEqual(first.error as? ServerError, denial)
+
+		let late = await result(of: [.delete(path: "/a")], errors: Array(repeating: denial, count: 1000) + [failure])
+
+		XCTAssertTrue(late.isDoubtful)
+		XCTAssertEqual(late.error as? ServerError, denial)
+
+		let ignored = await result(of: [.createFolder(path: "/a")], errors: Array(repeating: denial, count: 1000) + [failure], ignoring: .permissionDenied)
+
+		XCTAssertEqual(ignored.error as? ServerError, failure)
+	}
+
 	/// Whoever doesn't wait any longer goes on at once, and what the server still says is matched as before.
 	func testCancelledCommands() async throws {
 		let server = try await startServer(.scripted)

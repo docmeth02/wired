@@ -5,6 +5,8 @@ struct MalformedMessage: Error {}
 
 /// The fields of a message. Old servers leave out later fields, which are read as empty.
 struct Fields {
+	private static let maximumBytes = 1000
+
 	private let values: [String]
 
 	init(_ string: String) {
@@ -17,6 +19,11 @@ struct Fields {
 
 	func line(_ index: Int) -> String {
 		self[index].printableLine
+	}
+
+	/// A line about a user, of whom a server can have many. Nobody writes more.
+	func shortLine(_ index: Int) -> String {
+		self[index].prefix(bytes: Self.maximumBytes).printableLine
 	}
 
 	func text(_ index: Int) -> String {

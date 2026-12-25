@@ -1,8 +1,10 @@
 /// Paths on a server, which begin with a slash.
 enum RemotePath {
 	static let root = "/"
-	/// Longer ones can't exist.
-	static let maximumLength = 4096
+	/// Longer ones can't exist on any system that a server runs on.
+	private static let maximumLength = 4096
+	/// All folders on the way to a file are handled one by one. A path of macOS can't have more, as it has 1024 bytes.
+	private static let maximumDepth = 512
 
 	static func name(of path: String) -> String {
 		path.split(separator: "/").last.map(String.init) ?? root
@@ -16,6 +18,11 @@ enum RemotePath {
 
 	static func isValidName(_ name: String) -> Bool {
 		!["", ".", ".."].contains(name) && !name.contains("/")
+	}
+
+	/// Whether a path from a server can be real.
+	static func isValid(_ path: String) -> Bool {
+		!path.isEmpty && path.utf8.count <= maximumLength && path.utf8.count { $0 == UInt8(ascii: "/") } <= maximumDepth
 	}
 
 	static func child(_ name: String, of folder: String) -> String {

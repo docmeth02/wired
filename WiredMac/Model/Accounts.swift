@@ -20,6 +20,8 @@ final class Accounts {
 
 	/// More names are not shown.
 	private static let maximumNames = 20_000
+	/// No account has a longer one, in bytes.
+	private static let maximumNameLength = 1000
 
 	/// Users and groups by name.
 	private(set) var list: [AccountID] = []
@@ -90,7 +92,7 @@ final class Accounts {
 			var names: Set<AccountID> = []
 
 			@MainActor func add(_ id: AccountID) {
-				if !id.name.isEmpty, names.count < Self.maximumNames {
+				if !id.name.isEmpty, id.name.utf8.count <= Self.maximumNameLength, names.count < Self.maximumNames {
 					names.insert(id)
 				}
 			}

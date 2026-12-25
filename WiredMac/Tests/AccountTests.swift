@@ -237,7 +237,8 @@ final class AccountTests: ServerTestCase {
 		try server.send("600 stray|x||\(flags)|0|0|0|0|1")
 		try await wait { session.privileges.editAccounts }
 		accounts.load()
-		try await answer(upTo: "GROUPS", with: ["610 mira", "610 noor", "610 mira", "610 ", "611 Done", "620 mira", "621 Done"])
+		try await answer(upTo: "GROUPS", with: ["610 mira", "610 noor", "610 mira", "610 ", "610 " + String(repeating: "long", count: 1000),
+			"611 Done", "620 mira", "621 Done"])
 		try await answer(upTo: "PING", with: ["202 Pong"])
 		try await wait { !accounts.isLoading }
 		XCTAssertEqual(accounts.list, [user("mira"), AccountID(kind: .group, name: "mira"), user("noor")])
