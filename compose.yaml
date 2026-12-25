@@ -31,9 +31,9 @@ services:
     ulimits:
       nofile: 4096
     # Bridge networking instead of "network_mode: host", which you have to remove above. The drawback: depending
-    # on the Docker setup (a bridge without IPv6, which is the default, rootless, Docker Desktop) the server sees one address for all clients, so that a
-    # ban or limit hits everyone; its own tracker would list a private address; and Docker opens published ports
-    # in the firewall by itself.
+    # on the Docker setup (a bridge without IPv6, which is the default, rootless, Docker Desktop) the server sees
+    # one address for all clients, so that a ban or limit hits everyone; its own tracker would list a private
+    # address; and Docker opens published ports in the firewall by itself.
     # network_mode: bridge
     # ports:
     #   - "2000:2000"
