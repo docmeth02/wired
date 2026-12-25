@@ -21,12 +21,29 @@ target_link_libraries(OldArchive PUBLIC "-framework Foundation")
 # Otherwise the linker leaves out the category.
 target_link_options(OldArchive INTERFACE LINKER:-ObjC)
 
+set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT_SOURCE_DIR}/InfoPlist.xcstrings)
+
+# Compiles the texts in all languages into a folder, where Foundation finds them.
+function(compile_texts variable folder)
+	foreach(catalogue ${catalogues})
+		list(APPEND commands COMMAND xcrun xcstringstool compile ${catalogue} --output-directory ${folder})
+	endforeach()
+
+	set(${variable} ${commands} PARENT_SCOPE)
+endfunction()
+
 # Everything but the entry point, so that the tests can use it.
 file(GLOB sources CONFIGURE_DEPENDS Files/*.swift Link/*.swift Model/*.swift Protocol/*.swift Views/*.swift)
 add_library(WiredMacKit STATIC ${sources} ${CMAKE_CURRENT_BINARY_DIR}/Headers.swift)
 target_link_libraries(WiredMacKit PUBLIC WiredNetworking OldArchive)
 
-target_compile_options(WiredMacKit PRIVATE $<$<BOOL:${BUILD_TESTING}>:-enable-testing>)
+# The tests compare the texts in the code, which the compiler collects, with the catalogue.
+set(texts ${CMAKE_CURRENT_BINARY_DIR}/texts)
+file(MAKE_DIRECTORY ${texts})
+
+if(BUILD_TESTING)
+	target_compile_options(WiredMacKit PRIVATE -enable-testing -emit-localized-strings "SHELL:-emit-localized-strings-path ${texts}")
+endif()
 
 # The headers of libwired depend on these, and CMake defines them only for Swift code itself.
 target_compile_options(WiredMacKit PUBLIC
@@ -42,7 +59,7 @@ target_compile_options(WiredMac PRIVATE -parse-as-library)
 target_link_libraries(WiredMac PRIVATE WiredMacKit)
 wired_add_resources(WiredMac ${PROJECT_SOURCE_DIR}/WiredClient/WiredClient.icns)
 
-# Embed the frameworks and sign from the inside out. This always runs, because a
+# Embed the frameworks and texts, and sign from the inside out. This always runs, because a
 # changed framework resource does not relink the application.
 foreach(framework WiredFoundation WiredNetworking)
 	set(embedded $<TARGET_BUNDLE_CONTENT_DIR:WiredMac>/Frameworks/${framework}.framework)
@@ -51,10 +68,13 @@ foreach(framework WiredFoundation WiredNetworking)
 		COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} ${embedded})
 endforeach()
 
+compile_texts(text_commands $<TARGET_BUNDLE_CONTENT_DIR:WiredMac>/Resources)
+
 add_custom_target(WiredMacBundle ALL
 	${embed_commands}
+	${text_commands}
 	COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredMac>
-	COMMENT "Embedding frameworks and signing Wired Mac.app"
+	COMMENT "Embedding frameworks and texts, and signing Wired Mac.app"
 	VERBATIM)
 add_dependencies(WiredMacBundle WiredMac)
 
@@ -69,10 +89,35 @@ if(BUILD_TESTING)
 	target_link_libraries(wired-mac-tests PRIVATE WiredMacKit "-framework XCTest" XCTestSwiftSupport)
 	set_target_properties(wired-mac-tests PROPERTIES
 		Swift_MODULE_NAME WiredMacTests
-		BUILD_RPATH "${platform}/Developer/Library/Frameworks;${platform}/Developer/usr/lib")
+		BUILD_RPATH "${platform}/Developer/Library/Frameworks;${platform}/Developer/usr/lib"
+		LINK_DEPENDS "${catalogues}")
+	compile_texts(text_commands $<TARGET_FILE_DIR:wired-mac-tests>)
+	add_custom_command(TARGET wired-mac-tests POST_BUILD ${text_commands} VERBATIM)
 
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
-	add_test(NAME wired-mac COMMAND wired-mac-tests)
-	set_tests_properties(wired-mac PROPERTIES TIMEOUT 300 ENVIRONMENT
-		"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py")
+
+	function(add_wired_mac_test name class language)
+		add_test(NAME ${name} COMMAND wired-mac-tests -AppleLanguages "(${language})" -AppleLocale ${language} ${class})
+		set_tests_properties(${name} PROPERTIES TIMEOUT 300 ENVIRONMENT
+			"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py;WIRED_MAC_SOURCES=${CMAKE_CURRENT_SOURCE_DIR};WIRED_MAC_TEXTS=${texts}")
+	endfunction()
+
+	# One test for each class, and one for each other language in which the views are drawn.
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${tests})
+
+	foreach(file ${tests})
+		file(STRINGS ${file} lines REGEX "^(final )?class [A-Za-z]+Tests:")
+
+		foreach(line ${lines})
+			string(REGEX REPLACE ".*class ([A-Za-z]+):.*" "\\1" class ${line})
+			add_wired_mac_test(wired-mac-${class} ${class} en)
+		endforeach()
+	endforeach()
+
+	foreach(language de fr it ja)
+		add_wired_mac_test(wired-mac-ImageTests-${language} ImageTests ${language})
+	endforeach()
+
+	# These measure how long something takes.
+	set_tests_properties(wired-mac-ViewTests PROPERTIES RUN_SERIAL TRUE)
 endif()

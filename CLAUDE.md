@@ -31,7 +31,8 @@ build/libwired/test/libwired-tests wi_test_set           # a single libwired tes
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
-WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac$'   # new Mac client, one test for everything; the folder for images of its views is optional
+ctest --test-dir build -j 6 -R '^wired-mac'              # new Mac client, one test for each class of tests
+WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
 ```
 
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
