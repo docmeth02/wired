@@ -43,14 +43,8 @@ final class ImageTests: ViewTestCase {
 				window.contentView = nil
 			}
 			window.appearance = NSAppearance(named: appearance)
-			try await Task.sleep(for: .milliseconds(500))
 
-			let view = try XCTUnwrap(window.contentView?.superview)
-			let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-
-			fillSelections(in: view)
-			view.cacheDisplay(in: view.bounds, to: image)
-
+			let (image, shownText) = try await finishedImage(of: XCTUnwrap(window.contentView?.superview), showing: isEnglish ? texts : [])
 			let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 20, y: image.pixelsHigh - 6)?.usingColorSpace(.sRGB))
 
 			XCTAssertEqual(background.brightnessComponent > 0.5, isPaper || appearance == .aqua, "\(name) \(appearance.rawValue)")
@@ -60,8 +54,6 @@ final class ImageTests: ViewTestCase {
 
 				try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: file)
 			}
-
-			let shownText = texts.isEmpty || !isEnglish ? "" : try image.readText()
 
 			for text in texts where isEnglish {
 				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)", line: line)
@@ -73,9 +65,40 @@ final class ImageTests: ViewTestCase {
 		}
 	}
 
+	/// The image as soon as it has all texts and doesn't change any more, or as it is after some seconds.
+	private func finishedImage(of view: NSView, showing texts: [String]) async throws -> (image: NSBitmapImageRep, text: String) {
+		let deadline = ContinuousClock.now + .seconds(10)
+		var last: Data?
+		var sameCount = 0
+
+		while true {
+			try await Task.sleep(for: .milliseconds(50))
+
+			let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+
+			fillSelections(in: view)
+			view.cacheDisplay(in: view.bounds, to: image)
+
+			let data = image.tiffRepresentation
+			let isLate = ContinuousClock.now > deadline
+
+			sameCount = data == last ? sameCount + 1 : 0
+			last = data
+
+			// Something may always move, such as a transfer.
+			guard sameCount >= 3 || isLate else { continue }
+
+			let text = texts.isEmpty ? "" : try image.readText()
+
+			if isLate || texts.allSatisfy(text.contains) {
+				return (image, text)
+			}
+		}
+	}
+
 	/// The system leaves a selection with a blurred background black in an image, also in its own tables.
 	private func fillSelections(in view: NSView) {
-		if let effectView = view as? NSVisualEffectView, effectView.material == .selection {
+		if let effectView = view as? NSVisualEffectView, effectView.material == .selection, !effectView.isHidden {
 			let box = NSBox(frame: effectView.frame)
 
 			box.boxType = .custom
@@ -105,6 +128,10 @@ final class ImageTests: ViewTestCase {
 			// The system describes the buttons of a window and search fields.
 			if let role, roles.contains(role), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
 				XCTAssertFalse(label?.isEmpty ?? true, "\(name): no label for \(path)", line: line)
+			}
+
+			if role == .incrementor {
+				XCTAssertNotNil(element.accessibilityText("accessibilityValueDescription", .valueDescription), "\(name): no value for \(path)", line: line)
 			}
 
 			// Their parts belong to the system.
@@ -414,7 +441,7 @@ final class ImageTests: ViewTestCase {
 	func testTransfers() async throws {
 		let model = try makeModel(bookmarks: ["Owls"])
 		let (session, server, _) = try await connect(model, files: [
-			("House Rules.txt", 2200), ("Mixtape 14.m4a", 20_000_000_000), ("Mixtape 15.m4a", 36_700_000), ("Short story.txt", 4_000_000),
+			("House Rules.txt", 2200), ("Mixtape 14.m4a", 20_000_000_000), ("Mixtape 15.m4a", 3_670_000), ("Short story.txt", 4_000_000),
 			("Pictures/", 0), ("Pictures/Lighthouse.jpg", 3100), ("Pictures/Harbor.jpg", 5100),
 		])
 		let transfers = session.transfers
@@ -429,12 +456,14 @@ final class ImageTests: ViewTestCase {
 		try await wait { transfers.transfers[2].state == .disconnected }
 		model.alerts.dismiss()
 		model.settings.queuesTransfers = true
+		// The large file must not really fill the disk.
+		try await server.order("slow 4000000")
 		transfers.download(try file("/Mixtape 14.m4a"))
 		transfers.download(try file("/Mixtape 15.m4a"))
 
 		let running = transfers.transfers[3]
 
-		try await wait { running.transferred > 10_000_000 }
+		try await wait { running.transferred > 1_000_000 }
 		transfers.pause(running)
 		transfers.start(running)
 		try await wait { running.state == .running && running.speed > 0 && transfers.transfers[4].state == .finished }

@@ -14,6 +14,7 @@ say what happens to the next transfer connection, and "ok" is the answer to each
   cut N      it breaks after N bytes of either side
   swallow N  the server gets N bytes, but the client can send everything before the connection ends
   hold N     nothing moves after N bytes, until the line "release"
+  slow N     like all later ones, it moves at most N bytes in a second
   drop       all connections end, also those that exist
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
@@ -76,7 +77,9 @@ class Proxy:
             self.connections.append(pair)
             fault = None
             if offset == 1:
-                fault, self.fault = self.fault, None
+                fault = self.fault
+                if fault and fault[0] != "slow":
+                    self.fault = None
             for source, destination in (pair, pair[::-1]):
                 threading.Thread(target=self.copy, args=(source, destination, fault, pair), daemon=True).start()
 
@@ -85,11 +88,13 @@ class Proxy:
         count = 0
         try:
             while data := source.recv(65536):
+                if kind == "slow":
+                    time.sleep(len(data) / limit)
                 if kind == "swallow":
                     data = data[:limit - count]
                 destination.sendall(data)
                 count += len(data)
-                if kind and count >= limit:
+                if kind not in (None, "slow") and count >= limit:
                     if kind == "cut":
                         return self.close(pair)
                     if kind == "swallow":
