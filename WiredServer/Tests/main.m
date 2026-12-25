@@ -42,7 +42,7 @@
 #import <sys/stat.h>
 
 #define WTAssert(condition) \
-	WTCheck((condition), #condition, __LINE__)
+	WTCheck((condition) ? YES : NO, #condition, __LINE__)
 
 static NSUInteger		failures;
 

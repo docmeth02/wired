@@ -212,7 +212,7 @@ static void _WIP7SocketWroteMessage(wi_p7_socket_t *p7Socket, wi_p7_message_t *p
 
 
 - (BOOL)usesCompression {
-	return WI_P7_COMPRESSION_ENABLED([self options]);
+	return (WI_P7_COMPRESSION_ENABLED([self options]) != 0);
 }
 
 

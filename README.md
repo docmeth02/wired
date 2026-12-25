@@ -1,6 +1,6 @@
 # Wired
 
-Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to date for current macOS on Apple Silicon. The original sources from 2011 are the first commit of this repository.
+Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to date for macOS 12 or later on Apple Silicon and Intel. The original sources from 2011 are the first commit of this repository.
 
 | Folder | Program |
 |---|---|
@@ -13,7 +13,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 ## Building
 
-Requires macOS 14 or later, Xcode and these Homebrew packages:
+Requires Xcode and these Homebrew packages:
 
 ```sh
 brew install cmake ninja openssl@3
@@ -21,6 +21,8 @@ cmake -G Ninja -S . -B build
 ninja -C build
 ctest --test-dir build --output-on-failure
 ```
+
+The programs run on macOS 12 or later, on the kind of Mac they were built on, but only the OpenSSL of a release supports a macOS older than your own.
 
 `cmake -G Xcode -S . -B build-xcode` creates an Xcode project instead.
 
@@ -197,11 +199,11 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 ## Releases
 
 ```sh
-scripts/build-dependencies.sh deps                 # OpenSSL for macOS 14
+scripts/build-dependencies.sh deps                   # OpenSSL for Apple Silicon, Intel and macOS 12
 scripts/package.sh 1.4.2 deps build-release dist     # build, test and zip
 ```
 
-The products are signed ad hoc and not notarized.
+The programs run on Apple Silicon and Intel. With Rosetta installed, the tests run for both. The products are signed ad hoc and not notarized.
 
 Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Mac build time is limited while the repository is private, so nothing runs on ordinary pushes.
 

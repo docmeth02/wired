@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 14+ on Apple Silicon. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
+The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 12+ on Apple Silicon and Intel. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
 
 | Folder | What | Language / prefix |
 |---|---|---|
@@ -40,6 +40,8 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
 - `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
 - libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.
+- An ordinary build is only for the architecture of the machine. Releases are universal, see `scripts/package.sh`; `-DCMAKE_OSX_ARCHITECTURES=x86_64` needs an OpenSSL from `scripts/build-dependencies.sh`. `arch -x86_64 env ctest ...` runs the tests with Rosetta.
+- `BOOL` is a `signed char` on Intel: a pointer, a count or a masked flag that is assigned to it can become `NO`. Compare it first.
 - Objective-C uses manual retain/release (`-fno-objc-arc`).
 - TLS 1.2 is the minimum. Compatibility with old clients is kept where sensible, but never by weakening encryption.
 

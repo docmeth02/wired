@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds, tests and packs a release: one zip file per app, one with the command line programs.
+# Builds, tests and packs a release for Apple Silicon and Intel: one zip file per app, one with the command line programs.
 # The products are signed ad hoc and not notarized.
 #
 # usage: scripts/package.sh <version> <dependencies> <build folder> <output folder>
@@ -19,9 +19,14 @@ output=$(cd "$output" && pwd)
 
 # The default users would otherwise be the one who runs this script.
 cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_PREFIX_PATH="$dependencies" -DWD_USER=nobody -DWT_USER=nobody
+	-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_PREFIX_PATH="$dependencies" \
+	-DWD_USER=nobody -DWT_USER=nobody
 
-programs=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$build/CMakeCache.txt")
+cached() {	# variable
+	sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"
+}
+
+programs=$(cached CMAKE_PROJECT_VERSION)
 if [ "${version%%-*}" != "$programs" ]; then
 	echo "The version of the programs in CMakeLists.txt is $programs, not ${version%%-*}." >&2
 	exit 1
@@ -29,6 +34,14 @@ fi
 
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
+
+# arch also applies to what ctest starts. Homebrew's ctest and Python have no code for Intel and keep running as they are;
+# the Python of Xcode has, and crashes with Rosetta.
+if arch -x86_64 /usr/bin/true 2> /dev/null; then
+	arch -x86_64 env ctest --test-dir "$build" --output-on-failure
+else
+	echo "Rosetta is not installed: the programs for Intel are not tested." >&2
+fi
 
 build=$(cd "$build" && pwd)
 stage=$(mktemp -d)
@@ -68,16 +81,22 @@ cp "$source/trackerd/run/categories" "$tools/"
 cp "$source/scripts/README-tools.txt" "$tools/README.txt"
 licenses "$tools" libwired wired trackerd wire
 
-# Nothing may depend on Homebrew, on a newer macOS or name the machine it was built on.
+# Every program has to run on both architectures and the oldest macOS, and must not need Homebrew or name the
+# machine it was built on.
+minimum=$(cached CMAKE_OSX_DEPLOYMENT_TARGET)
 failed=0
 while IFS= read -r -d '' file; do
 	file -b "$file" | grep -q '^Mach-O' || continue
+
+	if [ "$(lipo -archs "$file" | tr ' ' '\n' | sort | xargs)" != "arm64 x86_64" ]; then
+		echo "$file: wrong architectures" >&2; failed=1
+	fi
 
 	if otool -L "$file" | tail -n +2 | grep -vE '^\s+(/usr/lib|/System/Library|@rpath)/|:$'; then
 		echo "$file: unexpected library" >&2; failed=1
 	fi
 
-	if [ "$(vtool -show-build "$file" | awk '/minos/ { print $2 }' | sort -u)" != "14.0" ]; then
+	if [ "$(vtool -show-build "$file" | awk '/minos/ { print $2 }' | sort -u)" != "$minimum" ]; then
 		echo "$file: wrong minimum macOS version" >&2; failed=1
 	fi
 

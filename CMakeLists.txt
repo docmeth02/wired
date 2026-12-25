@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Minimum macOS version")
+set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version")
 
 # The version of all programs.
 project(Wired VERSION 1.4.2 LANGUAGES C)
@@ -61,6 +61,11 @@ endif()
 # Keep local paths out of releases: those of sources in assertions, those of object files in the symbol table.
 add_compile_options($<$<CONFIG:Release>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>)
 add_link_options($<$<CONFIG:Release>:-Wl,-S>)
+
+if(APPLE)
+	# What a newer macOS has added needs a check, or the program would crash where it is missing.
+	add_compile_options(-Werror=unguarded-availability)
+endif()
 
 # Homebrew's OpenSSL is keg-only. Another one can be given in CMAKE_PREFIX_PATH.
 if(APPLE)
