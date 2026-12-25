@@ -140,7 +140,7 @@ class WildcardReplyTest(HostileTestCase):
         wire.command("/get /missing")
         wire.command("/rm song[1].mp3")
         self.assertEqual(["/song1.mp3"], server.wait_command("DELETE"))
-        self.assertIn("File or directory not found", wire.output)
+        wire.expect("File or directory not found")
 
     def test_no_transfers_remain_after_a_lost_connection(self):
         def listing(arguments):
