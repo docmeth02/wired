@@ -29,21 +29,9 @@ final class AppModel {
 
 		/// The server of a link, which may have a login, too.
 		init(_ link: URL) {
-			guard var components = URLComponents(url: link, resolvingAgainstBaseURL: false) else {
-				self.init(address: link.absoluteString)
+			let components = URLComponents(url: link, resolvingAgainstBaseURL: false)
 
-				return
-			}
-
-			let login = components.user ?? ""
-			let password = components.password ?? ""
-
-			components.user = nil
-			components.password = nil
-
-			let address = components.string ?? ""
-
-			self.init(address: ServerAddress(address)?.displayName ?? address, login: login, password: password)
+			self.init(address: link.address(of: .server), login: components?.user ?? "", password: components?.password ?? "")
 		}
 	}
 
@@ -345,7 +333,7 @@ final class AppModel {
 	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
 	func open(_ url: URL) {
 		guard url.scheme?.lowercased() != ServerAddress.Service.tracker.rawValue else {
-			sheet = .newTracker(address: ServerAddress(url.absoluteString, of: .tracker)?.displayName(of: .tracker) ?? url.absoluteString)
+			sheet = .newTracker(address: url.address(of: .tracker))
 
 			return
 		}
@@ -831,5 +819,19 @@ final class AppModel {
 		}
 
 		return nil
+	}
+}
+
+private extension URL {
+	/// The address in a link as people write it, or the link itself if it has none. A login never becomes part of it.
+	func address(of service: ServerAddress.Service) -> String {
+		guard var components = URLComponents(url: self, resolvingAgainstBaseURL: false) else { return "" }
+
+		components.user = nil
+		components.password = nil
+
+		let link = components.string ?? ""
+
+		return ServerAddress(link, of: service)?.displayName(of: service) ?? link
 	}
 }

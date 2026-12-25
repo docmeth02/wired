@@ -228,12 +228,12 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 
 ```sh
 scripts/build-dependencies.sh deps                   # OpenSSL for Apple Silicon, Intel and macOS 12
-scripts/package.sh 1.4.2 deps build-release dist     # build, test and zip
+scripts/package.sh 2.0 deps build-release dist     # build, test and zip
 ```
 
 The programs run on Apple Silicon and Intel. With Rosetta installed, the tests run for both. The products are signed ad hoc; see below for notarizing them.
 
-Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Nothing runs on ordinary pushes.
+Pushing a version tag such as `v2.0` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v2.0-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Nothing runs on ordinary pushes.
 
 The same tag also builds the Docker images for arm64 and x86-64, tests both with `docker/test.sh` and publishes them as `ghcr.io/docmeth02/wired` and `ghcr.io/docmeth02/wired-trackerd` (`.github/workflows/images.yml`). `v1.4.2` becomes `1.4.2`, `1.4` and `latest`, a prerelease only its own version. To build the images of a version again with the security updates of Debian, run the workflow "Docker images" by hand with its tag; an older version doesn't replace a newer one.
 
@@ -257,7 +257,7 @@ With `-` instead of `wired-notary` the script only signs, to try the programs be
 
 ## Compatibility
 
-Version 2.0 has a new **Wired Client**, for macOS 14 or later. The original one is called **Wired Classic** since 1.4.2 and stays in the releases 1.4.x. Both can be installed at the same time: Wired Client offers to import the settings, bookmarks, trackers and passwords of Wired Classic when it starts for the first time, and leaves the originals as they are. macOS may ask once for each saved password.
+Version 2.0 has a new **Wired Client**, for macOS 14 or later. The original one is called **Wired Classic** since 1.4.2 and stays in the releases 1.4.x. Both can be installed at the same time: Wired Client offers to import the settings, bookmarks, trackers and passwords of Wired Classic when it starts for the first time, and leaves the originals as they are. macOS may ask once for each saved password. Both can open `wired://` links, and macOS chooses one of them; without Wired Classic it is always Wired Client.
 
 Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later. The original clients and servers from 2011 and before only know TLS 1.0, so they can't connect unless you allow it, see below. The new clients can't connect to original servers. The server stores passwords as salted hashes, which original servers cannot read.
 

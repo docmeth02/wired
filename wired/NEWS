@@ -2,8 +2,8 @@ NEWS
 ====
 
 2.0
-- A user list that is requested while somebody logs in or joins a chat no longer
-  lacks this user
+- A user list that is requested right after somebody was announced in a chat no
+  longer lacks this user
 
 1.4.2
 - The version is now the same as that of the other Wired programs

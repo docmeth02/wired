@@ -301,7 +301,7 @@ final class TrackerTests: ServerTestCase {
 	func testLinks() throws {
 		let model = try makeModel()
 
-		model.open(try XCTUnwrap(URL(string: "wiredtracker://tracker.example.com:3000/")))
+		model.open(try XCTUnwrap(URL(string: "wiredtracker://sam:secret@tracker.example.com:3000/")))
 
 		guard case .newTracker(let address) = model.sheet else { return XCTFail("no sheet") }
 
