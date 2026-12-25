@@ -878,14 +878,16 @@ final class TransferTests: ServerTestCase {
 
 			try await Task.sleep(for: .milliseconds(delay))
 
-			let wasListed = transfer.isListed
+			// From here on files are moving, which may still come to its end.
+			if transfer.isListed {
+				fixture.transfers.remove(transfer)
+				break
+			}
 
 			fixture.transfers.connectionEnded()
 			await transfer.work?.value
 			XCTAssertTrue(transfer.state == .disconnected, "\(delay) ms: \(transfer.state)")
 			fixture.transfers.remove(transfer)
-
-			if wasListed { break }
 		}
 
 		// Whatever still arrives must not wake it up.
