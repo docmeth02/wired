@@ -20,6 +20,13 @@ output=$(cd "$output" && pwd)
 # The default users would otherwise be the one who runs this script.
 cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_PREFIX_PATH="$dependencies" -DWD_USER=nobody -DWT_USER=nobody
+
+programs=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' "$build/CMakeCache.txt")
+if [ "${version%%-*}" != "$programs" ]; then
+	echo "The version of the programs in CMakeLists.txt is $programs, not ${version%%-*}." >&2
+	exit 1
+fi
+
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
 

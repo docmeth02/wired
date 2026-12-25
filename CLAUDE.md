@@ -9,9 +9,9 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | Folder | What | Language / prefix |
 |---|---|---|
 | `libwired` | Base library used by everything else | C, `wi_` / `WI_` |
-| `wired` | Server daemon (1.3.4, protocol 1.1) | C, `wd_` / `WD_` |
-| `trackerd` | Tracker daemon (1.0.2, protocol 1.0) | C, `wt_` / `WT_` |
-| `wire` | Terminal client (1.1.5) | C, `wr_` / `WR_` |
+| `wired` | Server daemon (protocol 1.1) | C, `wd_` / `WD_` |
+| `trackerd` | Tracker daemon (protocol 1.0) | C, `wt_` / `WT_` |
+| `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Mac GUI client | Obj-C, `WC` |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
@@ -35,6 +35,7 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 
 - On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
+- The version of all programs is that of `project()` in `CMakeLists.txt`.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
 - `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.

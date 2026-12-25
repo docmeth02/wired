@@ -19,6 +19,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
 CERTIFICATE = os.path.join(HERE, "fixtures", "test-certificate.pem")
 
+with open(os.path.join(REPOSITORY, "CMakeLists.txt"), encoding="utf-8") as file:
+    VERSION = re.search(r"project\(Wired VERSION ([\d.]+)", file.read()).group(1)
+
+# As the programs show it, with the revision if there is one.
+FULL_VERSION = re.escape(VERSION) + r"(?: \([1-9]\d*\))?"
+
 START_TIMEOUT = 20.0
 STOP_TIMEOUT = 10.0
 

@@ -1,5 +1,5 @@
-# Builds, tests and publishes a release when a version tag is pushed, for example v1.4.
-# A tag with a hyphen, such as v1.4-rc1, makes a prerelease.
+# Builds, tests and publishes a release when a version tag is pushed, for example v1.4.2.
+# A tag with a hyphen, such as v1.4.2-rc1, makes a prerelease.
 name: Release
 
 on:
@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0        # the number of commits is part of the version
 
       - name: Install the build tools
         run: |

@@ -17,8 +17,10 @@ if(NOT WIRED_REVISION)
 		ERROR_QUIET)
 endif()
 
-if(NOT WIRED_REVISION)
-	set(WIRED_REVISION 0)
+set(WIRED_FULL_VERSION ${PROJECT_VERSION})
+
+if(WIRED_REVISION)
+	string(APPEND WIRED_FULL_VERSION " (${WIRED_REVISION})")
 endif()
 
 # Defines HAVE_<HEADER> for each header that exists.

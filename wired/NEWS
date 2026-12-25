@@ -1,6 +1,19 @@
 NEWS
 ====
 
+1.4.2
+- The version is now the same as that of the other Wired programs
+- Disconnect the users of an account when it is deleted, or at a reload if
+  another program has removed it from the file
+- Temporary bans no longer cover the /64 network of link-local addresses,
+  which all computers of a link share
+- Accept IPv6 networks such as 2001:db8::/64 in the banlist
+- Accept transfers from another IPv6 address of the same /64 network, as
+  devices change their address
+- Tell trackers the port if "url" is not set, so that they list it, and try
+  the next address of a tracker that does not accept the first one
+- Without "url", only register under an address on which the server listens
+
 1.3.4 (modernized)
 - Store passwords as salted hashes, which older versions can't read. Existing
   passwords remain valid and are converted when a user logs in. Accounts sent
@@ -20,8 +33,6 @@ NEWS
 - Clients can queue at most 100 transfers
 - Uploads that are refused because of this leave no empty files behind
 - Refuse a login if its account is replaced or gets another password meanwhile
-- Disconnect the users of an account when it is deleted, or at a reload if
-  another program has removed it from the file
 - Lock the folder of users and groups while changing them, as Wired Server
   does
 - Refuse the characters in account names and file names that separate fields
@@ -37,14 +48,7 @@ NEWS
 - Accounts without "elevate privileges" can't give others higher speeds or
   more transfers than their own, or delete a group if that would give its
   members more than they have themselves
-- Temporary bans of IPv6 addresses cover the /64 network, except for
-  link-local ones, which all computers of a link would share
-- Accept IPv6 networks such as 2001:db8::/64 in the banlist
-- Accept transfers from another IPv6 address of the same /64 network, as
-  devices change their address
-- Tell trackers the port if "url" is not set, so that they list it, and try
-  the next address of a tracker that does not accept the first one
-- Without "url", only register under an address on which the server listens
+- Temporary bans of IPv6 addresses cover the /64 network
 - No longer change the comments of files in the Finder. Those that were
   entered there are shown if a file has no other
 - Refuse uploads with the name of a partial file whose complete name is

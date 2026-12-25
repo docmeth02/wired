@@ -38,7 +38,7 @@ wi_string_t					*wt_server_version_string;
 
 
 void wt_version_init(void) {
-	wt_version_string			= wi_string_init_with_format(wi_string_alloc(), WI_STR("%s (%u)"), WT_VERSION, WI_REVISION);
+	wt_version_string			= wi_string_init_with_cstring(wi_string_alloc(), WT_FULL_VERSION);
 	wt_protocol_version_string	= wi_string_init_with_cstring(wi_string_alloc(), WT_PROTOCOL_VERSION);
 	wt_server_version_string	= wi_string_init_with_format(wi_string_alloc(), WI_STR("Wired Tracker/%@ (%@; %@; %@) (%s)"),
 		wt_version_string,

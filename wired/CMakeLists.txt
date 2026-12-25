@@ -15,12 +15,12 @@ if(NOT WD_USER)
 endif()
 
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
-	"WD_VERSION \"1.3.4\""
+	"WD_VERSION \"${PROJECT_VERSION}\""
+	"WD_FULL_VERSION \"${WIRED_FULL_VERSION}\""
 	"WD_PROTOCOL_VERSION \"1.1\""
 	"WD_BUGREPORT \"axel@zankasoftware.com\""
 	"WD_USER \"${WD_USER}\""
-	"WD_GROUP \"${WD_GROUP}\""
-	"WI_REVISION ${WIRED_REVISION}")
+	"WD_GROUP \"${WD_GROUP}\"")
 
 file(GLOB sources CONFIGURE_DEPENDS wired/*.c wired/*.h)
 

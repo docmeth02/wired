@@ -6,7 +6,7 @@ import socket
 import time
 
 import client
-from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
+from harness import ALL_PRIVILEGES, DaemonTestCase, FULL_VERSION, PRIVILEGES, account_line, user_fields, wait_until
 
 
 class SignalTest(DaemonTestCase):
@@ -254,9 +254,9 @@ class CommandLineTest(DaemonTestCase):
                         self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
-        for start in (self.start_server, self.start_tracker):
+        for start, name in ((self.start_server, "Wired"), (self.start_tracker, "Wired Tracker")):
             result = start(start=False).run_to_completion("-v")
-            self.assertRegex(result.stderr, r"(?m)^(Wired|Wired Tracker|trackerd) .*protocol 1\.[01]")
+            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol 1\.[01]," % (name, FULL_VERSION))
 
     def test_missing_config(self):
         server = self.start_server(start=False)
