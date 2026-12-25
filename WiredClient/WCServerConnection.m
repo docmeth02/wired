@@ -311,6 +311,9 @@
 		_certificateFingerprint = [fingerprint copy];
 	}
 	
+	[_remoteAddress release];
+	_remoteAddress = [[[[self socket] address] string] copy];
+	
 	[_link setTrusted:YES];
 	[_link sendCommand:WCHelloCommand];
 }
@@ -402,6 +405,7 @@
 	
 	[_server release];
 	[_certificateFingerprint release];
+	[_remoteAddress release];
 	[_cache release];
 	
 	[_notificationCenter release];
@@ -561,6 +565,9 @@
 	NSString	*reason;
 	WCError		*error;
 	float		time;
+	BOOL		cancelled;
+	
+	cancelled = (_disconnecting && !_loggedIn);
 	
 	[_progressIndicator stopAnimation:self];
 	
@@ -571,7 +578,7 @@
 	
 	[self _dismissCertificateAlert];
 
-	if(!_loginFailed) {
+	if(!_loginFailed && !cancelled) {
 		error = [[notification userInfo] objectForKey:WCErrorKey];
 		
 		if(!error)
@@ -1365,6 +1372,13 @@
 	}
 	
 	return [fingerprint autorelease];
+}
+
+
+
+// --- the one of all addresses of the server that was the first to answer
+- (NSString *)remoteAddress {
+	return _remoteAddress;
 }
 
 

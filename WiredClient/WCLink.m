@@ -37,6 +37,9 @@
 + (BOOL)_parseMessage:(NSString *)string message:(WCProtocolMessage *)message arguments:(NSArray **)arguments;
 
 - (void)_setSocket:(WISocket *)socket;
+- (BOOL)_setConnectingSockets:(NSArray *)sockets;
+- (void)_closeConnectingSockets;
+- (WISocket *)_connectToAddresses:(NSArray *)addresses port:(NSUInteger)port error:(WIError **)error;
 
 @end
 
@@ -89,6 +92,66 @@
 
 
 
+// --- these are closed when the user gives up; returns NO if that has happened already
+- (BOOL)_setConnectingSockets:(NSArray *)sockets {
+	@synchronized(self) {
+		[sockets retain];
+		[_connectingSockets release];
+		
+		_connectingSockets = sockets;
+	}
+	
+	return (!_closing && !_terminating);
+}
+
+
+
+- (void)_closeConnectingSockets {
+	NSArray		*sockets;
+	
+	@synchronized(self) {
+		sockets = [_connectingSockets retain];
+	}
+	
+	[sockets makeObjectsPerformSelector:@selector(close)];
+	[sockets release];
+}
+
+
+
+- (WISocket *)_connectToAddresses:(NSArray *)addresses port:(NSUInteger)port error:(WIError **)error {
+	NSMutableArray		*sockets;
+	WIAddress			*address;
+	WISocket			*socket;
+	
+	sockets = [NSMutableArray array];
+	
+	for(address in addresses) {
+		[address setPort:port];
+		
+		// --- fails if the system lacks this kind of address
+		socket = [WISocket socketWithAddress:address type:WISocketTCP];
+		
+		if(socket) {
+			[socket setInteractive:YES];
+			[sockets addObject:socket];
+		}
+	}
+	
+	if([sockets count] == 0) {
+		*error = [WIError errorWithDomain:WILibWiredErrorDomain];
+		
+		return NULL;
+	}
+	
+	if(![self _setConnectingSockets:sockets])
+		return NULL;
+	
+	return [WISocket connectSockets:sockets timeout:30.0 error:error];
+}
+
+
+
 #pragma mark -
 
 - (void)_schedulePingTimer {
@@ -123,6 +186,7 @@
 
 - (void)dealloc {
 	[_socket release];
+	[_connectingSockets release];
 	[_url release];
 	[_pingTimer release];
 	
@@ -209,6 +273,8 @@
 - (void)disconnect {
 	_closing = YES;
 	_reading = NO;
+	
+	[self _closeConnectingSockets];
 }
 
 
@@ -216,6 +282,8 @@
 - (void)terminate {
 	_terminating = YES;
 	_reading = NO;
+	
+	[self _closeConnectingSockets];
 }
 
 
@@ -288,9 +356,9 @@
 	NSArray				*arguments;
 	NSString			*string;
 	WIError				*error = NULL, *otherError;
-	WISocket			*socket, *otherSocket;
+	WISocket			*socket;
 	WISocketTLS			*tls;
-	WIAddress			*address;
+	NSArray				*addresses;
 	WCProtocolMessage	message;
 	NSUInteger			i = 0, messages = 0;
 	BOOL				partial = NO;
@@ -302,30 +370,15 @@
 	tls = [WISocketTLS socketTLSForClient];
 	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLControlCiphers]];
 	
-	address = [WIAddress addressWithString:[_url host] error:&error];
+	addresses = [WIAddress connectAddressesWithString:[_url host] error:&error];
 	
-	if(!address)
+	if(!addresses)
 		goto close;
 	
-	[address setPort:[_url port]];
-
-	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	socket = [self _connectToAddresses:addresses port:[_url port] error:&error];
 	
 	if(!socket) {
-		error = [WIError errorWithDomain:WILibWiredErrorDomain];
-		
-		goto close;
-	}
-	
-	[socket setInteractive:YES];
-	
-	if(![socket connectWithTimeout:30.0 error:&error]) {
-		[address setPort:4871];
-		
-		otherSocket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
-		[otherSocket setInteractive:YES];
-		
-		if([otherSocket connectWithTimeout:30.0 error:&otherError])
+		if([self _connectToAddresses:addresses port:4871 error:&otherError])
 			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClient2_0Server];
 		
 		goto close;
@@ -337,6 +390,9 @@
 
 		goto close;
 	}
+	
+	if(![self _setConnectingSockets:NULL])
+		goto close;
 	
 	[self _setSocket:socket];
 	
@@ -387,7 +443,11 @@
 	
 close:
 	[self performSelectorOnMainThread:@selector(_invalidatePingTimer)];
-		
+	
+	// --- what fails because the user gave up is no error
+	if(![self _setConnectingSockets:NULL])
+		error = NULL;
+	
 	if(_terminating) {
 		if(_delegateLinkTerminated)
 			[_delegate linkTerminated:self];

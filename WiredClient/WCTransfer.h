@@ -65,7 +65,6 @@ typedef enum _WCTransferState		WCTransferState;
 	BOOL							_listed;
 	BOOL							_reconnected;
 	WIURL							*_url;
-	WIAddress						*_address;
 	NSString						*_name;
 	NSString						*_localPath;
 	NSString						*_remotePath;
@@ -142,8 +141,6 @@ typedef enum _WCTransferState		WCTransferState;
 
 - (void)setURL:(WIURL *)url;
 - (WIURL *)URL;
-- (void)setAddress:(WIAddress *)address;
-- (WIAddress *)address;
 - (void)setName:(NSString *)name;
 - (NSString *)name;
 - (void)setLocalPath:(NSString *)path;

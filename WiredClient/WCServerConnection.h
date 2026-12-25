@@ -48,6 +48,7 @@
 	
 	WCServer										*_server;
 	NSString										*_certificateFingerprint;
+	NSString										*_remoteAddress;
 	NSAlert											*_certificateAlert;
 	WCCache											*_cache;
 	
@@ -189,6 +190,7 @@
 - (WCAccount *)account;
 - (WCServer *)server;
 - (NSString *)certificateFingerprint;
+- (NSString *)remoteAddress;
 - (WCCache *)cache;
 
 - (WCAccounts *)accounts;

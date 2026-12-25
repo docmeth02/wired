@@ -30,6 +30,7 @@
 
 @interface WCLink : WIObject {
 	WISocket				*_socket;
+	NSArray					*_connectingSockets;
 	WIURL					*_url;
 	
 	NSTimer					*_pingTimer;

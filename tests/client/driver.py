@@ -212,18 +212,18 @@ class Client:
 
     # Connections
 
-    def open(self, server, user="guest", password="", variable="connection"):
+    def open(self, server, user="guest", password="", variable="connection", host="127.0.0.1"):
         """Start to connect; the connection can be used as `variable`."""
-        self.call("WIURL", "URLWithString:", "wired://%s:%s@127.0.0.1:%d/" % (user, password, server.port), **{"as": "url"})
+        self.call("WIURL", "URLWithString:", "wired://%s:%s@%s:%d/" % (user, password, host, server.port), **{"as": "url"})
         self.call("WCServerConnection", "serverConnectionWithURL:", path("url"), **{"as": variable})
         self.call(variable, "showWindow:", None)
         self.call(variable, "connect")
 
-    def login(self, server, user="guest", password="", variable="connection"):
+    def login(self, server, user="guest", password="", variable="connection", host="127.0.0.1"):
         """Connect and wait until the login is complete."""
         if user == "admin" and not password:
             password = "secret"
-        self.open(server, user, password, variable)
+        self.open(server, user, password, variable, host)
         self.wait_connected(variable)
 
     def wait_connected(self, variable="connection"):

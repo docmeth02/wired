@@ -110,7 +110,6 @@
 	[self _callCompletionHandlerWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:NULL]];
 	
 	[_url release];
-	[_address release];
 	[_name release];
 	[_localPath release];
 	[_remotePath release];
@@ -413,21 +412,6 @@
 
 - (WIURL *)URL {
 	return _url;
-}
-
-
-
-- (void)setAddress:(WIAddress *)address {
-	[address retain];
-	[_address release];
-
-	_address = address;
-}
-
-
-
-- (WIAddress *)address {
-	return _address;
 }
 
 

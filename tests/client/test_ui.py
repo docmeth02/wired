@@ -12,9 +12,11 @@ import struct
 import subprocess
 import threading
 import time
+import types
 import unittest
 import zlib
 
+import client as protocol
 import driver
 import fakeserver
 import harness
@@ -243,6 +245,66 @@ class LoginTest(ClientTestCase):
         self.wait_text(client, output, "Reconnected to")
         wait_until(lambda: client.get("connection.chat._userListTableView.numberOfRows") == 1)
         client.wait_connected()
+
+
+class AddressTest(ClientTestCase):
+    """A name can have several addresses, not all of which the server listens on."""
+
+    def closed_port(self):
+        port, lock = harness.reserve_ports()
+        self.addCleanup(lock.close)
+        return port
+
+    def test_name_with_both_kinds_of_addresses(self):
+        """Transfers use the same address as the connection, and a reconnect chooses it again."""
+        server = self.start_server({"address": "::1"}, files={"files/first.txt": "1", "files/second.txt": "2"})
+        client = self.start_client()
+        client.login(server, host="localhost")
+        for name, address in (("first.txt", "::1"), ("second.txt", "127.0.0.1")):
+            self.assertEqual(address, client.get("connection.socket.address.string"))
+            client.call("WCFile", "fileWithListArguments:", ["/" + name, "0", "1", "", ""], **{"as": "file"})
+            client.call("connection.transfers", "downloadFile:", path("file"))
+            wait_until(lambda: os.path.exists(os.path.join(client.downloads, name)), message="%s from %s" % (name, address))
+            if address == "::1":
+                server.stop()
+                wait_until(lambda: not client.get("connection.isConnected"))
+                server.settings["address"] = "127.0.0.1"
+                server.write_config()
+                server.start()
+                client.call("connection", "reconnect")
+                client.wait_connected()
+
+    def test_refused_at_all_addresses(self):
+        client = self.start_client()
+        client.open(types.SimpleNamespace(port=self.closed_port()), host="localhost")
+        self.assertTrue(any("Connection refused" in text for text in client.texts(client.sheet())))
+
+    def test_wired_2(self):
+        """A computer without this server that listens on the port of Wired 2.0."""
+        address = harness.link_local_address()      # not the one of the other tests
+        with socket.socket(socket.AF_INET6) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(protocol.own_address(address)[:1] + (4871,) + protocol.own_address(address)[2:])
+            listener.listen()
+            client = self.start_client()
+            client.open(types.SimpleNamespace(port=self.closed_port()), host="[%s]" % address)
+            self.assertIn("Incompatible Server", client.texts(client.sheet()))
+
+    def test_give_up(self):
+        """The end of an attempt neither waits for an answer nor shows an error."""
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            # The first address does not answer at all, the second one not to the TLS handshake.
+            for host, port in (("127.0.0.2", self.closed_port()), ("127.0.0.1", silent.getsockname()[1])):
+                for selector in ("disconnect", "terminate"):
+                    with self.subTest(host=host, selector=selector):
+                        client = self.start_client()
+                        client.open(types.SimpleNamespace(port=port), host=host)
+                        time.sleep(0.5)
+                        self.assertTrue(client.get("connection.isConnected"))       # or on the way to it
+                        client.call("connection", selector)
+                        wait_until(lambda: not client.get("connection.isConnected"), 3, "the attempt did not end")
+                        time.sleep(0.5)
+                        self.assertFalse(client.windows(sheet=True))
 
 
 class ChatTest(ClientTestCase):
