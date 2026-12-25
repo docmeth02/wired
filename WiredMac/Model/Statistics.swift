@@ -113,6 +113,6 @@ final class Statistics {
 			String(localized: "\(online) online"),
 			String(localized: "\(values.receivedMessages) messages received"),
 			String(localized: "\(values.sentMessages) messages sent"),
-		].joined(separator: ", ")
+		].joinedPhrases
 	}
 }

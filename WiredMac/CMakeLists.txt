@@ -99,7 +99,7 @@ if(BUILD_TESTING)
 	function(add_wired_mac_test name class language)
 		add_test(NAME ${name} COMMAND wired-mac-tests -AppleLanguages "(${language})" -AppleLocale ${language} ${class})
 		set_tests_properties(${name} PROPERTIES TIMEOUT 300 ENVIRONMENT
-			"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py;WIRED_MAC_SOURCES=${CMAKE_CURRENT_SOURCE_DIR};WIRED_MAC_TEXTS=${texts}")
+			"WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>;PYTHON=${Python3_EXECUTABLE};TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py;WIRED_MAC_SOURCES=${CMAKE_CURRENT_SOURCE_DIR};WIRED_MAC_TEXTS=${texts};WIRED_MAC_LANGUAGE=${language}")
 	endfunction()
 
 	# One test for each class, and one for each other language in which the views are drawn.

@@ -59,7 +59,7 @@ struct MessagesView: View {
 		let broadcasts = messages.conversations.filter { $0.kind == .broadcasts }.count
 		let conversations = String(localized: "\(messages.conversations.count - broadcasts) conversations")
 
-		return broadcasts > 0 ? "\(conversations), \(String(localized: "\(broadcasts) broadcasts"))" : conversations
+		return broadcasts > 0 ? [conversations, String(localized: "\(broadcasts) broadcasts")].joinedPhrases : conversations
 	}
 }
 

@@ -65,7 +65,7 @@ struct FilesView: View {
 			parts.append(String(localized: "\(available.byteDescription) available"))
 		}
 
-		return "\(folder) · \(parts.joined(separator: ", "))"
+		return "\(folder) · \(parts.joinedPhrases)"
 	}
 
 	@ToolbarContentBuilder

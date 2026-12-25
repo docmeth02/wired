@@ -7,12 +7,25 @@ import XCTest
 /// Draws the window without showing it. If WIRED_MAC_IMAGES names a folder, the images are saved there.
 final class ImageTests: ViewTestCase {
 	private let isEnglish = Locale.current.language.languageCode == .english
+	/// What VoiceOver was told in the test.
+	private var labels: Set<String> = []
 	private let folder = ProcessInfo.processInfo.environment["WIRED_MAC_IMAGES"].map { URL(filePath: $0) }
 
 	/// What VoiceOver tells an application, so that all elements are there.
 	override func setUp() async throws {
 		try await super.setUp()
 		NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+	}
+
+	/// The other tests only check texts in English, so this one checks that the language is used at all.
+	func testLanguage() async throws {
+		let language = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_MAC_LANGUAGE"], "run this with ctest")
+		let texts = ["en": "Trackers", "de": "Serverlisten", "fr": "Annuaires", "it": "Tracker", "ja": "トラッカー"]
+
+		XCTAssertEqual(Bundle.main.preferredLocalizations.first, language)
+		XCTAssertEqual(Locale.current.language.languageCode?.identifier, language)
+		try await draw(SidebarView(model: makeModel(bookmarks: [])), name: "sidebar", size: NSSize(width: 220, height: 400))
+		XCTAssertTrue(labels.contains(try XCTUnwrap(texts[language])), "\(labels)")
 	}
 
 	/// Checks that the texts can be read in the window.
@@ -124,6 +137,7 @@ final class ImageTests: ViewTestCase {
 			let path = "\(path)/\(role?.rawValue ?? "?")\(label.map { " “\($0)”" } ?? "")"
 
 			count += 1
+			label.map { _ = labels.insert($0) }
 
 			// The system describes the buttons of a window and search fields.
 			if let role, roles.contains(role), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {

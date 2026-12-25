@@ -148,13 +148,13 @@ final class Chat: Identifiable {
 		userIDs.contains(person.id)
 	}
 
-	/// The other users of a private chat.
+	/// The other users of a private chat. It is empty if there are none.
 	func names(in session: Session) -> String {
 		if let formerNames { return formerNames }
 
 		let nicks = people.filter { !session.isOwn($0) }.map(\.nick)
 
-		return nicks.isEmpty ? String(localized: "nobody") : nicks.formatted(.list(type: .and))
+		return nicks.formatted(.list(type: .and))
 	}
 
 	// MARK: - Text

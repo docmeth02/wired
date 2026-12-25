@@ -386,7 +386,7 @@ private final class FileCell: NSTableCellView {
 		toolTip = column == .name || column == .location ? textField?.stringValue : nil
 		imageView?.image = NSImage(systemSymbolName: file.symbolName, accessibilityDescription: nil)
 		// Without the column for it, only the picture tells the kind.
-		textField?.setAccessibilityLabel(showsArrow && file.isFolder ? "\(file.name), \(file.kindDescription)" : nil)
+		textField?.setAccessibilityLabel(showsArrow && file.isFolder ? [file.name, file.kindDescription].joinedPhrases : nil)
 		imageView?.contentTintColor = file.isFolder ? .controlAccentColor : .secondaryLabelColor
 		arrow.isHidden = !file.isFolder
 	}

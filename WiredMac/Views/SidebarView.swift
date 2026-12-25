@@ -12,7 +12,7 @@ struct SidebarView: View {
 
 	private var list: some View {
 		List(selection: selection) {
-			sessions("Connected", model.sessions.filter(\.isConnected))
+			sessions("sidebar.connected", model.sessions.filter(\.isConnected))
 			sessions("Not Connected", model.sessions.filter { !$0.isConnected })
 
 			if !model.availableBookmarks.isEmpty {
@@ -154,7 +154,9 @@ private struct SessionPages: View {
 			quietCount: session.publicChat.unreadCount)
 
 		ForEach(session.privateChats) { chat in
-			row("Private: \(chat.names(in: session))", "lock", .privateChat(chat.id), count: chat.unreadCount)
+			let names = chat.names(in: session)
+
+			row(names.isEmpty ? "Private: nobody" : "Private: \(names)", "lock", .privateChat(chat.id), count: chat.unreadCount)
 				.dropDestination(for: DraggedPerson.self) { people, _ in
 					invite(people, to: chat)
 				}
@@ -191,7 +193,7 @@ private struct SessionPages: View {
 		.badge(count)
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel(title)
-		.accessibilityValue(labels.count == 2 ? labels[0] + Text(verbatim: ", ") + labels[1] : labels.first ?? Text(verbatim: ""))
+		.accessibilityValue(labels.count == 2 ? labels[0] + Text(", ") + labels[1] : labels.first ?? Text(verbatim: ""))
 		.accessibilityAddTraits(.isStaticText)
 		.padding(.leading, 12)
 		.tag(Page.session(session.id, page))

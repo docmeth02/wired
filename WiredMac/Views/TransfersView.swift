@@ -246,7 +246,7 @@ extension Transfers {
 			queuedCount > 0 ? String(localized: "\(queuedCount) queued") : nil,
 			stoppedCount > 0 ? String(localized: "\(stoppedCount) stopped") : nil,
 			finishedCount > 0 ? String(localized: "\(finishedCount) finished") : nil,
-		].compactMap { $0 }.joined(separator: ", ")
+		].compactMap { $0 }.joinedPhrases
 	}
 
 	var queuedCount: Int {

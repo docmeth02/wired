@@ -60,7 +60,7 @@ struct ServerInfoView: View {
 			}
 
 			if let count = info.fileCount, let size = info.fileSize {
-				DetailRow("Files", "\(String(localized: "\(Int(clamping: count)) files")), \(size.byteDescription)")
+				DetailRow("Files", [String(localized: "\(Int(clamping: count)) files"), size.byteDescription].joinedPhrases)
 			}
 
 			DetailRow("Version", String(localized: "\(info.softwareDescription), protocol \(info.protocolVersion.description)"))

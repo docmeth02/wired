@@ -57,13 +57,13 @@ final class AlertQueue {
 	func show(_ error: any Error, of name: String? = nil) {
 		let (title, reason) = error.titleAndReason
 
-		show(.failure(Failure(title: name.map { "\($0): \(title)" } ?? title, message: reason)))
+		show(.failure(Failure(title: name.map { String(localized: "\($0): \(title)") } ?? title, message: reason)))
 	}
 
 	/// Shows why a transfer has failed. Others that fail before the user has closed the alert share the next one.
 	func showTransferFailure(_ error: any Error, of name: String) {
 		let (title, reason) = error.titleAndReason
-		var failure = Failure(title: "\(name): \(title)", message: reason, transferCount: 1)
+		var failure = Failure(title: String(localized: "\(name): \(title)"), message: reason, transferCount: 1)
 
 		for (index, alert) in waiting.enumerated() {
 			if case .failure(let other) = alert, other.transferCount > 0 {
@@ -134,6 +134,6 @@ extension Error {
 	var fullDescription: String {
 		let (title, reason) = titleAndReason
 
-		return reason.isEmpty ? title : "\(title): \(reason)"
+		return reason.isEmpty ? title : String(localized: "\(title): \(reason)")
 	}
 }

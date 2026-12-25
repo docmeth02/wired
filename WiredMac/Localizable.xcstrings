@@ -65,7 +65,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Forumsnachrichten"
+            "value" : "%@ Chat-Nachrichten"
           }
         },
         "fr" : {
@@ -123,7 +123,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ hat Einladung abgelehnt"
+            "value" : "%@ hat die Einladung abgelehnt"
           }
         },
         "fr" : {
@@ -135,7 +135,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ha declinato l'invito"
+            "value" : "%@ ha rifiutato l’invito"
           }
         },
         "ja" : {
@@ -152,7 +152,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ist verbunden"
+            "value" : "%@ ist beigetreten"
           }
         },
         "fr" : {
@@ -181,7 +181,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ hat sich getrennt"
+            "value" : "%@ hat den Chat verlassen"
           }
         },
         "fr" : {
@@ -239,7 +239,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ lädt Sie zu einem privaten Gespräch ein."
+            "value" : "%@ lädt Sie zu einem privaten Chat ein."
           }
         },
         "fr" : {
@@ -384,7 +384,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ höchste Geschwindigkeit beim Heraufladen"
+            "value" : "%@ höchste Geschwindigkeit beim Hochladen"
           }
         },
         "fr" : {
@@ -529,7 +529,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ heraufgeladen"
+            "value" : "%@ hochgeladen"
           }
         },
         "fr" : {
@@ -616,13 +616,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ wurde getrennt durch %@"
+            "value" : "%@ wurde durch %@ getrennt"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ a été viré par %@"
+            "value" : "%@ a été expulsé par %@"
           }
         },
         "it" : {
@@ -645,13 +645,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ wurde getrennt durch %@ (%@)"
+            "value" : "%1$@ wurde durch %2$@ (%3$@) getrennt"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ a été viré par %@ (%@)"
+            "value" : "%@ a été expulsé par %@ (%@)"
           }
         },
         "it" : {
@@ -692,7 +692,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ · 提案者：%@"
+            "value" : "%@ · 設定者：%@"
           }
         }
       }
@@ -703,7 +703,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, %@ Bits"
+            "value" : "%@, %@ Bit"
           }
         },
         "fr" : {
@@ -732,7 +732,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, %@ Bits, %@"
+            "value" : "%@, %@ Bit, %@"
           }
         },
         "fr" : {
@@ -761,7 +761,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, %@, %@ Bits"
+            "value" : "%@, %@, %@ Bit"
           }
         },
         "fr" : {
@@ -825,7 +825,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@, depuis %@"
+            "value" : "%@, depuis : %@"
           }
         },
         "it" : {
@@ -906,7 +906,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@: Icon im Dock animieren"
+            "value" : "%@: Symbol im Dock animieren"
           }
         },
         "fr" : {
@@ -964,7 +964,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@: im Forum zeigen"
+            "value" : "%@: im Chat zeigen"
           }
         },
         "fr" : {
@@ -1114,13 +1114,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Benutzer ausgewählt"
+                  "value" : "%lld Account ausgewählt"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Benutzer ausgewählt"
+                  "value" : "%lld Accounts ausgewählt"
                 }
               }
             }
@@ -1168,13 +1168,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld profilo selezionato"
+                  "value" : "%lld account selezionato"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld profili selezionati"
+                  "value" : "%lld account selezionati"
                 }
               }
             }
@@ -1381,13 +1381,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Gespräch"
+                  "value" : "%lld Konversation"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Gespräche"
+                  "value" : "%lld Konversationen"
                 }
               }
             }
@@ -1435,13 +1435,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld discussione"
+                  "value" : "%lld conversazione"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld discussioni"
+                  "value" : "%lld conversazioni"
                 }
               }
             }
@@ -1559,13 +1559,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Datei hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird heraufgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+                  "value" : "%lld Datei hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Dateien haben Resource Forks, die Wired nicht übertragen kann. Nur die Daten-Teile werden heraufgeladen, wodurch die Dateien beschädigt sein können. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+                  "value" : "%lld Dateien haben Resource Forks, die Wired nicht übertragen kann. Nur die Daten-Teile werden hochgeladen, wodurch die Dateien beschädigt sein können. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
                 }
               }
             }
@@ -1631,7 +1631,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 個のファイルに Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが不完全になることがあります。完全に送るにはアーカイブにしてください。"
+                  "value" : "%lld 個のファイルに Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
                 }
               }
             }
@@ -1951,13 +1951,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld objet"
+                  "value" : "%lld élément"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld objets"
+                  "value" : "%lld éléments"
                 }
               }
             }
@@ -2745,13 +2745,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld gesendet, aber nicht sichtbar, wie in privaten Ordnern üblich"
+                  "value" : "%lld gesendet, aber nicht sichtbar, wie in einem Briefkasten üblich"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld gesendet, aber nicht sichtbar, wie in privaten Ordnern üblich"
+                  "value" : "%lld gesendet, aber nicht sichtbar, wie in einem Briefkasten üblich"
                 }
               }
             }
@@ -2781,13 +2781,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld envoyé mais pas visible, comme d’habitude dans un dossier personnel"
+                  "value" : "%lld envoyé mais pas visible, comme d’habitude dans une boîte de dépôt"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld envoyés mais pas visibles, comme d’habitude dans un dossier personnel"
+                  "value" : "%lld envoyés mais pas visibles, comme d’habitude dans une boîte de dépôt"
                 }
               }
             }
@@ -2799,13 +2799,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld inviato ma non visibile, come di solito in uno scrigno"
+                  "value" : "%lld inviato ma non visibile, come di solito in una drop box"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld inviati ma non visibili, come di solito in uno scrigno"
+                  "value" : "%lld inviati ma non visibili, come di solito in una drop box"
                 }
               }
             }
@@ -2817,7 +2817,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 件は送信済みですが表示されません（ドロップボックスの通常の動作です）"
+                  "value" : "%lld 件は送信済みですが表示されません (ドロップボックスの通常の動作です)"
                 }
               }
             }
@@ -3066,13 +3066,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nodo diffusore"
+                  "value" : "%lld tracker"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nodi diffusori"
+                  "value" : "%lld tracker"
                 }
               }
             }
@@ -3226,13 +3226,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld en cours"
+                  "value" : "%lld non terminé"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld en cours"
+                  "value" : "%lld non terminés"
                 }
               }
             }
@@ -3244,13 +3244,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld in corso"
+                  "value" : "%lld non completato"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld in corso"
+                  "value" : "%lld non completati"
                 }
               }
             }
@@ -3561,7 +3561,36 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "（自分）"
+            "value" : "(自分)"
+          }
+        }
+      }
+    },
+    ", " : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", "
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", "
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", "
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "、"
           }
         }
       }
@@ -3630,7 +3659,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer bereits vorhanden"
+            "value" : "Account bereits vorhanden"
           }
         },
         "fr" : {
@@ -3642,13 +3671,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il Profilo Esiste"
+            "value" : "L’Account Esiste"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同名のアカウントが既存です"
+            "value" : "同名のアカウントがすでに存在します"
           }
         }
       }
@@ -3659,7 +3688,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer nicht gefunden"
+            "value" : "Account nicht gefunden"
           }
         },
         "fr" : {
@@ -3671,7 +3700,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profilo Non Trovato"
+            "value" : "Account Non Trovato"
           }
         },
         "ja" : {
@@ -3688,7 +3717,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzerverwaltung"
+            "value" : "Accounts"
           }
         },
         "fr" : {
@@ -3700,7 +3729,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profili d'Accesso"
+            "value" : "Account"
           }
         },
         "ja" : {
@@ -3787,7 +3816,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiungi Nodo Diffusore"
+            "value" : "Aggiungi Tracker"
           }
         },
         "ja" : {
@@ -3804,7 +3833,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Serverliste hinzufügen…"
+            "value" : "Serverliste hinzufügen …"
           }
         },
         "fr" : {
@@ -3816,7 +3845,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiungi Nodo Diffusore…"
+            "value" : "Aggiungi Tracker…"
           }
         },
         "ja" : {
@@ -3996,7 +4025,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "予期しないエラーが起きました（%@）。"
+            "value" : "予期しないエラーが起きました (%@)。"
           }
         }
       }
@@ -4077,7 +4106,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sicuro di voler rimuovere i messaggi?"
+            "value" : "Sicuro di voler cancellare i messaggi?"
           }
         },
         "ja" : {
@@ -4106,7 +4135,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sicuro di voler eliminare le notizie?"
+            "value" : "Sicuro di voler cancellare le notizie?"
           }
         },
         "ja" : {
@@ -4126,13 +4155,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Soll wirklich %lld Benutzer gelöscht werden?"
+                  "value" : "Soll wirklich %lld Account gelöscht werden?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Sollen wirklich %lld Benutzer gelöscht werden?"
+                  "value" : "Sollen wirklich %lld Accounts gelöscht werden?"
                 }
               }
             }
@@ -4162,13 +4191,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Voulez-vous vraiment effacer %lld compte ?"
+                  "value" : "Voulez-vous vraiment supprimer %lld compte ?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Voulez-vous vraiment effacer %lld comptes ?"
+                  "value" : "Voulez-vous vraiment supprimer %lld comptes ?"
                 }
               }
             }
@@ -4180,13 +4209,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Sicuro di voler eliminare %lld profilo?"
+                  "value" : "Sicuro di voler eliminare %lld account?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Sicuro di voler eliminare %lld profili?"
+                  "value" : "Sicuro di voler eliminare %lld account?"
                 }
               }
             }
@@ -4251,13 +4280,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Voulez-vous vraiment effacer %lld objet ?"
+                  "value" : "Voulez-vous vraiment supprimer %lld élément ?"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Voulez-vous vraiment effacer %lld objets ?"
+                  "value" : "Voulez-vous vraiment supprimer %lld éléments ?"
                 }
               }
             }
@@ -4307,7 +4336,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voulez-vous vraiment effacer « %@ » ?"
+            "value" : "Voulez-vous vraiment supprimer « %@ » ?"
           }
         },
         "it" : {
@@ -4429,7 +4458,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiorna il nodo diffusore"
+            "value" : "Aggiorna il tracker"
           }
         },
         "ja" : {
@@ -4452,7 +4481,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Musique"
+            "value" : "Audio"
           }
         },
         "it" : {
@@ -4568,13 +4597,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bannir utilisateurs"
+            "value" : "Bannir des utilisateurs"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bandire gli Utenti"
+            "value" : "Esiliare gli Utenti"
           }
         },
         "ja" : {
@@ -4649,7 +4678,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbannen…"
+            "value" : "Verbannen …"
           }
         },
         "fr" : {
@@ -4736,7 +4765,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Icon im Dock animieren"
+            "value" : "Symbol im Dock animieren"
           }
         },
         "fr" : {
@@ -4748,7 +4777,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fai rimbalzare l'icona nel Dock"
+            "value" : "Fai rimbalzare l’icona nel Dock"
           }
         },
         "ja" : {
@@ -4794,7 +4823,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rundruf empfangen"
+            "value" : "Rundsendung empfangen"
           }
         },
         "fr" : {
@@ -4881,7 +4910,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rundsendung…"
+            "value" : "Rundsendung …"
           }
         },
         "fr" : {
@@ -4974,7 +5003,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible à virer"
+            "value" : "Ne peut pas être expulsé"
           }
         },
         "it" : {
@@ -5113,7 +5142,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forum"
+            "value" : "Chat"
           }
         },
         "fr" : {
@@ -5142,7 +5171,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forumsnachricht empfangen"
+            "value" : "Chat-Nachricht empfangen"
           }
         },
         "fr" : {
@@ -5171,7 +5200,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forumsnachrichten mit diesen Wörtern können eine eigene Mitteilung und einen eigenen Ton haben."
+            "value" : "Chat-Nachrichten mit diesen Wörtern können eine eigene Mitteilung und einen eigenen Ton haben."
           }
         },
         "fr" : {
@@ -5206,13 +5235,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vérification"
+            "value" : "Somme de contrôle"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verifica"
+            "value" : "Checksum"
           }
         },
         "ja" : {
@@ -5235,13 +5264,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erreur de vérification"
+            "value" : "Sommes de contrôle différentes"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Errore di Verifica"
+            "value" : "Checksum Diversi"
           }
         },
         "ja" : {
@@ -5258,7 +5287,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wählen Sie „Einladen“, oder bewegen Sie jemanden aus dem Forum auf dieses Gespräch in der Seitenleiste."
+            "value" : "Wählen Sie „Einladen“, oder bewegen Sie jemanden aus dem Chat auf diesen Chat in der Seitenleiste."
           }
         },
         "fr" : {
@@ -5287,7 +5316,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bild auswählen…"
+            "value" : "Bild auswählen …"
           }
         },
         "fr" : {
@@ -5316,7 +5345,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wählen Sie ein Gespräch"
+            "value" : "Wählen Sie eine Konversation"
           }
         },
         "fr" : {
@@ -5328,7 +5357,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scegli una discussione"
+            "value" : "Scegli una conversazione"
           }
         },
         "ja" : {
@@ -5345,7 +5374,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auswählen…"
+            "value" : "Auswählen …"
           }
         },
         "fr" : {
@@ -5380,13 +5409,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protection"
+            "value" : "Chiffrement"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Protezione"
+            "value" : "Cifratura"
           }
         },
         "ja" : {
@@ -5450,7 +5479,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完了した項目を除去"
+            "value" : "完了した項目を取り除く"
           }
         }
       }
@@ -5461,7 +5490,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachrichten löschen…"
+            "value" : "Nachrichten löschen …"
           }
         },
         "fr" : {
@@ -5496,7 +5525,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer nouvelles"
+            "value" : "Effacer les nouvelles"
           }
         },
         "it" : {
@@ -5508,7 +5537,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ニュースを消す"
+            "value" : "ニュースを消去"
           }
         }
       }
@@ -5519,7 +5548,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neuigkeiten löschen…"
+            "value" : "Neuigkeiten löschen …"
           }
         },
         "fr" : {
@@ -5618,7 +5647,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chiude l'invito senza rispondere"
+            "value" : "Chiude l’invito senza rispondere"
           }
         },
         "ja" : {
@@ -5699,7 +5728,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Note"
+            "value" : "Commentaire"
           }
         },
         "it" : {
@@ -5786,7 +5815,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reconnecter"
+            "value" : "Se reconnecter"
           }
         },
         "it" : {
@@ -5815,7 +5844,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter maintenant"
+            "value" : "Se connecter maintenant"
           }
         },
         "it" : {
@@ -5879,7 +5908,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti a %@"
+            "value" : "Connettiti a %@"
           }
         },
         "ja" : {
@@ -5937,7 +5966,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connetti all'avvio"
+            "value" : "Connetti all’avvio"
           }
         },
         "ja" : {
@@ -6070,7 +6099,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbindung wird wiederhergestellt…"
+            "value" : "Verbindung wird wiederhergestellt …"
           }
         },
         "fr" : {
@@ -6215,13 +6244,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbinden…"
+            "value" : "Verbinden …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connecter…"
+            "value" : "Se connecter…"
           }
         },
         "it" : {
@@ -6273,7 +6302,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gespräche"
+            "value" : "Konversationen"
           }
         },
         "fr" : {
@@ -6285,7 +6314,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discussioni"
+            "value" : "Conversazioni"
           }
         },
         "ja" : {
@@ -6447,7 +6476,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konnte den Benutzer nicht finden, vielleicht hat ihn jemand gelöscht."
+            "value" : "Konnte den Account nicht finden, vielleicht hat ihn jemand gelöscht."
           }
         },
         "fr" : {
@@ -6459,13 +6488,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non è stato possibile trovare il profilo d'accesso. Forse qualcuno lo ha cancellato."
+            "value" : "Non è stato possibile trovare l’account. Forse qualcuno lo ha eliminato."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指定されたアカウントを発見できませんでした。削除されたのでしょう。"
+            "value" : "指定されたアカウントを発見できませんでした。削除された可能性があります。"
           }
         }
       }
@@ -6494,7 +6523,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指定されたクライアントを発見できませんでした。指示が完了する前に退室したのでしょう。"
+            "value" : "指定されたクライアントを発見できませんでした。指示が完了する前に退室した可能性があります。"
           }
         }
       }
@@ -6511,19 +6540,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de trouver ce fichier ou dossier, il a sans doute été effacé."
+            "value" : "Impossible de trouver ce fichier ou dossier, il a peut-être été supprimé."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non è stato possibile trovare il documento o la cartella. Forse qualcuno l'ha eliminato."
+            "value" : "Non è stato possibile trovare il documento o la cartella. Forse qualcuno l’ha eliminato."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "指定されたファイルまたはフォルダを発見できませんでした。削除されたのでしょう。"
+            "value" : "指定されたファイルまたはフォルダを発見できませんでした。削除された可能性があります。"
           }
         }
       }
@@ -6546,7 +6575,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non puoi accedere, il nome utente e/o la chiave d'accesso sono stati rifiutati."
+            "value" : "Non puoi accedere, il nome utente e/o la password sono stati rifiutati."
           }
         },
         "ja" : {
@@ -6621,19 +6650,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Konnte das Heraufladen nicht starten, die Prüfsummen stimmen nicht überein."
+            "value" : "Konnte das Hochladen nicht starten, die Prüfsummen stimmen nicht überein."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de démarrer l’envoi, la vérification n’est pas valide."
+            "value" : "Impossible de démarrer l’envoi, les sommes de contrôle ne correspondent pas."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non è stato possibile iniziare l'invio, i dati di verifica non corrispondono."
+            "value" : "Non è stato possibile iniziare l’invio, i checksum non corrispondono."
           }
         },
         "ja" : {
@@ -6679,19 +6708,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer anlegen"
+            "value" : "Accounts anlegen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créer comptes"
+            "value" : "Créer des comptes"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creare Profili"
+            "value" : "Creare Account"
           }
         },
         "ja" : {
@@ -6714,7 +6743,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créer dossiers"
+            "value" : "Créer des dossiers"
           }
         },
         "it" : {
@@ -6743,7 +6772,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créé le"
+            "value" : "Création"
           }
         },
         "it" : {
@@ -6778,7 +6807,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Declina"
+            "value" : "Rifiuta"
           }
         },
         "ja" : {
@@ -6801,7 +6830,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer"
+            "value" : "Supprimer"
           }
         },
         "it" : {
@@ -6824,19 +6853,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer löschen"
+            "value" : "Account löschen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer le compte"
+            "value" : "Supprimer le compte"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elimina Profilo"
+            "value" : "Elimina Account"
           }
         },
         "ja" : {
@@ -6853,19 +6882,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer löschen"
+            "value" : "Accounts löschen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer comptes"
+            "value" : "Supprimer des comptes"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminare i Profili"
+            "value" : "Eliminare gli Account"
           }
         },
         "ja" : {
@@ -6882,19 +6911,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die ausgewählten Benutzer löschen"
+            "value" : "Die ausgewählten Accounts löschen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer les comptes sélectionnés"
+            "value" : "Supprimer les comptes sélectionnés"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elimina i profili selezionati"
+            "value" : "Elimina gli account selezionati"
           }
         },
         "ja" : {
@@ -6911,13 +6940,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Löschen…"
+            "value" : "Löschen …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Effacer…"
+            "value" : "Supprimer…"
           }
         },
         "it" : {
@@ -7062,7 +7091,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voulez-vous sauver les modifications de « %@ » ?"
+            "value" : "Voulez-vous enregistrer les modifications de « %@ » ?"
           }
         },
         "it" : {
@@ -7161,7 +7190,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文書"
+            "value" : "書類"
           }
         }
       }
@@ -7236,7 +7265,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ne pas sauver"
+            "value" : "Ne pas enregistrer"
           }
         },
         "it" : {
@@ -7346,7 +7375,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Herunterladen, höchstens KB/s"
+            "value" : "Download-Limit in KB/s"
           }
         },
         "fr" : {
@@ -7404,19 +7433,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privater Ordner"
+            "value" : "Briefkasten"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dossier personnel"
+            "value" : "Boîte de dépôt"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrigno"
+            "value" : "Drop box"
           }
         },
         "ja" : {
@@ -7433,19 +7462,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer bearbeiten"
+            "value" : "Account bearbeiten"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Éditer le compte"
+            "value" : "Modifier le compte"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestisci Profilo d'Accesso"
+            "value" : "Modifica Account"
           }
         },
         "ja" : {
@@ -7462,19 +7491,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer ändern"
+            "value" : "Accounts bearbeiten"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Éditer comptes"
+            "value" : "Modifier des comptes"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestire i Profili"
+            "value" : "Modificare gli Account"
           }
         },
         "ja" : {
@@ -7497,7 +7526,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Éditer l’utilisateur ignoré"
+            "value" : "Modifier l’utilisateur ignoré"
           }
         },
         "it" : {
@@ -7520,13 +7549,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bearbeiten…"
+            "value" : "Bearbeiten …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Éditer…"
+            "value" : "Modifier…"
           }
         },
         "it" : {
@@ -7561,7 +7590,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privilegi Elevati"
+            "value" : "Elevare i Privilegi"
           }
         },
         "ja" : {
@@ -7648,7 +7677,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cifrato, stesso certificato dell'ultima volta"
+            "value" : "Cifrato, stesso certificato dell’ultima volta"
           }
         },
         "ja" : {
@@ -7677,7 +7706,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inserisci il nome o l'indirizzo di un server, con la porta se non è %@."
+            "value" : "Inserisci il nome o l’indirizzo di un server, con la porta se non è %@."
           }
         },
         "ja" : {
@@ -7729,7 +7758,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Action"
+            "value" : "Événement"
           }
         },
         "it" : {
@@ -7764,7 +7793,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Li vedono tutti sul server. Un preferito può avere un nomignolo e uno stato propri."
+            "value" : "Li vedono tutti sul server. Un preferito può avere un nickname e uno stato propri."
           }
         },
         "ja" : {
@@ -7793,7 +7822,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tutto il resto sì. Puoi inserire le chiavi mancanti nelle impostazioni dei preferiti."
+            "value" : "Tutto il resto sì. Puoi inserire le password mancanti nelle impostazioni dei preferiti."
           }
         },
         "ja" : {
@@ -7984,7 +8013,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finde nächstes"
+            "value" : "Weitersuchen (vorwärts)"
           }
         },
         "fr" : {
@@ -7996,7 +8025,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca il Prossimo"
+            "value" : "Trova successivo"
           }
         },
         "ja" : {
@@ -8013,7 +8042,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finde vorheriges"
+            "value" : "Weitersuchen (rückwärts)"
           }
         },
         "fr" : {
@@ -8025,7 +8054,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca il Precedente"
+            "value" : "Trova precedente"
           }
         },
         "ja" : {
@@ -8042,7 +8071,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finde…"
+            "value" : "Suchen …"
           }
         },
         "fr" : {
@@ -8054,7 +8083,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca…"
+            "value" : "Trova…"
           }
         },
         "ja" : {
@@ -8263,7 +8292,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次へ"
+            "value" : "進む"
           }
         }
       }
@@ -8309,7 +8338,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lire les infos"
+            "value" : "Lire les infos des utilisateurs"
           }
         },
         "it" : {
@@ -8448,7 +8477,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Markierte Forumsnachricht empfangen"
+            "value" : "Markierte Chat-Nachricht empfangen"
           }
         },
         "fr" : {
@@ -8564,7 +8593,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn Sie den Benutzer überschreiben, gehen die Änderungen der anderen Person verloren."
+            "value" : "Wenn Sie den Account überschreiben, gehen die Änderungen der anderen Person verloren."
           }
         },
         "fr" : {
@@ -8576,7 +8605,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se sovrascrivi il profilo, le modifiche dell'altra persona andranno perse."
+            "value" : "Se sovrascrivi l’account, le modifiche dell’altra persona andranno perse."
           }
         },
         "ja" : {
@@ -8651,7 +8680,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer ignorieren…"
+            "value" : "Benutzer ignorieren …"
           }
         },
         "fr" : {
@@ -8796,7 +8825,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Wired Client importieren…"
+            "value" : "Aus Wired Client importieren …"
           }
         },
         "fr" : {
@@ -9040,7 +9069,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mantieni Chiave d'Accesso"
+            "value" : "Mantieni Password"
           }
         },
         "ja" : {
@@ -9069,7 +9098,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lascia la chiave d'accesso com'era"
+            "value" : "Lascia la password com’era"
           }
         },
         "ja" : {
@@ -9121,7 +9150,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Virer"
+            "value" : "Expulser"
           }
         },
         "it" : {
@@ -9150,7 +9179,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Virer utilisateurs"
+            "value" : "Expulser des utilisateurs"
           }
         },
         "it" : {
@@ -9179,7 +9208,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Virer « %@ »"
+            "value" : "Expulser « %@ »"
           }
         },
         "it" : {
@@ -9202,13 +9231,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trennen…"
+            "value" : "Trennen …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Virer…"
+            "value" : "Expulser…"
           }
         },
         "it" : {
@@ -9376,7 +9405,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordner wird aufgelistet…"
+            "value" : "Ordner wird aufgelistet …"
           }
         },
         "fr" : {
@@ -9408,13 +9437,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Ordner wird aufgelistet… %lld Datei"
+                  "value" : "Ordner wird aufgelistet … %lld Datei"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Ordner wird aufgelistet… %lld Dateien"
+                  "value" : "Ordner wird aufgelistet … %lld Dateien"
                 }
               }
             }
@@ -9523,7 +9552,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Liste der Benutzer neu laden"
+            "value" : "Die Liste der Accounts neu laden"
           }
         },
         "fr" : {
@@ -9535,7 +9564,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aggiorna l'elenco dei profili"
+            "value" : "Aggiorna l’elenco degli account"
           }
         },
         "ja" : {
@@ -9552,7 +9581,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird geladen…"
+            "value" : "Wird geladen …"
           }
         },
         "fr" : {
@@ -9807,6 +9836,35 @@
         }
       }
     },
+    "Message to nobody" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht an niemanden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message à personne"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messaggio a nessuno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相手がいません"
+          }
+        }
+      }
+    },
     "Messages" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9854,7 +9912,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I messaggi non vengono conservati dopo l'uscita."
+            "value" : "I messaggi non vengono conservati dopo l’uscita."
           }
         },
         "ja" : {
@@ -9877,7 +9935,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modifié le"
+            "value" : "Modification"
           }
         },
         "it" : {
@@ -10022,7 +10080,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Films"
+            "value" : "Vidéos"
           }
         },
         "it" : {
@@ -10103,7 +10161,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neuer Benutzer"
+            "value" : "Neuer Account"
           }
         },
         "fr" : {
@@ -10115,7 +10173,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuovo Profilo"
+            "value" : "Nuovo Account"
           }
         },
         "ja" : {
@@ -10190,7 +10248,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neuer Ordner…"
+            "value" : "Neuer Ordner …"
           }
         },
         "fr" : {
@@ -10260,7 +10318,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuovo Nodo Diffusore"
+            "value" : "Nuovo Tracker"
           }
         },
         "ja" : {
@@ -10347,13 +10405,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prossima Connessione"
+            "value" : "Server Successivo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次のコネクション"
+            "value" : "次のサーバ"
           }
         }
       }
@@ -10376,7 +10434,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nomignolo"
+            "value" : "Nickname"
           }
         },
         "ja" : {
@@ -10405,7 +10463,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nomignolo, immagine e altre impostazioni"
+            "value" : "Nickname, immagine e altre impostazioni"
           }
         },
         "ja" : {
@@ -10538,7 +10596,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kein Benutzer ausgewählt"
+            "value" : "Kein Account ausgewählt"
           }
         },
         "fr" : {
@@ -10550,7 +10608,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun profilo selezionato"
+            "value" : "Nessun account selezionato"
           }
         },
         "ja" : {
@@ -10695,7 +10753,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessuna"
+            "value" : "Nessuna password"
           }
         },
         "ja" : {
@@ -10898,7 +10956,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non Tutte le Chiavi d'Accesso Sono State Importate"
+            "value" : "Non Tutte le Password Sono State Importate"
           }
         },
         "ja" : {
@@ -11362,7 +11420,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chiave d'Accesso"
+            "value" : "Password"
           }
         },
         "ja" : {
@@ -11391,7 +11449,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chiavi d'accesso dei preferiti"
+            "value" : "Password dei preferiti"
           }
         },
         "ja" : {
@@ -11588,7 +11646,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poster nouvelles"
+            "value" : "Poster des nouvelles"
           }
         },
         "it" : {
@@ -11611,7 +11669,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neuigkeiten veröffentlichen…"
+            "value" : "Neuigkeiten veröffentlichen …"
           }
         },
         "fr" : {
@@ -11640,7 +11698,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veröffentlichen…"
+            "value" : "Veröffentlichen …"
           }
         },
         "fr" : {
@@ -11710,13 +11768,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Precedente Connessione"
+            "value" : "Server Precedente"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前のコネクション"
+            "value" : "前のサーバ"
           }
         }
       }
@@ -11727,7 +11785,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privates Gespräch"
+            "value" : "Privater Chat"
           }
         },
         "fr" : {
@@ -11756,7 +11814,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einladung zum privaten Gespräch erhalten"
+            "value" : "Einladung zu privatem Chat erhalten"
           }
         },
         "fr" : {
@@ -11804,6 +11862,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "プライベート：%@"
+          }
+        }
+      }
+    },
+    "Private: nobody" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privat: niemand"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privé : personne"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privata: nessuno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プライベート：相手なし"
           }
         }
       }
@@ -12078,13 +12165,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verbindung zu %1$@ wird in %2$lld Sekunde wiederhergestellt…"
+                  "value" : "Verbindung zu %1$@ wird in %2$lld Sekunde wiederhergestellt …"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verbindung zu %1$@ wird in %2$lld Sekunden wiederhergestellt…"
+                  "value" : "Verbindung zu %1$@ wird in %2$lld Sekunden wiederhergestellt …"
                 }
               }
             }
@@ -12164,7 +12251,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wiederverbinden zu %@…"
+            "value" : "Verbindung zu %@ wird wiederhergestellt …"
           }
         },
         "fr" : {
@@ -12292,7 +12379,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi Chiave d'Accesso"
+            "value" : "Rimuovi Password"
           }
         },
         "ja" : {
@@ -12350,7 +12437,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi Nodo Diffusore"
+            "value" : "Rimuovi Tracker"
           }
         },
         "ja" : {
@@ -12379,13 +12466,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi dall'elenco i trasferimenti completati"
+            "value" : "Rimuovi dall’elenco i trasferimenti completati"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "転送に成功したらリストから項目を除去する"
+            "value" : "転送に成功したらリストから項目を取り除く"
           }
         }
       }
@@ -12408,7 +12495,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi la chiave d'accesso"
+            "value" : "Rimuovi la password"
           }
         },
         "ja" : {
@@ -12454,7 +12541,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resource Forks enthalten einen Teil mancher alten Dateien, der beim Heraufladen verloren geht."
+            "value" : "Resource Forks enthalten einen Teil mancher alten Dateien, der beim Hochladen verloren geht."
           }
         },
         "fr" : {
@@ -12466,7 +12553,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le resource fork contengono una parte di alcuni vecchi documenti, che va persa durante l'invio."
+            "value" : "Le resource fork contengono una parte di alcuni vecchi documenti, che va persa durante l’invio."
           }
         },
         "ja" : {
@@ -12576,7 +12663,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sauver"
+            "value" : "Enregistrer"
           }
         },
         "it" : {
@@ -12599,13 +12686,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forum/Gespräch sichern"
+            "value" : "Chat sichern"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sauver la discussion"
+            "value" : "Enregistrer la discussion"
           }
         },
         "it" : {
@@ -12628,13 +12715,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Forum/Gespräch sichern…"
+            "value" : "Chat sichern …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sauver la discussion…"
+            "value" : "Enregistrer la discussion…"
           }
         },
         "it" : {
@@ -12791,7 +12878,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "送る"
+            "value" : "送信"
           }
         }
       }
@@ -12820,7 +12907,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メッセージを送る"
+            "value" : "メッセージを送信"
           }
         }
       }
@@ -12843,13 +12930,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invia un messaggio privato all'utente selezionato"
+            "value" : "Invia un messaggio privato all’utente selezionato"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選択中のユーザにプライベートメッセージを送ります"
+            "value" : "選択中のユーザにプライベートメッセージを送信します"
           }
         }
       }
@@ -12988,7 +13075,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impostare l'Argomento"
+            "value" : "Impostare l’Argomento"
           }
         },
         "ja" : {
@@ -13023,7 +13110,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提案者：%@、%@"
+            "value" : "設定者：%@、%@"
           }
         }
       }
@@ -13081,7 +13168,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルを表示"
+            "value" : "“ファイル”で表示"
           }
         }
       }
@@ -13121,7 +13208,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Im Forum zeigen"
+            "value" : "Im Chat zeigen"
           }
         },
         "fr" : {
@@ -13220,7 +13307,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra l'Altra Versione"
+            "value" : "Mostra l’Altra Versione"
           }
         },
         "ja" : {
@@ -13278,7 +13365,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra le informazioni sull'utente selezionato"
+            "value" : "Mostra le informazioni sull’utente selezionato"
           }
         },
         "ja" : {
@@ -13336,13 +13423,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra l'ora dopo una pausa di"
+            "value" : "Mostra l’ora dopo una pausa di"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "時刻を表示する間隔"
+            "value" : "発言が途切れたら時刻を表示："
           }
         }
       }
@@ -13365,7 +13452,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra l'ora di ogni riga nella disposizione compatta"
+            "value" : "Mostra l’ora di ogni riga nella disposizione compatta"
           }
         },
         "ja" : {
@@ -13417,7 +13504,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Depuis %@"
+            "value" : "Depuis : %@"
           }
         },
         "it" : {
@@ -13498,7 +13585,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Möglicherweise hört jemand die Verbindung ab, oder der Server hat ein neues Zertifikat. %@ Akzeptieren Sie das neue Zertifikat nur, wenn der Administrator des Servers seinen Fingerabdruck bestätigt.\n\nGespeicherter SHA-256-Fingerabdruck:\n%@\n\nNeuer SHA-256-Fingerabdruck:\n%@"
+            "value" : "Möglicherweise fängt jemand die Verbindung ab, oder der Server hat ein neues Zertifikat. %@ Akzeptieren Sie das neue Zertifikat nur, wenn der Administrator des Servers seinen Fingerabdruck bestätigt.\n\nGespeicherter SHA-256-Fingerabdruck:\n%@\n\nNeuer SHA-256-Fingerabdruck:\n%@"
           }
         },
         "fr" : {
@@ -13510,13 +13597,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualcuno potrebbe intercettare la connessione, oppure il server ha un nuovo certificato. %@ Accetta il nuovo certificato solo se l'amministratore del server ne conferma l'impronta.\n\nImpronta SHA-256 memorizzata:\n%@\n\nNuova impronta SHA-256:\n%@"
+            "value" : "Qualcuno potrebbe intercettare la connessione, oppure il server ha un nuovo certificato. %@ Accetta il nuovo certificato solo se l’amministratore del server ne conferma l’impronta.\n\nImpronta SHA-256 memorizzata:\n%@\n\nNuova impronta SHA-256:\n%@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "誰かが接続を傍受しているか、サーバの証明書が新しくなった可能性があります。%@サーバ管理者がフィンガープリントを確認した場合にのみ、新しい証明書を受け入れてください。\n\n記憶されている SHA-256 フィンガープリント：\n%@\n\n新しい SHA-256 フィンガープリント：\n%@"
+            "value" : "誰かが接続を傍受しているか、サーバの証明書が新しくなった可能性があります。%@フィンガープリントが正しいことをサーバ管理者に確認できた場合にのみ、新しい証明書を受け入れてください。\n\n記憶されている SHA-256 フィンガープリント：\n%@\n\n新しい SHA-256 フィンガープリント：\n%@"
           }
         }
       }
@@ -13614,7 +13701,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Privates Gespräch beginnen"
+            "value" : "Privaten Chat beginnen"
           }
         },
         "fr" : {
@@ -13672,25 +13759,25 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nicht ignorieren"
+            "value" : "Nicht mehr ignorieren"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Réintégrer"
+            "value" : "Ne plus ignorer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reintegra"
+            "value" : "Non ignorare più"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無視しない"
+            "value" : "無視を解除"
           }
         }
       }
@@ -13817,7 +13904,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Benutzer, den Sie anlegen wollen, existiert bereits auf dem Server."
+            "value" : "Der Account, den Sie anlegen wollen, existiert bereits auf dem Server."
           }
         },
         "fr" : {
@@ -13829,7 +13916,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il profilo d'accesso che stai cercando di creare esiste già su questo server."
+            "value" : "L’account che stai cercando di creare esiste già su questo server."
           }
         },
         "ja" : {
@@ -13904,19 +13991,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nicht gesicherte Änderungen an einem Benutzer gehen verloren."
+            "value" : "Nicht gesicherte Änderungen an einem Account gehen verloren."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les modifications non sauvées d’un compte seront perdues."
+            "value" : "Les modifications non enregistrées d’un compte seront perdues."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le modifiche non salvate di un profilo andranno perse."
+            "value" : "Le modifiche non salvate di un account andranno perse."
           }
         },
         "ja" : {
@@ -13933,7 +14020,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Forum und die Nachrichten gehen verloren."
+            "value" : "Der Chat und die Nachrichten gehen verloren."
           }
         },
         "fr" : {
@@ -13962,19 +14049,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Forum, die Nachrichten und nicht gesicherte Änderungen an einem Benutzer gehen verloren."
+            "value" : "Der Chat, die Nachrichten und nicht gesicherte Änderungen an einem Account gehen verloren."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La discussion, les messages et les modifications non sauvées d’un compte seront perdus."
+            "value" : "La discussion, les messages et les modifications non enregistrées d’un compte seront perdus."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La chat, i messaggi e le modifiche non salvate di un profilo andranno persi."
+            "value" : "La chat, i messaggi e le modifiche non salvate di un account andranno persi."
           }
         },
         "ja" : {
@@ -13997,7 +14084,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’utilisateur que vous voulez virer est protégé."
+            "value" : "L’utilisateur que vous voulez expulser est protégé."
           }
         },
         "it" : {
@@ -14090,7 +14177,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La connessione è stata chiusa perché il server non ha risposto all'accesso."
+            "value" : "La connessione è stata chiusa perché il server non ha risposto all’accesso."
           }
         },
         "ja" : {
@@ -14177,7 +14264,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La connessione è stata chiusa perché il nodo diffusore non ha inviato i suoi server."
+            "value" : "La connessione è stata chiusa perché il tracker non ha inviato i suoi server."
           }
         },
         "ja" : {
@@ -14212,7 +14299,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接続の暗号化に失敗しました（%@）。"
+            "value" : "接続の暗号化に失敗しました (%@)。"
           }
         }
       }
@@ -14293,7 +14380,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'elenco dei trasferimenti mostra i motivi."
+            "value" : "L’elenco dei trasferimenti mostra i motivi."
           }
         },
         "ja" : {
@@ -14322,7 +14409,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le chiavi d'accesso appartengono a Wired Client, quindi macOS ti chiede il permesso per ognuna."
+            "value" : "Le password appartengono a Wired Client, quindi macOS ti chiede il permesso per ognuna."
           }
         },
         "ja" : {
@@ -14351,7 +14438,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'immagine non può essere letta"
+            "value" : "L’immagine non può essere letta"
           }
         },
         "ja" : {
@@ -14368,7 +14455,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das private Gespräch wurde beendet"
+            "value" : "Der private Chat wurde beendet"
           }
         },
         "fr" : {
@@ -14525,7 +14612,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il server ha rifiutato la connessione. Forse non è attivo o usa un'altra porta."
+            "value" : "Il server ha rifiutato la connessione. Forse non è attivo o usa un’altra porta."
           }
         },
         "ja" : {
@@ -14583,7 +14670,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il nodo diffusore non ha inviato tutti i suoi server."
+            "value" : "Il tracker non ha inviato tutti i suoi server."
           }
         },
         "ja" : {
@@ -14612,7 +14699,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il trasferimento è stato interrotto perché il server ha usato un certificato diverso da quello dell'accesso."
+            "value" : "Il trasferimento è stato interrotto perché il server ha usato un certificato diverso da quello dell’accesso."
           }
         },
         "ja" : {
@@ -14641,7 +14728,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'utente viene disconnesso e per un po' non può tornare. Tutti possono leggere il messaggio."
+            "value" : "L’utente viene disconnesso e per un po’ non può tornare. Tutti possono leggere il messaggio."
           }
         },
         "ja" : {
@@ -14670,7 +14757,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'utente viene disconnesso, ma può tornare. Tutti possono leggere il messaggio."
+            "value" : "L’utente viene disconnesso, ma può tornare. Tutti possono leggere il messaggio."
           }
         },
         "ja" : {
@@ -14786,7 +14873,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non può essere annullato."
+            "value" : "Questa azione non può essere annullata."
           }
         },
         "ja" : {
@@ -14873,7 +14960,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'indirizzo non è valido. Resta quello precedente."
+            "value" : "L’indirizzo non è valido. Resta quello precedente."
           }
         },
         "ja" : {
@@ -14902,7 +14989,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Questo server utilizza il nuovo protocollo Wired 2.0, che è incompatibile con questo client. Usa invece un client Wired 2.0."
+            "value" : "Questo server sembra utilizzare il nuovo protocollo Wired 2.0, che è incompatibile con questo client. Usa invece un client Wired 2.0."
           }
         },
         "ja" : {
@@ -14948,7 +15035,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Thema…"
+            "value" : "Thema …"
           }
         },
         "fr" : {
@@ -14989,7 +15076,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nodi Diffusori"
+            "value" : "Tracker"
           }
         },
         "ja" : {
@@ -15296,7 +15383,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heraufladen"
+            "value" : "Hochladen"
           }
         },
         "fr" : {
@@ -15325,7 +15412,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Überall heraufladen"
+            "value" : "Überall hochladen"
           }
         },
         "fr" : {
@@ -15354,7 +15441,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heraufladen, höchstens KB/s"
+            "value" : "Upload-Limit in KB/s"
           }
         },
         "fr" : {
@@ -15412,7 +15499,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordner zum Heraufladen"
+            "value" : "Ordner zum Hochladen"
           }
         },
         "fr" : {
@@ -15441,7 +15528,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heraufladen…"
+            "value" : "Hochladen …"
           }
         },
         "fr" : {
@@ -15540,7 +15627,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'Utente Cambia Nomignolo"
+            "value" : "L’Utente Cambia Nickname"
           }
         },
         "ja" : {
@@ -15569,7 +15656,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L'Utente Cambia lo Stato"
+            "value" : "L’Utente Cambia lo Stato"
           }
         },
         "ja" : {
@@ -15586,7 +15673,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer nimmt teil"
+            "value" : "Benutzer ist beigetreten"
           }
         },
         "fr" : {
@@ -15615,7 +15702,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer verließ den Server"
+            "value" : "Benutzer hat den Chat verlassen"
           }
         },
         "fr" : {
@@ -15743,7 +15830,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra"
+            "value" : "Vista"
           }
         },
         "ja" : {
@@ -15760,19 +15847,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeige private Ordner"
+            "value" : "Briefkästen einsehen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voir les dossiers personnels"
+            "value" : "Voir les boîtes de dépôt"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Visualizzare gli Scrigni"
+            "value" : "Visualizzare le Drop Box"
           }
         },
         "ja" : {
@@ -15789,7 +15876,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Warten auf den Server…"
+            "value" : "Warten auf den Server …"
           }
         },
         "fr" : {
@@ -15818,7 +15905,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dateien auf Resource Forks überprüfen"
+            "value" : "Vor dem Hochladen von Dateien mit Resource Forks warnen"
           }
         },
         "fr" : {
@@ -15836,7 +15923,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファイルのリソースフォークをチェックする"
+            "value" : "リソースフォークを含むファイルのアップロード前に警告"
           }
         }
       }
@@ -15847,7 +15934,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pfad"
+            "value" : "Ort"
           }
         },
         "fr" : {
@@ -15917,7 +16004,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client mantiene le sue impostazioni. Anche i preferiti e i nodi diffusori che hai già qui restano."
+            "value" : "Wired Client mantiene le sue impostazioni. Anche i preferiti e i tracker che hai già qui restano."
           }
         },
         "ja" : {
@@ -15953,6 +16040,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "相手：%@ · %@"
+          }
+        }
+      }
+    },
+    "With nobody · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit niemandem · %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec personne · %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con nessuno · %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相手なし · %@"
           }
         }
       }
@@ -16079,7 +16195,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie können das Forum noch lesen und kopieren."
+            "value" : "Sie können den Chat noch lesen und kopieren."
           }
         },
         "fr" : {
@@ -16108,7 +16224,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie dürfen die Benutzer dieses Servers nicht sehen."
+            "value" : "Sie dürfen die Accounts dieses Servers nicht sehen."
           }
         },
         "fr" : {
@@ -16120,7 +16236,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non puoi vedere i profili d'accesso di questo server."
+            "value" : "Non puoi vedere gli account di questo server."
           }
         },
         "ja" : {
@@ -16172,7 +16288,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos modifications seront perdues si vous ne les sauvez pas."
+            "value" : "Vos modifications seront perdues si vous ne les enregistrez pas."
           }
         },
         "it" : {
@@ -16207,7 +16323,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il tuo nomignolo e il tuo stato"
+            "value" : "Il tuo nickname e il tuo stato"
           }
         },
         "ja" : {
@@ -16247,6 +16363,41 @@
         }
       }
     },
+    "event.connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connesso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続しました"
+          }
+        }
+      }
+    },
     "no topic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16276,31 +16427,107 @@
         }
       }
     },
-    "nobody" : {
+    "privilege.delete" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "niemandem"
+            "value" : "Löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "personne"
+            "value" : "Supprimer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "nessuno"
+            "value" : "Eliminare"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "だれもいない"
+            "value" : "削除"
+          }
+        }
+      }
+    },
+    "privilege.download" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herunterladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scaricare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロード"
+          }
+        }
+      }
+    },
+    "privilege.upload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hochladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inviare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップロード"
           }
         }
       }
@@ -16311,25 +16538,60 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "gesendet, aber nicht sichtbar, wie in privaten Ordnern üblich"
+            "value" : "gesendet, aber nicht sichtbar, wie in einem Briefkasten üblich"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "envoyé mais pas visible, comme d’habitude dans un dossier personnel"
+            "value" : "envoyé mais pas visible, comme d’habitude dans une boîte de dépôt"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "inviato ma non visibile, come di solito in uno scrigno"
+            "value" : "inviato ma non visibile, come di solito in una drop box"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "送信済みですが表示されません（ドロップボックスの通常の動作です）"
+            "value" : "送信済みですが表示されません (ドロップボックスの通常の動作です)"
+          }
+        }
+      }
+    },
+    "sidebar.connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connectés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続中"
           }
         }
       }
@@ -16427,7 +16689,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird heraufgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+            "value" : "„%@“ hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
           }
         },
         "fr" : {
@@ -16445,7 +16707,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”には Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが不完全になることがあります。完全に送るにはアーカイブにしてください。"
+            "value" : "“%@”には Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
           }
         }
       }
@@ -16468,7 +16730,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” è una ricezione non completa e non può essere inviato."
+            "value" : "“%@” è un download incompleto e non può essere inviato."
           }
         },
         "ja" : {
@@ -16526,7 +16788,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” è troppo grande per un'anteprima."
+            "value" : "“%@” è troppo grande per un’anteprima."
           }
         },
         "ja" : {

@@ -45,7 +45,8 @@ struct AccountsView: View {
 	private var summary: String {
 		let groupCount = accounts.groups.count
 
-		return accounts.list.isEmpty ? "" : "\(String(localized: "\(accounts.list.count - groupCount) users")), \(String(localized: "\(groupCount) groups"))"
+		return accounts.list.isEmpty ? "" :
+			[String(localized: "\(accounts.list.count - groupCount) users"), String(localized: "\(groupCount) groups")].joinedPhrases
 	}
 
 	private var list: some View {
@@ -182,9 +183,10 @@ private struct AccountForm: View {
 		("Get User Info", \.getUserInfo), ("Broadcast", \.broadcast), ("Set Topic", \.setTopic), ("Post News", \.postNews),
 		("Clear News", \.clearNews),
 	]
+	// Three of them have the names of buttons in English, but not in all languages.
 	private static let files: [Privilege] = [
-		("Download", \.download), ("Upload", \.upload), ("Upload Anywhere", \.uploadAnywhere), ("View Drop Boxes", \.viewDropBoxes),
-		("Create Folders", \.createFolders), ("Move & Change", \.alterFiles), ("Delete", \.deleteFiles),
+		("privilege.download", \.download), ("privilege.upload", \.upload), ("Upload Anywhere", \.uploadAnywhere), ("View Drop Boxes", \.viewDropBoxes),
+		("Create Folders", \.createFolders), ("Move & Change", \.alterFiles), ("privilege.delete", \.deleteFiles),
 	]
 	private static let users: [Privilege] = [
 		("Create Accounts", \.createAccounts), ("Edit Accounts", \.editAccounts), ("Delete Accounts", \.deleteAccounts),

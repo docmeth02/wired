@@ -75,7 +75,7 @@ private struct SingleFile: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 14) {
-			FileHeader(symbolName: file.symbolName, isFolder: file.isFolder, name: file.name, summary: "\(file.kindDescription), \(file.sizeDescription)")
+			FileHeader(symbolName: file.symbolName, isFolder: file.isFolder, name: file.name, summary: [file.kindDescription, file.sizeDescription].joinedPhrases)
 
 			DetailGrid {
 				DetailRow("Where", RemotePath.parent(of: file.path) == RemotePath.root ? actions.session.name : RemotePath.location(of: file.path))

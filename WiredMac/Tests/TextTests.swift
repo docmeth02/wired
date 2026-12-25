@@ -98,6 +98,11 @@ final class TextTests: XCTestCase {
 			for (key, text) in try catalogue(name).strings {
 				let isPlural = text.localizations["en"]?.variations != nil
 
+				// Such a key is no text itself.
+				if name == "Localizable", key.contains(/^[a-z]+\.[a-z]+$/) {
+					XCTAssertNotNil(text.localizations["en"], key)
+				}
+
 				for language in languages + (isPlural ? ["en"] : []) {
 					guard let localization = text.localizations[language] else {
 						XCTFail("\(key) is not translated into \(language)")

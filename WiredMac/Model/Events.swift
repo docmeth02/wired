@@ -19,7 +19,7 @@ enum EventKind: String, CaseIterable, Sendable {
 
 	var title: String {
 		switch self {
-		case .connected: String(localized: "Connected")
+		case .connected: String(localized: "event.connected")
 		case .disconnected: String(localized: "Disconnected")
 		case .error: String(localized: "Error")
 		case .joined: String(localized: "User Joined")

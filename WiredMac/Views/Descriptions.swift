@@ -54,6 +54,13 @@ extension Double {
 	}
 }
 
+extension [String] {
+	/// "3 items, 2 KB", with what separates phrases in the language of the user.
+	var joinedPhrases: String {
+		joined(separator: String(localized: ", "))
+	}
+}
+
 extension String {
 	/// A long fingerprint. The system would add a hyphen where it breaks the line.
 	var inTwoLines: String {

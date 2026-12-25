@@ -237,7 +237,7 @@ private extension IgnoredUser {
 	var description: String {
 		let fields = [(nick, String(localized: "Nick")), (login, String(localized: "Login")), (address, String(localized: "Address"))]
 
-		return fields.filter { !$0.0.isEmpty }.map { "\($0.1): \($0.0.printableLine)" }.joined(separator: " · ")
+		return fields.filter { !$0.0.isEmpty }.map { String(localized: "\($0.1): \($0.0.printableLine)") }.joined(separator: " · ")
 	}
 
 	var trimmed: Self {

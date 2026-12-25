@@ -47,7 +47,10 @@ struct ChatView: View {
 		if chat.isPublic {
 			return topic.map { String(localized: "\($0.text) · set by \($0.nick)") } ?? ""
 		} else {
-			return String(localized: "With \(chat.names(in: session)) · \(topic?.text ?? String(localized: "no topic"))")
+			let names = chat.names(in: session)
+			let topic = topic?.text ?? String(localized: "no topic")
+
+			return names.isEmpty ? String(localized: "With nobody · \(topic)") : String(localized: "With \(names) · \(topic)")
 		}
 	}
 
@@ -59,8 +62,12 @@ struct ChatView: View {
 		} else if chat.isPublic {
 			String(localized: "Message to everyone")
 		} else {
-			String(localized: "Message to \(chat.names(in: session))")
+			message(to: chat.names(in: session))
 		}
+	}
+
+	private func message(to names: String) -> String {
+		names.isEmpty ? String(localized: "Message to nobody") : String(localized: "Message to \(names)")
 	}
 
 	// MARK: - Actions
