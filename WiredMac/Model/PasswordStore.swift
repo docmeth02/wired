@@ -27,13 +27,20 @@ struct Keychain: PasswordStore {
 	/// Returns an empty string if there is no password.
 	func password(for bookmark: Bookmark) async throws -> String {
 		try await runInThread {
-			guard let owner = try owner(of: bookmark) else { return "" }
-			guard owner.isEmpty || owner == Data(bookmark.passwordOwner.utf8) else { return "" }
+			// Both come from one query, because the item may be changed at any time.
+			let parts = query(for: bookmark).merging([kSecReturnAttributes: true, kSecReturnData: true]) { $1 }
+			var result: CFTypeRef?
+			let status = SecItemCopyMatching(parts as CFDictionary, &result)
 
-			let password = try copy(kSecReturnData, of: bookmark) as? Data ?? Data()
+			guard status != errSecItemNotFound else { return "" }
+			guard status == errSecSuccess, let item = result as? [CFString: Any], let password = item[kSecValueData] as? Data else {
+				throw KeychainError(status: status)
+			}
 
 			// The first versions didn't save whom a password is for.
-			if owner.isEmpty {
+			if let owner = item[kSecAttrGeneric] as? Data, !owner.isEmpty {
+				guard owner == Data(bookmark.passwordOwner.utf8) else { return "" }
+			} else {
 				SecItemUpdate(query(for: bookmark) as CFDictionary, [kSecAttrGeneric: Data(bookmark.passwordOwner.utf8)] as CFDictionary)
 			}
 
@@ -68,24 +75,6 @@ struct Keychain: PasswordStore {
 
 			guard status == errSecSuccess else { throw KeychainError(status: status) }
 		}
-	}
-
-	/// Whom the password is for, which is empty if that was not saved, or `nil` if there is no password.
-	private func owner(of bookmark: Bookmark) throws -> Data? {
-		guard let attributes = try copy(kSecReturnAttributes, of: bookmark) as? [CFString: Any] else { return nil }
-
-		return attributes[kSecAttrGeneric] as? Data ?? Data()
-	}
-
-	/// Returns `nil` if there is no item.
-	private func copy(_ part: CFString, of bookmark: Bookmark) throws -> CFTypeRef? {
-		var result: CFTypeRef?
-		let status = SecItemCopyMatching(query(for: bookmark).merging([part: true]) { $1 } as CFDictionary, &result)
-
-		guard status != errSecItemNotFound else { return nil }
-		guard status == errSecSuccess else { throw KeychainError(status: status) }
-
-		return result
 	}
 
 	private func query(for bookmark: Bookmark) -> [CFString: Any] {

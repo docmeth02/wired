@@ -743,15 +743,23 @@ final class AppModel {
 	}
 
 	/// Waits until the passwords are saved, before the application ends. Returns why one was not saved. The keychain may
-	/// be asking the user, who doesn't have to answer.
-	func finishSavingPasswords(within limit: Duration) async -> (any Error)? {
-		let (ends, end) = AsyncStream<(any Error)?>.makeStream()
-
+	/// be asking the user, who doesn't have to answer. Errors belong to the result as soon as this returns.
+	func finishSavingPasswords(within limit: Duration) -> Task<(any Error)?, Never> {
 		isFinishing = true
 		finishingError = nil
 
+		return Task { await waitForPasswords(within: limit) }
+	}
+
+	private func waitForPasswords(within limit: Duration) async -> (any Error)? {
+		let (ends, end) = AsyncStream<(any Error)?>.makeStream()
+
 		Task {
-			await passwordChange?.value
+			// Another one may be added in the meantime.
+			while isSavingPasswords {
+				await passwordChange?.value
+			}
+
 			end.yield(finishingError)
 		}
 

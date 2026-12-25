@@ -73,8 +73,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		guard model.isSavingPasswords else { return .terminateNow }
 
+		let saving = model.finishSavingPasswords(within: Self.savingTimeLimit)
+
 		Task {
-			let error = await model.finishSavingPasswords(within: Self.savingTimeLimit)
+			let error = await saving.value
 
 			application.reply(toApplicationShouldTerminate: error.map { Self.passwordAlert($0).runModal() == .alertFirstButtonReturn } ?? true)
 		}

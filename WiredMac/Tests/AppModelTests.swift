@@ -270,13 +270,13 @@ final class AppModelTests: ServerTestCase {
 		model.save("secret", for: bookmark)
 		XCTAssertTrue(model.isSavingPasswords)
 
-		let timeout = await model.finishSavingPasswords(within: .milliseconds(100))
+		let timeout = await model.finishSavingPasswords(within: .milliseconds(100)).value
 
 		XCTAssertTrue(timeout is KeychainTimeout)
 		XCTAssertTrue(model.isSavingPasswords)
 		passwords.isAsking = false
 
-		let end = await model.finishSavingPasswords(within: .seconds(20))
+		let end = await model.finishSavingPasswords(within: .seconds(20)).value
 
 		XCTAssertNil(end)
 		XCTAssertFalse(model.isSavingPasswords)
@@ -285,10 +285,28 @@ final class AppModelTests: ServerTestCase {
 		passwords.error = KeychainError(status: errSecUserCanceled)
 		model.save("other", for: bookmark)
 
-		let refusal = await model.finishSavingPasswords(within: .seconds(20))
+		let refusal = await model.finishSavingPasswords(within: .seconds(20)).value
 
 		XCTAssertTrue(refusal is KeychainError)
 		XCTAssertNil(model.alerts.failure)
+
+		// One that is added while the application waits counts as well.
+		passwords.error = nil
+		passwords.isAsking = true
+		model.save("third", for: bookmark)
+
+		let finishing = model.finishSavingPasswords(within: .seconds(20))
+
+		model.save("fourth", for: bookmark)
+		try await Task.sleep(for: .milliseconds(100))
+		model.save("fifth", for: bookmark)
+		passwords.isAsking = false
+
+		let last = await finishing.value
+
+		XCTAssertNil(last)
+		XCTAssertFalse(model.isSavingPasswords)
+		XCTAssertEqual(passwords.passwords[bookmark.id], "fifth")
 		XCTAssertEqual(AppDelegate.passwordAlert(KeychainTimeout()).buttons.map(\.keyEquivalent), ["", "\u{1B}"])
 	}
 

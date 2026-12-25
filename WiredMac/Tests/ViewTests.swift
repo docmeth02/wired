@@ -73,7 +73,7 @@ final class ViewTests: ViewTestCase {
 		model.unfinishedEdits.save()
 		XCTAssertTrue(model.isSavingPasswords)
 
-		let error = await model.finishSavingPasswords(within: .seconds(20))
+		let error = await model.finishSavingPasswords(within: .seconds(20)).value
 
 		XCTAssertNil(error)
 		XCTAssertEqual(try passwords.password(for: bookmark), "secret")
