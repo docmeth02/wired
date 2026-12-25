@@ -15,6 +15,14 @@ extension [TransferItem] {
 	}
 }
 
+/// The files of a transfer that are left to do, and those that are not.
+struct TransferListing: Sendable {
+	var items: [TransferItem]
+	var finishedCount = 0
+	var finishedSize: UInt64 = 0
+	var skippedCount = 0
+}
+
 /// What is left to do for a folder from a server.
 struct DownloadPlan: Sendable {
 	private(set) var items: [TransferItem] = []
@@ -49,7 +57,7 @@ struct DownloadPlan: Sendable {
 		var folder = destination
 
 		for name in file.kind == .file ? names.dropLast() : names[...] {
-			folder = folder.appending(path: try DownloadLocation.localName(for: name), directoryHint: .isDirectory)
+			folder = folder.appending(path: try DownloadLocation.folderName(for: name), directoryHint: .isDirectory)
 
 			if !knownFolders.contains(folder.path) {
 				try create(folder)
@@ -126,7 +134,7 @@ struct UploadPlan: Sendable {
 
 	/// A server would take a part of a download for a part of an upload, and refuses invisible characters.
 	static func isUsableName(_ name: String) -> Bool {
-		!name.hasSuffix(DownloadLocation.partialExtension) && name == name.printableLine
+		!DownloadLocation.isPartialName(name) && name == name.printableLine
 	}
 
 	/// Leaves out what the server already has.

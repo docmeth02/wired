@@ -11,20 +11,41 @@ struct DownloadLocation: Hashable, Sendable {
 
 	/// The name comes from the server, and must not lead out of the folder. The folder itself must not be a link.
 	init(_ name: String, in folder: URL) throws {
-		let name = String(name.hasSuffix(Self.partialExtension) ? name.dropLast(Self.partialExtension.count) : name[...])
-
-		url = folder.appending(path: try Self.localName(for: name), directoryHint: .notDirectory)
+		url = folder.appending(path: try Self.finalName(for: name), directoryHint: .notDirectory)
 	}
 
 	private init(url: URL) {
 		self.url = url
 	}
 
-	/// Replaces invisible characters in a name of the server.
-	static func localName(for name: String) throws -> String {
-		guard RemotePath.isValidName(name) else { throw TransferError.unusableName(name.printableLine) }
+	/// The name of a complete file, without invisible characters. It never looks like that of a partial file, which
+	/// could be the one of another download.
+	static func finalName(for name: String) throws -> String {
+		var finalName = name[...]
+
+		while let range = partialExtension(of: finalName) {
+			finalName = finalName[..<range.lowerBound]
+		}
+
+		guard RemotePath.isValidName(String(finalName)) else { throw TransferError.unusableName(name.printableLine) }
+
+		return String(finalName).printableLine
+	}
+
+	/// The name of a folder, which must not take the place of a partial file.
+	static func folderName(for name: String) throws -> String {
+		guard RemotePath.isValidName(name), !isPartialName(name) else { throw TransferError.unusableName(name.printableLine) }
 
 		return name.printableLine
+	}
+
+	static func isPartialName(_ name: String) -> Bool {
+		partialExtension(of: name[...]) != nil
+	}
+
+	/// Most volumes don't distinguish upper and lower case.
+	private static func partialExtension(of name: Substring) -> Range<String.Index>? {
+		name.range(of: partialExtension, options: [.caseInsensitive, .anchored, .backwards])
 	}
 
 	var partialURL: URL {
@@ -82,7 +103,7 @@ struct DownloadLocation: Hashable, Sendable {
 			}
 
 			// Some volumes of other systems can't do this in one step.
-			if errno == ENOTSUP, target.kind == nil, rename(partialURL.path, target.path) == 0 {
+			if errno == ENOTSUP, try reserveAndRename(to: target) {
 				return target
 			}
 
@@ -90,6 +111,30 @@ struct DownloadLocation: Hashable, Sendable {
 		}
 
 		preconditionFailure("There is always another number")
+	}
+
+	/// Creates an empty file, which fails if there is something with this name, and replaces only that. Returns `false`
+	/// if the name is taken.
+	func reserveAndRename(to target: URL) throws -> Bool {
+		let descriptor = Darwin.open(target.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o666)
+
+		guard descriptor >= 0 else {
+			guard errno == EEXIST else { throw TransferError.system(target) }
+
+			return false
+		}
+
+		close(descriptor)
+
+		guard rename(partialURL.path, target.path) == 0 else {
+			let error = TransferError.system(target)
+
+			unlink(target.path)
+
+			throw error
+		}
+
+		return true
 	}
 }
 

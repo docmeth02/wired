@@ -30,6 +30,8 @@ func runInThread<Result: Sendable>(_ work: @escaping @Sendable () throws -> Resu
 	}
 
 	for try await result in results {
+		try Task.checkCancellation()
+
 		return result
 	}
 

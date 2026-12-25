@@ -261,7 +261,7 @@ final class FilePromise: NSFilePromiseProvider, NSFilePromiseProviderDelegate {
 	}
 
 	func filePromiseProvider(_ provider: NSFilePromiseProvider, fileNameForType type: String) -> String {
-		(try? DownloadLocation.localName(for: RemotePath.name(of: file.path))) ?? String(localized: "Download")
+		(try? DownloadLocation.finalName(for: RemotePath.name(of: file.path))) ?? String(localized: "Download")
 	}
 
 	func filePromiseProvider(_ provider: NSFilePromiseProvider, writePromiseTo url: URL) async throws {

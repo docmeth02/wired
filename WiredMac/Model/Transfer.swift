@@ -194,17 +194,17 @@ final class Transfer: Identifiable {
 		fileCount += 1
 	}
 
-	func finishListing(_ items: [TransferItem], finishedCount: Int = 0, finishedSize: UInt64 = 0, skippedCount: Int = 0) {
+	func finishListing(_ listing: TransferListing) {
 		guard isActive else { return }
 
-		self.items = items
+		items = listing.items
 		itemIndex = 0
-		itemSize = items.first?.size ?? 0
-		self.finishedSize = finishedSize
-		fileCount = items.count + finishedCount
-		finishedFileCount = finishedCount
-		skippedFileCount = skippedCount
-		size = items.reduce(finishedSize) { $0 &+ $1.size }
+		itemSize = listing.items.first?.size ?? 0
+		finishedSize = listing.finishedSize
+		fileCount = listing.items.count + listing.finishedCount
+		finishedFileCount = listing.finishedCount
+		skippedFileCount = listing.skippedCount
+		size = listing.items.reduce(listing.finishedSize) { $0 &+ $1.size }
 		transferred = finishedSize
 		change(to: .requested)
 	}

@@ -364,18 +364,24 @@ final class Session: Identifiable {
 	}
 
 	/// Sends commands and waits until the server has replied to all of them. Throws the first error, after which the
-	/// server has still done what the other commands ask for.
+	/// server has still done what the other commands ask for. If the task is cancelled, this returns at once.
 	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
 		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
+		try Task.checkCancellation()
+
 		guard isConnected else { throw LinkError.closedByServer }
 
 		let exchange = Exchange(commands, ignoring: ignoredError, receive: receive)
 
-		try await withCheckedThrowingContinuation { continuation in
-			exchange.start(continuation)
-			mark(.start(.exchange(exchange)))
-			commands.forEach(link.send)
-			mark(.end)
+		try await withTaskCancellationHandler {
+			try await withCheckedThrowingContinuation { continuation in
+				exchange.start(continuation)
+				mark(.start(.exchange(exchange)))
+				commands.forEach(link.send)
+				mark(.end)
+			}
+		} onCancel: {
+			Task { @MainActor in exchange.cancel() }
 		}
 	}
 

@@ -243,8 +243,9 @@ final class AccountTests: ServerTestCase {
 		XCTAssertEqual(accounts.list, [user("mira"), AccountID(kind: .group, name: "mira"), user("noor")])
 
 		accounts.go(to: .select([user("mira")]))
+		try await answer(upTo: "READUSER mira", with: [])
 		accounts.go(to: .select([user("noor")]))
-		try await answer(upTo: "READUSER mira", with: ["600 mira|x||\(flags)|0|0|0|0|1"])
+		try server.send("600 mira|x||\(flags)|0|0|0|0|1")
 		try await answer(upTo: "READUSER noor", with: ["600 mira|x||\(flags)|0|0|0|0|1", "601 noor|\(flags)|0|0|0|0|1"])
 		try await answer(upTo: "PING", with: ["202 Pong"])
 		try await wait { self.alerts.failure != nil }

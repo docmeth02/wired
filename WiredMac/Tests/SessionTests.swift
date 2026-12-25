@@ -345,6 +345,39 @@ final class SessionTests: ServerTestCase {
 		XCTAssertFalse(session.canInspect)
 	}
 
+	/// Whoever doesn't wait any longer goes on at once, and what the server still says is matched as before.
+	func testCancelledCommands() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex"])
+		var received: [ServerMessage] = []
+		let first = Task { try await session.perform([.stat(path: "/a")]) { received.append($0) } }
+
+		while let command = await server.nextCommand(), command != "STAT /a" {}
+
+		first.cancel()
+
+		let start = ContinuousClock.now
+		let result = await first.result
+
+		XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
+		XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+
+		let second = Task { try await session.perform([.stat(path: "/b")]) { received.append($0) } }
+
+		while let command = await server.nextCommand(), command != "STAT /b" {}
+
+		for reply in ["202 Pong", "402 /a|0|1|||x|", "202 Pong", "202 Pong", "402 /b|0|1|||x|", "202 Pong"] {
+			try server.send(reply)
+		}
+
+		try await second.value
+		XCTAssertEqual(received.count, 1)
+
+		guard case .fileInfo(let file, _, _) = received.first else { return XCTFail("\(received)") }
+
+		XCTAssertEqual(file.path, "/b")
+	}
+
 	/// Closing is final, also when the connection is lost or an attempt succeeds at the same time.
 	func testClosedSession() async throws {
 		let server = try await startServer(.scripted)

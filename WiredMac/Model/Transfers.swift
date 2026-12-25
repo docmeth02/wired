@@ -181,8 +181,9 @@ final class Transfers {
 		transfer.work = Task { [previous = transfer.work] in
 			await previous?.value
 
-			// One that was removed may still write to the same file.
-			for other in ending {
+			// One that was removed may still write to the same file. If this one was removed itself, it is among them and
+			// would wait for its own end.
+			for other in ending where !Task.isCancelled {
 				await other.work?.value
 			}
 
@@ -420,7 +421,11 @@ final class Transfers {
 
 		do {
 			if !transfer.isListed {
-				try await list(transfer)
+				let listing = try await list(transfer)
+
+				// The connection may have ended while the files on this computer were being looked at.
+				try Task.checkCancellation()
+				transfer.finishListing(listing)
 			}
 
 			while let item = transfer.currentItem {
@@ -509,33 +514,29 @@ final class Transfers {
 		}
 	}
 
-	private func list(_ transfer: Transfer) async throws {
+	private func list(_ transfer: Transfer) async throws -> TransferListing {
 		switch transfer.direction {
 		case .download:
-			if transfer.isFolder {
-				try await listDownload(transfer)
-			} else {
-				// The size and the place are known when the server has told about the file.
-				transfer.finishListing([TransferItem(remotePath: transfer.remotePath, url: URL(filePath: "/"), size: transfer.size)])
-			}
+			if transfer.isFolder { return try await listDownload(transfer) }
+
+			// The size and the place are known when the server has told about the file.
+			return TransferListing(items: [TransferItem(remotePath: transfer.remotePath, url: URL(filePath: "/"), size: transfer.size)])
 
 		case .upload:
-			guard let url = transfer.url else { return }
+			guard let url = transfer.url else { preconditionFailure("An upload has a file from the beginning") }
 
-			if transfer.isFolder {
-				try await listUpload(transfer, of: url)
-			} else {
-				let size = try await runInThread { try LocalFile(reading: url).size }
+			if transfer.isFolder { return try await listUpload(transfer, of: url) }
 
-				let items = [TransferItem(remotePath: transfer.remotePath, url: url, size: size)]
+			let size = try await runInThread { try LocalFile(reading: url).size }
+			let items = [TransferItem(remotePath: transfer.remotePath, url: url, size: size)]
 
-				try await warnAboutResourceForks(of: items)
-				transfer.finishListing(items)
-			}
+			try await warnAboutResourceForks(of: items)
+
+			return TransferListing(items: items)
 		}
 	}
 
-	private func listDownload(_ transfer: Transfer) async throws {
+	private func listDownload(_ transfer: Transfer) async throws -> TransferListing {
 		var files: [RemoteFile] = []
 
 		transfer.startListing()
@@ -557,11 +558,11 @@ final class Transfers {
 			try DownloadPlan(files, of: remotePath, into: destination, cancellation: cancellation)
 		}
 
-		transfer.finishListing(plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize,
+		return TransferListing(items: plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize,
 			skippedCount: plan.skippedCount)
 	}
 
-	private func listUpload(_ transfer: Transfer, of url: URL) async throws {
+	private func listUpload(_ transfer: Transfer, of url: URL) async throws -> TransferListing {
 		transfer.startListing()
 
 		let remotePath = transfer.remotePath
@@ -578,7 +579,8 @@ final class Transfers {
 		let finished = plan.remove(existing)
 
 		try await warnAboutResourceForks(of: plan.items)
-		transfer.finishListing(plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 &+ $1.size },
+
+		return TransferListing(items: plan.items, finishedCount: finished.count, finishedSize: finished.reduce(0) { $0 &+ $1.size },
 			skippedCount: plan.skippedCount)
 	}
 
@@ -771,7 +773,11 @@ final class Transfers {
 
 		for await reply in replies {
 			switch reply {
-			case .ticket(let ticket): return ticket
+			case .ticket(let ticket):
+				try Task.checkCancellation()
+
+				return ticket
+
 			case .failure: try await request(command, for: waiter)
 			case .doubt: try await check(waiter, requestedWith: command, path: path)
 			}

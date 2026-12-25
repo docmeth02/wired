@@ -12,7 +12,7 @@ final class ReservedPaths {
 
 	/// Reserves a file or folder on this computer. Most volumes don't distinguish upper and lower case.
 	func reserve(_ url: URL, for transfer: Transfer) -> Bool {
-		reserve(url.path.precomposedStringWithCanonicalMapping.lowercased(), for: transfer)
+		reserve(url.path.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive, locale: nil), for: transfer)
 	}
 
 	/// Reserves a path instead of the last one, unless it is in use, contains something that is, or is in a folder that is.

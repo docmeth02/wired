@@ -130,6 +130,65 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(try Data(contentsOf: target), Data("target".utf8))
 	}
 
+	/// No name leads to the partial file of another download.
+	func testNamesOfPartialFiles() async throws {
+		let fixture = try await start()
+		let content = randomData(3_000_000), other = randomData(8000)
+
+		try content.write(to: fixture.remote.appending(path: "a"))
+		try other.write(to: fixture.remote.appending(path: "a.WiredTransfer.wiredtransfer"))
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.download(try file("/a"))
+
+		let (first, partial) = (fixture.transfers.transfers[0], fixture.downloads.appending(path: "a.WiredTransfer"))
+
+		try await wait { first.transferred > 1_000_000 }
+		fixture.transfers.download(try file("/a.WiredTransfer.wiredtransfer"))
+		try await waitForEnd(of: fixture.transfers.transfers[1])
+		XCTAssertEqual(try names(in: fixture.downloads), ["a 2", "a.WiredTransfer"])
+		XCTAssertGreaterThan(try LocalFile(reading: partial).size, 1_000_000)
+		try await fixture.server.order("release")
+		try await waitForEnd(of: first)
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "a")), content)
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "a 2")), other)
+
+		let folder = fixture.downloads
+
+		// Volumes also take the long s for the usual one.
+		for name in ["b.WiredTransfer", "b.WIREDTRANSFER.wiredtransfer", "b.WiredTran\u{17F}fer"] {
+			XCTAssertEqual(try DownloadLocation(name, in: folder).url.lastPathComponent, "b", name)
+			XCTAssertFalse(UploadPlan.isUsableName(name), name)
+		}
+
+		for name in [".WiredTransfer", ".WiredTransfer.WiredTransfer", "...WiredTransfer"] {
+			XCTAssertThrowsError(try DownloadLocation(name, in: folder), name)
+		}
+
+		// A folder would be in the way of the partial file.
+		let plan = try DownloadPlan([file("/x/c.WiredTransfer", kind: .folder), file("/x/c")], of: "/x", into: folder)
+
+		XCTAssertEqual(plan.items.map(\.remotePath), ["/x/c"])
+		XCTAssertEqual(plan.skippedCount, 1)
+	}
+
+	/// What a volume does that can't rename without replacing.
+	func testNameIsReserved() throws {
+		let folder = try makeFolder("Folder")
+		let location = try DownloadLocation("file", in: folder)
+
+		try Data("new".utf8).write(to: location.partialURL)
+		try Data("mine".utf8).write(to: location.url)
+		XCTAssertFalse(try location.reserveAndRename(to: location.url))
+		XCTAssertEqual(try Data(contentsOf: location.url), Data("mine".utf8))
+		XCTAssertTrue(try location.reserveAndRename(to: folder.appending(path: "file 2")))
+		XCTAssertEqual(try names(in: folder), ["file", "file 2"])
+		XCTAssertEqual(try Data(contentsOf: folder.appending(path: "file 2")), Data("new".utf8))
+
+		// Nothing is left of an attempt that fails.
+		XCTAssertThrowsError(try location.reserveAndRename(to: folder.appending(path: "file 3")))
+		XCTAssertEqual(try names(in: folder), ["file", "file 2"])
+	}
+
 	func testFolders() async throws {
 		let fixture = try await start()
 		let source = try makeFolder("Source/Photos")
@@ -895,11 +954,116 @@ final class TransferTests: ServerTestCase {
 
 		transfer.change(to: .requested)
 		transfer.change(to: .disconnected)
-		transfer.finishListing([])
+		transfer.finishListing(TransferListing(items: []))
 		transfer.change(to: .queuedByServer(position: 1))
 		transfer.begin(size: 1, offset: 0, progress: TransferProgress())
 		XCTAssertEqual(transfer.state, .disconnected)
 		XCTAssertFalse(transfer.isListed)
+	}
+
+	/// The connection ends when everything is known about the files, but the transfer has not heard about it.
+	func testLostConnectionAfterListing() async throws {
+		let fixture = try await start()
+		let last = "folder \(String(repeating: "z", count: 20))"
+
+		for index in 0..<500 {
+			try FileManager.default.createDirectory(at: fixture.remote.appending(path: "many/\(index)"), withIntermediateDirectories: true)
+		}
+
+		try FileManager.default.createDirectory(at: fixture.remote.appending(path: "many/\(last)"), withIntermediateDirectories: true)
+		try Data("content".utf8).write(to: fixture.remote.appending(path: "many/file"))
+		fixture.transfers.download(try file("/many", kind: .folder))
+
+		let transfer = fixture.transfers.transfers[0]
+		let folder = fixture.downloads.appending(path: "many")
+
+		while folder.kind == nil {
+			await Task.yield()
+		}
+
+		// The transfer can't go on before this function waits for something.
+		while try names(in: folder).count < 501 {}
+
+		usleep(200_000)
+		XCTAssertEqual(transfer.state, .listing)
+		fixture.transfers.connectionEnded()
+		await transfer.work?.value
+		XCTAssertEqual(transfer.state, .disconnected)
+		XCTAssertFalse(transfer.isListed)
+
+		fixture.transfers.connectionBegan()
+		try await waitForEnd(of: transfer)
+		XCTAssertEqual(try Data(contentsOf: folder.appending(path: "file")), Data("content".utf8))
+	}
+
+	/// The same with a single file, at each step of the work.
+	func testLostConnectionBeforeUpload() async throws {
+		let server = try await startServer(.scripted)
+		// It never gives a ticket.
+		let answers = server.answer { _ in [] }
+
+		defer { answers.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+		let source = try makeFolder("Source").appending(path: "source")
+
+		try Data("content".utf8).write(to: source)
+		session.settings.checksResourceForks = false
+
+		for count in 0..<20 {
+			session.transfers.upload(source, to: "/")
+
+			let upload = session.transfers.transfers[0]
+
+			for _ in 0..<count {
+				await Task.yield()
+			}
+
+			// The work in the other thread ends meanwhile, but nothing else can go on.
+			usleep(10_000)
+			session.transfers.connectionEnded()
+			await upload.work?.value
+			XCTAssertEqual(upload.state, .disconnected, "\(count)")
+			session.transfers.remove(upload)
+		}
+	}
+
+	/// A transfer that is removed while it waits for its own last attempt doesn't stop the others.
+	func testRemoveAfterPause() async throws {
+		let fixture = try await start()
+
+		try Data(count: 3_000_000).write(to: fixture.remote.appending(path: "file"))
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.download(try file("/file"))
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { transfer.transferred > 1_000_000 }
+		fixture.transfers.pause(transfer)
+		fixture.transfers.start(transfer)
+		fixture.transfers.remove(transfer)
+		fixture.transfers.download(try file("/file"))
+		try await waitForEnd(of: fixture.transfers.transfers[0])
+		XCTAssertEqual(try names(in: fixture.downloads), ["file"])
+	}
+
+	/// The server never answers the first question.
+	func testRemoveWithoutAnswer() async throws {
+		let server = try await startServer(.scripted)
+		let answers = server.answer { _ in [] }
+		let session = try await logIn("Alex", to: server)
+
+		try await wait { !session.news.isLoading }
+		answers.cancel()
+		// The task that answers is still waiting for a command.
+		session.submit("last", in: session.publicChat)
+		_ = await answers.result
+		session.settings.downloadFolder = try makeFolder("Downloads")
+		session.transfers.download(try file("/first"))
+		while let command = await server.nextCommand(), command != "STAT /first" {}
+		session.transfers.remove(session.transfers.transfers[0])
+		session.transfers.download(try file("/second"))
+		while let command = await server.nextCommand(), command != "STAT /second" {}
 	}
 
 	// MARK: - Plans
@@ -972,7 +1136,7 @@ final class TransferTests: ServerTestCase {
 		let transfer = Transfer(download: try file("/x", kind: .folder))
 
 		transfer.change(to: .requested)
-		transfer.finishListing(plan.items + plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize)
+		transfer.finishListing(TransferListing(items: plan.items + plan.items, finishedCount: plan.finishedCount, finishedSize: plan.finishedSize))
 		transfer.begin(size: .max, offset: .max, progress: TransferProgress())
 		transfer.measure()
 		transfer.finishItem()
@@ -992,7 +1156,7 @@ final class TransferTests: ServerTestCase {
 		let clock = ContinuousClock()
 
 		transfer.change(to: .requested)
-		transfer.finishListing(items)
+		transfer.finishListing(TransferListing(items: items))
 
 		XCTAssertLessThan(clock.measure {
 			for _ in items {

@@ -1,10 +1,16 @@
 /// Commands of which each is answered before the next one, and what waits for the end of the answers.
 @MainActor
 final class Exchange {
-	private let handler: (ServerMessage) -> Void
+	/// Errors of the server that say nothing new are only counted.
+	private static let maximumFailures = 100
+
+	/// `nil` when nobody waits for the answers any longer.
+	private var handler: ((ServerMessage) -> Void)?
 	private let commands: [Command]
 	private let ignoredError: ServerError.Code?
 	private var answerCount = 0
+	private var errorCount = 0
+	/// The first failures without a reason, which may belong to something else, and the first other error for the caller.
 	private var errors: [ServerError] = []
 	private var continuation: CheckedContinuation<Void, any Error>?
 
@@ -23,11 +29,19 @@ final class Exchange {
 			answerCount += 1
 		}
 
-		handler(message)
+		handler?(message)
 	}
 
 	func receive(_ error: ServerError) {
-		errors.append(error)
+		errorCount += 1
+
+		guard ignoredError == nil || error.code != ignoredError else { return }
+
+		let isFailure = error.code == .commandFailed
+
+		if errors.count(where: { ($0.code == .commandFailed) == isFailure }) < (isFailure ? Self.maximumFailures : 1) {
+			errors.append(error)
+		}
 	}
 
 	/// Takes out the failures that belong to none of the commands: all of them have got an answer of their own, or can't fail like this.
@@ -36,7 +50,7 @@ final class Exchange {
 		let count = if commands.allSatisfy({ $0.answer == .otherErrors }) {
 			failures.count
 		} else if commands.allSatisfy({ $0.answer == .always }) {
-			min(max(answerCount + errors.count - commands.count, 0), failures.count)
+			min(max(answerCount + errorCount - commands.count, 0), failures.count)
 		} else {
 			0
 		}
@@ -55,7 +69,13 @@ final class Exchange {
 
 	/// Throws the first error at the caller, if there was one.
 	func finish() {
-		end(with: errors.first { $0.code != ignoredError || ignoredError == nil }.map(Result.failure) ?? .success(()))
+		end(with: errors.first.map(Result.failure) ?? .success(()))
+	}
+
+	/// The caller goes on at once. The server still answers the commands, which nobody gets to know.
+	func cancel() {
+		handler = nil
+		fail(with: CancellationError())
 	}
 
 	func fail(with error: any Error) {
