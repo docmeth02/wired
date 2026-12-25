@@ -1143,7 +1143,7 @@ class NameTest(ClientTestCase):
         client = self.start_client()
         client.call("WCStats.stats", "addUnsignedLongLong:forKey:", 5, "Downloaded")
         client.call("WCStats.stats", "_save")
-        with open(os.path.join(client.home, "Library", "Application Support", "Wired Client", "Stats.plist"), "rb") as file:
+        with open(os.path.join(client.root, "home", "Library", "Application Support", "Wired Client", "Stats.plist"), "rb") as file:
             self.assertEqual(5, plistlib.load(file)["Downloaded"])
 
 
