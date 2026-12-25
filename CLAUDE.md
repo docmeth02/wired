@@ -13,8 +13,8 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `trackerd` | Tracker daemon (protocol 1.0) | C, `wt_` / `WT_` |
 | `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
-| `WiredClient` | Wired Classic.app, the Mac GUI client; only fixes, no new features | Obj-C, `WC` |
-| `WiredMac` | New Mac client in SwiftUI, in development and not part of the releases (`-DWIRED_MAC=OFF` leaves it out) | Swift |
+| `WiredClient` | Wired Classic.app, the original Mac client; only fixes, no new features. Its releases come from the 1.4 series, here it is only built for tests | Obj-C, `WC` |
+| `WiredMac` | Wired Client.app, the Mac client in SwiftUI from 2.0 on; needs macOS 14 (`-DWIRED_MAC=OFF` leaves it out) | Swift |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
 ## Building and testing
@@ -31,7 +31,7 @@ build/libwired/test/libwired-tests wi_test_set           # a single libwired tes
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
-ctest --test-dir build -j 6 -R '^wired-mac'              # new Mac client, one test for each class of tests
+ctest --test-dir build -j 6 -R '^wired-mac'              # Wired Client, one test for each class of tests
 WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
 scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
@@ -86,15 +86,17 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 `trackerd` has the same structure, plus UDP for server updates.
 
-### Mac client (`WiredClient`)
+### Wired Classic (`WiredClient`)
 
 - `WCLink` owns the socket and its reader thread and sends commands. `WCServerConnection` is its delegate, one per server.
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
 - Until 1.4.1 it was called "Wired Client". Its bundle identifier, folders in Application Support and file types keep the old name, so that existing settings, bookmarks and passwords are found.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
 
-### New Mac client (`WiredMac`)
+### Wired Client (`WiredMac`)
 
+- The bundle identifier is `com.zanka.WiredMac`, because `com.zanka.WiredClient` belongs to Wired Classic, whose settings it can import. Both open `wired://` links.
+- CMake builds Swift for one architecture at a time; `scripts/package.sh` joins the two builds.
 - `Link` is the connection: `Socket` wraps `WISocket` from WiredNetworking, and blocking calls run in threads of their own. `Protocol` turns bytes into `ServerMessage` values and `Command` values into text, without any state.
 - `Model` holds the state in observable classes on the main actor: `AppModel` has a `Session` for each server, which handles its messages. `Views` only show the model; AppKit is wrapped where SwiftUI is not enough.
 - Swift 6 with strict concurrency. Everything but the entry point in `App` is in the library `WiredMacKit`, which the tests in `Tests` use.

@@ -1,7 +1,7 @@
 import AppKit
 import OldArchive
 
-/// The settings of Wired Client, as far as this application has them, too.
+/// The settings of Wired Classic, as far as this application has them, too.
 struct OldSettings {
 	/// What the user can choose to import.
 	enum Part: CaseIterable {
@@ -38,7 +38,7 @@ struct OldSettings {
 		}
 	}
 
-	/// Changes the settings that the user has set in Wired Client. The others stay.
+	/// Changes the settings that the user has set in Wired Classic. The others stay.
 	@MainActor
 	func apply(to settings: Settings) {
 		if let nick = values.string("WCNick"), !nick.isEmpty {
@@ -57,7 +57,7 @@ struct OldSettings {
 		set(\.reconnectsAutomatically, of: settings, to: "WCAutoReconnect")
 		set(\.checksResourceForks, of: settings, to: "WCCheckForResourceForks")
 		set(\.removesFinishedTransfers, of: settings, to: "WCRemoveTransfers")
-		// This is what Wired Client does unless the user has changed it.
+		// This is what Wired Classic does unless the user has changed it.
 		settings.queuesTransfers = values.bool("WCQueueTransfers") ?? true
 
 		if let folder = values.string("WCDownloadFolder"), !folder.isEmpty {
@@ -96,7 +96,7 @@ struct OldSettings {
 
 		let textColor = values.color("WCChatTextColor"), backgroundColor = values.color("WCChatBackgroundColor")
 
-		// These are the usual colors, with which Wired Client follows the system.
+		// These are the usual colors, with which Wired Classic follows the system.
 		if textColor?.resembles(.black) ?? true, backgroundColor?.resembles(.white) ?? true {
 			settings.chatAppearance.textColor = nil
 			settings.chatAppearance.backgroundColor = nil

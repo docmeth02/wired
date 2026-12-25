@@ -4,8 +4,8 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 | Folder | Program |
 |---|---|
-| `WiredClient` | Wired Classic, the original Mac client. It gets security and other important fixes, but no new features |
-| `WiredMac` | New Mac client in SwiftUI, in development and not part of the releases (`-DWIRED_MAC=OFF` leaves it out) |
+| `WiredMac` | Wired Client, the Mac client. It needs macOS 14 (`-DWIRED_MAC=OFF` leaves it out) |
+| `WiredClient` | Wired Classic, the original Mac client. It gets security and other important fixes in the releases 1.4.x, but no new features |
 | `WiredServer` | Mac app for running a server |
 | `wired` | Server daemon |
 | `trackerd` | Tracker daemon |
@@ -14,7 +14,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 ## Building
 
-Requires Xcode and these Homebrew packages. The new Mac client needs macOS 14 and CMake 3.29 or later:
+Requires Xcode and these Homebrew packages. Wired Client needs macOS 14 and CMake 3.29 or later:
 
 ```sh
 brew install cmake ninja openssl@3
@@ -239,7 +239,7 @@ The same tag also builds the Docker images for arm64 and x86-64, tests both with
 
 ## Compatibility
 
-From version 1.4.2 on, Wired Client is called **Wired Classic**, because a new client will get the old name. When you update, quit Wired Client and delete the old `Wired Client.app`, so that macOS doesn't open `wired://` links with it. Wired Classic keeps the settings, bookmarks and passwords. macOS may ask once whether it may use each saved password.
+Version 2.0 has a new **Wired Client**, for macOS 14 or later. The original one is called **Wired Classic** since 1.4.2 and stays in the releases 1.4.x. Both can be installed at the same time: Wired Client offers to import the settings, bookmarks, trackers and passwords of Wired Classic when it starts for the first time, and leaves the originals as they are. macOS may ask once for each saved password.
 
 Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later. The original clients and servers from 2011 and before only know TLS 1.0, so they can't connect unless you allow it, see below. The new clients can't connect to original servers. The server stores passwords as salted hashes, which original servers cannot read.
 

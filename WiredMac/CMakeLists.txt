@@ -2,7 +2,13 @@ cmake_minimum_required(VERSION 3.29)
 
 # SwiftUI needs a newer macOS than the other programs.
 set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0)
-set(CMAKE_Swift_COMPILER_TARGET arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
+if(CMAKE_OSX_ARCHITECTURES)
+	set(architecture ${CMAKE_OSX_ARCHITECTURES})	# CMake allows only one with Swift
+else()
+	set(architecture ${CMAKE_HOST_SYSTEM_PROCESSOR})
+endif()
+
+set(CMAKE_Swift_COMPILER_TARGET ${architecture}-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 enable_language(Swift)
 
@@ -17,7 +23,7 @@ add_custom_command(OUTPUT Headers.swift
 	DEPENDS ${headers} ${PROJECT_SOURCE_DIR}/WiredAdditions/module.modulemap
 	VERBATIM)
 
-# Reads the colors and fonts in the preferences of Wired Client.
+# Reads the colors and fonts in the preferences of Wired Classic.
 add_library(OldArchive STATIC Archive/OldArchive.m ${PROJECT_SOURCE_DIR}/WiredClient/NSUnarchiver-WCAdditions.m)
 target_include_directories(OldArchive PUBLIC Archive PRIVATE ${PROJECT_SOURCE_DIR}/WiredClient)
 target_compile_options(OldArchive PRIVATE "SHELL:-include Foundation/Foundation.h" -Wno-deprecated-declarations)
@@ -55,7 +61,7 @@ target_compile_options(WiredMacKit PUBLIC
 
 add_executable(WiredMac MACOSX_BUNDLE App/WiredMacApp.swift)
 set_target_properties(WiredMac PROPERTIES
-	OUTPUT_NAME "Wired Mac"
+	OUTPUT_NAME "Wired Client"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
 	INSTALL_RPATH "@executable_path/../Frameworks"
 	BUILD_WITH_INSTALL_RPATH TRUE)
@@ -78,7 +84,7 @@ add_custom_target(WiredMacBundle ALL
 	${embed_commands}
 	${text_commands}
 	COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredMac>
-	COMMENT "Embedding frameworks and texts, and signing Wired Mac.app"
+	COMMENT "Embedding frameworks and texts, and signing Wired Client.app"
 	VERBATIM)
 add_dependencies(WiredMacBundle WiredMac)
 

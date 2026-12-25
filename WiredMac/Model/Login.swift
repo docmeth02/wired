@@ -124,6 +124,12 @@ struct Login: Sendable {
 		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
 		let system = ProcessInfo.processInfo.operatingSystemVersion
 
-		return "Wired Mac/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); arm64)"
+		#if arch(arm64)
+		let architecture = "arm64"
+		#else
+		let architecture = "x86_64"
+		#endif
+
+		return "Wired Client/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); \(architecture))"
 	}
 }

@@ -53,6 +53,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		Task { await model.connectAtStart() }
 	}
 
+	/// Opens the links of other applications.
+	public func application(_ application: NSApplication, open urls: [URL]) {
+		urls.last.map(model.open)
+	}
+
 	public func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool {
 		false
 	}

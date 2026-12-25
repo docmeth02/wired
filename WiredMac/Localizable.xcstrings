@@ -8819,60 +8819,60 @@
         }
       }
     },
-    "Import from Wired Client" : {
+    "Import from Wired Classic" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Wired Client importieren"
+            "value" : "Aus Wired Classic importieren"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer depuis Wired Client"
+            "value" : "Importer depuis Wired Classic"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importa da Wired Client"
+            "value" : "Importa da Wired Classic"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client から読み込む"
+            "value" : "Wired Classic から読み込む"
           }
         }
       }
     },
-    "Import from Wired Client…" : {
+    "Import from Wired Classic…" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Wired Client importieren …"
+            "value" : "Aus Wired Classic importieren …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer depuis Wired Client…"
+            "value" : "Importer depuis Wired Classic…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importa da Wired Client…"
+            "value" : "Importa da Wired Classic…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client から読み込む…"
+            "value" : "Wired Classic から読み込む…"
           }
         }
       }
@@ -14478,31 +14478,31 @@
         }
       }
     },
-    "The passwords belong to Wired Client, so macOS asks you to allow each of them." : {
+    "The passwords belong to Wired Classic, so macOS asks you to allow each of them." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Passwörter gehören Wired Client, deshalb fragt macOS bei jedem nach Ihrer Erlaubnis."
+            "value" : "Die Passwörter gehören Wired Classic, deshalb fragt macOS bei jedem nach Ihrer Erlaubnis."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les mots de passe appartiennent à Wired Client, macOS demande donc votre autorisation pour chacun d’eux."
+            "value" : "Les mots de passe appartiennent à Wired Classic, macOS demande donc votre autorisation pour chacun d’eux."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le password appartengono a Wired Client, quindi macOS ti chiede il permesso per ognuna."
+            "value" : "Le password appartengono a Wired Classic, quindi macOS ti chiede il permesso per ognuna."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスワードは Wired Client のものなので、macOS が 1 つずつ許可を求めます。"
+            "value" : "パスワードは Wired Classic のものなので、macOS が 1 つずつ許可を求めます。"
           }
         }
       }
@@ -14855,31 +14855,31 @@
         }
       }
     },
-    "There are no settings of Wired Client on this Mac." : {
+    "There are no settings of Wired Classic on this Mac." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem Mac gibt es keine Einstellungen von Wired Client."
+            "value" : "Auf diesem Mac gibt es keine Einstellungen von Wired Classic."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il n’y a pas de réglages de Wired Client sur ce Mac."
+            "value" : "Il n’y a pas de réglages de Wired Classic sur ce Mac."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su questo Mac non ci sono impostazioni di Wired Client."
+            "value" : "Su questo Mac non ci sono impostazioni di Wired Classic."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この Mac には Wired Client の設定がありません。"
+            "value" : "この Mac には Wired Classic の設定がありません。"
           }
         }
       }
@@ -16073,31 +16073,31 @@
         }
       }
     },
-    "Wired Client keeps its settings. The bookmarks and trackers that you already have here stay, too." : {
+    "Wired Classic keeps its settings. The bookmarks and trackers that you already have here stay, too." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client behält seine Einstellungen. Auch die Lesezeichen und Serverlisten, die Sie hier schon haben, bleiben erhalten."
+            "value" : "Wired Classic behält seine Einstellungen. Auch die Lesezeichen und Serverlisten, die Sie hier schon haben, bleiben erhalten."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client conserve ses réglages. Les favoris et annuaires que vous avez déjà ici restent aussi."
+            "value" : "Wired Classic conserve ses réglages. Les favoris et annuaires que vous avez déjà ici restent aussi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client mantiene le sue impostazioni. Anche i preferiti e i tracker che hai già qui restano."
+            "value" : "Wired Classic mantiene le sue impostazioni. Anche i preferiti e i tracker che hai già qui restano."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client の設定はそのまま残ります。ここにあるブックマークとトラッカーも残ります。"
+            "value" : "Wired Classic の設定はそのまま残ります。ここにあるブックマークとトラッカーも残ります。"
           }
         }
       }

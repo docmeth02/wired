@@ -36,31 +36,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Mac findet Wired-Server in Ihrem lokalen Netzwerk und verbindet sich mit ihnen."
+            "value" : "Wired Client findet Wired-Server in Ihrem lokalen Netzwerk und verbindet sich mit ihnen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Mac finds and connects to Wired servers on your local network."
+            "value" : "Wired Client finds and connects to Wired servers on your local network."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Mac trouve les serveurs Wired de votre réseau local et s’y connecte."
+            "value" : "Wired Client trouve les serveurs Wired de votre réseau local et s’y connecte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Mac trova i server Wired nella tua rete locale e si connette a essi."
+            "value" : "Wired Client trova i server Wired nella tua rete locale e si connette a essi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Mac はローカルネットワーク上の Wired サーバを見つけて接続します。"
+            "value" : "Wired Client はローカルネットワーク上の Wired サーバを見つけて接続します。"
           }
         }
       }

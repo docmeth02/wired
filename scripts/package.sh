@@ -22,6 +22,16 @@ cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_PREFIX_PATH="$dependencies" \
 	-DWD_USER=nobody -DWT_USER=nobody -DWIRED_MAC=OFF -UCMAKE_OSX_DEPLOYMENT_TARGET
 
+# CMake builds Swift only for one architecture at a time.
+client() {	# architecture
+	cmake -G Ninja -S "$source" -B "$build/$1" -DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_OSX_ARCHITECTURES="$1" -DCMAKE_PREFIX_PATH="$dependencies" -UCMAKE_OSX_DEPLOYMENT_TARGET
+	cmake --build "$build/$1" --target WiredMacBundle wired-mac-tests wired trackerd
+}
+
+client arm64
+client x86_64
+
 cached() {	# variable
 	sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"
 }
@@ -34,11 +44,13 @@ fi
 
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
+ctest --test-dir "$build/arm64" --output-on-failure -R '^wired-mac-'
 
 # arch also applies to what ctest starts. Homebrew's ctest and Python have no code for Intel and keep running as they are;
 # the Python of Xcode has, and crashes with Rosetta.
 if arch -x86_64 /usr/bin/true 2> /dev/null; then
 	arch -x86_64 env ctest --test-dir "$build" --output-on-failure
+	ctest --test-dir "$build/x86_64" --output-on-failure -R '^wired-mac-'
 else
 	echo "Rosetta is not installed: the programs for Intel are not tested." >&2
 fi
@@ -68,7 +80,23 @@ app() {	# name path
 	licenses "$folder" libwired wired
 }
 
-app Wired-Classic "$build/WiredClient/Wired Classic.app"
+# Joins the two clients, which only differ in their programs.
+client="$stage/client/Wired Client.app"
+mkdir "$stage/client"
+ditto "$build/arm64/WiredMac/Wired Client.app" "$client"
+
+while IFS= read -r -d '' file; do
+	file -b "$file" | grep -q '^Mach-O' || continue
+	lipo -create "$file" "$build/x86_64/WiredMac/Wired Client.app/${file#"$client/"}" -output "$file"
+done < <(find "$client" -type f -print0)
+
+identity=$(cached WIRED_SIGN_IDENTITY)
+for path in "$client"/Contents/Frameworks/*.framework "$client"; do
+	codesign --force --sign "$identity" "$path"
+done
+
+app Wired-Client "$client"
+rm -r "$stage/client"
 app Wired-Server "$build/WiredServer/Wired Server.app"
 
 tools="$stage/wired-tools-$version"
@@ -84,6 +112,7 @@ licenses "$tools" libwired wired trackerd wire
 # Every program has to run on both architectures and the oldest macOS, and must not need Homebrew or name the
 # machine it was built on.
 minimum=$(cached CMAKE_OSX_DEPLOYMENT_TARGET)
+client_minimum=$(plutil -extract LSMinimumSystemVersion raw "$stage/Wired-Client-$version/Wired Client.app/Contents/Info.plist")
 failed=0
 while IFS= read -r -d '' file; do
 	file -b "$file" | grep -q '^Mach-O' || continue
@@ -96,7 +125,12 @@ while IFS= read -r -d '' file; do
 		echo "$file: unexpected library" >&2; failed=1
 	fi
 
-	if [ "$(vtool -show-build "$file" | awk '/minos/ { print $2 }' | sort -u)" != "$minimum" ]; then
+	case "$file" in
+		*"/Wired Client") expected=$client_minimum ;;
+		*) expected=$minimum ;;
+	esac
+
+	if [ "$(vtool -show-build "$file" | awk '/minos/ { print $2 }' | sort -u)" != "$expected" ]; then
 		echo "$file: wrong minimum macOS version" >&2; failed=1
 	fi
 

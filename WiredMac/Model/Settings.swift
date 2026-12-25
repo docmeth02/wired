@@ -141,7 +141,7 @@ final class Settings {
 		didSet { defaults.set(savesRichText, forKey: Key.savesRichText) }
 	}
 
-	/// Whether the user was asked about the settings of Wired Client.
+	/// Whether the user was asked about the settings of Wired Classic.
 	var offeredImport: Bool {
 		didSet { defaults.set(offeredImport, forKey: Key.offeredImport) }
 	}

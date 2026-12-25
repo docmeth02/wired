@@ -26,7 +26,7 @@ struct WiredCommands: Commands {
 		}
 
 		CommandGroup(after: .appSettings) {
-			Button("Import from Wired Client…") {
+			Button("Import from Wired Classic…") {
 				model.askForImport()
 				model.openWindow()
 			}

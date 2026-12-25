@@ -390,7 +390,7 @@ final class AppModelTests: ServerTestCase {
 		let client = await server.nextCommand()
 		let user = await server.nextCommand()
 
-		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Mac/"), true)
+		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Client/"), true)
 		XCTAssertEqual(user, "USER guest")
 	}
 
@@ -597,6 +597,27 @@ final class AppModelTests: ServerTestCase {
 		model.open(try XCTUnwrap(URL(string: "WIRED://harbor.example.com:2010/")))
 
 		XCTAssertEqual(model.form, AppModel.Form(address: "harbor.example.com:2010"))
+		XCTAssertFalse(model.isConnecting)
+
+		model.open(try XCTUnwrap(URL(string: "wired://sam:p%40ss@[2001:db8::1]:2010/")))
+		XCTAssertEqual(model.form, AppModel.Form(address: "[2001:db8::1]:2010", login: "sam", password: "p@ss"))
+		model.open(try XCTUnwrap(URL(string: "wired://sam:secret@harbor.example.com:99999/")))
+		XCTAssertFalse(model.form.address.contains("secret"))
+		XCTAssertFalse(model.isConnecting)
+	}
+
+	/// The attempt doesn't lose what the user has entered, and the last link comes after it.
+	func testLinkWhileConnecting() async throws {
+		let server = try TestServer()
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		model.open(try XCTUnwrap(URL(string: "wired://first.example.com/")))
+		model.open(try XCTUnwrap(URL(string: "wired://second.example.com/")))
+		XCTAssertEqual(model.form.address, server.address.hostAndPort)
+		model.cancel()
+		try await wait { model.form.address == "second.example.com" }
 		XCTAssertFalse(model.isConnecting)
 	}
 }

@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// A bookmark of Wired Client, with what is needed to find its password.
+/// A bookmark of Wired Classic, which was called Wired Client until 1.4.1, with what is needed to find its password.
 struct OldBookmark: Equatable, Sendable {
 	var bookmark: Bookmark
 	/// The path and account of the item in the keychain.
@@ -11,7 +11,7 @@ struct OldBookmark: Equatable, Sendable {
 	var password: String?
 }
 
-/// Where the settings of Wired Client come from. They are only read. Tests must not use the real ones.
+/// Where the settings of Wired Classic come from. They are only read. Tests must not use the real ones.
 protocol OldClient: Sendable {
 	func preferences() -> [String: Any]
 	/// Returns `nil` if there is no password, and throws if the user does not allow to read it.

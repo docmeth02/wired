@@ -13,7 +13,7 @@ final class CommandTests: XCTestCase {
 	func testCommands() {
 		let commands: [(Command, String)] = [
 			(.hello, "HELLO"),
-			(.client(version: "Wired Mac/1.0"), "CLIENT Wired Mac/1.0"),
+			(.client(version: "Wired Client/1.0"), "CLIENT Wired Client/1.0"),
 			(.nick("Mira"), "NICK Mira"),
 			(.status(""), "STATUS "),
 			(.icon(Data("hallo".utf8)), "ICON 0|aGFsbG8="),

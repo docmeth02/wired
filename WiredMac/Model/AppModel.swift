@@ -19,6 +19,32 @@ final class AppModel {
 		var login = ""
 		var password = ""
 		var savesBookmark = false
+
+		init(address: String = "", login: String = "", password: String = "", savesBookmark: Bool = false) {
+			self.address = address
+			self.login = login
+			self.password = password
+			self.savesBookmark = savesBookmark
+		}
+
+		/// The server of a link, which may have a login, too.
+		init(_ link: URL) {
+			guard var components = URLComponents(url: link, resolvingAgainstBaseURL: false) else {
+				self.init(address: link.absoluteString)
+
+				return
+			}
+
+			let login = components.user ?? ""
+			let password = components.password ?? ""
+
+			components.user = nil
+			components.password = nil
+
+			let address = components.string ?? ""
+
+			self.init(address: ServerAddress(address)?.displayName ?? address, login: login, password: password)
+		}
 	}
 
 	/// What is shown over the window.
@@ -119,6 +145,8 @@ final class AppModel {
 	private let reservedPaths = ReservedPaths()
 	let previews = Previews()
 	private var attempt: Task<Void, Never>?
+	/// The last link that was opened during an attempt.
+	@ObservationIgnored private var waitingLink: URL?
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
 	/// Tells the servers about a new profile when the user has finished typing.
@@ -318,9 +346,23 @@ final class AppModel {
 			return
 		}
 
-		guard !isConnecting else { return }
+		// The form belongs to the attempt, which shows the server when it has succeeded.
+		if let attempt {
+			waitingLink = url
 
-		form = Form(address: ServerAddress(url.absoluteString)?.displayName ?? url.absoluteString)
+			Task {
+				await attempt.value
+
+				if waitingLink == url {
+					waitingLink = nil
+					open(url)
+				}
+			}
+
+			return
+		}
+
+		form = Form(url)
 		show(.start)
 	}
 
@@ -637,7 +679,7 @@ final class AppModel {
 
 	// MARK: - Import
 
-	/// Asks once about the settings of Wired Client, if there are any.
+	/// Asks once about the settings of Wired Classic, if there are any.
 	func offerImport() {
 		guard !settings.offeredImport else { return }
 
@@ -653,7 +695,7 @@ final class AppModel {
 			sheet = .importSettings(old)
 		} else {
 			alerts.show(.failure(AlertQueue.Failure(title: String(localized: "Nothing to Import"),
-				message: String(localized: "There are no settings of Wired Client on this Mac."))))
+				message: String(localized: "There are no settings of Wired Classic on this Mac."))))
 		}
 	}
 

@@ -426,7 +426,7 @@ final class ImageTests: ViewTestCase {
 		let old = try XCTUnwrap(OldSettings(FakeOldClient.usualPreferences()))
 
 		try await draw(SheetView(model: model, sheet: .importSettings(old)).background(.background), name: "import", size: NSSize(width: 480, height: 380),
-			showing: ["Import from Wired Client", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
+			showing: ["Import from Wired Classic", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
 	}
 
 	func testTrackers() async throws {

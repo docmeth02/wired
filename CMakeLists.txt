@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version")
 
 # The version of all programs.
-project(Wired VERSION 1.4.2 LANGUAGES C)
+project(Wired VERSION 2.0 LANGUAGES C)
 
 if(APPLE)
 	enable_language(OBJC)
@@ -14,7 +14,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-option(WIRED_MAC "Build Wired Mac, the new client in Swift" ON)
+option(WIRED_MAC "Build Wired Client, the Mac client in Swift" ON)
 
 # Defaults of Linux; those that follow are for macOS.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

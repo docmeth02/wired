@@ -40,4 +40,4 @@ jobs:
           [[ $TAG == *-* ]] && options+=(--prerelease)
           gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Wired ${TAG#v}" ${options[@]+"${options[@]}"} \
-            --notes "For macOS 12 or later on Apple Silicon and Intel. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security. Wired Client is now called Wired Classic: when you update, delete the old Wired Client.app. Settings, bookmarks and passwords are kept."
+            --notes "For macOS 12 or later on Apple Silicon and Intel; Wired Client needs macOS 14. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security."
