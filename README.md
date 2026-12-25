@@ -104,7 +104,7 @@ File names are case-sensitive on Linux, and two names that look the same but are
 
 ## Docker
 
-The server and a public tracker run on a Linux host, arm64 or x86-64, with Docker Engine 25 or later and the Compose plugin:
+The server and a public tracker run on a Linux host, arm64 or x86-64, with Docker Engine 25 or later and the Buildx and Compose plugins (`docker-buildx-plugin` and `docker-compose-plugin` in the repository of Docker):
 
 ```sh
 git clone <this repository> wired && cd wired
