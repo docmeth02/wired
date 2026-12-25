@@ -79,6 +79,9 @@
 
 #define _WI_SOCKET_BUFFER_MAX_SIZE		262144
 
+/* how long an address may take to answer before the next one is tried as well */
+#define _WI_SOCKET_CONNECT_DELAY		0.25
+
 #define _WI_SOCKET_TLS_SECURITY_LEVEL	2
 #define _WI_SOCKET_TLS_CIPHERS			"HIGH"
 
@@ -95,6 +98,7 @@ struct _wi_socket_tls {
 	wi_string_t							*ciphers;
 	wi_x509_t							*x509;
 	wi_rsa_t							*rsa;
+	wi_boolean_t						legacy;
 	
 	/* never changed once connections use it, only replaced */
 	SSL_CTX								*ssl_ctx;
@@ -148,6 +152,7 @@ static void								_wi_socket_tls_dealloc(wi_runtime_instance_t *);
 
 static wi_boolean_t						_wi_socket_tls_set_context(wi_socket_tls_t *, wi_string_t *, wi_x509_t *, wi_rsa_t *);
 static wi_boolean_t						_wi_socket_tls_set_cipher_list(SSL_CTX *, wi_string_t *);
+static int								_wi_socket_tls_client_hello(SSL *, int *, void *);
 
 static wi_boolean_t						_wi_socket_tls_handshake(wi_socket_t *, wi_socket_tls_t *, wi_socket_tls_type_t, wi_time_interval_t);
 static wi_integer_t						_wi_socket_tls_perform(wi_socket_t *, _wi_socket_tls_operation_t, wi_time_interval_t, void *, size_t);
@@ -170,6 +175,8 @@ static wi_boolean_t						_wi_socket_get_option_int(wi_socket_t *, int, int, int 
 
 static wi_boolean_t						_wi_socket_has_buffered_data(wi_socket_t *);
 static wi_boolean_t						_wi_socket_connect(wi_socket_t *, wi_time_interval_t);
+static wi_socket_t *					_wi_socket_connect_first(wi_socket_t **, wi_uinteger_t, wi_time_interval_t);
+static int								_wi_socket_better_connect_error(int, int);
 static wi_integer_t						_wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
 static wi_integer_t						_wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 static void								_wi_socket_append_string(wi_socket_t *, wi_string_t *);
@@ -303,6 +310,18 @@ wi_boolean_t wi_socket_tls_set_ciphers(wi_socket_tls_t *tls, wi_string_t *cipher
 
 
 
+/* Accepts TLS 1.0 and 1.1 from clients that offer nothing newer. All others get the same as without it. */
+
+wi_boolean_t wi_socket_tls_set_legacy(wi_socket_tls_t *tls, wi_boolean_t legacy) {
+	WI_ASSERT(tls->type == WI_SOCKET_TLS_SERVER, "Outgoing connections always need TLS 1.2");
+	
+	tls->legacy = legacy;
+	
+	return _wi_socket_tls_set_context(tls, tls->ciphers, tls->x509, tls->rsa);
+}
+
+
+
 /* other threads can be in a handshake, which reads the context, so a change needs a new one */
 
 static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t *ciphers, wi_x509_t *x509, wi_rsa_t *rsa) {
@@ -322,6 +341,9 @@ static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t
 		
 		return false;
 	}
+	
+	if(tls->legacy)
+		SSL_CTX_set_client_hello_cb(ssl_ctx, _wi_socket_tls_client_hello, NULL);
 	
 	SSL_CTX_set_dh_auto(ssl_ctx, 1);
 	
@@ -371,6 +393,32 @@ static wi_boolean_t _wi_socket_tls_set_cipher_list(SSL_CTX *ssl_ctx, wi_string_t
 		SSL_CTX_set_security_level(ssl_ctx, _WI_SOCKET_TLS_SECURITY_LEVEL);
 	
 	return result;
+}
+
+
+
+/* The maximum version stays, because OpenSSL uses it to recognize clients that were forced to an older one. The own
+   cipher list may only have suites for TLS 1.2, so it is not used. */
+
+static int _wi_socket_tls_client_hello(SSL *ssl, int *alert, void *context) {
+	const unsigned char		*versions;
+	size_t					length;
+	
+	if(SSL_client_hello_get0_legacy_version(ssl) >= TLS1_2_VERSION ||
+	   SSL_client_hello_get0_ext(ssl, TLSEXT_TYPE_supported_versions, &versions, &length))
+		return SSL_CLIENT_HELLO_SUCCESS;
+	
+	/* the signatures of these versions use SHA-1, which level 1 already refuses */
+	SSL_set_security_level(ssl, 0);
+	
+	if(SSL_set_min_proto_version(ssl, TLS1_VERSION) != 1 ||
+	   SSL_set_cipher_list(ssl, _WI_SOCKET_TLS_CIPHERS _WI_SOCKET_TLS_EXCLUDED_CIPHERS) != 1) {
+		*alert = SSL_AD_INTERNAL_ERROR;
+		
+		return SSL_CLIENT_HELLO_ERROR;
+	}
+	
+	return SSL_CLIENT_HELLO_SUCCESS;
 }
 
 
@@ -788,6 +836,22 @@ wi_address_t * wi_socket_address(wi_socket_t *socket) {
 
 
 
+/* The own end of a connection, or the address and port that listen() got */
+wi_address_t * wi_socket_local_address(wi_socket_t *socket) {
+	struct sockaddr_storage		ss;
+	socklen_t					length = sizeof(ss);
+	
+	if(getsockname(socket->sd, (struct sockaddr *) &ss, &length) < 0) {
+		wi_error_set_errno(errno);
+		
+		return NULL;
+	}
+	
+	return wi_autorelease(wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss));
+}
+
+
+
 int wi_socket_descriptor(wi_socket_t *socket) {
 	int		sd;
 	
@@ -844,13 +908,36 @@ wi_string_t * wi_socket_cipher_version(wi_socket_t *socket) {
 	if(!ssl)
 		return NULL;
 	
-	string = wi_string_with_cstring(SSL_get_cipher_version(ssl));
+	string = wi_string_with_cstring(SSL_get_version(ssl));
 	
 	_wi_socket_tls_unlock_ssl(socket);
 	
 	return string;
 #else
 	return NULL;
+#endif
+}
+
+
+
+/* Whether this is a TLS connection with a version older than 1.2 */
+wi_boolean_t wi_socket_is_legacy(wi_socket_t *socket) {
+#ifdef HAVE_OPENSSL_SSL_H
+	SSL				*ssl;
+	wi_boolean_t	legacy;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return false;
+	
+	legacy = (SSL_version(ssl) < TLS1_2_VERSION);
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return legacy;
+#else
+	return false;
 #endif
 }
 
@@ -1294,9 +1381,27 @@ static int _wi_socket_poll_timeout(wi_time_interval_t timeout) {
 
 #pragma mark -
 
+/* Sets the own address of a socket that is not connected yet. The system chooses the port. */
+wi_boolean_t wi_socket_bind(wi_socket_t *socket, wi_address_t *address) {
+	wi_address_t	*local_address;
+	
+	local_address = wi_autorelease(wi_copy(address));
+	wi_address_set_port(local_address, 0);
+	
+	if(bind(socket->sd, wi_address_sa(local_address), wi_address_sa_length(local_address)) < 0) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
 wi_boolean_t wi_socket_listen(wi_socket_t *socket) {
 	struct sockaddr				*sa;
-	struct sockaddr_storage		ss;
+	wi_address_t				*address;
 	wi_uinteger_t				port;
 	socklen_t					length;
 	
@@ -1323,11 +1428,11 @@ wi_boolean_t wi_socket_listen(wi_socket_t *socket) {
 	}
 	
 	if(port == 0) {
-		length = sizeof(ss);
+		address = wi_socket_local_address(socket);
 		
-		if(getsockname(socket->sd, (struct sockaddr *) &ss, &length) == 0) {
+		if(address) {
 			wi_release(socket->address);
-			socket->address = wi_address_init_with_sa(wi_address_alloc(), (struct sockaddr *) &ss);
+			socket->address = wi_retain(address);
 		}
 	}
 	
@@ -1354,82 +1459,174 @@ wi_boolean_t wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) 
 
 
 static wi_boolean_t _wi_socket_connect(wi_socket_t *socket, wi_time_interval_t timeout) {
-	struct sockaddr		*sa;
-	wi_time_interval_t	deadline, interval;
-	wi_socket_state_t	state;
-	wi_uinteger_t		length;
-	int					err;
-	wi_boolean_t		blocking, interrupted;
+	if(timeout > 0.0)
+		return (_wi_socket_connect_first(&socket, 1, timeout) != NULL);
 	
-	sa		= wi_address_sa(socket->address);
-	length	= wi_address_sa_length(socket->address);
-
-	if(timeout > 0.0) {
-		blocking = wi_socket_blocking(socket);
-
-		if(blocking)
-			wi_socket_set_blocking(socket, false);
+	if(connect(socket->sd, wi_address_sa(socket->address), wi_address_sa_length(socket->address)) < 0) {
+		wi_error_set_errno(errno);
 		
-		err = connect(socket->sd, sa, length);
-		
-		if(err < 0) {
-			if(errno != EINPROGRESS && errno != EINTR) {
-				wi_error_set_errno(errno);
-				
-				return false;
-			}
-			
-			deadline = wi_time_interval() + timeout;
-			
-			/* a signal does not end the attempt unless the program wants it to, and must not extend it */
-			do {
-				interval	= WI_CLAMP(deadline - wi_time_interval(), 0.001, 1.0);
-				state		= wi_socket_wait_descriptor(socket->sd, interval, true, true);
-				interrupted	= (state == WI_SOCKET_ERROR && wi_error_code() == EINTR);
-				
-				/* the signal may also have arrived before the wait */
-				if(state != WI_SOCKET_READY && _wi_socket_is_interrupted()) {
-					wi_error_set_errno(EINTR);
-					
-					return false;
-				}
-			} while((state == WI_SOCKET_TIMEOUT || interrupted) &&
-					wi_time_interval() < deadline && !_wi_socket_is_closed(socket));
-			
-			if(interrupted)
-				state = WI_SOCKET_TIMEOUT;
-			
-			if(state == WI_SOCKET_ERROR)
-				return false;
-			
-			if(state == WI_SOCKET_TIMEOUT) {
-				wi_error_set_errno(ETIMEDOUT);
-				
-				return false;
-			}
-			
-			err = wi_socket_error(socket);
-			
-			if(err != 0) {
-				wi_error_set_errno(err);
-				
-				return false;
-			}
-		}
-
-		if(blocking)
-			wi_socket_set_blocking(socket, true);
-	} else {
-		if(connect(socket->sd, sa, length) < 0) {
-			wi_error_set_errno(errno);
-				
-			return false;
-		}
+		return false;
 	}
-
+	
 	socket->direction = WI_SOCKET_READ;
 	
 	return true;
+}
+
+
+
+/* Connects the first of these sockets that gets an answer, in the manner of RFC 8305, and closes the others. Closing
+   a socket ends its attempt; the time limit applies to all of them together. */
+wi_socket_t * wi_socket_connect_multiple(wi_array_t *array, wi_time_interval_t timeout) {
+	wi_socket_t			**sockets, *socket;
+	wi_uinteger_t		i, count, used = 0;
+	
+	count	= wi_array_count(array);
+	sockets	= wi_malloc((count + 1) * sizeof(wi_socket_t *));
+	
+	for(i = 0; i < count; i++) {
+		if(_wi_socket_begin_use(WI_ARRAY(array, i)))
+			sockets[used++] = WI_ARRAY(array, i);
+	}
+	
+	socket = _wi_socket_connect_first(sockets, used, timeout);
+	
+	for(i = 0; i < used; i++) {
+		_wi_socket_end_use(sockets[i]);
+		
+		if(sockets[i] != socket)
+			wi_socket_close(sockets[i]);
+	}
+	
+	wi_free(sockets);
+	
+	return socket;
+}
+
+
+
+static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger_t count, wi_time_interval_t timeout) {
+	wi_socket_t			*socket, *connected_socket = NULL;
+	struct pollfd		*fds;
+	wi_time_interval_t	time, deadline, next_time;
+	wi_uinteger_t		i, started = 0, active = 0;
+	int					state, err, best_err = 0;
+	
+	if(count == 0)
+		return NULL;
+	
+	fds			= wi_malloc(count * sizeof(struct pollfd));
+	time		= wi_time_interval();
+	deadline	= time + timeout;
+	next_time	= time;
+	
+	while(!connected_socket && (active > 0 || started < count)) {
+		time = wi_time_interval();
+		
+		if(time >= deadline) {
+			best_err = _wi_socket_better_connect_error(best_err, ETIMEDOUT);
+			
+			break;
+		}
+		
+		if(started < count && (time >= next_time || active == 0)) {
+			socket = sockets[started];
+			
+			fds[started].fd			= -1;
+			fds[started].events		= POLLOUT;
+			fds[started].revents	= 0;
+			
+			started++;
+			
+			if(_wi_socket_is_closed(socket)) {
+				best_err = _wi_socket_better_connect_error(best_err, ECONNABORTED);
+				
+				continue;
+			}
+			
+			wi_socket_set_blocking(socket, false);
+			
+			if(connect(socket->sd, wi_address_sa(socket->address), wi_address_sa_length(socket->address)) == 0) {
+				connected_socket = socket;
+			}
+			else if(errno == EINPROGRESS || errno == EINTR) {
+				fds[started - 1].fd = socket->sd;
+				active++;
+				next_time = time + _WI_SOCKET_CONNECT_DELAY;
+			}
+			else {
+				best_err = _wi_socket_better_connect_error(best_err, errno);
+			}
+			
+			continue;
+		}
+		
+		/* the end of the wait also shows whether a socket was closed, which poll() doesn't notice */
+		time = WI_MIN(deadline, (started < count) ? next_time : time + _WI_SOCKET_CONNECT_DELAY) - time;
+		state = poll(fds, started, _wi_socket_poll_timeout(WI_MAX(time, 0.001)));
+		
+		if(state < 0 && errno != EINTR) {
+			best_err = errno;
+			
+			break;
+		}
+		
+		/* a signal does not end the attempt unless the program wants it to */
+		if(state <= 0 && _wi_socket_is_interrupted()) {
+			best_err = EINTR;
+			
+			break;
+		}
+		
+		for(i = 0; i < started && !connected_socket; i++) {
+			if(fds[i].fd < 0)
+				continue;
+			
+			if(_wi_socket_is_closed(sockets[i]))
+				err = ECONNABORTED;
+			else if(state > 0 && fds[i].revents != 0)
+				err = wi_socket_error(sockets[i]);
+			else
+				continue;
+			
+			if(err == 0) {
+				connected_socket = sockets[i];
+			} else {
+				best_err = _wi_socket_better_connect_error(best_err, err);
+				fds[i].fd = -1;
+				active--;
+				
+				/* no reason to wait any longer for the next one */
+				next_time = 0.0;
+			}
+		}
+	}
+	
+	wi_free(fds);
+	
+	if(connected_socket) {
+		wi_socket_set_blocking(connected_socket, true);
+		connected_socket->direction = WI_SOCKET_READ;
+	} else {
+		wi_error_set_errno(best_err);
+	}
+	
+	return connected_socket;
+}
+
+
+
+/* A server that refuses says more than one that doesn't answer, and that more than a network that is missing */
+static int _wi_socket_better_connect_error(int err1, int err2) {
+	int		errs[] = { ECONNREFUSED, ETIMEDOUT };
+	int		i;
+	
+	for(i = 0; i < 2; i++) {
+		if(err1 == errs[i] || err2 == errs[i])
+			return errs[i];
+	}
+	
+	return err2;
 }
 
 

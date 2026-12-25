@@ -6,17 +6,10 @@ import socket
 import time
 
 import client
-from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, user_fields, wait_until
+from harness import ALL_PRIVILEGES, DaemonTestCase, FULL_VERSION, PRIVILEGES, account_line, user_fields, wait_until
 
 
 class SignalTest(DaemonTestCase):
-    def reload(self, server, **settings):
-        server.settings.update({name.replace("_", " "): value for name, value in settings.items()})
-        server.write_config()
-        count = server.log().count("Signal HUP received")
-        server.send_signal(signal.SIGHUP)
-        server.wait_log("Signal HUP received", count + 1)
-
     def test_reload_name(self):
         server = self.start_server()
         guest = self.login(server)
@@ -254,9 +247,9 @@ class CommandLineTest(DaemonTestCase):
                         self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
-        for start in (self.start_server, self.start_tracker):
+        for start, name in ((self.start_server, "Wired"), (self.start_tracker, "Wired Tracker")):
             result = start(start=False).run_to_completion("-v")
-            self.assertRegex(result.stderr, r"(?m)^(Wired|Wired Tracker|trackerd) .*protocol 1\.[01]")
+            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol 1\.[01]," % (name, FULL_VERSION))
 
     def test_missing_config(self):
         server = self.start_server(start=False)

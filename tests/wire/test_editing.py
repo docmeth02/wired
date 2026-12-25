@@ -5,6 +5,7 @@ import socket
 import termios
 import time
 
+from harness import wait_until
 from wiretest import WireTestCase
 
 LEFT, RIGHT, UP, DOWN = "\x1b[D", "\x1b[C", "\x1b[A", "\x1b[B"
@@ -131,7 +132,7 @@ class EditingTest(WireTestCase):
         self.assertEqual("one", self.sent(PASTE_END[4:], "."))
         self.assertEqual("two.", self.received())
         self.wire.quit()
-        self.assertTrue(self.wire.raw.rstrip().rfind(b"\x1b[?2004l") > self.wire.raw.rfind(b"\x1b[?2004h"))
+        wait_until(lambda: self.wire.raw.rfind(b"\x1b[?2004l") > self.wire.raw.rfind(b"\x1b[?2004h"))
 
     def test_paste_after_the_start_of_a_combination(self):
         self.start()

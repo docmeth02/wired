@@ -4,16 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 14+ on Apple Silicon. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
+The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), being modernized for macOS 12+ on Apple Silicon and Intel. The first commit holds the original 2011 sources; the autoconf files, Xcode projects and installers were removed later and are only in the history.
 
 | Folder | What | Language / prefix |
 |---|---|---|
 | `libwired` | Base library used by everything else | C, `wi_` / `WI_` |
-| `wired` | Server daemon (1.3.4, protocol 1.1) | C, `wd_` / `WD_` |
-| `trackerd` | Tracker daemon (1.0.2, protocol 1.0) | C, `wt_` / `WT_` |
-| `wire` | Terminal client (1.1.3) | C, `wr_` / `WR_` |
+| `wired` | Server daemon (protocol 1.1) | C, `wd_` / `WD_` |
+| `trackerd` | Tracker daemon (protocol 1.0) | C, `wt_` / `WT_` |
+| `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
-| `WiredClient` | Mac GUI client | Obj-C, `WC` |
+| `WiredClient` | Wired Classic.app, the Mac GUI client; only fixes, no new features | Obj-C, `WC` |
 | `WiredMac` | New Mac client in SwiftUI, in development and not part of the releases (`-DWIRED_MAC=OFF` leaves it out) | Swift |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
@@ -33,15 +33,20 @@ WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
 ctest --test-dir build -j 6 -R '^wired-mac'              # new Mac client, one test for each class of tests
 WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
+scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
+- On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
+- The version of all programs is that of `project()` in `CMakeLists.txt`.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
 - `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
 - libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.
+- An ordinary build is only for the architecture of the machine. Releases are universal, see `scripts/package.sh`; `-DCMAKE_OSX_ARCHITECTURES=x86_64` needs an OpenSSL from `scripts/build-dependencies.sh`. `arch -x86_64 env ctest ...` runs the tests with Rosetta.
+- `BOOL` is a `signed char` on Intel: a pointer, a count or a masked flag that is assigned to it can become `NO`. Compare it first.
 - Objective-C uses manual retain/release (`-fno-objc-arc`).
-- TLS 1.2 is the minimum. Compatibility with old clients is kept where sensible, but never by weakening encryption.
+- TLS 1.2 is the minimum. Only the servers can accept TLS 1.0 and 1.1, from clients that offer nothing newer, if `legacy tls` is on (off by default). Compatibility with old clients must never weaken the encryption of others.
 
 ### Running the server
 
@@ -75,7 +80,7 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `main.c` initialises the subsystems, reads the config, binds sockets, drops privileges, starts the threads and then handles signals on the main thread.
 - One listen thread each for control and transfer sockets, and one thread per connection. Handlers find their user via thread-local `wd_users_user_for_thread()`.
-- A transfer starts on the control connection (`GET` / `PUT`), is queued, and is then claimed on the transfer port with `TRANSFER <hash>` from the same IP address.
+- A transfer starts on the control connection (`GET` / `PUT`), is queued, and is then claimed on the transfer port with `TRANSFER <hash>` from the same IPv4 address or the same /64 network of IPv6 addresses (`wd_connections_client_for_ip()`, which limits and bans use as well).
 - State is flat files under the server root: `users`, `groups`, `news`, `banlist`, `etc/wired.conf`, `etc/certificate.pem` (created once, never overwritten). Clients send a SHA-1 of the password; `users` stores a salted PBKDF2 hash of that (`passwords.c`). File type and comments are stored in a `.wired/` folder inside each directory.
 - A config setting consists of a field in `settings.h`, an entry in the `wd_wi_settings_spec` table in `settings.c`, and documentation in `wired.conf.in` and `man/wired.conf.5`.
 
@@ -85,6 +90,7 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `WCLink` owns the socket and its reader thread and sends commands. `WCServerConnection` is its delegate, one per server.
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
+- Until 1.4.1 it was called "Wired Client". Its bundle identifier, folders in Application Support and file types keep the old name, so that existing settings, bookmarks and passwords are found.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
 
 ### New Mac client (`WiredMac`)

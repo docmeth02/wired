@@ -29,7 +29,7 @@ function(wired_add_localizations target folder)
 				add_custom_command(
 					OUTPUT ${nib}
 					COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${target}-nibs/${language}.lproj
-					COMMAND ${IBTOOL} --errors --output-format human-readable-text --compile ${nib} ${file}
+					COMMAND ${IBTOOL} --errors --output-format human-readable-text --minimum-deployment-target ${CMAKE_OSX_DEPLOYMENT_TARGET} --compile ${nib} ${file}
 					DEPENDS ${file}
 					COMMENT "Compiling ${language}.lproj/${name}.xib"
 					VERBATIM)

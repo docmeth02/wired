@@ -29,6 +29,7 @@
 #include <wired/wired.h>
 
 WI_TEST_EXPORT void						wi_test_url(void);
+WI_TEST_EXPORT void						wi_test_url_ipv6(void);
 
 
 void wi_test_url(void) {
@@ -60,4 +61,22 @@ void wi_test_url(void) {
 	
 	wi_release(url1);
 	wi_release(url2);
+}
+
+
+
+void wi_test_url_ipv6(void) {
+	wi_mutable_url_t	*url;
+	
+	url = wi_autorelease(wi_url_init_with_string(wi_mutable_url_alloc(), WI_STR("wired://[2001:db8::1]:3000/")));
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_url_host(url), WI_STR("2001:db8::1"), "");
+	WI_TEST_ASSERT_EQUALS(wi_url_port(url), 3000U, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_url_string(url), WI_STR("wired://[2001:db8::1]:3000/"), "");
+	
+	wi_mutable_url_set_host(url, WI_STR("fe80::1%en0"));
+	wi_mutable_url_set_port(url, 0);
+	
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_url_string(url), WI_STR("wired://[fe80::1%en0]/"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_url_host(wi_url_with_string(wi_url_string(url))), WI_STR("fe80::1%en0"), "");
 }

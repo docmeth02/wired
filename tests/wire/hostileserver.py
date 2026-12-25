@@ -68,6 +68,8 @@ class HostileServer:
 
     def _serve(self, raw, context, handler):
         try:
+            # Like the real server; otherwise every message waits for the delayed ACK of the one before it.
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             with context.wrap_socket(raw, server_side=True) as connection:
                 self.connections.append(connection)
                 handler(connection)
@@ -75,11 +77,21 @@ class HostileServer:
             raw.close()
 
     def close(self):
+        # Each connection is closed by its own thread. If it were closed here, Linux would not end the call
+        # of that thread, which could then go on with the next connection that gets the same descriptor.
         for listener in self.listeners:
+            self._shutdown(listener)
             listener.close()
         for connection in self.connections:
-            connection.close()
+            self._shutdown(connection)
         self._lock.close()
+
+    @staticmethod
+    def _shutdown(connection):
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def _control(self, connection):
         self.control = connection

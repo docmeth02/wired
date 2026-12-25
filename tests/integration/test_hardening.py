@@ -5,6 +5,8 @@ import re
 import signal
 import socket
 import stat
+import subprocess
+import sys
 import time
 
 import client
@@ -15,7 +17,7 @@ HASHED = re.compile(r"^\$pbkdf2-sha256\$i=\d{6,}\$[\w+/=]{24}\$[\w+/=]{44}$")
 PLACEHOLDER = "*" * 40
 
 # An address of this computer that is not a loopback address, although it belongs to the loopback interface.
-LINK_LOCAL = "fe80::1%lo0"
+LINK_LOCAL = "fe80::1%" + socket.if_nameindex()[0][1]     # of the loopback interface
 
 
 class HardeningTest(DaemonTestCase):
@@ -437,7 +439,11 @@ class HardeningTest(DaemonTestCase):
 
     def test_upload_to_a_full_volume(self):
         """The last write before there is no more space stores a part of the data."""
-        server = self.start_limited("trap '' XFSZ && ulimit -f 100")
+        limit = "trap '' XFSZ && ulimit -f 100"
+        # The unit is 512 or 1024 bytes, depending on the shell.
+        size = int(subprocess.check_output(["/bin/sh", "-c", limit + ' && exec "$0" -c "$1"', sys.executable,
+                                            "import resource; print(resource.getrlimit(resource.RLIMIT_FSIZE)[0])"]))
+        server = self.start_limited(limit)
         transfer, _ = self.login(server).start_upload("/Uploads/data", bytes(150000))
         with transfer:
             try:
@@ -446,7 +452,7 @@ class HardeningTest(DaemonTestCase):
                 pass        # the server has closed the connection
             transfer.wait_finished()
         server.wait_log("Could not write upload")
-        self.assertEqual(100 * 1024, os.path.getsize(server.file("Uploads", "data.WiredTransfer")))
+        self.assertEqual(size, os.path.getsize(server.file("Uploads", "data.WiredTransfer")))
         self.assert_alive(server)
 
     def test_low_limit_for_descriptors(self):

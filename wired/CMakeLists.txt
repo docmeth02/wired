@@ -1,5 +1,11 @@
 set(config_names)
-wired_check_headers(CoreServices/CoreServices.h dns_sd.h)
+wired_check_headers(CoreServices/CoreServices.h)
+wired_check_symbols("dns_sd.h" DNSServiceRegister)
+
+# Compares names in Unicode where CoreFoundation doesn't.
+if(NOT HAVE_CORESERVICES_CORESERVICES_H)
+	find_library(UNISTRING_LIBRARY unistring REQUIRED)
+endif()
 
 set(WD_USER "" CACHE STRING "User that wired switches to when started as root")
 set(WD_GROUP "daemon" CACHE STRING "Group that wired switches to when started as root")
@@ -9,12 +15,12 @@ if(NOT WD_USER)
 endif()
 
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
-	"WD_VERSION \"1.3.4\""
+	"WD_VERSION \"${PROJECT_VERSION}\""
+	"WD_FULL_VERSION \"${WIRED_FULL_VERSION}\""
 	"WD_PROTOCOL_VERSION \"1.1\""
 	"WD_BUGREPORT \"axel@zankasoftware.com\""
 	"WD_USER \"${WD_USER}\""
-	"WD_GROUP \"${WD_GROUP}\""
-	"WI_REVISION ${WIRED_REVISION}")
+	"WD_GROUP \"${WD_GROUP}\"")
 
 file(GLOB sources CONFIGURE_DEPENDS wired/*.c wired/*.h)
 
@@ -22,9 +28,16 @@ add_executable(wired ${sources})
 target_include_directories(wired PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 target_compile_definitions(wired PRIVATE HAVE_CONFIG_H WD_ROOT="${WIRED_ROOT}")
 target_compile_options(wired PRIVATE -Wall -Wno-unknown-pragmas)
-target_link_libraries(wired PRIVATE libwired)
+target_link_libraries(wired PRIVATE libwired ${UNISTRING_LIBRARY})
 
 set(wireddir "${WIRED_ROOT}")
+
+if(HAVE_DNSSERVICEREGISTER)
+	set(zeroconf "yes")
+else()
+	set(zeroconf "no")
+endif()
+
 configure_file(wired/wiredctl.in wiredctl @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 configure_file(wired/wired.conf.in etc/wired.conf @ONLY)
 

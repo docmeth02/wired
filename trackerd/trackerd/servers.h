@@ -41,6 +41,12 @@ struct _wt_server {
 
 	wi_string_t						*ip;
 	wi_uinteger_t					port;
+	
+	/* wd_connections_client_for_ip(), which the source of its updates is compared with */
+	wi_string_t						*client;
+	
+	/* whether the name in the URL was looked up and belongs to the address */
+	wi_boolean_t					verified;
 
 	wi_string_t						*category;
 	wi_string_t						*url;
@@ -73,8 +79,8 @@ void								wt_servers_save(void);
 
 wt_servers_result_t					wt_servers_register_server(wt_server_t *);
 void								wt_servers_update_server(wi_string_t *, wi_array_t *, wi_string_t *);
-wi_boolean_t						wt_servers_ip_is_registered(wi_string_t *);
-void								wt_servers_miss_updates_from_ip(wi_string_t *);
+wi_boolean_t						wt_servers_client_is_registered(wi_string_t *);
+void								wt_servers_miss_updates_from_client(wi_string_t *);
 
 void								wt_servers_reply_server_list(void);
 wi_boolean_t						wt_servers_category_is_valid(wi_string_t *);

@@ -194,6 +194,8 @@ typedef enum WCIndexItem	WCIndexItem;
 	if([settings logFileLines] > 0)
 		[_limitLogFileTextField setStringValue:[NSSWF:@"%d", [settings logFileLines]]];
 	
+	[_legacyTLSButton setState:[_config boolForKey:@"legacy tls"]];
+	
 	[_shownValues release];
 	_shownValues = [[self _values] retain];
 	
@@ -246,6 +248,8 @@ typedef enum WCIndexItem	WCIndexItem;
 			@"show dot files",
 		[_limitNewsButton state] ? [_limitNewsTextField stringValue] : @"",
 			@"news limit",
+		[_legacyTLSButton state] ? @"yes" : @"no",
+			@"legacy tls",
 		NULL];
 }
 

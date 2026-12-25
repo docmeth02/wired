@@ -67,6 +67,7 @@ static wi_hash_code_t					_wi_host_hash(wi_runtime_instance_t *);
 
 static wi_array_t *						_wi_host_addresses_for_interface_string(wi_string_t *);
 static wi_array_t *						_wi_host_addresses_for_host_string(wi_string_t *);
+static void								_wi_host_interleave_families(wi_mutable_array_t *);
 
 
 static wi_runtime_id_t					_wi_host_runtime_id = WI_RUNTIME_ID_NULL;
@@ -269,10 +270,13 @@ static wi_array_t * _wi_host_addresses_for_interface_string(wi_string_t *string)
 static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 	wi_mutable_array_t		*array;
 	wi_address_t			*address;
-	struct addrinfo			*aiap, *aip;
+	struct addrinfo			hints, *aiap, *aip;
 	int						err;
+	
+	/* without hints, glibc turns IPv4 addresses into IPv6 ones if the system only has addresses of that kind */
+	memset(&hints, 0, sizeof(hints));
 
-	err = getaddrinfo(wi_string_cstring(string), NULL, NULL, &aiap);
+	err = getaddrinfo(wi_string_cstring(string), NULL, &hints, &aiap);
 
 	if(err != 0) {
 		wi_error_set_error(WI_ERROR_DOMAIN_GAI, err);
@@ -299,7 +303,7 @@ static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 
 	freeaddrinfo(aiap);
 
-	wi_mutable_array_sort(array, wi_address_compare_family);
+	_wi_host_interleave_families(array);
 	
 	if(wi_array_count(array) == 0) {
 		wi_error_set_libwired_error(WI_ERROR_HOST_NOAVAILABLEADDRESSES);
@@ -311,6 +315,30 @@ static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 	wi_runtime_make_immutable(array);
 
 	return wi_autorelease(array);
+}
+
+
+
+/* The system puts the address first that is most likely to work. The next one is of the other kind, as an entire kind
+   may not work, see RFC 8305. */
+static void _wi_host_interleave_families(wi_mutable_array_t *array) {
+	wi_address_family_t	family;
+	wi_uinteger_t		i, j, count;
+	
+	count = wi_array_count(array);
+	
+	for(i = 1; i < count; i++) {
+		family = wi_address_family(WI_ARRAY(array, i - 1));
+		
+		for(j = i; j < count && wi_address_family(WI_ARRAY(array, j)) == family; j++)
+			;
+		
+		if(j == count)
+			break;
+		
+		wi_mutable_array_insert_data_at_index(array, WI_ARRAY(array, j), i);
+		wi_mutable_array_remove_data_at_index(array, j + 1);
+	}
 }
 
 
@@ -343,4 +371,19 @@ wi_array_t * wi_host_addresses(wi_host_t *host) {
 	}
 	
 	return addresses;
+}
+
+
+
+/* Those that are worth trying. A name may have hundreds, and each attempt needs a descriptor. As the kinds alternate,
+   both are among them. */
+wi_array_t * wi_host_connect_addresses(wi_host_t *host) {
+	wi_array_t		*addresses;
+	
+	addresses = wi_host_addresses(host);
+	
+	if(!addresses || wi_array_count(addresses) <= WI_HOST_MAX_CONNECT_ADDRESSES)
+		return addresses;
+	
+	return wi_array_subarray_with_range(addresses, wi_make_range(0, WI_HOST_MAX_CONNECT_ADDRESSES));
 }

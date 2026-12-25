@@ -1,5 +1,5 @@
-# Builds, tests and publishes a release when a version tag is pushed, for example v1.4.
-# A tag with a hyphen, such as v1.4-rc1, makes a prerelease.
+# Builds, tests and publishes a release when a version tag is pushed, for example v1.4.2.
+# A tag with a hyphen, such as v1.4.2-rc1, makes a prerelease.
 name: Release
 
 on:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   release:
     runs-on: macos-26
-    timeout-minutes: 45     # macOS minutes are expensive in a private repository
+    timeout-minutes: 45
     env:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0        # the number of commits is part of the version
 
       - name: Install the build tools
         run: |
@@ -39,4 +40,4 @@ jobs:
           [[ $TAG == *-* ]] && options+=(--prerelease)
           gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Wired ${TAG#v}" ${options[@]+"${options[@]}"} \
-            --notes "For macOS 14 or later on Apple Silicon. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security."
+            --notes "For macOS 12 or later on Apple Silicon and Intel. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security. Wired Client is now called Wired Classic: when you update, delete the old Wired Client.app. Settings, bookmarks and passwords are kept."

@@ -41,6 +41,8 @@ typedef enum _wi_ip_version		wi_ip_version_t;
 
 WI_EXPORT wi_ip_version_t		wi_ip_version(wi_string_t *);
 
+WI_EXPORT wi_string_t *			wi_ip_string(wi_string_t *);
+
 WI_EXPORT wi_boolean_t			wi_ip_matches_string(wi_string_t *, wi_string_t *);
 
 #endif /* WI_IP_H */

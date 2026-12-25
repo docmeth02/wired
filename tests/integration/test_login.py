@@ -2,10 +2,11 @@
 
 import base64
 import datetime
+import re
 import socket
 
 import client
-from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, wait_until
+from harness import ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, VERSION, wait_until
 
 
 class LoginTest(DaemonTestCase):
@@ -13,7 +14,7 @@ class LoginTest(DaemonTestCase):
         fields = self.connect(self.start_server()).hello().fields
         self.assertEqual(7, len(fields))
         version, protocol, name, description, started, files, size = fields
-        self.assertRegex(version, r"^Wired/[\d.]+\w* \(.*\)")
+        self.assertRegex(version, r"^Wired/%s \(.*\)" % re.escape(VERSION))
         self.assertEqual(("1.1", "Test Server", "Integration test"), (protocol, name, description))
         age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(started)
         self.assertLess(abs(age.total_seconds()), 60)

@@ -3,7 +3,7 @@ file(GLOB images CONFIGURE_DEPENDS *.tiff *.icns Smileys/*)
 
 add_executable(WiredClient MACOSX_BUNDLE ${sources})
 set_target_properties(WiredClient PROPERTIES
-	OUTPUT_NAME "Wired Client"
+	OUTPUT_NAME "Wired Classic"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
 	INSTALL_RPATH "@executable_path/../Frameworks"
 	BUILD_WITH_INSTALL_RPATH TRUE)
@@ -30,6 +30,6 @@ endforeach()
 add_custom_target(WiredClientBundle ALL
 	${embed_commands}
 	COMMAND codesign --force --deep --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredClient>
-	COMMENT "Embedding frameworks and signing Wired Client.app"
+	COMMENT "Embedding frameworks and signing Wired Classic.app"
 	VERBATIM)
 add_dependencies(WiredClientBundle WiredClient ${frameworks})

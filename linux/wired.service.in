@@ -1,0 +1,45 @@
+[Unit]
+Description=Wired server
+Documentation=man:wired(8) man:wired.conf(5)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=@WIRED_ROOT@/etc/wired.conf
+
+[Service]
+Type=exec
+User=@WD_USER@
+Group=@WD_GROUP@
+ExecStart=@wiredbin@ -X -d @WIRED_ROOT@
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+UMask=0027
+
+# Only the data folder can be written. For files in another place, add ReadWritePaths= with "systemctl edit wired".
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=@WIRED_ROOT@
+
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

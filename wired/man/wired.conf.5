@@ -55,8 +55,9 @@ The possible keywords and their meanings are as follows:
 .Bl -tag -width
 .It Va address
 A specific address, host name or interface name to bind to, instead of binding to all available addresses. Can be specified more than once, for each address the server should listen on.
+Without this setting, the server accepts connections with IPv4 and IPv6. An IPv6 address is written without brackets, and a link-local one with its interface.
 .Pp
-Example: address = 127.0.0.1, address = localhost, address = eth0
+Example: address = 127.0.0.1, address = 2001:db8::1, address = localhost, address = eth0
 .It Va ban time
 Number of seconds a temporary ban lasts. The default is 1800.
 .Pp
@@ -102,7 +103,9 @@ An OpenSSL cipher list to use for the control connection. Its format is describe
 .Xr ciphers 1
 program.
 .Pp
-The list applies to TLS 1.2 connections. TLS 1.3 connections always use the suites that OpenSSL enables by default, and older versions are not supported. Suites without encryption, authentication or forward secrecy and other weak suites are always excluded, even if the list names them, so that lists from older configuration files such as ALL:NULL:!MD5:@STRENGTH remain valid. If no suite is left, the default list, HIGH, is used.
+The list applies to TLS 1.2 connections. TLS 1.3 connections always use the suites that OpenSSL enables by default, and older versions, see
+.Va legacy tls ,
+the list HIGH. Suites without encryption, authentication or forward secrecy and other weak suites are always excluded, even if the list names them, so that lists from older configuration files such as ALL:NULL:!MD5:@STRENGTH remain valid. If no suite is left, the default list, HIGH, is used.
 .Pp
 Example: control cipher = HIGH
 .It Va description
@@ -143,6 +146,14 @@ Example: index = files.index
 If set, indexes files after this many seconds. Without it, no automatic indexing takes place.
 .Pp
 Example: index time = 3600
+.It Va legacy tls
+If set, clients that offer nothing newer may connect with TLS 1.0 or 1.1, as the original ones from 2011 and before do. All others get the same encryption as without it. The default is no.
+.Pp
+Warning: TLS 1.0 is outdated, and the original clients don't check the certificate. Somebody between client and server can steal logins, also those of administrators, and whoever has one of these controls the server. Use it only for people who can't use a newer client, and not as an administrator.
+.Pp
+The log names each login with such a version, so that you can see if anybody still needs the setting. When it is switched off, existing connections stay.
+.Pp
+Example: legacy tls = no
 .It Va login timeout
 Number of seconds a client has to log in after connecting. Clients that take longer are disconnected.
 .Pp
@@ -213,8 +224,9 @@ Maximum speed of upload in bytes/sec.
 Example: total upload speed = 64000
 .It Va tracker
 A URL of a tracker to register with. The tracker is connected to at startup, and then periodically informed with status updates. The path of the URL is the category to register as. Can be specified more than once, for each tracker that the server should register with.
+An IPv6 address needs brackets. If the name of a tracker has several addresses, they are tried one after the other until a registration succeeds.
 .Pp
-Example: tracker = wiredtracker://my.tracker.com/Regional/Europe
+Example: tracker = wiredtracker://my.tracker.com/Regional/Europe, tracker = wiredtracker://[2001:db8::1]:2002/Regional/Europe
 .It Va transfer cipher
 An OpenSSL cipher list to use for the transfer connection. Its format is described in the OpenSSL
 .Xr ciphers 1
@@ -226,9 +238,11 @@ for the suites that are always excluded.
 .Pp
 Example: transfer cipher = HIGH
 .It Va url
-The URL of this server to send to trackers. If this does not resolve back to the address the server is connecting from, the tracker may rewrite the URL or deny registration altogether.
+The URL of this server to send to trackers. If this does not resolve back to the address the server is connecting from, the tracker may rewrite the URL or deny registration altogether. An IPv6 address needs brackets.
 .Pp
-Example: wired://my.server.com/
+Without this setting, the tracker lists the address that the server connects from, with its port. If the server only listens on some addresses, it connects from one of them, and does not register with a tracker that it can only reach over the other kind. That is only one address, either IPv4 or IPv6, which not everybody can reach. A server with both should have a name with an A and an AAAA record, and set it here.
+.Pp
+Example: url = wired://my.server.com/, url = wired://[2001:db8::1]:2000/
 .It Va user
 Name or id of the user that
 .Xr wired 8
@@ -241,7 +255,7 @@ Path to the users file. Its format is described in
 .Pp
 Example: users = users
 .It Va zeroconf
-If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server. The default is no.
+If set, enables the use of Zeroconf service publication to allow clients on the local network to automatically find the server. Only available on Mac OS X. The default is no.
 .Pp
 Example: zeroconf = yes
 .El

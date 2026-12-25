@@ -90,6 +90,14 @@ class TrustTest(WireTestCase):
         self.assertEqual(b"other:1 ab", self.read(".wire/certificates").splitlines()[0])
         self.assertEqual(2, len(self.read(".wire/certificates").splitlines()))
 
+    def test_lines_without_a_server(self):
+        server = self.start_fake()
+        lines = [b"wired:// ab", b"wired:///path ab", b"# comment", b" ab", b"[ ab", b""]
+        self.write(".wire/certificates", b"\n".join(lines))
+        wire = self.start_wire()
+        self.open(wire, server.port)
+        self.assertEqual(lines[:-1], self.read(".wire/certificates").splitlines()[:-1])
+
     def test_unusable_store(self):
         server = self.start_fake()
         os.makedirs(self.path(".wire/certificates"))

@@ -248,6 +248,10 @@ static void _wi_terminal_puts(wi_terminal_t *terminal, wi_string_t *string) {
 
 
 static int _wi_terminal_putc(int ch) {
+	/* padding, which only gives a slow terminal time */
+	if(ch == '\0')
+		return ch;
+
 	if(_wi_terminal_flush_offset == _WI_TERMINAL_FLUSH_BUFFER_SIZE)
 		_wi_terminal_flush();
 

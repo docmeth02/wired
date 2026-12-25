@@ -1081,8 +1081,8 @@ typedef enum _WCChatFormat			WCChatFormat;
 	
 	[user setNick:nick];
 	[user setStatus:status];
-	[user setIdle:[idle unsignedIntValue]];
-	[user setAdmin:[admin unsignedIntValue]];
+	[user setIdle:[idle isEqualToString:@"1"]];
+	[user setAdmin:[admin isEqualToString:@"1"]];
 
 	[_userListTableView setNeedsDisplay:YES];
 }

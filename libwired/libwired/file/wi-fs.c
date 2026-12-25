@@ -305,11 +305,20 @@ wi_boolean_t wi_fs_rename_path(wi_string_t *path, wi_string_t *newpath) {
 /* fails with EEXIST if something has the new name, even if that appears at the same time */
 
 wi_boolean_t wi_fs_rename_path_without_replacing(wi_string_t *path, wi_string_t *newpath) {
-#ifdef RENAME_EXCL
+#if defined(RENAME_EXCL)
 	if(renamex_np(wi_string_cstring(path), wi_string_cstring(newpath), RENAME_EXCL) == 0)
 		return true;
 	
 	if(errno != ENOTSUP) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+#elif defined(HAVE_RENAMEAT2)
+	if(renameat2(AT_FDCWD, wi_string_cstring(path), AT_FDCWD, wi_string_cstring(newpath), RENAME_NOREPLACE) == 0)
+		return true;
+	
+	if(errno != EINVAL && errno != ENOSYS) {
 		wi_error_set_errno(errno);
 		
 		return false;
@@ -595,6 +604,23 @@ wi_boolean_t wi_fs_set_mode_for_path(wi_string_t *path, uint32_t mode) {
 
 #pragma mark -
 
+#if defined(HAVE_STATX) && !defined(HAVE_STRUCT_STAT_ST_BIRTHTIME)
+
+/* not every file system knows when a file was created */
+static time_t _wi_fs_birthtime_for_path(wi_string_t *path, wi_boolean_t link, time_t default_time) {
+	struct statx	sx;
+	
+	if(statx(AT_FDCWD, wi_string_cstring(path), link ? AT_SYMLINK_NOFOLLOW : 0, STATX_BTIME, &sx) < 0 ||
+	   !(sx.stx_mask & STATX_BTIME))
+		return default_time;
+	
+	return sx.stx_btime.tv_sec;
+}
+
+#endif
+
+
+
 static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boolean_t link) {
 #if defined(HAVE_STAT64) && !defined(_DARWIN_FEATURE_64_BIT_INODE)
 	struct stat64		sb;
@@ -652,8 +678,10 @@ static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boo
 		sp->mtime		= sb.st_mtime;
 		sp->ctime		= sb.st_ctime;
 		
-#ifdef HAVE_STRUCT_STAT_ST_BIRTHTIME
+#if defined(HAVE_STRUCT_STAT_ST_BIRTHTIME)
 		sp->birthtime	= sb.st_birthtime;
+#elif defined(HAVE_STATX)
+		sp->birthtime	= _wi_fs_birthtime_for_path(path, link, sb.st_ctime);
 #else
 		sp->birthtime	= sb.st_ctime;
 #endif
@@ -763,7 +791,7 @@ wi_array_t * wi_fs_directory_contents_at_path(wi_string_t *path) {
 	wi_mutable_array_t		*contents;
 	wi_string_t				*name;
 	DIR						*dir;
-	struct dirent			*de, *dep;
+	struct dirent			*de;
 	
 	dir = opendir(wi_string_cstring(path));
 	
@@ -775,17 +803,13 @@ wi_array_t * wi_fs_directory_contents_at_path(wi_string_t *path) {
 	
 	contents = wi_array_init_with_capacity(wi_mutable_array_alloc(), 100);
 	
-	de = wi_malloc(sizeof(struct dirent) + WI_PATH_SIZE);
-	
-	while(readdir_r(dir, de, &dep) == 0 && dep) {
-		if(strcmp(dep->d_name, ".") != 0 && strcmp(dep->d_name, "..") != 0) {
-			name = wi_string_init_with_cstring(wi_string_alloc(), dep->d_name);
+	while((de = readdir(dir))) {
+		if(strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0) {
+			name = wi_string_init_with_cstring(wi_string_alloc(), de->d_name);
 			wi_mutable_array_add_data(contents, name);
 			wi_release(name);
 		}
 	}
-	
-	wi_free(de);
 	
 	closedir(dir);
 	

@@ -8,6 +8,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -18,11 +19,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
 CERTIFICATE = os.path.join(HERE, "fixtures", "test-certificate.pem")
 
+with open(os.path.join(REPOSITORY, "CMakeLists.txt"), encoding="utf-8") as file:
+    VERSION = re.search(r"project\(Wired VERSION ([\d.]+)", file.read()).group(1)
+
+# As the programs show it, with the revision if there is one.
+FULL_VERSION = re.escape(VERSION) + r"(?: \([1-9]\d*\))?"
+
 START_TIMEOUT = 20.0
 STOP_TIMEOUT = 10.0
 
-# Below the ephemeral ports (49152 and up on macOS), so that outgoing connections cannot collide.
-PORT_RANGE = range(20000, 48000, 2)
+# Below the ephemeral ports (32768 and up on Linux, 49152 on macOS), so that outgoing connections cannot collide.
+PORT_RANGE = range(20000, 32000, 2)
 
 FILE, FOLDER, UPLOADS, DROPBOX = 0, 1, 2, 3
 
@@ -91,6 +98,20 @@ def reserve_ports():
         except OSError:
             lock.close()
     raise RuntimeError("no free ports")
+
+
+def link_local_address():
+    """The address of the loopback interface that needs a scope id."""
+    return "fe80::1%%%s" % ("lo0" if sys.platform == "darwin" else "lo")
+
+
+def has_address(address):
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET) as probe:
+            probe.bind(client.own_address(address))
+            return True
+    except OSError:
+        return False
 
 
 class Daemon:
@@ -374,6 +395,14 @@ class DaemonTestCase(unittest.TestCase):
         if user == "admin" and not password:
             password = "secret"
         return self.connect(server).login(user, password, **options)
+
+    def reload(self, daemon, **settings):
+        """Change settings, named with _ in place of spaces, and wait until the daemon begins to read them."""
+        daemon.settings.update({name.replace("_", " "): value for name, value in settings.items()})
+        daemon.write_config()
+        count = daemon.log().count("Signal HUP received")
+        daemon.send_signal(signal.SIGHUP)
+        daemon.wait_log("Signal HUP received", count + 1)
 
     def assert_alive(self, server):
         """The server still runs without error reports and serves a new client."""

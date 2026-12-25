@@ -89,8 +89,8 @@ static inline NSTimeInterval _WCTransfersTimeInterval(void) {
 + (void)_transferThread:(NSArray *)arguments;
 - (void)_transferThreadDidEnd:(WCTransfer *)transfer;
 
-- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
-- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint;
+- (void)_runDownload:(WCTransfer *)transfer remoteAddress:(NSString *)remoteAddress certificateFingerprint:(NSString *)certificateFingerprint;
+- (void)_runUpload:(WCTransfer *)transfer remoteAddress:(NSString *)remoteAddress certificateFingerprint:(NSString *)certificateFingerprint;
 
 @end
 
@@ -560,6 +560,7 @@ static NSHashTable				*_WCTransfersWindows;
 						   withObject:[NSArray arrayWithObjects:
 							   [NSValue valueWithNonretainedObject:self],
 							   [NSValue valueWithNonretainedObject:transfer],
+							   [[self connection] remoteAddress],
 							   [[self connection] certificateFingerprint],
 							   NULL]];
 
@@ -969,19 +970,20 @@ static NSHashTable				*_WCTransfersWindows;
 	NSAutoreleasePool		*pool;
 	WCTransfers				*transfers;
 	WCTransfer				*transfer;
-	NSString				*certificateFingerprint;
+	NSString				*remoteAddress, *certificateFingerprint;
 	
 	pool = [[NSAutoreleasePool alloc] init];
 	
 	transfers	= [[arguments objectAtIndex:0] nonretainedObjectValue];
 	transfer	= [[arguments objectAtIndex:1] nonretainedObjectValue];
 	
-	certificateFingerprint = [arguments objectAtIndex:2];
+	remoteAddress			= [arguments objectAtIndex:2];
+	certificateFingerprint	= [arguments objectAtIndex:3];
 	
 	if([transfer type] == WCTransferDownload)
-		[transfers _runDownload:transfer certificateFingerprint:certificateFingerprint];
+		[transfers _runDownload:transfer remoteAddress:remoteAddress certificateFingerprint:certificateFingerprint];
 	else
-		[transfers _runUpload:transfer certificateFingerprint:certificateFingerprint];
+		[transfers _runUpload:transfer remoteAddress:remoteAddress certificateFingerprint:certificateFingerprint];
 	
 	[pool release];
 	
@@ -1001,7 +1003,7 @@ static NSHashTable				*_WCTransfersWindows;
 
 
 
-- (void)_runDownload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
+- (void)_runDownload:(WCTransfer *)transfer remoteAddress:(NSString *)remoteAddress certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
@@ -1057,20 +1059,16 @@ static NSHashTable				*_WCTransfersWindows;
 	
 	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
 	
-	address = [transfer address];
+	// --- the server only accepts a transfer from the same client address
+	address = [WIAddress addressWithString:remoteAddress error:&error];
 	
 	if(!address) {
-		address = [WIAddress addressWithString:[[transfer URL] host] error:&error];
+		[transfer setState:WCTransferStopping];
 		
-		if(!address) {
-			[transfer setState:WCTransferStopping];
-			
-			goto end;
-		}
-		
-		[address setPort:[[transfer URL] port]];
-		[transfer setAddress:address];
+		goto end;
 	}
+	
+	[address setPort:[[transfer URL] port]];
 
 	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
 	
@@ -1211,7 +1209,7 @@ end:
 
 
 
-- (void)_runUpload:(WCTransfer *)transfer certificateFingerprint:(NSString *)certificateFingerprint {
+- (void)_runUpload:(WCTransfer *)transfer remoteAddress:(NSString *)remoteAddress certificateFingerprint:(NSString *)certificateFingerprint {
 	NSAutoreleasePool		*pool = NULL;
 	NSFileHandle			*fileHandle;
 	NSString				*path;
@@ -1255,20 +1253,16 @@ end:
 	
 	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLTransferCiphers]];
 	
-	address = [transfer address];
+	// --- the server only accepts a transfer from the same client address
+	address = [WIAddress addressWithString:remoteAddress error:&error];
 	
 	if(!address) {
-		address = [WIAddress addressWithString:[[transfer URL] host] error:&error];
+		[transfer setState:WCTransferStopping];
 		
-		if(!address) {
-			[transfer setState:WCTransferStopping];
-
-			goto end;
-		}
-		
-		[address setPort:[[transfer URL] port]];
-		[transfer setAddress:address];
+		goto end;
 	}
+	
+	[address setPort:[[transfer URL] port]];
 
 	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
 	

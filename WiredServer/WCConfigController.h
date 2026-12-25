@@ -70,6 +70,7 @@
 	IBOutlet NSTextField			*_logFileTextField;
 	IBOutlet NSButton				*_limitLogFileButton;
 	IBOutlet NSTextField			*_limitLogFileTextField;
+	IBOutlet NSButton				*_legacyTLSButton;
 	
 	WCConfig						*_config;
 	NSDictionary					*_shownValues;

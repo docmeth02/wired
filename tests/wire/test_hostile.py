@@ -3,6 +3,7 @@
 import hashlib
 import os
 import random
+import socket
 import subprocess
 import time
 
@@ -410,7 +411,7 @@ class HostileTest(HostileTestCase):
     def test_connection_lost_during_a_transfer(self):
         def transfer(connection, request):
             connection.sendall(b"da")
-            server.control.close()
+            server.control.shutdown(socket.SHUT_RDWR)    # its own thread closes it
             time.sleep(0.5)
 
         server, wire = self.start_connected(replies=self.folder("/folder/a", "/folder/b"), transfer=transfer)

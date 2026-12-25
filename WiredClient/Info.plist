@@ -20,7 +20,7 @@
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
-	<string>Wired Client</string>
+	<string>Wired Classic</string>
 	<key>CFBundleIconFile</key>
 	<string>WiredClient</string>
 	<key>CFBundleIdentifier</key>
@@ -59,11 +59,11 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>1.4</string>
+	<string>${PROJECT_VERSION}</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4</string>
+	<string>${PROJECT_VERSION}</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
+	<string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_wired._tcp</string>
@@ -71,7 +71,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Wired Client finds and connects to Wired servers on your local network.</string>
+	<string>Wired Classic finds and connects to Wired servers on your local network.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

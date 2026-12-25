@@ -1,0 +1,45 @@
+[Unit]
+Description=Wired tracker
+Documentation=man:trackerd(8) man:trackerd.conf(5)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=@TRACKERD_ROOT@/etc/trackerd.conf
+
+[Service]
+Type=exec
+User=@WT_USER@
+Group=@WT_GROUP@
+ExecStart=@trackerdbin@ -X -d @TRACKERD_ROOT@
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+UMask=0027
+
+# Only the data folder can be written.
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=@TRACKERD_ROOT@
+
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProcSubset=pid
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

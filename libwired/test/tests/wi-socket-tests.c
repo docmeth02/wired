@@ -43,6 +43,7 @@
 
 #include <wired/wired.h>
 
+WI_TEST_EXPORT void						wi_test_host_connect_addresses(void);
 WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
 WI_TEST_EXPORT void						wi_test_socket_errors(void);
@@ -50,16 +51,23 @@ WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_multiple(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_multiple_close(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_cipher_lists(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_certificates(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_reload(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_legacy(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_legacy_refused(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_legacy_modern_clients(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 
 static wi_socket_t *					_wi_test_socket_pair(int *);
+static wi_address_t *					_wi_test_socket_silent_address(void);
 static wi_boolean_t						_wi_test_socket_interrupt(void);
+static void								_wi_test_socket_close_thread(wi_runtime_instance_t *);
 
 static wi_time_interval_t				_wi_test_socket_interrupt_time;
 
@@ -77,6 +85,12 @@ struct _wi_test_socket_peer {
 	int									min_version;
 	int									max_version;
 	const char							*ciphers;
+	
+	/* these are for one test, which sets them itself */
+	const char							*signatures;
+	wi_boolean_t						fallback;
+	
+	unsigned char						server_random[SSL3_RANDOM_SIZE];
 };
 typedef struct _wi_test_socket_peer		_wi_test_socket_peer_t;
 
@@ -101,6 +115,11 @@ static wi_socket_tls_t					*_wi_test_socket_server_tls;
 static wi_socket_t						*_wi_test_socket;
 static wi_data_t						*_wi_test_socket_data;
 static _wi_test_socket_peer_t			_wi_test_socket_peer;
+
+/* of the last successful handshake */
+static wi_string_t						*_wi_test_socket_version;
+static wi_boolean_t						_wi_test_socket_legacy;
+
 static wi_condition_lock_t				*_wi_test_socket_running_lock;
 static wi_condition_lock_t				*_wi_test_socket_closed_lock;
 
@@ -120,6 +139,33 @@ static wi_socket_t * _wi_test_socket_pair(int *peer) {
 	*peer = sds[1];
 	
 	return socket;
+}
+
+
+
+void wi_test_host_connect_addresses(void) {
+	wi_array_t			*all, *addresses;
+	wi_uinteger_t		i;
+	
+	addresses = wi_host_connect_addresses(wi_host_with_string(WI_STR("localhost")));
+	
+	WI_TEST_ASSERT_NOT_NULL(addresses, "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(addresses, wi_host_addresses(wi_host_with_string(WI_STR("localhost"))), "");
+	
+	/* in the hosts file of scripts/test-linux.sh */
+	all = wi_host_addresses(wi_host_with_string(WI_STR("many-addresses.test")));
+	
+	if(!all)
+		return;
+	
+	WI_TEST_ASSERT_EQUALS(wi_array_count(all), 40U, "");
+	
+	addresses = wi_host_connect_addresses(wi_host_with_string(WI_STR("many-addresses.test")));
+	
+	WI_TEST_ASSERT_EQUALS(wi_array_count(addresses), 8U, "");
+	
+	for(i = 1; i < 8; i++)
+		WI_TEST_ASSERT_TRUE(wi_address_family(WI_ARRAY(addresses, i)) != wi_address_family(WI_ARRAY(addresses, i - 1)), "");
 }
 
 
@@ -286,6 +332,40 @@ void wi_test_socket_listen(void) {
 
 
 
+/* the address of a port that doesn't answer */
+static wi_address_t * _wi_test_socket_silent_address(void) {
+	wi_socket_t		*socket;
+	wi_address_t	*address;
+	wi_uinteger_t	i;
+	
+	/* macOS only assigns 127.0.0.1, so that nothing answers here */
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
+	wi_address_set_port(address, 9);
+	
+	if(!wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 0.2) && wi_error_code() == ETIMEDOUT)
+		return address;
+	
+	/* Linux ignores connections to a socket with a full queue */
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(socket), "%m");
+	WI_TEST_ASSERT_EQUALS(listen(wi_socket_descriptor(socket), 1), 0, "");
+	
+	address = wi_socket_address(socket);
+	
+	for(i = 0; i < 100; i++) {
+		if(!wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 0.2))
+			break;
+	}
+	
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+	
+	return address;
+}
+
+
+
 static void _wi_test_socket_signal_handler(int signal) {
 }
 
@@ -300,15 +380,11 @@ static wi_boolean_t _wi_test_socket_interrupt(void) {
 /* a signal neither ends a connection attempt nor extends it */
 void wi_test_socket_connect_interrupted(void) {
 	wi_socket_t				*socket;
-	wi_address_t			*address;
 	wi_time_interval_t		interval;
 	struct sigaction		action;
 	struct itimerval		timer = { { 0, 100000 }, { 0, 100000 } }, no_timer = { { 0, 0 }, { 0, 0 } };
 	
-	/* only 127.0.0.1 is assigned, so that nothing answers here */
-	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
-	wi_address_set_port(address, 9);
-	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	socket = wi_socket_with_address(_wi_test_socket_silent_address(), WI_SOCKET_TCP);
 	
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = _wi_test_socket_signal_handler;
@@ -336,13 +412,11 @@ void wi_test_socket_interrupt_callback(void) {
 #ifdef WI_SSL
 	wi_socket_t				*listen_socket;
 	wi_socket_tls_t			*tls;
-#endif
 	wi_address_t			*address;
+#endif
 	wi_time_interval_t		interval;
 	
-	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
-	wi_address_set_port(address, 9);
-	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+	socket = wi_socket_with_address(_wi_test_socket_silent_address(), WI_SOCKET_TCP);
 	
 	wi_socket_interrupt_callback = _wi_test_socket_interrupt;
 	interval = wi_time_interval();
@@ -380,6 +454,101 @@ void wi_test_socket_interrupt_callback(void) {
 	
 	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 5.0, "%f", interval);
 #endif
+}
+
+
+
+void wi_test_socket_connect_multiple(void) {
+	wi_socket_t				*listen_socket, *closed_socket, *silent, *refusing, *listening, *second;
+	wi_address_t			*address, *silent_address;
+	wi_time_interval_t		interval;
+	
+	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	closed_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	silent_address	= _wi_test_socket_silent_address();
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(closed_socket), "%m");
+	wi_socket_close(closed_socket);
+	
+	/* the next address is tried at once after a refusal, and soon if there is no answer */
+	refusing	= wi_socket_with_address(wi_socket_address(closed_socket), WI_SOCKET_TCP);
+	silent		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	listening	= wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	second		= wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	interval	= wi_time_interval();
+	
+	WI_TEST_ASSERT_EQUALS(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, listening, second, NULL), 10.0), listening, "%m");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 2.0, "%f", interval);
+	WI_TEST_ASSERT_TRUE(wi_socket_descriptor(listening) >= 0, "");
+	WI_TEST_ASSERT_TRUE(wi_socket_blocking(listening), "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(refusing), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(silent), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(second), -1, "");
+	
+	/* the refusal says more than the missing answer, and the time limit is that of all together */
+	refusing	= wi_socket_with_address(wi_socket_address(closed_socket), WI_SOCKET_TCP);
+	silent		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	second		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	interval	= wi_time_interval();
+	
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, second, NULL), 1.0), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ECONNREFUSED, "");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.9 && interval < 2.0, "%f", interval);
+	
+	silent = wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(silent, NULL), 0.5), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+}
+
+
+
+static void _wi_test_socket_close_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_array_t		*sockets = argument;
+	wi_uinteger_t	i;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_thread_sleep(0.3);
+	
+	for(i = 0; i < wi_array_count(sockets); i++)
+		wi_socket_close(WI_ARRAY(sockets, i));
+	
+	wi_release(pool);
+}
+
+
+
+/* another thread can end the attempts, also those that have not begun yet */
+void wi_test_socket_connect_multiple_close(void) {
+	wi_address_t			*address;
+	wi_array_t				*sockets;
+	wi_time_interval_t		interval;
+	
+	address = _wi_test_socket_silent_address();
+	sockets = wi_array_with_data(
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		NULL);
+	interval = wi_time_interval();
+	
+	WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_socket_close_thread, sockets), "%m");
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(sockets, 10.0), "");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 1.5, "%f", interval);
 }
 
 
@@ -549,6 +718,110 @@ void wi_test_socket_tls_reload(void) {
 
 
 
+void wi_test_socket_tls_legacy(void) {
+#ifdef WI_SSL
+	/* those of the original programs */
+	static const char	*ciphers[] = { "ALL:!LOW:!EXP:!MD5", "RC4:ALL:!LOW:!EXP:!MD5", "NULL:RC4:ALL:!LOW:!EXP:!MD5", _WI_TEST_SOCKET_OLD_CIPHERS };
+	/* the last one has no suite for these versions */
+	wi_string_t			*lists[] = { WI_STR("HIGH"), WI_STR(_WI_TEST_SOCKET_OLD_CIPHERS), WI_STR("NULL"), WI_STR("ECDHE+AESGCM") };
+	wi_socket_tls_t		*tls;
+	wi_uinteger_t		i, j;
+	
+	_wi_test_socket_initialize();
+	
+	tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
+	_wi_test_socket_server_tls = tls;
+	
+	WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_VERSION, "ALL"), "");
+	WI_TEST_ASSERT_TRUE(wi_socket_tls_set_legacy(tls, true), "%m");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(lists); i++) {
+		/* both create a new context */
+		wi_socket_tls_set_ciphers(tls, lists[i]);
+		WI_TEST_ASSERT_TRUE(wi_socket_tls_set_certificate(tls, _wi_test_socket_x509, _wi_test_socket_rsa), "%m");
+		
+		for(j = 0; j < WI_ARRAY_SIZE(ciphers); j++) {
+			WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_VERSION, ciphers[j]), "%m");
+			WI_TEST_ASSERT_TRUE(_wi_test_socket_legacy, "");
+			WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_socket_version, WI_STR("TLSv1"), "");
+		}
+		
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_1_VERSION, "ALL"), "%m");
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_legacy, "");
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_socket_version, WI_STR("TLSv1.1"), "");
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_tls_set_legacy(tls, false), "%m");
+	WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_1_VERSION, "ALL"), "");
+	WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("unsupported protocol"), 0), "%m");
+#endif
+}
+
+
+
+void wi_test_socket_tls_legacy_refused(void) {
+#ifdef WI_SSL
+	static const char	*weak_ciphers[] = { "eNULL", "aNULL", "kRSA" };
+	static const int	versions[] = { TLS1_VERSION, TLS1_1_VERSION, TLS1_2_VERSION };
+	wi_uinteger_t		i, j;
+	
+	_wi_test_socket_initialize();
+	
+	_wi_test_socket_server_tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, WI_STR(_WI_TEST_SOCKET_OLD_CIPHERS));
+	WI_TEST_ASSERT_TRUE(wi_socket_tls_set_legacy(_wi_test_socket_server_tls, true), "%m");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(versions); i++) {
+		for(j = 0; j < WI_ARRAY_SIZE(weak_ciphers); j++) {
+			WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, versions[i], versions[i], weak_ciphers[j]), "");
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("no shared cipher"), 0), "%m");
+		}
+	}
+	
+	for(i = 0; i < 2; i++) {
+		/* what a newer client looks for when somebody has made it use an older version */
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, versions[i], versions[i], "ALL"), "%m");
+		WI_TEST_ASSERT_EQUALS(memcmp(_wi_test_socket_peer.server_random + SSL3_RANDOM_SIZE - 8, "DOWNGRD\0", 8), 0, "");
+		
+		_wi_test_socket_peer.fallback = true;
+		WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, versions[i], versions[i], "ALL"), "");
+		WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("inappropriate fallback"), 0), "%m");
+		_wi_test_socket_peer.fallback = false;
+	}
+#endif
+}
+
+
+
+void wi_test_socket_tls_legacy_modern_clients(void) {
+#ifdef WI_SSL
+	wi_uinteger_t		i;
+	
+	_wi_test_socket_initialize();
+	
+	_wi_test_socket_server_tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
+	
+	for(i = 0; i < 2; i++) {
+		WI_TEST_ASSERT_TRUE(wi_socket_tls_set_legacy(_wi_test_socket_server_tls, (i == 1)), "%m");
+		
+		_wi_test_socket_peer.signatures = NULL;
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_2_VERSION, "ALL"), "%m");
+		WI_TEST_ASSERT_FALSE(_wi_test_socket_legacy, "");
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_socket_version, WI_STR("TLSv1.2"), "");
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_VERSION, TLS1_3_VERSION, "ALL"), "%m");
+		WI_TEST_ASSERT_FALSE(_wi_test_socket_legacy, "");
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_socket_version, WI_STR("TLSv1.3"), "");
+		
+		_wi_test_socket_peer.signatures = "RSA+SHA256";
+		WI_TEST_ASSERT_TRUE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_2_VERSION, TLS1_2_VERSION, "ALL"), "%m");
+		
+		_wi_test_socket_peer.signatures = "RSA+SHA1";
+		WI_TEST_ASSERT_FALSE(_wi_test_socket_handshake(WI_SOCKET_TLS_SERVER, NULL, TLS1_2_VERSION, TLS1_2_VERSION, "ALL"), "");
+	}
+#endif
+}
+
+
+
 void wi_test_socket_tls_close(void) {
 #ifdef WI_SSL
 	wi_time_interval_t	interval;
@@ -612,6 +885,9 @@ static void _wi_test_socket_initialize(void) {
 		_wi_test_socket_closed_lock		= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), 0);
 	
 	_wi_test_socket_server_tls = NULL;
+	
+	_wi_test_socket_peer.signatures	= NULL;
+	_wi_test_socket_peer.fallback	= false;
 	
 	WI_TEST_ASSERT_NOT_NULL(_wi_test_socket_x509, "%m");
 }
@@ -737,12 +1013,20 @@ static void _wi_test_socket_peer_thread(wi_runtime_instance_t *argument) {
 	SSL_CTX_use_PrivateKey(ctx, wi_rsa_pkey(_wi_test_socket_rsa));
 	SSL_CTX_set_dh_auto(ctx, 1);
 	
+	if(_wi_test_socket_peer.signatures)
+		SSL_CTX_set1_sigalgs_list(ctx, _wi_test_socket_peer.signatures);
+	
+	if(_wi_test_socket_peer.fallback)
+		SSL_CTX_set_mode(ctx, SSL_MODE_SEND_FALLBACK_SCSV);
+	
 	ssl = SSL_new(ctx);
 	SSL_set_fd(ssl, wi_socket_descriptor(socket));
 	
 	/* closes without a close_notify alert, like Wired 1.x */
 	if((_wi_test_socket_peer.type == WI_SOCKET_TLS_SERVER ? SSL_accept(ssl) : SSL_connect(ssl)) == 1)
 		SSL_read(ssl, &byte, sizeof(byte));
+	
+	SSL_get_server_random(ssl, _wi_test_socket_peer.server_random, SSL3_RANDOM_SIZE);
 	
 	SSL_free(ssl);
 	SSL_CTX_free(ctx);
@@ -838,6 +1122,9 @@ static wi_boolean_t _wi_test_socket_handshake(wi_socket_tls_type_t type, wi_stri
 		result = wi_socket_connect_tls(_wi_test_socket, tls, _WI_TEST_SOCKET_TIMEOUT);
 	
 	if(result) {
+		_wi_test_socket_version	= wi_socket_cipher_version(_wi_test_socket);
+		_wi_test_socket_legacy	= wi_socket_is_legacy(_wi_test_socket);
+		
 		WI_TEST_ASSERT_EQUALS(wi_socket_write_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 1, "%m");
 		WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 0, "%m");
 		WI_TEST_ASSERT_EQUALS(wi_error_code(), WI_ERROR_SOCKET_EOF, "");

@@ -9,12 +9,12 @@ if(NOT WT_USER)
 endif()
 
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
-	"WT_VERSION \"1.0.2\""
+	"WT_VERSION \"${PROJECT_VERSION}\""
+	"WT_FULL_VERSION \"${WIRED_FULL_VERSION}\""
 	"WT_PROTOCOL_VERSION \"1.0\""
 	"WT_BUGREPORT \"axel@zankasoftware.com\""
 	"WT_USER \"${WT_USER}\""
-	"WT_GROUP \"${WT_GROUP}\""
-	"WI_REVISION ${WIRED_REVISION}")
+	"WT_GROUP \"${WT_GROUP}\"")
 
 file(GLOB sources CONFIGURE_DEPENDS trackerd/*.c trackerd/*.h)
 

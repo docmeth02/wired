@@ -66,10 +66,12 @@ static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
 static wi_boolean_t					wd_accounts_files_are_inside(wi_string_t *, wd_account_t *);
-static wi_boolean_t					wd_accounts_has_admin_privileges(wd_account_t *);
 static void							wd_accounts_reload_account_with_user(wi_string_t *);
 static void							wd_accounts_reload_account_with_group(wi_string_t *);
 static void							wd_accounts_reload_account_for_user(wd_account_t *, wd_user_t *);
+static wi_boolean_t					wd_accounts_user_is_deleted(wi_string_t *);
+static void							wd_accounts_disconnect_users_with_account(wi_string_t *);
+static void							wd_accounts_disconnect_user(wd_user_t *);
 static void							wd_accounts_sreply_privileges(wd_user_t *);
 static void							wd_accounts_copy_attributes(wd_account_t *, wd_account_t *);
 
@@ -378,6 +380,9 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 	wi_lock_unlock(wd_users_lock);
 	wd_storage_unlock_folder(folder);
 	
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_disconnect_users_with_account(name);
+	
 	return result;
 }
 
@@ -558,7 +563,7 @@ wi_boolean_t wd_accounts_allow_login_from_ip(wd_account_t *account, wi_string_t 
 
 
 
-static wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
+wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
 	return (account->create_accounts || account->edit_accounts || account->delete_accounts ||
 			account->elevate_privileges || account->kick_users || account->ban_users);
 }
@@ -726,7 +731,8 @@ static wi_boolean_t wd_accounts_files_are_inside(wi_string_t *files, wd_account_
 
 
 /* Checking a password takes time, in which the account may have been changed or replaced by another one of that name.
-   Returns false then: what has been checked is no longer true. */
+   Returns false then: what has been checked is no longer true. The user is logged in before the account can be deleted,
+   because that disconnects only those who are. */
 wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_account_t	*account;
@@ -740,6 +746,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 	   wd_accounts_allow_login_from_ip(account, wd_user_ip(user))) {
 		wd_user_set_account(user, account);
 		wd_user_set_admin(user, (account->kick_users || account->ban_users));
+		wd_user_set_state(user, WD_USER_LOGGED_IN);
 		
 		result = true;
 	}
@@ -889,8 +896,12 @@ static void wd_accounts_reload_account_for_user(wd_account_t *account, wd_user_t
 	
 	new_account = wd_accounts_read_user_and_group(account->name);
 	
-	if(!new_account)
+	if(!new_account) {
+		if(wd_accounts_user_is_deleted(account->name))
+			wd_accounts_disconnect_user(user);
+		
 		return;
+	}
 	
 	wd_user_set_account(user, new_account);
 	
@@ -902,6 +913,64 @@ static void wd_accounts_reload_account_for_user(wd_account_t *account, wd_user_t
 		wd_user_broadcast_status(user);
 
 	wd_accounts_sreply_privileges(user);
+}
+
+
+
+/* False if the file can't be read, as nobody knows then */
+static wi_boolean_t wd_accounts_user_is_deleted(wi_string_t *name) {
+	wi_enumerator_t		*enumerator;
+	wi_string_t			*contents, *line;
+	
+	wi_lock_lock(wd_users_lock);
+	contents = wd_storage_read_file(wd_settings->users);
+	wi_lock_unlock(wd_users_lock);
+	
+	if(!contents)
+		return false;
+	
+	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	
+	while((line = wi_enumerator_next_data(enumerator))) {
+		if(wi_is_equal(wd_accounts_name_in_line(line), name))
+			return false;
+	}
+	
+	return true;
+}
+
+
+
+static void wd_accounts_disconnect_users_with_account(wi_string_t *name) {
+	wi_enumerator_t		*enumerator;
+	wd_user_t			*user;
+	wd_account_t		*account;
+	
+	wi_lock_lock(wd_reload_lock);
+	
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		account = wd_user_account(user);
+		
+		if(account && wi_is_equal(account->name, name))
+			wd_accounts_disconnect_user(user);
+	}
+	
+	wi_lock_unlock(wd_reload_lock);
+}
+
+
+
+/* Must be called with the reload lock held. The thread of the user announces the parting, after the login if that is
+   still being answered. */
+static void wd_accounts_disconnect_user(wd_user_t *user) {
+	if(wd_user_state(user) != WD_USER_LOGGED_IN)
+		return;
+	
+	wi_log_info(WI_STR("Disconnecting %@: The account was deleted"), wd_user_identifier(user));
+	
+	wd_user_set_state(user, WD_USER_ACCOUNT_DELETED);
 }
 
 

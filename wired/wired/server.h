@@ -50,6 +50,7 @@ void								wd_server_create_threads(void);
 void								wd_server_apply_settings(void);
 void								wd_server_send_server_info(wi_boolean_t);
 wi_string_t *						wd_server_banner(void);
+wi_address_t *						wd_server_reachable_address(wi_address_t *);
 
 void								wd_ssl_init(void);
 

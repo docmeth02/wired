@@ -275,8 +275,10 @@ void wd_command_loop_for_user(wd_user_t *user) {
 	
 	wi_release(input);
 	
-	/* announce parting if user disconnected by itself */
-	if(wd_user_state(user) == WD_USER_LOGGED_IN) {
+	/* announce parting, which has not been done yet if the user disconnected by itself or the account was deleted */
+	state = wd_user_state(user);
+	
+	if(state == WD_USER_LOGGED_IN || state == WD_USER_ACCOUNT_DELETED) {
 		wd_user_set_state(user, WD_USER_DISCONNECTED);
 
 		wd_chat_broadcast_user_leave(wd_public_chat, user);
@@ -306,6 +308,7 @@ static void wd_parse_command(wi_string_t *buffer) {
 	wi_array_t		*arguments;
 	wi_string_t		*command;
 	wi_uinteger_t	index;
+	wd_user_state_t	state;
 	
 	wi_parse_wired_command(buffer, &command, &arguments);
 
@@ -317,7 +320,10 @@ static void wd_parse_command(wi_string_t *buffer) {
 		return;
 	}
 
-	if(wd_user_state(user) < wd_commands[index].state)
+	/* the account may have been deleted while the command was read */
+	state = wd_user_state(user);
+	
+	if(state < wd_commands[index].state || state > WD_USER_LOGGED_IN)
 		return;
 
 	if(wi_array_count(arguments) < wd_commands[index].args) {
@@ -1355,7 +1361,7 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 
 static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*ip, *password, *version;
+	wi_string_t		*ip, *password, *version, *tls = WI_STR("");
 	wd_account_t	*account;
 	wi_uinteger_t	count = 0;
 
@@ -1393,15 +1399,20 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	version = wd_user_human_readable_version(user);
 	
-	if(version) {
-		wi_log_info(WI_STR("Login from %@ using %@ succeeded"),
-			wd_user_identifier(user), version);
-	} else {
-		wi_log_info(WI_STR("Login from %@ succeeded"),
-			wd_user_identifier(user));
+	if(wi_socket_is_legacy(wd_user_socket(user))) {
+		tls = wi_string_with_format(WI_STR(" over the outdated %@%s"),
+			wi_socket_cipher_version(wd_user_socket(user)),
+			wd_accounts_has_admin_privileges(wd_user_account(user)) ? ", the account can administer the server" : "");
 	}
 	
-	wd_user_set_state(user, WD_USER_LOGGED_IN);
+	if(version) {
+		wi_log_info(WI_STR("Login from %@ using %@ succeeded%@"),
+			wd_user_identifier(user), version, tls);
+	} else {
+		wi_log_info(WI_STR("Login from %@ succeeded%@"),
+			wd_user_identifier(user), tls);
+	}
+	
 	wd_connections_establish_ip(ip);
 
 	wi_lock_lock(wd_status_lock);

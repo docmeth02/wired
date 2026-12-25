@@ -13,7 +13,7 @@ STATUSFILE="@trackerddir@/trackerd.status"
 CERTIFICATE="@trackerddir@/etc/certificate.pem"
 
 # The path to your trackerd binary
-TRACKERD="@trackerddir@/trackerd"
+TRACKERD="@trackerdbin@"
 
 # Flags to pass to trackerd
 TRACKERDFLAGS="-d @trackerddir@ -l"

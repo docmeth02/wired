@@ -1,5 +1,5 @@
-Wired command line programs for macOS 14 and later on Apple Silicon
-===================================================================
+Wired command line programs for macOS 12 and later on Apple Silicon and Intel
+=============================================================================
 
 wire                    terminal client, runs from any folder
 wired, wiredctl         server and the script that controls it

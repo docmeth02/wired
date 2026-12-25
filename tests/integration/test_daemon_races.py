@@ -7,6 +7,7 @@ import time
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, user_fields, wait_until
 
+SLOW_UPLOAD = 50000
 LIMITED = {"download": 1, "download_speed": 100000}
 
 
@@ -73,10 +74,11 @@ class DaemonRaceTest(DaemonTestCase):
     # Transfers
 
     def start_slow_upload(self, server, user):
-        """The server has received much more of this upload than it writes in the next seconds."""
+        """The server has received much more of this upload than it writes in the next seconds, but no more than fits
+        into its receive buffer, because it would not notice the end of the connection behind that."""
         data = os.urandom(300000)
         transfer, _ = user.start_upload("/Uploads/data", data)
-        transfer.write(data[:200000])
+        transfer.write(data[:SLOW_UPLOAD])
         partial = server.file("Uploads", "data.WiredTransfer")
         wait_until(lambda: os.path.exists(partial) and os.path.getsize(partial) > 0)
         return transfer, data
@@ -85,7 +87,7 @@ class DaemonRaceTest(DaemonTestCase):
         """Clients do this at once after their connection was cut."""
         for whole_session in (False, True):
             with self.subTest(whole_session=whole_session):
-                server = self.start_server(member={"upload": 1, "upload_speed": 20000})
+                server = self.start_server(member={"upload": 1, "upload_speed": SLOW_UPLOAD // 10})
                 user, other = self.login(server, "member"), self.login(server, "member")
                 transfer, data = self.start_slow_upload(server, user)
                 transfer.close()
@@ -95,7 +97,7 @@ class DaemonRaceTest(DaemonTestCase):
                 started = time.monotonic()
                 resumed, offset = user.start_upload("/Uploads/data", data)
                 self.assertLess(time.monotonic() - started, 4)
-                self.assertLess(offset, 200000, "the old transfer was not busy any more")
+                self.assertLess(offset, SLOW_UPLOAD, "the old transfer was not busy any more")
                 self.login(server, "admin").exchange("EDITUSER", *user_fields("member", upload=1))
                 with resumed:
                     resumed.write(data[offset:])
@@ -105,14 +107,14 @@ class DaemonRaceTest(DaemonTestCase):
                 self.assert_alive(server)
 
     def test_running_upload_keeps_its_file(self):
-        server = self.start_server(member={"upload": 1, "upload_speed": 20000})
+        server = self.start_server(member={"upload": 1, "upload_speed": SLOW_UPLOAD // 10})
         user, other = self.login(server, "member"), self.login(server, "member")
         transfer, data = self.start_slow_upload(server, user)
         for connection in (user, other):
             self.assert_error(500, connection, "PUT", "/Uploads/data", len(data), client.file_checksum(data))
         self.login(server, "admin").exchange("EDITUSER", *user_fields("member", upload=1))
         with transfer:
-            transfer.write(data[200000:])
+            transfer.write(data[SLOW_UPLOAD:])
             transfer.wait_finished()
         with open(server.file("Uploads", "data"), "rb") as file:
             self.assertEqual(data, file.read())

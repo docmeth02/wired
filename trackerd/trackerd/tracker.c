@@ -48,6 +48,7 @@
 #define WT_TRACKER_DATAGRAMS_PER_SECOND	50
 
 
+static void							wt_tracker_set_legacy_tls(wi_boolean_t);
 static void							wt_tracker_load_certificate(void);
 static void							wt_tracker_create_temporary_certificate(void);
 static wi_boolean_t					wt_tracker_set_certificate(void);
@@ -56,7 +57,7 @@ static void							wt_listen_thread(wi_runtime_instance_t *);
 static void							wt_accept_thread(wi_runtime_instance_t *);
 static void							wt_receive_thread(wi_runtime_instance_t *);
 static void							wt_tracker_receive_datagram(wi_data_t *, wi_string_t *);
-static wi_boolean_t					wt_tracker_allow_datagram_from_ip(wi_string_t *);
+static wi_boolean_t					wt_tracker_allow_datagram_from_client(wi_string_t *);
 
 
 static wi_mutable_array_t			*wt_tcp_sockets;
@@ -179,9 +180,26 @@ void wt_tracker_apply_settings(void) {
 		}
 	}
 
+	if(wt_settings->legacytls_changed)
+		wt_tracker_set_legacy_tls(wt_settings->legacytls);
+
 	/* load SSL certificate */
 	if(!wt_certificate.x509)
 		wt_tracker_load_certificate();
+}
+
+
+
+static void wt_tracker_set_legacy_tls(wi_boolean_t legacy) {
+	if(!wi_socket_tls_set_legacy(wt_socket_tls, legacy)) {
+		wi_log_error(WI_STR("Could not change the TLS versions: %m"));
+		
+		return;
+	}
+	
+	if(legacy) {
+		wi_log_warn(WI_STR("\"legacy tls\" is on: The outdated TLS 1.0 and 1.1 are accepted. The original programs don't check the certificate, so somebody between client and tracker can change the list of servers, lead people to another server and steal their logins there, also those of administrators. Use it only for people who can't use a newer client"));
+	}
 }
 
 
@@ -259,7 +277,10 @@ static void wt_accept_thread(wi_runtime_instance_t *argument) {
 	
 	wi_socket_set_direction(socket, WI_SOCKET_READ);
 
-	wi_log_info(WI_STR("Connect from %@"), ip);
+	if(wi_socket_is_legacy(socket))
+		wi_log_info(WI_STR("Connect from %@ over the outdated %@"), ip, wi_socket_cipher_version(socket));
+	else
+		wi_log_info(WI_STR("Connect from %@"), ip);
 	
 	client = wi_autorelease(wt_client_init_with_socket(wt_client_alloc(), socket));
 	
@@ -309,7 +330,7 @@ static void wt_receive_thread(wi_runtime_instance_t *arg) {
 		if(bytes < 0)
 			wi_log_error(WI_STR("Could not receive data from %@: %m"), ip);
 		else
-			wt_tracker_receive_datagram(wi_data_with_bytes(buffer, bytes), ip);
+			wt_tracker_receive_datagram(wi_data_with_bytes(buffer, bytes), wd_connections_client_for_ip(ip));
 	}
 	
 	wi_release(pool);
@@ -319,14 +340,14 @@ static void wt_receive_thread(wi_runtime_instance_t *arg) {
 
 /* Anyone can send datagrams with any source address, so they never get an answer, and only those that can come
    from a registered server are decrypted, which is costly, or logged */
-static void wt_tracker_receive_datagram(wi_data_t *datagram, wi_string_t *ip) {
+static void wt_tracker_receive_datagram(wi_data_t *datagram, wi_string_t *client) {
 	wi_data_t		*data;
 	wi_string_t		*command;
 	wi_array_t		*arguments;
 	
 	if(wi_data_length(datagram) != wi_rsa_bits(wt_certificate.key) / 8 ||
-	   !wt_servers_ip_is_registered(ip) ||
-	   !wt_tracker_allow_datagram_from_ip(ip))
+	   !wt_servers_client_is_registered(client) ||
+	   !wt_tracker_allow_datagram_from_client(client))
 		return;
 	
 	data = wi_rsa_decrypt(wt_certificate.key, datagram);
@@ -340,14 +361,14 @@ static void wt_tracker_receive_datagram(wi_data_t *datagram, wi_string_t *ip) {
 	if(!wi_is_equal(command, WI_STR("UPDATE")) || wi_array_count(arguments) < 6)
 		return;
 	
-	wt_servers_update_server(ip, arguments, wi_data_sha1(datagram));
+	wt_servers_update_server(client, arguments, wi_data_sha1(datagram));
 }
 
 
 
-/* Keeps one address from occupying the thread that all updates go through. The counts can't become many, as they
-   last for a second and only exist for addresses of registered servers. */
-static wi_boolean_t wt_tracker_allow_datagram_from_ip(wi_string_t *ip) {
+/* Keeps one client from occupying the thread that all updates go through. The counts can't become many, as they
+   last for a second and only exist for those with registered servers. */
+static wi_boolean_t wt_tracker_allow_datagram_from_client(wi_string_t *client) {
 	wi_time_interval_t	interval;
 	wi_number_t			*number;
 	wi_integer_t		count;
@@ -360,7 +381,7 @@ static wi_boolean_t wt_tracker_allow_datagram_from_ip(wi_string_t *ip) {
 		wt_datagram_counts_time = interval;
 	}
 	
-	number = wi_dictionary_data_for_key(wt_datagram_counts, ip);
+	number = wi_dictionary_data_for_key(wt_datagram_counts, client);
 	count = number ? wi_number_integer(number) : 0;
 	
 	if(count > WT_TRACKER_DATAGRAMS_PER_SECOND)
@@ -368,9 +389,9 @@ static wi_boolean_t wt_tracker_allow_datagram_from_ip(wi_string_t *ip) {
 	
 	/* someone may forge them to have the genuine updates ignored */
 	if(count == WT_TRACKER_DATAGRAMS_PER_SECOND)
-		wt_servers_miss_updates_from_ip(ip);
+		wt_servers_miss_updates_from_client(client);
 	
-	wi_mutable_dictionary_set_data_for_key(wt_datagram_counts, wi_number_with_integer(count + 1), ip);
+	wi_mutable_dictionary_set_data_for_key(wt_datagram_counts, wi_number_with_integer(count + 1), client);
 	
 	return (count < WT_TRACKER_DATAGRAMS_PER_SECOND);
 }

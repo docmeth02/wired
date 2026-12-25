@@ -1,0 +1,33 @@
+#!/bin/sh
+# Creates the files of a new server or tracker. Files that exist are never changed.
+# Runs as the user of the service, for example: sudo -u @WD_USER@ wired-setup server
+
+set -eu
+umask 027
+
+case "${1-}" in
+	server)		ROOT="@WIRED_ROOT@" ;;
+	tracker)	ROOT="@TRACKERD_ROOT@" ;;
+	*)			echo "Usage: wired-setup server | tracker" >&2; exit 2 ;;
+esac
+
+SAMPLES="@CMAKE_INSTALL_FULL_DATADIR@/wired/$1"
+
+if [ "$(id -u)" -eq 0 ]; then
+	echo "wired-setup: run this as the user of the service, who has to own the files" >&2
+	exit 1
+fi
+
+cd "$ROOT"
+
+# The sample has accounts without a password, also one for guests.
+if [ "$1" = server ] && [ ! -e users ]; then
+	PASSWORD=$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n')
+	HASH=$(printf %s "$PASSWORD" | sha1sum | cut -d ' ' -f 1)
+	(umask 077; sed -e '/^# "guest"/d; /^guest:/d' -e "s/^admin::/admin:$HASH:/" "$SAMPLES/users" > users.new)
+	mv users.new users
+	echo "Created the account \"admin\" with the password $PASSWORD"
+fi
+
+cp -Rn "$SAMPLES/." .
+echo "The files are in $ROOT"

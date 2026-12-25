@@ -1,6 +1,20 @@
 NEWS
 ====
 
+1.4.2
+- The version is now the same as that of the other Wired programs
+- New setting "legacy tls": lets the original programs connect, which only
+  know TLS 1.0. Off by default, as somebody in between can change the list of
+  servers for them. The log names each such connection
+- List IPv6 addresses in brackets, and recognize the address of a server
+  however it is written
+- Accept IPv6 networks such as 2001:db8::/64 in the banlist
+- Accept a server and its updates from any IPv6 address of the same /64
+  network, as computers change their address
+- Without "allow multiple", list only one server per /64 network of IPv6
+  addresses. One that registers again with the same port replaces the other
+- List a server once if it registers with IPv4 and IPv6 under the same name
+
 1.0.2 (modernized)
 - Create the certificate at the first start if the file does not exist, and
   keep it

@@ -1,19 +1,26 @@
 # Helpers that generate the config.h files the C sources include.
 
+include(CheckCSourceCompiles)
 include(CheckIncludeFile)
 include(CheckSymbolExists)
 include(CheckStructHasMember)
 include(CheckTypeSize)
 
-execute_process(
-	COMMAND git rev-list --count HEAD
-	WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-	OUTPUT_VARIABLE WIRED_REVISION
-	OUTPUT_STRIP_TRAILING_WHITESPACE
-	ERROR_QUIET)
+set(WIRED_REVISION "" CACHE STRING "Revision in the version, by default the number of commits")
 
 if(NOT WIRED_REVISION)
-	set(WIRED_REVISION 0)
+	execute_process(
+		COMMAND git rev-list --count HEAD
+		WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+		OUTPUT_VARIABLE WIRED_REVISION
+		OUTPUT_STRIP_TRAILING_WHITESPACE
+		ERROR_QUIET)
+endif()
+
+set(WIRED_FULL_VERSION ${PROJECT_VERSION})
+
+if(WIRED_REVISION)
+	string(APPEND WIRED_FULL_VERSION " (${WIRED_REVISION})")
 endif()
 
 # Defines HAVE_<HEADER> for each header that exists.

@@ -382,14 +382,15 @@ void wd_transfers_remove_user(wd_user_t *user) {
 
 
 
-/* Only one connection gets a transfer, and only from the address of the user who asked for it */
+/* Only one connection gets a transfer, and only from the address of the user who asked for it, or for IPv6 from the
+   same network, as the address may have changed since the login */
 wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *socket) {
 	wi_enumerator_t		*enumerator;
-	wi_string_t			*ip;
+	wi_string_t			*client;
 	wi_time_interval_t	interval;
 	wd_transfer_t		*transfer, *claimed_transfer = NULL;
 	
-	ip = wi_address_string(wi_socket_address(socket));
+	client = wd_connections_client_for_ip(wi_address_string(wi_socket_address(socket)));
 	interval = wi_time_interval();
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
@@ -402,7 +403,7 @@ wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *sock
 		   CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
 		   wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
 		   interval - transfer->waiting_time <= WD_TRANSFERS_WAITING_INTERVAL &&
-		   wi_is_equal(ip, wd_user_ip(transfer->user)))
+		   wi_is_equal(client, wd_connections_client_for_ip(wd_user_ip(transfer->user))))
 			claimed_transfer = wi_autorelease(wi_retain(transfer));
 	}
 	

@@ -48,7 +48,7 @@ max update time = 10
 
 # If set, enables hostname lookup. This requires that the hostname
 # a server tries to register with must resolve back to the IP it is
-# connecting from.
+# connecting from, or for IPv6 to an address in the same /64 network.
 # (default "yes")
 lookup = yes
 
@@ -60,13 +60,13 @@ reverse lookup = no
 
 # If set, servers that fail any of the lookup tests will be denied
 # registration. If not set, the tracker will instead generate a new
-# proper URL based on the source IP and the default port and enter
+# proper URL based on the source IP and the port of the URL and enter
 # this into the list.
 # (default "no")
 strict lookup = no
 
-# If set, allows a single IP to register multiple servers under
-# different ports.
+# If set, allows a single IPv4 address, or a /64 network of IPv6
+# addresses, to register multiple servers.
 # (default "no")
 allow multiple = no
 
@@ -90,11 +90,22 @@ client connections = 50
 
 # An OpenSSL cipher list to use for connections. See ciphers(1)
 # for information on its format.
-# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Older
-# versions are not supported. Suites without encryption, authentication or
-# forward secrecy and other weak ones are always excluded, even if listed.
+# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Suites
+# without encryption, authentication or forward secrecy and other weak ones
+# are always excluded, even if listed.
 # (default "HIGH")
 cipher = HIGH
+
+# If set, clients and servers that offer nothing newer may connect with TLS
+# 1.0 or 1.1, as the original ones from 2011 and before do. The cipher list
+# doesn't apply to them.
+# WARNING: TLS 1.0 is outdated, and the original programs don't check the
+# certificate, so somebody between client and tracker can change the list of
+# servers, lead people to another server and steal their logins there, also
+# those of administrators.
+# Use it only for people who can't use a newer client.
+# (default "no")
+legacy tls = no
 
 
 ### PATHS #############################################################

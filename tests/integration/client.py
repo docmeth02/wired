@@ -98,14 +98,21 @@ def tls_context():
     return context
 
 
+def own_address(host):
+    """What bind() needs for any free port of an address, which may have a scope id."""
+    return socket.getaddrinfo(host, 0)[0][4]
+
+
 class Connection:
     """A TLS connection that exchanges Wired messages."""
 
-    def __init__(self, port, context=None, timeout=TIMEOUT):
+    def __init__(self, port, context=None, timeout=TIMEOUT, host="127.0.0.1", source=None):
+        """`source` is the own address of the connection, for hosts that have several."""
         self.port = port
+        self.options = {"context": context, "host": host, "source": source}     # its transfers use the same
         self.buffer = b""
         self.pending = []           # received, but not yet asked for
-        raw = socket.create_connection(("127.0.0.1", port), timeout)
+        raw = socket.create_connection((host, port), timeout, source and own_address(source))
         # Otherwise small commands wait for the delayed ACK of the previous one.
         raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
@@ -244,7 +251,9 @@ class ControlConnection(Connection):
             messages.append(message)
 
     def codes(self, command, *arguments):
-        return [message.code for message in self.exchange(command, *arguments)]
+        """The server also sends 200 to everybody when its totals change; it only answers HELLO."""
+        return [message.code for message in self.exchange(command, *arguments)
+                if message.code != 200 or command == "HELLO"]
 
     def hello(self):
         return self.request("HELLO", reply=200)
@@ -290,7 +299,7 @@ class ControlConnection(Connection):
     def start_download(self, path, offset=0, timeout=TIMEOUT):
         self.send("GET", path, offset)
         _, key = self.wait_transfer(path, timeout)
-        return TransferConnection(self.port + 1, key)
+        return TransferConnection(self.port + 1, key, **self.options)
 
     def download(self, path, offset=0):
         with self.start_download(path, offset) as transfer:
@@ -300,7 +309,7 @@ class ControlConnection(Connection):
         """Return the transfer connection and the offset from which the server wants data."""
         self.send("PUT", path, len(data), file_checksum(data))
         offset, key = self.wait_transfer(path)
-        return TransferConnection(self.port + 1, key), offset
+        return TransferConnection(self.port + 1, key, **self.options), offset
 
     def upload(self, path, data):
         """Upload the part of the data the server does not have yet; return the start offset."""

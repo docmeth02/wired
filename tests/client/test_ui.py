@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import os
+import plistlib
 import re
 import signal
 import socket
@@ -11,9 +12,11 @@ import struct
 import subprocess
 import threading
 import time
+import types
 import unittest
 import zlib
 
+import client as protocol
 import driver
 import fakeserver
 import harness
@@ -242,6 +245,71 @@ class LoginTest(ClientTestCase):
         self.wait_text(client, output, "Reconnected to")
         wait_until(lambda: client.get("connection.chat._userListTableView.numberOfRows") == 1)
         client.wait_connected()
+
+
+class AddressTest(ClientTestCase):
+    """A name can have several addresses, not all of which the server listens on."""
+
+    def closed_port(self):
+        port, lock = harness.reserve_ports()
+        self.addCleanup(lock.close)
+        return port
+
+    def test_name_with_both_kinds_of_addresses(self):
+        """Transfers use the same address as the connection, and a reconnect chooses it again."""
+        server = self.start_server({"address": "::1"}, files={"files/first.txt": "1", "files/second.txt": "2"})
+        client = self.start_client()
+        client.login(server, host="localhost")
+        for name, address in (("first.txt", "::1"), ("second.txt", "127.0.0.1")):
+            self.assertEqual(address, client.get("connection.socket.address.string"))
+            client.call("WCFile", "fileWithListArguments:", ["/" + name, "0", "1", "", ""], **{"as": "file"})
+            client.call("connection.transfers", "downloadFile:", path("file"))
+            wait_until(lambda: os.path.exists(os.path.join(client.downloads, name)), message="%s from %s" % (name, address))
+            if address == "::1":
+                server.stop()
+                wait_until(lambda: not client.get("connection.isConnected"))
+                server.settings["address"] = "127.0.0.1"
+                server.write_config()
+                server.start()
+                client.call("connection", "reconnect")
+                client.wait_connected()
+
+    def test_refused_at_all_addresses(self):
+        client = self.start_client()
+        client.open(types.SimpleNamespace(port=self.closed_port()), host="localhost")
+        [message] = [text for text in client.texts(client.sheet()) if "Connection refused" in text]
+        for address in ("127.0.0.1", "::1"):
+            self.assertIn(address, message)
+
+    def test_wired_2(self):
+        """A computer without this server that listens on the port of Wired 2.0."""
+        address = harness.link_local_address()      # not the one of the other tests
+        with socket.socket(socket.AF_INET6) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(protocol.own_address(address)[:1] + (4871,) + protocol.own_address(address)[2:])
+            listener.listen()
+            client = self.start_client()
+            client.open(types.SimpleNamespace(port=self.closed_port()), host="[%s]" % address)
+            self.assertIn("Incompatible Server", client.texts(client.sheet()))
+
+    def test_give_up(self):
+        """The end of an attempt neither waits for an answer nor shows an error."""
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            # The lookup of the name takes a few seconds, the first address does not answer at all, and the second one
+            # not to the TLS handshake.
+            for host, port in (("no-such-computer.local", self.closed_port()), ("127.0.0.2", self.closed_port()), ("127.0.0.1", silent.getsockname()[1])):
+                for selector in ("disconnect", "terminate"):
+                    with self.subTest(host=host, selector=selector):
+                        client = self.start_client()
+                        client.open(types.SimpleNamespace(port=port), host=host)
+                        time.sleep(0.5)
+                        self.assertTrue(client.get("connection.isConnected"))       # or on the way to it
+                        client.call("connection", selector)
+                        # What the link thread reports if it got an answer just before that.
+                        client.call("connection", "connectionDidConnect:", None)
+                        wait_until(lambda: not client.get("connection.isConnected"), 3, "the attempt did not end")
+                        time.sleep(0.5)
+                        self.assertFalse(client.windows(sheet=True))
 
 
 class ChatTest(ClientTestCase):
@@ -1024,6 +1092,59 @@ class PreferencesTest(ClientTestCase):
         client.wait_no_sheet()
         self.assertEqual(["Three"], nicks())
         self.assertEqual(1, client.get(table + ".numberOfRows"))
+
+
+class NameTest(ClientTestCase):
+    """The client was called Wired Client until 1.4.1."""
+
+    def test_name(self):
+        server = self.start_server()
+        admin = self.login(server, "admin", "secret")
+        for language in driver.LANGUAGES:
+            with self.subTest(language=language):
+                client = self.start_client(language)
+                menu = "app.mainMenu.itemArray.0.submenu"
+                titles = [client.get("app.mainMenu.itemArray.0.title")] + [
+                    client.get("%s.itemArray.%d.title" % (menu, i)) for i in range(client.get(menu + ".itemArray.count"))]
+                info = client.get("NSBundle.mainBundle.localizedInfoDictionary")
+                titles += [info["CFBundleName"], info["NSLocalNetworkUsageDescription"]]
+                self.assertEqual(6, sum("Wired Classic" in title for title in titles), titles)
+                self.assertFalse([title for title in titles if "Wired Client" in title])
+                client.login(server)
+                version = admin.info(client.get("connection.userID"))["version"]
+                self.assertRegex(version, r"^Wired Classic/%s \(macOS; [\d.]+; \w+\) \(" % re.escape(harness.VERSION))
+
+    def test_data_of_wired_client(self):
+        """What 1.4.1 has saved is found: the names here are those that it used."""
+        server = self.start_server()
+        bookmark = {"Name": "Old server", "Address": "127.0.0.1:%d" % server.port, "Login": "guest", "Nick": "Old nick",
+                    "Status": "", "Identifier": "0A1B", "AutoJoin": True, "AutoReconnect": False}
+        client = self.start_client(
+            home_files={"Library/Application Support/Wired Client/Stats.plist": plistlib.dumps({"Downloaded": 123456})},
+            WCBookmarks=[bookmark],
+            WCCertificateFingerprints={bookmark["Address"]: certificate_fingerprint(harness.CERTIFICATE)})
+        self.assertEqual(123456, client.call("WCStats.stats", "unsignedLongLongForKey:", "Downloaded"))
+        for port, attributes in ((2000, {}), (3000, {"port": 3000})):
+            client.call("WIURL", "URLWithString:", "wired://user@example.com:%d/0A1B" % port, **{"as": "url"})
+            self.assertEqual({"class": "inet", "srvr": "example.com", "acct": "user", "path": "/0A1B", **attributes},
+                             client.call("WCKeychain.keychain", "_queryForURL:", path("url")))
+        admin = self.login(server, "admin", "secret")
+        wait_until(lambda: "Old nick" in [user["nick"] for user in admin.users().values()])
+        self.assertFalse(client.windows(sheet=True))
+
+        with open(os.path.join(os.environ["CLIENT_APP"], "Contents", "Info.plist"), "rb") as file:
+            info = plistlib.load(file)
+        self.assertEqual("com.zanka.WiredClient", info["CFBundleIdentifier"])      # of the preferences and permissions
+        self.assertEqual([["WiredTransfer"]], [kind["CFBundleTypeExtensions"] for kind in info["CFBundleDocumentTypes"]])
+        self.assertEqual([["wired"], ["wiredtracker"]], [kind["CFBundleURLSchemes"] for kind in info["CFBundleURLTypes"]])
+
+    def test_statistics_on_a_new_mac(self):
+        """The folder of the statistics does not exist yet."""
+        client = self.start_client()
+        client.call("WCStats.stats", "addUnsignedLongLong:forKey:", 5, "Downloaded")
+        client.call("WCStats.stats", "_save")
+        with open(os.path.join(client.root, "home", "Library", "Application Support", "Wired Client", "Stats.plist"), "rb") as file:
+            self.assertEqual(5, plistlib.load(file)["Downloaded"])
 
 
 class PreviewTest(ClientTestCase):

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds a static OpenSSL for the minimum macOS version of the products.
-# Homebrew's library only supports the macOS version it was built on.
+# Builds a static OpenSSL for Apple Silicon and Intel and for the minimum macOS version of the products.
+# Homebrew's library only supports the machine and the macOS version it was built on.
 #
 # usage: scripts/build-dependencies.sh <prefix>
 
@@ -10,7 +10,8 @@ prefix=${1:?usage: $0 <prefix>}
 mkdir -p "$prefix/share/licenses"
 prefix=$(cd "$prefix" && pwd)
 
-export MACOSX_DEPLOYMENT_TARGET=14.0
+MACOSX_DEPLOYMENT_TARGET=$(sed -n 's/^set(CMAKE_OSX_DEPLOYMENT_TARGET \([0-9.]*\) .*/\1/p' "$(dirname "$0")/../CMakeLists.txt")
+export MACOSX_DEPLOYMENT_TARGET
 jobs=$(sysctl -n hw.ncpu)
 
 openssl=openssl-3.5.10
@@ -25,21 +26,35 @@ fetch() {	# url file sha256
 	echo "$3  $2" | shasum -a 256 -c - > /dev/null
 }
 
-build_openssl() {
-	fetch "https://github.com/openssl/openssl/releases/download/$openssl/$openssl.tar.gz" openssl.tar.gz $openssl_sha256
-	tar -xzf openssl.tar.gz
-	cd $openssl
+build_openssl() {	# arch
+	mkdir "$work/$1"
+	cd "$work/$1"
+	tar -xzf "$work/openssl.tar.gz" --strip-components 1
 	# The library looks for modules below its prefix, so that must be a folder only the system can write to.
-	./Configure darwin64-arm64-cc no-shared no-module no-tests no-docs no-apps \
+	./Configure "darwin64-$1-cc" no-shared no-module no-tests no-docs no-apps \
 		--prefix=/usr --libdir=lib --openssldir=/etc/ssl
 	make -j"$jobs"
-	make install_dev DESTDIR="$work/root"
-	cp -R "$work/root/usr/" "$prefix"
-	cp LICENSE.txt "$prefix/share/licenses/openssl.txt"
+	make install_dev DESTDIR="$work/$1/root"
+}
+
+build() {
+	fetch "https://github.com/openssl/openssl/releases/download/$openssl/$openssl.tar.gz" openssl.tar.gz $openssl_sha256
+	(build_openssl arm64)
+	(build_openssl x86_64)
+
+	# One copy of the headers has to fit both.
+	diff -r "$work/arm64/root/usr/include" "$work/x86_64/root/usr/include"
+	cp -R "$work/arm64/root/usr/" "$prefix"
+
+	for library in libcrypto.a libssl.a; do
+		lipo -create "$work/arm64/root/usr/lib/$library" "$work/x86_64/root/usr/lib/$library" -output "$prefix/lib/$library"
+	done
+
+	cp "$work/arm64/LICENSE.txt" "$prefix/share/licenses/openssl.txt"
 }
 
 # In a list with || the function itself would go on after errors.
-(build_openssl) > "$prefix/openssl.log" 2>&1 &
+(build) > "$prefix/openssl.log" 2>&1 &
 wait $! || { tail -30 "$prefix/openssl.log"; exit 1; }
 
-ls -l "$prefix/lib"/*.a
+lipo -info "$prefix/lib"/*.a

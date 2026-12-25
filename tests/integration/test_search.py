@@ -3,6 +3,7 @@
 import os
 import signal
 import time
+import unicodedata
 
 from harness import DROPBOX, DaemonTestCase, FILE, FOLDER, wait_until
 
@@ -34,6 +35,14 @@ class SearchTest(DaemonTestCase):
             self.assertEqual(1, len(guest.search("grüße")))
             self.assertEqual({}, guest.search("nothing like this"))
             self.assert_alive(server)
+
+    def test_names_in_unicode(self):
+        """Neither upper and lower case nor the way in which a program composes letters make a difference."""
+        name = unicodedata.normalize("NFD", "Überfüllt.txt")
+        for server in self.both_methods(files={"files/folder/" + name: "", "files/folder/ubel.txt": ""}):
+            guest = self.login(server)
+            for query in ("über", "ÜBERFÜLLT"):
+                self.assertEqual(["/folder/" + name], list(guest.search(query)), query)
 
     def test_drop_box_content_is_not_found(self):
         for server in self.both_methods():

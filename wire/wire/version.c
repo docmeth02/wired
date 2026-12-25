@@ -40,7 +40,7 @@ wi_string_t					*wr_client_version_string;
 
 
 void wr_version_init(void) {
-	wr_version_string			= wi_string_init_with_format(wi_string_alloc(), WI_STR("%s (%u)"), WR_VERSION, WI_REVISION);
+	wr_version_string			= wi_string_init_with_cstring(wi_string_alloc(), WR_FULL_VERSION);
 	wr_protocol_version_string	= wi_string_init_with_cstring(wi_string_alloc(), WR_PROTOCOL_VERSION);
 	wr_client_version_string	= wi_string_init_with_format(wi_string_alloc(), WI_STR("Wire/%s (%@; %@; %@) (%s; libedit %d.%d)"),
 		WR_VERSION,

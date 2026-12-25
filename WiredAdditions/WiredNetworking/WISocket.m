@@ -120,6 +120,7 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 - (id)_initWithSocket:(wi_socket_t *)socket address:(WIAddress *)address;
 
 - (WIError *)_errorWithCode:(NSInteger)code;
++ (WIError *)_errorWithCode:(NSInteger)code argument:(NSString *)argument;
 
 @end
 
@@ -140,12 +141,18 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 #pragma mark -
 
 - (WIError *)_errorWithCode:(NSInteger)code {
+	return [[self class] _errorWithCode:code argument:[_address string]];
+}
+
+
+
++ (WIError *)_errorWithCode:(NSInteger)code argument:(NSString *)argument {
 	return [WIError errorWithDomain:WIWiredNetworkingErrorDomain
 							   code:code
 						   userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
 									 [WIError errorWithDomain:WILibWiredErrorDomain],
 										 WILibWiredErrorKey,
-									 [_address string],
+									 argument,
 										 WIArgumentErrorKey,
 									 NULL]];
 }
@@ -158,6 +165,39 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 + (WISocket *)socketWithAddress:(WIAddress *)address type:(WISocketType)type {
 	return [[[self alloc] initWithAddress:address type:type] autorelease];
+}
+
+
+
+// --- returns the first one that gets an answer, and closes the others
++ (WISocket *)connectSockets:(NSArray *)sockets timeout:(NSTimeInterval)timeout error:(WIError **)error {
+	WISocket			*socket, *connectedSocket = NULL;
+	wi_pool_t			*pool;
+	wi_mutable_array_t	*array;
+	wi_socket_t			*result;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	array = wi_mutable_array();
+	
+	for(socket in sockets)
+		wi_mutable_array_add_data(array, [socket socket]);
+	
+	result = wi_socket_connect_multiple(array, timeout);
+	
+	if(result) {
+		for(socket in sockets) {
+			if([socket socket] == result)
+				connectedSocket = [[socket retain] autorelease];
+		}
+	}
+	else if(error) {
+		*error = [self _errorWithCode:WISocketConnectFailed
+							 argument:[[sockets valueForKeyPath:@"address.string"] componentsJoinedByString:@", "]];
+	}
+	
+	wi_release(pool);
+	
+	return connectedSocket;
 }
 
 

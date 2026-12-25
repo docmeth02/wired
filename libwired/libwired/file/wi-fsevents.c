@@ -59,7 +59,7 @@
 #endif
 
 #ifdef _WI_FSEVENTS_INOTIFY
-#define _WI_FSEVENTS_INOTIFY_MASK		(IN_CREATE | IN_DELETE | IN_MOVE)
+#define _WI_FSEVENTS_INOTIFY_MASK		(IN_CREATE | IN_DELETE | IN_MOVE | IN_DELETE_SELF | IN_MOVE_SELF)
 #endif
 
 
@@ -199,7 +199,7 @@ wi_boolean_t wi_fsevents_run_with_timeout(wi_fsevents_t *fsevents, wi_time_inter
 	wi_string_t				*path;
 	struct inotify_event	*event;
 	wi_socket_state_t		state;
-	char					buffer[1024];
+	char					buffer[1024] __attribute__((aligned(__alignof__(struct inotify_event))));
 	ssize_t					i, result;
 #endif
 	
@@ -342,7 +342,7 @@ void wi_fsevents_remove_path(wi_fsevents_t *fsevents, wi_string_t *path) {
 #elif defined(_WI_FSEVENTS_INOTIFY)
 		inotify_rm_watch(fsevents->inotify, fd);
 
-		wi_mutable_dictionary_remove_data_for_key(fsevents->fds_for_paths, (void *) (intptr_t) path);
+		wi_mutable_dictionary_remove_data_for_key(fsevents->paths_for_fds, (void *) (intptr_t) fd);
 #endif
 		
 		wi_mutable_dictionary_remove_data_for_key(fsevents->fds_for_paths, path);

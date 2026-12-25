@@ -53,7 +53,8 @@ class ChatTest(WireTestCase):
         wire.command("/privchat morris")
         wire.expect("Opened new window for private chat")
         cid = other.wait_for(331).fields[0]
-        other.send("JOIN", cid)
+        # The others learn that a user has joined just before the user gets their messages.
+        other.exchange("JOIN", cid)
         wire.expect("morris has joined")
         wire.command("in private")
         self.assertEqual([cid, "in private"], other.wait_for(300).fields[::2])
@@ -188,6 +189,7 @@ class CommandTest(WireTestCase):
         _, wire = self.start_connected()
         for command, reply in (("/help", "Commands:"), ("/help open", "Usage: open"), ("/ping", "Ping reply after"),
                                ("/serverinfo", "Fingerprint:  "), ("/uptime", "Up 00:"), ("/version", "OpenSSL 3"),
+                               ("/version", "Wire %s" % harness.VERSION),
                                ("/who", "Users currently online:"), ("/broadcast to all", "to all"), ("/", "Command not recognized"),
                                ("/ admin", "Command not recognized"), ("/nonsense", "Command not recognized"),
                                ("/start 5", "Could not find transfer"), ("/start x", "Usage: start"),

@@ -28,7 +28,7 @@
 
 #include "config.h"
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 #include <dns_sd.h>
 #endif
 
@@ -55,12 +55,13 @@
 #define WD_TRANSFER_MESSAGE_TIMEOUT		5.0
 
 
+static void							wd_server_set_legacy_tls(wi_boolean_t);
 static void							wd_server_load_certificate(void);
 static void							wd_server_create_temporary_certificate(void);
 static wi_boolean_t					wd_server_set_certificate(void);
 static void							wd_server_set_banner(wi_string_t *);
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 static void							wd_server_register_dnssd(void);
 static void							wd_server_register_dnssd_reply(DNSServiceRef, DNSServiceFlags, DNSServiceErrorType, const char *, const char *, const char *, void *);
 #endif
@@ -174,10 +175,13 @@ void wd_server_init(void) {
 	
 	wi_release(addresses);
 	
-#ifdef HAVE_DNS_SD_H
-	if(wd_settings->zeroconf)
+	if(wd_settings->zeroconf) {
+#ifdef HAVE_DNSSERVICEREGISTER
 		wd_server_register_dnssd();
+#else
+		wi_log_warn(WI_STR("Ignoring \"zeroconf\", which is not supported on this system"));
 #endif
+	}
 }
 
 
@@ -226,9 +230,27 @@ void wd_server_apply_settings(void) {
 	   }
 	}
 
+	if(wd_settings->legacytls_changed)
+		wd_server_set_legacy_tls(wd_settings->legacytls);
+
 	/* load SSL certificate */
 	if(!wd_certificate.x509)
 		wd_server_load_certificate();
+}
+
+
+
+static void wd_server_set_legacy_tls(wi_boolean_t legacy) {
+	if(!wi_socket_tls_set_legacy(wd_control_socket_tls, legacy) ||
+	   !wi_socket_tls_set_legacy(wd_transfer_socket_tls, legacy)) {
+		wi_log_error(WI_STR("Could not change the TLS versions: %m"));
+		
+		return;
+	}
+	
+	if(legacy) {
+		wi_log_warn(WI_STR("\"legacy tls\" is on: The outdated TLS 1.0 and 1.1 are accepted. The original clients don't check the certificate, so somebody between client and server can steal logins, also those of administrators, and whoever has one of these controls the server. Use it only for people who can't use a newer client, and not as an administrator"));
+	}
 }
 
 
@@ -292,6 +314,34 @@ wi_string_t * wd_server_banner(void) {
 
 
 
+/* Returns the address if the server listens on it, or else another one of the same kind on which it does */
+wi_address_t * wd_server_reachable_address(wi_address_t *address) {
+	wi_enumerator_t		*enumerator;
+	wi_socket_t			*socket;
+	wi_address_t		*other_address, *result = NULL;
+	wi_string_t			*ip, *wildcard_ip, *other_ip;
+	
+	ip			= wi_address_string(address);
+	wildcard_ip	= wi_address_string(wi_address_wildcard_for_family(wi_address_family(address)));
+	enumerator	= wi_array_data_enumerator(wd_control_sockets);
+	
+	while((socket = wi_enumerator_next_data(enumerator))) {
+		other_address	= wi_socket_address(socket);
+		other_ip		= wi_address_string(other_address);
+		
+		if(wi_is_equal(other_ip, ip) || wi_is_equal(other_ip, wildcard_ip))
+			return address;
+		
+		if(!result && wi_address_family(other_address) == wi_address_family(address) &&
+		   wd_connections_ip_is_loopback(other_ip) == wd_connections_ip_is_loopback(ip))
+			result = other_address;
+	}
+	
+	return result;
+}
+
+
+
 void wd_server_send_server_info(wi_boolean_t broadcast) {
 	wi_string_t			*string, *start_date;
 	wi_uinteger_t		count;
@@ -333,7 +383,7 @@ void wd_ssl_init(void) {
 
 #pragma mark -
 
-#ifdef HAVE_DNS_SD_H
+#ifdef HAVE_DNSSERVICEREGISTER
 
 static void wd_server_register_dnssd(void) {
 	DNSServiceRef			service;

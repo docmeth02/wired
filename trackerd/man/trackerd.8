@@ -32,7 +32,7 @@
 .Nd Wired tracker
 .Sh SYNOPSIS
 .Nm trackerd
-.Op Fl 46Dlhtv
+.Op Fl 46DlhtvX
 .Op Fl d Ar server_root
 .Op Fl f Ar config_file
 .Op Fl i Ar log_lines
@@ -99,6 +99,10 @@ for information on possible values. The default value is
 Runs a configuration syntax test and exits.
 .It Fl v
 Displays version information and exits.
+.It Fl X
+Do not daemonize, but log to
+.Xr syslog 3 .
+This is for programs that supervise services.
 .El
 .Sh CONFIGURATION FILE
 .Nm trackerd
@@ -114,7 +118,9 @@ this list describes the default locations. All files are contained within the
 path.
 .Bl -tag -width Ds
 .It Pa banlist
-A newline separated list of banned IPs. Subnet notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0) and wildcards (192.168.*.*) are recognized.
+A newline separated list of banned IPs. Subnet notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0, and for IPv6 2001:db8::/64) and wildcards (192.168.*.*) are recognized. A line that is malformed bans nobody.
+.Pp
+An IPv6 address without a prefix length only bans this one address. A device usually has a /64 network and can change its address there at any time, so ban the network. A link-local address can have the interface that it is valid for, as in fe80::1%en0; without one it is banned on all of them.
 .It Pa categories
 A file containing a newline separated list of tracker categories. Categories work like file system paths, and can be configured in a directory-like structure:
 .Pp

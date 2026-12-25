@@ -14,10 +14,10 @@
         <customObject id="-3" userLabel="Application"/>
         <menu title="MainMenu" systemMenu="main" id="29" userLabel="MainMenu">
             <items>
-                <menuItem title="Wired Client" id="56">
-                    <menu key="submenu" title="Wired Client" systemMenu="apple" id="57">
+                <menuItem title="Wired Classic" id="56">
+                    <menu key="submenu" title="Wired Classic" systemMenu="apple" id="57">
                         <items>
-                            <menuItem title="À propos de Wired Client…" id="58">
+                            <menuItem title="À propos de Wired Classic…" id="58">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="about:" target="248" id="644"/>
@@ -40,7 +40,7 @@
                             <menuItem isSeparatorItem="YES" id="144">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Masquer Wired Client" keyEquivalent="h" id="134">
+                            <menuItem title="Masquer Wired Classic" keyEquivalent="h" id="134">
                                 <connections>
                                     <action selector="hide:" target="-2" id="152"/>
                                 </connections>
@@ -59,7 +59,7 @@
                             <menuItem isSeparatorItem="YES" id="149">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Quittter Wired Client" keyEquivalent="q" id="136">
+                            <menuItem title="Quitter Wired Classic" keyEquivalent="q" id="136">
                                 <connections>
                                     <action selector="terminate:" target="-2" id="139"/>
                                 </connections>

@@ -62,7 +62,7 @@ static wi_boolean_t					wr_send_string(wi_string_t *);
 static void							wr_add_listed_file(wi_mutable_array_t *, wi_array_t *);
 static void							wr_print_limit(wi_boolean_t *, wi_string_t *);
 
-static wi_socket_t *				wr_connect_to_address(wi_address_t *);
+static wi_socket_t *				wr_connect_to_addresses(wi_string_t *, wi_array_t *, wi_uinteger_t);
 
 static void							wr_runloop_server_callback(wi_socket_t *);
 
@@ -306,10 +306,8 @@ static wi_boolean_t wr_needs_conversion(void) {
 #pragma mark -
 
 void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, wi_string_t *password) {
-	wi_enumerator_t		*enumerator;
 	wi_array_t			*addresses;
-	wi_address_t		*address;
-	wi_socket_t			*socket = NULL;
+	wi_socket_t			*socket;
 	wi_string_t			*fingerprint;
 	
 	if(wr_connected)
@@ -320,7 +318,7 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 	if(port == 0)
 		port = WR_CONTROL_PORT;
 	
-	addresses = wi_host_addresses(wi_host_with_string(hostname));
+	addresses = wi_host_connect_addresses(wi_host_with_string(hostname));
 	
 	if(!addresses) {
 		wr_printf_prefix(WI_STR("Could not resolve \"%@\": %m"),
@@ -329,13 +327,7 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 		return;
 	}
 	
-	enumerator = wi_array_data_enumerator(addresses);
-	
-	while(!socket && wr_running && (address = wi_enumerator_next_data(enumerator))) {
-		wi_address_set_port(address, port);
-		
-		socket = wr_connect_to_address(address);
-	}
+	socket = wr_connect_to_addresses(hostname, addresses, port);
 	
 	if(!socket)
 		return;
@@ -372,26 +364,39 @@ void wr_connect(wi_string_t *hostname, wi_uinteger_t port, wi_string_t *login, w
 
 
 
-static wi_socket_t * wr_connect_to_address(wi_address_t *address) {
-	wi_socket_t		*socket;
-	wi_string_t		*ip;
+static wi_socket_t * wr_connect_to_addresses(wi_string_t *hostname, wi_array_t *addresses, wi_uinteger_t port) {
+	wi_enumerator_t			*enumerator;
+	wi_mutable_array_t		*sockets;
+	wi_address_t			*address;
+	wi_socket_t				*socket;
 	
-	ip = wi_address_string(address);
+	sockets = wi_mutable_array();
+	enumerator = wi_array_data_enumerator(addresses);
 	
-	wr_printf_prefix(WI_STR("Trying %@ at port %lu..."), ip, wi_address_port(address));
-	
-	socket = wi_autorelease(wi_socket_init_with_address(wi_socket_alloc(), address, WI_SOCKET_TCP));
-	
-	if(!socket) {
-		wr_printf_prefix(WI_STR("Could not open a socket to %@: %m"), ip);
+	while((address = wi_enumerator_next_data(enumerator))) {
+		wi_address_set_port(address, port);
 		
-		return NULL;
+		wr_printf_prefix(WI_STR("Trying %@ at port %lu..."), wi_address_string(address), port);
+		
+		socket = wi_socket_with_address(address, WI_SOCKET_TCP);
+		
+		if(!socket) {
+			wr_printf_prefix(WI_STR("Could not open a socket to %@: %m"), wi_address_string(address));
+			
+			continue;
+		}
+		
+		wi_socket_set_interactive(socket, true);
+		wi_mutable_array_add_data(sockets, socket);
 	}
 	
-	wi_socket_set_interactive(socket, true);
+	if(wi_array_count(sockets) == 0)
+		return NULL;
 	
-	if(!wi_socket_connect(socket, 10.0) || !wi_socket_connect_tls(socket, wr_socket_tls, 10.0)) {
-		wr_printf_prefix(WI_STR("Could not connect to %@: %m"), ip);
+	socket = wi_socket_connect_multiple(sockets, 10.0);
+	
+	if(!socket || !wi_socket_connect_tls(socket, wr_socket_tls, 10.0)) {
+		wr_printf_prefix(WI_STR("Could not connect to %@: %m"), hostname);
 		
 		return NULL;
 	}

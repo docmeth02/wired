@@ -37,6 +37,10 @@
 + (BOOL)_parseMessage:(NSString *)string message:(WCProtocolMessage *)message arguments:(NSArray **)arguments;
 
 - (void)_setSocket:(WISocket *)socket;
+- (BOOL)_setConnectingSockets:(NSArray *)sockets;
+- (void)_giveUpConnecting;
+- (NSArray *)_lookUpAddressesWithError:(WIError **)error;
+- (WISocket *)_connectToAddresses:(NSArray *)addresses port:(NSUInteger)port error:(WIError **)error;
 
 @end
 
@@ -89,6 +93,91 @@
 
 
 
+// --- these are closed when the user gives up; returns NO if that has happened already
+- (BOOL)_setConnectingSockets:(NSArray *)sockets {
+	@synchronized(self) {
+		[sockets retain];
+		[_connectingSockets release];
+		
+		_connectingSockets = sockets;
+	}
+	
+	return (!_closing && !_terminating);
+}
+
+
+
+- (void)_giveUpConnecting {
+	NSArray		*sockets;
+	
+	@synchronized(self) {
+		sockets = [_connectingSockets retain];
+	}
+	
+	[sockets makeObjectsPerformSelector:@selector(close)];
+	[sockets release];
+	
+	[_lookupCondition lock];
+	[_lookupCondition signal];
+	[_lookupCondition unlock];
+}
+
+
+
+// --- a lookup cannot be ended, so it has its own thread, which nobody waits for after the user has given up
+- (NSArray *)_lookUpAddressesWithError:(WIError **)error {
+	NSArray		*addresses;
+	
+	[WIThread detachNewThreadSelector:@selector(lookupThread:) toTarget:self withObject:NULL];
+	
+	[_lookupCondition lock];
+	
+	while(!_addresses && !_lookupError && !_closing && !_terminating)
+		[_lookupCondition wait];
+	
+	addresses = [[_addresses retain] autorelease];
+	*error = [[_lookupError retain] autorelease];
+	
+	[_lookupCondition unlock];
+	
+	return addresses;
+}
+
+
+
+- (WISocket *)_connectToAddresses:(NSArray *)addresses port:(NSUInteger)port error:(WIError **)error {
+	NSMutableArray		*sockets;
+	WIAddress			*address;
+	WISocket			*socket;
+	
+	sockets = [NSMutableArray array];
+	
+	for(address in addresses) {
+		[address setPort:port];
+		
+		// --- fails if the system lacks this kind of address
+		socket = [WISocket socketWithAddress:address type:WISocketTCP];
+		
+		if(socket) {
+			[socket setInteractive:YES];
+			[sockets addObject:socket];
+		}
+	}
+	
+	if([sockets count] == 0) {
+		*error = [WIError errorWithDomain:WILibWiredErrorDomain];
+		
+		return NULL;
+	}
+	
+	if(![self _setConnectingSockets:sockets])
+		return NULL;
+	
+	return [WISocket connectSockets:sockets timeout:30.0 error:error];
+}
+
+
+
 #pragma mark -
 
 - (void)_schedulePingTimer {
@@ -113,8 +202,9 @@
 - (id)initLinkWithURL:(WIURL *)url {
 	self = [super init];
 	
-	_url		= [url retain];
-	_writeQueue	= dispatch_queue_create("com.zanka.WiredClient.WCLink", DISPATCH_QUEUE_SERIAL);
+	_url				= [url retain];
+	_writeQueue			= dispatch_queue_create("com.zanka.WiredClient.WCLink", DISPATCH_QUEUE_SERIAL);
+	_lookupCondition	= [[NSCondition alloc] init];
 	
 	return self;
 }
@@ -123,6 +213,10 @@
 
 - (void)dealloc {
 	[_socket release];
+	[_connectingSockets release];
+	[_lookupCondition release];
+	[_addresses release];
+	[_lookupError release];
 	[_url release];
 	[_pingTimer release];
 	
@@ -209,6 +303,8 @@
 - (void)disconnect {
 	_closing = YES;
 	_reading = NO;
+	
+	[self _giveUpConnecting];
 }
 
 
@@ -216,6 +312,8 @@
 - (void)terminate {
 	_terminating = YES;
 	_reading = NO;
+	
+	[self _giveUpConnecting];
 }
 
 
@@ -283,14 +381,36 @@
 
 #pragma mark -
 
+- (void)lookupThread:(id)arg {
+	NSAutoreleasePool	*pool;
+	NSArray				*addresses;
+	WIError				*error = NULL;
+	
+	pool = [[NSAutoreleasePool alloc] init];
+	
+	addresses = [WIAddress connectAddressesWithString:[_url host] error:&error];
+	
+	[_lookupCondition lock];
+	
+	_addresses = [addresses retain];
+	_lookupError = [error retain];
+	
+	[_lookupCondition signal];
+	[_lookupCondition unlock];
+	
+	[pool release];
+}
+
+
+
 - (void)linkThread:(id)arg {
 	NSAutoreleasePool	*pool, *loopPool = NULL;
 	NSArray				*arguments;
 	NSString			*string;
 	WIError				*error = NULL, *otherError;
-	WISocket			*socket, *otherSocket;
+	WISocket			*socket;
 	WISocketTLS			*tls;
-	WIAddress			*address;
+	NSArray				*addresses;
 	WCProtocolMessage	message;
 	NSUInteger			i = 0, messages = 0;
 	BOOL				partial = NO;
@@ -302,30 +422,15 @@
 	tls = [WISocketTLS socketTLSForClient];
 	[tls setSSLCiphers:[[WCSettings settings] objectForKey:WCSSLControlCiphers]];
 	
-	address = [WIAddress addressWithString:[_url host] error:&error];
+	addresses = [self _lookUpAddressesWithError:&error];
 	
-	if(!address)
+	if(!addresses)
 		goto close;
 	
-	[address setPort:[_url port]];
-
-	socket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
+	socket = [self _connectToAddresses:addresses port:[_url port] error:&error];
 	
 	if(!socket) {
-		error = [WIError errorWithDomain:WILibWiredErrorDomain];
-		
-		goto close;
-	}
-	
-	[socket setInteractive:YES];
-	
-	if(![socket connectWithTimeout:30.0 error:&error]) {
-		[address setPort:4871];
-		
-		otherSocket = [[[WISocket alloc] initWithAddress:address type:WISocketTCP] autorelease];
-		[otherSocket setInteractive:YES];
-		
-		if([otherSocket connectWithTimeout:30.0 error:&otherError])
+		if([self _connectToAddresses:addresses port:4871 error:&otherError])
 			error = [WCError errorWithDomain:WCWiredClientErrorDomain code:WCWiredClient2_0Server];
 		
 		goto close;
@@ -337,6 +442,9 @@
 
 		goto close;
 	}
+	
+	if(![self _setConnectingSockets:NULL])
+		goto close;
 	
 	[self _setSocket:socket];
 	
@@ -387,7 +495,11 @@
 	
 close:
 	[self performSelectorOnMainThread:@selector(_invalidatePingTimer)];
-		
+	
+	// --- what fails because the user gave up is no error
+	if(![self _setConnectingSockets:NULL])
+		error = NULL;
+	
 	if(_terminating) {
 		if(_delegateLinkTerminated)
 			[_delegate linkTerminated:self];

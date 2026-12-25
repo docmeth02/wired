@@ -26,13 +26,21 @@ wired_check_symbols("execinfo.h" backtrace)
 wired_check_symbols("ifaddrs.h" getifaddrs)
 wired_check_symbols("pthread.h" pthread_attr_setschedpolicy)
 wired_check_symbols("sched.h" sched_get_priority_max sched_get_priority_min)
-wired_check_symbols("stdio.h" vasprintf)
-wired_check_symbols("stdlib.h" arc4random_buf qsort_r srandom)
+wired_check_symbols("stdio.h" renameat2 vasprintf)
+wired_check_symbols("stdlib.h" arc4random_buf srandom)
 wired_check_symbols("string.h" strcasestr strlcat strlcpy strsep)
+wired_check_symbols("sys/stat.h" statx)
 wired_check_symbols("sys/statvfs.h" statvfs)
 wired_check_symbols("time.h" timegm)
 wired_check_symbols("unistd.h" getpagesize setproctitle)
 unset(CMAKE_REQUIRED_LIBRARIES)
+
+# The BSD version of qsort_r(3) has its arguments in another order than that of glibc.
+check_c_source_compiles("
+	#include <stdlib.h>
+	void qsort_r(void *, size_t, size_t, void *, int (*)(void *, const void *, const void *));
+	int main(void) { return 0; }" HAVE_BSD_QSORT_R)
+list(APPEND config_names HAVE_BSD_QSORT_R)
 
 set(socket_headers "sys/types.h;sys/socket.h;netinet/in.h")
 wired_check_member("struct sockaddr_in" sin_len "${socket_headers}")
@@ -46,9 +54,9 @@ if(HAVE_OPTRESET)
 	set(HAVE_DECL_OPTRESET 1)
 endif()
 
-set(CMAKE_REQUIRED_DEFINITIONS -DSYSLOG_NAMES)
+list(APPEND CMAKE_REQUIRED_DEFINITIONS -DSYSLOG_NAMES)
 check_symbol_exists(facilitynames "stdlib.h;syslog.h" HAVE_SYSLOG_FACILITYNAMES)
-unset(CMAKE_REQUIRED_DEFINITIONS)
+list(REMOVE_ITEM CMAKE_REQUIRED_DEFINITIONS -DSYSLOG_NAMES)
 list(APPEND config_names HAVE_SYSLOG_FACILITYNAMES)
 
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
@@ -90,9 +98,15 @@ target_compile_definitions(libwired
 		$<$<PLATFORM_ID:Darwin>:WI_CORESERVICES>
 	PRIVATE HAVE_CONFIG_H)
 target_compile_options(libwired PRIVATE -Wall -Wno-unknown-pragmas)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+	# the path is only NULL if there is a descriptor
+	set_source_files_properties(libwired/file/wi-fts.c PROPERTIES COMPILE_OPTIONS -Wno-nonnull)
+endif()
+
 target_link_libraries(libwired PUBLIC
 	OpenSSL::SSL OpenSSL::Crypto LibXml2::LibXml2 SQLite::SQLite3 ZLIB::ZLIB
 	Iconv::Iconv ${CURSES_LIBRARIES} Threads::Threads
+	$<$<NOT:$<PLATFORM_ID:Darwin>>:m>
 	$<$<PLATFORM_ID:Darwin>:-framework\ Carbon>
 	$<$<PLATFORM_ID:Darwin>:-framework\ CoreServices>)
 

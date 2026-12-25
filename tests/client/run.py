@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests the real Mac client against a real server.
 
-  CLIENT_APP="/path/to/Wired Client.app" UIDRIVER_LIBRARY=/path/to/uidriver.dylib WIRED_BIN=/path/to/wired \\
+  CLIENT_APP="/path/to/Wired Classic.app" UIDRIVER_LIBRARY=/path/to/uidriver.dylib WIRED_BIN=/path/to/wired \\
     tests/client/run.py [options] [pattern ...]
 
 The options are those of tests/integration/run.py. Every test starts its own client and server. The

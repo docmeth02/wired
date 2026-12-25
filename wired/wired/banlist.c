@@ -38,7 +38,7 @@
 static void								wd_banlist_remove_expired_bans(void);
 
 
-/* the time when each ban ends, by IP address */
+/* the time when each ban ends, by wd_connections_client_for_ip() */
 static wi_mutable_dictionary_t			*wd_tempbans;
 
 

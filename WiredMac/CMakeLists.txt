@@ -1,3 +1,7 @@
+cmake_minimum_required(VERSION 3.29)
+
+# SwiftUI needs a newer macOS than the other programs.
+set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0)
 set(CMAKE_Swift_COMPILER_TARGET arm64-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 enable_language(Swift)

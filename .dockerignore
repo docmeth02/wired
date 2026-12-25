@@ -1,0 +1,11 @@
+# only what the server programs are built from
+*
+!CMakeLists.txt
+!cmake
+!libwired
+!wired
+!trackerd
+!wire
+!linux
+!docker
+docker/test*

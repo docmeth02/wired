@@ -1,6 +1,11 @@
 NEWS
 ====
 
+1.4.2
+- The version is now the same as that of the other Wired programs
+- Try the next address of a server after a quarter of a second, so that one that does not answer is no obstacle
+- Recognize the certificate of a server with an IPv6 address however the address is written
+
 1.1.5
 - Use the libedit of macOS instead of GNU readline: ~/.inputrc no longer applies, ~/.editrc does, see editrc(5)
 - Quit at once while connecting to a server
