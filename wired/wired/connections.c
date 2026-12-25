@@ -287,26 +287,23 @@ static void wd_connections_set_count_for_client(wi_mutable_dictionary_t *connect
 
 #pragma mark -
 
-/* Limits count per IPv4 address, but per IPv6 network, because every host there can use a /64 */
+/* What stands for a client: an IPv4 address, but an IPv6 network, because every host there can use a /64 and may
+   change its address at any time. All hosts of a link have the same link-local network, but each keeps its address. */
 wi_string_t * wd_connections_client_for_ip(wi_string_t *ip) {
 	struct in6_addr		address;
 	char				string[INET6_ADDRSTRLEN];
-	wi_uinteger_t		index;
+	wi_string_t			*client;
 	
-	index = wi_string_index_of_string(ip, WI_STR("%"), 0);
+	client = wi_ip_string(ip);
 	
-	if(index != WI_NOT_FOUND)
-		ip = wi_string_substring_to_index(ip, index);
-	
-	if(inet_pton(AF_INET6, wi_string_cstring(ip), &address) != 1)
+	if(!client)
 		return ip;
 	
-	if(IN6_IS_ADDR_V4MAPPED(&address)) {
-		inet_ntop(AF_INET, &address.s6_addr[12], string, sizeof(string));
-	} else {
-		memset(&address.s6_addr[8], 0, 8);
-		inet_ntop(AF_INET6, &address, string, sizeof(string));
-	}
+	if(wi_ip_matches_string(client, WI_STR("fe80::/10")) || inet_pton(AF_INET6, wi_string_cstring(client), &address) != 1)
+		return client;
+	
+	memset(&address.s6_addr[8], 0, 8);
+	inet_ntop(AF_INET6, &address, string, sizeof(string));
 	
 	return wi_string_with_cstring(string);
 }

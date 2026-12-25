@@ -8,6 +8,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -91,6 +92,20 @@ def reserve_ports():
         except OSError:
             lock.close()
     raise RuntimeError("no free ports")
+
+
+def link_local_address():
+    """The address of the loopback interface that needs a scope id."""
+    return "fe80::1%%%s" % ("lo0" if sys.platform == "darwin" else "lo")
+
+
+def has_address(address):
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET) as probe:
+            probe.bind(client.own_address(address))
+            return True
+    except OSError:
+        return False
 
 
 class Daemon:

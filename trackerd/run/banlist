@@ -1,6 +1,10 @@
 # banlist
 #
-# This file contains a newline separated list of banned IPs. Subnet 
-# notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0) and wildcards 
-# (192.168.*.*) are recognized.
+# This file contains a newline separated list of banned IPs. Subnet
+# notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0, and for IPv6
+# 2001:db8::/64) and wildcards (192.168.*.*) are recognized.
+#
+# An IPv6 address without a prefix length only bans this one address.
+# A device usually has a /64 network and can change its address there
+# at any time, so ban the network.
 

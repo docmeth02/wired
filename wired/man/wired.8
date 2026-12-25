@@ -117,7 +117,11 @@ this list describes the default locations. All files are contained within the
 path.
 .Bl -tag -width Ds
 .It Pa banlist
-A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0) and wildcards (192.168.*.*) are recognized.
+A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0/16 or 192.168.0.0/255.255.0.0, and for IPv6 2001:db8::/64) and wildcards (192.168.*.*) are recognized. A line that is malformed bans nobody.
+.Pp
+An IPv6 address without a prefix length only bans this one address. A device usually has a /64 network and can change its address there at any time, so ban the network. A link-local address can have the interface that it is valid for, as in fe80::1%en0; without one it is banned on all of them.
+.Pp
+The temporary bans of administrators are not in this file. They apply to an IPv4 address, or to the /64 network of an IPv6 address.
 .It Pa etc/certificate.pem
 An RSA key and an OpenSSL certificate as described in
 .Xr req 1 .

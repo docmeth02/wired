@@ -28,11 +28,13 @@ volume=wired-linux-build-$arch
 
 docker build --quiet --platform "linux/$arch" --tag "$image" - < "$source/tests/linux/Dockerfile" > /dev/null
 
-# Containers have no IPv6 loopback address by default, and some tests need a link-local one as well.
+# Containers have no IPv6 loopback address by default, and some tests need a link-local one as well, or two networks.
 docker run --rm --init --platform "linux/$arch" --network none --sysctl net.ipv6.conf.all.disable_ipv6=0 \
 	--cap-add NET_ADMIN --tmpfs /tmp:exec --env LANG=C.UTF-8 --env SANITIZE=$sanitize \
 	--volume "$source:/source:ro" --volume "$volume:/build" "$image" bash -euc '
-		ip address add fe80::1/64 dev lo nodad
+		for address in fe80::1 fe80::2 2001:db8:1::1 2001:db8:1::2 2001:db8:2::1; do
+			ip address add $address/64 dev lo nodad
+		done
 		exec setpriv --reuid=tester --regid=tester --init-groups env HOME=/home/tester USER=tester bash -euc "$0" - "$@"' '
 			cmake -G Ninja -S /source -B /build -DWIRED_SANITIZE=$SANITIZE > /build/configure.log ||
 				{ cat /build/configure.log; exit 1; }
