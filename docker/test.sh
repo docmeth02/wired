@@ -167,6 +167,14 @@ in_process 'kill -STOP ${dir#/proc/}'
 wired healthcheck etc/wired.conf && fail "a stopped server is healthy"
 in_process 'kill -CONT ${dir#/proc/}'
 
+step "health check of a server that only listens on a network interface"
+wired sh -c 'echo "address = eth0" >> etc/wired.conf'
+compose restart wired
+healthy wired
+wired sed -i '/^address = eth0/d' etc/wired.conf
+compose restart wired
+healthy wired
+
 step "reload on HUP"
 wired sed -i 's/^name = .*/name = Renamed Server/' etc/wired.conf
 compose kill -s HUP wired
