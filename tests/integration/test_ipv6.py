@@ -199,11 +199,24 @@ class TrackerTest(DaemonTestCase):
 
     @needs_networks
     def test_one_server_per_network(self):
+        """A server with the same port is the same one with a new address."""
         tracker = self.start_tracker({"address": ADDRESS})
-        self.register(tracker, "wired://[%s]/" % ADDRESS, host=ADDRESS, source=ADDRESS)
-        self.register(tracker, "wired://[%s]/" % NEW_ADDRESS, host=ADDRESS, source=NEW_ADDRESS, reply=530)
-        self.register(tracker, "wired://[%s]/" % ADDRESS, host=ADDRESS, source=ADDRESS)
-        self.register(tracker, "wired://[%s]/" % OTHER_ADDRESS, host=ADDRESS, source=OTHER_ADDRESS)
+        old, new, other = ("wired://[%s]:3000/" % address for address in (ADDRESS, NEW_ADDRESS, OTHER_ADDRESS))
+        self.register(tracker, old, host=ADDRESS, source=ADDRESS)
+        self.register(tracker, new, host=ADDRESS, source=NEW_ADDRESS)
+        self.assertEqual([new], self.urls(tracker, ADDRESS))
+        for source in (ADDRESS, NEW_ADDRESS):
+            self.register(tracker, "wired://[%s]:4000/" % source, host=ADDRESS, source=source, reply=530)
+        self.register(tracker, other, host=ADDRESS, source=OTHER_ADDRESS)
+        self.assertEqual({new, other}, set(self.urls(tracker, ADDRESS)))
+
+    @needs_networks
+    def test_several_servers_per_network(self):
+        tracker = self.start_tracker({"address": ADDRESS, "allow multiple": "yes"})
+        urls = ["wired://[%s]:3000/" % address for address in (ADDRESS, NEW_ADDRESS)]
+        for url, source in zip(urls, (ADDRESS, NEW_ADDRESS)):
+            self.register(tracker, url, host=ADDRESS, source=source)
+        self.assertEqual(set(urls), set(self.urls(tracker, ADDRESS)))
 
     def test_banlist(self):
         tracker = self.start_tracker({"address": BOTH}, files={"banlist": "::/64\n"})

@@ -58,7 +58,7 @@ A specific address to bind to, instead of binding to all available addresses. Ca
 .Pp
 Example: address = 127.0.0.1
 .It Va allow multiple
-If set, allows a single IPv4 address, or a /64 network of IPv6 addresses, to register multiple servers.
+If set, allows a single IPv4 address, or a /64 network of IPv6 addresses, to register multiple servers. Otherwise a server that registers with the same port replaces the one before, and is refused with another port.
 .Pp
 Example: allow multiple = no
 .It Va banlist

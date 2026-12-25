@@ -330,13 +330,14 @@ static void wt_servers_remove_server(wt_server_t *server) {
 
 
 /* Adds the server, or replaces the one that is registered with the same address and port. With several addresses, a
-   server may come from another one than before, but still has the same URL. */
+   server may come from another one than before, but still has the same URL. Without a URL of its own it has another one
+   then. If a client can only have one server, the same port is enough to recognize it. */
 wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 	wi_enumerator_t			*enumerator;
 	wi_mutable_array_t		*old_servers;
 	wt_server_t				*other_server;
 	wi_uinteger_t			client_count = 0;
-	wi_boolean_t			is_same_client;
+	wi_boolean_t			is_same_client, is_same_address;
 	wt_servers_result_t		result = WT_SERVERS_REGISTERED;
 	
 	old_servers = wi_mutable_array();
@@ -346,9 +347,10 @@ wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 	enumerator = wi_dictionary_data_enumerator(wt_servers);
 	
 	while((other_server = wi_enumerator_next_data(enumerator))) {
-		is_same_client = wi_is_equal(other_server->client, server->client);
+		is_same_client	= wi_is_equal(other_server->client, server->client);
+		is_same_address	= wt_settings->allowmultiple ? wi_is_equal(other_server->ip, server->ip) : is_same_client;
 		
-		if((wi_is_equal(other_server->ip, server->ip) && other_server->port == server->port) ||
+		if((is_same_address && other_server->port == server->port) ||
 		   ((is_same_client || server->verified) && wi_is_equal(other_server->url, server->url)))
 			wi_mutable_array_add_data(old_servers, other_server);
 		
