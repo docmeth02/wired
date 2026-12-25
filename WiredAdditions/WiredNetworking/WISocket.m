@@ -162,6 +162,38 @@ static void _WISocketCallback(CFSocketRef socketRef, CFSocketCallBackType callba
 
 
 
+// --- returns the first one that gets an answer, and closes the others
++ (WISocket *)connectSockets:(NSArray *)sockets timeout:(NSTimeInterval)timeout error:(WIError **)error {
+	WISocket			*socket, *connectedSocket = NULL;
+	wi_pool_t			*pool;
+	wi_mutable_array_t	*array;
+	wi_socket_t			*result;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	array = wi_mutable_array();
+	
+	for(socket in sockets)
+		wi_mutable_array_add_data(array, [socket socket]);
+	
+	result = wi_socket_connect_multiple(array, timeout);
+	
+	if(result) {
+		for(socket in sockets) {
+			if([socket socket] == result)
+				connectedSocket = [[socket retain] autorelease];
+		}
+	}
+	else if(error) {
+		*error = [[sockets lastObject] _errorWithCode:WISocketConnectFailed];
+	}
+	
+	wi_release(pool);
+	
+	return connectedSocket;
+}
+
+
+
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type {
 	wi_pool_t		*pool;
 	wi_socket_t		*socket;

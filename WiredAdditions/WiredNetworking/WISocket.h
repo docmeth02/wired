@@ -83,6 +83,7 @@ typedef enum _WISocketEvent			WISocketEvent;
 }
 
 + (WISocket *)socketWithAddress:(WIAddress *)address type:(WISocketType)type;
++ (WISocket *)connectSockets:(NSArray *)sockets timeout:(NSTimeInterval)timeout error:(WIError **)error;
 
 - (id)initWithAddress:(WIAddress *)address type:(WISocketType)type;
 

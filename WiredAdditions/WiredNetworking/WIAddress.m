@@ -32,12 +32,27 @@
 
 @interface WIAddress(Private)
 
++ (WIError *)_lookupErrorForString:(NSString *)string;
+
 - (id)_initWithAddress:(wi_address_t *)address;
 
 @end
 
 
 @implementation WIAddress(Private)
+
++ (WIError *)_lookupErrorForString:(NSString *)string {
+	return [WIError errorWithDomain:WIWiredNetworkingErrorDomain
+							   code:WIAddressLookupFailed
+						   userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
+							   [WIError errorWithDomain:WILibWiredErrorDomain],
+								   WILibWiredErrorKey,
+							   string,
+								   WIArgumentErrorKey,
+							   NULL]];
+}
+
+
 
 - (id)_initWithAddress:(wi_address_t *)address {
 	self = [super init];
@@ -62,6 +77,33 @@
 
 + (WIAddress *)addressWithString:(NSString *)address error:(WIError **)error {
 	return [[[self alloc] initWithString:address error:error] autorelease];
+}
+
+
+
+// --- all addresses of a host, in the order in which they should be tried
++ (NSArray *)addressesWithString:(NSString *)string error:(WIError **)error {
+	NSMutableArray		*result = NULL;
+	wi_pool_t			*pool;
+	wi_array_t			*addresses;
+	wi_uinteger_t		i;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	addresses = wi_host_addresses(wi_host_with_string([string wiredString]));
+	
+	if(addresses) {
+		result = [NSMutableArray array];
+		
+		for(i = 0; i < wi_array_count(addresses); i++)
+			[result addObject:[[[self alloc] initWithAddress:WI_ARRAY(addresses, i)] autorelease]];
+	}
+	else if(error) {
+		*error = [self _lookupErrorForString:string];
+	}
+	
+	wi_release(pool);
+	
+	return result;
 }
 
 
@@ -96,16 +138,8 @@
 	address = wi_host_address(wi_host_with_string([string wiredString]));
 	
 	if(!address) {
-		if(error) {
-			*error = [WIError errorWithDomain:WIWiredNetworkingErrorDomain
-										 code:WIAddressLookupFailed
-									 userInfo:[NSDictionary dictionaryWithObjectsAndKeys:
-										 [WIError errorWithDomain:WILibWiredErrorDomain],
-											 WILibWiredErrorKey,
-										 string,
-											 WIArgumentErrorKey,
-										 NULL]];
-		}
+		if(error)
+			*error = [WIAddress _lookupErrorForString:string];
 		
 		[self release];
 		
