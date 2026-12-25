@@ -337,7 +337,7 @@ wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 	wi_mutable_array_t		*old_servers;
 	wt_server_t				*other_server;
 	wi_uinteger_t			client_count = 0;
-	wi_boolean_t			is_same_client, is_same_address;
+	wi_boolean_t			is_same_client, is_same_address, replaces_own = false;
 	wt_servers_result_t		result = WT_SERVERS_REGISTERED;
 	
 	old_servers = wi_mutable_array();
@@ -351,25 +351,30 @@ wt_servers_result_t wt_servers_register_server(wt_server_t *server) {
 		is_same_address	= wt_settings->allowmultiple ? wi_is_equal(other_server->ip, server->ip) : is_same_client;
 		
 		if((is_same_address && other_server->port == server->port) ||
-		   ((is_same_client || server->verified) && wi_is_equal(other_server->url, server->url)))
+		   ((is_same_client || server->verified) && wi_is_equal(other_server->url, server->url))) {
 			wi_mutable_array_add_data(old_servers, other_server);
+			
+			if(is_same_client)
+				replaces_own = true;
+		}
 		
 		if(is_same_client)
 			client_count++;
 	}
 	
-	if(wi_array_count(old_servers) > 0) {
+	/* one that replaces a server of another client is a new one for its own */
+	if(!replaces_own && client_count > 0 && !wt_settings->allowmultiple)
+		result = WT_SERVERS_ADDRESS_REGISTERED;
+	else if((!replaces_own && client_count >= wt_settings->clientservers) ||
+			(wi_array_count(old_servers) == 0 && wi_dictionary_count(wt_servers) >= wt_settings->totalservers))
+		result = WT_SERVERS_FULL;
+	
+	if(result == WT_SERVERS_REGISTERED) {
 		enumerator = wi_array_data_enumerator(old_servers);
 		
 		while((other_server = wi_enumerator_next_data(enumerator)))
 			wt_servers_remove_server(other_server);
-	}
-	else if(client_count > 0 && !wt_settings->allowmultiple)
-		result = WT_SERVERS_ADDRESS_REGISTERED;
-	else if(client_count >= wt_settings->clientservers || wi_dictionary_count(wt_servers) >= wt_settings->totalservers)
-		result = WT_SERVERS_FULL;
-	
-	if(result == WT_SERVERS_REGISTERED) {
+		
 		wt_servers_add_server(server);
 		wt_servers_changed();
 	}

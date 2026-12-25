@@ -197,6 +197,16 @@ class TrackerTest(DaemonTestCase):
         self.register(tracker, "wired://[%s]/" % NEW_ADDRESS, host=ADDRESS, source=NEW_ADDRESS, reply=516)
         self.register(tracker, "wired://[%s]/" % OTHER_ADDRESS, host=ADDRESS, source=OTHER_ADDRESS)
 
+    def test_limits_for_a_server_of_another_address(self):
+        """The name leads to both addresses, but taking over its server must not get one of them more than its limit."""
+        for config, reply in (({"allow multiple": "no"}, 530), ({"allow multiple": "yes", "client servers": 1}, 516)):
+            with self.subTest(config):
+                tracker = self.start_tracker({"address": BOTH, **config})
+                self.register(tracker, "wired://[::1]:4000/", host="::1")
+                self.register(tracker, "wired://localhost:3000/", host="127.0.0.1")
+                self.register(tracker, "wired://localhost:3000/", host="::1", reply=reply)
+                self.assertEqual({"wired://[::1]:4000/", "wired://localhost:3000/"}, set(self.urls(tracker)))
+
     @needs_networks
     def test_one_server_per_network(self):
         """A server with the same port is the same one with a new address."""
