@@ -234,6 +234,8 @@ The programs run on Apple Silicon and Intel. With Rosetta installed, the tests r
 
 Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Mac build time is limited while the repository is private, so nothing runs on ordinary pushes.
 
+The same tag also builds the Docker images for arm64 and x86-64, tests both with `docker/test.sh` and publishes them as `ghcr.io/docmeth02/wired` and `ghcr.io/docmeth02/wired-trackerd` (`.github/workflows/images.yml`). `v1.4.2` becomes `1.4.2`, `1.4` and `latest`, a prerelease only its own version. To build the images of a version again with the security updates of Debian, run the workflow "Docker images" by hand with its tag; an older version doesn't replace a newer one.
+
 ## Compatibility
 
 From version 1.4.2 on, Wired Client is called **Wired Classic**, because a new client will get the old name. When you update, quit Wired Client and delete the old `Wired Client.app`, so that macOS doesn't open `wired://` links with it. Wired Classic keeps the settings, bookmarks and passwords. macOS may ask once whether it may use each saved password.
