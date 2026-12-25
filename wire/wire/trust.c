@@ -198,6 +198,10 @@ static wi_boolean_t wr_trust_line_is_for_server(wi_string_t *line, wi_string_t *
 	
 	url = wi_url_with_string(wi_string_substring_to_index(line, index));
 	
+	/* somebody may have edited the file */
+	if(!wi_url_host(url))
+		return false;
+	
 	return wi_is_equal(wr_trust_server(wi_url_host(url), wi_url_port(url)), server);
 }
 
