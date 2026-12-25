@@ -1,0 +1,59 @@
+# The Wired server and a public tracker, see "Docker" in README.md.
+
+x-service: &service
+  # The server needs the real addresses of clients: for bans, for the limits on logins and connections, and to
+  # check that a transfer comes from the same address as its user. So it uses the network of the host.
+  network_mode: host
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "5"
+
+services:
+  wired:
+    <<: *service
+    build:
+      context: .
+      target: wired
+    depends_on: [trackerd]
+    volumes:
+      - wired:/data
+      # To serve a folder of the host instead, which must belong to user 1000:
+      # - /srv/wired/files:/data/files
+    mem_limit: 512m
+    ulimits:
+      nofile: 4096
+    # Bridge networking instead of "network_mode: host", which you have to remove above. The drawback: depending
+    # on the Docker setup (IPv6, rootless, Docker Desktop) the server sees one address for all clients, so that a
+    # ban or limit hits everyone; its own tracker would list a private address; and Docker opens published ports
+    # in the firewall by itself.
+    # network_mode: bridge
+    # ports:
+    #   - "2000:2000"
+    #   - "2001:2001"
+
+  # Remove this service (and "depends_on" above) if you don't want to run a tracker.
+  trackerd:
+    <<: *service
+    build:
+      context: .
+      target: trackerd
+    volumes:
+      - trackerd:/data
+    mem_limit: 128m
+    ulimits:
+      nofile: 1024
+    # network_mode: bridge
+    # ports:
+    #   - "2002:2002/tcp"
+    #   - "2002:2002/udp"
+
+volumes:
+  wired:
+  trackerd:
