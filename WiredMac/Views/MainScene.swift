@@ -38,7 +38,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
 			passwords: Keychain(service: identifier), eventPresenter: presenter,
-			oldClient: InstalledOldClient())
+			oldClient: InstalledOldClient(), connectsAtStart: true)
 
 		super.init()
 

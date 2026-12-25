@@ -145,8 +145,10 @@ final class AppModel {
 	private let reservedPaths = ReservedPaths()
 	let previews = Previews()
 	private var attempt: Task<Void, Never>?
-	/// The last link that was opened during an attempt.
-	@ObservationIgnored private var waitingLink: URL?
+	/// The last link that was opened, until it is shown.
+	@ObservationIgnored private var link: URL?
+	/// From the beginning, because a link that starts the application comes first.
+	@ObservationIgnored private var isConnectingAtStart: Bool
 	/// The sessions that get a bookmark when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
 	/// Tells the servers about a new profile when the user has finished typing.
@@ -162,9 +164,11 @@ final class AppModel {
 	private var finishingError: (any Error)?
 	let unfinishedEdits = UnfinishedEdits()
 
+	/// `connectsAtStart` says that `connectAtStart()` follows.
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
 		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
-		oldClient: (any OldClient)? = nil) {
+		oldClient: (any OldClient)? = nil, connectsAtStart: Bool = false) {
+		isConnectingAtStart = connectsAtStart
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
@@ -346,28 +350,35 @@ final class AppModel {
 			return
 		}
 
-		// The form belongs to the attempt, which shows the server when it has succeeded.
-		if let attempt {
-			waitingLink = url
+		link = url
+		openLink()
+	}
 
+	/// Shows the last link, as soon as no attempt needs the form or shows another server when it has succeeded.
+	private func openLink() {
+		guard let link, !isConnectingAtStart else { return }
+
+		if let attempt {
 			Task {
 				await attempt.value
-
-				if waitingLink == url {
-					waitingLink = nil
-					open(url)
-				}
+				openLink()
 			}
-
-			return
+		} else {
+			self.link = nil
+			form = Form(link)
+			show(.start)
 		}
-
-		form = Form(url)
-		show(.start)
 	}
 
 	/// Connects to the bookmarks that the user wants at the start, one after the other, until the user cancels that.
 	func connectAtStart() async {
+		await connectToBookmarks()
+		await attempt?.value
+		isConnectingAtStart = false
+		openLink()
+	}
+
+	private func connectToBookmarks() async {
 		for bookmark in settings.bookmarks where bookmark.connectsAtStart {
 			while let attempt {
 				await attempt.value

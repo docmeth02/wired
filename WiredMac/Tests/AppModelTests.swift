@@ -32,10 +32,11 @@ final class TestPasswords: PasswordStore {
 final class AppModelTests: ServerTestCase {
 	private let passwords = TestPasswords()
 
-	private func makeModel() throws -> AppModel {
+	private func makeModel(connectsAtStart: Bool = false) throws -> AppModel {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: applicationID))
 
-		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords)
+		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords,
+			connectsAtStart: connectsAtStart)
 	}
 
 	/// The settings may still save a password that was being typed when the bookmark was removed.
@@ -608,7 +609,7 @@ final class AppModelTests: ServerTestCase {
 
 	/// The attempt doesn't lose what the user has entered, and the last link comes after it.
 	func testLinkWhileConnecting() async throws {
-		let server = try TestServer()
+		let server = try await startServer(.scripted)
 		let model = try makeModel()
 
 		model.form.address = server.address.hostAndPort
@@ -619,6 +620,21 @@ final class AppModelTests: ServerTestCase {
 		model.cancel()
 		try await wait { model.form.address == "second.example.com" }
 		XCTAssertFalse(model.isConnecting)
+	}
+
+	/// The servers of the bookmarks don't cover the link that has started the application.
+	func testLinkAtStart() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel(connectsAtStart: true)
+
+		model.settings.bookmarks = [Bookmark(name: "Harbor", address: server.address, login: "guest", connectsAtStart: true)]
+		model.open(try XCTUnwrap(URL(string: "wired://link.example.com/")))
+		await model.connectAtStart()
+
+		XCTAssertEqual(model.sessions.count, 1)
+		XCTAssertEqual(model.page, .start)
+		XCTAssertEqual(model.form.address, "link.example.com")
+		model.sessions.forEach(model.close)
 	}
 }
 

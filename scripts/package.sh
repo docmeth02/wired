@@ -50,7 +50,8 @@ ctest --test-dir "$build/arm64" --output-on-failure -R '^wired-mac-'
 # the Python of Xcode has, and crashes with Rosetta.
 if arch -x86_64 /usr/bin/true 2> /dev/null; then
 	arch -x86_64 env ctest --test-dir "$build" --output-on-failure
-	ctest --test-dir "$build/x86_64" --output-on-failure -R '^wired-mac-'
+	# The image tests read text in the images, which macOS can't do for Intel programs with Rosetta.
+	ctest --test-dir "$build/x86_64" --output-on-failure -R '^wired-mac-' -E 'ImageTests'
 else
 	echo "Rosetta is not installed: the programs for Intel are not tested." >&2
 fi
