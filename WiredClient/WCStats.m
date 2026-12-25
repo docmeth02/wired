@@ -100,6 +100,8 @@
 
 
 - (void)_save {
+	NSString	*path;
+	
 	[_lock lock];
 
 	if(_date) {
@@ -109,7 +111,15 @@
 		_date = [[NSDate date] retain];
 	}
 
-	[_stats writeToFile:[WCStatsPath stringByStandardizingPath] atomically:YES];
+	path = [WCStatsPath stringByStandardizingPath];
+	
+	[[NSFileManager defaultManager]
+		createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+		withIntermediateDirectories:YES
+		attributes:NULL
+		error:NULL];
+	
+	[_stats writeToFile:path atomically:YES];
 	[_lock unlock];
 }
 

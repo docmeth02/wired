@@ -1138,6 +1138,14 @@ class NameTest(ClientTestCase):
         self.assertEqual([["WiredTransfer"]], [kind["CFBundleTypeExtensions"] for kind in info["CFBundleDocumentTypes"]])
         self.assertEqual([["wired"], ["wiredtracker"]], [kind["CFBundleURLSchemes"] for kind in info["CFBundleURLTypes"]])
 
+    def test_statistics_on_a_new_mac(self):
+        """The folder of the statistics does not exist yet."""
+        client = self.start_client()
+        client.call("WCStats.stats", "addUnsignedLongLong:forKey:", 5, "Downloaded")
+        client.call("WCStats.stats", "_save")
+        with open(os.path.join(client.home, "Library", "Application Support", "Wired Client", "Stats.plist"), "rb") as file:
+            self.assertEqual(5, plistlib.load(file)["Downloaded"])
+
 
 class PreviewTest(ClientTestCase):
     def preview(self, name, content):
