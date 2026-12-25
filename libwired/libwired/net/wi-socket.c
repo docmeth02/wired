@@ -98,6 +98,7 @@ struct _wi_socket_tls {
 	wi_string_t							*ciphers;
 	wi_x509_t							*x509;
 	wi_rsa_t							*rsa;
+	wi_boolean_t						legacy;
 	
 	/* never changed once connections use it, only replaced */
 	SSL_CTX								*ssl_ctx;
@@ -151,6 +152,7 @@ static void								_wi_socket_tls_dealloc(wi_runtime_instance_t *);
 
 static wi_boolean_t						_wi_socket_tls_set_context(wi_socket_tls_t *, wi_string_t *, wi_x509_t *, wi_rsa_t *);
 static wi_boolean_t						_wi_socket_tls_set_cipher_list(SSL_CTX *, wi_string_t *);
+static int								_wi_socket_tls_client_hello(SSL *, int *, void *);
 
 static wi_boolean_t						_wi_socket_tls_handshake(wi_socket_t *, wi_socket_tls_t *, wi_socket_tls_type_t, wi_time_interval_t);
 static wi_integer_t						_wi_socket_tls_perform(wi_socket_t *, _wi_socket_tls_operation_t, wi_time_interval_t, void *, size_t);
@@ -308,6 +310,18 @@ wi_boolean_t wi_socket_tls_set_ciphers(wi_socket_tls_t *tls, wi_string_t *cipher
 
 
 
+/* Accepts TLS 1.0 and 1.1 from clients that offer nothing newer. All others get the same as without it. */
+
+wi_boolean_t wi_socket_tls_set_legacy(wi_socket_tls_t *tls, wi_boolean_t legacy) {
+	WI_ASSERT(tls->type == WI_SOCKET_TLS_SERVER, "Outgoing connections always need TLS 1.2");
+	
+	tls->legacy = legacy;
+	
+	return _wi_socket_tls_set_context(tls, tls->ciphers, tls->x509, tls->rsa);
+}
+
+
+
 /* other threads can be in a handshake, which reads the context, so a change needs a new one */
 
 static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t *ciphers, wi_x509_t *x509, wi_rsa_t *rsa) {
@@ -327,6 +341,9 @@ static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t
 		
 		return false;
 	}
+	
+	if(tls->legacy)
+		SSL_CTX_set_client_hello_cb(ssl_ctx, _wi_socket_tls_client_hello, NULL);
 	
 	SSL_CTX_set_dh_auto(ssl_ctx, 1);
 	
@@ -376,6 +393,32 @@ static wi_boolean_t _wi_socket_tls_set_cipher_list(SSL_CTX *ssl_ctx, wi_string_t
 		SSL_CTX_set_security_level(ssl_ctx, _WI_SOCKET_TLS_SECURITY_LEVEL);
 	
 	return result;
+}
+
+
+
+/* The maximum version stays, because OpenSSL uses it to recognize clients that were forced to an older one. The own
+   cipher list may only have suites for TLS 1.2, so it is not used. */
+
+static int _wi_socket_tls_client_hello(SSL *ssl, int *alert, void *context) {
+	const unsigned char		*versions;
+	size_t					length;
+	
+	if(SSL_client_hello_get0_legacy_version(ssl) >= TLS1_2_VERSION ||
+	   SSL_client_hello_get0_ext(ssl, TLSEXT_TYPE_supported_versions, &versions, &length))
+		return SSL_CLIENT_HELLO_SUCCESS;
+	
+	/* the signatures of these versions use SHA-1, which level 1 already refuses */
+	SSL_set_security_level(ssl, 0);
+	
+	if(SSL_set_min_proto_version(ssl, TLS1_VERSION) != 1 ||
+	   SSL_set_cipher_list(ssl, _WI_SOCKET_TLS_CIPHERS _WI_SOCKET_TLS_EXCLUDED_CIPHERS) != 1) {
+		*alert = SSL_AD_INTERNAL_ERROR;
+		
+		return SSL_CLIENT_HELLO_ERROR;
+	}
+	
+	return SSL_CLIENT_HELLO_SUCCESS;
 }
 
 
@@ -872,6 +915,29 @@ wi_string_t * wi_socket_cipher_version(wi_socket_t *socket) {
 	return string;
 #else
 	return NULL;
+#endif
+}
+
+
+
+/* Whether this is a TLS connection with a version older than 1.2 */
+wi_boolean_t wi_socket_is_legacy(wi_socket_t *socket) {
+#ifdef HAVE_OPENSSL_SSL_H
+	SSL				*ssl;
+	wi_boolean_t	legacy;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return false;
+	
+	legacy = (SSL_version(ssl) < TLS1_2_VERSION);
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return legacy;
+#else
+	return false;
 #endif
 }
 
