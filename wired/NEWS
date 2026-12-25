@@ -20,6 +20,8 @@ NEWS
 - Clients can queue at most 100 transfers
 - Uploads that are refused because of this leave no empty files behind
 - Refuse a login if its account is replaced or gets another password meanwhile
+- Disconnect the users of an account when it is deleted, or at a reload if
+  another program has removed it from the file
 - Lock the folder of users and groups while changing them, as Wired Server
   does
 - Refuse the characters in account names and file names that separate fields

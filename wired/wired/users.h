@@ -39,6 +39,7 @@ enum _wd_user_state {
 	WD_USER_SAID_HELLO,
 	WD_USER_GAVE_USER,
 	WD_USER_LOGGED_IN,
+	WD_USER_ACCOUNT_DELETED,
 	WD_USER_DISCONNECTED
 };
 typedef enum _wd_user_state				wd_user_state_t;

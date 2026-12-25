@@ -275,8 +275,10 @@ void wd_command_loop_for_user(wd_user_t *user) {
 	
 	wi_release(input);
 	
-	/* announce parting if user disconnected by itself */
-	if(wd_user_state(user) == WD_USER_LOGGED_IN) {
+	/* announce parting, which has not been done yet if the user disconnected by itself or the account was deleted */
+	state = wd_user_state(user);
+	
+	if(state == WD_USER_LOGGED_IN || state == WD_USER_ACCOUNT_DELETED) {
 		wd_user_set_state(user, WD_USER_DISCONNECTED);
 
 		wd_chat_broadcast_user_leave(wd_public_chat, user);
@@ -1401,7 +1403,6 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 			wd_user_identifier(user));
 	}
 	
-	wd_user_set_state(user, WD_USER_LOGGED_IN);
 	wd_connections_establish_ip(ip);
 
 	wi_lock_lock(wd_status_lock);
