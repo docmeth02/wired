@@ -22,6 +22,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 	&& useradd --uid 1000 --gid wired --no-create-home --home-dir /data --shell /usr/sbin/nologin wired \
 	&& install -d -o wired -g wired -m 750 /data
 COPY --chmod=755 docker/healthcheck.sh /usr/local/bin/healthcheck
+COPY --chmod=755 docker/set-legacy-tls.sh /usr/local/bin/set-legacy-tls
 WORKDIR /data
 USER wired
 

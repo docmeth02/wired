@@ -1,5 +1,6 @@
 #!/bin/bash
-# Creates whatever is missing in /data and starts the server. Nothing that exists is ever changed.
+# Creates whatever is missing in /data and starts the server. Nothing that exists is ever changed, except
+# "legacy tls" in the config if LEGACY_TLS is set.
 set -euo pipefail
 
 share=/usr/local/share/wired
@@ -26,6 +27,8 @@ if [ ! -e etc/wired.conf ]; then
 		-e 's/^status = .*/status =/' \
 		"$share/wired.conf" | create etc/wired.conf
 fi
+
+set-legacy-tls etc/wired.conf
 
 for file in banlist groups news; do
 	[ -e $file ] || create $file < "$share/$file"

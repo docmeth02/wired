@@ -6,6 +6,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Takes precedence over an .env file.
+export LEGACY_TLS=
+
 override=$(mktemp)
 # The server shares the network of the tracker, as both share that of the host in compose.yaml.
 cat > "$override" <<'END'
@@ -67,6 +70,21 @@ wired() {
 	compose exec -T wired "$@"
 }
 
+# Creates the containers again with LEGACY_TLS set to $1.
+start_with() {
+	LEGACY_TLS=$1 compose up -d
+	healthy wired
+	healthy trackerd
+}
+
+config_hashes() {
+	wired sh -c 'grep -vi "^legacy tls" etc/wired.conf | sha256sum; stat -c "%U %G %a" etc/wired.conf'
+}
+
+tracker_setting() {
+	compose exec -T trackerd grep "^legacy tls" etc/trackerd.conf
+}
+
 step "build"
 compose build --quiet
 
@@ -91,6 +109,39 @@ client first
 
 step "registration with the tracker"
 client tracker
+
+step "LEGACY_TLS"
+client original_refused
+wired chmod 640 etc/wired.conf
+before=$(config_hashes)
+start_with yes
+client original
+client again
+[ "$(wired grep "^legacy tls" etc/wired.conf)" = "legacy tls = yes" ] || fail "wired.conf was not changed"
+[ "$(tracker_setting)" = "legacy tls = yes" ] || fail "trackerd.conf was not changed"
+[ "$(config_hashes)" = "$before" ] || fail "something else in the config was changed"
+start_with ""
+client original
+start_with no
+client original_refused
+[ "$(config_hashes)" = "$before" ] || fail "something else in the config was changed"
+
+# A config from before the setting existed, with a last line that has no end.
+wired sh -c 'grep -v "^legacy tls" etc/wired.conf | sed "/^$/d" | head -c -1 > etc/new && mv etc/new etc/wired.conf'
+before=$(wired sed '$a\' etc/wired.conf)
+start_with ""
+[ "$(wired sed '$a\' etc/wired.conf)" = "$before" ] || fail "the config was changed without LEGACY_TLS"
+client original_refused
+start_with yes
+[ "$(wired cat etc/wired.conf)" = "$before"$'\n'"legacy tls = yes" ] || fail "the setting was not added"
+client original
+
+LEGACY_TLS=maybe compose up -d --no-deps wired
+sleep 3
+compose logs wired | grep -q 'LEGACY_TLS must be "yes", "no" or empty, but it is "maybe"' || fail "no error for a wrong value"
+[ "$(docker inspect -f '{{.RestartCount}}' "$(compose ps -aq wired)")" != 0 ] || fail "the server runs with a wrong value"
+start_with no
+client original_refused
 
 step "user, read-only root"
 in_process 'grep -q "^Uid:.1000.1000" $dir/status' || fail "wired does not run as user 1000"

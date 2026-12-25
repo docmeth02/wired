@@ -10,6 +10,9 @@ x-service: &service
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
+  environment:
+    # "yes" lets the original clients from 2011 connect, whose logins can be stolen: see .env.example.
+    LEGACY_TLS: ${LEGACY_TLS:-}
   logging:
     driver: json-file
     options:

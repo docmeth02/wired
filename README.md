@@ -211,4 +211,24 @@ Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the
 
 From version 1.4.2 on, Wired Client is called **Wired Classic**, because a new client will get the old name. When you update, quit Wired Client and delete the old `Wired Client.app`, so that macOS doesn't open `wired://` links with it. Wired Classic keeps the settings, bookmarks and passwords. macOS may ask once whether it may use each saved password.
 
-Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect. The server stores passwords as salted hashes, which original servers cannot read.
+Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later. The original clients and servers from 2011 and before only know TLS 1.0, so they can't connect unless you allow it, see below. The new clients can't connect to original servers. The server stores passwords as salted hashes, which original servers cannot read.
+
+### Letting old clients connect
+
+`legacy tls = yes` in `wired.conf` lets the original clients connect to a server, and in `trackerd.conf` original clients and servers to a tracker. It is off by default. Newer clients get the same encryption with and without it.
+
+**Somebody between client and server can steal the logins of old clients**, because TLS 1.0 is outdated and these clients don't check the certificate. That includes the logins of administrators, and whoever has one of these controls the server. Use it only for people who can't use a newer client, and not as an administrator.
+
+| Installation | How to switch it on |
+|---|---|
+| Wired Server.app | "Let Old Clients Connect" in the tab "System" |
+| Linux | Change or add the line in `/var/lib/wired/etc/wired.conf` and `/var/lib/trackerd/etc/trackerd.conf`, then `sudo systemctl reload wired trackerd` |
+| Docker | `cp .env.example .env`, remove the `#` before `LEGACY_TLS=yes` there, then `docker compose up -d` |
+
+With Docker, `LEGACY_TLS` sets the line in both configs at each start, `no` as well as `yes`. Without a value, the configs stay as they are.
+
+The log names each login with an old version, also whether the account can administer the server, so that you can see if anybody still needs the setting:
+
+```sh
+journalctl -u wired | grep outdated       # or: docker compose logs wired | grep outdated
+```

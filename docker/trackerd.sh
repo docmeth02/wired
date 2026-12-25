@@ -1,5 +1,6 @@
 #!/bin/bash
-# Creates whatever is missing in /data and starts the tracker. Nothing that exists is ever changed.
+# Creates whatever is missing in /data and starts the tracker. Nothing that exists is ever changed, except
+# "legacy tls" in the config if LEGACY_TLS is set.
 set -euo pipefail
 
 share=/usr/local/share/trackerd
@@ -18,6 +19,8 @@ if [ ! -e etc/trackerd.conf ]; then
 		-e 's/^status = .*/status =/' \
 		"$share/trackerd.conf" | create etc/trackerd.conf
 fi
+
+set-legacy-tls etc/trackerd.conf
 
 for file in banlist categories; do
 	[ -e $file ] || create $file < "$share/$file"

@@ -1,12 +1,14 @@
 """The checks of docker/test.sh that speak the protocol. usage: test_client.py PHASE ADMIN_PASSWORD"""
 
 import os
+import ssl
 import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tests", "integration"))
 
 import client
+from test_compat import OLD_CIPHERS, weak_context
 
 PORT = 12000
 TRACKER_PORT = 12002
@@ -72,6 +74,24 @@ def tracker(password):
         assert time.monotonic() < deadline, "the server is not listed by the tracker"
         time.sleep(1)
     print("listed by the tracker:", servers[0].named(client.TRACKER_FIELDS))
+
+
+def original(password):
+    """The original clients can log in, transfer files and read the list of the tracker."""
+    context = weak_context(OLD_CIPHERS, ssl.TLSVersion.TLSv1)
+    with client.ControlConnection(PORT, context=context).login() as guest:
+        assert guest.download(FILE) == CONTENTS
+    with client.Connection(TRACKER_PORT, context=context) as connection:
+        connection.request("HELLO", reply=200)
+
+
+def original_refused(password):
+    for port in (PORT, PORT + 1, TRACKER_PORT):
+        try:
+            client.Connection(port, context=weak_context(OLD_CIPHERS, ssl.TLSVersion.TLSv1)).close()
+        except (ssl.SSLError, ConnectionError):
+            continue
+        raise AssertionError("an original client can connect to port %d" % port)
 
 
 def name(password):
