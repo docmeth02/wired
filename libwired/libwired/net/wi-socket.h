@@ -93,6 +93,7 @@ WI_EXPORT wi_socket_t *					wi_socket_init_with_address(wi_socket_t *, wi_addres
 WI_EXPORT wi_socket_t *					wi_socket_init_with_descriptor(wi_socket_t *, int);
 
 WI_EXPORT wi_address_t *				wi_socket_address(wi_socket_t *);
+WI_EXPORT wi_address_t *				wi_socket_local_address(wi_socket_t *);
 WI_EXPORT int							wi_socket_descriptor(wi_socket_t *);
 WI_EXPORT void *						wi_socket_ssl(wi_socket_t *);
 WI_EXPORT wi_rsa_t *					wi_socket_ssl_public_key(wi_socket_t *);
@@ -124,6 +125,7 @@ WI_EXPORT wi_socket_state_t				wi_socket_wait_descriptor(int, wi_time_interval_t
 
 WI_EXPORT wi_boolean_t					wi_socket_listen(wi_socket_t *);
 WI_EXPORT wi_boolean_t					wi_socket_connect(wi_socket_t *, wi_time_interval_t);
+WI_EXPORT wi_socket_t *					wi_socket_connect_multiple(wi_array_t *, wi_time_interval_t);
 WI_EXPORT wi_boolean_t					wi_socket_connect_tls(wi_socket_t *, wi_socket_tls_t *, wi_time_interval_t);
 WI_EXPORT wi_socket_t *					wi_socket_accept_multiple(wi_array_t *, wi_time_interval_t, wi_address_t **);
 WI_EXPORT wi_socket_t *					wi_socket_accept(wi_socket_t *, wi_time_interval_t, wi_address_t **);

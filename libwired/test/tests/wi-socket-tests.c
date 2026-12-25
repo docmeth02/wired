@@ -50,6 +50,8 @@ WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_multiple(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_multiple_close(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
@@ -61,6 +63,7 @@ WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 static wi_socket_t *					_wi_test_socket_pair(int *);
 static wi_address_t *					_wi_test_socket_silent_address(void);
 static wi_boolean_t						_wi_test_socket_interrupt(void);
+static void								_wi_test_socket_close_thread(wi_runtime_instance_t *);
 
 static wi_time_interval_t				_wi_test_socket_interrupt_time;
 
@@ -409,6 +412,101 @@ void wi_test_socket_interrupt_callback(void) {
 	
 	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 5.0, "%f", interval);
 #endif
+}
+
+
+
+void wi_test_socket_connect_multiple(void) {
+	wi_socket_t				*listen_socket, *closed_socket, *silent, *refusing, *listening, *second;
+	wi_address_t			*address, *silent_address;
+	wi_time_interval_t		interval;
+	
+	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	closed_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	silent_address	= _wi_test_socket_silent_address();
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(closed_socket), "%m");
+	wi_socket_close(closed_socket);
+	
+	/* the next address is tried at once after a refusal, and soon if there is no answer */
+	refusing	= wi_socket_with_address(wi_socket_address(closed_socket), WI_SOCKET_TCP);
+	silent		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	listening	= wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	second		= wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+	interval	= wi_time_interval();
+	
+	WI_TEST_ASSERT_EQUALS(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, listening, second, NULL), 10.0), listening, "%m");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 2.0, "%f", interval);
+	WI_TEST_ASSERT_TRUE(wi_socket_descriptor(listening) >= 0, "");
+	WI_TEST_ASSERT_TRUE(wi_socket_blocking(listening), "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(refusing), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(silent), -1, "");
+	WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(second), -1, "");
+	
+	/* the refusal says more than the missing answer, and the time limit is that of all together */
+	refusing	= wi_socket_with_address(wi_socket_address(closed_socket), WI_SOCKET_TCP);
+	silent		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	second		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	interval	= wi_time_interval();
+	
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, second, NULL), 1.0), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ECONNREFUSED, "");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.9 && interval < 2.0, "%f", interval);
+	
+	silent = wi_socket_with_address(silent_address, WI_SOCKET_TCP);
+	
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(silent, NULL), 0.5), "");
+	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+}
+
+
+
+static void _wi_test_socket_close_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_array_t		*sockets = argument;
+	wi_uinteger_t	i;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_thread_sleep(0.3);
+	
+	for(i = 0; i < wi_array_count(sockets); i++)
+		wi_socket_close(WI_ARRAY(sockets, i));
+	
+	wi_release(pool);
+}
+
+
+
+/* another thread can end the attempts, also those that have not begun yet */
+void wi_test_socket_connect_multiple_close(void) {
+	wi_address_t			*address;
+	wi_array_t				*sockets;
+	wi_time_interval_t		interval;
+	
+	address = _wi_test_socket_silent_address();
+	sockets = wi_array_with_data(
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		wi_socket_with_address(address, WI_SOCKET_TCP),
+		NULL);
+	interval = wi_time_interval();
+	
+	WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_socket_close_thread, sockets), "%m");
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(sockets, 10.0), "");
+	
+	interval = wi_time_interval() - interval;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 1.5, "%f", interval);
 }
 
 

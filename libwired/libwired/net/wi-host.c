@@ -67,6 +67,7 @@ static wi_hash_code_t					_wi_host_hash(wi_runtime_instance_t *);
 
 static wi_array_t *						_wi_host_addresses_for_interface_string(wi_string_t *);
 static wi_array_t *						_wi_host_addresses_for_host_string(wi_string_t *);
+static void								_wi_host_interleave_families(wi_mutable_array_t *);
 
 
 static wi_runtime_id_t					_wi_host_runtime_id = WI_RUNTIME_ID_NULL;
@@ -302,7 +303,7 @@ static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 
 	freeaddrinfo(aiap);
 
-	wi_mutable_array_sort(array, wi_address_compare_family);
+	_wi_host_interleave_families(array);
 	
 	if(wi_array_count(array) == 0) {
 		wi_error_set_libwired_error(WI_ERROR_HOST_NOAVAILABLEADDRESSES);
@@ -314,6 +315,30 @@ static wi_array_t * _wi_host_addresses_for_host_string(wi_string_t *string) {
 	wi_runtime_make_immutable(array);
 
 	return wi_autorelease(array);
+}
+
+
+
+/* The system puts the address first that is most likely to work. The next one is of the other kind, as an entire kind
+   may not work, see RFC 8305. */
+static void _wi_host_interleave_families(wi_mutable_array_t *array) {
+	wi_address_family_t	family;
+	wi_uinteger_t		i, j, count;
+	
+	count = wi_array_count(array);
+	
+	for(i = 1; i < count; i++) {
+		family = wi_address_family(WI_ARRAY(array, i - 1));
+		
+		for(j = i; j < count && wi_address_family(WI_ARRAY(array, j)) == family; j++)
+			;
+		
+		if(j == count)
+			break;
+		
+		wi_mutable_array_insert_data_at_index(array, WI_ARRAY(array, j), i);
+		wi_mutable_array_remove_data_at_index(array, j + 1);
+	}
 }
 
 
