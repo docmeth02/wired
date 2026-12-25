@@ -20,7 +20,7 @@
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
-	<string>Wired Client</string>
+	<string>Wired Classic</string>
 	<key>CFBundleIconFile</key>
 	<string>WiredClient</string>
 	<key>CFBundleIdentifier</key>
@@ -71,7 +71,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Wired Client finds and connects to Wired servers on your local network.</string>
+	<string>Wired Classic finds and connects to Wired servers on your local network.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

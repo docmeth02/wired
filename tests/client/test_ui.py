@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import os
+import plistlib
 import re
 import signal
 import socket
@@ -1024,6 +1025,51 @@ class PreferencesTest(ClientTestCase):
         client.wait_no_sheet()
         self.assertEqual(["Three"], nicks())
         self.assertEqual(1, client.get(table + ".numberOfRows"))
+
+
+class NameTest(ClientTestCase):
+    """The client was called Wired Client until 1.4.1."""
+
+    def test_name(self):
+        server = self.start_server()
+        admin = self.login(server, "admin", "secret")
+        for language in driver.LANGUAGES:
+            with self.subTest(language=language):
+                client = self.start_client(language)
+                menu = "app.mainMenu.itemArray.0.submenu"
+                titles = [client.get("app.mainMenu.itemArray.0.title")] + [
+                    client.get("%s.itemArray.%d.title" % (menu, i)) for i in range(client.get(menu + ".itemArray.count"))]
+                info = client.get("NSBundle.mainBundle.localizedInfoDictionary")
+                titles += [info["CFBundleName"], info["NSLocalNetworkUsageDescription"]]
+                self.assertEqual(6, sum("Wired Classic" in title for title in titles), titles)
+                self.assertFalse([title for title in titles if "Wired Client" in title])
+                client.login(server)
+                version = admin.info(client.get("connection.userID"))["version"]
+                self.assertRegex(version, r"^Wired Classic/%s \(macOS; [\d.]+; \w+\) \(" % re.escape(harness.VERSION))
+
+    def test_data_of_wired_client(self):
+        """What 1.4.1 has saved is found: the names here are those that it used."""
+        server = self.start_server()
+        bookmark = {"Name": "Old server", "Address": "127.0.0.1:%d" % server.port, "Login": "guest", "Nick": "Old nick",
+                    "Status": "", "Identifier": "0A1B", "AutoJoin": True, "AutoReconnect": False}
+        client = self.start_client(
+            home_files={"Library/Application Support/Wired Client/Stats.plist": plistlib.dumps({"Downloaded": 123456})},
+            WCBookmarks=[bookmark],
+            WCCertificateFingerprints={bookmark["Address"]: certificate_fingerprint(harness.CERTIFICATE)})
+        self.assertEqual(123456, client.call("WCStats.stats", "unsignedLongLongForKey:", "Downloaded"))
+        for port, attributes in ((2000, {}), (3000, {"port": 3000})):
+            client.call("WIURL", "URLWithString:", "wired://user@example.com:%d/0A1B" % port, **{"as": "url"})
+            self.assertEqual({"class": "inet", "srvr": "example.com", "acct": "user", "path": "/0A1B", **attributes},
+                             client.call("WCKeychain.keychain", "_queryForURL:", path("url")))
+        admin = self.login(server, "admin", "secret")
+        wait_until(lambda: "Old nick" in [user["nick"] for user in admin.users().values()])
+        self.assertFalse(client.windows(sheet=True))
+
+        with open(os.path.join(os.environ["CLIENT_APP"], "Contents", "Info.plist"), "rb") as file:
+            info = plistlib.load(file)
+        self.assertEqual("com.zanka.WiredClient", info["CFBundleIdentifier"])      # of the preferences and permissions
+        self.assertEqual([["WiredTransfer"]], [kind["CFBundleTypeExtensions"] for kind in info["CFBundleDocumentTypes"]])
+        self.assertEqual([["wired"], ["wiredtracker"]], [kind["CFBundleURLSchemes"] for kind in info["CFBundleURLTypes"]])
 
 
 class PreviewTest(ClientTestCase):

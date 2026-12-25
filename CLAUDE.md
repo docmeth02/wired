@@ -13,7 +13,7 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `trackerd` | Tracker daemon (protocol 1.0) | C, `wt_` / `WT_` |
 | `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
-| `WiredClient` | Mac GUI client | Obj-C, `WC` |
+| `WiredClient` | Wired Classic.app, the Mac GUI client; only fixes, no new features | Obj-C, `WC` |
 | `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
 
 ## Building and testing
@@ -85,6 +85,7 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `WCLink` owns the socket and its reader thread and sends commands. `WCServerConnection` is its delegate, one per server.
 - `WCServerConnection` turns each reply code into a named notification on its own private `NSNotificationCenter`, with the fields under `WCArgumentsKey`. Feature windows (`WCChat`, `WCNews`, `WCFiles`, ...) derive from `WCConnectionController` and observe server events on that connection; the default centre carries only app-wide events such as preference changes.
+- Until 1.4.1 it was called "Wired Client". Its bundle identifier, folders in Application Support and file types keep the old name, so that existing settings, bookmarks and passwords are found.
 - Manual retain/release throughout, no ARC. Interfaces are localised nibs in five languages (English, German, French, Italian, Japanese).
 
 ### Server app (`WiredServer`)

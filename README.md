@@ -4,7 +4,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 | Folder | Program |
 |---|---|
-| `WiredClient` | Mac client |
+| `WiredClient` | Wired Classic, the original Mac client. It gets security and other important fixes, but no new features |
 | `WiredServer` | Mac app for running a server |
 | `wired` | Server daemon |
 | `trackerd` | Tracker daemon |
@@ -206,5 +206,7 @@ The products are signed ad hoc and not notarized.
 Pushing a version tag such as `v1.4.2` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v1.4.2-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Mac build time is limited while the repository is private, so nothing runs on ordinary pushes.
 
 ## Compatibility
+
+From version 1.4.2 on, Wired Client is called **Wired Classic**, because a new client will get the old name. When you update, quit Wired Client and delete the old `Wired Client.app`, so that macOS doesn't open `wired://` links with it. Wired Classic keeps the settings, bookmarks and passwords. macOS may ask once whether it may use each saved password.
 
 Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later, so original clients and servers that only support older versions cannot connect. The server stores passwords as salted hashes, which original servers cannot read.

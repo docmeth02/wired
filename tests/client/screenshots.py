@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Saves an image of every window of the Mac client, in light and dark, filled with invented content.
 
-  CLIENT_APP="/path/to/Wired Client.app" UIDRIVER_LIBRARY=/path/to/uidriver.dylib WIRED_BIN=/path/to/wired \\
+  CLIENT_APP="/path/to/Wired Classic.app" UIDRIVER_LIBRARY=/path/to/uidriver.dylib WIRED_BIN=/path/to/wired \\
     TRACKERD_BIN=/path/to/trackerd tests/client/screenshots.py folder
 """
 
@@ -197,7 +197,7 @@ def fill_chat(server, people):
         connection.send("NICK", nick)
         connection.send("STATUS", status)
         connection.send("ICON", 0, icon(color))
-        connection.send("CLIENT", "Wired Client/1.4 (macOS; 27.0; arm64)")
+        connection.send("CLIENT", "Wired Classic/1.4.2 (macOS; 27.0; arm64)")
         connection.send("USER", login)
         connection.uid = int(connection.request("PASS", protocol.password_hash("" if login == "guest" else PASSWORD),
                                                 reply=201).fields[0])

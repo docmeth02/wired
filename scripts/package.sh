@@ -55,7 +55,7 @@ app() {	# name path
 	licenses "$folder" libwired wired
 }
 
-app Wired-Client "$build/WiredClient/Wired Client.app"
+app Wired-Classic "$build/WiredClient/Wired Classic.app"
 app Wired-Server "$build/WiredServer/Wired Server.app"
 
 tools="$stage/wired-tools-$version"

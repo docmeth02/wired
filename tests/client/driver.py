@@ -1,4 +1,4 @@
-"""Starts a copy of Wired Client with uidriver.dylib and controls it.
+"""Starts a copy of Wired Classic with uidriver.dylib and controls it.
 
 The copy has its own bundle identifier and home folder, so that it neither sees nor changes the
 settings of the user.
@@ -43,7 +43,7 @@ def path(name):
 
 
 class Client:
-    def __init__(self, language="en", **settings):
+    def __init__(self, language="en", home_files=None, **settings):
         self.root = os.path.realpath(tempfile.mkdtemp(prefix="uitest-", dir="/tmp"))
         self.identifier = "%s.%s" % (IDENTIFIER, uuid.uuid4().hex[:12])
         self.downloads = os.path.join(self.root, "Downloads")
@@ -51,16 +51,21 @@ class Client:
         self.process = None
         self.stream = None
         try:
-            self._start(language, {**SETTINGS, "WCDownloadFolder": self.downloads, **settings})
+            self._start(language, home_files or {}, {**SETTINGS, "WCDownloadFolder": self.downloads, **settings})
         except BaseException:
             self.dispose()
             raise
 
-    def _start(self, language, settings):
-        app = os.path.join(self.root, "Wired Client.app")
+    def _start(self, language, home_files, settings):
+        app = os.path.join(self.root, "Wired Classic.app")
         home = os.path.join(self.root, "home")
         os.makedirs(self.downloads)
         os.makedirs(os.path.join(home, "Library", "Preferences"))
+
+        for name, data in home_files.items():
+            os.makedirs(os.path.dirname(os.path.join(home, name)), exist_ok=True)
+            with open(os.path.join(home, name), "wb") as file:
+                file.write(data)
 
         # Cloned, not copied, on APFS.
         subprocess.run(["cp", "-Rc", os.environ["CLIENT_APP"], app], check=True)
@@ -84,7 +89,7 @@ class Client:
                                DYLD_INSERT_LIBRARIES=os.environ["UIDRIVER_LIBRARY"])
             with open(self.log_path, "wb") as log:
                 self.process = subprocess.Popen(
-                    [os.path.join(app, "Contents", "MacOS", "Wired Client"),
+                    [os.path.join(app, "Contents", "MacOS", "Wired Classic"),
                      "-AppleLanguages", "(%s)" % language, "-AppleLocale", language, "-ApplePersistenceIgnoreState", "YES"],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=environment, cwd=self.root)
 
