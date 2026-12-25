@@ -5,23 +5,32 @@ import AppKit
 final class Announcer {
 	private static let maximumLines = 3
 
-	private let delay: Duration
+	private let pause: @MainActor () async -> Void
 	private let speak: @MainActor (String) -> Void
-	private var waiting: [String] = []
+	/// The first of the lines that wait.
+	private var lines: [String] = []
+	private var count = 0
 
-	init(delay: Duration = .seconds(1), speak: @escaping @MainActor (String) -> Void = Announcer.announce) {
-		self.delay = delay
+	/// Waits with `pause` for more lines before it speaks.
+	init(pause: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
+		speak: @escaping @MainActor (String) -> Void = Announcer.announce) {
+		self.pause = pause
 		self.speak = speak
 	}
 
 	func add(_ line: String) {
-		waiting.append(line)
+		count += 1
 
-		if waiting.count == 1 {
+		if count <= Self.maximumLines {
+			lines.append(line)
+		}
+
+		if count == 1 {
 			Task {
-				try? await Task.sleep(for: delay)
-				speak(waiting.count > Self.maximumLines ? String(localized: "\(waiting.count) new lines") : waiting.joined(separator: "\n"))
-				waiting = []
+				await pause()
+				speak(count > Self.maximumLines ? String(localized: "\(count) new lines") : lines.joined(separator: "\n"))
+				lines = []
+				count = 0
 			}
 		}
 	}

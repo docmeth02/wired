@@ -410,7 +410,16 @@ final class SessionTests: ServerTestCase {
 		let server = try await startServer(.scripted)
 		let session = try await logIn(to: server, users: ["Alex", "Mira"])
 		var spoken: [String] = []
-		let announcer = Announcer(delay: .milliseconds(200)) { spoken.append($0) }
+		var isPaused = true
+		let announcer = Announcer {
+			while isPaused {
+				await Task.yield()
+			}
+		} speak: { text in
+			spoken.append(text)
+			isPaused = true
+		}
+		let entries = { session.publicChat.transcript.entries }
 
 		session.publicChat.announcer = announcer
 		session.messages.announcer = announcer
@@ -420,6 +429,9 @@ final class SessionTests: ServerTestCase {
 		try server.send("300 1|7|my own")
 		try server.send("300 1|8|hello")
 		try server.send("301 1|8|waves")
+		try await wait { entries().last?.plainText == "Mira waves" }
+		XCTAssertEqual(spoken, [])
+		isPaused = false
 		try await wait { !spoken.isEmpty }
 		XCTAssertEqual(spoken, ["Mira: hello\nMira waves"])
 
@@ -427,6 +439,8 @@ final class SessionTests: ServerTestCase {
 			try server.send("300 1|8|\(number)")
 		}
 
+		try await wait { entries().last?.plainText == "Mira: 49" }
+		isPaused = false
 		try await wait { spoken.count == 2 }
 		XCTAssertEqual(spoken[1], "50 new lines")
 
@@ -435,6 +449,7 @@ final class SessionTests: ServerTestCase {
 		session.shownPage = .messages
 		session.messages.selection = session.messages.conversations[0].id
 		try server.send("305 8|are you there?")
+		isPaused = false
 		try await wait { spoken.count == 3 }
 		XCTAssertEqual(spoken[2], "Mira: are you there?")
 	}

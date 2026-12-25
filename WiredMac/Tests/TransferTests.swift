@@ -945,8 +945,10 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(names(), ["a", "c", "b"])
 		transfers.selection = last.id
 		XCTAssertTrue(transfers.selected === last)
+		transfers.remove(transfers.transfers[0])
+		XCTAssertEqual(transfers.selection, last.id)
 		transfers.remove(last)
-		XCTAssertNil(transfers.selected)
+		XCTAssertNil(transfers.selection)
 	}
 
 	func testPlans() async throws {

@@ -364,7 +364,7 @@ struct TranscriptStyle {
 	}
 
 	private func time(of entry: Transcript.Entry) -> String {
-		entry.date.formatted(date: .omitted, time: .shortened)
+		entry.date.timeDescription
 	}
 
 	/// The text of a user with links, highlights and perhaps smileys.

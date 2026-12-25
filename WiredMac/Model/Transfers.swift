@@ -66,7 +66,15 @@ final class Transfers {
 	/// How many names are tried for a download, "name 2" and so on.
 	private static let maximumNames = 1000
 
-	private(set) var transfers: [Transfer] = []
+	private(set) var transfers: [Transfer] = [] {
+		didSet {
+			// A later transfer may get the same ID.
+			if selection != nil, selected == nil {
+				selection = nil
+			}
+		}
+	}
+
 	var selection: Transfer.ID?
 
 	/// How long an upload is left alone after the server seems to have it still in its queue. Each check costs the server a second.

@@ -44,6 +44,7 @@ struct ChatSettings: View {
 						.fixedSize()
 						.accessibilityHidden(true)
 					Stepper("Text size", value: $settings.chatAppearance.textSize, in: ChatAppearance.textSizes)
+						.accessibilityValue("\(settings.chatAppearance.textSize.formatted()) pt")
 				}
 			}
 
@@ -91,6 +92,7 @@ struct ChatSettings: View {
 						.monospacedDigit()
 				}
 				.accessibilityLabel("Show the time after a pause of")
+				.accessibilityValue("\(settings.chatOptions.pauseMinutes ?? 5) minutes")
 				.disabled(settings.chatOptions.pauseMinutes == nil)
 			}
 		}

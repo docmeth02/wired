@@ -50,7 +50,7 @@ struct Transcript {
 
 extension Transcript.Entry {
 	var fullDate: String {
-		date.formatted(date: .abbreviated, time: .shortened)
+		date.fullDescription
 	}
 
 	var plainText: String {

@@ -16,6 +16,16 @@ extension Date {
 		return formatter.string(from: self)
 	}
 
+	/// "10:58 AM"
+	var timeDescription: String {
+		DateFormatter.localizedString(from: self, dateStyle: .none, timeStyle: .short)
+	}
+
+	/// "Dec 25, 2026 at 10:58 AM", also for today.
+	var fullDescription: String {
+		DateFormatter.localizedString(from: self, dateStyle: .medium, timeStyle: .short)
+	}
+
 	/// The time since this date, such as "1:03" or "2 days, 4 hr".
 	var elapsedTime: String {
 		let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(self).rounded()))
