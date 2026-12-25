@@ -331,7 +331,7 @@ final class ImageTests: ViewTestCase {
 		try await wait { accounts.editor?.id.kind == .group }
 		try await draw(model, name: "accounts-group", showing: "members")
 		accounts.go(to: .create)
-		try await draw(model, name: "accounts-new", showing: "Create", "Type")
+		try await draw(model, name: "accounts-new", showing: "Create", "No password")
 		accounts.go(to: .select([AccountID(kind: .user, name: "mira"), AccountID(kind: .user, name: "noor")]))
 		try await draw(model, name: "accounts-several", showing: "2 accounts selected")
 
