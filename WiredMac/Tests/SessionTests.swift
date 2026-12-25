@@ -207,11 +207,19 @@ final class SessionTests: ServerTestCase {
 
 		while let command = await server.nextCommand(), command != "WHO 1" {}
 
+		try server.send("202 Pong")
+
 		for (index, nick) in users.enumerated() {
 			try server.send("310 1|\(index + 7)|0|0|0|\(nick)|guest|127.0.0.1|||")
 		}
 
 		try server.send("311 1")
+
+		while let command = await server.nextCommand(), command != "NEWS" {}
+
+		for reply in ["202 Pong", "202 Pong", "321 ", "202 Pong"] {
+			try server.send(reply)
+		}
 	}
 
 	private func logIn(to server: TestServer, users: [String], bookmark: Bookmark? = nil) async throws -> Session {
@@ -330,7 +338,7 @@ final class SessionTests: ServerTestCase {
 		XCTAssertNil(chat.selection)
 	}
 
-	/// The details are requested again and again, but not without the right to see them.
+	/// The details are not kept without the right to see them.
 	func testWithdrawnPrivilege() async throws {
 		let server = try await startServer(.scripted)
 		let session = try await logIn(to: server, users: ["Alex", "Mira"])
@@ -343,6 +351,89 @@ final class SessionTests: ServerTestCase {
 		try server.send("602 0")
 		try await wait { session.inspectedPerson == nil }
 		XCTAssertFalse(session.canInspect)
+	}
+
+	/// Each question about a user makes the one who asks active for the server.
+	func testUserInfoIsLoadedOnce() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+
+		try server.send("602 1")
+		try await wait { session.canInspect }
+		session.shownPage = .chat
+		session.inspect(session.publicChat.people[1])
+		XCTAssertTrue(session.isLoadingUserInfo)
+		while let command = await server.nextCommand(), command != "INFO 8" {}
+
+		for reply in ["202 Pong", "308 8|0|0|0|Mira|mira|127.0.0.1|||||||/a\u{1E}1\u{1E}2\u{1E}3", "202 Pong"] {
+			try server.send(reply)
+		}
+
+		try await wait { !session.isLoadingUserInfo }
+		XCTAssertEqual(session.inspectedInfo?.hasTransfers, true)
+		try server.send("304 8|1|0|0|Mira|busy")
+		try await Task.sleep(for: .milliseconds(2500))
+		session.loadUserInfo()
+
+		var commands: [String] = []
+
+		while let command = await server.nextCommand() {
+			commands.append(command)
+
+			if command == "INFO 8" { break }
+		}
+
+		// The end of the first question, and the beginning of the second one.
+		XCTAssertEqual(commands, ["PING", "PING", "INFO 8"])
+
+		// Without an answer, it can be asked again.
+		for reply in ["202 Pong", "512 Client Not Found", "202 Pong"] {
+			try server.send(reply)
+		}
+
+		try await wait { !session.isLoadingUserInfo }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// An error ends the loading like an answer.
+	func testRefusedLists() async throws {
+		let server = try await startServer(.scripted)
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let credentials = Credentials(login: "guest", password: "")
+
+		let answers = Task {
+			var newsCount = 0
+
+			while let command = await server.nextCommand() {
+				switch command {
+				case "HELLO": try server.send("200 a|1.1|Scripted")
+				case "PING": try server.send("202 Pong")
+				case "WHO 1": try server.send("516 Permission Denied")
+				case "NEWS":
+					newsCount += 1
+
+					for reply in newsCount == 1 ? ["516 Permission Denied"] : ["320 Mira||Hello", "321 "] {
+						try server.send(reply)
+					}
+				default:
+					if command.hasPrefix("PASS") { try server.send("201 7") }
+				}
+			}
+		}
+
+		defer { answers.cancel() }
+
+		let login = try await Login(to: server.address, with: credentials, as: Profile(nick: "Alex", status: ""), certificates: certificates)
+		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths())
+
+		defer { session.close() }
+
+		try await wait { !session.publicChat.isLoading && !session.news.isLoading }
+		XCTAssertEqual(alerts.failure?.title, "Scripted: Permission Denied")
+		session.loadNews()
+		session.loadNews()
+		try await wait { !session.news.isLoading && session.news.items.count == 1 }
 	}
 
 	/// A server can invent users, but not fill the memory with them.
@@ -614,7 +705,7 @@ final class SessionTests: ServerTestCase {
 		XCTAssertEqual(session.invitations.count, 3)
 		XCTAssertNil(session.inspectedInfo)
 		XCTAssertNil(session.publicChat.people[1].icon)
-		XCTAssertEqual(session.news.items.count, 1)
+		XCTAssertEqual(session.news.items.count, 0)
 		XCTAssertEqual(session.messages.conversations.count, 0)
 		XCTAssertEqual(alerts.failure?.title, "Scripted: Server Error")
 		XCTAssertEqual(text(session.publicChat).count, 100)

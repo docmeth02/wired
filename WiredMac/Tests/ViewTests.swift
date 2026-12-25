@@ -85,6 +85,26 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(try passwords.password(for: settings.bookmarks[0]), "")
 	}
 
+	/// The folder is created where the user has asked for it.
+	func testNewFolder() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, _, remote) = try await connect(model, files: [("first/", 0), ("second/", 0)])
+
+		session.files.open("/first")
+
+		let window = openWindow(NSHostingView(rootView: NewFolderView(session: session, folder: session.files.folder)), width: 420, height: 240)
+
+		try await wait { window.defaultButtonCell != nil || window.firstResponder is NSTextView }
+		session.files.open("/second")
+
+		let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+			context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+
+		XCTAssertTrue(window.performKeyEquivalent(with: event))
+		try await wait { remote.appending(path: "first/Untitled").kind == .folder }
+		XCTAssertNil(remote.appending(path: "second/Untitled").kind)
+	}
+
 	/// A page or sheet can be used at once with the keys.
 	func testFocusAfterOpening() async throws {
 		let model = try makeModel(bookmarks: [])
@@ -152,7 +172,7 @@ final class ViewTests: ViewTestCase {
 		XCTAssertFalse(NSApp.isMovingThroughList)
 		try await wait { model.shownSession?.page == .messages && isField(window.firstResponder) }
 
-		for sheet in [AppModel.Sheet.topic(session, session.publicChat), .newsPost(session), .broadcast(session), .newFolder(session),
+		for sheet in [AppModel.Sheet.topic(session, session.publicChat), .newsPost(session), .broadcast(session), .newFolder(session, folder: "/"),
 			.kick(person, session), .newTracker(address: "")] {
 			let sheetWindow = openWindow(NSHostingView(rootView: SheetView(model: model, sheet: sheet)), width: 480, height: 400)
 

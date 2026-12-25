@@ -94,7 +94,7 @@ struct FilesView: View {
 		ToolbarItemGroup {
 			Toggle("Info", systemImage: "info.circle", isOn: $details.isShown)
 				.help("Show the details of the selected files")
-			Button("New Folder", systemImage: "plus") { model.sheet = .newFolder(session) }
+			Button("New Folder", systemImage: "plus") { model.sheet = .newFolder(session, folder: session.files.folder) }
 				.help("New Folder")
 				.disabled(!actions.canCreateFolder)
 			Button("Upload", systemImage: "arrow.up.to.line") { actions.chooseUploads() }
@@ -202,6 +202,8 @@ private struct PathBar: View {
 /// Asks for the name and the type of a new folder.
 struct NewFolderView: View {
 	let session: Session
+	/// Where the user has asked for it. Another folder may be shown by now.
+	let folder: String
 
 	@State private var name = String(localized: "Untitled")
 	@State private var kind = RemoteFile.Kind.folder
@@ -231,7 +233,7 @@ struct NewFolderView: View {
 				Button("Cancel", role: .cancel) { dismiss() }
 					.keyboardShortcut(.cancelAction)
 				Button("Create") {
-					session.files.createFolder(name, kind: kind, in: session.files.folder)
+					session.files.createFolder(name, kind: kind, in: folder)
 					dismiss()
 				}
 				.keyboardShortcut(.defaultAction)

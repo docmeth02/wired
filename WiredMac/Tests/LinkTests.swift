@@ -309,10 +309,50 @@ final class LinkTests: ServerTestCase {
 		XCTAssertLessThan(received.count + rest.count, count)
 	}
 
+	/// A server that is gone without a word is noticed, but not one that only doesn't answer pings.
+	func testSilentServer() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server, pingInterval: .milliseconds(200))
+		let start = ContinuousClock.now
+
+		// These come during more than three intervals.
+		for number in 0..<12 {
+			try server.send("201 \(number)")
+			try await Task.sleep(for: .milliseconds(100))
+		}
+
+		var received: [ServerMessage] = []
+
+		await assertThrows(.lost("The server did not answer in time.")) {
+			for try await messages in link.messages {
+				received += messages
+			}
+		}
+
+		XCTAssertEqual(received.count, 12)
+		XCTAssertGreaterThan(ContinuousClock.now - start, .milliseconds(1700))
+	}
+
+	/// While nobody takes the messages, the server is the one that waits.
+	func testSlowReader() async throws {
+		let server = try await startServer(.scripted)
+		let link = try await open(server, pingInterval: .milliseconds(100))
+		let count = 20_000
+
+		link.send(.hello)
+		_ = await server.nextCommand()
+		try server.send(Data((0..<count).map { "201 \($0)\u{4}" }.joined().utf8))
+		try await Task.sleep(for: .seconds(1))
+
+		let received = try await receive(from: link) { $0.count == count }
+
+		XCTAssertEqual(received.count, count)
+	}
+
 	/// Only replies to pings of the user of the link are reported.
 	func testPings() async throws {
 		let server = try await startServer(.scripted)
-		let link = try await open(server, pingInterval: .milliseconds(50))
+		let link = try await open(server, pingInterval: .milliseconds(300))
 		let first = await server.nextCommand()
 
 		XCTAssertEqual(first, "PING")

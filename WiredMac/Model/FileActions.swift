@@ -81,7 +81,7 @@ struct FileActions {
 	func menu(for files: [RemoteFile], isSearch: Bool) -> [[Item]] {
 		guard !files.isEmpty else {
 			return isSearch ? [] : [
-				[Item(title: String(localized: "New Folder…"), isEnabled: canCreateFolder) { model.sheet = .newFolder(session) },
+				[Item(title: String(localized: "New Folder…"), isEnabled: canCreateFolder) { model.sheet = .newFolder(session, folder: session.files.folder) },
 					Item(title: String(localized: "Upload…"), isEnabled: canUpload, perform: chooseUploads)],
 				[Item(title: String(localized: "Reload"), isEnabled: session.isConnected, perform: self.files.reload)],
 			]

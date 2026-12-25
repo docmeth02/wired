@@ -7,6 +7,13 @@ struct UserInfoView: View {
 	let person: Person
 
 	var body: some View {
+		// The time since the login goes on.
+		TimelineView(.everyMinute) { _ in
+			content
+		}
+	}
+
+	private var content: some View {
 		VStack(alignment: .leading, spacing: 14) {
 			header
 
@@ -20,7 +27,7 @@ struct UserInfoView: View {
 			ScrollView {
 				if let info = session.inspectedInfo {
 					details(info)
-				} else {
+				} else if session.isLoadingUserInfo {
 					LoadingView()
 						.controlSize(.small)
 						.frame(maxWidth: .infinity)
@@ -56,7 +63,7 @@ struct UserInfoView: View {
 					.accessibilityAddTraits(.isHeader)
 
 				Group {
-					if person.isIdle, let date = session.inspectedInfo?.idleDate {
+					if person.isIdle, let info = session.inspectedInfo, info.isIdle, let date = info.idleDate {
 						Text("Idle for \(date.elapsedTime)")
 					}
 
@@ -70,11 +77,16 @@ struct UserInfoView: View {
 
 			Spacer(minLength: 0)
 
-			Button("Close", systemImage: "xmark") { session.inspect(nil) }
-				.labelStyle(.iconOnly)
-				.buttonStyle(.borderless)
-				.keyboardShortcut(.cancelAction)
-				.help("Close")
+			HStack(spacing: 8) {
+				Button("Reload", systemImage: "arrow.clockwise", action: session.loadUserInfo)
+					.help("Reload")
+					.disabled(session.isLoadingUserInfo || !session.canInspect)
+				Button("Close", systemImage: "xmark") { session.inspect(nil) }
+					.keyboardShortcut(.cancelAction)
+					.help("Close")
+			}
+			.labelStyle(.iconOnly)
+			.buttonStyle(.borderless)
 		}
 	}
 

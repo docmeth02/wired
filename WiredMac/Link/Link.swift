@@ -12,6 +12,9 @@ final class Link: Sendable {
 	/// Whether the server was not known before, so that its certificate is trusted from now on.
 	let isNewServer: Bool
 
+	/// After how many intervals without any data the connection counts as lost.
+	private static let maximumSilentIntervals = 3
+
 	/// All messages that are waiting at a time, because handling them together is much faster.
 	/// Ends after `close()`, and throws a `LinkError` if the connection ends in another way.
 	let messages: Messages
@@ -32,6 +35,9 @@ final class Link: Sendable {
 			socket.close()
 		}
 
+		// Whoever has cancelled the attempt doesn't trust the server yet.
+		try Task.checkCancellation()
+
 		let isNewServer = try await certificates.check(security.fingerprint, of: address)
 
 		try Task.checkCancellation()
@@ -50,7 +56,20 @@ final class Link: Sendable {
 		messages = inbox.arrivals.map { inbox.takeAll() }
 
 		keepAlive = Task {
+			// A server may be busy with something else than the ping, but then it sends that.
+			// The first interval is over before the first ping.
+			var silentIntervals = -1
+
 			while (try? await Task.sleep(for: pingInterval)) != nil {
+				silentIntervals = inbox.isServerAlive() ? 0 : silentIntervals + 1
+
+				if silentIntervals == Self.maximumSilentIntervals {
+					inbox.close(LinkError.lost(String(localized: "The server did not answer in time.")))
+					writer.close()
+
+					return
+				}
+
 				writer.sendKeepAlive()
 			}
 		}
@@ -85,6 +104,8 @@ final class Link: Sendable {
 
 		do {
 			while let data = try socket.read() {
+				inbox.noteData()
+
 				let messages = splitter.append(data).compactMap(ServerMessage.init).filter { message in
 					message != .pong || writer.receivedPong()
 				}
@@ -104,6 +125,8 @@ private final class Inbox: Sendable {
 	private struct State {
 		var messages: [ServerMessage] = []
 		var isClosed = false
+		/// Whether anything has arrived since the last look.
+		var hasNewData = false
 	}
 
 	private static let capacity = 500
@@ -143,6 +166,19 @@ private final class Inbox: Sendable {
 			}
 
 			room.wait()
+		}
+	}
+
+	func noteData() {
+		state.withLock { $0.hasNewData = true }
+	}
+
+	/// Whether the server has shown that it is there since the last call. While it has to wait, nobody can know.
+	func isServerAlive() -> Bool {
+		state.withLock { state in
+			defer { state.hasNewData = false }
+
+			return state.hasNewData || state.messages.count >= Self.capacity
 		}
 	}
 

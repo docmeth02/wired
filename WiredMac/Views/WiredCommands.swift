@@ -223,7 +223,7 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("New Folder…") { model.sheet = session.map(AppModel.Sheet.newFolder) }
+			Button("New Folder…") { model.sheet = session.map { .newFolder($0, folder: $0.files.folder) } }
 				.keyboardShortcut("n", modifiers: [.command, .shift])
 				.disabled(page != .files || actions?.canCreateFolder != true)
 			Button("Upload…") {

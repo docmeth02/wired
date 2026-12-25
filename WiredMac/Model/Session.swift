@@ -37,6 +37,8 @@ final class Session: Identifiable {
 		case userInfo
 		case createChat(invitee: Person)
 		case join(Chat)
+		case publicUsers
+		case news(isComplete: Bool)
 		/// Something that is only answered if it fails.
 		case command(Command)
 		case exchange(Exchange)
@@ -93,6 +95,7 @@ final class Session: Identifiable {
 	/// The user whose details are shown, and the details when they have come.
 	private(set) var inspectedPerson: Person?
 	private(set) var inspectedInfo: UserInfo?
+	private(set) var isLoadingUserInfo = false
 
 	/// The page that the user sees, or `nil` if it is hidden.
 	@ObservationIgnored var shownPage: SessionPage? {
@@ -118,7 +121,6 @@ final class Session: Identifiable {
 	@ObservationIgnored private var link: Link
 	/// Follows the connection, or makes a new one.
 	@ObservationIgnored private var work: Task<Void, Never>?
-	@ObservationIgnored private var inspection: Task<Void, Never>?
 	@ObservationIgnored private var markers: [Marker] = []
 	@ObservationIgnored private var request: Request?
 	/// Whether the user has typed other credentials for this session. They count until the server refuses them.
@@ -185,7 +187,7 @@ final class Session: Identifiable {
 
 		publicChat.setTopic(nil)
 		send(.privileges)
-		send(.who(Chat.publicID))
+		send(.who(Chat.publicID), for: .publicUsers)
 		loadNews()
 
 		work = Task { [link] in
@@ -222,6 +224,7 @@ final class Session: Identifiable {
 		people = [:]
 		allInvitations = []
 		inspect(nil)
+		isLoadingUserInfo = false
 		loadsNewsAgain = false
 		news.stopLoading()
 		files.connectionEnded()
@@ -515,11 +518,8 @@ final class Session: Identifiable {
 		privileges.editAccounts || privileges.createAccounts
 	}
 
-	/// Shows the details of a user, and keeps them up to date until this is called again.
+	/// Shows the details of a user until this is called again.
 	func inspect(_ person: Person?) {
-		inspection?.cancel()
-		inspection = nil
-
 		if inspectedPerson != nil {
 			inspectedPerson = nil
 			inspectedInfo = nil
@@ -528,15 +528,16 @@ final class Session: Identifiable {
 		guard let person, canInspect, isOnline(person) else { return }
 
 		inspectedPerson = person
-		send(.info(person.id), for: .userInfo)
+		loadUserInfo()
+	}
 
-		inspection = Task {
-			while (try? await Task.sleep(for: .seconds(inspectedInfo?.hasTransfers == true ? 2 : 4))) != nil {
-				if shownPage == .chat {
-					send(.info(person.id), for: .userInfo)
-				}
-			}
-		}
+	/// Asks for the details again. This never happens by itself, because each question makes the user active for the
+	/// server, who would then never become idle.
+	func loadUserInfo() {
+		guard let person = inspectedPerson, isConnected else { return }
+
+		isLoadingUserInfo = true
+		send(.info(person.id), for: .userInfo)
 	}
 
 	// MARK: - Private chats
@@ -665,7 +666,7 @@ final class Session: Identifiable {
 
 		loadsNewsAgain = false
 		news.startLoading()
-		send(.news)
+		send(.news, for: .news(isComplete: false))
 	}
 
 	func post(_ text: String) {
@@ -712,10 +713,8 @@ final class Session: Identifiable {
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
-			news.finishLoading()
-
-			if loadsNewsAgain {
-				loadNews()
+			if case .news = request {
+				request = .news(isComplete: true)
 			}
 
 		case .newsPosted(let post):
@@ -760,28 +759,54 @@ final class Session: Identifiable {
 			self.request = request
 
 		case .end:
-			if case .join(let chat) = request, chat.isLoading {
-				chat.end(in: self)
-			}
-
 			let ended = request
 
 			request = nil
-
-			if case .exchange(let exchange) = ended {
-				exchange.takeStrayFailures().forEach(receiveStray)
-
-				if exchange.hasDoubtfulFailure {
-					transfers.receiveDoubtfulFailure()
-				}
-
-				exchange.finish()
-			}
+			ended.map(finish)
 
 		case .measurement(let start, let chat):
 			let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
 
 			chat.note(String(localized: "Received ping reply after \(milliseconds.formatted(.number.precision(.fractionLength(2)))) ms"))
+		}
+	}
+
+	/// The server has said everything about a request. It may have refused it.
+	private func finish(_ request: Request) {
+		switch request {
+		case .userInfo:
+			isLoadingUserInfo = markers.contains { if case .start(.userInfo) = $0 { true } else { false } }
+
+		case .join(let chat):
+			if chat.isLoading {
+				chat.end(in: self)
+			}
+
+		case .publicUsers:
+			publicChat.finishLoading()
+
+		case .news(let isComplete):
+			if isComplete {
+				news.finishLoading()
+			} else {
+				news.stopLoading()
+			}
+
+			if loadsNewsAgain {
+				loadNews()
+			}
+
+		case .exchange(let exchange):
+			exchange.takeStrayFailures().forEach(receiveStray)
+
+			if exchange.hasDoubtfulFailure {
+				transfers.receiveDoubtfulFailure()
+			}
+
+			exchange.finish()
+
+		case .createChat, .command:
+			break
 		}
 	}
 
@@ -794,7 +819,7 @@ final class Session: Identifiable {
 			break
 		case .command(let command) where command.answer == .otherErrors:
 			receiveStray(error)
-		case nil, .userInfo:
+		case nil, .userInfo, .publicUsers, .news:
 			receiveStray(error)
 		case .createChat, .join, .command:
 			show(error)
@@ -938,7 +963,7 @@ final class Session: Identifiable {
 
 		let chat = openPrivateChat(id)
 
-		send(.who(id))
+		send(.who(id), for: .join(chat))
 		invite(invitee, to: chat)
 	}
 

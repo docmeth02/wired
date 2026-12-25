@@ -194,15 +194,21 @@ final class ImageTests: ViewTestCase {
 			"301 1|10|puts the kettle on",
 			"300 1|9|Thanks Mira, they sound wonderful!",
 			"303 1|12", "302 1|12|1|0|0|Okapi|okapi|127.0.0.1||Back at eight|",
+			// Around the lists of users and news.
+			"202 Pong", "202 Pong", "202 Pong",
 			"320 Mira|2026-12-24T10:58:00+01:00|The archive has moved to a larger disk. If you miss something, please send me a message.",
 			"320 Tomás|2026-12-23T10:58:00+01:00|Listening session on Friday at 20:00 in the public chat.\nBring one track each, see https://www.example.com/tracks",
 			"320 Noor|2026-12-21T11:58:00+01:00|Photos from the lighthouse walk are in Pictures. Thanks to everyone who came!",
-			"321 Done",
+			"321 Done", "202 Pong",
 			"309 7|The server restarts at midnight.",
 			"305 10|Can I bring a friend on Friday?",
 			"305 8|The photos from the lighthouse walk are in Pictures now.",
 			"305 8|I left out the blurry ones. The best one is Lighthouse.jpg, maybe for the cover? See https://www.example.com/cover",
 		] {
+			if message == "202 Pong" {
+				while let command = await server.nextCommand(), command != "PING" {}
+			}
+
 			try server.send(message)
 		}
 
@@ -226,8 +232,12 @@ final class ImageTests: ViewTestCase {
 		model.settings.chatOptions = ChatOptions()
 
 		session.inspect(people[3])
+		while let command = await server.nextCommand(), command != "INFO 10" {}
+		try server.send("202 Pong")
 		try server.send("308 10|1|0|0|Tomás|tomas|127.0.0.1|localhost|Wired Client/1.4 (macOS; 27.0; arm64) (Darwin 27)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|2026-12-24T14:31:00+01:00|/Audio/Mixtape 14.m4a\u{1E}2700000\u{1E}39100000\u{1E}391200|||")
-		try await wait { session.inspectedInfo != nil }
+		while let command = await server.nextCommand(), command != "PING" {}
+		try server.send("202 Pong")
+		try await wait { session.inspectedInfo != nil && !session.isLoadingUserInfo }
 		try await draw(model, name: "user-info", showing: "Mixtape 14.m4a", "Wired Client 1.4 on macOS 27.0 (arm64)", "256 bits")
 		session.inspect(nil)
 
@@ -321,7 +331,7 @@ final class ImageTests: ViewTestCase {
 		files.open("/Empty Shelf")
 		try await waitForList(session)
 		try await draw(model, name: "files-empty", showing: "No files")
-		try await draw(SheetView(model: model, sheet: .newFolder(session)).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
+		try await draw(SheetView(model: model, sheet: .newFolder(session, folder: "/")).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
 			showing: ["New Folder", "Create"])
 
 		session.search.text = "mix"

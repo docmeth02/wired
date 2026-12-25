@@ -27,7 +27,7 @@ final class AppModel {
 		case topic(Session, Chat)
 		case newsPost(Session)
 		case broadcast(Session)
-		case newFolder(Session)
+		case newFolder(Session, folder: String)
 		case kick(Person, Session)
 		case ban(Person, Session)
 		case newTracker(address: String)
@@ -39,7 +39,7 @@ final class AppModel {
 			case .topic(let session, let chat): "topic \(session.id) \(chat.chatID)"
 			case .newsPost(let session): "news \(session.id)"
 			case .broadcast(let session): "broadcast \(session.id)"
-			case .newFolder(let session): "folder \(session.id)"
+			case .newFolder(let session, _): "folder \(session.id)"
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
 			case .newTracker: "tracker"
