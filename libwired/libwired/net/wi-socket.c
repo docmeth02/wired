@@ -865,7 +865,7 @@ wi_string_t * wi_socket_cipher_version(wi_socket_t *socket) {
 	if(!ssl)
 		return NULL;
 	
-	string = wi_string_with_cstring(SSL_get_cipher_version(ssl));
+	string = wi_string_with_cstring(SSL_get_version(ssl));
 	
 	_wi_socket_tls_unlock_ssl(socket);
 	
