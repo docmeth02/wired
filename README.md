@@ -59,7 +59,7 @@ sudo systemctl enable --now trackerd
 
 `wired-setup` never changes files that exist. It leaves out the account `guest` of the sample files, which lets anyone in without a password. To allow guests, create an account with that name in a client.
 
-The programs log to the journal (`journalctl -u wired`), and `systemctl reload wired` reads the configuration again. Use `systemctl` to start and stop them; the other commands of `wiredctl` and `trackerdctl` work too, such as `sudo -u wired wiredctl status`.
+The programs log to the journal (`journalctl -u wired`), and `systemctl reload wired` reads the configuration again. Use `systemctl` to start and stop them; the other commands of `wiredctl` and `trackerdctl` work too, such as `sudo -u wired wiredctl status`. Always run them as the user of the service: a certificate that root creates, for example, can not be read by the server.
 
 The services can only write to their data folder. If `files` is in another place, allow it with `sudo systemctl edit wired`:
 
