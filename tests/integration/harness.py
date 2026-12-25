@@ -22,8 +22,8 @@ CERTIFICATE = os.path.join(HERE, "fixtures", "test-certificate.pem")
 START_TIMEOUT = 20.0
 STOP_TIMEOUT = 10.0
 
-# Below the ephemeral ports (49152 and up on macOS), so that outgoing connections cannot collide.
-PORT_RANGE = range(20000, 48000, 2)
+# Below the ephemeral ports (32768 and up on Linux, 49152 on macOS), so that outgoing connections cannot collide.
+PORT_RANGE = range(20000, 32000, 2)
 
 FILE, FOLDER, UPLOADS, DROPBOX = 0, 1, 2, 3
 
