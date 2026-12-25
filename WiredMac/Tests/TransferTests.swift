@@ -652,7 +652,7 @@ final class TransferTests: ServerTestCase {
 
 		// Names that are not in the folder are left out.
 		session.files.loadIfNeeded()
-		try await wait { session.files.listing.version > 0 }
+		try await wait { session.files.listing.version != nil }
 		XCTAssertEqual(Set(session.files.listing.files.map(\.name)), ["fine", "far", "endless", "short", "refused", "queued", "a\u{FFFD}b", "folder"])
 
 		let source = try makeFolder("Source").appending(path: "far")

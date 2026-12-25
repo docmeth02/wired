@@ -10,8 +10,8 @@ final class Files {
 		/// The free space, if the user may upload and the server tells it.
 		fileprivate(set) var available: UInt64?
 		fileprivate(set) var isLoading = false
-		/// Changes with the files.
-		fileprivate(set) var version = 0
+		/// Another one for the files of each folder and server, and whenever they change. `nil` before they are loaded.
+		fileprivate(set) var version: UUID?
 	}
 
 	/// More files of a folder are not shown.
@@ -238,7 +238,7 @@ final class Files {
 		if let files {
 			listing.files = files
 			listing.available = available == 0 ? nil : available
-			listing.version += 1
+			listing.version = UUID()
 		}
 
 		listings[folder] = listing

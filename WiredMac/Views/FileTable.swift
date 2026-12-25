@@ -10,9 +10,15 @@ struct FileTable: NSViewRepresentable {
 		var kind: RemoteFile.Kind
 	}
 
+	struct Version: Equatable {
+		var listing: UUID?
+		/// What decides which of the files are shown.
+		var kind = FileSearch.Kind.any
+	}
+
 	let files: [RemoteFile]
-	/// Changes whenever the files do.
-	let version: String
+	/// Another one for other files.
+	let version: Version
 	var columns: [FileOrder.Column] = [.name]
 	@Binding var order: FileOrder
 	let selection: Set<String>
@@ -88,7 +94,7 @@ struct FileTable: NSViewRepresentable {
 		private(set) var parent: FileTable
 		weak var table: FileTableView?
 		private var files: [RemoteFile] = []
-		private var shownVersion: String?
+		private var shownVersion: Version?
 		private var shownOrder: FileOrder?
 		/// Whether the selection changes because the model has changed.
 		private var isUpdating = false

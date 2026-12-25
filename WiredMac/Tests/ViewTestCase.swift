@@ -60,8 +60,8 @@ class ViewTestCase: ServerTestCase {
 		model.settings.downloadFolder = try makeFolder("Downloads")
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.first?.privileges.deleteFiles == true }
+		try await wait { model.sessions.last?.address == server.address && model.sessions.last?.privileges.deleteFiles == true }
 
-		return (model.sessions[0], server, remote)
+		return (try XCTUnwrap(model.sessions.last), server, remote)
 	}
 }

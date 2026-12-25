@@ -17,7 +17,7 @@ struct SearchView: View {
 				input
 				Divider()
 
-				FileTable(files: search.results, version: "\(search.version) \(search.kind)", columns: [.name, .location, .size], order: $order,
+				FileTable(files: search.results, version: .init(listing: search.version, kind: search.kind), columns: [.name, .location, .size], order: $order,
 					selection: search.selection, select: { search.selection = $0 }, actions: actions)
 					.overlay { placeholder }
 			}

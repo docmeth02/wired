@@ -75,6 +75,67 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The same page of another server shows what that one has, and what the user does there belongs to it.
+	func testSamePageOfOtherServer() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (first, _, _) = try await connect(model, files: [("Apple.txt", 1), ("Apples/", 0)])
+		let (second, _, _) = try await connect(model, files: [("Banana.txt", 1), ("Bananas/", 0)])
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+
+		func tables(in view: NSView?) -> [FileTableView] {
+			view.map { view in (view as? FileTableView).map { [$0] } ?? view.subviews.flatMap { tables(in: $0) } } ?? []
+		}
+
+		/// The names in the first column of the first list.
+		func names() -> [String] {
+			guard let table = tables(in: window.contentView).first else { return [] }
+
+			return (0..<table.numberOfRows).compactMap { row in
+				(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)?.textField?.stringValue
+			}
+		}
+
+		/// Shows the page of each server twice, the first time perhaps without its files, and selects a file.
+		func check(_ page: SessionPage, _ selection: (Session) -> Set<String>, line: UInt = #line) async throws {
+			for (session, other, name) in [(first, second, "Apple"), (second, first, "Banana"), (first, second, "Apple"), (second, first, "Banana")] {
+				let otherSelection = selection(other)
+
+				model.show(page, of: session)
+				try await wait(line: line) { names().contains("\(name).txt") }
+				XCTAssertFalse(names().contains(name == "Apple" ? "Banana.txt" : "Apple.txt"), line: line)
+
+				let table = try XCTUnwrap(tables(in: window.contentView).first)
+				let row = try XCTUnwrap(names().firstIndex(of: "\(name).txt"))
+
+				table.deselectAll(nil)
+				table.selectRowIndexes([row], byExtendingSelection: false)
+				XCTAssertEqual(selection(session), ["/\(name).txt"], line: line)
+				XCTAssertEqual(selection(other), otherSelection, line: line)
+			}
+		}
+
+		try await check(.files) { $0.files.selection }
+		XCTAssertNotEqual(first.files.listing.version, second.files.listing.version)
+		model.settings.filesStyle = .columns
+		try await check(.files) { $0.files.selection }
+
+		for (session, text) in [(first, "Apple"), (second, "Banana")] {
+			session.search.text = text
+			session.search.start()
+			try await wait { session.search.results.count == 2 }
+		}
+
+		try await check(.search) { $0.search.selection }
+
+		for session in [first, second] {
+			model.show(.accounts, of: session)
+			try await wait { !session.accounts.list.isEmpty }
+		}
+
+		model.close(first)
+		model.close(second)
+	}
+
 	/// The Return key must not accept a certificate or delete something, and Escape always leaves the question.
 	func testKeysOfQuestions() async throws {
 		let model = try makeModel(bookmarks: [])

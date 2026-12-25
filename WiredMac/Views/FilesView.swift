@@ -108,7 +108,7 @@ private struct FileList: View {
 	let actions: FileActions
 
 	var body: some View {
-		FileTable(files: files.listing.files, version: "\(files.folder) \(files.listing.version)", columns: [.name, .kind, .modified, .size],
+		FileTable(files: files.listing.files, version: .init(listing: files.listing.version), columns: [.name, .kind, .modified, .size],
 			order: $settings.fileOrder, selection: files.selection, select: { files.selection = $0 }, actions: actions,
 			folder: FileTable.Folder(path: files.folder, kind: files.kind(of: files.folder)), hasFocus: files.focusedColumn != nil,
 			didFocus: { files.focusedColumn = files.folder })
@@ -145,7 +145,7 @@ private struct FileColumns: View {
 	private func table(for column: String) -> some View {
 		let listing = files.listings[column] ?? Files.Listing()
 
-		return FileTable(files: listing.files, version: "\(listing.version)", order: $settings.fileOrder, selection: selection(in: column),
+		return FileTable(files: listing.files, version: .init(listing: listing.version), order: $settings.fileOrder, selection: selection(in: column),
 			select: { files.select($0, inColumn: column) }, actions: actions,
 			folder: FileTable.Folder(path: column, kind: files.kind(of: column)),
 			moveFocus: { files.moveFocus(from: column, forward: $0) }, hasFocus: files.focusedColumn == column,

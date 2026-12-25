@@ -27,11 +27,17 @@ final class TestServer {
 		try process.run()
 
 		output = AsyncStream { continuation in
-			Task {
-				var lines = pipe.fileHandleForReading.bytes.lines.makeAsyncIterator()
+			// The lines of a file handle would have to wait for those of another server.
+			Thread.detachNewThread {
+				var buffer = Data()
 
-				while let line = try? await lines.next() {
-					continuation.yield(line)
+				while case let data = pipe.fileHandleForReading.availableData, !data.isEmpty {
+					buffer.append(data)
+
+					while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+						continuation.yield(String(decoding: buffer[..<end], as: UTF8.self))
+						buffer.removeSubrange(...end)
+					}
 				}
 
 				continuation.finish()

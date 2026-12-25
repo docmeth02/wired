@@ -13,7 +13,9 @@ struct MainView: View {
 				.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
 		} detail: {
 			if let (session, page) = model.shownSession {
+				// Without it, the same page of another server would keep the views of this one.
 				SessionView(model: model, session: session, page: page)
+					.id(session.id)
 			} else if case .tracker(let id) = model.page, let bookmark = model.settings.trackers.first(where: { $0.id == id }) {
 				TrackerView(model: model, name: bookmark.name, tracker: model.tracker(for: bookmark))
 			} else if model.page == .localServers {

@@ -34,8 +34,8 @@ final class FileSearch {
 	}
 
 	private var allResults: [RemoteFile] = []
-	/// Changes with the results.
-	private(set) var version = 0
+	/// Another one for the results of each search.
+	private(set) var version: UUID?
 	private(set) var isSearching = false
 	/// What was searched last.
 	private(set) var searchedText: String?
@@ -92,7 +92,7 @@ final class FileSearch {
 			} else if session.isConnected {
 				allResults = files
 				searchedText = text
-				version += 1
+				version = UUID()
 				selection = []
 			}
 		}
