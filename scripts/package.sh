@@ -17,10 +17,10 @@ source=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 
-# The default users would otherwise be the one who runs this script.
+# The default users would otherwise be the one who runs this script. An older build folder may have another minimum version.
 cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
 	-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_PREFIX_PATH="$dependencies" \
-	-DWD_USER=nobody -DWT_USER=nobody
+	-DWD_USER=nobody -DWT_USER=nobody -UCMAKE_OSX_DEPLOYMENT_TARGET
 
 cached() {	# variable
 	sed -n "s/^$1:[A-Z]*=//p" "$build/CMakeCache.txt"
