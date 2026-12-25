@@ -30,8 +30,10 @@ build/libwired/test/libwired-tests wi_test_set           # a single libwired tes
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
+scripts/test-linux.sh [-a arm64|amd64] [-s] [ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
+- On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
 - Never build inside the source folders. Use a sanitizer build when testing changes to C code.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
