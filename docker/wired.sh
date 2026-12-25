@@ -14,8 +14,10 @@ create() {
 mkdir -p etc files
 
 if [ ! -e etc/wired.conf ]; then
-	# The server registers with the tracker next to it at the address of this computer, which is then listed.
-	address=$(hostname -I | tr ' ' '\n' | grep -m 1 -F . || echo 127.0.0.1)
+	# The server registers with the tracker next to it at the address of this computer, which is then listed. That is
+	# an IPv6 address only if there is no other, because more people can reach IPv4.
+	addresses=$(hostname -I | tr ' ' '\n')
+	address=$(grep -m 1 -F . <<< "$addresses" || grep -m 1 : <<< "$addresses" | sed 's/.*/[&]/' || echo 127.0.0.1)
 
 	sed -e 's/^register = .*/register = yes/' \
 		-e "s|^#tracker = .*|tracker = wiredtracker://$address/|" \

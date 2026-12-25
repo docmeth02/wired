@@ -122,7 +122,16 @@ Both use the network of the host. Open these ports in the firewall:
 | TCP 2001 | file transfers |
 | TCP and UDP 2002 | tracker |
 
-The server registers with the tracker next to it, `wiredtracker://your.host/`, at the first IPv4 address of the host, and that is the address the tracker lists. If it is a private one, as behind the NAT of some providers, replace the address in the `tracker` line of the config with the public name of the host. Without a tracker, remove the service `trackerd` and `depends_on` from `compose.yaml` and set `register = no`.
+The server registers with the tracker next to it, `wiredtracker://your.host/`, at the first IPv4 address of the host, or the first IPv6 address if it has no IPv4, and that is the address the tracker lists. If it is a private one, as behind the NAT of some providers, replace the address in the `tracker` line of the config with the public name of the host. Without a tracker, remove the service `trackerd` and `depends_on` from `compose.yaml` and set `register = no`.
+
+### IPv6
+
+The server and the tracker accept IPv4 and IPv6 without further settings, on hosts with either or both.
+
+- To be reachable over both, give a DNS name an A and an AAAA record and set `url = wired://your.host/` in the config. Without `url` the tracker lists the one address that the server registers from. Clients try all addresses of a name; the old Mac client only the first.
+- An IPv6 address with a port is written in brackets: `[2001:db8::1]:2010`, `wired://[2001:db8::1]:2010/`.
+- A device can use any address of its /64 network and changes it by itself, so that bans, the limits on logins and connections, and the check of transfers apply to the whole network. In `banlist`, `2001:db8:1:2::/64` or `2001:db8:1::/48` ban a network.
+- If the server should only listen on some addresses, set `address`, once for each of them.
 
 ### Configuration
 
@@ -179,7 +188,7 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 
 ### Bridge networking
 
-`compose.yaml` shows how to publish ports instead of using the network of the host. Depending on the Docker setup (IPv6, rootless, Docker Desktop) the server then sees one address for all clients, so that bans and limits on logins and connections hit everyone. The server also can't list itself in its own tracker: set `register = no`, or name another tracker.
+`compose.yaml` shows how to publish ports instead of using the network of the host. Depending on the Docker setup (rootless, Docker Desktop) the server then sees one address for all clients, so that bans and limits on logins and connections hit everyone. The same happens to all clients with IPv6 as long as the network of the project has none, which is the default; `networks: {default: {enable_ipv6: true}}` in `compose.yaml`, without `network_mode: bridge`, changes that. The server also can't list itself in its own tracker: set `register = no`, or name another tracker.
 
 **Docker opens published ports in the firewall of the host by itself**, past rules of `ufw` and the like. Publish only what everybody may reach, or bind a port to one address, as in `"127.0.0.1:2000:2000"`.
 

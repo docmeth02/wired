@@ -2,7 +2,8 @@
 
 x-service: &service
   # The server needs the real addresses of clients: for bans, for the limits on logins and connections, and to
-  # check that a transfer comes from the same address as its user. So it uses the network of the host.
+  # check that a transfer comes from the same address as its user. So it uses the network of the host, with IPv4
+  # and IPv6 as the host has them.
   network_mode: host
   restart: unless-stopped
   init: true
@@ -30,7 +31,7 @@ services:
     ulimits:
       nofile: 4096
     # Bridge networking instead of "network_mode: host", which you have to remove above. The drawback: depending
-    # on the Docker setup (IPv6, rootless, Docker Desktop) the server sees one address for all clients, so that a
+    # on the Docker setup (a bridge without IPv6, which is the default, rootless, Docker Desktop) the server sees one address for all clients, so that a
     # ban or limit hits everyone; its own tracker would list a private address; and Docker opens published ports
     # in the firewall by itself.
     # network_mode: bridge
