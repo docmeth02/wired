@@ -98,28 +98,23 @@ final class SettingsTests: ServerTestCase {
 		XCTAssertEqual(removed, "")
 	}
 
-	/// Items of the first versions don't say whom they are for.
-	func testOldKeychainItem() async throws {
+	/// An item that doesn't say whom it is for is not used.
+	func testKeychainItemWithoutOwner() async throws {
 		let service = "com.zanka.WiredMacTest.\(UUID().uuidString)"
 		let keychain = Keychain(service: service)
-		var bookmark = Bookmark(name: "Test", address: ServerAddress(host: "test.example.com"), login: "test")
+		let bookmark = Bookmark(name: "Test", address: ServerAddress(host: "test.example.com"), login: "test")
 		let status = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: bookmark.id.uuidString,
 			kSecAttrLabel: "Test", kSecAttrComment: "kept", kSecValueData: Data("old".utf8)] as CFDictionary, nil)
 
 		guard status == errSecSuccess else { throw XCTSkip("The keychain is not available: \(status)") }
 
-		addTeardownBlock { [bookmark] in
+		addTeardownBlock {
 			try await keychain.setPassword("", for: bookmark)
 		}
 
 		let old = try await keychain.password(for: bookmark)
 
-		XCTAssertEqual(old, "old")
-		bookmark.address.host = "other.example.com"
-
-		let other = try await keychain.password(for: bookmark)
-
-		XCTAssertEqual(other, "")
+		XCTAssertEqual(old, "")
 
 		// A new password changes the item. If it were removed first, the old password could get lost.
 		try await keychain.setPassword("new", for: bookmark)

@@ -37,12 +37,8 @@ struct Keychain: PasswordStore {
 				throw KeychainError(status: status)
 			}
 
-			// The first versions didn't save whom a password is for.
-			if let owner = item[kSecAttrGeneric] as? Data, !owner.isEmpty {
-				guard owner == Data(bookmark.passwordOwner.utf8) else { return "" }
-			} else {
-				SecItemUpdate(query(for: bookmark) as CFDictionary, [kSecAttrGeneric: Data(bookmark.passwordOwner.utf8)] as CFDictionary)
-			}
+			// Also if it is unknown whom the password is for, it must not go to a server.
+			guard item[kSecAttrGeneric] as? Data == Data(bookmark.passwordOwner.utf8) else { return "" }
 
 			return String(decoding: password, as: UTF8.self)
 		}
