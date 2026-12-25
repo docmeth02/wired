@@ -244,7 +244,9 @@ class ControlConnection(Connection):
             messages.append(message)
 
     def codes(self, command, *arguments):
-        return [message.code for message in self.exchange(command, *arguments)]
+        """The server also sends 200 to everybody when its totals change; it only answers HELLO."""
+        return [message.code for message in self.exchange(command, *arguments)
+                if message.code != 200 or command == "HELLO"]
 
     def hello(self):
         return self.request("HELLO", reply=200)
