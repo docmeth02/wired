@@ -24,9 +24,8 @@ struct ServerInfoView: View {
 			Divider()
 
 			Label(session.hasNewCertificate ? "Encrypted, new certificate" : "Encrypted, same certificate as last time",
-				systemImage: "lock")
+				systemImage: session.hasNewCertificate ? "lock" : "checkmark.shield")
 				.fontWeight(.semibold)
-				.foregroundStyle(session.hasNewCertificate ? AnyShapeStyle(.primary) : AnyShapeStyle(.green))
 
 			certificate
 
@@ -57,11 +56,11 @@ struct ServerInfoView: View {
 			DetailRow("Address", session.address.url)
 
 			if session.isConnected, let started = info.started {
-				DetailRow("Uptime", String(localized: "Since \(started.relativeDescription)"))
+				DetailRow("Uptime", String(localized: "Since \(started.relativeDescription(in: .middleOfSentence))"))
 			}
 
 			if let count = info.fileCount, let size = info.fileSize {
-				DetailRow("Files", String(localized: "\(Int(clamping: count)) files, \(size.byteDescription)"))
+				DetailRow("Files", "\(String(localized: "\(Int(clamping: count)) files")), \(size.byteDescription)")
 			}
 
 			DetailRow("Version", String(localized: "\(info.softwareDescription), protocol \(info.protocolVersion.description)"))

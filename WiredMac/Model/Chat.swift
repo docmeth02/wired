@@ -55,6 +55,8 @@ final class Chat: Identifiable {
 	/// The view of the text, which keeps its position and selection while another page is shown.
 	@ObservationIgnored private(set) lazy var transcriptController = TranscriptController()
 
+	@ObservationIgnored var announcer = Announcer()
+
 	/// Whether the user sees this chat.
 	@ObservationIgnored var isShown = false {
 		didSet {
@@ -170,8 +172,12 @@ final class Chat: Identifiable {
 
 		transcript.append(line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick), person: person)
 
-		if !isShown, !line.isOwn {
-			unreadCount += 1
+		if !line.isOwn {
+			if isShown {
+				announcer.add(transcript.entries.last?.plainText ?? "")
+			} else {
+				unreadCount += 1
+			}
 		}
 
 		return person

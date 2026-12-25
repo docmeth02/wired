@@ -20,6 +20,15 @@ struct WiredCommands: Commands {
 			Button("Add Tracker…") {
 				showWindow { model.sheet = .newTracker(address: "") }
 			}
+			Button("Add Bookmark") { model.addBookmark(for: model.shownTracker?.selectedServer) }
+				.disabled(!model.canAddBookmark(for: model.shownTracker?.selectedServer))
+
+			Divider()
+
+			Button("Trackers") {
+				showWindow(model.showTrackers)
+			}
+			.keyboardShortcut("r")
 		}
 
 		CommandGroup(after: .appSettings) {
@@ -37,6 +46,25 @@ struct WiredCommands: Commands {
 			}
 			.disabled(transcript == nil)
 		}
+
+		CommandGroup(before: .sidebar) {
+			Button("Reload", action: model.reload)
+				.keyboardShortcut("l")
+				.disabled(!model.canReload)
+
+			Picker("Show files as", selection: Bindable(model.settings).filesStyle) {
+				Text("List").tag(FilesStyle.list)
+					.keyboardShortcut("1")
+				Text("Columns").tag(FilesStyle.columns)
+					.keyboardShortcut("2")
+			}
+			.pickerStyle(.inline)
+
+			Divider()
+		}
+
+		// There is no help book.
+		CommandGroup(replacing: .help) {}
 
 		CommandGroup(before: .windowList) {
 			Button("Main Window") { openWindow(id: "main") }
@@ -63,6 +91,7 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("s")
 				.disabled(session == nil)
 			Button("Accounts") { show(.accounts) }
+				.keyboardShortcut("u")
 				.disabled(session?.canManageAccounts != true)
 
 			Divider()
@@ -73,12 +102,29 @@ struct WiredCommands: Commands {
 			Button("Broadcast…") { showWindow { model.sheet = session.map(AppModel.Sheet.broadcast) } }
 				.keyboardShortcut("b", modifiers: [.command, .shift])
 				.disabled(!isConnected || session?.privileges.broadcast != true)
+			Button("New Account") {
+				show(.accounts)
+				session?.accounts.go(to: .create)
+			}
+			.disabled(session?.accounts.canCreate != true)
+			ClearMessagesButton(model: model, session: session)
+			ClearNewsButton(model: model, session: session)
+
+			Divider()
+
+			Button("Next Server") { showWindow { model.showOtherSession(forward: true) } }
+				.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+				.disabled(model.sessions.count < 2)
+			Button("Previous Server") { showWindow { model.showOtherSession(forward: false) } }
+				.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+				.disabled(model.sessions.count < 2)
 
 			Divider()
 
 			Button("Server Info") { showWindow { model.sheet = session.map(AppModel.Sheet.serverInfo) } }
 				.keyboardShortcut("i", modifiers: [.command, .shift])
 				.disabled(session == nil)
+			ReconnectToggle(settings: model.settings, bookmarkID: session?.bookmarkID)
 			Button("Connect Again") { session?.reconnect() }
 				.keyboardShortcut("k", modifiers: [.command, .shift])
 				.disabled(session == nil || isConnected)
@@ -109,9 +155,56 @@ struct WiredCommands: Commands {
 			}
 			.keyboardShortcut("s", modifiers: [.command, .shift])
 			.disabled(model.shownChat == nil)
+
+			if let session {
+				chatActions(of: session)
+			}
 		}
 
 		fileCommands
+
+		CommandMenu("Transfers") {
+			let transfer = model.shownSession?.page == .transfers ? session?.transfers.selected : nil
+
+			if let session, let transfer {
+				TransferActions(model: model, session: session, transfer: transfer)
+				Divider()
+			}
+
+			Button("Move Up") { transfer.map { session?.transfers.move($0, up: true) } }
+				.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+				.disabled(transfer.map { session?.transfers.canMove($0, up: true) } != true)
+			Button("Move Down") { transfer.map { session?.transfers.move($0, up: false) } }
+				.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+				.disabled(transfer.map { session?.transfers.canMove($0, up: false) } != true)
+			Button("Clear Finished") { session?.transfers.removeFinished() }
+				.disabled(session?.transfers.transfers.contains { $0.state == .finished } != true)
+		}
+	}
+
+	/// What can be done with the selected user, a private chat and an invitation.
+	@ViewBuilder
+	private func chatActions(of session: Session) -> some View {
+		if let person = model.shownChat?.selectedPerson {
+			Section(person.nick) {
+				PersonActions(model: model, session: session, person: person, showsInfo: false)
+			}
+		}
+
+		if let chat = model.shownChat, !chat.isPublic {
+			Section("Private Chat") {
+				InviteMenu(session: session, chat: chat)
+				Button(chat.hasEnded ? "Close" : "Leave") { model.leave(chat, of: session) }
+			}
+		}
+
+		if let invitation = session.invitations.first {
+			Section("\(invitation.person.nick) invites you to a private chat.") {
+				Button("Join") { session.accept(invitation) }
+				Button("Decline") { session.decline(invitation) }
+				Button("Ignore") { session.ignore(invitation) }
+			}
+		}
 	}
 
 	@CommandsBuilder
@@ -128,9 +221,6 @@ struct WiredCommands: Commands {
 			Button("Forward") { session?.files.goForward() }
 				.keyboardShortcut("]")
 				.disabled(page != .files || session?.files.canGoForward != true)
-			Button("Reload") { session?.files.reload() }
-				.keyboardShortcut("l")
-				.disabled(page != .files || !isConnected)
 
 			Divider()
 
@@ -138,11 +228,18 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("n", modifiers: [.command, .shift])
 				.disabled(page != .files || actions?.canCreateFolder != true)
 			Button("Upload…") { showWindow { actions?.chooseUploads() } }
-				.keyboardShortcut("u")
+				.keyboardShortcut("u", modifiers: [.command, .shift])
 				.disabled(page != .files || actions?.canUpload != true)
 
 			Divider()
 
+			Button("Open") { files.first.map { actions?.open($0) } }
+				.keyboardShortcut("o")
+				.disabled(files.count != 1)
+			Button("Show in Files") { files.first.map { actions?.showInFiles($0.path) } }
+				.disabled(page != .search || files.count != 1)
+			Button("Copy Name") { actions?.copyNames(of: files) }
+				.disabled(files.isEmpty)
 			Button("Download") { actions?.download(files) }
 				.keyboardShortcut("d", modifiers: [.command, .shift])
 				.disabled(actions?.canDownload(files) != true)

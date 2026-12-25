@@ -71,7 +71,7 @@ extension RemoteFile {
 
 	/// "3 items" or "135 bytes"
 	var sizeDescription: String {
-		isFolder ? String(AttributedString(localized: "^[\(Int(clamping: size)) item](inflect: true)").characters) : size.byteDescription
+		isFolder ? String(localized: "\(Int(clamping: size)) items") : size.byteDescription
 	}
 }
 
@@ -79,7 +79,7 @@ extension [RemoteFile] {
 	/// "8 items, 135 bytes"
 	var summary: String {
 		let size = reduce(UInt64(0)) { $1.isFolder ? $0 : $0.addingReportingOverflow($1.size).partialValue }
-		let count = String(AttributedString(localized: "^[\(count) item](inflect: true)").characters)
+		let count = String(localized: "\(count) items")
 
 		return "\(count), \(size.byteDescription)"
 	}

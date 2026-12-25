@@ -8,7 +8,7 @@ struct TransfersView: View {
 	private var transfers: Transfers { session.transfers }
 
 	var body: some View {
-		List {
+		List(selection: Bindable(transfers).selection) {
 			let unfinished = transfers.unfinished
 			let finished = transfers.transfers.filter { $0.state == .finished }
 
@@ -16,7 +16,7 @@ struct TransfersView: View {
 				Section("In progress") {
 					ForEach(unfinished) { transfer in
 						UnfinishedRow(transfer: transfer, transfers: transfers)
-							.contextMenu { menu(for: transfer) }
+							.typeSelectEquivalent(Text(transfer.name))
 					}
 					.onMove(perform: transfers.move)
 				}
@@ -26,12 +26,20 @@ struct TransfersView: View {
 				Section("Finished") {
 					ForEach(finished) { transfer in
 						FinishedRow(transfer: transfer)
-							.contextMenu { menu(for: transfer) }
+							.typeSelectEquivalent(Text(transfer.name))
 					}
 				}
 			}
 		}
 		.listStyle(.inset)
+		.accessibilityLabel("Transfers")
+		.contextMenu(forSelectionType: Transfer.ID.self) { identifiers in
+			if let transfer = transfers.transfers.first(where: { identifiers.contains($0.id) }) {
+				TransferActions(model: model, session: session, transfer: transfer)
+			}
+		}
+		.onDeleteCommand { transfers.selected.map(transfers.remove) }
+		.focusedOnOpening()
 		.overlay {
 			if transfers.transfers.isEmpty {
 				Text("No transfers")
@@ -47,9 +55,17 @@ struct TransfersView: View {
 			}
 		}
 	}
+}
 
-	@ViewBuilder
-	private func menu(for transfer: Transfer) -> some View {
+/// What can be done with a transfer, for menus.
+struct TransferActions: View {
+	let model: AppModel
+	let session: Session
+	let transfer: Transfer
+
+	private var transfers: Transfers { session.transfers }
+
+	var body: some View {
 		if transfer.canPause {
 			Button("Pause") { transfers.pause(transfer) }
 		} else if transfer.canStart {
@@ -214,21 +230,23 @@ struct TransferStrip: View {
 	}
 
 	private var status: String {
-		queuedCount > 0 ? String(localized: "\(transfer.statusDescription) · \(queuedCount) queued") : transfer.statusDescription
+		queuedCount > 0 ? "\(transfer.statusDescription) · \(String(localized: "\(queuedCount) queued"))" : transfer.statusDescription
 	}
 }
 
 extension Transfers {
 	/// "1 running, 1 queued, 2 finished"
 	var summary: String {
-		let counts = [
-			(transfers.count { $0.isActive && !$0.isQueued }, String(localized: "running")),
-			(queuedCount, String(localized: "queued")),
-			(transfers.count { [.paused, .stopped, .disconnected].contains($0.state) }, String(localized: "stopped")),
-			(transfers.count { $0.state == .finished }, String(localized: "finished")),
-		]
+		let runningCount = transfers.count { $0.isActive && !$0.isQueued }
+		let stoppedCount = transfers.count { [.paused, .stopped, .disconnected].contains($0.state) }
+		let finishedCount = transfers.count { $0.state == .finished }
 
-		return counts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+		return [
+			runningCount > 0 ? String(localized: "\(runningCount) running") : nil,
+			queuedCount > 0 ? String(localized: "\(queuedCount) queued") : nil,
+			stoppedCount > 0 ? String(localized: "\(stoppedCount) stopped") : nil,
+			finishedCount > 0 ? String(localized: "\(finishedCount) finished") : nil,
+		].compactMap { $0 }.joined(separator: ", ")
 	}
 
 	var queuedCount: Int {
@@ -291,14 +309,18 @@ extension Transfer {
 
 		let bytes = String(localized: "\(transferred) of \(size)")
 
-		return isFolder ? String(localized: "\(finishedFileCount) of \(fileCount) files · \(bytes)") : bytes
+		return isFolder ? String(localized: "\(finishedFileCount) of \(fileCountDescription) · \(bytes)") : bytes
+	}
+
+	private var fileCountDescription: String {
+		String(localized: "\(fileCount) files")
 	}
 
 	private var finalDescription: String {
 		var parts = [size.byteDescription]
 
 		if isFolder {
-			parts.insert(String(AttributedString(localized: "^[\(fileCount) file](inflect: true)").characters), at: 0)
+			parts.insert(fileCountDescription, at: 0)
 		}
 
 		if duration >= 1 {

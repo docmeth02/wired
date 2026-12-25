@@ -62,6 +62,8 @@ final class Messages {
 		didSet { markAsRead() }
 	}
 
+	@ObservationIgnored var announcer = Announcer()
+
 	/// Whether the user sees the messages.
 	@ObservationIgnored var isShown = false {
 		didSet { markAsRead() }
@@ -103,8 +105,12 @@ final class Messages {
 	func add(_ text: String, to conversation: Conversation, isOwn: Bool) {
 		conversation.add(text, isOwn: isOwn)
 
-		if !isOwn, !(isShown && selection == conversation.id) {
-			conversation.unreadCount += 1
+		if !isOwn {
+			if isShown, selection == conversation.id {
+				announcer.add("\(conversation.person.nick): \(text)")
+			} else {
+				conversation.unreadCount += 1
+			}
 		}
 
 		if let index = conversations.firstIndex(where: { $0 === conversation }), index > 0 {

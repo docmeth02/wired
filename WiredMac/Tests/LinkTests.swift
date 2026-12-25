@@ -155,6 +155,16 @@ final class LinkTests: ServerTestCase {
 
 	// MARK: - Connecting and closing
 
+	/// A certificate that can't be remembered is not trusted.
+	func testUnsavedCertificate() async throws {
+		let server = try await startServer(.scripted)
+		let store = CertificateStore(applicationID: "/dev/null/Preferences")
+
+		await assertThrows(.certificatesNotAccessible) {
+			_ = try await Link.open(server.address, certificates: store)
+		}
+	}
+
 	func testNoFileDescriptors() async throws {
 		let server = try await startServer(.silent)
 		let address = try XCTUnwrap(WIAddress(string: "127.0.0.1", error: nil))

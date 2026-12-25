@@ -9,6 +9,7 @@ struct PasswordField: View {
 	var body: some View {
 		HStack(spacing: 4) {
 			SecureField("Password", text: text, prompt: prompt)
+				.accessibilityLabel("Password")
 
 			if isSet {
 				if change == .unchanged {

@@ -21,7 +21,7 @@ struct UserInfoView: View {
 				if let info = session.inspectedInfo {
 					details(info)
 				} else {
-					ProgressView()
+					LoadingView()
 						.controlSize(.small)
 						.frame(maxWidth: .infinity)
 				}
@@ -85,7 +85,7 @@ struct UserInfoView: View {
 				DetailRow("Address", info.host.isEmpty || info.host == info.address ? info.address : "\(info.address) (\(info.host))")
 
 				if let date = info.loginDate {
-					DetailRow("Online", String(localized: "\(date.elapsedTime), since \(date.relativeDescription)"))
+					DetailRow("Online", String(localized: "\(date.elapsedTime), since \(date.relativeDescription(in: .middleOfSentence))"))
 				}
 
 				DetailRow("Version", info.clientDescription)
@@ -123,6 +123,7 @@ private struct TransferDetails: View {
 				.truncationMode(.middle)
 				.help(transfer.path)
 			ProgressView(value: min(Double(transfer.transferred), Double(transfer.size)), total: max(Double(transfer.size), 1))
+				.accessibilityHidden(true)
 			Text("\(transfer.transferred.byteDescription) of \(transfer.size.byteDescription), \(transfer.speed.byteDescription)/s")
 				.font(.caption)
 				.foregroundStyle(.secondary)

@@ -6,8 +6,6 @@ struct SearchView: View {
 	let session: Session
 	@Bindable var search: FileSearch
 
-	@FocusState private var isFocused
-
 	/// The order of the results is not that of the files, because only they have a column for the folder.
 	@State private var order = FileOrder()
 
@@ -49,13 +47,13 @@ struct SearchView: View {
 					.disabled(!actions.canDownload(files))
 			}
 		}
-		.onAppear { isFocused = true }
 	}
 
 	private var input: some View {
 		HStack(spacing: 10) {
 			TextField("Search", text: $search.text, prompt: Text("Name of a file or folder"))
-				.focused($isFocused)
+				.accessibilityLabel("Search")
+				.focusedOnOpening()
 				.onSubmit(search.start)
 
 			Picker("Kind", selection: $search.kind) {
@@ -81,7 +79,7 @@ struct SearchView: View {
 	@ViewBuilder
 	private var placeholder: some View {
 		if search.isSearching {
-			ProgressView()
+			LoadingView()
 		} else if let text = search.searchedText, search.results.isEmpty {
 			Text("Nothing found for “\(text)”")
 				.foregroundStyle(.secondary)

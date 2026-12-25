@@ -248,13 +248,11 @@ private final class PromptTextView: NSTextView {
 		}
 	}
 
-	/// Takes the focus, so that the user can type at once, but not from somebody who moves through the sidebar with keys.
+	/// Takes the focus, so that the user can type at once.
 	override func viewDidMoveToWindow() {
 		super.viewDidMoveToWindow()
 
-		let event = NSApp.currentEvent
-
-		if event?.type != .keyDown || event?.modifierFlags.contains(.command) == true {
+		if !NSApp.isMovingThroughSidebar {
 			window?.makeFirstResponder(self)
 		}
 	}

@@ -21,11 +21,15 @@ struct PeopleView: View {
 
 	var body: some View {
 		if chat.people.isEmpty {
-			Text(session.isConnected ? "" : "Nobody is shown while you are not connected.")
-				.foregroundStyle(.secondary)
-				.multilineTextAlignment(.center)
-				.padding(20)
-				.frame(maxWidth: .infinity, maxHeight: .infinity)
+			Group {
+				if !session.isConnected {
+					Text("Nobody is shown while you are not connected.")
+						.foregroundStyle(.secondary)
+						.multilineTextAlignment(.center)
+						.padding(20)
+				}
+			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		} else {
 			list
 		}
@@ -72,6 +76,7 @@ struct PeopleView: View {
 	private func row(_ person: Person) -> some View {
 		PersonRow(person: person, isOwn: session.isOwn(person))
 			.listRowSeparator(.hidden)
+			.typeSelectEquivalent(Text(person.nick))
 			.draggable(DraggedPerson(session: session.id, user: person.id))
 	}
 
@@ -119,7 +124,7 @@ private struct PersonRow: View {
 		}
 		.padding(.vertical, 3)
 		.accessibilityElement(children: .combine)
-		.accessibilityValue(person.isIdle ? "Idle" : "")
+		.accessibilityValue(person.isIdle ? Text("Idle") : Text(verbatim: ""))
 	}
 }
 
@@ -128,17 +133,22 @@ struct PersonActions: View {
 	let model: AppModel
 	let session: Session
 	let person: Person
+	var showsInfo = true
 
 	var body: some View {
 		Button("Send Message") { session.showConversation(with: person) }
 			.disabled(!session.isConnected)
 		Button("Start Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(!session.isConnected || session.isOwn(person))
-		Button("Get Info") {
-			model.show(.chat, of: session)
-			session.inspect(person)
+
+		if showsInfo {
+			Button("Get Info") {
+				model.show(.chat, of: session)
+				session.inspect(person)
+			}
+			.disabled(!session.canInspect)
 		}
-		.disabled(!session.canInspect)
+
 		Divider()
 		IgnoreButton(settings: model.settings, person: person)
 			.disabled(session.isOwn(person))

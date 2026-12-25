@@ -41,13 +41,15 @@ private struct TopicView: View {
 
 			if session.canSetTopic(of: chat) {
 				TextField("Topic", text: $text, axis: .vertical)
+					.accessibilityLabel("Topic")
 					.lineLimit(1...5)
+					.focusedOnOpening()
 			} else {
 				LinkedText(text: chat.topic?.text ?? "")
 			}
 
 			if let topic = chat.topic, !topic.nick.isEmpty {
-				Text("Set by \(topic.nick), \(topic.date?.relativeDescription ?? "")")
+				Text("Set by \(topic.nick), \(topic.date?.relativeDescription(in: .middleOfSentence) ?? "")")
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
@@ -81,7 +83,6 @@ private struct RemoveView: View {
 	let isBan: Bool
 
 	@State private var message = ""
-	@FocusState private var isFocused
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
@@ -95,7 +96,8 @@ private struct RemoveView: View {
 				.fixedSize(horizontal: false, vertical: true)
 
 			TextField("Message", text: $message, prompt: Text("Message"))
-				.focused($isFocused)
+				.accessibilityLabel("Message")
+				.focusedOnOpening()
 
 			HStack {
 				Spacer()
@@ -116,7 +118,6 @@ private struct RemoveView: View {
 		}
 		.padding(20)
 		.frame(width: 420)
-		.onAppear { isFocused = true }
 	}
 }
 
@@ -150,7 +151,6 @@ private struct ComposeView: View {
 	@Binding var text: String
 	let send: () -> Void
 
-	@FocusState private var isFocused
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
@@ -160,7 +160,7 @@ private struct ComposeView: View {
 
 			TextEditor(text: $text)
 				.font(.system(size: 14))
-				.focused($isFocused)
+				.focusedOnOpening()
 				.accessibilityLabel(title)
 				.frame(height: 180)
 				.overlay {
@@ -183,6 +183,5 @@ private struct ComposeView: View {
 		}
 		.padding(20)
 		.frame(width: 460)
-		.onAppear { isFocused = true }
 	}
 }

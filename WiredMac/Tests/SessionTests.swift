@@ -405,6 +405,40 @@ final class SessionTests: ServerTestCase {
 		try await wait { session.invitations.count == 1 }
 	}
 
+	/// VoiceOver reads what others write where the user looks, but a flood is only counted.
+	func testAnnouncements() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, users: ["Alex", "Mira"])
+		var spoken: [String] = []
+		let announcer = Announcer(delay: .milliseconds(200)) { spoken.append($0) }
+
+		session.publicChat.announcer = announcer
+		session.messages.announcer = announcer
+		try server.send("300 1|8|not seen")
+		try await wait { session.publicChat.unreadCount == 1 }
+		session.shownPage = .chat
+		try server.send("300 1|7|my own")
+		try server.send("300 1|8|hello")
+		try server.send("301 1|8|waves")
+		try await wait { !spoken.isEmpty }
+		XCTAssertEqual(spoken, ["Mira: hello\nMira waves"])
+
+		for number in 0..<50 {
+			try server.send("300 1|8|\(number)")
+		}
+
+		try await wait { spoken.count == 2 }
+		XCTAssertEqual(spoken[1], "50 new lines")
+
+		try server.send("305 8|psst")
+		try await wait { session.messages.unreadCount == 1 }
+		session.shownPage = .messages
+		session.messages.selection = session.messages.conversations[0].id
+		try server.send("305 8|are you there?")
+		try await wait { spoken.count == 3 }
+		XCTAssertEqual(spoken[2], "Mira: are you there?")
+	}
+
 	func testUnreadLines() async throws {
 		let server = try await startServer(.scripted)
 		let session = try await logIn(to: server, users: ["Alex", "Mira"])

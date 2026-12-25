@@ -40,12 +40,11 @@ final class Socket: Sendable {
 		try withLibwired { () throws(LinkError) in
 			let socket = try open(address)
 			let tls = WISocketTLS.forClient()
-			var error: WIError?
 
 			tls?.setSSLCiphers("HIGH")
 
-			guard socket.connect(with: tls, timeout: Self.connectTimeout, error: &error) else {
-				throw address.port == Self.wired2Port ? .wired2Server : .notConnected(Self.reason(error))
+			guard socket.connect(with: tls, timeout: Self.connectTimeout, error: nil) else {
+				throw address.port == Self.wired2Port ? .wired2Server : .notConnected(Self.lastError())
 			}
 
 			guard let fingerprint = socket.certificateFingerprint(), !fingerprint.isEmpty else { throw .certificateMissing }
@@ -58,9 +57,7 @@ final class Socket: Sendable {
 	}
 
 	private func open(_ address: ServerAddress) throws(LinkError) -> WISocket {
-		var error: WIError?
-
-		guard let resolved = WIAddress(string: address.host, error: &error) else { throw .notConnected(Self.reason(error)) }
+		guard let resolved = WIAddress(string: address.host, error: nil) else { throw .notConnected(Self.lastError()) }
 
 		resolved.setPort(UInt(address.port))
 
@@ -70,10 +67,11 @@ final class Socket: Sendable {
 
 		socket.setInteractive(true)
 
-		guard socket.connect(withTimeout: Self.connectTimeout, error: &error) else {
+		guard socket.connect(withTimeout: Self.connectTimeout, error: nil) else {
+			let reason = Self.lastError()
 			let wasRefused = wi_error_domain() == WI_ERROR_DOMAIN_ERRNO && wi_error_code() == ECONNREFUSED
 
-			throw wasRefused && isWired2Server(resolved) ? .wired2Server : .notConnected(Self.reason(error))
+			throw wasRefused && isWired2Server(resolved) ? .wired2Server : .notConnected(reason)
 		}
 
 		return socket
@@ -147,12 +145,27 @@ final class Socket: Sendable {
 		}
 	}
 
-	private static func reason(_ error: WIError?) -> String {
-		error?.localizedFailureReason ?? lastError()
-	}
-
+	/// The last error of libwired, whose own messages are only in English. They are added where nothing else says what is wrong.
 	private static func lastError() -> String {
-		WIError(domain: WILibWiredErrorDomain).localizedDescription
+		let message = WIError(domain: WILibWiredErrorDomain).localizedDescription
+
+		return switch (wi_error_domain(), Int32(wi_error_code())) {
+		case (WI_ERROR_DOMAIN_ERRNO, ECONNREFUSED):
+			String(localized: "The server refused the connection. Perhaps it is not running, or uses another port.")
+		case (WI_ERROR_DOMAIN_ERRNO, ETIMEDOUT):
+			String(localized: "The server did not answer in time.")
+		case (WI_ERROR_DOMAIN_ERRNO, EHOSTUNREACH), (WI_ERROR_DOMAIN_ERRNO, ENETUNREACH), (WI_ERROR_DOMAIN_ERRNO, ENETDOWN),
+			(WI_ERROR_DOMAIN_ERRNO, EHOSTDOWN):
+			String(localized: "The server can't be reached from this network.")
+		case (WI_ERROR_DOMAIN_ERRNO, ECONNRESET), (WI_ERROR_DOMAIN_ERRNO, EPIPE), (WI_ERROR_DOMAIN_ERRNO, ECONNABORTED):
+			String(localized: "The server has unexpectedly disconnected.")
+		case (WI_ERROR_DOMAIN_GAI, _):
+			String(localized: "There is no server with this name, or the network is not available.")
+		case (WI_ERROR_DOMAIN_OPENSSL, _), (WI_ERROR_DOMAIN_OPENSSL_SSL, _):
+			String(localized: "The encryption of the connection failed (\(message)).")
+		default:
+			String(localized: "An unexpected error occurred (\(message)).")
+		}
 	}
 }
 

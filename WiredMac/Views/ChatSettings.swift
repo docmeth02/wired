@@ -90,6 +90,7 @@ struct ChatSettings: View {
 					Text("\(settings.chatOptions.pauseMinutes ?? 5) minutes")
 						.monospacedDigit()
 				}
+				.accessibilityLabel("Show the time after a pause of")
 				.disabled(settings.chatOptions.pauseMinutes == nil)
 			}
 		}
@@ -105,6 +106,7 @@ struct ChatSettings: View {
 
 				HStack {
 					TextField("Word", text: binding.text, prompt: Text("Word"))
+						.accessibilityLabel("Word")
 						.textFieldStyle(.roundedBorder)
 						.frame(width: 220)
 					ColorPicker("Color", selection: binding.color.cgColor, supportsOpacity: false)
@@ -176,9 +178,21 @@ struct IgnoreRuleForm: View {
 			Text(original == nil ? "Ignore User" : "Edit Ignored User")
 				.font(.headline)
 
-			LabeledField("Nick") { TextField("Nick", text: $user.nick, prompt: Text("Any")) }
-			LabeledField("Login") { TextField("Login", text: $user.login, prompt: Text("Any")) }
-			LabeledField("Address") { TextField("Address", text: $user.address, prompt: Text("Any")) }
+			LabeledField("Nick") {
+				TextField("Nick", text: $user.nick, prompt: Text("Any"))
+					.accessibilityLabel("Nick")
+					.focusedOnOpening()
+			}
+
+			LabeledField("Login") {
+				TextField("Login", text: $user.login, prompt: Text("Any"))
+					.accessibilityLabel("Login")
+			}
+
+			LabeledField("Address") {
+				TextField("Address", text: $user.address, prompt: Text("Any"))
+					.accessibilityLabel("Address")
+			}
 			SettingsNote("A user is ignored if all fields fit that are not empty.")
 
 			HStack {

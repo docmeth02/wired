@@ -82,7 +82,7 @@ struct PreviewView: View {
 				Text("This file can't be shown.")
 					.foregroundStyle(.secondary)
 			case nil:
-				ProgressView()
+				LoadingView()
 			}
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -168,6 +168,7 @@ private struct TextPreview: NSViewRepresentable {
 
 		if let textView = scrollView.documentView as? NSTextView {
 			textView.isEditable = false
+			textView.setAccessibilityLabel(String(localized: "Preview"))
 			textView.isAutomaticLinkDetectionEnabled = false
 			textView.textContainerInset = NSSize(width: 12, height: 12)
 			textView.usesFindBar = true

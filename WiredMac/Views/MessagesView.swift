@@ -11,10 +11,12 @@ struct MessagesView: View {
 			List(messages.conversations, selection: $messages.selection) { conversation in
 				ConversationRow(conversation: conversation)
 					.listRowSeparator(.hidden)
+					.typeSelectEquivalent(Text(conversation.person.nick))
 			}
 			.listStyle(.inset)
 			.accessibilityLabel("Conversations")
 			.frame(width: 290)
+			.focusedOnOpening()
 
 			Divider()
 
@@ -33,8 +35,7 @@ struct MessagesView: View {
 		.toolbar {
 			ToolbarItemGroup {
 				Menu("More", systemImage: "ellipsis") {
-					Button("Clear Messages…") { model.question = .clearMessages(session) }
-						.disabled(messages.conversations.isEmpty)
+					ClearMessagesButton(model: model, session: session)
 				}
 				.menuIndicator(.hidden)
 
@@ -56,11 +57,19 @@ struct MessagesView: View {
 
 	private var subtitle: String {
 		let broadcasts = messages.conversations.filter { $0.kind == .broadcasts }.count
-		let conversations = AttributedString(localized: "^[\(messages.conversations.count - broadcasts) conversation](inflect: true)")
+		let conversations = String(localized: "\(messages.conversations.count - broadcasts) conversations")
 
-		guard broadcasts > 0 else { return String(conversations.characters) }
+		return broadcasts > 0 ? "\(conversations), \(String(localized: "\(broadcasts) broadcasts"))" : conversations
+	}
+}
 
-		return String((conversations + ", " + AttributedString(localized: "^[\(broadcasts) broadcast](inflect: true)")).characters)
+struct ClearMessagesButton: View {
+	let model: AppModel
+	let session: Session?
+
+	var body: some View {
+		Button("Clear Messages…") { model.question = session.map(AppModel.Question.clearMessages) }
+			.disabled(session?.messages.conversations.isEmpty != false)
 	}
 }
 
@@ -161,5 +170,6 @@ private struct MessageBubble: View {
 			.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel(message.isOwn ? "You: \(message.text)" : "\(nick): \(message.text)")
+			.accessibilityActions { LinkActions(text: message.text) }
 	}
 }

@@ -58,7 +58,7 @@ private struct LostBanner: View {
 			case .reconnecting:
 				Text("Connecting again…")
 				Spacer()
-				ProgressView()
+				LoadingView()
 					.controlSize(.small)
 			case .waiting:
 				Text("Connection lost.")

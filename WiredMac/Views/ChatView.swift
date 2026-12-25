@@ -100,13 +100,8 @@ struct ChatView: View {
 	@ToolbarContentBuilder
 	private var privateActions: some ToolbarContent {
 		ToolbarItemGroup {
-			Menu("Invite", systemImage: "plus") {
-				ForEach(session.publicChat.people.filter { !chat.contains($0) }) { person in
-					Button(person.nick) { session.invite(person, to: chat) }
-				}
-			}
-			.labelStyle(.titleAndIcon)
-			.disabled(chat.hasEnded || !session.isConnected)
+			InviteMenu(session: session, chat: chat)
+				.labelStyle(.titleAndIcon)
 
 			Menu("More", systemImage: "ellipsis") {
 				Button("Topic…") { model.sheet = .topic(session, chat) }
@@ -148,6 +143,21 @@ struct ChatView: View {
 		}
 
 		return true
+	}
+}
+
+/// Invites users of the public chat to a private one.
+struct InviteMenu: View {
+	let session: Session
+	let chat: Chat
+
+	var body: some View {
+		Menu("Invite", systemImage: "plus") {
+			ForEach(session.publicChat.people.filter { !chat.contains($0) }) { person in
+				Button(person.nick) { session.invite(person, to: chat) }
+			}
+		}
+		.disabled(chat.hasEnded || !session.isConnected)
 	}
 }
 

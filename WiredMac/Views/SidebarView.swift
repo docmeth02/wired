@@ -4,6 +4,13 @@ struct SidebarView: View {
 	@Bindable var model: AppModel
 
 	var body: some View {
+		VStack(spacing: 0) {
+			list
+			ProfileView(profile: model.settings.profile)
+		}
+	}
+
+	private var list: some View {
 		List(selection: selection) {
 			sessions("Connected", model.sessions.filter(\.isConnected))
 			sessions("Not Connected", model.sessions.filter { !$0.isConnected })
@@ -40,9 +47,6 @@ struct SidebarView: View {
 			if let bookmark = bookmark(in: pages) {
 				model.connect(to: bookmark)
 			}
-		}
-		.safeAreaInset(edge: .bottom, spacing: 0) {
-			ProfileView(profile: model.settings.profile)
 		}
 	}
 
@@ -94,8 +98,8 @@ struct ReconnectToggle: View {
 	let bookmarkID: Bookmark.ID?
 
 	var body: some View {
-		if let index = settings.bookmarks.firstIndex(where: { $0.id == bookmarkID }) {
-			Toggle("Reconnect Automatically", isOn: $settings.bookmarks[index].reconnectsAutomatically)
+		if let bookmark = settings.bookmarks.first(where: { $0.id == bookmarkID }) {
+			Toggle("Reconnect Automatically", isOn: $settings.bookmarks[like: bookmark].reconnectsAutomatically)
 		}
 	}
 }
@@ -143,7 +147,11 @@ private struct SessionPages: View {
 	let session: Session
 
 	var body: some View {
-		row("Chat", "bubble.left", .chat, count: session.invitations.count, quietCount: session.publicChat.unreadCount)
+		let invitationCount = session.invitations.count
+		let unfinishedCount = session.transfers.unfinished.count
+
+		row("Chat", "bubble.left", .chat, count: invitationCount, countLabel: Text("\(invitationCount) invitations"),
+			quietCount: session.publicChat.unreadCount)
 
 		ForEach(session.privateChats) { chat in
 			row("Private: \(chat.names(in: session))", "lock", .privateChat(chat.id), count: chat.unreadCount)
@@ -156,26 +164,35 @@ private struct SessionPages: View {
 		row("News", "newspaper", .news, count: session.news.unreadCount)
 		row("Files", "folder", .files)
 		row("Search", "magnifyingglass", .search)
-		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: session.transfers.unfinished.count, quietLabel: "unfinished")
+		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,
+			quietLabel: Text("\(unfinishedCount) unfinished"))
 
 		if session.canManageAccounts {
 			row("Accounts", "person.2", .accounts)
 		}
 	}
 
-	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int = 0, quietCount: Int = 0,
-		quietLabel: LocalizedStringKey = "unread") -> some View {
-		HStack {
+	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int = 0, countLabel: Text? = nil,
+		quietCount: Int = 0, quietLabel: Text? = nil) -> some View {
+		let labels = [
+			count > 0 ? countLabel ?? Text("\(count) unread") : nil,
+			quietCount > 0 ? quietLabel ?? Text("\(quietCount) unread") : nil,
+		].compactMap { $0 }
+
+		return HStack {
 			Label(title, systemImage: image)
 
 			if quietCount > 0 {
 				Spacer()
 				Text(quietCount, format: .number)
 					.foregroundStyle(.secondary)
-					.accessibilityLabel(Text(quietCount, format: .number) + Text(verbatim: " ") + Text(quietLabel))
 			}
 		}
 		.badge(count)
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(title)
+		.accessibilityValue(labels.count == 2 ? labels[0] + Text(verbatim: ", ") + labels[1] : labels.first ?? Text(verbatim: ""))
+		.accessibilityAddTraits(.isStaticText)
 		.padding(.leading, 12)
 		.tag(Page.session(session.id, page))
 	}
@@ -201,10 +218,19 @@ private struct StatusDot: View {
 	let status: Status
 
 	var body: some View {
-		Image(systemName: status == .none ? "circle" : "circle.fill")
-			.font(.system(size: 7))
+		Image(systemName: symbolName)
+			.font(.system(size: status == .lost ? 10 : 7))
 			.foregroundStyle(color)
 			.accessibilityLabel(status == .connected ? "Connected" : "Not connected")
+	}
+
+	/// Different shapes, for those who can't tell the colors apart.
+	private var symbolName: String {
+		switch status {
+		case .connected: "circle.fill"
+		case .lost: "exclamationmark.triangle.fill"
+		case .none: "circle"
+		}
 	}
 
 	private var color: Color {
@@ -239,5 +265,7 @@ private struct ProfileView: View {
 		}
 		.padding(.horizontal, 14)
 		.padding(.vertical, 12)
+		.accessibilityElement(children: .combine)
+		.accessibilityHint("Your nick and status")
 	}
 }

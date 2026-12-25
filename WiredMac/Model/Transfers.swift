@@ -67,6 +67,7 @@ final class Transfers {
 	private static let maximumNames = 1000
 
 	private(set) var transfers: [Transfer] = []
+	var selection: Transfer.ID?
 
 	/// How long an upload is left alone after the server seems to have it still in its queue. Each check costs the server a second.
 	@ObservationIgnored var checkDelay = Duration.seconds(300)
@@ -215,6 +216,23 @@ final class Transfers {
 
 		unfinished.move(fromOffsets: source, toOffset: destination)
 		transfers = unfinished + transfers.filter { $0.state == .finished }
+	}
+
+	/// Moves a transfer by one place in the queue.
+	func move(_ transfer: Transfer, up: Bool) {
+		if let index = unfinished.firstIndex(where: { $0 === transfer }), canMove(transfer, up: up) {
+			move(from: [index], to: up ? index - 1 : index + 2)
+		}
+	}
+
+	func canMove(_ transfer: Transfer, up: Bool) -> Bool {
+		let other = up ? unfinished.first : unfinished.last
+
+		return transfer.state != .finished && other !== transfer
+	}
+
+	var selected: Transfer? {
+		transfers.first { $0.id == selection }
 	}
 
 	private func end(_ transfer: Transfer) {

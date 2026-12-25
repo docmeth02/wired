@@ -33,7 +33,13 @@ struct FilesView: View {
 		.navigationTitle("Files")
 		.navigationSubtitle(subtitle)
 		.toolbar { toolbar }
-		.onAppear { files.loadIfNeeded() }
+		.onAppear {
+			files.loadIfNeeded()
+
+			if !NSApp.isMovingThroughSidebar {
+				files.focusedColumn = files.focusedColumn ?? files.folder
+			}
+		}
 		.onChange(of: model.settings.filesStyle) { files.styleChanged() }
 	}
 
@@ -41,9 +47,9 @@ struct FilesView: View {
 	private var placeholder: some View {
 		if files.listing.files.isEmpty, model.settings.filesStyle == .list {
 			if files.listing.isLoading {
-				ProgressView()
-			} else {
-				Text(session.isConnected ? "No files" : "")
+				LoadingView()
+			} else if session.isConnected {
+				Text("No files")
 					.foregroundStyle(.secondary)
 			}
 		}
@@ -198,7 +204,6 @@ struct NewFolderView: View {
 	@State private var name = String(localized: "Untitled")
 	@State private var kind = RemoteFile.Kind.folder
 	@State private var hasChosenKind = false
-	@FocusState private var isFocused
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
@@ -208,7 +213,8 @@ struct NewFolderView: View {
 
 			Form {
 				TextField("Name", text: $name)
-					.focused($isFocused)
+					.accessibilityLabel("Name")
+					.focusedOnOpening()
 
 				if session.canSetFolderKinds {
 					FolderKindPicker(selection: Binding(get: { kind }, set: { newValue in
@@ -232,7 +238,6 @@ struct NewFolderView: View {
 		}
 		.padding(20)
 		.frame(width: 380)
-		.onAppear { isFocused = true }
 		.onChange(of: name) {
 			if !hasChosenKind, session.canSetFolderKinds {
 				kind = RemoteFile.Kind(forFolderNamed: name)
@@ -250,5 +255,6 @@ struct FolderKindPicker: View {
 			Text("Uploads folder").tag(RemoteFile.Kind.uploads)
 			Text("Drop box").tag(RemoteFile.Kind.dropBox)
 		}
+		.accessibilityLabel("Type")
 	}
 }

@@ -108,6 +108,7 @@ private struct BookmarkForm: View {
 		VStack(alignment: .leading, spacing: 11) {
 			LabeledField("Name") {
 				TextField("Name", text: $bookmark.name)
+					.accessibilityLabel("Name")
 			}
 
 			AddressField(address: $bookmark.address, service: .server)
@@ -115,6 +116,7 @@ private struct BookmarkForm: View {
 			HStack(spacing: 12) {
 				LabeledField("Login") {
 					TextField("Login", text: $bookmark.login, prompt: Text(verbatim: Credentials.guest))
+						.accessibilityLabel("Login")
 				}
 
 				LabeledField("Password") {
@@ -130,10 +132,12 @@ private struct BookmarkForm: View {
 			HStack(spacing: 12) {
 				LabeledField("Nick") {
 					TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
+						.accessibilityLabel("Nick")
 				}
 
 				LabeledField("Status") {
 					TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
+						.accessibilityLabel("Status")
 				}
 			}
 		}
@@ -176,6 +180,7 @@ struct TrackerSettings: View {
 			VStack(alignment: .leading, spacing: 11) {
 				LabeledField("Name") {
 					TextField("Name", text: tracker.name)
+						.accessibilityLabel("Name")
 				}
 
 				AddressField(address: tracker.address, service: .tracker)
@@ -215,6 +220,7 @@ struct AddressField: View {
 	var body: some View {
 		LabeledField("Address") {
 			TextField("Address", text: $text)
+				.accessibilityLabel("Address")
 				.focused($isFocused)
 				.onEditingEnd(isFocused: isFocused, perform: save)
 

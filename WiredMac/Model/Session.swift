@@ -233,7 +233,7 @@ final class Session: Identifiable {
 
 		let delay = Double.random(in: reconnectDelay)
 
-		publicChat.note(String(localized: "Reconnecting to \(name) in \(delay.formatted(.number.precision(.fractionLength(0)))) seconds…"))
+		publicChat.note(String(localized: "Reconnecting to \(name) in \(Int(delay.rounded())) seconds…"))
 		status = .waiting
 
 		work = Task {
@@ -542,6 +542,15 @@ final class Session: Identifiable {
 	func decline(_ invitation: Invitation) {
 		ignore(invitation)
 		send(.decline(invitation.chatID))
+	}
+
+	/// Whether the server has a page like one of another server.
+	func has(_ page: SessionPage) -> Bool {
+		switch page {
+		case .privateChat: false
+		case .accounts: canManageAccounts
+		case .chat, .messages, .news, .files, .search, .transfers: true
+		}
 	}
 
 	/// Removes an invitation without a reply.

@@ -22,6 +22,7 @@ struct EventSettings: View {
 							.help("Show it in the chat")
 						Text("Sound")
 					}
+					.fixedSize()
 					.font(.callout)
 					.foregroundStyle(.secondary)
 					.accessibilityHidden(true)
@@ -44,7 +45,8 @@ struct EventSettings: View {
 	private func row(_ event: EventKind) -> some View {
 		GridRow {
 			Text(event.title)
-				.fixedSize()
+				.fixedSize(horizontal: false, vertical: true)
+				.frame(width: 240, alignment: .leading)
 			Toggle("\(event.title): notify", isOn: $settings[event].notifies)
 			Toggle("\(event.title): bounce in the Dock", isOn: $settings[event].bouncesInDock)
 
@@ -56,7 +58,7 @@ struct EventSettings: View {
 			}
 
 			Picker("\(event.title): sound", selection: sound(of: event)) {
-				Text("None").tag(String?.none)
+				Text("No Sound").tag(String?.none)
 
 				ForEach(names(with: settings[event].sound), id: \.self) { name in
 					Text(name).tag(Optional(name))

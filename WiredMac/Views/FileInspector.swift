@@ -132,6 +132,7 @@ private struct SingleFile: View {
 		VStack(alignment: .leading, spacing: 10) {
 			LabeledField("Name") {
 				TextField("Name", text: $name)
+					.accessibilityLabel("Name")
 			}
 
 			if actions.session.canSetFolderKinds {
@@ -143,6 +144,7 @@ private struct SingleFile: View {
 
 				LabeledField("Comment") {
 					TextField("Comment", text: $comment, axis: .vertical)
+						.accessibilityLabel("Comment")
 						.lineLimit(1...6)
 				}
 			}

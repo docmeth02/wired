@@ -51,15 +51,19 @@ private struct ConnectForm: View {
 			Group {
 				field("Address") {
 					TextField("Address", text: $model.form.address, prompt: Text(verbatim: "harbor.example.com"))
+						.accessibilityLabel("Address")
+						.focusedOnOpening()
 				}
 
 				HStack(spacing: 14) {
 					field("Login") {
 						TextField("Login", text: $model.form.login, prompt: Text(verbatim: Credentials.guest))
+							.accessibilityLabel("Login")
 					}
 
 					field("Password") {
 						SecureField("Password", text: $model.form.password, prompt: Text(verbatim: ""))
+							.accessibilityLabel("Password")
 					}
 				}
 			}

@@ -58,7 +58,7 @@ struct SettingsView: View {
 			.padding(.vertical, 18)
 			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 		}
-		.frame(width: 700, height: 520)
+		.frame(width: 790, height: 520)
 	}
 
 	@ViewBuilder
@@ -115,10 +115,12 @@ private struct ProfileSettings: View {
 
 			LabeledField("Nick") {
 				TextField("Nick", text: $settings.profile.nick, prompt: Text(verbatim: NSUserName()))
+					.accessibilityLabel("Nick")
 			}
 
 			LabeledField("Status") {
 				TextField("Status", text: $settings.profile.status, prompt: Text(verbatim: ""))
+					.accessibilityLabel("Status")
 			}
 
 			SettingsNote("Everyone on the server sees these. A bookmark can have its own nick and status.")
@@ -187,6 +189,7 @@ private struct FileSettings: View {
 				Text("List").tag(FilesStyle.list)
 				Text("Columns").tag(FilesStyle.columns)
 			}
+			.accessibilityLabel("Show files as")
 			.fixedSize()
 		}
 		.fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { result in

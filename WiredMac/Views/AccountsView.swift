@@ -45,19 +45,23 @@ struct AccountsView: View {
 	private var summary: String {
 		let groupCount = accounts.groups.count
 
-		return accounts.list.isEmpty ? "" : String(localized: "\(accounts.list.count - groupCount) users, \(groupCount) groups")
+		return accounts.list.isEmpty ? "" : "\(String(localized: "\(accounts.list.count - groupCount) users")), \(String(localized: "\(groupCount) groups"))"
 	}
 
 	private var list: some View {
 		List(selection: Binding(get: { accounts.selection }, set: { accounts.go(to: .select($0)) })) {
-			ForEach(accounts.list, id: \.self, content: AccountRow.init)
-				.listRowSeparator(.hidden)
+			ForEach(accounts.list, id: \.self) { account in
+				AccountRow(account: account)
+					.listRowSeparator(.hidden)
+					.typeSelectEquivalent(Text(verbatim: account.name))
+			}
 		}
 		.listStyle(.inset)
 		.accessibilityLabel("Accounts")
+		.focusedOnOpening()
 		.overlay {
 			if accounts.isLoading, accounts.list.isEmpty {
-				ProgressView()
+				LoadingView()
 			}
 		}
 		.contextMenu(forSelectionType: AccountID.self) { selection in
@@ -74,7 +78,7 @@ struct AccountsView: View {
 		if accounts.selection.count > 1 {
 			Text("\(accounts.selection.count) accounts selected")
 		} else if accounts.selection.count == 1, accounts.canList {
-			ProgressView()
+			LoadingView()
 				.controlSize(.small)
 		} else if session.isConnected, !accounts.canList {
 			Text("You may not see the accounts of this server.")
@@ -229,11 +233,12 @@ private struct AccountForm: View {
 					}
 					.labelsHidden()
 				}
-				.frame(width: 90)
+				.frame(width: 115, alignment: .leading)
 			}
 
 			LabeledField("Name") {
 				TextField("Name", text: $editor.id.name, prompt: Text(verbatim: ""))
+					.accessibilityLabel("Name")
 					.disabled(!editor.isNew)
 			}
 
@@ -294,6 +299,7 @@ private struct AccountForm: View {
 
 	private func limit(_ title: LocalizedStringKey, _ text: Binding<String>, ofGroup groupLimit: UInt32?) -> some View {
 		TextField(title, text: editor.hasGroup ? .constant(groupLimit.map(SpeedLimit.text) ?? "") : text, prompt: Text("No limit"))
+			.accessibilityLabel(title)
 			.disabled(!editor.canChangeLimits(with: session.privileges))
 	}
 
@@ -305,17 +311,19 @@ private struct AccountForm: View {
 				}
 			}
 			.disabled(editor.hasGroup || !session.isConnected || accounts.isSaving)
+			.fixedSize()
 
 			if editor.hasGroup {
 				Text("The group decides the privileges.")
 					.font(.callout)
 					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 
 			Spacer()
 
 			if accounts.isSaving {
-				ProgressView()
+				LoadingView()
 					.controlSize(.small)
 			}
 

@@ -2,12 +2,16 @@ import Foundation
 
 extension Date {
 	/// "Today, 10:58 AM", or the date of another day with its time.
-	var relativeDescription: String {
+	var relativeDescription: String { relativeDescription(in: .standalone) }
+
+	/// The same for the middle of a sentence, where some languages write "today".
+	func relativeDescription(in context: Formatter.Context) -> String {
 		let formatter = DateFormatter()
 
 		formatter.dateStyle = .medium
 		formatter.timeStyle = .short
 		formatter.doesRelativeDateFormatting = true
+		formatter.formattingContext = context
 
 		return formatter.string(from: self)
 	}

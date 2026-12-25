@@ -65,6 +65,7 @@ struct FileTable: NSViewRepresentable {
 
 		scrollView.documentView = table
 		scrollView.hasVerticalScroller = true
+		scrollView.hasHorizontalScroller = columns.count > 1
 		scrollView.autohidesScrollers = true
 
 		return scrollView
@@ -124,7 +125,7 @@ struct FileTable: NSViewRepresentable {
 			}
 
 			// Only when it changes, because later the user may be typing somewhere else.
-			if parent.hasFocus, !hadFocus {
+			if parent.hasFocus, !hadFocus, !NSApp.isMovingThroughSidebar {
 				// The table is not in the window yet if it is new.
 				Task { table.window?.makeFirstResponder(table) }
 			}
@@ -327,7 +328,7 @@ private final class FileCell: NSTableCellView {
 		let label = NSTextField(labelWithString: "")
 		let stack = NSStackView(views: [label])
 
-		label.lineBreakMode = .byTruncatingMiddle
+		label.lineBreakMode = column == .name ? .byTruncatingMiddle : .byTruncatingTail
 		label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 		textField = label
 
@@ -335,7 +336,7 @@ private final class FileCell: NSTableCellView {
 			let icon = NSImageView()
 
 			icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-			icon.setAccessibilityElement(false)
+			icon.cell?.setAccessibilityElement(false)
 			icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
 			imageView = icon
 			stack.insertArrangedSubview(icon, at: 0)
@@ -354,7 +355,7 @@ private final class FileCell: NSTableCellView {
 			arrow.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)
 			arrow.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
 			arrow.contentTintColor = .tertiaryLabelColor
-			arrow.setAccessibilityElement(false)
+			arrow.cell?.setAccessibilityElement(false)
 			stack.addArrangedSubview(arrow)
 		}
 
@@ -378,6 +379,8 @@ private final class FileCell: NSTableCellView {
 		textField?.stringValue = column.text(of: file)
 		toolTip = column == .name || column == .location ? textField?.stringValue : nil
 		imageView?.image = NSImage(systemSymbolName: file.symbolName, accessibilityDescription: nil)
+		// Without the column for it, only the picture tells the kind.
+		textField?.setAccessibilityLabel(showsArrow && file.isFolder ? "\(file.name), \(file.kindDescription)" : nil)
 		imageView?.contentTintColor = file.isFolder ? .controlAccentColor : .secondaryLabelColor
 		arrow.isHidden = !file.isFolder
 	}
@@ -391,7 +394,16 @@ private extension FileOrder.Column {
 		column.title = title
 		column.headerToolTip = title
 		column.sortDescriptorPrototype = NSSortDescriptor(key: rawValue, ascending: true)
-		column.minWidth = isResizable ? 60 : 40
+
+		// Wide enough for usual values in all languages. The list scrolls if the window is too small for that.
+		column.minWidth = switch self {
+		case .name where !isResizable: 40
+		case .name, .location: 120
+		case .kind: 70
+		case .created, .modified: 130
+		case .size: 78
+		}
+
 		column.width = switch self {
 		case .name: 200
 		case .location: 220

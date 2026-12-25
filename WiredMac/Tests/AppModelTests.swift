@@ -285,6 +285,42 @@ final class AppModelTests: ServerTestCase {
 		model.close(session)
 	}
 
+	/// The commands of the menu that go to another server or page.
+	func testMovingBetweenServers() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+
+		for (index, login) in ["admin", "guest"].enumerated() {
+			model.form = AppModel.Form(address: server.address.hostAndPort, login: login, password: login == "admin" ? "secret" : "")
+			model.connect()
+			try await wait { model.sessions.count == index + 1 && !model.sessions[index].publicChat.isLoading }
+		}
+
+		let (first, second) = (model.sessions[0], model.sessions[1])
+
+		try await wait { first.canManageAccounts }
+		model.show(.files, of: first)
+		XCTAssertTrue(model.canReload)
+		model.reload()
+		try await wait { !first.files.listing.files.isEmpty }
+		model.showOtherSession(forward: true)
+		XCTAssertEqual(model.page, .session(second.id, .files))
+		model.showOtherSession(forward: true)
+		XCTAssertEqual(model.page, .session(first.id, .files))
+
+		// The other server doesn't have this page.
+		model.show(.accounts, of: first)
+		model.showOtherSession(forward: false)
+		XCTAssertEqual(model.page, .session(second.id, .chat))
+		XCTAssertFalse(model.canReload)
+		model.showTrackers()
+		XCTAssertEqual(model.page, .localServers)
+		model.showOtherSession(forward: true)
+		XCTAssertEqual(model.page, .session(first.id, .chat))
+		model.close(first)
+		model.close(second)
+	}
+
 	func testWiredLink() throws {
 		let model = try makeModel()
 

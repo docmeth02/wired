@@ -207,6 +207,56 @@ final class AppModel {
 		self.page = .session(session.id, page)
 	}
 
+	/// Shows the same page of the next server, or of the one before.
+	func showOtherSession(forward: Bool) {
+		guard let (session, page) = shownSession, let index = sessions.firstIndex(where: { $0 === session }) else {
+			if let session = sessions.first { show(.chat, of: session) }
+
+			return
+		}
+
+		let next = sessions[(index + (forward ? 1 : sessions.count - 1)) % sessions.count]
+
+		if next !== session {
+			show(next.has(page) ? page : .chat, of: next)
+		}
+	}
+
+	func showTrackers() {
+		page = settings.trackers.first.map { .tracker($0.id) } ?? .localServers
+	}
+
+	/// The tracker that is shown.
+	var shownTracker: Tracker? {
+		guard case .tracker(let id) = page else { return nil }
+
+		return settings.trackers.first { $0.id == id }.map(tracker)
+	}
+
+	var canReload: Bool {
+		if let shownTracker { return !shownTracker.isLoading }
+
+		guard let (session, page) = shownSession, session.isConnected else { return false }
+
+		return page == .files || page == .news || page == .accounts && session.accounts.canList
+	}
+
+	/// Loads what is shown again.
+	func reload() {
+		guard canReload else { return }
+
+		if let shownTracker {
+			shownTracker.load()
+		} else if let (session, page) = shownSession {
+			switch page {
+			case .files: session.files.reload()
+			case .news: session.loadNews()
+			case .accounts: session.accounts.load()
+			case .chat, .privateChat, .messages, .search, .transfers: break
+			}
+		}
+	}
+
 	// MARK: - Connecting
 
 	/// Connects to the server in the form.
@@ -441,12 +491,18 @@ final class AppModel {
 		}
 	}
 
-	private func bookmark(of address: ServerAddress) -> Bookmark? {
-		settings.bookmarks.first { $0.address == address }
+	func canAddBookmark(for server: ListedServer?) -> Bool {
+		server?.address.map { bookmark(of: $0) == nil } ?? false
 	}
 
-	func hasBookmark(of address: ServerAddress) -> Bool {
-		bookmark(of: address) != nil
+	func addBookmark(for server: ListedServer?) {
+		if let server, let address = server.address {
+			addBookmark(name: server.name, address: address)
+		}
+	}
+
+	private func bookmark(of address: ServerAddress) -> Bookmark? {
+		settings.bookmarks.first { $0.address == address }
 	}
 
 	// MARK: - Trackers

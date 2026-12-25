@@ -45,9 +45,9 @@ struct TrackerView: View {
 					Button("Reload", systemImage: "arrow.clockwise") { tracker.load() }
 						.help("Ask the tracker again")
 						.disabled(tracker.isLoading)
-					Button("Add Bookmark", systemImage: "bookmark") { addBookmark(tracker.selectedServer) }
+					Button("Add Bookmark", systemImage: "bookmark") { model.addBookmark(for: tracker.selectedServer) }
 						.help("Add a bookmark for the selected server")
-						.disabled(!canAddBookmark(tracker.selectedServer))
+						.disabled(!model.canAddBookmark(for: tracker.selectedServer))
 					Button("Connect") { connect(tracker.selectedServer) }
 						.disabled(tracker.selectedServer?.address == nil || model.isConnecting)
 				}
@@ -81,20 +81,20 @@ struct TrackerView: View {
 			.width(min: 60, ideal: 110)
 
 			TableColumn("Users", value: \.userCount) { number($0.server.userCount) }
-				.width(min: 40, ideal: 50)
+				.width(min: 50, ideal: 75)
 			TableColumn("Guests", value: \.guests) { answer($0.server.allowsGuests) }
 				.width(min: 40, ideal: 55)
 			TableColumn("Downloads", value: \.downloads) { answer($0.server.allowsDownloads) }
-				.width(min: 40, ideal: 75)
+				.width(min: 50, ideal: 80)
 			TableColumn("Files", value: \.fileCount) { number($0.server.fileCount) }
-				.width(min: 40, ideal: 60)
+				.width(min: 50, ideal: 85)
 			TableColumn("Size", value: \.fileSize) { server in
-				Text(server.server.fileSize.map { Int64(clamping: $0).formatted(.byteCount(style: .file)) } ?? "–")
+				Text(verbatim: server.server.fileSize?.byteDescription ?? "–")
 					.monospacedDigit()
 			}
 			.width(min: 50, ideal: 70)
 			TableColumn("Speed", value: \.speed) { server in
-				Text(server.server.speed.map { $0 == 0 ? "–" : "\(Int64($0).formatted(.byteCount(style: .file)))/s" } ?? "–")
+				Text(verbatim: server.server.speed.flatMap { $0 == 0 ? nil : Double($0).speedDescription } ?? "–")
 					.monospacedDigit()
 			}
 			.width(min: 50, ideal: 75)
@@ -105,8 +105,8 @@ struct TrackerView: View {
 			if let address = server?.address {
 				Button("Connect") { connect(server) }
 					.disabled(model.isConnecting)
-				Button("Add Bookmark") { addBookmark(server) }
-					.disabled(!canAddBookmark(server))
+				Button("Add Bookmark") { model.addBookmark(for: server) }
+					.disabled(!model.canAddBookmark(for: server))
 				Button("Copy Address") {
 					NSPasteboard.general.clearContents()
 					NSPasteboard.general.setString(address.url, forType: .string)
@@ -115,10 +115,12 @@ struct TrackerView: View {
 		} primaryAction: { ids in
 			connect(tracker.servers.first { ids.contains($0.id) })
 		}
+		.accessibilityLabel("Servers")
+		.focusedOnOpening()
 	}
 
 	private func number(_ value: (some BinaryInteger)?) -> some View {
-		Text(value.map { $0.formatted() } ?? "–")
+		Text(verbatim: value.map { $0.formatted() } ?? "–")
 			.monospacedDigit()
 	}
 
@@ -129,7 +131,7 @@ struct TrackerView: View {
 	@ViewBuilder
 	private var placeholder: some View {
 		if tracker.isLoading, tracker.servers.isEmpty {
-			ProgressView()
+			LoadingView()
 		} else if tracker.isLoaded, tracker.servers.isEmpty {
 			Text("No servers")
 				.foregroundStyle(.secondary)
@@ -141,16 +143,6 @@ struct TrackerView: View {
 	private func connect(_ server: ListedServer?) {
 		if let server, let address = server.address {
 			model.connect(to: address, allowsGuests: server.server.allowsGuests)
-		}
-	}
-
-	private func canAddBookmark(_ server: ListedServer?) -> Bool {
-		server?.address.map { !model.hasBookmark(of: $0) } ?? false
-	}
-
-	private func addBookmark(_ server: ListedServer?) {
-		if let server, let address = server.address {
-			model.addBookmark(name: server.name, address: address)
 		}
 	}
 }
@@ -167,6 +159,8 @@ struct LocalServersView: View {
 			Label(server.name.printableLine, systemImage: "server.rack")
 				.padding(.vertical, 3)
 		}
+		.accessibilityLabel("Servers")
+		.focusedOnOpening()
 		.contextMenu(forSelectionType: LocalServer.self) { servers in
 			if let server = servers.first {
 				Button("Connect") { model.connect(to: server) }
@@ -206,10 +200,13 @@ struct NewTrackerView: View {
 
 			LabeledField("Address") {
 				TextField("Address", text: $address, prompt: Text(verbatim: "tracker.example.com"))
+					.accessibilityLabel("Address")
+					.focusedOnOpening()
 			}
 
 			LabeledField("Name") {
 				TextField("Name", text: $name, prompt: Text(verbatim: address))
+					.accessibilityLabel("Name")
 			}
 
 			HStack {

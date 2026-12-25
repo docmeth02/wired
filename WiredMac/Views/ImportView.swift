@@ -37,7 +37,7 @@ struct ImportView: View {
 				Spacer()
 
 				if isImporting {
-					ProgressView()
+					LoadingView()
 						.controlSize(.small)
 				}
 

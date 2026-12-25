@@ -904,6 +904,51 @@ final class TransferTests: ServerTestCase {
 
 	// MARK: - Plans
 
+	/// Files with the same name from two servers would be written to the same partial file.
+	func testReservedPaths() throws {
+		let paths = ReservedPaths()
+		let first = Transfer(download: try file("/same.bin")), second = Transfer(download: try file("/folder", kind: .folder))
+		let third = Transfer(download: try file("/same.bin"))
+
+		XCTAssertTrue(paths.reserve(URL(filePath: "/Downloads/same.bin"), for: first))
+		XCTAssertFalse(paths.reserve(URL(filePath: "/Downloads/SAME.bin"), for: third))
+		XCTAssertTrue(paths.reserve(URL(filePath: "/Downloads/folder"), for: second))
+		XCTAssertFalse(paths.reserve(URL(filePath: "/Downloads/folder/sub/data.bin"), for: third))
+		paths.release(second)
+		XCTAssertTrue(paths.reserve(URL(filePath: "/Downloads/folder/sub/data.bin"), for: third))
+		XCTAssertFalse(paths.reserve(URL(filePath: "/Downloads/folder"), for: second))
+	}
+
+	func testOrderOfQueue() async throws {
+		let fixture = try await start()
+		let transfers = fixture.transfers
+
+		fixture.session.settings.queuesTransfers = true
+
+		// None of them exists, and an error does not start the next one before the test looks.
+		for name in ["a", "b", "c"] {
+			transfers.download(try file("/\(name)", size: 1))
+		}
+
+		let names = { transfers.transfers.map(\.name) }
+		let last = transfers.transfers[2]
+
+		XCTAssertFalse(transfers.canMove(last, up: false))
+		transfers.move(last, up: false)
+		XCTAssertEqual(names(), ["a", "b", "c"])
+		transfers.move(last, up: true)
+		XCTAssertEqual(names(), ["a", "c", "b"])
+		transfers.move(last, up: true)
+		XCTAssertEqual(names(), ["c", "a", "b"])
+		XCTAssertFalse(transfers.canMove(last, up: true))
+		transfers.move(last, up: false)
+		XCTAssertEqual(names(), ["a", "c", "b"])
+		transfers.selection = last.id
+		XCTAssertTrue(transfers.selected === last)
+		transfers.remove(last)
+		XCTAssertNil(transfers.selected)
+	}
+
 	func testPlans() async throws {
 		let folder = try makeFolder("Folder")
 		let long = String(repeating: "a", count: 250)

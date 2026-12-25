@@ -18,10 +18,14 @@ struct NewsView: View {
 			.padding(.horizontal, 24)
 			.padding(.vertical, 8)
 		}
+		.focusable()
+		.focusEffectDisabled()
+		.focusedOnOpening()
+		.accessibilityLabel("News")
 		.overlay {
 			if news.items.isEmpty {
 				if news.isLoading {
-					ProgressView()
+					LoadingView()
 				} else {
 					Text("No news")
 						.foregroundStyle(.secondary)
@@ -30,14 +34,14 @@ struct NewsView: View {
 		}
 		.background(Color(nsColor: .textBackgroundColor))
 		.navigationTitle("News")
-		.navigationSubtitle(String(AttributedString(localized: "^[\(news.items.count) post](inflect: true), newest first").characters))
+		.navigationSubtitle(String(localized: "\(news.items.count) posts, newest first"))
 		.toolbar {
 			ToolbarItemGroup {
 				Menu("More", systemImage: "ellipsis") {
 					Button("Reload") { session.loadNews() }
 
 					if session.privileges.clearNews {
-						Button("Clear News…", role: .destructive) { model.question = .clearNews(session) }
+						ClearNewsButton(model: model, session: session)
 					}
 				}
 				.menuIndicator(.hidden)
@@ -49,6 +53,16 @@ struct NewsView: View {
 				}
 			}
 		}
+	}
+}
+
+struct ClearNewsButton: View {
+	let model: AppModel
+	let session: Session?
+
+	var body: some View {
+		Button("Clear News…", role: .destructive) { model.question = session.map(AppModel.Question.clearNews) }
+			.disabled(session?.isConnected != true || session?.privileges.clearNews != true)
 	}
 }
 
