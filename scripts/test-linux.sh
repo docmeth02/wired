@@ -2,7 +2,7 @@
 # Builds and tests the current source folder in a Linux container. Each kind of build stays in a Docker volume of
 # its own, so that only what has changed is compiled again.
 #
-# usage: scripts/test-linux.sh [-a arm64|amd64] [-s] [ctest options]
+# usage: scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]
 #
 #   -a    architecture, by default that of this machine; another one is emulated
 #   -s    build with AddressSanitizer and UndefinedBehaviorSanitizer

@@ -30,7 +30,7 @@ build/libwired/test/libwired-tests wi_test_set           # a single libwired tes
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
   python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
-scripts/test-linux.sh [-a arm64|amd64] [-s] [ctest options]   # build and test on Linux in Docker, -s with sanitizers
+scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
 - On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
