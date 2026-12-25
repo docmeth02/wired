@@ -119,18 +119,7 @@ The first start creates the configuration, a certificate and the account `admin`
 
 **Keep the name of the folder.** Compose names the volumes with your data after it, `wired_wired` and `wired_trackerd` in a folder `wired`. In a folder with another name it would start with new, empty volumes. If you have to rename the folder, put `COMPOSE_PROJECT_NAME=` with the old name into a file `.env` next to `compose.yaml`.
 
-### Building from source
-
-This also needs the Buildx plugin (`docker-buildx-plugin`):
-
-```sh
-git clone https://github.com/docmeth02/wired.git && cd wired
-docker compose up -d --build
-```
-
-The images you build have the names of the ready-made ones and take their place, until you run `docker compose pull`.
-
-Both use the network of the host. Open these ports in the firewall:
+The server and the tracker use the network of the host. Open these ports in the firewall:
 
 | Port | What |
 |---|---|
@@ -170,6 +159,17 @@ docker compose kill -s USR2 wired      # index them for searches now rather than
 ```
 
 To serve a folder of the host instead, give it to user 1000 (`sudo chown -R 1000:1000 /srv/wired/files`) and uncomment its line in `compose.yaml`. `Uploads` and `Drop Box` are only created in it on the first start.
+
+### Building from source
+
+This also needs the Buildx plugin (`docker-buildx-plugin`):
+
+```sh
+git clone https://github.com/docmeth02/wired.git && cd wired
+docker compose up -d --build
+```
+
+The images you build have the names of the ready-made ones and take their place, until you run `docker compose pull`.
 
 ### Updates, logs, backup
 
