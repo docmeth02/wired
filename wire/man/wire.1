@@ -121,7 +121,7 @@ one line for each server, in the form
 .Dq Ar host : Ns Ar port fingerprint .
 The host is the one given to
 .Nm open ,
-in lowercase, and not the address it resolves to. IPv6 addresses are enclosed in brackets. The port is the one of the control connection. If a server is listed more than once, the first line counts. Only the user can read the file.
+in lowercase, and not the address it resolves to. IPv6 addresses are in their shortest form and enclosed in brackets. The port is the one of the control connection. If a server is listed more than once, the first line counts. Only the user can read the file.
 .It
 The certificate is checked after the encrypted connection is established and before anything is sent to the server, including login and password.
 .It
@@ -329,7 +329,7 @@ Example: /nick morris
 .Op Fl P Ar port
 .Ar host Ns Op : Ns Ar port
 .Xc
-Opens a new connection to a server. The current connection is closed. Login and password can be set with the
+Opens a new connection to a server. If its name has several addresses, the first one that answers is used, also for transfers; an address that does not answer within a quarter of a second does not hold up the next one. An IPv6 address needs brackets if a port follows. The current connection is closed. Login and password can be set with the
 .Fl l
 and
 .Fl p
@@ -339,7 +339,7 @@ asks for the password, and does not display it while it is typed. See
 .Sx CERTIFICATES
 for how the server is verified.
 .Pp
-Example: /open my.server.com, /open -l morris my.server.com:3000
+Example: /open my.server.com, /open -l morris my.server.com:3000, /open [2001:db8::1]:3000
 .It Nm ping
 Pings the server to determine latency.
 .Pp

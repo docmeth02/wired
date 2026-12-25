@@ -4,6 +4,8 @@ NEWS
 1.1.5
 - Use the libedit of macOS instead of GNU readline: ~/.inputrc no longer applies, ~/.editrc does, see editrc(5)
 - Quit at once while connecting to a server
+- Try the next address of a server after a quarter of a second, so that one that does not answer is no obstacle
+- Recognize the certificate of a server with an IPv6 address however the address is written
 
 1.1.4
 - Remember the certificate of every server, and refuse to connect if it changes; add /trust command to accept the new one

@@ -39,6 +39,7 @@
 
 static wi_string_t *					wr_trust_path(void);
 static wi_string_t *					wr_trust_server(wi_string_t *, wi_uinteger_t);
+static wi_boolean_t						wr_trust_line_is_for_server(wi_string_t *, wi_string_t *);
 static wi_string_t *					wr_trust_contents(void);
 static wi_boolean_t						wr_trust_write(wi_string_t *, wi_boolean_t, wi_string_t *);
 
@@ -50,7 +51,7 @@ static wi_string_t						*wr_trust_refused_fingerprint;
 
 wi_boolean_t wr_trust_check(wi_string_t *host, wi_uinteger_t port, wi_string_t *fingerprint) {
 	wi_enumerator_t		*enumerator;
-	wi_string_t			*server, *contents, *line, *prefix, *trusted;
+	wi_string_t			*server, *contents, *line, *trusted;
 	
 	if(!fingerprint) {
 		wr_printf_prefix(WI_STR("The server did not present a usable certificate, not connecting"));
@@ -67,14 +68,13 @@ wi_boolean_t wr_trust_check(wi_string_t *host, wi_uinteger_t port, wi_string_t *
 		return false;
 	}
 	
-	prefix		= wi_string_by_appending_string(server, WI_STR(" "));
-	enumerator	= wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
 	
 	while((line = wi_enumerator_next_data(enumerator))) {
-		if(!wi_string_has_prefix(line, prefix))
+		if(!wr_trust_line_is_for_server(line, server))
 			continue;
 		
-		trusted = wi_string_substring_from_index(line, wi_string_length(prefix));
+		trusted = wi_string_substring_from_index(line, wi_string_index_of_string(line, WI_STR(" "), 0) + 1);
 		
 		if(wi_is_equal(trusted, fingerprint))
 			return true;
@@ -97,9 +97,9 @@ wi_boolean_t wr_trust_check(wi_string_t *host, wi_uinteger_t port, wi_string_t *
 	}
 	
 	/* a single append, so that several running clients do not lose each other's lines */
-	line = wi_string_with_format(WI_STR("%s%@%@\n"),
+	line = wi_string_with_format(WI_STR("%s%@ %@\n"),
 		(wi_string_length(contents) == 0 || wi_string_has_suffix(contents, WI_STR("\n"))) ? "" : "\n",
-		prefix,
+		server,
 		fingerprint);
 	
 	if(!wr_trust_write(wr_trust_path(), true, line)) {
@@ -119,7 +119,7 @@ wi_boolean_t wr_trust_check(wi_string_t *host, wi_uinteger_t port, wi_string_t *
 void wr_trust_accept(void) {
 	wi_enumerator_t			*enumerator;
 	wi_mutable_string_t		*string;
-	wi_string_t				*contents, *line, *prefix, *path, *temporary_path;
+	wi_string_t				*contents, *line, *path, *temporary_path;
 	
 	if(!wr_trust_refused_server) {
 		wr_printf_prefix(WI_STR("trust: No certificate has been refused"));
@@ -129,7 +129,6 @@ void wr_trust_accept(void) {
 	
 	path			= wr_trust_path();
 	temporary_path	= wi_string_with_format(WI_STR("%@.%d"), path, getpid());
-	prefix			= wi_string_by_appending_string(wr_trust_refused_server, WI_STR(" "));
 	contents		= wr_trust_contents();
 	string			= wi_mutable_string();
 	
@@ -142,11 +141,11 @@ void wr_trust_accept(void) {
 	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
 	
 	while((line = wi_enumerator_next_data(enumerator))) {
-		if(wi_string_length(line) > 0 && !wi_string_has_prefix(line, prefix))
+		if(wi_string_length(line) > 0 && !wr_trust_line_is_for_server(line, wr_trust_refused_server))
 			wi_mutable_string_append_format(string, WI_STR("%@\n"), line);
 	}
 	
-	wi_mutable_string_append_format(string, WI_STR("%@%@\n"), prefix, wr_trust_refused_fingerprint);
+	wi_mutable_string_append_format(string, WI_STR("%@ %@\n"), wr_trust_refused_server, wr_trust_refused_fingerprint);
 	
 	if(!wr_trust_write(temporary_path, false, string) || !wi_fs_rename_path(temporary_path, path)) {
 		wr_printf_prefix(WI_STR("trust: %@: %m"), path);
@@ -175,14 +174,31 @@ static wi_string_t * wr_trust_path(void) {
 
 
 static wi_string_t * wr_trust_server(wi_string_t *host, wi_uinteger_t port) {
-	wi_string_t		*name;
+	wi_string_t		*ip, *name;
 	
-	name = wi_string_lowercase_string(host);
+	ip = wi_ip_string(host);
+	name = ip ? ip : wi_string_lowercase_string(host);
 	
 	if(wi_string_contains_string(name, WI_STR(":"), 0))
 		name = wi_string_with_format(WI_STR("[%@]"), name);
 	
 	return wi_string_with_format(WI_STR("%@:%lu"), name, port);
+}
+
+
+
+static wi_boolean_t wr_trust_line_is_for_server(wi_string_t *line, wi_string_t *server) {
+	wi_url_t		*url;
+	wi_uinteger_t	index;
+	
+	index = wi_string_index_of_string(line, WI_STR(" "), 0);
+	
+	if(index == WI_NOT_FOUND || index == 0)
+		return false;
+	
+	url = wi_url_with_string(wi_string_substring_to_index(line, index));
+	
+	return wi_is_equal(wr_trust_server(wi_url_host(url), wi_url_port(url)), server);
 }
 
 
