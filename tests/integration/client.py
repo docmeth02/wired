@@ -109,7 +109,7 @@ class Connection:
     def __init__(self, port, context=None, timeout=TIMEOUT, host="127.0.0.1", source=None):
         """`source` is the own address of the connection, for hosts that have several."""
         self.port = port
-        self.ends = {"host": host, "source": source}
+        self.options = {"context": context, "host": host, "source": source}     # its transfers use the same
         self.buffer = b""
         self.pending = []           # received, but not yet asked for
         raw = socket.create_connection((host, port), timeout, source and own_address(source))
@@ -299,7 +299,7 @@ class ControlConnection(Connection):
     def start_download(self, path, offset=0, timeout=TIMEOUT):
         self.send("GET", path, offset)
         _, key = self.wait_transfer(path, timeout)
-        return TransferConnection(self.port + 1, key, **self.ends)
+        return TransferConnection(self.port + 1, key, **self.options)
 
     def download(self, path, offset=0):
         with self.start_download(path, offset) as transfer:
@@ -309,7 +309,7 @@ class ControlConnection(Connection):
         """Return the transfer connection and the offset from which the server wants data."""
         self.send("PUT", path, len(data), file_checksum(data))
         offset, key = self.wait_transfer(path)
-        return TransferConnection(self.port + 1, key, **self.ends), offset
+        return TransferConnection(self.port + 1, key, **self.options), offset
 
     def upload(self, path, data):
         """Upload the part of the data the server does not have yet; return the start offset."""

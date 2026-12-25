@@ -90,11 +90,22 @@ client connections = 50
 
 # An OpenSSL cipher list to use for connections. See ciphers(1)
 # for information on its format.
-# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Older
-# versions are not supported. Suites without encryption, authentication or
-# forward secrecy and other weak ones are always excluded, even if listed.
+# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Suites
+# without encryption, authentication or forward secrecy and other weak ones
+# are always excluded, even if listed.
 # (default "HIGH")
 cipher = HIGH
+
+# If set, clients and servers that offer nothing newer may connect with TLS
+# 1.0 or 1.1, as the original ones from 2011 and before do. The cipher list
+# doesn't apply to them.
+# WARNING: TLS 1.0 is outdated, and the original programs don't check the
+# certificate, so somebody between client and tracker can change the list of
+# servers, lead people to another server and steal their logins there, also
+# those of administrators.
+# Use it only for people who can't use a newer client.
+# (default "no")
+legacy tls = no
 
 
 ### PATHS #############################################################

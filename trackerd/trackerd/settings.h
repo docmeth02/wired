@@ -63,6 +63,9 @@ struct _wt_settings {
 	wi_boolean_t					strictlookup;
 	wi_boolean_t					allowmultiple;
 
+	wi_boolean_t					legacytls;
+	wi_boolean_t					legacytls_changed;
+
 	wi_uinteger_t					totalconnections;
 	wi_uinteger_t					clientconnections;
 	wi_uinteger_t					totalservers;

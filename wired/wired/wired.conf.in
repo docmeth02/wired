@@ -56,12 +56,23 @@ login timeout = 30
 
 # OpenSSL cipher lists to use for control and transfer connections.
 # See ciphers(1) for information on its format.
-# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Older
-# versions are not supported. Suites without encryption, authentication or
-# forward secrecy and other weak ones are always excluded, even if listed.
+# Applies to TLS 1.2; TLS 1.3 always uses OpenSSL's own suites. Suites
+# without encryption, authentication or forward secrecy and other weak ones
+# are always excluded, even if listed.
 # (default "HIGH")
 control cipher = HIGH
 transfer cipher = HIGH
+
+# If set, clients that offer nothing newer may connect with TLS 1.0 or 1.1,
+# as the original ones from 2011 and before do. The cipher lists don't apply
+# to them.
+# WARNING: TLS 1.0 is outdated, and the original clients don't check the
+# certificate, so somebody between client and server can steal logins, also
+# those of administrators, and whoever has one of these controls the server.
+# Use it only for people who can't use a newer client, and not as an
+# administrator.
+# (default "no")
+legacy tls = no
 
 # If set, enables the use of Zeroconf service publication to allow
 # clients on the local network to automatically find the server.

@@ -87,6 +87,8 @@ struct _wd_settings {
 
 	wi_string_t						*controlcipher;
 	wi_string_t						*transfercipher;
+	wi_boolean_t					legacytls;
+	wi_boolean_t					legacytls_changed;
 
 	wi_string_t						*pid;
 	wi_string_t						*users;

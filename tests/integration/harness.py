@@ -396,6 +396,14 @@ class DaemonTestCase(unittest.TestCase):
             password = "secret"
         return self.connect(server).login(user, password, **options)
 
+    def reload(self, daemon, **settings):
+        """Change settings, named with _ in place of spaces, and wait until the daemon begins to read them."""
+        daemon.settings.update({name.replace("_", " "): value for name, value in settings.items()})
+        daemon.write_config()
+        count = daemon.log().count("Signal HUP received")
+        daemon.send_signal(signal.SIGHUP)
+        daemon.wait_log("Signal HUP received", count + 1)
+
     def assert_alive(self, server):
         """The server still runs without error reports and serves a new client."""
         server.check()

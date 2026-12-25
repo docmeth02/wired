@@ -66,7 +66,6 @@ static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
 static wi_boolean_t					wd_accounts_files_are_inside(wi_string_t *, wd_account_t *);
-static wi_boolean_t					wd_accounts_has_admin_privileges(wd_account_t *);
 static void							wd_accounts_reload_account_with_user(wi_string_t *);
 static void							wd_accounts_reload_account_with_group(wi_string_t *);
 static void							wd_accounts_reload_account_for_user(wd_account_t *, wd_user_t *);
@@ -564,7 +563,7 @@ wi_boolean_t wd_accounts_allow_login_from_ip(wd_account_t *account, wi_string_t 
 
 
 
-static wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
+wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
 	return (account->create_accounts || account->edit_accounts || account->delete_accounts ||
 			account->elevate_privileges || account->kick_users || account->ban_users);
 }

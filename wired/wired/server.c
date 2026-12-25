@@ -55,6 +55,7 @@
 #define WD_TRANSFER_MESSAGE_TIMEOUT		5.0
 
 
+static void							wd_server_set_legacy_tls(wi_boolean_t);
 static void							wd_server_load_certificate(void);
 static void							wd_server_create_temporary_certificate(void);
 static wi_boolean_t					wd_server_set_certificate(void);
@@ -229,9 +230,27 @@ void wd_server_apply_settings(void) {
 	   }
 	}
 
+	if(wd_settings->legacytls_changed)
+		wd_server_set_legacy_tls(wd_settings->legacytls);
+
 	/* load SSL certificate */
 	if(!wd_certificate.x509)
 		wd_server_load_certificate();
+}
+
+
+
+static void wd_server_set_legacy_tls(wi_boolean_t legacy) {
+	if(!wi_socket_tls_set_legacy(wd_control_socket_tls, legacy) ||
+	   !wi_socket_tls_set_legacy(wd_transfer_socket_tls, legacy)) {
+		wi_log_error(WI_STR("Could not change the TLS versions: %m"));
+		
+		return;
+	}
+	
+	if(legacy) {
+		wi_log_warn(WI_STR("\"legacy tls\" is on: The outdated TLS 1.0 and 1.1 are accepted. The original clients don't check the certificate, so somebody between client and server can steal logins, also those of administrators, and whoever has one of these controls the server. Use it only for people who can't use a newer client, and not as an administrator"));
+	}
 }
 
 

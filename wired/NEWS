@@ -22,6 +22,9 @@ NEWS
 - Refuse logins to administrator accounts without a password from other
   computers, and warn about such accounts at startup
 - New settings "total connections", "client connections" and "login timeout"
+- New setting "legacy tls": lets the original clients connect, which only know
+  TLS 1.0. Off by default, as somebody between client and server can steal
+  their logins, also those of administrators. The log names each such login
 - Create the certificate at the first start if the file does not exist, and
   keep it
 - Moving files requires the "alter files" privilege, as changing their

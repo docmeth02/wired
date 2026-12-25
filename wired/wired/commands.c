@@ -1357,7 +1357,7 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 
 static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*ip, *password, *version;
+	wi_string_t		*ip, *password, *version, *tls = WI_STR("");
 	wd_account_t	*account;
 	wi_uinteger_t	count = 0;
 
@@ -1395,12 +1395,18 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	version = wd_user_human_readable_version(user);
 	
+	if(wi_socket_is_legacy(wd_user_socket(user))) {
+		tls = wi_string_with_format(WI_STR(" over the outdated %@%s"),
+			wi_socket_cipher_version(wd_user_socket(user)),
+			wd_accounts_has_admin_privileges(wd_user_account(user)) ? ", the account can administer the server" : "");
+	}
+	
 	if(version) {
-		wi_log_info(WI_STR("Login from %@ using %@ succeeded"),
-			wd_user_identifier(user), version);
+		wi_log_info(WI_STR("Login from %@ using %@ succeeded%@"),
+			wd_user_identifier(user), version, tls);
 	} else {
-		wi_log_info(WI_STR("Login from %@ succeeded"),
-			wd_user_identifier(user));
+		wi_log_info(WI_STR("Login from %@ succeeded%@"),
+			wd_user_identifier(user), tls);
 	}
 	
 	wd_connections_establish_ip(ip);

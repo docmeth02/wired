@@ -10,13 +10,6 @@ from harness import ALL_PRIVILEGES, DaemonTestCase, FULL_VERSION, PRIVILEGES, ac
 
 
 class SignalTest(DaemonTestCase):
-    def reload(self, server, **settings):
-        server.settings.update({name.replace("_", " "): value for name, value in settings.items()})
-        server.write_config()
-        count = server.log().count("Signal HUP received")
-        server.send_signal(signal.SIGHUP)
-        server.wait_log("Signal HUP received", count + 1)
-
     def test_reload_name(self):
         server = self.start_server()
         guest = self.login(server)

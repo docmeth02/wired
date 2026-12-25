@@ -68,6 +68,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_new_settings.ignoreexpression },
 	{ "index",					WI_SETTINGS_PATH,			&wd_new_settings.index },
 	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.indextime },
+	{ "legacy tls",				WI_SETTINGS_BOOL,			&wd_new_settings.legacytls },
 	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
 	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name, "Wired Server" },
 	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
@@ -137,6 +138,7 @@ wi_boolean_t wd_settings_read_config(void) {
 	settings->description_changed = !wi_is_equal(old_settings->description, settings->description);
 	settings->banner_changed = !wi_is_equal(old_settings->banner, settings->banner);
 	settings->index_changed = (!wi_is_equal(old_settings->files, settings->files) || !wi_is_equal(old_settings->index, settings->index));
+	settings->legacytls_changed = (old_settings->legacytls != settings->legacytls);
 	
 	if(wi_is_equal(settings->searchmethod, WI_STR("index")) && !settings->index)
 		wi_log_warn(WI_STR("Search method is \"index\" but \"index\" setting is missing, search method will revert to live"));

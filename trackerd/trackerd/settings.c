@@ -59,6 +59,7 @@ static wi_settings_spec_t		wt_wi_settings_spec[] = {
 	{ "client servers",		WI_SETTINGS_NUMBER,			&wt_new_settings.clientservers },
 	{ "description",		WI_SETTINGS_STRING,			&wt_new_settings.description, "Wired Tracker" },
 	{ "group",				WI_SETTINGS_GROUP,			&wt_new_settings.group },
+	{ "legacy tls",			WI_SETTINGS_BOOL,			&wt_new_settings.legacytls },
 	{ "lookup",				WI_SETTINGS_BOOL,			&wt_new_settings.lookup, "yes" },
 	{ "max bandwidth",		WI_SETTINGS_NUMBER,			&wt_new_settings.maxbandwidth },
 	{ "max update time",	WI_SETTINGS_TIME_INTERVAL,	&wt_new_settings.maxupdatetime, "10" },
@@ -112,7 +113,7 @@ static void wt_settings_set_defaults(wt_settings_t *settings) {
 
 
 wi_boolean_t wt_settings_read_config(void) {
-	wt_settings_t	*settings;
+	wt_settings_t	*settings, *old_settings = wt_settings;
 	
 	if(!wi_settings_read_file(wt_wi_settings))
 		return false;
@@ -122,6 +123,8 @@ wi_boolean_t wt_settings_read_config(void) {
 	memset(&wt_new_settings, 0, sizeof(wt_new_settings));
 	
 	wt_settings_set_defaults(settings);
+	
+	settings->legacytls_changed = (old_settings->legacytls != settings->legacytls);
 	
 	/* other threads may still use the old settings, so they are never released */
 	wt_settings = settings;

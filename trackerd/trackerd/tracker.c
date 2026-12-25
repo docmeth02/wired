@@ -48,6 +48,7 @@
 #define WT_TRACKER_DATAGRAMS_PER_SECOND	50
 
 
+static void							wt_tracker_set_legacy_tls(wi_boolean_t);
 static void							wt_tracker_load_certificate(void);
 static void							wt_tracker_create_temporary_certificate(void);
 static wi_boolean_t					wt_tracker_set_certificate(void);
@@ -179,9 +180,26 @@ void wt_tracker_apply_settings(void) {
 		}
 	}
 
+	if(wt_settings->legacytls_changed)
+		wt_tracker_set_legacy_tls(wt_settings->legacytls);
+
 	/* load SSL certificate */
 	if(!wt_certificate.x509)
 		wt_tracker_load_certificate();
+}
+
+
+
+static void wt_tracker_set_legacy_tls(wi_boolean_t legacy) {
+	if(!wi_socket_tls_set_legacy(wt_socket_tls, legacy)) {
+		wi_log_error(WI_STR("Could not change the TLS versions: %m"));
+		
+		return;
+	}
+	
+	if(legacy) {
+		wi_log_warn(WI_STR("\"legacy tls\" is on: The outdated TLS 1.0 and 1.1 are accepted. The original programs don't check the certificate, so somebody between client and tracker can change the list of servers, lead people to another server and steal their logins there, also those of administrators. Use it only for people who can't use a newer client"));
+	}
 }
 
 
@@ -259,7 +277,10 @@ static void wt_accept_thread(wi_runtime_instance_t *argument) {
 	
 	wi_socket_set_direction(socket, WI_SOCKET_READ);
 
-	wi_log_info(WI_STR("Connect from %@"), ip);
+	if(wi_socket_is_legacy(socket))
+		wi_log_info(WI_STR("Connect from %@ over the outdated %@"), ip, wi_socket_cipher_version(socket));
+	else
+		wi_log_info(WI_STR("Connect from %@"), ip);
 	
 	client = wi_autorelease(wt_client_init_with_socket(wt_client_alloc(), socket));
 	

@@ -17,6 +17,9 @@ NEWS
   keep it
 - New settings "total servers", "client servers", "total connections" and
   "client connections"
+- New setting "legacy tls": lets the original programs connect, which only
+  know TLS 1.0. Off by default, as somebody in between can change the list of
+  servers for them. The log names each such connection
 - Ignore repeated updates and updates from addresses without a server
 - Read at most 50 updates per second from an address. A server stays listed
   while there are more, as its own may be among those that are not read

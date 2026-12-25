@@ -103,7 +103,9 @@ An OpenSSL cipher list to use for the control connection. Its format is describe
 .Xr ciphers 1
 program.
 .Pp
-The list applies to TLS 1.2 connections. TLS 1.3 connections always use the suites that OpenSSL enables by default, and older versions are not supported. Suites without encryption, authentication or forward secrecy and other weak suites are always excluded, even if the list names them, so that lists from older configuration files such as ALL:NULL:!MD5:@STRENGTH remain valid. If no suite is left, the default list, HIGH, is used.
+The list applies to TLS 1.2 connections. TLS 1.3 connections always use the suites that OpenSSL enables by default, and older versions, see
+.Va legacy tls ,
+the list HIGH. Suites without encryption, authentication or forward secrecy and other weak suites are always excluded, even if the list names them, so that lists from older configuration files such as ALL:NULL:!MD5:@STRENGTH remain valid. If no suite is left, the default list, HIGH, is used.
 .Pp
 Example: control cipher = HIGH
 .It Va description
@@ -144,6 +146,14 @@ Example: index = files.index
 If set, indexes files after this many seconds. Without it, no automatic indexing takes place.
 .Pp
 Example: index time = 3600
+.It Va legacy tls
+If set, clients that offer nothing newer may connect with TLS 1.0 or 1.1, as the original ones from 2011 and before do. All others get the same encryption as without it. The default is no.
+.Pp
+Warning: TLS 1.0 is outdated, and the original clients don't check the certificate. Somebody between client and server can steal logins, also those of administrators, and whoever has one of these controls the server. Use it only for people who can't use a newer client, and not as an administrator.
+.Pp
+The log names each login with such a version, so that you can see if anybody still needs the setting. When it is switched off, existing connections stay.
+.Pp
+Example: legacy tls = no
 .It Va login timeout
 Number of seconds a client has to log in after connecting. Clients that take longer are disconnected.
 .Pp
