@@ -68,6 +68,8 @@ class HostileServer:
 
     def _serve(self, raw, context, handler):
         try:
+            # Like the real server; otherwise every message waits for the delayed ACK of the one before it.
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             with context.wrap_socket(raw, server_side=True) as connection:
                 self.connections.append(connection)
                 handler(connection)

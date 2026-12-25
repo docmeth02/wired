@@ -57,7 +57,8 @@ class DaemonAbuseTest(DaemonTestCase):
     def test_recipient_who_never_reads_is_disconnected(self):
         server = self.start_server()
         recipient, senders = self.login(server), [self.login(server) for _ in range(8)]
-        for _ in range(12):
+        # Up to 4 MB wait in the server, and Linux takes more than 2 MB on top of that for a local connection.
+        for _ in range(20):
             for sender in senders:
                 sender.send("MSG", recipient.uid, "x" * MAX_TEXT)
         server.wait_log("Too many messages waiting")

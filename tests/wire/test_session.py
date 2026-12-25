@@ -53,7 +53,8 @@ class ChatTest(WireTestCase):
         wire.command("/privchat morris")
         wire.expect("Opened new window for private chat")
         cid = other.wait_for(331).fields[0]
-        other.send("JOIN", cid)
+        # The others learn that a user has joined just before the user gets their messages.
+        other.exchange("JOIN", cid)
         wire.expect("morris has joined")
         wire.command("in private")
         self.assertEqual([cid, "in private"], other.wait_for(300).fields[::2])
