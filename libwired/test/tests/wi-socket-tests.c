@@ -287,12 +287,20 @@ void wi_test_socket_listen(void) {
 
 
 
-/* the address of a socket with a full queue, so that the system leaves further connections unanswered */
+/* the address of a port that doesn't answer */
 static wi_address_t * _wi_test_socket_silent_address(void) {
 	wi_socket_t		*socket;
 	wi_address_t	*address;
 	wi_uinteger_t	i;
 	
+	/* macOS only assigns 127.0.0.1, so that nothing answers here */
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK + 1)));
+	wi_address_set_port(address, 9);
+	
+	if(!wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 0.2) && wi_error_code() == ETIMEDOUT)
+		return address;
+	
+	/* Linux ignores connections to a socket with a full queue */
 	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
 	socket = wi_socket_with_address(address, WI_SOCKET_TCP);
 	
