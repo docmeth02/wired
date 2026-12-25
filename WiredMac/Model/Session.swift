@@ -101,8 +101,8 @@ final class Session: Identifiable {
 	@ObservationIgnored var didReconnect: () -> Void = {}
 	/// Called with what the user may want to be told about, and the page where it is.
 	@ObservationIgnored var report: (EventKind, _ text: String, SessionPage) -> Void = { _, _, _ in }
-	/// Called when the user has to see a new page.
-	@ObservationIgnored var show: (SessionPage) -> Void = { _ in }
+	/// Called when there is a new page to see, with whether the user has asked for it.
+	@ObservationIgnored var show: (SessionPage, _ isWanted: Bool) -> Void = { _, _ in }
 
 	let settings: Settings
 	private let certificates: CertificateStore
@@ -562,7 +562,7 @@ final class Session: Identifiable {
 		let chat = Chat(id) { [settings] in settings.ignores($0) }
 
 		privateChats.append(chat)
-		show(.privateChat(chat.id))
+		show(.privateChat(chat.id), true)
 
 		return chat
 	}
@@ -580,7 +580,7 @@ final class Session: Identifiable {
 	/// Opens the private messages with a user, to write one.
 	func showConversation(with person: Person) {
 		messages.selection = conversation(with: person).id
-		show(.messages)
+		show(.messages, true)
 	}
 
 	/// Sends a private message. The answer to a broadcast is one, too.
@@ -621,7 +621,7 @@ final class Session: Identifiable {
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
-			show(.messages)
+			show(.messages, false)
 		}
 	}
 

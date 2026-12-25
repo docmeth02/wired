@@ -31,6 +31,10 @@ struct FileActions {
 		files.forEach { session.transfers.download($0) }
 	}
 
+	func canOpen(_ files: [RemoteFile]) -> Bool {
+		files.count == 1 && (files[0].isFolder || canDownload(files))
+	}
+
 	/// Opens a folder, or downloads a file.
 	func open(_ file: RemoteFile) {
 		if file.isFolder {

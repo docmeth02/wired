@@ -131,7 +131,7 @@ struct FileTable: NSViewRepresentable {
 			}
 
 			// Only when it changes, because later the user may be typing somewhere else.
-			if parent.hasFocus, !hadFocus, !NSApp.isMovingThroughSidebar {
+			if parent.hasFocus, !hadFocus, !NSApp.isMovingThroughList {
 				// The table is not in the window yet if it is new.
 				Task { table.window?.makeFirstResponder(table) }
 			}

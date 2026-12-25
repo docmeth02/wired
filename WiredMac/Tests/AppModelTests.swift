@@ -298,7 +298,10 @@ final class AppModelTests: ServerTestCase {
 
 		let (first, second) = (model.sessions[0], model.sessions[1])
 
+		var openCount = 0
+
 		try await wait { first.canManageAccounts }
+		model.openWindow = { openCount += 1 }
 		model.show(.files, of: first)
 		XCTAssertTrue(model.canReload)
 		model.reload()
@@ -317,8 +320,46 @@ final class AppModelTests: ServerTestCase {
 		XCTAssertEqual(model.page, .localServers)
 		model.showOtherSession(forward: true)
 		XCTAssertEqual(model.page, .session(first.id, .chat))
+
+		// All of this can only be seen in the window, which may be closed.
+		XCTAssertEqual(openCount, 7)
+		model.question = .clearNews(first)
+		model.sheet = .kick(first.publicChat.people[0], first)
+		first.showConversation(with: first.publicChat.people[0])
+		FileActions(model: model, session: first).showInFiles("/readme.txt")
+		XCTAssertEqual(openCount, 11)
+		model.question = nil
+		model.sheet = nil
+		XCTAssertEqual(openCount, 11)
 		model.close(first)
 		model.close(second)
+	}
+
+	/// The next server is the next one in the sidebar, where those without a connection come last.
+	func testOrderOfServers() async throws {
+		let model = try makeModel()
+		let servers = [try await startServer(.wired), try await startServer(.wired), try await startServer(.wired)]
+
+		for (index, server) in servers.enumerated() {
+			model.form.address = server.address.hostAndPort
+			model.connect()
+			try await wait { model.sessions.count == index + 1 }
+		}
+
+		let sessions = model.sessions
+
+		servers[1].stop()
+		try await wait { !sessions[1].isConnected }
+		model.show(.files, of: sessions[0])
+
+		for session in [sessions[2], sessions[1], sessions[0]] {
+			model.showOtherSession(forward: true)
+			XCTAssertEqual(model.page, .session(session.id, .files))
+		}
+
+		model.showOtherSession(forward: false)
+		XCTAssertEqual(model.page, .session(sessions[1].id, .files))
+		sessions.forEach(model.close)
 	}
 
 	func testWiredLink() throws {

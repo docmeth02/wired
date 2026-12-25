@@ -74,6 +74,11 @@ final class AppModel {
 	/// The servers, in the order in which the user connected to them.
 	private(set) var sessions: [Session] = []
 
+	/// The servers in the order of the sidebar, where those without a connection come last.
+	private var orderedSessions: [Session] {
+		sessions.filter(\.isConnected) + sessions.filter { !$0.isConnected }
+	}
+
 	/// What the user has selected in the sidebar.
 	var page = Page.start {
 		didSet { updateShownPages() }
@@ -84,9 +89,22 @@ final class AppModel {
 		didSet { updateShownPages() }
 	}
 
-	var sheet: Sheet?
+	var sheet: Sheet? {
+		didSet {
+			if sheet != nil {
+				openWindow()
+			}
+		}
+	}
+
 	/// What the user has to confirm before it happens.
-	var question: Question?
+	var question: Question? {
+		didSet {
+			if question != nil {
+				openWindow()
+			}
+		}
+	}
 
 	let localServers: LocalServers
 	let settings: Settings
@@ -203,12 +221,20 @@ final class AppModel {
 		}
 	}
 
+	/// Shows what the user has asked for, also if the window is closed.
+	func show(_ page: Page) {
+		self.page = page
+		openWindow()
+	}
+
 	func show(_ page: SessionPage, of session: Session) {
-		self.page = .session(session.id, page)
+		show(.session(session.id, page))
 	}
 
 	/// Shows the same page of the next server, or of the one before.
 	func showOtherSession(forward: Bool) {
+		let sessions = orderedSessions
+
 		guard let (session, page) = shownSession, let index = sessions.firstIndex(where: { $0 === session }) else {
 			if let session = sessions.first { show(.chat, of: session) }
 
@@ -223,7 +249,7 @@ final class AppModel {
 	}
 
 	func showTrackers() {
-		page = settings.trackers.first.map { .tracker($0.id) } ?? .localServers
+		show(settings.trackers.first.map { .tracker($0.id) } ?? .localServers)
 	}
 
 	/// The tracker that is shown.
@@ -291,7 +317,7 @@ final class AppModel {
 		guard !isConnecting else { return }
 
 		form = Form(address: ServerAddress(url.absoluteString)?.displayName ?? url.absoluteString)
-		page = .start
+		show(.start)
 	}
 
 	/// Connects to the bookmarks that the user wants at the start, one after the other.
@@ -378,9 +404,13 @@ final class AppModel {
 			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths)
 
 		session.bookmarkID = request.bookmark?.id
-		session.show = { [weak self, weak session] page in
-			if let self, let session {
+		session.show = { [weak self, weak session] page, isWanted in
+			guard let self, let session else { return }
+
+			if isWanted {
 				show(page, of: session)
+			} else {
+				self.page = .session(session.id, page)
 			}
 		}
 
@@ -407,7 +437,7 @@ final class AppModel {
 		}
 
 		sessions.append(session)
-		show(.chat, of: session)
+		page = .session(session.id, .chat)
 		report(.connected, String(localized: "Connected to \(session.name)"), .chat, of: session)
 	}
 
@@ -448,7 +478,7 @@ final class AppModel {
 		session.leave(chat)
 
 		if page == .session(session.id, .privateChat(chat.id)) {
-			show(.chat, of: session)
+			page = .session(session.id, .chat)
 		}
 	}
 

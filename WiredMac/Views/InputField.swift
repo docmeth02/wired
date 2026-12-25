@@ -252,7 +252,7 @@ private final class PromptTextView: NSTextView {
 	override func viewDidMoveToWindow() {
 		super.viewDidMoveToWindow()
 
-		if !NSApp.isMovingThroughSidebar {
+		if !NSApp.isMovingThroughList {
 			window?.makeFirstResponder(self)
 		}
 	}

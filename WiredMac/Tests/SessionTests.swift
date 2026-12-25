@@ -125,7 +125,7 @@ final class SessionTests: ServerTestCase {
 		var page: SessionPage?
 
 		try await wait { alex.publicChat.people.count == 3 }
-		alex.show = { page = $0 }
+		alex.show = { newPage, _ in page = newPage }
 		alex.startPrivateChat(with: try person("Mira", in: alex))
 		try await wait { mira.invitations.count == 1 }
 

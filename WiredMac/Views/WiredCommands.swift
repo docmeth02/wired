@@ -13,26 +13,23 @@ struct WiredCommands: Commands {
 
 	var body: some Commands {
 		CommandGroup(replacing: .newItem) {
-			Button("Connect…") {
-				showWindow { model.page = .start }
-			}
-			.keyboardShortcut("k")
-			Button("Add Tracker…") {
-				showWindow { model.sheet = .newTracker(address: "") }
-			}
+			Button("Connect…") { model.show(.start) }
+				.keyboardShortcut("k")
+			Button("Add Tracker…") { model.sheet = .newTracker(address: "") }
 			Button("Add Bookmark") { model.addBookmark(for: model.shownTracker?.selectedServer) }
 				.disabled(!model.canAddBookmark(for: model.shownTracker?.selectedServer))
 
 			Divider()
 
-			Button("Trackers") {
-				showWindow(model.showTrackers)
-			}
-			.keyboardShortcut("r")
+			Button("Trackers", action: model.showTrackers)
+				.keyboardShortcut("r")
 		}
 
 		CommandGroup(after: .appSettings) {
-			Button("Import from Wired Client…") { showWindow(model.askForImport) }
+			Button("Import from Wired Client…") {
+				model.askForImport()
+				model.openWindow()
+			}
 		}
 
 		CommandGroup(after: .textEditing) {
@@ -87,8 +84,9 @@ struct WiredCommands: Commands {
 			Button("Search") { show(.search) }
 				.keyboardShortcut("f", modifiers: [.command, .shift])
 				.disabled(session == nil)
+			// Where this key saves an account, it must not lead away when there is nothing to save.
 			Button("Transfers") { show(.transfers) }
-				.keyboardShortcut("s")
+				.keyboardShortcut(model.shownSession?.page == .accounts ? nil : KeyboardShortcut("s"))
 				.disabled(session == nil)
 			Button("Accounts") { show(.accounts) }
 				.keyboardShortcut("u")
@@ -96,10 +94,10 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("Post News…") { showWindow { model.sheet = session.map(AppModel.Sheet.newsPost) } }
+			Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
 				.keyboardShortcut("p")
 				.disabled(!isConnected || session?.privileges.postNews != true)
-			Button("Broadcast…") { showWindow { model.sheet = session.map(AppModel.Sheet.broadcast) } }
+			Button("Broadcast…") { model.sheet = session.map(AppModel.Sheet.broadcast) }
 				.keyboardShortcut("b", modifiers: [.command, .shift])
 				.disabled(!isConnected || session?.privileges.broadcast != true)
 			Button("New Account") {
@@ -112,16 +110,16 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("Next Server") { showWindow { model.showOtherSession(forward: true) } }
+			Button("Next Server") { model.showOtherSession(forward: true) }
 				.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
 				.disabled(model.sessions.count < 2)
-			Button("Previous Server") { showWindow { model.showOtherSession(forward: false) } }
+			Button("Previous Server") { model.showOtherSession(forward: false) }
 				.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
 				.disabled(model.sessions.count < 2)
 
 			Divider()
 
-			Button("Server Info") { showWindow { model.sheet = session.map(AppModel.Sheet.serverInfo) } }
+			Button("Server Info") { model.sheet = session.map(AppModel.Sheet.serverInfo) }
 				.keyboardShortcut("i", modifiers: [.command, .shift])
 				.disabled(session == nil)
 			ReconnectToggle(settings: model.settings, bookmarkID: session?.bookmarkID)
@@ -129,21 +127,22 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("k", modifiers: [.command, .shift])
 				.disabled(session == nil || isConnected)
 			Button(session == nil || isConnected ? "Disconnect" : "Close") {
-				if let session {
-					showWindow { model.disconnect(from: session) }
-				}
+				session.map(model.disconnect)
 			}
 			.keyboardShortcut("d")
 			.disabled(session == nil)
 		}
 
 		CommandMenu("Chat") {
-			Button("Get Info") { showWindow { session?.inspect(model.shownChat?.selectedPerson) } }
-				.keyboardShortcut(showsFiles ? nil : KeyboardShortcut("i"))
-				.disabled(model.shownSession?.page != .chat || model.shownChat?.selectedPerson == nil || session?.canInspect != true)
+			Button("Get Info") {
+				show(.chat)
+				session?.inspect(model.shownChat?.selectedPerson)
+			}
+			.keyboardShortcut(showsFiles ? nil : KeyboardShortcut("i"))
+			.disabled(model.shownSession?.page != .chat || model.shownChat?.selectedPerson == nil || session?.canInspect != true)
 			Button("Topic…") {
 				if let session, let chat = model.shownChat {
-					showWindow { model.sheet = .topic(session, chat) }
+					model.sheet = .topic(session, chat)
 				}
 			}
 			.keyboardShortcut("t", modifiers: [.command, .shift])
@@ -224,18 +223,21 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("New Folder…") { showWindow { model.sheet = session.map(AppModel.Sheet.newFolder) } }
+			Button("New Folder…") { model.sheet = session.map(AppModel.Sheet.newFolder) }
 				.keyboardShortcut("n", modifiers: [.command, .shift])
 				.disabled(page != .files || actions?.canCreateFolder != true)
-			Button("Upload…") { showWindow { actions?.chooseUploads() } }
-				.keyboardShortcut("u", modifiers: [.command, .shift])
-				.disabled(page != .files || actions?.canUpload != true)
+			Button("Upload…") {
+				show(.files)
+				actions?.chooseUploads()
+			}
+			.keyboardShortcut("u", modifiers: [.command, .shift])
+			.disabled(page != .files || actions?.canUpload != true)
 
 			Divider()
 
 			Button("Open") { files.first.map { actions?.open($0) } }
 				.keyboardShortcut("o")
-				.disabled(files.count != 1)
+				.disabled(actions?.canOpen(files) != true)
 			Button("Show in Files") { files.first.map { actions?.showInFiles($0.path) } }
 				.disabled(page != .search || files.count != 1)
 			Button("Copy Name") { actions?.copyNames(of: files) }
@@ -246,19 +248,22 @@ struct WiredCommands: Commands {
 			Button("Preview") { actions?.preview(files) }
 				.keyboardShortcut("y")
 				.disabled(actions?.canPreview(files) != true)
-			Button(details?.isShown == true && showsFiles ? "Hide Info" : "Get Info") { details?.isShown.toggle() }
-				.keyboardShortcut(showsFiles ? KeyboardShortcut("i") : nil)
-				.disabled(!showsFiles)
+			Button(details?.isShown == true && showsFiles ? "Hide Info" : "Get Info") {
+				details?.isShown.toggle()
+				model.openWindow()
+			}
+			.keyboardShortcut(showsFiles ? KeyboardShortcut("i") : nil)
+			.disabled(!showsFiles)
 			Button("Delete…") {
 				// The menu gets the key before a field where it deletes text.
-				if let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
+				if NSApp.isDeleting, let textView = NSApp.keyWindow?.firstResponder as? NSTextView {
 					textView.deleteToBeginningOfLine(nil)
 				} else {
-					showWindow { actions?.delete(files) }
+					actions?.delete(files)
 				}
 			}
-				.keyboardShortcut(.delete)
-				.disabled(actions?.canDelete(files) != true)
+			.keyboardShortcut(.delete)
+			.disabled(actions?.canDelete(files) != true)
 		}
 	}
 
@@ -268,13 +273,14 @@ struct WiredCommands: Commands {
 
 	private func show(_ page: SessionPage) {
 		if let session {
-			showWindow { model.show(page, of: session) }
+			model.show(page, of: session)
 		}
 	}
+}
 
-	/// Does something that can only be seen in the window, which may be closed.
-	private func showWindow(_ action: () -> Void) {
-		action()
-		openWindow(id: "main")
+private extension NSApplication {
+	/// Whether the user has pressed the shortcut for deleting, and not chosen it in the menu.
+	var isDeleting: Bool {
+		currentEvent?.type == .keyDown && currentEvent?.specialKey == .delete
 	}
 }

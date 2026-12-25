@@ -235,10 +235,13 @@ final class FileTests: ServerTestCase {
 		let file = try file("/readme.txt")
 
 		XCTAssertTrue(actions.canDownload([file]))
+		XCTAssertTrue(actions.canOpen([file]))
+		XCTAssertFalse(actions.canOpen([file, file]))
 		XCTAssertFalse(actions.canDelete([file]))
 		XCTAssertFalse(actions.menu(for: [file], isSearch: false).joined().contains { $0.title.hasPrefix("Delete") })
 		session.close()
 		XCTAssertFalse(actions.canDownload([file]))
+		XCTAssertFalse(actions.canOpen([file]))
 		XCTAssertFalse(files.canUpload(to: .uploads))
 	}
 

@@ -58,11 +58,58 @@ final class ViewTests: ViewTestCase {
 		func isList(_ responder: NSResponder?) -> Bool { responder is NSTableView }
 
 		for (page, isRight) in [(SessionPage.files, isList), (.chat, isField), (.accounts, isList), (.search, isField), (.transfers, isList),
-			(.chat, isField), (.messages, isList)] {
+			(.chat, isField), (.messages, isField)] {
 			window.makeFirstResponder(nil)
 			model.show(page, of: session)
 			try await wait { isRight(window.firstResponder) }
 		}
+
+		// The list that had the keys may be gone.
+		for style in [FilesStyle.columns, .list] {
+			model.settings.filesStyle = style
+			session.files.focusedColumn = "/gone"
+			model.show(.files, of: session)
+			try await wait { window.firstResponder is FileTableView }
+			XCTAssertEqual(session.files.focusedColumn, "/")
+			window.makeFirstResponder(nil)
+			model.show(.chat, of: session)
+			try await wait { isField(window.firstResponder) }
+		}
+
+		session.messages.selection = nil
+		model.show(.messages, of: session)
+		try await wait { isList(window.firstResponder) }
+
+		// The arrow keys stay in the list of conversations, and the Return key opens something to write in it.
+		func press(_ characters: String, _ keyCode: UInt16) throws {
+			let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+				windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+				keyCode: keyCode))
+
+			NSApp.postEvent(event, atStart: true)
+			window.sendEvent(try XCTUnwrap(NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true)))
+		}
+
+		/// The list on the page, not the sidebar.
+		func table(in view: NSView?) -> NSTableView? {
+			view.flatMap { view in
+				(view as? NSTableView).flatMap { $0.effectiveStyle == .inset ? $0 : nil } ?? view.subviews.lazy.compactMap { table(in: $0) }.first
+			}
+		}
+
+		try press("\u{F701}", 125)
+		try await wait { session.messages.selectedConversation != nil && isList(window.firstResponder) }
+		XCTAssertTrue(NSApp.isMovingThroughList)
+		window.makeFirstResponder(nil)
+		model.show(.chat, of: session)
+		try await wait { isField(window.firstResponder) && session.publicChat.people.count == 1 }
+		session.publicChat.selection = person.id
+		try await wait { table(in: window.contentView)?.selectedRowIndexes.count == 1 }
+		window.makeFirstResponder(table(in: window.contentView))
+		XCTAssertTrue(isList(window.firstResponder))
+		try press("\r", 36)
+		XCTAssertFalse(NSApp.isMovingThroughList)
+		try await wait { model.shownSession?.page == .messages && isField(window.firstResponder) }
 
 		for sheet in [AppModel.Sheet.topic(session, session.publicChat), .newsPost(session), .broadcast(session), .newFolder(session),
 			.kick(person, session), .newTracker(address: "")] {
@@ -152,8 +199,10 @@ final class ViewTests: ViewTestCase {
 			try await wait { !buttons(in: window.attachedSheet?.contentView).isEmpty }
 
 			let buttons = buttons(in: window.attachedSheet?.contentView)
+			// It gets the Return key a moment later.
+			let defaultButton = buttons.first { $0.cell === window.attachedSheet?.defaultButtonCell }
 
-			return ["\r", "\u{1B}"].map { key in buttons.first { $0.keyEquivalent == key }?.title ?? "" }
+			return [defaultButton?.title ?? "", buttons.first { $0.keyEquivalent == "\u{1B}" }?.title ?? ""]
 		}
 
 		model.question = .clearNews(session)
@@ -162,6 +211,23 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(titles, ["", String(localized: "Cancel")])
 		model.question = nil
 		try await wait { window.attachedSheet == nil }
+
+		// It must not lose changes of an account either.
+		model.question = .disconnect(session)
+		titles = try await keys()
+		XCTAssertEqual(titles, [String(localized: "Disconnect"), String(localized: "Cancel")])
+		model.question = nil
+		try await wait { window.attachedSheet == nil }
+		session.accounts.go(to: .create)
+		session.accounts.editor?.id.name = "new"
+		XCTAssertTrue(session.accounts.hasChanges)
+		model.question = .disconnect(session)
+		titles = try await keys()
+		XCTAssertEqual(titles, ["", String(localized: "Cancel")])
+		model.question = nil
+		try await wait { window.attachedSheet == nil }
+		XCTAssertEqual(AppDelegate.quitAlert(losesChanges: false).buttons.map(\.keyEquivalent), ["\r", "\u{1B}"])
+		XCTAssertEqual(AppDelegate.quitAlert(losesChanges: true).buttons.map(\.keyEquivalent), ["", "\u{1B}"])
 
 		let change = CertificateChange(address: ServerAddress(host: "example.com"), knownFingerprint: "1", newFingerprint: "2")
 
@@ -214,7 +280,7 @@ final class ViewTests: ViewTestCase {
 
 		let duration = ContinuousClock.now - start
 
-		print("print: 20 selections in 10000 files:", duration)
+		print("20 selections in 10000 files:", duration)
 		XCTAssertLessThan(duration, .seconds(4))
 		XCTAssertEqual(session.files.selection.count, 1)
 

@@ -50,7 +50,8 @@ private struct Questions: ViewModifier {
 			.alert(title, isPresented: isPresented, presenting: model.question) { question in
 				switch question {
 				case .disconnect(let session):
-					Button("Disconnect") { model.close(session) }
+					// The Return key must not lose what isn't saved.
+					Button("Disconnect", role: session.accounts.hasChanges ? .destructive : nil) { model.close(session) }
 				case .clearMessages(let session):
 					Button("Clear", role: .destructive) { session.messages.clear() }
 				case .clearNews(let session):

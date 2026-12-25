@@ -16,7 +16,7 @@ struct MessagesView: View {
 			.listStyle(.inset)
 			.accessibilityLabel("Conversations")
 			.frame(width: 290)
-			.focusedOnOpening()
+			.focusedOnOpening(messages.selectedConversation == nil)
 
 			Divider()
 

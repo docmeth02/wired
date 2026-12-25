@@ -64,14 +64,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
 		guard losesChanges || model.settings.confirmsDisconnect && model.sessions.contains(where: \.isConnected) else { return .terminateNow }
 
+		return Self.quitAlert(losesChanges: losesChanges).runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+	}
+
+	/// Asks whether to quit. The Return key must not lose what isn't saved.
+	static func quitAlert(losesChanges: Bool) -> NSAlert {
 		let alert = NSAlert()
 
 		alert.messageText = String(localized: "Are you sure you want to quit?")
 		alert.informativeText = losesChanges ? String(localized: "The changes of an account that are not saved will be lost.") :
 			String(localized: "Quitting will disconnect you from all servers.")
-		alert.addButton(withTitle: String(localized: "Quit"))
-		alert.addButton(withTitle: String(localized: "Cancel"))
 
-		return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+		let quitButton = alert.addButton(withTitle: String(localized: "Quit"))
+
+		if losesChanges {
+			quitButton.hasDestructiveAction = true
+			quitButton.keyEquivalent = ""
+		}
+
+		alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1B}"
+
+		return alert
 	}
 }

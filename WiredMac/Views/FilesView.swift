@@ -36,8 +36,10 @@ struct FilesView: View {
 		.onAppear {
 			files.loadIfNeeded()
 
-			if !NSApp.isMovingThroughSidebar {
-				files.focusedColumn = files.focusedColumn ?? files.folder
+			if !NSApp.isMovingThroughList {
+				let columns = model.settings.filesStyle == .columns ? files.columns : [files.folder]
+
+				files.focusedColumn = columns.last { $0 == files.focusedColumn } ?? files.folder
 			}
 		}
 		.onChange(of: model.settings.filesStyle) { files.styleChanged() }
