@@ -25,8 +25,15 @@ COPY --chmod=755 docker/healthcheck.sh /usr/local/bin/healthcheck
 COPY --chmod=755 docker/set-legacy-tls.sh /usr/local/bin/set-legacy-tls
 WORKDIR /data
 USER wired
+ARG VERSION
+LABEL org.opencontainers.image.source=https://github.com/docmeth02/wired \
+	org.opencontainers.image.licenses=BSD-2-Clause \
+	org.opencontainers.image.version=$VERSION
+COPY libwired/LICENSE /usr/local/share/doc/libwired/
 
 FROM base AS trackerd
+LABEL org.opencontainers.image.title="Wired tracker"
+COPY trackerd/LICENSE /usr/local/share/doc/trackerd/
 COPY --from=build /build/trackerd/trackerd /usr/local/bin/
 COPY --from=build /build/trackerd/etc/trackerd.conf /source/trackerd/run/banlist /source/trackerd/run/categories /usr/local/share/trackerd/
 COPY --chmod=755 docker/trackerd.sh /usr/local/bin/start-trackerd
@@ -37,6 +44,8 @@ HEALTHCHECK --interval=5m --timeout=15s --start-period=1m --start-interval=5s --
 ENTRYPOINT ["start-trackerd"]
 
 FROM base AS wired
+LABEL org.opencontainers.image.title="Wired server"
+COPY wired/LICENSE /usr/local/share/doc/wired/
 COPY --from=build /build/wired/wired /usr/local/bin/
 COPY --from=build /build/wired/etc/wired.conf /source/wired/run/banlist /source/wired/run/groups /source/wired/run/news /source/wired/run/users /usr/local/share/wired/
 COPY --from=build /source/wired/run/files /usr/local/share/wired/files
