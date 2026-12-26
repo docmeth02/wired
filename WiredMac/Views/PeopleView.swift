@@ -124,7 +124,7 @@ private struct PersonRow: View {
 		}
 		.padding(.vertical, 3)
 		.accessibilityElement(children: .combine)
-		.accessibilityValue(person.isIdle ? Text("Idle") : Text(verbatim: ""))
+		.accessibilityValue(person.isIdle ? Text("person.idle") : Text(verbatim: ""))
 	}
 }
 

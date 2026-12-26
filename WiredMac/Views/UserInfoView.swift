@@ -121,7 +121,7 @@ struct UserInfoView: View {
 				}
 
 				if person.isIdle, info.isIdle, let date = info.idleDate {
-					DetailRow("Idle", date.elapsedTime)
+					DetailRow("person.idle", date.elapsedTime)
 				}
 
 				DetailRow("Version", info.clientDescription)
