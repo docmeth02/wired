@@ -4,6 +4,14 @@ import XCTest
 
 @testable import WiredServerKit
 
+private final class Spy: NSObject {
+	var wasAsked = false
+
+	@objc func quit() {
+		wasAsked = true
+	}
+}
+
 final class ModelTests: ServerAppTestCase {
 	func testFirstStart() async throws {
 		let model = makeModel()
@@ -367,5 +375,13 @@ final class ModelTests: ServerAppTestCase {
 
 		XCTAssertEqual(button?.action, #selector(NSApplication.terminate(_:)))
 		XCTAssertTrue(button?.target === NSApplication.shared)
+
+		// So does Close in the menu.
+		let spy = Spy()
+
+		button?.target = spy
+		button?.action = #selector(Spy.quit)
+		window.performClose(nil)
+		XCTAssertTrue(spy.wasAsked)
 	}
 }
