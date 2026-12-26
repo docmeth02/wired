@@ -42,6 +42,10 @@
 #include "storage.h"
 #include "users.h"
 
+/* the fields in a line that this version knows */
+#define WD_ACCOUNT_USER_FIELDS			27
+#define WD_ACCOUNT_GROUP_FIELDS			25
+
 #define WD_ACCOUNT_GET_INSTANCE(array, count, index) \
 	((count) > (index) ? wi_retain(WI_ARRAY((array), (index))) : NULL)
 
@@ -59,6 +63,7 @@ static wi_boolean_t					wd_accounts_remove_group(wd_settings_t *, wi_string_t *)
 static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi_string_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_name_in_line(wi_string_t *);
+static wi_string_t *				wd_accounts_additional_fields(wi_array_t *, wi_uinteger_t);
 static void							wd_accounts_reply_names(wi_string_t *, wi_lock_t *, uint32_t);
 static wi_boolean_t					wd_accounts_may_store_user(wd_account_t *);
 static wi_boolean_t					wd_accounts_may_store_group(wd_account_t *);
@@ -79,6 +84,7 @@ static void							wd_accounts_copy_attributes(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_account_is_valid(wd_account_t *);
 static wi_string_t *				wd_account_user_line(wd_account_t *);
 static wi_string_t *				wd_account_group_line(wd_account_t *);
+static wi_string_t *				wd_account_line_with_additional_fields(wd_account_t *, wi_string_t *);
 static void							wd_account_dealloc(wi_runtime_instance_t *);
 
 
@@ -170,6 +176,7 @@ static wd_account_t * wd_accounts_find_user(wi_string_t *path, wi_string_t *name
 		
 		if(wi_array_count(array) > 0 && wi_is_equal(WI_ARRAY(array, 0), name)) {
 			account = wd_account_init_user_with_array(wd_account_alloc(), array);
+			account->additional_fields = wi_retain(wd_accounts_additional_fields(array, WD_ACCOUNT_USER_FIELDS));
 			
 			break;
 		}
@@ -211,6 +218,7 @@ static wd_account_t * wd_accounts_find_group(wi_string_t *path, wi_string_t *nam
 		
 		if(wi_array_count(array) > 0 && wi_is_equal(WI_ARRAY(array, 0), name)) {
 			account = wd_account_init_group_with_array(wd_account_alloc(), array);
+			account->additional_fields = wi_retain(wd_accounts_additional_fields(array, WD_ACCOUNT_GROUP_FIELDS));
 			
 			break;
 		}
@@ -848,6 +856,22 @@ static wi_string_t * wd_accounts_name_in_line(wi_string_t *line) {
 
 
 
+/* What a newer version has added at the end of a line, or NULL. Only for lines of the files: Commands are parsed as
+   accounts too, but nothing that a client sends after the known fields may be stored. */
+static wi_string_t * wd_accounts_additional_fields(wi_array_t *fields, wi_uinteger_t known_count) {
+	wi_uinteger_t	count;
+	
+	count = wi_array_count(fields);
+	
+	if(count <= known_count)
+		return NULL;
+	
+	return wi_array_components_joined_by_string(
+		wi_array_subarray_with_range(fields, wi_make_range(known_count, count - known_count)), WI_STR(":"));
+}
+
+
+
 static void wd_accounts_reload_account_with_user(wi_string_t *name) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
@@ -1272,7 +1296,9 @@ static wi_boolean_t wd_account_is_valid(wd_account_t *account) {
 
 
 static wi_string_t * wd_account_user_line(wd_account_t *account) {
-	return wi_string_with_format(WI_STR("%#@:%#@:%#@:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%u:%u:%u:%u:%d:%#@"),
+	wi_string_t		*line;
+	
+	line = wi_string_with_format(WI_STR("%#@:%#@:%#@:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%u:%u:%u:%u:%d:%#@"),
 		account->name,
 		account->password,
 		account->group,
@@ -1300,12 +1326,16 @@ static wi_string_t * wd_account_user_line(wd_account_t *account) {
 		account->upload_limit,
 		account->set_topic,
 		account->files);
+	
+	return wd_account_line_with_additional_fields(account, line);
 }
 
 
 
 static wi_string_t * wd_account_group_line(wd_account_t *account) {
-	return wi_string_with_format(WI_STR("%#@:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%u:%u:%u:%u:%d:%#@"),
+	wi_string_t		*line;
+	
+	line = wi_string_with_format(WI_STR("%#@:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%u:%u:%u:%u:%d:%#@"),
 		account->name,
 		account->get_user_info,
 		account->broadcast,
@@ -1331,6 +1361,17 @@ static wi_string_t * wd_account_group_line(wd_account_t *account) {
 		account->upload_limit,
 		account->set_topic,
 		account->files);
+	
+	return wd_account_line_with_additional_fields(account, line);
+}
+
+
+
+static wi_string_t * wd_account_line_with_additional_fields(wd_account_t *account, wi_string_t *line) {
+	if(!account->additional_fields)
+		return line;
+	
+	return wi_string_with_format(WI_STR("%@:%@"), line, account->additional_fields);
 }
 
 
@@ -1350,4 +1391,5 @@ static void wd_account_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(account->password);
 	wi_release(account->group);
 	wi_release(account->files);
+	wi_release(account->additional_fields);
 }

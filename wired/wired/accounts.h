@@ -62,6 +62,9 @@ struct _wd_account {
 	uint32_t						upload_limit;
 	wi_boolean_t					set_topic;
 	wi_string_t						*files;
+	
+	/* of the stored line, unknown to this version */
+	wi_string_t						*additional_fields;
 };
 typedef struct _wd_account			wd_account_t;
 
