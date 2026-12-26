@@ -186,7 +186,14 @@ struct NameField: View {
 			.onSubmit(save)
 			.onExitCommand { finish(nil) }
 			.onChange(of: isFocused) {
-				if !isFocused { save() }
+				guard !isFocused else { return }
+
+				// On macOS 14, the Escape key only takes the focus away.
+				if let event = NSApp.currentEvent, event.type == .keyDown, event.specialKey == nil, event.characters == "\u{1B}" {
+					finish(nil)
+				} else {
+					save()
+				}
 			}
 	}
 

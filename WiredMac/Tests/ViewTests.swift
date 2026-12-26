@@ -168,8 +168,7 @@ final class ViewTests: ViewTestCase {
 	func testNameField() async throws {
 		var results: [String?] = []
 
-		for (text, action) in [("Home", #selector(NSResponder.insertNewline)), ("Home", #selector(NSResponder.cancelOperation)),
-			("Harbor", #selector(NSResponder.insertNewline)), (" ", #selector(NSResponder.insertNewline))] {
+		for (text, key) in [("Home", "\r"), ("Home", "\u{1B}"), ("Harbor", "\r"), (" ", "\r")] {
 			let count = results.count
 			let window = openWindow(NSHostingView(rootView: List {
 				DisclosureGroup(isExpanded: .constant(true)) {} label: {
@@ -179,12 +178,19 @@ final class ViewTests: ViewTestCase {
 			}.listStyle(.sidebar)), width: 220, height: 200)
 
 			try await wait { window.firstResponder is NSTextView }
+			// Nobody types in the moment in which the field gets the focus, which macOS 14 needs to notice first.
+			try await Task.sleep(for: .milliseconds(100))
 
 			let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
 
 			editor.selectAll(nil)
 			editor.insertText(text, replacementRange: editor.selectedRange())
-			editor.doCommand(by: action)
+
+			let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+				context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 53))
+
+			NSApp.postEvent(event, atStart: true)
+			window.sendEvent(try XCTUnwrap(NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true)))
 			try await wait { results.count == count + 1 }
 			window.close()
 		}
