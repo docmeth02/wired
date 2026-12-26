@@ -133,7 +133,7 @@ final class SettingsTests: ServerTestCase {
 		let settings = Settings(defaults: defaults)
 
 		settings.chatAppearance = ChatAppearance(textSize: .nan, textColor: ChatAppearance.Color(red: .nan, green: .infinity, blue: 0.5))
-		XCTAssertEqual(settings.chatAppearance.textSize, 14)
+		XCTAssertEqual(settings.chatAppearance.textSize, ChatAppearance().textSize)
 		XCTAssertEqual(settings.chatAppearance.textColor, ChatAppearance.Color(red: 0, green: 0, blue: 0.5))
 		settings.chatOptions.highlights = [Highlight(text: "a", color: ChatAppearance.Color(red: .nan, green: 2, blue: -1))]
 		XCTAssertEqual(Settings(defaults: defaults).chatOptions.highlights[0].color, ChatAppearance.Color(red: 0, green: 1, blue: 0))
