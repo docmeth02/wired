@@ -269,7 +269,7 @@ Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.
 
 | Installation | How to switch it on |
 |---|---|
-| Wired Server.app | "Let Old Clients Connect" on the page "System" |
+| Wired Server.app | "Let old clients connect" on the page "System" |
 | Linux | Change or add the line in `/var/lib/wired/etc/wired.conf` and `/var/lib/trackerd/etc/trackerd.conf`, then `sudo systemctl reload wired trackerd` |
 | Docker | Put the line `LEGACY_TLS=yes` into the file `.env` next to `compose.yaml`, then `docker compose up -d` |
 
