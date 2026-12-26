@@ -182,6 +182,18 @@ class IdentitiesTest(IdentityTestCase):
         replaced.wait_closed()
         member.sync()
 
+    def test_replaced_in_a_file_that_can_not_be_written(self):
+        """The server can't give an identity to the new account, but knows that it is not the one of the session."""
+        server = self.start_with_accounts_folder(member={}, bystander={})
+        server.start()
+        member, bystander = self.login(server, "member"), self.login(server, "bystander")
+        self.edit(server, "accounts/users", lambda text: re.sub(r"(?m)^(member:.*):id=.*$", r"\1", text))
+        self.make_read_only(server)
+        self.reload_completely(server)
+        os.chmod(server.path("accounts"), 0o700)
+        member.wait_closed()
+        bystander.sync()
+
     def test_deleted_account_comes_back_in_a_file_that_can_not_be_written(self):
         """The session gets nothing that belongs to the deleted identity. Here it shows by the time of the login."""
         server = self.start_with_accounts_folder(member={})

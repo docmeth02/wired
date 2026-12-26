@@ -917,7 +917,7 @@ static wi_boolean_t wd_accounts_belongs_to_user(wd_account_t *account, wd_user_t
 	wi_string_t		*identity = wd_user_identity(user);
 	
 	if(identity)
-		return (!account->identity || wi_is_equal(account->identity, identity));
+		return wi_is_equal(account->identity, identity);
 	
 	wd_accounts_drop_deleted_identity(account);
 	

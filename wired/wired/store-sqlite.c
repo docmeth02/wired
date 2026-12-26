@@ -171,7 +171,8 @@ static wi_boolean_t wd_store_connect(void) {
 		return false;
 	}
 	
-	wd_store_was_open = true;
+	wd_store_was_open	= true;
+	wd_store_is_busy	= false;
 	
 	return true;
 }
