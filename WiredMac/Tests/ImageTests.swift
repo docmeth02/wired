@@ -71,6 +71,54 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "bookmark-refused", showing: "rejected", "Connect", "Edit")
 	}
 
+	/// A server for Wired 1.2 tells who is a member, and can hide addresses.
+	func testMembers() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: [])
+		let answers = server.answer(agreement: "x1 draft=1") { command in
+			switch command {
+			case "INFO 8": ["308 8|0|0|0|Mira|mira|||Wired Client/2.1 (macOS; 27.0; arm64)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|||||Mixing"]
+			case "INFO 10": ["308 10|0|0|0|Okapi|guest|127.0.0.1||Wired Client/1.4 (macOS; 27.0; arm64)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|||||"]
+			default: []
+			}
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.isLoading == false && model.sessions.first?.canInspect == true }
+
+		for message in [
+			"302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1",
+			"302 1|10|0|0|0|Okapi|guest|||||member=0|extended=0",
+			"302 1|11|1|0|0|Somebody with a very long name|guest|||Just looking around||member=0|extended=1",
+		] {
+			try server.send(message)
+		}
+
+		let session = model.sessions[0]
+
+		try await wait { session.publicChat.people.count == 4 }
+
+		let language = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_TEST_LANGUAGE"])
+		let texts = try XCTUnwrap(["en": ["Member", "Guest"], "de": ["Mitglied", "Gast"], "fr": ["Membre", "Invité"], "it": ["Membro", "Ospite"],
+			"ja": ["メンバー", "ゲスト"]][language])
+
+		try await draw(model, name: "members")
+		XCTAssertTrue(texts.allSatisfy { text in labels.contains { $0.contains(text) } }, "\(labels)")
+		session.inspect(session.publicChat.people[1])
+		try await wait { session.inspectedInfo != nil && !session.isLoadingUserInfo }
+		labels = []
+		try await draw(model, name: "member-info")
+		XCTAssertTrue(labels.contains { $0.contains(texts[0]) }, "\(labels)")
+		session.inspect(session.publicChat.people[2])
+		try await wait { session.inspectedInfo?.id == 10 && !session.isLoadingUserInfo }
+		labels = []
+		try await draw(model, name: "guest-info")
+		XCTAssertTrue(labels.contains { $0.contains(texts[1]) }, "\(labels)")
+	}
+
 	/// All pages of a server, with what a scripted server says.
 	func testSession() async throws {
 		let server = try await startServer(.scripted)

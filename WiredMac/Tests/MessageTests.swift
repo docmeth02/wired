@@ -259,6 +259,16 @@ final class MessageTests: XCTestCase {
 		XCTAssertNil(try user("member=1").isMember)
 	}
 
+	/// A server can hide addresses.
+	func testAddresses() throws {
+		for (fields, expected) in [("|", nil), ("10.0.0.1|", "10.0.0.1"), ("10.0.0.1|10.0.0.1", "10.0.0.1"), ("10.0.0.1|zoo.example", "10.0.0.1 (zoo.example)"),
+			("|zoo.example", "zoo.example")] as [(String, String?)] {
+			guard case .userInfo(let info) = parse("308 9|0|0|0|Mira|mira|\(fields)|Wired Client/2.1") else { return XCTFail(fields) }
+
+			XCTAssertEqual(info.addressDescription, expected, fields)
+		}
+	}
+
 	func testResults() {
 		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
 		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil))
