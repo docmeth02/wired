@@ -491,9 +491,9 @@ struct TranscriptStyle {
 		return end.timeDescription
 	}
 
-	/// Whether the same user goes on speaking, so that the nick needs no repetition, or more users come and go.
+	/// Whether the same user goes on speaking, so that the nick needs no repetition, or more happens without anyone speaking.
 	private func continues(_ previous: Transcript.Entry, with entry: Transcript.Entry) -> Bool {
-		if case .presence = previous.content, case .presence = entry.content { return true }
+		if case .event = previous.content, case .event = entry.content { return true }
 
 		guard case .said(_, let previousNick) = previous.content, case .said(_, let nick) = entry.content else { return false }
 
@@ -537,7 +537,7 @@ struct TranscriptStyle {
 			]))
 			arrange(result, as: .text)
 
-		case .event(let text), .presence(let text):
+		case .event(let text):
 			result.append(NSAttributedString(string: text, attributes: smallAttributes))
 
 			for match in result.string.matches(of: Self.digest) {

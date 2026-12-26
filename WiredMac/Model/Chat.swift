@@ -245,11 +245,6 @@ final class Chat: Identifiable {
 		transcript.append(.event(text))
 	}
 
-	/// Adds what a user has done other than speaking.
-	func notePresence(_ text: String) {
-		transcript.append(.presence(text))
-	}
-
 	func setTopic(_ topic: Topic?) {
 		self.topic = topic
 	}

@@ -996,7 +996,7 @@ final class Session: Identifiable {
 	/// Notes in chats what a user has done, if the settings want that, and reports it once.
 	private func tell(_ kind: EventKind, _ text: String, about id: UserID, in chats: [Chat], isNoted: Bool = false) {
 		if settings[kind].isShownInChat, !isNoted {
-			chats.forEach { $0.notePresence(text) }
+			chats.forEach { $0.note(text) }
 		}
 
 		if chats.contains(where: \.isPublic), id != userID {

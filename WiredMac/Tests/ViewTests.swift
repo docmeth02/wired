@@ -903,8 +903,8 @@ final class ViewTests: ViewTestCase {
 		transcript.append(.said("One", by: "Mira"), date: noon)
 		transcript.append(.said("Two", by: "Mira"), date: noon.addingTimeInterval(60))
 		transcript.append(.said("Three", by: "Noor"), date: noon.addingTimeInterval(90))
-		transcript.append(.presence("Okapi has left"), date: noon.addingTimeInterval(100))
-		transcript.append(.presence("Okapi has joined"), date: noon.addingTimeInterval(110))
+		transcript.append(.event("Okapi has left"), date: noon.addingTimeInterval(100))
+		transcript.append(.event("Okapi has joined"), date: noon.addingTimeInterval(110))
 		transcript.append(.event("Note"), date: noon.addingTimeInterval(120))
 		transcript.append(.said("Four", by: "Noor"), date: noon.addingTimeInterval(1000))
 		transcript.append(.said("Five", by: "Noor"), date: noon.addingTimeInterval(1400))
@@ -923,6 +923,15 @@ final class ViewTests: ViewTestCase {
 			Noor  \(time(1400))
 			Five
 			""")
+
+		let events = transcript.entries.filter { if case .event = $0.content { true } else { false } }
+		let spacing = zip(events, [nil] + events).map { entry, previous in
+			let text = TranscriptStyle(ChatLook()).text(for: entry, after: previous).text
+
+			return (text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacingBefore
+		}
+
+		XCTAssertEqual(spacing, [12, 1, 1])
 		XCTAssertTrue(text { $0.options.pauseMinutes = 10 }.contains("Note\n\(time(1000))\nNoor  \(time(1000))\nFour\nNoor"))
 		XCTAssertEqual(text { $0.appearance.isCompact = true }, "Mira: One\nMira: Two\nNoor: Three\nOkapi has left\nOkapi has joined\nNote\nNoor: Four\nNoor: Five")
 

@@ -7,8 +7,6 @@ struct Transcript {
 			case said(String, by: String)
 			case action(String, by: String)
 			case event(String)
-			/// Somebody came, left or changed the nick or status. Several of these are close to each other.
-			case presence(String)
 		}
 
 		let id: Int
@@ -59,7 +57,7 @@ extension Transcript.Entry {
 		switch content {
 		case .said(let text, let nick): "\(nick): \(text)"
 		case .action(let text, let nick): "\(nick) \(text)"
-		case .event(let text), .presence(let text): text
+		case .event(let text): text
 		}
 	}
 
