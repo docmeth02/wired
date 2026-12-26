@@ -76,6 +76,9 @@ static wi_time_interval_t			wd_store_attempt_time;
 /* a file that vanishes while the server runs is not replaced by an empty one */
 static wi_boolean_t					wd_store_was_open;
 
+/* another program keeps the database locked, for which only one operation at a time should wait */
+static wi_boolean_t					wd_store_is_busy;
+
 /* each failure is logged once */
 static wi_boolean_t					wd_store_is_failing;
 
@@ -98,6 +101,7 @@ void wd_store_open(wi_string_t *path) {
 	wd_store_path			= wi_retain(path);
 	wd_store_attempt_time	= 0.0;
 	wd_store_was_open		= false;
+	wd_store_is_busy		= false;
 	wd_store_is_failing		= false;
 	
 	wd_store_connect();
@@ -110,6 +114,14 @@ void wd_store_open(wi_string_t *path) {
 /* Operations fail from now on */
 void wd_store_close(void) {
 	wi_lock_lock(wd_store_lock);
+	
+	/* the last chance for them */
+	if(wi_dictionary_count(wd_store_deleted_accounts) > 0) {
+		wd_store_attempt_time = 0.0;
+		
+		if(wd_store_begin())
+			wd_store_end(true);
+	}
 	
 	if(wd_store_database) {
 		sqlite3_close_v2(wd_store_database);
@@ -131,7 +143,13 @@ static wi_boolean_t wd_store_connect(void) {
 	wi_time_interval_t	interval;
 	int					moved = 0;
 	
+	interval = wi_time_interval() - wd_store_attempt_time;
+	
 	if(wd_store_database) {
+		if(wd_store_is_busy && interval >= 0.0 && interval < WD_STORE_RETRY_INTERVAL)
+			return false;
+		
+		wd_store_is_busy = false;
 		sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_HAS_MOVED, &moved);
 		
 		if(!moved)
@@ -141,8 +159,6 @@ static wi_boolean_t wd_store_connect(void) {
 		
 		return wd_store_fail_with_reason(WI_STR("The file was moved or deleted"));
 	}
-	
-	interval = wi_time_interval() - wd_store_attempt_time;
 	
 	if(!wd_store_path || (interval >= 0.0 && interval < WD_STORE_RETRY_INTERVAL))
 		return false;
@@ -331,10 +347,12 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 	enumerator = wi_dictionary_key_enumerator(wd_store_deleted_accounts);
 	
 	while((identity = wi_enumerator_next_data(enumerator))) {
-		if(wd_store_execute(NULL, "UPDATE accounts SET deleted = ? WHERE type = ? AND identity = ? AND deleted IS NULL", "nns",
-							(int64_t) time(NULL),
-							(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)),
-							identity) != SQLITE_DONE)
+		/* the account may be so new that the database has never seen it */
+		if(wd_store_execute(NULL,
+				"INSERT INTO accounts (type, identity, name, fields, created, deleted) VALUES (?1, ?2, '', '', ?3, ?3) "
+				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3 WHERE deleted IS NULL", "nsn",
+				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
+				(int64_t) time(NULL)) != SQLITE_DONE)
 			return false;
 	}
 	
@@ -370,9 +388,14 @@ static wi_boolean_t wd_store_fail(void) {
 	if(wd_store_database && !sqlite3_get_autocommit(wd_store_database))
 		wd_store_execute(NULL, "ROLLBACK", "");
 	
-	/* unlike a full disk, nothing that the next step could survive */
-	if(error != SQLITE_FULL && error != SQLITE_BUSY)
+	if(error == SQLITE_BUSY) {
+		wd_store_is_busy = true;
+		wd_store_attempt_time = wi_time_interval();
+	}
+	else if(error != SQLITE_FULL) {
+		/* nothing that the next step could survive */
 		wd_store_close_database();
+	}
 	
 	return false;
 }

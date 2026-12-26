@@ -115,7 +115,7 @@ typedef enum WCAccountType	WCAccountType;
 
 @interface WCAccounts : WCTextFile {
 	NSMutableArray			*_accounts;
-	NSMutableDictionary		*_deletedAccounts;
+	NSMutableArray			*_deletedAccounts;
 	WCAccountType			_type;
 }
 

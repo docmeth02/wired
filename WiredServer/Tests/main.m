@@ -492,6 +492,18 @@ static void WTTestIdentities(void) {
 	WTAssert([WTRead(@"test.users") hasPrefix:[renamed stringByAppendingString:anna]]);
 	WTAssert([WTRead(@"test.users") containsString:@"\nbert:::1:1:"]);
 	
+	/* Another program adds an account with the name of one that is deleted here, and one of two with the same name is */
+	other = [bert stringByReplacingOccurrencesOfString:@"id=2" withString:@"id=4"];
+	
+	for(i = 0; i < 2; i++) {
+		WTWrite((i == 0) ? text : [text stringByAppendingString:other], @"test.users");
+		users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+		[users deleteAccount:(i == 0) ? [users accountWithName:@"bert"] : [[users accounts] lastObject]];
+		WTWrite([text stringByAppendingString:other], @"test.users");
+		WTAssert([users save:&error]);
+		WTAssert([WTRead(@"test.users") isEqualToString:(i == 0) ? [anna stringByAppendingString:other] : text]);
+	}
+	
 	/* The server gives an identity to an account while the application has it without one */
 	WTWrite(@"dora:::1\n", @"test.users");
 	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];

@@ -99,6 +99,8 @@ static void							wd_accounts_apply_changes(wd_accounts_change_t *, wi_uinteger_
 static void							wd_accounts_disconnect_users_with_account(wi_string_t *);
 static void							wd_accounts_disconnect_user(wd_user_t *);
 static wi_boolean_t					wd_accounts_is_member(wd_account_t *);
+static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *);
+static void							wd_accounts_drop_deleted_identity(wd_account_t *);
 static void							wd_accounts_sreply_privileges(wd_user_t *);
 static void							wd_accounts_copy_attributes(wd_account_t *, wd_account_t *);
 
@@ -886,6 +888,8 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 	if(account && wi_is_equal(account->password, checked_account->password) &&
 	   (!checked_account->identity || wi_is_equal(account->identity, checked_account->identity)) &&
 	   wd_accounts_allow_login_from_ip(account, wd_user_ip(user))) {
+		wd_accounts_drop_deleted_identity(account);
+		
 		wd_server_lock_publishing();
 		wd_user_begin_session(user, account, wd_accounts_is_member(account));
 		wd_server_unlock_publishing();
@@ -903,6 +907,33 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 /* Accounts without a password are shared by people who don't know each other */
 static wi_boolean_t wd_accounts_is_member(wd_account_t *account) {
 	return (!wd_password_is_empty(account->password) && !wi_is_equal(account->name, WI_STR("guest")));
+}
+
+
+
+/* Whether this account, which now has the login of the user, is the one of the session. A session has no identity if the
+   file could not be written at the login. The account is the same then if it has the same password, whose hash is unique. */
+static wi_boolean_t wd_accounts_belongs_to_user(wd_account_t *account, wd_user_t *user) {
+	wi_string_t		*identity = wd_user_identity(user);
+	
+	if(identity)
+		return (!account->identity || wi_is_equal(account->identity, identity));
+	
+	wd_accounts_drop_deleted_identity(account);
+	
+	return (!account->identity || wi_is_equal(account->password, wd_user_account(user)->password));
+}
+
+
+
+/* If the file can't be written, an account that was deleted and came back still has its old identity there */
+static void wd_accounts_drop_deleted_identity(wd_account_t *account) {
+	wi_string_t		*name;
+	
+	if(account->identity && wd_store_account_state(WD_STORE_USER, account->identity, &name) == WD_STORE_DELETED) {
+		wi_release(account->identity);
+		account->identity = NULL;
+	}
 }
 
 
@@ -975,7 +1006,6 @@ static void wd_accounts_reload_accounts(wi_string_t *user_name, wi_string_t *gro
 	wd_accounts_change_t	*changes;
 	wd_user_t				*user;
 	wd_account_t			*account;
-	wi_string_t				*identity;
 	wi_uinteger_t			i, count = 0;
 	
 	wi_lock_lock(wd_reload_lock);
@@ -996,10 +1026,9 @@ static void wd_accounts_reload_accounts(wi_string_t *user_name, wi_string_t *gro
 			   (group_name && !wi_is_equal(account->group, group_name)))
 				continue;
 			
-			account		= wd_accounts_user_and_group_with_lines(users, groups, account->name);
-			identity	= wd_user_identity(user);
+			account = wd_accounts_user_and_group_with_lines(users, groups, account->name);
 			
-			if(account && account->identity && identity && !wi_is_equal(account->identity, identity))
+			if(account && !wd_accounts_belongs_to_user(account, user))
 				account = NULL;
 			
 			changes[count].user				= user;

@@ -676,11 +676,12 @@
 
 
 
-/* An account that another program has renamed is still the same. If its name belongs to another one now, the changes were
-   not meant for that. Without an identity, as in the files of older servers, only the name counts. */
+/* An account that another program has renamed is still the same. If only others have its name now, the changes were not
+   meant for them. Without an identity, as in the files of older servers, only the name counts. */
 - (NSUInteger)_indexOfAccountWithName:(NSString *)name identity:(NSString *)identity inLines:(NSArray *)lines isReplaced:(BOOL *)isReplaced {
 	WCAccount		*account;
 	NSUInteger		i, renamedIndex = NSNotFound;
+	BOOL			isSame;
 	
 	*isReplaced = NO;
 	
@@ -690,18 +691,23 @@
 		
 		account = [[[WCAccount alloc] initWithRecord:[lines objectAtIndex:i] type:_type] autorelease];
 		[account _setSaved:YES];
+		isSame = (!identity || [[account _savedIdentity] isEqualToString:identity]);
 		
 		if([[account name] isEqualToString:name]) {
-			*isReplaced = (identity && ![[account _savedIdentity] isEqualToString:identity]);
+			if(isSame) {
+				*isReplaced = NO;
+				
+				return i;
+			}
 			
-			return i;
+			*isReplaced = YES;
 		}
-		
-		if(identity && renamedIndex == NSNotFound && [[account _savedIdentity] isEqualToString:identity])
+		else if(identity && isSame && renamedIndex == NSNotFound) {
 			renamedIndex = i;
+		}
 	}
 	
-	return renamedIndex;
+	return *isReplaced ? NSNotFound : renamedIndex;
 }
 
 
@@ -788,7 +794,7 @@
 	
 	if(self) {
 		_accounts			= [[NSMutableArray alloc] init];
-		_deletedAccounts	= [[NSMutableDictionary alloc] init];
+		_deletedAccounts	= [[NSMutableArray alloc] init];
 		_type				= type;
 		
 		[self _readAccounts];
@@ -820,8 +826,10 @@
 	if(![_accounts containsObject:account])
 		return;
 	
-	if([account _savedName])
-		[_deletedAccounts setObject:([account _savedIdentity] ? [account _savedIdentity] : @"") forKey:[account _savedName]];
+	if([account _savedName]) {
+		[_deletedAccounts addObject:[NSArray arrayWithObjects:
+			[account _savedName], [account _savedIdentity], NULL]];
+	}
 	
 	[account _setSaved:NO];
 	[_accounts removeObject:account];
@@ -947,6 +955,7 @@
 	NSMutableDictionary		*changes;
 	NSMutableIndexSet		*deletedIndexes;
 	NSMutableArray			*result, *newRecords;
+	NSArray					*deletedAccount;
 	NSString				*name, *identity;
 	WCAccount				*account;
 	NSUInteger				i, index;
@@ -957,9 +966,11 @@
 	newRecords		= [NSMutableArray array];
 	result			= [NSMutableArray array];
 	
-	for(name in _deletedAccounts) {
-		identity	= [_deletedAccounts objectForKey:name];
-		index		= [self _indexOfAccountWithName:name identity:([identity length] > 0) ? identity : NULL inLines:lines isReplaced:&isReplaced];
+	/* the name, and the identity if there is one */
+	for(deletedAccount in _deletedAccounts) {
+		name		= [deletedAccount objectAtIndex:0];
+		identity	= ([deletedAccount count] > 1) ? [deletedAccount objectAtIndex:1] : NULL;
+		index		= [self _indexOfAccountWithName:name identity:identity inLines:lines isReplaced:&isReplaced];
 		
 		if(isReplaced) {
 			if(error)
@@ -968,9 +979,12 @@
 			return NULL;
 		}
 		
-		/* Also any others with the name, which would take the place of the first one */
-		for(i = 0; i < [lines count]; i++) {
-			if(i == index || [[self _nameOfLine:[lines objectAtIndex:i]] isEqualToString:name])
+		if(index != NSNotFound)
+			[deletedIndexes addIndex:index];
+		
+		/* Without an identity, others with the name can't be told apart, and would take its place */
+		for(i = 0; !identity && i < [lines count]; i++) {
+			if([[self _nameOfLine:[lines objectAtIndex:i]] isEqualToString:name])
 				[deletedIndexes addIndex:i];
 		}
 	}

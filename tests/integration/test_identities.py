@@ -153,24 +153,48 @@ class IdentitiesTest(IdentityTestCase):
         ((login,),) = self.query(server, "SELECT login FROM accounts WHERE name = 'member'")
         self.assertLess(abs(login - time.time()), 60)
 
-    def test_file_can_not_be_written(self):
-        """Logins work, and the identities come later."""
-        server = self.start_server(start=False, member={})
+    def start_with_accounts_folder(self, **accounts):
+        """The accounts are in a folder of their own, so that they can become read-only."""
+        server = self.start_server(start=False, **accounts)
         os.mkdir(server.path("accounts"))
         os.rename(server.path("users"), server.path("accounts/users"))
         server.settings["users"] = "accounts/users"
         server.write_config()
+        return server
+
+    def make_read_only(self, server):
         os.chmod(server.path("accounts"), 0o500)
-        self.addCleanup(os.chmod, server.path("accounts"), 0o700)
         if os.access(server.path("accounts"), os.W_OK):
             self.skipTest("this user can write everywhere")
+
+    def test_file_can_not_be_written(self):
+        """Logins work, and the identities come later."""
+        server = self.start_with_accounts_folder(member={}, replaced={"password": "one"})
+        self.make_read_only(server)
         server.start()
-        member = self.login(server, "member")
+        member, replaced = self.login(server, "member"), self.login(server, "replaced", "one")
         self.assertEqual({}, server.identities("accounts/users"))
         os.chmod(server.path("accounts"), 0o700)
+        # The session has no identity by which the server could tell that this is another account.
+        self.edit(server, "accounts/users", lambda text: text.replace(client.password_hash("one"), client.password_hash("two")))
         self.reload_completely(server)
-        self.assertEqual({"admin", "guest", "member"}, set(server.identities("accounts/users")))
+        self.assertEqual({"admin", "guest", "member", "replaced"}, set(server.identities("accounts/users")))
+        replaced.wait_closed()
         member.sync()
+
+    def test_deleted_account_comes_back_in_a_file_that_can_not_be_written(self):
+        """The session gets nothing that belongs to the deleted identity. Here it shows by the time of the login."""
+        server = self.start_with_accounts_folder(member={})
+        server.start()
+        content, identity = server.read("accounts/users"), server.identities("accounts/users")["member"]
+        self.assertEqual([], self.login(server, "admin").exchange("DELETEUSER", "member"))
+        server.write("accounts/users", content)
+        self.make_read_only(server)
+        member = self.login(server, "member")
+        self.reload_completely(server)
+        member.sync()
+        self.assertEqual([(None,)], self.query(server, "SELECT login FROM accounts WHERE identity = ?", identity))
+        os.chmod(server.path("accounts"), 0o700)
 
     def test_older_versions_change_the_files(self):
         """2.0 keeps the fields, 1.4.2 drops them from accounts that it changes. The database has a copy of them."""
@@ -429,6 +453,7 @@ class DatabaseTest(IdentityTestCase):
         self.assert_works_without(server)
         server.wait_log("Could not use the database")
         connection.execute("ROLLBACK")
+        time.sleep(5.5)
         self.reload_completely(server)
         server.wait_log("works again")
 

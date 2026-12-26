@@ -570,6 +570,12 @@ static void wd_test_store_failures(void) {
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
 	wd_test_query(path, "PRAGMA user_version = 1");
 	
+	/* one that was created and deleted without the database */
+	wd_store_open(path);
+	WD_TEST(wd_store_delete_account(WD_STORE_USER, WI_STR("0123456789abcdef0123456789abcdef")));
+	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("0123456789abcdef0123456789abcdef"), &name) == WD_STORE_DELETED);
+	wd_store_close();
+	
 	/* nothing takes the place of a file that vanishes, and a deletion is not forgotten */
 	wd_store_open(path);
 	WD_TEST(wd_store_identifier() != NULL);
