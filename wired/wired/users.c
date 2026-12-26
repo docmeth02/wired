@@ -37,6 +37,8 @@
 #include <wired/wired.h>
 
 #include "chats.h"
+#include "messages.h"
+#include "rights.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -125,6 +127,8 @@ struct _wd_user {
 	wd_features_t						features;
 	
 	wd_account_t						*account;
+	wi_string_t							*identity;
+	wd_rights_t							rights;
 
 	wi_string_t							*nick;
 	wi_string_t							*login;
@@ -395,6 +399,7 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	
 	wi_release(user->extension);
 	wi_release(user->account);
+	wi_release(user->identity);
 	
 	wi_release(user->nick);
 	wi_release(user->login);
@@ -442,13 +447,26 @@ static wd_uid_t wd_user_next_uid(void) {
 #pragma mark -
 
 void wd_user_broadcast_status(wd_user_t *user) {
-	wd_broadcast(wd_public_chat, 304, WI_STR("%u%c%u%c%u%c%u%c%#@%c%#@"),
-				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
-				 wd_user_is_idle(user),		WD_FIELD_SEPARATOR,
-				 wd_user_is_admin(user),	WD_FIELD_SEPARATOR,
-				 wd_user_icon(user),		WD_FIELD_SEPARATOR,
-				 wd_user_nick(user),		WD_FIELD_SEPARATOR,
-				 wd_user_status(user));
+	wd_server_lock_publishing();
+	wd_user_publish_status(user);
+	wd_server_unlock_publishing();
+}
+
+
+
+/* Must be called with the publishing lock held */
+void wd_user_publish_status(wd_user_t *user) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(304);
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_idle(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_admin(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_icon(user));
+	wd_message_add_field(message, WI_STR("%#@"), wd_user_nick(user));
+	wd_message_add_field(message, WI_STR("%#@"), wd_user_status(user));
+	
+	wd_publish_message(wd_public_chat, message);
 }
 
 
@@ -676,20 +694,6 @@ wd_features_t wd_user_features(wd_user_t *user) {
 
 
 
-/* Whether the user of the account is one person, as others see it. Decided at the login, and true until the end of the
-   session, also if the account changes. */
-void wd_user_set_member(wd_user_t *user, wi_boolean_t member) {
-	WD_USER_SET_VALUE(user, user->member, member);
-}
-
-
-
-wi_boolean_t wd_user_is_member(wd_user_t *user) {
-	WD_USER_RETURN_VALUE(user, user->member);
-}
-
-
-
 void wd_user_set_idle(wd_user_t *user, wi_boolean_t idle) {
 	WD_USER_SET_VALUE(user, user->idle, idle);
 }
@@ -702,8 +706,52 @@ wi_boolean_t wd_user_is_idle(wd_user_t *user) {
 
 
 
-void wd_user_set_admin(wd_user_t *user, wi_boolean_t admin) {
-	WD_USER_SET_VALUE(user, user->admin, admin);
+/* The login was successful. Whose account it is, and whether that is one person, stays the same until the end of the
+   session, also if the account changes. */
+void wd_user_begin_session(wd_user_t *user, wd_account_t *account, wi_boolean_t member) {
+	wi_recursive_lock_lock(user->user_lock);
+	user->member	= member;
+	user->state		= WD_USER_LOGGED_IN;
+	wd_user_set_account(user, account);
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+/* The privileges and rights are those of the group, if there is one */
+void wd_user_set_account(wd_user_t *user, wd_account_t *account) {
+	wi_recursive_lock_lock(user->user_lock);
+	wi_retain(account);
+	wi_release(user->account);
+	user->account	= account;
+	user->admin		= (account->kick_users || account->ban_users);
+	user->rights	= wd_rights_for_account(account, user->member);
+	
+	/* a file that could not be written has none; then it comes later */
+	if(!user->identity)
+		user->identity = wi_retain(account->identity);
+	
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+/* NULL before the login */
+wd_account_t * wd_user_account(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->account);
+}
+
+
+
+wi_string_t * wd_user_identity(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->identity);
+}
+
+
+
+/* Whether the user of the account is one person, as others see it */
+wi_boolean_t wd_user_is_member(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->member);
 }
 
 
@@ -714,14 +762,9 @@ wi_boolean_t wd_user_is_admin(wd_user_t *user) {
 
 
 
-void wd_user_set_account(wd_user_t *user, wd_account_t *account) {
-	WD_USER_SET_INSTANCE(user, user->account, account);
-}
-
-
-
-wd_account_t * wd_user_account(wd_user_t *user) {
-	WD_USER_RETURN_INSTANCE(user, user->account);
+/* See rights.h */
+wd_rights_t wd_user_rights(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->rights);
 }
 
 

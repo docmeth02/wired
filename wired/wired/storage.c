@@ -211,11 +211,14 @@ void wd_storage_discard_file(wi_string_t *temporary) {
 
 
 /* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
-   descriptor, so a thread must not lock a folder twice. Returns -1 if the lock isn't available. */
-int wd_storage_lock_folder(wi_string_t *path) {
+   descriptor, so a thread must not lock a folder twice. Returns false if the lock isn't available: then nothing in the
+   folder may be changed. Where the file system has no locks, the descriptor is -1. */
+wi_boolean_t wd_storage_lock_folder(wi_string_t *path, int *descriptor) {
 	char				target[MAXPATHLEN];
 	wi_time_interval_t	interval;
 	int					fd = -1;
+	
+	*descriptor = -1;
 	
 	if(!wd_storage_resolve_folder(path, target, sizeof(target)))
 		goto error;
@@ -228,21 +231,29 @@ int wd_storage_lock_folder(wi_string_t *path) {
 	interval = wi_time_interval();
 	
 	while(flock(fd, LOCK_EX | LOCK_NB) < 0) {
+		if(errno == ENOTSUP || errno == EOPNOTSUPP || errno == ENOSYS || errno == ENOLCK || errno == EINVAL) {
+			close(fd);
+			
+			return true;
+		}
+		
 		if((errno != EWOULDBLOCK && errno != EINTR) || wi_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
 			goto error;
 		
 		wi_thread_sleep(0.01);
 	}
 	
-	return fd;
+	*descriptor = fd;
+	
+	return true;
 
 error:
-	wi_log_warn(WI_STR("Could not lock the folder of %@, changing it anyway: %s"), path, strerror(errno));
+	wi_log_error(WI_STR("Could not lock the folder of %@: %s"), path, strerror(errno));
 	
 	if(fd >= 0)
 		close(fd);
 	
-	return -1;
+	return false;
 }
 
 

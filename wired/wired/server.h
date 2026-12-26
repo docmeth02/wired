@@ -65,6 +65,9 @@ void								wd_reply_errno(int);
 void								wd_sreply(wd_user_t *, uint32_t, wi_string_t *, ...);
 void								wd_sreply_message(wd_user_t *, wd_message_t *);
 void								wd_broadcast(wd_chat_t *, uint32_t, wi_string_t *, ...);
+void								wd_server_lock_publishing(void);
+void								wd_server_unlock_publishing(void);
+void								wd_publish_message(wd_chat_t *, wd_message_t *);
 void								wd_broadcast_message(wd_chat_t *, wd_message_t *);
 
 #endif /* WD_SERVER_H */

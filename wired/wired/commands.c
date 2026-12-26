@@ -46,6 +46,7 @@
 #include "passwords.h"
 #include "server.h"
 #include "settings.h"
+#include "store.h"
 #include "text.h"
 #include "trackers.h"
 #include "transfers.h"
@@ -107,7 +108,6 @@ static wi_string_t *			wd_command_split_tag(wi_string_t *, wi_string_t **);
 static wi_string_t *			wd_path_argument(wi_string_t *);
 static wi_string_t *			wd_visible_path_argument(wi_string_t *);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
-static wi_boolean_t				wd_account_is_member(wd_account_t *);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_ban(wi_array_t *);
@@ -1620,9 +1620,9 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 		
 		if(!wd_password_is_empty(account->password) && !wd_password_is_hashed(account->password))
 			wd_accounts_upgrade_password(account, password);
+		
+		wd_accounts_identify_for_login(account);
 	} while(!wd_accounts_set_account_for_login(account));
-	
-	wd_user_set_member(user, wd_account_is_member(account));
 	
 	version = wd_user_human_readable_version(user);
 	
@@ -1641,6 +1641,9 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	}
 	
 	wd_connections_establish_ip(ip);
+	
+	if(wd_user_identity(user))
+		wd_store_set_login_time(wd_user_identity(user));
 
 	wi_lock_lock(wd_status_lock);
 	wd_current_users++;
@@ -1652,13 +1655,6 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	wd_chat_add_user_and_broadcast(wd_public_chat, user);
 	wd_chat_reply_topic(wd_public_chat);
-}
-
-
-
-/* Accounts without a password are shared by people who don't know each other */
-static wi_boolean_t wd_account_is_member(wd_account_t *account) {
-	return (!wd_password_is_empty(account->password) && !wi_is_equal(account->name, WI_STR("guest")));
 }
 
 

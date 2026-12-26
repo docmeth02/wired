@@ -123,6 +123,20 @@ A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0
 An IPv6 address without a prefix length only bans this one address. A device usually has a /64 network and can change its address there at any time, so ban the network. A link-local address can have the interface that it is valid for, as in fe80::1%en0; without one it is banned on all of them.
 .Pp
 The temporary bans of administrators are not in this file. They apply to an IPv4 address, or to the /64 network of an IPv6 address.
+.It Pa database
+An SQLite database, with the files
+.Pa database-wal
+and
+.Pa database-shm
+beside it while
+.Nm wired
+runs. It contains the identities of all accounts and when they were last used. An account that is missing in the
+.Pa users
+or
+.Pa groups
+file is forgotten after 90 days. If the database can't be used,
+.Nm wired
+logs the reason, goes on without it, and tries again.
 .It Pa etc/certificate.pem
 An RSA key and an OpenSSL certificate as described in
 .Xr req 1 .
@@ -164,7 +178,9 @@ A newline separated list of group accounts. Each line consists of the following 
 .Dl can set chat topic
 .Dl files root directory
 .Pp
-Any fields after these belong to a newer version. They are kept when an account is changed.
+After these come fields with a name, the same as in the
+.Pa users
+file.
 .It Pa news
 A public news file for the server. This file is a series of the following fields, separated by an ASCII file separator character:
 .Pp
@@ -219,7 +235,21 @@ A newline separated list of user accounts. Each line consists of the following f
 .Dl can set chat topic
 .Dl files root directory
 .Pp
-Any further fields are kept here as well.
+After these come fields with a name:
+.Pp
+.Bl -tag -width "rights=" -compact
+.It id=
+The identity of the account, which
+.Nm wired
+adds when it finds a line without one. It stays with the account if you rename it. To create another account from a copy of the line, leave this field out. If a line loses it, it becomes another account, and
+.Nm wired
+disconnects its users at the next reload.
+.It rights=
+See
+.Sx RIGHTS .
+.El
+.Pp
+Any others belong to a newer version, and are kept when an account is changed.
 .El
 .Sh PASSWORDS
 Clients never send a password, but its SHA-1 digest in hexadecimal form. The second field of the
@@ -239,6 +269,27 @@ Clients that read an account receive 40 asterisks instead of the password. Savin
 After 5 failed logins from an address, further ones are refused, first for 5 seconds and then for twice as long after each failure, up to 15 minutes. An account with administrative privileges, such as editing accounts or kicking users, that has no password can only be used from the computer that
 .Nm wired
 runs on.
+.Sh RIGHTS
+Newer clients know functions whose rights have names. The field "rights=" of an account or a group lists those that were set, separated by spaces, with 1 or 0, as in "rights=invite=1 start-topics=0". The others follow from the fields of the same line:
+.Pp
+.Bl -tag -width "approve-accounts" -compact
+.It invite , approve-accounts
+can create accounts
+.It manage-boards
+can edit accounts
+.It answer-pages
+can kick users or can ban users
+.It moderate
+can clear news
+.It send-pictures
+can upload
+.It read-history , read-connects , start-topics , write-replies
+members, which are all accounts with a password except "guest"
+.It change-password , page-sysop , read-latest , style-text , edit-profile , react , read-boards
+everybody
+.El
+.Pp
+The line of a group replaces the rights of its members, as it does with all other privileges.
 .Sh FILE ACCESS
 Clients can only reach files below the
 .Pa files

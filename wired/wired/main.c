@@ -49,6 +49,7 @@
 #include "news.h"
 #include "server.h"
 #include "settings.h"
+#include "store.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "version.h"
@@ -227,6 +228,7 @@ int main(int argc, const char **argv) {
 	wd_connections_init();
 	wd_messages_init();
 	wd_logins_init();
+	wd_store_init();
 	wd_accounts_init();
 	wd_chats_init();
 	wd_users_init();
@@ -277,6 +279,10 @@ int main(int argc, const char **argv) {
 			wi_user_id(), wi_group_id());
 	}
 	
+	/* the accounts must have their identities before anybody logs in */
+	wd_store_open(wd_settings->database);
+	wd_accounts_identify();
+	
 	/* create server threads after privilege drop */
 	wd_signals_init();
 	wd_block_signals();
@@ -305,6 +311,7 @@ int main(int argc, const char **argv) {
 	/* dropped out */
 	wd_users_remove_all_users();
 	wd_stop_status();
+	wd_store_close();
 	wd_cleanup();
 	wi_log_close();
 	wi_release(pool);

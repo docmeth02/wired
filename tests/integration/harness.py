@@ -321,6 +321,14 @@ class WiredServer(Daemon):
     def file(self, *components):
         return self.path("files", *components)
 
+    def read_accounts(self, name):
+        """The users or groups file without the identities, which the server adds to every line."""
+        return re.sub(r":id=[0-9a-f]{32}(?=[:\n])", "", self.read(name))
+
+    def identities(self, name="users"):
+        """The identity of each account in the users or groups file."""
+        return dict(re.findall(r"^([^#:\n][^:\n]*):.*:id=([0-9a-f]{32})(?=[:\n])", self.read(name), re.MULTILINE))
+
     def status(self):
         names = ("started", "users", "total_users", "downloads", "total_downloads", "uploads", "total_uploads",
                  "downloaded", "uploaded")

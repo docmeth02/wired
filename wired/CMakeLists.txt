@@ -7,6 +7,8 @@ if(NOT HAVE_CORESERVICES_CORESERVICES_H)
 	find_library(UNISTRING_LIBRARY unistring REQUIRED)
 endif()
 
+find_package(SQLite3 REQUIRED)
+
 set(WD_USER "" CACHE STRING "User that wired switches to when started as root")
 set(WD_GROUP "daemon" CACHE STRING "Group that wired switches to when started as root")
 
@@ -28,14 +30,15 @@ add_executable(wired ${sources})
 target_include_directories(wired PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 target_compile_definitions(wired PRIVATE HAVE_CONFIG_H WD_ROOT="${WIRED_ROOT}")
 target_compile_options(wired PRIVATE -Wall -Wno-unknown-pragmas)
-target_link_libraries(wired PRIVATE libwired ${UNISTRING_LIBRARY})
+target_link_libraries(wired PRIVATE libwired SQLite::SQLite3 ${UNISTRING_LIBRARY})
 
 if(BUILD_TESTING)
-	add_executable(wired-tests test/test.c wired/protocol.c wired/text.c)
+	add_executable(wired-tests test/test.c wired/identities.c wired/protocol.c wired/rights.c wired/storage.c
+		wired/store-sqlite.c wired/text.c)
 	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)
 	target_compile_options(wired-tests PRIVATE -Wall -Wno-unknown-pragmas)
-	target_link_libraries(wired-tests PRIVATE libwired)
+	target_link_libraries(wired-tests PRIVATE libwired SQLite::SQLite3)
 	add_test(NAME wired-parts COMMAND wired-tests)
 endif()
 

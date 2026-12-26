@@ -88,6 +88,10 @@ static wd_certificate_t				wd_certificate;
 static wi_lock_t					*wd_banner_lock;
 static wi_string_t					*wd_banner;
 
+/* held while a message is given to its receivers, together with the change that it announces. Everybody gets the messages
+   in the same order then. Never held while waiting for a client, a file or a password. */
+static wi_lock_t					*wd_publishing_lock;
+
 
 void wd_server_init(void) {
 	wi_enumerator_t			*enumerator;
@@ -376,6 +380,7 @@ void wd_ssl_init(void) {
 	wd_control_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	wd_transfer_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	wd_banner_lock			= wi_lock_init(wi_lock_alloc());
+	wd_publishing_lock		= wi_lock_init(wi_lock_alloc());
 	
 	if(!wd_control_socket_tls || !wd_transfer_socket_tls)
 		wi_log_fatal(WI_STR("Could not create TLS context: %m"));
@@ -654,6 +659,27 @@ void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
 
 
 void wd_broadcast_message(wd_chat_t *chat, wd_message_t *message) {
+	wd_server_lock_publishing();
+	wd_publish_message(chat, message);
+	wd_server_unlock_publishing();
+}
+
+
+
+void wd_server_lock_publishing(void) {
+	wi_lock_lock(wd_publishing_lock);
+}
+
+
+
+void wd_server_unlock_publishing(void) {
+	wi_lock_unlock(wd_publishing_lock);
+}
+
+
+
+/* Must be called with the publishing lock held */
+void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
 	wi_enumerator_t	*enumerator;
 	wi_array_t		*users;
 	wd_user_t		*user;

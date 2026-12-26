@@ -77,6 +77,7 @@ wd_user_t *								wd_users_user_for_thread(void);
 wd_user_t *								wd_user_with_socket(wi_socket_t *);
 
 void									wd_user_broadcast_status(wd_user_t *);
+void									wd_user_publish_status(wd_user_t *);
 
 wi_boolean_t							wd_user_start_output(wd_user_t *);
 void									wd_user_finish_output(wd_user_t *);
@@ -92,14 +93,15 @@ wi_boolean_t							wd_user_begin_negotiation(wd_user_t *);
 void									wd_user_set_extension(wd_user_t *, wi_string_t *, wd_features_t);
 wi_string_t *							wd_user_extension(wd_user_t *);
 wd_features_t							wd_user_features(wd_user_t *);
-void									wd_user_set_member(wd_user_t *, wi_boolean_t);
-wi_boolean_t							wd_user_is_member(wd_user_t *);
 void									wd_user_set_idle(wd_user_t *, wi_boolean_t);
 wi_boolean_t							wd_user_is_idle(wd_user_t *);
-void									wd_user_set_admin(wd_user_t *, wi_boolean_t);
-wi_boolean_t							wd_user_is_admin(wd_user_t *);
+void									wd_user_begin_session(wd_user_t *, wd_account_t *, wi_boolean_t);
 void									wd_user_set_account(wd_user_t *, wd_account_t *);
 wd_account_t *							wd_user_account(wd_user_t *);
+wi_string_t *							wd_user_identity(wd_user_t *);
+wi_boolean_t							wd_user_is_member(wd_user_t *);
+wi_boolean_t							wd_user_is_admin(wd_user_t *);
+wd_rights_t								wd_user_rights(wd_user_t *);
 void									wd_user_set_nick(wd_user_t *, wi_string_t *);
 wi_string_t	*							wd_user_nick(wd_user_t *);
 void									wd_user_set_login(wd_user_t *, wi_string_t *);

@@ -62,6 +62,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads, "1" },
 	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads, "1" },
 	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher, "HIGH" },
+	{ "database",				WI_SETTINGS_PATH,			&wd_new_settings.database, "database" },
 	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description, "Wired Server" },
 	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
 	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },

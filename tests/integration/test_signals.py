@@ -23,7 +23,8 @@ class SignalTest(DaemonTestCase):
         """Accounts edited by hand apply to users who are logged in."""
         server = self.start_server()
         guest = self.login(server)
-        server.write("users", account_line(user_fields("guest", broadcast=1)))
+        identity = "id=" + server.identities()["guest"]
+        server.write("users", account_line(user_fields("guest", files="", broadcast=1) + [identity]))
         self.reload(server)
         self.assertEqual("1", guest.wait_for(602).named(PRIVILEGES)["broadcast"])
         self.assertEqual([309], guest.codes("BROADCAST", "text"))

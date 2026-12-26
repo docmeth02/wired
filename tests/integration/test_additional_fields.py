@@ -12,7 +12,7 @@ INJECTED = "marker=injected"
 
 def lines(server, name):
     """The fields of the accounts in a file by name."""
-    accounts = [line.split(":") for line in server.read(name).splitlines()]
+    accounts = [line.split(":") for line in server.read_accounts(name).splitlines()]
     return {fields[0]: fields for fields in accounts}
 
 
@@ -27,7 +27,7 @@ class AdditionalFieldsTest(DaemonTestCase):
     def assert_kept(self, server, member=True, group=True):
         """Also that they are nowhere else."""
         users, groups = lines(server, "users"), lines(server, "groups")
-        self.assertEqual({"admin": USER_FIELDS - 1, "guest": USER_FIELDS - 1},
+        self.assertEqual({"admin": USER_FIELDS, "guest": USER_FIELDS},
                          {name: len(fields) for name, fields in users.items() if name != "member"})
         if member:
             self.assertEqual(ADDITIONAL, users["member"][USER_FIELDS:])

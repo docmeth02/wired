@@ -32,6 +32,9 @@
 
 #include <wired/wired.h>
 
+/* a set of rights, see rights.h */
+typedef uint32_t					wd_rights_t;
+
 struct _wd_account {
 	wi_runtime_base_t				base;
 	
@@ -63,7 +66,10 @@ struct _wd_account {
 	wi_boolean_t					set_topic;
 	wi_string_t						*files;
 	
-	/* of the stored line, unknown to this version */
+	/* only of the stored line, never of a command: the identity, what was set of the rights, and what is unknown to this
+	   version */
+	wi_string_t						*identity;
+	wi_string_t						*rights;
 	wi_string_t						*additional_fields;
 };
 typedef struct _wd_account			wd_account_t;
@@ -90,6 +96,8 @@ wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *);
 wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
+void								wd_accounts_identify(void);
+void								wd_accounts_identify_for_login(wd_account_t *);
 void								wd_accounts_upgrade_password(wd_account_t *, wi_string_t *);
 void								wd_accounts_warn_about_empty_passwords(void);
 wi_boolean_t						wd_accounts_allow_login_from_ip(wd_account_t *, wi_string_t *);

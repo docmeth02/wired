@@ -98,6 +98,7 @@ struct _wd_settings {
 	wi_string_t						*news;
 	wi_string_t						*status;
 	wi_string_t						*banlist;
+	wi_string_t						*database;
 	wi_string_t						*certificate;
 };
 typedef struct _wd_settings			wd_settings_t;

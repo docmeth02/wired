@@ -209,6 +209,12 @@ news = news
 # (default "banlist")
 banlist = banlist
 
+# Path to the database with what the server knows about accounts beyond the
+# users and groups files. The server creates it, and only reads this setting
+# when it starts. It needs a local disk, and must not be deleted.
+# (default "database")
+database = database
+
 # Path to an OpenSSL certificate PEM file. See req(1) for information
 # on its format. The file needs to contain an RSA key of at least 2048 bits.
 # If the file does not exist, the server creates it. Clients recognize the

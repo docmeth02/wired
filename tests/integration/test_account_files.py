@@ -114,12 +114,14 @@ class AccountFilesTest(DaemonTestCase):
     def test_change_without_the_lock(self):
         server = self.start_server()
         admin = self.login(server, "admin")
+        before = server.read("users")
         with locked(server.root):
             started = time.monotonic()
-            self.assertEqual([], admin.codes("CREATEUSER", *user_fields("new")))
+            self.assertEqual([500], admin.codes("CREATEUSER", *user_fields("new")))
             self.assertGreater(time.monotonic() - started, LOCK_TIMEOUT - 1)
-            self.assertIn("\nnew:", server.read("users"))
+        self.assertEqual(before, server.read("users"))
         server.wait_log("Could not lock the folder")
+        self.assertEqual([], admin.codes("CREATEUSER", *user_fields("new")))
 
     def test_accounts_in_two_folders(self):
         server = self.start_server({"groups": "accounts/groups"}, member={"group": "group"}, files={

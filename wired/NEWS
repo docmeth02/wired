@@ -10,6 +10,14 @@ NEWS
 - Extensions of the protocol for new clients: commands with a tag that end with
   a result, and a message at the end of each transfer. Other clients receive the
   same as before
+- Accounts and groups have an identity, which the server adds to their lines. A
+  session ends if its login belongs to another account after a reload
+- The new file "database" contains what the server knows about accounts. Without
+  it the server goes on, and logs the reason
+- Rights with names in the lines of accounts and groups, for new clients
+- A change of an account fails if another program keeps the files locked,
+  instead of overwriting its changes
+- A reload applies to all users at once
 
 2.0
 - A user list that is requested right after somebody was announced in a chat no
