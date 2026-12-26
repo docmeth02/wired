@@ -27,6 +27,7 @@ class ExtensionsTestCase(DaemonTestCase):
         connection.send("USER", user)
         connection.send("PASS", client.password_hash(password))
         connection.uid = int(connection.wait_for(201).fields[0])
+        connection.request("PING", reply=202)       # the server joins the public chat after the 201
         return connection
 
     def plain(self, server, user="guest", password="", nick=None):
@@ -36,6 +37,7 @@ class ExtensionsTestCase(DaemonTestCase):
                         ("PASS", client.password_hash(password))):
             connection.send(*command)
         connection.uid = int(connection.wait_for(201).fields[0])
+        connection.request("PING", reply=202)       # the server joins the public chat after the 201
         return connection
 
 
