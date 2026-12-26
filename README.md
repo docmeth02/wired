@@ -1,6 +1,29 @@
 # Wired
 
-Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to date for macOS 12 or later on Apple Silicon and Intel. The original sources from 2011 are the first commit of this repository.
+Chat, news and file sharing on servers that people run themselves, over TLS. This is Wired 1.x by Zanka Software, brought up to date for current Macs and Linux. The original sources from 2011 are the first commit of this repository.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Client, with the pages of two servers in the sidebar"></picture>
+
+| | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/files-dark.png"><img src="screenshots/files-light.png" alt="The files of a server in columns, with the details of one"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/transfers-dark.png"><img src="screenshots/transfers-light.png" alt="A running, a queued and three finished downloads"></picture> |
+| **Files** in lists or columns, with previews and comments | **Transfers** that wait in a queue and continue where they stopped |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/tracker-dark.png"><img src="screenshots/tracker-light.png" alt="The servers that a tracker lists"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/server-accounts-dark.png"><img src="screenshots/server-accounts-light.png" alt="The accounts in Wired Server, with the privileges of one"></picture> |
+| **Trackers** to find other servers | **Wired Server**, to run a server on a Mac |
+
+## Download
+
+All versions are on the page [Releases](https://github.com/docmeth02/wired/releases). The apps run on Apple Silicon and Intel.
+
+| | Needs | Version |
+|---|---|---|
+| **Wired Client** and **Wired Server** | macOS 14 | 2.0, now in beta |
+| **Wired Classic**, the original client, and its server app | macOS 12 | 1.4.x |
+| Server and tracker for Linux | Docker, or build them yourself | see [Docker](#docker) and [Linux](#server-and-tracker-on-linux) |
+
+If macOS refuses to open an app because Apple has not checked it yet, allow it in System Settings, Privacy & Security. [Compatibility](#compatibility) tells what works together.
+
+## What is in this repository
 
 | Folder | Program |
 |---|---|
