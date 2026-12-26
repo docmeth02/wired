@@ -407,6 +407,11 @@ final class AppModelTests: ServerTestCase {
 			while let command = await server.nextCommand(), command != "HELLO" {}
 
 			for message in answer {
+				// The reply to a ping that wasn't sent yet would be ignored.
+				if message.hasPrefix("202 ") {
+					while let command = await server.nextCommand(), command != "PING" {}
+				}
+
 				try server.send(message)
 			}
 
