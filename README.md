@@ -257,7 +257,7 @@ With `-` instead of `wired-notary` the script only signs, to try the programs be
 
 ## Compatibility
 
-Version 2.0 has a new **Wired Client**, for macOS 14 or later. The original one is called **Wired Classic** since 1.4.2 and stays in the releases 1.4.x. Both can be installed at the same time: Wired Client offers to import the settings, bookmarks, trackers and passwords of Wired Classic when it starts for the first time, and leaves the originals as they are. macOS may ask once for each saved password. Both can open `wired://` links, and macOS chooses one of them; without Wired Classic it is always Wired Client.
+Version 2.0 has a new **Wired Client**, for macOS 14 or later. The original one is called **Wired Classic** since 1.4.2 and stays in the releases 1.4.x. Both can be installed at the same time: Wired Client offers to import the settings, bookmarks, trackers and passwords of Wired Classic when it starts for the first time, and leaves the originals as they are. macOS may ask once for each saved password. Both can open `wired://` links; once Wired Client has been started, they open there.
 
 Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.2 or later. The original clients and servers from 2011 and before only know TLS 1.0, so they can't connect unless you allow it, see below. The new clients can't connect to original servers. The server stores passwords as salted hashes, which original servers cannot read.
 

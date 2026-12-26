@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Security
 
 /// A bookmark of Wired Classic, which was called Wired Client until 1.4.1, with what is needed to find its password.
@@ -19,8 +19,10 @@ protocol OldClient: Sendable {
 }
 
 struct InstalledOldClient: OldClient {
+	static let identifier = "com.zanka.WiredClient"
+
 	func preferences() -> [String: Any] {
-		CFPreferencesCopyMultiple(nil, "com.zanka.WiredClient" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
+		CFPreferencesCopyMultiple(nil, Self.identifier as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
 	}
 
 	/// The item belongs to the other application, so the system asks the user first.

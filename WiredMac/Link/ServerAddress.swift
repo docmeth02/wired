@@ -2,7 +2,7 @@ import Foundation
 
 struct ServerAddress: Hashable, Sendable {
 	/// What answers at an address.
-	enum Service: String {
+	enum Service: String, CaseIterable {
 		case server = "wired"
 		case tracker = "wiredtracker"
 
