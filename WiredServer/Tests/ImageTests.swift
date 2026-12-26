@@ -1,0 +1,139 @@
+import SwiftUI
+import WiredServerModel
+import XCTest
+
+@testable import WiredServerKit
+
+/// Draws the window without showing it. If WIRED_SERVER_IMAGES names a folder, the images are saved there.
+final class ImageTests: ServerAppTestCase {
+	/// What VoiceOver was told in the test.
+	private var labels: Set<String> = []
+	private let images = ProcessInfo.processInfo.environment["WIRED_SERVER_IMAGES"].map { URL(filePath: $0) }
+
+	override func setUp() async throws {
+		try await super.setUp()
+		showAllToAccessibility()
+	}
+
+	/// The other tests only check texts in English, so this one checks that the language is used at all.
+	func testLanguage() async throws {
+		let language = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_TEST_LANGUAGE"], "run this with ctest")
+		// The heading in the sidebar.
+		let texts = ["en": "Settings", "de": "Einstellungen", "fr": "Réglages", "it": "Impostazioni", "ja": "設定"]
+		let model = try await openModel()
+
+		XCTAssertEqual(Bundle.main.preferredLocalizations.first, language)
+		XCTAssertEqual(Locale.current.language.languageCode?.identifier, language)
+		try await draw(PageList(model: model), name: "sidebar", size: NSSize(width: 220, height: 400))
+		XCTAssertTrue(labels.contains(try XCTUnwrap(texts[language])), "\(labels)")
+	}
+
+	private func draw(_ view: some View, name: String, size: NSSize, showing texts: [String] = [], line: UInt = #line) async throws {
+		labels.formUnion(try await drawImages(of: view, name: name, size: size, into: images, showing: texts, line: line))
+	}
+
+	/// The window in its default and its smallest size; the texts are those that have to be readable in the former.
+	private func draw(_ model: ServerModel, name: String, showing texts: String..., line: UInt = #line) async throws {
+		try await draw(MainView(model: model), name: name, size: NSSize(width: 900, height: 700), showing: texts, line: line)
+		try await draw(MainView(model: model), name: "\(name)-small", size: NSSize(width: 720, height: 480), line: line)
+	}
+
+	/// Every page of a new server, which is not running.
+	func testNewServer() async throws {
+		let model = try await openModel()
+
+		try await draw(model, name: "overview-new", showing: "administrator password", "Start")
+		try await draw(PageList(model: model), name: "sidebar", size: NSSize(width: 220, height: 400))
+		model.show(.accounts)
+		try await draw(model, name: "accounts-admin", showing: "admin", "Privileges", "Basic")
+		model.accounts.select(nil)
+		try await draw(model, name: "accounts-none", showing: "No Account Selected")
+		model.show(.general)
+		try await draw(model, name: "general-new", showing: "Name", "Port")
+		model.show(.advanced)
+		try await draw(model, name: "advanced-new", showing: "Bandwidth")
+		model.show(.system)
+		try await draw(model, name: "system", showing: "Data folder")
+		model.show(.log)
+		try await draw(model, name: "log-empty")
+	}
+
+	/// Every page of a server that is in use.
+	func testRunningServer() async throws {
+		let model = try await openModel()
+		let accounts = model.accounts
+		let config = model.config
+
+		try await start(model)
+		accounts.add()
+		accounts.draft.name = "members"
+		accounts.selectType(isGroup: true)
+		accounts.draft.privileges = [.getUserInfo, .download]
+		accounts.add()
+		accounts.draft.name = "Mira"
+		accounts.selectGroup("members")
+		config.name = "Harbor Lights"
+		config.serverDescription = "Field recordings, zines and quiet conversation"
+		config.registersWithTrackers = true
+		config.url = "wired://harbor.example.com/"
+		config.trackers = [ConfigModel.Tracker(url: "wiredtracker://tracker.example.com/Music")]
+		config.limitsNews = true
+		config.newsLimit = "100"
+		config.allowsLegacyTLS = true
+		config.setBanner(NSImage(size: NSSize(width: 200, height: 32), flipped: false) { bounds in
+			NSColor.systemTeal.setFill()
+			bounds.fill()
+
+			return true
+		})
+		XCTAssertTrue(model.save())
+		model.status.update()
+
+		model.show(.overview)
+		try await draw(model, name: "overview-running", showing: "running since", "Stop", "Restart")
+		model.show(.accounts)
+		try await draw(model, name: "accounts-member", showing: "Mira", "members", "decides the privileges")
+		accounts.select(accounts.rows.first { $0.isGroup }?.id)
+		try await draw(model, name: "accounts-group", showing: "members")
+		model.show(.general)
+		try await draw(model, name: "general", showing: "Harbor Lights")
+		model.show(.advanced)
+		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com")
+		model.show(.system)
+		try await draw(model, name: "system-legacy", showing: "Old Clients")
+		model.log.read()
+		model.show(.log)
+		try await draw(model, name: "log")
+		try await draw(ProgressSheet(message: "Restarting the server…"), name: "progress", size: NSSize(width: 320, height: 60))
+	}
+
+	/// The dialogs, which the system lays out.
+	func testDialogImages() async throws {
+		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
+			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
+		var alerts = questions.map { AlertPrompter.alert(for: $0) }
+		let password = PasswordDialog(name: "admin")
+
+		alerts.append(AlertPrompter.refusal(of: "guest"))
+		alerts.append(password.alert)
+
+		// Without the window behind them, they can only be drawn light.
+		for (index, alert) in alerts.enumerated() {
+			alert.window.appearance = NSAppearance(named: .aqua)
+			alert.layout()
+			try await Task.sleep(for: .milliseconds(50))
+
+			let view = try XCTUnwrap(alert.window.contentView)
+			let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+
+			view.cacheDisplay(in: view.bounds, to: image)
+
+			if let images {
+				try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: images.appending(path: "dialog-\(index).png"))
+			}
+		}
+
+		XCTAssertFalse(password.first.accessibilityLabel()?.isEmpty ?? true)
+		XCTAssertFalse(password.second.accessibilityLabel()?.isEmpty ?? true)
+	}
+}

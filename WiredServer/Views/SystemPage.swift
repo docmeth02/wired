@@ -1,0 +1,53 @@
+import SwiftUI
+import WiredServerModel
+
+/// Starting at login, the data folder, the log and old clients.
+struct SystemPage: View {
+	let model: ServerModel
+	@Bindable var config: ConfigModel
+
+	var body: some View {
+		Form {
+			Section {
+				SettingsToggle("Start automatically at login",
+					isOn: Binding(get: { config.startsAtLogin }, set: { value in Task { config.setStartsAtLogin(value) } }))
+			} footer: {
+				SettingsNote("The server keeps running when you quit this application. It runs with your rights: it can only share files that you can open yourself.")
+			}
+
+			Section {
+				LabeledContent("Data folder") {
+					Text((WCDataPath() as NSString).abbreviatingWithTildeInPath)
+						.textSelection(.enabled)
+				}
+				.accessibilityElement(children: .combine)
+				Button("Show in Finder") { model.showDataFolder() }
+			}
+
+			Section("Log") {
+				SettingsField("Log file", text: $config.logFile)
+				Button("Select…", action: chooseLogFile)
+					.accessibilityLabel("Select Log File…")
+				SettingsToggle("Limit the number of lines", isOn: $config.limitsLog)
+				SettingsField("Lines", text: $config.logLines)
+					.disabled(!config.limitsLog)
+			}
+
+			Section("Old Clients") {
+				SettingsToggle("Let old clients connect (TLS 1.0 and 1.1)", isOn: $config.allowsLegacyTLS)
+				SettingsNote("For clients that know nothing newer, such as those from 2011. Their encryption is outdated and they don't check the certificate, so somebody between client and server can steal logins, also those of administrators, and then control the server. Use it only for people who can't use a newer client.")
+			}
+		}
+		.formStyle(.grouped)
+		.disabled(!config.isRead)
+	}
+
+	private func chooseLogFile() {
+		let panel = NSSavePanel()
+		let url = URL(filePath: WCExpandWiredPath(config.logFile))
+
+		panel.directoryURL = url.deletingLastPathComponent()
+		panel.nameFieldStringValue = url.lastPathComponent
+		choose(panel) { config.logFile = $0.path }
+	}
+}

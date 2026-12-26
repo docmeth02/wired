@@ -14,8 +14,8 @@ The Wired 1.x suite by Zanka Software (chat, news and file sharing over TLS), be
 | `wire` | Terminal client | C, `wr_` / `WR_` |
 | `WiredAdditions` | WiredFoundation, WiredAppKit and WiredNetworking frameworks; wraps libwired | Obj-C, `WI` |
 | `WiredClient` | Wired Classic.app, the original Mac client; only fixes, no new features. Its releases come from the 1.4 series, here it is only built for tests | Obj-C, `WC` |
-| `WiredMac` | Wired Client.app, the Mac client in SwiftUI from 2.0 on; needs macOS 14 (`-DWIRED_MAC=OFF` leaves it out) | Swift |
-| `WiredServer` | Wired Server.app, runs and configures `wired` | Obj-C, `WC` |
+| `WiredMac` | Wired Client.app, the Mac client in SwiftUI from 2.0 on; needs macOS 14 (`-DWIRED_MAC=OFF` leaves it and Wired Server.app out) | Swift |
+| `WiredServer` | Wired Server.app, runs and configures `wired`; SwiftUI from 2.0 on, needs macOS 14 | Swift over an Obj-C model, `WC` |
 
 ## Building and testing
 
@@ -33,6 +33,7 @@ WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
 ctest --test-dir build -j 6 -R '^wired-mac'              # Wired Client, one test for each class of tests
 WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
+ctest --test-dir build -R '^wired-server'                # Wired Server.app; WIRED_SERVER_IMAGES saves its images
 scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
@@ -42,6 +43,7 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
 - `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
+- What the tests of both Swift apps need is in `tests/swift`. Those of the server app use temporary data folders, free ports and their own launch agents.
 - libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.
 - An ordinary build is only for the architecture of the machine. Releases are universal, see `scripts/package.sh`; `-DCMAKE_OSX_ARCHITECTURES=x86_64` needs an OpenSSL from `scripts/build-dependencies.sh`. `arch -x86_64 env ctest ...` runs the tests with Rosetta.
 - `BOOL` is a `signed char` on Intel: a pointer, a count or a masked flag that is assigned to it can become `NO`. Compare it first.
@@ -103,6 +105,8 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 ### Server app (`WiredServer`)
 
+- `Model` and `Views` are the library `WiredServerKit`; the model in Objective-C beside them does the work on files and the launch agent. It shares a few views with `WiredMac` (see its `CMakeLists.txt`).
+- Its texts are in `Localizable.xcstrings`, also those of the Objective-C model; `TextTests` finds missing ones.
 - It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there.
 - It contains its own copy of `wired` and runs it as a launchd agent of the user (`WCLaunchAgent`). Data is in `~/Library/Application Support/Wired Server/`. SMAppService does not work here, because macOS ties it to one ad hoc signature.
 - The app would use the real data folder and ports, so never start it in tests. `-DWIRED_SERVER_TEST=ON` builds a version with its own folder, preferences and agent label that stays off screen.

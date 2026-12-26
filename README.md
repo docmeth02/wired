@@ -4,9 +4,9 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 | Folder | Program |
 |---|---|
-| `WiredMac` | Wired Client, the Mac client. It needs macOS 14 (`-DWIRED_MAC=OFF` leaves it out) |
+| `WiredMac` | Wired Client, the Mac client. It needs macOS 14 |
 | `WiredClient` | Wired Classic, the original Mac client. It gets security and other important fixes in the releases 1.4.x, but no new features |
-| `WiredServer` | Mac app for running a server |
+| `WiredServer` | Wired Server, the Mac app for running a server. It needs macOS 14, like Wired Client |
 | `wired` | Server daemon |
 | `trackerd` | Tracker daemon |
 | `wire` | Terminal client |
@@ -14,7 +14,7 @@ Wired 1.x by Zanka Software, chat, news and file sharing over TLS, brought up to
 
 ## Building
 
-Requires Xcode and these Homebrew packages. Wired Client needs macOS 14 and CMake 3.29 or later:
+Requires Xcode and these Homebrew packages. Wired Client and Wired Server need macOS 14 and CMake 3.29 or later (`-DWIRED_MAC=OFF` leaves them out):
 
 ```sh
 brew install cmake ninja openssl@3
@@ -23,7 +23,7 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 ```
 
-The programs run on macOS 12 or later, on the kind of Mac they were built on, but only the OpenSSL of a release supports a macOS older than your own.
+The other programs run on macOS 12 or later. A build runs on the kind of Mac it was made on, but only the OpenSSL of a release supports a macOS older than your own.
 
 `cmake -G Xcode -S . -B build-xcode` creates an Xcode project instead.
 
@@ -269,7 +269,7 @@ Protocol, ports and file formats are those of Wired 1.x. Connections need TLS 1.
 
 | Installation | How to switch it on |
 |---|---|
-| Wired Server.app | "Let Old Clients Connect" in the tab "System" |
+| Wired Server.app | "Let Old Clients Connect" on the page "System" |
 | Linux | Change or add the line in `/var/lib/wired/etc/wired.conf` and `/var/lib/trackerd/etc/trackerd.conf`, then `sudo systemctl reload wired trackerd` |
 | Docker | Put the line `LEGACY_TLS=yes` into the file `.env` next to `compose.yaml`, then `docker compose up -d` |
 

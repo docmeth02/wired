@@ -35,7 +35,7 @@
 
 @interface WCServer : NSObject
 
-+ (WCServer *)server;
++ (WCServer *)server NS_SWIFT_NAME(shared());
 
 - (NSString *)executablePath;
 - (NSString *)pathForSetting:(NSString *)key defaultPath:(NSString *)path;
