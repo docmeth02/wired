@@ -171,6 +171,30 @@ final class AccountTests: ServerTestCase {
 		XCTAssertFalse(guest.accounts.canCreate)
 	}
 
+	/// The privileges of a group that is gone are not shown as if there were none.
+	func testMissingGroup() async throws {
+		let server = try await startServer(.wired)
+		let admin = try await logIn("Alex", to: server, login: "admin")
+		let accounts = admin.accounts
+
+		try await wait { admin.canManageAccounts }
+
+		let editor = try await edit(user("guest"), in: accounts)
+
+		editor.group = "gone"
+		accounts.readGroup()
+		try await wait { editor.isGroupUnavailable }
+		XCTAssertNil(editor.privileges)
+		XCTAssertEqual(alerts.failure?.title, "Test Server: Account Not Found")
+		alerts.dismiss()
+		accounts.readGroup()
+		XCTAssertFalse(editor.isGroupUnavailable)
+		try await wait { editor.isGroupUnavailable }
+		editor.group = ""
+		XCTAssertFalse(editor.isGroupUnavailable)
+		XCTAssertNotNil(editor.privileges)
+	}
+
 	func testLimits() {
 		var account = Account(user("mira"))
 

@@ -8587,35 +8587,6 @@
         }
       }
     },
-    "Idle for %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untätig seit %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inactif depuis %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inattivo da %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "離席 %@"
-          }
-        }
-      }
-    },
     "If you overwrite the account, the changes of the other person are lost." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11924,6 +11895,35 @@
         }
       }
     },
+    "Privileges" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriffsrechte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Droits"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privilegi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特権"
+          }
+        }
+      }
+    },
     "Profile" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14333,6 +14333,35 @@
         }
       }
     },
+    "The details of the user could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Informationen über den Benutzer konnten nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les informations sur l’utilisateur n’ont pas pu être chargées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare le informazioni sull’utente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザの情報を読み込めませんでした。"
+          }
+        }
+      }
+    },
     "The encryption of the connection failed (%@)." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14397,7 +14426,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Gruppe bestimmt die Rechte."
+            "value" : "Die Gruppe bestimmt die Zugriffsrechte."
           }
         },
         "fr" : {
@@ -14561,6 +14590,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "プライベートチャットは終了しました"
+          }
+        }
+      }
+    },
+    "The privileges of the group could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Zugriffsrechte der Gruppe konnten nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les droits du groupe n’ont pas pu être chargés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare i privilegi del gruppo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループの特権を読み込めませんでした。"
           }
         }
       }
