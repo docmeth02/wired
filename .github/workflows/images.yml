@@ -60,7 +60,8 @@ jobs:
         with:
           path: images
 
-      # 1.4.2 is also 1.4 and latest, unless there is a newer version. A prerelease is only itself.
+      # 1.4.2 is also 1.4 and latest, unless there is a newer version. A prerelease is only itself, and a
+      # beta also the newest one.
       - name: Choose the image tags
         shell: bash     # with pipefail
         run: |
@@ -74,6 +75,10 @@ jobs:
               sed -nE 's|^refs/tags/v([0-9]+(\.[0-9]+)+)$|\1|p' | sort -V)
             [[ $(grep -E "^${series/./\\.}(\.|$)" <<< "$releases" | tail -n 1) != "$version" ]] || tags+=("$series")
             [[ $(tail -n 1 <<< "$releases") != "$version" ]] || tags+=(latest)
+          elif [[ $version == *-beta* ]]; then
+            betas=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' |
+              sed -nE 's|^refs/tags/v([0-9.]+-beta.*)$|\1|p' | sort -V)
+            [[ $(tail -n 1 <<< "$betas") != "$version" ]] || tags+=(beta)
           fi
           [[ ${#tags[@]} -gt 0 ]] || { echo "::error::$series is now a newer version"; exit 1; }
           echo "TAGS=${tags[*]}" | tee -a "$GITHUB_ENV"
