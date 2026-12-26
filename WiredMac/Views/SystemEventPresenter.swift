@@ -22,11 +22,12 @@ final class SystemEventPresenter: NSObject, EventPresenter {
 	}
 
 	func bounce() {
-		NSApp.requestUserAttention(.informationalRequest)
+		NSApp?.requestUserAttention(.informationalRequest)
 	}
 
 	func setBadge(_ count: Int) {
-		NSApp.dockTile.badgeLabel = count > 0 ? count.formatted() : nil
+		// On macOS 14, the delegate and with it the model are created before the application. There is nothing to count then.
+		NSApp?.dockTile.badgeLabel = count > 0 ? count.formatted() : nil
 	}
 
 	/// Asks the user for the permission when the first notice is due. The system remembers the answer.
