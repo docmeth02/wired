@@ -789,8 +789,12 @@ final class Transfers {
 				transfer.hasSentItem = false
 				failure = error
 
-				// Only this one can mean that a part is missing.
-				guard error.code == .commandFailed else { throw error }
+				switch error.code {
+				// A part may be missing.
+				case .commandFailed: break
+				case .fileExists: throw TransferError.nameTaken(RemotePath.name(of: item.remotePath).printableLine)
+				default: throw error
+				}
 
 			case .unknown:
 				break

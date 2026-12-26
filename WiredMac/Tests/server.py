@@ -167,9 +167,10 @@ class Extension:
         finally:
             if claim:
                 session, tag, path, is_upload = claim
+                code = 0 if is_complete else 500
                 if is_upload and self.folder and os.path.exists(self.folder + path + ".WiredTransfer"):
-                    is_complete = False
-                session.end_transfer(tag, path, is_upload, 0 if is_complete else 500)
+                    code = 521 if os.path.exists(self.folder + path) else 500
+                session.end_transfer(tag, path, is_upload, code)
         client_side.setblocking(True)
         client_side.unwrap()
 

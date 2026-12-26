@@ -505,7 +505,7 @@ final class AgreementTests: ServerTestCase {
 
 		try await answer(4, 0, 521)
 		try await wait { first.state == .stopped }
-		XCTAssertEqual(alerts.failure?.title, "file: File or Folder Exists")
+		XCTAssertTrue(first.failure?.contains("another file") == true)
 		alerts.dismiss()
 		session.transfers.remove(first)
 
