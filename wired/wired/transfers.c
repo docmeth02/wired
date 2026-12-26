@@ -82,7 +82,6 @@ static void								wd_transfer_dealloc(wi_runtime_instance_t *);
 static wi_string_t *					wd_transfer_description(wi_runtime_instance_t *);
 
 static void								wd_transfer_set_state(wd_transfer_t *, wd_transfer_state_t);
-static wd_transfer_state_t				wd_transfer_state(wd_transfer_t *);
 
 static void								wd_transfer_send_message(wd_transfer_t *, wd_message_t *);
 static wi_boolean_t						wd_transfer_has_end_message(wd_transfer_t *);
@@ -820,7 +819,7 @@ static void wd_transfer_set_state(wd_transfer_t *transfer, wd_transfer_state_t s
 
 
 
-static wd_transfer_state_t wd_transfer_state(wd_transfer_t *transfer) {
+wd_transfer_state_t wd_transfer_state(wd_transfer_t *transfer) {
 	wd_transfer_state_t		state;
 	
 	wi_condition_lock_lock(transfer->state_lock);

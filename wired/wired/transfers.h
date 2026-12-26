@@ -104,6 +104,7 @@ void									wd_transfers_remove_user(wd_user_t *);
 wd_transfer_t *							wd_transfers_claim_transfer(wi_string_t *, wi_socket_t *);
 
 void									wd_transfer_loop(wd_transfer_t *, wd_input_t *);
+wd_transfer_state_t						wd_transfer_state(wd_transfer_t *);
 
 
 extern wi_array_t						*wd_transfers;

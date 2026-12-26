@@ -1225,7 +1225,7 @@ static void wd_cmd_info(wi_array_t *arguments) {
 	enumerator = wi_array_data_enumerator(wd_transfers);
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
-		if(transfer->user == other_user && transfer->state == WD_TRANSFER_RUNNING) {
+		if(transfer->user == other_user && wd_transfer_state(transfer) == WD_TRANSFER_RUNNING) {
 			if(!account->view_dropboxes) {
 				if(wd_files_path_is_dropbox(transfer->path))
 					continue;
