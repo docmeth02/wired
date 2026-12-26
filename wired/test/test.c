@@ -159,7 +159,15 @@ static void wd_test_line(void) {
 		{ "\302\205\342\200\250x\342\200\251", "  x " },
 		{ "\303\237\342\200\247\360\237\230\200", "\303\237\342\200\247\360\237\230\200" }
 	};
+	static const char		*texts[][2] = {
+		{ "a\n\tb\n", "a\n\tb\n" },
+		{ "a\r\nb\rc\n\rd", "a\nb\nc\n\nd" },
+		{ "\33[2J\302\205\342\200\250\303\237", " [2J  \303\237" }
+	};
 	wi_uinteger_t			i;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(texts); i++)
+		WD_TEST(wi_is_equal(wd_text_lines(wi_string_with_cstring(texts[i][0])), wi_string_with_cstring(texts[i][1])));
 	
 	for(i = 0; i < WI_ARRAY_SIZE(lines); i++)
 		WD_TEST(wi_is_equal(wd_text_line(wi_string_with_cstring(lines[i][0]), 100), wi_string_with_cstring(lines[i][1])));

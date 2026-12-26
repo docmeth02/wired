@@ -37,6 +37,7 @@
 
 
 wi_boolean_t						wd_text_is_valid(wi_string_t *, wi_boolean_t);
+wi_string_t *						wd_text_lines(wi_string_t *);
 wi_string_t *						wd_text_line(wi_string_t *, wi_uinteger_t);
 wi_string_t *						wd_text_by_replacing_bytes(wi_string_t *, const char *);
 

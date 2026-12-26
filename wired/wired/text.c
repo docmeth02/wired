@@ -35,6 +35,7 @@
 
 /* This file is also part of the tests, so it must not depend on other parts of wired */
 
+static wi_string_t *				wd_text_clean(wi_string_t *, wi_boolean_t);
 static wi_uinteger_t				wd_text_control_length(const unsigned char *);
 
 
@@ -55,35 +56,18 @@ wi_boolean_t wd_text_is_valid(wi_string_t *string, wi_boolean_t multiline) {
 
 
 
-/* What a plain session has sent, as a single line for extended sessions: a space replaces CR LF and any other control
-   character. What is longer than the limit is cut off at the end of a character. */
+/* What a plain session has sent, as extended ones get it: with LF for CR LF and CR, and a space for any other control
+   character except for tabs */
+wi_string_t * wd_text_lines(wi_string_t *string) {
+	return wd_text_clean(string, true);
+}
+
+
+
+/* The same in a single line, with a space for each line end and tab. What is longer than the limit is cut off at the end
+   of a character. */
 wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
-	wi_mutable_string_t		*line;
-	const char				*bytes;
-	wi_uinteger_t			length;
-	
-	if(!wd_text_is_valid(string, false)) {
-		line	= wi_mutable_string();
-		bytes	= wi_string_cstring(string);
-		
-		while(*bytes) {
-			length = wd_text_control_length((const unsigned char *) bytes);
-			
-			if(length == 0) {
-				wi_mutable_string_append_bytes(line, bytes, 1);
-				length = 1;
-			} else {
-				if(bytes[0] == '\r' && bytes[1] == '\n')
-					length = 2;
-				
-				wi_mutable_string_append_bytes(line, " ", 1);
-			}
-			
-			bytes += length;
-		}
-		
-		string = line;
-	}
+	string = wd_text_clean(string, false);
 	
 	if(wi_string_length(string) <= limit)
 		return string;
@@ -92,6 +76,39 @@ wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
 		limit--;
 	
 	return wi_string_substring_to_index(string, limit);
+}
+
+
+
+/* Returns the same string if there is nothing to replace */
+static wi_string_t * wd_text_clean(wi_string_t *string, wi_boolean_t multiline) {
+	wi_mutable_string_t		*text;
+	const char				*bytes;
+	wi_uinteger_t			length;
+	
+	if(wd_text_is_valid(string, multiline))
+		return string;
+	
+	text	= wi_mutable_string();
+	bytes	= wi_string_cstring(string);
+	
+	while(*bytes) {
+		length = wd_text_control_length((const unsigned char *) bytes);
+		
+		if(length == 0 || (multiline && (*bytes == '\n' || *bytes == '\t'))) {
+			wi_mutable_string_append_bytes(text, bytes, 1);
+			length = 1;
+		} else {
+			wi_mutable_string_append_bytes(text, (multiline && *bytes == '\r') ? "\n" : " ", 1);
+			
+			if(bytes[0] == '\r' && bytes[1] == '\n')
+				length = 2;
+		}
+		
+		bytes += length;
+	}
+	
+	return text;
 }
 
 

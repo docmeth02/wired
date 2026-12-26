@@ -45,6 +45,7 @@
 
 enum _wd_message_field_type {
 	WD_MESSAGE_STRING,
+	WD_MESSAGE_TEXT,
 	WD_MESSAGE_LINE,
 	WD_MESSAGE_ADDRESS,
 	WD_MESSAGE_IMAGE,
@@ -177,6 +178,13 @@ void wd_message_add_string(wd_message_t *message, wi_string_t *string) {
 
 
 
+/* Text from a client, in which extended sessions get no control characters */
+void wd_message_add_text(wd_message_t *message, wi_string_t *string) {
+	wd_message_add(message, WD_MESSAGE_TEXT, string);
+}
+
+
+
 /* Text from a client, which extended sessions get in a single line that is not longer than the limit */
 void wd_message_add_line(wd_message_t *message, wi_string_t *string, wi_uinteger_t limit) {
 	wd_message_add(message, WD_MESSAGE_LINE, string)->limit = limit;
@@ -281,6 +289,11 @@ static wi_string_t * wd_message_render(wd_message_t *message, wd_features_t feat
 		
 		switch(field->type) {
 			case WD_MESSAGE_STRING:
+				break;
+			
+			case WD_MESSAGE_TEXT:
+				if(extended)
+					value = wd_text_lines(value);
 				break;
 			
 			case WD_MESSAGE_LINE:

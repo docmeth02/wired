@@ -17,7 +17,7 @@ class TagsTest(ExtensionsTestCase):
     def assert_result(self, code, connection, *command):
         """The 211 is the only reply. Returns it."""
         result = connection.run(*command)
-        others = [message for message in result.messages if message.code >= 400 and message.code != 402]
+        others = [message for message in result.messages if message.code in range(500, 600)]
         self.assertEqual((code, []), (result.code, others), command)
         self.assertEqual([], [message for message in connection.sync() if message.code in range(500, 600) or message.code == 211])
         return result
@@ -132,13 +132,20 @@ class TagsTest(ExtensionsTestCase):
     def test_unreadable_folder_is_no_error_of_the_list(self):
         if os.getuid() == 0:
             self.skipTest("root can read everything")
-        server = self.start_server()
-        os.mkdir(server.file("closed"), 0o300)
-        self.addCleanup(os.chmod, server.file("closed"), 0o700)
-        connection = self.extended(server)
-        result = connection.run("LIST", "/")
-        self.assertEqual(0, result.code)
-        self.assertIn("/closed", [message.fields[0] for message in result.messages if message.code == 410])
+        for method in ("live", "index"):
+            server = self.start_server({"search method": method, "index": "files.index", "index time": 0},
+                                       files={"files/closed/x": ""})
+            if method == "index":
+                server.wait_log("Indexed")
+            os.chmod(server.file("closed"), 0o300)
+            self.addCleanup(lambda path: os.path.exists(path) and os.chmod(path, 0o700), server.file("closed"))
+            connection = self.extended(server)
+            for command, code in ((("LIST", "/"), 410), (("SEARCH", "closed"), 420)):
+                with self.subTest(command, method=method):
+                    result = self.assert_result(0, connection, *command)
+                    self.assertIn("/closed", [message.fields[0] for message in result.messages if message.code == code])
+            self.assertEqual(500, connection.run("STAT", "/closed").code)
+            os.chmod(server.file("closed"), 0o700)
 
     # Login
 
@@ -167,19 +174,16 @@ class TagsTest(ExtensionsTestCase):
                 self.assertEqual(0, connection.run(command, *arguments).code)
                 connection.wait_closed()
 
-    def test_too_many_wrong_passwords(self):
+    def test_wrong_passwords(self):
+        """The server disconnects after the fifth one, which still has a result."""
         connection = self.connect(self.start_server())
         connection.hello()
         connection.negotiate()
-        results = []
-        try:
-            for _ in range(20):
-                connection.run("USER", "admin")
-                results.append(connection.run("PASS", "wrong").code)
-        except (client.ConnectionClosed, OSError):
-            pass
-        self.assertGreater(len(results), 0)
-        self.assertEqual({510}, set(results))
+        self.assertEqual(0, connection.run("USER", "admin").code)
+        for _ in range(5):
+            result = connection.run("PASS", "wrong")
+            self.assertEqual((510, []), (result.code, [message for message in result.messages if message.code != 200]))
+        self.assertEqual([], [message for message in connection.wait_closed() if message.code != 200])
 
     def test_broken_tags_survive(self):
         server = self.start_server()

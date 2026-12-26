@@ -160,6 +160,7 @@ static void						wd_cmd_users(wi_array_t *);
 static void						wd_cmd_who(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
+static void						wd_chat_broadcast_lines(wd_chat_t *, uint32_t, wi_string_t *);
 
 
 static _Thread_local wd_tagged_command_t	wd_tagged_command;
@@ -626,6 +627,31 @@ static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 	wd_reply(500, WI_STR("Command Failed"));
 	
 	return false;
+}
+
+
+
+/* A message for each line that is not empty */
+static void wd_chat_broadcast_lines(wd_chat_t *chat, uint32_t number, wi_string_t *text) {
+	wi_array_t		*array;
+	wi_string_t		*string;
+	wd_message_t	*message;
+	wi_uinteger_t	i, count;
+	
+	array = wi_string_components_separated_by_string(text, WI_STR("\n\r"));
+	count = wi_array_count(array);
+	
+	for(i = 0; i < count; i++) {
+		string = WI_ARRAY(array, i);
+		
+		if(wi_string_length(string) > 0) {
+			message = wd_message_with_number(number);
+			wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
+			wd_message_add_field(message, WI_STR("%u"), wd_user_uid(wd_users_user_for_thread()));
+			wd_message_add_text(message, string);
+			wd_broadcast_message(chat, message);
+		}
+	}
 }
 
 
@@ -1431,11 +1457,8 @@ static void wd_cmd_listrecursive(wi_array_t *arguments) {
 
 static void wd_cmd_me(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_array_t		*array;
-	wi_string_t		*string;
 	wd_chat_t		*chat;
 	wd_cid_t		cid;
-	wi_uinteger_t	i, count;
 
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
@@ -1449,19 +1472,7 @@ static void wd_cmd_me(wi_array_t *arguments) {
 	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
 
-	array = wi_string_components_separated_by_string(WI_ARRAY(arguments, 1), WI_STR("\n\r"));
-	count = wi_array_count(array);
-	
-	for(i = 0; i < count; i++) {
-		string = WI_ARRAY(array, i);
-		
-		if(wi_string_length(string) > 0) {
-			wd_broadcast(chat, 301, WI_STR("%u%c%u%c%#@"),
-						 cid,					WD_FIELD_SEPARATOR,
-						 wd_user_uid(user),		WD_FIELD_SEPARATOR,
-						 string);
-		}
-	}
+	wd_chat_broadcast_lines(chat, 301, WI_ARRAY(arguments, 1));
 }
 
 
@@ -1512,6 +1523,7 @@ static void wd_cmd_move(wi_array_t *arguments) {
 static void wd_cmd_msg(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_user_t		*other_user;
+	wd_message_t	*message;
 	wd_uid_t		uid;
 
 	uid = wi_string_uint32(WI_ARRAY(arguments, 0));
@@ -1526,9 +1538,11 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
 
-	wd_sreply(other_user, 305, WI_STR("%u%c%#@"),
-			  wd_user_uid(user),	WD_FIELD_SEPARATOR,
-			  WI_ARRAY(arguments, 1));
+	message = wd_message_with_number(305);
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	wd_message_add_text(message, WI_ARRAY(arguments, 1));
+	
+	wd_sreply_message(other_user, message);
 }
 
 
@@ -1817,11 +1831,8 @@ static void wd_cmd_readuser(wi_array_t *arguments) {
 
 static void wd_cmd_say(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_array_t		*array;
-	wi_string_t		*string;
 	wd_chat_t		*chat;
 	wd_cid_t		cid;
-	wi_uinteger_t	i, count;
 
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
@@ -1835,19 +1846,7 @@ static void wd_cmd_say(wi_array_t *arguments) {
 	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
 
-	array = wi_string_components_separated_by_string(WI_ARRAY(arguments, 1), WI_STR("\n\r"));
-	count = wi_array_count(array);
-	
-	for(i = 0; i < count; i++) {
-		string = WI_ARRAY(array, i);
-		
-		if(wi_string_length(string) > 0) {
-			wd_broadcast(chat, 300, WI_STR("%u%c%u%c%#@"),
-						 cid,					WD_FIELD_SEPARATOR,
-						 wd_user_uid(user),		WD_FIELD_SEPARATOR,
-						 string);
-		}
-	}
+	wd_chat_broadcast_lines(chat, 300, WI_ARRAY(arguments, 1));
 }
 
 

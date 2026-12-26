@@ -370,6 +370,20 @@ class StringsTest(ExtensionsTestCase):
             item = [item for item in receiver.request_list("WHO", 1, item=310, end=311)[0] if item.fields[LOGIN] == "sender"][0]
             self.assertEqual([nicks, nicks], [item.fields[NICK], item.fields[STATUS]])
 
+    def test_chat_of_plain_sessions(self):
+        """Extended sessions get no control characters, and LF for each line end."""
+        server = self.start_server()
+        plain, extended = self.plain(server), self.extended(server)
+        text, shown = "a\x01b\x85c\u2028d\te", "a b c d\te"
+        for command, code in (("SAY", 300), ("ME", 301)):
+            plain.send(command, 1, text)
+            self.assertEqual(text, plain.wait_for(code).fields[2])
+            self.assertEqual(shown, extended.wait_for(code).fields[2])
+        text = "one\r\ntwo\rthree\nfour\x1b"
+        for receiver, expected in ((plain, text), (extended, "one\ntwo\nthree\nfour ")):
+            plain.send("MSG", receiver.uid, text)
+            self.assertEqual(expected, receiver.wait_for(305).fields[1])
+
     def test_long_images(self):
         """An extended session never gets a message of more than 131072 octets with attributes."""
         server = self.start_server()

@@ -154,6 +154,7 @@ void wd_files_schedule(void) {
 
 void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_boolean_t			interactive;
 	wi_pool_t				*pool;
 	WI_FTS					*fts = NULL;
 	WI_FTSENT				*p;
@@ -167,6 +168,9 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	wi_uinteger_t			pathlength;
 	int						error;
 	wi_boolean_t			root, upload;
+	
+	/* the list goes on without a folder that can't be read, so this is no error of a tagged command */
+	interactive = (wd_command_tag() == NULL);
 	
 	root		= wi_is_equal(path, WI_STR("/"));
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
@@ -258,14 +262,14 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 		switch(type) {
 			case WD_FILE_TYPE_DROPBOX:
 				if(account->view_dropboxes)
-					size = wd_files_count_path(filepath, true);
+					size = wd_files_count_path(filepath, interactive);
 				else
 					size = 0;
 				break;
 
 			case WD_FILE_TYPE_DIR:
 			case WD_FILE_TYPE_UPLOADS:
-				size = wd_files_count_path(filepath, true);
+				size = wd_files_count_path(filepath, interactive);
 				break;
 
 			case WD_FILE_TYPE_FILE:
@@ -348,8 +352,7 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 		wi_log_warn(WI_STR("Could not open %@: %s"),
 			path, strerror(error));
 		
-		/* the list goes on, so this is no result of a tagged command */
-		if(interactive && !wd_command_tag())
+		if(interactive)
 			wd_reply_errno(error);
 		
 		return 0;
@@ -707,6 +710,7 @@ void wd_files_search(wi_string_t *query) {
 
 static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_string_t *pathprefix, wi_uinteger_t level) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_boolean_t			interactive;
 	wi_pool_t				*pool;
 	WI_FTS					*fts;
 	WI_FTSENT				*p;
@@ -732,6 +736,9 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 		
 		return;
 	}
+	
+	/* the list goes on without a folder that can't be read, so this is no error of a tagged command */
+	interactive = (wd_command_tag() == NULL);
 	
 	pathlength = wi_string_length(path);
 	
@@ -798,14 +805,14 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 			switch(type) {
 				case WD_FILE_TYPE_DROPBOX:
 					if(account->view_dropboxes)
-						size = wd_files_count_path(resolvedpath, true);
+						size = wd_files_count_path(resolvedpath, interactive);
 					else
 						size = 0;
 					break;
 					
 				case WD_FILE_TYPE_DIR:
 				case WD_FILE_TYPE_UPLOADS:
-					size = wd_files_count_path(resolvedpath, true);
+					size = wd_files_count_path(resolvedpath, interactive);
 					break;
 					
 				case WD_FILE_TYPE_FILE:
