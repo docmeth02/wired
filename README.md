@@ -21,7 +21,7 @@ All versions are on the page [Releases](https://github.com/docmeth02/wired/relea
 | **Wired Classic**, the original client, and its server app | macOS 12 | 1.4.x |
 | Server and tracker for Linux | Docker, or build them yourself | see [Docker](#docker) and [Linux](#server-and-tracker-on-linux) |
 
-If macOS refuses to open an app because Apple has not checked it yet, allow it in System Settings, Privacy & Security. [Compatibility](#compatibility) tells what works together.
+The programs for the Mac are notarized. If macOS still refuses to open a new release, because Apple has not checked it yet, allow it in System Settings, Privacy & Security. [Compatibility](#compatibility) tells what works together.
 
 ## What is in this repository
 
