@@ -8,26 +8,21 @@ struct ChatView: View {
 	@Bindable var chat: Chat
 
 	var body: some View {
-		HStack(spacing: 0) {
+		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
-				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, controller: chat.transcriptController)
+				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
+					controller: chat.transcriptController)
+					.overlay(alignment: .bottom) { newLinesButton }
 				Divider()
-				InputField(text: $chat.draft, prompt: prompt, characterLimit: ChatInput.characterLimit, onKey: receive)
+				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal, characterLimit: ChatInput.characterLimit, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
-
-			Divider()
-
-			Group {
-				if chat.isPublic, let person = session.inspectedPerson {
-					UserInfoView(model: model, session: session, person: person)
-						.frame(width: 290)
-				} else {
-					PeopleView(model: model, session: session, chat: chat)
-						.frame(width: 230)
-				}
+		} side: {
+			if let person = session.inspectedPerson, chat.contains(person) {
+				UserInfoView(model: model, session: session, person: person)
+			} else {
+				PeopleView(model: model, session: session, chat: chat)
 			}
-			.background(Color(nsColor: .textBackgroundColor))
 		}
 		.focusedSceneValue(\.transcript, chat.transcriptController)
 		.navigationTitle(chat.isPublic ? "Chat" : "Private Chat")
@@ -38,6 +33,20 @@ struct ChatView: View {
 			} else {
 				privateActions
 			}
+		}
+	}
+
+	@ViewBuilder
+	private var newLinesButton: some View {
+		if chat.newLineCount > 0 {
+			Button("\(chat.newLineCount) new", systemImage: "arrow.down", action: chat.transcriptController.scrollToEnd)
+				.labelStyle(.titleAndIcon)
+				.buttonStyle(.borderedProminent)
+				.buttonBorderShape(.capsule)
+				// The button of an inactive window is translucent.
+				.background(Color(nsColor: .textBackgroundColor), in: .capsule)
+				.help("Scroll to the end of the chat")
+				.padding(.bottom, 10)
 		}
 	}
 
@@ -72,25 +81,31 @@ struct ChatView: View {
 
 	// MARK: - Actions
 
-	@ToolbarContentBuilder
-	private var publicActions: some ToolbarContent {
+	/// What can be done with the selected user.
+	@ViewBuilder
+	private var personButtons: some View {
 		let person = chat.selectedPerson
 
-		ToolbarItemGroup {
-			Button("Send Message", systemImage: "envelope") {
-				if let person {
-					session.showConversation(with: person)
-				}
+		Button("Send Message", systemImage: "envelope") {
+			if let person {
+				session.showConversation(with: person)
 			}
-			.help("Send a private message to the selected user")
-			.disabled(person == nil)
+		}
+		.help("Send a private message to the selected user")
+		.disabled(person.map(session.canWrite) != true)
 
-			Button("Get Info", systemImage: "info.circle") { session.inspect(person) }
-				.help("Show the details of the selected user")
-				.disabled(person == nil || !session.canInspect)
+		Button("Get Info", systemImage: "info.circle") { session.inspect(person) }
+			.help("Show the details of the selected user")
+			.disabled(person == nil || !session.canInspect)
+	}
+
+	@ToolbarContentBuilder
+	private var publicActions: some ToolbarContent {
+		ToolbarItemGroup {
+			personButtons
 
 			Menu("More", systemImage: "ellipsis") {
-				if let person {
+				if let person = chat.selectedPerson {
 					Section(person.nick) {
 						PersonActions(model: model, session: session, person: person)
 					}
@@ -107,16 +122,18 @@ struct ChatView: View {
 	@ToolbarContentBuilder
 	private var privateActions: some ToolbarContent {
 		ToolbarItemGroup {
+			personButtons
+
 			InviteMenu(session: session, chat: chat)
 				.labelStyle(.titleAndIcon)
+
+			Button(chat.hasEnded ? "Close" : "Leave") { model.leave(chat, of: session) }
 
 			Menu("More", systemImage: "ellipsis") {
 				Button("Topic…") { model.sheet = .topic(session, chat) }
 				Button("Save Chat…") { chat.save(named: session.name, settings: session.settings) }
 			}
 			.menuIndicator(.hidden)
-
-			Button(chat.hasEnded ? "Close" : "Leave") { model.leave(chat, of: session) }
 		}
 	}
 
@@ -129,6 +146,9 @@ struct ChatView: View {
 			if !chat.draft.isEmpty {
 				session.submit("/me \(chat.draft)", in: chat)
 			}
+
+		case .clear:
+			chat.clearDraft()
 
 		case .complete:
 			guard let completion = ChatInput.completion(of: chat.draft, nicks: chat.people.map(\.nick)) else { return false }

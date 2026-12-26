@@ -108,6 +108,8 @@ final class Session: Identifiable {
 	@ObservationIgnored var didReconnect: () -> Void = {}
 	/// Called with what the user may want to be told about, and the page where it is.
 	@ObservationIgnored var report: (EventKind, _ text: String, SessionPage) -> Void = { _, _, _ in }
+	/// Called when the user leaves files whose changed details are not saved.
+	@ObservationIgnored var askToSave: (FileDetails.Unsaved) -> Void = { _ in }
 	/// Called when there is a new page to see, with whether the user has asked for it.
 	@ObservationIgnored var show: (SessionPage, _ isWanted: Bool) -> Void = { _, _ in }
 
@@ -365,6 +367,11 @@ final class Session: Identifiable {
 		link.close()
 	}
 
+	/// Whether the user has changed something and not saved it.
+	var hasUnsavedChanges: Bool {
+		accounts.hasChanges || files.details.hasChanges || search.details.hasChanges
+	}
+
 	// MARK: - Commands
 
 	private func send(_ command: Command) {
@@ -424,10 +431,15 @@ final class Session: Identifiable {
 	func submit(_ text: String, in chat: Chat) {
 		guard isConnected, !chat.hasEnded, !text.isEmpty else { return }
 
-		chat.history.append(text)
-		chat.draft = ""
+		let input = ChatInput(text)
 
-		switch ChatInput(text) {
+		if case .invalid(let reason) = input {
+			return chat.refuse(text, because: reason)
+		}
+
+		chat.send(text)
+
+		switch input {
 		case .say(let text): say(text, in: chat)
 		case .action(let text): send(.me(chat.chatID, text))
 		case .execute(let command): execute(command, in: chat)
@@ -438,6 +450,7 @@ final class Session: Identifiable {
 		case .broadcast(let text): send(.broadcast(text))
 		case .ping: mark(.measurement(.now, chat))
 		case .statistics: say(settings.statistics.text(), in: chat)
+		case .invalid: break
 		}
 	}
 
@@ -611,16 +624,21 @@ final class Session: Identifiable {
 		show(.messages, true)
 	}
 
+	/// Whether a message to a user makes sense.
+	func canWrite(to person: Person) -> Bool {
+		isConnected && !isOwn(person)
+	}
+
+	/// Who gets the replies in a conversation, or `nil` if nobody does. The user may have connected again.
+	func recipient(of conversation: Conversation) -> Person? {
+		let people = publicChat.people
+
+		return people.first { $0 === conversation.person } ?? people.first(where: conversation.person.resembles)
+	}
+
 	/// Sends a private message. The answer to a broadcast is one, too.
 	func reply(_ text: String, to conversation: Conversation) {
-		guard isConnected, !text.isEmpty else { return }
-
-		// The user may have connected again.
-		guard let person = isOnline(conversation.person) ? conversation.person : people.values.first(where: conversation.person.resembles) else {
-			show(ServerError(code: .clientNotFound, text: ""))
-
-			return
-		}
+		guard isConnected, !text.isEmpty, let person = recipient(of: conversation) else { return }
 
 		let target = self.conversation(with: person)
 

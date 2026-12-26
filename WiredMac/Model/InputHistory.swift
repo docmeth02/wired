@@ -13,6 +13,15 @@ struct InputHistory {
 		position = entries.count
 	}
 
+	/// Keeps a text that is taken out of the field without being sent, unless it is the entry that is shown.
+	mutating func keep(_ text: String) {
+		if position < entries.count, entries[position] == text {
+			position = entries.count
+		} else {
+			append(text)
+		}
+	}
+
 	/// The entry before the one that is shown, or `nil` at the start.
 	mutating func previous(current: String) -> String? {
 		guard position > 0 else { return nil }

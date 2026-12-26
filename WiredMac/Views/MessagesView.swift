@@ -7,7 +7,16 @@ struct MessagesView: View {
 	@Bindable var messages: Messages
 
 	var body: some View {
-		HStack(spacing: 0) {
+		SplitPage(settings: model.settings, pane: .conversations, edge: .leading) {
+			if let conversation = messages.selectedConversation {
+				ConversationView(session: session, conversation: conversation)
+					.id(conversation.id)
+			} else if messages.conversations.isEmpty {
+				ContentUnavailableView("No Messages", systemImage: "envelope", description: Text("Choose New Message to write to someone on the server."))
+			} else {
+				ContentUnavailableView("Choose a Conversation", systemImage: "envelope")
+			}
+		} side: {
 			List(messages.conversations, selection: $messages.selection) { conversation in
 				ConversationRow(conversation: conversation)
 					.listRowSeparator(.hidden)
@@ -15,47 +24,37 @@ struct MessagesView: View {
 			}
 			.listStyle(.inset)
 			.accessibilityLabel("Conversations")
-			.frame(width: 290)
 			.focusedOnOpening(messages.selectedConversation == nil)
-
-			Divider()
-
-			if let conversation = messages.selectedConversation {
-				ConversationView(session: session, conversation: conversation)
-					.id(conversation.id)
-			} else {
-				Text(messages.conversations.isEmpty ? "No messages" : "Choose a conversation")
-					.foregroundStyle(.secondary)
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-			}
 		}
-		.background(Color(nsColor: .textBackgroundColor))
 		.navigationTitle("Messages")
 		.navigationSubtitle(subtitle)
 		.toolbar {
 			ToolbarItemGroup {
-				Menu("More", systemImage: "ellipsis") {
-					ClearMessagesButton(model: model, session: session)
-				}
-				.menuIndicator(.hidden)
-
 				if session.privileges.broadcast {
-					Button("Broadcast…") { model.sheet = .broadcast(session) }
+					Button("Broadcast…", systemImage: "megaphone") { model.sheet = .broadcast(session) }
+						.help("Broadcast to Everyone")
 						.disabled(!session.isConnected)
 				}
 
 				Menu("New Message", systemImage: "square.and.pencil") {
-					ForEach(session.publicChat.people) { person in
+					ForEach(session.publicChat.people.filter(session.canWrite)) { person in
 						Button(person.nick) { session.showConversation(with: person) }
 					}
 				}
 				.labelStyle(.titleAndIcon)
-				.disabled(!session.isConnected)
+				.disabled(!session.publicChat.people.contains(where: session.canWrite))
+
+				Menu("More", systemImage: "ellipsis") {
+					ClearMessagesButton(model: model, session: session)
+				}
+				.menuIndicator(.hidden)
 			}
 		}
 	}
 
 	private var subtitle: String {
+		guard !messages.conversations.isEmpty else { return "" }
+
 		let broadcasts = messages.conversations.filter { $0.kind == .broadcasts }.count
 		let conversations = String(localized: "\(messages.conversations.count - broadcasts) conversations")
 
@@ -99,13 +98,29 @@ private struct ConversationRow: View {
 			Spacer(minLength: 0)
 
 			if conversation.unreadCount > 0 {
-				Text("\(conversation.unreadCount) new")
-					.font(.callout.weight(.semibold))
-					.foregroundStyle(.tint)
+				UnreadBadge(count: conversation.unreadCount)
 			}
 		}
 		.padding(.vertical, 5)
 		.accessibilityElement(children: .combine)
+	}
+}
+
+/// The number of unread messages, with the colors the other way round where the row is selected.
+private struct UnreadBadge: View {
+	let count: Int
+
+	@Environment(\.backgroundProminence) private var prominence
+
+	var body: some View {
+		Text(count, format: .number)
+			.font(.callout.weight(.semibold))
+			.monospacedDigit()
+			.foregroundStyle(prominence == .increased ? Color.accentColor : .white)
+			.padding(.horizontal, 7)
+			.frame(minWidth: 20, minHeight: 20)
+			.background(prominence == .increased ? .white : Color.accentColor, in: .capsule)
+			.accessibilityLabel("\(count) unread")
 	}
 }
 
@@ -141,18 +156,30 @@ private struct ConversationView: View {
 
 			Divider()
 
-			InputField(text: $conversation.draft, prompt: prompt) { key in
+			InputField(text: $conversation.draft, prompt: prompt, note: hasLeft && !conversation.draft.isEmpty ? prompt : nil) { key in
 				guard case .send = key else { return false }
 
 				session.reply(conversation.draft, to: conversation)
 
 				return true
 			}
+			.disabled(hasLeft)
 		}
 	}
 
+	/// Whether nobody would get a reply. While there is no list of users, that is not known.
+	private var hasLeft: Bool {
+		session.isConnected && !session.publicChat.isLoading && session.recipient(of: conversation) == nil
+	}
+
 	private var prompt: String {
-		session.isConnected ? String(localized: "Reply to \(conversation.person.nick)") : String(localized: "Not connected")
+		if !session.isConnected {
+			String(localized: "Not connected")
+		} else if hasLeft {
+			String(localized: "\(conversation.person.nick) has left")
+		} else {
+			String(localized: "Reply to \(conversation.person.nick)")
+		}
 	}
 }
 

@@ -52,14 +52,30 @@ final class FileSearch {
 	init(session: Session) {
 		self.session = session
 		details = FileDetails(session: session, isShown: false)
+		details.select = { [weak self] in self?.selection = Set($0.map(\.path)) }
 	}
 
 	var results: [RemoteFile] {
 		kind == .any ? allResults : allResults.filter(kind.contains)
 	}
 
+	/// Whether something was found, of any kind.
+	var hasResults: Bool { !allResults.isEmpty }
+
 	var selectedFiles: [RemoteFile] {
 		selection.isEmpty ? [] : allResults.filter { selection.contains($0.path) }
+	}
+
+	/// Shows the new name of a file or folder.
+	func follow(_ path: String, from oldPath: String) {
+		guard allResults.contains(where: { RemotePath.isEqual($0.path, orBelow: oldPath) }) else { return }
+
+		for index in allResults.indices {
+			allResults[index].path = RemotePath.renamed(allResults[index].path, from: oldPath, to: path)
+		}
+
+		version = UUID()
+		selection = Set(selection.map { RemotePath.renamed($0, from: oldPath, to: path) })
 	}
 
 	/// Only the results of the last search are shown.

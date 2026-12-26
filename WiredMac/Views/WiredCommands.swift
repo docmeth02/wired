@@ -5,6 +5,7 @@ struct WiredCommands: Commands {
 	let model: AppModel
 
 	@FocusedValue(\.transcript) private var transcript
+	@FocusedValue(\.searchFocus) private var searchFocus
 	@Environment(\.openWindow) private var openWindow
 
 	private var session: Session? { model.shownSession?.session }
@@ -34,14 +35,16 @@ struct WiredCommands: Commands {
 
 		CommandGroup(after: .textEditing) {
 			Section {
-				Button("Find…") { transcript?.find(.showFindInterface) }
+				Button("Find…", action: find)
 					.keyboardShortcut("f")
+					.disabled(transcript == nil && !showsFiles)
 				Button("Find Next") { transcript?.find(.nextMatch) }
 					.keyboardShortcut("g")
+					.disabled(transcript == nil)
 				Button("Find Previous") { transcript?.find(.previousMatch) }
 					.keyboardShortcut("g", modifiers: [.command, .shift])
+					.disabled(transcript == nil)
 			}
-			.disabled(transcript == nil)
 		}
 
 		CommandGroup(before: .sidebar) {
@@ -84,9 +87,9 @@ struct WiredCommands: Commands {
 			Button("Search") { show(.search) }
 				.keyboardShortcut("f", modifiers: [.command, .shift])
 				.disabled(session == nil)
-			// Where this key saves an account, it must not lead away when there is nothing to save.
+			// Where this key saves an account or the details of a file, it must not lead away when there is nothing to save.
 			Button("Transfers") { show(.transfers) }
-				.keyboardShortcut(model.shownSession?.page == .accounts ? nil : KeyboardShortcut("s"))
+				.keyboardShortcut(model.shownSession?.page == .accounts || showsFiles ? nil : KeyboardShortcut("s"))
 				.disabled(session == nil)
 			Button("Accounts") { show(.accounts) }
 				.keyboardShortcut("u")
@@ -134,12 +137,9 @@ struct WiredCommands: Commands {
 		}
 
 		CommandMenu("Chat") {
-			Button("Get Info") {
-				show(.chat)
-				session?.inspect(model.shownChat?.selectedPerson)
-			}
+			Button("Get Info") { session?.inspect(model.shownChat?.selectedPerson) }
 			.keyboardShortcut(showsFiles ? nil : KeyboardShortcut("i"))
-			.disabled(model.shownSession?.page != .chat || model.shownChat?.selectedPerson == nil || session?.canInspect != true)
+			.disabled(model.shownChat?.selectedPerson == nil || session?.canInspect != true)
 			Button("Topic…") {
 				if let session, let chat = model.shownChat {
 					model.sheet = .topic(session, chat)
@@ -264,6 +264,16 @@ struct WiredCommands: Commands {
 			}
 			.keyboardShortcut(.delete)
 			.disabled(actions?.canDelete(files) != true)
+		}
+	}
+
+	/// Finds text in a chat, or files on the server.
+	private func find() {
+		if let transcript {
+			transcript.find(.showFindInterface)
+		} else {
+			show(.search)
+			searchFocus?.wrappedValue = true
 		}
 	}
 

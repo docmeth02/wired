@@ -10,7 +10,7 @@ struct FilesView: View {
 	private var actions: FileActions { FileActions(model: model, session: session) }
 
 	var body: some View {
-		HStack(spacing: 0) {
+		SplitPage(settings: model.settings, pane: .fileInfo, isShown: files.details.isShown) {
 			VStack(spacing: 0) {
 				Group {
 					switch model.settings.filesStyle {
@@ -23,13 +23,9 @@ struct FilesView: View {
 				Divider()
 				PathBar(files: files, serverName: session.name)
 			}
-
-			if files.details.isShown {
-				Divider()
-				FileInspector(details: files.details, actions: actions)
-			}
+		} side: {
+			FileInspector(details: files.details, actions: actions)
 		}
-		.background(Color(nsColor: .textBackgroundColor))
 		.navigationTitle("Files")
 		.navigationSubtitle(subtitle)
 		.toolbar { toolbar }
@@ -51,8 +47,10 @@ struct FilesView: View {
 			if files.listing.isLoading {
 				LoadingView()
 			} else if session.isConnected {
-				Text("No files")
-					.foregroundStyle(.secondary)
+				ContentUnavailableView("No Files", systemImage: "folder",
+					description: Text(actions.canUpload ? "Drag files here to upload them." : "This folder is empty."))
+					// The list below it takes the files, and has a menu.
+					.allowsHitTesting(false)
 			}
 		}
 	}
@@ -71,7 +69,6 @@ struct FilesView: View {
 	@ToolbarContentBuilder
 	private var toolbar: some ToolbarContent {
 		@Bindable var settings = model.settings
-		@Bindable var details = files.details
 
 		ToolbarItemGroup {
 			Button("Back", systemImage: "chevron.left") { files.goBack() }
@@ -92,14 +89,30 @@ struct FilesView: View {
 		}
 
 		ToolbarItemGroup {
-			Toggle("Info", systemImage: "info.circle", isOn: $details.isShown)
-				.help("Show the details of the selected files")
-			Button("New Folder", systemImage: "plus") { model.sheet = .newFolder(session, folder: session.files.folder) }
+			Button("New Folder", systemImage: "folder.badge.plus") { model.sheet = .newFolder(session, folder: session.files.folder) }
 				.help("New Folder")
 				.disabled(!actions.canCreateFolder)
 			Button("Upload", systemImage: "arrow.up.to.line") { actions.chooseUploads() }
 				.labelStyle(.titleAndIcon)
 				.disabled(!actions.canUpload)
+		}
+
+		InfoToolbarItem(details: files.details)
+	}
+}
+
+/// Shows or hides what is known about the selected files. It is apart from what is done with them.
+struct InfoToolbarItem: ToolbarContent {
+	@Bindable var details: FileDetails
+
+	var body: some ToolbarContent {
+		if #available(macOS 26, *) {
+			ToolbarSpacer(.fixed)
+		}
+
+		ToolbarItem {
+			Toggle("Info", systemImage: "sidebar.trailing", isOn: $details.isShown)
+				.help("Show the details of the selected files")
 		}
 	}
 }
@@ -119,8 +132,6 @@ private struct FileList: View {
 }
 
 private struct FileColumns: View {
-	private static let columnWidth: CGFloat = 230
-
 	let files: Files
 	@Bindable var settings: Settings
 	let actions: FileActions
@@ -129,11 +140,13 @@ private struct FileColumns: View {
 		ScrollViewReader { reader in
 			ScrollView(.horizontal) {
 				HStack(spacing: 0) {
-					ForEach(files.columns, id: \.self) { column in
+					ForEach(Array(files.columns.enumerated()), id: \.element) { index, column in
+						let width = width(ofColumn: index)
+
 						table(for: column)
-							.frame(width: Self.columnWidth)
+							.frame(width: width.wrappedValue)
 							.id(column)
-						Divider()
+						WidthDivider(width: width, range: 120...600, label: "Column width")
 					}
 				}
 			}
@@ -142,6 +155,10 @@ private struct FileColumns: View {
 				files.loadIfNeeded()
 			}
 		}
+	}
+
+	private func width(ofColumn index: Int) -> Binding<Double> {
+		Binding(get: { settings.widths["column \(index)"] ?? 230 }, set: { settings.widths["column \(index)"] = $0 })
 	}
 
 	private func table(for column: String) -> some View {

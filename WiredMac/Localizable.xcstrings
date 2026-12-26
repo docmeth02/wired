@@ -4440,6 +4440,35 @@
         }
       }
     },
+    "Are you sure you want to stop the transfer of “%@”?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soll die Übertragung von „%@“ wirklich beendet werden?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment arrêter le transfert de « %@ » ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicuro di voler interrompere il trasferimento di “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本当に“%@”の転送を中止しますか？"
+          }
+        }
+      }
+    },
     "Ask before disconnecting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5339,6 +5368,35 @@
         }
       }
     },
+    "Choose New Message to write to someone on the server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit „Neue Nachricht“ jemandem auf dem Server schreiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Nouveau message pour écrire à quelqu’un sur le serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli Nuovo Messaggio per scrivere a qualcuno sul server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバ上のだれかにメッセージを書くには、“新規メッセージ”を選択してください。"
+          }
+        }
+      }
+    },
     "Choose Picture…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5368,7 +5426,36 @@
         }
       }
     },
-    "Choose a conversation" : {
+    "Choose Post to write the first one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit „Veröffentlichen“ die erste schreiben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez Poster pour écrire la première."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli Inserisci per scrivere la prima."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“投稿”を選択すると、最初のニュースを書けます。"
+          }
+        }
+      }
+    },
+    "Choose a Conversation" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -5712,6 +5799,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "カラー"
+          }
+        }
+      }
+    },
+    "Column width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spaltenbreite"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Largeur de la colonne"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Larghezza della colonna"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カラムの幅"
           }
         }
       }
@@ -7108,6 +7224,35 @@
         }
       }
     },
+    "Do you want to save the changes of the folders?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie die Änderungen an den Ordnern sichern?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous enregistrer les modifications des dossiers ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi salvare le modifiche delle cartelle?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダの変更を保存しますか？"
+          }
+        }
+      }
+    },
     "Do you want to save the changes of “%@”?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7456,6 +7601,64 @@
         }
       }
     },
+    "Downloads and uploads of this server appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloads und Uploads dieses Servers erscheinen hier."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les téléchargements et les envois de ce serveur apparaissent ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qui compaiono i documenti scaricati da questo server e inviati a esso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバのダウンロードとアップロードがここに表示されます。"
+          }
+        }
+      }
+    },
+    "Drag files here to upload them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien zum Hochladen hierher bewegen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faites glisser des fichiers ici pour les envoyer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trascina qui i documenti da inviare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アップロードするファイルをここにドラッグしてください。"
+          }
+        }
+      }
+    },
     "Drop box" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7713,6 +7916,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暗号化、前回と同じ証明書"
+          }
+        }
+      }
+    },
+    "Enter a part of the name of a file or folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen Teil des Namens einer Datei oder eines Ordners eingeben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez une partie du nom d’un fichier ou dossier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci una parte del nome di un documento o di una cartella."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルまたはフォルダの名前の一部を入力してください。"
           }
         }
       }
@@ -10590,6 +10822,180 @@
         }
       }
     },
+    "No Files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Dateien"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun fichier"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun documento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルがありません"
+          }
+        }
+      }
+    },
+    "No Messages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Nachrichten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun message"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun messaggio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージがありません"
+          }
+        }
+      }
+    },
+    "No News" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Neuigkeiten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune nouvelle"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna notizia"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ニュースがありません"
+          }
+        }
+      }
+    },
+    "No Servers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Server"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがありません"
+          }
+        }
+      }
+    },
+    "No Servers in This Category" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Server in dieser Kategorie"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun serveur dans cette catégorie"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun server in questa categoria"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このカテゴリにはサーバがありません"
+          }
+        }
+      }
+    },
+    "No Servers on This Network" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Server in diesem Netzwerk"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun serveur sur ce réseau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun server in questa rete"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このネットワークにはサーバがありません"
+          }
+        }
+      }
+    },
     "No Sound" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10615,6 +11021,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "なし"
+          }
+        }
+      }
+    },
+    "No Transfers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Übertragungen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun transfert"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun trasferimento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "転送項目がありません"
           }
         }
       }
@@ -10648,35 +11083,6 @@
         }
       }
     },
-    "No files" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Dateien"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun fichier"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun documento"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファイルがありません"
-          }
-        }
-      }
-    },
     "No limit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10702,64 +11108,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "制限なし"
-          }
-        }
-      }
-    },
-    "No messages" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Nachrichten"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun message"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun messaggio"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メッセージがありません"
-          }
-        }
-      }
-    },
-    "No news" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Neuigkeiten"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune nouvelle"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessuna notizia"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ニュースがありません"
           }
         }
       }
@@ -10822,89 +11170,60 @@
         }
       }
     },
-    "No servers" : {
+    "No server has registered with this tracker." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Server"
+            "value" : "Bei dieser Serverliste ist kein Server angemeldet."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun serveur"
+            "value" : "Aucun serveur n’est inscrit dans cet annuaire."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun server"
+            "value" : "Nessun server è registrato su questo tracker."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバがありません"
+            "value" : "このトラッカーに登録されているサーバはありません。"
           }
         }
       }
     },
-    "No servers on this network" : {
+    "Nobody is here." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Server in diesem Netzwerk"
+            "value" : "Niemand ist hier."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun serveur sur ce réseau"
+            "value" : "Personne n’est là."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun server in questa rete"
+            "value" : "Non c’è nessuno."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このネットワークにはサーバがありません"
-          }
-        }
-      }
-    },
-    "No transfers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Übertragungen"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun transfert"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun trasferimento"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "転送項目がありません"
+            "value" : "だれもいません。"
           }
         }
       }
@@ -11083,35 +11402,6 @@
         }
       }
     },
-    "Nothing found for “%@”" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nichts gefunden für „%@“"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun résultat pour « %@ »"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessun risultato per “%@”"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”は見つかりませんでした"
-          }
-        }
-      }
-    },
     "Nothing has been sent." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11137,6 +11427,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "何も送信されていません。"
+          }
+        }
+      }
+    },
+    "Nothing of This Kind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts von dieser Art"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien de ce type"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niente di questo tipo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この種類の項目はありません"
           }
         }
       }
@@ -12796,6 +13115,35 @@
         }
       }
     },
+    "Scroll to the end of the chat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Ende des Chats blättern"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aller à la fin de la discussion"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vai alla fine della chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットの最後に移動"
+          }
+        }
+      }
+    },
     "Search" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12825,6 +13173,35 @@
         }
       }
     },
+    "Search This Server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Server durchsuchen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher sur ce serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerca in questo server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバを検索"
+          }
+        }
+      }
+    },
     "Search servers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12850,6 +13227,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバを検索"
+          }
+        }
+      }
+    },
+    "Searching for servers…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server werden gesucht …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche de serveurs…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricerca dei server…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを検索中…"
           }
         }
       }
@@ -13082,6 +13488,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバ"
+          }
+        }
+      }
+    },
+    "Servers appear here as soon as they announce themselves." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server erscheinen hier, sobald sie sich melden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les serveurs apparaissent ici dès qu’ils s’annoncent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I server compaiono qui non appena si annunciano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが見つかると、ここに表示されます。"
           }
         }
       }
@@ -13517,6 +13952,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "転送項目を表示します"
+          }
+        }
+      }
+    },
+    "Sidebar width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Breite der Seitenleiste"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Largeur de la barre latérale"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Larghezza della barra laterale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サイドバーの幅"
           }
         }
       }
@@ -14043,31 +14507,31 @@
         }
       }
     },
-    "The changes of an account that are not saved will be lost." : {
+    "The changes that are not saved will be lost." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nicht gesicherte Änderungen an einem Account gehen verloren."
+            "value" : "Nicht gesicherte Änderungen gehen verloren."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les modifications non enregistrées d’un compte seront perdues."
+            "value" : "Les modifications non enregistrées seront perdues."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le modifiche non salvate di un account andranno perse."
+            "value" : "Le modifiche non salvate andranno perse."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "保存していないアカウントの変更は失われます。"
+            "value" : "保存していない変更は失われます。"
           }
         }
       }
@@ -14101,31 +14565,31 @@
         }
       }
     },
-    "The chat, the messages and the changes of an account that are not saved will be lost." : {
+    "The chat, the messages and the changes that are not saved will be lost." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Chat, die Nachrichten und nicht gesicherte Änderungen an einem Account gehen verloren."
+            "value" : "Der Chat, die Nachrichten und nicht gesicherte Änderungen gehen verloren."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La discussion, les messages et les modifications non enregistrées d’un compte seront perdus."
+            "value" : "La discussion, les messages et les modifications non enregistrées seront perdus."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La chat, i messaggi e le modifiche non salvate di un account andranno persi."
+            "value" : "La chat, i messaggi e le modifiche non salvate andranno persi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャット、メッセージ、保存していないアカウントの変更は失われます。"
+            "value" : "チャット、メッセージ、保存していない変更は失われます。"
           }
         }
       }
@@ -14565,6 +15029,35 @@
         }
       }
     },
+    "The search has found files of other kinds." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Suche hat Dateien anderer Art gefunden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche a trouvé des fichiers d’autres types."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La ricerca ha trovato documenti di altri tipi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかの種類のファイルが見つかりました。"
+          }
+        }
+      }
+    },
     "The server can't be reached from this network." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14735,6 +15228,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバは、このファイルに存在しない位置から再開しようとしています。"
+          }
+        }
+      }
+    },
+    "The servers of the tracker could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Server der Serverliste konnten nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les serveurs de l’annuaire n’ont pas pu être chargés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile caricare i server del tracker."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トラッカーのサーバを読み込めませんでした。"
           }
         }
       }
@@ -14971,6 +15493,35 @@
         }
       }
     },
+    "This command needs some text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Befehl braucht einen Text."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette commande a besoin d’un texte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo comando richiede un testo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコマンドにはテキストが必要です。"
+          }
+        }
+      }
+    },
     "This file can't be shown." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15000,6 +15551,35 @@
         }
       }
     },
+    "This folder is empty." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist leer."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce dossier est vide."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa cartella è vuota."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダは空です。"
+          }
+        }
+      }
+    },
     "This is for all servers. Without it, a bookmark can still have this setting for itself." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15025,6 +15605,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "すべてのサーバに適用されます。オフの場合でも、ブックマークごとに設定できます。"
+          }
+        }
+      }
+    },
+    "This is not a valid address. Enter a name or an IP address, with a port if it is not %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist keine gültige Adresse. Einen Namen oder eine IP-Adresse eingeben, mit dem Port, falls es nicht %@ ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette adresse n’est pas valide. Saisissez un nom ou une adresse IP, avec le port si ce n’est pas %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’indirizzo non è valido. Inserisci un nome o un indirizzo IP, con la porta se non è %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アドレスが正しくありません。名前または IP アドレスを入力してください。ポートが %@ でない場合はポートも指定します。"
           }
         }
       }
@@ -15431,6 +16040,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "変更なし"
+          }
+        }
+      }
+    },
+    "Unknown command. Type // to say something that begins with a slash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbekannter Befehl. Mit // am Anfang wird ein Text mit Schrägstrich gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commande inconnue. Commencez par // pour envoyer un texte qui débute par une barre oblique."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comando sconosciuto. Inizia con // per inviare un testo che comincia con una barra."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不明なコマンドです。スラッシュで始まるテキストを送信するには、先頭に // と入力してください。"
           }
         }
       }
@@ -16011,6 +16649,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "リソースフォークを含むファイルのアップロード前に警告"
+          }
+        }
+      }
+    },
+    "What was already transferred stays, so that you can continue later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was schon übertragen wurde, bleibt erhalten und kann später fortgesetzt werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui a déjà été transféré est conservé, pour pouvoir continuer plus tard."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che è già stato trasferito viene conservato, per poter continuare più tardi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すでに転送された部分は残るので、あとで続けることができます。"
           }
         }
       }

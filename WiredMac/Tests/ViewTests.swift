@@ -108,8 +108,13 @@ final class ViewTests: ViewTestCase {
 	/// A page or sheet can be used at once with the keys.
 	func testFocusAfterOpening() async throws {
 		let model = try makeModel(bookmarks: [])
-		let (session, _, _) = try await connect(model, files: [])
-		let person = session.publicChat.people[0]
+		let (session, server, _) = try await connect(model, files: [])
+
+		// Nobody can write to oneself.
+		_ = try await logIn("Mira", to: server)
+		try await wait { session.publicChat.people.count == 2 }
+
+		let person = try XCTUnwrap(session.publicChat.people.first { $0.nick == "Mira" })
 		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
 
 		session.showConversation(with: person)
@@ -163,7 +168,7 @@ final class ViewTests: ViewTestCase {
 		XCTAssertTrue(NSApp.isMovingThroughList)
 		window.makeFirstResponder(nil)
 		model.show(.chat, of: session)
-		try await wait { isField(window.firstResponder) && session.publicChat.people.count == 1 }
+		try await wait { isField(window.firstResponder) }
 		session.publicChat.selection = person.id
 		try await wait { table(in: window.contentView)?.selectedRowIndexes.count == 1 }
 		window.makeFirstResponder(table(in: window.contentView))
@@ -417,8 +422,16 @@ final class ViewTests: ViewTestCase {
 		chat.draft = "one\ntwo"
 		try await wait { field.string == chat.draft }
 		try await type("", #selector(NSResponder.moveUp), result: "one\ntwo")
-		try await type("", #selector(NSResponder.moveUp), result: "/me waves")
+		// What was removed with Escape can be brought back.
+		try await type("", #selector(NSResponder.moveUp), result: String(repeating: "x", count: 4096))
 		try await type("", #selector(NSResponder.moveDown), result: "one\ntwo")
+		try await type("", #selector(NSResponder.cancelOperation), result: "")
+
+		// An unknown command stays, so that it can be corrected.
+		try await type("/whatever", #selector(NSResponder.insertNewline), result: "/whatever")
+		XCTAssertNotNil(chat.refusal)
+		try await type("s", result: "/whatevers")
+		XCTAssertNil(chat.refusal)
 		try await type("", #selector(NSResponder.cancelOperation), result: "")
 
 		// A text that is too long is cut where it is pasted.
@@ -485,6 +498,177 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(textView.visibleRect.minY, position, accuracy: 20)
 		XCTAssertGreaterThan(textView.visibleRect.height, 100)
 		model.close(session)
+	}
+
+	/// New lines while the user reads older ones, or another page.
+	func testUnreadLines() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel(bookmarks: [])
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 1 }
+
+		let session = model.sessions[0]
+		let chat = session.publicChat
+		let mira = try await logIn("Mira", to: server)
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+		let textView = chat.transcriptController.textView
+
+		func say(_ text: String) async throws {
+			mira.submit(text, in: mira.publicChat)
+			try await wait { textView.string.contains(text) }
+		}
+
+		(0..<200).forEach { chat.note("Line \($0)") }
+		try await wait { textView.string.contains("Line 199") && textView.window != nil && textView.visibleRect.height > 100 }
+		window.layoutIfNeeded()
+		model.isWindowActive = true
+
+		// What the user sees at once is not marked.
+		try await say("Seen")
+		XCTAssertEqual(chat.newLineCount, 0)
+		XCTAssertNil(chat.firstUnreadID)
+
+		textView.scrollRangeToVisible(NSRange(location: 0, length: 1))
+		XCTAssertFalse(chat.transcriptController.isAtEnd)
+		try await say("First")
+		try await say("Second")
+		XCTAssertEqual(chat.newLineCount, 2)
+
+		let first = try XCTUnwrap(chat.transcript.entries.first { $0.plainText.contains("First") }).id
+
+		XCTAssertEqual(chat.firstUnreadID, first)
+
+		// A window of another size doesn't lose the place.
+		window.setContentSize(NSSize(width: 1100, height: 700))
+		try await Task.sleep(for: .milliseconds(100))
+		window.setContentSize(NSSize(width: 860, height: 480))
+		try await Task.sleep(for: .milliseconds(100))
+		XCTAssertEqual(chat.newLineCount, 2)
+		XCTAssertLessThan(textView.visibleRect.minY, 100)
+		chat.transcriptController.scrollToEnd()
+		try await wait { chat.newLineCount == 0 && chat.transcriptController.isAtEnd }
+
+		// The line stays until the user goes away, and comes back with what is new then.
+		XCTAssertEqual(chat.firstUnreadID, first)
+		model.show(.news, of: session)
+		try await wait { chat.firstUnreadID == nil && textView.window == nil }
+		mira.submit("Third", in: mira.publicChat)
+		mira.submit("Fourth", in: mira.publicChat)
+		try await wait { chat.unreadCount == 2 }
+		model.show(.chat, of: session)
+		try await wait { textView.string.contains("Fourth") && textView.window != nil }
+		XCTAssertEqual(chat.firstUnreadID, chat.transcript.entries.first { $0.plainText.contains("Third") }?.id)
+		XCTAssertEqual(chat.newLineCount, 0)
+
+		// An answer means that it was read.
+		session.submit("Yes", in: chat)
+		XCTAssertNil(chat.firstUnreadID)
+		model.close(session)
+	}
+
+	/// The part beside a page has the width that the user has given it, also after another page.
+	func testPaneWidths() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, _, _) = try await connect(model, files: [("Notes.txt", 1)])
+		let hostingView = NSHostingView(rootView: MainView(model: model))
+		let window = openWindow(hostingView, width: 1100, height: 600)
+
+		/// The width of the text beside the list of users.
+		func chatWidth() -> CGFloat {
+			session.publicChat.transcriptController.textView.enclosingScrollView?.frame.width ?? 0
+		}
+
+		try await wait { chatWidth() > 0 && session.publicChat.transcriptController.textView.window != nil }
+
+		let width = chatWidth()
+
+		model.settings.widths["people"] = 320
+		try await wait { abs(width - chatWidth() - 40) < 1 }
+		XCTAssertEqual(Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID))).widths["people"], 320)
+		model.show(.news, of: session)
+		try await wait { session.publicChat.transcriptController.textView.window == nil }
+		model.show(.chat, of: session)
+		try await wait { session.publicChat.transcriptController.textView.window != nil && abs(width - chatWidth() - 40) < 1 }
+
+		// The smallest window has room for all parts.
+		model.settings.widths["people"] = SidePane.widths.upperBound
+		window.setContentSize(NSSize(width: 860, height: 480))
+		try await wait { chatWidth() == 260 }
+		XCTAssertLessThanOrEqual(hostingView.fittingSize.width, 860)
+		model.close(session)
+	}
+
+	/// A column keeps its width in another folder, and the size stays visible.
+	func testFileColumns() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, _, _) = try await connect(model, files: [("Notes.txt", 1), ("Shelf/", 0)])
+
+		model.show(.files, of: session)
+
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1300, height: 600)
+
+		func table(in view: NSView?) -> FileTableView? {
+			view.flatMap { view in view as? FileTableView ?? view.subviews.lazy.compactMap { table(in: $0) }.first }
+		}
+
+		func column(_ column: FileOrder.Column) -> NSTableColumn? {
+			table(in: window.contentView)?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))
+		}
+
+		func checkRoom(line: UInt = #line) throws {
+			let list = try XCTUnwrap(table(in: window.contentView))
+
+			XCTAssertEqual(list.frame.width, try XCTUnwrap(list.enclosingScrollView).contentSize.width, accuracy: 1, line: line)
+		}
+
+		try await wait { column(.kind)?.width == CGFloat(FileOrder.Column.kind.usualWidth) }
+		try checkRoom()
+		column(.kind)?.width = 190
+		XCTAssertEqual(model.settings.widths["files.kind"], 190)
+		try await Task.sleep(for: .milliseconds(100))
+		try checkRoom()
+
+		// The divider beside the names changes the next column.
+		column(.name)?.width += 20
+		XCTAssertEqual(model.settings.widths["files.kind"], 170)
+		session.files.open("/Shelf")
+		try await wait { column(.kind)?.width == 170 && session.files.listing.isLoading == false }
+
+		window.setContentSize(NSSize(width: 860, height: 480))
+		try await wait { column(.kind)?.isHidden == true }
+		XCTAssertEqual(column(.size)?.isHidden, false)
+		try checkRoom()
+		window.setContentSize(NSSize(width: 1300, height: 600))
+		try await wait { column(.kind)?.isHidden == false && column(.kind)?.width == 170 }
+		model.close(session)
+	}
+
+	/// The keys that close a preview are not taken from its field for finding text.
+	func testPreviewKeys() throws {
+		func press(_ characters: String, typing isTyping: Bool = false, flags: NSEvent.ModifierFlags = []) throws -> Bool {
+			let window = PreviewWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 200, height: 100), styleMask: [.titled, .closable],
+				backing: .buffered, defer: false)
+			let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+
+			window.isReleasedWhenClosed = false
+			window.alphaValue = 0
+			window.contentView?.addSubview(field)
+			window.orderBack(nil)
+			defer { window.close() }
+			window.makeFirstResponder(isTyping ? field : nil)
+			window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+				windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+				keyCode: characters == " " ? 49 : 53)))
+
+			return !window.isVisible
+		}
+
+		XCTAssertTrue(try press(" "))
+		XCTAssertTrue(try press("\u{1B}"))
+		XCTAssertFalse(try press(" ", typing: true))
+		XCTAssertFalse(try press(" ", flags: .option))
 	}
 
 	/// A long chat must not hold up the window.

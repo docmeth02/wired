@@ -5,6 +5,8 @@ import SwiftUI
 struct TranscriptView: NSViewRepresentable {
 	let transcript: Transcript
 	let look: ChatLook
+	/// The entry above which a line shows how far the user has read.
+	var firstUnreadID: Transcript.Entry.ID?
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -17,6 +19,7 @@ struct TranscriptView: NSViewRepresentable {
 		controller.openURL = openURL
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
+		controller.markEntry(firstUnreadID)
 	}
 }
 
@@ -79,15 +82,24 @@ final class TranscriptContainer: NSView {
 /// The text view of a chat. It is kept while another page is shown, with its position and selection.
 @MainActor
 final class TranscriptController: NSObject, NSTextViewDelegate {
-	fileprivate let scrollView: NSScrollView = TranscriptScrollView()
+	fileprivate let scrollView = TranscriptScrollView()
 	fileprivate var openURL: OpenURLAction?
 
-	let textView: NSTextView = TranscriptTextView(usingTextLayoutManager: false)
+	/// Whether the user sees the end of the text, where new lines appear.
+	private(set) var isAtEnd = true
+	private let didReachEnd: () -> Void
+	/// Whether the position is not that of the user, because the text is changing.
+	private var isUpdating = false
+
+	var textView: NSTextView { transcriptView }
+	private let transcriptView = TranscriptTextView(usingTextLayoutManager: false)
 	private var look: ChatLook?
 	/// The entries in the text view with their lengths.
 	private var shown: ArraySlice<(id: Int, length: Int)> = []
 
-	override init() {
+	/// `didReachEnd` is called whenever the user sees the end of the text.
+	init(didReachEnd: @escaping () -> Void = {}) {
+		self.didReachEnd = didReachEnd
 		super.init()
 
 		textView.isEditable = false
@@ -102,15 +114,72 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		textView.setAccessibilityLabel(String(localized: "Chat"))
 		textView.delegate = self
 
+		scrollView.controller = self
 		scrollView.hasVerticalScroller = true
 		scrollView.documentView = textView
+		scrollView.contentView.postsBoundsChangedNotifications = true
+		NotificationCenter.default.addObserver(self, selector: #selector(updatePosition), name: NSView.boundsDidChangeNotification,
+			object: scrollView.contentView)
+		textView.postsFrameChangedNotifications = true
+		NotificationCenter.default.addObserver(self, selector: #selector(textSizeChanged), name: NSView.frameDidChangeNotification, object: textView)
+	}
+
+	/// The height is only an estimate until all of the text is laid out, which must not leave the user above the end.
+	@objc private func textSizeChanged() {
+		if !isUpdating {
+			keepEnd {}
+		}
+	}
+
+	/// Makes a change after which the user still sees the end of the text, or still doesn't.
+	fileprivate func keepEnd(_ change: () -> Void) {
+		isUpdating = true
+		change()
+
+		if isAtEnd {
+			scrollToEnd()
+		}
+
+		isUpdating = false
+	}
+
+	@objc private func updatePosition() {
+		// The first lines come before the view has a size.
+		guard !isUpdating, !scrollView.documentVisibleRect.isEmpty else { return }
+
+		isAtEnd = textView.isScrolledToEnd
+
+		if isAtEnd {
+			didReachEnd()
+		}
+	}
+
+	func scrollToEnd() {
+		textView.scrollToEndOfDocument(nil)
+	}
+
+	/// Draws a line above an entry, or none.
+	fileprivate func markEntry(_ id: Transcript.Entry.ID?) {
+		let isShown = shown.contains { $0.id == id }
+
+		let length = isShown ? shown.prefix { $0.id != id }.reduce(0) { $0 + $1.length } : 0
+
+		// There is nothing to separate at the beginning.
+		transcriptView.markedCharacter = length > 0 ? length : nil
 	}
 
 	/// Adds and removes only what has changed since the last time.
 	fileprivate func show(_ transcript: Transcript, with look: ChatLook) {
 		guard let storage = textView.textStorage else { return }
 
-		let position = textView.isScrolledToEnd ? nil : textView.readingPosition
+		isUpdating = true
+
+		defer {
+			isUpdating = false
+			updatePosition()
+		}
+
+		let position = isAtEnd ? nil : textView.readingPosition
 		let style = TranscriptStyle(look)
 
 		if look != self.look {
@@ -187,8 +256,9 @@ private struct ReadingPosition {
 }
 
 private extension NSTextView {
+	/// This does not depend on whether something covers a part of the view.
 	var isScrolledToEnd: Bool {
-		visibleRect.maxY >= bounds.maxY - 10
+		(enclosingScrollView?.documentVisibleRect ?? visibleRect).maxY >= frame.maxY - 10
 	}
 
 	var readingPosition: ReadingPosition? {
@@ -222,20 +292,24 @@ private extension NSTextView {
 
 /// Keeps showing the end of the text when the size of the window changes.
 private final class TranscriptScrollView: NSScrollView {
+	weak var controller: TranscriptController?
+
 	override func setFrameSize(_ size: NSSize) {
-		let textView = documentView as? NSTextView
-		let isAtEnd = textView?.isScrolledToEnd ?? false
-
-		super.setFrameSize(size)
-
-		if isAtEnd {
-			textView?.scrollToEndOfDocument(nil)
-		}
+		controller?.keepEnd { super.setFrameSize(size) }
 	}
 }
 
 /// Draws the pictures of the users beside the text, so that they are not part of it.
 private final class TranscriptTextView: NSTextView {
+	/// The start of the text above which there is a line.
+	var markedCharacter: Int? {
+		didSet {
+			if markedCharacter != oldValue {
+				needsDisplay = true
+			}
+		}
+	}
+
 	override func drawBackground(in rect: NSRect) {
 		super.drawBackground(in: rect)
 
@@ -255,6 +329,14 @@ private final class TranscriptTextView: NSTextView {
 
 			Avatar.draw(nick: speaker.nick, icon: speaker.icon, in: NSRect(x: origin.x + textContainer.lineFragmentPadding,
 				y: origin.y + line.maxY - TranscriptStyle.avatarSize / 2 - 2, width: TranscriptStyle.avatarSize, height: TranscriptStyle.avatarSize))
+		}
+
+		if let markedCharacter, characters.contains(markedCharacter) {
+			let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: markedCharacter), effectiveRange: nil)
+
+			NSColor.controlAccentColor.setFill()
+			NSRect(x: origin.x + textContainer.lineFragmentPadding, y: origin.y + line.minY + 1,
+				width: line.width - 2 * textContainer.lineFragmentPadding, height: 1).fill()
 		}
 	}
 }

@@ -244,7 +244,7 @@ final class ImageTests: ViewTestCase {
 		session.messages.selection = session.messages.conversations[0].id
 		session.reply("Yes, that one!", to: session.messages.conversations[0])
 		model.show(.messages, of: session)
-		try await draw(model, name: "messages", showing: "Yes, that one!", "Broadcast to everyone")
+		try await draw(model, name: "messages", showing: "Yes, that one!", "Broadcast to")
 		model.show(.news, of: session)
 		try await draw(model, name: "news", showing: "The archive has moved", "Photos from the lighthouse walk")
 
@@ -275,7 +275,32 @@ final class ImageTests: ViewTestCase {
 			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 500, height: 440))
 		}
 
+		// Noor leaves, which ends the conversation.
+		try server.send("303 1|8")
+		try await wait { session.recipient(of: session.messages.conversations[0]) == nil }
+		model.show(.messages, of: session)
+		try await draw(model, name: "messages-left", showing: "Noor has left")
+
+		// The user has read the chat to here.
+		model.show(.news, of: session)
+		try server.send("300 1|7|The first line after a pause")
+		try await wait { session.publicChat.firstUnreadID != nil }
 		model.show(.chat, of: session)
+		session.submit("/whatever", in: session.publicChat)
+		try await draw(model, name: "chat-unread", showing: "The first line after a pause", "Unknown command")
+
+		// The user reads the beginning while somebody says something.
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1180, height: 760)
+		let textView = session.publicChat.transcriptController.textView
+
+		(0..<60).forEach { session.publicChat.note("Note \($0)") }
+		try await wait { textView.string.contains("Note 59") && textView.window != nil && textView.visibleRect.height > 100 }
+		textView.scroll(.zero)
+		try server.send("300 1|7|A line below")
+		try await wait { session.publicChat.newLineCount == 1 }
+		window.contentView = nil
+		try await draw(model, name: "chat-new-lines", showing: "1 new", "Morning everyone")
+		session.publicChat.transcriptController.scrollToEnd()
 		try server.closeConnection()
 		try await wait { !session.isConnected }
 		try await draw(model, name: "lost", showing: "Lost connection to Harbor Lights")
@@ -330,20 +355,21 @@ final class ImageTests: ViewTestCase {
 		model.settings.filesStyle = .list
 		files.open("/Empty Shelf")
 		try await waitForList(session)
-		try await draw(model, name: "files-empty", showing: "No files")
+		try await draw(model, name: "files-empty", showing: "No Files", "0 items")
 		try await draw(SheetView(model: model, sheet: .newFolder(session, folder: "/")).background(.background), name: "new-folder", size: NSSize(width: 420, height: 240),
 			showing: ["New Folder", "Create"])
 
+		model.show(.search, of: session)
+		try await draw(model, name: "search-before", showing: "Search This Server")
 		session.search.text = "mix"
 		session.search.start()
 		try await wait { session.search.results.count == 2 }
 		session.search.selection = ["/Audio/Mixtape 14.m4a"]
-		model.show(.search, of: session)
 		try await draw(model, name: "search", showing: "Mixtape 15.m4a", "Audio", "Where", "2 items")
 		session.search.text = "zzz"
 		session.search.start()
 		try await wait { session.search.searchedText == "zzz" }
-		try await draw(model, name: "search-nothing", showing: "Nothing found")
+		try await draw(model, name: "search-nothing", showing: "No Results for")
 		model.close(session)
 	}
 
@@ -455,11 +481,21 @@ final class ImageTests: ViewTestCase {
 		tracker.selection = 0
 		try await draw(model, name: "tracker", showing: "Lighthouse Tracker", "3 servers", "Mixtapes until late", "149.7", "Regional/Europe", "Guests")
 		tracker.searchText = "zzz"
-		try await draw(model, name: "tracker-nothing", showing: "No servers")
+		try await draw(model, name: "tracker-nothing", showing: "No Results for")
+		tracker.searchText = ""
+
 		model.page = .localServers
 		try await draw(model, name: "local-servers", showing: "Attic", "Harbor Lights", "On This Network")
 		try await draw(SheetView(model: model, sheet: .newTracker(address: "tracker.example.com")).background(.background), name: "new-tracker",
 			size: NSSize(width: 420, height: 260), showing: ["Add Tracker"])
+		try await draw(SheetView(model: model, sheet: .newTracker(address: "a b:x")).background(.background), name: "new-tracker-invalid",
+			size: NSSize(width: 420, height: 320), showing: ["not a valid address"])
+
+		let lonelyModel = try makeModel(bookmarks: [], browser: FakeBrowser([]))
+
+		lonelyModel.page = .localServers
+		try await draw(MainView(model: lonelyModel), name: "local-servers-none", size: NSSize(width: 860, height: 480),
+			showing: ["No Servers on This Network"])
 	}
 
 	func testTransfers() async throws {
@@ -471,7 +507,10 @@ final class ImageTests: ViewTestCase {
 		let transfers = session.transfers
 
 		model.show(.transfers, of: session)
-		try await draw(model, name: "transfers-none", showing: "No transfers")
+		try await draw(model, name: "transfers-none", showing: "No Transfers")
+		model.show(.messages, of: session)
+		try await draw(model, name: "messages-none", showing: "No Messages")
+		model.show(.transfers, of: session)
 		transfers.download(try file("/House Rules.txt"))
 		transfers.download(try file("/Pictures", kind: .folder))
 		try await wait { transfers.unfinished.isEmpty }
@@ -496,6 +535,17 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "transfers", showing: "Mixtape 14.m4a", "Queued", "Show in Finder", "of 20 GB", "Interrupted", "2 files")
 		model.show(.news, of: session)
 		try await draw(model, name: "transfer-strip", showing: "of 20 GB", "1 queued")
+
+		// Only a running transfer is worth a question.
+		model.remove(running, of: session)
+
+		guard case .removeTransfer(let transfer, _) = model.question else { return XCTFail("no question") }
+
+		XCTAssertTrue(transfer === running && transfers.transfers.contains { $0 === running })
+		model.question = nil
+		model.remove(transfers.transfers[2], of: session)
+		XCTAssertNil(model.question)
+		XCTAssertEqual(transfers.transfers.count, 5)
 		transfers.remove(running)
 		await running.work?.value
 		model.close(session)

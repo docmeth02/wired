@@ -69,6 +69,8 @@ final class AppModel {
 		case clearMessages(Session)
 		case clearNews(Session)
 		case delete([RemoteFile], Session)
+		case saveDetails(FileDetails.Unsaved, Session)
+		case removeTransfer(Transfer, Session)
 	}
 
 	struct Request {
@@ -489,6 +491,12 @@ final class AppModel {
 			}
 		}
 
+		session.askToSave = { [weak self, weak session] unsaved in
+			if let self, let session {
+				question = .saveDetails(unsaved, session)
+			}
+		}
+
 		session.transfers.showPreview = { [previews, id = session.id] in previews.show($0, as: $1, of: id) }
 
 		if request.bookmark == nil {
@@ -526,7 +534,7 @@ final class AppModel {
 
 	/// Asks before a connection is closed, if the user wants that or would lose what was changed.
 	func disconnect(from session: Session) {
-		if session.isConnected && settings.confirmsDisconnect || session.accounts.hasChanges {
+		if session.isConnected && settings.confirmsDisconnect || session.hasUnsavedChanges {
 			question = .disconnect(session)
 		} else {
 			close(session)
@@ -547,6 +555,15 @@ final class AppModel {
 	func removePreviews() {
 		previews.closeAll()
 		sessions.forEach { $0.transfers.removePreviews() }
+	}
+
+	/// Asks before a transfer is stopped.
+	func remove(_ transfer: Transfer, of session: Session) {
+		if transfer.isActive {
+			question = .removeTransfer(transfer, session)
+		} else {
+			session.transfers.remove(transfer)
+		}
 	}
 
 	func leave(_ chat: Chat, of session: Session) {

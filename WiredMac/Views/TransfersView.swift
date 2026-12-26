@@ -15,7 +15,7 @@ struct TransfersView: View {
 			if !unfinished.isEmpty {
 				Section("In progress") {
 					ForEach(unfinished) { transfer in
-						UnfinishedRow(transfer: transfer, transfers: transfers)
+						UnfinishedRow(transfer: transfer, transfers: transfers) { model.remove(transfer, of: session) }
 							.typeSelectEquivalent(Text(transfer.name))
 					}
 					.onMove(perform: transfers.move)
@@ -37,13 +37,17 @@ struct TransfersView: View {
 			if let transfer = transfers.transfers.first(where: { identifiers.contains($0.id) }) {
 				TransferActions(model: model, session: session, transfer: transfer)
 			}
+		} primaryAction: { identifiers in
+			if let transfer = transfers.transfers.first(where: { identifiers.contains($0.id) }) {
+				open(transfer)
+			}
 		}
-		.onDeleteCommand { transfers.selected.map(transfers.remove) }
+		.onDeleteCommand { transfers.selected.map { model.remove($0, of: session) } }
 		.focusedOnOpening()
 		.overlay {
 			if transfers.transfers.isEmpty {
-				Text("No transfers")
-					.foregroundStyle(.secondary)
+				ContentUnavailableView("No Transfers", systemImage: "arrow.up.arrow.down",
+					description: Text("Downloads and uploads of this server appear here."))
 			}
 		}
 		.navigationTitle("Transfers")
@@ -53,6 +57,15 @@ struct TransfersView: View {
 				Button("Clear Finished") { transfers.removeFinished() }
 					.disabled(!transfers.transfers.contains { $0.state == .finished })
 			}
+		}
+	}
+
+	/// Starts what waits, or shows what has come.
+	private func open(_ transfer: Transfer) {
+		if transfer.canStart, session.isConnected {
+			transfers.start(transfer)
+		} else if transfer.state == .finished {
+			transfer.showInFinder()
 		}
 	}
 }
@@ -73,25 +86,24 @@ struct TransferActions: View {
 				.disabled(!session.isConnected)
 		}
 
-		if let url = transfer.localURL {
-			Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+		if transfer.localURL != nil {
+			Button("Show in Finder", action: transfer.showInFinder)
 		}
 
 		Button("Show in Files") { FileActions(model: model, session: session).showInFiles(transfer.remotePath) }
 		Divider()
-		Button("Remove", role: .destructive) { transfers.remove(transfer) }
+		Button("Remove", role: .destructive) { model.remove(transfer, of: session) }
 	}
 }
 
 private struct UnfinishedRow: View {
 	let transfer: Transfer
 	let transfers: Transfers
+	let remove: () -> Void
 
 	var body: some View {
 		HStack(spacing: 12) {
-			DirectionImage(transfer: transfer)
-				.font(.system(size: 16))
-				.frame(width: 22)
+			TransferIcon(transfer: transfer)
 
 			VStack(alignment: .leading, spacing: 3) {
 				TransferName(transfer: transfer)
@@ -107,9 +119,14 @@ private struct UnfinishedRow: View {
 					.foregroundStyle(.secondary)
 
 				if let failure = transfer.failure {
-					Text(failure)
-						.font(.callout)
-						.foregroundStyle(.red)
+					Label {
+						Text(failure)
+					} icon: {
+						Image(systemName: "exclamationmark.triangle.fill")
+							.foregroundStyle(.orange)
+							.accessibilityLabel("Error")
+					}
+					.font(.callout)
 				}
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
@@ -123,7 +140,7 @@ private struct UnfinishedRow: View {
 						.help(transfer.startTitle)
 				}
 
-				Button("Remove", systemImage: "xmark") { transfers.remove(transfer) }
+				Button("Remove", systemImage: "xmark", action: remove)
 					.help("Remove")
 			}
 			.labelStyle(.iconOnly)
@@ -139,11 +156,7 @@ private struct FinishedRow: View {
 
 	var body: some View {
 		HStack(spacing: 12) {
-			Image(systemName: transfer.isFolder ? "folder" : "doc")
-				.font(.system(size: 16))
-				.foregroundStyle(.secondary)
-				.frame(width: 22)
-				.accessibilityHidden(true)
+			TransferIcon(transfer: transfer)
 
 			VStack(alignment: .leading, spacing: 3) {
 				TransferName(transfer: transfer)
@@ -154,8 +167,8 @@ private struct FinishedRow: View {
 
 			Spacer()
 
-			if let url = transfer.localURL {
-				Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+			if transfer.localURL != nil {
+				Button("Show in Finder", action: transfer.showInFinder)
 			}
 		}
 		.padding(.vertical, 8)
@@ -186,11 +199,25 @@ private struct TransferName: View {
 	}
 }
 
+/// The icon of the file, with the direction in a corner.
+private struct TransferIcon: View {
+	let transfer: Transfer
+
+	var body: some View {
+		FileIcon(.icon(for: transfer.isFolder ? .folder : .file, path: transfer.remotePath), size: 32)
+			.overlay(alignment: .bottomTrailing) {
+				DirectionImage(transfer: transfer)
+					.background(Color(nsColor: .textBackgroundColor), in: .circle)
+					.offset(x: 4, y: 2)
+			}
+	}
+}
+
 private struct DirectionImage: View {
 	let transfer: Transfer
 
 	var body: some View {
-		Image(systemName: transfer.direction == .download ? "arrow.down.to.line" : "arrow.up.to.line")
+		Image(systemName: transfer.direction == .download ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
 			.foregroundStyle(transfer.state == .running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
 			.accessibilityLabel(transfer.direction == .download ? "Download" : "Upload")
 	}
@@ -271,6 +298,12 @@ extension Transfer {
 	/// The file on this computer, as far as there is one.
 	fileprivate var localURL: URL? {
 		url.flatMap { $0.kind == nil ? nil : $0 }
+	}
+
+	fileprivate func showInFinder() {
+		if let localURL {
+			NSWorkspace.shared.activateFileViewerSelecting([localURL])
+		}
 	}
 
 	/// "2.7 of 39.1 MB · 391.2 KB/s · 1:35 left"

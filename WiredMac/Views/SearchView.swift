@@ -8,11 +8,12 @@ struct SearchView: View {
 
 	/// The order of the results is not that of the files, because only they have a column for the folder.
 	@State private var order = FileOrder()
+	@FocusState private var isFocused
 
 	private var actions: FileActions { FileActions(model: model, session: session) }
 
 	var body: some View {
-		HStack(spacing: 0) {
+		SplitPage(settings: model.settings, pane: .fileInfo, isShown: search.details.isShown) {
 			VStack(spacing: 0) {
 				input
 				Divider()
@@ -21,21 +22,16 @@ struct SearchView: View {
 					selection: search.selection, select: { search.selection = $0 }, actions: actions)
 					.overlay { placeholder }
 			}
-
-			if search.details.isShown {
-				Divider()
-				FileInspector(details: search.details, actions: actions)
-			}
+		} side: {
+			FileInspector(details: search.details, actions: actions)
 		}
-		.background(Color(nsColor: .textBackgroundColor))
+		.focusedSceneValue(\.searchFocus, $isFocused)
 		.navigationTitle("Search")
 		.navigationSubtitle(search.searchedText == nil ? "" : search.results.summary)
 		.toolbar {
 			ToolbarItemGroup {
 				let files = search.selectedFiles
 
-				Toggle("Info", systemImage: "info.circle", isOn: Bindable(search.details).isShown)
-					.help("Show the details of the selected files")
 				Button("Show in Files") {
 					if let file = files.first {
 						actions.showInFiles(file.path)
@@ -46,6 +42,8 @@ struct SearchView: View {
 					.labelStyle(.titleAndIcon)
 					.disabled(!actions.canDownload(files))
 			}
+
+			InfoToolbarItem(details: search.details)
 		}
 	}
 
@@ -54,6 +52,7 @@ struct SearchView: View {
 			TextField("Search", text: $search.text, prompt: Text("Name of a file or folder"))
 				.accessibilityLabel("Search")
 				.focusedOnOpening()
+				.focused($isFocused)
 				.onSubmit(search.start)
 
 			Picker("Kind", selection: $search.kind) {
@@ -80,9 +79,19 @@ struct SearchView: View {
 	private var placeholder: some View {
 		if search.isSearching {
 			LoadingView()
-		} else if let text = search.searchedText, search.results.isEmpty {
-			Text("Nothing found for “\(text)”")
-				.foregroundStyle(.secondary)
+		} else if let text = search.searchedText {
+			if search.hasResults, search.results.isEmpty {
+				ContentUnavailableView("Nothing of This Kind", systemImage: "magnifyingglass", description: Text("The search has found files of other kinds."))
+			} else if search.results.isEmpty {
+				ContentUnavailableView.search(text: text)
+			}
+		} else {
+			ContentUnavailableView("Search This Server", systemImage: "magnifyingglass", description: Text("Enter a part of the name of a file or folder."))
 		}
 	}
+}
+
+extension FocusedValues {
+	/// Whether the field for the search has the focus.
+	@Entry var searchFocus: FocusState<Bool>.Binding?
 }

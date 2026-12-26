@@ -22,13 +22,19 @@ struct PeopleView: View {
 	var body: some View {
 		if chat.people.isEmpty {
 			Group {
-				if !session.isConnected {
+				if chat.hasEnded {
+					Text("The private chat has ended")
+				} else if !session.isConnected {
 					Text("Nobody is shown while you are not connected.")
-						.foregroundStyle(.secondary)
-						.multilineTextAlignment(.center)
-						.padding(20)
+				} else if chat.isLoading {
+					LoadingView()
+				} else {
+					Text("Nobody is here.")
 				}
 			}
+			.foregroundStyle(.secondary)
+			.multilineTextAlignment(.center)
+			.padding(20)
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		} else {
 			list
@@ -56,7 +62,7 @@ struct PeopleView: View {
 				PersonActions(model: model, session: session, person: person)
 			}
 		} primaryAction: { identifiers in
-			if let person = person(in: identifiers) {
+			if let person = person(in: identifiers), session.canWrite(to: person) {
 				session.showConversation(with: person)
 			}
 		}
@@ -137,16 +143,13 @@ struct PersonActions: View {
 
 	var body: some View {
 		Button("Send Message") { session.showConversation(with: person) }
-			.disabled(!session.isConnected)
+			.disabled(!session.canWrite(to: person))
 		Button("Start Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(!session.isConnected || session.isOwn(person))
 
 		if showsInfo {
-			Button("Get Info") {
-				model.show(.chat, of: session)
-				session.inspect(person)
-			}
-			.disabled(!session.canInspect)
+			Button("Get Info") { session.inspect(person) }
+				.disabled(!session.canInspect)
 		}
 
 		Divider()

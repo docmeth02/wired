@@ -6,12 +6,16 @@ struct InputField: View {
 	/// What the user asks for with a key.
 	enum Key {
 		case send, sendAction, complete, previous, next
+		/// Empties the field, which it does itself if the key is not used.
+		case clear
 		/// A key that moves through the text above the field.
 		case scroll(Selector)
 	}
 
 	@Binding var text: String
 	let prompt: String
+	/// What the user has to know about the text.
+	var note: String?
 	var characterLimit = Int.max
 	/// Returns whether the key was used.
 	let onKey: (Key) -> Bool
@@ -19,14 +23,22 @@ struct InputField: View {
 	@Environment(\.isEnabled) private var isEnabled
 
 	var body: some View {
-		InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, isEnabled: isEnabled, onKey: onKey)
-			.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
-			.overlay {
-				RoundedRectangle(cornerRadius: 8)
-					.strokeBorder(.separator)
+		VStack(alignment: .leading, spacing: 5) {
+			InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, isEnabled: isEnabled, onKey: onKey)
+				.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
+				.overlay {
+					RoundedRectangle(cornerRadius: 8)
+						.strokeBorder(.separator)
+				}
+
+			if let note {
+				Label(note, systemImage: "exclamationmark.triangle")
+					.font(.callout)
+					.foregroundStyle(.secondary)
 			}
-			.padding(.horizontal, 16)
-			.padding(.vertical, 12)
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 12)
 	}
 }
 
@@ -176,7 +188,9 @@ private struct InputTextField: NSViewRepresentable {
 			case #selector(NSResponder.cancelOperation):
 				guard !textView.string.isEmpty else { return false }
 
-				field.text = ""
+				if !field.onKey(.clear) {
+					field.text = ""
+				}
 
 				return true
 
@@ -242,9 +256,12 @@ private final class PromptTextView: NSTextView {
 		super.draw(dirtyRect)
 
 		if string.isEmpty, let font {
-			let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0), y: textContainerInset.height)
+			let area = bounds.insetBy(dx: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0), dy: textContainerInset.height)
+			let style = NSMutableParagraphStyle()
 
-			NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor]).draw(at: origin)
+			style.lineBreakMode = .byTruncatingTail
+			NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor, .paragraphStyle: style])
+				.draw(in: area)
 		}
 	}
 
