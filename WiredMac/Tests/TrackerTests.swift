@@ -298,7 +298,7 @@ final class TrackerTests: ServerTestCase {
 		model.close(model.sessions[0])
 	}
 
-	func testLinks() throws {
+	func testLinks() async throws {
 		let model = try makeModel()
 
 		model.open(try XCTUnwrap(URL(string: "wiredtracker://sam:secret@tracker.example.com:3000/")))
@@ -306,6 +306,15 @@ final class TrackerTests: ServerTestCase {
 		guard case .newTracker(let address) = model.sheet else { return XCTFail("no sheet") }
 
 		XCTAssertEqual(address, "tracker.example.com:3000")
+
+		// It doesn't take the place of a sheet that the user is busy with.
+		model.open(try XCTUnwrap(URL(string: "wiredtracker://other.example.com/")))
+		guard case .newTracker("tracker.example.com:3000") = model.sheet else { return XCTFail("the sheet was replaced") }
+
+		model.sheet = nil
+		try await wait { model.sheet != nil }
+		guard case .newTracker("other.example.com") = model.sheet else { return XCTFail("the link was lost") }
+
 		XCTAssertEqual(model.settings.trackers, [])
 		XCTAssertEqual(TextLink.all(in: "see wiredtracker://tracker.example.com, or").map(\.url.absoluteString), ["wiredtracker://tracker.example.com"])
 	}

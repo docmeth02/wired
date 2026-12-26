@@ -44,7 +44,12 @@ fi
 
 cmake --build "$build"
 ctest --test-dir "$build" --output-on-failure
-ctest --test-dir "$build/arm64" --output-on-failure -R '^wired-mac-'
+
+if arch -arm64 /usr/bin/true 2> /dev/null; then
+	ctest --test-dir "$build/arm64" --output-on-failure -R '^wired-mac-'
+else
+	echo "This is an Intel Mac: the client for Apple Silicon is not tested." >&2
+fi
 
 # arch also applies to what ctest starts. Homebrew's ctest and Python have no code for Intel and keep running as they are;
 # the Python of Xcode has, and crashes with Rosetta.

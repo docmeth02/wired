@@ -107,6 +107,8 @@ final class AppModel {
 		didSet {
 			if sheet != nil {
 				openWindow()
+			} else if link != nil {
+				Task { openLink() }
 			}
 		}
 	}
@@ -332,21 +334,21 @@ final class AppModel {
 
 	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
 	func open(_ url: URL) {
-		guard url.scheme?.lowercased() != ServerAddress.Service.tracker.rawValue else {
-			sheet = .newTracker(address: url.address(of: .tracker))
-
-			return
-		}
-
 		link = url
 		openLink()
 	}
 
-	/// Shows the last link, as soon as no attempt needs the form or shows another server when it has succeeded.
+	/// Shows the last link, as soon as nothing else needs its place: a sheet, in which the user may have typed something,
+	/// or an attempt, which needs the form and shows another server when it has succeeded.
 	private func openLink() {
 		guard let link, !isConnectingAtStart else { return }
 
-		if let attempt {
+		if link.scheme?.lowercased() == ServerAddress.Service.tracker.rawValue {
+			guard sheet == nil else { return }
+
+			self.link = nil
+			sheet = .newTracker(address: link.address(of: .tracker))
+		} else if let attempt {
 			Task {
 				await attempt.value
 				openLink()
