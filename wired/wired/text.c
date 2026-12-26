@@ -1,0 +1,135 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <string.h>
+#include <wired/wired.h>
+
+#include "text.h"
+
+/* This file is also part of the tests, so it must not depend on other parts of wired */
+
+static wi_uinteger_t				wd_text_control_length(const unsigned char *);
+
+
+/* Whether an extended session may send this: no control characters, but several lines and tabs if these are allowed */
+wi_boolean_t wd_text_is_valid(wi_string_t *string, wi_boolean_t multiline) {
+	const unsigned char		*p;
+	
+	for(p = (const unsigned char *) wi_string_cstring(string); *p; p++) {
+		if(multiline && (*p == '\n' || *p == '\t'))
+			continue;
+		
+		if(wd_text_control_length(p) > 0)
+			return false;
+	}
+	
+	return true;
+}
+
+
+
+/* What a plain session has sent, as a single line for extended sessions: a space replaces CR LF and any other control
+   character. What is longer than the limit is cut off at the end of a character. */
+wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
+	wi_mutable_string_t		*line;
+	const char				*bytes;
+	wi_uinteger_t			length;
+	
+	if(!wd_text_is_valid(string, false)) {
+		line	= wi_mutable_string();
+		bytes	= wi_string_cstring(string);
+		
+		while(*bytes) {
+			length = wd_text_control_length((const unsigned char *) bytes);
+			
+			if(length == 0) {
+				wi_mutable_string_append_bytes(line, bytes, 1);
+				length = 1;
+			} else {
+				if(bytes[0] == '\r' && bytes[1] == '\n')
+					length = 2;
+				
+				wi_mutable_string_append_bytes(line, " ", 1);
+			}
+			
+			bytes += length;
+		}
+		
+		string = line;
+	}
+	
+	if(wi_string_length(string) <= limit)
+		return string;
+	
+	while(limit > 0 && (wi_string_cstring(string)[limit] & 0xC0) == 0x80)
+		limit--;
+	
+	return wi_string_substring_to_index(string, limit);
+}
+
+
+
+/* Puts a space in place of each of the bytes, which must be ASCII. Returns the same string if there is none. */
+wi_string_t * wd_text_by_replacing_bytes(wi_string_t *string, const char *bytes) {
+	wi_string_t			*newstring;
+	char				*buffer;
+	wi_uinteger_t		length;
+	
+	length = wi_string_length(string);
+	
+	if(strcspn(wi_string_cstring(string), bytes) == length)
+		return string;
+	
+	newstring	= wi_string_with_bytes(wi_string_cstring(string), length);
+	buffer		= (char *) wi_string_cstring(newstring);
+	
+	while(*(buffer += strcspn(buffer, bytes)))
+		*buffer = ' ';
+	
+	return newstring;
+}
+
+
+
+/* The bytes of the control character or line end at the start, or 0 if there is another character */
+static wi_uinteger_t wd_text_control_length(const unsigned char *p) {
+	if((p[0] > 0 && p[0] < 0x20) || p[0] == 0x7F)
+		return 1;
+	
+	/* U+0080 to U+009F */
+	if(p[0] == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F)
+		return 2;
+	
+	/* U+2028 and U+2029 */
+	if(p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0xA8 || p[2] == 0xA9))
+		return 3;
+	
+	return 0;
+}
