@@ -164,6 +164,56 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// Only the page that is shown is marked in the sidebar, also after its row was added or moved.
+	func testMarkedPage() async throws {
+		let model = try makeModel(bookmarks: [])
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1180, height: 760)
+
+		func tables(in view: NSView) -> [NSTableView] {
+			(view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables)
+		}
+
+		func check(_ step: String, line: UInt = #line) async throws {
+			// A row that is left behind stays, but may still have to appear.
+			try await Task.sleep(for: .milliseconds(300))
+
+			let table = try XCTUnwrap(tables(in: try XCTUnwrap(window.contentView)).min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX })
+			let marked = table.subviews.compactMap { $0 as? NSTableRowView }.filter(\.isSelected).map { table.row(for: $0) }
+
+			XCTAssertEqual(marked, [table.selectedRow], step, line: line)
+			XCTAssertGreaterThanOrEqual(table.selectedRow, 0, step, line: line)
+		}
+
+		let (first, server, _) = try await connect(model, files: [])
+		try await check("connected")
+		let (second, _, _) = try await connect(model, files: [])
+		try await check("connected to another server")
+		model.show(.news, of: first)
+		try await check("the first server again")
+
+		first.startPrivateChat(with: try XCTUnwrap(first.publicChat.people.first))
+		try await wait { !first.privateChats.isEmpty }
+		model.show(.privateChat(first.privateChats[0].id), of: first)
+		try await check("a private chat")
+
+		second.display.isCollapsed = true
+		model.show(.accounts, of: second)
+		try await check("a server that was collapsed")
+
+		model.show(.files, of: first)
+		try await server.order("drop")
+		try await wait { !first.isConnected }
+		try await check("connection lost")
+		first.reconnect()
+		try await wait { first.isConnected }
+		try await check("connected again")
+
+		model.show(.localServers)
+		try await check("not a page of a server")
+		model.close(first)
+		model.close(second)
+	}
+
 	/// The Return key takes a new name, and Escape doesn't.
 	func testNameField() async throws {
 		var results: [String?] = []

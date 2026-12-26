@@ -7,6 +7,8 @@ struct SidebarView: View {
 
 	/// The server or bookmark whose name is being edited.
 	@State private var renamed: UUID?
+	/// The row that the list has selected.
+	@State private var selectedRow: Row?
 	@Environment(\.openSettings) private var openSettings
 
 	var body: some View {
@@ -59,6 +61,7 @@ struct SidebarView: View {
 			}
 		}
 		.listStyle(.sidebar)
+		.task(id: row) { selectedRow = row }
 		.contextMenu(forSelectionType: Page.self) { pages in
 			menu(for: pages)
 		} primaryAction: { pages in
@@ -68,12 +71,31 @@ struct SidebarView: View {
 		}
 	}
 
+	/// Where the page is in the list.
+	private struct Row: Hashable {
+		let page: Page
+		let isConnected: Bool
+	}
+
+	/// The row of the page that is shown, unless its server is collapsed.
+	private var row: Row? {
+		guard let (session, page) = model.shownSession else { return Row(page: model.page, isConnected: false) }
+
+		let isListed = !session.display.isCollapsed && (page != .accounts || session.canManageAccounts)
+
+		return !isListed ? nil : Row(page: model.page, isConnected: session.isConnected)
+	}
+
 	/// A list can have no selection, but there is always a page. It also stays when its server is collapsed.
+	///
+	/// A row is only selected once the list has it: one that is already selected when it is added, or moved to another
+	/// section, leaves a copy behind that stays marked.
 	private var selection: Binding<Page?> {
-		Binding(get: { model.page }, set: { page in
+		Binding(get: { selectedRow == row ? row?.page : nil }, set: { page in
 			if let page {
 				model.page = page
-			} else if model.shownSession?.session.display.isCollapsed != true {
+				selectedRow = row
+			} else if selectedRow == row, model.shownSession?.session.display.isCollapsed != true {
 				model.page = .start
 			}
 		})
