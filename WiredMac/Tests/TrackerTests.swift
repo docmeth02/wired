@@ -276,6 +276,7 @@ final class TrackerTests: ServerTestCase {
 		let updates = Task { await model.localServers.update() }
 
 		try await wait { model.localServers.servers == [found] }
+		XCTAssertFalse(model.localServers.isSearching)
 		updates.cancel()
 		model.connect(to: found)
 		try await wait { model.sessions.count == 1 }
