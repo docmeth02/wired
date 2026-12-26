@@ -457,6 +457,7 @@ final class AgreementTests: ServerTestCase {
 		}
 
 		// An error without a tag is about nothing that the client knows.
+		try server.send("500 Command Failed")
 		try server.send("516 Permission Denied")
 		try await wait { self.alerts.failure != nil }
 		alerts.dismiss()

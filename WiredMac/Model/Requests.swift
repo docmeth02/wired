@@ -277,13 +277,14 @@ final class TaggedRequests: Requests {
 		case .agreement(let agreement?):
 			commandLength = agreement.parameters.commandLength
 
-		// All commands have tags, so this can only be about a transfer.
-		case .error(let error):
-			if error.code == .commandFailed, !hasTransferTags {
+		// All commands have tags, so this can only be about a transfer, whose end has a tag as well if that was agreed on.
+		case .error(let error) where error.code == .commandFailed:
+			if !hasTransferTags {
 				handler?.receiveQueueFailure()
-			} else {
-				handler?.receiveStray(error)
 			}
+
+		case .error(let error):
+			handler?.receiveStray(error)
 
 		default:
 			break
