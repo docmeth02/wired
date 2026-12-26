@@ -111,6 +111,8 @@ class LoginTest(DaemonTestCase):
 
     def test_status_file(self):
         server = self.start_server()
+        # The server accepts connections before it writes the file for the first time.
+        wait_until(lambda: os.path.exists(server.path("wired.status")))
         self.assertEqual(0, server.status()["users"])
         connections = [self.login(server) for _ in range(3)]
         self.assertEqual((3, 3), (server.status()["users"], server.status()["total_users"]))
