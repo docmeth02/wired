@@ -25,7 +25,7 @@ struct SystemPage: View {
 			}
 
 			Section("Log") {
-				SettingsField("Log file", text: $config.logFile)
+				PathField("Log file", label: String(localized: "Log file"), path: $config.logFile)
 				Button("Select…", action: chooseLogFile)
 					.accessibilityLabel("Select Log File…")
 				SettingsToggle("Limit the number of lines", isOn: $config.limitsLog)

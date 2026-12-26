@@ -50,7 +50,7 @@ struct GeneralPage: View {
 			}
 
 			Section("Files") {
-				SettingsField("Files folder", text: $config.files)
+				PathField("Files folder", label: String(localized: "Files folder"), path: $config.files)
 				Button("Select…", action: chooseFiles)
 					.accessibilityLabel("Select Files Folder…")
 			}

@@ -8,7 +8,7 @@ struct AccountsView: View {
 	var body: some View {
 		HStack(spacing: 0) {
 			list
-				.frame(width: 190)
+				.frame(width: 200)
 			Divider()
 
 			Group {
@@ -37,42 +37,13 @@ struct AccountsView: View {
 	private var list: some View {
 		List(selection: Binding(get: { accounts.selection }, set: { selection in Task { accounts.select(selection) } })) {
 			ForEach(accounts.rows) { row in
-				AccountRow(row: row)
+				AccountRow(name: row.name, isGroup: row.isGroup)
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(verbatim: row.name))
 			}
 		}
 		.listStyle(.inset)
 		.accessibilityLabel("Accounts")
-	}
-}
-
-private struct AccountRow: View {
-	let row: AccountsModel.Row
-
-	var body: some View {
-		HStack(spacing: 9) {
-			if row.isGroup {
-				Image(systemName: "person.2")
-					.foregroundStyle(.tint)
-					.frame(width: 22)
-					.accessibilityHidden(true)
-			} else {
-				AvatarView(nick: row.name, size: 22)
-			}
-
-			Text(row.name)
-				.lineLimit(1)
-
-			if row.isGroup {
-				Spacer()
-				Text("Group")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-			}
-		}
-		.padding(.vertical, 3)
-		.accessibilityElement(children: .combine)
 	}
 }
 
@@ -104,27 +75,10 @@ private struct AccountForm: View {
 
 	private var identity: some View {
 		VStack(alignment: .leading, spacing: 14) {
-			HStack(alignment: .top, spacing: 14) {
-				LabeledField("Type") {
-					Picker("Type", selection: Binding(get: { draft.isGroup }, set: { isGroup in Task { accounts.selectType(isGroup: isGroup) } })) {
-						Text("User").tag(false)
-						Text("Group").tag(true)
-					}
-					.labelsHidden()
-					.accessibilityLabel("Type")
-				}
-				.fixedSize()
-
-				LabeledField("Name") {
-					TextField("Name", text: $accounts.draft.name, prompt: Text(verbatim: ""))
-						.accessibilityLabel("Name")
-						.focused($isNameFocused)
-						.onSubmit { accounts.applyName() }
-						.onChange(of: isNameFocused) {
-							if !isNameFocused {
-								Task { accounts.applyName() }
-							}
-						}
+			AccountHeading(name: draft.name, isGroup: draft.isGroup) {
+				VStack(alignment: .leading, spacing: 6) {
+					name
+					type
 				}
 			}
 
@@ -154,6 +108,31 @@ private struct AccountForm: View {
 		.frame(maxWidth: 480)
 	}
 
+	/// The heading can be edited, which renames the account.
+	private var name: some View {
+		TextField("Name", text: $accounts.draft.name, prompt: Text(verbatim: ""))
+			.font(.title2.bold())
+			.accessibilityLabel("Name")
+			.focused($isNameFocused)
+			.onSubmit { accounts.applyName() }
+			.onChange(of: isNameFocused) {
+				if !isNameFocused {
+					Task { accounts.applyName() }
+				}
+			}
+	}
+
+	private var type: some View {
+		Picker("Type", selection: Binding(get: { draft.isGroup }, set: { isGroup in Task { accounts.selectType(isGroup: isGroup) } })) {
+			Text("User").tag(false)
+			Text("Group").tag(true)
+		}
+		.labelsHidden()
+		.accessibilityLabel("Type")
+		.controlSize(.small)
+		.fixedSize()
+	}
+
 	/// The group of the account may be missing in the list.
 	private var groups: [String] {
 		let groups = accounts.groupNames
@@ -162,58 +141,19 @@ private struct AccountForm: View {
 	}
 
 	private var privilegesHeader: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			Text("Privileges")
-				.font(.title3.weight(.semibold))
-				.accessibilityAddTraits(.isHeader)
-
-			if hasGroup {
-				Text("The group decides the privileges.")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-			}
+		PrivilegesHeader(hasGroup: hasGroup) {
+			accounts.draft.privileges.formUnion((Privilege.basic + Privilege.files + Privilege.users).map(\.id))
 		}
 	}
 
-	/// As many columns as have room for the longest name, so that all rows have the same height.
 	private var privileges: some View {
-		let basic = column("Basic", Privilege.basic)
-		let files = column("Files and Folders", Privilege.files)
-		let users = column("Users and Groups", Privilege.users)
-
-		return ViewThatFits(in: .horizontal) {
-			HStack(alignment: .top, spacing: 32) {
-				basic
-				files
-				users
-			}
-			.fixedSize()
-
-			HStack(alignment: .top, spacing: 24) {
-				VStack(alignment: .leading, spacing: 18) {
-					basic
-					files
-				}
-
-				users
-			}
-			.fixedSize()
-
-			VStack(alignment: .leading, spacing: 18) {
-				basic
-				files
-				users
-			}
-		}
-		.disabled(hasGroup)
+		PrivilegeColumns(basic: column("Basic", Privilege.basic), files: column("Files and Folders", Privilege.files),
+			users: column("Users and Groups", Privilege.users))
+			.disabled(hasGroup)
 	}
 
 	private func column(_ title: LocalizedStringKey, _ privileges: [Privilege]) -> some View {
-		VStack(alignment: .leading, spacing: 7) {
-			Text(title)
-				.fontWeight(.semibold)
-				.accessibilityAddTraits(.isHeader)
-
+		PrivilegeColumn(title) {
 			ForEach(privileges) { privilege in
 				Toggle(isOn: Binding(get: { draft.privileges.contains(privilege.id) }, set: { isOn in
 					if isOn {
