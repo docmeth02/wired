@@ -14,7 +14,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-option(WIRED_MAC "Build Wired Client, the Mac client in Swift" ON)
+option(WIRED_MAC "Build Wired Client and Wired Server.app, which are written in Swift" ON)
 
 # Defaults of Linux; those that follow are for macOS.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -104,6 +104,10 @@ endif()
 
 if(APPLE)
 	include(cmake/WiredBundle.cmake)
+
+	if(WIRED_MAC)
+		include(cmake/WiredSwift.cmake NO_POLICY_SCOPE)
+	endif()
 
 	add_subdirectory(WiredAdditions)
 	add_subdirectory(WiredClient)

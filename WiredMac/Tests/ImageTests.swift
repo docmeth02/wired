@@ -1,5 +1,4 @@
 import SwiftUI
-import Vision
 import XCTest
 
 @testable import WiredMacKit
@@ -11,15 +10,14 @@ final class ImageTests: ViewTestCase {
 	private var labels: Set<String> = []
 	private let folder = ProcessInfo.processInfo.environment["WIRED_MAC_IMAGES"].map { URL(filePath: $0) }
 
-	/// What VoiceOver tells an application, so that all elements are there.
 	override func setUp() async throws {
 		try await super.setUp()
-		NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+		showAllToAccessibility()
 	}
 
 	/// The other tests only check texts in English, so this one checks that the language is used at all.
 	func testLanguage() async throws {
-		let language = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_MAC_LANGUAGE"], "run this with ctest")
+		let language = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_TEST_LANGUAGE"], "run this with ctest")
 		let texts = ["en": "Trackers", "de": "Serverlisten", "fr": "Annuaires", "it": "Tracker", "ja": "トラッカー"]
 
 		XCTAssertEqual(Bundle.main.preferredLocalizations.first, language)
@@ -39,127 +37,8 @@ final class ImageTests: ViewTestCase {
 		}
 	}
 
-	/// Checks that the texts can be read in English, and that VoiceOver has something to say about each element. Text on
-	/// paper is light in both appearances.
 	private func draw(_ view: some View, name: String, size: NSSize, isPaper: Bool = false, showing texts: [String] = [], line: UInt = #line) async throws {
-		for appearance in isEnglish || folder != nil ? [NSAppearance.Name.aqua, .darkAqua] : [.aqua] {
-			let hostingView = NSHostingView(rootView: view)
-
-			hostingView.sceneBridgingOptions = .all
-
-			let window = openWindow(hostingView, width: size.width, height: size.height,
-				styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
-
-			// The chat has only one text view, which a window keeps as long as it has the view around it.
-			defer {
-				window.close()
-				window.contentView = nil
-			}
-			window.appearance = NSAppearance(named: appearance)
-
-			let (image, shownText) = try await finishedImage(of: XCTUnwrap(window.contentView?.superview), showing: isEnglish ? texts : [])
-			let background = try XCTUnwrap(image.colorAt(x: image.pixelsWide - 20, y: image.pixelsHigh - 6)?.usingColorSpace(.sRGB))
-
-			XCTAssertEqual(background.brightnessComponent > 0.5, isPaper || appearance == .aqua, "\(name) \(appearance.rawValue)")
-
-			if let folder {
-				let file = folder.appending(path: "\(name)-\(appearance == .aqua ? "light" : "dark").png")
-
-				try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: file)
-			}
-
-			for text in texts where isEnglish {
-				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)", line: line)
-			}
-
-			if appearance == .aqua {
-				try await checkAccessibility(of: window, name: name, line: line)
-			}
-		}
-	}
-
-	/// The image as soon as it has all texts and doesn't change any more, or as it is after some seconds.
-	private func finishedImage(of view: NSView, showing texts: [String]) async throws -> (image: NSBitmapImageRep, text: String) {
-		let deadline = ContinuousClock.now + .seconds(10)
-		var last: Data?
-		var sameCount = 0
-
-		while true {
-			try await Task.sleep(for: .milliseconds(50))
-
-			let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-
-			fillSelections(in: view)
-			view.cacheDisplay(in: view.bounds, to: image)
-
-			let data = image.tiffRepresentation
-			let isLate = ContinuousClock.now > deadline
-
-			sameCount = data == last ? sameCount + 1 : 0
-			last = data
-
-			// Something may always move, such as a transfer.
-			guard sameCount >= 3 || isLate else { continue }
-
-			let text = texts.isEmpty ? "" : try image.readText()
-
-			if isLate || texts.allSatisfy(text.contains) {
-				return (image, text)
-			}
-		}
-	}
-
-	/// The system leaves a selection with a blurred background black in an image, also in its own tables.
-	private func fillSelections(in view: NSView) {
-		if let effectView = view as? NSVisualEffectView, effectView.material == .selection, !effectView.isHidden {
-			let box = NSBox(frame: effectView.frame)
-
-			box.boxType = .custom
-			box.borderWidth = 0
-			box.cornerRadius = 8
-			box.fillColor = .unemphasizedSelectedContentBackgroundColor
-			effectView.superview?.addSubview(box, positioned: .below, relativeTo: effectView)
-			effectView.isHidden = true
-		} else {
-			view.subviews.forEach(fillSelections)
-		}
-	}
-
-	/// VoiceOver needs a name for everything that can be used, and for pictures.
-	private func checkAccessibility(of window: NSWindow, name: String, line: UInt) async throws {
-		let roles: Set<NSAccessibility.Role> = [.button, .checkBox, .colorWell, .disclosureTriangle, .image, .incrementor, .menuButton, .outline,
-			.popUpButton, .progressIndicator, .radioButton, .radioGroup, .slider, .table, .textArea, .textField]
-		var count = 0
-
-		func walk(_ element: NSObject, path: String) {
-			let role = element.accessibilityText("accessibilityRole", .role).map(NSAccessibility.Role.init)
-			let label = element.accessibilityText("accessibilityLabel", .description) ?? element.accessibilityText("accessibilityTitle", .title)
-			let path = "\(path)/\(role?.rawValue ?? "?")\(label.map { " “\($0)”" } ?? "")"
-
-			count += 1
-			label.map { _ = labels.insert($0) }
-
-			// The system describes the buttons of a window, search fields and the triangles of a list.
-			if let role, roles.contains(role), role != .disclosureTriangle || !path.contains("AXOutline"), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
-				XCTAssertFalse(label?.isEmpty ?? true, "\(name): no label for \(path)", line: line)
-			}
-
-			if role == .incrementor {
-				XCTAssertNotNil(element.accessibilityText("accessibilityValueDescription", .valueDescription), "\(name): no value for \(path)", line: line)
-			}
-
-			// Their parts belong to the system.
-			for child in role == .scrollBar || role == .incrementor ? [] : element.accessibilityElements {
-				walk(child, path: path)
-			}
-		}
-
-		// The labels of fields are only there after somebody has asked for them.
-		_ = window.accessibilityElements
-		count = 0
-		try await Task.sleep(for: .milliseconds(50))
-		walk(window, path: "")
-		XCTAssertGreaterThan(count, 5, "\(name): no elements", line: line)
+		labels.formUnion(try await drawImages(of: view, name: name, size: size, into: folder, isPaper: isPaper, showing: texts, line: line))
 	}
 
 	func testStart() async throws {
@@ -563,46 +442,5 @@ final class ImageTests: ViewTestCase {
 		try await draw(XCTUnwrap(picture.representation(using: .png, properties: [:])), "picture.png", .image, showing: "Lighthouse walk")
 		try await draw(Data("nonsense".utf8), "broken.png", .image, showing: "can't be shown")
 		try await draw(Data("nonsense".utf8), "broken.pdf", .document, showing: "can't be shown")
-	}
-}
-
-private extension NSBitmapImageRep {
-	/// The text that can be read in the image, in one line.
-	func readText() throws -> String {
-		let request = VNRecognizeTextRequest()
-
-		request.recognitionLanguages = ["en-US"]
-		request.usesLanguageCorrection = false
-		try VNImageRequestHandler(cgImage: try XCTUnwrap(cgImage)).perform([request])
-
-		return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-	}
-}
-
-/// Elements of SwiftUI only have the methods for this, and rows of lists only the older attributes.
-private extension NSObject {
-	private func accessibilityObject(_ name: String, _ attribute: NSAccessibility.Attribute) -> Any? {
-		let selector = Selector((name))
-
-		if responds(to: selector), let object = perform(selector)?.takeUnretainedValue() {
-			return object
-		}
-
-		let names = perform(NSSelectorFromString("accessibilityAttributeNames"))?.takeUnretainedValue() as? [String]
-
-		guard names?.contains(attribute.rawValue) == true else { return nil }
-
-		return perform(NSSelectorFromString("accessibilityAttributeValue:"), with: attribute.rawValue)?.takeUnretainedValue()
-	}
-
-	func accessibilityText(_ name: String, _ attribute: NSAccessibility.Attribute) -> String? {
-		let object = accessibilityObject(name, attribute)
-
-		return object as? String ?? (object as? NSAttributedString)?.string
-	}
-
-	/// The elements in this one that VoiceOver sees.
-	var accessibilityElements: [NSObject] {
-		NSAccessibility.unignoredChildren(from: accessibilityObject("accessibilityChildren", .children) as? [Any] ?? []) as? [NSObject] ?? []
 	}
 }
