@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SidebarView: View {
+	static let minimumWidth = 180.0
+
 	@Bindable var model: AppModel
 
 	/// The server or bookmark whose name is being edited.
@@ -15,6 +17,8 @@ struct SidebarView: View {
 				openSettings()
 			}
 		}
+		// Otherwise macOS 14 starts with the width that the profile needs, and the rows of the list keep it.
+		.frame(minWidth: Self.minimumWidth)
 	}
 
 	private var list: some View {

@@ -10,7 +10,7 @@ struct MainView: View {
 		NavigationSplitView {
 			SidebarView(model: model)
 				.toolbar(removing: .sidebarToggle)
-				.navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+				.navigationSplitViewColumnWidth(min: SidebarView.minimumWidth, ideal: 220, max: 320)
 		} detail: {
 			if let (session, page) = model.shownSession {
 				// Without it, the same page of another server would keep the views of this one.

@@ -393,7 +393,7 @@ struct TranscriptStyle {
 
 	/// How the lines of an entry are arranged.
 	private enum Layout {
-		case text, continuedText, centered
+		case text, continuedText, note, continuedNote
 	}
 
 	private let isCompact: Bool
@@ -457,15 +457,6 @@ struct TranscriptStyle {
 		let result = NSMutableAttributedString()
 		let pause = previous.flatMap { pauseDescription(from: $0.date, to: entry.date) }
 
-		if !isCompact, pause == nil, case .presence(let text) = entry.content, case .presence = previous?.content {
-			let separator = "  ·  "
-
-			result.append(NSAttributedString(string: separator + text, attributes: smallAttributes))
-			arrange(result, as: .centered)
-
-			return (result, (separator as NSString).length)
-		}
-
 		if previous != nil {
 			result.append(NSAttributedString(string: "\n"))
 		}
@@ -475,7 +466,7 @@ struct TranscriptStyle {
 		if let pause {
 			let line = NSMutableAttributedString(string: "\(pause)\n", attributes: smallAttributes)
 
-			arrange(line, as: .centered, isPause: true)
+			arrange(line, as: .note, isPause: true)
 			result.append(line)
 		}
 
@@ -500,8 +491,10 @@ struct TranscriptStyle {
 		return end.timeDescription
 	}
 
-	/// Whether the same user goes on speaking, so that the nick needs no repetition.
+	/// Whether the same user goes on speaking, so that the nick needs no repetition, or more users come and go.
 	private func continues(_ previous: Transcript.Entry, with entry: Transcript.Entry) -> Bool {
+		if case .presence = previous.content, case .presence = entry.content { return true }
+
 		guard case .said(_, let previousNick) = previous.content, case .said(_, let nick) = entry.content else { return false }
 
 		return previousNick == nick && previous.person === entry.person && entry.date.timeIntervalSince(previous.date) < Self.groupDuration
@@ -551,7 +544,7 @@ struct TranscriptStyle {
 				result.addAttribute(.font, value: digestFont, range: NSRange(match.range, in: result.string))
 			}
 
-			arrange(result, as: .centered)
+			arrange(result, as: isContinued ? .continuedNote : .note)
 		}
 
 		return result
@@ -602,9 +595,13 @@ struct TranscriptStyle {
 				style.headIndent = Self.textIndent
 				style.paragraphSpacingBefore = 2
 
-			case .centered:
+			case .note:
 				style.alignment = .center
 				style.paragraphSpacingBefore = isPause ? 20 : 12
+
+			case .continuedNote:
+				style.alignment = .center
+				style.paragraphSpacingBefore = 1
 			}
 		}
 

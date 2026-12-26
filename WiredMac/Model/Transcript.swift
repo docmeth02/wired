@@ -7,7 +7,7 @@ struct Transcript {
 			case said(String, by: String)
 			case action(String, by: String)
 			case event(String)
-			/// Somebody came, left or changed the nick or status. Several of these share a line.
+			/// Somebody came, left or changed the nick or status. Several of these are close to each other.
 			case presence(String)
 		}
 

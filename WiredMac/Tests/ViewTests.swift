@@ -442,6 +442,31 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(TranscriptStyle(ChatLook()).backgroundColor, .textBackgroundColor)
 	}
 
+	/// On macOS 14, the rows can stay as narrow as they were before the list had a size.
+	func testSidebarWidth() async throws {
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let model = AppModel(settings: settings, certificates: certificates, passwords: TestPasswords())
+
+		func outlineView(in view: NSView?) -> NSOutlineView? {
+			view.flatMap { view in view as? NSOutlineView ?? view.subviews.lazy.compactMap { outlineView(in: $0) }.first }
+		}
+
+		func check(_ window: NSWindow) async throws {
+			try await wait {
+				guard let list = outlineView(in: window.contentView), let row = list.rowView(atRow: list.numberOfRows - 1, makeIfNecessary: false),
+					let cell = row.view(atColumn: 0) as? NSView else { return false }
+
+				return list.bounds.width > 150 && cell.frame.width > list.bounds.width - 60
+			}
+		}
+
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1180, height: 760)
+
+		try await check(window)
+		_ = try await connect(model, files: [])
+		try await check(window)
+	}
+
 	/// A folder with thousands of files must not hold up the window.
 	func testLargeFolder() async throws {
 		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
@@ -796,7 +821,7 @@ final class ViewTests: ViewTestCase {
 		XCTAssertFalse(try press(" ", flags: .option))
 	}
 
-	/// Lines that belong together share a nick or a line, and a new day is named.
+	/// Lines that belong together share a nick, and a new day is named.
 	func testChatGroups() throws {
 		let noon = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 12)))
 		var transcript = Transcript()
@@ -834,7 +859,8 @@ final class ViewTests: ViewTestCase {
 			Two
 			Noor  \(time(90))
 			Three
-			Okapi has left  ·  Okapi has joined
+			Okapi has left
+			Okapi has joined
 			Note
 			Noor  \(time(1000))
 			Four
