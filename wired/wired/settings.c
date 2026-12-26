@@ -33,6 +33,7 @@
 #include <wired/wired.h>
 
 #include "connections.h"
+#include "extensions.h"
 #include "files.h"
 #include "main.h"
 #include "server.h"
@@ -78,6 +79,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port, "2000" },
 	{ "register",				WI_SETTINGS_BOOL,			&wd_new_settings._register },
 	{ "search method",			WI_SETTINGS_STRING,			&wd_new_settings.searchmethod },
+	{ "show addresses",			WI_SETTINGS_BOOL,			&wd_new_settings.showaddresses },
 	{ "show dot files",			WI_SETTINGS_BOOL,			&wd_new_settings.showdotfiles },
 	{ "show invisible files",	WI_SETTINGS_BOOL,			&wd_new_settings.showinvisiblefiles },
 	{ "status",					WI_SETTINGS_PATH,			&wd_new_settings.status, "wired.status" },
@@ -156,6 +158,7 @@ void wd_settings_apply_settings(void) {
 	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections, WD_SETTINGS_PENDING_CONNECTIONS);
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
+	wd_extensions_announce_parameters();
 }
 
 

@@ -1,6 +1,16 @@
 NEWS
 ====
 
+2.1
+- Only accounts with the privilege to get info about users see the addresses of
+  others in the user list and with a topic. The new setting "show addresses"
+  shows them to everybody again
+- Replace what is not valid UTF-8 in commands, names of files and stored data,
+  as it made the original client discard the messages of others
+- Extensions of the protocol for new clients: commands with a tag that end with
+  a result, and a message at the end of each transfer. Other clients receive the
+  same as before
+
 2.0
 - A user list that is requested right after somebody was announced in a chat no
   longer lacks this user

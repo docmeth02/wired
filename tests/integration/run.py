@@ -21,6 +21,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import client       # noqa: E402
+
 
 class Result(unittest.TestResult):
     """The result of a single test; adds the output of its daemons to a failure."""
@@ -100,12 +102,16 @@ def main():
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4,
                         help="number of tests to run at the same time (default: number of processors)")
     parser.add_argument("-l", "--list", action="store_true", help="only list the tests")
+    parser.add_argument("-t", "--tagged", action="store_true",
+                        help="give every command after the login a tag, in a session with the extension for it")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="show every test with its time, and the errors behind expected failures")
     options = parser.parse_args()
 
     # Background jobs of a shell ignore SIGINT, and the daemons would inherit that.
     signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    client.TAGGED = options.tagged
 
     loader = unittest.TestLoader()
     tests = [test for test in all_tests(loader.discover(HERE, "test_*.py")) if selected(test, options.pattern)]

@@ -116,6 +116,13 @@ struct _wd_user {
 	wd_icon_t							icon;
 	wi_boolean_t						idle;
 	wi_boolean_t						admin;
+	wi_boolean_t						member;
+	
+	/* only used by the thread of the user */
+	wi_boolean_t						negotiated;
+	
+	wi_string_t							*extension;
+	wd_features_t						features;
 	
 	wd_account_t						*account;
 
@@ -386,6 +393,7 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(user->socket);
 	wi_release(user->cipher_name);
 	
+	wi_release(user->extension);
 	wi_release(user->account);
 	
 	wi_release(user->nick);
@@ -617,6 +625,67 @@ void wd_user_set_icon(wd_user_t *user, wd_icon_t icon) {
 
 wd_icon_t wd_user_icon(wd_user_t *user) {
 	WD_USER_RETURN_VALUE(user, user->icon);
+}
+
+
+
+/* Returns false if there was one before */
+wi_boolean_t wd_user_begin_negotiation(wd_user_t *user) {
+	if(user->negotiated)
+		return false;
+	
+	user->negotiated = true;
+	
+	return true;
+}
+
+
+
+/* From now on, the session is an extended one */
+void wd_user_set_extension(wd_user_t *user, wi_string_t *extension, wd_features_t features) {
+	wi_recursive_lock_lock(user->user_lock);
+	wi_retain(extension);
+	wi_release(user->extension);
+	user->extension	= extension;
+	user->features	= features;
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+wi_string_t * wd_user_extension(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->extension);
+}
+
+
+
+wd_features_t wd_user_features(wd_user_t *user) {
+	wd_features_t	features;
+	
+	wi_recursive_lock_lock(user->user_lock);
+	
+	features = user->features;
+	
+	if(wd_settings->showaddresses || (user->account && user->account->get_user_info))
+		features |= WD_FEATURE_ADDRESSES;
+	
+	wi_recursive_lock_unlock(user->user_lock);
+	
+	return features;
+}
+
+
+
+/* Whether the user of the account is one person, as others see it. Decided at the login, and true until the end of the
+   session, also if the account changes. */
+void wd_user_set_member(wd_user_t *user, wi_boolean_t member) {
+	WD_USER_SET_VALUE(user, user->member, member);
+}
+
+
+
+wi_boolean_t wd_user_is_member(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->member);
 }
 
 

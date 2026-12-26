@@ -31,6 +31,7 @@
 
 #include <wired/wired.h>
 
+#include "commands.h"
 #include "news.h"
 #include "server.h"
 #include "settings.h"
@@ -67,6 +68,8 @@ void wd_news_reply_news(void) {
 		
 		while((string = wi_enumerator_next_data(enumerator)))
 			wd_reply(320, WI_STR("%@"), string);
+	} else {
+		wd_command_fail(500);
 	}
 
 	wd_reply(321, WI_STR("Done"));

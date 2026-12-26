@@ -189,6 +189,12 @@ Example: register = yes
 Method to use for client file searches. Can be either "live" for live search or "index" for indexed ones. If set to search the index, make sure the index has been enabled.
 .Pp
 Example: search method = index
+.It Va show addresses
+If set, everybody can see the IP address and the host name of everybody else in the user list and with a topic, as with older versions. Without it, only accounts with the privilege to get info about users can. The default is no.
+.Pp
+The original Mac client compares the address of users that it ignores. Users that were ignored while it was visible have to be ignored again.
+.Pp
+Example: show addresses = no
 .It Va show dot files
 If set, file listings will include files beginning with a `.'.
 .Pp

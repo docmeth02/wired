@@ -5,9 +5,9 @@ Nothing new may ever reach these clients. If a recording has to change on purpos
 
   WIRED_RECORD=1 WIRED_BIN=/path/to/wired tests/integration/run.py test_recordings
 
-To run the same scenarios with another setting of the server, derive a class from RecordingsTest with these `settings`,
-like the one at the end. Where the setting changes messages on purpose, it overrides expected(). These classes never
-write recordings.
+The recordings show addresses to everybody, as Wired 1.1 does. To run the same scenarios with other settings of the
+server, derive a class from RecordingsTest with these `settings`, like those at the end. Where a setting changes
+messages on purpose, it overrides expected(). These classes never write recordings.
 """
 
 import contextlib
@@ -50,12 +50,12 @@ def read_source(name):
 
 
 class RecordingsTest(DaemonTestCase):
-    settings = {}
+    settings = {"show addresses": "yes"}
 
     def setUp(self):
         super().setUp()
-        if RECORD and self.settings:
-            self.skipTest("only the scenarios without additional settings are recorded")
+        if RECORD and type(self) is not RecordingsTest:
+            self.skipTest("only the scenarios without other settings are recorded")
 
     @contextlib.contextmanager
     def recorded(self, config=None, files=None, **accounts):
@@ -488,8 +488,7 @@ class RecordingsTest(DaemonTestCase):
         commands = set(re.findall(r'^ \{ "([A-Z]+)",$', read_source("commands.c"), re.MULTILINE))
         self.assertGreater(len(commands), 40)
         self.assertEqual(commands, commands & set(re.findall(r"^> \w+: ([A-Z]+)", text, re.MULTILINE)))
-        codes = {"302", "610", "620"} | {code for name in os.listdir(SOURCES) if name.endswith(".c")
-                          for code in re.findall(r"wd_(?:reply|sreply|broadcast)\((?:[\w>-]+, )?(\d{3}),", read_source(name))}
+        codes = set(re.findall(r"^\t\{ (\d{3}),", read_source("protocol.c"), re.MULTILINE))
         self.assertGreater(len(codes), 40)
         self.assertEqual(codes, codes & set(re.findall(r"^< \w+: (\d+) ", text, re.MULTILINE)))
 
@@ -497,4 +496,29 @@ class RecordingsTest(DaemonTestCase):
 class LegacyTLSRecordingsTest(RecordingsTest):
     """The setting is only about clients that offer nothing newer."""
 
-    settings = {"legacy tls": "yes"}
+    settings = {**RecordingsTest.settings, "legacy tls": "yes"}
+
+
+class HiddenAddressesRecordingsTest(RecordingsTest):
+    """Without the setting, only those with a privilege see addresses. Nothing else is different."""
+
+    settings = {}
+    ADDRESSES = {"302": (7, 8), "310": (7, 8), "341": (3,)}
+
+    def expected(self, name):
+        lines = []
+        shown = {}
+        for line in super().expected(name).splitlines(keepends=True):
+            who, _, rest = line[2:].partition(": ")
+            code, _, fields = rest.partition(" ")
+            if line.startswith("> ") and code == "USER":
+                shown[who] = fields in ("admin\\x04\n", "guest\\x04\n")
+            elif line.startswith("< ") and code == "602":
+                shown[who] = fields.startswith("1")
+            elif line.startswith("< ") and code in self.ADDRESSES and not shown[who]:
+                fields = fields.split("\\x1c")
+                for index in self.ADDRESSES[code]:
+                    fields[index] = ""
+                line = "< %s: %s %s" % (who, code, "\\x1c".join(fields))
+            lines.append(line)
+        return "".join(lines)

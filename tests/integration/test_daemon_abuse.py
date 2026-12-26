@@ -32,7 +32,7 @@ class DaemonAbuseTest(DaemonTestCase):
         sender, recipient = self.login(server), self.login(server)
         for command, target in (("MSG", recipient.uid), ("SAY", 1), ("ME", 1)):
             with self.subTest(command):
-                self.assert_error(500, sender, command, target, "x" * (MAX_TEXT + 1))
+                self.assert_error(542 if client.TAGGED else 500, sender, command, target, "x" * (MAX_TEXT + 1))
                 sender.send(command, target, "x" * MAX_TEXT)
                 self.assertEqual("x" * MAX_TEXT, recipient.wait_for(300, 301, 305).fields[-1])
                 sender.sync()

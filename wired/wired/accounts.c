@@ -33,6 +33,7 @@
 
 #include "accounts.h"
 #include "chats.h"
+#include "commands.h"
 #include "connections.h"
 #include "files.h"
 #include "main.h"
@@ -1196,6 +1197,8 @@ static void wd_accounts_reply_names(wi_string_t *path, wi_lock_t *lock, uint32_t
 			if(name)
 				wd_reply(n, WI_STR("%#@"), name);
 		}
+	} else {
+		wd_command_fail(500);
 	}
 	
 	wd_reply(n + 1, WI_STR("Done"));

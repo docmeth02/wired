@@ -45,6 +45,7 @@
 #include "files.h"
 #include "logins.h"
 #include "main.h"
+#include "messages.h"
 #include "news.h"
 #include "server.h"
 #include "settings.h"
@@ -224,6 +225,7 @@ int main(int argc, const char **argv) {
 	/* init subsystems */
 	wd_ssl_init();
 	wd_connections_init();
+	wd_messages_init();
 	wd_logins_init();
 	wd_accounts_init();
 	wd_chats_init();

@@ -44,7 +44,7 @@ ALL_PRIVILEGES = {name: 1 for name in PRIVILEGES if name not in LIMITS}
 
 LOG_LINE = re.compile(r"\w{3} [ \d]\d [\d:]{8} (?:wired|trackerd)\[\d+\]: ")
 ERROR_REPORT = re.compile(
-    r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed).*$", re.MULTILINE)
+    r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed|is not for clients of Wired 1\.1).*$", re.MULTILINE)
 
 
 def privilege_fields(privileges):
@@ -418,6 +418,11 @@ class DaemonTestCase(unittest.TestCase):
             server.check()
             raise
         server.check()
+
+    def require_plain_sessions(self, reason):
+        """For tests of what only Wired 1.1 does, which are the same in a run with tags or make no sense there."""
+        if client.TAGGED:
+            self.skipTest("only for plain sessions: " + reason)
 
     def require_sanitizer(self, daemon):
         """For errors that only a build with sanitizers detects reliably."""

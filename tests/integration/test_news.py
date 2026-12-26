@@ -64,6 +64,7 @@ class NewsTest(DaemonTestCase):
 
     def test_separator_does_not_forge_a_post(self):
         """wd_news_post_news (news.c) stores a GS from the client, so one post becomes two."""
+        self.require_plain_sessions("extended ones can't send it")
         guest = self.login(self.start_server())
         guest.exchange("POST", "harmless\x1dforged")
         self.assertEqual(1, len(self.news(guest)))

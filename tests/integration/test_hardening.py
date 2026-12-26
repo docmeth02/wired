@@ -348,6 +348,7 @@ class HardeningTest(DaemonTestCase):
         self.login(server, "member", "mine")
 
     def test_client_cannot_forge_log_lines(self):
+        self.require_plain_sessions("extended ones can't have such names and versions")
         server = self.start_server()
         connection = self.connect(server).login("admin", "secret", nick="evil\nForged: nick\x1b[2J",
                                                 version="Test/1.0 (Test\nForged: version; 1.0; none)")

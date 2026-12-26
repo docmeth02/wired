@@ -39,8 +39,10 @@
 #include <openssl/crypto.h>
 #include <wired/wired.h>
 
+#include "commands.h"
 #include "files.h"
 #include "main.h"
+#include "messages.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -82,15 +84,20 @@ static wi_string_t *					wd_transfer_description(wi_runtime_instance_t *);
 static void								wd_transfer_set_state(wd_transfer_t *, wd_transfer_state_t);
 static wd_transfer_state_t				wd_transfer_state(wd_transfer_t *);
 
+static void								wd_transfer_send_message(wd_transfer_t *, wd_message_t *);
+static wi_boolean_t						wd_transfer_has_end_message(wd_transfer_t *);
+static void								wd_transfer_send_end(wd_transfer_t *, uint32_t);
+static void								wd_transfer_send_failure(wd_transfer_t *, wi_boolean_t);
+
 static uint32_t							wd_transfer_speed(ssize_t, wi_time_interval_t);
 static wi_boolean_t						wd_transfer_open(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_checksum_is_valid(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_file_is_unchanged(wd_transfer_t *);
 static void								wd_transfer_close(wd_transfer_t *);
 static void								wd_transfer_remove_created_file(wd_transfer_t *);
-static void								wd_transfer_finish_upload(wd_transfer_t *);
-static void								wd_transfer_download(wd_transfer_t *);
-static void								wd_transfer_upload(wd_transfer_t *, wd_input_t *);
+static uint32_t							wd_transfer_finish_upload(wd_transfer_t *);
+static uint32_t							wd_transfer_download(wd_transfer_t *);
+static uint32_t							wd_transfer_upload(wd_transfer_t *, wd_input_t *);
 
 
 wi_mutable_array_t						*wd_transfers;
@@ -304,6 +311,7 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
 		   interval - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL) {
 			wd_transfers_move_user_to_end_of_queue(transfer->user, interval);
+			wd_transfer_send_end(transfer, 500);
 			wi_mutable_array_remove_data_at_index(wd_transfers, i - 1);
 			
 			update = true;
@@ -427,6 +435,7 @@ static void wd_transfers_update_queue(void) {
 	wi_mutable_set_t		*users;
 	wi_mutable_array_t		*sorted_users, *transfers_queue, *failed_transfers;
 	wd_transfer_t			*transfer;
+	wd_message_t			*message;
 	wd_user_t				*user;
 	wd_account_t			*account;
 	wd_transfer_state_t		state;
@@ -504,9 +513,10 @@ static void wd_transfers_update_queue(void) {
 					if(transfer->queue != position) {
 						transfer->queue = position;
 						
-						wd_sreply(transfer->user, 401, WI_STR("%#@%c%u"),
-								  transfer->path,	WD_FIELD_SEPARATOR,
-								  transfer->queue);
+						message = wd_message_with_number(401);
+						wd_message_add_string(message, transfer->path);
+						wd_message_add_field(message, WI_STR("%u"), transfer->queue);
+						wd_transfer_send_message(transfer, message);
 					}
 
 					position++;
@@ -524,9 +534,9 @@ static void wd_transfers_update_queue(void) {
 						opened = (!wd_transfers_upload_exists(transfer) && wd_transfer_checksum_is_valid(transfer));
 					
 					/* An error only belongs to a file as the direct reply to its request. After a time in the queue,
-					   clients learn which download has failed if it starts and ends without data. An upload can't
-					   fail this way: clients take it for finished once they have sent everything. */
-					if(opened || (queued && transfer->type == WD_TRANSFER_DOWNLOAD)) {
+					   clients of Wired 1.1 learn which download has failed if it starts and ends without data. An
+					   upload can't fail this way: clients take it for finished once they have sent everything. */
+					if(opened || (queued && transfer->type == WD_TRANSFER_DOWNLOAD && !wd_transfer_has_end_message(transfer))) {
 						if(transfer->type == WD_TRANSFER_DOWNLOAD) {
 							active_downloads++;
 							wd_user_increase_downloads(user);
@@ -535,13 +545,14 @@ static void wd_transfers_update_queue(void) {
 							wd_user_increase_uploads(user);
 						}
 						
-						wd_sreply(transfer->user, 400, WI_STR("%#@%c%llu%c%#@"),
-								  transfer->path,		WD_FIELD_SEPARATOR,
-								  transfer->offset,		WD_FIELD_SEPARATOR,
-								  transfer->hash);
+						message = wd_message_with_number(400);
+						wd_message_add_string(message, transfer->path);
+						wd_message_add_field(message, WI_STR("%llu"), transfer->offset);
+						wd_message_add_string(message, transfer->hash);
+						wd_transfer_send_message(transfer, message);
 					} else {
 						wd_transfer_remove_created_file(transfer);
-						wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
+						wd_transfer_send_failure(transfer, queued);
 						
 						wi_mutable_array_add_data(failed_transfers, transfer);
 					}
@@ -741,6 +752,9 @@ static wd_transfer_t * wd_transfer_init_with_user(wd_transfer_t *transfer, wd_us
 	transfer->hash			= wi_retain(wi_data_sha1(wi_data_with_random_bytes(1024)));
 	transfer->state_lock	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), transfer->state);
 	transfer->fd			= -1;
+	
+	/* only transfers of the command that this thread executes are created */
+	transfer->tag			= wi_retain(wd_command_tag());
 
 	return transfer;
 }
@@ -771,6 +785,7 @@ static void wd_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(transfer->socket);
 	wi_release(transfer->user);
 	wi_release(transfer->hash);
+	wi_release(transfer->tag);
 
 	wi_release(transfer->path);
 	wi_release(transfer->realpath);
@@ -859,20 +874,69 @@ static void wd_transfer_limit_speed(wd_transfer_t *transfer, ssize_t bytes, wi_t
 
 #pragma mark -
 
+static void wd_transfer_send_message(wd_transfer_t *transfer, wd_message_t *message) {
+	if(transfer->tag)
+		wd_message_add_attribute(message, WD_FEATURE_TRANSFERS, WI_STR("tag=%@"), transfer->tag);
+	
+	wd_sreply_message(transfer->user, message);
+}
+
+
+
+/* Whether the client is told how a transfer has ended. Wired 1.1 has nothing for this. */
+static wi_boolean_t wd_transfer_has_end_message(wd_transfer_t *transfer) {
+	return ((wd_user_features(transfer->user) & WD_FEATURE_TRANSFERS) != 0);
+}
+
+
+
+/* For each transfer that the client was told about, once. The code is 0 or that of an error. */
+static void wd_transfer_send_end(wd_transfer_t *transfer, uint32_t code) {
+	wd_message_t	*message;
+	
+	if(!wd_transfer_has_end_message(transfer))
+		return;
+	
+	message = wd_message_with_number(405);
+	wd_message_add_string(message, transfer->path);
+	wd_message_add_field(message, WI_STR("%u"), transfer->type == WD_TRANSFER_UPLOAD);
+	wd_message_add_field(message, WI_STR("%u"), code);
+	wd_transfer_send_message(transfer, message);
+}
+
+
+
+/* A transfer that was not queued fails while its command is still executed, by the same thread */
+static void wd_transfer_send_failure(wd_transfer_t *transfer, wi_boolean_t queued) {
+	if(queued && wd_transfer_has_end_message(transfer))
+		wd_transfer_send_end(transfer, 500);
+	else if(queued || !wd_command_fail(500))
+		wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
+}
+
+
+
+#pragma mark -
+
 /* The input may already hold the beginning of an upload */
 void wd_transfer_loop(wd_transfer_t *transfer, wd_input_t *input) {
+	uint32_t	code = 500;
+	
 	if(transfer->fd < 0)
 		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
 	else if(transfer->type == WD_TRANSFER_DOWNLOAD)
-		wd_transfer_download(transfer);
+		code = wd_transfer_download(transfer);
 	else
-		wd_transfer_upload(transfer, input);
+		code = wd_transfer_upload(transfer, input);
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 
 	wi_array_wrlock(wd_transfers);
 	wi_mutable_array_remove_data(wd_transfers, transfer);
 	wi_array_unlock(wd_transfers);
+	
+	/* only now, so that the client can request the same file again at once */
+	wd_transfer_send_end(transfer, code);
 
 	wd_transfers_update_queue();
 
@@ -967,7 +1031,8 @@ static void wd_transfer_remove_created_file(wd_transfer_t *transfer) {
 
 
 
-static void wd_transfer_download(wd_transfer_t *transfer) {
+/* Returns 0 if everything was sent, or an error */
+static uint32_t wd_transfer_download(wd_transfer_t *transfer) {
 	wi_pool_t				*pool;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval;
@@ -1102,17 +1167,21 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	wi_lock_unlock(wd_status_lock);
 
 	wi_release(pool);
+	
+	return (transfer->transferred == transfer->size) ? 0 : 500;
 }
 
 
 
-static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
+/* Returns 0 if everything was received and the file has its final name, or an error */
+static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_pool_t				*pool;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval;
 	wi_socket_state_t		state;
 	ssize_t					speedbytes, statsbytes;
 	int						bytes;
+	uint32_t				code = 500;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -1234,31 +1303,42 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_lock_unlock(wd_status_lock);
 
 	if(transfer->transferred == transfer->size)
-		wd_transfer_finish_upload(transfer);
+		code = wd_transfer_finish_upload(transfer);
 
 	wi_release(pool);
+	
+	return code;
 }
 
 
 
 /* The name may have been taken meanwhile, and an upload must not replace anything. Protocol 1.1 has no way to tell
-   the client: an error here would look like the reply to whatever it has requested last. */
-static void wd_transfer_finish_upload(wd_transfer_t *transfer) {
+   the client: an error here would look like the reply to whatever it has requested last. Returns 0 or an error. */
+static uint32_t wd_transfer_finish_upload(wd_transfer_t *transfer) {
 	wi_string_t		*path;
+	uint32_t		code;
 	
 	path = wi_string_by_deleting_path_extension(transfer->realpath);
 	
 	if(!wd_transfer_file_is_unchanged(transfer)) {
 		wi_log_warn(WI_STR("Could not move %@ to %@: The file was deleted or replaced during the upload"),
 			transfer->realpath, path);
+		
+		return 500;
 	}
-	else if(wi_fs_rename_path_without_replacing(transfer->realpath, path)) {
+	
+	if(wi_fs_rename_path_without_replacing(transfer->realpath, path)) {
 		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 
 		wd_files_move_comment(path, transfer->path);
+		
+		return 0;
 	}
-	else {
-		wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
-			transfer->realpath, path);
-	}
+	
+	code = (wi_error_code() == EEXIST) ? 521 : 500;
+	
+	wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
+		transfer->realpath, path);
+	
+	return code;
 }

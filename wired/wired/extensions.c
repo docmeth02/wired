@@ -1,0 +1,207 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <string.h>
+#include <wired/wired.h>
+
+#include "connections.h"
+#include "extensions.h"
+#include "messages.h"
+#include "server.h"
+#include "text.h"
+
+#define WD_EXTENSIONS_PROTOCOL_VERSION	"1.2"
+
+/* what this server implements, and the draft that describes it */
+#define WD_EXTENSIONS_FRAMEWORK			1
+#define WD_EXTENSIONS_DRAFT				1
+
+
+struct _wd_capability {
+	const char							*name;
+	uint32_t							version;
+	wd_features_t						feature;
+};
+typedef struct _wd_capability			wd_capability_t;
+
+
+static wi_boolean_t						wd_extensions_framework_is_supported(wi_string_t *);
+static wi_boolean_t						wd_extensions_draft_is_supported(wi_array_t *);
+static uint32_t							wd_extensions_offered_version(wi_array_t *, const char *);
+static const char *						wd_extensions_value(wi_string_t *, const char *);
+static wi_boolean_t						wd_extensions_parse_number(const char *, uint32_t *);
+static void								wd_extensions_send_parameters(wd_user_t *);
+
+
+/* Everything that this server has beyond Wired 1.1, with the highest version */
+static const wd_capability_t			wd_capabilities[] = {
+	{ "transfers",	1,	WD_FEATURE_TRANSFERS },
+};
+
+
+/* The first extension that a client sends decides, also if the session stays a plain one because of it */
+void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
+	wi_mutable_string_t		*granted;
+	wi_array_t				*items;
+	wd_features_t			features = WD_FEATURE_EXTENDED;
+	uint32_t				version;
+	wi_uinteger_t			i;
+	
+	if(!wd_user_begin_negotiation(user) || wi_socket_is_legacy(wd_user_socket(user)))
+		return;
+	
+	items = wi_string_components_separated_by_string(extension, WI_STR(" "));
+	
+	if(!wd_extensions_framework_is_supported(WI_ARRAY(items, 0)) || !wd_extensions_draft_is_supported(items))
+		return;
+	
+	granted = wi_mutable_string_with_format(WI_STR("x%u draft=%u"), WD_EXTENSIONS_FRAMEWORK, WD_EXTENSIONS_DRAFT);
+	
+	for(i = 0; i < WI_ARRAY_SIZE(wd_capabilities); i++) {
+		version = wd_extensions_offered_version(items, wd_capabilities[i].name);
+		
+		if(version > 0) {
+			wi_mutable_string_append_format(granted, WI_STR(" %s=%u"),
+				wd_capabilities[i].name, WI_MIN(version, wd_capabilities[i].version));
+			
+			features |= wd_capabilities[i].feature;
+		}
+	}
+	
+	wd_user_set_extension(user, granted, features);
+	wd_extensions_send_parameters(user);
+}
+
+
+
+/* A client for a later framework gets the one of this server */
+static wi_boolean_t wd_extensions_framework_is_supported(wi_string_t *item) {
+	uint32_t		framework;
+	
+	return (wi_string_has_prefix(item, WI_STR("x")) &&
+			wd_extensions_parse_number(wi_string_cstring(item) + 1, &framework) &&
+			framework >= WD_EXTENSIONS_FRAMEWORK);
+}
+
+
+
+/* Two programs that follow different drafts would misunderstand each other */
+static wi_boolean_t wd_extensions_draft_is_supported(wi_array_t *items) {
+	wi_string_t			*item, *mark;
+	wi_uinteger_t		i, marks = 0;
+	
+	mark = wi_string_with_format(WI_STR("draft=%u"), WD_EXTENSIONS_DRAFT);
+	
+	for(i = 1; i < wi_array_count(items); i++) {
+		item = WI_ARRAY(items, i);
+		
+		if(wi_is_equal(item, WI_STR("draft")) || wd_extensions_value(item, "draft")) {
+			if(!wi_is_equal(item, mark))
+				return false;
+			
+			marks++;
+		}
+	}
+	
+	return (marks == 1);
+}
+
+
+
+/* Returns 0 if the client does not offer the capability */
+static uint32_t wd_extensions_offered_version(wi_array_t *items, const char *name) {
+	const char			*value;
+	uint32_t			version;
+	wi_uinteger_t		i;
+	
+	for(i = 1; i < wi_array_count(items); i++) {
+		value = wd_extensions_value(WI_ARRAY(items, i), name);
+		
+		if(value && wd_extensions_parse_number(value, &version))
+			return version;
+	}
+	
+	return 0;
+}
+
+
+
+/* Returns what follows after "name=", or NULL if the item has another name */
+static const char * wd_extensions_value(wi_string_t *item, const char *name) {
+	const char		*string = wi_string_cstring(item);
+	size_t			length = strlen(name);
+	
+	return (strncmp(string, name, length) == 0 && string[length] == '=') ? string + length + 1 : NULL;
+}
+
+
+
+/* False if there is anything but digits. Numbers that are too high become the highest one. */
+static wi_boolean_t wd_extensions_parse_number(const char *string, uint32_t *number) {
+	uint64_t		value = 0;
+	
+	if(*string == '\0' || string[strspn(string, "0123456789")] != '\0')
+		return false;
+	
+	for(; *string && value <= UINT32_MAX; string++)
+		value = value * 10 + (*string - '0');
+	
+	*number = WI_MIN(value, UINT32_MAX);
+	
+	return true;
+}
+
+
+
+static void wd_extensions_send_parameters(wd_user_t *user) {
+	wd_message_t		*message;
+	
+	message = wd_message_with_number(210);
+	wd_message_add_string(message, wd_user_extension(user));
+	wd_message_add_field(message, WI_STR("protocol=%s command=%u text=%u"),
+		WD_EXTENSIONS_PROTOCOL_VERSION, WD_INPUT_MAX_SIZE, WD_TEXT_LIMIT);
+	
+	wd_sreply_message(user, message);
+}
+
+
+
+/* The configuration has changed, and with it perhaps the parameters */
+void wd_extensions_announce_parameters(void) {
+	wi_enumerator_t		*enumerator;
+	wd_user_t			*user;
+	
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wd_user_features(user) & WD_FEATURE_EXTENDED)
+			wd_extensions_send_parameters(user);
+	}
+}

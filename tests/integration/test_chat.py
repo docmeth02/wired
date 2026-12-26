@@ -78,6 +78,7 @@ class ChatTest(DaemonTestCase):
                 self.assertEqual(["1", str(guest.uid), UNICODE], connection.wait_for(code).fields)
 
     def test_lines_are_sent_separately(self):
+        self.require_plain_sessions("extended ones must not send CR or an empty text")
         guest = self.login(self.start_server())
         messages = guest.exchange("SAY", 1, "one\r\ntwo\n\nthree")
         self.assertEqual(["one", "two", "three"], [message.fields[2] for message in messages])

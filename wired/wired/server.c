@@ -46,6 +46,7 @@
 #include "connections.h"
 #include "files.h"
 #include "main.h"
+#include "messages.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -73,7 +74,7 @@ static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
 static wi_string_t *				wd_transfer_read_message(wd_input_t *, wi_string_t *);
 
-static wi_string_t *				wd_server_message(uint32_t, wi_string_t *, va_list);
+static void							wd_server_write_message(wd_user_t *, wd_message_t *, wi_boolean_t);
 
 
 static wi_mutable_array_t			*wd_control_sockets;
@@ -563,28 +564,28 @@ static wi_string_t * wd_transfer_read_message(wd_input_t *input, wi_string_t *ip
 
 #pragma mark -
 
-static wi_string_t * wd_server_message(uint32_t n, wi_string_t *fmt, va_list ap) {
-	wi_string_t		*string, *message;
+/* May wait until the user has read earlier replies, so don't call this with a lock held. An error is the result of a
+   tagged command instead. */
+void wd_reply(uint32_t n, wi_string_t *fmt, ...) {
+	wd_message_t	*message;
+	va_list			ap;
 	
-	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
-	message = wi_string_with_format(WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
-	wi_release(string);
+	if(n >= 500 && n < 600 && wd_command_fail(n))
+		return;
 	
-	return message;
+	message = wd_message_with_number(n);
+	
+	va_start(ap, fmt);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
+	va_end(ap);
+	
+	wd_reply_message(message);
 }
 
 
 
-/* May wait until the user has read earlier replies, so don't call this with a lock held */
-void wd_reply(uint32_t n, wi_string_t *fmt, ...) {
-	wi_string_t		*message;
-	va_list			ap;
-	
-	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
-	va_end(ap);
-	
-	wd_user_write(wd_users_user_for_thread(), message, true);
+void wd_reply_message(wd_message_t *message) {
+	wd_server_write_message(wd_users_user_for_thread(), message, true);
 }
 
 
@@ -617,28 +618,45 @@ void wd_reply_errno(int error) {
 
 
 void wd_sreply(wd_user_t *user, uint32_t n, wi_string_t *fmt, ...) {
-	wi_string_t		*message;
+	wd_message_t	*message;
 	va_list			ap;
 	
+	message = wd_message_with_number(n);
+	
 	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
 	va_end(ap);
 	
-	wd_user_write(user, message, false);
+	wd_sreply_message(user, message);
+}
+
+
+
+void wd_sreply_message(wd_user_t *user, wd_message_t *message) {
+	wd_server_write_message(user, message, false);
 }
 
 
 
 void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
+	wd_message_t	*message;
+	va_list			ap;
+	
+	message = wd_message_with_number(n);
+	
+	va_start(ap, fmt);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
+	va_end(ap);
+	
+	wd_broadcast_message(chat, message);
+}
+
+
+
+void wd_broadcast_message(wd_chat_t *chat, wd_message_t *message) {
 	wi_enumerator_t	*enumerator;
-	wi_string_t		*message;
 	wi_array_t		*users;
 	wd_user_t		*user;
-	va_list			ap;
-
-	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
-	va_end(ap);
 	
 	users = wd_chat_users(chat);
 	
@@ -648,8 +666,19 @@ void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
 		if(wd_user_state(user) == WD_USER_LOGGED_IN)
-			wd_user_write(user, message, false);
+			wd_server_write_message(user, message, false);
 	}
 	
 	wi_array_unlock(users);
+}
+
+
+
+static void wd_server_write_message(wd_user_t *user, wd_message_t *message, wi_boolean_t wait) {
+	wi_string_t		*string;
+	
+	string = wd_message_string_for_user(message, user);
+	
+	if(string)
+		wd_user_write(user, string, wait);
 }

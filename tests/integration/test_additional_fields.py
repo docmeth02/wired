@@ -122,6 +122,7 @@ class AdditionalFieldsTest(DaemonTestCase):
     def test_separators_in_known_fields(self):
         """Whether the command is refused or not, nothing gets into the lines but their own fields."""
         server, admin = self.start()
+        refusals = ([], [503], [513], [542]) if client.TAGGED else ([], [503], [513])
         for text in ("x:" + INJECTED, "x\n%s:" % INJECTED, "1:%s" % INJECTED, "1\n%s:" % INJECTED, "x\0:%s\n" % INJECTED,
                      "\n", ":", "\r"):
             for command, fields in (("EDITUSER", user_fields("member", files="/")),
@@ -130,7 +131,7 @@ class AdditionalFieldsTest(DaemonTestCase):
                                     ("CREATEGROUP", group_fields("new") + ["/"])):
                 for index in range(len(fields)):
                     with self.subTest(command, index=index, text=text):
-                        self.assertIn(admin.codes(command, *fields[:index], text, *fields[index + 1:]), ([], [503], [513]))
+                        self.assertIn(admin.codes(command, *fields[:index], text, *fields[index + 1:]), refusals)
                         users, groups = lines(server, "users"), lines(server, "groups")
                         self.assertLessEqual(set(users), {"admin", "guest", "member", "new"})
                         self.assertLessEqual(set(groups), {"group", "new"})

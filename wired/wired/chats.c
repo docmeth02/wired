@@ -34,7 +34,9 @@
 #include <wired/wired.h>
 
 #include "chats.h"
+#include "messages.h"
 #include "server.h"
+#include "text.h"
 
 #define WD_PUBLIC_CID				1
 
@@ -78,6 +80,9 @@ static wd_topic_t *					wd_topic_init_with_string(wd_topic_t *, wi_string_t *);
 static void							wd_topic_dealloc(wi_runtime_instance_t *);
 
 static wd_cid_t						wd_chat_random_cid(void);
+
+static wd_message_t *				wd_chat_user_message(wd_chat_t *, uint32_t, wd_user_t *);
+static wd_message_t *				wd_chat_topic_message(wd_chat_t *);
 
 
 wd_chat_t							*wd_public_chat;
@@ -293,18 +298,7 @@ wi_boolean_t wd_chat_contains_user(wd_chat_t *chat, wd_user_t *user) {
 void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
 	wi_lock_lock(wd_chats_join_lock);
 	
-	wd_broadcast(chat, 302, WI_STR("%u%c%u%c%u%c%u%c%u%c%#@%c%#@%c%#@%c%#@%c%#@%c%#@"),
-				 chat->cid,					WD_FIELD_SEPARATOR,
-				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
-				 wd_user_is_idle(user),		WD_FIELD_SEPARATOR,
-				 wd_user_is_admin(user),	WD_FIELD_SEPARATOR,
-				 wd_user_icon(user),		WD_FIELD_SEPARATOR,
-				 wd_user_nick(user),		WD_FIELD_SEPARATOR,
-				 wd_user_login(user),		WD_FIELD_SEPARATOR,
-				 wd_user_ip(user),			WD_FIELD_SEPARATOR,
-				 wd_user_host(user),		WD_FIELD_SEPARATOR,
-				 wd_user_status(user),		WD_FIELD_SEPARATOR,
-				 wd_user_image(user));
+	wd_broadcast_message(chat, wd_chat_user_message(chat, 302, user));
 	
 	wi_array_wrlock(chat->users);
 	wi_mutable_array_add_data(chat->users, user);
@@ -349,20 +343,8 @@ void wd_chat_reply_user_list(wd_chat_t *chat) {
 	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wd_user_state(user) == WD_USER_LOGGED_IN) {
-			wd_reply(310, WI_STR("%u%c%u%c%u%c%u%c%u%c%#@%c%#@%c%#@%c%#@%c%#@%c%#@"),
-					 chat->cid,					WD_FIELD_SEPARATOR,
-					 wd_user_uid(user),			WD_FIELD_SEPARATOR,
-					 wd_user_is_idle(user),		WD_FIELD_SEPARATOR,
-					 wd_user_is_admin(user),	WD_FIELD_SEPARATOR,
-					 wd_user_icon(user),		WD_FIELD_SEPARATOR,
-					 wd_user_nick(user),		WD_FIELD_SEPARATOR,
-					 wd_user_login(user),		WD_FIELD_SEPARATOR,
-					 wd_user_ip(user),			WD_FIELD_SEPARATOR,
-					 wd_user_host(user),		WD_FIELD_SEPARATOR,
-					 wd_user_status(user),		WD_FIELD_SEPARATOR,
-					 wd_user_image(user));
-		}
+		if(wd_user_state(user) == WD_USER_LOGGED_IN)
+			wd_reply_message(wd_chat_user_message(chat, 310, user));
 	}
 	
 	wd_reply(311, WI_STR("%u"), chat->cid);
@@ -370,44 +352,71 @@ void wd_chat_reply_user_list(wd_chat_t *chat) {
 
 
 
+static wd_message_t * wd_chat_user_message(wd_chat_t *chat, uint32_t number, wd_user_t *user) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(number);
+	wd_message_add_field(message, WI_STR("%u"), chat->cid);
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_idle(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_admin(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_icon(user));
+	wd_message_add_line(message, wd_user_nick(user), WD_TEXT_NAME_LIMIT);
+	wd_message_add_line(message, wd_user_login(user), WD_TEXT_NAME_LIMIT);
+	wd_message_add_address(message, wd_user_ip(user));
+	wd_message_add_address(message, wd_user_host(user));
+	wd_message_add_line(message, wd_user_status(user), WD_TEXT_NAME_LIMIT);
+	wd_message_add_image(message, wd_user_image(user));
+	wd_message_add_attribute(message, WD_FEATURE_EXTENDED, WI_STR("member=%u"), wd_user_is_member(user));
+	wd_message_add_attribute(message, WD_FEATURE_EXTENDED, WI_STR("extended=%u"),
+		(wd_user_features(user) & WD_FEATURE_EXTENDED) != 0);
+	
+	return message;
+}
+
+
+
 void wd_chat_reply_topic(wd_chat_t *chat) {
-	wi_string_t		*string;
-	wd_topic_t		*topic;
+	wd_message_t	*message;
 	
-	topic = wd_chat_topic(chat);
+	message = wd_chat_topic_message(chat);
 	
-	if(topic) {
-		string = wi_date_rfc3339_string(topic->date);
-		
-		wd_reply(341, WI_STR("%u%c%#@%c%#@%c%#@%c%#@%c%#@"),
-				 chat->cid,			WD_FIELD_SEPARATOR,
-				 topic->nick,		WD_FIELD_SEPARATOR,
-				 topic->login,		WD_FIELD_SEPARATOR,
-				 topic->ip,			WD_FIELD_SEPARATOR,
-				 string,			WD_FIELD_SEPARATOR,
-				 topic->topic);
-	}
+	if(message)
+		wd_reply_message(message);
 }
 
 
 
 void wd_chat_broadcast_topic(wd_chat_t *chat) {
-	wi_string_t		*string;
+	wd_message_t	*message;
+	
+	message = wd_chat_topic_message(chat);
+	
+	if(message)
+		wd_broadcast_message(chat, message);
+}
+
+
+
+/* Returns NULL if there is no topic */
+static wd_message_t * wd_chat_topic_message(wd_chat_t *chat) {
+	wd_message_t	*message;
 	wd_topic_t		*topic;
 	
 	topic = wd_chat_topic(chat);
 	
-	if(topic) {
-		string = wi_date_rfc3339_string(topic->date);
-		
-		wd_broadcast(chat, 341, WI_STR("%u%c%#@%c%#@%c%#@%c%#@%c%#@"),
-					 chat->cid,			WD_FIELD_SEPARATOR,
-					 topic->nick,		WD_FIELD_SEPARATOR,
-					 topic->login,		WD_FIELD_SEPARATOR,
-					 topic->ip,			WD_FIELD_SEPARATOR,
-					 string,			WD_FIELD_SEPARATOR,
-					 topic->topic);
-	}
+	if(!topic)
+		return NULL;
+	
+	message = wd_message_with_number(341);
+	wd_message_add_field(message, WI_STR("%u"), chat->cid);
+	wd_message_add_line(message, topic->nick, WD_TEXT_NAME_LIMIT);
+	wd_message_add_line(message, topic->login, WD_TEXT_NAME_LIMIT);
+	wd_message_add_address(message, topic->ip);
+	wd_message_add_string(message, wi_date_rfc3339_string(topic->date));
+	wd_message_add_line(message, topic->topic, WD_TEXT_LIMIT);
+	
+	return message;
 }
 
 

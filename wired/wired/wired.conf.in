@@ -63,6 +63,12 @@ login timeout = 30
 control cipher = HIGH
 transfer cipher = HIGH
 
+# If set, everybody can see the IP address and the host name of everybody
+# else, as in Wired 1.x. Without it, only accounts with the privilege to
+# get info about users can.
+# (default "no")
+show addresses = no
+
 # If set, clients that offer nothing newer may connect with TLS 1.0 or 1.1,
 # as the original ones from 2011 and before do. The cipher lists don't apply
 # to them.

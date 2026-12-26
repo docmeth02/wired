@@ -1,0 +1,323 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <wired/wired.h>
+
+#include "messages.h"
+#include "protocol.h"
+#include "server.h"
+#include "text.h"
+
+#define WD_MESSAGE_MAX_FIELDS			32
+
+/* bytes of a message with attributes, including its end */
+#define WD_MESSAGE_MAX_LENGTH			(WD_TEXT_LIMIT + 65536)
+
+
+enum _wd_message_field_type {
+	WD_MESSAGE_STRING,
+	WD_MESSAGE_LINE,
+	WD_MESSAGE_ADDRESS,
+	WD_MESSAGE_IMAGE,
+	WD_MESSAGE_ATTRIBUTE
+};
+typedef enum _wd_message_field_type		wd_message_field_type_t;
+
+
+struct _wd_message_field {
+	wd_message_field_type_t				type;
+	wi_string_t							*string;
+	
+	/* of a line */
+	wi_uinteger_t						limit;
+	
+	/* what a session needs to get this attribute */
+	wd_features_t						feature;
+};
+typedef struct _wd_message_field		wd_message_field_t;
+
+
+struct _wd_message_rendering {
+	wd_features_t						features;
+	wi_string_t							*string;
+};
+typedef struct _wd_message_rendering	wd_message_rendering_t;
+
+
+struct _wd_message {
+	wi_runtime_base_t					base;
+	
+	uint32_t							number;
+	
+	wd_message_field_t					fields[WD_MESSAGE_MAX_FIELDS];
+	wi_uinteger_t						fields_count;
+	
+	/* the features that make a difference for this message */
+	wd_features_t						features;
+	
+	/* one for each kind of session that has received it */
+	wd_message_rendering_t				*renderings;
+	wi_uinteger_t						renderings_count;
+};
+
+
+static void								wd_message_dealloc(wi_runtime_instance_t *);
+static wd_message_field_t *				wd_message_add(wd_message_t *, wd_message_field_type_t, wi_string_t *);
+static wi_string_t *					wd_message_string_for_features(wd_message_t *, wd_features_t);
+static wi_string_t *					wd_message_render(wd_message_t *, wd_features_t, wi_boolean_t);
+
+
+static wi_runtime_id_t					wd_message_runtime_id = WI_RUNTIME_ID_NULL;
+static wi_runtime_class_t				wd_message_runtime_class = {
+	"wd_message_t",
+	wd_message_dealloc,
+	NULL,
+	NULL,
+	NULL,
+	NULL
+};
+
+
+void wd_messages_init(void) {
+	wd_message_runtime_id = wi_runtime_register_class(&wd_message_runtime_class);
+}
+
+
+
+#pragma mark -
+
+/* Holds what everybody may see, and becomes a string for each kind of session. Fields are added in the order of the
+   protocol, and attributes at any time. */
+wd_message_t * wd_message_with_number(uint32_t number) {
+	wd_message_t	*message;
+	
+	message				= wi_runtime_create_instance(wd_message_runtime_id, sizeof(wd_message_t));
+	message->number		= number;
+	message->features	= WD_FEATURE_EXTENDED;
+	
+	return wi_autorelease(message);
+}
+
+
+
+static void wd_message_dealloc(wi_runtime_instance_t *instance) {
+	wd_message_t	*message = instance;
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < message->fields_count; i++)
+		wi_release(message->fields[i].string);
+	
+	for(i = 0; i < message->renderings_count; i++)
+		wi_release(message->renderings[i].string);
+	
+	wi_free(message->renderings);
+}
+
+
+
+static wd_message_field_t * wd_message_add(wd_message_t *message, wd_message_field_type_t type, wi_string_t *string) {
+	wd_message_field_t	*field;
+	
+	WI_ASSERT(message->fields_count < WD_MESSAGE_MAX_FIELDS, "message %u has too many fields", message->number);
+	
+	field			= &message->fields[message->fields_count++];
+	field->type		= type;
+	field->string	= wi_retain(string ? string : WI_STR(""));
+	
+	return field;
+}
+
+
+
+#pragma mark -
+
+void wd_message_add_field(wd_message_t *message, wi_string_t *fmt, ...) {
+	va_list		ap;
+	
+	va_start(ap, fmt);
+	wd_message_add(message, WD_MESSAGE_STRING, wi_string_with_format_and_arguments(fmt, ap));
+	va_end(ap);
+}
+
+
+
+/* The same in every session */
+void wd_message_add_string(wd_message_t *message, wi_string_t *string) {
+	wd_message_add(message, WD_MESSAGE_STRING, string);
+}
+
+
+
+/* Text from a client, which extended sessions get in a single line that is not longer than the limit */
+void wd_message_add_line(wd_message_t *message, wi_string_t *string, wi_uinteger_t limit) {
+	wd_message_add(message, WD_MESSAGE_LINE, string)->limit = limit;
+}
+
+
+
+/* Empty for those who may not see it */
+void wd_message_add_address(wd_message_t *message, wi_string_t *string) {
+	wd_message_add(message, WD_MESSAGE_ADDRESS, string);
+	
+	message->features |= WD_FEATURE_ADDRESSES;
+}
+
+
+
+/* Empty in extended sessions if the message would get too long */
+void wd_message_add_image(wd_message_t *message, wi_string_t *string) {
+	wd_message_add(message, WD_MESSAGE_IMAGE, string);
+}
+
+
+
+/* Only for sessions with the feature. The format is that of "key=value". */
+void wd_message_add_attribute(wd_message_t *message, wd_features_t feature, wi_string_t *fmt, ...) {
+	va_list		ap;
+	
+	va_start(ap, fmt);
+	wd_message_add(message, WD_MESSAGE_ATTRIBUTE, wi_string_with_format_and_arguments(fmt, ap))->feature = feature;
+	va_end(ap);
+	
+	message->features |= feature;
+}
+
+
+
+#pragma mark -
+
+/* Returns NULL if the user must not get the message */
+wi_string_t * wd_message_string_for_user(wd_message_t *message, wd_user_t *user) {
+	wd_message_rendering_t	*rendering;
+	wd_features_t			features;
+	wi_uinteger_t			i;
+	
+	features = wd_user_features(user) & message->features;
+	
+	for(i = 0; i < message->renderings_count; i++) {
+		if(message->renderings[i].features == features)
+			return message->renderings[i].string;
+	}
+	
+	message->renderings = wi_realloc(message->renderings, (i + 1) * sizeof(wd_message_rendering_t));
+	message->renderings_count++;
+	
+	rendering			= &message->renderings[i];
+	rendering->features	= features;
+	rendering->string	= wi_retain(wd_message_string_for_features(message, features));
+	
+	return rendering->string;
+}
+
+
+
+static wi_string_t * wd_message_string_for_features(wd_message_t *message, wd_features_t features) {
+	wi_string_t		*string;
+	
+	string = wd_message_render(message, features, true);
+	
+	if(features & WD_FEATURE_EXTENDED) {
+		if(wi_string_length(string) > WD_MESSAGE_MAX_LENGTH)
+			string = wd_message_render(message, features, false);
+	}
+	else if(!wd_protocol_message_is_plain(message->number, string)) {
+		wi_log_error(WI_STR("Message %u is not for clients of Wired 1.1"), message->number);
+		
+#ifndef NDEBUG
+		abort();
+#endif
+		
+		return NULL;
+	}
+	
+	return string;
+}
+
+
+
+static wi_string_t * wd_message_render(wd_message_t *message, wd_features_t features, wi_boolean_t image) {
+	wi_mutable_string_t		*string, *attributes;
+	wd_message_field_t		*field;
+	wi_string_t				*value;
+	wi_uinteger_t			i;
+	wi_boolean_t			extended, first = true;
+	
+	extended	= (features & WD_FEATURE_EXTENDED);
+	string		= wi_mutable_string_with_format(WI_STR("%u "), message->number);
+	attributes	= wi_mutable_string();
+	
+	for(i = 0; i < message->fields_count; i++) {
+		field = &message->fields[i];
+		value = field->string;
+		
+		switch(field->type) {
+			case WD_MESSAGE_STRING:
+				break;
+			
+			case WD_MESSAGE_LINE:
+				if(extended)
+					value = wd_text_line(value, field->limit);
+				break;
+			
+			case WD_MESSAGE_ADDRESS:
+				if(!(features & WD_FEATURE_ADDRESSES))
+					value = WI_STR("");
+				break;
+			
+			case WD_MESSAGE_IMAGE:
+				if(!image)
+					value = WI_STR("");
+				break;
+			
+			case WD_MESSAGE_ATTRIBUTE:
+				if(features & field->feature) {
+					wi_mutable_string_append_bytes(attributes, WD_FIELD_SEPARATOR_STR, 1);
+					wi_mutable_string_append_string(attributes, value);
+				}
+				
+				continue;
+				break;
+		}
+		
+		if(!first)
+			wi_mutable_string_append_bytes(string, WD_FIELD_SEPARATOR_STR, 1);
+		
+		wi_mutable_string_append_string(string, value);
+		first = false;
+	}
+	
+	wi_mutable_string_append_string(string, attributes);
+	wi_mutable_string_append_bytes(string, WD_MESSAGE_SEPARATOR_STR, 1);
+	
+	/* names of files, and data of older versions */
+	return wi_string_by_replacing_invalid_utf8(string);
+}

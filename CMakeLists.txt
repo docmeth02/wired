@@ -129,7 +129,8 @@ endif()
 if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_test(NAME integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
-	set_tests_properties(integration PROPERTIES
+	add_test(NAME integration-tagged COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py --tagged)
+	set_tests_properties(integration integration-tagged PROPERTIES
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
 endif()
 

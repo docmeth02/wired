@@ -64,6 +64,9 @@ struct _wd_transfer {
 	wi_socket_t							*socket;
 	wd_user_t							*user;
 	wi_string_t							*hash;
+	
+	/* of the command, or NULL if it had none */
+	wi_string_t							*tag;
 
 	wi_string_t							*path;
 	wi_string_t							*realpath;

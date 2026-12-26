@@ -45,16 +45,22 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "commands.h"
 #include "files.h"
 #include "main.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
+#include "text.h"
 #include "transfers.h"
 #include "users.h"
 
 #define WD_FILES_COMMENT_FIELD_SEPARATOR	"\34"
 #define WD_FILES_COMMENT_SEPARATOR			"\35"
+
+/* what a name must not contain in a message, and in a record of the index, which consists of several fields */
+#define WD_FILES_NAME_SEPARATORS			WD_FILES_RECORD_SEPARATORS WD_FIELD_SEPARATOR_STR
+#define WD_FILES_RECORD_SEPARATORS			WD_MESSAGE_SEPARATOR_STR WD_GROUP_SEPARATOR_STR WD_RECORD_SEPARATOR_STR
 
 
 enum _wd_files_fts_action {
@@ -66,6 +72,7 @@ enum _wd_files_fts_action {
 typedef enum _wd_files_fts_action			wd_files_fts_action_t;
 
 
+static wi_string_t *						wd_files_string_for_user(wi_string_t *, const char *, wd_user_t *);
 static wi_file_offset_t						wd_files_count_path(wi_string_t *, wi_boolean_t);
 
 static wi_boolean_t							wd_files_links_allow_move(wi_string_t *, wi_string_t *);
@@ -272,7 +279,8 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 		mtime = wi_time_interval_rfc3339_string(sb.mtime);
 		
 		wd_reply(410, WI_STR("%#@%c%u%c%llu%c%#@%c%#@"),
-				 virtualpath,		WD_FIELD_SEPARATOR,
+				 wd_files_string_for_user(virtualpath, WD_FILES_NAME_SEPARATORS, user),
+				 					WD_FIELD_SEPARATOR,
 				 type,				WD_FIELD_SEPARATOR,
 				 size,				WD_FIELD_SEPARATOR,
 				 birthtime,			WD_FIELD_SEPARATOR,
@@ -315,6 +323,16 @@ error:
 
 
 
+/* Any name can be on the disk. Extended sessions rely on the number of fields, where a separator in a name adds one. */
+static wi_string_t * wd_files_string_for_user(wi_string_t *string, const char *separators, wd_user_t *user) {
+	if(!(wd_user_features(user) & WD_FEATURE_EXTENDED))
+		return string;
+	
+	return wd_text_by_replacing_bytes(string, separators);
+}
+
+
+
 static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t interactive) {
 	wi_pool_t				*pool;
 	wi_string_t				*filepath;
@@ -330,7 +348,8 @@ static wi_file_offset_t wd_files_count_path(wi_string_t *path, wi_boolean_t inte
 		wi_log_warn(WI_STR("Could not open %@: %s"),
 			path, strerror(error));
 		
-		if(interactive)
+		/* the list goes on, so this is no result of a tagged command */
+		if(interactive && !wd_command_tag())
 			wd_reply_errno(error);
 		
 		return 0;
@@ -800,9 +819,12 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 			birthtime		= wi_time_interval_rfc3339_string(sb.birthtime);
 			mtime			= wi_time_interval_rfc3339_string(sb.mtime);
 			
-			wd_reply(420, WI_STR("%#@%#@%c%u%c%llu%c%#@%c%#@"),
-					 pathprefix,
-					 virtualpath,			WD_FIELD_SEPARATOR,
+			if(pathprefix)
+				virtualpath = wi_string_by_appending_string(pathprefix, virtualpath);
+			
+			wd_reply(420, WI_STR("%#@%c%u%c%llu%c%#@%c%#@"),
+					 wd_files_string_for_user(virtualpath, WD_FILES_NAME_SEPARATORS, user),
+					 						WD_FIELD_SEPARATOR,
 					 type,					WD_FIELD_SEPARATOR,
 					 size,					WD_FIELD_SEPARATOR,
 					 birthtime,				WD_FIELD_SEPARATOR,
@@ -873,8 +895,11 @@ static void wd_files_search_index(wi_string_t *query) {
 			string	= wi_string_by_deleting_characters_to_index(string, index + 1);
 			length	= wd_files_index_prefix_length(string, folder, sensitive);
 			
-			if(length != WI_NOT_FOUND)
-				wd_reply(420, WI_STR("%@"), wi_string_by_deleting_characters_to_index(string, length));
+			if(length != WI_NOT_FOUND) {
+				string = wi_string_by_deleting_characters_to_index(string, length);
+				
+				wd_reply(420, WI_STR("%@"), wd_files_string_for_user(string, WD_FILES_RECORD_SEPARATORS, user));
+			}
 		}
 
 		if(++i % 100 == 0)

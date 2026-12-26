@@ -49,6 +49,16 @@ typedef enum _wd_user_state				wd_user_state_t;
 typedef uint32_t						wd_uid_t;
 typedef uint32_t						wd_icon_t;
 
+/* What a session may receive beyond the messages of Wired 1.1. The capabilities that were granted, and whether anything
+   was negotiated at all, never change. */
+enum _wd_features {
+	WD_FEATURE_EXTENDED					= (1 << 0),
+	WD_FEATURE_ADDRESSES				= (1 << 1),
+	WD_FEATURE_TRANSFERS				= (1 << 2)
+};
+typedef uint32_t						wd_features_t;
+
+
 typedef struct _wd_user					wd_user_t;
 
 
@@ -78,6 +88,12 @@ void									wd_user_set_state(wd_user_t *, wd_user_state_t);
 wd_user_state_t							wd_user_state(wd_user_t *);
 void									wd_user_set_icon(wd_user_t *, wd_icon_t);
 wd_icon_t								wd_user_icon(wd_user_t *);
+wi_boolean_t							wd_user_begin_negotiation(wd_user_t *);
+void									wd_user_set_extension(wd_user_t *, wi_string_t *, wd_features_t);
+wi_string_t *							wd_user_extension(wd_user_t *);
+wd_features_t							wd_user_features(wd_user_t *);
+void									wd_user_set_member(wd_user_t *, wi_boolean_t);
+wi_boolean_t							wd_user_is_member(wd_user_t *);
 void									wd_user_set_idle(wd_user_t *, wi_boolean_t);
 wi_boolean_t							wd_user_is_idle(wd_user_t *);
 void									wd_user_set_admin(wd_user_t *, wi_boolean_t);

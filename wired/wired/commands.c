@@ -37,13 +37,16 @@
 #include "chats.h"
 #include "commands.h"
 #include "connections.h"
+#include "extensions.h"
 #include "files.h"
 #include "logins.h"
 #include "main.h"
+#include "messages.h"
 #include "news.h"
 #include "passwords.h"
 #include "server.h"
 #include "settings.h"
+#include "text.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "users.h"
@@ -55,8 +58,8 @@
 /* times that a password is checked if the account changes meanwhile */
 #define WD_COMMANDS_LOGIN_CHECKS	3
 
-/* bytes of a chat or private message, far more than anyone types or pastes */
-#define WD_COMMANDS_MAX_TEXT	65536
+/* digits */
+#define WD_COMMANDS_MAX_TAG		9
 
 
 struct _wd_commands {
@@ -68,6 +71,9 @@ struct _wd_commands {
 	/* minimum number of arguments required */
 	wi_uinteger_t				args;
 
+	/* what extended sessions may send as each argument */
+	const char					*types;
+
 	/* activates idle users? */
 	wi_boolean_t				activate;
 
@@ -75,13 +81,33 @@ struct _wd_commands {
 };
 typedef struct _wd_commands		wd_commands_t;
 
+/* the types of arguments; numbers and paths have checks of their own */
+#define WD_ARGUMENT_ANY			'-'
+#define WD_ARGUMENT_LINE		'l'
+#define WD_ARGUMENT_NAME		'n'
+#define WD_ARGUMENT_TOPIC		'o'
+#define WD_ARGUMENT_TEXT		't'
+#define WD_ARGUMENT_CHAT		'c'
+
+
+struct _wd_tagged_command {
+	wi_string_t					*tag;
+	uint32_t					code;
+	wd_message_t				*result;
+};
+typedef struct _wd_tagged_command	wd_tagged_command_t;
+
 
 static void						wd_parse_command(wi_string_t *);
+static void						wd_execute_command(wi_string_t *);
 static wi_uinteger_t			wd_command_index(wi_string_t *);
+static wi_boolean_t				wd_command_arguments_are_valid(const char *, wi_array_t *);
+static wi_string_t *			wd_command_split_tag(wi_string_t *, wi_string_t **);
 
 static wi_string_t *			wd_path_argument(wi_string_t *);
 static wi_string_t *			wd_visible_path_argument(wi_string_t *);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
+static wi_boolean_t				wd_account_is_member(wd_account_t *);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_ban(wi_array_t *);
@@ -136,103 +162,105 @@ static void						wd_cmd_who(wi_array_t *);
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 
 
+static _Thread_local wd_tagged_command_t	wd_tagged_command;
+
 static wd_commands_t			wd_commands[] = {
  { "BAN",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_ban },
+   WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_ban },
  { "BANNER",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_banner },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_banner },
  { "BROADCAST",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_broadcast },
+   WD_USER_LOGGED_IN,		1,	"t",	true,		wd_cmd_broadcast },
  { "CLEARNEWS",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_clearnews },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_clearnews },
  { "CLIENT",
-   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_client },
+   WD_USER_SAID_HELLO,		1,	"l",	true,		wd_cmd_client },
  { "COMMENT",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_comment },
+   WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_comment },
  { "CREATEGROUP",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_creategroup },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_creategroup },
  { "CREATEUSER",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_createuser },
+   WD_USER_LOGGED_IN,		1,	"nln",	true,		wd_cmd_createuser },
  { "DECLINE",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_decline },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_decline },
  { "DELETE",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_delete },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_delete },
  { "DELETEGROUP",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_deletegroup },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deletegroup },
  { "DELETEUSER",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_deleteuser },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deleteuser },
  { "EDITGROUP",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_editgroup },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_editgroup },
  { "EDITUSER",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_edituser },
+   WD_USER_LOGGED_IN,		1,	"nln",	true,		wd_cmd_edituser },
  { "FOLDER",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_folder },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_folder },
  { "GET",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_get },
+   WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_get },
  { "GROUPS",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_groups },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_groups },
  { "HELLO",
-   WD_USER_CONNECTED,		0,		true,		wd_cmd_hello },
+   WD_USER_CONNECTED,		0,	"",	true,		wd_cmd_hello },
  { "ICON",
-   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_icon },
+   WD_USER_SAID_HELLO,		1,	"-l",	true,		wd_cmd_icon },
  { "INFO",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_info },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_info },
  { "INVITE",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_invite },
+   WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_invite },
  { "JOIN",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_join },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_join },
  { "KICK",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_kick },
+   WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_kick },
  { "LEAVE",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_leave },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_leave },
  { "LIST",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_list },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_list },
  { "LISTRECURSIVE",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_listrecursive },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_listrecursive },
  { "ME",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_me },
+   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_me },
  { "MOVE",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_move },
+   WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_move },
  { "MSG",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_msg },
+   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_msg },
  { "NEWS",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_news },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_news },
  { "NICK",
-   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_nick },
+   WD_USER_SAID_HELLO,		1,	"n",	true,		wd_cmd_nick },
  { "PASS",
-   WD_USER_GAVE_USER,		1,		true,		wd_cmd_pass },
+   WD_USER_GAVE_USER,		1,	"l",	true,		wd_cmd_pass },
  { "PING",
-   WD_USER_CONNECTED,		0,		false,		wd_cmd_ping },
+   WD_USER_CONNECTED,		0,	"",	false,		wd_cmd_ping },
  { "POST",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_post },
+   WD_USER_LOGGED_IN,		1,	"t",	true,		wd_cmd_post },
  { "PRIVCHAT",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_privchat },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_privchat },
  { "PRIVILEGES",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_privileges },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_privileges },
  { "PUT",
-   WD_USER_LOGGED_IN,		3,		true,		wd_cmd_put },
+   WD_USER_LOGGED_IN,		3,	"--l",	true,		wd_cmd_put },
  { "READGROUP",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_readgroup },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_readgroup },
  { "READUSER",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_readuser },
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_readuser },
  { "SAY",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_say },
+   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_say },
  { "SEARCH",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_search },
+   WD_USER_LOGGED_IN,		1,	"l",	true,		wd_cmd_search },
  { "STAT",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_stat },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_stat },
  { "STATUS",
-   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_status },
+   WD_USER_SAID_HELLO,		1,	"n",	true,		wd_cmd_status },
  { "TOPIC",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_topic },
+   WD_USER_LOGGED_IN,		2,	"-o",	true,		wd_cmd_topic },
  { "TYPE",
-   WD_USER_LOGGED_IN,		2,		true,		wd_cmd_type },
+   WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_type },
  { "USER",
-   WD_USER_SAID_HELLO,		1,		true,		wd_cmd_user },
+   WD_USER_SAID_HELLO,		1,	"n",	true,		wd_cmd_user },
  { "USERS",
-   WD_USER_LOGGED_IN,		0,		true,		wd_cmd_users },
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_users },
  { "WHO",
-   WD_USER_LOGGED_IN,		1,		true,		wd_cmd_who },
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_who },
 };
 
 
@@ -262,6 +290,17 @@ void wd_command_loop_for_user(wd_user_t *user) {
 			wi_log_info(WI_STR("Could not read command from %@: %@"), wd_user_ip(user), wd_input_error(input));
 			
 			break;
+		}
+		
+		/* others must not get it as it is, and it is longer now */
+		if(string && !(wd_user_features(user) & WD_FEATURE_EXTENDED)) {
+			string = wi_string_by_replacing_invalid_utf8(string);
+			
+			if(wi_string_length(string) > WD_INPUT_MAX_SIZE) {
+				wi_log_info(WI_STR("Disconnecting %@: Command too long"), wd_user_ip(user));
+				
+				break;
+			}
 		}
 		
 		if(string) {
@@ -304,12 +343,54 @@ void wd_command_loop_for_user(wd_user_t *user) {
 
 #pragma mark -
 
+/* Ends each command that has a tag with exactly one 211 */
 static void wd_parse_command(wi_string_t *buffer) {
+	wi_string_t		*tag, *command;
+	wd_message_t	*result;
+	
+	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_EXTENDED) || !wi_string_has_prefix(buffer, WI_STR("@"))) {
+		wd_execute_command(buffer);
+		
+		return;
+	}
+	
+	command = wd_command_split_tag(buffer, &tag);
+	
+	if(!command) {
+		wd_reply(503, WI_STR("Syntax Error"));
+		
+		return;
+	}
+	
+	wd_tagged_command.tag		= tag;
+	wd_tagged_command.code		= 0;
+	wd_tagged_command.result	= result = wd_message_with_number(211);
+	
+	wd_message_add_string(result, tag);
+	wd_execute_command(command);
+	
+	wd_message_add_field(result, WI_STR("%u"), wd_tagged_command.code);
+	
+	memset(&wd_tagged_command, 0, sizeof(wd_tagged_command));
+	
+	wd_reply_message(result);
+}
+
+
+
+static void wd_execute_command(wi_string_t *buffer) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_array_t		*arguments;
 	wi_string_t		*command;
 	wi_uinteger_t	index;
 	wd_user_state_t	state;
+	
+	/* only possible in an extended session */
+	if(!wi_string_is_utf8(buffer)) {
+		wd_reply(503, WI_STR("Syntax Error"));
+		
+		return;
+	}
 	
 	wi_parse_wired_command(buffer, &command, &arguments);
 
@@ -324,12 +405,21 @@ static void wd_parse_command(wi_string_t *buffer) {
 	/* the account may have been deleted while the command was read */
 	state = wd_user_state(user);
 	
-	if(state < wd_commands[index].state || state > WD_USER_LOGGED_IN)
+	if(state < wd_commands[index].state || state > WD_USER_LOGGED_IN) {
+		wd_command_fail(516);
+		
 		return;
+	}
 
 	if(wi_array_count(arguments) < wd_commands[index].args) {
 		wd_reply(503, WI_STR("Syntax Error"));
 
+		return;
+	}
+	
+	if((wd_user_features(user) & WD_FEATURE_EXTENDED) && !wd_command_arguments_are_valid(wd_commands[index].types, arguments)) {
+		wd_reply(542, WI_STR("Content Refused"));
+		
 		return;
 	}
 
@@ -372,6 +462,93 @@ static wi_uinteger_t wd_command_index(wi_string_t *command) {
 	} while(min <= max);
 
 	return WI_NOT_FOUND;
+}
+
+
+
+static wi_boolean_t wd_command_arguments_are_valid(const char *types, wi_array_t *arguments) {
+	wi_string_t		*argument;
+	wi_uinteger_t	i, count, length;
+	wi_boolean_t	valid = true;
+	
+	count = wi_array_count(arguments);
+	
+	for(i = 0; valid && types[i] && i < count; i++) {
+		argument	= WI_ARRAY(arguments, i);
+		length		= wi_string_length(argument);
+		
+		switch(types[i]) {
+			case WD_ARGUMENT_LINE:
+				valid = wd_text_is_valid(argument, false);
+				break;
+			
+			case WD_ARGUMENT_NAME:
+				valid = (length <= WD_TEXT_NAME_LIMIT && wd_text_is_valid(argument, false));
+				break;
+			
+			case WD_ARGUMENT_TOPIC:
+				valid = (length <= WD_TEXT_LIMIT && wd_text_is_valid(argument, false));
+				break;
+			
+			case WD_ARGUMENT_TEXT:
+				valid = wd_text_is_valid(argument, true);
+				break;
+			
+			/* must have something to say */
+			case WD_ARGUMENT_CHAT:
+				valid = (length <= WD_TEXT_LIMIT && strspn(wi_string_cstring(argument), "\n") < length && wd_text_is_valid(argument, true));
+				break;
+		}
+	}
+	
+	return valid;
+}
+
+
+
+/* Returns what follows after "@" and the tag, or NULL if the tag is malformed */
+static wi_string_t * wd_command_split_tag(wi_string_t *buffer, wi_string_t **tag) {
+	const char		*string = wi_string_cstring(buffer) + 1;
+	size_t			length;
+	
+	length = strspn(string, "0123456789");
+	
+	if(length == 0 || length > WD_COMMANDS_MAX_TAG || string[length] != ' ')
+		return NULL;
+	
+	*tag = wi_string_with_bytes(string, length);
+	
+	return wi_string_substring_from_index(buffer, length + 2);
+}
+
+
+
+#pragma mark -
+
+/* Returns NULL if the command that this thread executes has none */
+wi_string_t * wd_command_tag(void) {
+	return wd_tagged_command.tag;
+}
+
+
+
+/* The first error is the result of a tagged command. Returns false if there is none: then the client gets an error as
+   in Wired 1.1, or nothing at all where that ignores a command. */
+wi_boolean_t wd_command_fail(uint32_t code) {
+	if(!wd_tagged_command.tag)
+		return false;
+	
+	if(wd_tagged_command.code == 0)
+		wd_tagged_command.code = code;
+	
+	return true;
+}
+
+
+
+/* For attributes of the 211; NULL if the command has no tag */
+wd_message_t * wd_command_result(void) {
+	return wd_tagged_command.result;
 }
 
 
@@ -443,7 +620,7 @@ static void wd_reply_accounts_result(wd_accounts_result_t result) {
 
 /* Others have to receive it, so it must not be as long as a command may be */
 static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
-	if(wi_string_length(text) <= WD_COMMANDS_MAX_TEXT)
+	if(wi_string_length(text) <= WD_TEXT_LIMIT)
 		return true;
 	
 	wd_reply(500, WI_STR("Command Failed"));
@@ -545,16 +722,22 @@ static void wd_cmd_clearnews(wi_array_t *arguments) {
 
 
 /*
-	CLIENT <application-version>
+	CLIENT <application-version> [<extension>]
 */
 
 static void wd_cmd_client(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 
-	if(wd_user_state(user) != WD_USER_SAID_HELLO)
+	if(wd_user_state(user) != WD_USER_SAID_HELLO) {
+		wd_command_fail(516);
+		
 		return;
+	}
 
 	wd_user_set_version(user, WI_ARRAY(arguments, 0));
+	
+	if(wi_array_count(arguments) > 1)
+		wd_extensions_negotiate(user, WI_ARRAY(arguments, 1));
 }
 
 
@@ -652,6 +835,9 @@ static void wd_cmd_decline(wi_array_t *arguments) {
 	
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
+	
+	if(!chat)
+		wd_command_fail(540);
 	
 	if(!chat || wd_chat_contains_user(chat, user))
 		return;
@@ -912,8 +1098,11 @@ static void wd_cmd_hello(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*ip;
 
-	if(wd_user_state(user) != WD_USER_CONNECTED)
+	if(wd_user_state(user) != WD_USER_CONNECTED) {
+		wd_command_fail(516);
+		
 		return;
+	}
 	
 	ip = wd_user_ip(user);
 
@@ -1086,7 +1275,13 @@ static void wd_cmd_invite(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 1));
 	chat = wd_chats_chat_with_cid(cid);
 
-	if(!chat || !wd_chat_contains_user(chat, user) || wd_chat_contains_user(chat, other_user))
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
+		return;
+	}
+	
+	if(wd_chat_contains_user(chat, other_user))
 		return;
 
 	wd_sreply(other_user, 331, WI_STR("%u%c%u"),
@@ -1108,6 +1303,9 @@ static void wd_cmd_join(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 
+	if(!chat)
+		wd_command_fail(540);
+	
 	if(!chat || wd_chat_contains_user(chat, user))
 		return;
 
@@ -1179,8 +1377,17 @@ static void wd_cmd_leave(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 
-	if(!chat || chat == wd_public_chat || !wd_chat_contains_user(chat, user))
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
 		return;
+	}
+	
+	if(chat == wd_public_chat) {
+		wd_command_fail(516);
+		
+		return;
+	}
 
 	wd_chat_remove_user(chat, user);
 	wd_chat_broadcast_user_leave(chat, user);
@@ -1233,8 +1440,11 @@ static void wd_cmd_me(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 	
-	if(!chat || !wd_chat_contains_user(chat, user))
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
 		return;
+	}
 
 	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
@@ -1341,9 +1551,6 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*nick;
 
-	if(wd_user_state(user) < WD_USER_SAID_HELLO)
-		return;
-	
 	nick = WI_ARRAY(arguments, 0);
 
 	if(!wi_is_equal(nick, wd_user_nick(user))) {
@@ -1366,8 +1573,11 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_account_t	*account;
 	wi_uinteger_t	count = 0;
 
-	if(wd_user_state(user) != WD_USER_GAVE_USER)
+	if(wd_user_state(user) != WD_USER_GAVE_USER) {
+		wd_command_fail(516);
+		
 		return;
+	}
 	
 	ip = wd_user_ip(user);
 	password = WI_ARRAY(arguments, 0);
@@ -1398,6 +1608,8 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 			wd_accounts_upgrade_password(account, password);
 	} while(!wd_accounts_set_account_for_login(account));
 	
+	wd_user_set_member(user, wd_account_is_member(account));
+	
 	version = wd_user_human_readable_version(user);
 	
 	if(wi_socket_is_legacy(wd_user_socket(user))) {
@@ -1426,6 +1638,13 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	wd_chat_add_user_and_broadcast(wd_public_chat, user);
 	wd_chat_reply_topic(wd_public_chat);
+}
+
+
+
+/* Accounts without a password are shared by people who don't know each other */
+static wi_boolean_t wd_account_is_member(wd_account_t *account) {
+	return (!wd_password_is_empty(account->password) && !wi_is_equal(account->name, WI_STR("guest")));
 }
 
 
@@ -1607,8 +1826,11 @@ static void wd_cmd_say(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 	
-	if(!chat || !wd_chat_contains_user(chat, user))
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
 		return;
+	}
 
 	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
 		return;
@@ -1663,9 +1885,6 @@ static void wd_cmd_status(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*status;
 
-	if(wd_user_state(user) < WD_USER_SAID_HELLO)
-		return;
-
 	status = WI_ARRAY(arguments, 0);
 	
 	if(!wi_is_equal(status, wd_user_status(user))) {
@@ -1690,8 +1909,11 @@ static void wd_cmd_topic(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 
-	if(!chat)
+	if(!chat) {
+		wd_command_fail(540);
+		
 		return;
+	}
 
 	if(chat == wd_public_chat) {
 		if(!wd_user_account(user)->set_topic) {
@@ -1700,8 +1922,11 @@ static void wd_cmd_topic(wi_array_t *arguments) {
 			return;
 		}
 	} else {
-		if(!wd_chat_contains_user(chat, user))
+		if(!wd_chat_contains_user(chat, user)) {
+			wd_command_fail(540);
+			
 			return;
+		}
 	}
 
 	wd_chat_set_topic(chat, wd_topic_with_string(WI_ARRAY(arguments, 1)));
@@ -1765,8 +1990,11 @@ static void wd_cmd_user(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*login;
 
-	if(wd_user_state(user) != WD_USER_SAID_HELLO)
+	if(wd_user_state(user) != WD_USER_SAID_HELLO) {
+		wd_command_fail(516);
+		
 		return;
+	}
 
 	login = WI_ARRAY(arguments, 0);
 	
@@ -1810,8 +2038,11 @@ static void wd_cmd_who(wi_array_t *arguments) {
 	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	chat = wd_chats_chat_with_cid(cid);
 	
-	if(!chat || !wd_chat_contains_user(chat, user))
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
 		return;
+	}
 
 	wd_chat_reply_user_list(chat);
 }
