@@ -194,10 +194,7 @@ struct NewTrackerView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			Text("Add Tracker")
-				.font(.headline)
-
+		SheetFrame("Add Tracker") {
 			LabeledField("Address") {
 				TextField("Address", text: $address, prompt: Text(verbatim: "tracker.example.com"))
 					.accessibilityLabel("Address")
@@ -208,24 +205,18 @@ struct NewTrackerView: View {
 				TextField("Name", text: $name, prompt: Text(verbatim: address))
 					.accessibilityLabel("Name")
 			}
-
-			HStack {
-				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
-				Button("Add") {
-					if let address = trackerAddress {
-						dismiss()
-						model.addTracker(name: name.trimmingCharacters(in: .whitespaces), address: address)
-					}
+		} buttons: {
+			Button("Cancel", role: .cancel) { dismiss() }
+				.keyboardShortcut(.cancelAction)
+			Button("Add") {
+				if let address = trackerAddress {
+					dismiss()
+					model.addTracker(name: name.trimmingCharacters(in: .whitespaces), address: address)
 				}
-				.keyboardShortcut(.defaultAction)
-				.disabled(trackerAddress == nil)
 			}
+			.keyboardShortcut(.defaultAction)
+			.disabled(trackerAddress == nil)
 		}
-		.textFieldStyle(.roundedBorder)
-		.padding(20)
-		.frame(width: 380)
 	}
 
 	private var trackerAddress: ServerAddress? {

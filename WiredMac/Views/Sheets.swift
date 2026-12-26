@@ -35,10 +35,7 @@ private struct TopicView: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			Text("Topic")
-				.font(.headline)
-
+		SheetFrame("Topic", width: .text) {
 			if session.canSetTopic(of: chat) {
 				TextField("Topic", text: $text, axis: .vertical)
 					.accessibilityLabel("Topic")
@@ -53,26 +50,20 @@ private struct TopicView: View {
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
-
-			HStack {
-				Spacer()
-
-				if session.canSetTopic(of: chat) {
-					Button("Cancel", role: .cancel) { dismiss() }
-						.keyboardShortcut(.cancelAction)
-					Button("Set Topic") {
-						session.setTopic(text, of: chat)
-						dismiss()
-					}
-					.keyboardShortcut(.defaultAction)
-				} else {
-					Button("Done") { dismiss() }
-						.keyboardShortcut(.defaultAction)
+		} buttons: {
+			if session.canSetTopic(of: chat) {
+				Button("Cancel", role: .cancel) { dismiss() }
+					.keyboardShortcut(.cancelAction)
+				Button("Set Topic") {
+					session.setTopic(text, of: chat)
+					dismiss()
 				}
+				.keyboardShortcut(.defaultAction)
+			} else {
+				Button("Done") { dismiss() }
+					.keyboardShortcut(.defaultAction)
 			}
 		}
-		.padding(20)
-		.frame(width: 440)
 	}
 }
 
@@ -86,10 +77,7 @@ private struct RemoveView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			Text(isBan ? "Ban “\(person.nick)”" : "Kick “\(person.nick)”")
-				.font(.headline)
-
+		SheetFrame(isBan ? "Ban “\(person.nick)”" : "Kick “\(person.nick)”") {
 			Text(isBan ? "The user is disconnected and can't come back for a while. Everyone can read the message." :
 				"The user is disconnected, but can come back. Everyone can read the message.")
 				.foregroundStyle(.secondary)
@@ -98,26 +86,21 @@ private struct RemoveView: View {
 			TextField("Message", text: $message, prompt: Text("Message"))
 				.accessibilityLabel("Message")
 				.focusedOnOpening()
-
-			HStack {
-				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
-				Button(isBan ? "Ban" : "Kick") {
-					if isBan {
-						session.ban(person, reason: message)
-					} else {
-						session.kick(person, reason: message)
-					}
-
-					dismiss()
+		} buttons: {
+			Button("Cancel", role: .cancel) { dismiss() }
+				.keyboardShortcut(.cancelAction)
+			Button(isBan ? "Ban" : "Kick") {
+				if isBan {
+					session.ban(person, reason: message)
+				} else {
+					session.kick(person, reason: message)
 				}
-				.keyboardShortcut(.defaultAction)
-				.disabled(!session.isConnected)
+
+				dismiss()
 			}
+			.keyboardShortcut(.defaultAction)
+			.disabled(!session.isConnected)
 		}
-		.padding(20)
-		.frame(width: 420)
 	}
 }
 
@@ -154,34 +137,26 @@ private struct ComposeView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			Text(title)
-				.font(.headline)
-
+		SheetFrame(title, width: .text) {
 			TextEditor(text: $text)
 				.font(.system(size: 14))
 				.focusedOnOpening()
 				.accessibilityLabel(title)
 				.frame(height: 180)
 				.overlay {
-					RoundedRectangle(cornerRadius: 4)
+					RoundedRectangle(cornerRadius: 8)
 						.strokeBorder(.separator)
 				}
-
-			HStack {
-				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
-				Button(action) {
-					send()
-					dismiss()
-				}
-				.keyboardShortcut(.return, modifiers: .command)
-				.buttonStyle(.borderedProminent)
-				.disabled(!canSend || text.isEmpty)
+		} buttons: {
+			Button("Cancel", role: .cancel) { dismiss() }
+				.keyboardShortcut(.cancelAction)
+			Button(action) {
+				send()
+				dismiss()
 			}
+			.keyboardShortcut(.return, modifiers: .command)
+			.buttonStyle(.borderedProminent)
+			.disabled(!canSend || text.isEmpty)
 		}
-		.padding(20)
-		.frame(width: 460)
 	}
 }

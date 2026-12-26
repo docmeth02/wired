@@ -126,7 +126,7 @@ private struct BookmarkCard: View {
 		.padding(14)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.overlay {
-			RoundedRectangle(cornerRadius: 10)
+			RoundedRectangle(cornerRadius: 8)
 				.strokeBorder(.separator)
 		}
 	}

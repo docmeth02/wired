@@ -211,37 +211,32 @@ struct NewFolderView: View {
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			Text("New Folder")
-				.font(.headline)
-
-			Form {
+		SheetFrame("New Folder") {
+			LabeledField("Name") {
 				TextField("Name", text: $name)
 					.accessibilityLabel("Name")
 					.focusedOnOpening()
+			}
 
-				if session.canSetFolderKinds {
+			if session.canSetFolderKinds {
+				LabeledField("Type") {
 					FolderKindPicker(selection: Binding(get: { kind }, set: { newValue in
 						kind = newValue
 						hasChosenKind = true
 					}))
+					.labelsHidden()
 				}
 			}
-
-			HStack {
-				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
-				Button("Create") {
-					session.files.createFolder(name, kind: kind, in: folder)
-					dismiss()
-				}
-				.keyboardShortcut(.defaultAction)
-				.disabled(!session.isConnected || !RemotePath.isValidName(name))
+		} buttons: {
+			Button("Cancel", role: .cancel) { dismiss() }
+				.keyboardShortcut(.cancelAction)
+			Button("Create") {
+				session.files.createFolder(name, kind: kind, in: folder)
+				dismiss()
 			}
+			.keyboardShortcut(.defaultAction)
+			.disabled(!session.isConnected || !RemotePath.isValidName(name))
 		}
-		.padding(20)
-		.frame(width: 380)
 		.onChange(of: name) {
 			if !hasChosenKind, session.canSetFolderKinds {
 				kind = RemoteFile.Kind(forFolderNamed: name)

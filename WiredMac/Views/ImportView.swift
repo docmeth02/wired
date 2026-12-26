@@ -16,9 +16,7 @@ struct ImportView: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			Text("Import from Wired Classic")
-				.font(.headline)
+		SheetFrame("Import from Wired Classic", width: .text) {
 			SettingsNote("Wired Classic keeps its settings. The bookmarks and trackers that you already have here stay, too.")
 
 			VStack(alignment: .leading, spacing: 8) {
@@ -32,15 +30,13 @@ struct ImportView: View {
 				toggle("\(old.certificates.count) trusted certificates", .certificates, isEmpty: old.certificates.isEmpty)
 			}
 			.disabled(isImporting)
+		} buttons: {
+			if isImporting {
+				LoadingView()
+					.controlSize(.small)
+			}
 
-			HStack {
-				Spacer()
-
-				if isImporting {
-					LoadingView()
-						.controlSize(.small)
-				}
-
+			Group {
 				Button("Don't Import", role: .cancel) { dismiss() }
 					.keyboardShortcut(.cancelAction)
 				Button("Import", action: startImport)
@@ -49,8 +45,6 @@ struct ImportView: View {
 			}
 			.disabled(isImporting)
 		}
-		.padding(20)
-		.frame(width: 440)
 		.interactiveDismissDisabled(isImporting)
 	}
 
