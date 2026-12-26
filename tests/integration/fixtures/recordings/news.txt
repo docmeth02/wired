@@ -1,0 +1,45 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+> guest: NEWS\x04
+< guest: 320 Old\x1c2008-01-02T03:04:05+01:00\x1cfirst line\x0asecond line\x04
+< guest: 320 Older\x1c2007-01-02T03:04:05Z\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 321 Done\x04
+> guest: POST Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 322 guest\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< admin: 322 guest\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> guest: POST one\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+< guest: 322 guest\x1c{time}\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+< admin: 322 guest\x1c{time}\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+> guest: POST a separator \x1d does not begin another post\x04
+< guest: 322 guest\x1c{time}\x1ca separator   does not begin another post\x04
+< admin: 322 guest\x1c{time}\x1ca separator   does not begin another post\x04
+> guest: NEWS\x04
+< guest: 320 guest\x1c{time}\x1ca separator   does not begin another post\x04
+< guest: 320 guest\x1c{time}\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+< guest: 320 guest\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 320 Old\x1c2008-01-02T03:04:05+01:00\x1cfirst line\x0asecond line\x04
+< guest: 321 Done\x04
+> admin: CLEARNEWS\x04
+> guest: NEWS\x04
+< guest: 321 Done\x04
+> admin: POST \x04
+< guest: 322 admin\x1c{time}\x1c\x04
+< admin: 322 admin\x1c{time}\x1c\x04
+> guest: NEWS\x04
+< guest: 320 admin\x1c{time}\x1c\x04
+< guest: 321 Done\x04

@@ -1,0 +1,24 @@
++ stranger
+> stranger: HELLO\x04
+< stranger: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> stranger: USER nobody\x04
+> stranger: PASS \x04
+< stranger: 510 Login Failed\x04
+> stranger: PASS \x04
+< stranger: 510 Login Failed\x04
+> stranger: PASS \x04
+< stranger: 510 Login Failed\x04
+> stranger: PASS \x04
+< stranger: 510 Login Failed\x04
+
+# After 5 failures
+> stranger: PASS \x04
+< stranger: 510 Login Failed\x04
+< stranger closed
++ other
+> other: HELLO\x04
+< other: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> other: USER admin\x04
+> other: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< other: 510 Login Failed\x04
+< other closed

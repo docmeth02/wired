@@ -1,0 +1,60 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: STATUS Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
++ slow
+> slow: HELLO\x04
+< slow: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> slow: NICK slow\x04
+> slow: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> slow: USER slow\x04
+> slow: PASS \x04
+< guest: 302 1\x1c3\x1c0\x1c0\x1c0\x1cslow\x1cslow\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 302 1\x1c3\x1c0\x1c0\x1c0\x1cslow\x1cslow\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< slow: 201 3\x04
+> slow: ICON 42\x1caW1hZ2U=\x04
+< guest: 304 3\x1c0\x1c0\x1c42\x1cslow\x1c\x04
+< guest: 340 3\x1caW1hZ2U=\x04
+< admin: 304 3\x1c0\x1c0\x1c42\x1cslow\x1c\x04
+< admin: 340 3\x1caW1hZ2U=\x04
+< slow: 304 3\x1c0\x1c0\x1c42\x1cslow\x1c\x04
+< slow: 340 3\x1caW1hZ2U=\x04
+> guest: INFO 1\x04
+< guest: 308 1\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1cWired Client/1.5 (Mac OS X; 10.6; i386)\x1cECDHE-RSA-AES256-GCM-SHA384\x1c256\x1c{time}\x1c{time}\x1c\x1c\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1c\x04
+> guest: INFO 2\x04
+< guest: 308 2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1cWired Client/1.5 (Mac OS X; 10.6; i386)\x1cECDHE-RSA-AES256-GCM-SHA384\x1c256\x1c{time}\x1c{time}\x1c\x1c\x1c\x1c\x04
+> slow: INFO 1\x04
+< slow: 516 Permission Denied\x04
+> slow: INFO 2\x04
+< slow: 516 Permission Denied\x04
+> guest: INFO 4711\x04
+< guest: 512 Client Not Found\x04
+
+# Two uploads that have not sent anything new, and a download
+> slow: PUT /Uploads/one\x1c2000\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< slow: 400 /Uploads/one\x1c1000\x1c{key}\x04
+> slow, transfer: TRANSFER {key}\x04
+> slow: PUT /Drop Box/two\x1c500\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< slow: 400 /Drop Box/two\x1c200\x1c{key}\x04
+> slow, transfer: TRANSFER {key}\x04
+> slow: GET /large\x1c0\x04
+< slow: 400 /large\x1c0\x1c{key}\x04
+> slow, transfer: TRANSFER {key}\x04
+> admin: INFO 3\x04
+< admin: 308 3\x1c0\x1c0\x1c42\x1cslow\x1cslow\x1c127.0.0.1\x1c{host}\x1cWired Client/1.5 (Mac OS X; 10.6; i386)\x1cECDHE-RSA-AES256-GCM-SHA384\x1c256\x1c{time}\x1c{time}\x1c/large\x1e8192\x1e1048576\x1e{speed}\x1c/Uploads/one\x1e1000\x1e2000\x1e0\x1d/Drop Box/two\x1e200\x1e500\x1e0\x1c\x1caW1hZ2U=\x04
+> guest: INFO 3\x04
+< guest: 308 3\x1c0\x1c0\x1c42\x1cslow\x1cslow\x1c127.0.0.1\x1c{host}\x1cWired Client/1.5 (Mac OS X; 10.6; i386)\x1cECDHE-RSA-AES256-GCM-SHA384\x1c256\x1c{time}\x1c{time}\x1c/large\x1e8192\x1e1048576\x1e{speed}\x1c/Uploads/one\x1e1000\x1e2000\x1e0\x1c\x1caW1hZ2U=\x04

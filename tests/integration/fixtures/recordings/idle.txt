@@ -1,0 +1,40 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+
+# After a while
+< guest: 304 1\x1c1\x1c0\x1c0\x1cguest\x1c\x04
+< guest: 304 2\x1c1\x1c1\x1c0\x1cadmin\x1c\x04
+< admin: 304 1\x1c1\x1c0\x1c0\x1cguest\x1c\x04
+< admin: 304 2\x1c1\x1c1\x1c0\x1cadmin\x1c\x04
+> guest: WHO 1\x04
+< guest: 304 1\x1c0\x1c0\x1c0\x1cguest\x1c\x04
+< guest: 310 1\x1c1\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 310 1\x1c2\x1c1\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 311 1\x04
+< admin: 304 1\x1c0\x1c0\x1c0\x1cguest\x1c\x04
+> guest: INFO 2\x04
+< guest: 308 2\x1c1\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1cWired Client/1.5 (Mac OS X; 10.6; i386)\x1cECDHE-RSA-AES256-GCM-SHA384\x1c256\x1c{time}\x1c{time}\x1c\x1c\x1c\x1c\x04
+> admin: NICK active\x04
+< guest: 304 2\x1c0\x1c1\x1c0\x1cadmin\x1c\x04
+< guest: 304 2\x1c0\x1c1\x1c0\x1cactive\x1c\x04
+< admin: 304 2\x1c0\x1c1\x1c0\x1cadmin\x1c\x04
+< admin: 304 2\x1c0\x1c1\x1c0\x1cactive\x1c\x04
+> guest: WHO 1\x04
+< guest: 310 1\x1c1\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 310 1\x1c2\x1c0\x1c1\x1c0\x1cactive\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 311 1\x04

@@ -1,0 +1,214 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+> guest: LIST /\x04
+< guest: 410 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< guest: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< guest: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< guest: 411 /\x1c0\x04
+> guest: LIST /folder\x04
+< guest: 410 /folder/deep\x1c1\x1c1\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/inner.txt\x1c0\x1c6\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/new.WiredTransfer\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< guest: 411 /folder\x1c0\x04
+> guest: LIST /folder/deep/\x04
+< guest: 410 /folder/deep/deeper.txt\x1c0\x1c7\x1c{time}\x1c{time}\x04
+< guest: 411 /folder/deep\x1c0\x04
+> guest: LIST /Uploads\x04
+< guest: 411 /Uploads\x1c{free space}\x04
+> guest: LIST /Drop Box\x04
+< guest: 411 /Drop Box\x1c{free space}\x04
+> guest: LIST /missing\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: LIST /readme.txt\x04
+< guest: 411 /readme.txt\x1c0\x04
+> guest: LIST /../\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: LISTRECURSIVE /\x04
+< guest: 410 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/deep\x1c1\x1c1\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/deep/deeper.txt\x1c0\x1c7\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/inner.txt\x1c0\x1c6\x1c{time}\x1c{time}\x04
+< guest: 410 /folder/new.WiredTransfer\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< guest: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< guest: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< guest: 411 /\x1c0\x04
+> guest: STAT /\x04
+< guest: 402 /\x1c1\x1c6\x1c{time}\x1c{time}\x1c\x1c\x04
+> guest: STAT /folder\x04
+< guest: 402 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x1c\x1c\x04
+> guest: STAT /readme.txt\x04
+< guest: 402 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1c\x04
+> guest: STAT /empty\x04
+< guest: 402 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x1cda39a3ee5e6b4b0d3255bfef95601890afd80709\x1c\x04
+> guest: STAT /Uploads\x04
+< guest: 402 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x1c\x1c\x04
+> guest: STAT /Drop Box\x04
+< guest: 402 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x1c\x1c\x04
+> guest: STAT /Drop Box/dropped.txt\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: STAT /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x04
+< guest: 402 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x1c372ea08cab33e71c02c651dbc83a474d32c676ea\x1c\x04
+> guest: STAT /missing\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: STAT /../users\x04
+< guest: 520 File or Directory Not Found\x04
+> admin: LIST /\x04
+< admin: 410 /Drop Box\x1c3\x1c1\x1c{time}\x1c{time}\x04
+< admin: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< admin: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+> admin: LIST /folder\x04
+< admin: 410 /folder/deep\x1c1\x1c1\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/inner.txt\x1c0\x1c6\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/new.WiredTransfer\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 411 /folder\x1c{free space}\x04
+> admin: LIST /folder/deep/\x04
+< admin: 410 /folder/deep/deeper.txt\x1c0\x1c7\x1c{time}\x1c{time}\x04
+< admin: 411 /folder/deep\x1c{free space}\x04
+> admin: LIST /Uploads\x04
+< admin: 411 /Uploads\x1c{free space}\x04
+> admin: LIST /Drop Box\x04
+< admin: 410 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x04
+< admin: 411 /Drop Box\x1c{free space}\x04
+> admin: LIST /missing\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: LIST /readme.txt\x04
+< admin: 411 /readme.txt\x1c{free space}\x04
+> admin: LIST /../\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: LISTRECURSIVE /\x04
+< admin: 410 /Drop Box\x1c3\x1c1\x1c{time}\x1c{time}\x04
+< admin: 410 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x04
+< admin: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/deep\x1c1\x1c1\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/deep/deeper.txt\x1c0\x1c7\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/inner.txt\x1c0\x1c6\x1c{time}\x1c{time}\x04
+< admin: 410 /folder/new.WiredTransfer\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+> admin: STAT /\x04
+< admin: 402 /\x1c1\x1c6\x1c{time}\x1c{time}\x1c\x1c\x04
+> admin: STAT /folder\x04
+< admin: 402 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x1c\x1c\x04
+> admin: STAT /readme.txt\x04
+< admin: 402 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1c\x04
+> admin: STAT /empty\x04
+< admin: 402 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x1cda39a3ee5e6b4b0d3255bfef95601890afd80709\x1c\x04
+> admin: STAT /Uploads\x04
+< admin: 402 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x1c\x1c\x04
+> admin: STAT /Drop Box\x04
+< admin: 402 /Drop Box\x1c3\x1c1\x1c{time}\x1c{time}\x1c\x1c\x04
+> admin: STAT /Drop Box/dropped.txt\x04
+< admin: 402 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x1ca2552284da267c07e0024290d5d160a76e8b0ce9\x1c\x04
+> admin: STAT /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x04
+< admin: 402 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x1c372ea08cab33e71c02c651dbc83a474d32c676ea\x1c\x04
+> admin: STAT /missing\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: STAT /../users\x04
+< admin: 520 File or Directory Not Found\x04
+
+# Changes
+> admin: COMMENT /readme.txt\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+> admin: COMMENT /missing\x1ccomment\x04
+> admin: STAT /readme.txt\x04
+< admin: 402 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+> admin: FOLDER /new\x04
+> admin: FOLDER /new\x04
+< admin: 521 File or Directory Exists\x04
+> admin: FOLDER /missing/new\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: FOLDER /Uploads/new\x04
+> admin: FOLDER /Drop Box/new\x04
+> admin: TYPE /new\x1c2\x04
+> admin: TYPE /new\x1c3\x04
+> admin: TYPE /new\x1c4\x04
+< admin: 503 Syntax Error\x04
+> admin: TYPE /missing\x1c2\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: LIST /\x04
+< admin: 410 /Drop Box\x1c3\x1c2\x1c{time}\x1c{time}\x04
+< admin: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< admin: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /new\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c1\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+> admin: LIST /Drop Box\x04
+< admin: 410 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x04
+< admin: 410 /Drop Box/new\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< admin: 411 /Drop Box\x1c{free space}\x04
+> admin: TYPE /new\x1c1\x04
+> admin: LIST /\x04
+< admin: 410 /Drop Box\x1c3\x1c2\x1c{time}\x1c{time}\x04
+< admin: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< admin: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /new\x1c1\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c1\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+> admin: MOVE /readme.txt\x1c/new/moved.txt\x04
+> admin: STAT /new/moved.txt\x04
+< admin: 402 /new/moved.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+> admin: STAT /readme.txt\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: MOVE /missing\x1c/other\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: MOVE /empty\x1c/new\x04
+< admin: 521 File or Directory Exists\x04
+> admin: MOVE /empty\x1c/missing/empty\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: MOVE /\x1c/new/root\x04
+< admin: 516 Permission Denied\x04
+> admin: LISTRECURSIVE /new\x04
+< admin: 410 /new/moved.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 411 /new\x1c{free space}\x04
+> admin: DELETE /new\x04
+> admin: DELETE /new\x04
+< admin: 520 File or Directory Not Found\x04
+> admin: DELETE /\x04
+< admin: 516 Permission Denied\x04
+> admin: LIST /\x04
+< admin: 410 /Drop Box\x1c3\x1c2\x1c{time}\x1c{time}\x04
+< admin: 410 /empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c3\x1c{time}\x1c{time}\x04
+< admin: 410 /Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80.txt\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c1\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+> guest: FOLDER /Uploads/guest\x04
+> guest: FOLDER /Drop Box/guest\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: FOLDER /folder/guest\x04
+< guest: 516 Permission Denied\x04
+> guest: LIST /Uploads\x04
+< guest: 410 /Uploads/guest\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads/new\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< guest: 411 /Uploads\x1c{free space}\x04

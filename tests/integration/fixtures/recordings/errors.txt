@@ -1,0 +1,200 @@
++ nobody
+> nobody: HELLO\x04
+< nobody: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> nobody: NICK nobody\x04
+> nobody: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> nobody: USER nobody\x04
+> nobody: PASS \x04
+< nobody: 201 1\x04
+
+# Without any privileges
+> nobody: BAN 4711\x1creason\x04
+< nobody: 516 Permission Denied\x04
+> nobody: BANNER\x04
+< nobody: 203 \x04
+> nobody: BROADCAST text\x04
+< nobody: 516 Permission Denied\x04
+> nobody: CLEARNEWS\x04
+< nobody: 516 Permission Denied\x04
+> nobody: CLIENT Test/1.0\x04
+> nobody: COMMENT /readme.txt\x1ccomment\x04
+< nobody: 516 Permission Denied\x04
+> nobody: CREATEGROUP group\x04
+< nobody: 516 Permission Denied\x04
+> nobody: CREATEUSER user\x04
+< nobody: 516 Permission Denied\x04
+> nobody: DECLINE 4711\x04
+> nobody: DELETE /readme.txt\x04
+< nobody: 516 Permission Denied\x04
+> nobody: DELETEGROUP group\x04
+< nobody: 516 Permission Denied\x04
+> nobody: DELETEUSER user\x04
+< nobody: 516 Permission Denied\x04
+> nobody: EDITGROUP group\x04
+< nobody: 516 Permission Denied\x04
+> nobody: EDITUSER user\x04
+< nobody: 516 Permission Denied\x04
+> nobody: FOLDER /new\x04
+< nobody: 516 Permission Denied\x04
+> nobody: GET /readme.txt\x1c0\x04
+< nobody: 516 Permission Denied\x04
+> nobody: GROUPS\x04
+< nobody: 516 Permission Denied\x04
+> nobody: ICON 0\x04
+> nobody: INFO 1\x04
+< nobody: 516 Permission Denied\x04
+> nobody: INVITE 1\x1c4711\x04
+> nobody: JOIN 4711\x04
+> nobody: KICK 4711\x1creason\x04
+< nobody: 516 Permission Denied\x04
+> nobody: LEAVE 4711\x04
+> nobody: LIST /\x04
+< nobody: 410 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< nobody: 410 /folder\x1c1\x1c2\x1c{time}\x1c{time}\x04
+< nobody: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< nobody: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< nobody: 411 /\x1c0\x04
+> nobody: LISTRECURSIVE /\x04
+< nobody: 410 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< nobody: 410 /folder\x1c1\x1c2\x1c{time}\x1c{time}\x04
+< nobody: 410 /folder/deep\x1c1\x1c1\x1c{time}\x1c{time}\x04
+< nobody: 410 /folder/deep/deeper.txt\x1c0\x1c7\x1c{time}\x1c{time}\x04
+< nobody: 410 /folder/inner.txt\x1c0\x1c6\x1c{time}\x1c{time}\x04
+< nobody: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< nobody: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< nobody: 411 /\x1c0\x04
+> nobody: ME 4711\x1ctext\x04
+> nobody: MOVE /readme.txt\x1c/moved.txt\x04
+< nobody: 516 Permission Denied\x04
+> nobody: MSG 4711\x1ctext\x04
+< nobody: 512 Client Not Found\x04
+> nobody: NEWS\x04
+< nobody: 321 Done\x04
+> nobody: NICK nick\x04
+< nobody: 304 1\x1c0\x1c0\x1c0\x1cnick\x1c\x04
+> nobody: PING\x04
+< nobody: 202 Pong\x04
+> nobody: POST text\x04
+< nobody: 516 Permission Denied\x04
+> nobody: PRIVILEGES\x04
+< nobody: 602 0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x04
+> nobody: PUT /new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< nobody: 516 Permission Denied\x04
+> nobody: READGROUP group\x04
+< nobody: 516 Permission Denied\x04
+> nobody: READUSER guest\x04
+< nobody: 516 Permission Denied\x04
+> nobody: SAY 4711\x1ctext\x04
+> nobody: SEARCH readme\x04
+< nobody: 420 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< nobody: 421 Done\x04
+> nobody: STAT /readme.txt\x04
+< nobody: 402 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1c\x04
+> nobody: STATUS status\x04
+< nobody: 304 1\x1c0\x1c0\x1c0\x1cnick\x1cstatus\x04
+> nobody: TOPIC 1\x1ctopic\x04
+< nobody: 516 Permission Denied\x04
+> nobody: TYPE /folder\x1c2\x04
+< nobody: 516 Permission Denied\x04
+> nobody: USERS\x04
+< nobody: 516 Permission Denied\x04
+> nobody: WHO 4711\x04
+
+# Without arguments
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< nobody: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+> admin: BAN 4711\x04
+< admin: 503 Syntax Error\x04
+> admin: BROADCAST\x04
+< admin: 503 Syntax Error\x04
+> admin: CLIENT\x04
+< admin: 503 Syntax Error\x04
+> admin: COMMENT /readme.txt\x04
+< admin: 503 Syntax Error\x04
+> admin: CREATEGROUP\x04
+< admin: 503 Syntax Error\x04
+> admin: CREATEUSER\x04
+< admin: 503 Syntax Error\x04
+> admin: DECLINE\x04
+< admin: 503 Syntax Error\x04
+> admin: DELETE\x04
+< admin: 503 Syntax Error\x04
+> admin: DELETEGROUP\x04
+< admin: 503 Syntax Error\x04
+> admin: DELETEUSER\x04
+< admin: 503 Syntax Error\x04
+> admin: EDITGROUP\x04
+< admin: 503 Syntax Error\x04
+> admin: EDITUSER\x04
+< admin: 503 Syntax Error\x04
+> admin: FOLDER\x04
+< admin: 503 Syntax Error\x04
+> admin: GET /readme.txt\x04
+< admin: 503 Syntax Error\x04
+> admin: ICON\x04
+< admin: 503 Syntax Error\x04
+> admin: INFO\x04
+< admin: 503 Syntax Error\x04
+> admin: INVITE 1\x04
+< admin: 503 Syntax Error\x04
+> admin: JOIN\x04
+< admin: 503 Syntax Error\x04
+> admin: KICK 4711\x04
+< admin: 503 Syntax Error\x04
+> admin: LEAVE\x04
+< admin: 503 Syntax Error\x04
+> admin: LIST\x04
+< admin: 503 Syntax Error\x04
+> admin: LISTRECURSIVE\x04
+< admin: 503 Syntax Error\x04
+> admin: ME 4711\x04
+< admin: 503 Syntax Error\x04
+> admin: MOVE /readme.txt\x04
+< admin: 503 Syntax Error\x04
+> admin: MSG 4711\x04
+< admin: 503 Syntax Error\x04
+> admin: NICK\x04
+< admin: 503 Syntax Error\x04
+> admin: POST\x04
+< admin: 503 Syntax Error\x04
+> admin: PUT /new.txt\x1c1\x04
+< admin: 503 Syntax Error\x04
+> admin: READGROUP\x04
+< admin: 503 Syntax Error\x04
+> admin: READUSER\x04
+< admin: 503 Syntax Error\x04
+> admin: SAY 4711\x04
+< admin: 503 Syntax Error\x04
+> admin: SEARCH\x04
+< admin: 503 Syntax Error\x04
+> admin: STAT\x04
+< admin: 503 Syntax Error\x04
+> admin: STATUS\x04
+< admin: 503 Syntax Error\x04
+> admin: TOPIC 1\x04
+< admin: 503 Syntax Error\x04
+> admin: TYPE /folder\x04
+< admin: 503 Syntax Error\x04
+> admin: WHO\x04
+< admin: 503 Syntax Error\x04
+
+# Unknown commands
+> admin: \x04
+< admin: 501 Command Not Recognized\x04
+> admin: UNKNOWN\x04
+< admin: 501 Command Not Recognized\x04
+> admin: SAY\x1c1\x04
+< admin: 501 Command Not Recognized\x04
+> admin: say\x04
+< admin: 503 Syntax Error\x04
+> admin: UNKNOWN 1\x1c2\x04
+< admin: 501 Command Not Recognized\x04
+> admin: ping\x04
+< admin: 202 Pong\x04

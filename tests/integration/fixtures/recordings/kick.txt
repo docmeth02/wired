@@ -1,0 +1,46 @@
++ moderator
+> moderator: HELLO\x04
+< moderator: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> moderator: NICK moderator\x04
+> moderator: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> moderator: USER moderator\x04
+> moderator: PASS \x04
+< moderator: 201 1\x04
++ protected
+> protected: HELLO\x04
+< protected: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> protected: NICK protected\x04
+> protected: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> protected: USER protected\x04
+> protected: PASS \x04
+< moderator: 302 1\x1c2\x1c0\x1c0\x1c0\x1cprotected\x1cprotected\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< protected: 201 2\x04
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< moderator: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< protected: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 201 3\x04
+> moderator: KICK 2\x1creason\x04
+< moderator: 515 Cannot Be Disconnected\x04
+> moderator: KICK 4711\x1creason\x04
+< moderator: 512 Client Not Found\x04
+> moderator: KICK 3\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< moderator: 306 3\x1c1\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< protected: 306 3\x1c1\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 306 3\x1c1\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest closed
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< moderator: 302 1\x1c4\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< protected: 302 1\x1c4\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 201 4\x04

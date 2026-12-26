@@ -42,6 +42,7 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 - The version of all programs is that of `project()` in `CMakeLists.txt`.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
+- `tests/integration/test_recordings.py` compares what clients of Wired 1.1 receive byte by byte with `fixtures/recordings`; how to record again is at its top.
 - `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
 - What the tests of both Swift apps need is in `tests/swift`. Those of the server app use temporary data folders, free ports and their own launch agents.
 - libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.

@@ -1,0 +1,113 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ friend
+> friend: HELLO\x04
+< friend: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> friend: NICK friend\x04
+> friend: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> friend: USER guest\x04
+> friend: PASS \x04
+< guest: 302 1\x1c2\x1c0\x1c0\x1c0\x1cfriend\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< friend: 201 2\x04
++ outsider
+> outsider: HELLO\x04
+< outsider: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> outsider: NICK outsider\x04
+> outsider: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> outsider: USER guest\x04
+> outsider: PASS \x04
+< guest: 302 1\x1c3\x1c0\x1c0\x1c0\x1coutsider\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< friend: 302 1\x1c3\x1c0\x1c0\x1c0\x1coutsider\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< outsider: 201 3\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 1}\x04
+> guest: INVITE 2\x1c{chat 1}\x04
+< friend: 331 {chat 1}\x1c1\x04
+> guest: INVITE 3\x1c{chat 1}\x04
+< outsider: 331 {chat 1}\x1c1\x04
+> guest: INVITE 1\x1c{chat 1}\x04
+> guest: INVITE 4711\x1c{chat 1}\x04
+< guest: 512 Client Not Found\x04
+> outsider: DECLINE {chat 1}\x04
+< guest: 332 {chat 1}\x1c3\x04
+> friend: JOIN {chat 1}\x04
+< guest: 302 {chat 1}\x1c2\x1c0\x1c0\x1c0\x1cfriend\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+> friend: JOIN {chat 1}\x04
+> friend: DECLINE {chat 1}\x04
+> friend: SAY {chat 1}\x1cone\x0d\x0atwo\x0a\x0a\x7bthree\x7d \x5cx04\x04
+< guest: 300 {chat 1}\x1c2\x1cone\x04
+< guest: 300 {chat 1}\x1c2\x1ctwo\x04
+< guest: 300 {chat 1}\x1c2\x1c\x7bthree\x7d \x5cx04\x04
+< friend: 300 {chat 1}\x1c2\x1cone\x04
+< friend: 300 {chat 1}\x1c2\x1ctwo\x04
+< friend: 300 {chat 1}\x1c2\x1c\x7bthree\x7d \x5cx04\x04
+> guest: ME {chat 1}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 301 {chat 1}\x1c1\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< friend: 301 {chat 1}\x1c1\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> guest: TOPIC {chat 1}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< guest: 341 {chat 1}\x1cguest\x1cguest\x1c127.0.0.1\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+< friend: 341 {chat 1}\x1cguest\x1cguest\x1c127.0.0.1\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> guest: WHO {chat 1}\x04
+< guest: 310 {chat 1}\x1c1\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 310 {chat 1}\x1c2\x1c0\x1c0\x1c0\x1cfriend\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 311 {chat 1}\x04
+
+# Those who are not in the chat
+> outsider: SAY {chat 1}\x1ctext\x04
+> outsider: ME {chat 1}\x1ctext\x04
+> outsider: WHO {chat 1}\x04
+> outsider: TOPIC {chat 1}\x1ctext\x04
+> outsider: INVITE 1\x1c{chat 1}\x04
+> outsider: LEAVE {chat 1}\x04
+
+# The topic is sent after joining
+> friend: LEAVE {chat 1}\x04
+< guest: 303 {chat 1}\x1c2\x04
+> friend: JOIN {chat 1}\x04
+< guest: 302 {chat 1}\x1c2\x1c0\x1c0\x1c0\x1cfriend\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< friend: 341 {chat 1}\x1cguest\x1cguest\x1c127.0.0.1\x1c{time}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> friend: LEAVE {chat 1}\x04
+< guest: 303 {chat 1}\x1c2\x04
+> friend: LEAVE 1\x04
+
+# The limit of private chats
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 2}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 3}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 4}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 5}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 6}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 7}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 8}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 9}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 10}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 11}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 12}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 13}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 14}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 15}\x04
+> guest: PRIVCHAT\x04
+< guest: 330 {chat 16}\x04
+> guest: PRIVCHAT\x04
+< guest: 500 Command Failed\x04
+> guest: LEAVE {chat 1}\x04
+> friend: JOIN {chat 1}\x04

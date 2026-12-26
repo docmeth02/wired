@@ -1,0 +1,59 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+> guest: SEARCH README\x04
+< guest: 420 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04
+> admin: SEARCH README\x04
+< admin: 420 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH missing\x04
+< guest: 421 Done\x04
+> admin: SEARCH missing\x04
+< admin: 421 Done\x04
+> guest: SEARCH Gr\xc3\xbc\xc3\x9fe\x04
+< guest: 420 /folder/deep/Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04
+> admin: SEARCH Gr\xc3\xbc\xc3\x9fe\x04
+< admin: 420 /folder/deep/Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1c0\x1c4\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH drop\x04
+< guest: 420 /Drop Box\x1c3\x1c0\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04
+> admin: SEARCH drop\x04
+< admin: 420 /Drop Box\x1c3\x1c1\x1c{time}\x1c{time}\x04
+< admin: 420 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH dropped\x04
+< guest: 421 Done\x04
+> admin: SEARCH dropped\x04
+< admin: 420 /Drop Box/dropped.txt\x1c0\x1c8\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH Uploads\x04
+< guest: 420 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04
+> admin: SEARCH Uploads\x04
+< admin: 420 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH folder\x04
+< guest: 420 /folder\x1c1\x1c2\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04
+> admin: SEARCH folder\x04
+< admin: 420 /folder\x1c1\x1c2\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+> guest: SEARCH \x04
+< guest: 421 Done\x04

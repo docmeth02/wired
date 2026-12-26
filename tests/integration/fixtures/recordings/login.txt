@@ -1,0 +1,168 @@
+
+# Before the handshake, all commands but PING are ignored
++ early
+> early: BAN 4711\x1creason\x04
+> early: BANNER\x04
+> early: BROADCAST text\x04
+> early: CLEARNEWS\x04
+> early: CLIENT Test/1.0\x04
+> early: COMMENT /readme.txt\x1ccomment\x04
+> early: CREATEGROUP group\x04
+> early: CREATEUSER user\x04
+> early: DECLINE 4711\x04
+> early: DELETE /readme.txt\x04
+> early: DELETEGROUP group\x04
+> early: DELETEUSER user\x04
+> early: EDITGROUP group\x04
+> early: EDITUSER user\x04
+> early: FOLDER /new\x04
+> early: GET /readme.txt\x1c0\x04
+> early: GROUPS\x04
+> early: ICON 0\x04
+> early: INFO 1\x04
+> early: INVITE 1\x1c4711\x04
+> early: JOIN 4711\x04
+> early: KICK 4711\x1creason\x04
+> early: LEAVE 4711\x04
+> early: LIST /\x04
+> early: LISTRECURSIVE /\x04
+> early: ME 4711\x1ctext\x04
+> early: MOVE /readme.txt\x1c/moved.txt\x04
+> early: MSG 4711\x1ctext\x04
+> early: NEWS\x04
+> early: NICK nick\x04
+> early: PING\x04
+< early: 202 Pong\x04
+> early: POST text\x04
+> early: PRIVILEGES\x04
+> early: PUT /new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+> early: READGROUP group\x04
+> early: READUSER guest\x04
+> early: SAY 4711\x1ctext\x04
+> early: SEARCH readme\x04
+> early: STAT /readme.txt\x04
+> early: STATUS status\x04
+> early: TOPIC 1\x1ctopic\x04
+> early: TYPE /folder\x1c2\x04
+> early: USERS\x04
+> early: WHO 4711\x04
+> early: HELLO\x04
+< early: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+
+# After the handshake, only those that describe the client have an effect
+> early: BAN 4711\x1creason\x04
+> early: BANNER\x04
+> early: BROADCAST text\x04
+> early: CLEARNEWS\x04
+> early: CLIENT Test/1.0\x04
+> early: COMMENT /readme.txt\x1ccomment\x04
+> early: CREATEGROUP group\x04
+> early: CREATEUSER user\x04
+> early: DECLINE 4711\x04
+> early: DELETE /readme.txt\x04
+> early: DELETEGROUP group\x04
+> early: DELETEUSER user\x04
+> early: EDITGROUP group\x04
+> early: EDITUSER user\x04
+> early: FOLDER /new\x04
+> early: GET /readme.txt\x1c0\x04
+> early: GROUPS\x04
+> early: ICON 0\x04
+> early: INFO 1\x04
+> early: INVITE 1\x1c4711\x04
+> early: JOIN 4711\x04
+> early: KICK 4711\x1creason\x04
+> early: LEAVE 4711\x04
+> early: LIST /\x04
+> early: LISTRECURSIVE /\x04
+> early: ME 4711\x1ctext\x04
+> early: MOVE /readme.txt\x1c/moved.txt\x04
+> early: MSG 4711\x1ctext\x04
+> early: NEWS\x04
+> early: NICK nick\x04
+> early: PING\x04
+< early: 202 Pong\x04
+> early: POST text\x04
+> early: PRIVILEGES\x04
+> early: PUT /new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+> early: READGROUP group\x04
+> early: READUSER guest\x04
+> early: SAY 4711\x1ctext\x04
+> early: SEARCH readme\x04
+> early: STAT /readme.txt\x04
+> early: STATUS status\x04
+> early: TOPIC 1\x1ctopic\x04
+> early: TYPE /folder\x1c2\x04
+> early: USERS\x04
+> early: WHO 4711\x04
+> early: HELLO\x04
+
+# A guest without a name
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: USER guest\x04
+> guest: NEWS\x04
+> guest: PASS \x04
+< guest: 201 2\x04
+> guest: WHO 1\x04
+< guest: 310 1\x1c2\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< guest: 311 1\x04
+> guest: PRIVILEGES\x04
+< guest: 602 1\x1c0\x1c1\x1c0\x1c1\x1c1\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x04
+> guest: BANNER\x04
+< guest: 203 AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==\x04
+> guest: PING\x04
+< guest: 202 Pong\x04
+
+# A member, with everything that others see
++ member
+> member: HELLO\x04
+< member: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> member: NICK Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> member: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> member: ICON 42\x1caW1hZ2U=\x04
+> member: STATUS Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x04
+> member: USER member\x04
+> member: PASS a4b48a81cdab1e1a5dd37907d6c85ca1c61ddc7c\x04
+< member: 510 Login Failed\x04
+> member: PASS 23b74494475f5f874980b7676d511e23d886da64\x04
+< guest: 302 1\x1c3\x1c0\x1c0\x1c42\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1cmember\x1c127.0.0.1\x1c{host}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1caW1hZ2U=\x04
+< member: 201 3\x04
+> member: PRIVILEGES\x04
+< member: 602 0\x1c1\x1c0\x1c0\x1c0\x1c1\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c0\x1c1000\x1c0\x1c0\x1c4294967295\x1c1\x04
+> member: WHO 1\x04
+< member: 310 1\x1c2\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< member: 310 1\x1c3\x1c0\x1c0\x1c42\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1cmember\x1c127.0.0.1\x1c{host}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1caW1hZ2U=\x04
+< member: 311 1\x04
+
+# The administrator
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c4\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< member: 302 1\x1c4\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 4\x04
+> admin: PRIVILEGES\x04
+< admin: 602 1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c1\x1c0\x1c0\x1c0\x1c0\x1c1\x04
+> admin: WHO 1\x04
+< admin: 310 1\x1c2\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 310 1\x1c3\x1c0\x1c0\x1c42\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1cmember\x1c127.0.0.1\x1c{host}\x1cGr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80\x1caW1hZ2U=\x04
+< admin: 310 1\x1c4\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 311 1\x04
+
+# Once logged in, the commands of a login are ignored
+> admin: HELLO\x04
+> admin: CLIENT Other/1.0\x04
+> admin: USER guest\x04
+> admin: PASS \x04
+
+# Leaving
+- early
+- guest
+< member: 303 1\x1c2\x04
+< admin: 303 1\x1c2\x04

@@ -1,0 +1,102 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< guest: 302 1\x1c2\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< admin: 201 2\x04
+
+# Downloads
+> guest: GET /readme.txt\x1c0\x04
+< guest: 400 /readme.txt\x1c0\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+< guest, transfer: Hello, Wired\x0a
+< guest, transfer closed
+> guest: GET /readme.txt\x1c7\x04
+< guest: 400 /readme.txt\x1c7\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+< guest, transfer: Wired\x0a
+< guest, transfer closed
+> guest: GET /readme.txt\x1c13\x04
+< guest: 400 /readme.txt\x1c13\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+< guest, transfer: 
+< guest, transfer closed
+> guest: GET /missing\x1c0\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: GET /folder\x1c0\x04
+< guest: 500 Command Failed\x04
+> guest: GET /../users\x1c0\x04
+< guest: 520 File or Directory Not Found\x04
+> guest: GET /Drop Box/dropped.txt\x1c0\x04
+< guest: 520 File or Directory Not Found\x04
+> admin: GET /Drop Box/dropped.txt\x1c0\x04
+< admin: 400 /Drop Box/dropped.txt\x1c0\x1c{key}\x04
+> admin, transfer: TRANSFER {key}\x04
+< admin, transfer: dropped\x0a
+< admin, transfer closed
+
+# Uploads
+> guest: PUT /Uploads/new.txt\x1c19\x1c710b8723cd654877acd19da652b4aa56c01bef47\x04
+< guest: 400 /Uploads/new.txt\x1c0\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+> guest, transfer: Gr\xc3\xbc\xc3\x9fe \xe4\xbd\xa0\xe5\xa5\xbd \xf0\x9f\x98\x80
+< guest, transfer: 
+< guest, transfer closed
+> guest: PUT /Drop Box/new.txt\x1c3\x1cc2a6b03f190dfb2b4aa91f8af8d477a9bc3401dc\x04
+< guest: 400 /Drop Box/new.txt\x1c0\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+> guest, transfer: new
+< guest, transfer: 
+< guest, transfer closed
+> guest: PUT /Uploads/empty\x1c0\x1cda39a3ee5e6b4b0d3255bfef95601890afd80709\x04
+< guest: 400 /Uploads/empty\x1c0\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+> guest, transfer: 
+< guest, transfer: 
+< guest, transfer closed
+> guest: PUT /Uploads/part\x1c5003\x1caa27dd1aba2a5e702b518226ee967223a211a555\x04
+< guest: 400 /Uploads/part\x1c5000\x1c{key}\x04
+> guest, transfer: TRANSFER {key}\x04
+> guest, transfer: end
+< guest, transfer: 
+< guest, transfer closed
+> guest: LIST /Uploads\x04
+< guest: 410 /Uploads/empty\x1c0\x1c0\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads/large.WiredTransfer\x1c0\x1c1048576\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads/new.txt\x1c0\x1c19\x1c{time}\x1c{time}\x04
+< guest: 410 /Uploads/part\x1c0\x1c5003\x1c{time}\x1c{time}\x04
+< guest: 411 /Uploads\x1c{free space}\x04
+
+# Refused uploads
+> guest: PUT /Uploads/part\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< guest: 521 File or Directory Exists\x04
+> guest: PUT /Uploads/large\x1c2097152\x1cd0941e68da8f38151ff86a61fc59f7c5cf9fcaa2\x04
+< guest: 522 Checksum Mismatch\x04
+> guest: PUT /folder/new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< guest: 516 Permission Denied\x04
+> guest: PUT /Uploads/missing/new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< guest: 516 Permission Denied\x04
+> guest: PUT /Uploads/..\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< guest: 520 File or Directory Not Found\x04
+> admin: PUT /folder/new.txt\x1c1\x1c11f6ad8ec52a2984abaafd7c3b516503785c2072\x04
+< admin: 400 /folder/new.txt\x1c0\x1c{key}\x04
+> admin, transfer: TRANSFER {key}\x04
+> admin, transfer: x
+< admin, transfer: 
+< admin, transfer closed
+
+# A transfer that nobody has asked for
+> guest, transfer: TRANSFER {key}\x04
+< guest, transfer: 
+< guest, transfer closed

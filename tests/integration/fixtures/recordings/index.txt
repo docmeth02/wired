@@ -1,0 +1,24 @@
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c3\x1c31\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< guest: 201 1\x04
+> guest: SEARCH read\x04
+< guest: 420 /readme.txt\x1c0\x1c13\x1c2008-01-02T03:04:05+01:00\x1c2008-01-02T03:04:05+01:00\x04
+< guest: 420 /folder/read\x1c0\x1c5\x1c2008-01-02T03:04:05Z\x1c2008-01-02T03:04:05Z\x04
+< guest: 421 Done\x04
+> guest: SEARCH drop\x04
+< guest: 420 /Drop Box\x1c3\x1c0\x1c2008-01-02T03:04:05+01:00\x1c2008-01-02T03:04:05+01:00\x04
+< guest: 421 Done\x04
+> guest: SEARCH missing\x04
+< guest: 421 Done\x04
+
+# A new index
+> signal SIGUSR2
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c3\x1c26\x04
+> guest: SEARCH read\x04
+< guest: 420 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< guest: 421 Done\x04

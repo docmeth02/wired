@@ -149,7 +149,10 @@ class Connection:
     # Receiving
 
     def _receive(self, deadline):
-        """Read from the network until at least one message is complete."""
+        return Message.parse(self.receive_raw(deadline))
+
+    def receive_raw(self, deadline):
+        """Read from the network until at least one message is complete, and return it without its end."""
         while EOT not in self.buffer:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -165,7 +168,7 @@ class Connection:
                 raise ConnectionClosed("connection closed by the server")
             self.buffer += data
         raw, _, self.buffer = self.buffer.partition(EOT)
-        return Message.parse(raw)
+        return raw
 
     def wait_for(self, *codes, timeout=TIMEOUT, match=None):
         """Return the first message with one of the codes; others stay in `pending`.
