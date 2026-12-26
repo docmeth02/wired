@@ -127,6 +127,9 @@ class ConcurrencyTest(DaemonTestCase):
         observer.sync()
         for _ in range(20):
             with server.connect() as connection:
-                threading.Thread(target=connection.login).start()
+                login = threading.Thread(target=connection.login)
+                login.start()
                 uid = int(observer.wait_for(302).fields[1])
-                self.assertIn(uid, observer.users())
+                users = observer.users()
+                login.join()        # before the connection is closed, whose descriptor the next one may get
+                self.assertIn(uid, users)
