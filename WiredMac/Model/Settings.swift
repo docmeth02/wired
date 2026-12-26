@@ -85,6 +85,7 @@ final class Settings {
 		static let queuesTransfers = "QueuesTransfers"
 		static let removesFinishedTransfers = "RemovesFinishedTransfers"
 		static let statistics = "Statistics"
+		static let widths = "Widths"
 	}
 
 	var profile: Profile {
@@ -175,6 +176,11 @@ final class Settings {
 		didSet { defaults.set(removesFinishedTransfers, forKey: Key.removesFinishedTransfers) }
 	}
 
+	/// The widths of columns and parts of the window that the user has changed, by their names.
+	var widths: [String: Double] {
+		didSet { save(widths, for: Key.widths) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -202,6 +208,7 @@ final class Settings {
 		downloadFolder = defaults.string(forKey: Key.downloadFolder).map { URL(filePath: $0, directoryHint: .isDirectory) } ?? .downloadsDirectory
 		queuesTransfers = defaults.bool(forKey: Key.queuesTransfers)
 		removesFinishedTransfers = defaults.bool(forKey: Key.removesFinishedTransfers)
+		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []
