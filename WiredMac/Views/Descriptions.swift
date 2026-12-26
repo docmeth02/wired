@@ -43,7 +43,7 @@ extension Date {
 extension UInt64 {
 	/// "14.7 MB"
 	var byteDescription: String {
-		Int64(clamping: self).formatted(.byteCount(style: .file))
+		Int64(clamping: self).formatted(.byteCount(style: .file, spellsOutZero: false))
 	}
 }
 

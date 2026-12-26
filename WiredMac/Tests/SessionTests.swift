@@ -107,13 +107,16 @@ final class SessionTests: ServerTestCase {
 		// The conversation goes on when the user has connected again.
 		mira.close()
 		try await wait { alex.publicChat.people.count == 1 }
+		XCTAssertNil(alex.recipient(of: conversation))
 		alex.reply("Gone", to: conversation)
-		XCTAssertEqual(alerts.failure?.title, "Test Server: Client Not Found")
 		XCTAssertEqual(conversation.messages.count, 3)
 
 		let again = try await logIn("Mira", to: server)
 
 		try await wait { alex.publicChat.people.count == 2 }
+		XCTAssertEqual(alex.recipient(of: conversation)?.nick, "Mira")
+		XCTAssertTrue(alex.canWrite(to: try person("Mira", in: alex)))
+		XCTAssertFalse(alex.canWrite(to: try person("Alex", in: alex)))
 		alex.reply("Back", to: conversation)
 		XCTAssertEqual(conversation.messages.count, 4)
 		try await wait { again.messages.unreadCount == 1 }

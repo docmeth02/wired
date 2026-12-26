@@ -12,17 +12,21 @@ final class ModelTests: XCTestCase {
 		let inputs: [(String, ChatInput)] = [
 			("Hello", .say("Hello")),
 			("/me waves  twice", .action("waves  twice")),
-			("/me", .say("/me")),
+			("/me", .invalid(reason: "This command needs some text.")),
 			("/exec date", .execute("date")),
 			("/n Mira", .nick("Mira")),
-			("/nick", .say("/nick")),
+			("/nick", .invalid(reason: "This command needs some text.")),
 			("/s", .status("")),
 			("/status Away", .status("Away")),
 			("/clear", .clear),
 			("/topic", .topic("")),
 			("/broadcast Hi", .broadcast("Hi")),
 			("/ping", .ping),
-			("/unknown thing", .say("/unknown thing")),
+			("/unknown thing", .invalid(reason: "Unknown command. Type // to say something that begins with a slash.")),
+			("//unknown thing", .say("/unknown thing")),
+			("//me", .say("/me")),
+			("/", .say("/")),
+			("/ or", .say("/ or")),
 			("", .say("")),
 		]
 
@@ -55,6 +59,49 @@ final class ModelTests: XCTestCase {
 		XCTAssertEqual(history.next(), "b")
 		XCTAssertEqual(history.next(), "draft")
 		XCTAssertNil(history.next())
+
+		// What is taken out of the field without being sent. An old entry doesn't come twice.
+		history.keep("draft")
+		XCTAssertEqual(history.previous(current: ""), "draft")
+		XCTAssertEqual(history.previous(current: "draft"), "b")
+		history.keep("b")
+		XCTAssertEqual(history.previous(current: ""), "draft")
+	}
+
+	/// The columns fill the room. The size stays visible when there is little of it.
+	func testColumnWidths() {
+		func widths(_ room: Double, _ wanted: [FileOrder.Column: Double] = [:]) -> [FileOrder.Column: Double] {
+			FileOrder.Column.widths(of: [.name, .kind, .modified, .size], wanted: { wanted[$0] ?? $0.usualWidth }, room: room, spacing: 10)
+		}
+
+		XCTAssertEqual(widths(840), [.name: 400, .kind: 140, .modified: 170, .size: 90])
+		XCTAssertEqual(widths(840, [.kind: 200, .size: 10]), [.name: 358, .kind: 200, .modified: 170, .size: 72])
+		XCTAssertEqual(widths(432), [.name: 120, .kind: 70, .modified: 130, .size: 72])
+		XCTAssertEqual(Set(widths(431).keys), [.name, .modified, .size])
+		XCTAssertEqual(Set(widths(300).keys), [.name, .size])
+		XCTAssertEqual(widths(100), [.name: 120, .size: 72])
+
+		for room in stride(from: 212.0, to: 900, by: 7) {
+			XCTAssertEqual(widths(room).values.reduce(0) { $0 + $1 + 10 }, room, accuracy: 0.01)
+		}
+	}
+
+	/// There is no size to tell without files, and never a "Zero kB".
+	func testSummaries() throws {
+		func file(_ path: String, _ kind: RemoteFile.Kind, _ size: Int) throws -> RemoteFile {
+			try RemoteFile(Fields("\(path)\u{1C}\(kind.rawValue)\u{1C}\(size)\u{1C}\u{1C}"))
+		}
+
+		XCTAssertEqual([RemoteFile]().summary, "0 items")
+		XCTAssertEqual(try [file("/a", .folder, 3)].summary, "1 item")
+		XCTAssertEqual(try [file("/a", .folder, 3), file("/b", .file, 2000)].summary, "2 items, 2 kB")
+		XCTAssertFalse(try file("/b", .file, 0).sizeDescription.contains("Zero"))
+	}
+
+	func testRenamedPaths() {
+		XCTAssertEqual(RemotePath.renamed("/a/b", from: "/a", to: "/c"), "/c/b")
+		XCTAssertEqual(RemotePath.renamed("/a", from: "/a", to: "/c"), "/c")
+		XCTAssertEqual(RemotePath.renamed("/ab", from: "/a", to: "/c"), "/ab")
 	}
 
 	func testLinks() {

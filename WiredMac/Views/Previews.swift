@@ -18,7 +18,7 @@ final class Previews: NSObject, NSWindowDelegate {
 
 	/// Shows a file, whose folder is removed when the window closes.
 	func show(_ url: URL, as kind: PreviewKind, of session: Session.ID) {
-		let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+		let window = PreviewWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			backing: .buffered, defer: false)
 
 		window.title = url.lastPathComponent
@@ -45,6 +45,21 @@ final class Previews: NSObject, NSWindowDelegate {
 		}
 
 		previews.removeAll { $0.window === notification.object as? NSWindow }
+	}
+}
+
+/// Closes with the keys Space and Escape, like Quick Look.
+final class PreviewWindow: NSWindow {
+	override func sendEvent(_ event: NSEvent) {
+		// The field for finding text needs these keys itself.
+		let isTyping = (firstResponder as? NSText)?.isFieldEditor == true
+
+		if event.type == .keyDown, !isTyping, event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+			[" ", "\u{1B}"].contains(event.charactersIgnoringModifiers) {
+			close()
+		} else {
+			super.sendEvent(event)
+		}
 	}
 }
 

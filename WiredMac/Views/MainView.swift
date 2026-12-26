@@ -54,7 +54,7 @@ private struct Questions: ViewModifier {
 				switch question {
 				case .disconnect(let session):
 					// The Return key must not lose what isn't saved.
-					Button("Disconnect", role: session.accounts.hasChanges ? .destructive : nil) { model.close(session) }
+					Button("Disconnect", role: session.hasUnsavedChanges ? .destructive : nil) { model.close(session) }
 				case .clearMessages(let session):
 					Button("Clear", role: .destructive) { session.messages.clear() }
 				case .clearNews(let session):
@@ -63,9 +63,19 @@ private struct Questions: ViewModifier {
 					Button("Delete", role: .destructive) { session.files.delete(files) }
 				case .remove(let removal):
 					Button("Remove", role: .destructive, action: removal.perform)
+				case .saveDetails(let unsaved, let session):
+					Button("Save") { session.files.save(unsaved) }
+						.disabled(!unsaved.canBeSaved || !session.isConnected)
+					Button("Don't Save", role: .destructive) {}
+				case .removeTransfer(let transfer, let session):
+					Button("Remove", role: .destructive) { session.transfers.remove(transfer) }
 				}
 
-				Button("Cancel", role: .cancel) {}
+				Button("Cancel", role: .cancel) {
+					if case .saveDetails(let unsaved, _) = question {
+						unsaved.details.resume(unsaved)
+					}
+				}
 			} message: { question in
 				Text(message(of: question))
 			}
@@ -74,14 +84,16 @@ private struct Questions: ViewModifier {
 	private func message(of question: AppModel.Question) -> String {
 		switch question {
 		case .disconnect(let session):
-			let loss = session.accounts.hasChanges ?
-				String(localized: "The chat, the messages and the changes of an account that are not saved will be lost.") :
+			let loss = session.hasUnsavedChanges ?
+				String(localized: "The chat, the messages and the changes that are not saved will be lost.") :
 				String(localized: "The chat and the messages will be lost.")
 
 			return [loss, AppDelegate.transferWarning(session.runningTransferCount)].compactMap { $0 }.joined(separator: " ")
 
 		case .remove(let removal): return removal.message
 		case .clearMessages, .clearNews, .delete: return String(localized: "This cannot be undone.")
+		case .saveDetails: return String(localized: "Your changes will be lost if you don't save them.")
+		case .removeTransfer: return String(localized: "What was already transferred stays, so that you can continue later.")
 		}
 	}
 
@@ -93,6 +105,10 @@ private struct Questions: ViewModifier {
 		case .delete(let files, _) where files.count == 1: String(localized: "Are you sure you want to delete “\(files[0].name)”?")
 		case .delete(let files, _): String(localized: "Are you sure you want to delete \(files.count) items?")
 		case .remove(let removal): removal.title
+		case .saveDetails(let unsaved, _) where unsaved.files.count == 1:
+			String(localized: "Do you want to save the changes of “\(unsaved.files[0].name)”?")
+		case .saveDetails: String(localized: "Do you want to save the changes of the folders?")
+		case .removeTransfer(let transfer, _): String(localized: "Are you sure you want to stop the transfer of “\(transfer.name)”?")
 		case nil: ""
 		}
 	}

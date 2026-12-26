@@ -20,7 +20,7 @@ struct TrackerView: View {
 				}
 			}
 			.navigationTitle(name)
-			.navigationSubtitle(tracker.isLoaded ? String(localized: "\(tracker.servers.count) servers") : "")
+			.navigationSubtitle(tracker.servers.isEmpty ? "" : String(localized: "\(tracker.servers.count) servers"))
 			.searchable(text: $tracker.searchText, prompt: Text("Search servers"))
 			.toolbar {
 				ToolbarItemGroup {
@@ -48,7 +48,8 @@ struct TrackerView: View {
 					Button("Add Bookmark", systemImage: "bookmark") { model.addBookmark(for: tracker.selectedServer) }
 						.help("Add a bookmark for the selected server")
 						.disabled(!model.canAddBookmark(for: tracker.selectedServer))
-					Button("Connect") { connect(tracker.selectedServer) }
+					Button("Connect", systemImage: "arrow.right.circle") { connect(tracker.selectedServer) }
+						.labelStyle(.titleAndIcon)
 						.disabled(tracker.selectedServer?.address == nil || model.isConnecting)
 				}
 			}
@@ -82,23 +83,28 @@ struct TrackerView: View {
 
 			TableColumn("Users", value: \.userCount) { number($0.server.userCount) }
 				.width(min: 50, ideal: 75)
+			.alignment(.numeric)
 			TableColumn("Guests", value: \.guests) { answer($0.server.allowsGuests) }
 				.width(min: 40, ideal: 55)
 			TableColumn("Downloads", value: \.downloads) { answer($0.server.allowsDownloads) }
 				.width(min: 50, ideal: 80)
 			TableColumn("Files", value: \.fileCount) { number($0.server.fileCount) }
 				.width(min: 50, ideal: 85)
+			.alignment(.numeric)
 			TableColumn("Size", value: \.fileSize) { server in
 				Text(verbatim: server.server.fileSize?.byteDescription ?? "–")
 					.monospacedDigit()
 			}
 			.width(min: 50, ideal: 70)
+			.alignment(.numeric)
 			TableColumn("Speed", value: \.speed) { server in
 				Text(verbatim: server.server.speed.flatMap { $0 == 0 ? nil : Double($0).speedDescription } ?? "–")
 					.monospacedDigit()
 			}
 			.width(min: 50, ideal: 75)
+			.alignment(.numeric)
 		}
+		.tableStyle(.inset(alternatesRowBackgrounds: false))
 		.contextMenu(forSelectionType: ListedServer.ID.self) { ids in
 			let server = tracker.servers.first { ids.contains($0.id) }
 
@@ -132,11 +138,22 @@ struct TrackerView: View {
 	private var placeholder: some View {
 		if tracker.isLoading, tracker.servers.isEmpty {
 			LoadingView()
-		} else if tracker.isLoaded, tracker.servers.isEmpty {
-			Text("No servers")
-				.foregroundStyle(.secondary)
 		} else if !tracker.isLoaded {
-			Button("Try Again", action: tracker.load)
+			ContentUnavailableView {
+				Label("No Answer", systemImage: "exclamationmark.triangle")
+			} description: {
+				Text("The servers of the tracker could not be loaded.")
+			} actions: {
+				Button("Try Again", action: tracker.load)
+			}
+		} else if !tracker.hasServers {
+			ContentUnavailableView("No Servers", systemImage: "server.rack", description: Text("No server has registered with this tracker."))
+		} else if tracker.servers.isEmpty {
+			if tracker.searchText.isEmpty {
+				ContentUnavailableView("No Servers in This Category", systemImage: "server.rack")
+			} else {
+				ContentUnavailableView.search(text: tracker.searchText)
+			}
 		}
 	}
 
@@ -171,14 +188,23 @@ struct LocalServersView: View {
 		}
 		.overlay {
 			if localServers.servers.isEmpty {
-				Text("No servers on this network")
-					.foregroundStyle(.secondary)
+				if localServers.isSearching {
+					ContentUnavailableView {
+						LoadingView()
+					} description: {
+						Text("Searching for servers…")
+					}
+				} else {
+					ContentUnavailableView("No Servers on This Network", systemImage: "server.rack",
+						description: Text("Servers appear here as soon as they announce themselves."))
+				}
 			}
 		}
 		.navigationTitle("On This Network")
-		.navigationSubtitle("\(localServers.servers.count) servers")
+		.navigationSubtitle(localServers.servers.isEmpty ? "" : String(localized: "\(localServers.servers.count) servers"))
 		.toolbar {
-			Button("Connect") { selection.map(model.connect) }
+			Button("Connect", systemImage: "arrow.right.circle") { selection.map(model.connect) }
+				.labelStyle(.titleAndIcon)
 				.disabled(selection == nil || model.isConnecting)
 		}
 		.task { await localServers.update() }
@@ -199,6 +225,13 @@ struct NewTrackerView: View {
 				TextField("Address", text: $address, prompt: Text(verbatim: "tracker.example.com"))
 					.accessibilityLabel("Address")
 					.focusedOnOpening()
+
+				if !address.isEmpty, trackerAddress == nil {
+					Text("This is not a valid address. Enter a name or an IP address, with a port if it is not \(String(ServerAddress.Service.tracker.defaultPort)).")
+						.font(.callout)
+						.foregroundStyle(.red)
+						.fixedSize(horizontal: false, vertical: true)
+				}
 			}
 
 			LabeledField("Name") {

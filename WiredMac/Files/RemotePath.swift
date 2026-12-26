@@ -42,6 +42,11 @@ enum RemotePath {
 		path == folder || names(of: path, below: folder) != nil
 	}
 
+	/// The new path of a file after a folder on the way to it, or the file itself, has got another one.
+	static func renamed(_ path: String, from oldPath: String, to newPath: String) -> String {
+		isEqual(path, orBelow: oldPath) ? newPath + path.dropFirst(oldPath.count) : path
+	}
+
 	/// The root and all folders on the way to a path, which is the last one.
 	static func ancestors(of path: String) -> [String] {
 		path.split(separator: "/").reduce(into: [root]) { result, name in

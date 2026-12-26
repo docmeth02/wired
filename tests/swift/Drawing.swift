@@ -65,7 +65,7 @@ extension XCTestCase {
 			}
 
 			for text in texts where isEnglish {
-				XCTAssertTrue(shownText.contains(text), "\(name): no \(text) in \(shownText)", line: line)
+				XCTAssertTrue(shownText.shows(text), "\(name): no \(text) in \(shownText)", line: line)
 			}
 
 			if appearance == .aqua {
@@ -101,7 +101,7 @@ extension XCTestCase {
 
 			let text = texts.isEmpty ? "" : try image.readText()
 
-			if isLate || texts.allSatisfy(text.contains) {
+			if isLate || texts.allSatisfy(text.shows) {
 				return (image, text)
 			}
 		}
@@ -202,5 +202,12 @@ private extension NSObject {
 	/// The elements in this one that VoiceOver sees.
 	var accessibilityElements: [NSObject] {
 		NSAccessibility.unignoredChildren(from: accessibilityObject("accessibilityChildren", .children) as? [Any] ?? []) as? [NSObject] ?? []
+	}
+}
+
+private extension String {
+	/// Whether a text is in what was read in an image, where spaces are often missing or doubled.
+	func shows(_ text: String) -> Bool {
+		filter { !$0.isWhitespace }.contains(text.filter { !$0.isWhitespace })
 	}
 }

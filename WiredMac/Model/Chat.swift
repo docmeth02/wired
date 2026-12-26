@@ -46,14 +46,34 @@ final class Chat: Identifiable {
 	private var formerNames: String?
 
 	/// What is typed but not sent.
-	var draft = ""
+	var draft = "" {
+		didSet {
+			if draft != oldValue {
+				refusal = nil
+			}
+		}
+	}
+
+	/// Why the draft was not sent, until it changes.
+	private(set) var refusal: String?
+
+	/// The first line of others after the last one that the user has seen. It stays marked until the user has read the
+	/// chat and goes away, or says something.
+	private(set) var firstUnreadID: Transcript.Entry.ID?
+	/// The lines of others below the visible part, if the user reads older text.
+	private(set) var newLineCount = 0
+
 	@ObservationIgnored var history = InputHistory()
 
 	/// The user who is selected in the list.
 	var selection: UserID?
 
 	/// The view of the text, which keeps its position and selection while another page is shown.
-	@ObservationIgnored private(set) lazy var transcriptController = TranscriptController()
+	@ObservationIgnored private(set) lazy var transcriptController = TranscriptController { [weak self] in
+		if let self, newLineCount > 0 {
+			newLineCount = 0
+		}
+	}
 
 	@ObservationIgnored var announcer = Announcer()
 
@@ -62,6 +82,8 @@ final class Chat: Identifiable {
 		didSet {
 			if isShown, unreadCount > 0 {
 				unreadCount = 0
+			} else if !isShown, oldValue, transcriptController.isAtEnd {
+				firstUnreadID = nil
 			}
 		}
 	}
@@ -173,6 +195,8 @@ final class Chat: Identifiable {
 		transcript.append(line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick), person: person)
 
 		if !line.isOwn {
+			markAsUnread(transcript.entries.last)
+
 			if isShown {
 				announcer.add(transcript.entries.last?.plainText ?? "")
 			} else {
@@ -181,6 +205,39 @@ final class Chat: Identifiable {
 		}
 
 		return person
+	}
+
+	private func markAsUnread(_ entry: Transcript.Entry?) {
+		let isAtEnd = transcriptController.isAtEnd
+
+		if isShown ? !isAtEnd : unreadCount == 0, newLineCount == 0 {
+			firstUnreadID = entry?.id
+		}
+
+		if !isAtEnd {
+			newLineCount += 1
+		}
+	}
+
+	/// Takes the draft to send it. Whoever answers has read the chat.
+	func send(_ text: String) {
+		history.append(text)
+		draft = ""
+		firstUnreadID = nil
+		transcriptController.scrollToEnd()
+	}
+
+	/// Leaves a text in the field that can't be sent.
+	func refuse(_ text: String, because reason: String) {
+		draft = text
+		refusal = reason
+		announcer.add(reason)
+	}
+
+	/// Empties the field. The text can be brought back like one that was sent.
+	func clearDraft() {
+		history.keep(draft)
+		draft = ""
 	}
 
 	/// Adds something that happened.
@@ -194,6 +251,7 @@ final class Chat: Identifiable {
 
 	func clear() {
 		transcript.clear()
+		firstUnreadID = nil
 	}
 
 	func end(in session: Session) {

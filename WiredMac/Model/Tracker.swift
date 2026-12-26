@@ -40,6 +40,9 @@ final class Tracker {
 	private(set) var servers: [ListedServer] = []
 	private var allServers: [ListedServer] = []
 
+	/// Whether there are servers without the filter.
+	var hasServers: Bool { !allServers.isEmpty }
+
 	var searchText = "" {
 		didSet { update() }
 	}
@@ -156,6 +159,10 @@ final class Tracker {
 @MainActor @Observable
 final class LocalServers {
 	private(set) var servers: [LocalServer] = []
+	/// Whether it is too early to say that there are none, because only those that are there answer.
+	private(set) var isSearching = true
+
+	private static let searchTime = Duration.seconds(3)
 
 	private let browser: any ServiceBrowser
 
@@ -165,7 +172,17 @@ final class LocalServers {
 
 	/// Keeps the list up to date until the task is cancelled.
 	func update() async {
+		isSearching = true
+
+		let timer = Task {
+			try await Task.sleep(for: Self.searchTime)
+			isSearching = false
+		}
+
+		defer { timer.cancel() }
+
 		for await servers in browser.servers() {
+			isSearching = isSearching && servers.isEmpty
 			self.servers = servers.sorted(using: KeyPathComparator(\.name, comparator: .localizedStandard))
 		}
 	}

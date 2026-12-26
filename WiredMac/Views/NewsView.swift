@@ -27,15 +27,21 @@ struct NewsView: View {
 				if news.isLoading {
 					LoadingView()
 				} else {
-					Text("No news")
-						.foregroundStyle(.secondary)
+					ContentUnavailableView("No News", systemImage: "newspaper",
+						description: session.privileges.postNews ? Text("Choose Post to write the first one.") : nil)
 				}
 			}
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationSubtitle(String(localized: "\(news.items.count) posts, newest first"))
+		.navigationSubtitle(news.items.isEmpty ? "" : String(localized: "\(news.items.count) posts, newest first"))
 		.toolbar {
 			ToolbarItemGroup {
+				if session.privileges.postNews {
+					Button("Post…", systemImage: "square.and.pencil") { model.sheet = .newsPost(session) }
+						.labelStyle(.titleAndIcon)
+						.disabled(!session.isConnected)
+				}
+
 				Menu("More", systemImage: "ellipsis") {
 					Button("Reload") { session.loadNews() }
 
@@ -45,11 +51,6 @@ struct NewsView: View {
 				}
 				.menuIndicator(.hidden)
 				.disabled(!session.isConnected)
-
-				if session.privileges.postNews {
-					Button("Post…") { model.sheet = .newsPost(session) }
-						.disabled(!session.isConnected)
-				}
 			}
 		}
 	}

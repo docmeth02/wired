@@ -78,10 +78,14 @@ extension RemoteFile {
 extension [RemoteFile] {
 	/// "8 items, 135 bytes"
 	var summary: String {
-		let size = reduce(UInt64(0)) { $1.isFolder ? $0 : $0.addingReportingOverflow($1.size).partialValue }
-		let count = String(localized: "\(count) items")
+		[String(localized: "\(count) items"), sizeDescription].compactMap { $0 }.joinedPhrases
+	}
 
-		return [count, size.byteDescription].joinedPhrases
+	/// "135 bytes" for all files, or `nil` if there are only folders, whose size is not known.
+	var sizeDescription: String? {
+		let files = filter { !$0.isFolder }
+
+		return files.isEmpty ? nil : files.reduce(UInt64(0)) { $0.addingReportingOverflow($1.size).partialValue }.byteDescription
 	}
 }
 

@@ -16,6 +16,8 @@ struct FileTable: NSViewRepresentable {
 		var kind = FileSearch.Kind.any
 	}
 
+	private static let columnSpacing = 10.0
+
 	let files: [RemoteFile]
 	/// Another one for other files.
 	let version: Version
@@ -41,11 +43,12 @@ struct FileTable: NSViewRepresentable {
 		let scrollView = NSScrollView()
 
 		table.coordinator = context.coordinator
-		table.style = .fullWidth
+		table.style = .inset
 		table.rowHeight = 32
 		table.allowsMultipleSelection = true
 		table.allowsColumnReordering = false
-		table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+		table.columnAutoresizingStyle = columns.count > 1 ? .noColumnAutoresizing : .firstColumnOnlyAutoresizingStyle
+		table.intercellSpacing.width = Self.columnSpacing
 		table.dataSource = context.coordinator
 		table.delegate = context.coordinator
 		table.target = context.coordinator
@@ -60,7 +63,7 @@ struct FileTable: NSViewRepresentable {
 		}
 
 		for column in columns {
-			table.addTableColumn(column.makeTableColumn(isResizable: columns.count > 1))
+			table.addTableColumn(column.makeTableColumn())
 		}
 
 		let menu = NSMenu()
@@ -147,6 +150,38 @@ struct FileTable: NSViewRepresentable {
 			guard let row = table?.clickedRow, files.indices.contains(row) else { return }
 
 			parent.actions.open(files[row])
+		}
+
+		// MARK: Columns
+
+		private var settings: Settings { parent.actions.model.settings }
+
+		/// The list of files and that of results have widths of their own.
+		private func widthKey(_ column: FileOrder.Column) -> String {
+			"\(parent.folder == nil ? "search" : "files").\(column.rawValue)"
+		}
+
+		func wantedWidth(of column: FileOrder.Column) -> Double {
+			settings.widths[widthKey(column)] ?? column.usualWidth
+		}
+
+		/// Remembers a width that the user has chosen. The names always get what is left, so that all columns stay visible.
+		func tableViewColumnDidResize(_ notification: Notification) {
+			guard let table, table.isFitted, table.tableColumns.count > 1,
+				let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+				let oldWidth = notification.userInfo?["NSOldWidth"] as? Double else { return }
+
+			let columns = table.tableColumns.filter { !$0.isHidden }
+			// The divider beside the names moves the start of the next column.
+			let isName = tableColumn === columns.first
+
+			guard let changed = isName ? columns.dropFirst().first : tableColumn,
+				let column = FileOrder.Column(rawValue: changed.identifier.rawValue) else { return }
+
+			let width = isName ? wantedWidth(of: column) + oldWidth - tableColumn.width : tableColumn.width
+
+			settings.widths[widthKey(column)] = max(width, column.minimumWidth)
+			table.fitColumnsSoon()
 		}
 
 		func openSelection() {
@@ -248,16 +283,61 @@ struct FileTable: NSViewRepresentable {
 /// Handles the keys that a table doesn't know.
 final class FileTableView: NSTableView {
 	fileprivate weak var coordinator: FileTable.Coordinator?
-	private var hasFittingColumns = false
+	private var isFitting = false
+	/// The width of the visible part for which the columns were fitted.
+	private var fittedWidth: CGFloat = 0
 
-	/// The columns fill the width from the beginning. Later the user can change them.
+	/// Whether the columns have their widths, so that only the user changes them. The system does it at other times.
+	var isFitted: Bool {
+		!isFitting && fittedWidth == enclosingScrollView?.contentSize.width
+	}
+
+	override func viewWillMove(toWindow window: NSWindow?) {
+		fittedWidth = 0
+		super.viewWillMove(toWindow: window)
+	}
+
 	override func layout() {
 		super.layout()
+		fitColumns()
+	}
 
-		if !hasFittingColumns, let scrollView = enclosingScrollView, scrollView.contentSize.width > 0 {
-			hasFittingColumns = true
-			sizeToFit()
+	override func resize(withOldSuperviewSize oldSize: NSSize) {
+		super.resize(withOldSuperviewSize: oldSize)
+		fitColumns()
+	}
+
+	/// Gives the columns the widths that the user wants, as far as there is room for them.
+	private func fitColumns() {
+		guard let coordinator, let width = enclosingScrollView?.contentSize.width, width > 0, width != fittedWidth else { return }
+
+		fittedWidth = width
+		isFitting = true
+		defer { isFitting = false }
+
+		guard tableColumns.count > 1 else { return sizeToFit() }
+
+		let columns = tableColumns.compactMap { FileOrder.Column(rawValue: $0.identifier.rawValue) }
+		// What the style adds at both sides.
+		let margin = rect(ofColumn: 0).maxX - tableColumns[0].width - intercellSpacing.width
+		let widths = FileOrder.Column.widths(of: columns, wanted: coordinator.wantedWidth, room: width - 2 * margin,
+			spacing: intercellSpacing.width)
+
+		for (column, tableColumn) in zip(columns, tableColumns) {
+			tableColumn.isHidden = widths[column] == nil
+			tableColumn.width = widths[column] ?? tableColumn.width
 		}
+	}
+
+	/// Fits the columns when the user has let go of the divider.
+	func fitColumnsSoon() {
+		NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(fitColumnsAgain), object: nil)
+		perform(#selector(fitColumnsAgain), with: nil, afterDelay: 0, inModes: [.default])
+	}
+
+	@objc private func fitColumnsAgain() {
+		fittedWidth = 0
+		fitColumns()
 	}
 
 	override func becomeFirstResponder() -> Bool {
@@ -341,9 +421,10 @@ private final class FileCell: NSTableCellView {
 		if column == .name {
 			let icon = NSImageView()
 
-			icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+			icon.imageScaling = .scaleProportionallyUpOrDown
 			icon.cell?.setAccessibilityElement(false)
-			icon.widthAnchor.constraint(equalToConstant: 20).isActive = true
+			icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+			icon.heightAnchor.constraint(equalToConstant: 22).isActive = true
 			imageView = icon
 			stack.insertArrangedSubview(icon, at: 0)
 			label.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -354,6 +435,7 @@ private final class FileCell: NSTableCellView {
 
 		if column == .size {
 			label.alignment = .right
+			label.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
 			label.setContentHuggingPriority(.init(1), for: .horizontal)
 		}
 
@@ -384,39 +466,74 @@ private final class FileCell: NSTableCellView {
 	func show(_ file: RemoteFile) {
 		textField?.stringValue = column.text(of: file)
 		toolTip = column == .name || column == .location ? textField?.stringValue : nil
-		imageView?.image = NSImage(systemSymbolName: file.symbolName, accessibilityDescription: nil)
+		imageView?.image = .icon(for: file.kind, path: file.path)
 		// Without the column for it, only the picture tells the kind.
 		textField?.setAccessibilityLabel(showsArrow && file.isFolder ? [file.name, file.kindDescription].joinedPhrases : nil)
-		imageView?.contentTintColor = file.isFolder ? .controlAccentColor : .secondaryLabelColor
 		arrow.isHidden = !file.isFolder
 	}
 }
 
-private extension FileOrder.Column {
-	@MainActor
-	func makeTableColumn(isResizable: Bool) -> NSTableColumn {
-		let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(rawValue))
-
-		column.title = title
-		column.headerToolTip = title
-		column.sortDescriptorPrototype = NSSortDescriptor(key: rawValue, ascending: true)
-
-		// Wide enough for usual values in all languages. The list scrolls if the window is too small for that.
-		column.minWidth = switch self {
-		case .name where !isResizable: 40
+extension FileOrder.Column {
+	/// Wide enough for usual values in all languages.
+	var minimumWidth: Double {
+		switch self {
 		case .name, .location: 120
 		case .kind: 70
 		case .created, .modified: 130
-		case .size: 78
+		case .size: 72
 		}
+	}
 
-		column.width = switch self {
+	var usualWidth: Double {
+		switch self {
 		case .name: 200
 		case .location: 220
 		case .kind: 140
 		case .created, .modified: 170
 		case .size: 90
 		}
+	}
+
+	/// The widths of columns that fill the room. The names get what is left. If there is too little of it, the others
+	/// shrink, and at last some are left out.
+	static func widths(of columns: [Self], wanted: (Self) -> Double, room: Double, spacing: Double) -> [Self: Double] {
+		var others = columns.filter { $0 != .name }
+
+		/// What is left when all columns have their minimum.
+		func rest() -> Double {
+			let minimum = others.map(\.minimumWidth).reduce(Self.name.minimumWidth, +)
+
+			return room - spacing * Double(others.count + 1) - minimum
+		}
+
+		// The icon also tells the kind.
+		for column in [Self.kind, .created, .modified] where rest() < 0 {
+			others.removeAll { $0 == column }
+		}
+
+		let rest = max(rest(), 0)
+		let extras = others.map { max(wanted($0) - $0.minimumWidth, 0) }
+		let extra = extras.reduce(0, +)
+		let part = extra > rest ? rest / extra : 1
+		var widths = [Self.name: Self.name.minimumWidth + rest - extra * part]
+
+		for (column, extra) in zip(others, extras) {
+			widths[column] = column.minimumWidth + extra * part
+		}
+
+		return widths
+	}
+
+	@MainActor
+	func makeTableColumn() -> NSTableColumn {
+		let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(rawValue))
+
+		column.title = title
+		column.headerToolTip = title
+		column.sortDescriptorPrototype = NSSortDescriptor(key: rawValue, ascending: true)
+		// The names of a column without others can be narrow.
+		column.minWidth = self == .name ? 40 : minimumWidth
+		column.width = usualWidth
 
 		if self == .size {
 			column.headerCell.alignment = .right
@@ -425,7 +542,7 @@ private extension FileOrder.Column {
 		return column
 	}
 
-	var title: String {
+	fileprivate var title: String {
 		switch self {
 		case .name: String(localized: "Name")
 		case .location: String(localized: "Where")
@@ -436,7 +553,7 @@ private extension FileOrder.Column {
 		}
 	}
 
-	func text(of file: RemoteFile) -> String {
+	fileprivate func text(of file: RemoteFile) -> String {
 		switch self {
 		case .name: file.name
 		case .location: RemotePath.location(of: file.path)
@@ -452,16 +569,5 @@ extension RemotePath {
 	/// The folder of a file as it is shown, "Audio › Field Recordings". It is empty for the root.
 	static func location(of path: String) -> String {
 		parent(of: path).split(separator: "/").map { String($0).printableLine }.joined(separator: " › ")
-	}
-}
-
-extension RemoteFile {
-	var symbolName: String {
-		switch kind {
-		case .file: "doc"
-		case .folder: "folder"
-		case .uploads: "arrow.up.to.line"
-		case .dropBox: "tray"
-		}
 	}
 }

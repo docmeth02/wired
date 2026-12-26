@@ -77,6 +77,21 @@ struct FileActions {
 		files.open(RemotePath.parent(of: path), selecting: path)
 	}
 
+	/// Selects the files, which are perhaps only clicked, because the details are those of the selection.
+	private func showInfo(of files: [RemoteFile], isSearch: Bool) {
+		let details = isSearch ? session.search.details : self.files.details
+
+		if Set(details.files.map(\.path)) != Set(files.map(\.path)) {
+			if isSearch {
+				session.search.selection = Set(files.map(\.path))
+			} else {
+				self.files.select(files)
+			}
+		}
+
+		details.isShown = true
+	}
+
 	/// The menu of files in a folder, or of the results of a search. Without files, it is that of the folder.
 	func menu(for files: [RemoteFile], isSearch: Bool) -> [[Item]] {
 		guard !files.isEmpty else {
@@ -101,7 +116,7 @@ struct FileActions {
 		}
 
 		items.append([
-			Item(title: String(localized: "Get Info")) { (isSearch ? session.search.details : self.files.details).isShown = true },
+			Item(title: String(localized: "Get Info")) { showInfo(of: files, isSearch: isSearch) },
 			Item(title: String(localized: "Copy Name")) { copyNames(of: files) },
 		])
 

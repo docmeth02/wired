@@ -43,6 +43,7 @@ final class Files {
 	init(session: Session) {
 		self.session = session
 		details = FileDetails(session: session, isShown: true)
+		details.select = { [weak self] in self?.show($0) }
 	}
 
 	var listing: Listing {
@@ -126,6 +127,26 @@ final class Files {
 		pendingSelection = nil
 		selection = path.map { [$0] } ?? []
 		load(folder)
+	}
+
+	/// Selects files in their folder.
+	private func show(_ files: [RemoteFile]) {
+		guard let folder = files.first.map({ RemotePath.parent(of: $0.path) }) else { return }
+
+		if folder != self.folder {
+			open(folder)
+		}
+
+		selection = Set(files.map(\.path))
+	}
+
+	/// Selects files like a click on them.
+	func select(_ files: [RemoteFile]) {
+		if settings?.filesStyle == .columns, let first = files.first {
+			select(Set(files.map(\.path)), inColumn: RemotePath.parent(of: first.path))
+		} else {
+			show(files)
+		}
 	}
 
 	/// Selects files in a column, which opens a single folder in the next one.
@@ -255,6 +276,10 @@ final class Files {
 		if let path = selection.first, RemotePath.parent(of: path) == folder {
 			let existing = Set(listing.files.map(\.path))
 
+			if selection.isDisjoint(with: existing) {
+				details.edit = FileDetails.Edit()
+			}
+
 			selection.formIntersection(existing)
 		}
 
@@ -362,8 +387,19 @@ final class Files {
 			in: Set(paths.map { RemotePath.parent(of: $0) } + [folder]))
 	}
 
+	/// Saves what the user has changed in the details.
+	func save(_ unsaved: FileDetails.Unsaved) {
+		let edit = unsaved.edit
+
+		if let info = unsaved.info {
+			change(info, name: edit.name ?? info.file.name, kind: edit.kind ?? info.file.kind, comment: edit.comment ?? info.comment, unsaved: unsaved)
+		} else if let kind = edit.kind {
+			setKind(kind, of: unsaved.files, unsaved: unsaved)
+		}
+	}
+
 	/// Changes what is different from the known details of a file.
-	func change(_ info: FileDetails.Info, name: String, kind: RemoteFile.Kind, comment: String) {
+	func change(_ info: FileDetails.Info, name: String, kind: RemoteFile.Kind, comment: String, unsaved: FileDetails.Unsaved? = nil) {
 		let path = info.file.path
 		let folder = RemotePath.parent(of: path)
 		let newPath = name == info.file.name ? path : RemotePath.child(name, of: folder)
@@ -382,19 +418,28 @@ final class Files {
 			commands.append(.move(from: path, to: newPath))
 		}
 
-		change(commands, stopsAtError: true, in: [folder], selecting: newPath, renaming: newPath == path ? nil : path)
+		// The user may have selected something else since.
+		change(commands, stopsAtError: true, in: [folder], selecting: selection == [path] ? newPath : nil,
+			renaming: newPath == path ? nil : (path, newPath), unsaved: unsaved)
 	}
 
-	func setKind(_ kind: RemoteFile.Kind, of files: [RemoteFile]) {
+	private func setKind(_ kind: RemoteFile.Kind, of files: [RemoteFile], unsaved: FileDetails.Unsaved) {
 		let changed = files.filter { $0.isFolder && $0.kind != kind }
 
-		change(changed.map { .setKind(kind, path: $0.path) }, in: Set(changed.map { RemotePath.parent(of: $0.path) }))
+		change(changed.map { .setKind(kind, path: $0.path) }, in: Set(changed.map { RemotePath.parent(of: $0.path) }), unsaved: unsaved)
 	}
 
 	/// Sends commands and shows what the server has made of them. `stopsAtError` is for those that depend on each other.
+	/// The changes in the details stay there until they are really saved.
 	private func change(_ commands: [Command], stopsAtError: Bool = false, in folders: Set<String>, selecting path: String? = nil,
-		renaming oldPath: String? = nil) {
-		guard let session, session.isConnected, !commands.isEmpty else { return }
+		renaming: (from: String, to: String)? = nil, unsaved: FileDetails.Unsaved? = nil) {
+		guard let session, session.isConnected else { return }
+
+		guard !commands.isEmpty else {
+			unsaved.map { $0.details.finish($0.edit) }
+
+			return
+		}
 
 		Task {
 			do {
@@ -402,10 +447,12 @@ final class Files {
 					try await session.perform(step)
 				}
 
+				unsaved.map { $0.details.finish($0.edit) }
 				pendingSelection = path.flatMap { columns.contains(RemotePath.parent(of: $0)) ? $0 : nil }
 
-				if let path, let oldPath {
-					follow(path, from: oldPath)
+				if let renaming {
+					follow(renaming.to, from: renaming.from)
+					session.search.follow(renaming.to, from: renaming.from)
 				}
 			} catch let error as ServerError {
 				session.show(error)
@@ -416,19 +463,18 @@ final class Files {
 
 			folders.forEach(reload)
 			details.reload()
+			session.search.details.reload()
 		}
 	}
 
 	/// Stays in a folder that has got another name.
 	private func follow(_ path: String, from oldPath: String) {
-		func newPath(of folder: String) -> String {
-			RemotePath.isEqual(folder, orBelow: oldPath) ? path + folder.dropFirst(oldPath.count) : folder
-		}
+		let newFolder = RemotePath.renamed(folder, from: oldPath, to: path)
 
-		history = history.map(newPath)
+		history = history.map { RemotePath.renamed($0, from: oldPath, to: path) }
 
-		if newPath(of: folder) != folder {
-			folder = newPath(of: folder)
+		if newFolder != folder {
+			folder = newFolder
 			load(folder)
 		}
 	}

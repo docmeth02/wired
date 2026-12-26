@@ -12,12 +12,14 @@ enum ChatInput: Equatable {
 	case broadcast(String)
 	case ping
 	case statistics
+	/// A command that can't be carried out. It isn't said either, because it is probably a typing error.
+	case invalid(reason: String)
 
 	static let characterLimit = 4096
 
 	private static let commands = ["/me", "/exec", "/nick", "/status", "/clear", "/topic", "/broadcast", "/ping", "/stats"]
 
-	/// Text that is not a known command with what it needs is said.
+	/// Text that begins with a slash is only said if it has two of them, the first of which is left out.
 	init(_ text: String) {
 		let parts = text.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
 		let argument = parts.count > 1 ? String(parts[1]) : ""
@@ -32,6 +34,10 @@ enum ChatInput: Equatable {
 		case "/broadcast" where !argument.isEmpty: self = .broadcast(argument)
 		case "/ping": self = .ping
 		case "/stats": self = .statistics
+		case "/me", "/exec", "/nick", "/n", "/broadcast": self = .invalid(reason: String(localized: "This command needs some text."))
+		case _ where text.hasPrefix("//"): self = .say(String(text.dropFirst()))
+		case let name? where name.hasPrefix("/") && name.count > 1:
+			self = .invalid(reason: String(localized: "Unknown command. Type // to say something that begins with a slash."))
 		default: self = .say(text)
 		}
 	}

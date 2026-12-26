@@ -138,6 +138,59 @@ final class FileTests: ServerTestCase {
 		XCTAssertEqual(files.details.files, [])
 	}
 
+	/// Changed details are not lost when something else is selected.
+	func testUnsavedDetails() async throws {
+		let (session, remote) = try await start()
+		let files = session.files
+		var questions: [FileDetails.Unsaved] = []
+
+		session.askToSave = { questions.append($0) }
+		files.loadIfNeeded()
+		try await wait { !files.listing.isLoading }
+		files.selection = ["/readme.txt"]
+		try await wait { files.details.info != nil }
+		XCTAssertFalse(session.hasUnsavedChanges)
+		files.details.edit.comment = "A note"
+		XCTAssertTrue(session.hasUnsavedChanges)
+
+		// The same file again is no reason to ask.
+		files.reload()
+		try await wait { !files.listing.isLoading }
+		XCTAssertEqual(questions.count, 0)
+
+		files.selection = ["/folder"]
+		XCTAssertEqual(questions.count, 1)
+		XCTAssertFalse(files.details.hasChanges)
+
+		// Cancel goes back to the changes, also from another folder.
+		files.open("/folder")
+		try await wait { !files.listing.isLoading }
+		questions[0].details.resume(questions[0])
+		XCTAssertEqual(files.folder, "/")
+		XCTAssertEqual(files.selection, ["/readme.txt"])
+		XCTAssertEqual(files.details.edit.comment, "A note")
+
+		// What is saved later doesn't change the new selection.
+		files.selection = ["/folder"]
+		XCTAssertEqual(questions.count, 2)
+		files.save(questions[1])
+		try await wait { (try? String(contentsOf: remote.appending(path: ".wired/comments"), encoding: .utf8))?.contains("A note") == true }
+		try await session.perform([])
+		XCTAssertEqual(files.selection, ["/folder"])
+
+		// Several folders get another type together.
+		files.selection = ["/folder", "/Uploads"]
+		try await wait { files.details.files.count == 2 }
+		files.details.edit.kind = .dropBox
+		files.save(files.details.unsaved)
+		try await wait { files.kind(of: "/folder") == .dropBox && files.kind(of: "/Uploads") == .dropBox && !files.details.hasChanges }
+
+		// A name that can't be used stays.
+		files.details.edit.name = "a/b"
+		XCTAssertFalse(files.details.unsaved.canBeSaved)
+		XCTAssertNil(alerts.failure)
+	}
+
 	/// While the question is open, the list changes.
 	func testDeleteAfterChange() async throws {
 		let (session, remote) = try await start()

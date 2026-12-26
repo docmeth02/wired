@@ -67,6 +67,7 @@ struct UserInfoView: View {
 	private var contactButtons: some View {
 		Button("Message", systemImage: "envelope") { session.showConversation(with: person) }
 			.buttonStyle(.borderedProminent)
+			.disabled(!session.canWrite(to: person))
 		Button("Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(session.isOwn(person))
 	}
