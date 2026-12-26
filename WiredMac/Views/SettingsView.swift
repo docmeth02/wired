@@ -78,39 +78,6 @@ struct SettingsView: View {
 	}
 }
 
-/// A setting that is on or off. VoiceOver doesn't get the title from the switches of a grouped form.
-struct SettingsToggle: View {
-	private let title: LocalizedStringKey
-	@Binding private var isOn: Bool
-
-	init(_ title: LocalizedStringKey, isOn: Binding<Bool>) {
-		self.title = title
-		_isOn = isOn
-	}
-
-	var body: some View {
-		Toggle(title, isOn: $isOn)
-			.accessibilityLabel(title)
-	}
-}
-
-/// Explains a setting.
-struct SettingsNote: View {
-	private let text: LocalizedStringKey
-
-	init(_ text: LocalizedStringKey) {
-		self.text = text
-	}
-
-	var body: some View {
-		Text(text)
-			.font(.callout)
-			.foregroundStyle(.secondary)
-			.fixedSize(horizontal: false, vertical: true)
-			.multilineTextAlignment(.leading)
-	}
-}
-
 private struct ProfileSettings: View {
 	@Bindable var settings: Settings
 

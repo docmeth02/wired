@@ -57,13 +57,13 @@ wired_swift_headers(headers_source ${headers} ${CMAKE_CURRENT_SOURCE_DIR}/module
 
 set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT_SOURCE_DIR}/InfoPlist.xcstrings)
 
-# Everything but the entry point, so that the tests can use it. Pictures of users and fields with their names look
-# like those of Wired Client.
-set(client ${PROJECT_SOURCE_DIR}/WiredMac)
+# Everything but the entry point, so that the tests can use it. Accounts, settings, pictures of users and fields with
+# their names look like those of Wired Client, whose sources they share.
+set(shared Link/BlockingWork.swift Model/Icon.swift Views/AccountParts.swift Views/AvatarView.swift Views/LabeledField.swift
+	Views/SettingsControls.swift)
+list(TRANSFORM shared PREPEND ${PROJECT_SOURCE_DIR}/WiredMac/)
 file(GLOB sources CONFIGURE_DEPENDS Model/*.swift Views/*.swift)
-add_library(WiredServerKit STATIC ${sources} ${headers_source}
-	${client}/Link/BlockingWork.swift ${client}/Model/Icon.swift
-	${client}/Views/AvatarView.swift ${client}/Views/LabeledField.swift)
+add_library(WiredServerKit STATIC ${sources} ${shared} ${headers_source})
 target_link_libraries(WiredServerKit PUBLIC WiredServerModel)
 
 set(texts ${CMAKE_CURRENT_BINARY_DIR}/texts)
@@ -104,6 +104,9 @@ if(BUILD_TESTING)
 	wired_server_commands(server_commands ${test_folder} ${test_folder})
 	add_custom_command(TARGET wired-server-app-tests POST_BUILD ${server_commands} VERBATIM)
 
+	# TextTests looks for the texts of the shared sources too.
+	string(REPLACE ";" ":" shared_sources "${shared}")
 	wired_add_swift_tests(wired-server-app-tests wired-server-app SOURCES ${tests} ENVIRONMENT
-		"WIRED_SERVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_SERVER_TEXTS=${texts}")
+		"WIRED_SERVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_SERVER_TEXTS=${texts}"
+		"WIRED_SERVER_SHARED_SOURCES=${shared_sources}")
 endif()

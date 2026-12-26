@@ -51,7 +51,7 @@ struct AccountsView: View {
 	private var list: some View {
 		List(selection: Binding(get: { accounts.selection }, set: { accounts.go(to: .select($0)) })) {
 			ForEach(accounts.list, id: \.self) { account in
-				AccountRow(account: account, icon: session.icon(of: account))
+				AccountRow(name: account.name.printableLine, isGroup: account.kind == .group, icon: session.icon(of: account))
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(verbatim: account.name))
 			}
@@ -95,48 +95,6 @@ struct AccountsView: View {
 private extension Session {
 	func icon(of account: AccountID) -> Icon? {
 		account.kind == .user ? icon(ofLogin: account.name) : nil
-	}
-}
-
-private struct AccountPicture: View {
-	let account: AccountID
-	let icon: Icon?
-	let size: CGFloat
-
-	var body: some View {
-		switch account.kind {
-		case .user:
-			AvatarView(nick: account.name, icon: icon, size: size)
-		case .group:
-			Image(systemName: "person.2")
-				.font(.system(size: size * 0.6))
-				.foregroundStyle(.tint)
-				.frame(width: size, height: size)
-				.accessibilityHidden(true)
-		}
-	}
-}
-
-private struct AccountRow: View {
-	let account: AccountID
-	let icon: Icon?
-
-	var body: some View {
-		HStack(spacing: 9) {
-			AccountPicture(account: account, icon: icon, size: 22)
-
-			Text(account.name.printableLine)
-				.lineLimit(1)
-
-			if account.kind == .group {
-				Spacer()
-				Text("Group")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-			}
-		}
-		.padding(.vertical, 3)
-		.accessibilityElement(children: .combine)
 	}
 }
 
@@ -300,9 +258,7 @@ private struct AccountForm: View {
 
 	/// The name of an account that exists can't be changed.
 	private var heading: some View {
-		HStack(spacing: 12) {
-			AccountPicture(account: editor.id, icon: session.icon(of: editor.id), size: 44)
-
+		AccountHeading(name: editor.id.name, isGroup: editor.id.kind == .group, icon: session.icon(of: editor.id)) {
 			VStack(alignment: .leading, spacing: 0) {
 				Text(editor.id.name.printableLine)
 					.font(.title2.bold())
@@ -314,8 +270,6 @@ private struct AccountForm: View {
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
-
-			Spacer(minLength: 0)
 		}
 	}
 
@@ -327,64 +281,16 @@ private struct AccountForm: View {
 	}
 
 	private var privilegesHeader: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			HStack(spacing: 14) {
-				Text("Privileges")
-					.font(.title3.weight(.semibold))
-					.accessibilityAddTraits(.isHeader)
-
-				if !editor.hasGroup {
-					Button("Select All", action: selectAll)
-						.controlSize(.small)
-				}
-			}
-
-			if editor.hasGroup {
-				Text("The group decides the privileges.")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-			}
-		}
+		PrivilegesHeader(hasGroup: editor.hasGroup, selectAll: selectAll)
 	}
 
-	/// As many columns as have room for the longest name, so that all rows have the same height.
 	private var privileges: some View {
-		let basic = privileges("Basic", Self.basic)
-		let files = privileges("Files and Folders", Self.files)
-		let users = privileges("Users and Groups", Self.users)
-
-		return ViewThatFits(in: .horizontal) {
-			HStack(alignment: .top, spacing: 32) {
-				basic
-				files
-				users
-			}
-			.fixedSize()
-
-			HStack(alignment: .top, spacing: 24) {
-				VStack(alignment: .leading, spacing: 18) {
-					basic
-					files
-				}
-
-				users
-			}
-			.fixedSize()
-
-			VStack(alignment: .leading, spacing: 18) {
-				basic
-				files
-				users
-			}
-		}
+		PrivilegeColumns(basic: privileges("Basic", Self.basic), files: privileges("Files and Folders", Self.files),
+			users: privileges("Users and Groups", Self.users))
 	}
 
 	private func privileges(_ title: LocalizedStringKey, _ privileges: [Privilege]) -> some View {
-		VStack(alignment: .leading, spacing: 7) {
-			Text(title)
-				.fontWeight(.semibold)
-				.accessibilityAddTraits(.isHeader)
-
+		PrivilegeColumn(title) {
 			ForEach(privileges, id: \.keyPath) { privilege in
 				Toggle(privilege.title, isOn: Binding(
 					get: { editor.privileges?[keyPath: privilege.keyPath] == true },

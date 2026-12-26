@@ -1,38 +1,5 @@
 import SwiftUI
 
-/// A setting that is on or off. VoiceOver doesn't get the title from the switches of a grouped form.
-struct SettingsToggle: View {
-	private let title: LocalizedStringKey
-	@Binding private var isOn: Bool
-
-	init(_ title: LocalizedStringKey, isOn: Binding<Bool>) {
-		self.title = title
-		_isOn = isOn
-	}
-
-	var body: some View {
-		Toggle(title, isOn: $isOn)
-			.accessibilityLabel(title)
-	}
-}
-
-/// Explains a setting.
-struct SettingsNote: View {
-	private let text: LocalizedStringKey
-
-	init(_ text: LocalizedStringKey) {
-		self.text = text
-	}
-
-	var body: some View {
-		Text(text)
-			.font(.callout)
-			.foregroundStyle(.secondary)
-			.fixedSize(horizontal: false, vertical: true)
-			.multilineTextAlignment(.leading)
-	}
-}
-
 /// A text setting in a form.
 struct SettingsField: View {
 	private let title: LocalizedStringKey
@@ -48,6 +15,79 @@ struct SettingsField: View {
 	var body: some View {
 		TextField(title, text: $text, prompt: prompt.map { Text($0) } ?? Text(verbatim: ""))
 			.accessibilityLabel(title)
+	}
+}
+
+/// A path in a form, which is shortened in the middle while it is not edited. The whole one is its tooltip and what
+/// VoiceOver reads.
+struct PathField: View {
+	private let title: LocalizedStringKey
+	private let label: String
+	@Binding private var path: String
+
+	init(_ title: LocalizedStringKey, label: String, path: Binding<String>) {
+		self.title = title
+		self.label = label
+		_path = path
+	}
+
+	var body: some View {
+		LabeledContent(title) {
+			PathTextField(label: label, path: $path)
+		}
+	}
+}
+
+/// The text fields of SwiftUI can only cut off the end.
+private struct PathTextField: NSViewRepresentable {
+	let label: String
+	@Binding var path: String
+
+	@MainActor
+	final class Coordinator: NSObject, NSTextFieldDelegate {
+		var path: Binding<String>?
+
+		func controlTextDidChange(_ notification: Notification) {
+			if let field = notification.object as? NSTextField {
+				path?.wrappedValue = field.stringValue
+				field.toolTip = field.stringValue
+			}
+		}
+	}
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator()
+	}
+
+	func makeNSView(context: Context) -> NSTextField {
+		let field = NSTextField()
+
+		field.isBordered = false
+		field.drawsBackground = false
+		field.alignment = .right
+		field.usesSingleLineMode = true
+		field.cell?.isScrollable = true
+		field.cell?.lineBreakMode = .byTruncatingMiddle
+		field.delegate = context.coordinator
+		field.cell?.setAccessibilityLabel(label)
+		field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+		return field
+	}
+
+	func updateNSView(_ field: NSTextField, context: Context) {
+		context.coordinator.path = $path
+		field.isEnabled = context.environment.isEnabled
+
+		if field.stringValue != path {
+			field.stringValue = path
+		}
+
+		field.toolTip = path
+	}
+
+	func sizeThatFits(_ proposal: ProposedViewSize, nsView field: NSTextField, context: Context) -> CGSize? {
+		CGSize(width: proposal.width ?? field.intrinsicContentSize.width, height: field.intrinsicContentSize.height)
 	}
 }
 

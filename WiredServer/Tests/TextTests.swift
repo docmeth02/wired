@@ -19,7 +19,9 @@ final class TextTests: XCTestCase {
 	}
 
 	private func sources() throws -> [URL] {
-		try files("Model", suffix: "swift") + files("Views", suffix: "swift")
+		let shared = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_SERVER_SHARED_SOURCES"], "run this with ctest")
+
+		return try files("Model", suffix: "swift") + files("Views", suffix: "swift") + shared.split(separator: ":").map { URL(filePath: String($0)) }
 	}
 
 	func testAllTextsAreTranslated() throws {

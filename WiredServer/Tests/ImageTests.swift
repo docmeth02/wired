@@ -45,7 +45,7 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "overview-new", showing: "administrator password", "Start")
 		try await draw(PageList(model: model), name: "sidebar", size: NSSize(width: 220, height: 400))
 		model.show(.accounts)
-		try await draw(model, name: "accounts-admin", showing: "admin", "Privileges", "Basic")
+		try await draw(model, name: "accounts-admin", showing: "admin", "Privileges", "Basic", "Select All")
 		model.accounts.select(nil)
 		try await draw(model, name: "accounts-none", showing: "No Account Selected")
 		model.show(.general)

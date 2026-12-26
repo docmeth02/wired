@@ -27,11 +27,22 @@ struct OverviewView: View {
 					.textSelection(.enabled)
 				}
 
-				HStack {
-					Button(status.isRunning ? "Stop" : "Start") { model.startOrStop() }
-						.disabled(!model.canStartOrStop)
-					Button("Restart") { model.restart() }
-						.disabled(!model.canControl)
+				// One row if it has room for all buttons in the language of the user.
+				ViewThatFits(in: .horizontal) {
+					HStack {
+						startAndRestart
+						Spacer()
+						actions
+					}
+
+					VStack(alignment: .leading) {
+						HStack { startAndRestart }
+
+						ViewThatFits(in: .horizontal) {
+							HStack { actions }
+							VStack(alignment: .leading) { actions }
+						}
+					}
 				}
 			}
 
@@ -48,26 +59,29 @@ struct OverviewView: View {
 				amount("Data out per second", "\(StatusModel.size(status.traffic.speedOut))/s")
 				TrafficGraph(speedsIn: status.speedsIn, speedsOut: status.speedsOut)
 			}
-
-			Section {
-				ViewThatFits(in: .horizontal) {
-					HStack { actions }
-					VStack(alignment: .leading) { actions }
-				}
-				.disabled(!model.canControl)
-			}
 		}
 		.formStyle(.grouped)
 	}
 
 	@ViewBuilder
+	private var startAndRestart: some View {
+		Button(status.isRunning ? "Stop" : "Start") { model.startOrStop() }
+			.disabled(!model.canStartOrStop)
+			.fixedSize()
+		Button("Restart") { model.restart() }
+			.disabled(!model.canControl)
+			.fixedSize()
+	}
+
+	@ViewBuilder
 	private var actions: some View {
-		Button("Reload Configuration") { model.reloadConfiguration() }
-			.fixedSize()
-		Button("Index Files") { model.indexFiles() }
-			.fixedSize()
-		Button("Register With Trackers") { model.registerWithTrackers() }
-			.fixedSize()
+		Group {
+			Button("Reload Configuration") { model.reloadConfiguration() }
+			Button("Index Files") { model.indexFiles() }
+			Button("Register With Trackers") { model.registerWithTrackers() }
+		}
+		.disabled(!model.canControl)
+		.fixedSize()
 	}
 
 	private func amount(_ title: LocalizedStringKey, _ value: String) -> some View {
