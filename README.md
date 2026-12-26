@@ -37,7 +37,7 @@ If macOS refuses to open an app because Apple has not checked it yet, allow it i
 
 ## Building
 
-Requires Xcode and these Homebrew packages. Wired Client and Wired Server need macOS 14 and CMake 3.29 or later (`-DWIRED_MAC=OFF` leaves them out):
+Requires Xcode and these Homebrew packages. Wired Client and Wired Server need Xcode 27, macOS 14 and CMake 3.29 or later (`-DWIRED_MAC=OFF` leaves them out):
 
 ```sh
 brew install cmake ninja openssl@3
