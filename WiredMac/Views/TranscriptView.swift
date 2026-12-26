@@ -267,7 +267,7 @@ private extension NSAttributedString.Key {
 /// Turns what happens in a chat into text with the look that the user has chosen.
 @MainActor
 struct TranscriptStyle {
-	static let avatarSize = 30.0
+	static let avatarSize = 32.0
 	private static let textIndent = 42.0
 
 	private let isCompact: Bool

@@ -205,6 +205,7 @@ final class Accounts {
 
 		let id = AccountID(kind: .group, name: editor.group)
 
+		editor.isGroupUnavailable = false
 		reading?.cancel()
 		reading = Task {
 			do {
@@ -215,6 +216,7 @@ final class Accounts {
 				}
 			} catch {
 				if !Task.isCancelled {
+					editor.isGroupUnavailable = true
 					show(error)
 				}
 			}

@@ -60,12 +60,15 @@ final class AccountEditor {
 		didSet {
 			if group != oldValue {
 				groupPrivileges = nil
+				isGroupUnavailable = false
 			}
 		}
 	}
 
 	/// The privileges of the group, when they have come.
 	var groupPrivileges: Privileges?
+	/// Whether the privileges of the group could not be loaded.
+	var isGroupUnavailable = false
 	/// The privileges of the account itself. They count when it has no group.
 	private(set) var ownPrivileges: Privileges
 	/// Speed limits in KB per second, as they are typed.

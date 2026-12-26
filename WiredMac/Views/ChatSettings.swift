@@ -6,69 +6,46 @@ struct ChatSettings: View {
 	@State private var editedRule: IgnoreRule?
 
 	var body: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: 14) {
-				look
-				Divider()
-				times
-				Toggle("Show smileys as pictures", isOn: $settings.chatOptions.showsSmileys)
-				Divider()
-				highlights
-				Divider()
-				ignoredUsers
-			}
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.trailing, 4)
+		Form {
+			look
+			times
+			highlights
+			ignoredUsers
 		}
-		.scrollBounceBehavior(.basedOnSize)
 	}
 
 	private var look: some View {
-		Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
-			GridRow {
-				Text("Font")
+		Section {
+			Picker("Font", selection: $settings.chatAppearance.fontName) {
+				Text("System").tag(String?.none)
+				Divider()
 
+				ForEach(fontNames, id: \.self) { name in
+					Text(NSFont(name: name, size: 12)?.displayName ?? name).tag(Optional(name))
+				}
+			}
+			.accessibilityLabel("Font")
+
+			LabeledContent("Text size") {
 				HStack {
-					Picker("Font", selection: $settings.chatAppearance.fontName) {
-						Text("System").tag(String?.none)
-						Divider()
-
-						ForEach(fontNames, id: \.self) { name in
-							Text(NSFont(name: name, size: 12)?.displayName ?? name).tag(Optional(name))
-						}
-					}
-					.frame(width: 200)
-
 					Text("\(settings.chatAppearance.textSize.formatted()) pt")
 						.monospacedDigit()
-						.fixedSize()
 						.accessibilityHidden(true)
 					Stepper("Text size", value: $settings.chatAppearance.textSize, in: ChatAppearance.textSizes)
+						.labelsHidden()
 						.accessibilityValue("\(settings.chatAppearance.textSize.formatted()) pt")
 				}
 			}
 
-			GridRow {
-				Text("Text color")
-				OptionalColor(color: $settings.chatAppearance.textColor, title: "Text color", initial: .textColor)
-			}
+			OptionalColor(color: $settings.chatAppearance.textColor, title: "Text color", initial: .textColor)
+			OptionalColor(color: $settings.chatAppearance.backgroundColor, title: "Background", initial: .textBackgroundColor)
 
-			GridRow {
-				Text("Background")
-				OptionalColor(color: $settings.chatAppearance.backgroundColor, title: "Background", initial: .textBackgroundColor)
+			Picker("Layout", selection: $settings.chatAppearance.isCompact) {
+				Text("With Pictures").tag(false)
+				Text("Compact").tag(true)
 			}
-
-			GridRow {
-				Text("Layout")
-
-				Picker("Layout", selection: $settings.chatAppearance.isCompact) {
-					Text("With pictures").tag(false)
-					Text("Compact").tag(true)
-				}
-				.fixedSize()
-			}
+			.accessibilityLabel("Layout")
 		}
-		.labelsHidden()
 	}
 
 	/// The families, and the font in use if it is another one.
@@ -79,30 +56,35 @@ struct ChatSettings: View {
 	}
 
 	private var times: some View {
-		VStack(alignment: .leading, spacing: 10) {
-			Toggle("Show the time of each line in the compact layout", isOn: $settings.chatOptions.showsTimes)
+		Section {
+			SettingsToggle("Show the time of each line in the compact layout", isOn: $settings.chatOptions.showsTimes)
 				.disabled(!settings.chatAppearance.isCompact)
 
-			HStack {
-				Toggle("Show the time after a pause of", isOn: Binding(
-					get: { settings.chatOptions.pauseMinutes != nil }, set: { settings.chatOptions.pauseMinutes = $0 ? 5 : nil }))
+			LabeledContent("Show the time after a pause of") {
+				HStack {
+					if let minutes = settings.chatOptions.pauseMinutes {
+						Text("\(minutes) minutes")
+							.monospacedDigit()
+							.accessibilityHidden(true)
+						Stepper("Show the time after a pause of", value: Binding(get: { minutes }, set: { settings.chatOptions.pauseMinutes = $0 }),
+							in: ChatOptions.pauses)
+							.accessibilityValue("\(minutes) minutes")
+					}
 
-				Stepper(value: Binding(get: { settings.chatOptions.pauseMinutes ?? 5 }, set: { settings.chatOptions.pauseMinutes = $0 }), in: ChatOptions.pauses) {
-					Text("\(settings.chatOptions.pauseMinutes ?? 5) minutes")
-						.monospacedDigit()
+					Toggle("Show the time after a pause of", isOn: Binding(
+						get: { settings.chatOptions.pauseMinutes != nil }, set: { settings.chatOptions.pauseMinutes = $0 ? 5 : nil }))
+						.toggleStyle(.switch)
+						.controlSize(.mini)
 				}
-				.accessibilityLabel("Show the time after a pause of")
-				.accessibilityValue("\(settings.chatOptions.pauseMinutes ?? 5) minutes")
-				.disabled(settings.chatOptions.pauseMinutes == nil)
+				.labelsHidden()
 			}
+
+			SettingsToggle("Show smileys as pictures", isOn: $settings.chatOptions.showsSmileys)
 		}
 	}
 
 	private var highlights: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			Text("Highlighted words")
-				.fontWeight(.semibold)
-
+		Section {
 			ForEach(settings.chatOptions.highlights) { highlight in
 				let binding = $settings.chatOptions.highlights[like: highlight]
 
@@ -110,9 +92,7 @@ struct ChatSettings: View {
 					TextField("Word", text: binding.text, prompt: Text("Word"))
 						.accessibilityLabel("Word")
 						.textFieldStyle(.roundedBorder)
-						.frame(width: 220)
 					ColorPicker("Color", selection: binding.color.cgColor, supportsOpacity: false)
-						.labelsHidden()
 					Button("Remove", systemImage: "minus.circle") {
 						settings.chatOptions.highlights.removeAll { $0.id == highlight.id }
 					}
@@ -120,31 +100,38 @@ struct ChatSettings: View {
 					.buttonStyle(.borderless)
 					.help("Remove")
 				}
+				.labelsHidden()
 			}
 
 			Button("Add Word") {
 				settings.chatOptions.highlights.append(Highlight(text: "", color: ChatAppearance.Color(red: 0.85, green: 0.35, blue: 0)))
 			}
+		} header: {
+			Text("Highlighted Words")
+		} footer: {
 			SettingsNote("Chat with these words can have a notification and a sound of its own.")
 		}
 	}
 
 	private var ignoredUsers: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			Text("Ignored users")
-				.fontWeight(.semibold)
-
+		Section {
 			ForEach(Array(settings.ignoredUsers.enumerated()), id: \.offset) { _, user in
 				HStack {
 					Text(user.description)
-						.lineLimit(1)
+						.lineLimit(4)
+						.help(user.description)
 					Spacer()
 					Button("Edit…") { editedRule = IgnoreRule(original: user) }
+						.fixedSize()
 					Button("Stop Ignoring") { settings.replace(user, with: nil) }
+						.fixedSize()
 				}
 			}
 
 			Button("Ignore User…") { editedRule = IgnoreRule(original: nil) }
+		} header: {
+			Text("Ignored Users")
+		} footer: {
 			SettingsNote("You can also choose Ignore in the menu of a user. Their chat and messages are not shown.")
 		}
 		.sheet(item: $editedRule) { IgnoreRuleForm(settings: settings, rule: $0) }
@@ -176,10 +163,7 @@ struct IgnoreRuleForm: View {
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			Text(original == nil ? "Ignore User" : "Edit Ignored User")
-				.font(.headline)
-
+		SheetFrame(original == nil ? "Ignore User" : "Edit Ignored User") {
 			LabeledField("Nick") {
 				TextField("Nick", text: $user.nick, prompt: Text("Any"))
 					.accessibilityLabel("Nick")
@@ -196,22 +180,16 @@ struct IgnoreRuleForm: View {
 					.accessibilityLabel("Address")
 			}
 			SettingsNote("A user is ignored if all fields fit that are not empty.")
-
-			HStack {
-				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
-				Button("Save") {
-					settings.replace(original, with: user.trimmed)
-					dismiss()
-				}
-				.keyboardShortcut(.defaultAction)
-				.disabled(user.trimmed.isEmpty)
+		} buttons: {
+			Button("Cancel", role: .cancel) { dismiss() }
+				.keyboardShortcut(.cancelAction)
+			Button("Save") {
+				settings.replace(original, with: user.trimmed)
+				dismiss()
 			}
+			.keyboardShortcut(.defaultAction)
+			.disabled(user.trimmed.isEmpty)
 		}
-		.textFieldStyle(.roundedBorder)
-		.padding(20)
-		.frame(width: 340)
 	}
 }
 
@@ -255,19 +233,21 @@ private struct OptionalColor: View {
 	let initial: NSColor
 
 	var body: some View {
-		HStack {
-			Picker(title, selection: Binding(get: { color != nil }, set: { color = $0 ? ChatAppearance.Color(initial) : nil })) {
-				Text("Like the system").tag(false)
-				Text("Own color").tag(true)
-			}
-			.fixedSize()
+		LabeledContent(title) {
+			HStack {
+				if color != nil {
+					ColorPicker(title, selection: Binding(get: { (color ?? ChatAppearance.Color(initial)).cgColor }, set: { color?.cgColor = $0 }),
+						supportsOpacity: false)
+				}
 
-			if color != nil {
-				ColorPicker(title, selection: Binding(get: { (color ?? ChatAppearance.Color(initial)).cgColor }, set: { color?.cgColor = $0 }),
-					supportsOpacity: false)
+				Picker(title, selection: Binding(get: { color != nil }, set: { color = $0 ? ChatAppearance.Color(initial) : nil })) {
+					Text("Like the System").tag(false)
+					Text("Own Color").tag(true)
+				}
+				.fixedSize()
 			}
+			.labelsHidden()
 		}
-		.labelsHidden()
 	}
 }
 

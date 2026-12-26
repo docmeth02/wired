@@ -40,6 +40,12 @@ final class ServerNamesTests: XCTestCase {
 		XCTAssertEqual(bookmark.label, "Home")
 		XCTAssertEqual(try JSONDecoder().decode(Bookmark.self, from: Data(new.utf8)).display, ServerDisplay())
 
+		// Nobody had chosen this name, unless a newer version has saved it.
+		let factory = old.replacing("Home", with: "Wired Server")
+
+		XCTAssertEqual(try JSONDecoder().decode(Bookmark.self, from: Data(factory.utf8)).label, "a.example.com")
+		XCTAssertEqual(try JSONDecoder().decode(Bookmark.self, from: Data((factory.dropLast() + #", "serverName": ""}"#).utf8)).label, "Wired Server")
+
 		bookmark.serverName = "Harbor"
 		bookmark.display = ServerDisplay(name: .address, isCollapsed: true)
 		XCTAssertEqual(bookmark.label, "a.example.com")

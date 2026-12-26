@@ -68,6 +68,12 @@ extension Bookmark: Codable {
 		name = try values.decode(String.self, forKey: .name)
 		address = try values.decode(ServerAddress.self, forKey: .address)
 		login = try values.decode(String.self, forKey: .login)
+
+		// Older versions saved what the server called itself as if the user had chosen it.
+		if !values.contains(.serverName), name == ServerNames.factoryName {
+			name = ""
+		}
+
 		serverName = try values.decodeIfPresent(String.self, forKey: .serverName) ?? ""
 		// It is no reason to lose the bookmark.
 		display = (try? values.decodeIfPresent(ServerDisplay.self, forKey: .display)) ?? ServerDisplay()

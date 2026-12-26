@@ -12,7 +12,7 @@ struct ServerInfoView: View {
 				Image(decorative: banner, scale: 1)
 					.resizable()
 					.scaledToFit()
-					.frame(maxWidth: min(CGFloat(banner.width), 452), maxHeight: min(CGFloat(banner.height), 120), alignment: .leading)
+					.frame(maxWidth: min(CGFloat(banner.width), 460), maxHeight: min(CGFloat(banner.height), 120), alignment: .leading)
 			}
 
 			Text(session.name)
@@ -40,8 +40,7 @@ struct ServerInfoView: View {
 			}
 			.padding(.top, 10)
 		}
-		.padding(24)
-		.frame(width: 500)
+		.sheetFrame(.text)
 		.onAppear(perform: session.loadBanner)
 	}
 

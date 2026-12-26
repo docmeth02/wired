@@ -24,6 +24,8 @@ final class SessionTests: ServerTestCase {
 		XCTAssertTrue(try person("Alex", in: mira).isAdmin)
 		XCTAssertNotNil(try person("Alex", in: mira).icon)
 		XCTAssertNil(try person("Mira", in: alex).icon)
+		XCTAssertNotNil(mira.icon(ofLogin: "admin"))
+		XCTAssertNil(mira.icon(ofLogin: "nobody"))
 		XCTAssertTrue(alex.hasNewCertificate)
 		XCTAssertFalse(mira.hasNewCertificate)
 		XCTAssertEqual(text(alex.publicChat), [

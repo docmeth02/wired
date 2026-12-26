@@ -10,8 +10,8 @@ struct EventSettings: View {
 	@State private var sounds: [String] = []
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 12) {
-			ScrollView {
+		Form {
+			Section {
 				Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
 					GridRow {
 						Text("Event")
@@ -21,19 +21,26 @@ struct EventSettings: View {
 						Text("Chat")
 							.help("Show it in the chat")
 						Text("Sound")
+							.gridColumnAlignment(.trailing)
 					}
 					.fixedSize()
 					.font(.callout)
 					.foregroundStyle(.secondary)
 					.accessibilityHidden(true)
 
-					ForEach(EventKind.allCases, id: \.self, content: row)
+					ForEach(EventKind.allCases, id: \.self) { event in
+						Divider()
+						row(event)
+					}
 				}
-				.frame(maxWidth: .infinity, alignment: .leading)
+				.toggleStyle(.checkbox)
+			} footer: {
+				SettingsNote("There is no notification for what you are looking at.")
 			}
 
-			Toggle("Show new messages and broadcasts at once", isOn: $settings.opensMessages)
-			SettingsNote("There is no notification for what you are looking at.")
+			Section {
+				SettingsToggle("Show new messages and broadcasts at once", isOn: $settings.opensMessages)
+			}
 		}
 		.onAppear {
 			sounds = Set(Self.soundFolders.flatMap { folder in
@@ -45,8 +52,8 @@ struct EventSettings: View {
 	private func row(_ event: EventKind) -> some View {
 		GridRow {
 			Text(event.title)
-				.fixedSize(horizontal: false, vertical: true)
-				.frame(width: 240, alignment: .leading)
+				.fixedSize()
+				.frame(maxWidth: .infinity, alignment: .leading)
 			Toggle("\(event.title): notify", isOn: $settings[event].notifies)
 			Toggle("\(event.title): bounce in the Dock", isOn: $settings[event].bouncesInDock)
 
@@ -64,7 +71,7 @@ struct EventSettings: View {
 					Text(name).tag(Optional(name))
 				}
 			}
-			.frame(width: 130)
+			.frame(width: 130, alignment: .trailing)
 		}
 		.labelsHidden()
 	}

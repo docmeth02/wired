@@ -49,7 +49,7 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("l")
 				.disabled(!model.canReload)
 
-			Picker("Show files as", selection: Bindable(model.settings).filesStyle) {
+			Picker("Show Files As", selection: Bindable(model.settings).filesStyle) {
 				Text("List").tag(FilesStyle.list)
 					.keyboardShortcut("1", modifiers: [.command, .option])
 				Text("Columns").tag(FilesStyle.columns)

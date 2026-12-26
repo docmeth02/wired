@@ -12,16 +12,21 @@ struct AvatarView: View {
 				Image(decorative: icon.image, scale: 1)
 					.resizable()
 					.scaledToFit()
+					.clipShape(shape)
 			} else {
 				Text(Avatar.letter(of: nick))
 					.font(.system(size: size * Avatar.letterSize, weight: .semibold))
 					.foregroundStyle(.white)
 					.frame(width: size, height: size)
-					.background(Color(nsColor: Avatar.color(of: nick)), in: .circle)
+					.background(Color(nsColor: Avatar.color(of: nick)), in: shape)
 			}
 		}
 		.frame(width: size, height: size)
 		.accessibilityHidden(true)
+	}
+
+	private var shape: some Shape {
+		RoundedRectangle(cornerRadius: size * Avatar.cornerRadius, style: .circular)
 	}
 }
 
@@ -32,6 +37,8 @@ enum Avatar {
 
 	/// The size of the letter in relation to that of the picture.
 	static let letterSize = 0.43
+	/// The radius of the corners in relation to the size.
+	static let cornerRadius = 0.22
 
 	static func letter(of nick: String) -> String {
 		nick.prefix(1).uppercased()
@@ -46,16 +53,23 @@ enum Avatar {
 	/// Draws the same as `AvatarView` in a flipped view.
 	@MainActor
 	static func draw(nick: String, icon: Icon?, in rect: NSRect) {
+		func path(_ frame: NSRect) -> NSBezierPath {
+			NSBezierPath(roundedRect: frame, xRadius: rect.height * cornerRadius, yRadius: rect.height * cornerRadius)
+		}
+
 		if let icon {
 			let scale = min(rect.width / Double(icon.image.width), rect.height / Double(icon.image.height))
 			let size = NSSize(width: Double(icon.image.width) * scale, height: Double(icon.image.height) * scale)
 			let frame = NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
 
+			NSGraphicsContext.saveGraphicsState()
+			path(frame).addClip()
 			NSImage(cgImage: icon.image, size: size)
 				.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+			NSGraphicsContext.restoreGraphicsState()
 		} else {
 			color(of: nick).setFill()
-			NSBezierPath(ovalIn: rect).fill()
+			path(rect).fill()
 
 			let letter = NSAttributedString(string: letter(of: nick), attributes: [
 				.font: NSFont.systemFont(ofSize: rect.height * letterSize, weight: .semibold),

@@ -4235,7 +4235,7 @@
         }
       }
     },
-    "Any kind" : {
+    "Any Kind" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -4651,7 +4651,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trennung bestätigen"
+            "value" : "Vor dem Trennen nachfragen"
           }
         },
         "fr" : {
@@ -6211,7 +6211,7 @@
         }
       }
     },
-    "Connect to a server" : {
+    "Connect to a Server" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -6246,7 +6246,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Starten verbinden"
+            "value" : "Beim Starten von Wired verbinden"
           }
         },
         "fr" : {
@@ -7000,7 +7000,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accounts anlegen"
+            "value" : "Accounts erstellen"
           }
         },
         "fr" : {
@@ -7638,7 +7638,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordner für geladene Dateien"
+            "value" : "Ordner für Downloads"
           }
         },
         "fr" : {
@@ -7719,7 +7719,7 @@
         }
       }
     },
-    "Drop box" : {
+    "Drop Box" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -8653,7 +8653,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer-Informationen"
+            "value" : "Benutzerinformationen abrufen"
           }
         },
         "fr" : {
@@ -8821,13 +8821,13 @@
         }
       }
     },
-    "Highlighted words" : {
+    "Highlighted Words" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Markierungen"
+            "value" : "Markierte Wörter"
           }
         },
         "fr" : {
@@ -8875,35 +8875,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離席"
-          }
-        }
-      }
-    },
-    "Idle for %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untätig seit %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inactif depuis %@"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inattivo da %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "離席 %@"
           }
         }
       }
@@ -9024,7 +8995,7 @@
         }
       }
     },
-    "Ignored users" : {
+    "Ignored Users" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -9169,7 +9140,7 @@
         }
       }
     },
-    "In progress" : {
+    "In Progress" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -9436,7 +9407,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Passwort lassen, wie es war"
+            "value" : "Das bisherige Passwort behalten"
           }
         },
         "fr" : {
@@ -9691,7 +9662,7 @@
         }
       }
     },
-    "Like the system" : {
+    "Like the System" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -9873,7 +9844,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Warteschlange benutzen"
+            "value" : "Dateien nacheinander laden"
           }
         },
         "fr" : {
@@ -10105,7 +10076,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachricht erhalten"
+            "value" : "Nachricht empfangen"
           }
         },
         "fr" : {
@@ -10337,7 +10308,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bewegen & Ändern"
+            "value" : "Bewegen & ändern"
           }
         },
         "fr" : {
@@ -10530,35 +10501,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新規アカウント"
-          }
-        }
-      }
-    },
-    "New Bookmark" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neues Lesezeichen"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouveau favori"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuovo Preferito"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新規ブックマーク"
           }
         }
       }
@@ -11381,7 +11323,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine gewöhnliche Datei"
+            "value" : "Keine reguläre Datei"
           }
         },
         "fr" : {
@@ -11555,7 +11497,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilen"
+            "value" : "Mitteilung"
           }
         },
         "fr" : {
@@ -11752,7 +11694,7 @@
         }
       }
     },
-    "Own color" : {
+    "Own Color" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -12299,6 +12241,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "プライベート：相手なし"
+          }
+        }
+      }
+    },
+    "Privileges" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zugriffsrechte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Droits"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privilegi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特権"
           }
         }
       }
@@ -12862,7 +12833,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nach erfolgreicher Übertragung aus Liste entfernen"
+            "value" : "Beendete Übertragungen aus der Liste entfernen"
           }
         },
         "fr" : {
@@ -13610,7 +13581,7 @@
         }
       }
     },
-    "Show files as" : {
+    "Show Files As" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -13761,7 +13732,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeige Smileys als Bilder"
+            "value" : "Smileys als Bilder zeigen"
           }
         },
         "fr" : {
@@ -13906,7 +13877,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeit einblenden nach einer Pause von"
+            "value" : "Zeit zeigen nach einer Pause von"
           }
         },
         "fr" : {
@@ -13935,7 +13906,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jede Zeile mit Zeit in der kompakten Darstellung"
+            "value" : "Zeit jeder Zeile in der kompakten Darstellung zeigen"
           }
         },
         "fr" : {
@@ -14828,6 +14799,35 @@
         }
       }
     },
+    "The details of the user could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Informationen über den Benutzer konnten nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les informations sur l’utilisateur n’ont pas pu être chargées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare le informazioni sull’utente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザの情報を読み込めませんでした。"
+          }
+        }
+      }
+    },
     "The encryption of the connection failed (%@)." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14892,7 +14892,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Gruppe bestimmt die Rechte."
+            "value" : "Die Gruppe bestimmt die Zugriffsrechte."
           }
         },
         "fr" : {
@@ -15056,6 +15056,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "プライベートチャットは終了しました"
+          }
+        }
+      }
+    },
+    "The privileges of the group could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Zugriffsrechte der Gruppe konnten nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les droits du groupe n’ont pas pu être chargés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare i privilegi del gruppo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループの特権を読み込めませんでした。"
           }
         }
       }
@@ -15443,7 +15472,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das kann nicht widerrufen werden."
+            "value" : "Dies kann nicht rückgängig gemacht werden."
           }
         },
         "fr" : {
@@ -16075,7 +16104,7 @@
         }
       }
     },
-    "Uploads folder" : {
+    "Uploads Folder" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16197,7 +16226,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer wechselte Spitznamen"
+            "value" : "Benutzer hat Spitznamen geändert"
           }
         },
         "fr" : {
@@ -16226,7 +16255,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer wechselte Status"
+            "value" : "Benutzer hat Status geändert"
           }
         },
         "fr" : {
@@ -16655,7 +16684,7 @@
         }
       }
     },
-    "With pictures" : {
+    "With Pictures" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16976,6 +17005,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "話題なし"
+          }
+        }
+      }
+    },
+    "person.idle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untätig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idle"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inactif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inattivo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離席"
           }
         }
       }

@@ -17,11 +17,9 @@ struct UserInfoView: View {
 		VStack(alignment: .leading, spacing: 14) {
 			header
 
-			HStack {
-				Button("Message", systemImage: "envelope") { session.showConversation(with: person) }
-					.buttonStyle(.borderedProminent)
-				Button("Private Chat") { session.startPrivateChat(with: person) }
-					.disabled(session.isOwn(person))
+			ViewThatFits(in: .horizontal) {
+				HStack { contactButtons }
+				VStack(alignment: .leading) { contactButtons }
 			}
 
 			ScrollView {
@@ -31,26 +29,51 @@ struct UserInfoView: View {
 					LoadingView()
 						.controlSize(.small)
 						.frame(maxWidth: .infinity)
+				} else {
+					VStack(alignment: .leading, spacing: 10) {
+						Text("The details of the user could not be loaded.")
+							.foregroundStyle(.secondary)
+							.fixedSize(horizontal: false, vertical: true)
+						Button("Try Again", action: session.loadUserInfo)
+							.disabled(!session.canInspect)
+					}
+					.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
 			.scrollBounceBehavior(.basedOnSize)
 
 			Divider()
 
-			HStack {
-				IgnoreButton(settings: model.settings, person: person)
-					.disabled(session.isOwn(person))
-
-				if session.canKick(person) {
-					Button("Kick…") { model.sheet = .kick(person, session) }
+			ViewThatFits(in: .horizontal) {
+				HStack {
+					ignoreButton
+					RemoveButtons(model: model, session: session, person: person)
 				}
 
-				if session.canBan(person) {
-					Button("Ban…") { model.sheet = .ban(person, session) }
+				HStack {
+					ignoreButton
+
+					Menu("More") {
+						RemoveButtons(model: model, session: session, person: person)
+					}
+					.fixedSize()
 				}
 			}
 		}
 		.padding(18)
+	}
+
+	@ViewBuilder
+	private var contactButtons: some View {
+		Button("Message", systemImage: "envelope") { session.showConversation(with: person) }
+			.buttonStyle(.borderedProminent)
+		Button("Private Chat") { session.startPrivateChat(with: person) }
+			.disabled(session.isOwn(person))
+	}
+
+	private var ignoreButton: some View {
+		IgnoreButton(settings: model.settings, person: person)
+			.disabled(session.isOwn(person))
 	}
 
 	private var header: some View {
@@ -60,19 +83,16 @@ struct UserInfoView: View {
 			VStack(alignment: .leading, spacing: 0) {
 				Text(person.nick)
 					.font(.system(size: 17, weight: .semibold))
+					.lineLimit(2)
 					.accessibilityAddTraits(.isHeader)
 
-				Group {
-					if person.isIdle, let info = session.inspectedInfo, info.isIdle, let date = info.idleDate {
-						Text("Idle for \(date.elapsedTime)")
-					}
-
-					if !person.status.isEmpty {
-						Text(person.status)
-					}
+				if !person.status.isEmpty {
+					Text(person.status)
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.lineLimit(3)
+						.help(person.status)
 				}
-				.font(.callout)
-				.foregroundStyle(.secondary)
 			}
 
 			Spacer(minLength: 0)
@@ -98,6 +118,10 @@ struct UserInfoView: View {
 
 				if let date = info.loginDate {
 					DetailRow("Online", String(localized: "\(date.elapsedTime), since \(date.relativeDescription(in: .middleOfSentence))"))
+				}
+
+				if person.isIdle, info.isIdle, let date = info.idleDate {
+					DetailRow("person.idle", date.elapsedTime)
 				}
 
 				DetailRow("Version", info.clientDescription)

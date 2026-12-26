@@ -51,7 +51,7 @@ struct AccountsView: View {
 	private var list: some View {
 		List(selection: Binding(get: { accounts.selection }, set: { accounts.go(to: .select($0)) })) {
 			ForEach(accounts.list, id: \.self) { account in
-				AccountRow(account: account)
+				AccountRow(account: account, icon: session.icon(of: account))
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(verbatim: account.name))
 			}
@@ -92,20 +92,38 @@ struct AccountsView: View {
 	}
 }
 
+private extension Session {
+	func icon(of account: AccountID) -> Icon? {
+		account.kind == .user ? icon(ofLogin: account.name) : nil
+	}
+}
+
+private struct AccountPicture: View {
+	let account: AccountID
+	let icon: Icon?
+	let size: CGFloat
+
+	var body: some View {
+		switch account.kind {
+		case .user:
+			AvatarView(nick: account.name, icon: icon, size: size)
+		case .group:
+			Image(systemName: "person.2")
+				.font(.system(size: size * 0.6))
+				.foregroundStyle(.tint)
+				.frame(width: size, height: size)
+				.accessibilityHidden(true)
+		}
+	}
+}
+
 private struct AccountRow: View {
 	let account: AccountID
+	let icon: Icon?
 
 	var body: some View {
 		HStack(spacing: 9) {
-			switch account.kind {
-			case .user:
-				AvatarView(nick: account.name, size: 22)
-			case .group:
-				Image(systemName: "person.2")
-					.foregroundStyle(.tint)
-					.frame(width: 22)
-					.accessibilityHidden(true)
-			}
+			AccountPicture(account: account, icon: icon, size: 22)
 
 			Text(account.name.printableLine)
 				.lineLimit(1)
@@ -202,15 +220,25 @@ private struct AccountForm: View {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 20) {
 					identity
+					Divider()
+					privilegesHeader
 
-					HStack(alignment: .top, spacing: 20) {
-						privileges("Basic", Self.basic)
-						privileges("Files and Folders", Self.files)
-						privileges("Users and Groups", Self.users)
+					if editor.privileges != nil {
+						privileges
+						limits
+					} else if editor.isGroupUnavailable {
+						HStack {
+							Text("The privileges of the group could not be loaded.")
+								.foregroundStyle(.secondary)
+							Button("Try Again", action: accounts.readGroup)
+						}
+					} else {
+						LoadingView()
+							.controlSize(.small)
+							.frame(maxWidth: .infinity)
 					}
-
-					limits
 				}
+				.frame(maxWidth: .infinity, alignment: .leading)
 				.textFieldStyle(.roundedBorder)
 				.disabled(!session.isConnected || accounts.isSaving)
 				.padding(.horizontal, 24)
@@ -225,40 +253,69 @@ private struct AccountForm: View {
 	}
 
 	private var identity: some View {
-		HStack(alignment: .top, spacing: 14) {
+		VStack(alignment: .leading, spacing: 14) {
 			if editor.isNew {
-				LabeledField("Type") {
-					Picker("Type", selection: $editor.id.kind) {
-						Text("User").tag(AccountID.Kind.user)
-						Text("Group").tag(AccountID.Kind.group)
+				HStack(alignment: .top, spacing: 14) {
+					LabeledField("Type") {
+						Picker("Type", selection: $editor.id.kind) {
+							Text("User").tag(AccountID.Kind.user)
+							Text("Group").tag(AccountID.Kind.group)
+						}
+						.labelsHidden()
 					}
-					.labelsHidden()
-				}
-				.frame(width: 115, alignment: .leading)
-			}
+					.fixedSize()
 
-			LabeledField("Name") {
-				TextField("Name", text: $editor.id.name, prompt: Text(verbatim: ""))
-					.accessibilityLabel("Name")
-					.disabled(!editor.isNew)
+					LabeledField("Name") {
+						TextField("Name", text: $editor.id.name, prompt: Text(verbatim: ""))
+							.accessibilityLabel("Name")
+					}
+				}
+			} else {
+				heading
 			}
 
 			if editor.id.kind == .user {
-				LabeledField("Password") {
-					PasswordField(change: $editor.passwordChange, isSet: editor.hadPassword)
-				}
-
-				LabeledField("Group") {
-					Picker("Group", selection: $editor.group) {
-						Text("None").tag("")
-
-						ForEach(groups, id: \.self) { group in
-							Text(group.printableLine).tag(group)
-						}
+				HStack(alignment: .top, spacing: 14) {
+					LabeledField("Password") {
+						PasswordField(change: $editor.passwordChange, isSet: editor.hadPassword)
 					}
-					.labelsHidden()
+					.frame(maxWidth: .infinity)
+
+					LabeledField("Group") {
+						Picker("Group", selection: $editor.group) {
+							Text("None").tag("")
+
+							ForEach(groups, id: \.self) { group in
+								Text(group.printableLine).tag(group)
+							}
+						}
+						.labelsHidden()
+					}
+					.frame(maxWidth: .infinity, alignment: .leading)
 				}
 			}
+		}
+		.frame(maxWidth: 480)
+	}
+
+	/// The name of an account that exists can't be changed.
+	private var heading: some View {
+		HStack(spacing: 12) {
+			AccountPicture(account: editor.id, icon: session.icon(of: editor.id), size: 44)
+
+			VStack(alignment: .leading, spacing: 0) {
+				Text(editor.id.name.printableLine)
+					.font(.title2.bold())
+					.lineLimit(1)
+					.truncationMode(.middle)
+					.help(editor.id.name.printableLine)
+					.accessibilityAddTraits(.isHeader)
+				Text(editor.id.kind == .user ? "User" : "Group")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+
+			Spacer(minLength: 0)
 		}
 	}
 
@@ -267,6 +324,59 @@ private struct AccountForm: View {
 		let groups = accounts.groups
 
 		return editor.group.isEmpty || groups.contains(editor.group) ? groups : groups + [editor.group]
+	}
+
+	private var privilegesHeader: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			HStack(spacing: 14) {
+				Text("Privileges")
+					.font(.title3.weight(.semibold))
+					.accessibilityAddTraits(.isHeader)
+
+				if !editor.hasGroup {
+					Button("Select All", action: selectAll)
+						.controlSize(.small)
+				}
+			}
+
+			if editor.hasGroup {
+				Text("The group decides the privileges.")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+		}
+	}
+
+	/// As many columns as have room for the longest name, so that all rows have the same height.
+	private var privileges: some View {
+		let basic = privileges("Basic", Self.basic)
+		let files = privileges("Files and Folders", Self.files)
+		let users = privileges("Users and Groups", Self.users)
+
+		return ViewThatFits(in: .horizontal) {
+			HStack(alignment: .top, spacing: 32) {
+				basic
+				files
+				users
+			}
+			.fixedSize()
+
+			HStack(alignment: .top, spacing: 24) {
+				VStack(alignment: .leading, spacing: 18) {
+					basic
+					files
+				}
+
+				users
+			}
+			.fixedSize()
+
+			VStack(alignment: .leading, spacing: 18) {
+				basic
+				files
+				users
+			}
+		}
 	}
 
 	private func privileges(_ title: LocalizedStringKey, _ privileges: [Privilege]) -> some View {
@@ -282,11 +392,16 @@ private struct AccountForm: View {
 					.disabled(!editor.canChange(privilege.keyPath, with: session.privileges))
 			}
 		}
-		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	private func selectAll() {
+		for privilege in Self.basic + Self.files + Self.users where editor.canChange(privilege.keyPath, with: session.privileges) {
+			editor.set(privilege.keyPath, to: true)
+		}
 	}
 
 	private var limits: some View {
-		HStack(spacing: 14) {
+		HStack(alignment: .bottom, spacing: 14) {
 			LabeledField("Download limit in KB/s") {
 				limit("Download limit in KB/s", $editor.downloadLimit, ofGroup: editor.groupPrivileges?.downloadSpeedLimit)
 			}
@@ -295,7 +410,7 @@ private struct AccountForm: View {
 				limit("Upload limit in KB/s", $editor.uploadLimit, ofGroup: editor.groupPrivileges?.uploadSpeedLimit)
 			}
 		}
-		.frame(maxWidth: 420)
+		.frame(maxWidth: 480)
 	}
 
 	private func limit(_ title: LocalizedStringKey, _ text: Binding<String>, ofGroup groupLimit: UInt32?) -> some View {
@@ -306,21 +421,6 @@ private struct AccountForm: View {
 
 	private var buttons: some View {
 		HStack {
-			Button("Select All") {
-				for privilege in Self.basic + Self.files + Self.users where editor.canChange(privilege.keyPath, with: session.privileges) {
-					editor.set(privilege.keyPath, to: true)
-				}
-			}
-			.disabled(editor.hasGroup || !session.isConnected || accounts.isSaving)
-			.fixedSize()
-
-			if editor.hasGroup {
-				Text("The group decides the privileges.")
-					.font(.callout)
-					.foregroundStyle(.secondary)
-					.fixedSize(horizontal: false, vertical: true)
-			}
-
 			Spacer()
 
 			if accounts.isSaving {

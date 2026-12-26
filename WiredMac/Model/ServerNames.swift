@@ -7,7 +7,7 @@ struct ServerNames: Equatable, Sendable {
 	}
 
 	/// The name of a server whose administrator has not chosen one. Many have it, so it tells nothing.
-	private static let factoryName = "Wired Server"
+	static let factoryName = "Wired Server"
 
 	/// What the user calls the server, or empty.
 	var bookmark: String

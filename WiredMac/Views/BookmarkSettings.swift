@@ -19,7 +19,7 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 	}
 
 	var body: some View {
-		HStack(alignment: .top, spacing: 20) {
+		HStack(alignment: .top, spacing: 0) {
 			VStack(alignment: .leading, spacing: 6) {
 				List(selection: $selection) {
 					ForEach(items) { item in
@@ -31,17 +31,17 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 				.listStyle(.bordered)
 				.accessibilityLabel(title)
 
-				HStack(spacing: 4) {
-					Button("Add", systemImage: "plus", action: add)
-						.help("Add")
-					Button("Remove", systemImage: "trash") { question = selected.map(removal) }
-						.help("Remove")
+				HStack(spacing: 0) {
+					button("Add", systemImage: "plus", action: add)
+					button("Remove", systemImage: "minus") { question = selected.map(removal) }
 						.disabled(selected == nil)
 				}
 				.labelStyle(.iconOnly)
 				.buttonStyle(.borderless)
 			}
-			.frame(width: 150)
+			.frame(width: 160)
+			.padding(.leading, 20)
+			.padding(.vertical, 20)
 
 			if let selected {
 				detail(selected)
@@ -64,6 +64,16 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 			selection = items.isEmpty ? nil : items[min(index, items.count - 1)].id
 		}
 	}
+
+	/// All buttons have the same area, as a minus sign alone is hard to hit.
+	private func button(_ title: LocalizedStringKey, systemImage: String, action: @escaping () -> Void) -> some View {
+		Button(action: action) {
+			Label(title, systemImage: systemImage)
+				.frame(width: 24, height: 20)
+				.contentShape(.rect)
+		}
+		.help(title)
+	}
 }
 
 struct BookmarkSettings: View {
@@ -78,7 +88,7 @@ struct BookmarkSettings: View {
 	}
 
 	private func add() {
-		let bookmark = Bookmark(name: String(localized: "New Bookmark"), address: ServerAddress(host: "localhost"), login: Credentials.guest)
+		let bookmark = Bookmark(name: "", address: ServerAddress(host: "localhost"), login: Credentials.guest)
 
 		settings.bookmarks.append(bookmark)
 		model.settingsBookmark = bookmark.id
@@ -134,46 +144,37 @@ private struct BookmarkForm: View {
 	@FocusState private var isEditingPassword
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 11) {
-			LabeledField("Name") {
+		Form {
+			Section {
 				TextField("Name", text: $bookmark.name, prompt: Text(verbatim: bookmark.names.automaticLabel))
 					.accessibilityLabel("Name")
-			}
+				AddressField(address: $bookmark.address, service: .server, edits: model.unfinishedEdits)
+				TextField("Login", text: $bookmark.login, prompt: Text(verbatim: Credentials.guest))
+					.accessibilityLabel("Login")
 
-			AddressField(address: $bookmark.address, service: .server, edits: model.unfinishedEdits)
-
-			HStack(spacing: 12) {
-				LabeledField("Login") {
-					TextField("Login", text: $bookmark.login, prompt: Text(verbatim: Credentials.guest))
-						.accessibilityLabel("Login")
-				}
-
-				LabeledField("Password") {
+				LabeledContent("Password") {
 					PasswordField(change: Binding(get: { passwordChange }, set: { change in
 						passwordChange = change
 						changedBookmark = bookmark
 					}), isSet: hasPassword)
+						.labelsHidden()
 						.focused($isEditingPassword)
 						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, perform: savePassword)
 				}
 			}
 
-			Toggle("Connect when Wired starts", isOn: $bookmark.connectsAtStart)
-			Toggle("Connect again after a lost connection", isOn: $bookmark.reconnectsAutomatically)
+			Section {
+				SettingsToggle("Connect when Wired starts", isOn: $bookmark.connectsAtStart)
+				SettingsToggle("Connect again after a lost connection", isOn: $bookmark.reconnectsAutomatically)
+			}
 
-			HStack(spacing: 12) {
-				LabeledField("Nick") {
-					TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
-						.accessibilityLabel("Nick")
-				}
-
-				LabeledField("Status") {
-					TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
-						.accessibilityLabel("Status")
-				}
+			Section {
+				TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
+					.accessibilityLabel("Nick")
+				TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
+					.accessibilityLabel("Status")
 			}
 		}
-		.textFieldStyle(.roundedBorder)
 		.task(id: bookmark.passwordOwner) { await checkPassword() }
 		.onChange(of: passwordChange) {
 			if passwordChange == .removed {
@@ -230,15 +231,11 @@ struct TrackerSettings: View {
 			move: { settings.trackers.move(fromOffsets: $0, toOffset: $1) }) { tracker in
 			let tracker = $settings.trackers[like: tracker]
 
-			VStack(alignment: .leading, spacing: 11) {
-				LabeledField("Name") {
-					TextField("Name", text: tracker.name)
-						.accessibilityLabel("Name")
-				}
-
+			Form {
+				TextField("Name", text: tracker.name)
+					.accessibilityLabel("Name")
 				AddressField(address: tracker.address, service: .tracker, edits: model.unfinishedEdits)
 			}
-			.textFieldStyle(.roundedBorder)
 		}
 	}
 
@@ -268,17 +265,15 @@ struct AddressField: View {
 	}
 
 	var body: some View {
-		LabeledField("Address") {
-			TextField("Address", text: $text)
-				.accessibilityLabel("Address")
-				.focused($isFocused)
-				.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
+		TextField("Address", text: $text)
+			.accessibilityLabel("Address")
+			.focused($isFocused)
+			.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
 
-			if ServerAddress(text, of: service) == nil {
-				Text("This is not a valid address. The last one is kept.")
-					.font(.callout)
-					.foregroundStyle(.red)
-			}
+		if ServerAddress(text, of: service) == nil {
+			Text("This is not a valid address. The last one is kept.")
+				.font(.callout)
+				.foregroundStyle(.red)
 		}
 	}
 

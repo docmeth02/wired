@@ -44,6 +44,32 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(saved.count, 1)
 	}
 
+	/// Pictures and letters have the same round corners.
+	func testAvatarCorners() throws {
+		let context = try XCTUnwrap(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+			space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+
+		context.setFillColor(.black)
+		context.fill([CGRect(x: 0, y: 0, width: 64, height: 64)])
+
+		let picture = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+		let icon = try XCTUnwrap(Icon(try XCTUnwrap(picture.representation(using: .png, properties: [:]))))
+
+		for icon in [icon, nil] {
+			let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4,
+				hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+
+			NSGraphicsContext.saveGraphicsState()
+			NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+			Avatar.draw(nick: "Mira", icon: icon, in: NSRect(x: 0, y: 0, width: 64, height: 64))
+			NSGraphicsContext.restoreGraphicsState()
+
+			for (x, y, alpha) in [(1, 1, 0.0), (62, 62, 0), (7, 7, 1), (32, 1, 1), (1, 32, 1)] {
+				XCTAssertEqual(try XCTUnwrap(image.colorAt(x: x, y: y)).alphaComponent, alpha, accuracy: 0.01, "\(x), \(y)")
+			}
+		}
+	}
+
 	/// What is typed in the settings when the application ends.
 	func testUnfinishedEdits() async throws {
 		let passwords = TestPasswords()
@@ -54,7 +80,7 @@ final class ViewTests: ViewTestCase {
 		settings.bookmarks = [bookmark]
 		model.settingsPage = .bookmarks
 
-		let window = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: 790, height: 520)
+		let window = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: SettingsView.size.width, height: SettingsView.size.height)
 
 		func fields(in view: NSView?) -> [NSTextField] {
 			view.map { view in (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) } ?? []
@@ -173,7 +199,7 @@ final class ViewTests: ViewTestCase {
 
 		model.settingsPage = .bookmarks
 
-		_ = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: 790, height: 520)
+		_ = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: SettingsView.size.width, height: SettingsView.size.height)
 
 		try await wait { model.settingsBookmark == bookmarks[0].id }
 		model.settingsBookmark = bookmarks[1].id

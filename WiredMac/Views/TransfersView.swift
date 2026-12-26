@@ -13,7 +13,7 @@ struct TransfersView: View {
 			let finished = transfers.transfers.filter { $0.state == .finished }
 
 			if !unfinished.isEmpty {
-				Section("In progress") {
+				Section("In Progress") {
 					ForEach(unfinished) { transfer in
 						UnfinishedRow(transfer: transfer, transfers: transfers)
 							.typeSelectEquivalent(Text(transfer.name))

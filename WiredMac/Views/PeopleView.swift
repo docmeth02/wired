@@ -124,7 +124,7 @@ private struct PersonRow: View {
 		}
 		.padding(.vertical, 3)
 		.accessibilityElement(children: .combine)
-		.accessibilityValue(person.isIdle ? Text("Idle") : Text(verbatim: ""))
+		.accessibilityValue(person.isIdle ? Text("person.idle") : Text(verbatim: ""))
 	}
 }
 
@@ -152,20 +152,30 @@ struct PersonActions: View {
 		Divider()
 		IgnoreButton(settings: model.settings, person: person)
 			.disabled(session.isOwn(person))
-
-		if session.canKick(person) {
-			Button("Kick…") { model.sheet = .kick(person, session) }
-		}
-
-		if session.canBan(person) {
-			Button("Ban…") { model.sheet = .ban(person, session) }
-		}
+		RemoveButtons(model: model, session: session, person: person)
 
 		if session.accounts.canList {
 			Button("Edit Account") {
 				session.accounts.go(to: .select([AccountID(kind: .user, name: person.login)]))
 				model.show(.accounts, of: session)
 			}
+		}
+	}
+}
+
+/// Kicks or bans a user, if that is allowed.
+struct RemoveButtons: View {
+	let model: AppModel
+	let session: Session
+	let person: Person
+
+	var body: some View {
+		if session.canKick(person) {
+			Button("Kick…") { model.sheet = .kick(person, session) }
+		}
+
+		if session.canBan(person) {
+			Button("Ban…") { model.sheet = .ban(person, session) }
 		}
 	}
 }

@@ -70,7 +70,7 @@ private struct NewsRow: View {
 
 	var body: some View {
 		HStack(alignment: .top, spacing: 14) {
-			AvatarView(nick: post.nick, size: 34)
+			AvatarView(nick: post.nick, size: 32)
 
 			VStack(alignment: .leading, spacing: 4) {
 				HStack(alignment: .firstTextBaseline, spacing: 7) {

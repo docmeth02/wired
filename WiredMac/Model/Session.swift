@@ -540,6 +540,15 @@ final class Session: Identifiable {
 		people[person.id] === person
 	}
 
+	/// The picture of the one user in the public chat with this login. Guests share theirs.
+	func icon(ofLogin login: String) -> Icon? {
+		guard login != Credentials.guest else { return nil }
+
+		let people = publicChat.people.filter { $0.login == login }
+
+		return people.count == 1 ? people[0].icon : nil
+	}
+
 	func isOwn(_ person: Person) -> Bool {
 		isOnline(person) && person.id == userID
 	}

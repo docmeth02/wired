@@ -63,8 +63,8 @@ extension RemoteFile {
 	var kindDescription: String {
 		switch kind {
 		case .folder: String(localized: "Folder")
-		case .uploads: String(localized: "Uploads folder")
-		case .dropBox: String(localized: "Drop box")
+		case .uploads: String(localized: "Uploads Folder")
+		case .dropBox: String(localized: "Drop Box")
 		case .file: UTType(filenameExtension: fileExtension, conformingTo: .data)?.localizedDescription ?? String(localized: "Document")
 		}
 	}

@@ -264,6 +264,16 @@ final class ImageTests: ViewTestCase {
 		try server.send("202 Pong")
 		try await wait { session.inspectedInfo != nil && !session.isLoadingUserInfo }
 		try await draw(model, name: "user-info", showing: "Mixtape 14.m4a", "Wired Client 1.4 on macOS 27.0 (arm64)", "256 bits")
+
+		// The answer is missing.
+		session.inspect(people[1])
+		while let command = await server.nextCommand(), command != "INFO 8" {}
+		try server.send("202 Pong")
+		try server.send("512 Client Not Found")
+		while let command = await server.nextCommand(), command != "PING" {}
+		try server.send("202 Pong")
+		try await wait { !session.isLoadingUserInfo }
+		try await draw(model, name: "user-info-failed", showing: "could not be loaded", "Try Again")
 		session.inspect(nil)
 
 		session.messages.selection = session.messages.conversations[0].id
@@ -298,7 +308,7 @@ final class ImageTests: ViewTestCase {
 			(AppModel.Sheet.serverInfo(session), "server-info"), (.topic(session, session.publicChat), "topic"),
 			(.newsPost(session), "news-post"), (.broadcast(session), "broadcast"),
 		] {
-			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 500, height: 440))
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 500, height: 480))
 		}
 
 		model.show(.chat, of: session)
@@ -346,7 +356,7 @@ final class ImageTests: ViewTestCase {
 		try await wait { files.details.info != nil }
 		files.change(try XCTUnwrap(files.details.info), name: "Pictures", kind: .folder, comment: "Lighthouse walk")
 		try await wait { files.details.info?.comment == "Lighthouse walk" }
-		try await draw(model, name: "files", showing: "Empty Shelf", "Uploads folder", "Welcome.txt", "135", "Pictures", "Lighthouse walk", "1 item")
+		try await draw(model, name: "files", showing: "Empty Shelf", "Uploads Folder", "Welcome.txt", "135", "Pictures", "Lighthouse walk", "1 item")
 
 		files.selection = ["/Audio", "/Documents", "/Welcome.txt"]
 		try await draw(model, name: "files-several", showing: "3 items", "Don't Change")
@@ -411,6 +421,16 @@ final class ImageTests: ViewTestCase {
 		accounts.go(to: .select([AccountID(kind: .user, name: "noor")]))
 		try await wait { accounts.editor?.groupPrivileges != nil }
 		try await draw(model, name: "accounts-with-group", showing: "The group decides the privileges")
+		accounts.editor?.groupPrivileges = nil
+		labels = []
+		try await draw(model, name: "accounts-group-loading", showing: "The group decides the privileges")
+		XCTAssertFalse(labels.contains("Get User Info"))
+		accounts.editor?.group = "gone"
+		accounts.readGroup()
+		try await wait { accounts.editor?.isGroupUnavailable == true }
+		model.alerts.dismiss()
+		try await draw(model, name: "accounts-group-missing", showing: "could not be loaded", "Try Again")
+		accounts.revert()
 		accounts.go(to: .select([AccountID(kind: .group, name: "members")]))
 		try await wait { accounts.editor?.id.kind == .group }
 		try await draw(model, name: "accounts-group", showing: "members")
@@ -439,13 +459,17 @@ final class ImageTests: ViewTestCase {
 
 		for (page, name, text) in [
 			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
-			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted words"),
+			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted Words"),
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
 		] {
 			model.settingsPage = page
-			try await draw(SettingsView(model: model), name: "settings-\(name)", size: NSSize(width: 790, height: 548), showing: [text])
+			try await draw(SettingsView(model: model), name: "settings-\(name)", size: NSSize(width: SettingsView.size.width, height: SettingsView.size.height), showing: [text])
 		}
+
+		// All of the page that is longer than the window.
+		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 900),
+			showing: ["Ignored Users", "Address: 192.0.2.7", "Stop Ignoring"])
 	}
 
 	func testIgnoreRuleForm() async throws {
