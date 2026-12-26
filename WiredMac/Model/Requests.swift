@@ -189,8 +189,6 @@ final class PingedRequests: Requests {
 
 /// The way for Wired 1.2. Each command has a tag, and the server ends it with a message that has the same one.
 final class TaggedRequests: Requests {
-	private static let maximumTag: Tag = 999_999_999
-
 	weak var handler: (any RequestHandler)?
 
 	private let link: Link
@@ -200,13 +198,15 @@ final class TaggedRequests: Requests {
 	private var order: [Tag] = []
 	/// Those of transfers whose end the server will tell.
 	private var transferTags: Set<Tag> = []
+	private let tags: ClosedRange<Tag>
 	private var lastTag: Tag
 	/// The most bytes of a command.
 	private var commandLength: Int
 
-	init(_ link: Link, agreement: Agreement, lastTag: Tag = 0) {
+	init(_ link: Link, agreement: Agreement, tags: ClosedRange<Tag> = 1...999_999_999) {
 		self.link = link
-		self.lastTag = lastTag
+		self.tags = tags
+		lastTag = tags.upperBound
 		hasTransferTags = agreement.capabilities.contains(.transfers)
 		commandLength = agreement.parameters.commandLength
 	}
@@ -260,7 +260,7 @@ final class TaggedRequests: Requests {
 	/// The next tag that the server doesn't use any more.
 	private func nextTag() -> Tag {
 		repeat {
-			lastTag = lastTag % Self.maximumTag + 1
+			lastTag = lastTag < tags.upperBound ? lastTag + 1 : tags.lowerBound
 		} while requests[lastTag] != nil || transferTags.contains(lastTag)
 
 		return lastTag

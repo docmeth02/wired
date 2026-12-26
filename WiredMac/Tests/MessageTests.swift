@@ -330,8 +330,14 @@ final class MessageTests: XCTestCase {
 			XCTAssertEqual(Agreement("x1 draft=1 transfers=\(version)", parameters: "")?.capabilities, [], version)
 		}
 
+		// The first version that is well formed counts, and several spaces are the same as one.
+		for (answer, capabilities) in [("x1  draft=1   transfers=1", [.transfers]), ("x1 draft=1 transfers=x transfers= transfers=+1 transfers transfers=1", [.transfers]),
+			("x1 draft=1 transfers=0 transfers=1", [])] as [(String, Set<Capability>)] {
+			XCTAssertEqual(Agreement(answer, parameters: "")?.capabilities, capabilities, answer)
+		}
+
 		for answer in ["", "x1", "x1 transfers=1", "x1 draft=2", "x2 draft=1", "x1 draft=01", "x1 draft=1 draft=1", "x1 draft=1 transfers=1 draft=2",
-			"x1 draft=1 draft", "x1 transfers=1 draft=1", "x1  draft=1", "draft=1 x1", "x1 draft=1\u{301}"] {
+			"x1 draft=1 draft", "x1 transfers=1 draft=1", "draft=1 x1", "x1 draft=1\u{301}"] {
 			XCTAssertNil(Agreement(answer, parameters: "protocol=1.2 command=262144 text=65536"), answer)
 			XCTAssertEqual(parse("210 \(answer)|protocol=1.2"), .agreement(nil), answer)
 		}

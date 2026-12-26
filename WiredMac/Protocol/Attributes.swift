@@ -2,9 +2,9 @@
 struct Attributes {
 	private let values: [String: String]
 
-	/// If a key is repeated, the first one counts. What has no "=" is left out.
-	init(_ strings: some Sequence<String>) {
-		values = Dictionary(strings.compactMap(Self.pair), uniquingKeysWith: { first, _ in first })
+	/// If a key is repeated, the first one counts. What has no "=" is left out, and so are the values that are not valid.
+	init(_ strings: some Sequence<String>, isValid: (String) -> Bool = { _ in true }) {
+		values = Dictionary(strings.compactMap(Self.pair).filter { isValid($0.1) }, uniquingKeysWith: { first, _ in first })
 	}
 
 	subscript(key: String) -> String? {
@@ -21,7 +21,7 @@ struct Attributes {
 	}
 
 	func number<Number: FixedWidthInteger>(_ key: String) -> Number? {
-		values[key].flatMap { Number($0) }
+		values[key].flatMap { $0.isNumber ? Number($0) : nil }
 	}
 
 	/// A character could consist of the "=" and what follows it, so this looks at the bytes.
@@ -29,5 +29,12 @@ struct Attributes {
 		guard let separator = string.utf8.firstIndex(of: UInt8(ascii: "=")) else { return nil }
 
 		return (String(string[..<separator]), String(string[string.utf8.index(after: separator)...]))
+	}
+}
+
+extension String {
+	/// Whether this has only digits. Initializers of numbers also accept a sign.
+	var isNumber: Bool {
+		!isEmpty && utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
 	}
 }

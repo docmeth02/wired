@@ -391,35 +391,36 @@ final class AgreementTests: ServerTestCase {
 		let server = try await startServer(.scripted)
 		let link = try await Link.open(server.address, certificates: certificates)
 		let agreement = try XCTUnwrap(Agreement(Self.agreement, parameters: Self.parameters))
-		let requests = TaggedRequests(link, agreement: agreement, lastTag: 999_999_997)
+		let requests = TaggedRequests(link, agreement: agreement, tags: 1...4)
 
 		defer { link.close() }
 
 		requests.send(.get(path: "/a", offset: 0))
 		requests.send(.users)
 		requests.send(.get(path: "/b", offset: 0))
-		requests.send(.groups)
-		await next("@999999998 GET /a|0", from: server)
-		await next("@999999999 USERS", from: server)
-		await next("@1 GET /b|0", from: server)
-		await next("@2 GROUPS", from: server)
+		await next("@1 GET /a|0", from: server)
+		await next("@2 USERS", from: server)
+		await next("@3 GET /b|0", from: server)
 
-		// A transfer keeps its tag until its own end, unless it was refused.
-		requests.receive(.commandEnded(999_999_998, nil))
-		requests.receive(.commandEnded(1, failure))
-		XCTAssertEqual(requests.unfinished.count, 2)
+		// A transfer keeps its tag until its own end, unless it was refused. The second command still runs.
+		requests.receive(.commandEnded(1, nil))
+		requests.receive(.commandEnded(3, failure))
+		XCTAssertEqual(requests.unfinished.count, 1)
 
-		let others = TaggedRequests(link, agreement: agreement, lastTag: 999_999_998)
-
-		others.send(.get(path: "/c", offset: 0))
-		others.receive(.commandEnded(999_999_999, nil))
-		await next("@999999999 GET /c|0", from: server)
-
-		for _ in 1...3 {
-			others.send(.users)
+		for tag in [4, 3] {
+			requests.send(.groups)
+			await next("@\(tag) GROUPS", from: server)
+			requests.receive(.commandEnded(Tag(tag), nil))
 		}
 
-		await next("@3 USERS", from: server)
+		requests.receive(.transferEnded(1, nil))
+
+		for tag in [4, 1] {
+			requests.send(.groups)
+			await next("@\(tag) GROUPS", from: server)
+			requests.receive(.commandEnded(Tag(tag), nil))
+		}
+
 		requests.removeAll()
 		XCTAssertNil(requests.current)
 	}
@@ -460,7 +461,9 @@ final class AgreementTests: ServerTestCase {
 		try server.send("500 Command Failed")
 		try server.send("516 Permission Denied")
 		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.title, "Scripted: Permission Denied")
 		alerts.dismiss()
+		XCTAssertNil(alerts.current)
 		XCTAssertEqual(second.state, .queuedByServer(position: 3))
 
 		// It is asked once more why this has failed.
@@ -481,6 +484,49 @@ final class AgreementTests: ServerTestCase {
 		try server.send("401 /other|1|tag=7")
 		try server.send("211 7|500")
 		try await wait { third.state == .stopped }
+	}
+
+	/// The server tells how an upload has ended after everything was sent, so nobody has to look for the file.
+	func testEndOfUpload() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+		let checksum = "040f06fd774092478d450774f5ba30c5da78acc8"
+		let put = { (tag: Int) in "@\(tag) PUT /file|7|\(checksum)" }
+		let answer = { (tag: Int, offset: Int, code: Int) in
+			await self.next(put(tag), from: server)
+			for message in ["400 /file|\(offset)|hash|tag=\(tag)", "211 \(tag)|0"] { try server.send(message) }
+			// The client says nothing until it knows the end.
+			try await self.wait { session.transfers.transfers.last?.hasSentItem == true }
+			try server.send("405 /file|1|\(code)|tag=\(tag)")
+		}
+
+		// Another file has got the name.
+		let first = try upload("file", in: session)
+
+		try await answer(4, 0, 521)
+		try await wait { first.state == .stopped }
+		XCTAssertEqual(alerts.failure?.title, "file: File or Folder Exists")
+		alerts.dismiss()
+		session.transfers.remove(first)
+
+		// The rest is sent once more.
+		let second = try upload("file", in: session)
+
+		try await answer(5, 0, 500)
+		try await answer(6, 3, 0)
+		try await wait { second.state == .finished }
+		XCTAssertEqual(second.unconfirmedFileCount, 0)
+		session.transfers.remove(second)
+		await next("@7 LIST /", from: server)
+
+		// But not everything.
+		let third = try upload("file", in: session)
+
+		try await answer(8, 0, 500)
+		await next(put(9), from: server)
+		for message in ["400 /file|0|hash|tag=9", "211 9|0"] { try server.send(message) }
+		try await wait { third.state == .stopped }
+		XCTAssertEqual(alerts.failure?.title, "file: Server Error")
 	}
 
 	/// Without the capability, an error without a tag is about an upload in the queue of the server.

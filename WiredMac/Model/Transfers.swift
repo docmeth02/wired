@@ -20,7 +20,7 @@ private final class Waiter {
 	var hasAnswer = false
 	/// The number by which the server names the transfer. Otherwise it only tells the path.
 	var tag: Tag?
-	/// Whether nobody waits any longer.
+	/// Whether nobody waits for the beginning any longer.
 	var isOver = false
 	/// The position in the queue of the server.
 	var position: UInt32?
@@ -31,8 +31,15 @@ private final class Waiter {
 	/// Asks again after a while, until the server says something about the transfer.
 	var nextCheck: Task<Void, Never>?
 
-	/// Whether the transfer was completed, as soon as the server tells it.
-	private let (ends, end) = AsyncStream<Bool>.makeStream()
+	/// How the server has ended a transfer after its beginning.
+	enum End {
+		case complete
+		case failure(ServerError)
+		/// The server hasn't told it, like every one for Wired 1.1.
+		case unknown
+	}
+
+	private let (ends, end) = AsyncStream<End>.makeStream()
 
 	init(_ transfer: Transfer, replies: AsyncStream<Reply>.Continuation) {
 		self.transfer = transfer
@@ -43,7 +50,7 @@ private final class Waiter {
 		if !isOver, let error {
 			replies.yield(.end(error))
 		} else {
-			end.yield(error == nil)
+			end.yield(error.map(End.failure) ?? .complete)
 			end.finish()
 		}
 	}
@@ -53,9 +60,9 @@ private final class Waiter {
 		end.finish()
 	}
 
-	/// Waits until the server tells that the transfer was completed. Returns `false` if it doesn't.
-	func isConfirmed(within limit: Duration) async -> Bool {
-		guard tag != nil else { return false }
+	/// Waits until the server tells how the transfer has ended.
+	func end(within limit: Duration) async -> End {
+		guard tag != nil else { return .unknown }
 
 		let timer = Task { [end] in
 			try await Task.sleep(for: limit)
@@ -64,11 +71,11 @@ private final class Waiter {
 
 		defer { timer.cancel() }
 
-		for await isComplete in ends {
-			return isComplete
+		for await end in ends {
+			return end
 		}
 
-		return false
+		return .unknown
 	}
 
 	/// The server has said something about the transfer, so it knows it.
@@ -720,6 +727,8 @@ final class Transfers {
 			return (file, FileInfo(size: try file.size, checksum: try file.checksum()))
 		}
 
+		var failure: ServerError?
+
 		for _ in 0..<Self.maximumAttempts {
 			var arrival = Arrival.partial
 
@@ -757,8 +766,10 @@ final class Transfers {
 
 			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
 
-			// Somebody has already taken the file away. Never send all of it twice.
-			if transfer.hasSentItem, ticket.offset == 0, info.size > 0 {
+			// Never send all of it twice. Without a failure, somebody has already taken the file away.
+			if transfer.hasSentItem || failure != nil, ticket.offset == 0, info.size > 0 {
+				if let failure { throw failure }
+
 				return transfer.finishItem(isConfirmed: false)
 			}
 
@@ -770,12 +781,23 @@ final class Transfers {
 			measure(transfer)
 			transfer.hasSentItem = true
 
-			if await waiter.isConfirmed(within: Self.confirmationLimit) {
+			switch await waiter.end(within: Self.confirmationLimit) {
+			case .complete:
 				return transfer.finishItem()
+
+			case .failure(let error):
+				transfer.hasSentItem = false
+				failure = error
+
+				// Only this one can mean that a part is missing.
+				guard error.code == .commandFailed else { throw error }
+
+			case .unknown:
+				break
 			}
 		}
 
-		throw LinkError.closedByServer
+		throw failure ?? LinkError.closedByServer
 	}
 
 	/// What compares two files.
@@ -882,6 +904,10 @@ final class Transfers {
 		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer && session?.hasCertainErrors == false {
 			// The server has accepted this one, so it means another.
 			receiveFailure()
+		} catch {
+			// The server tells no end of what it has refused.
+			waiter.tag.map { tagged[$0] = nil }
+			throw error
 		}
 	}
 

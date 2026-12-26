@@ -47,12 +47,12 @@ struct Agreement: Equatable, Sendable {
 
 	/// Reads the answer of a server. Returns `nil` if it follows another draft or framework, which this client must not use.
 	init?(_ answer: String, parameters: String) {
-		let items = answer.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+		let items = answer.split(separator: " ").map(String.init)
 		let rest = items.dropFirst(Self.heading.count)
 
 		guard items.starts(with: Self.heading), !rest.contains(where: \.isDraftMark) else { return nil }
 
-		let versions = Attributes(rest)
+		let versions = Attributes(rest, isValid: \.isNumber)
 
 		capabilities = Set(Capability.allCases.filter { capability in
 			versions.number(capability.rawValue).map { (1...capability.version).contains($0) } ?? false

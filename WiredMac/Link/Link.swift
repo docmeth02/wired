@@ -106,7 +106,8 @@ final class Link: Sendable {
 			while let data = try socket.read() {
 				inbox.noteData()
 
-				let messages = splitter.append(data).compactMap(ServerMessage.init).filter { message in
+				let received = splitter.append(data)
+				let messages = received.compactMap(ServerMessage.init).filter { message in
 					message != .pong || writer.receivedPong()
 				}
 
@@ -114,7 +115,7 @@ final class Link: Sendable {
 					splitter.maximumLength = agreement.parameters.messageLength
 				}
 
-				guard inbox.add(messages) else { return }
+				guard inbox.add(messages, size: received.reduce(0) { $0 + $1.count }) else { return }
 			}
 
 			inbox.close(LinkError.closedByServer)
@@ -125,15 +126,20 @@ final class Link: Sendable {
 }
 
 /// Keeps the messages until the reader takes them. When it is full, the server has to wait.
-private final class Inbox: Sendable {
+final class Inbox: Sendable {
 	private struct State {
 		var messages: [ServerMessage] = []
+		/// How many bytes they had.
+		var size = 0
 		var isClosed = false
 		/// Whether anything has arrived since the last look.
 		var hasNewData = false
+
+		var isFull: Bool { messages.count >= Inbox.capacity || size >= Inbox.maximumSize }
 	}
 
 	private static let capacity = 500
+	static let maximumSize = 64 * 1024 * 1024
 
 	/// Has an element whenever there may be messages to take.
 	let arrivals: AsyncThrowingStream<Void, any Error>
@@ -147,15 +153,16 @@ private final class Inbox: Sendable {
 	}
 
 	/// Adds messages, if necessary after waiting. Returns `false` if nobody will read them.
-	func add(_ messages: [ServerMessage]) -> Bool {
+	func add(_ messages: [ServerMessage], size: Int) -> Bool {
 		guard !messages.isEmpty else { return true }
 
 		while true {
 			let (isClosed, isFull) = state.withLock { state in
-				let isFull = state.messages.count >= Self.capacity
+				let isFull = state.isFull
 
 				if !isFull {
 					state.messages += messages
+					state.size += size
 				}
 
 				return (state.isClosed, isFull)
@@ -182,7 +189,7 @@ private final class Inbox: Sendable {
 		state.withLock { state in
 			defer { state.hasNewData = false }
 
-			return state.hasNewData || state.messages.count >= Self.capacity
+			return state.hasNewData || state.isFull
 		}
 	}
 
@@ -192,7 +199,10 @@ private final class Inbox: Sendable {
 		}
 
 		return state.withLock { state in
-			defer { state.messages = [] }
+			defer {
+				state.messages = []
+				state.size = 0
+			}
 
 			return state.messages
 		}

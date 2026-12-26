@@ -464,8 +464,18 @@ def run_tracker():
         tracker.dispose()
 
 
+def receive_upload(connection, data):
+    """Takes what is uploaded, and closes the connection when nothing more comes."""
+    connection.settimeout(0.3)
+    try:
+        while data:
+            data = connection.recv(65536)
+    except TimeoutError:
+        pass
+
+
 def run_scripted():
-    server = hostileserver.HostileServer()
+    server = hostileserver.HostileServer(transfer=receive_upload)
     server.received = Output()
     server.replies = {}
     print(server.port, flush=True)
