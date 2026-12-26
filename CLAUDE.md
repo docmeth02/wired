@@ -91,6 +91,8 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 - In a tagged command, `wd_reply` with an error only sets the result (`wd_command_fail()`), and `wd_parse_command` sends the 211. A handler that ignores a command without a reply must call `wd_command_fail()` as well. `wd_command_result()` takes attributes for the 211. The kinds of arguments in `wd_commands[]` say what extended sessions may send.
 - A transfer starts on the control connection (`GET` / `PUT`), is queued, and is then claimed on the transfer port with `TRANSFER <hash>` from the same IPv4 address or the same /64 network of IPv6 addresses (`wd_connections_client_for_ip()`, which limits and bans use as well).
 - State is flat files under the server root: `users`, `groups`, `news`, `banlist`, `etc/wired.conf`, `etc/certificate.pem` (created once, never overwritten). Clients send a SHA-1 of the password; `users` stores a salted PBKDF2 hash of that (`passwords.c`). File type and comments are stored in a `.wired/` folder inside each directory.
+- `users` and `groups` end with named fields: `id=`, the identity that the server gives to each account (`identities.c`), and `rights=` (`rights.c`). `database` (SQLite, only in `store-sqlite.c` behind `store.h`) knows the identities. It may fail at any time; the server must work without it.
+- Lock order: reload, account files (folder, users, groups), publishing (`wd_server_lock_publishing()`), store, output.
 - A config setting consists of a field in `settings.h`, an entry in the `wd_wi_settings_spec` table in `settings.c`, and documentation in `wired.conf.in` and `man/wired.conf.5`.
 
 `trackerd` has the same structure, plus UDP for server updates.
@@ -114,6 +116,6 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `Model` and `Views` are the library `WiredServerKit`; the model in Objective-C beside them does the work on files and the launch agent. It shares a few views with `WiredMac` (see its `CMakeLists.txt`).
 - Its texts are in `Localizable.xcstrings`, also those of the Objective-C model; `TextTests` finds missing ones.
-- It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there.
+- It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there. An account is recognised by its identity, not by its name.
 - It contains its own copy of `wired` and runs it as a launchd agent of the user (`WCLaunchAgent`). Data is in `~/Library/Application Support/Wired Server/`. SMAppService does not work here, because macOS ties it to one ad hoc signature.
 - The app would use the real data folder and ports, so never start it in tests. `-DWIRED_SERVER_TEST=ON` builds a version with its own folder, preferences and agent label that stays off screen.

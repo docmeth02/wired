@@ -1,6 +1,7 @@
 """Wired 1.2: commands with a tag, and the ends of transfers."""
 
 import os
+import random
 import shutil
 import threading
 import time
@@ -358,6 +359,34 @@ class TransfersTest(ExtensionsTestCase):
                     codes = {message.code for message in result.messages + connection.sync()}
                     self.assertEqual(set(), codes & {400, 401, 405, 500})
             self.assertEqual([500], connection.codes("GET", "/data", 0))
+
+    def test_failure_while_the_command_runs(self):
+        """It is told by the 211 or, once a 400 or 401 was sent, by a 405, but never by both."""
+        server = self.start_server({"total downloads": 1}, files={"files/big": b"x" * 30000000})
+        outcomes = set()
+        for number in range(60):
+            server.write("files/data", self.DATA)
+            other, connection = self.plain(server), self.extended(server)
+            running = other.start_download("/big")
+            thread = threading.Timer(random.random() * 0.004, lambda: (os.unlink(server.file("data")), running.close()))
+            thread.start()
+            tag = connection.send_tagged("GET", "/data", 0)
+            result = connection.result(tag)
+            thread.join()
+            told = [message for message in result.messages if message.code in (400, 401, 405)]
+            if result.code:
+                self.assertEqual([], told)
+                self.assertNotIn(405, [message.code for message in connection.sync()])
+            else:
+                self.assertIn(told[0].code, (400, 401))
+                while told[-1].code == 401:
+                    told.append(connection.wait_for(400, 401, 405))
+                if told[-1].code == 405:
+                    self.assertEqual((["/data", "0", "500"], {"tag": tag}), (told[-1].fields, told[-1].attributes))
+            outcomes.add((result.code, told[-1].code if told else None))
+            other.close()
+            connection.close()
+        self.assertIn((0, 405), outcomes)
 
     def test_each_transfer_ends_once(self):
         """Many at the same time, of which some are given up."""
