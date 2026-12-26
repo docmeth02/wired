@@ -435,6 +435,96 @@ static void WTTestAccounts(void) {
 
 
 
+/* The server gives an identity to each account, which tells apart those with the same name */
+static void WTTestIdentities(void) {
+	NSString	*anna, *bert, *text, *fields, *other, *renamed;
+	WCAccounts	*users, *groups;
+	WCAccount	*account;
+	NSError		*error;
+	NSUInteger	i;
+	
+	fields	= @":::1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:/a";
+	anna	= [NSString stringWithFormat:@"anna%@:id=11111111111111111111111111111111:rights=invite=1:marker=x:\n", fields];
+	bert	= [NSString stringWithFormat:@"bert%@:id=22222222222222222222222222222222\n", fields];
+	text	= [anna stringByAppendingString:bert];
+	other	= [anna stringByReplacingOccurrencesOfString:@"id=1" withString:@"id=3"];
+	renamed	= [anna stringByReplacingOccurrencesOfString:@"anna" withString:@"carl"];
+	
+	/* Both changes and deletions */
+	for(i = 0; i < 2; i++) {
+		WTWrite(text, @"test.users");
+		users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+		account = [users accountWithName:@"anna"];
+		
+		if(i == 0)
+			[account setBroadcast:YES];
+		else
+			[users deleteAccount:account];
+		
+		/* Another account has the name now, also one to which the server has not given an identity yet */
+		for(NSString *line in [NSArray arrayWithObjects:
+				other,
+				[renamed stringByAppendingString:other],
+				[anna stringByReplacingOccurrencesOfString:@":id=11111111111111111111111111111111" withString:@""],
+				NULL]) {
+			WTWrite([line stringByAppendingString:bert], @"test.users");
+			error = NULL;
+			WTAssert([users isChangedByOthers]);
+			WTAssert(![users save:&error] && [[error localizedDescription] containsString:@"anna"]);
+			WTAssert([WTRead(@"test.users") isEqualToString:[line stringByAppendingString:bert]]);
+			WTAssert([users isChanged]);
+		}
+		
+		/* Renamed, it is still the same */
+		WTWrite([bert stringByAppendingString:renamed], @"test.users");
+		WTAssert([users save:&error]);
+		WTAssert([WTRead(@"test.users") isEqualToString:(i == 0)
+			? [bert stringByAppendingString:[renamed stringByReplacingOccurrencesOfString:@":::1:0" withString:@":::1:1"]]
+			: bert]);
+	}
+	
+	/* Other accounts are nobody's business, and a copy that the server has not seen yet changes nothing */
+	WTWrite(text, @"test.users");
+	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	[[users accountWithName:@"bert"] setBroadcast:YES];
+	WTWrite([renamed stringByAppendingString:text], @"test.users");
+	WTAssert([users save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:[renamed stringByAppendingString:anna]]);
+	WTAssert([WTRead(@"test.users") containsString:@"\nbert:::1:1:"]);
+	
+	/* The server gives an identity to an account while the application has it without one */
+	WTWrite(@"dora:::1\n", @"test.users");
+	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	[[users accountWithName:@"dora"] setBroadcast:YES];
+	WTWrite([NSString stringWithFormat:@"dora:::1%@:id=11111111111111111111111111111111\n",
+		[@"" stringByPaddingToLength:23 withString:@":" startingAtIndex:0]], @"test.users");
+	WTAssert([users isChangedOnDisk] && ![users isChangedByOthers]);
+	WTWrite([[anna stringByReplacingOccurrencesOfString:@"anna" withString:@"dora"] stringByReplacingOccurrencesOfString:@":::1:" withString:@":::0:"],
+		@"test.users");
+	WTAssert([users isChangedByOthers]);
+	WTWrite([anna stringByReplacingOccurrencesOfString:@"anna" withString:@"dora"], @"test.users");
+	WTAssert([users save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"dora:::1:1:"] && [WTRead(@"test.users") containsString:@"/a:id=1111"]);
+	
+	/* A user that becomes a group is another account, unless it was only a try */
+	WTWrite(text, @"test.users");
+	WTWrite(@"", @"test.groups");
+	users	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	groups	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.groups") type:WCAccountGroup error:&error] autorelease];
+	account	= [[[users accountWithName:@"anna"] retain] autorelease];
+	[users deleteAccount:account];
+	[account setType:WCAccountGroup];
+	WTAssert([[account record] hasSuffix:@":/a:rights=invite=1:marker=x:"]);
+	[groups addAccount:account];
+	WTAssert([users save:&error] && [groups save:&error]);
+	WTAssert(![WTRead(@"test.users") containsString:@"anna"] && [WTRead(@"test.groups") hasPrefix:@"anna:1:0:"]);
+	WTAssert(![WTRead(@"test.groups") containsString:@"id="]);
+	[account setType:WCAccountUser];
+	WTAssert([[account record] isEqualToString:[anna substringToIndex:[anna length] - 1]]);
+}
+
+
+
 /* Like the server, which locks the folder of the file that it changes */
 static int WTLockFolder(NSString *path) {
 	int		fd;
@@ -587,6 +677,7 @@ static void WTTestInstaller(void) {
 	[config setString:@"etc/accounts" forKey:@"users"];
 	[config setString:outside forKey:@"news"];
 	[config setString:@"/var/run/wired.pid" forKey:@"pid"];
+	[config setString:[oldPath stringByAppendingPathComponent:@"database"] forKey:@"database"];
 	WTAssert([config save:&error]);
 	before = [manager subpathsOfDirectoryAtPath:oldPath error:NULL];
 	
@@ -618,6 +709,7 @@ static void WTTestInstaller(void) {
 	WTAssert([[config stringForKey:@"files"] isEqualToString:@"files"]);
 	WTAssert([[config stringForKey:@"users"] isEqualToString:@"users"] && [[config stringForKey:@"news"] isEqualToString:@"news"]);
 	WTAssert([[config stringForKey:@"pid"] isEqualToString:@"wired.pid"]);
+	WTAssert([[config stringForKey:@"database"] isEqualToString:@"database"]);
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
 	WTAssert(WTMode(@"etc/wired.conf") == 0600);
 	
@@ -869,6 +961,7 @@ int main(int argc, const char *argv[]) {
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
+	WTTestIdentities();
 		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The trackers, how files are searched and shown, and the news.
+/// The trackers, how files are searched and shown, the addresses of users, and the news.
 struct AdvancedPage: View {
 	@Bindable var config: ConfigModel
 
@@ -69,6 +69,11 @@ struct AdvancedPage: View {
 				Text("Files")
 			} footer: {
 				SettingsNote("Indexed searches are faster than live, but the index must be kept updated. Depending on the number of files, an update can be resource intensive.")
+			}
+
+			Section("Users") {
+				SettingsToggle("Everybody can see the addresses of others", isOn: $config.showsAddresses)
+				SettingsNote("Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore.")
 			}
 
 			Section("News") {

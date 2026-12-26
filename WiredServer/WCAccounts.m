@@ -34,6 +34,10 @@
 
 #define WCAccountFields				26
 
+/* What comes after the folder has a name, see wired/wired/identities.c */
+#define WCAccountNamedFields		27
+#define WCAccountIdentityKey		@"id="
+
 /* The format of wired/wired/passwords.c */
 #define WCPasswordPrefix			@"$pbkdf2-sha256$i="
 #define WCPasswordIterations		600000
@@ -44,6 +48,8 @@
 
 - (NSMutableArray *)_fieldsFromRecord:(NSString *)record;
 - (NSString *)_recordFromFields:(NSArray *)fields;
+- (NSString *)_identityInFields:(NSArray *)fields;
+- (NSArray *)_fieldsWithoutIdentity;
 
 - (void)_setString:(NSString *)string atIndex:(NSUInteger)index;
 - (void)_setBool:(BOOL)value atIndex:(NSUInteger)index;
@@ -54,6 +60,7 @@
 - (NSString *)_hashOfPassword:(NSString *)password;
 
 - (NSString *)_savedName;
+- (NSString *)_savedIdentity;
 - (void)_setSaved:(BOOL)saved;
 
 @end
@@ -90,6 +97,37 @@
 		[array removeObjectsInRange:NSMakeRange(1, 2)];
 	
 	return [array componentsJoinedByString:@":"];
+}
+
+
+
+/* The server gives one to each account. It tells apart those that had the same name one after another. */
+- (NSString *)_identityInFields:(NSArray *)fields {
+	NSUInteger		i;
+	
+	for(i = WCAccountNamedFields; i < [fields count]; i++) {
+		if([[fields objectAtIndex:i] hasPrefix:WCAccountIdentityKey])
+			return [fields objectAtIndex:i];
+	}
+	
+	return NULL;
+}
+
+
+
+- (NSArray *)_fieldsWithoutIdentity {
+	NSMutableArray		*fields;
+	NSString			*identity;
+	NSUInteger			i;
+	
+	fields = [NSMutableArray arrayWithArray:_fields];
+	
+	while((identity = [self _identityInFields:fields])) {
+		i = [fields indexOfObject:identity inRange:NSMakeRange(WCAccountNamedFields, [fields count] - WCAccountNamedFields)];
+		[fields removeObjectAtIndex:i];
+	}
+	
+	return fields;
 }
 
 
@@ -171,6 +209,12 @@
 
 
 
+- (NSString *)_savedIdentity {
+	return [self _identityInFields:_savedFields];
+}
+
+
+
 - (void)_setSaved:(BOOL)saved {
 	[_savedFields release];
 	_savedFields = saved ? [_fields copy] : NULL;
@@ -185,6 +229,7 @@
 	self = [super init];
 	
 	_type = type;
+	_identityType = type;
 	_fields = [[self _fieldsFromRecord:record] retain];
 	
 	return self;
@@ -231,8 +276,9 @@
 
 
 
+/* A user that becomes a group, or the reverse, is another account, for which the server chooses the identity */
 - (NSString *)record {
-	return [self _recordFromFields:_fields];
+	return [self _recordFromFields:(_type == _identityType) ? _fields : [self _fieldsWithoutIdentity]];
 }
 
 
@@ -610,6 +656,9 @@
 @interface WCAccounts(Private)
 
 - (NSString *)_nameOfLine:(NSString *)line;
+- (NSUInteger)_indexOfAccountWithName:(NSString *)name identity:(NSString *)identity inLines:(NSArray *)lines isReplaced:(BOOL *)isReplaced;
+- (NSError *)_errorForReplacedName:(NSString *)name;
+- (BOOL)_line:(NSString *)line hasOnlyGotIdentityInLine:(NSString *)newLine;
 - (NSString *)_duplicateNameInLines:(NSArray *)lines;
 - (void)_readAccounts;
 
@@ -623,6 +672,67 @@
 		return NULL;
 	
 	return [[line componentsSeparatedByString:@":"] objectAtIndex:0];
+}
+
+
+
+/* An account that another program has renamed is still the same. If its name belongs to another one now, the changes were
+   not meant for that. Without an identity, as in the files of older servers, only the name counts. */
+- (NSUInteger)_indexOfAccountWithName:(NSString *)name identity:(NSString *)identity inLines:(NSArray *)lines isReplaced:(BOOL *)isReplaced {
+	WCAccount		*account;
+	NSUInteger		i, renamedIndex = NSNotFound;
+	
+	*isReplaced = NO;
+	
+	for(i = 0; i < [lines count]; i++) {
+		if(![self _nameOfLine:[lines objectAtIndex:i]])
+			continue;
+		
+		account = [[[WCAccount alloc] initWithRecord:[lines objectAtIndex:i] type:_type] autorelease];
+		[account _setSaved:YES];
+		
+		if([[account name] isEqualToString:name]) {
+			*isReplaced = (identity && ![[account _savedIdentity] isEqualToString:identity]);
+			
+			return i;
+		}
+		
+		if(identity && renamedIndex == NSNotFound && [[account _savedIdentity] isEqualToString:identity])
+			renamedIndex = i;
+	}
+	
+	return renamedIndex;
+}
+
+
+
+- (NSError *)_errorForReplacedName:(NSString *)name {
+	return WCErrorWithDescription([NSString stringWithFormat:
+		NSLocalizedString(@"The name \"%@\" belongs to another account now", @"Account error (name)"), name],
+		NSLocalizedString(@"Another program has replaced the account since it was read. Nothing was saved. To see the current accounts, save again and discard your changes.", @"Account error description"));
+}
+
+
+
+/* The server completes a short record then */
+- (BOOL)_line:(NSString *)line hasOnlyGotIdentityInLine:(NSString *)newLine {
+	NSMutableArray	*fields;
+	NSArray			*newFields;
+	NSUInteger		index;
+	
+	fields		= [NSMutableArray arrayWithArray:[line componentsSeparatedByString:@":"]];
+	newFields	= [newLine componentsSeparatedByString:@":"];
+	index		= (_type == WCAccountGroup) ? WCAccountNamedFields - 2 : WCAccountNamedFields;
+	
+	while([fields count] < index)
+		[fields addObject:@""];
+	
+	if([newFields count] <= index || ![[newFields objectAtIndex:index] hasPrefix:WCAccountIdentityKey])
+		return NO;
+	
+	[fields insertObject:[newFields objectAtIndex:index] atIndex:index];
+	
+	return [fields isEqualToArray:newFields];
 }
 
 
@@ -677,9 +787,9 @@
 	self = [super initWithContentsOfFile:path error:error];
 	
 	if(self) {
-		_accounts		= [[NSMutableArray alloc] init];
-		_deletedNames	= [[NSMutableSet alloc] init];
-		_type			= type;
+		_accounts			= [[NSMutableArray alloc] init];
+		_deletedAccounts	= [[NSMutableDictionary alloc] init];
+		_type				= type;
 		
 		[self _readAccounts];
 	}
@@ -691,7 +801,7 @@
 
 - (void)dealloc {
 	[_accounts release];
-	[_deletedNames release];
+	[_deletedAccounts release];
 	
 	[super dealloc];
 }
@@ -711,7 +821,7 @@
 		return;
 	
 	if([account _savedName])
-		[_deletedNames addObject:[account _savedName]];
+		[_deletedAccounts setObject:([account _savedIdentity] ? [account _savedIdentity] : @"") forKey:[account _savedName]];
 	
 	[account _setSaved:NO];
 	[_accounts removeObject:account];
@@ -793,6 +903,33 @@
 
 #pragma mark -
 
+/* The server gives an identity to each new account, which is nothing that the user has to decide about */
+- (BOOL)isChangedByOthers {
+	WCAccounts		*current;
+	NSArray			*lines, *newLines;
+	NSUInteger		i;
+	
+	if(![self isChangedOnDisk])
+		return NO;
+	
+	current		= [[[WCAccounts alloc] initWithContentsOfFile:_path type:_type error:NULL] autorelease];
+	lines		= [self lines];
+	newLines	= [current lines];
+	
+	if(!newLines || [newLines count] != [lines count])
+		return YES;
+	
+	for(i = 0; i < [lines count]; i++) {
+		if(![[lines objectAtIndex:i] isEqualToString:[newLines objectAtIndex:i]] &&
+		   ![self _line:[lines objectAtIndex:i] hasOnlyGotIdentityInLine:[newLines objectAtIndex:i]])
+			return YES;
+	}
+	
+	return NO;
+}
+
+
+
 - (BOOL)isChanged {
 	WCAccount		*account;
 	
@@ -801,47 +938,76 @@
 			return YES;
 	}
 	
-	return ([_deletedNames count] > 0);
+	return ([_deletedAccounts count] > 0);
 }
 
 
 
 - (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error {
 	NSMutableDictionary		*changes;
+	NSMutableIndexSet		*deletedIndexes;
 	NSMutableArray			*result, *newRecords;
-	NSString				*line, *name;
+	NSString				*name, *identity;
 	WCAccount				*account;
+	NSUInteger				i, index;
+	BOOL					isReplaced;
 	
-	changes		= [NSMutableDictionary dictionary];
-	newRecords	= [NSMutableArray array];
-	result		= [NSMutableArray array];
+	changes			= [NSMutableDictionary dictionary];
+	deletedIndexes	= [NSMutableIndexSet indexSet];
+	newRecords		= [NSMutableArray array];
+	result			= [NSMutableArray array];
 	
-	for(account in _accounts) {
-		if(![account _savedName])
-			[newRecords addObject:[account record]];
-		else if([account isChanged])
-			[changes setObject:account forKey:[account _savedName]];
-	}
-	
-	for(line in lines) {
-		name = [self _nameOfLine:line];
+	for(name in _deletedAccounts) {
+		identity	= [_deletedAccounts objectForKey:name];
+		index		= [self _indexOfAccountWithName:name identity:([identity length] > 0) ? identity : NULL inLines:lines isReplaced:&isReplaced];
 		
-		if(name && [_deletedNames containsObject:name])
-			continue;
-		
-		account = name ? [changes objectForKey:name] : NULL;
-		
-		if(account) {
-			line = [account recordByApplyingChangesToRecord:line];
-			[changes removeObjectForKey:name];
+		if(isReplaced) {
+			if(error)
+				*error = [self _errorForReplacedName:name];
+			
+			return NULL;
 		}
 		
-		[result addObject:line];
+		/* Also any others with the name, which would take the place of the first one */
+		for(i = 0; i < [lines count]; i++) {
+			if(i == index || [[self _nameOfLine:[lines objectAtIndex:i]] isEqualToString:name])
+				[deletedIndexes addIndex:i];
+		}
 	}
 	
-	/* What another program has deleted but was changed here is still wanted */
-	for(name in [[changes allKeys] sortedArrayUsingSelector:@selector(compare:)])
-		[result addObject:[[changes objectForKey:name] record]];
+	for(account in _accounts) {
+		if(![account _savedName]) {
+			[newRecords addObject:[account record]];
+			
+			continue;
+		}
+		
+		if(![account isChanged])
+			continue;
+		
+		index = [self _indexOfAccountWithName:[account _savedName] identity:[account _savedIdentity] inLines:lines isReplaced:&isReplaced];
+		
+		if(isReplaced) {
+			if(error)
+				*error = [self _errorForReplacedName:[account _savedName]];
+			
+			return NULL;
+		}
+		
+		/* What another program has deleted but was changed here is still wanted */
+		if(index == NSNotFound)
+			[newRecords addObject:[account record]];
+		else
+			[changes setObject:account forKey:[NSNumber numberWithUnsignedInteger:index]];
+	}
+	
+	for(i = 0; i < [lines count]; i++) {
+		if([deletedIndexes containsIndex:i])
+			continue;
+		
+		account = [changes objectForKey:[NSNumber numberWithUnsignedInteger:i]];
+		[result addObject:account ? [account recordByApplyingChangesToRecord:[lines objectAtIndex:i]] : [lines objectAtIndex:i]];
+	}
 	
 	[result addObjectsFromArray:newRecords];
 	
@@ -867,7 +1033,7 @@
 - (void)didSave {
 	WCAccount		*account;
 	
-	[_deletedNames removeAllObjects];
+	[_deletedAccounts removeAllObjects];
 	
 	for(account in _accounts)
 		[account _setSaved:YES];

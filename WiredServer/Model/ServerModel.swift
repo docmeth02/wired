@@ -111,7 +111,7 @@ final class ServerModel {
 	/// Saves files that other programs may have changed, after asking about those.
 	func save(_ files: [WCTextFile]) -> Bool {
 		let files = files.filter { file in
-			!file.isChangedOnDisk() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
+			!file.isChangedByOthers() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
 		}
 
 		return attempt { try WCTextFile.saveFiles(files) }

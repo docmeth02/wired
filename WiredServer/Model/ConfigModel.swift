@@ -72,6 +72,7 @@ final class ConfigModel {
 	var index = IndexSchedule.disabled
 	var showsInvisibleFiles = false
 	var showsDotFiles = false
+	var showsAddresses = false
 	var limitsNews = false
 	var newsLimit = ""
 	var allowsLegacyTLS = false
@@ -134,6 +135,7 @@ final class ConfigModel {
 		index = schedule(of: config)
 		showsInvisibleFiles = config.bool(forKey: "show invisible files")
 		showsDotFiles = config.bool(forKey: "show dot files")
+		showsAddresses = config.bool(forKey: "show addresses")
 		limitsNews = config.int(forKey: "news limit") > 0
 		newsLimit = config.string(forKey: "news limit")
 		allowsLegacyTLS = config.bool(forKey: "legacy tls")
@@ -180,6 +182,7 @@ final class ConfigModel {
 			"search method": searchesIndex ? "index" : "live",
 			"show invisible files": flag(showsInvisibleFiles),
 			"show dot files": flag(showsDotFiles),
+			"show addresses": flag(showsAddresses),
 			"news limit": limitsNews ? newsLimit : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]

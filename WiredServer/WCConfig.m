@@ -139,6 +139,7 @@
 			@"groups",				@"groups",
 			@"news",				@"news",
 			@"banlist",				@"banlist",
+			@"database",			@"database",
 			@"etc/certificate.pem",	@"certificate",
 			NULL];
 	});

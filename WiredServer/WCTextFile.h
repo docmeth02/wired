@@ -44,6 +44,7 @@
 - (NSArray *)lines;
 
 - (BOOL)isChangedOnDisk;
+- (BOOL)isChangedByOthers;
 - (BOOL)isChanged;
 - (NSArray *)linesByApplyingChangesToLines:(NSArray *)lines error:(NSError **)error;
 - (void)didSave;

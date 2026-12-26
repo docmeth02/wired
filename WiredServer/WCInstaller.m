@@ -195,7 +195,7 @@
 	}
 	
 	/* The server creates these itself */
-	for(key in [NSArray arrayWithObjects:@"index", @"pid", @"status", NULL])
+	for(key in [NSArray arrayWithObjects:@"database", @"index", @"pid", @"status", NULL])
 		[config setString:[[config stringForKey:key] lastPathComponent] forKey:key];
 	
 	value = [config stringForKey:@"files"];

@@ -639,6 +639,35 @@
         }
       }
     },
+    "Another program has replaced the account since it was read. Nothing was saved. To see the current accounts, save again and discard your changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderes Programm hat den Account inzwischen ersetzt. Es wurde nichts gesichert. Um die aktuellen Accounts zu sehen, sichern Sie erneut und verwerfen Sie Ihre Änderungen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre programme a remplacé le compte entre-temps. Rien n’a été enregistré. Pour voir les comptes actuels, enregistrez de nouveau et abandonnez vos modifications."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un altro programma ha sostituito l’account nel frattempo. Non è stato salvato nulla. Per vedere gli account attuali, salva di nuovo e annulla le tue modifiche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのプログラムがその後アカウントを置き換えました。何も保存されていません。現在のアカウントを表示するには、もう一度保存して変更を破棄してください。"
+          }
+        }
+      }
+    },
     "Another program is changing it. Your changes are kept, try again in a moment." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2147,6 +2176,35 @@
         }
       }
     },
+    "Everybody can see the addresses of others" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle können die Adressen der anderen sehen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout le monde voit les adresses des autres"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutti possono vedere gli indirizzi degli altri"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全員がほかのユーザのアドレスを見られるようにする"
+          }
+        }
+      }
+    },
     "Files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3158,6 +3216,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "旧クライアント"
+          }
+        }
+      }
+    },
+    "Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonst sehen nur Accounts mit dem Recht „Benutzer-Informationen“ IP-Adressen und Hostnamen. Clients von 2011 erkennen daran Benutzer, die sie ignorieren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sinon, seuls les comptes ayant le privilège « Lire les infos des utilisateurs » voient les adresses IP et les noms d’hôte. Les clients de 2011 en ont besoin pour reconnaître les utilisateurs qu’ils ignorent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altrimenti solo gli account con il privilegio “Ottenere info sugli Utenti” vedono indirizzi IP e nomi host. I client del 2011 ne hanno bisogno per riconoscere gli utenti che ignorano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフの場合、IPアドレスとホスト名は「ユーザ情報を見る」権限を持つアカウントだけに表示されます。2011年のクライアントは、無視しているユーザを見分けるためにこれらを使います。"
           }
         }
       }
@@ -4583,6 +4670,35 @@
         }
       }
     },
+    "The name \"%@\" belongs to another account now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Name „%@“ gehört jetzt einem anderen Account"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nom \"%@\" appartient maintenant à un autre compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il nome “%@” ora appartiene a un altro account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前 \"%@\" は現在別のアカウントのものです"
+          }
+        }
+      }
+    },
     "The name \"%@\" is already in use" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5530,6 +5646,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザ"
+          }
+        }
+      }
+    },
+    "Users" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisateurs"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utenti"
           }
         },
         "ja" : {

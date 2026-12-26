@@ -40,6 +40,7 @@ typedef enum WCAccountType	WCAccountType;
 	NSMutableArray			*_fields;
 	NSArray					*_savedFields;
 	WCAccountType			_type;
+	WCAccountType			_identityType;
 }
 
 
@@ -114,7 +115,7 @@ typedef enum WCAccountType	WCAccountType;
 
 @interface WCAccounts : WCTextFile {
 	NSMutableArray			*_accounts;
-	NSMutableSet			*_deletedNames;
+	NSMutableDictionary		*_deletedAccounts;
 	WCAccountType			_type;
 }
 

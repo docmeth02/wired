@@ -84,16 +84,18 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual(read("etc/wired.conf"), file)
 
 		// Only the line of the setting changes.
-		for value in [true, false] {
-			let before = read("etc/wired.conf")
+		for (name, setting) in [("legacy tls", \ConfigModel.allowsLegacyTLS), ("show addresses", \.showsAddresses)] {
+			for value in [true, false] {
+				let before = read("etc/wired.conf")
 
-			config.allowsLegacyTLS = value
-			XCTAssertTrue(model.save())
+				config[keyPath: setting] = value
+				XCTAssertTrue(model.save())
 
-			let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(before.split(separator: "\n"))
+				let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(before.split(separator: "\n"))
 
-			XCTAssertEqual(changed.filter { !$0.contains("legacy tls") }, [])
-			XCTAssertFalse(changed.isEmpty)
+				XCTAssertEqual(changed.filter { !$0.contains(name) }, [])
+				XCTAssertTrue(changed.contains("\(name) = \(value ? "yes" : "no")"))
+			}
 		}
 
 		XCTAssertTrue(read("etc/wired.conf").contains("\nbandwidth = 1234\n"))

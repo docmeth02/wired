@@ -164,6 +164,34 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertTrue(read("users").contains("\ntomas:"))
 	}
 
+	/// The account that the user has changed is gone, and another one has its name.
+	func testReplacedAccount() async throws {
+		func line(_ identity: String) -> String {
+			"mira" + String(repeating: ":", count: 27) + "id=" + String(repeating: identity, count: 32) + "\n"
+		}
+
+		let model = try await openModel()
+		let others = read("users")
+
+		try write(others + line("1"), to: "users")
+		model.reload()
+		select("mira", in: model)
+		model.accounts.draft.privileges = [.banUsers]
+		model.accounts.draft.password = "harbor"
+		try write(others + line("2"), to: "users")
+		prompter.agreements = [.changedByOthers(file: "users")]
+		XCTAssertFalse(model.save())
+		XCTAssertEqual(prompter.errors.count, 1)
+		XCTAssertEqual(read("users"), others + line("2"))
+		XCTAssertEqual(model.accounts.draft.privileges, [.banUsers], "the edits are kept")
+
+		// The way out that the message names.
+		prompter.agreements = []
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(model.accounts.draft.privileges, [])
+		XCTAssertEqual(read("users"), others + line("2"))
+	}
+
 	/// Without a password the server does not start, however often the user cancels.
 	func testAdministratorPassword() async throws {
 		let model = try await openModel()

@@ -80,6 +80,7 @@ final class ImageTests: ServerAppTestCase {
 		config.limitsNews = true
 		config.newsLimit = "100"
 		config.allowsLegacyTLS = true
+		config.showsAddresses = true
 		config.setBanner(NSImage(size: NSSize(width: 200, height: 32), flipped: false) { bounds in
 			NSColor.systemTeal.setFill()
 			bounds.fill()
@@ -98,7 +99,7 @@ final class ImageTests: ServerAppTestCase {
 		model.show(.general)
 		try await draw(model, name: "general", showing: "Harbor Lights")
 		model.show(.advanced)
-		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com")
+		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com", "Everybody can see the addresses of others")
 		model.show(.system)
 		try await draw(model, name: "system-legacy", showing: "Old Clients")
 		model.log.read()
