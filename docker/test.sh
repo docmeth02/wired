@@ -151,7 +151,8 @@ client original
 
 LEGACY_TLS=maybe compose up -d --no-deps wired
 sleep 3
-compose logs wired | grep -q 'LEGACY_TLS must be "yes", "no" or empty, but it is "maybe"' || fail "no error for a wrong value"
+# Not with -q, which stops at the first of several lines, so that the command before it fails.
+compose logs wired | grep 'LEGACY_TLS must be "yes", "no" or empty, but it is "maybe"' > /dev/null || fail "no error for a wrong value"
 [ "$(docker inspect -f '{{.RestartCount}}' "$(compose ps -aq wired)")" != 0 ] || fail "the server runs with a wrong value"
 start_with no
 client original_refused
