@@ -3,9 +3,25 @@ import Foundation
 /// A server to connect to again. Its password is in the keychain.
 struct Bookmark: Identifiable, Hashable, Sendable {
 	var id = UUID()
-	var name: String
-	var address: ServerAddress
+	/// What the user calls the server, or empty for the name that it has itself.
+	var name: String {
+		didSet {
+			if name != oldValue {
+				display.name = nil
+			}
+		}
+	}
+	var address: ServerAddress {
+		didSet {
+			if address.key != oldValue.key {
+				serverName = ""
+			}
+		}
+	}
 	var login: String
+	/// What the server called itself the last time.
+	var serverName = ""
+	var display = ServerDisplay()
 	/// Whether to connect again when the connection is lost.
 	var reconnectsAutomatically = false
 	/// Whether to connect when the application starts.
@@ -13,6 +29,13 @@ struct Bookmark: Identifiable, Hashable, Sendable {
 	/// What the profile says otherwise, if these are not empty.
 	var nick = ""
 	var status = ""
+
+	var names: ServerNames {
+		ServerNames(bookmark: name, server: serverName, address: address.displayName, chosen: display.name)
+	}
+
+	/// The name that is shown.
+	var label: String { names.label }
 
 	/// The login for the server. Guests need not type theirs.
 	var loginOrGuest: String {
@@ -45,6 +68,9 @@ extension Bookmark: Codable {
 		name = try values.decode(String.self, forKey: .name)
 		address = try values.decode(ServerAddress.self, forKey: .address)
 		login = try values.decode(String.self, forKey: .login)
+		serverName = try values.decodeIfPresent(String.self, forKey: .serverName) ?? ""
+		// It is no reason to lose the bookmark.
+		display = (try? values.decodeIfPresent(ServerDisplay.self, forKey: .display)) ?? ServerDisplay()
 		reconnectsAutomatically = try values.decodeIfPresent(Bool.self, forKey: .reconnectsAutomatically) ?? false
 		connectsAtStart = try values.decodeIfPresent(Bool.self, forKey: .connectsAtStart) ?? false
 		nick = try values.decodeIfPresent(String.self, forKey: .nick) ?? ""

@@ -28,7 +28,6 @@ struct SearchView: View {
 			}
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationTitle("Search")
 		.navigationSubtitle(search.searchedText == nil ? "" : search.results.summary)
 		.toolbar {
 			ToolbarItemGroup {

@@ -30,7 +30,6 @@ struct MessagesView: View {
 			}
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationTitle("Messages")
 		.navigationSubtitle(subtitle)
 		.toolbar {
 			ToolbarItemGroup {

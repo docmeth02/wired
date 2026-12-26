@@ -289,9 +289,9 @@ final class TrackerTests: ServerTestCase {
 		XCTAssertEqual(missing.alerts.failure?.title, "Harbor: Could Not Connect")
 
 		// A bookmark is used if there is one.
-		model.addBookmark(name: "Harbor", address: server.address)
-		model.addBookmark(name: "Again", address: server.address)
-		XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Harbor"])
+		model.addBookmark(serverName: "Harbor", address: server.address)
+		model.addBookmark(serverName: "Again", address: server.address)
+		XCTAssertEqual(model.settings.bookmarks.map(\.label), ["Harbor"])
 		model.connect(to: server.address, allowsGuests: false)
 		try await wait { model.sessions.count == 1 }
 		XCTAssertEqual(model.sessions[0].bookmarkID, model.settings.bookmarks[0].id)

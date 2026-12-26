@@ -60,7 +60,7 @@ struct Keychain: PasswordStore {
 			// The old password must not be gone if the new one can't be saved.
 			let item: [CFString: Any] = [
 				kSecValueData: Data(password.utf8),
-				kSecAttrLabel: bookmark.name,
+				kSecAttrLabel: bookmark.label,
 				kSecAttrGeneric: Data(bookmark.passwordOwner.utf8),
 			]
 			var status = SecItemUpdate(query as CFDictionary, item as CFDictionary)

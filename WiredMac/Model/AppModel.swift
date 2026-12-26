@@ -64,7 +64,21 @@ final class AppModel {
 
 	private static let profileDelay = Duration.seconds(1)
 
+	/// What the user has to confirm before a bookmark or tracker is removed.
+	struct Removal {
+		let title: String
+		let message: String
+		let perform: @MainActor () -> Void
+	}
+
+	/// Why a server has refused the login of a bookmark. It counts until the bookmark has another one.
+	private struct RefusedLogin {
+		let owner: String
+		let reason: String
+	}
+
 	enum Question {
+		case remove(Removal)
 		case disconnect(Session)
 		case clearMessages(Session)
 		case clearNews(Session)
@@ -95,8 +109,18 @@ final class AppModel {
 
 	/// What the user has selected in the sidebar.
 	var page = Page.start {
-		didSet { updateShownPages() }
+		didSet {
+			if let session = shownSession?.session, session.display.isCollapsed {
+				session.display.isCollapsed = false
+			}
+
+			updateShownPages()
+		}
 	}
+
+	/// What the window with the settings shows.
+	var settingsPage = SettingsView.Page.profile
+	var settingsBookmark: Bookmark.ID?
 
 	/// Whether the user is looking at the window.
 	var isWindowActive = false {
@@ -134,12 +158,21 @@ final class AppModel {
 	private let passwords: any PasswordStore
 	private let reservedPaths = ReservedPaths()
 	let previews = Previews()
-	private var attempt: Task<Void, Never>?
+	private var attempt: Task<Void, Never>? {
+		didSet {
+			if attempt == nil {
+				connectingBookmark = nil
+			}
+		}
+	}
+	/// The bookmark that the user is connecting to.
+	private(set) var connectingBookmark: Bookmark.ID?
+	private var refusedLogins: [Bookmark.ID: RefusedLogin] = [:]
 	/// The last link that was opened, until it is shown.
 	@ObservationIgnored private var link: URL?
 	/// From the beginning, because a link that starts the application comes first.
 	@ObservationIgnored private var isConnectingAtStart: Bool
-	/// The sessions that get a bookmark when they are connected again.
+	/// The sessions that get a bookmark, or a new password in the one that they have, when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
 	/// Tells the servers about a new profile when the user has finished typing.
 	@ObservationIgnored private var profileUpdate: Task<Void, Never>?
@@ -181,9 +214,7 @@ final class AppModel {
 
 	/// The bookmarks of servers that are not in the list of servers.
 	var availableBookmarks: [Bookmark] {
-		settings.bookmarks.filter { bookmark in
-			!sessions.contains { $0.bookmarkID == bookmark.id }
-		}
+		settings.bookmarks.filter { session(of: $0) == nil }
 	}
 
 	/// The server and its page that are shown.
@@ -204,9 +235,13 @@ final class AppModel {
 		}
 	}
 
-	/// The messages and news that the user has not seen.
+	/// What the user has not seen.
 	private var unreadCount: Int {
-		sessions.reduce(0) { $0 + $1.messages.unreadCount + $1.news.unreadCount }
+		sessions.reduce(0) { $0 + $1.unreadCount }
+	}
+
+	var runningTransferCount: Int {
+		sessions.reduce(0) { $0 + $1.runningTransferCount }
 	}
 
 	private var profiles: [Profile] {
@@ -328,8 +363,50 @@ final class AppModel {
 			savesBookmark: form.savesBookmark))
 	}
 
-	func connect(to bookmark: Bookmark) {
-		start(Request(address: bookmark.address, bookmark: bookmark))
+	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
+	func connect(to bookmark: Bookmark, password: String? = nil) {
+		start(Request(address: bookmark.address, credentials: password.map { Credentials(login: bookmark.loginOrGuest, password: $0) },
+			bookmark: bookmark))
+	}
+
+	private func session(of bookmark: Bookmark) -> Session? {
+		sessions.first { $0.bookmarkID == bookmark.id }
+	}
+
+	func canOpen(_ bookmark: Bookmark) -> Bool {
+		session(of: bookmark) != nil || !isConnecting
+	}
+
+	/// Shows the server of a bookmark, and connects to it if necessary.
+	func open(_ bookmark: Bookmark) {
+		if let session = session(of: bookmark) {
+			if shownSession?.session === session {
+				openWindow()
+			} else {
+				show(.chat, of: session)
+			}
+
+			if !session.isConnected {
+				session.reconnect()
+			}
+		} else if !isConnecting {
+			show(.bookmark(bookmark.id))
+			connect(to: bookmark)
+		}
+	}
+
+	/// Connects again with another password, which the bookmark gets if it is right.
+	func reconnect(_ session: Session, password: String) {
+		if session.bookmark != nil {
+			sessionsToSave.insert(session.id)
+		}
+
+		session.reconnect(with: Credentials(login: session.credentials.login, password: password))
+	}
+
+	/// Why the server has refused what the bookmark has.
+	func refusal(of bookmark: Bookmark) -> String? {
+		refusedLogins[bookmark.id].flatMap { $0.owner == bookmark.passwordOwner ? $0.reason : nil }
 	}
 
 	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
@@ -395,6 +472,10 @@ final class AppModel {
 				form = Form()
 			}
 
+			if let bookmark = request.bookmark, session.bookmark == nil || !session.isConnected {
+				session.bookmarkID = bookmark.id
+			}
+
 			if session.isConnected {
 				if request.savesBookmark {
 					saveBookmark(for: session)
@@ -402,10 +483,6 @@ final class AppModel {
 			} else {
 				if request.savesBookmark {
 					sessionsToSave.insert(session.id)
-				}
-
-				if let bookmark = request.bookmark {
-					session.bookmarkID = bookmark.id
 				}
 
 				session.reconnect(with: request.credentials)
@@ -439,11 +516,22 @@ final class AppModel {
 					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
 						self?.start(request, accepting: change)
 					}))
+				} else if error.isRefusedLogin, let bookmark = request.bookmark {
+					refuse(bookmark, because: credentials.explain(error, for: bookmark))
 				} else {
-					alerts.show(credentials.explain(error, for: request.bookmark))
+					alerts.show(error)
 				}
 			}
 		}
+
+		connectingBookmark = request.bookmark?.id
+	}
+
+	/// Shows the bookmark, where the user can enter another password.
+	private func refuse(_ bookmark: Bookmark, because error: any Error) {
+		refusedLogins[bookmark.id] = RefusedLogin(owner: bookmark.passwordOwner, reason: error.reasonOrTitle)
+		events.post(.error, server: bookmark.label, text: error.fullDescription, page: .bookmark(bookmark.id), isSeen: isWindowActive)
+		show(.bookmark(bookmark.id))
 	}
 
 	private func credentials(for request: Request) async throws -> Credentials {
@@ -502,13 +590,25 @@ final class AppModel {
 		}
 
 		session.didReconnect = { [weak self, weak session] in
-			if let self, let session, sessionsToSave.remove(session.id) != nil {
+			guard let self, let session, sessionsToSave.remove(session.id) != nil else { return }
+
+			if session.bookmark == nil {
 				saveBookmark(for: session)
+			} else {
+				savePassword(of: session)
 			}
 		}
 
 		if request.savesBookmark {
 			saveBookmark(for: session)
+		}
+
+		if let bookmark = request.bookmark {
+			refusedLogins[bookmark.id] = nil
+
+			if request.credentials != nil {
+				savePassword(of: session)
+			}
 		}
 
 		sessions.append(session)
@@ -518,15 +618,20 @@ final class AppModel {
 
 	private func report(_ kind: EventKind, _ text: String, _ page: SessionPage, of session: Session) {
 		let page = Page.session(session.id, page)
+		let namesServer = kind == .connected || kind == .disconnected
 
-		events.post(kind, text: text, page: page, isSeen: isWindowActive && page == self.page)
+		events.post(kind, server: namesServer ? "" : session.name, text: text, page: page, isSeen: isWindowActive && page == self.page)
 	}
 
 	// MARK: - Disconnecting
 
-	/// Asks before a connection is closed, if the user wants that or would lose what was changed.
+	/// Whether to ask before the connections end: if the user wants that, or if it would stop transfers or lose what was changed.
+	func mustConfirmEnd(of sessions: [Session]) -> Bool {
+		sessions.contains { $0.isConnected && settings.confirmsDisconnect || $0.accounts.hasChanges || $0.runningTransferCount > 0 }
+	}
+
 	func disconnect(from session: Session) {
-		if session.isConnected && settings.confirmsDisconnect || session.accounts.hasChanges {
+		if mustConfirmEnd(of: [session]) {
 			question = .disconnect(session)
 		} else {
 			close(session)
@@ -560,13 +665,78 @@ final class AppModel {
 	// MARK: - Bookmarks
 
 	private func saveBookmark(for session: Session) {
-		guard !settings.bookmarks.contains(where: { $0.id == session.bookmarkID }) else { return }
+		guard session.bookmark == nil else { return }
 
-		let bookmark = Bookmark(name: session.name, address: session.address, login: session.credentials.login)
+		let bookmark = Bookmark(name: "", address: session.address, login: session.credentials.login, display: session.display)
 
 		settings.bookmarks.append(bookmark)
 		save(session.credentials.password, for: bookmark)
 		session.bookmarkID = bookmark.id
+	}
+
+	/// The user may have changed the bookmark meanwhile, so that it is for another server.
+	private func savePassword(of session: Session) {
+		if let bookmark = session.bookmark, bookmark.address.key == session.address.key, bookmark.loginOrGuest == session.credentials.login {
+			save(session.credentials.password, for: bookmark)
+		}
+	}
+
+	func canAddBookmark(for session: Session) -> Bool {
+		session.isConnected && session.bookmark == nil
+	}
+
+	func addBookmark(for session: Session) {
+		if canAddBookmark(for: session) {
+			saveBookmark(for: session)
+		}
+	}
+
+	/// Adds what the user is looking at: the connected server or the one that is selected in a tracker.
+	func addShownBookmark() {
+		if let session = shownSession?.session {
+			addBookmark(for: session)
+		} else {
+			addBookmark(for: shownTracker?.selectedServer)
+		}
+	}
+
+	var canAddShownBookmark: Bool {
+		shownSession.map { canAddBookmark(for: $0.session) } ?? canAddBookmark(for: shownTracker?.selectedServer)
+	}
+
+	/// Gives a server another name, which needs a bookmark. Without a name, it has its own again.
+	func rename(_ session: Session, to name: String) {
+		if session.bookmark == nil {
+			guard !name.isEmpty else { return session.display.name = nil }
+
+			saveBookmark(for: session)
+		}
+
+		if let bookmark = session.bookmark {
+			rename(bookmark, to: name)
+		}
+	}
+
+	func rename(_ bookmark: Bookmark, to name: String) {
+		settings.bookmarks[like: bookmark].name = name
+		settings.bookmarks[like: bookmark].display.name = nil
+	}
+
+	/// What tells a server from others in the sidebar that have the same name: the address or, if that is the same, too, the login.
+	func distinction(of session: Session) -> String? {
+		distinction(of: session.names, login: session.credentials.login)
+	}
+
+	func distinction(of bookmark: Bookmark) -> String? {
+		distinction(of: bookmark.names, login: bookmark.loginOrGuest)
+	}
+
+	private func distinction(of names: ServerNames, login: String) -> String? {
+		let same = (sessions.map(\.names) + availableBookmarks.map(\.names)).filter { $0.label == names.label }
+
+		guard same.count > 1 else { return nil }
+
+		return same.count { $0.address == names.address } > 1 ? login : names.address
 	}
 
 	/// Whether there is a password, also if the keychain doesn't give it out now.
@@ -580,9 +750,20 @@ final class AppModel {
 		}
 	}
 
+	func removal(of bookmark: Bookmark) -> Removal {
+		Removal(title: String(localized: "Are you sure you want to remove the bookmark “\(bookmark.label)”?"),
+			message: String(localized: "Its saved password will be removed, too.")) { self.remove(bookmark) }
+	}
+
+	func removal(of tracker: TrackerBookmark) -> Removal {
+		Removal(title: String(localized: "Are you sure you want to remove the tracker “\(tracker.name)”?"),
+			message: String(localized: "This cannot be undone.")) { self.remove(tracker) }
+	}
+
 	func remove(_ bookmark: Bookmark) {
 		settings.bookmarks.removeAll { $0.id == bookmark.id }
 		save("", for: bookmark)
+		refusedLogins[bookmark.id] = nil
 
 		if page == .bookmark(bookmark.id) {
 			page = .start
@@ -590,9 +771,9 @@ final class AppModel {
 	}
 
 	/// Remembers a server without connecting to it.
-	func addBookmark(name: String, address: ServerAddress) {
+	func addBookmark(serverName: String, address: ServerAddress) {
 		if bookmark(of: address) == nil {
-			settings.bookmarks.append(Bookmark(name: name, address: address, login: Credentials.guest))
+			settings.bookmarks.append(Bookmark(name: "", address: address, login: Credentials.guest, serverName: serverName))
 		}
 	}
 
@@ -602,7 +783,7 @@ final class AppModel {
 
 	func addBookmark(for server: ListedServer?) {
 		if let server, let address = server.address {
-			addBookmark(name: server.name, address: address)
+			addBookmark(serverName: server.name, address: address)
 		}
 	}
 
@@ -763,6 +944,7 @@ final class AppModel {
 	func save(_ password: String, for bookmark: Bookmark) {
 		guard password.isEmpty || settings.bookmarks.contains(where: { $0.id == bookmark.id }) else { return }
 
+		refusedLogins[bookmark.id] = nil
 		unsavedPasswordCount += 1
 		passwordChange = Task { [passwordChange] in
 			await passwordChange?.value
@@ -773,7 +955,7 @@ final class AppModel {
 				if isFinishing {
 					finishingError = error
 				} else {
-					alerts.show(error, of: bookmark.name)
+					alerts.show(error, of: bookmark.label)
 				}
 			}
 

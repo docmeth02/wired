@@ -16,8 +16,8 @@ struct WiredCommands: Commands {
 			Button("Connect…") { model.show(.start) }
 				.keyboardShortcut("k")
 			Button("Add Tracker…") { model.sheet = .newTracker(address: "") }
-			Button("Add Bookmark") { model.addBookmark(for: model.shownTracker?.selectedServer) }
-				.disabled(!model.canAddBookmark(for: model.shownTracker?.selectedServer))
+			Button("Add Bookmark", action: model.addShownBookmark)
+				.disabled(!model.canAddShownBookmark)
 
 			Divider()
 
@@ -51,9 +51,9 @@ struct WiredCommands: Commands {
 
 			Picker("Show files as", selection: Bindable(model.settings).filesStyle) {
 				Text("List").tag(FilesStyle.list)
-					.keyboardShortcut("1")
+					.keyboardShortcut("1", modifiers: [.command, .option])
 				Text("Columns").tag(FilesStyle.columns)
-					.keyboardShortcut("2")
+					.keyboardShortcut("2", modifiers: [.command, .option])
 			}
 			.pickerStyle(.inline)
 
@@ -133,6 +133,18 @@ struct WiredCommands: Commands {
 			.disabled(session == nil)
 		}
 
+		CommandMenu("Bookmarks") {
+			if model.settings.bookmarks.isEmpty {
+				Text("No Bookmarks")
+			}
+
+			ForEach(Array(model.settings.bookmarks.enumerated()), id: \.element.id) { index, bookmark in
+				Button(bookmark.label) { model.open(bookmark) }
+					.keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character("\(index + 1)"))) : nil)
+					.disabled(!model.canOpen(bookmark))
+			}
+		}
+
 		CommandMenu("Chat") {
 			Button("Get Info") {
 				show(.chat)
@@ -197,13 +209,7 @@ struct WiredCommands: Commands {
 			}
 		}
 
-		if let invitation = session.invitations.first {
-			Section("\(invitation.person.nick) invites you to a private chat.") {
-				Button("Join") { session.accept(invitation) }
-				Button("Decline") { session.decline(invitation) }
-				Button("Ignore") { session.ignore(invitation) }
-			}
-		}
+		InvitationSections(session: session, invitations: session.invitations)
 	}
 
 	@CommandsBuilder

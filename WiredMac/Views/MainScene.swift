@@ -69,10 +69,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	public func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
-		let losesChanges = model.sessions.contains { $0.accounts.hasChanges }
+		if model.mustConfirmEnd(of: model.sessions) {
+			let losesChanges = model.sessions.contains { $0.accounts.hasChanges }
 
-		if losesChanges || model.settings.confirmsDisconnect && model.sessions.contains(where: \.isConnected) {
-			guard Self.quitAlert(losesChanges: losesChanges).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+			guard Self.quitAlert(losesChanges: losesChanges, transferCount: model.runningTransferCount).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
 		}
 
 		model.unfinishedEdits.save()
@@ -106,13 +106,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		return alert
 	}
 
+	/// What happens to the transfers when their connections end.
+	static func transferWarning(_ count: Int) -> String? {
+		count > 0 ? String(localized: "\(count) transfers are running and will be stopped.") : nil
+	}
+
 	/// Asks whether to quit. The Return key must not lose what isn't saved.
-	static func quitAlert(losesChanges: Bool) -> NSAlert {
+	static func quitAlert(losesChanges: Bool, transferCount: Int = 0) -> NSAlert {
 		let alert = NSAlert()
 
 		alert.messageText = String(localized: "Are you sure you want to quit?")
 		alert.informativeText = losesChanges ? String(localized: "The changes of an account that are not saved will be lost.") :
 			String(localized: "Quitting will disconnect you from all servers.")
+
+		if let warning = transferWarning(transferCount) {
+			alert.informativeText += " " + warning
+		}
 
 		let quitButton = alert.addButton(withTitle: String(localized: "Quit"))
 

@@ -49,6 +49,10 @@ struct ServerInfoView: View {
 		let info = session.serverInfo
 
 		return DetailGrid {
+			if !info.name.isEmpty, info.name != session.name {
+				DetailRow("Name", info.name)
+			}
+
 			if !info.description.isEmpty {
 				DetailRow("Description", info.description)
 			}

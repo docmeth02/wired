@@ -100,6 +100,7 @@ final class EventTests: ServerTestCase {
 		])
 		XCTAssertEqual(recorder.sounds, ["Pop"])
 		XCTAssertEqual(recorder.badge, 2)
+		XCTAssertEqual(Set(recorder.notices.dropFirst().map(\.subtitle)), ["Test Server"])
 		XCTAssertEqual(session.publicChat.transcript.entries.map(\.plainText).suffix(3),
 			["Mira is now known as Miriam", "Miriam is now “Mixing”", "Alex: own words"])
 
@@ -126,6 +127,50 @@ final class EventTests: ServerTestCase {
 		model.close(session)
 		try await wait { self.recorder.badge == 0 }
 		XCTAssertFalse(recorder.texts.contains { $0.hasPrefix("Disconnected") })
+	}
+
+	/// Private chats are for the user, like messages.
+	func testPrivateChat() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+
+		let session = try await connect(model, to: server)
+		let mira = try await logIn("Mira", to: server)
+
+		try await wait { session.publicChat.people.count == 2 }
+		mira.startPrivateChat(with: try XCTUnwrap(mira.publicChat.people.first))
+		try await wait { self.recorder.badge == 1 }
+		XCTAssertEqual(recorder.texts, ["Private Chat Invitation Received: Mira"])
+
+		// The banner is above each page.
+		model.isWindowActive = true
+		model.show(.files, of: session)
+		try await wait { self.recorder.badge == 0 }
+		XCTAssertEqual(session.invitations.count, 1)
+		session.accept(session.invitations[0])
+		try await wait { mira.privateChats.first?.people.count == 2 && session.privateChats.first?.isLoading == false }
+		model.show(.files, of: session)
+		mira.submit("Psst", in: mira.privateChats[0])
+		try await wait { self.recorder.badge == 1 }
+		XCTAssertEqual(recorder.texts.last, "Private Chat Received: Mira: Psst")
+		XCTAssertEqual(session.unreadCount, 1)
+		model.show(.privateChat(session.privateChats[0].id), of: session)
+		try await wait { self.recorder.badge == 0 }
+		model.close(session)
+	}
+
+	/// What the user has once chosen for the chat was for private chats, too.
+	func testSavedChoiceForChat() throws {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: applicationID))
+
+		XCTAssertTrue(Settings(defaults: defaults)[.privateChat].notifies)
+		defaults.set(Data(#"{"chat": {"notifies": false, "bouncesInDock": true, "isShownInChat": false}}"#.utf8), forKey: "Events")
+		XCTAssertEqual(Settings(defaults: defaults)[.privateChat], EventOptions(bouncesInDock: true))
+
+		// A choice of today is only for the public chat.
+		defaults.removeObject(forKey: "Events")
+		Settings(defaults: defaults)[.chat].bouncesInDock = true
+		XCTAssertEqual(Settings(defaults: defaults)[.privateChat], EventOptions(notifies: true))
 	}
 
 	func testTransfersAndErrors() async throws {

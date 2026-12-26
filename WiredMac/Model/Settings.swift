@@ -189,7 +189,12 @@ final class Settings {
 		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
 		chatAppearance = (Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()).valid
 		chatOptions = (Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()).valid
-		events = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
+
+		var events: [String: EventOptions] = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
+
+		// At first, there was one choice for the public chat and private ones.
+		events[EventKind.privateChat.rawValue] = events[EventKind.privateChat.rawValue] ?? events[EventKind.chat.rawValue]
+		self.events = events
 		opensMessages = defaults.bool(forKey: Key.opensMessages)
 		reconnectsAutomatically = defaults.bool(forKey: Key.reconnectsAutomatically)
 		checksResourceForks = defaults.object(forKey: Key.checksResourceForks) as? Bool ?? true
@@ -220,7 +225,14 @@ final class Settings {
 
 	subscript(event: EventKind) -> EventOptions {
 		get { events[event.rawValue] ?? event.usualOptions }
-		set { events[event.rawValue] = newValue }
+		set {
+			// Otherwise the next start would take this for a choice from before there was an event for private chats.
+			if event == .chat {
+				events[EventKind.privateChat.rawValue] = self[.privateChat]
+			}
+
+			events[event.rawValue] = newValue
+		}
 	}
 
 	/// The profile for a server, which can have a nick and status of its own.

@@ -35,6 +35,7 @@ final class SystemEventPresenter: NSObject, EventPresenter {
 		let content = UNMutableNotificationContent()
 
 		content.title = notice.title
+		content.subtitle = notice.subtitle
 		content.body = notice.text
 		pages.add(notice.page, for: identifier)
 

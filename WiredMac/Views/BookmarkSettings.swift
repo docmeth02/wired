@@ -7,8 +7,12 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 	let name: (Item) -> String
 	@Binding var selection: Item.ID?
 	let add: () -> Void
-	let remove: (Item) -> Void
+	let removal: (Item) -> AppModel.Removal
+	let move: (IndexSet, Int) -> Void
 	@ViewBuilder let detail: (Item) -> Detail
+
+	/// What the user has to confirm.
+	@State private var question: AppModel.Removal?
 
 	private var selected: Item? {
 		items.first { $0.id == selection }
@@ -17,9 +21,12 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 	var body: some View {
 		HStack(alignment: .top, spacing: 20) {
 			VStack(alignment: .leading, spacing: 6) {
-				List(items, selection: $selection) { item in
-					Text(name(item))
-						.lineLimit(1)
+				List(selection: $selection) {
+					ForEach(items) { item in
+						Text(name(item))
+							.lineLimit(1)
+					}
+					.onMove(perform: move)
 				}
 				.listStyle(.bordered)
 				.accessibilityLabel(title)
@@ -27,7 +34,7 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 				HStack(spacing: 4) {
 					Button("Add", systemImage: "plus", action: add)
 						.help("Add")
-					Button("Remove", systemImage: "trash") { selected.map(remove) }
+					Button("Remove", systemImage: "trash") { question = selected.map(removal) }
 						.help("Remove")
 						.disabled(selected == nil)
 				}
@@ -41,7 +48,21 @@ private struct SettingsList<Item: Identifiable, Detail: View>: View {
 					.id(selected.id)
 			}
 		}
-		.onAppear { selection = selection ?? items.first?.id }
+		.onAppear { selection = selected?.id ?? items.first?.id }
+		.onChange(of: items.map(\.id)) { oldIDs, _ in selectNeighbor(in: oldIDs) }
+		.alert(question?.title ?? "", isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }), presenting: question) { question in
+			Button("Remove", role: .destructive, action: question.perform)
+			Button("Cancel", role: .cancel) {}
+		} message: { question in
+			Text(question.message)
+		}
+	}
+
+	/// Selects what has taken the place of a removed item, or the last one.
+	private func selectNeighbor(in oldIDs: [Item.ID]) {
+		if selected == nil, let index = oldIDs.firstIndex(where: { $0 == selection }) {
+			selection = items.isEmpty ? nil : items[min(index, items.count - 1)].id
+		}
 	}
 }
 
@@ -49,10 +70,9 @@ struct BookmarkSettings: View {
 	let model: AppModel
 	@Bindable var settings: Settings
 
-	@State private var selection: Bookmark.ID?
-
 	var body: some View {
-		SettingsList(title: "Bookmarks", items: settings.bookmarks, name: \.name, selection: $selection, add: add, remove: remove) { bookmark in
+		SettingsList(title: "Bookmarks", items: settings.bookmarks, name: \.label, selection: Bindable(model).settingsBookmark, add: add,
+			removal: model.removal, move: { settings.bookmarks.move(fromOffsets: $0, toOffset: $1) }) { bookmark in
 			BookmarkForm(model: model, bookmark: $settings.bookmarks[like: bookmark])
 		}
 	}
@@ -61,12 +81,7 @@ struct BookmarkSettings: View {
 		let bookmark = Bookmark(name: String(localized: "New Bookmark"), address: ServerAddress(host: "localhost"), login: Credentials.guest)
 
 		settings.bookmarks.append(bookmark)
-		selection = bookmark.id
-	}
-
-	private func remove(_ bookmark: Bookmark) {
-		model.remove(bookmark)
-		selection = nil
+		model.settingsBookmark = bookmark.id
 	}
 }
 
@@ -121,7 +136,7 @@ private struct BookmarkForm: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 11) {
 			LabeledField("Name") {
-				TextField("Name", text: $bookmark.name)
+				TextField("Name", text: $bookmark.name, prompt: Text(verbatim: bookmark.names.automaticLabel))
 					.accessibilityLabel("Name")
 			}
 
@@ -211,7 +226,8 @@ struct TrackerSettings: View {
 	@State private var selection: TrackerBookmark.ID?
 
 	var body: some View {
-		SettingsList(title: "Trackers", items: settings.trackers, name: \.name, selection: $selection, add: add, remove: remove) { tracker in
+		SettingsList(title: "Trackers", items: settings.trackers, name: \.name, selection: $selection, add: add, removal: model.removal,
+			move: { settings.trackers.move(fromOffsets: $0, toOffset: $1) }) { tracker in
 			let tracker = $settings.trackers[like: tracker]
 
 			VStack(alignment: .leading, spacing: 11) {
@@ -232,11 +248,6 @@ struct TrackerSettings: View {
 
 		settings.trackers.append(tracker)
 		selection = tracker.id
-	}
-
-	private func remove(_ tracker: TrackerBookmark) {
-		model.remove(tracker)
-		selection = nil
 	}
 }
 

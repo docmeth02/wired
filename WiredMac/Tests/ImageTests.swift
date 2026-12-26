@@ -139,8 +139,8 @@ final class ImageTests: ViewTestCase {
 			count += 1
 			label.map { _ = labels.insert($0) }
 
-			// The system describes the buttons of a window and search fields.
-			if let role, roles.contains(role), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
+			// The system describes the buttons of a window, search fields and the triangles of a list.
+			if let role, roles.contains(role), role != .disclosureTriangle || !path.contains("AXOutline"), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
 				XCTAssertFalse(label?.isEmpty ?? true, "\(name): no label for \(path)", line: line)
 			}
 
@@ -165,6 +165,31 @@ final class ImageTests: ViewTestCase {
 	func testStart() async throws {
 		try await draw(makeModel(bookmarks: []), name: "start-empty", showing: "Connect")
 		try await draw(makeModel(bookmarks: ["Harbor", "Owls", "Attic"]), name: "start", showing: "Harbor", "Owls", "Attic")
+
+		let model = try makeModel(bookmarks: ["Harbor", "Owls"])
+
+		model.page = .bookmark(model.settings.bookmarks[0].id)
+		try await draw(model, name: "bookmark", showing: "Address", "guest", "Edit")
+	}
+
+	/// Two servers with the same name, one of them collapsed, and what the user can do about a refused password.
+	func testServers() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (first, _, _) = try await connect(model, files: [])
+		let (second, _, _) = try await connect(model, files: [])
+
+		first.display.isCollapsed = true
+		try await wait { second.publicChat.people.count == 1 }
+		try await draw(model, name: "servers", showing: "Test Server", "127.0.0.1")
+		model.addBookmark(for: second)
+
+		let bookmark = try XCTUnwrap(second.bookmark)
+
+		model.close(first)
+		model.close(second)
+		model.connect(to: bookmark, password: "wrong")
+		try await wait { model.refusal(of: bookmark) != nil }
+		try await draw(model, name: "bookmark-refused", showing: "rejected", "Connect", "Edit")
 	}
 
 	/// All pages of a server, with what a scripted server says.
@@ -251,6 +276,7 @@ final class ImageTests: ViewTestCase {
 		try server.send("331 40|7")
 		try server.send("331 41|8")
 		try await wait { session.invitations.count == 2 }
+		try await draw(model, name: "invitations", showing: "Mira and Noor invite you", "2 invitations")
 		session.accept(session.invitations[0])
 
 		for message in [
@@ -278,7 +304,14 @@ final class ImageTests: ViewTestCase {
 		model.show(.chat, of: session)
 		try server.closeConnection()
 		try await wait { !session.isConnected }
-		try await draw(model, name: "lost", showing: "Lost connection to Harbor Lights")
+		try await draw(model, name: "lost", showing: "Lost connection to Harbor Lights", "unexpectedly")
+		session.reconnect()
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		try server.send("200 a|1.1|Harbor Lights")
+		while let command = await server.nextCommand(), !command.hasPrefix("PASS") {}
+		try server.send("510 Login Failed")
+		try await wait { session.isLoginRefused }
+		try await draw(model, name: "lost-refused", showing: "rejected", "Connect Again")
 		model.close(session)
 	}
 
@@ -410,7 +443,8 @@ final class ImageTests: ViewTestCase {
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
 		] {
-			try await draw(SettingsView(model: model, page: page), name: "settings-\(name)", size: NSSize(width: 790, height: 548), showing: [text])
+			model.settingsPage = page
+			try await draw(SettingsView(model: model), name: "settings-\(name)", size: NSSize(width: 790, height: 548), showing: [text])
 		}
 	}
 

@@ -2,13 +2,13 @@ import Foundation
 
 /// What the user may want to be told about. The names are saved in the preferences.
 enum EventKind: String, CaseIterable, Sendable {
-	case connected, disconnected, error, joined, nickChanged, statusChanged, left, chat, highlight, invitation, message, news, broadcast,
+	case connected, disconnected, error, joined, nickChanged, statusChanged, left, chat, privateChat, highlight, invitation, message, news, broadcast,
 		transferStarted, transferFinished
 
 	/// What happens unless the user has chosen something else.
 	var usualOptions: EventOptions {
 		EventOptions(
-			notifies: [.disconnected, .highlight, .message, .news, .broadcast, .transferFinished].contains(self),
+			notifies: [.disconnected, .privateChat, .highlight, .invitation, .message, .news, .broadcast, .transferFinished].contains(self),
 			isShownInChat: [.joined, .nickChanged, .left].contains(self))
 	}
 
@@ -27,6 +27,7 @@ enum EventKind: String, CaseIterable, Sendable {
 		case .statusChanged: String(localized: "User Changed Status")
 		case .left: String(localized: "User Left")
 		case .chat: String(localized: "Chat Received")
+		case .privateChat: String(localized: "Private Chat Received")
 		case .highlight: String(localized: "Highlighted Chat Received")
 		case .invitation: String(localized: "Private Chat Invitation Received")
 		case .message: String(localized: "Message Received")
@@ -51,12 +52,15 @@ struct EventNotice: Equatable, Sendable {
 	private static let maximumBytes = 1000
 
 	var title: String
+	/// The name of the server, or empty.
+	var subtitle: String
 	var text: String
 	/// The server and page that a click opens.
 	var page: Page?
 
-	init(title: String, text: String, page: Page?) {
+	init(title: String, subtitle: String = "", text: String, page: Page?) {
 		self.title = title.prefix(bytes: Self.maximumBytes)
+		self.subtitle = subtitle.prefix(bytes: Self.maximumBytes)
 		self.text = text.prefix(bytes: Self.maximumBytes)
 		self.page = page
 	}
@@ -106,7 +110,7 @@ final class EventCenter {
 	}
 
 	/// `isSeen` is for an event that the user is looking at, which needs no notice.
-	func post(_ kind: EventKind, title: String? = nil, text: String, page: Page?, isSeen: Bool) {
+	func post(_ kind: EventKind, title: String? = nil, server: String = "", text: String, page: Page?, isSeen: Bool) {
 		let options = settings[kind]
 
 		guard let presenter, options.sound != nil || options.notifies || options.bouncesInDock else { return }
@@ -127,7 +131,7 @@ final class EventCenter {
 		}
 
 		if options.notifies, !isSeen {
-			presenter.show(EventNotice(title: title ?? kind.title, text: text, page: page))
+			presenter.show(EventNotice(title: title ?? kind.title, subtitle: server, text: text, page: page))
 		}
 	}
 

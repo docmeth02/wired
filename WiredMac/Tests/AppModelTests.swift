@@ -68,7 +68,8 @@ final class AppModelTests: ServerTestCase {
 
 		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
 
-		XCTAssertEqual(bookmark.name, "Test Server")
+		XCTAssertEqual(bookmark.name, "")
+		XCTAssertEqual(bookmark.label, "Test Server")
 		XCTAssertEqual(bookmark.login, "admin")
 		XCTAssertEqual(model.sessions.map(\.name), ["Test Server"])
 		XCTAssertEqual(model.availableBookmarks, [])
@@ -151,7 +152,9 @@ final class AppModelTests: ServerTestCase {
 
 			let sent = try await refuseLogin(at: server)
 
-			try await wait { !model.isConnecting && model.alerts.failure != nil }
+			try await wait { !model.isConnecting }
+			XCTAssertNil(model.alerts.failure)
+			XCTAssertEqual(model.page, .bookmark(bookmark.id))
 
 			return sent
 		}
@@ -162,8 +165,7 @@ final class AppModelTests: ServerTestCase {
 		let first = try await connect()
 
 		XCTAssertEqual(first.password, secret)
-		XCTAssertEqual(model.alerts.failure?.message.contains("rejected"), true)
-		model.alerts.dismiss()
+		XCTAssertEqual(model.refusal(of: bookmark)?.contains("rejected"), true)
 
 		// It is for another server now, which has the same address only for this test.
 		var other = bookmark
@@ -174,10 +176,7 @@ final class AppModelTests: ServerTestCase {
 		let second = try await connect()
 
 		XCTAssertEqual(second.password, nothing)
-		XCTAssertEqual(model.alerts.failure?.message, """
-			The bookmark “Harbor” has no password for this server and login. You can enter it in the settings.
-			""")
-		model.alerts.dismiss()
+		XCTAssertEqual(model.refusal(of: bookmark), "The bookmark “Harbor” has no password for this server and login.")
 
 		let hasPassword = await model.hasPassword(for: bookmark), otherHasPassword = await model.hasPassword(for: other)
 
@@ -191,13 +190,11 @@ final class AppModelTests: ServerTestCase {
 
 		XCTAssertEqual(third.user, "mira")
 		XCTAssertEqual(third.password, nothing)
-		model.alerts.dismiss()
 		bookmark.login = "alex"
 
 		let fourth = try await connect()
 
 		XCTAssertEqual(fourth.password, secret)
-		model.alerts.dismiss()
 
 		// Without a login, it is that of a guest.
 		bookmark.login = " "
@@ -205,6 +202,166 @@ final class AppModelTests: ServerTestCase {
 		let fifth = try await connect()
 
 		XCTAssertEqual(fifth.user, "guest")
+	}
+
+	/// The page of the bookmark, or the banner of a lost connection, asks for the password that was missing.
+	func testPasswordIsCorrected() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "admin")
+
+		model.settings.bookmarks = [bookmark]
+		model.connect(to: bookmark)
+		XCTAssertEqual(model.connectingBookmark, bookmark.id)
+		try await wait { !model.isConnecting }
+		XCTAssertNil(model.connectingBookmark)
+		XCTAssertNotNil(model.refusal(of: bookmark))
+
+		model.connect(to: bookmark, password: "wrong")
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.refusal(of: bookmark)?.contains("rejected"), true)
+		XCTAssertEqual(passwords.passwords, [:])
+
+		var other = bookmark
+
+		other.login = "mira"
+		XCTAssertNil(model.refusal(of: other))
+
+		model.connect(to: bookmark, password: "secret")
+		try await wait { model.sessions.count == 1 && !self.passwords.passwords.isEmpty }
+		XCTAssertNil(model.refusal(of: bookmark))
+		XCTAssertEqual(passwords.passwords[bookmark.id], "secret")
+		model.close(model.sessions[0])
+	}
+
+	func testPasswordAfterLostConnection() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "alex")
+
+		model.settings.bookmarks = [bookmark]
+		model.save("old", for: bookmark)
+		model.connect(to: bookmark)
+		try server.answerLogin(await server.nextCommand())
+		try server.send("201 7")
+		try await wait { model.sessions.count == 1 }
+
+		let session = model.sessions[0]
+
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertEqual(session.lossReason, "The server has unexpectedly disconnected.")
+		XCTAssertFalse(session.isLoginRefused)
+		session.reconnect()
+		_ = try await refuseLogin(at: server)
+		try await wait { session.status == .lost }
+		XCTAssertTrue(session.isLoginRefused)
+		XCTAssertTrue(session.lossReason.contains("rejected"))
+
+		model.reconnect(session, password: "new")
+		while let command = await server.nextCommand(), command != "HELLO" {}
+		try server.answerLogin("HELLO")
+		try server.send("201 7")
+		try await wait { session.isConnected && self.passwords.passwords[bookmark.id] == "new" }
+		XCTAssertFalse(session.isLoginRefused)
+		XCTAssertEqual(session.lossReason, "")
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+		model.close(session)
+	}
+
+	/// The names of servers in the sidebar, with and without bookmarks.
+	func testNamesOfServers() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+		let address = server.address.displayName
+
+		func connect(_ login: String) async throws -> Session {
+			let count = model.sessions.count
+
+			model.form = AppModel.Form(address: address, login: login, password: login == "admin" ? "secret" : "")
+			model.connect()
+			try await wait { model.sessions.count == count + 1 }
+
+			return model.sessions[count]
+		}
+
+		let admin = try await connect("admin")
+
+		XCTAssertEqual(admin.name, "Test Server")
+		XCTAssertNil(model.distinction(of: admin))
+
+		let guest = try await connect("guest")
+
+		XCTAssertEqual(model.distinction(of: admin), "admin")
+		XCTAssertEqual(model.distinction(of: guest), "guest")
+		model.settings.bookmarks = [Bookmark(name: "Test Server", address: ServerAddress(host: "other.example.com"), login: "")]
+		XCTAssertEqual(model.distinction(of: model.settings.bookmarks[0]), "other.example.com")
+
+		// The choice moves to the bookmark, and a new name counts at once.
+		admin.display.name = admin.names.next
+		XCTAssertEqual(admin.name, address)
+		XCTAssertTrue(model.canAddShownBookmark)
+		model.show(.files, of: admin)
+		model.addShownBookmark()
+		XCTAssertFalse(model.canAddShownBookmark)
+		XCTAssertEqual(admin.name, address)
+		model.rename(admin, to: "Home")
+		XCTAssertEqual(admin.name, "Home")
+		XCTAssertEqual(model.settings.bookmarks.map(\.name), ["Test Server", "Home"])
+		model.rename(admin, to: "")
+		XCTAssertEqual(admin.name, "Test Server")
+		XCTAssertEqual(model.settings.bookmarks.count, 2)
+
+		model.rename(guest, to: "")
+		XCTAssertNil(guest.bookmark)
+		model.rename(guest, to: "Visitor")
+		XCTAssertEqual(guest.bookmark?.label, "Visitor")
+
+		// Showing a page opens the server in the sidebar.
+		admin.display.isCollapsed = true
+		XCTAssertEqual(admin.bookmark?.display.isCollapsed, true)
+		model.show(.news, of: guest)
+		XCTAssertTrue(admin.display.isCollapsed)
+		model.open(try XCTUnwrap(admin.bookmark))
+		XCTAssertEqual(model.page, .session(admin.id, .chat))
+		XCTAssertFalse(admin.display.isCollapsed)
+
+		model.settings.confirmsDisconnect = false
+		model.disconnect(from: guest)
+		XCTAssertNil(model.question)
+		XCTAssertEqual(model.sessions.count, 1)
+		model.open(try XCTUnwrap(model.settings.bookmarks.last))
+		try await wait { model.sessions.count == 2 }
+		model.sessions.forEach(model.close)
+	}
+
+	/// Transfers are never stopped without a question.
+	func testDisconnectWithTransfers() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+
+		model.settings.confirmsDisconnect = false
+		model.settings.downloadFolder = try makeFolder("Downloads")
+
+		let answers = server.answer { _ in [] }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.isLoading == false }
+
+		let session = model.sessions[0]
+
+		XCTAssertFalse(model.mustConfirmEnd(of: model.sessions))
+		session.transfers.download(try file("/large", size: 1000))
+		try await wait { model.runningTransferCount == 1 }
+		model.disconnect(from: session)
+
+		guard case .disconnect = model.question else { return XCTFail("no question") }
+
+		XCTAssertTrue(AppDelegate.quitAlert(losesChanges: false, transferCount: 1).informativeText.hasSuffix("1 transfer is running and will be stopped."))
+		model.question = nil
+		model.close(session)
+		answers.cancel()
 	}
 
 	/// Connecting again uses what the bookmark has by now.

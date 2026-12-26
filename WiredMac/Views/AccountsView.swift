@@ -23,7 +23,6 @@ struct AccountsView: View {
 			.frame(maxWidth: .infinity, maxHeight: .infinity)
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationTitle("Accounts")
 		.navigationSubtitle(summary)
 		.toolbar {
 			ToolbarItemGroup {

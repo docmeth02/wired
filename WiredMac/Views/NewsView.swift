@@ -33,7 +33,6 @@ struct NewsView: View {
 			}
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationTitle("News")
 		.navigationSubtitle(String(localized: "\(news.items.count) posts, newest first"))
 		.toolbar {
 			ToolbarItemGroup {

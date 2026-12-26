@@ -20,6 +20,9 @@ struct MainView: View {
 				TrackerView(model: model, name: bookmark.name, tracker: model.tracker(for: bookmark))
 			} else if model.page == .localServers {
 				LocalServersView(model: model, localServers: model.localServers)
+			} else if case .bookmark(let id) = model.page, let bookmark = model.availableBookmarks.first(where: { $0.id == id }) {
+				BookmarkView(model: model, bookmark: bookmark)
+					.id(id)
 			} else {
 				StartView(model: model)
 			}
@@ -58,17 +61,28 @@ private struct Questions: ViewModifier {
 					Button("Clear", role: .destructive) { session.clearNews() }
 				case .delete(let files, let session):
 					Button("Delete", role: .destructive) { session.files.delete(files) }
+				case .remove(let removal):
+					Button("Remove", role: .destructive, action: removal.perform)
 				}
 
 				Button("Cancel", role: .cancel) {}
 			} message: { question in
-				switch question {
-				case .disconnect(let session) where session.accounts.hasChanges:
-					Text("The chat, the messages and the changes of an account that are not saved will be lost.")
-				case .disconnect: Text("The chat and the messages will be lost.")
-				case .clearMessages, .clearNews, .delete: Text("This cannot be undone.")
-				}
+				Text(message(of: question))
 			}
+	}
+
+	private func message(of question: AppModel.Question) -> String {
+		switch question {
+		case .disconnect(let session):
+			let loss = session.accounts.hasChanges ?
+				String(localized: "The chat, the messages and the changes of an account that are not saved will be lost.") :
+				String(localized: "The chat and the messages will be lost.")
+
+			return [loss, AppDelegate.transferWarning(session.runningTransferCount)].compactMap { $0 }.joined(separator: " ")
+
+		case .remove(let removal): return removal.message
+		case .clearMessages, .clearNews, .delete: return String(localized: "This cannot be undone.")
+		}
 	}
 
 	private var title: String {
@@ -78,6 +92,7 @@ private struct Questions: ViewModifier {
 		case .clearNews: String(localized: "Are you sure you want to clear the news?")
 		case .delete(let files, _) where files.count == 1: String(localized: "Are you sure you want to delete “\(files[0].name)”?")
 		case .delete(let files, _): String(localized: "Are you sure you want to delete \(files.count) items?")
+		case .remove(let removal): removal.title
 		case nil: ""
 		}
 	}

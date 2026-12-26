@@ -28,6 +28,8 @@ final class Session: Identifiable {
 	struct Invitation: Identifiable {
 		let chatID: ChatID
 		let person: Person
+		/// Whether the user has seen it above a page.
+		var isSeen = false
 
 		var id: ChatID { chatID }
 	}
@@ -60,11 +62,22 @@ final class Session: Identifiable {
 	let id = UUID()
 	let address: ServerAddress
 	private(set) var credentials: Credentials
-	var bookmarkID: Bookmark.ID?
+	var bookmarkID: Bookmark.ID? {
+		didSet { rememberServerName() }
+	}
+
+	/// What the user has chosen for a server without a bookmark.
+	private var ownDisplay = ServerDisplay()
 
 	private(set) var status = Status.connected
+	/// Why there is no connection, as far as it is known.
+	private(set) var lossReason = ""
+	/// Whether the server has refused the login the last time.
+	private(set) var isLoginRefused = false
 	private(set) var userID: UserID
-	private(set) var serverInfo: ServerInfo
+	private(set) var serverInfo: ServerInfo {
+		didSet { rememberServerName() }
+	}
 	/// The picture of the server, after `loadBanner()`.
 	private(set) var banner: CGImage?
 	private(set) var security: LinkSecurity
@@ -153,8 +166,39 @@ final class Session: Identifiable {
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
 
-	var name: String {
-		serverInfo.name.isEmpty ? address.displayName : serverInfo.name
+	private(set) var bookmark: Bookmark? {
+		get { settings.bookmarks.first { $0.id == bookmarkID } }
+		set {
+			if let newValue {
+				settings.bookmarks[like: newValue] = newValue
+			}
+		}
+	}
+
+	var names: ServerNames {
+		ServerNames(bookmark: bookmark?.name ?? "", server: serverInfo.name, address: address.displayName, chosen: display.name)
+	}
+
+	/// The name that is shown.
+	var name: String { names.label }
+
+	/// How the sidebar shows the server. The bookmark keeps it for the next time.
+	var display: ServerDisplay {
+		get { bookmark?.display ?? ownDisplay }
+		set {
+			if bookmark == nil {
+				ownDisplay = newValue
+			} else {
+				bookmark?.display = newValue
+			}
+		}
+	}
+
+	/// Lets the bookmark have the same name without a connection.
+	private func rememberServerName() {
+		if let bookmark, bookmark.address.key == address.key, bookmark.serverName != serverInfo.name {
+			self.bookmark?.serverName = serverInfo.name
+		}
 	}
 
 	var isConnected: Bool {
@@ -164,6 +208,16 @@ final class Session: Identifiable {
 	/// The invitations of users who are not ignored.
 	var invitations: [Invitation] {
 		allInvitations.filter { !settings.ignores($0.person) }
+	}
+
+	/// What was sent to the user and not seen yet. The public chat is for all.
+	var unreadCount: Int {
+		messages.unreadCount + news.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
+	}
+
+	/// The transfers that end with the connection.
+	var runningTransferCount: Int {
+		transfers.transfers.count(where: \.isActive)
 	}
 
 	// MARK: - Connection
@@ -176,6 +230,8 @@ final class Session: Identifiable {
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
 		sentProfile = login.profile
 		wasRemoved = false
+		lossReason = ""
+		isLoginRefused = false
 		markers = [.login]
 		status = .connected
 		connectionCount += 1
@@ -198,7 +254,7 @@ final class Session: Identifiable {
 					messages.forEach(receive)
 				}
 			} catch {
-				lose()
+				lose(error)
 			}
 		}
 
@@ -207,8 +263,12 @@ final class Session: Identifiable {
 		accounts.connectionBegan()
 	}
 
-	private func lose() {
+	private func lose(_ error: any Error) {
 		guard !isClosed else { return }
+
+		if lossReason.isEmpty {
+			lossReason = error.reasonOrTitle
+		}
 
 		status = .lost
 		link.close()
@@ -237,8 +297,7 @@ final class Session: Identifiable {
 	}
 
 	private func reconnectAutomatically() {
-		guard !wasRemoved, settings.reconnectsAutomatically ||
-			settings.bookmarks.contains(where: { $0.id == bookmarkID && $0.reconnectsAutomatically }) else { return }
+		guard !wasRemoved, settings.reconnectsAutomatically || bookmark?.reconnectsAutomatically == true else { return }
 
 		let delay = Double.random(in: reconnectDelay)
 
@@ -296,9 +355,13 @@ final class Session: Identifiable {
 		} catch {
 			guard !Task.isCancelled else { return }
 
-			status = .lost
+			let explanation = credentials.explain(error, for: bookmark)
 
-			if (error as? ServerError)?.code == .loginFailed {
+			status = .lost
+			lossReason = explanation.reasonOrTitle
+			isLoginRefused = error.isRefusedLogin
+
+			if isLoginRefused {
 				hasTypedCredentials = false
 			}
 
@@ -310,9 +373,7 @@ final class Session: Identifiable {
 				// The next attempt would ask the user again.
 				alerts.show(error, of: name)
 			} else {
-				let bookmark = settings.bookmarks.first { $0.id == bookmarkID }
-
-				publicChat.note(credentials.explain(error, for: bookmark).fullDescription)
+				publicChat.note(explanation.fullDescription)
 
 				if !(error is ServerError) {
 					reconnectAutomatically()
@@ -745,7 +806,7 @@ final class Session: Identifiable {
 
 		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text).isEmpty }
 
-		report(isHighlighted ? .highlight : .chat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
+		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
 	}
 
 	private func receivePong() {
@@ -938,6 +999,10 @@ final class Session: Identifiable {
 	}
 
 	private func removeFromServer(_ id: UserID, note: String?) {
+		if id == userID, let note {
+			lossReason = note
+		}
+
 		remove(id, from: [publicChat], note: note)
 		remove(id, from: privateChats, note: nil)
 
@@ -972,7 +1037,7 @@ final class Session: Identifiable {
 			allInvitations.count(where: { $0.person === person }) < Self.maximumInvitationsOfUser,
 			!allInvitations.contains(where: { $0.chatID == chatID }) else { return }
 
-		allInvitations.append(Invitation(chatID: chatID, person: person))
+		allInvitations.append(Invitation(chatID: chatID, person: person, isSeen: shownPage != nil))
 		report(.invitation, person.nick, .chat)
 	}
 
@@ -983,6 +1048,13 @@ final class Session: Identifiable {
 
 		for chat in privateChats {
 			chat.isShown = shownPage == .privateChat(chat.id)
+		}
+
+		// They are above each page.
+		if shownPage != nil {
+			for index in allInvitations.indices where !allInvitations[index].isSeen {
+				allInvitations[index].isSeen = true
+			}
 		}
 	}
 }

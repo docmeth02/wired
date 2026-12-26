@@ -24,7 +24,7 @@ struct SettingsView: View {
 			switch self {
 			case .profile: "person.crop.circle"
 			case .bookmarks: "bookmark"
-			case .connections: "network"
+			case .connections: "cable.connector"
 			case .chat: "bubble.left"
 			case .notifications: "bell"
 			case .files: "folder"
@@ -35,11 +35,11 @@ struct SettingsView: View {
 
 	let model: AppModel
 
-	@State var page = Page.profile
+	private var page: Page { model.settingsPage }
 
 	var body: some View {
 		HStack(spacing: 0) {
-			List(Page.allCases, selection: Binding(get: { page }, set: { page = $0 ?? page })) { page in
+			List(Page.allCases, selection: Binding(get: { page }, set: { model.settingsPage = $0 ?? page })) { page in
 				Label(page.title, systemImage: page.symbolName)
 			}
 			.listStyle(.sidebar)

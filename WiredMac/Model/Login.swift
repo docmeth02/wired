@@ -15,9 +15,16 @@ struct Credentials: Equatable, Sendable {
 
 	/// Tells what is missing, if the server has refused a login for which the bookmark has no password.
 	func explain(_ error: any Error, for bookmark: Bookmark?) -> any Error {
-		guard let bookmark, password.isEmpty, (error as? ServerError)?.code == .loginFailed else { return error }
+		guard let bookmark, password.isEmpty, error.isRefusedLogin else { return error }
 
-		return MissingPassword(bookmarkName: bookmark.name)
+		return MissingPassword(bookmarkName: bookmark.label)
+	}
+}
+
+extension Error {
+	/// Whether the server doesn't know the login or its password.
+	var isRefusedLogin: Bool {
+		(self as? ServerError)?.code == .loginFailed
 	}
 }
 
@@ -26,7 +33,7 @@ struct MissingPassword: LocalizedError {
 
 	var errorDescription: String? { String(localized: "Login Failed") }
 	var failureReason: String? {
-		String(localized: "The bookmark “\(bookmarkName)” has no password for this server and login. You can enter it in the settings.")
+		String(localized: "The bookmark “\(bookmarkName)” has no password for this server and login.")
 	}
 }
 

@@ -9,12 +9,12 @@ struct SessionView: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			if !session.isConnected {
-				LostBanner(session: session)
+				LostBanner(model: model, session: session)
 				Divider()
 			}
 
-			ForEach(session.invitations) { invitation in
-				InvitationBanner(session: session, invitation: invitation)
+			if !session.invitations.isEmpty {
+				InvitationBanner(session: session, invitations: session.invitations)
 				Divider()
 			}
 
@@ -46,11 +46,30 @@ struct SessionView: View {
 				TransferStrip(transfer: transfer, queuedCount: session.transfers.queuedCount) { model.show(.transfers, of: session) }
 			}
 		}
+		.navigationTitle("\(page.title) – \(session.name)" as String)
+	}
+}
+
+private extension SessionPage {
+	var title: String {
+		switch self {
+		case .chat: String(localized: "Chat")
+		case .privateChat: String(localized: "Private Chat")
+		case .messages: String(localized: "Messages")
+		case .news: String(localized: "News")
+		case .files: String(localized: "Files")
+		case .search: String(localized: "Search")
+		case .transfers: String(localized: "Transfers")
+		case .accounts: String(localized: "Accounts")
+		}
 	}
 }
 
 private struct LostBanner: View {
+	let model: AppModel
 	let session: Session
+
+	@State private var password = ""
 
 	var body: some View {
 		HStack(spacing: 6) {
@@ -61,46 +80,114 @@ private struct LostBanner: View {
 				LoadingView()
 					.controlSize(.small)
 			case .waiting:
-				Text("Connection lost.")
-					.fontWeight(.semibold)
-				Text("Connecting again in a moment.")
-				Spacer()
+				explanation(Text("Connecting again in a moment."))
 				Button("Connect Now") { session.reconnect() }
 			case .lost, .connected:
-				Text("Connection lost.")
-					.fontWeight(.semibold)
-				Text("You can still read and copy the chat.")
-				Spacer()
-				Button("Connect Again") { session.reconnect() }
+				explanation(nil)
+
+				if session.isLoginRefused {
+					SecureField("Password", text: $password, prompt: Text("Password"))
+						.textFieldStyle(.roundedBorder)
+						.accessibilityLabel("Password")
+						.frame(width: 160)
+						.onSubmit(connect)
+				}
+
+				Button("Connect Again", action: connect)
 					.buttonStyle(.borderedProminent)
 			}
 		}
 		.padding(.horizontal, 16)
-		.frame(height: 48)
+		.padding(.vertical, 6)
+		.frame(minHeight: 48)
 		.background(.yellow.opacity(0.2))
 		.accessibilityElement(children: .contain)
 	}
+
+	private func explanation(_ next: Text?) -> some View {
+		VStack(alignment: .leading, spacing: 1) {
+			HStack(spacing: 6) {
+				Text("Connection lost.")
+					.fontWeight(.semibold)
+				next
+			}
+
+			if !session.lossReason.isEmpty {
+				Text(session.lossReason)
+					.font(.callout)
+					.lineLimit(2)
+					.help(session.lossReason)
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+
+	private func connect() {
+		if password.isEmpty {
+			session.reconnect()
+		} else {
+			model.reconnect(session, password: password)
+			password = ""
+		}
+	}
 }
 
+/// The invitations to private chats. Several ones share a menu, so that the page keeps its place.
 private struct InvitationBanner: View {
 	let session: Session
-	let invitation: Session.Invitation
+	let invitations: [Session.Invitation]
 
 	var body: some View {
 		HStack(spacing: 8) {
-			AvatarView(nick: invitation.person.nick, icon: invitation.person.icon, size: 28)
-			Text("\(invitation.person.nick) invites you to a private chat.")
-				.lineLimit(1)
-			Spacer()
-			Button("Decline") { session.decline(invitation) }
-			Button("Ignore") { session.ignore(invitation) }
-				.help("Closes the invitation without an answer")
-			Button("Join") { session.accept(invitation) }
-				.buttonStyle(.borderedProminent)
+			if invitations.count == 1, let invitation = invitations.first {
+				AvatarView(nick: invitation.person.nick, icon: invitation.person.icon, size: 28)
+				Text("\(invitation.person.nick) invites you to a private chat.")
+					.lineLimit(1)
+				Spacer()
+				Button("Decline") { session.decline(invitation) }
+				Button("Ignore") { session.ignore(invitation) }
+					.help("Closes the invitation without an answer")
+				Button("Join") { session.accept(invitation) }
+					.buttonStyle(.borderedProminent)
+			} else {
+				Text("\(names) invite you to private chats.")
+					.lineLimit(1)
+				Spacer()
+				Menu("\(invitations.count) invitations") {
+					InvitationSections(session: session, invitations: invitations)
+				}
+				.fixedSize()
+			}
 		}
 		.padding(.horizontal, 16)
 		.frame(height: 48)
 		.background(.tint.opacity(0.1))
 		.accessibilityElement(children: .contain)
+	}
+
+	private var names: String {
+		var nicks: [String] = []
+
+		for nick in invitations.map(\.person.nick) where !nicks.contains(nick) {
+			nicks.append(nick)
+		}
+
+		return nicks.formatted(.list(type: .and))
+	}
+}
+
+/// What can be done with each invitation, for a menu.
+struct InvitationSections: View {
+	let session: Session
+	let invitations: [Session.Invitation]
+
+	var body: some View {
+		ForEach(invitations) { invitation in
+			Section("\(invitation.person.nick) invites you to a private chat.") {
+				Button("Join") { session.accept(invitation) }
+				Button("Decline") { session.decline(invitation) }
+				Button("Ignore") { session.ignore(invitation) }
+			}
+		}
 	}
 }

@@ -3,10 +3,17 @@ import SwiftUI
 struct SidebarView: View {
 	@Bindable var model: AppModel
 
+	/// The server or bookmark whose name is being edited.
+	@State private var renamed: UUID?
+	@Environment(\.openSettings) private var openSettings
+
 	var body: some View {
 		VStack(spacing: 0) {
 			list
-			ProfileView(profile: model.settings.profile)
+			ProfileView(profile: model.settings.profile) {
+				model.settingsPage = .profile
+				openSettings()
+			}
 		}
 	}
 
@@ -19,11 +26,18 @@ struct SidebarView: View {
 				Section("Bookmarks") {
 					ForEach(model.availableBookmarks) { bookmark in
 						Label {
-							Text(bookmark.name)
+							if renamed == bookmark.id {
+								NameField(text: bookmark.name.isEmpty ? bookmark.label : bookmark.name) { name in
+									renamed = nil
+									name.map { model.rename(bookmark, to: $0) }
+								}
+							} else {
+								NameText(name: bookmark.label, distinction: model.distinction(of: bookmark))
+							}
 						} icon: {
-							StatusDot(status: .none)
+							StatusDot(status: model.refusal(of: bookmark) == nil ? .none : .lost)
 						}
-						.help(bookmark.address.displayName)
+						.help(bookmark.names.description)
 						.tag(Page.bookmark(bookmark.id))
 					}
 				}
@@ -36,7 +50,7 @@ struct SidebarView: View {
 						.tag(Page.tracker(tracker.id))
 				}
 
-				Label("On This Network", systemImage: "network")
+				Label("On This Network", systemImage: "bonjour")
 					.tag(Page.localServers)
 			}
 		}
@@ -50,9 +64,15 @@ struct SidebarView: View {
 		}
 	}
 
-	/// A list can have no selection, but there is always a page.
+	/// A list can have no selection, but there is always a page. It also stays when its server is collapsed.
 	private var selection: Binding<Page?> {
-		Binding(get: { model.page }, set: { model.page = $0 ?? .start })
+		Binding(get: { model.page }, set: { page in
+			if let page {
+				model.page = page
+			} else if model.shownSession?.session.display.isCollapsed != true {
+				model.page = .start
+			}
+		})
 	}
 
 	@ViewBuilder
@@ -60,9 +80,12 @@ struct SidebarView: View {
 		if !sessions.isEmpty {
 			Section(title) {
 				ForEach(sessions) { session in
-					SessionRow(model: model, session: session)
-						.selectionDisabled()
-					SessionPages(session: session)
+					DisclosureGroup(isExpanded: Bindable(session).display.isExpanded) {
+						SessionPages(session: session)
+					} label: {
+						SessionRow(model: model, session: session, renamed: $renamed)
+							.selectionDisabled()
+					}
 				}
 			}
 		}
@@ -75,11 +98,14 @@ struct SidebarView: View {
 				.disabled(model.isConnecting)
 			ReconnectToggle(settings: model.settings, bookmarkID: bookmark.id)
 			Divider()
-			Button("Remove Bookmark", role: .destructive) { model.remove(bookmark) }
+			NamePicker(names: bookmark.names, selection: Bindable(model.settings).bookmarks[like: bookmark].display.name)
+			Button("Rename…") { renamed = bookmark.id }
+			Divider()
+			Button("Remove Bookmark…", role: .destructive) { model.question = .remove(model.removal(of: bookmark)) }
 		} else if case .tracker(let id) = pages.first, let tracker = model.settings.trackers.first(where: { $0.id == id }) {
 			Button("Reload") { model.tracker(for: tracker).load() }
 			Divider()
-			Button("Remove Tracker", role: .destructive) { model.remove(tracker) }
+			Button("Remove Tracker…", role: .destructive) { model.question = .remove(model.removal(of: tracker)) }
 		} else if case .session(let id, .privateChat(let chatID)) = pages.first,
 			let session = model.sessions.first(where: { $0.id == id }),
 			let chat = session.privateChats.first(where: { $0.id == chatID }) {
@@ -104,29 +130,128 @@ struct ReconnectToggle: View {
 	}
 }
 
+private extension ServerDisplay {
+	var isExpanded: Bool {
+		get { !isCollapsed }
+		set { isCollapsed = !newValue }
+	}
+}
+
+/// The name of a server, with what tells it from another one with the same name.
+private struct NameText: View {
+	let name: String
+	let distinction: String?
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(name)
+
+			if let distinction {
+				Text(distinction)
+					.font(.caption)
+					.fontWeight(.regular)
+					.foregroundStyle(.secondary)
+			}
+		}
+		.lineLimit(1)
+	}
+}
+
+/// Edits a name in its place. The Return key or a click elsewhere takes the new one, and Escape keeps the old one.
+struct NameField: View {
+	@State private var text: String
+	private let original: String
+	/// Gets the name, or `nil` if it stays.
+	private let end: (String?) -> Void
+
+	@State private var hasEnded = false
+	@FocusState private var isFocused: Bool
+
+	init(text: String, end: @escaping (String?) -> Void) {
+		_text = State(initialValue: text)
+		original = text
+		self.end = end
+	}
+
+	var body: some View {
+		TextField("Name", text: $text, prompt: Text("Automatic"))
+			.textFieldStyle(.roundedBorder)
+			.accessibilityLabel("Name")
+			.focused($isFocused)
+			.onAppear { isFocused = true }
+			.onSubmit(save)
+			.onExitCommand { finish(nil) }
+			.onChange(of: isFocused) {
+				if !isFocused { save() }
+			}
+	}
+
+	/// An automatic name that nobody has changed stays automatic.
+	private func save() {
+		let name = text.trimmingCharacters(in: .whitespaces)
+
+		finish(name == original ? nil : name)
+	}
+
+	private func finish(_ name: String?) {
+		guard !hasEnded else { return }
+
+		hasEnded = true
+		end(name)
+	}
+}
+
+/// Chooses which name of a server is shown.
+private struct NamePicker: View {
+	let names: ServerNames
+	@Binding var selection: ServerNames.Kind?
+
+	var body: some View {
+		Picker("Show As", selection: Binding(get: { names.shown }, set: { selection = $0 })) {
+			ForEach(names.kinds, id: \.self) { kind in
+				Text(names.description(of: kind)).tag(kind)
+			}
+		}
+		.pickerStyle(.menu)
+	}
+}
+
 private struct SessionRow: View {
 	let model: AppModel
-	let session: Session
+	@Bindable var session: Session
+	@Binding var renamed: UUID?
 
 	var body: some View {
 		HStack {
 			Label {
-				Text(session.name)
+				name
 					.fontWeight(.semibold)
 			} icon: {
 				StatusDot(status: session.isConnected ? .connected : .lost)
 			}
 
-			Spacer()
+			Spacer(minLength: 0)
 
-			Button(title, systemImage: "rectangle.portrait.and.arrow.right") { model.disconnect(from: session) }
+			if session.display.isCollapsed, session.unreadCount > 0 {
+				CountBadge(count: session.unreadCount)
+					.accessibilityLabel("\(session.unreadCount) unread")
+			}
+
+			Button(title, systemImage: "eject.fill") { model.disconnect(from: session) }
 				.labelStyle(.iconOnly)
 				.buttonStyle(.borderless)
 				.help(title)
 		}
-		.help(session.address.displayName)
+		.help(session.names.description)
 		.contextMenu {
 			Button("Server Info") { model.sheet = .serverInfo(session) }
+			NamePicker(names: session.names, selection: $session.display.name)
+			Button("Rename…") { renamed = session.id }
+
+			if model.canAddBookmark(for: session) {
+				Button("Add Bookmark") { model.addBookmark(for: session) }
+			}
+
 			ReconnectToggle(settings: model.settings, bookmarkID: session.bookmarkID)
 			Divider()
 
@@ -135,6 +260,24 @@ private struct SessionRow: View {
 			}
 
 			Button(title) { model.disconnect(from: session) }
+		}
+	}
+
+	@ViewBuilder
+	private var name: some View {
+		let text = NameText(name: session.name, distinction: model.distinction(of: session))
+
+		if renamed == session.id {
+			NameField(text: session.bookmark.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.name) { name in
+				renamed = nil
+				name.map { model.rename(session, to: $0) }
+			}
+		} else if session.names.kinds.count > 1 {
+			Button { session.display.name = session.names.next } label: { text }
+				.buttonStyle(.plain)
+				.accessibilityHint("Shows another name of the server")
+		} else {
+			text
 		}
 	}
 
@@ -183,19 +326,20 @@ private struct SessionPages: View {
 
 		return HStack {
 			Label(title, systemImage: image)
+			Spacer(minLength: 0)
 
-			if quietCount > 0 {
-				Spacer()
+			// Two numbers would not tell what they count.
+			if count > 0 {
+				CountBadge(count: count)
+			} else if quietCount > 0 {
 				Text(quietCount, format: .number)
 					.foregroundStyle(.secondary)
 			}
 		}
-		.badge(count)
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel(title)
 		.accessibilityValue(labels.count == 2 ? labels[0] + Text(", ") + labels[1] : labels.first ?? Text(verbatim: ""))
 		.accessibilityAddTraits(.isStaticText)
-		.padding(.leading, 12)
 		.tag(Page.session(session.id, page))
 	}
 
@@ -246,8 +390,18 @@ private struct StatusDot: View {
 
 private struct ProfileView: View {
 	let profile: Profile
+	let edit: () -> Void
 
 	var body: some View {
+		Button(action: edit) {
+			content
+		}
+		.buttonStyle(.plain)
+		.help("Edit the profile")
+		.accessibilityHint("Your nick and status")
+	}
+
+	private var content: some View {
 		HStack(spacing: 10) {
 			AvatarView(nick: profile.nick, icon: profile.image.flatMap(Icon.init), size: 28)
 
@@ -267,7 +421,7 @@ private struct ProfileView: View {
 		}
 		.padding(.horizontal, 14)
 		.padding(.vertical, 12)
+		.contentShape(.rect)
 		.accessibilityElement(children: .combine)
-		.accessibilityHint("Your nick and status")
 	}
 }

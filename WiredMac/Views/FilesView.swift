@@ -30,7 +30,6 @@ struct FilesView: View {
 			}
 		}
 		.background(Color(nsColor: .textBackgroundColor))
-		.navigationTitle("Files")
 		.navigationSubtitle(subtitle)
 		.toolbar { toolbar }
 		.onAppear {
@@ -58,14 +57,16 @@ struct FilesView: View {
 	}
 
 	private var subtitle: String {
-		let folder = files.folder == RemotePath.root ? session.name : RemotePath.name(of: files.folder).printableLine
 		var parts = [files.listing.files.summary]
 
 		if let available = files.listing.available {
 			parts.append(String(localized: "\(available.byteDescription) available"))
 		}
 
-		return "\(folder) · \(parts.joinedPhrases)"
+		let contents = parts.joinedPhrases
+
+		// The title has the name of the server.
+		return files.folder == RemotePath.root ? contents : "\(RemotePath.name(of: files.folder).printableLine) · \(contents)"
 	}
 
 	@ToolbarContentBuilder

@@ -35,7 +35,7 @@ struct StartView: View {
 
 			LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
 				ForEach(model.availableBookmarks) { bookmark in
-					BookmarkCard(bookmark: bookmark) { model.connect(to: bookmark) }
+					BookmarkCard(bookmark: bookmark, detail: model.distinction(of: bookmark) ?? bookmark.address.displayName) { model.connect(to: bookmark) }
 				}
 			}
 			.disabled(model.isConnecting)
@@ -107,21 +107,22 @@ private struct ConnectForm: View {
 
 private struct BookmarkCard: View {
 	let bookmark: Bookmark
+	let detail: String
 	let connect: () -> Void
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
 			VStack(alignment: .leading, spacing: 0) {
-				Text(bookmark.name)
+				Text(bookmark.label)
 					.font(.system(size: 14, weight: .semibold))
-				Text(bookmark.address.displayName)
+				Text(detail)
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
 			.lineLimit(1)
 
 			Button("Connect", action: connect)
-				.accessibilityLabel("Connect to \(bookmark.name)")
+				.accessibilityLabel("Connect to \(bookmark.label)")
 		}
 		.padding(14)
 		.frame(maxWidth: .infinity, alignment: .leading)

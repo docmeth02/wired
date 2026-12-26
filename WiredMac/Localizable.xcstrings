@@ -233,6 +233,35 @@
         }
       }
     },
+    "%@ invite you to private chats." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ laden Sie zu privaten Chats ein."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vous invitent à des discussions privées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ti invitano in chat private."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ さんからプライベートチャットのお誘いです。"
+          }
+        }
+      }
+    },
     "%@ invites you to a private chat." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3092,6 +3121,95 @@
         }
       }
     },
+    "%lld transfers are running and will be stopped." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Übertragung läuft und wird angehalten."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Übertragungen laufen und werden angehalten."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfer is running and will be stopped."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfers are running and will be stopped."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transfert est en cours et sera arrêté."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld transferts sont en cours et seront arrêtés."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trasferimento è in corso e verrà interrotto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld trasferimenti sono in corso e verranno interrotti."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 件の転送が実行中です。これらは停止されます。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld trusted certificates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3972,6 +4090,35 @@
         }
       }
     },
+    "Address: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzo: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アドレス: %@"
+          }
+        }
+      }
+    },
     "Administrator" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4440,6 +4587,64 @@
         }
       }
     },
+    "Are you sure you want to remove the bookmark “%@”?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soll das Lesezeichen „%@“ wirklich entfernt werden?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment retirer le favori « %@ » ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicuro di voler rimuovere il preferito “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本当にブックマーク“%@”を取り除きますか？"
+          }
+        }
+      }
+    },
+    "Are you sure you want to remove the tracker “%@”?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soll die Serverliste „%@“ wirklich entfernt werden?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment retirer l’annuaire « %@ » ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sicuro di voler rimuovere il tracker “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本当にトラッカー“%@”を取り除きますか？"
+          }
+        }
+      }
+    },
     "Ask before disconnecting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4523,6 +4728,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "オーディオ"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatico"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
           }
         }
       }
@@ -4755,6 +4989,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "基本"
+          }
+        }
+      }
+    },
+    "Bookmark Name: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name des Lesezeichens: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom du favori : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome del preferito: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークの名前: %@"
           }
         }
       }
@@ -7572,6 +7835,35 @@
         }
       }
     },
+    "Edit the profile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Profil bearbeiten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier le profil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifica il profilo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プロフィールを編集します"
+          }
+        }
+      }
+    },
     "Edit…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9047,6 +9339,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "招待"
+          }
+        }
+      }
+    },
+    "Its saved password will be removed, too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das gesicherte Passwort wird ebenfalls entfernt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son mot de passe enregistré sera également retiré."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anche la password salvata verrà rimossa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されているパスワードも取り除かれます。"
           }
         }
       }
@@ -10561,6 +10882,35 @@
         }
       }
     },
+    "No Bookmarks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Lesezeichen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun favori"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun Preferito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ブックマークなし"
+          }
+        }
+      }
+    },
     "No Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -11866,6 +12216,35 @@
         }
       }
     },
+    "Private Chat Received" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privaten Chat empfangen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discussion privée reçue"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat Privata Ricevuta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プライベートチャットの受信"
+          }
+        }
+      }
+    },
     "Private: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12361,31 +12740,31 @@
         }
       }
     },
-    "Remove Bookmark" : {
+    "Remove Bookmark…" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lesezeichen entfernen"
+            "value" : "Lesezeichen entfernen …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer le favori"
+            "value" : "Retirer le favori…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi Preferito"
+            "value" : "Rimuovi Preferito…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ブックマークを取り除く"
+            "value" : "ブックマークを取り除く…"
           }
         }
       }
@@ -12448,31 +12827,31 @@
         }
       }
     },
-    "Remove Tracker" : {
+    "Remove Tracker…" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Serverliste entfernen"
+            "value" : "Serverliste entfernen …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer l’annuaire"
+            "value" : "Retirer l’annuaire…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rimuovi Tracker"
+            "value" : "Rimuovi Tracker…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "トラッカーを取り除く"
+            "value" : "トラッカーを取り除く…"
           }
         }
       }
@@ -12531,6 +12910,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "パスワードを取り除きます"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rinomina…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称変更…"
           }
         }
       }
@@ -13057,6 +13465,35 @@
         }
       }
     },
+    "Server Name: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name des Servers: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom du serveur : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome del server: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの名前: %@"
+          }
+        }
+      }
+    },
     "Servers" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13140,6 +13577,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定者：%@、%@"
+          }
+        }
+      }
+    },
+    "Show As" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigen als"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher comme"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra come"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示する名前"
           }
         }
       }
@@ -13517,6 +13983,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "転送項目を表示します"
+          }
+        }
+      }
+    },
+    "Shows another name of the server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt einen anderen Namen des Servers"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche un autre nom du serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra un altro nome del server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの別の名前を表示します"
           }
         }
       }
@@ -13956,31 +14451,31 @@
         }
       }
     },
-    "The bookmark “%@” has no password for this server and login. You can enter it in the settings." : {
+    "The bookmark “%@” has no password for this server and login." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Lesezeichen „%@“ hat kein Passwort für diesen Server und dieses Login. Sie können es in den Einstellungen eingeben."
+            "value" : "Das Lesezeichen „%@“ hat kein Passwort für diesen Server und dieses Login."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le favori « %@ » n’a pas de mot de passe pour ce serveur et ce nom d’utilisateur. Vous pouvez le saisir dans les réglages."
+            "value" : "Le favori « %@ » n’a pas de mot de passe pour ce serveur et ce nom d’utilisateur."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il preferito “%@” non ha una password per questo server e questo identificativo. Puoi inserirla nelle impostazioni."
+            "value" : "Il preferito “%@” non ha una password per questo server e questo identificativo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ブックマーク“%@”には、このサーバとログイン名のパスワードがありません。設定で入力できます。"
+            "value" : "ブックマーク“%@”には、このサーバとログイン名のパスワードがありません。"
           }
         }
       }
@@ -16272,35 +16767,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ユーザのメニューで“無視する”を選ぶこともできます。無視したユーザのチャットとメッセージは表示されません。"
-          }
-        }
-      }
-    },
-    "You can still read and copy the chat." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie können den Chat noch lesen und kopieren."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous pouvez encore lire et copier la discussion."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puoi ancora leggere e copiare la chat."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "チャットの閲覧とコピーは引き続きできます。"
           }
         }
       }

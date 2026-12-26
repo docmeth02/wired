@@ -30,7 +30,6 @@ struct ChatView: View {
 			.background(Color(nsColor: .textBackgroundColor))
 		}
 		.focusedSceneValue(\.transcript, chat.transcriptController)
-		.navigationTitle(chat.isPublic ? "Chat" : "Private Chat")
 		.navigationSubtitle(subtitle)
 		.toolbar {
 			if chat.isPublic {

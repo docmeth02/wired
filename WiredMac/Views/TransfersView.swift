@@ -46,7 +46,6 @@ struct TransfersView: View {
 					.foregroundStyle(.secondary)
 			}
 		}
-		.navigationTitle("Transfers")
 		.navigationSubtitle(transfers.summary)
 		.toolbar {
 			ToolbarItem {

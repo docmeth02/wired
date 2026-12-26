@@ -52,8 +52,9 @@ final class ViewTests: ViewTestCase {
 		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "one.example.com"), login: "alex")
 
 		settings.bookmarks = [bookmark]
+		model.settingsPage = .bookmarks
 
-		let window = openWindow(NSHostingView(rootView: SettingsView(model: model, page: .bookmarks)), width: 790, height: 520)
+		let window = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: 790, height: 520)
 
 		func fields(in view: NSView?) -> [NSTextField] {
 			view.map { view in (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) } ?? []
@@ -83,6 +84,104 @@ final class ViewTests: ViewTestCase {
 		model.unfinishedEdits.save()
 		XCTAssertEqual(settings.bookmarks[0].address.host, "two.example.com")
 		XCTAssertEqual(try passwords.password(for: settings.bookmarks[0]), "")
+	}
+
+	/// The rows of a server come and go, and the page stays.
+	func testCollapsedServer() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, _, _) = try await connect(model, files: [])
+		let window = openWindow(NSHostingView(rootView: SidebarView(model: model)), width: 220, height: 600)
+
+		func rowCount(in view: NSView?) -> Int {
+			view.map { view in (view as? NSTableView)?.numberOfRows ?? view.subviews.map(rowCount).reduce(0, +) } ?? 0
+		}
+
+		model.show(.files, of: session)
+		try await wait { rowCount(in: window.contentView) > 10 }
+
+		let count = rowCount(in: window.contentView)
+
+		// A click on the name shows the next one, and nothing else.
+		func table(in view: NSView?) -> NSTableView? {
+			view.flatMap { view in view as? NSTableView ?? view.subviews.lazy.compactMap { table(in: $0) }.first }
+		}
+
+		func click(row: Int) throws {
+			let table = try XCTUnwrap(table(in: window.contentView))
+			let rect = table.convert(table.rect(ofRow: row), to: nil)
+
+			for type in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
+				NSApp.postEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.minX + 80, y: rect.midY), modifierFlags: [],
+					timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+					pressure: 1)), atStart: true)
+			}
+
+			while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: nil, inMode: .default, dequeue: true) {
+				window.sendEvent(event)
+			}
+		}
+
+		XCTAssertEqual(session.name, "Test Server")
+		try click(row: 1)
+		try await wait { session.name == session.address.displayName }
+		XCTAssertFalse(session.display.isCollapsed)
+		XCTAssertEqual(model.page, .session(session.id, .files))
+
+		session.display.isCollapsed = true
+		try await wait { rowCount(in: window.contentView) == count - 7 }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(model.page, .session(session.id, .files))
+		XCTAssertTrue(session.display.isCollapsed)
+		model.show(.news, of: session)
+		try await wait { rowCount(in: window.contentView) == count }
+		XCTAssertEqual(model.page, .session(session.id, .news))
+		model.close(session)
+	}
+
+	/// The Return key takes a new name, and Escape doesn't.
+	func testNameField() async throws {
+		var results: [String?] = []
+
+		for (text, action) in [("Home", #selector(NSResponder.insertNewline)), ("Home", #selector(NSResponder.cancelOperation)),
+			("Harbor", #selector(NSResponder.insertNewline)), (" ", #selector(NSResponder.insertNewline))] {
+			let count = results.count
+			let window = openWindow(NSHostingView(rootView: List {
+				DisclosureGroup(isExpanded: .constant(true)) {} label: {
+					NameField(text: "Harbor") { results.append($0) }
+						.selectionDisabled()
+				}
+			}.listStyle(.sidebar)), width: 220, height: 200)
+
+			try await wait { window.firstResponder is NSTextView }
+
+			let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+
+			editor.selectAll(nil)
+			editor.insertText(text, replacementRange: editor.selectedRange())
+			editor.doCommand(by: action)
+			try await wait { results.count == count + 1 }
+			window.close()
+		}
+
+		XCTAssertEqual(results, ["Home", nil, nil, ""])
+	}
+
+	/// The next bookmark is selected after one was removed.
+	func testRemovedBookmarkInSettings() async throws {
+		let model = try makeModel(bookmarks: ["Harbor", "Owls", "Attic"])
+		let bookmarks = model.settings.bookmarks
+
+		model.settingsPage = .bookmarks
+
+		_ = openWindow(NSHostingView(rootView: SettingsView(model: model)), width: 790, height: 520)
+
+		try await wait { model.settingsBookmark == bookmarks[0].id }
+		model.settingsBookmark = bookmarks[1].id
+		try await Task.sleep(for: .milliseconds(100))
+		model.removal(of: bookmarks[1]).perform()
+		try await wait { model.settingsBookmark == bookmarks[2].id }
+		model.removal(of: bookmarks[2]).perform()
+		try await wait { model.settingsBookmark == bookmarks[0].id }
 	}
 
 	/// The folder is created where the user has asked for it.

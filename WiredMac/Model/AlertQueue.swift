@@ -130,6 +130,13 @@ extension Error {
 		return (localized?.errorDescription ?? localizedDescription, localized?.failureReason ?? "")
 	}
 
+	/// Why it has happened, or only what, if there is no reason.
+	var reasonOrTitle: String {
+		let (title, reason) = titleAndReason
+
+		return reason.isEmpty ? title : reason
+	}
+
 	/// The error in one line.
 	var fullDescription: String {
 		let (title, reason) = titleAndReason
