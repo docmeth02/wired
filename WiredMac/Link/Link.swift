@@ -83,9 +83,9 @@ final class Link: Sendable {
 		close()
 	}
 
-	/// Sends commands in the order of the calls, without waiting.
-	func send(_ command: Command) {
-		writer.send(command)
+	/// Sends commands in the order of the calls, without waiting. Only servers for Wired 1.2 know tags.
+	func send(_ command: Command, tag: Tag? = nil) {
+		writer.send(command, tag: tag)
 	}
 
 	/// Closes the connection after what has already been sent.
@@ -108,6 +108,10 @@ final class Link: Sendable {
 
 				let messages = splitter.append(data).compactMap(ServerMessage.init).filter { message in
 					message != .pong || writer.receivedPong()
+				}
+
+				for case .agreement(let agreement?) in messages {
+					splitter.maximumLength = agreement.parameters.messageLength
 				}
 
 				guard inbox.add(messages) else { return }
@@ -215,11 +219,11 @@ private final class LinkWriter: Sendable {
 		self.socket = socket
 	}
 
-	func send(_ command: Command) {
+	func send(_ command: Command, tag: Tag?) {
 		if command == .ping {
-			sendPing(isKeepAlive: false)
+			sendPing(isKeepAlive: false, tag: tag)
 		} else {
-			write(command)
+			write(command, tag: tag)
 		}
 	}
 
@@ -243,17 +247,17 @@ private final class LinkWriter: Sendable {
 		}
 	}
 
-	private func sendPing(isKeepAlive: Bool) {
+	private func sendPing(isKeepAlive: Bool, tag: Tag? = nil) {
 		// The lock keeps the order of the pings and that of their commands the same.
 		pings.withLock { pings in
 			pings.append(isKeepAlive)
-			write(.ping)
+			write(.ping, tag: tag)
 		}
 	}
 
-	private func write(_ command: Command) {
+	private func write(_ command: Command, tag: Tag?) {
 		queue.async { [socket] in
-			socket.write(command.encoded)
+			socket.write(tag.map(command.encoded(with:)) ?? command.encoded)
 		}
 	}
 }

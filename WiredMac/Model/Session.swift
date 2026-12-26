@@ -34,26 +34,6 @@ final class Session: Identifiable {
 		var id: ChatID { chatID }
 	}
 
-	/// What the server is doing for the user. Everything it says meanwhile is about this, or for all users.
-	private enum Request {
-		case userInfo
-		case createChat(invitee: Person)
-		case join(Chat)
-		case publicUsers
-		case news(isComplete: Bool)
-		/// Something that is only answered if it fails.
-		case command(Command)
-		case exchange(Exchange)
-	}
-
-	/// What the reply to a ping means. The server replies in order.
-	private enum Marker {
-		case login
-		case start(Request)
-		case end
-		case measurement(ContinuousClock.Instant, Chat)
-	}
-
 	/// More users are not shown. All chats have the same ones.
 	private static let maximumPeople = 10_000
 	private static let maximumInvitations = 30
@@ -78,6 +58,8 @@ final class Session: Identifiable {
 	private(set) var serverInfo: ServerInfo {
 		didSet { rememberServerName() }
 	}
+	/// What can be used beyond Wired 1.1. Without it, everything is as in that version.
+	private(set) var agreement: Agreement?
 	/// The picture of the server, after `loadBanner()`.
 	private(set) var banner: CGImage?
 	private(set) var security: LinkSecurity
@@ -136,8 +118,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private var link: Link
 	/// Follows the connection, or makes a new one.
 	@ObservationIgnored private var work: Task<Void, Never>?
-	@ObservationIgnored private var markers: [Marker] = []
-	@ObservationIgnored private var request: Request?
+	@ObservationIgnored private var requests: any Requests
 	/// Whether the user has typed other credentials for this session. They count until the server refuses them.
 	@ObservationIgnored private var hasTypedCredentials = false
 	/// Whether the user was kicked or banned.
@@ -161,6 +142,7 @@ final class Session: Identifiable {
 		link = login.link
 		userID = login.userID
 		serverInfo = login.serverInfo
+		requests = PingedRequests(login.link) { false }
 		security = login.link.security
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
 		sentProfile = login.profile
@@ -207,6 +189,11 @@ final class Session: Identifiable {
 		status == .connected
 	}
 
+	/// The version of the protocol that is used.
+	var protocolVersion: String {
+		agreement?.parameters.protocolVersion ?? serverInfo.protocolVersion.description
+	}
+
 	/// The invitations of users who are not ignored.
 	var invitations: [Invitation] {
 		allInvitations.filter { !settings.ignores($0.person) }
@@ -228,13 +215,15 @@ final class Session: Identifiable {
 		link = login.link
 		userID = login.userID
 		serverInfo = login.serverInfo
+		agreement = login.agreement
+		requests = makeRequests(for: login)
+		requests.handler = self
 		security = login.link.security
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
 		sentProfile = login.profile
 		wasRemoved = false
 		lossReason = ""
 		isLoginRefused = false
-		markers = [.login]
 		status = .connected
 		connectionCount += 1
 		settings.statistics.connectionBegan()
@@ -245,7 +234,7 @@ final class Session: Identifiable {
 
 		publicChat.setTopic(nil)
 		send(.privileges)
-		send(.who(Chat.publicID), for: .publicUsers)
+		send([.who(Chat.publicID)], for: .publicUsers)
 		loadNews()
 
 		work = Task { [link] in
@@ -265,8 +254,16 @@ final class Session: Identifiable {
 		accounts.connectionBegan()
 	}
 
+	private func makeRequests(for login: Login) -> any Requests {
+		if let agreement = login.agreement {
+			TaggedRequests(login.link, agreement: agreement)
+		} else {
+			PingedRequests(login.link) { [weak self] in self?.transfers.isWaitingForServer == true }
+		}
+	}
+
 	private func lose(_ error: any Error) {
-		guard !isClosed else { return }
+		guard !isClosed, isConnected else { return }
 
 		if lossReason.isEmpty {
 			lossReason = error.reasonOrTitle
@@ -281,8 +278,6 @@ final class Session: Identifiable {
 			chat.end(in: self)
 		}
 
-		markers = []
-		request = nil
 		people = [:]
 		allInvitations = []
 		inspect(nil)
@@ -438,39 +433,30 @@ final class Session: Identifiable {
 	private func send(_ command: Command) {
 		guard isConnected else { return }
 
-		// The server also reports failures of the transfers in its queue, without saying what has failed.
-		if transfers.isWaitingForServer {
-			send(command, for: .command(command))
-		} else {
-			link.send(command)
-		}
+		requests.send(command)
 	}
 
-	/// Sends commands between two pings, whose replies tell what the server says about them.
-	private func send(_ commands: Command..., for request: Request) {
-		guard isConnected else { return }
-
-		mark(.start(request))
-		commands.forEach(link.send)
-		mark(.end)
+	private func send(_ commands: [Command], for purpose: Request.Purpose) {
+		if isConnected {
+			requests.send(commands, for: Request(purpose))
+		}
 	}
 
 	/// Sends commands and waits until the server has replied to all of them. Throws the first error, after which the
 	/// server has still done what the other commands ask for. If the task is cancelled, this returns at once.
+	/// `transferTag` is called with the tag of a transfer, if the server names it with its tag later.
 	func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
-		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
+		receive: @escaping (ServerMessage) -> Void = { _ in }, transferTag: @escaping (Tag) -> Void = { _ in }) async throws {
 		try Task.checkCancellation()
 
 		guard isConnected else { throw LinkError.closedByServer }
 
-		let exchange = Exchange(commands, ignoring: ignoredError, receive: receive)
+		let exchange = Exchange(commands, ignoring: ignoredError, receive: receive, transferTag: transferTag)
 
 		try await withTaskCancellationHandler {
 			try await withCheckedThrowingContinuation { continuation in
 				exchange.start(continuation)
-				mark(.start(.exchange(exchange)))
-				commands.forEach(link.send)
-				mark(.end)
+				requests.send(commands, for: Request(.exchange(exchange)))
 			}
 		} onCancel: {
 			Task { @MainActor in exchange.cancel() }
@@ -478,14 +464,18 @@ final class Session: Identifiable {
 	}
 
 	private func endExchanges() {
-		for case .exchange(let exchange) in [request].compactMap({ $0 }) + markers.compactMap({ if case .start(let request) = $0 { request } else { nil } }) {
+		let unfinished = requests.unfinished
+
+		requests.removeAll()
+
+		for case .exchange(let exchange) in unfinished.map(\.purpose) {
 			exchange.fail(with: LinkError.closedByServer)
 		}
 	}
 
-	private func mark(_ marker: Marker) {
-		markers.append(marker)
-		link.send(.ping)
+	/// Whether each error belongs to the command that has caused it. Otherwise it can also be about a transfer in the queue of the server.
+	var hasCertainErrors: Bool {
+		agreement != nil
 	}
 
 	/// Says what the user has typed in a chat, or does what it asks for.
@@ -509,7 +499,7 @@ final class Session: Identifiable {
 		case .clear: chat.clear()
 		case .topic(let topic): send(.topic(chat.chatID, topic))
 		case .broadcast(let text): send(.broadcast(text))
-		case .ping: mark(.measurement(.now, chat))
+		case .ping: send([.ping], for: .measurement(.now, chat))
 		case .statistics: say(settings.statistics.text(), in: chat)
 		case .invalid: break
 		}
@@ -620,13 +610,13 @@ final class Session: Identifiable {
 		guard let person = inspectedPerson, isConnected else { return }
 
 		isLoadingUserInfo = true
-		send(.info(person.id), for: .userInfo)
+		send([.info(person.id)], for: .userInfo)
 	}
 
 	// MARK: - Private chats
 
 	func startPrivateChat(with person: Person) {
-		send(.privateChat, for: .createChat(invitee: person))
+		send([.privateChat], for: .createChat(invitee: person))
 	}
 
 	func invite(_ person: Person, to chat: Chat) {
@@ -647,7 +637,7 @@ final class Session: Identifiable {
 		let chat = openPrivateChat(invitation.chatID)
 
 		ignore(invitation)
-		send(.join(chat.chatID), .who(chat.chatID), for: .join(chat))
+		send([.join(chat.chatID), .who(chat.chatID)], for: .join(chat))
 	}
 
 	func decline(_ invitation: Invitation) {
@@ -754,7 +744,7 @@ final class Session: Identifiable {
 
 		loadsNewsAgain = false
 		news.startLoading()
-		send(.news, for: .news(isComplete: false))
+		send([.news], for: .news)
 	}
 
 	func post(_ text: String) {
@@ -770,12 +760,17 @@ final class Session: Identifiable {
 	// MARK: - Replies
 
 	private func receive(_ message: ServerMessage) {
+		// The connection may have been given up because of an earlier message.
+		guard isConnected else { return }
+
 		switch message {
 		case .serverInfo(let info): serverInfo = info
 		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
 		case .privileges(let privileges): self.privileges = privileges
-		case .pong: receivePong()
-		case .error(let error): receive(error)
+		case .pong, .error, .commandEnded: requests.receive(message)
+		case .agreement(let agreement):
+			requests.receive(message)
+			receive(agreement)
 
 		case .chat(let chatID, let id, let text): receive(text, isAction: false, from: id, in: chatID)
 		case .action(let chatID, let id, let text): receive(text, isAction: true, from: id, in: chatID)
@@ -801,8 +796,8 @@ final class Session: Identifiable {
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
-			if case .news = request {
-				request = .news(isComplete: true)
+			if let request = requests.current, case .news = request.purpose {
+				request.isAnswered = true
 			}
 
 		case .newsPosted(let post):
@@ -811,13 +806,17 @@ final class Session: Identifiable {
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .userAccount, .groupAccount,
 			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted:
-			if case .exchange(let exchange) = request {
+			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}
 
 		// These can also come long after the request, when others have ended their transfers.
-		case .transferReady(let path, let offset, let hash): transfers.receive(TransferTicket(offset: offset, hash: hash), for: path)
-		case .transferQueued(let path, let position): transfers.receiveQueuePosition(position, for: path)
+		case .transferReady(let path, let offset, let hash, let tag):
+			transfers.receive(TransferTicket(offset: offset, hash: hash), for: path, tag: tag)
+		case .transferQueued(let path, let position, let tag): transfers.receiveQueuePosition(position, for: path, tag: tag)
+		case .transferEnded(let tag, let error):
+			requests.receive(message)
+			transfers.receiveEnd(of: tag, error: error)
 
 		default: break
 		}
@@ -836,93 +835,13 @@ final class Session: Identifiable {
 		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
 	}
 
-	private func receivePong() {
-		guard !markers.isEmpty else { return }
+	/// The configuration of the server has changed. What was agreed on when the connection began stays.
+	private func receive(_ newAgreement: Agreement?) {
+		guard agreement != nil else { return }
 
-		switch markers.removeFirst() {
-		case .login:
-			break
+		guard let newAgreement else { return lose(LinkError.otherDraft) }
 
-		case .start(let request):
-			self.request = request
-
-		case .end:
-			let ended = request
-
-			request = nil
-			ended.map(finish)
-
-		case .measurement(let start, let chat):
-			let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
-
-			chat.note(String(localized: "Received ping reply after \(milliseconds.formatted(.number.precision(.fractionLength(2)))) ms"))
-		}
-	}
-
-	/// The server has said everything about a request. It may have refused it.
-	private func finish(_ request: Request) {
-		switch request {
-		case .userInfo:
-			isLoadingUserInfo = markers.contains { if case .start(.userInfo) = $0 { true } else { false } }
-
-		case .join(let chat):
-			if chat.isLoading {
-				chat.end(in: self)
-			}
-
-		case .publicUsers:
-			publicChat.finishLoading()
-
-		case .news(let isComplete):
-			if isComplete {
-				news.finishLoading()
-			} else {
-				news.stopLoading()
-			}
-
-			if loadsNewsAgain {
-				loadNews()
-			}
-
-		case .exchange(let exchange):
-			exchange.takeStrayFailures().forEach(receiveStray)
-
-			if exchange.hasDoubtfulFailure {
-				transfers.receiveDoubtfulFailure()
-			}
-
-			exchange.finish()
-
-		case .createChat, .command:
-			break
-		}
-	}
-
-	private func receive(_ error: ServerError) {
-		switch request {
-		case .exchange(let exchange):
-			exchange.receive(error)
-		case .userInfo where error.code == .clientNotFound:
-			// The user may have left just before the question about them.
-			break
-		case .command(let command) where command.answer == .otherErrors:
-			receiveStray(error)
-		case nil, .userInfo, .publicUsers, .news:
-			receiveStray(error)
-		case .createChat, .join, .command:
-			show(error)
-
-			if error.code == .commandFailed {
-				transfers.receiveDoubtfulFailure()
-			}
-		}
-	}
-
-	/// An error that answers no command can be about what is in the queue of the server.
-	private func receiveStray(_ error: ServerError) {
-		if error.code != .commandFailed || !transfers.receiveFailure() {
-			show(error)
-		}
+		agreement?.parameters = newAgreement.parameters
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.
@@ -1049,13 +968,13 @@ final class Session: Identifiable {
 	}
 
 	private func receiveChat(_ id: ChatID) {
-		guard case .createChat(let invitee) = request, chat(id) == nil else { return }
+		guard let request = requests.current, case .createChat(let invitee) = request.purpose, !request.isAnswered, chat(id) == nil else { return }
 
-		request = nil
+		request.isAnswered = true
 
 		let chat = openPrivateChat(id)
 
-		send(.who(id), for: .join(chat))
+		send([.who(id)], for: .join(chat))
 		invite(invitee, to: chat)
 	}
 
@@ -1083,6 +1002,74 @@ final class Session: Identifiable {
 				allInvitations[index].isSeen = true
 			}
 		}
+	}
+}
+
+extension Session: RequestHandler {
+	func receive(_ error: ServerError, about request: Request) {
+		switch request.purpose {
+		case .exchange(let exchange):
+			exchange.receive(error)
+		case .userInfo where error.code == .clientNotFound:
+			// The user may have left just before the question about them.
+			break
+		case .join where error.code == .notFound, .command(.leave) where error.code == .notFound, .command(.decline) where error.code == .notFound:
+			// The chat is over, which is shown if the user wanted to join it.
+			break
+		default:
+			show(error)
+		}
+	}
+
+	func finish(_ request: Request) {
+		switch request.purpose {
+		case .userInfo:
+			isLoadingUserInfo = requests.unfinished.contains { if case .userInfo = $0.purpose { true } else { false } }
+
+		case .join(let chat):
+			if chat.isLoading {
+				chat.end(in: self)
+			}
+
+		case .publicUsers:
+			publicChat.finishLoading()
+
+		case .news:
+			if request.isAnswered {
+				news.finishLoading()
+			} else {
+				news.stopLoading()
+			}
+
+			if loadsNewsAgain {
+				loadNews()
+			}
+
+		case .exchange(let exchange):
+			exchange.finish()
+
+		case .measurement(let start, let chat):
+			let milliseconds = (ContinuousClock.now - start) / .milliseconds(1)
+
+			chat.note(String(localized: "Received ping reply after \(milliseconds.formatted(.number.precision(.fractionLength(2)))) ms"))
+
+		case .createChat, .command:
+			break
+		}
+	}
+
+	func receiveStray(_ error: ServerError) {
+		if error.code != .commandFailed || !transfers.receiveFailure() {
+			show(error)
+		}
+	}
+
+	func receiveDoubtfulFailure() {
+		transfers.receiveDoubtfulFailure()
+	}
+
+	func receiveQueueFailure() {
+		transfers.receiveQueueFailure()
 	}
 }
 

@@ -66,7 +66,7 @@ struct ServerInfoView: View {
 				DetailRow("Files", [String(localized: "\(Int(clamping: count)) files"), size.byteDescription].joinedPhrases)
 			}
 
-			DetailRow("Version", String(localized: "\(info.softwareDescription), protocol \(info.protocolVersion.description)"))
+			DetailRow("Version", String(localized: "\(info.softwareDescription), protocol \(session.protocolVersion)"))
 		}
 	}
 

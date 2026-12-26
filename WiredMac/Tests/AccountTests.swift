@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WiredMacKit
 
-final class AccountTests: ServerTestCase {
+class AccountTests: ServerTestCase {
 	private func user(_ name: String) -> AccountID {
 		AccountID(kind: .user, name: name)
 	}

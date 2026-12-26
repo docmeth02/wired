@@ -3,7 +3,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Several users on a real server.
-final class SessionTests: ServerTestCase {
+class SessionTests: ServerTestCase {
 	private func person(_ nick: String, in session: Session) throws -> Person {
 		try XCTUnwrap(session.publicChat.people.first { $0.nick == nick })
 	}

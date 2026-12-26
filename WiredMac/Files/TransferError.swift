@@ -18,6 +18,8 @@ enum TransferError: Error, Equatable {
 	case partialFile(String)
 	/// The file is larger than the list said, too large for a preview.
 	case tooLarge(String)
+	/// The server could not begin with one of several uploads in its queue.
+	case unknownUpload
 	/// A file on this computer, with the reason of the system.
 	case notAccessible(String, reason: String)
 
@@ -39,7 +41,7 @@ extension TransferError: LocalizedError {
 		case .alreadyTransferring: String(localized: "Transfer Exists")
 		case .checksumMismatch: String(localized: "Checksum Mismatch")
 		case .notAccessible: String(localized: "File Not Accessible")
-		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged, .nameTaken, .partialFile, .tooLarge: String(localized: "Transfer Failed")
+		case .invalidOffset, .unusableName, .tooManyFiles, .fileChanged, .nameTaken, .partialFile, .tooLarge, .unknownUpload: String(localized: "Transfer Failed")
 		}
 	}
 
@@ -65,6 +67,8 @@ extension TransferError: LocalizedError {
 			String(localized: "“\(name)” is a download that is not complete, and can't be sent.")
 		case .tooLarge(let name):
 			String(localized: "“\(name)” is too large for a preview.")
+		case .unknownUpload:
+			String(localized: "The server could not start one of the uploads in its queue, but does not say which one.")
 		case .notAccessible(let path, let reason):
 			String(localized: "“\(path)” could not be read or written: \(reason)")
 		}

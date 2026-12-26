@@ -51,6 +51,35 @@ extension String {
 }
 
 extension String {
+	/// Text with several lines as Wired 1.2 allows it: the only control characters are tabs, and a line feed between two lines.
+	var plainText: String {
+		replacingForbidden(except: ["\t", "\n"])
+	}
+
+	/// The same in a single line.
+	var plainLine: String {
+		replacingForbidden(except: [])
+	}
+
+	private func replacingForbidden(except allowed: Set<Unicode.Scalar>) -> String {
+		let lineEnds: Set<Unicode.Scalar> = ["\r", "\u{2028}", "\u{2029}"]
+		var result = String.UnicodeScalarView()
+		var last: Unicode.Scalar?
+
+		for scalar in unicodeScalars where scalar != "\0" {
+			defer { last = scalar }
+
+			// CR and LF are one line end.
+			guard scalar != "\n" || last != "\r" else { continue }
+
+			let scalar = lineEnds.contains(scalar) ? "\n" : scalar
+
+			result.append(scalar.properties.generalCategory == .control && !allowed.contains(scalar) ? " " : scalar)
+		}
+
+		return String(result)
+	}
+
 	/// A single character can have any length, so counting characters is no limit.
 	func prefix(bytes count: Int) -> String {
 		guard let end = utf8.index(startIndex, offsetBy: count, limitedBy: endIndex) else { return self }

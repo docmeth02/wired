@@ -30,6 +30,11 @@ struct Fields {
 		self[index].printableText
 	}
 
+	/// What follows the fields that are defined by their position.
+	func attributes(from index: Int) -> Attributes {
+		Attributes(values.dropFirst(index))
+	}
+
 	func flag(_ index: Int) -> Bool {
 		self[index] == "1"
 	}

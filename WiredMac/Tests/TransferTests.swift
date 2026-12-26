@@ -4,7 +4,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Downloads and uploads with real and hostile servers.
-final class TransferTests: ServerTestCase {
+class TransferTests: ServerTestCase {
 	private struct Fixture {
 		var server: TestServer
 		var session: Session
@@ -243,9 +243,9 @@ final class TransferTests: ServerTestCase {
 		fixture.transfers.upload(file, to: "/Drop Box")
 		try await waitForEnd(of: fixture.transfers.transfers[0])
 		XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.remote.appending(path: "Drop Box/one.txt").path))
-		// The server has it, but doesn't let anybody check that.
-		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, 1)
-		XCTAssertTrue(fixture.transfers.transfers[0].statusDescription.contains("sent but not visible"))
+		// The server has it, but doesn't let anybody check that. Only one for Wired 1.2 tells it by itself.
+		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, Self.usesExtendedServers ? 0 : 1)
+		XCTAssertEqual(fixture.transfers.transfers[0].statusDescription.contains("sent but not visible"), !Self.usesExtendedServers)
 		XCTAssertFalse(fixture.session.files.canCreateFolders(in: .dropBox))
 		XCTAssertTrue(fixture.session.files.canCreateFolders(in: .uploads))
 		fixture.transfers.upload(folder, to: "/Drop Box")
@@ -909,7 +909,7 @@ final class TransferTests: ServerTestCase {
 			try await session.perform([.say(Chat.publicID, String(repeating: "x", count: 100_000))])
 			XCTFail("no error")
 		} catch {
-			XCTAssertEqual((error as? ServerError)?.code, .commandFailed)
+			XCTAssertEqual((error as? ServerError)?.code, Self.usesExtendedServers ? .contentRefused : .commandFailed)
 		}
 
 		// Longer than some checks take.

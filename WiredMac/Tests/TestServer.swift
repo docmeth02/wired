@@ -16,12 +16,12 @@ final class TestServer {
 	private let input = Pipe()
 	private let output: AsyncStream<String>
 
-	init(_ kind: Kind) async throws {
+	init(_ kind: Kind, isExtended: Bool = false) async throws {
 		let environment = ProcessInfo.processInfo.environment
 		let pipe = Pipe()
 
 		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
-		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue]
+		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue] + (isExtended ? ["extended"] : [])
 		process.standardInput = input
 		process.standardOutput = pipe
 		try process.run()
@@ -88,21 +88,36 @@ final class TestServer {
 	}
 
 	/// Lets a scripted server answer all commands, those of the login like any server.
-	func answer(with replies: @escaping (String) -> [String]) -> Task<Void, any Error> {
+	///
+	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
+	/// replies as the result. "#" in a reply stands for the tag.
+	func answer(agreement: String? = nil, with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
-			while let command = await nextCommand() {
+			while let line = await nextCommand() {
+				let parts = line.hasPrefix("@") ? line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init) : []
+				let tag = parts.first
+				let command = parts.last ?? line
 				let flags = Array(repeating: "1", count: 18).joined(separator: "|")
 
 				let usual: [String] = switch command.prefix(while: { $0 != " " }) {
 				case "HELLO": ["200 Wired/1.4|1.1|Harbor||"]
+				case "CLIENT": agreement.map { ["210 \($0)|protocol=1.2 command=262144 text=65536"] } ?? []
 				case "PASS": ["201 9"]
 				case "PING": ["202 Pong"]
 				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]
-				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||", "311 1"]
+				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||\(agreement == nil ? "" : "|member=1|extended=1")", "311 1"]
 				default: replies(command)
 				}
 
-				try usual.forEach(send)
+				guard let tag else {
+					try usual.forEach(send)
+					continue
+				}
+
+				let error = usual.first { $0.hasPrefix("5") }
+
+				try usual.filter { !$0.hasPrefix("5") }.map { $0.replacing("#", with: tag) }.forEach(send)
+				try send("211 \(tag)|\(error?.prefix(3) ?? "0")")
 			}
 		}
 	}
@@ -124,6 +139,9 @@ class ServerTestCase: XCTestCase {
 	private let folder = commonFolder.appending(path: UUID().uuidString)
 
 	let alerts = AlertQueue()
+	/// Whether real and hostile servers know Wired 1.2.
+	class var usesExtendedServers: Bool { false }
+
 	/// Those of each user, by nick.
 	private(set) var settings: [String: Settings] = [:]
 
@@ -168,7 +186,7 @@ class ServerTestCase: XCTestCase {
 	}
 
 	func startServer(_ kind: TestServer.Kind) async throws -> TestServer {
-		let server = try await TestServer(kind)
+		let server = try await TestServer(kind, isExtended: Self.usesExtendedServers)
 
 		addTeardownBlock { @MainActor in
 			server.stop()

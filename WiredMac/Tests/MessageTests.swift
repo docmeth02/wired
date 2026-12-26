@@ -221,6 +221,122 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(parse("300 1|7|a" + String(repeating: "|", count: 100_000)), .chat(1, from: 7, text: "a"))
 	}
 
+	// MARK: - Wired 1.2
+
+	func testAttributes() throws {
+		let attributes = Attributes(["a=1", "nothing", "", "=x", "b==c=d", "a=2", "empty=", "accent=\u{301}", "yes=1", "no=0"])
+
+		XCTAssertEqual(attributes["a"], "1")
+		XCTAssertEqual(attributes["b"], "=c=d")
+		XCTAssertEqual(attributes["empty"], "")
+		XCTAssertEqual(attributes["accent"], "\u{301}")
+		XCTAssertNil(attributes["nothing"])
+		XCTAssertEqual(attributes.flag("yes"), true)
+		XCTAssertEqual(attributes.flag("no"), false)
+		XCTAssertNil(attributes.flag("empty"))
+		XCTAssertEqual(attributes.number("a"), 1)
+		XCTAssertNil(attributes.number("b") as Int?)
+	}
+
+	func testMembers() throws {
+		func user(_ attributes: String) throws -> User {
+			guard case .user(1, let user) = parse("310 1|9|0|0|0|Mira|mira|||Reading|\(attributes)") else { throw MalformedMessage() }
+
+			return user
+		}
+
+		let member = try user("|member=1|extended=0")
+
+		XCTAssertEqual(member.nick, "Mira")
+		XCTAssertEqual(member.address, "")
+		XCTAssertEqual(member.isMember, true)
+		XCTAssertEqual(member.isExtended, false)
+		XCTAssertEqual(try user("|later|unknown=x|extended=1|member=0|member=1").isMember, false)
+		XCTAssertEqual(try user("|later|unknown=x|extended=1|member=0").isExtended, true)
+		XCTAssertNil(try user("").isMember)
+		XCTAssertNil(try user("|member=yes").isMember)
+		// This is the picture.
+		XCTAssertNil(try user("member=1").isMember)
+	}
+
+	func testResults() {
+		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
+		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil))
+		XCTAssertEqual(parse("211 7|516"), .commandEnded(7, ServerError(code: .permissionDenied, text: "")))
+		XCTAssertEqual(parse("211 7|541|retry=90"), .commandEnded(7, ServerError(code: .tooManyRequests, text: "", retryDelay: 90)))
+
+		// Whoever waits for a command must get to know its end.
+		for result in ["599", "", "x", "00"] {
+			XCTAssertEqual(parse("211 7|\(result)"), .commandEnded(7, ServerError(code: nil, text: "")), result)
+		}
+
+		XCTAssertEqual(parse("211 7"), .commandEnded(7, ServerError(code: nil, text: "")))
+		XCTAssertNil(parse("211 |0"))
+		XCTAssertEqual(parse("400 /a|5|hash|tag=12"), .transferReady(path: "/a", offset: 5, hash: "hash", tag: 12))
+		XCTAssertEqual(parse("401 /a|2|later|tag=12"), .transferQueued(path: "/a", position: 2, tag: 12))
+		XCTAssertEqual(parse("405 /a|1|0|tag=12"), .transferEnded(12, nil))
+		XCTAssertEqual(parse("405 /a|0|520|tag=12"), .transferEnded(12, ServerError(code: .fileNotFound, text: "")))
+		XCTAssertNil(parse("405 /a|0|520"))
+	}
+
+	/// A server for Wired 1.2 sends only the codes of errors.
+	func testErrorsHaveTexts() {
+		for code in (500...599).map({ ServerError.Code(rawValue: $0) }) {
+			for delay in [nil, 90] as [UInt32?] {
+				let error = ServerError(code: code, text: "", retryDelay: delay)
+
+				XCTAssertFalse(error.errorDescription?.isEmpty ?? true, "\(error)")
+				XCTAssertFalse(error.failureReason?.isEmpty ?? true, "\(error)")
+			}
+		}
+
+		XCTAssertEqual(ServerError(code: .notFound, text: "").errorDescription, "Not Found")
+		XCTAssertEqual(ServerError(code: .tooManyRequests, text: "", retryDelay: 90).failureReason,
+			"The server received too many requests. Please wait: 1 minute, 30 seconds")
+		XCTAssertEqual(ServerError(code: .commandFailed, text: "Command Failed").failureReason, "Command Failed")
+	}
+
+	func testAgreement() throws {
+		let agreement = try XCTUnwrap(Agreement("x1 draft=1 rights=1 transfers=1", parameters: "protocol=1.3 text=100000 command=300000 later=1 lone text=5"))
+
+		XCTAssertEqual(agreement.capabilities, [.transfers])
+		XCTAssertEqual(agreement.parameters.protocolVersion, "1.3")
+		XCTAssertEqual(agreement.parameters.commandLength, 300_000)
+		XCTAssertEqual(agreement.parameters.textLength, 100_000)
+		XCTAssertEqual(agreement.parameters.messageLength, 165_536)
+
+		// Without values that make sense, those count that every server has. No server can fill the memory.
+		for (parameters, length) in [("", 65_536), ("text=1 command=x", 65_536), ("text=99999999999999999999", 65_536), ("text=9999999999", 1_048_576)] {
+			let agreement = try XCTUnwrap(Agreement("x1 draft=1", parameters: parameters))
+
+			XCTAssertEqual(agreement.capabilities, [])
+			XCTAssertEqual(agreement.parameters.protocolVersion, "1.2")
+			XCTAssertEqual(agreement.parameters.commandLength, 262_144)
+			XCTAssertEqual(agreement.parameters.textLength, length, parameters)
+		}
+
+		// A version that this client doesn't know was not offered.
+		for version in ["0", "2", "-1", "", "x"] {
+			XCTAssertEqual(Agreement("x1 draft=1 transfers=\(version)", parameters: "")?.capabilities, [], version)
+		}
+
+		for answer in ["", "x1", "x1 transfers=1", "x1 draft=2", "x2 draft=1", "x1 draft=01", "x1 draft=1 draft=1", "x1 draft=1 transfers=1 draft=2",
+			"x1 draft=1 draft", "x1 transfers=1 draft=1", "x1  draft=1", "draft=1 x1", "x1 draft=1\u{301}"] {
+			XCTAssertNil(Agreement(answer, parameters: "protocol=1.2 command=262144 text=65536"), answer)
+			XCTAssertEqual(parse("210 \(answer)|protocol=1.2"), .agreement(nil), answer)
+		}
+	}
+
+	func testLongerMessages() {
+		var splitter = MessageSplitter()
+		let long = Data(repeating: UInt8(ascii: "x"), count: 150_000)
+
+		XCTAssertEqual(splitter.append(long + [4]), [])
+		splitter.maximumLength = 150_000
+		XCTAssertEqual(splitter.append(long + [4]), [long])
+		XCTAssertEqual(splitter.append(long + long + [4]), [])
+	}
+
 	func testInvalidText() {
 		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}caf".utf8) + [0xE9]), .message(from: 7, text: "café"))
 		XCTAssertEqual(ServerMessage(Data("305 7\u{1C}a".utf8) + [0, 0xFF]), .message(from: 7, text: "a\u{FFFD}ÿ"))
