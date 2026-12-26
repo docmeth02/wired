@@ -16,26 +16,6 @@ class ViewTestCase: ServerTestCase {
 		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
 	}
 
-	/// Opens a window that is not on a screen, and closes it after the test.
-	func openWindow(_ view: NSView, width: CGFloat, height: CGFloat, styleMask: NSWindow.StyleMask = .titled) -> NSWindow {
-		let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: width, height: height), styleMask: styleMask,
-			backing: .buffered, defer: false)
-
-		window.isReleasedWhenClosed = false
-		// The animations of windows that are not on a screen never end, and each of them holds a thread.
-		window.animationBehavior = .none
-		window.contentView = view
-		window.alphaValue = 0
-		window.ignoresMouseEvents = true
-		window.orderBack(nil)
-
-		addTeardownBlock { @MainActor in
-			window.close()
-		}
-
-		return window
-	}
-
 	/// Connects the administrator to a server with these files, whose sizes are only claimed. Folders end with a slash.
 	func connect(_ model: AppModel, files: [(path: String, size: Int64)]) async throws -> (session: Session, server: TestServer, remote: URL) {
 		let server = try await startServer(.proxied)

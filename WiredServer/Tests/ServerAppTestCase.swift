@@ -1,0 +1,172 @@
+import Foundation
+import WiredServerModel
+import XCTest
+
+@testable import WiredServerKit
+
+/// Answers the dialogs, and keeps what was asked and reported.
+@MainActor
+final class TestPrompter: Prompter {
+	/// The questions that are agreed to; all others are declined.
+	var agreements: [Question] = []
+	/// Given in this order; without one, the user cancels.
+	var passwords: [String] = []
+	private(set) var questions: [Question] = []
+	private(set) var passwordRequests: [String] = []
+	private(set) var refusedNames: [String] = []
+	private(set) var errors: [NSError] = []
+
+	func confirms(_ question: Question) -> Bool {
+		questions.append(question)
+
+		return agreements.contains(question)
+	}
+
+	func refuse(name: String) {
+		refusedNames.append(name)
+	}
+
+	func password(forAdministrator name: String) -> String? {
+		passwordRequests.append(name)
+
+		return passwords.isEmpty ? nil : passwords.removeFirst()
+	}
+
+	func show(_ error: any Error) {
+		errors.append(error as NSError)
+	}
+}
+
+/// A data folder of its own for each test, whose server never uses the ports or the job of a real one.
+@MainActor
+class ServerAppTestCase: XCTestCase {
+	nonisolated static let commonFolder = FileManager.default.temporaryDirectory.appending(path: "WiredServerTest-\(UUID().uuidString)")
+
+	private(set) var folder = commonFolder
+	let prompter = TestPrompter()
+	private var models: [ServerModel] = []
+
+	nonisolated static func useFolder(_ url: URL) {
+		setenv(WCDataPathEnvironmentKey, url.path, 1)
+		precondition(WCSettings.hasCustomDataPath())
+	}
+
+	override func setUp() async throws {
+		// The name is that of the launch agent of the test.
+		let name = UUID().uuidString
+
+		folder = Self.commonFolder.appending(path: name)
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		Self.useFolder(folder.appending(path: name))
+		WCSettings.shared().reload()
+	}
+
+	override func tearDown() async throws {
+		models.forEach {
+			$0.status.stop()
+			$0.log.stop()
+		}
+
+		XCTAssertTrue(WCLaunchAgent.shared().label().hasPrefix("com.zanka.WiredServer.agent.test."))
+
+		if WCServer.shared().isRunning() {
+			try WCServer.shared().stop()
+		}
+
+		try WCLaunchAgent.shared().remove()
+		chmod(path(""), 0o700)
+		chmod(path("etc"), 0o700)
+		try FileManager.default.removeItem(at: folder)
+	}
+
+	func path(_ name: String) -> String {
+		WCExpandWiredPath(name)
+	}
+
+	func read(_ name: String) -> String {
+		(try? String(contentsOfFile: path(name), encoding: .utf8)) ?? ""
+	}
+
+	func write(_ string: String, to name: String) throws {
+		try string.write(toFile: path(name), atomically: true, encoding: .utf8)
+	}
+
+	func makeModel(oldInstallationPath: String? = nil) -> ServerModel {
+		let model = ServerModel(prompter: prompter, oldInstallationPath: oldInstallationPath ?? folder.appending(path: "None").path)
+
+		models.append(model)
+
+		return model
+	}
+
+	/// The application after its first start, with a configuration that no real server uses.
+	func openModel() async throws -> ServerModel {
+		if !WCInstaller.isInstalled() {
+			try WCInstaller.installDefaults()
+
+			let port = freePort()
+			let config = try WCConfig(contentsOfFile: path("etc/wired.conf"))
+
+			config.setString(String(port), forKey: "port")
+			config.setString("127.0.0.1", forKey: "address")
+			config.setString("no", forKey: "zeroconf")
+			config.setString("", forKey: "tracker")
+			try config.save()
+		}
+
+		let model = makeModel()
+
+		model.open()
+		XCTAssertTrue(model.isLoaded)
+
+		return model
+	}
+
+	func wait(file: StaticString = #filePath, line: UInt = #line, until condition: @escaping () -> Bool) async throws {
+		let deadline = ContinuousClock.now + .seconds(60)
+
+		while !condition() {
+			if ContinuousClock.now > deadline {
+				XCTFail("timeout: \(prompter.errors)", file: file, line: line)
+
+				throw CancellationError()
+			}
+
+			try await Task.sleep(for: .milliseconds(50))
+		}
+	}
+
+	/// Starts the server after setting the password of the administrator, if it has none.
+	func start(_ model: ServerModel) async throws {
+		prompter.passwords = ["secret"]
+		model.startOrStop()
+		try await wait { model.progress == nil && model.status.isRunning }
+	}
+
+	/// A port whose next one is free as well, below those that the system hands out by itself.
+	func freePort() -> Int {
+		func isFree(_ port: Int) -> Bool {
+			let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+			var address = sockaddr_in()
+
+			address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+			address.sin_family = sa_family_t(AF_INET)
+			address.sin_port = in_port_t(port).bigEndian
+			address.sin_addr.s_addr = in_addr_t(0x7F00_0001).bigEndian
+
+			defer { close(descriptor) }
+
+			return withUnsafePointer(to: &address) { pointer in
+				pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+					Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+				}
+			}
+		}
+
+		while true {
+			let port = Int.random(in: 20_000..<45_000)
+
+			if isFree(port), isFree(port + 1) { return port }
+		}
+	}
+}

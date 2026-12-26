@@ -1,0 +1,244 @@
+import AppKit
+import Observation
+import WiredServerModel
+
+/// The server that the application runs, and what the pages show of it.
+@MainActor @Observable
+final class ServerModel {
+	enum Page: CaseIterable {
+		case overview, accounts, general, advanced, system, log
+	}
+
+	private(set) var page = Page.overview
+	private(set) var isLoaded = false
+	/// What is being waited for.
+	private(set) var progress: String?
+
+	let status = StatusModel()
+	let config = ConfigModel()
+	let accounts = AccountsModel()
+	let log = LogModel()
+
+	@ObservationIgnored let prompter: any Prompter
+	/// Ends the application, and answers it when it waits for that.
+	@ObservationIgnored var quit: () -> Void = {}
+	@ObservationIgnored var finishQuitting: () -> Void = {}
+	@ObservationIgnored private let oldInstallationPath: String
+	@ObservationIgnored private var isQuitting = false
+	@ObservationIgnored private var isRestarting = false
+
+	init(prompter: any Prompter, oldInstallationPath: String = WCOldInstallationPath) {
+		self.prompter = prompter
+		self.oldInstallationPath = oldInstallationPath
+
+		status.model = self
+		config.model = self
+		accounts.model = self
+	}
+
+	/// Creates the data folder at the first start, and reads it.
+	func open() {
+		guard !isLoaded, progress == nil else { return }
+
+		if WCInstaller.isInstalled() {
+			load()
+
+			return
+		}
+
+		let path = oldInstallationPath
+		let imports = WCInstaller.hasInstallation(atPath: path) && prompter.confirms(.importInstallation(path: path))
+
+		run(imports ? String(localized: "Copying the existing server…") : String(localized: "Creating the server folder…")) {
+			if imports {
+				try WCInstaller.importInstallation(atPath: path)
+			} else {
+				try WCInstaller.installDefaults()
+			}
+		} completion: { success in
+			if success {
+				self.load()
+			} else {
+				self.quit()
+			}
+		}
+	}
+
+	private func load() {
+		status.start()
+		log.start()
+		config.read()
+		accounts.load()
+		isLoaded = true
+		checkLaunchAgent()
+		_ = accounts.ensureAdministratorPassword()
+	}
+
+	private func checkLaunchAgent() {
+		attempt { try WCServer.shared().updateLaunchAgent() }
+
+		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate) {
+			restart()
+		}
+	}
+
+	/// Another program may have changed the files while the user was in it.
+	func reload() {
+		guard isLoaded, progress == nil else { return }
+
+		config.reload()
+		accounts.reload()
+	}
+
+	/// Leaving a page saves what was changed.
+	func show(_ page: Page) {
+		guard page != self.page else { return }
+
+		self.page = page
+		save()
+	}
+
+	/// Whether everything that was changed is saved.
+	@discardableResult
+	func save() -> Bool {
+		guard isLoaded else { return true }
+
+		let isConfigSaved = config.save()
+
+		return accounts.save() && isConfigSaved
+	}
+
+	/// Saves files that other programs may have changed, after asking about those.
+	func save(_ files: [WCTextFile]) -> Bool {
+		let files = files.filter { file in
+			!file.isChangedOnDisk() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
+		}
+
+		return attempt { try WCTextFile.saveFiles(files) }
+	}
+
+	/// Whether it worked; the user is told otherwise.
+	@discardableResult
+	func attempt(_ action: () throws -> Void) -> Bool {
+		do {
+			try action()
+
+			return true
+		} catch {
+			prompter.show(error)
+
+			return false
+		}
+	}
+
+	/// Runs what takes a while, and shows the message meanwhile.
+	private func run(_ message: String, task: @escaping @Sendable () throws -> Void, completion: @escaping @MainActor (Bool) -> Void) {
+		progress = message
+
+		DispatchQueue.global(qos: .userInitiated).async {
+			let result = Result { try autoreleasepool { try task() } }
+
+			DispatchQueue.main.async {
+				MainActor.assumeIsolated {
+					self.progress = nil
+
+					let success = self.attempt { try result.get() }
+
+					completion(success)
+
+					if self.isQuitting {
+						self.finishQuitting()
+					}
+				}
+			}
+		}
+	}
+
+	private func runServer(_ message: String, task: @escaping @Sendable () throws -> Void) {
+		run(message, task: task) { _ in
+			self.status.update()
+			// A restart may have been too quick to be seen, and the server may have created a certificate.
+			self.config.updateCertificate()
+		}
+	}
+
+	// MARK: - Quitting
+
+	enum QuitReply {
+		case now, later, cancel
+	}
+
+	func mayQuit() -> QuitReply {
+		if save() {
+			// The server must not be left half way through a restart.
+			isQuitting = progress != nil
+
+			return isQuitting ? .later : .now
+		}
+
+		return prompter.confirms(.quitWithoutSaving) ? .now : .cancel
+	}
+
+	// MARK: - The server
+
+	var canStartOrStop: Bool { progress == nil && status.isAvailable }
+	var canControl: Bool { canStartOrStop && status.isRunning }
+
+	func startOrStop() {
+		if WCServer.shared().isRunning() {
+			runServer(String(localized: "Stopping the server…")) { try WCServer.shared().stop() }
+		} else if save(), accounts.ensureAdministratorPassword() {
+			runServer(String(localized: "Starting the server…")) { try WCServer.shared().start() }
+		}
+	}
+
+	func restart() {
+		// Saving changes need not ask for the restart that follows anyway.
+		isRestarting = true
+
+		let isSaved = save()
+
+		isRestarting = false
+
+		if isSaved {
+			runServer(String(localized: "Restarting the server…")) { try WCServer.shared().restart() }
+		}
+	}
+
+	func restartAfterChange() {
+		if !isRestarting, prompter.confirms(.restartAfterChange) {
+			restart()
+		}
+	}
+
+	func reloadConfiguration() {
+		attempt { try WCServer.shared().reload() }
+	}
+
+	func registerWithTrackers() {
+		attempt { try WCServer.shared().registerWithTrackers() }
+	}
+
+	func indexFiles() {
+		attempt { try WCServer.shared().indexFiles() }
+	}
+
+	/// A running server has to read the files that were saved.
+	func didSaveFiles() {
+		if WCServer.shared().isRunning() {
+			reloadConfiguration()
+		}
+	}
+
+	// MARK: - Folders
+
+	func showDataFolder() {
+		NSWorkspace.shared.open(URL(filePath: WCDataPath()))
+	}
+
+	func showFilesFolder() {
+		if let path = config.filesPath {
+			NSWorkspace.shared.open(URL(filePath: path))
+		}
+	}
+}

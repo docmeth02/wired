@@ -85,10 +85,8 @@ NSString * WCExpandWiredPath(NSString *path) {
 - (id)init {
 	self = [super init];
 	
-	_values = [[NSMutableDictionary alloc] initWithContentsOfFile:WCExpandWiredPath(WCSettingsFile)];
-	
-	if(!_values)
-		_values = [[NSMutableDictionary alloc] init];
+	_values = [[NSMutableDictionary alloc] init];
+	[self reload];
 	
 	return self;
 }
@@ -104,6 +102,16 @@ NSString * WCExpandWiredPath(NSString *path) {
 
 
 #pragma mark -
+
+- (void)reload {
+	NSDictionary	*values;
+	
+	values = [NSDictionary dictionaryWithContentsOfFile:WCExpandWiredPath(WCSettingsFile)];
+	
+	[_values setDictionary:values ? values : [NSDictionary dictionary]];
+}
+
+
 
 - (NSString *)logFile {
 	NSString	*path;

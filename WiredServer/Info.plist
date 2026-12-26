@@ -36,8 +36,6 @@
 	<string>Copyright © 2003-2009 Axel Andersson</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>The Wired server announces itself to Wired clients on your local network.</string>
-	<key>NSMainNibFile</key>
-	<string>Wired</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

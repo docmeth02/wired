@@ -1,0 +1,14 @@
+// Makes the model importable from Swift. The Objective-C code includes the headers directly.
+
+module WiredServerModel {
+	header "WCAccounts.h"
+	header "WCCertificate.h"
+	header "WCConfig.h"
+	header "WCError.h"
+	header "WCInstaller.h"
+	header "WCLaunchAgent.h"
+	header "WCServer.h"
+	header "WCSettings.h"
+	header "WCTextFile.h"
+	export *
+}

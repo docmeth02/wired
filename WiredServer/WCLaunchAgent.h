@@ -37,7 +37,7 @@
 
 @interface WCLaunchAgent : NSObject
 
-+ (WCLaunchAgent *)launchAgent;
++ (WCLaunchAgent *)launchAgent NS_SWIFT_NAME(shared());
 
 - (NSString *)label;
 - (NSString *)loginPath;

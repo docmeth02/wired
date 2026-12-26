@@ -1,22 +1,75 @@
-file(GLOB sources CONFIGURE_DEPENDS *.m *.h)
-file(GLOB images CONFIGURE_DEPENDS *.tiff)
-
-# Drives itself through the interface, with its own preferences and data folder; see Tests/uidriver.m.
+# Runs off screen, with its own preferences, identifier and label, and only with a data folder given in
+# WIRED_SERVER_ROOT; see Tests/offscreen.m.
 option(WIRED_SERVER_TEST "Build Wired Server.app for tests" OFF)
+
+set(model WCAccounts WCCertificate WCConfig WCError WCInstaller WCLaunchAgent WCServer WCSettings WCTextFile)
+list(TRANSFORM model APPEND .m)
+
+if(WIRED_MAC)
+	set(CMAKE_OSX_DEPLOYMENT_TARGET ${WIRED_SWIFT_DEPLOYMENT_TARGET})
+endif()
+
+add_library(WiredServerModel STATIC ${model})
+target_include_directories(WiredServerModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(WiredServerModel PRIVATE -fno-objc-arc -Wall)
+target_link_libraries(WiredServerModel PUBLIC WiredFoundation "-framework Security")
+
+# Copies the server and its default files into a folder, where the model finds them.
+function(wired_server_commands variable binaries resources)
+	set(${variable}
+		COMMAND ditto $<TARGET_FILE:wired> ${binaries}/wired
+		COMMAND ditto ${PROJECT_SOURCE_DIR}/wired/run ${resources}/Defaults
+		COMMAND ditto ${PROJECT_BINARY_DIR}/wired/etc/wired.conf ${resources}/Defaults/etc/wired.conf
+		PARENT_SCOPE)
+endfunction()
+
+if(BUILD_TESTING)
+	add_executable(wired-server-test Tests/main.m)
+	set_target_properties(wired-server-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test)
+	target_compile_options(wired-server-test PRIVATE -fno-objc-arc -Wall)
+	target_link_libraries(wired-server-test PRIVATE WiredServerModel)
+
+	# The test finds the server and the default files next to itself, as in the bundle.
+	add_dependencies(wired-server-test wired)
+	set(test_folder $<TARGET_FILE_DIR:wired-server-test>)
+	wired_server_commands(server_commands ${test_folder} ${test_folder})
+	add_custom_command(TARGET wired-server-test POST_BUILD ${server_commands} VERBATIM)
+	add_test(NAME wired-server COMMAND wired-server-test)
+endif()
+
+if(NOT WIRED_MAC)
+	return()
+endif()
 
 if(WIRED_SERVER_TEST)
 	set(bundle_name "Wired Server Test")
 	set(bundle_is_background_only true)
 	set(bundle_identifier com.zanka.WiredServerTest)
-	list(APPEND sources Tests/uidriver.m)
 else()
 	set(bundle_name "Wired Server")
 	set(bundle_is_background_only false)
 	set(bundle_identifier com.zanka.WiredServer)
 endif()
 
-add_executable(WiredServer MACOSX_BUNDLE ${sources})
+file(GLOB headers CONFIGURE_DEPENDS *.h ${PROJECT_SOURCE_DIR}/WiredAdditions/WiredFoundation/*.h)
+wired_swift_headers(headers_source ${headers} ${CMAKE_CURRENT_SOURCE_DIR}/module.modulemap
+	${PROJECT_SOURCE_DIR}/WiredAdditions/module.modulemap)
 
+set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT_SOURCE_DIR}/InfoPlist.xcstrings)
+
+# Everything but the entry point, so that the tests can use it. Pictures of users and fields with their names look
+# like those of Wired Client.
+set(client ${PROJECT_SOURCE_DIR}/WiredMac)
+file(GLOB sources CONFIGURE_DEPENDS Model/*.swift Views/*.swift)
+add_library(WiredServerKit STATIC ${sources} ${headers_source}
+	${client}/Link/BlockingWork.swift ${client}/Model/Icon.swift
+	${client}/Views/AvatarView.swift ${client}/Views/LabeledField.swift)
+target_link_libraries(WiredServerKit PUBLIC WiredServerModel)
+
+set(texts ${CMAKE_CURRENT_BINARY_DIR}/texts)
+wired_collect_texts(WiredServerKit ${texts})
+
+add_executable(WiredServer MACOSX_BUNDLE App/WiredServerApp.swift)
 set_target_properties(WiredServer PROPERTIES
 	OUTPUT_NAME "Wired Server"
 	MACOSX_BUNDLE_BUNDLE_NAME ${bundle_name}
@@ -24,57 +77,33 @@ set_target_properties(WiredServer PROPERTIES
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
 	INSTALL_RPATH "@executable_path/../Frameworks"
 	BUILD_WITH_INSTALL_RPATH TRUE)
+target_compile_options(WiredServer PRIVATE $<$<COMPILE_LANGUAGE:Swift>:-parse-as-library>)
+target_link_libraries(WiredServer PRIVATE WiredServerKit)
+wired_add_resources(WiredServer WiredServer.icns)
 
-wired_objc_target(WiredServer prefix.pch)
-target_include_directories(WiredServer PRIVATE .)
-wired_add_localizations(WiredServer ${CMAKE_CURRENT_SOURCE_DIR})
-wired_add_resources(WiredServer ${images} WiredServer.icns)
+if(WIRED_SERVER_TEST)
+	target_sources(WiredServer PRIVATE Tests/offscreen.m)
+	set_source_files_properties(Tests/offscreen.m PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+endif()
 
-set(frameworks WiredFoundation WiredAppKit)
-target_link_libraries(WiredServer PRIVATE
-	${frameworks} "-framework Cocoa" "-framework Security"
-	"-framework UniformTypeIdentifiers")
-
-# Embed the server with its default files and the frameworks, and sign from
-# the inside out. This always runs, because a changed resource does not relink the application.
 set(contents $<TARGET_BUNDLE_CONTENT_DIR:WiredServer>)
-
-foreach(framework ${frameworks})
-	list(APPEND embed_commands
-		COMMAND ditto $<TARGET_BUNDLE_DIR:${framework}> ${contents}/Frameworks/${framework}.framework
-		COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} ${contents}/Frameworks/${framework}.framework)
-endforeach()
-
-list(APPEND embed_commands
-	COMMAND ditto $<TARGET_FILE:wired> ${contents}/MacOS/wired
+wired_server_commands(server_commands ${contents}/MacOS ${contents}/Resources)
+wired_bundle_application(WiredServer FRAMEWORKS WiredFoundation CATALOGUES ${catalogues} COMMANDS
+	${server_commands}
 	COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} --identifier com.zanka.WiredServer.wired ${contents}/MacOS/wired)
-
-add_custom_target(WiredServerBundle ALL
-	COMMAND ditto ${PROJECT_SOURCE_DIR}/wired/run ${contents}/Resources/Defaults
-	COMMAND ditto ${PROJECT_BINARY_DIR}/wired/etc/wired.conf ${contents}/Resources/Defaults/etc/wired.conf
-	${embed_commands}
-	COMMAND codesign --force --sign ${WIRED_SIGN_IDENTITY} $<TARGET_BUNDLE_DIR:WiredServer>
-	COMMENT "Embedding the server and signing Wired Server.app"
-	VERBATIM)
-add_dependencies(WiredServerBundle WiredServer wired ${frameworks})
+add_dependencies(WiredServerBundle wired)
 
 if(BUILD_TESTING)
-	set(model WCAccounts WCCertificate WCConfig WCError WCInstaller WCLaunchAgent WCServer WCSettings WCTextFile)
-	list(TRANSFORM model APPEND .m)
+	file(GLOB tests CONFIGURE_DEPENDS Tests/*.swift)
+	wired_swift_tests(wired-server-app-tests WiredServerAppTests SOURCES ${tests} CATALOGUES ${catalogues}
+		LIBRARIES WiredServerKit)
+	set_target_properties(wired-server-app-tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/app-test)
 
-	add_executable(wired-server-test Tests/main.m ${model})
-	set_target_properties(wired-server-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test)
-	target_include_directories(wired-server-test PRIVATE .)
-	target_compile_options(wired-server-test PRIVATE -fno-objc-arc -Wall)
-	target_link_libraries(wired-server-test PRIVATE WiredFoundation "-framework Security")
+	add_dependencies(wired-server-app-tests wired)
+	set(test_folder $<TARGET_FILE_DIR:wired-server-app-tests>)
+	wired_server_commands(server_commands ${test_folder} ${test_folder})
+	add_custom_command(TARGET wired-server-app-tests POST_BUILD ${server_commands} VERBATIM)
 
-	# The test finds the server and the default files next to itself, as in the bundle.
-	add_dependencies(wired-server-test wired)
-	set(test_folder $<TARGET_FILE_DIR:wired-server-test>)
-	add_custom_command(TARGET wired-server-test POST_BUILD
-		COMMAND ditto $<TARGET_FILE:wired> ${test_folder}/wired
-		COMMAND ditto ${PROJECT_SOURCE_DIR}/wired/run ${test_folder}/Defaults
-		COMMAND ditto ${PROJECT_BINARY_DIR}/wired/etc/wired.conf ${test_folder}/Defaults/etc/wired.conf
-		VERBATIM)
-	add_test(NAME wired-server COMMAND wired-server-test)
+	wired_add_swift_tests(wired-server-app-tests wired-server-app SOURCES ${tests} ENVIRONMENT
+		"WIRED_SERVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_SERVER_TEXTS=${texts}")
 endif()
