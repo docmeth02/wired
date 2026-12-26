@@ -190,8 +190,8 @@ private struct SeveralFiles: View {
 					Picker("Type of the folders", selection: $kind) {
 						Text("Don't Change").tag(RemoteFile.Kind?.none)
 						Text("Folder").tag(RemoteFile.Kind?.some(.folder))
-						Text("Uploads folder").tag(RemoteFile.Kind?.some(.uploads))
-						Text("Drop box").tag(RemoteFile.Kind?.some(.dropBox))
+						Text("Uploads Folder").tag(RemoteFile.Kind?.some(.uploads))
+						Text("Drop Box").tag(RemoteFile.Kind?.some(.dropBox))
 					}
 					.labelsHidden()
 				}

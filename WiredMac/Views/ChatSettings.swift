@@ -62,7 +62,7 @@ struct ChatSettings: View {
 				Text("Layout")
 
 				Picker("Layout", selection: $settings.chatAppearance.isCompact) {
-					Text("With pictures").tag(false)
+					Text("With Pictures").tag(false)
 					Text("Compact").tag(true)
 				}
 				.fixedSize()
@@ -100,7 +100,7 @@ struct ChatSettings: View {
 
 	private var highlights: some View {
 		VStack(alignment: .leading, spacing: 8) {
-			Text("Highlighted words")
+			Text("Highlighted Words")
 				.fontWeight(.semibold)
 
 			ForEach(settings.chatOptions.highlights) { highlight in
@@ -131,7 +131,7 @@ struct ChatSettings: View {
 
 	private var ignoredUsers: some View {
 		VStack(alignment: .leading, spacing: 8) {
-			Text("Ignored users")
+			Text("Ignored Users")
 				.fontWeight(.semibold)
 
 			ForEach(Array(settings.ignoredUsers.enumerated()), id: \.offset) { _, user in
@@ -257,8 +257,8 @@ private struct OptionalColor: View {
 	var body: some View {
 		HStack {
 			Picker(title, selection: Binding(get: { color != nil }, set: { color = $0 ? ChatAppearance.Color(initial) : nil })) {
-				Text("Like the system").tag(false)
-				Text("Own color").tag(true)
+				Text("Like the System").tag(false)
+				Text("Own Color").tag(true)
 			}
 			.fixedSize()
 

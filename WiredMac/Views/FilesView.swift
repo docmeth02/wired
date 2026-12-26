@@ -256,8 +256,8 @@ struct FolderKindPicker: View {
 	var body: some View {
 		Picker("Type", selection: $selection) {
 			Text("Folder").tag(RemoteFile.Kind.folder)
-			Text("Uploads folder").tag(RemoteFile.Kind.uploads)
-			Text("Drop box").tag(RemoteFile.Kind.dropBox)
+			Text("Uploads Folder").tag(RemoteFile.Kind.uploads)
+			Text("Drop Box").tag(RemoteFile.Kind.dropBox)
 		}
 		.accessibilityLabel("Type")
 	}

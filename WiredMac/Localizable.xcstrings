@@ -4088,7 +4088,7 @@
         }
       }
     },
-    "Any kind" : {
+    "Any Kind" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -4446,7 +4446,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trennung bestätigen"
+            "value" : "Vor dem Trennen nachfragen"
           }
         },
         "fr" : {
@@ -5948,7 +5948,7 @@
         }
       }
     },
-    "Connect to a server" : {
+    "Connect to a Server" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -5983,7 +5983,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Starten verbinden"
+            "value" : "Beim Starten von Wired verbinden"
           }
         },
         "fr" : {
@@ -6737,7 +6737,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accounts anlegen"
+            "value" : "Accounts erstellen"
           }
         },
         "fr" : {
@@ -7375,7 +7375,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordner für geladene Dateien"
+            "value" : "Ordner für Downloads"
           }
         },
         "fr" : {
@@ -7456,7 +7456,7 @@
         }
       }
     },
-    "Drop box" : {
+    "Drop Box" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -8361,7 +8361,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer-Informationen"
+            "value" : "Benutzerinformationen abrufen"
           }
         },
         "fr" : {
@@ -8529,13 +8529,13 @@
         }
       }
     },
-    "Highlighted words" : {
+    "Highlighted Words" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Markierungen"
+            "value" : "Markierte Wörter"
           }
         },
         "fr" : {
@@ -8732,7 +8732,7 @@
         }
       }
     },
-    "Ignored users" : {
+    "Ignored Users" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -8877,7 +8877,7 @@
         }
       }
     },
-    "In progress" : {
+    "In Progress" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -9115,7 +9115,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Passwort lassen, wie es war"
+            "value" : "Das bisherige Passwort behalten"
           }
         },
         "fr" : {
@@ -9370,7 +9370,7 @@
         }
       }
     },
-    "Like the system" : {
+    "Like the System" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -9552,7 +9552,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Warteschlange benutzen"
+            "value" : "Dateien nacheinander laden"
           }
         },
         "fr" : {
@@ -9784,7 +9784,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nachricht erhalten"
+            "value" : "Nachricht empfangen"
           }
         },
         "fr" : {
@@ -10016,7 +10016,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bewegen & Ändern"
+            "value" : "Bewegen & ändern"
           }
         },
         "fr" : {
@@ -11031,7 +11031,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine gewöhnliche Datei"
+            "value" : "Keine reguläre Datei"
           }
         },
         "fr" : {
@@ -11205,7 +11205,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mitteilen"
+            "value" : "Mitteilung"
           }
         },
         "fr" : {
@@ -11402,7 +11402,7 @@
         }
       }
     },
-    "Own color" : {
+    "Own Color" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -12483,7 +12483,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nach erfolgreicher Übertragung aus Liste entfernen"
+            "value" : "Beendete Übertragungen aus der Liste entfernen"
           }
         },
         "fr" : {
@@ -13144,7 +13144,7 @@
         }
       }
     },
-    "Show files as" : {
+    "Show Files As" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -13295,7 +13295,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeige Smileys als Bilder"
+            "value" : "Smileys als Bilder zeigen"
           }
         },
         "fr" : {
@@ -13440,7 +13440,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeit einblenden nach einer Pause von"
+            "value" : "Zeit zeigen nach einer Pause von"
           }
         },
         "fr" : {
@@ -13469,7 +13469,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jede Zeile mit Zeit in der kompakten Darstellung"
+            "value" : "Zeit jeder Zeile in der kompakten Darstellung zeigen"
           }
         },
         "fr" : {
@@ -14948,7 +14948,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das kann nicht widerrufen werden."
+            "value" : "Dies kann nicht rückgängig gemacht werden."
           }
         },
         "fr" : {
@@ -15580,7 +15580,7 @@
         }
       }
     },
-    "Uploads folder" : {
+    "Uploads Folder" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -15702,7 +15702,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer wechselte Spitznamen"
+            "value" : "Benutzer hat Spitznamen geändert"
           }
         },
         "fr" : {
@@ -15731,7 +15731,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer wechselte Status"
+            "value" : "Benutzer hat Status geändert"
           }
         },
         "fr" : {
@@ -16160,7 +16160,7 @@
         }
       }
     },
-    "With pictures" : {
+    "With Pictures" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {

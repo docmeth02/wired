@@ -7,7 +7,7 @@ struct StartView: View {
 		GeometryReader { geometry in
 			ScrollView {
 				VStack(alignment: .leading, spacing: 28) {
-					Text("Connect to a server")
+					Text("Connect to a Server")
 						.font(.system(size: 26, weight: .bold))
 						.accessibilityAddTraits(.isHeader)
 

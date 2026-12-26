@@ -57,7 +57,7 @@ struct SearchView: View {
 				.onSubmit(search.start)
 
 			Picker("Kind", selection: $search.kind) {
-				Text("Any kind").tag(FileSearch.Kind.any)
+				Text("Any Kind").tag(FileSearch.Kind.any)
 				Text("Folders").tag(FileSearch.Kind.folder)
 				Text("Documents").tag(FileSearch.Kind.document)
 				Text("Audio").tag(FileSearch.Kind.audio)

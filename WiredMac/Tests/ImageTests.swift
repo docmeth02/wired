@@ -313,7 +313,7 @@ final class ImageTests: ViewTestCase {
 		try await wait { files.details.info != nil }
 		files.change(try XCTUnwrap(files.details.info), name: "Pictures", kind: .folder, comment: "Lighthouse walk")
 		try await wait { files.details.info?.comment == "Lighthouse walk" }
-		try await draw(model, name: "files", showing: "Empty Shelf", "Uploads folder", "Welcome.txt", "135", "Pictures", "Lighthouse walk", "1 item")
+		try await draw(model, name: "files", showing: "Empty Shelf", "Uploads Folder", "Welcome.txt", "135", "Pictures", "Lighthouse walk", "1 item")
 
 		files.selection = ["/Audio", "/Documents", "/Welcome.txt"]
 		try await draw(model, name: "files-several", showing: "3 items", "Don't Change")
@@ -406,7 +406,7 @@ final class ImageTests: ViewTestCase {
 
 		for (page, name, text) in [
 			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
-			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted words"),
+			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted Words"),
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
 		] {

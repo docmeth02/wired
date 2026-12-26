@@ -185,11 +185,11 @@ private struct FileSettings: View {
 			Toggle("Warn before uploading files with resource forks", isOn: $settings.checksResourceForks)
 			SettingsNote("Resource forks contain a part of some old files, which gets lost.")
 
-			Picker("Show files as", selection: $settings.filesStyle) {
+			Picker("Show Files As", selection: $settings.filesStyle) {
 				Text("List").tag(FilesStyle.list)
 				Text("Columns").tag(FilesStyle.columns)
 			}
-			.accessibilityLabel("Show files as")
+			.accessibilityLabel("Show Files As")
 			.fixedSize()
 		}
 		.fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { result in
