@@ -627,8 +627,10 @@ final class AppModel {
 	private func report(_ kind: EventKind, _ text: String, _ page: SessionPage, of session: Session) {
 		let page = Page.session(session.id, page)
 		let namesServer = kind == .connected || kind == .disconnected
+		// Invitations are above each page of the server.
+		let isShown = kind == .invitation ? shownSession?.session === session : page == self.page
 
-		events.post(kind, server: namesServer ? "" : session.name, text: text, page: page, isSeen: isWindowActive && page == self.page)
+		events.post(kind, server: namesServer ? "" : session.name, text: text, page: page, isSeen: isWindowActive && isShown)
 	}
 
 	// MARK: - Disconnecting

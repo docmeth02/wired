@@ -150,8 +150,14 @@ private struct InvitationBanner: View {
 				Button("Join") { session.accept(invitation) }
 					.buttonStyle(.borderedProminent)
 			} else {
-				Text("\(names) invite you to private chats.")
-					.lineLimit(1)
+				Group {
+					if nicks.count == 1 {
+						Text("\(nicks[0]) invites you to private chats.")
+					} else {
+						Text("\(nicks.formatted(.list(type: .and))) invite you to private chats.")
+					}
+				}
+				.lineLimit(1)
 				Spacer()
 				Menu("\(invitations.count) invitations") {
 					InvitationSections(session: session, invitations: invitations)
@@ -165,14 +171,14 @@ private struct InvitationBanner: View {
 		.accessibilityElement(children: .contain)
 	}
 
-	private var names: String {
+	private var nicks: [String] {
 		var nicks: [String] = []
 
 		for nick in invitations.map(\.person.nick) where !nicks.contains(nick) {
 			nicks.append(nick)
 		}
 
-		return nicks.formatted(.list(type: .and))
+		return nicks
 	}
 }
 

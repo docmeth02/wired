@@ -349,7 +349,10 @@ final class ConfigModel {
 		let path = config.path(forKey: "certificate")!
 
 		if let certificate = WCCertificate(contentsOfFile: path) {
-			let description = String(localized: "\(certificate.keyType()!), \(String(certificate.keyBits())) bits, \(certificate.name()!)")
+			// macOS doesn't know every kind of key, and a certificate needs no name.
+			let key = certificate.keyType().map { ($0, String(certificate.keyBits())) }
+			let name = certificate.name() ?? ""
+			let description = key.map { String(localized: "\($0), \($1) bits, \(name)") } ?? name
 			let fingerprint = certificate.fingerprint()!
 
 			// 32 bytes, half of them in each line.

@@ -227,6 +227,27 @@ final class ModelTests: ServerAppTestCase {
 	}
 
 	/// The old banner survives until the configuration names the new one.
+	/// With a kind of key that macOS doesn't know, and without a name.
+	func testUnusualCertificate() async throws {
+		try WCInstaller.installDefaults()
+		try write("""
+			-----BEGIN CERTIFICATE-----
+			MIIBFjCByaADAgECAhQbhNG/MtSX8NZXnGuut6DYXwshRTAFBgMrZXAwADAgFw0y
+			NjEyMjYxMjExMTBaGA8yMTI2MTIwMjEyMTExMFowADAqMAUGAytlcAMhAFVJE2N+
+			RRrDPPT7Vae+nyWD6ENiVa0coLkKGyH6yE4po1MwUTAdBgNVHQ4EFgQUhF1/h/9L
+			p0dRy8thTidorxjUHHwwHwYDVR0jBBgwFoAUhF1/h/9Lp0dRy8thTidorxjUHHww
+			DwYDVR0TAQH/BAUwAwEB/zAFBgMrZXADQQByYmQz+AdqB2N0i+dhrZFVC/ojoEEj
+			QGhwKA2Be4Sx57E+TuBGeYDxNRKJ2++5StphCzvA7yij/I7bAt7zgOYJ
+			-----END CERTIFICATE-----
+			""", to: "etc/certificate.pem")
+
+		let model = try await openModel()
+
+		guard case .valid(_, let fingerprint) = model.config.certificate else { return XCTFail("no certificate") }
+
+		XCTAssertTrue(fingerprint.hasPrefix("SHA-256: "))
+	}
+
 	func testBanner() async throws {
 		let model = try await openModel()
 		let image = NSImage(size: NSSize(width: 400, height: 100), flipped: false) { bounds in

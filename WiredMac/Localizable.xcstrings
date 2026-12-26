@@ -291,6 +291,35 @@
         }
       }
     },
+    "%@ invites you to private chats." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ lädt Sie zu privaten Chats ein."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vous invite à des discussions privées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ti invita in chat private."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ さんからプライベートチャットのお誘いです。"
+          }
+        }
+      }
+    },
     "%@ is now known as %@" : {
       "extractionState" : "manual",
       "localizations" : {

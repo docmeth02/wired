@@ -70,7 +70,12 @@ private struct AccountForm: View {
 			.padding(.vertical, 18)
 		}
 		.scrollBounceBehavior(.basedOnSize)
-		.onChange(of: accounts.additions) { isNameFocused = true }
+		.task {
+			if accounts.startsNaming {
+				accounts.startsNaming = false
+				isNameFocused = true
+			}
+		}
 	}
 
 	private var identity: some View {

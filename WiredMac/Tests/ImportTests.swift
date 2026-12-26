@@ -109,6 +109,7 @@ final class ImportTests: ServerTestCase {
 		XCTAssertEqual(settings[.message], EventOptions(sound: "Glass", notifies: true, bouncesInDock: true))
 		XCTAssertEqual(settings[.joined], EventOptions())
 		XCTAssertTrue(settings[.chat].notifies)
+		XCTAssertEqual(settings[.privateChat], settings[.chat])
 		XCTAssertFalse(settings[.news].notifies)
 		XCTAssertTrue(settings.opensMessages)
 

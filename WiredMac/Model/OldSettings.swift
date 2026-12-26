@@ -149,6 +149,11 @@ struct OldSettings {
 
 			if options != settings[kind] {
 				settings[kind] = options
+
+				// It was the same event for private chats.
+				if kind == .chat {
+					settings[.privateChat] = options
+				}
 			}
 		}
 	}

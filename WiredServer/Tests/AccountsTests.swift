@@ -20,7 +20,7 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(accounts.draft.name, "Untitled")
 		accounts.add()
 		XCTAssertEqual(accounts.draft.name, "Untitled 2")
-		XCTAssertEqual(accounts.additions, 2)
+		XCTAssertTrue(accounts.startsNaming)
 
 		accounts.draft.name = "jörg"
 		accounts.draft.password = "secret"
@@ -48,6 +48,23 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertFalse(accounts.rows.contains { $0.name == "jörg" })
 		XCTAssertTrue(model.save())
 		XCTAssertFalse(read("users").contains("jörg"))
+	}
+
+	/// The name can be typed at once.
+	func testNameOfNewAccount() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+
+		model.show(.accounts)
+
+		let window = openWindow(MainView(model: model), width: 900, height: 600)
+
+		for _ in 0..<2 {
+			model.accounts.add()
+			try await wait { !model.accounts.startsNaming && (window.firstResponder as? NSTextView)?.string == model.accounts.draft.name }
+			window.makeFirstResponder(nil)
+		}
 	}
 
 	func testGroups() async throws {

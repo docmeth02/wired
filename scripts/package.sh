@@ -18,14 +18,14 @@ mkdir -p "$output"
 output=$(cd "$output" && pwd)
 
 # The default users would otherwise be the one who runs this script. An older build folder may have another minimum version.
-cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-	-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_PREFIX_PATH="$dependencies" \
-	-DWD_USER=nobody -DWT_USER=nobody -DWIRED_MAC=OFF -UCMAKE_OSX_DEPLOYMENT_TARGET
+options=(-G Ninja -S "$source" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$dependencies"
+	-DWD_USER=nobody -DWT_USER=nobody -UCMAKE_OSX_DEPLOYMENT_TARGET)
+
+cmake "${options[@]}" -B "$build" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DWIRED_MAC=OFF
 
 # CMake builds Swift only for one architecture at a time.
 swift_apps() {	# architecture
-	cmake -G Ninja -S "$source" -B "$build/$1" -DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_OSX_ARCHITECTURES="$1" -DCMAKE_PREFIX_PATH="$dependencies" -UCMAKE_OSX_DEPLOYMENT_TARGET
+	cmake "${options[@]}" -B "$build/$1" -DCMAKE_OSX_ARCHITECTURES="$1"
 	cmake --build "$build/$1" --target WiredMacBundle wired-mac-tests WiredServerBundle wired-server-app-tests wired trackerd
 }
 

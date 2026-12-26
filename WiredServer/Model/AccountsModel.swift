@@ -75,8 +75,8 @@ final class AccountsModel {
 	private(set) var rows: [Row] = []
 	private(set) var groupNames: [String] = []
 	var draft = Draft()
-	/// Counts the new accounts, whose name is to be typed.
-	private(set) var additions = 0
+	/// Whether the account is new, so that its name is to be typed.
+	var startsNaming = false
 	private var shown: WCAccount?
 
 	@ObservationIgnored weak var model: ServerModel!
@@ -248,8 +248,8 @@ final class AccountsModel {
 
 		users?.addAccount(account)
 		updateRows()
+		startsNaming = true
 		select(account)
-		additions += 1
 	}
 
 	func delete() {

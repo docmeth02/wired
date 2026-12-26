@@ -156,6 +156,13 @@ final class EventTests: ServerTestCase {
 		XCTAssertEqual(session.unreadCount, 1)
 		model.show(.privateChat(session.privateChats[0].id), of: session)
 		try await wait { self.recorder.badge == 0 }
+
+		// Whoever sees the banner needs no notification.
+		let count = recorder.texts.count
+
+		mira.startPrivateChat(with: try XCTUnwrap(mira.publicChat.people.first))
+		try await wait { session.invitations.count == 1 }
+		XCTAssertEqual(recorder.texts.count, count)
 		model.close(session)
 	}
 
