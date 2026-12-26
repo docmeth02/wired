@@ -196,6 +196,10 @@ struct WiredCommands: Commands {
 	/// What can be done with the selected user, a private chat and an invitation.
 	@ViewBuilder
 	private func chatActions(of session: Session) -> some View {
+		if let chat = model.shownChat, session.hasChangeableLines(chat) {
+			LineCommands(model: model, session: session, chat: chat)
+		}
+
 		if let person = model.shownChat?.selectedPerson {
 			Section(person.nick) {
 				PersonActions(model: model, session: session, person: person, showsInfo: false)

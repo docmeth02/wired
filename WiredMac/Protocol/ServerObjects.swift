@@ -4,6 +4,8 @@ typealias UserID = UInt32
 typealias ChatID = UInt32
 /// The number that the client gives to a command, to recognize its end.
 typealias Tag = UInt32
+/// The number of something that the server has stored. A later entry has a higher one.
+typealias EntryID = Int64
 
 struct ServerInfo: Equatable, Sendable {
 	var version: String
@@ -139,14 +141,100 @@ struct UserInfo: Equatable, Sendable {
 
 struct Topic: Equatable, Sendable {
 	var nick: String
+	var login: String
 	var date: Date?
 	var text: String
+	/// The number under which it is stored in the public chat.
+	var entryID: EntryID?
+	/// Whether its author has an account of their own, if the server tells it.
+	var isMember: Bool?
 
 	/// The fields after the ID of the chat.
 	init(_ fields: Fields) {
 		nick = fields.line(1)
+		login = fields.shortLine(2)
 		date = fields.date(4)
 		text = fields.line(5)
+
+		let attributes = fields.attributes(from: 6)
+
+		entryID = attributes.entryID
+		isMember = attributes.flag("member")
+	}
+}
+
+/// When a server for Wired 1.2 has received something, and its number if that was stored.
+struct Stamp: Equatable, Sendable {
+	var entryID: EntryID?
+	var date: Date?
+
+	init(entryID: EntryID? = nil, date: Date? = nil) {
+		self.entryID = entryID
+		self.date = date
+	}
+
+	init(_ attributes: Attributes) {
+		entryID = attributes.entryID
+		date = attributes.date("time")
+	}
+}
+
+private extension Attributes {
+	var entryID: EntryID? {
+		number("id").flatMap { $0 > 0 ? $0 : nil }
+	}
+}
+
+/// What entries belong to. Only the public chat has any so far.
+enum Place: Equatable, Sendable {
+	case chat(ChatID)
+
+	init(_ string: String) throws {
+		guard string.first == "c", string.dropFirst().description.isNumber, let id = ChatID(string.dropFirst()) else { throw MalformedMessage() }
+
+		self = .chat(id)
+	}
+
+	var string: String {
+		switch self {
+		case .chat(let id): "c\(id)"
+		}
+	}
+}
+
+/// Something that the server has stored.
+struct StoredEntry: Equatable, Sendable {
+	enum Kind: String, Sendable {
+		case said = "say", action = "me", topic
+	}
+
+	var place: Place
+	var id: EntryID
+	var kind: Kind
+	var date: Date
+	var nick: String
+	var login: String
+	var text: String
+	var isMember: Bool?
+	var isEdited: Bool
+	/// Whether this only keeps the place of an entry that was deleted, since others have answered it.
+	var isDeleted: Bool
+
+	init(_ fields: Fields) throws {
+		guard let id = EntryID(fields[1]), id > 0, let kind = Kind(rawValue: fields[2]), let date = fields.date(3) else { throw MalformedMessage() }
+
+		let attributes = fields.attributes(from: 7)
+
+		place = try Place(fields[0])
+		self.id = id
+		self.kind = kind
+		self.date = date
+		nick = fields.shortLine(4)
+		login = fields.shortLine(5)
+		text = kind == .topic ? fields.line(6) : fields.text(6)
+		isMember = attributes.flag("member")
+		isEdited = attributes["edited"] != nil
+		isDeleted = attributes.flag("deleted") == true
 	}
 }
 

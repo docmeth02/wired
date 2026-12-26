@@ -61,6 +61,8 @@ private struct Questions: ViewModifier {
 					Button("Clear", role: .destructive) { session.clearNews() }
 				case .delete(let files, let session):
 					Button("Delete", role: .destructive) { session.files.delete(files) }
+				case .deleteLine(let line, let session):
+					Button("Delete", role: .destructive) { session.delete(line) }
 				case .remove(let removal):
 					Button("Remove", role: .destructive, action: removal.perform)
 				case .saveDetails(let unsaved, let session):
@@ -92,6 +94,7 @@ private struct Questions: ViewModifier {
 
 		case .remove(let removal): return removal.message
 		case .clearMessages, .clearNews, .delete: return String(localized: "This cannot be undone.")
+		case .deleteLine: return String(localized: "Whoever has already received it may still see it.")
 		case .saveDetails: return String(localized: "Your changes will be lost if you don't save them.")
 		case .removeTransfer: return String(localized: "What was already transferred stays, so that you can continue later.")
 		}
@@ -104,6 +107,10 @@ private struct Questions: ViewModifier {
 		case .clearNews: String(localized: "Are you sure you want to clear the news?")
 		case .delete(let files, _) where files.count == 1: String(localized: "Are you sure you want to delete “\(files[0].name)”?")
 		case .delete(let files, _): String(localized: "Are you sure you want to delete \(files.count) items?")
+		case .deleteLine(let line, _) where line.isOwn: String(localized: "Are you sure you want to delete your line?")
+		case .deleteLine(let line, _):
+			line.content.nick.map { String(localized: "Are you sure you want to delete the line of \($0)?") } ??
+				String(localized: "Are you sure you want to delete this line?")
 		case .remove(let removal): removal.title
 		case .saveDetails(let unsaved, _) where unsaved.files.count == 1:
 			String(localized: "Do you want to save the changes of “\(unsaved.files[0].name)”?")

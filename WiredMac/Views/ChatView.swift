@@ -11,10 +11,16 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					controller: chat.transcriptController)
+					actions: lineActions, controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 				Divider()
-				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal, characterLimit: ChatInput.characterLimit, onKey: receive)
+
+				if chat.editing != nil {
+					EditingBar(chat: chat)
+				}
+
+				InputField(text: $chat.draft, prompt: chat.editing == nil ? prompt : String(localized: "New text of your line"), note: chat.refusal, characterLimit: ChatInput.characterLimit,
+					editedID: chat.editing?.number, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
 		} side: {
@@ -138,7 +144,35 @@ struct ChatView: View {
 		}
 	}
 
+	/// What the user may do with a line, for its menu.
+	private func lineActions(_ id: Transcript.Entry.ID) -> [TranscriptAction] {
+		guard session.hasChangeableLines(chat), let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
+
+		var actions: [TranscriptAction] = []
+
+		if session.canEdit(line, in: chat) {
+			actions.append(TranscriptAction(title: String(localized: "Edit Line")) { chat.edit(line) })
+		}
+
+		if session.canDelete(line, in: chat) {
+			actions.append(TranscriptAction(title: String(localized: "Delete Line…")) { model.question = .deleteLine(line, session) })
+		}
+
+		return actions
+	}
+
 	private func receive(_ key: InputField.Key) -> Bool {
+		if chat.editing != nil {
+			switch key {
+			case .send, .sendAction: session.submit(chat.draft, in: chat)
+			case .clear: chat.endEditing()
+			case .complete, .previous, .next: return false
+			case .scroll(let action): chat.transcriptController.perform(action)
+			}
+
+			return true
+		}
+
 		switch key {
 		case .send:
 			session.submit(chat.draft, in: chat)
@@ -171,6 +205,48 @@ struct ChatView: View {
 		}
 
 		return true
+	}
+}
+
+/// Says that the field has a line that was already sent.
+private struct EditingBar: View {
+	let chat: Chat
+
+	var body: some View {
+		HStack {
+			Label("Editing your line", systemImage: "pencil")
+				.foregroundStyle(.secondary)
+
+			Spacer()
+
+			Button("Cancel") { chat.endEditing() }
+				.buttonStyle(.link)
+				.help("Keep the line as it is")
+		}
+		.font(.callout)
+		.padding(.horizontal, 20)
+		.padding(.top, 10)
+	}
+}
+
+/// The commands for lines of a chat that the server lets users change.
+struct LineCommands: View {
+	let model: AppModel
+	let session: Session
+	let chat: Chat
+
+	var body: some View {
+		let line = chat.selectedLine
+
+		Section {
+			Button("Edit Last Line") { session.lastEditableLine(in: chat).map(chat.edit) }
+				.keyboardShortcut("e", modifiers: [.command, .shift])
+				.disabled(session.lastEditableLine(in: chat) == nil)
+			Button("Edit Selected Line") { line.map(chat.edit) }
+				.disabled(line.map { session.canEdit($0, in: chat) } != true)
+			Button("Delete Selected Line…") { model.question = line.map { .deleteLine($0, session) } }
+				.disabled(line.map { session.canDelete($0, in: chat) } != true)
+		}
 	}
 }
 

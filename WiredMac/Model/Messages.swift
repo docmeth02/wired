@@ -39,11 +39,11 @@ final class Conversation: Identifiable {
 		self.person = person
 	}
 
-	fileprivate func add(_ text: String, isOwn: Bool) {
+	fileprivate func add(_ text: String, isOwn: Bool, date: Date) {
 		let last = messages.last
-		let isAfterPause = last.map { Date.now.timeIntervalSince($0.date) > Self.pause } ?? true
+		let isAfterPause = last.map { date.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: .now, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
 			isContinuation: !isAfterPause && last?.isOwn == isOwn))
 		characterCount += text.utf16.count
 
@@ -105,8 +105,8 @@ final class Messages {
 		return conversation
 	}
 
-	func add(_ text: String, to conversation: Conversation, isOwn: Bool) {
-		conversation.add(text, isOwn: isOwn)
+	func add(_ text: String, to conversation: Conversation, isOwn: Bool, date: Date = .now) {
+		conversation.add(text, isOwn: isOwn, date: date)
 
 		if !isOwn {
 			if isShown, selection == conversation.id {

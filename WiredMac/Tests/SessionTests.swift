@@ -30,8 +30,7 @@ class SessionTests: ServerTestCase {
 		XCTAssertFalse(mira.hasNewCertificate)
 		XCTAssertEqual(text(alex.publicChat), [
 			"The certificate of \(server.address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(alex.security.fingerprint)",
-			"Mira has joined",
-		])
+		] + (Self.usesExtendedServers ? ["The server stores this chat for up to 7 days"] : []) + ["Mira has joined"])
 
 		alex.publicChat.clear()
 		mira.submit("Hello\nworld", in: mira.publicChat)

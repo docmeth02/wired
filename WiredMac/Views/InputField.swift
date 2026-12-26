@@ -17,6 +17,8 @@ struct InputField: View {
 	/// What the user has to know about the text.
 	var note: String?
 	var characterLimit = Int.max
+	/// What the text belongs to, if it is not a new one. The field takes the focus for it, and Escape also ends it without text.
+	var editedID: AnyHashable?
 	/// Returns whether the key was used.
 	let onKey: (Key) -> Bool
 
@@ -24,7 +26,8 @@ struct InputField: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 5) {
-			InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, isEnabled: isEnabled, onKey: onKey)
+			InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, isEnabled: isEnabled, editedID: editedID,
+				onKey: onKey)
 				.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
 				.overlay {
 					RoundedRectangle(cornerRadius: 8)
@@ -51,6 +54,7 @@ private struct InputTextField: NSViewRepresentable {
 	let prompt: String
 	let characterLimit: Int
 	let isEnabled: Bool
+	let editedID: AnyHashable?
 	let onKey: (InputField.Key) -> Bool
 
 	func makeNSView(context: Context) -> NSScrollView {
@@ -78,6 +82,8 @@ private struct InputTextField: NSViewRepresentable {
 	}
 
 	func updateNSView(_ scrollView: NSScrollView, context: Context) {
+		let isFocusRequested = editedID != nil && editedID != context.coordinator.field.editedID
+
 		context.coordinator.field = self
 
 		guard let textView = scrollView.documentView as? PromptTextView else { return }
@@ -86,6 +92,10 @@ private struct InputTextField: NSViewRepresentable {
 		textView.prompt = prompt
 		textView.isEditable = isEnabled
 		textView.setAccessibilityLabel(prompt)
+
+		if isFocusRequested {
+			textView.window?.makeFirstResponder(textView)
+		}
 	}
 
 	func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
@@ -186,7 +196,7 @@ private struct InputTextField: NSViewRepresentable {
 				return true
 
 			case #selector(NSResponder.cancelOperation):
-				guard !textView.string.isEmpty else { return false }
+				guard !textView.string.isEmpty || field.editedID != nil else { return false }
 
 				if !field.onKey(.clear) {
 					field.text = ""

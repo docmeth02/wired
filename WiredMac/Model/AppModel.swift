@@ -83,6 +83,7 @@ final class AppModel {
 		case clearMessages(Session)
 		case clearNews(Session)
 		case delete([RemoteFile], Session)
+		case deleteLine(Transcript.Entry, Session)
 		case saveDetails(FileDetails.Unsaved, Session)
 		case removeTransfer(Transfer, Session)
 	}

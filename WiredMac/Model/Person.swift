@@ -33,6 +33,20 @@ final class Person: Identifiable {
 		icon = user.icon
 	}
 
+	/// The author of something that the server has stored. The user is not online, or can't be recognized.
+	init(nick: String, login: String, isMember: Bool?) {
+		id = 0
+		self.login = login
+		address = ""
+		host = ""
+		self.isMember = isMember
+		isExtended = nil
+		self.nick = nick
+		status = ""
+		isIdle = false
+		isAdmin = false
+	}
+
 	func change(_ change: UserChange) {
 		nick = change.nick
 		status = change.status

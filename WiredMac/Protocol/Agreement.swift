@@ -1,12 +1,18 @@
 /// Something beyond Wired 1.1 that a client and a server can agree to use, by its name in the protocol.
 enum Capability: String, CaseIterable, Sendable {
+	/// What users may do is told by the names of their rights.
+	case rights
 	/// The server tells which request a transfer belongs to, and how it has ended.
 	case transfers
+	/// The public chat is stored in numbered entries, and the server remembers how far a user has read.
+	case entries
+	/// Entries can be edited and deleted.
+	case change
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
-		case .transfers: 1
+		case .rights, .transfers, .entries, .change: 1
 		}
 	}
 }
@@ -23,6 +29,14 @@ struct Agreement: Equatable, Sendable {
 		var commandLength: Int
 		/// The most bytes of a text.
 		var textLength: Int
+		/// Another one after the stored data was replaced, whose numbers then begin again.
+		var store: String
+		/// The seconds for which the public chat is stored at most, or 0 if it is not.
+		var historyDuration: Int
+		/// The seconds in which users can change what they have said, or 0 if they can't.
+		var editDuration: Int
+		/// The most lines of what is said at once.
+		var lineCount: Int
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -33,6 +47,10 @@ struct Agreement: Equatable, Sendable {
 			protocolVersion = (values["protocol"] ?? "1.2").printableLine
 			commandLength = max(values.number("command") ?? 0, 256 * 1024)
 			textLength = min(max(values.number("text") ?? 0, 64 * 1024), Self.maximumTextLength)
+			store = values["store"] ?? ""
+			historyDuration = values.number("history") ?? 0
+			editDuration = values.number("edit") ?? 0
+			lineCount = max(values.number("lines") ?? 1, 1)
 		}
 	}
 

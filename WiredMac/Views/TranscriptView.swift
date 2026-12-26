@@ -7,6 +7,8 @@ struct TranscriptView: NSViewRepresentable {
 	let look: ChatLook
 	/// The entry above which a line shows how far the user has read.
 	var firstUnreadID: Transcript.Entry.ID?
+	/// What can be done with an entry, for its menu.
+	var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -17,10 +19,17 @@ struct TranscriptView: NSViewRepresentable {
 
 	func updateNSView(_ container: TranscriptContainer, context: Context) {
 		controller.openURL = openURL
+		controller.actions = actions
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
 		controller.markEntry(firstUnreadID)
 	}
+}
+
+/// Something that can be done with an entry.
+struct TranscriptAction {
+	var title: String
+	var perform: @MainActor () -> Void
 }
 
 /// What decides how a chat looks.
@@ -84,22 +93,36 @@ final class TranscriptContainer: NSView {
 final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate let scrollView = TranscriptScrollView()
 	fileprivate var openURL: OpenURLAction?
+	fileprivate var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
+
+	/// What is less than so many screens away is nearby.
+	private static let nearbyScreens = 2
+	/// How much is visible above the entry where the user begins.
+	private static let openingMargin = 60.0
 
 	/// Whether the user sees the end of the text, where new lines appear.
 	private(set) var isAtEnd = true
+	/// The entry that the user will see first, until the view can show it.
+	private var openingID: Transcript.Entry.ID?
 	private let didReachEnd: () -> Void
+	private let didMove: () -> Void
+	private let didSelect: (Transcript.Entry.ID?) -> Void
 	/// Whether the position is not that of the user, because the text is changing.
 	private var isUpdating = false
 
 	var textView: NSTextView { transcriptView }
 	private let transcriptView = TranscriptTextView(usingTextLayoutManager: false)
 	private var look: ChatLook?
-	/// The entries in the text view with their lengths. Each begins with what separates it from the one before.
-	private var shown: ArraySlice<(id: Int, length: Int, separatorLength: Int)> = []
+	/// The entries in the text view.
+	private var shown: [ShownEntry] = []
+	private var shownRevision = 0
 
-	/// `didReachEnd` is called whenever the user sees the end of the text.
-	init(didReachEnd: @escaping () -> Void = {}) {
+	/// `didReachEnd` is called whenever the user sees the end of the text, `didMove` whenever another part of it is visible or
+	/// has changed, and `didSelect` with the entry where the selection begins.
+	init(didReachEnd: @escaping () -> Void = {}, didMove: @escaping () -> Void = {}, didSelect: @escaping (Transcript.Entry.ID?) -> Void = { _ in }) {
 		self.didReachEnd = didReachEnd
+		self.didMove = didMove
+		self.didSelect = didSelect
 		super.init()
 
 		textView.isEditable = false
@@ -113,6 +136,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		textView.layoutManager?.allowsNonContiguousLayout = true
 		textView.setAccessibilityLabel(String(localized: "Chat"))
 		textView.delegate = self
+		transcriptView.controller = self
 
 		scrollView.controller = self
 		scrollView.hasVerticalScroller = true
@@ -135,26 +159,38 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate func keepEnd(_ change: () -> Void) {
 		isUpdating = true
 		change()
-
-		if isAtEnd {
-			scrollToEnd()
-		}
-
+		restorePosition()
 		isUpdating = false
+	}
+
+	/// Goes to where the user has to begin, or to the end if the user was there.
+	private func restorePosition() {
+		if let id = openingID {
+			guard !scrollView.documentVisibleRect.isEmpty, let character = character(ofEntry: id) else { return }
+
+			openingID = nil
+			textView.show(ReadingPosition(character: character, offset: -Self.openingMargin))
+			isAtEnd = textView.isScrolledToEnd
+		} else if isAtEnd {
+			textView.scrollToEndOfDocument(nil)
+		}
 	}
 
 	@objc private func updatePosition() {
 		// The first lines come before the view has a size.
-		guard !isUpdating, !scrollView.documentVisibleRect.isEmpty else { return }
+		guard !isUpdating, openingID == nil, !scrollView.documentVisibleRect.isEmpty else { return }
 
 		isAtEnd = textView.isScrolledToEnd
 
 		if isAtEnd {
 			didReachEnd()
 		}
+
+		didMove()
 	}
 
 	func scrollToEnd() {
+		openingID = nil
 		textView.scrollToEndOfDocument(nil)
 	}
 
@@ -175,86 +211,179 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		defer {
 			isUpdating = false
 			updatePosition()
+			updateSelection()
 		}
 
-		var position = isAtEnd ? nil : textView.readingPosition
-		/// The entry that is read, if its text changes.
-		var readID: Int?
 		let style = TranscriptStyle(look)
+		let entries = transcript.entries
+		let isNewLook = look != self.look
+		let changes: [Change]
 
-		if look != self.look {
+		if isNewLook {
+			changes = [Change(old: 0..<shown.count, new: 0..<entries.count)]
+		} else if transcript.revision == shownRevision {
+			changes = entries.count > shown.count ? [Change(old: shown.count..<shown.count, new: shown.count..<entries.count)] : []
+		} else {
+			changes = Change.all(from: shown.map(\.key), to: entries.indices.map { Key(entries, at: $0) })
+		}
+
+		shownRevision = transcript.revision
+
+		if isNewLook {
 			self.look = look
-			readID = position.flatMap { entryID(at: $0.character) }
-			position = nil
-			shown = []
-			storage.setAttributedString(NSAttributedString())
 			style.apply(to: textView)
 		}
 
-		let firstID = transcript.entries.first?.id ?? .max
-		let obsolete = shown.prefix { $0.id < firstID }
-		let nextID = shown.last.map { $0.id + 1 } ?? 0
-		let new = transcript.entries.drop { $0.id < nextID }
+		guard !changes.isEmpty else { return }
 
-		guard !obsolete.isEmpty || !new.isEmpty else { return }
+		let anchor = isAtEnd || openingID != nil ? nil : anchor(for: changes, isNewLook: isNewLook)
+		var (index, location, shift) = (shown.count, storage.length, 0)
 
-		let oldLength = storage.length
+		func move(to newIndex: Int) {
+			while index > newIndex {
+				index -= 1
+				location -= shown[index].length
+			}
+		}
 
-		storage.beginEditing()
+		// From the end to the start, so that the positions before a change stay the same. One edit for all would reach from the
+		// first to the last one: the text between them would be laid out again, and lose the selection. Even an empty change at
+		// the start would lay out the whole text again.
+		for change in changes.reversed() where !change.old.isEmpty || !change.new.isEmpty {
+			let text = NSMutableAttributedString()
+			let new = change.new.map { offset in
+				let index = entries.startIndex + offset
+				let (entryText, separatorLength) = style.text(for: entries[index], after: index > entries.startIndex ? entries[index - 1] : nil)
 
-		// Even an empty change at the start would lay out the whole text again.
-		if !obsolete.isEmpty {
-			var obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
-			let first = NSMutableAttributedString()
+				text.append(entryText)
 
-			shown.removeFirst(obsolete.count)
-
-			// The first entry has nothing to be separated from any more, and may have left the nick to the one before.
-			if let entry = transcript.entries.first, let index = shown.indices.first {
-				obsoleteLength += shown[index].length
-				first.append(style.text(for: entry, after: nil).text)
-				shown[index] = (entry.id, first.length, 0)
+				return ShownEntry(key: Key(entries, at: index), length: entryText.length, separatorLength: separatorLength)
 			}
 
-			storage.replaceCharacters(in: NSRange(location: 0, length: obsoleteLength), with: first)
+			move(to: change.old.upperBound)
+
+			let end = location
+
+			move(to: change.old.lowerBound)
+
+			let range = NSRange(location: location, length: end - location)
+
+			storage.replaceCharacters(in: range, with: text)
+			shown.replaceSubrange(change.old, with: new)
+
+			if let anchor, change.old.upperBound <= anchor.index {
+				shift += text.length - range.length
+			}
 		}
 
-		let removedLength = oldLength - storage.length
+		if let anchor {
+			let start = anchor.isKept ? nil : character(ofEntry: anchor.id)
 
-		var previous = shown.isEmpty ? nil : new.first.flatMap { entry in transcript.entries.last { $0.id < entry.id } }
+			textView.show(ReadingPosition(character: min(start ?? anchor.position.character + shift, max(storage.length - 1, 0)),
+				offset: start == nil ? anchor.position.offset : 0))
+		} else {
+			restorePosition()
+		}
+	}
 
-		for entry in new {
-			let (text, separatorLength) = style.text(for: entry, after: previous)
+	/// A line that stays where it is while the text around it changes.
+	private struct Anchor {
+		/// The entry with its index before the change.
+		var id: Transcript.Entry.ID
+		var index: Int
+		/// Whether its text stays the same.
+		var isKept: Bool
+		var position: ReadingPosition
+	}
 
-			previous = entry
-			storage.append(text)
-			shown.append((entry.id, text.length, separatorLength))
+	/// The first visible entry whose text stays the same. If there is none, the first one that is visible.
+	private func anchor(for changes: [Change], isNewLook: Bool) -> Anchor? {
+		guard let range = textView.visibleCharacters, let position = textView.readingPosition(of: range.location) else { return nil }
+
+		var start = 0
+		var first: Anchor?
+
+		for (index, entry) in shown.enumerated() {
+			defer { start += entry.length }
+
+			guard start + entry.length > range.location else { continue }
+			guard start < NSMaxRange(range) else { break }
+
+			let isKept = !isNewLook && !changes.contains { $0.old.contains(index) }
+
+			// The last visible character of the entry before can be the one that ends its line.
+			if first == nil {
+				first = Anchor(id: entry.key.id, index: index, isKept: isKept, position: position)
+
+				if isKept { break }
+			} else if isKept, let position = textView.readingPosition(of: start + entry.separatorLength) {
+				return Anchor(id: entry.key.id, index: index, isKept: true, position: position)
+			}
 		}
 
-		storage.endEditing()
-
-		if let position {
-			textView.show(ReadingPosition(character: position.character - removedLength, offset: position.offset))
-		} else if let readID {
-			textView.show(ReadingPosition(character: character(ofEntry: readID) ?? 0, offset: 0))
-		} else if isAtEnd {
-			textView.scrollToEndOfDocument(nil)
-		}
+		return first
 	}
 
 	/// Where the text of an entry begins, after what separates it from the one before.
 	private func character(ofEntry id: Transcript.Entry.ID) -> Int? {
-		shown.first { $0.id == id }.map { entry in shown.prefix { $0.id != id }.reduce(entry.separatorLength) { $0 + $1.length } }
+		var start = 0
+
+		for entry in shown {
+			if entry.key.id == id { return start + entry.separatorLength }
+
+			start += entry.length
+		}
+
+		return nil
 	}
 
-	private func entryID(at character: Int) -> Int? {
+	fileprivate func entryID(at character: Int) -> Transcript.Entry.ID? {
 		var end = 0
 
 		return shown.first { entry in
 			end += entry.length
 
 			return character < end
-		}?.id
+		}?.key.id
+	}
+
+	// MARK: - Position
+
+	/// Shows an entry near the top as soon as it is there, or the end of the text if all that follows fits.
+	func open(at id: Transcript.Entry.ID) {
+		openingID = id
+		isAtEnd = false
+		keepEnd {}
+		updatePosition()
+	}
+
+	/// Whether the user is reading close to an entry or above it, so that what comes before it is needed soon. Without an
+	/// entry, there is nothing to read yet.
+	func isReading(near id: Transcript.Entry.ID?) -> Bool {
+		guard textView.window != nil, openingID == nil, !scrollView.documentVisibleRect.isEmpty else { return false }
+		guard let id else { return true }
+		guard let range = textView.visibleCharacters, let character = character(ofEntry: id) else { return false }
+
+		return range.location <= character + Self.nearbyScreens * range.length
+	}
+
+	/// The last entry that the user sees at least a part of.
+	var lastVisibleID: Transcript.Entry.ID? {
+		guard openingID == nil else { return nil }
+
+		return textView.visibleCharacters.flatMap { entryID(at: max(NSMaxRange($0) - 1, $0.location)) }
+	}
+
+	func textViewDidChangeSelection(_ notification: Notification) {
+		if !isUpdating {
+			updateSelection()
+		}
+	}
+
+	private func updateSelection() {
+		let range = textView.selectedRange()
+
+		didSelect(range.length > 0 ? entryID(at: range.location) : nil)
 	}
 
 	func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
@@ -278,11 +407,84 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	}
 }
 
-/// The first line that the user sees. The height of the text above is only an estimate, which changes.
+/// An entry in the text view. It begins with what separates it from the one before.
+private struct ShownEntry {
+	let key: Key
+	let length: Int
+	let separatorLength: Int
+}
+
+/// What decides how the text of an entry looks: the entry itself, and the one before it.
+private struct Key: Hashable {
+	let id: Transcript.Entry.ID
+	let revision: Int
+	let previousID: Transcript.Entry.ID?
+	let previousRevision: Int?
+
+	init(_ entries: ArraySlice<Transcript.Entry>, at index: Int) {
+		let entry = entries[index]
+		let previous = index > entries.startIndex ? entries[index - 1] : nil
+
+		(id, revision, previousID, previousRevision) = (entry.id, entry.revision, previous?.id, previous?.revision)
+	}
+}
+
+/// Entries that take the place of others.
+private struct Change {
+	var old: Range<Int>
+	var new: Range<Int>
+
+	/// Usually there is only something new at one place, so the rest is only compared.
+	static func all(from old: [Key], to new: [Key]) -> [Change] {
+		let prefix = zip(old, new).prefix { $0 == $1 }.count
+		let suffix = zip(old.dropFirst(prefix).reversed(), new.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
+		let (oldEnd, newEnd) = (old.count - suffix, new.count - suffix)
+		let obsolete = Set(old[prefix..<oldEnd]), added = Set(new[prefix..<newEnd])
+		var changes: [Change] = []
+		var (oldIndex, newIndex) = (prefix, prefix)
+
+		while oldIndex < oldEnd || newIndex < newEnd {
+			let (oldStart, newStart) = (oldIndex, newIndex)
+
+			while oldIndex < oldEnd, !added.contains(old[oldIndex]) { oldIndex += 1 }
+			while newIndex < newEnd, !obsolete.contains(new[newIndex]) { newIndex += 1 }
+
+			if oldIndex > oldStart || newIndex > newStart {
+				changes.append(Change(old: oldStart..<oldIndex, new: newStart..<newIndex))
+			} else if oldIndex < oldEnd, newIndex < newEnd, old[oldIndex] == new[newIndex] {
+				(oldIndex, newIndex) = (oldIndex + 1, newIndex + 1)
+			} else {
+				// The order is another one.
+				changes.append(Change(old: oldIndex..<oldEnd, new: newIndex..<newEnd))
+
+				break
+			}
+		}
+
+		return changes
+	}
+}
+
+/// A line that the user sees. The height of the text above is only an estimate, which changes.
 private struct ReadingPosition {
 	var character: Int
-	/// How far the line begins above the visible area.
+	/// How far the line begins above the start of the visible area.
 	var offset: Double
+}
+
+extension NSTextView {
+	/// What the user sees of the text.
+	var visibleCharacters: NSRange? {
+		guard let layoutManager, let textContainer, !string.isEmpty else { return nil }
+
+		// More layout could move the text before its position is known.
+		let area = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer)
+
+		guard glyphs.length == 0 else { return layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil) }
+
+		return NSRange(location: layoutManager.characterIndexForGlyph(at: layoutManager.glyphIndex(for: area.origin, in: textContainer)), length: 1)
+	}
 }
 
 private extension NSTextView {
@@ -291,17 +493,13 @@ private extension NSTextView {
 		(enclosingScrollView?.documentVisibleRect ?? visibleRect).maxY >= frame.maxY - 10
 	}
 
-	var readingPosition: ReadingPosition? {
-		guard let layoutManager, let textContainer, !string.isEmpty else { return nil }
+	/// Where the line with a character is now.
+	func readingPosition(of character: Int) -> ReadingPosition? {
+		guard let layoutManager, character < textStorage?.length ?? 0 else { return nil }
 
-		// More layout could move the text before its position is known.
-		let area = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
-		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer)
-		let glyph = glyphs.length > 0 ? glyphs.location : layoutManager.glyphIndex(for: area.origin, in: textContainer)
+		let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: character), effectiveRange: nil)
 
-		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-
-		return ReadingPosition(character: layoutManager.characterIndexForGlyph(at: glyph), offset: visibleRect.minY - line.minY)
+		return ReadingPosition(character: character, offset: visibleRect.minY - line.minY)
 	}
 
 	func show(_ position: ReadingPosition) {
@@ -334,6 +532,8 @@ private final class TranscriptScrollView: NSScrollView {
 
 /// Draws the pictures of the users beside the text, so that they are not part of it.
 private final class TranscriptTextView: NSTextView {
+	weak var controller: TranscriptController?
+
 	/// The start of the text above which there is a line.
 	var markedCharacter: Int? {
 		didSet {
@@ -341,6 +541,27 @@ private final class TranscriptTextView: NSTextView {
 				needsDisplay = true
 			}
 		}
+	}
+
+	/// Begins with what can be done with the entry under the pointer.
+	override func menu(for event: NSEvent) -> NSMenu? {
+		let menu = super.menu(for: event)
+
+		guard let controller, let id = controller.entryID(at: characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))) else { return menu }
+
+		let actions = controller.actions(id)
+
+		guard !actions.isEmpty else { return menu }
+
+		let result = menu ?? NSMenu()
+
+		result.insertItem(.separator(), at: 0)
+
+		for action in actions.reversed() {
+			result.insertItem(ActionMenuItem(action.title, action: action.perform), at: 0)
+		}
+
+		return result
 	}
 
 	override func drawBackground(in rect: NSRect) {
@@ -440,7 +661,7 @@ struct TranscriptStyle {
 	}
 
 	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
-		let result = NSMutableAttributedString(attributedString: text(for: entry, after: nil).text)
+		let result = NSMutableAttributedString(attributedString: content(of: entry, isContinued: false))
 		var attributes = result.attributes(at: 0, effectiveRange: nil)
 
 		attributes[.link] = nil
@@ -455,7 +676,9 @@ struct TranscriptStyle {
 	/// The text begins with what separates it from the entry before.
 	func text(for entry: Transcript.Entry, after previous: Transcript.Entry?) -> (text: NSAttributedString, separatorLength: Int) {
 		let result = NSMutableAttributedString()
-		let pause = previous.flatMap { pauseDescription(from: $0.date, to: entry.date) }
+		// What was stored on another day would look as if it was from today.
+		let isFromOtherDay = previous == nil && entry.number != nil && !Calendar.current.isDateInToday(entry.date)
+		let pause = isFromOtherDay ? dayDescription(entry.date) : previous.flatMap { pauseDescription(from: $0.date, to: entry.date) }
 
 		if previous != nil {
 			result.append(NSAttributedString(string: "\n"))
@@ -483,12 +706,16 @@ struct TranscriptStyle {
 	/// it is never "today".
 	private func pauseDescription(from start: Date, to end: Date) -> String? {
 		if !Calendar.current.isDate(start, inSameDayAs: end) {
-			return "\(end.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(end.timeDescription)"
+			return dayDescription(end)
 		}
 
 		guard let minutes = options.pauseMinutes, end.timeIntervalSince(start) >= Double(minutes) * 60 else { return nil }
 
 		return end.timeDescription
+	}
+
+	private func dayDescription(_ date: Date) -> String {
+		"\(date.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(date.timeDescription)"
 	}
 
 	/// Whether the same user goes on speaking, so that the nick needs no repetition, or more happens without anyone speaking.
@@ -509,16 +736,18 @@ struct TranscriptStyle {
 
 		switch entry.content {
 		case .said(let text, let nick) where isCompact:
-			result.append(NSAttributedString(string: "\(nick): ", attributes: nickAttributes(nick)))
+			result.append(NSAttributedString(string: "\(nick): ", attributes: nickAttributes(nick, of: entry.person)))
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 
 		case .said(let text, _) where isContinued:
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			result.append(editedMark(of: entry))
 			arrange(result, as: .continuedText)
 
 		case .said(let text, let nick):
-			var attributes = nickAttributes(nick)
+			var attributes = nickAttributes(nick, of: entry.person)
 
 			attributes[.speaker] = entry.person
 			result.append(NSAttributedString(string: nick, attributes: attributes))
@@ -527,14 +756,16 @@ struct TranscriptStyle {
 
 			let words = NSMutableAttributedString(attributedString: linked(text, [.font: font, .foregroundColor: color]))
 
+			words.append(editedMark(of: entry))
 			arrange(words, as: .continuedText)
 			result.append(words)
 
 		case .action(let text, let nick):
-			result.append(NSAttributedString(string: nick, attributes: nickAttributes(nick)))
+			result.append(NSAttributedString(string: nick, attributes: nickAttributes(nick, of: entry.person)))
 			result.append(linked(" \(text)", [
 				.font: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), .foregroundColor: secondaryColor,
 			]))
+			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 
 		case .event(let text):
@@ -550,8 +781,19 @@ struct TranscriptStyle {
 		return result
 	}
 
-	private func nickAttributes(_ nick: String) -> [NSAttributedString.Key: Any] {
-		[.font: nickFont, .foregroundColor: hasOwnColors ? color : Avatar.textColor(of: nick)]
+	/// If the server tells whether the user is a member, the pointer shows that and the login.
+	private func nickAttributes(_ nick: String, of person: Person?) -> [NSAttributedString.Key: Any] {
+		var attributes: [NSAttributedString.Key: Any] = [.font: nickFont, .foregroundColor: hasOwnColors ? color : Avatar.textColor(of: nick)]
+
+		if let person, let kind = person.kindDescription {
+			attributes[.toolTip] = person.isMember == true ? "\(kind) · \(person.login)" : kind
+		}
+
+		return attributes
+	}
+
+	private func editedMark(of entry: Transcript.Entry) -> NSAttributedString {
+		NSAttributedString(string: entry.isEdited ? " \(Transcript.Item.editedMark)" : "", attributes: smallAttributes)
 	}
 
 	/// The text of a user with links, highlights and perhaps smileys.

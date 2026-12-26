@@ -24,6 +24,13 @@ enum Command: Equatable, Sendable {
 	case decline(ChatID)
 	case leave(ChatID)
 
+	/// Lists stored entries, the last ones before the number.
+	case entries(Place, before: EntryID?, limit: Int)
+	case edit(EntryID, String)
+	case deleteEntry(EntryID)
+	case seen(Place, EntryID)
+	case markers
+
 	case message(String, to: UserID)
 	case broadcast(String)
 	case info(UserID)
@@ -80,7 +87,7 @@ enum Command: Equatable, Sendable {
 			.always
 
 		// A search that fails ends like any other.
-		case .search, .privateChat, .join, .say, .me, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
+		case .search, .privateChat, .join, .say, .me, .entries, .edit, .deleteEntry, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup:
 			.failure
 
@@ -163,6 +170,13 @@ enum Command: Equatable, Sendable {
 		case .join(let chat): ("JOIN", ["\(chat)"])
 		case .decline(let chat): ("DECLINE", ["\(chat)"])
 		case .leave(let chat): ("LEAVE", ["\(chat)"])
+
+		case .entries(let place, let id, let limit):
+			("ENTRIES", [.line(place.string)] + (id.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"])
+		case .edit(let id, let text): ("EDIT", ["\(id)", .text(text)])
+		case .deleteEntry(let id): ("DELETEENTRY", ["\(id)"])
+		case .seen(let place, let id): ("SEEN", [.line(place.string), "\(id)"])
+		case .markers: ("MARKERS", [])
 
 		case .message(let text, let user): ("MSG", ["\(user)", .text(text)])
 		case .broadcast(let text): ("BROADCAST", [.text(text)])

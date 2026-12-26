@@ -1,3 +1,5 @@
+import Foundation
+
 /// Values with a name, such as the fields "key=value" at the end of a message.
 struct Attributes {
 	private let values: [String: String]
@@ -22,6 +24,10 @@ struct Attributes {
 
 	func number<Number: FixedWidthInteger>(_ key: String) -> Number? {
 		values[key].flatMap { $0.isNumber ? Number($0) : nil }
+	}
+
+	func date(_ key: String) -> Date? {
+		values[key].flatMap(Date.init(protocolString:))
 	}
 
 	/// A character could consist of the "=" and what follows it, so this looks at the bytes.
