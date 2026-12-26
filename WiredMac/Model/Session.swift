@@ -479,6 +479,22 @@ final class Session: Identifiable {
 		people[person.id] === person
 	}
 
+	/// The picture of the one user in the public chat with this nick. Several users can have the same one.
+	func icon(ofNick nick: String) -> Icon? {
+		icon { $0.nick == nick }
+	}
+
+	/// The picture of the one user in the public chat with this login. Guests share theirs.
+	func icon(ofLogin login: String) -> Icon? {
+		login == Credentials.guest ? nil : icon { $0.login == login }
+	}
+
+	private func icon(of matches: (Person) -> Bool) -> Icon? {
+		let people = publicChat.people.filter(matches)
+
+		return people.count == 1 ? people[0].icon : nil
+	}
+
 	func isOwn(_ person: Person) -> Bool {
 		isOnline(person) && person.id == userID
 	}

@@ -11,7 +11,7 @@ struct NewsView: View {
 		ScrollView {
 			LazyVStack(alignment: .leading, spacing: 0) {
 				ForEach(news.items) { item in
-					NewsRow(post: item.post)
+					NewsRow(post: item.post, icon: session.icon(ofNick: item.post.nick))
 					Divider()
 				}
 			}
@@ -68,10 +68,11 @@ struct ClearNewsButton: View {
 
 private struct NewsRow: View {
 	let post: NewsPost
+	let icon: Icon?
 
 	var body: some View {
 		HStack(alignment: .top, spacing: 14) {
-			AvatarView(nick: post.nick, size: 34)
+			AvatarView(nick: post.nick, icon: icon, size: 32)
 
 			VStack(alignment: .leading, spacing: 4) {
 				HStack(alignment: .firstTextBaseline, spacing: 7) {
