@@ -86,13 +86,15 @@ class AccountDeletionTest(DaemonTestCase):
             target.send("PASS", client.password_hash("secret"))
             if number == 0:
                 target.wait_for(201)
-                duration = time.monotonic() - start
+                delay = time.monotonic() - start
                 target.pending.append(client.Message(201, []))
             else:
-                time.sleep(duration * (0.6 + number % 11 / 16))
+                time.sleep(delay)
             admin.send("DELETEUSER", "target")
             code = target.wait_for(201, 510).code
             results.add(code)
+            # Stay close to the moment of the login, also if the first one took unusually long.
+            delay *= 0.85 if code == 201 else 1.1
             if code == 201:
                 target.wait_closed()
                 joined, left = admin.wait_for(302, 303), admin.wait_for(303)
