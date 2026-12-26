@@ -33,6 +33,8 @@ struct SettingsView: View {
 		}
 	}
 
+	static let size = CGSize(width: 800, height: 600)
+
 	let model: AppModel
 
 	@State var page = Page.profile
@@ -47,18 +49,19 @@ struct SettingsView: View {
 
 			Divider()
 
-			VStack(alignment: .leading, spacing: 18) {
+			VStack(alignment: .leading, spacing: 0) {
 				Text(page.title)
 					.font(.title2.bold())
 					.accessibilityAddTraits(.isHeader)
+					.padding(.horizontal, 20)
+					.padding(.top, 18)
 
 				content
+					.formStyle(.grouped)
 			}
-			.padding(.horizontal, 24)
-			.padding(.vertical, 18)
 			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 		}
-		.frame(width: 790, height: 520)
+		.frame(width: Self.size.width, height: Self.size.height)
 	}
 
 	@ViewBuilder
@@ -75,6 +78,22 @@ struct SettingsView: View {
 	}
 }
 
+/// A setting that is on or off. VoiceOver doesn't get the title from the switches of a grouped form.
+struct SettingsToggle: View {
+	private let title: LocalizedStringKey
+	@Binding private var isOn: Bool
+
+	init(_ title: LocalizedStringKey, isOn: Binding<Bool>) {
+		self.title = title
+		_isOn = isOn
+	}
+
+	var body: some View {
+		Toggle(title, isOn: $isOn)
+			.accessibilityLabel(title)
+	}
+}
+
 /// Explains a setting.
 struct SettingsNote: View {
 	private let text: LocalizedStringKey
@@ -88,6 +107,7 @@ struct SettingsNote: View {
 			.font(.callout)
 			.foregroundStyle(.secondary)
 			.fixedSize(horizontal: false, vertical: true)
+			.multilineTextAlignment(.leading)
 	}
 }
 
@@ -99,33 +119,31 @@ private struct ProfileSettings: View {
 	@State private var reading: Task<Void, Never>?
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			HStack(spacing: 14) {
-				AvatarView(nick: settings.profile.nick, icon: settings.profile.image.flatMap(Icon.init), size: 64)
+		Form {
+			Section {
+				HStack(spacing: 14) {
+					AvatarView(nick: settings.profile.nick, icon: settings.profile.image.flatMap(Icon.init), size: 64)
 
-				Button("Choose Picture…") { choosesPicture = true }
+					Button("Choose Picture…") { choosesPicture = true }
 
-				if settings.profile.image != nil {
-					Button("Remove Picture") {
-						reading?.cancel()
-						settings.profile.image = nil
+					if settings.profile.image != nil {
+						Button("Remove Picture") {
+							reading?.cancel()
+							settings.profile.image = nil
+						}
 					}
 				}
 			}
 
-			LabeledField("Nick") {
+			Section {
 				TextField("Nick", text: $settings.profile.nick, prompt: Text(verbatim: NSUserName()))
 					.accessibilityLabel("Nick")
-			}
-
-			LabeledField("Status") {
 				TextField("Status", text: $settings.profile.status, prompt: Text(verbatim: ""))
 					.accessibilityLabel("Status")
+			} footer: {
+				SettingsNote("Everyone on the server sees these. A bookmark can have its own nick and status.")
 			}
-
-			SettingsNote("Everyone on the server sees these. A bookmark can have its own nick and status.")
 		}
-		.textFieldStyle(.roundedBorder)
 		.fileImporter(isPresented: $choosesPicture, allowedContentTypes: [.image]) { result in
 			guard let url = try? result.get() else { return }
 
@@ -150,11 +168,16 @@ private struct ConnectionSettings: View {
 	@Bindable var settings: Settings
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			Toggle("Connect again after a lost connection", isOn: $settings.reconnectsAutomatically)
-			SettingsNote("This is for all servers. Without it, a bookmark can still have this setting for itself.")
+		Form {
+			Section {
+				SettingsToggle("Connect again after a lost connection", isOn: $settings.reconnectsAutomatically)
+			} footer: {
+				SettingsNote("This is for all servers. Without it, a bookmark can still have this setting for itself.")
+			}
 
-			Toggle("Ask before disconnecting", isOn: $settings.confirmsDisconnect)
+			Section {
+				SettingsToggle("Ask before disconnecting", isOn: $settings.confirmsDisconnect)
+			}
 		}
 	}
 }
@@ -165,32 +188,39 @@ private struct FileSettings: View {
 	@State private var choosesFolder = false
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			LabeledField("Download folder") {
-				HStack {
-					Image(nsImage: NSWorkspace.shared.icon(forFile: settings.downloadFolder.path))
-						.resizable()
-						.frame(width: 18, height: 18)
-						.accessibilityHidden(true)
-					Text(settings.downloadFolder.path(percentEncoded: false))
-						.lineLimit(1)
-						.truncationMode(.middle)
-					Spacer()
-					Button("Choose…") { choosesFolder = true }
+		Form {
+			Section {
+				LabeledContent("Download folder") {
+					HStack {
+						Image(nsImage: NSWorkspace.shared.icon(forFile: settings.downloadFolder.path))
+							.resizable()
+							.frame(width: 18, height: 18)
+							.accessibilityHidden(true)
+						Text(settings.downloadFolder.path(percentEncoded: false))
+							.lineLimit(1)
+							.truncationMode(.middle)
+							.help(settings.downloadFolder.path(percentEncoded: false))
+						Button("Choose…") { choosesFolder = true }
+					}
 				}
+
+				Picker("Show Files As", selection: $settings.filesStyle) {
+					Text("List").tag(FilesStyle.list)
+					Text("Columns").tag(FilesStyle.columns)
+				}
+				.accessibilityLabel("Show Files As")
 			}
 
-			Toggle("Load one file after the other", isOn: $settings.queuesTransfers)
-			Toggle("Remove finished transfers from the list", isOn: $settings.removesFinishedTransfers)
-			Toggle("Warn before uploading files with resource forks", isOn: $settings.checksResourceForks)
-			SettingsNote("Resource forks contain a part of some old files, which gets lost.")
-
-			Picker("Show Files As", selection: $settings.filesStyle) {
-				Text("List").tag(FilesStyle.list)
-				Text("Columns").tag(FilesStyle.columns)
+			Section {
+				SettingsToggle("Load one file after the other", isOn: $settings.queuesTransfers)
+				SettingsToggle("Remove finished transfers from the list", isOn: $settings.removesFinishedTransfers)
 			}
-			.accessibilityLabel("Show Files As")
-			.fixedSize()
+
+			Section {
+				SettingsToggle("Warn before uploading files with resource forks", isOn: $settings.checksResourceForks)
+			} footer: {
+				SettingsNote("Resource forks contain a part of some old files, which gets lost.")
+			}
 		}
 		.fileImporter(isPresented: $choosesFolder, allowedContentTypes: [.folder]) { result in
 			if let url = try? result.get() {
