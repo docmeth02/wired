@@ -64,8 +64,10 @@ extension XCTestCase {
 				try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: file)
 			}
 
-			for text in texts where isEnglish {
-				XCTAssertTrue(shownText.shows(text), "\(name): no \(text) in \(shownText)", line: line)
+			if let shownText {
+				for text in texts where isEnglish {
+					XCTAssertTrue(shownText.shows(text), "\(name): no \(text) in \(shownText)", line: line)
+				}
 			}
 
 			if appearance == .aqua {
@@ -77,7 +79,8 @@ extension XCTestCase {
 	}
 
 	/// The image as soon as it has all texts and doesn't change any more, or as it is after some seconds.
-	private func finishedImage(of view: NSView, showing texts: [String]) async throws -> (image: NSBitmapImageRep, text: String) {
+	/// Without a text if this computer can't read any.
+	private func finishedImage(of view: NSView, showing texts: [String]) async throws -> (image: NSBitmapImageRep, text: String?) {
 		let deadline = ContinuousClock.now + .seconds(10)
 		var last: Data?
 		var sameCount = 0
@@ -99,7 +102,15 @@ extension XCTestCase {
 			// Something may always move, such as a transfer.
 			guard sameCount >= 3 || isLate else { continue }
 
-			let text = texts.isEmpty ? "" : try image.readText()
+			let text: String
+
+			do {
+				text = texts.isEmpty ? "" : try image.readText()
+			} catch where ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil {
+				// macOS can't read text in the virtual machines of GitHub. Everywhere else that is an error.
+				print("The texts are not checked, as they can't be read here: \(error)")
+				return (image, nil)
+			}
 
 			if isLate || texts.allSatisfy(text.shows) {
 				return (image, text)
