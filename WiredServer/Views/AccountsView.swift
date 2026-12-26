@@ -35,7 +35,12 @@ struct AccountsView: View {
 	}
 
 	private var list: some View {
-		List(selection: Binding(get: { accounts.selection }, set: { selection in Task { accounts.select(selection) } })) {
+		List(selection: Binding(get: { accounts.selection }, set: { selection in
+			// When it appears, the list on macOS 14 also says what is selected already, which may have changed when the task runs.
+			if selection != accounts.selection {
+				Task { accounts.select(selection) }
+			}
+		})) {
 			ForEach(accounts.rows) { row in
 				AccountRow(name: row.name, isGroup: row.isGroup)
 					.listRowSeparator(.hidden)
@@ -70,7 +75,7 @@ private struct AccountForm: View {
 			.padding(.vertical, 18)
 		}
 		.scrollBounceBehavior(.basedOnSize)
-		.task {
+		.onAppear {
 			if accounts.startsNaming {
 				accounts.startsNaming = false
 				isNameFocused = true
