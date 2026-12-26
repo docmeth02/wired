@@ -40,6 +40,7 @@ struct TrackerView: View {
 							}
 						}
 						.pickerStyle(.menu)
+						.accessibilityLabel("Category")
 					}
 
 					Button("Reload", systemImage: "arrow.clockwise") { tracker.load() }

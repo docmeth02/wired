@@ -130,16 +130,19 @@ extension XCTestCase {
 		var count = 0
 		var found: Set<String> = []
 
-		func walk(_ element: NSObject, path: String) {
+		func walk(_ element: NSObject, path parentPath: String) {
 			let role = element.accessibilityText("accessibilityRole", .role).map(NSAccessibility.Role.init)
 			let label = element.accessibilityText("accessibilityLabel", .description) ?? element.accessibilityText("accessibilityTitle", .title)
-			let path = "\(path)/\(role?.rawValue ?? "?")\(label.map { " “\($0)”" } ?? "")"
+			let path = "\(parentPath)/\(role?.rawValue ?? "?")\(label.map { " “\($0)”" } ?? "")"
 
 			count += 1
 			label.map { _ = found.insert($0) }
 
 			// The system describes the buttons of a window, search fields and the triangles of a list.
-			if let role, roles.contains(role), role != .disclosureTriangle || !path.contains("AXOutline"), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
+			// On macOS 14, the name of a text is that of the area around it.
+			let isNamedAround = role == .textArea && parentPath.hasSuffix("”")
+
+			if let role, roles.contains(role), !isNamedAround, role != .disclosureTriangle || !path.contains("AXOutline"), !["NSTheme", "SearchField"].contains(where: String(describing: type(of: element)).contains) {
 				XCTAssertFalse(label?.isEmpty ?? true, "\(name): no label for \(path)", line: line)
 			}
 

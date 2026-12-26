@@ -24,15 +24,15 @@ struct FileOrder: Codable, Equatable, Sendable {
 		return entries.sorted { (first: Entry, second: Entry) -> Bool in
 			let result: ComparisonResult = switch column {
 			case .name: .orderedSame
-			case .location: RemotePath.parent(of: first.file.path).localizedStandardCompare(RemotePath.parent(of: second.file.path))
-			case .kind: first.kind.localizedStandardCompare(second.kind)
+			case .location: RemotePath.parent(of: first.file.path).compareAsInFinder(RemotePath.parent(of: second.file.path))
+			case .kind: first.kind.compareAsInFinder(second.kind)
 			case .created: Self.compare(first.file.created ?? .distantPast, second.file.created ?? .distantPast)
 			case .modified: Self.compare(first.file.modified ?? .distantPast, second.file.modified ?? .distantPast)
 			// The number of items says nothing about the size of a folder.
 			case .size: Self.compare(first.file.isFolder ? 0 : 1, second.file.isFolder ? 0 : 1).orElse(Self.compare(first.file.size, second.file.size))
 			}
 
-			return result.orElse(first.name.localizedStandardCompare(second.name)) == (isAscending ? .orderedAscending : .orderedDescending)
+			return result.orElse(first.name.compareAsInFinder(second.name)) == (isAscending ? .orderedAscending : .orderedDescending)
 		}.map(\.file)
 	}
 
@@ -44,6 +44,13 @@ struct FileOrder: Codable, Equatable, Sendable {
 private extension ComparisonResult {
 	func orElse(_ other: @autoclosure () -> ComparisonResult) -> ComparisonResult {
 		self == .orderedSame ? other() : self
+	}
+}
+
+private extension String {
+	/// On macOS 14, `localizedStandardCompare` can answer the first question of a process wrongly.
+	func compareAsInFinder(_ other: String) -> ComparisonResult {
+		compare(other, options: [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering], locale: .current)
 	}
 }
 

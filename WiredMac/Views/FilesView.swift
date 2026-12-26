@@ -87,6 +87,7 @@ struct FilesView: View {
 				Label("Columns", systemImage: "rectangle.split.3x1").tag(FilesStyle.columns)
 			}
 			.pickerStyle(.segmented)
+			.accessibilityLabel("View")
 			.help("Show the files as a list or in columns")
 		}
 

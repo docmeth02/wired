@@ -33,6 +33,7 @@ struct ChatSettings: View {
 						.accessibilityHidden(true)
 					Stepper("Text size", value: $settings.chatAppearance.textSize, in: ChatAppearance.textSizes)
 						.labelsHidden()
+						.accessibilityLabel("Text size")
 						.accessibilityValue("\(settings.chatAppearance.textSize.formatted()) pt")
 				}
 			}
@@ -68,12 +69,14 @@ struct ChatSettings: View {
 							.accessibilityHidden(true)
 						Stepper("Show the time after a pause of", value: Binding(get: { minutes }, set: { settings.chatOptions.pauseMinutes = $0 }),
 							in: ChatOptions.pauses)
+							.accessibilityLabel("Show the time after a pause of")
 							.accessibilityValue("\(minutes) minutes")
 					}
 
 					Toggle("Show the time after a pause of", isOn: Binding(
 						get: { settings.chatOptions.pauseMinutes != nil }, set: { settings.chatOptions.pauseMinutes = $0 ? 5 : nil }))
 						.toggleStyle(.switch)
+						.accessibilityLabel("Show the time after a pause of")
 						.controlSize(.mini)
 				}
 				.labelsHidden()
@@ -93,6 +96,7 @@ struct ChatSettings: View {
 						.accessibilityLabel("Word")
 						.textFieldStyle(.roundedBorder)
 					ColorPicker("Color", selection: binding.color.cgColor, supportsOpacity: false)
+						.accessibilityLabel("Color")
 					Button("Remove", systemImage: "minus.circle") {
 						settings.chatOptions.highlights.removeAll { $0.id == highlight.id }
 					}
@@ -238,6 +242,7 @@ private struct OptionalColor: View {
 				if color != nil {
 					ColorPicker(title, selection: Binding(get: { (color ?? ChatAppearance.Color(initial)).cgColor }, set: { color?.cgColor = $0 }),
 						supportsOpacity: false)
+						.accessibilityLabel(title)
 				}
 
 				Picker(title, selection: Binding(get: { color != nil }, set: { color = $0 ? ChatAppearance.Color(initial) : nil })) {
@@ -245,6 +250,7 @@ private struct OptionalColor: View {
 					Text("Own Color").tag(true)
 				}
 				.fixedSize()
+				.accessibilityLabel(title)
 			}
 			.labelsHidden()
 		}

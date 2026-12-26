@@ -115,6 +115,7 @@ struct ChatView: View {
 				Button("Save Chat…") { chat.save(named: session.name, settings: session.settings) }
 			}
 			.menuIndicator(.hidden)
+			.accessibilityLabel("More")
 		}
 	}
 
@@ -133,6 +134,7 @@ struct ChatView: View {
 				Button("Save Chat…") { chat.save(named: session.name, settings: session.settings) }
 			}
 			.menuIndicator(.hidden)
+			.accessibilityLabel("More")
 		}
 	}
 

@@ -48,6 +48,7 @@ struct MessagesView: View {
 					ClearMessagesButton(model: model, session: session)
 				}
 				.menuIndicator(.hidden)
+				.accessibilityLabel("More")
 			}
 		}
 	}

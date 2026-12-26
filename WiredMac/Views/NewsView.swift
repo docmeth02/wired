@@ -50,6 +50,7 @@ struct NewsView: View {
 					}
 				}
 				.menuIndicator(.hidden)
+				.accessibilityLabel("More")
 				.disabled(!session.isConnected)
 			}
 		}
