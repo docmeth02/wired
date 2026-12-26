@@ -854,7 +854,7 @@ final class ViewTests: ViewTestCase {
 	/// A long chat must not hold up the window.
 	func testLongTranscript() async throws {
 		let controller = TranscriptController()
-		var transcript = Transcript()
+		var transcript = Transcript(), look = ChatLook()
 
 		func append(_ count: Int) {
 			for number in 0..<count {
@@ -863,7 +863,7 @@ final class ViewTests: ViewTestCase {
 		}
 
 		func makeView() -> some View {
-			TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
+			TranscriptView(transcript: transcript, look: look, controller: controller)
 		}
 
 		let hostingView = NSHostingView(rootView: makeView())
@@ -929,7 +929,17 @@ final class ViewTests: ViewTestCase {
 		XCTAssertLessThan(transcript.entries.first?.id ?? 0, 8000)
 		XCTAssertGreaterThan(transcript.entries.first?.id ?? 0, 0)
 		XCTAssertEqual(firstVisibleText(), text)
-		XCTAssertTrue(textView.string.hasPrefix("Message "))
+		// The first line that is left names who speaks.
+		XCTAssertTrue(textView.string.hasPrefix("Mira  "), String(textView.string.prefix(60)))
+
+		// And with another look.
+		let before = (textView.string as NSString).substring(to: firstVisibleCharacter() + 1)
+		let number = try XCTUnwrap(before.matches(of: #/Message \d+ /#).last).output
+
+		look.appearance.isCompact = true
+		_ = try await measure {}
+		XCTAssertTrue(textView.string.hasPrefix("Mira: "))
+		XCTAssertTrue(firstVisibleText().contains(number), "\(firstVisibleText()), not \(number)")
 
 		// The pictures are not part of the text.
 		XCTAssertFalse(textView.string.unicodeScalars.contains("\u{FFFC}"))

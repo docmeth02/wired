@@ -160,12 +160,10 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 	/// Draws a line above an entry, or none.
 	fileprivate func markEntry(_ id: Transcript.Entry.ID?) {
-		let isShown = shown.contains { $0.id == id }
-		let length = isShown ? shown.prefix { $0.id != id }.reduce(0) { $0 + $1.length } : 0
-		let separatorLength = shown.first { $0.id == id }?.separatorLength ?? 0
+		let character = id.flatMap { character(ofEntry: $0) } ?? 0
 
 		// There is nothing to separate at the beginning.
-		transcriptView.markedCharacter = length > 0 ? length + separatorLength : nil
+		transcriptView.markedCharacter = character > 0 ? character : nil
 	}
 
 	/// Adds and removes only what has changed since the last time.
@@ -179,11 +177,15 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 			updatePosition()
 		}
 
-		let position = isAtEnd ? nil : textView.readingPosition
+		var position = isAtEnd ? nil : textView.readingPosition
+		/// The entry that is read, if its text changes.
+		var readID: Int?
 		let style = TranscriptStyle(look)
 
 		if look != self.look {
 			self.look = look
+			readID = position.flatMap { entryID(at: $0.character) }
+			position = nil
 			shown = []
 			storage.setAttributedString(NSAttributedString())
 			style.apply(to: textView)
@@ -196,22 +198,28 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 		guard !obsolete.isEmpty || !new.isEmpty else { return }
 
-		var obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
-
-		shown.removeFirst(obsolete.count)
-
-		// Nothing is left that the first entry has to be separated from.
-		if obsoleteLength > 0, let first = shown.first {
-			obsoleteLength += first.separatorLength
-			shown[shown.startIndex] = (first.id, first.length - first.separatorLength, 0)
-		}
+		let oldLength = storage.length
 
 		storage.beginEditing()
 
 		// Even an empty change at the start would lay out the whole text again.
-		if obsoleteLength > 0 {
-			storage.deleteCharacters(in: NSRange(location: 0, length: obsoleteLength))
+		if !obsolete.isEmpty {
+			var obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
+			let first = NSMutableAttributedString()
+
+			shown.removeFirst(obsolete.count)
+
+			// The first entry has nothing to be separated from any more, and may have left the nick to the one before.
+			if let entry = transcript.entries.first, let index = shown.indices.first {
+				obsoleteLength += shown[index].length
+				first.append(style.text(for: entry, after: nil).text)
+				shown[index] = (entry.id, first.length, 0)
+			}
+
+			storage.replaceCharacters(in: NSRange(location: 0, length: obsoleteLength), with: first)
 		}
+
+		let removedLength = oldLength - storage.length
 
 		var previous = shown.isEmpty ? nil : new.first.flatMap { entry in transcript.entries.last { $0.id < entry.id } }
 
@@ -226,10 +234,27 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		storage.endEditing()
 
 		if let position {
-			textView.show(ReadingPosition(character: position.character - obsoleteLength, offset: position.offset))
-		} else {
+			textView.show(ReadingPosition(character: position.character - removedLength, offset: position.offset))
+		} else if let readID {
+			textView.show(ReadingPosition(character: character(ofEntry: readID) ?? 0, offset: 0))
+		} else if isAtEnd {
 			textView.scrollToEndOfDocument(nil)
 		}
+	}
+
+	/// Where the text of an entry begins, after what separates it from the one before.
+	private func character(ofEntry id: Transcript.Entry.ID) -> Int? {
+		shown.first { $0.id == id }.map { entry in shown.prefix { $0.id != id }.reduce(entry.separatorLength) { $0 + $1.length } }
+	}
+
+	private func entryID(at character: Int) -> Int? {
+		var end = 0
+
+		return shown.first { entry in
+			end += entry.length
+
+			return character < end
+		}?.id
 	}
 
 	func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
@@ -271,11 +296,10 @@ private extension NSTextView {
 
 		// More layout could move the text before its position is known.
 		let area = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
-		let glyph = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer).location
+		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer)
+		let glyph = glyphs.length > 0 ? glyphs.location : layoutManager.glyphIndex(for: area.origin, in: textContainer)
 
-		guard glyph < layoutManager.numberOfGlyphs else { return nil }
-
-		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil, withoutAdditionalLayout: true)
+		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
 
 		return ReadingPosition(character: layoutManager.characterIndexForGlyph(at: glyph), offset: visibleRect.minY - line.minY)
 	}
