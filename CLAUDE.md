@@ -24,6 +24,7 @@ One CMake build covers everything. It needs `cmake` (3.29 or later), `ninja` and
 ```sh
 cmake -G Ninja -S . -B build                             # -G Xcode for an Xcode project
 cmake -G Ninja -S . -B build-asan -DWIRED_SANITIZE=ON    # AddressSanitizer and UBSan
+cmake -G Ninja -S . -B build-tsan -DWIRED_SANITIZE_THREAD=ON -DWIRED_MAC=OFF    # ThreadSanitizer, for the C programs
 ninja -C build
 ctest --test-dir build --output-on-failure
 

@@ -68,7 +68,7 @@ static wi_string_t *					_wi_runtimetest_description(wi_runtime_instance_t *);
 static void								_wi_runtimetest_thread(wi_runtime_instance_t *);
 static void								_wi_runtimetest_dictionary_thread(wi_runtime_instance_t *);
 
-static wi_uinteger_t					_wi_runtimetest_deallocs;
+static _Atomic wi_uinteger_t			_wi_runtimetest_deallocs;
 static _wi_runtimetest_t				*_wi_runtimetest_autorelease;
 
 static wi_runtime_id_t					_wi_runtimetest_runtime_id = WI_RUNTIME_ID_NULL;

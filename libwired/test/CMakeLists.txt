@@ -38,5 +38,6 @@ foreach(name ${names})
 	add_test(NAME ${name} COMMAND libwired-tests ${name})
 endforeach()
 
-# only affects builds with WIRED_SANITIZE
-set_tests_properties(${names} PROPERTIES ENVIRONMENT "UBSAN_OPTIONS=halt_on_error=1")
+# only affect builds with WIRED_SANITIZE and WIRED_SANITIZE_THREAD
+set_tests_properties(${names} PROPERTIES ENVIRONMENT
+	"UBSAN_OPTIONS=halt_on_error=1;TSAN_OPTIONS=suppressions=${CMAKE_SOURCE_DIR}/tests/tsan.supp")

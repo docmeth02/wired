@@ -41,7 +41,7 @@ static void								_wi_test_timer_count_function(wi_timer_t *);
 
 
 static wi_uinteger_t					_wi_test_timer_hits;
-static wi_uinteger_t					_wi_test_timer_count;
+static _Atomic wi_uinteger_t			_wi_test_timer_count;
 static wi_condition_lock_t				*_wi_test_timer_lock;
 #endif
 

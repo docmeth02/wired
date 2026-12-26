@@ -1,0 +1,12 @@
+# Reports of ThreadSanitizer (WIRED_SANITIZE_THREAD) that are no defects.
+
+# The OpenSSL of Linux distributions is not built with it, so it can't see how the library synchronizes its threads.
+race:libcrypto.so
+race:libssl.so
+
+# libxml2 frees its locks at the exit of the program, when the last threads have just started or ended.
+race:xmlFreeMutex
+
+# The time of the first timer is read without a lock. If another thread changes it at that moment, the timer fires once
+# at the old time.
+race_top:_wi_timer_thread

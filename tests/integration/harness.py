@@ -186,6 +186,7 @@ class Daemon:
         environment["ASAN_OPTIONS"] = ("detect_leaks=0:handle_segv=2:handle_sigbus=2:handle_abort=2:"
                                        "handle_sigill=2:handle_sigfpe=2")
         environment["UBSAN_OPTIONS"] = "print_stacktrace=1"
+        environment["TSAN_OPTIONS"] = "suppressions=" + os.path.join(REPOSITORY, "tests", "tsan.supp")
         return environment
 
     def start(self):

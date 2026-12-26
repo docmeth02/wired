@@ -14,6 +14,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(WIRED_SANITIZE_THREAD "Build with ThreadSanitizer, which can't be combined with the others" OFF)
 option(WIRED_MAC "Build Wired Client and Wired Server.app, which are written in Swift" ON)
 
 # Defaults of Linux; those that follow are for macOS.
@@ -54,8 +55,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_link_options($<$<CONFIG:Release>:LINKER:-z,relro,-z,now>)
 endif()
 
-if(WIRED_SANITIZE)
+if(WIRED_SANITIZE AND WIRED_SANITIZE_THREAD)
+	message(FATAL_ERROR "WIRED_SANITIZE and WIRED_SANITIZE_THREAD can't be combined")
+elseif(WIRED_SANITIZE)
 	set(sanitizers address,undefined)
+elseif(WIRED_SANITIZE_THREAD)
+	set(sanitizers thread)
+endif()
+
+if(sanitizers)
 	add_compile_options(
 		"$<$<COMPILE_LANGUAGE:C,OBJC>:-fsanitize=${sanitizers};-fno-omit-frame-pointer>"
 		"$<$<COMPILE_LANGUAGE:Swift>:-sanitize=${sanitizers}>")
