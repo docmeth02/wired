@@ -31,8 +31,14 @@ struct AvatarView: View {
 }
 
 enum Avatar {
-	private static let colors = [0x1F66C1, 0xA84B1F, 0x2F7D4C, 0xB0285A, 0x7747B3, 0x8A6206].map { rgb in
-		NSColor(srgbRed: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255, alpha: 1)
+	private static let colors = colors([0x1F66C1, 0xA84B1F, 0x2F7D4C, 0xB0285A, 0x7747B3, 0x8A6206])
+	/// The same colors for text on a dark background.
+	private static let lightColors = colors([0x6CA8FF, 0xF0905F, 0x68C68A, 0xF47FA6, 0xB79AF7, 0xD9AE4E])
+
+	private static func colors(_ values: [Int]) -> [NSColor] {
+		values.map { rgb in
+			NSColor(srgbRed: Double(rgb >> 16 & 0xFF) / 255, green: Double(rgb >> 8 & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255, alpha: 1)
+		}
 	}
 
 	/// The size of the letter in relation to that of the picture.
@@ -45,9 +51,20 @@ enum Avatar {
 	}
 
 	static func color(of nick: String) -> NSColor {
-		let sum = nick.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+		colors[index(of: nick)]
+	}
 
-		return colors[sum % colors.count]
+	private static func index(of nick: String) -> Int {
+		nick.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colors.count
+	}
+
+	/// The same color for the nick itself, which must be readable on the background of a text.
+	static func textColor(of nick: String) -> NSColor {
+		let index = index(of: nick)
+
+		return NSColor(name: nil) { appearance in
+			(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? lightColors : colors)[index]
+		}
 	}
 
 	/// Draws the same as `AvatarView` in a flipped view.

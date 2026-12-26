@@ -132,21 +132,27 @@ private struct ConversationView: View {
 		VStack(spacing: 0) {
 			GeometryReader { geometry in
 				ScrollView {
-					LazyVStack(alignment: .leading, spacing: 10) {
+					LazyVStack(alignment: .leading, spacing: 0) {
 						ForEach(conversation.messages) { message in
 							if message.isAfterPause {
 								Text(message.date.relativeDescription)
 									.font(.callout)
 									.foregroundStyle(.secondary)
 									.frame(maxWidth: .infinity)
+									.padding(.top, message.id == conversation.messages.first?.id ? 0 : 24)
+									.padding(.bottom, 2)
 							}
 
+							// Messages that belong together are close to each other.
 							MessageBubble(message: message, nick: conversation.person.nick)
+								.padding(.top, message.isContinuation ? 3 : 12)
 						}
 
 						Text("Messages are not kept after you quit.")
 							.font(.callout)
 							.foregroundStyle(.secondary)
+							.frame(maxWidth: .infinity)
+							.padding(.top, 20)
 					}
 					.padding(20)
 					.frame(minHeight: geometry.size.height, alignment: .bottom)
@@ -189,10 +195,11 @@ private struct MessageBubble: View {
 
 	var body: some View {
 		LinkedText(text: message.text)
-			.font(.system(size: 14))
-			.padding(.horizontal, 13)
+			.chatText()
+			.padding(.horizontal, 14)
 			.padding(.vertical, 9)
-			.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 14))
+			.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 18))
+			.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
 			.padding(message.isOwn ? .leading : .trailing, 80)
 			.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
 			.accessibilityElement(children: .combine)

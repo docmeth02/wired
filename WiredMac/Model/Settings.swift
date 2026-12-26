@@ -18,7 +18,7 @@ struct ChatAppearance: Codable, Equatable, Sendable {
 
 	/// `nil` for the font of the system.
 	var fontName: String?
-	var textSize = 14.0
+	var textSize = 15.0
 	var textColor: Color?
 	var backgroundColor: Color?
 	/// One line for each message, without pictures.

@@ -796,6 +796,61 @@ final class ViewTests: ViewTestCase {
 		XCTAssertFalse(try press(" ", flags: .option))
 	}
 
+	/// Lines that belong together share a nick or a line, and a new day is named.
+	func testChatGroups() throws {
+		let noon = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 12)))
+		var transcript = Transcript()
+
+		func text(_ change: (inout ChatLook) -> Void = { _ in }) -> String {
+			var look = ChatLook(), previous: Transcript.Entry?
+
+			change(&look)
+
+			return transcript.entries.map { entry in
+				defer { previous = entry }
+
+				let (text, separatorLength) = TranscriptStyle(look).text(for: entry, after: previous)
+
+				XCTAssertEqual(separatorLength == 0, previous == nil)
+
+				return text.string
+			}.joined()
+		}
+
+		func time(_ seconds: Double) -> String { noon.addingTimeInterval(seconds).timeDescription }
+
+		transcript.append(.said("One", by: "Mira"), date: noon)
+		transcript.append(.said("Two", by: "Mira"), date: noon.addingTimeInterval(60))
+		transcript.append(.said("Three", by: "Noor"), date: noon.addingTimeInterval(90))
+		transcript.append(.presence("Okapi has left"), date: noon.addingTimeInterval(100))
+		transcript.append(.presence("Okapi has joined"), date: noon.addingTimeInterval(110))
+		transcript.append(.event("Note"), date: noon.addingTimeInterval(120))
+		transcript.append(.said("Four", by: "Noor"), date: noon.addingTimeInterval(1000))
+		transcript.append(.said("Five", by: "Noor"), date: noon.addingTimeInterval(1400))
+
+		XCTAssertEqual(text(), """
+			Mira  \(time(0))
+			One
+			Two
+			Noor  \(time(90))
+			Three
+			Okapi has left  ·  Okapi has joined
+			Note
+			Noor  \(time(1000))
+			Four
+			Noor  \(time(1400))
+			Five
+			""")
+		XCTAssertTrue(text { $0.options.pauseMinutes = 10 }.contains("Note\n\(time(1000))\nNoor  \(time(1000))\nFour\nNoor"))
+		XCTAssertEqual(text { $0.appearance.isCompact = true }, "Mira: One\nMira: Two\nNoor: Three\nOkapi has left\nOkapi has joined\nNote\nNoor: Four\nNoor: Five")
+
+		transcript.append(.said("Six", by: "Noor"), date: noon.addingTimeInterval(12 * 3600 + 60))
+
+		let day = noon.addingTimeInterval(24 * 3600).formatted(.dateTime.weekday(.wide).day().month(.wide))
+
+		XCTAssertTrue(text().hasSuffix("\n\(day), \(time(60 + 12 * 3600))\nNoor  \(time(60 + 12 * 3600))\nSix"), text())
+	}
+
 	/// A long chat must not hold up the window.
 	func testLongTranscript() async throws {
 		let controller = TranscriptController()
@@ -874,6 +929,7 @@ final class ViewTests: ViewTestCase {
 		XCTAssertLessThan(transcript.entries.first?.id ?? 0, 8000)
 		XCTAssertGreaterThan(transcript.entries.first?.id ?? 0, 0)
 		XCTAssertEqual(firstVisibleText(), text)
+		XCTAssertTrue(textView.string.hasPrefix("Message "))
 
 		// The pictures are not part of the text.
 		XCTAssertFalse(textView.string.unicodeScalars.contains("\u{FFFC}"))

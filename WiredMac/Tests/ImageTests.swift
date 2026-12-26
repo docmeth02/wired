@@ -203,6 +203,8 @@ final class ImageTests: ViewTestCase {
 		XCTAssertNil(session.publicChat.firstUnreadID)
 		try server.send("300 1|7|The first line after a pause")
 		try await wait { session.publicChat.firstUnreadID != nil }
+		// Whoever leaves the window has seen the end of the chat, and the window of the image is never active.
+		model.isWindowActive = false
 		model.show(.chat, of: session)
 		session.submit("/whatever", in: session.publicChat)
 		try await draw(model, name: "chat-unread", showing: "The first line after a pause", "Unknown command")

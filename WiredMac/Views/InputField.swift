@@ -43,9 +43,9 @@ struct InputField: View {
 }
 
 private struct InputTextField: NSViewRepresentable {
-	private static let heights = 34.0...140.0
-	private static let font = NSFont.systemFont(ofSize: 14)
-	private static let inset = NSSize(width: 8, height: 8)
+	private static let heights = 36.0...150.0
+	private static let font = NSFont.systemFont(ofSize: 15)
+	private static let inset = NSSize(width: 9, height: 9)
 
 	@Binding var text: String
 	let prompt: String

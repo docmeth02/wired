@@ -15,6 +15,8 @@ final class Conversation: Identifiable {
 		let isOwn: Bool
 		/// Whether there was a longer pause before it, so that the time is shown again.
 		let isAfterPause: Bool
+		/// Whether it belongs to the message before, because the same user went on writing.
+		let isContinuation: Bool
 	}
 
 	/// When there is more, the oldest messages are dropped.
@@ -41,7 +43,8 @@ final class Conversation: Identifiable {
 		let last = messages.last
 		let isAfterPause = last.map { Date.now.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: .now, text: text, isOwn: isOwn, isAfterPause: isAfterPause))
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: .now, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
+			isContinuation: !isAfterPause && last?.isOwn == isOwn))
 		characterCount += text.utf16.count
 
 		while messages.count > Self.maximumMessages || characterCount > Self.maximumCharacters, messages.count > 1 {

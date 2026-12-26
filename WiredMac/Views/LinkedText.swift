@@ -38,3 +38,11 @@ struct LinkedText: View {
 		return result + AttributedString(text[position...])
 	}
 }
+
+extension View {
+	/// The look of what users write to each other outside of a chat, which has settings for it.
+	func chatText() -> some View {
+		font(.system(size: 15))
+			.lineSpacing(3)
+	}
+}

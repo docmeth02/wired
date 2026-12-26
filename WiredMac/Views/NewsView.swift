@@ -76,14 +76,15 @@ private struct NewsRow: View {
 			VStack(alignment: .leading, spacing: 4) {
 				HStack(alignment: .firstTextBaseline, spacing: 7) {
 					Text(post.nick)
-						.fontWeight(.semibold)
+						.font(.system(size: 15, weight: .semibold))
+						.foregroundStyle(Color(nsColor: Avatar.textColor(of: post.nick)))
 					Text(post.date?.relativeDescription ?? "")
 						.font(.callout)
 						.foregroundStyle(.secondary)
 				}
 
 				LinkedText(text: post.text)
-					.font(.system(size: 14))
+					.chatText()
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 		}

@@ -94,8 +94,8 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	var textView: NSTextView { transcriptView }
 	private let transcriptView = TranscriptTextView(usingTextLayoutManager: false)
 	private var look: ChatLook?
-	/// The entries in the text view with their lengths.
-	private var shown: ArraySlice<(id: Int, length: Int)> = []
+	/// The entries in the text view with their lengths. Each begins with what separates it from the one before.
+	private var shown: ArraySlice<(id: Int, length: Int, separatorLength: Int)> = []
 
 	/// `didReachEnd` is called whenever the user sees the end of the text.
 	init(didReachEnd: @escaping () -> Void = {}) {
@@ -107,7 +107,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		textView.isVerticallyResizable = true
 		textView.autoresizingMask = .width
 		textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-		textView.textContainerInset = NSSize(width: 15, height: 8)
+		textView.textContainerInset = NSSize(width: 15, height: 14)
 		textView.usesFindBar = true
 		textView.isIncrementalSearchingEnabled = true
 		textView.layoutManager?.allowsNonContiguousLayout = true
@@ -161,11 +161,11 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	/// Draws a line above an entry, or none.
 	fileprivate func markEntry(_ id: Transcript.Entry.ID?) {
 		let isShown = shown.contains { $0.id == id }
-
 		let length = isShown ? shown.prefix { $0.id != id }.reduce(0) { $0 + $1.length } : 0
+		let separatorLength = shown.first { $0.id == id }?.separatorLength ?? 0
 
 		// There is nothing to separate at the beginning.
-		transcriptView.markedCharacter = length > 0 ? length : nil
+		transcriptView.markedCharacter = length > 0 ? length + separatorLength : nil
 	}
 
 	/// Adds and removes only what has changed since the last time.
@@ -196,7 +196,15 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 		guard !obsolete.isEmpty || !new.isEmpty else { return }
 
-		let obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
+		var obsoleteLength = obsolete.reduce(0) { $0 + $1.length }
+
+		shown.removeFirst(obsolete.count)
+
+		// Nothing is left that the first entry has to be separated from.
+		if obsoleteLength > 0, let first = shown.first {
+			obsoleteLength += first.separatorLength
+			shown[shown.startIndex] = (first.id, first.length - first.separatorLength, 0)
+		}
 
 		storage.beginEditing()
 
@@ -205,17 +213,14 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 			storage.deleteCharacters(in: NSRange(location: 0, length: obsoleteLength))
 		}
 
-		shown.removeFirst(obsolete.count)
-
-		var previousDate = new.first.flatMap { entry in transcript.entries.last { $0.id < entry.id }?.date }
+		var previous = shown.isEmpty ? nil : new.first.flatMap { entry in transcript.entries.last { $0.id < entry.id } }
 
 		for entry in new {
-			let text = style.text(for: entry, after: previousDate)
+			let (text, separatorLength) = style.text(for: entry, after: previous)
 
-			previousDate = entry.date
-
+			previous = entry
 			storage.append(text)
-			shown.append((entry.id, text.length))
+			shown.append((entry.id, text.length, separatorLength))
 		}
 
 		storage.endEditing()
@@ -264,11 +269,15 @@ private extension NSTextView {
 	var readingPosition: ReadingPosition? {
 		guard let layoutManager, let textContainer, !string.isEmpty else { return nil }
 
-		let origin = visibleRect.origin
-		let glyph = layoutManager.glyphIndex(for: NSPoint(x: 0, y: origin.y - textContainerOrigin.y), in: textContainer)
-		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+		// More layout could move the text before its position is known.
+		let area = visibleRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+		let glyph = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: area, in: textContainer).location
 
-		return ReadingPosition(character: layoutManager.characterIndexForGlyph(at: glyph), offset: origin.y - line.minY)
+		guard glyph < layoutManager.numberOfGlyphs else { return nil }
+
+		let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil, withoutAdditionalLayout: true)
+
+		return ReadingPosition(character: layoutManager.characterIndexForGlyph(at: glyph), offset: visibleRect.minY - line.minY)
 	}
 
 	func show(_ position: ReadingPosition) {
@@ -350,15 +359,29 @@ private extension NSAttributedString.Key {
 @MainActor
 struct TranscriptStyle {
 	static let avatarSize = 32.0
-	private static let textIndent = 42.0
+	private static let textIndent = 44.0
+	/// Longer lines are hard to read.
+	private static let maximumWidth = 760.0
+	/// After this time, somebody who goes on speaking is named again.
+	private static let groupDuration: TimeInterval = 5 * 60
+	/// Fingerprints and the like are easier to compare if all characters have the same width.
+	private static let digest = /[0-9a-f]{40,}/
+
+	/// How the lines of an entry are arranged.
+	private enum Layout {
+		case text, continuedText, centered
+	}
 
 	private let isCompact: Bool
 	private let options: ChatOptions
 	private let font: NSFont
 	private let nickFont: NSFont
 	private let smallFont: NSFont
+	private let digestFont: NSFont
 	let color: NSColor
 	private let secondaryColor: NSColor
+	/// Whether the user has chosen colors, which nicks must not disturb.
+	private let hasOwnColors: Bool
 	let backgroundColor: NSColor
 	private let linkColor: NSColor
 
@@ -368,15 +391,19 @@ struct TranscriptStyle {
 		let font = appearance.fontName.flatMap { NSFont(name: $0, size: size) } ?? .systemFont(ofSize: size)
 		// A color that fits only one appearance needs a partner that doesn't change either.
 		let color = (appearance.textColor ?? appearance.backgroundColor?.opposite).map(NSColor.init)
+		let smallSize = max(size - (appearance.isCompact ? 2 : 3), 9)
 
 		isCompact = appearance.isCompact
 		options = look.options
 		self.font = font
-		nickFont = appearance.fontName == nil ? .systemFont(ofSize: isCompact ? size : size - 1, weight: .semibold) :
+		nickFont = appearance.fontName == nil ? .systemFont(ofSize: size, weight: .semibold) :
 			NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
-		smallFont = NSFontManager.shared.convert(font, toSize: max(size - 2, 9))
+		smallFont = appearance.fontName == nil ? .monospacedDigitSystemFont(ofSize: smallSize, weight: .regular) :
+			NSFontManager.shared.convert(font, toSize: smallSize)
+		digestFont = .monospacedSystemFont(ofSize: max(smallSize - 1, 9), weight: .regular)
 		self.color = color ?? .labelColor
 		secondaryColor = color?.withAlphaComponent(0.7) ?? .secondaryLabelColor
+		hasOwnColors = color != nil
 		backgroundColor = (appearance.backgroundColor ?? appearance.textColor?.opposite).map(NSColor.init) ?? .textBackgroundColor
 		linkColor = color ?? .linkColor
 	}
@@ -389,64 +416,125 @@ struct TranscriptStyle {
 	}
 
 	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
-		let result = NSMutableAttributedString(attributedString: text(for: entry, after: nil))
+		let result = NSMutableAttributedString(attributedString: text(for: entry, after: nil).text)
 		var attributes = result.attributes(at: 0, effectiveRange: nil)
 
 		attributes[.link] = nil
 		attributes[.font] = smallFont
 		attributes[.foregroundColor] = secondaryColor
 		result.insert(NSAttributedString(string: "[\(entry.fullDate)] ", attributes: attributes), at: 0)
+		result.append(NSAttributedString(string: "\n", attributes: attributes))
 
 		return result
 	}
 
-	/// `date` is that of the entry before, after which there may be the time.
-	func text(for entry: Transcript.Entry, after date: Date?) -> NSAttributedString {
+	/// The text begins with what separates it from the entry before.
+	func text(for entry: Transcript.Entry, after previous: Transcript.Entry?) -> (text: NSAttributedString, separatorLength: Int) {
+		let result = NSMutableAttributedString()
+		let pause = previous.flatMap { pauseDescription(from: $0.date, to: entry.date) }
+
+		if !isCompact, pause == nil, case .presence(let text) = entry.content, case .presence = previous?.content {
+			let separator = "  ·  "
+
+			result.append(NSAttributedString(string: separator + text, attributes: smallAttributes))
+			arrange(result, as: .centered)
+
+			return (result, (separator as NSString).length)
+		}
+
+		if previous != nil {
+			result.append(NSAttributedString(string: "\n"))
+		}
+
+		let separatorLength = result.length
+
+		if let pause {
+			let line = NSMutableAttributedString(string: "\(pause)\n", attributes: smallAttributes)
+
+			arrange(line, as: .centered, isPause: true)
+			result.append(line)
+		}
+
+		result.append(content(of: entry, isContinued: pause == nil && previous.map { continues($0, with: entry) } ?? false))
+
+		return (result, separatorLength)
+	}
+
+	private var smallAttributes: [NSAttributedString.Key: Any] {
+		[.font: smallFont, .foregroundColor: secondaryColor]
+	}
+
+	/// The time, if the user wants to see it after such a pause, or the day when a new one has begun. It must stay true, so
+	/// it is never "today".
+	private func pauseDescription(from start: Date, to end: Date) -> String? {
+		if !Calendar.current.isDate(start, inSameDayAs: end) {
+			return "\(end.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(end.timeDescription)"
+		}
+
+		guard let minutes = options.pauseMinutes, end.timeIntervalSince(start) >= Double(minutes) * 60 else { return nil }
+
+		return end.timeDescription
+	}
+
+	/// Whether the same user goes on speaking, so that the nick needs no repetition.
+	private func continues(_ previous: Transcript.Entry, with entry: Transcript.Entry) -> Bool {
+		guard case .said(_, let previousNick) = previous.content, case .said(_, let nick) = entry.content else { return false }
+
+		return previousNick == nick && previous.person === entry.person && entry.date.timeIntervalSince(previous.date) < Self.groupDuration
+	}
+
+	private func content(of entry: Transcript.Entry, isContinued: Bool) -> NSAttributedString {
 		let result = NSMutableAttributedString()
 
-		if let minutes = options.pauseMinutes, let date, entry.date.timeIntervalSince(date) >= Double(minutes) * 60 {
-			result.append(NSAttributedString(string: "\(entry.fullDate)\n",
-				attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
-		}
-
 		if isCompact, options.showsTimes {
-			result.append(NSAttributedString(string: "\(time(of: entry))  ", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+			result.append(NSAttributedString(string: "\(entry.date.timeDescription)  ", attributes: smallAttributes))
 		}
-
-		let start = result.length
 
 		switch entry.content {
 		case .said(let text, let nick) where isCompact:
-			result.append(NSAttributedString(string: "\(nick): ", attributes: [.font: nickFont, .foregroundColor: color]))
+			result.append(NSAttributedString(string: "\(nick): ", attributes: nickAttributes(nick)))
 			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			arrange(result, as: .text)
+
+		case .said(let text, _) where isContinued:
+			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			arrange(result, as: .continuedText)
 
 		case .said(let text, let nick):
-			result.append(NSAttributedString(string: nick, attributes: [.font: nickFont, .foregroundColor: color]))
+			var attributes = nickAttributes(nick)
 
-			if let person = entry.person {
-				result.addAttribute(.speaker, value: person, range: NSRange(location: start, length: result.length - start))
-			}
+			attributes[.speaker] = entry.person
+			result.append(NSAttributedString(string: nick, attributes: attributes))
+			result.append(NSAttributedString(string: "  \(entry.date.timeDescription)\n", attributes: smallAttributes))
+			arrange(result, as: .text)
 
-			result.append(NSAttributedString(string: "  \(time(of: entry))\n", attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
-			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			let words = NSMutableAttributedString(attributedString: linked(text, [.font: font, .foregroundColor: color]))
 
-		case .action:
-			result.append(linked(entry.plainText, [
+			arrange(words, as: .continuedText)
+			result.append(words)
+
+		case .action(let text, let nick):
+			result.append(NSAttributedString(string: nick, attributes: nickAttributes(nick)))
+			result.append(linked(" \(text)", [
 				.font: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), .foregroundColor: secondaryColor,
 			]))
+			arrange(result, as: .text)
 
-		case .event(let text):
-			result.append(NSAttributedString(string: text, attributes: [.font: smallFont, .foregroundColor: secondaryColor]))
+		case .event(let text), .presence(let text):
+			result.append(NSAttributedString(string: text, attributes: smallAttributes))
+
+			for match in result.string.matches(of: Self.digest) {
+				result.addAttribute(.font, value: digestFont, range: NSRange(match.range, in: result.string))
+			}
+
+			arrange(result, as: .centered)
 		}
-
-		result.append(NSAttributedString(string: "\n"))
-		setParagraphs(of: result)
 
 		return result
 	}
 
-	private func time(of entry: Transcript.Entry) -> String {
-		entry.date.timeDescription
+	private func nickAttributes(_ nick: String) -> [NSAttributedString.Key: Any] {
+		[.font: nickFont, .foregroundColor: hasOwnColors ? color : Avatar.textColor(of: nick)]
 	}
 
 	/// The text of a user with links, highlights and perhaps smileys.
@@ -467,19 +555,36 @@ struct TranscriptStyle {
 		return result
 	}
 
-	/// Indents all lines and leaves room above the first one.
-	private func setParagraphs(of text: NSMutableAttributedString) {
+	/// Indents the lines and gives them room.
+	private func arrange(_ text: NSMutableAttributedString, as layout: Layout, isPause: Bool = false) {
 		let style = NSMutableParagraphStyle()
 
-		style.firstLineHeadIndent = isCompact ? 0 : Self.textIndent
-		style.headIndent = isCompact ? 12 : Self.textIndent
+		if isCompact {
+			style.headIndent = 12
+			style.lineSpacing = 2
+			style.paragraphSpacingBefore = isPause ? 8 : 3
+		} else {
+			style.tailIndent = Self.maximumWidth
+			style.lineSpacing = (font.pointSize * 0.2).rounded()
+
+			switch layout {
+			case .text:
+				style.firstLineHeadIndent = Self.textIndent
+				style.headIndent = Self.textIndent
+				style.paragraphSpacingBefore = 14
+
+			case .continuedText:
+				style.firstLineHeadIndent = Self.textIndent
+				style.headIndent = Self.textIndent
+				style.paragraphSpacingBefore = 2
+
+			case .centered:
+				style.alignment = .center
+				style.paragraphSpacingBefore = isPause ? 20 : 12
+			}
+		}
+
 		text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
-
-		let first = NSMutableParagraphStyle()
-
-		first.setParagraphStyle(style)
-		first.paragraphSpacingBefore = isCompact ? 3 : 12
-		text.addAttribute(.paragraphStyle, value: first, range: (text.string as NSString).paragraphRange(for: NSRange()))
 	}
 }
 
