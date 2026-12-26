@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import WiredServerModel
 import XCTest
 
@@ -58,7 +58,7 @@ final class AccountsTests: ServerAppTestCase {
 
 		model.show(.accounts)
 
-		let window = openWindow(MainView(model: model), width: 900, height: 600)
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 600)
 
 		for _ in 0..<2 {
 			model.accounts.add()
