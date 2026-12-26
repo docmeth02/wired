@@ -88,6 +88,8 @@ final class ConfigModel {
 	@ObservationIgnored private var config: WCConfig?
 	/// The values as they were read, to tell what the user has changed.
 	@ObservationIgnored private var shownValues: [String: String] = [:]
+	/// What the settings were that are changed but not saved, in case the user changes them back.
+	@ObservationIgnored private var originalValues: [String: String] = [:]
 
 	var transferPort: String {
 		String((port as NSString).intValue &+ 1)
@@ -145,6 +147,7 @@ final class ConfigModel {
 		}
 
 		shownValues = values
+		originalValues = [:]
 		isRead = true
 		updateCertificate()
 	}
@@ -212,8 +215,13 @@ final class ConfigModel {
 	private func applyValues() {
 		guard let config else { return }
 
-		for (key, value) in values where value != shownValues[key] {
-			config.setString(value, forKey: key)
+		for (key, value) in values {
+			if value != shownValues[key] {
+				originalValues[key] = originalValues[key] ?? config.string(forKey: key)
+				config.setString(value, forKey: key)
+			} else if let original = originalValues.removeValue(forKey: key) {
+				config.setString(original, forKey: key)
+			}
 		}
 
 		if index != schedule(of: config) {

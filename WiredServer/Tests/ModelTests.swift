@@ -100,6 +100,31 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal download speed = 1500\n"))
 	}
 
+	/// Also when saving failed in between.
+	func testChangesTakenBack() async throws {
+		try WCInstaller.installDefaults()
+		try write(read("etc/wired.conf") + "total download speed = 1500\n", to: "etc/wired.conf")
+
+		let model = try await openModel()
+		let config = model.config
+		let name = config.name, file = read("etc/wired.conf")
+
+		config.name = "Other"
+		config.downloadSpeed = "9"
+		chmod(path("etc"), 0o500)
+		XCTAssertFalse(model.save())
+		chmod(path("etc"), 0o700)
+		XCTAssertEqual(prompter.errors.count, 1)
+		config.name = name
+		config.downloadSpeed = "1"
+		config.usesBonjour.toggle()
+		XCTAssertTrue(model.save())
+
+		let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(file.split(separator: "\n"))
+
+		XCTAssertEqual(changed.filter { !$0.contains("zeroconf") }, [])
+	}
+
 	func testSettings() async throws {
 		let model = try await openModel()
 		let config = model.config
