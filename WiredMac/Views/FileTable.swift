@@ -242,7 +242,7 @@ struct FileTable: NSViewRepresentable {
 				}
 
 				for item in section {
-					menu.addItem(ActionMenuItem(item))
+					menu.addItem(ActionMenuItem(item.title, isEnabled: item.isEnabled, action: item.perform))
 				}
 			}
 		}
@@ -378,26 +378,6 @@ final class FileTableView: NSTableView {
 		if let coordinator, !coordinator.selectedFiles.isEmpty {
 			coordinator.parent.actions.copyNames(of: coordinator.selectedFiles)
 		}
-	}
-}
-
-private final class ActionMenuItem: NSMenuItem {
-	private let perform: () -> Void
-
-	init(_ item: FileActions.Item) {
-		perform = item.perform
-		super.init(title: item.title, action: #selector(performAction), keyEquivalent: "")
-		target = self
-		isEnabled = item.isEnabled
-	}
-
-	@available(*, unavailable)
-	required init(coder: NSCoder) {
-		fatalError("init(coder:) is not supported")
-	}
-
-	@objc private func performAction() {
-		perform()
 	}
 }
 
