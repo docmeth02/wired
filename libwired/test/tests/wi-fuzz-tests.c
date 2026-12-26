@@ -39,6 +39,7 @@
 WI_TEST_EXPORT void						wi_test_fuzz_commands(void);
 WI_TEST_EXPORT void						wi_test_fuzz_paths(void);
 WI_TEST_EXPORT void						wi_test_fuzz_strings(void);
+WI_TEST_EXPORT void						wi_test_fuzz_utf8(void);
 WI_TEST_EXPORT void						wi_test_fuzz_values(void);
 WI_TEST_EXPORT void						wi_test_fuzz_urls(void);
 WI_TEST_EXPORT void						wi_test_fuzz_settings(void);
@@ -61,6 +62,7 @@ static void								_wi_test_fuzz_mutate(wi_mutable_string_t *);
 static void								_wi_test_fuzz_command(wi_string_t *);
 static void								_wi_test_fuzz_path(wi_string_t *);
 static void								_wi_test_fuzz_string(wi_string_t *);
+static void								_wi_test_fuzz_utf8(wi_string_t *);
 static void								_wi_test_fuzz_value(wi_string_t *);
 static void								_wi_test_fuzz_url(wi_string_t *);
 static void								_wi_test_fuzz_setting(wi_string_t *);
@@ -307,6 +309,34 @@ static void _wi_test_fuzz_string(wi_string_t *string) {
 		wi_string_encoding_with_charset(WI_STR("UTF-8"), 0),
 		wi_string_encoding_with_charset(WI_STR("ISO-8859-1"), WI_STRING_ENCODING_TRANSLITERATE)), "");
 #endif
+}
+
+
+
+void wi_test_fuzz_utf8(void) {
+	_wi_test_fuzz(_wi_test_fuzz_utf8, wi_array_with_data(
+		WI_STR("hello world"),
+		WI_STR("Gr\303\274\303\237e \344\275\240\345\245\275 \360\237\230\200"),
+		WI_STR("\342\202\254\342\202\254\342\202\254\342\202\254\342\202\254\342\202\254"),
+		WI_STR("\355\237\277\356\200\200\360\220\200\200\364\217\277\277"),
+		NULL));
+}
+
+
+
+static void _wi_test_fuzz_utf8(wi_string_t *string) {
+	wi_string_t		*replaced;
+	wi_uinteger_t	length;
+	
+	replaced	= wi_string_by_replacing_invalid_utf8(string);
+	length		= wi_string_length(string);
+	
+	WI_TEST_ASSERT_TRUE(wi_string_is_utf8(replaced), "");
+	WI_TEST_ASSERT_EQUALS(wi_is_equal(replaced, string), wi_string_is_utf8(string), "");
+	
+	/* one byte becomes three */
+	WI_TEST_ASSERT_TRUE(wi_string_length(replaced) >= length && wi_string_length(replaced) <= 3 * length, "");
+	WI_TEST_ASSERT_EQUALS((wi_string_length(replaced) - length) % 2, 0U, "");
 }
 
 

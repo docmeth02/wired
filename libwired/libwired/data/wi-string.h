@@ -148,6 +148,8 @@ WI_EXPORT wi_string_t *						wi_string_md5(wi_string_t *);
 WI_EXPORT wi_string_t *						wi_string_sha1(wi_string_t *);
 WI_EXPORT wi_string_t *						wi_string_base64(wi_string_t *);
 
+WI_EXPORT wi_boolean_t						wi_string_is_utf8(wi_string_t *);
+WI_EXPORT wi_string_t *						wi_string_by_replacing_invalid_utf8(wi_string_t *);
 WI_EXPORT wi_string_t *						wi_string_by_converting_encoding(wi_string_t *, wi_string_encoding_t *, wi_string_encoding_t *);
 
 WI_EXPORT wi_boolean_t						wi_string_write_to_file(wi_string_t *, wi_string_t *);

@@ -121,6 +121,9 @@ static wi_string_t *					_wi_string_sqlite3_escaped_string(wi_string_t *);
 
 static wi_boolean_t						_wi_mutable_string_char_is_whitespace(char);
 
+static wi_uinteger_t						_wi_string_utf8_prefix_length(const unsigned char *, wi_uinteger_t);
+static wi_uinteger_t						_wi_string_utf8_sequence_length(const unsigned char *, wi_uinteger_t);
+
 static wi_mutable_array_t *				_wi_string_path_components(wi_string_t *);
 
 #ifdef HAVE_CARBON_CARBON_H
@@ -1583,6 +1586,113 @@ wi_string_t * wi_string_base64(wi_string_t *string) {
 
 
 #pragma mark -
+
+/* As in RFC 3629: neither overlong forms nor surrogates nor values above U+10FFFF are valid */
+wi_boolean_t wi_string_is_utf8(wi_string_t *string) {
+	return (_wi_string_utf8_prefix_length((const unsigned char *) string->string, string->length) == string->length);
+}
+
+
+
+/* Puts U+FFFD in place of each byte that is not part of a valid sequence. Returns the same string if there is none. */
+wi_string_t * wi_string_by_replacing_invalid_utf8(wi_string_t *string) {
+	wi_mutable_string_t		*newstring;
+	const unsigned char		*bytes = (const unsigned char *) string->string;
+	wi_uinteger_t			i = 0, length;
+	
+	if(wi_string_is_utf8(string))
+		return string;
+	
+	newstring = wi_string_init_with_capacity(wi_mutable_string_alloc(), string->length);
+	
+	while(i < string->length) {
+		length = _wi_string_utf8_prefix_length(bytes + i, string->length - i);
+		
+		wi_mutable_string_append_bytes(newstring, bytes + i, length);
+		i += length;
+		
+		if(i < string->length) {
+			wi_mutable_string_append_bytes(newstring, "\357\277\275", 3);
+			i++;
+		}
+	}
+	
+	wi_runtime_make_immutable(newstring);
+	
+	return wi_autorelease(newstring);
+}
+
+
+
+/* The number of bytes before the first one that is not part of a valid sequence */
+static wi_uinteger_t _wi_string_utf8_prefix_length(const unsigned char *bytes, wi_uinteger_t length) {
+	uint64_t		word;
+	wi_uinteger_t	i = 0, sequence;
+	
+	while(i < length) {
+		/* most text is ASCII */
+		if(length - i >= sizeof(word)) {
+			memcpy(&word, bytes + i, sizeof(word));
+			
+			if((word & 0x8080808080808080ULL) == 0) {
+				i += sizeof(word);
+				
+				continue;
+			}
+		}
+		
+		sequence = _wi_string_utf8_sequence_length(bytes + i, length - i);
+		
+		if(sequence == 0)
+			break;
+		
+		i += sequence;
+	}
+	
+	return i;
+}
+
+
+
+/* The number of bytes of the character at the start, or 0 if it is not valid. There must be at least one byte. */
+static wi_uinteger_t _wi_string_utf8_sequence_length(const unsigned char *bytes, wi_uinteger_t length) {
+	wi_uinteger_t	i, count;
+	unsigned char	min = 0x80, max = 0xBF;
+	
+	if(bytes[0] < 0x80)
+		return 1;
+	else if(bytes[0] >= 0xC2 && bytes[0] <= 0xDF)
+		count = 2;
+	else if(bytes[0] >= 0xE0 && bytes[0] <= 0xEF)
+		count = 3;
+	else if(bytes[0] >= 0xF0 && bytes[0] <= 0xF4)
+		count = 4;
+	else
+		return 0;
+	
+	if(count > length)
+		return 0;
+	
+	/* the second byte tells overlong forms, surrogates and values that are too high */
+	switch(bytes[0]) {
+		case 0xE0:	min = 0xA0;		break;
+		case 0xED:	max = 0x9F;		break;
+		case 0xF0:	min = 0x90;		break;
+		case 0xF4:	max = 0x8F;		break;
+	}
+	
+	if(bytes[1] < min || bytes[1] > max)
+		return 0;
+	
+	for(i = 2; i < count; i++) {
+		if((bytes[i] & 0xC0) != 0x80)
+			return 0;
+	}
+	
+	return count;
+}
+
+
 
 #ifdef WI_ICONV
 

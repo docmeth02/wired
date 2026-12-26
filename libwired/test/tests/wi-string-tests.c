@@ -51,7 +51,12 @@ WI_TEST_EXPORT void						wi_test_string_format_width(void);
 WI_TEST_EXPORT void						wi_test_string_normalize_path(void);
 WI_TEST_EXPORT void						wi_test_string_expand_tilde(void);
 WI_TEST_EXPORT void						wi_test_string_last_path_component(void);
+WI_TEST_EXPORT void						wi_test_string_utf8(void);
+WI_TEST_EXPORT void						wi_test_string_utf8_all_characters(void);
 WI_TEST_EXPORT void						wi_test_string_write_to_file(void);
+
+
+#define REPLACED						"\357\277\275"
 
 
 
@@ -368,6 +373,109 @@ void wi_test_string_last_path_component(void) {
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_last_path_component(WI_STR("/a/b//")), WI_STR("b"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_last_path_component(WI_STR("//")), WI_STR("/"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_last_path_component(WI_STR("")), WI_STR(""), "");
+}
+
+
+
+void wi_test_string_utf8(void) {
+	static const struct {
+		const char		*input;
+		const char		*output;		/* NULL if the input is valid */
+	} samples[] = {
+		{ "",									NULL },
+		{ "hello world",						NULL },
+		{ "\1\4\34\177",						NULL },
+		
+		/* first and last characters of each length */
+		{ "\302\200 \337\277",					NULL },
+		{ "\340\240\200 \355\237\277",			NULL },
+		{ "\356\200\200 \357\277\277",			NULL },
+		{ "\360\220\200\200 \364\217\277\277",	NULL },
+		
+		/* bytes that never occur */
+		{ "\300\200",							REPLACED REPLACED },
+		{ "\301\277",							REPLACED REPLACED },
+		{ "\365\200\200\200",					REPLACED REPLACED REPLACED REPLACED },
+		{ "\376",								REPLACED },
+		{ "\377",								REPLACED },
+		
+		/* overlong forms */
+		{ "\340\237\277",						REPLACED REPLACED REPLACED },
+		{ "\360\217\277\277",					REPLACED REPLACED REPLACED REPLACED },
+		
+		/* surrogates */
+		{ "\355\240\200",						REPLACED REPLACED REPLACED },
+		{ "\355\277\277",						REPLACED REPLACED REPLACED },
+		
+		/* above U+10FFFF */
+		{ "\364\220\200\200",					REPLACED REPLACED REPLACED REPLACED },
+		
+		/* missing and surplus bytes */
+		{ "\303",								REPLACED },
+		{ "\342\202",							REPLACED REPLACED },
+		{ "\360\237\230",						REPLACED REPLACED REPLACED },
+		{ "\200",								REPLACED },
+		{ "\303\244\244",						"\303\244" REPLACED },
+		{ "\303a",								REPLACED "a" },
+		{ "\342\202a",							REPLACED REPLACED "a" },
+		{ "\342\303\244",						REPLACED "\303\244" },
+		{ "\360\237\230\303\244",				REPLACED REPLACED REPLACED "\303\244" },
+		
+		/* across the words that are read at once */
+		{ "1234567\303\244",					NULL },
+		{ "12345678\3031234567890",				"12345678" REPLACED "1234567890" },
+		{ "M\374ller sagt \204Gr\374\337e\223",	"M" REPLACED "ller sagt " REPLACED "Gr" REPLACED REPLACED "e" REPLACED },
+	};
+	wi_string_t		*input, *output;
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(samples); i++) {
+		input	= wi_string_with_cstring(samples[i].input);
+		output	= samples[i].output ? wi_string_with_cstring(samples[i].output) : input;
+		
+		WI_TEST_ASSERT_EQUALS(wi_string_is_utf8(input), samples[i].output == NULL, "%@", input);
+		WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_by_replacing_invalid_utf8(input), output, "");
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_string_is_utf8(wi_string_with_bytes("a\0b", 3)), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_by_replacing_invalid_utf8(wi_string_with_bytes("a\0\377", 3)),
+								   wi_string_with_bytes("a\0" REPLACED, 5), "");
+}
+
+
+
+void wi_test_string_utf8_all_characters(void) {
+	wi_pool_t		*pool;
+	char			bytes[4];
+	wi_uinteger_t	length;
+	uint32_t		ch;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	for(ch = 0; ch < 0x120000; ch++) {
+		if(ch < 0x80) {
+			length = 1;
+			bytes[0] = ch;
+		} else {
+			length = (ch < 0x800) ? 2 : (ch < 0x10000) ? 3 : 4;
+			bytes[0] = (0xF00 >> length) | (ch >> (6 * (length - 1)));
+			bytes[1] = 0x80 | ((ch >> (6 * (length - 2))) & 0x3F);
+			
+			if(length > 2)
+				bytes[2] = 0x80 | ((ch >> (6 * (length - 3))) & 0x3F);
+			
+			if(length > 3)
+				bytes[3] = 0x80 | (ch & 0x3F);
+		}
+		
+		WI_TEST_ASSERT_EQUALS(wi_string_is_utf8(wi_string_with_bytes(bytes, length)),
+							  (ch < 0xD800 || ch > 0xDFFF) && ch <= 0x10FFFF, "U+%04X", ch);
+		
+		if(ch % 1000 == 0)
+			wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
 }
 
 
