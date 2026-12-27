@@ -321,6 +321,14 @@ final class PictureFileTests: XCTestCase {
 		XCTAssertNotNil(known.data.range(of: Data([0xFF, 0xEE, 0, 14]) + Data("Adobe".utf8)))
 		XCTAssertEqual(try TestPicture.pixels(known.image(maximumSide: 720)), try TestPicture.pixels(PictureFile(jpeg).image(maximumSide: 720)))
 
+		// Fill bytes are allowed before any marker.
+		let scan = try XCTUnwrap(jpeg.range(of: Data([0xFF, 0xDA])))
+		let filled = jpeg[..<scan.lowerBound] + [0xFF, 0xFF] + jpeg[scan.lowerBound...].dropLast(2) + [0xFF, 0xFF, 0xFF, 0xD9]
+		let clean = try PicturePreparation(keepsOriginal: true, maximumBytes: 1_000_000).file(from: PictureFile(filled + secret))
+
+		XCTAssertNil(clean.data.range(of: secret))
+		XCTAssertEqual(clean.data.suffix(4), Data([0xFF, 0xFF, 0xFF, 0xD9]))
+
 		// Whoever wants that sends the file as it is.
 		let photo = try PictureFile(TestPicture.photo())
 

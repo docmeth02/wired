@@ -24,12 +24,12 @@ struct PicturePreparation: Equatable, Sendable {
 		return file.kind == .heic || max(file.dimensions.width, file.dimensions.height) > Self.usualSide || file.data.count > maximumBytes
 	}
 
-	/// Returns what is sent. This takes some time.
-	func file(from original: PictureFile) throws(PictureError) -> PictureFile {
+	/// Returns what is sent. This takes some time, and ends early if the task is cancelled.
+	func file(from original: PictureFile) throws -> PictureFile {
 		guard !keepsOriginal, changes(original) else {
 			let data = try removesDetails ? withoutDetails(original) : original.data
 
-			guard data.count <= maximumBytes else { throw .tooLarge(maximumBytes) }
+			guard data.count <= maximumBytes else { throw PictureError.tooLarge(maximumBytes) }
 
 			return try PictureFile(data)
 		}
@@ -38,6 +38,8 @@ struct PicturePreparation: Equatable, Sendable {
 		var side = Self.usualSide
 
 		while side >= 640 {
+			try Task.checkCancellation()
+
 			let image = try original.image(maximumSide: side)
 			let isTransparent = image.isTransparent, isPhoto = [.jpeg, .heic].contains(original.kind) && !isTransparent
 
@@ -49,7 +51,7 @@ struct PicturePreparation: Equatable, Sendable {
 			side = side * 2 / 3
 		}
 
-		throw .tooLarge(maximumBytes)
+		throw PictureError.tooLarge(maximumBytes)
 	}
 
 	private func withoutDetails(_ original: PictureFile) throws(PictureError) -> Data {

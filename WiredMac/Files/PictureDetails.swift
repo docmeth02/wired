@@ -36,7 +36,7 @@ enum PictureDetails {
 
 			let name = String(decoding: header.suffix(4), as: UTF8.self)
 
-			if ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "sBIT", "pHYs", "bKGD"].contains(name) {
+			if ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "cICP", "sBIT", "pHYs", "bKGD", "mDCV", "cLLI"].contains(name) {
 				result += header
 				result += content
 			}
@@ -116,6 +116,8 @@ enum PictureDetails {
 			case nil: return nil
 			// The end. Behind it, there can be other pictures and anything else.
 			case 0xD9?: return result + [0xFF, 0xD9]
+			// These have no length and no content, and mean nothing here.
+			case let marker? where marker == 0x01 || (0xD0...0xD7).contains(marker): continue
 			case let marker?:
 				let length = reader.next(2)
 
@@ -236,6 +238,12 @@ private struct BlockReader {
 		var end = rest.startIndex
 
 		while let index = rest[end...].firstIndex(of: 0xFF) {
+			// Any number of these can be before a marker.
+			if index + 1 < rest.endIndex, rest[index + 1] == 0xFF {
+				end = index + 1
+				continue
+			}
+
 			guard index + 1 < rest.endIndex, rest[index + 1] == 0 || (0xD0...0xD7).contains(rest[index + 1]) else {
 				return next(index - rest.startIndex)
 			}
