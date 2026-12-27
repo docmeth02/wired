@@ -13,15 +13,18 @@ struct ChatView: View {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
 					actions: Self.lineActions(model, session, chat), controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
+					.overlay(alignment: .top) { searchNote }
 				Divider()
 
 				if chat.editing != nil {
 					EditingBar(chat: chat)
+				} else if let answered = shownAnswered {
+					ReplyBar(title: answered.quote.replyTitle, text: answered.quote.text, help: "Send the text without a relation to that line", cancel: chat.endAnswering)
 				}
 
 				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
 					takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
-					editedID: chat.editing?.number, takesLines: session.takesLinesInChat, onKey: receive)
+					editedID: chat.editing?.number ?? shownAnswered?.number, takesLines: session.takesLinesInChat, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
 		} side: {
@@ -54,6 +57,28 @@ struct ChatView: View {
 				.help("Scroll to the end of the chat")
 				.padding(.bottom, 10)
 		}
+	}
+
+	/// It can take a while until an older line is there.
+	@ViewBuilder
+	private var searchNote: some View {
+		if chat.isSearchingLine {
+			HStack(spacing: 8) {
+				ProgressView()
+					.controlSize(.small)
+				Text("Loading older lines…")
+			}
+			.padding(.horizontal, 14)
+			.padding(.vertical, 7)
+			.background(.regularMaterial, in: .capsule)
+			.padding(.top, 10)
+			.accessibilityElement(children: .combine)
+		}
+	}
+
+	/// The line that the next one answers, if the server takes that at the moment.
+	private var shownAnswered: Chat.Answered? {
+		session.canAnswerLines(of: chat) ? chat.answered : nil
 	}
 
 	/// If each line becomes a message of its own, every one of them would have the number 1.
@@ -160,6 +185,14 @@ struct ChatView: View {
 
 			var actions: [TranscriptAction] = []
 
+			if session.canAnswer(line, in: chat) {
+				actions.append(TranscriptAction(title: String(localized: "Reply"), symbol: "arrowshape.turn.up.left") { [weak chat] in chat?.answer(line) })
+			}
+
+			if let number = line.answeredNumber, line.quote?.canBeShown == true {
+				actions.append(TranscriptAction(title: String(localized: "Show Answered Line")) { chat.showStoredLine(number) })
+			}
+
 			if session.canEdit(line, in: chat) {
 				actions.append(TranscriptAction(title: String(localized: "Edit Line")) { chat.edit(line) })
 			}
@@ -192,6 +225,9 @@ struct ChatView: View {
 			if !chat.draft.isEmpty {
 				session.submit("/me " + chat.draft, in: chat)
 			}
+
+		case .clear where shownAnswered != nil:
+			chat.endAnswering()
 
 		case .clear:
 			chat.clearDraft()
@@ -236,6 +272,21 @@ private struct EditingBar: View {
 	}
 }
 
+private extension Transcript.Quote {
+	/// What is said about a line above the field for its answer.
+	var replyTitle: String {
+		switch self {
+		case .text(_, by: let nick?, _): String(localized: "Reply to \(nick)")
+		case .text: String(localized: "Reply to a note")
+		case .deleted, .notLoaded, .missing: String(localized: "Reply to a deleted line")
+		}
+	}
+
+	var text: String {
+		if case .text(let text, _, _) = self { text } else { "" }
+	}
+}
+
 /// The commands for lines of a chat that the server lets users change.
 struct LineCommands: View {
 	let model: AppModel
@@ -246,6 +297,14 @@ struct LineCommands: View {
 		let line = chat.selectedLine
 
 		Section {
+			if session.canAnswerLines(of: chat) {
+				let answerable = line.flatMap { session.canAnswer($0, in: chat) ? $0 : nil } ?? session.lastAnswerableLine(in: chat)
+
+				Button(line == nil ? "Reply to Last Line" : "Reply to Selected Line") { answerable.map(chat.answer) }
+					.keyboardShortcut("r", modifiers: [.command, .shift])
+					.disabled(answerable == nil)
+			}
+
 			Button("Edit Last Line") { session.lastEditableLine(in: chat).map(chat.edit) }
 				.keyboardShortcut("e", modifiers: [.command, .shift])
 				.disabled(session.lastEditableLine(in: chat) == nil)

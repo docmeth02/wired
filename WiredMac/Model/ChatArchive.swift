@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// What a user may read of the public chat from before the login.
 enum HistoryAccess: Comparable {
@@ -49,7 +49,9 @@ final class ChatArchive {
 	private var announcedDuration = 0
 
 	/// The number from which on everything is known, or `nil` before the first answer. It is 0 if there is nothing older.
-	private var start: EntryID?
+	private var start: EntryID? {
+		didSet { updateCompleteStart() }
+	}
 	/// The oldest number that the server has listed, if there was nothing older.
 	private var oldest: EntryID?
 	/// The newest entry of others.
@@ -78,6 +80,10 @@ final class ChatArchive {
 	/// Whether the place where the user has stopped reading is not found yet.
 	private var isOpening = false
 	private var openingCount = 0
+	/// A line that the user wants to see.
+	private var wanted: EntryID? {
+		didSet { chat.isSearchingLine = wanted != nil }
+	}
 	/// Whether the user was told that something could not be loaded.
 	private var hasFailed = false
 	private var pauseEnd: ContinuousClock.Instant?
@@ -189,6 +195,7 @@ final class ChatArchive {
 		work = nil
 		markerWork?.cancel()
 		markerWork = nil
+		wanted = nil
 		isAvailable = false
 	}
 
@@ -222,8 +229,27 @@ final class ChatArchive {
 
 			if !Task.isCancelled {
 				work = nil
+				wanted = nil
 			}
 		}
+	}
+
+	/// Loads what is needed to show an older line.
+	func find(_ number: EntryID) {
+		pauseEnd = nil
+
+		guard isAvailable, needsMore(for: number) else { return NSSound.beep() }
+
+		wanted = number
+		load()
+	}
+
+	private func needsMore(for number: EntryID) -> Bool {
+		start.map { max(number, cleared) < $0 } != false && !chat.transcript.isFull
+	}
+
+	private func updateCompleteStart() {
+		chat.setCompleteStart(start.map { $0 <= cleared ? 0 : $0 } ?? .max)
 	}
 
 	private var needsMore: Bool {
@@ -231,7 +257,7 @@ final class ChatArchive {
 		guard let start else { return true }
 		guard start > cleared else { return false }
 
-		return isOpening || isNear(start)
+		return isOpening || isNear(start) || wanted.map(needsMore) == true
 	}
 
 	/// Whether the user is reading close to this entry or above it.
@@ -319,6 +345,14 @@ final class ChatArchive {
 
 		if isOpening {
 			open()
+		}
+
+		if let wanted, chat.transcript.contains(wanted) {
+			self.wanted = nil
+			chat.showStoredLine(wanted)
+		} else if let wanted, !needsMore(for: wanted) {
+			self.wanted = nil
+			NSSound.beep()
 		}
 	}
 
@@ -457,6 +491,7 @@ final class ChatArchive {
 		item.person = entry.kind == .topic ? nil : author(of: entry)
 		item.isOwn = isOwn(entry)
 		item.isEdited = entry.isEdited
+		item.answeredNumber = entry.answeredEntry
 
 		return item
 	}
@@ -501,6 +536,8 @@ final class ChatArchive {
 		if start == nil {
 			isAnswerCleared = true
 		}
+
+		updateCompleteStart()
 	}
 
 	/// The user sees another part of the chat, or something new.

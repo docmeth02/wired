@@ -238,7 +238,7 @@ private struct EntryRow: View {
 		if let id = entry.answeredEntry, id != topic.id {
 			if let answered = topic.entry(id), !answered.isDeleted, !boards.isIgnored(answered) {
 				Button { showEntry(id) } label: {
-					quote("\(answered.nick): \(answered.text.string.prefix(Self.maximumQuoteLength).split(whereSeparator: \.isNewline).joined(separator: " "))")
+					quote("\(answered.nick): \(answered.text.string.beginning(Self.maximumQuoteLength))")
 				}
 				.buttonStyle(.plain)
 				.help("Show the entry that this one answers")
@@ -304,27 +304,8 @@ private struct ReplyField: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			if let answered = topic.answered {
-				HStack(spacing: 6) {
-					Label {
-						Text(answered.isDeleted ? String(localized: "Reply to a deleted entry") : String(localized: "Reply to \(answered.nick)"))
-							.fontWeight(.semibold)
-						+ Text(verbatim: answered.isDeleted ? "" : "  " + answered.text.string.prefix(200).split(whereSeparator: \.isNewline).joined(separator: " "))
-							.foregroundStyle(.secondary)
-					} icon: {
-						Image(systemName: "arrowshape.turn.up.left")
-					}
-					.lineLimit(1)
-
-					Spacer(minLength: 0)
-
-					Button("Cancel", systemImage: "xmark.circle.fill") { topic.answered = nil }
-						.labelStyle(.iconOnly)
-						.buttonStyle(.plain)
-						.foregroundStyle(.secondary)
-						.help("Answer the topic instead")
-				}
-				.padding(.horizontal, 16)
-				.padding(.top, 10)
+				ReplyBar(title: answered.isDeleted ? String(localized: "Reply to a deleted entry") : String(localized: "Reply to \(answered.nick)"),
+					text: answered.isDeleted ? "" : answered.text.string.beginning(200), help: "Answer the topic instead") { topic.answered = nil }
 			}
 
 			InputField(text: Binding(get: { draft }, set: { boards.setDraft($0, for: topic) }), prompt: prompt, note: boards.isTooLong(draft) ? String(localized: "The text is too long.") : session.formattingProblem(of: draft),

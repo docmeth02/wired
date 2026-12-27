@@ -982,7 +982,7 @@ final class ViewTests: ViewTestCase {
 			return transcript.entries.map { entry in
 				defer { previous = entry }
 
-				let (text, separatorLength) = TranscriptStyle(look).text(for: entry, after: previous)
+				let (text, separatorLength, _) = TranscriptStyle(look).text(for: entry, after: previous)
 
 				XCTAssertEqual(separatorLength == 0, previous == nil)
 

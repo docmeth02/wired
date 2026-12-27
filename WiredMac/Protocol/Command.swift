@@ -19,8 +19,9 @@ enum Command: Equatable, Sendable {
 	case privileges
 
 	case who(ChatID)
-	case say(ChatID, FormattedText)
-	case me(ChatID, FormattedText)
+	/// In the public chat, this can answer a stored entry.
+	case say(ChatID, FormattedText, answering: EntryID? = nil)
+	case me(ChatID, FormattedText, answering: EntryID? = nil)
 	case topic(ChatID, FormattedText)
 	case privateChat
 	case invite(UserID, to: ChatID)
@@ -211,8 +212,8 @@ enum Command: Equatable, Sendable {
 		case .privileges: ("PRIVILEGES", [])
 
 		case .who(let chat): ("WHO", ["\(chat)"])
-		case .say(let chat, let text): ("SAY", ["\(chat)", .formatted(text)])
-		case .me(let chat, let text): ("ME", ["\(chat)", .formatted(text)])
+		case .say(let chat, let text, let id): ("SAY", ["\(chat)", .formatted(text)] + Self.reply(to: id))
+		case .me(let chat, let text, let id): ("ME", ["\(chat)", .formatted(text)] + Self.reply(to: id))
 		case .topic(let chat, let text): ("TOPIC", ["\(chat)", .formatted(text, isLine: true)])
 		case .privateChat: ("PRIVCHAT", [])
 		case .invite(let user, let chat): ("INVITE", ["\(user)", "\(chat)"])
@@ -234,7 +235,7 @@ enum Command: Equatable, Sendable {
 			("EDITBOARD", ["\(id)"] + (changes.name.map { [.line("name=\($0)")] } ?? []) + changes.attributes.map { .list($0) })
 		case .deleteBoard(let id): ("DELETEBOARD", ["\(id)"])
 		case .write(let place, let text, let title, let id):
-			("WRITE", [.line(place.string), .formatted(text)] + (title.isEmpty ? [] : [.line("title=\(title)")]) + (id.map { ["reply=\($0)"] } ?? []))
+			("WRITE", [.line(place.string), .formatted(text)] + (title.isEmpty ? [] : [.line("title=\(title)")]) + Self.reply(to: id))
 
 		case .message(let text, let user): ("MSG", ["\(user)", .formatted(text)])
 		case .broadcast(let text): ("BROADCAST", [.text(text)])
@@ -283,6 +284,10 @@ enum Command: Equatable, Sendable {
 		case .trackerCategories: ("CATEGORIES", [])
 		case .trackerServers: ("SERVERS", [])
 		}
+	}
+
+	private static func reply(to id: EntryID?) -> [Argument] {
+		id.map { ["reply=\($0)"] } ?? []
 	}
 
 	private static func arguments(_ fields: [String], _ rights: RightChanges) -> [Argument] {

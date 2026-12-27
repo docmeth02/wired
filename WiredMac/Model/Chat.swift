@@ -18,6 +18,13 @@ final class Chat: Identifiable {
 		var number: EntryID?
 		/// Whether the server stores this chat, but not this line.
 		var isLeftOut = false
+		var answeredNumber: EntryID?
+	}
+
+	/// What the next line answers.
+	struct Answered: Equatable {
+		let number: EntryID
+		let quote: Transcript.Quote
 	}
 
 	/// A line that is being changed in the field for new ones.
@@ -87,6 +94,9 @@ final class Chat: Identifiable {
 	private(set) var newLineCount = 0
 
 	private(set) var editing: Editing?
+	private(set) var answered: Answered?
+	/// Whether an older line that the user wants to see is still being loaded.
+	var isSearchingLine = false
 
 	/// The line with the selection, if there is one.
 	var selectedLineID: Transcript.Entry.ID?
@@ -109,6 +119,10 @@ final class Chat: Identifiable {
 	} didSelect: { [weak self] id in
 		if let self, selectedLineID != id {
 			selectedLineID = id
+		}
+	} didOpenQuote: { [weak self] id in
+		if let self, let number = transcript.entries.first(where: { $0.id == id })?.answeredNumber {
+			showStoredLine(number)
 		}
 	}
 
@@ -234,7 +248,7 @@ final class Chat: Identifiable {
 		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return nil }
 
 		addStoredLine(Transcript.Item(content: line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick),
-			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut))
+			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut, answeredNumber: line.answeredNumber))
 
 		return person
 	}
@@ -432,8 +446,46 @@ final class Chat: Identifiable {
 		return transcript.entries[...index].last { $0.number != nil }?.number
 	}
 
+	func isOwnLine(_ number: EntryID?) -> Bool {
+		number != nil && transcript.entries.last { $0.number == number }?.isOwn == true
+	}
+
 	var selectedLine: Transcript.Entry? {
 		transcript.entries.first { $0.id == selectedLineID }
+	}
+
+	// MARK: - Replies
+
+	/// Lets the next line answer this one.
+	func answer(_ line: Transcript.Entry) {
+		guard let number = line.number else { return }
+
+		endEditing()
+		answered = Answered(number: number, quote: Transcript.Quote(line.item))
+	}
+
+	func endAnswering() {
+		answered = nil
+	}
+
+	/// Shows a line that another one answers, as soon as it is there.
+	func showStoredLine(_ number: EntryID) {
+		if let line = transcript.entries.last(where: { $0.number == number }) {
+			transcriptController.reveal(line.id)
+		} else {
+			archive?.find(number)
+		}
+	}
+
+	func setCompleteStart(_ number: EntryID) {
+		transcript.setCompleteStart(number)
+	}
+
+	/// The answered line can have changed. One that was deleted can still be answered, unless nothing is left of it.
+	private func checkAnswered() {
+		if let answered {
+			self.answered = transcript.entries.last { $0.number == answered.number }.map { Answered(number: answered.number, quote: Transcript.Quote($0.item)) }
+		}
 	}
 
 	// MARK: - Editing
@@ -464,6 +516,8 @@ final class Chat: Identifiable {
 
 	/// A line that is gone can't be edited.
 	private func checkEditing() {
+		checkAnswered()
+
 		if let editing, transcript.entries.last(where: { $0.number == editing.number })?.isPlaceholder != false {
 			endEditing()
 		}

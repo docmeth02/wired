@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 @testable import WiredMacKit
@@ -81,6 +82,151 @@ class EntryTests: ServerTestCase {
 		try await wait { mira.privateChats[0].transcript.entries.last?.plainText == "Alex: a\nb" }
 		XCTAssertNil(alerts.current)
 	}
+
+	// MARK: - Replies
+
+	private func answer(_ text: String, with reply: FormattedText, as session: Session, to sessions: [Session]) async throws {
+		session.publicChat.answer(try line(text, in: session))
+		XCTAssertNotNil(session.publicChat.answered)
+		try await say(reply, as: session, to: sessions)
+		XCTAssertNil(session.publicChat.answered)
+	}
+
+	func testReplies() async throws {
+		let server = try await startServer(.wired)
+		let all = try await logInAll(to: server)
+		let (alex, mira, noor) = (all[0], all[1], all[2])
+		var reports: [String] = []
+
+		func quotes(of text: String) throws -> [Transcript.Quote?] { try all.map { try line(text, in: $0).quote } }
+
+		mira.report = { kind, text, _ in reports.append("\(kind): \(text)") }
+		try await say("Who has\nthe map?", as: mira, to: all)
+		try await say("Not me", as: noor, to: all)
+		try await answer("the map", with: "I have it", as: alex, to: all)
+		XCTAssertEqual(try quotes(of: "I have it"), [false, true, false].map { .text("Who has the map?", by: "Mira", isOwn: $0) })
+		XCTAssertNil(try line("Not me", in: alex).answeredNumber)
+
+		// Whoever is answered gets to know it like about a highlighted word.
+		XCTAssertEqual(reports, ["chat: Noor: Not me", "highlight: Alex: I have it"])
+
+		// Actions and guests can answer as well, also something that is an answer or a topic itself.
+		noor.publicChat.answer(try line("I have it", in: noor))
+		noor.submit("/me is happy", in: noor.publicChat)
+		try await wait { all.allSatisfy { self.stored($0).last?.plainText == "Noor is happy" } }
+		XCTAssertEqual(try line("is happy", in: mira).quote, .text("I have it", by: "Alex", isOwn: false))
+		alex.setTopic("Friday", of: alex.publicChat)
+		try await wait { all.allSatisfy { self.stored($0).last?.plainText.contains("Friday") == true } }
+		try await answer("Friday", with: "Fine", as: mira, to: all)
+		XCTAssertEqual(try line("Fine", in: noor).quote, .text("Alex has set the topic “Friday”", by: nil, isOwn: false))
+
+		// A change is also seen above the answers. The text of a command doesn't answer.
+		mira.publicChat.edit(try line("the map", in: mira))
+		mira.submit("Who has a map?", in: mira.publicChat)
+		try await wait { try! quotes(of: "I have it").allSatisfy { if case .text("Who has a map?", _, _) = $0 { true } else { false } } }
+		noor.publicChat.answer(try line("I have it", in: noor))
+		noor.submit("/status Here", in: noor.publicChat)
+		XCTAssertNotNil(noor.publicChat.answered)
+		noor.publicChat.endAnswering()
+
+		// What was answered leaves its place, until the answer is gone.
+		noor.publicChat.answer(try line("a map", in: noor))
+		mira.delete(try line("a map", in: mira))
+		try await wait { try! quotes(of: "I have it") == [.deleted, .deleted, .deleted] }
+		XCTAssertEqual(noor.publicChat.answered?.quote, .deleted)
+		try await say("Me, too", as: noor, to: all)
+		XCTAssertEqual(try line("Me, too", in: mira).quote, .deleted)
+		XCTAssertFalse(alex.canDelete(try line("This line was deleted", in: alex), in: alex.publicChat))
+
+		// Those who come later see the same.
+		let zoe = try await logIn("Zoe", to: server)
+
+		try await wait { self.stored(zoe).count == self.stored(alex).count }
+		XCTAssertEqual(stored(zoe).map(\.quote), stored(alex).map(\.quote).map { quote in
+			if case .text(let text, let nick, _) = quote { .text(text, by: nick, isOwn: false) } else { quote }
+		})
+		noor.delete(try line("Me, too", in: noor))
+		alex.delete(try line("is happy", in: alex))
+		try await wait { self.stored(alex).filter(\.isPlaceholder).count == 1 && !self.stored(alex).contains { $0.plainText == "Noor is happy" } }
+		alex.delete(try line("I have it", in: alex))
+		try await wait { all.allSatisfy { session in !self.stored(session).contains { $0.isPlaceholder } } }
+
+		// The line can be gone before the answer arrives.
+		noor.publicChat.answer(try line("Fine", in: noor))
+		mira.delete(try line("Fine", in: mira))
+		try await wait { noor.publicChat.answered == nil }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// The answered line is loaded if the user asks for it, however old it is, and only what the user may see.
+	func testOlderAnsweredLine() async throws {
+		let server = try await startServer(.wired)
+		let all = try await logInAll(to: server)
+		let (alex, mira) = (all[0], all[1])
+
+		try await say("The first line", as: alex, to: all)
+
+		for number in 1...700 {
+			mira.submit(FormattedText("Line \(number)."), in: mira.publicChat)
+		}
+
+		try await wait { self.stored(alex).count == 701 }
+		try await answer("The first line", with: "An answer", as: alex, to: all)
+
+		let zoe = try await logIn("Zoe", to: server), other = try await logIn("Mira 2", to: server, login: "mira")
+
+		_ = openWindow(NSHostingView(rootView: Transcription(chat: other.publicChat)), width: 500, height: 400)
+		try await wait { !self.stored(zoe).isEmpty && !self.stored(other).isEmpty }
+		XCTAssertEqual(try line("An answer", in: zoe).quote, .missing)
+		XCTAssertEqual(try line("An answer", in: other).quote, .notLoaded)
+
+		let count = stored(other).count
+		let textView = other.publicChat.transcriptController.textView
+		let quote = (textView.string as NSString).range(of: "Answers an older line")
+
+		XCTAssertLessThan(count, 600)
+		XCTAssertFalse(other.publicChat.transcriptController.click(at: quote.location - 4))
+		XCTAssertTrue(other.publicChat.transcriptController.click(at: quote.location))
+		XCTAssertTrue(other.publicChat.isSearchingLine)
+		try await wait { !other.publicChat.isSearchingLine && self.stored(other).count == 702 }
+		XCTAssertEqual(try line("An answer", in: other).quote, .text("The first line", by: "Alex", isOwn: false))
+		try await wait {
+			textView.visibleCharacters.map { (textView.string as NSString).substring(with: $0).contains("The first line") } == true
+		}
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Servers with an older version, or whose chat is not stored.
+	func testRepliesOfOtherServers() async throws {
+		for (agreement, history, isPossible) in [("change=1", 3600, false), ("change=2", 3600, true), ("change=2", 0, false), ("change=3", 3600, false)] {
+			let server = try await startServer(.scripted)
+			var commands: [String] = []
+			let answers = server.answer(agreement: "x1 draft=1 entries=1 \(agreement)",
+				parameters: "protocol=1.2 command=262144 text=65536 store=A history=\(history)") { command in
+				commands.append(command)
+
+				return []
+			}
+
+			defer { answers.cancel() }
+
+			let session = try await logIn("Alex", to: server), chat = session.publicChat
+
+			try server.send("300 1|9|Hello|id=7|time=2026-12-24T12:00:00+01:00|reply=5")
+			try await wait { self.stored(session).count == 1 }
+
+			let line = stored(session)[0]
+
+			XCTAssertEqual(session.canAnswer(line, in: chat), isPossible, agreement)
+			chat.answer(line)
+			session.submit("Yes", in: chat)
+			try await wait { commands.last?.hasPrefix("SAY") == true }
+			XCTAssertEqual(commands.last, isPossible ? "SAY 1|Yes|reply=7" : "SAY 1|Yes")
+			session.close()
+		}
+	}
+
+	// MARK: - Other servers
 
 	/// What is sent depends on what the server says.
 	func testLinesOfOtherServers() async throws {

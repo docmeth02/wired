@@ -60,6 +60,11 @@ extension String {
 }
 
 extension String {
+	/// The first characters of a longer text, in one line.
+	func beginning(_ length: Int) -> String {
+		prefix(length).split(whereSeparator: \.isNewline).joined(separator: " ")
+	}
+
 	/// Text with several lines as Wired 1.2 allows it: the only control characters are tabs, and a line feed between two lines.
 	var plainText: String {
 		replacingForbidden(except: ["\t", "\n"])

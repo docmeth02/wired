@@ -296,6 +296,7 @@ class Extension:
 
     HEADING = "x1 draft=1"
     CAPABILITIES = ("transfers", "entries", "change", "style")
+    VERSIONS = {"change": 2}    # those that are not 1
 
     def __init__(self, target, folder=None, agrees=True, administration=None):
         self.port, self.lock = harness.reserve_ports()
@@ -339,7 +340,7 @@ class Extension:
             self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES)
         if "account" in capabilities:
             parameters += " register=" + self.administration.mode
-        return " ".join([self.HEADING] + [name + "=1" for name in capabilities]), parameters
+        return " ".join([self.HEADING] + ["%s=%d" % capability for capability in capabilities.items()]), parameters
 
     def set_duration(self, duration):
         with self.history.lock:
@@ -440,8 +441,9 @@ class Extension:
 
 
 class Entry:
-    def __init__(self, session, kind, text, style):
-        self.session, self.kind, self.text, self.style = session, kind, text, style
+    def __init__(self, session, kind, text, style, answered=None):
+        self.session, self.kind, self.text, self.style, self.answered = session, kind, text, style, answered
+        self.is_deleted = False     # whether it only keeps the place, as others have answered it
         self.nick, self.login, self.is_member = session.nick, session.login, session.is_member
         self.created = time.time()
         self.time, self.edited = joining.date(), None
@@ -451,9 +453,15 @@ class Entry:
 
     def fields(self, number, session):
         """The entry as the session gets it."""
+        reply = self.reply(session)
+        if self.is_deleted:
+            return ["c1", number, self.kind, self.time, "", "", "", "deleted=1"] + reply
         text, *attributes = session.formatted(self.text, self.style)
         return ["c1", number, self.kind, self.time, self.nick, self.login, text, "member=%d" % self.is_member] + (
-            ["edited=" + self.edited] if self.edited else []) + attributes
+            ["edited=" + self.edited] if self.edited else []) + attributes + reply
+
+    def reply(self, session):
+        return ["reply=%d" % self.answered] if self.answered and session.has_replies else []
 
 
 class History:
@@ -510,7 +518,7 @@ class History:
     def marker(self, session):
         marker = self.markers.get(session.login, 0)
         unread = [number for number in self.numbers(session)
-                  if number > marker and self.entries[number].kind != "topic" and not self.entries[number].is_by(session)]
+                  if number > marker and self.entries[number].kind != "topic" and not self.entries[number].is_deleted and not self.entries[number].is_by(session)]
         return ["c1", marker, len(unread)]
 
 
@@ -524,7 +532,7 @@ class ExtendedSession:
 
     def __init__(self, extension, client_side, server_side):
         self.extension = extension
-        self.capabilities = ()
+        self.capabilities = {}      # the version of each
         self.nick = self.login = ""
         self.is_member = False
         self.is_idle = False
@@ -547,6 +555,10 @@ class ExtendedSession:
         self.rights = []
         self.transfers = {}         # tag and direction of the latest request, by path
         self.queued = {}            # tags by path
+
+    @property
+    def has_replies(self):
+        return self.capabilities.get("change", 0) >= 2
 
     @property
     def history(self):
@@ -618,9 +630,9 @@ class ExtendedSession:
         if name == b"CLIENT" and len(fields) > 1:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
-                offered = client.text(fields[1]).split()
+                offered = {name: int(version) for name, version in (item.split("=") for item in client.text(fields[1]).split()[1:])}
                 known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ()) + (("boards",) if self.boards else ())
-                self.capabilities = [name for name in known if name + "=1" in offered]
+                self.capabilities = {name: min(offered[name], Extension.VERSIONS.get(name, 1)) for name in known if name in offered}
                 self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
         if tag and name in (b"GET", b"PUT"):
@@ -653,8 +665,11 @@ class ExtendedSession:
             error = self.style_error(fields[1], style)
             if error:
                 return self.ping(lambda: self.send(b"211", tag, error))
+            answered = self.options(fields[2:]).get(b"reply") if tag and self.has_replies and name in (b"SAY", b"ME") else None
+            if answered and (fields[0] != b"1" or not self.can_answer(int(answered))):
+                return self.ping(lambda: self.send(b"211", tag, 540))
             if fields[0] == b"1" and name != b"MSG":
-                return self.publish(tag, name, fields[1], style)
+                return self.publish(tag, name, fields[1], style, answered and int(answered))
             text = fields[1] if name == b"MSG" or not (tag and "entries" in self.capabilities) else fields[1].replace(b"\n", History.LINE_END)
             if self.has_too_many_lines(fields[1]) and name != b"MSG":
                 return self.ping(lambda: self.send(b"211", tag, 542))
@@ -692,7 +707,11 @@ class ExtendedSession:
     def has_too_many_lines(self, text):
         return "entries" in self.capabilities and text.count(b"\n") >= History.LINES
 
-    def publish(self, tag, name, text, style):
+    def can_answer(self, number):
+        with self.history.lock:
+            return self.history.duration > 0 and number in self.history.entries and number >= self.bound
+
+    def publish(self, tag, name, text, style, answered=None):
         is_whole = name == b"TOPIC" or tag and "entries" in self.capabilities
         lines = [text] if is_whole else [line for line in text.split(b"\n") if line]
         if len(text) > 65536 or tag and name != b"TOPIC" and (not text or self.has_too_many_lines(text)):
@@ -702,7 +721,7 @@ class ExtendedSession:
         self.publishing_count += 1
         kind = {b"SAY": "say", b"ME": "me", b"TOPIC": "topic"}[name]
         for line in lines:
-            number = self.history.add(Entry(self, kind, client.text(line), style))
+            number = self.history.add(Entry(self, kind, client.text(line), style, answered))
             self.extension.send(self.server_side, name + b" 1" + client.FS + line.replace(b"\n", History.LINE_END) + History.MARK + b"%d" % number + client.EOT)
         self.ping(lambda: self.end_publishing(tag, number if lines else None))
 
@@ -733,7 +752,7 @@ class ExtendedSession:
     def refusal(self, number, may_moderate=False):
         """Why the entry can't be changed."""
         entry = self.history.entries.get(number)
-        if not entry or number < self.bound or not self.history.duration:
+        if not entry or entry.is_deleted or number < self.bound or not self.history.duration:
             return 540
         if may_moderate:
             return 0
@@ -755,9 +774,20 @@ class ExtendedSession:
         number = int(fields[0])
         error = self.refusal(number, may_moderate="moderate" in self.rights)
         if not error:
-            del self.history.entries[number]
-            self.announce(number, b"354", lambda session: ["c1", number])
+            self.remove(number)
         return [error]
+
+    def remove(self, number):
+        entries = self.history.entries
+        entry = entries[number]
+        if any(each.answered == number for each in entries.values()):
+            entry.is_deleted, entry.nick, entry.login, entry.text, entry.style = True, "", "", "", ""
+            return self.announce(number, b"353", lambda session: entry.fields(number, session))
+        del entries[number]
+        self.announce(number, b"354", lambda session: ["c1", number])
+        answered = entries.get(entry.answered)
+        if answered and answered.is_deleted and not any(each.answered == entry.answered for each in entries.values()):
+            self.remove(entry.answered)
 
     def announce(self, number, code, fields):
         for session in self.extension.sessions:
@@ -949,7 +979,7 @@ class ExtendedSession:
         fields[-1:] = self.formatted(client.text(text.replace(History.LINE_END, b"\n")), style)
         if "entries" in self.capabilities:
             if entry:
-                fields += ["id=%s" % client.text(number), "time=" + entry.time] + (["member=%d" % entry.is_member] if code == b"341" else [])
+                fields += ["id=%s" % client.text(number), "time=" + entry.time] + (["member=%d" % entry.is_member] if code == b"341" else entry.reply(self))
             elif code != b"341":
                 fields.append("time=" + joining.date())
 

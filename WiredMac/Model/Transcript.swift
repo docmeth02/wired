@@ -22,6 +22,10 @@ struct Transcript {
 		var isPlaceholder = false
 		/// Whether the server has not stored it, unlike other lines of this chat.
 		var isLeftOut = false
+		/// The number of the item that this one answers.
+		var answeredNumber: EntryID?
+		/// What is shown of that.
+		fileprivate(set) var quote: Quote?
 
 		/// Whether somebody else has said it.
 		var isFromOthers: Bool {
@@ -32,6 +36,26 @@ struct Transcript {
 		/// the server doesn't store, as it doesn't count that either.
 		var canBeUnread: Bool {
 			isFromOthers && !isLeftOut
+		}
+	}
+
+	/// What an item answers.
+	enum Quote: Equatable {
+		/// The beginning of a text, and who has said it unless that is a part of it.
+		case text(String, by: String?, isOwn: Bool)
+		case deleted
+		/// It is further up, and can be loaded.
+		case notLoaded
+		/// It has expired, or the user may not see it.
+		case missing
+
+		private static let maximumLength = 200
+
+		/// Whether the user can go to it.
+		var canBeShown: Bool { self != .missing }
+
+		init(_ item: Item) {
+			self = item.isPlaceholder ? .deleted : .text(item.content.text.string.beginning(Self.maximumLength), by: item.content.nick, isOwn: item.isOwn)
 		}
 	}
 
@@ -58,6 +82,8 @@ struct Transcript {
 	private var characterCount = 0
 	private var nextID = 0
 	private var numbers: Set<EntryID> = []
+	/// From this number on, everything that the user can see is there.
+	private var completeStart = EntryID.max
 
 	/// Whether there is no room for older entries.
 	var isFull: Bool {
@@ -83,10 +109,14 @@ struct Transcript {
 	}
 
 	mutating func append(_ item: Item) {
+		var item = item
+
+		item.quote = item.answeredNumber.map { number in quote(entries.last { $0.number == number }?.item, number) }
 		entries.append(makeEntry(item))
 
 		if isOver(1) {
 			dropOldest(until: 0.9)
+			updateQuotes()
 		}
 	}
 
@@ -133,6 +163,7 @@ struct Transcript {
 		entries = result
 		revision += 1
 		dropOldest(until: 1)
+		updateQuotes()
 	}
 
 	/// Adds something that happened after an entry with this number and before the next one.
@@ -157,12 +188,14 @@ struct Transcript {
 		}
 
 		insert(items.filter { $0.number.map(contains) == false })
+		updateQuotes()
 	}
 
 	/// Changes the entry with the number of the item, if it is there.
 	mutating func change(_ item: Item) {
 		if let number = item.number, contains(number), let index = entries.lastIndex(where: { $0.number == number }) {
 			change(at: index, to: item)
+			updateQuotes()
 		}
 	}
 
@@ -176,9 +209,10 @@ struct Transcript {
 			item.isOwn = item.isOwn || old.isOwn
 		}
 
+		item.quote = old.quote
 		entries[index].item = item
 
-		if (item.content, item.isEdited, item.date) != (old.content, old.isEdited, old.date) {
+		if (item.content, item.isEdited, item.date, item.answeredNumber) != (old.content, old.isEdited, old.date, old.answeredNumber) {
 			entries[index].revision += 1
 			revision += 1
 			characterCount += item.plainText.utf16.count - old.plainText.utf16.count
@@ -200,6 +234,44 @@ struct Transcript {
 		}
 		numbers.subtract(obsolete)
 		revision += 1
+		updateQuotes()
+	}
+
+	/// Tells which part of the stored items is there, so that something that is missing in it doesn't exist.
+	mutating func setCompleteStart(_ number: EntryID) {
+		if number != completeStart {
+			completeStart = number
+			updateQuotes()
+		}
+	}
+
+	/// Shows the present state of what was answered.
+	private mutating func updateQuotes() {
+		let answered = Set(entries.lazy.compactMap(\.item.answeredNumber))
+
+		guard !answered.isEmpty else { return }
+
+		var items: [EntryID: Item] = [:]
+
+		for entry in entries {
+			if let number = entry.item.number, answered.contains(number) {
+				items[number] = entry.item
+			}
+		}
+
+		for index in entries.indices {
+			let quote = entries[index].item.answeredNumber.map { quote(items[$0], $0) }
+
+			if quote != entries[index].item.quote {
+				entries[index].item.quote = quote
+				entries[index].revision += 1
+				revision += 1
+			}
+		}
+	}
+
+	private func quote(_ item: Item?, _ number: EntryID) -> Quote {
+		item.map(Quote.init) ?? (number < completeStart ? .notLoaded : .missing)
 	}
 
 	/// After another connection, a guest is somebody else for the server.
@@ -214,6 +286,7 @@ struct Transcript {
 		revision += 1
 		characterCount = 0
 		numbers = []
+		completeStart = .max
 	}
 
 	private mutating func makeEntry(_ item: Item) -> Entry {

@@ -167,6 +167,55 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "chat-editing", showing: "See you at the pier", "Editing your line")
 	}
 
+	/// Lines with what the second version of `change` brings: several lines in one message and replies.
+	func testEntries() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: [])
+
+		func date(_ minutes: Double) -> String {
+			Date.now.addingTimeInterval(-minutes * 60).formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon))
+		}
+
+		let entries = [
+			"3|say|\(date(9))|Mira|mira|What do we need for Friday?\nI have the tent and the stove, but we could use more light when we come back late in the evening.|member=1",
+			"4|say|\(date(8))|Noor|noor|I can bring:\ntwo lamps\na warm blanket|member=1|style=item:13,9 item:23,14 bold:17,5|reply=3",
+			"5|say|\(date(8))|Noor|noor|And tea, of course|member=1",
+			"6|say|\(date(7))||||member=0|deleted=1",
+			"7|say|\(date(7))|Alex|alex|Then I take the map and the good microphones|member=1|reply=3",
+			"8|say|\(date(6))|Mira|mira|Perfect!|member=1|reply=7",
+			"9|say|\(date(6))|Mira|mira|Please don’t forget the batteries this time|member=1|reply=7",
+			"10|me|\(date(5))|Noor|noor|laughs|member=1|reply=9",
+			"11|say|\(date(4))|Okapi|guest|Good question|member=0|reply=6",
+			"12|say|\(date(3))|Okapi|guest|I was there last year|member=0|reply=2",
+			"13|say|\(date(1))|Mira|mira|See you\non Friday!|member=1",
+		]
+		let answers = server.answer(agreement: "x1 draft=1 entries=1 change=2 style=1",
+			parameters: "protocol=1.2 command=262144 text=65536 store=A history=2592000 latest=25 edit=900 lines=100") { command in
+			command.hasPrefix("ENTRIES") ? entries.map { "350 c1|\($0)" } : []
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.form.login = "alex"
+		model.form.password = "secret"
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.transcript.entries.count { $0.number != nil } == entries.count && model.sessions.first?.canInspect == true }
+
+		let session = model.sessions[0], chat = session.publicChat
+
+		try server.send("302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1")
+		try await wait { chat.people.count == 2 }
+		try await draw(model, name: "chat-entries", showing: "a warm blanket", "Good question")
+		chat.answer(try XCTUnwrap(chat.transcript.entries.first { $0.number == 7 }))
+		chat.draft = "one more thing:\nthe batteries"
+		try await draw(model, name: "chat-answering", showing: "Reply to Alex", "the batteries")
+		chat.endAnswering()
+		chat.clearDraft()
+		model.settings.chatAppearance.isCompact = true
+		try await draw(model, name: "chat-entries-compact", showing: "two lamps", "Good question")
+	}
+
 	/// What is only there on a server where users can create accounts: codes, pages, the password and rights.
 	func testJoining() async throws {
 		let server = try await startJoiningServer()

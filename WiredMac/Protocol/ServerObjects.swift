@@ -167,15 +167,19 @@ struct Topic: Equatable, Sendable {
 struct Stamp: Equatable, Sendable {
 	var entryID: EntryID?
 	var date: Date?
+	/// The entry that this one answers.
+	var answeredEntry: EntryID?
 
-	init(entryID: EntryID? = nil, date: Date? = nil) {
+	init(entryID: EntryID? = nil, date: Date? = nil, answeredEntry: EntryID? = nil) {
 		self.entryID = entryID
 		self.date = date
+		self.answeredEntry = answeredEntry
 	}
 
 	init(_ attributes: Attributes) {
 		entryID = attributes.entryID()
 		date = attributes.date("time")
+		answeredEntry = attributes.entryID("reply")
 	}
 }
 

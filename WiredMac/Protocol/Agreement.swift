@@ -22,7 +22,9 @@ enum Capability: String, CaseIterable, Sendable {
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
-		case .rights, .transfers, .entries, .change, .style, .account, .page, .boards: 1
+		// From version 2 on, there are reactions and replies in the chat.
+		case .change: 2
+		case .rights, .transfers, .entries, .style, .account, .page, .boards: 1
 		}
 	}
 }
@@ -86,7 +88,8 @@ struct Agreement: Equatable, Sendable {
 	/// What the client sends when it introduces itself.
 	static let offer = (heading + Capability.allCases.map { "\($0.rawValue)=\($0.version)" }).joined(separator: " ")
 
-	let capabilities: Set<Capability>
+	/// What can be used, with the version that both know.
+	private let versions: [Capability: Int]
 	var parameters: Parameters
 
 	/// Reads the answer of a server. Returns `nil` if it follows another draft or framework, which this client must not use.
@@ -96,18 +99,24 @@ struct Agreement: Equatable, Sendable {
 
 		guard items.starts(with: Self.heading), !rest.contains(where: \.isDraftMark) else { return nil }
 
-		let versions = Attributes(rest, isValid: \.isNumber)
+		let attributes = Attributes(rest, isValid: \.isNumber)
 
-		var capabilities = Set(Capability.allCases.filter { capability in
-			versions.number(capability.rawValue).map { (1...capability.version).contains($0) } ?? false
-		})
-
-		if !capabilities.contains(.entries) {
-			capabilities.subtract([.style, .boards])
+		var versions = Capability.allCases.reduce(into: [:]) { versions, capability in
+			versions[capability] = attributes.number(capability.rawValue).flatMap { (1...capability.version).contains($0) ? $0 : nil }
 		}
 
-		self.capabilities = capabilities
+		if versions[.entries] == nil {
+			(versions[.style], versions[.boards]) = (nil, nil)
+		}
+
+		self.versions = versions
 		self.parameters = Parameters(parameters)
+	}
+
+	var capabilities: Set<Capability> { Set(versions.keys) }
+
+	func has(_ capability: Capability, version: Int = 1) -> Bool {
+		versions[capability].map { $0 >= version } == true
 	}
 }
 

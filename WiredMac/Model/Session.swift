@@ -543,8 +543,8 @@ final class Session: Identifiable {
 		chat.send(text)
 
 		switch input {
-		case .say(let text): say(text, in: chat)
-		case .action(let text): messages(in: text).forEach { send(.me(chat.chatID, $0)) }
+		case .say(let text): say(text, in: chat, answering: takeAnswered(of: chat))
+		case .action(let text): send(text, in: chat, answering: takeAnswered(of: chat), as: Command.me)
 		case .execute(let command): execute(command, in: chat)
 		case .nick(let nick): send(.nick(nick))
 		case .status(let status): send(.status(status))
@@ -557,9 +557,22 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func say(_ text: FormattedText, in chat: Chat) {
-		messages(in: text).forEach { send(.say(chat.chatID, $0)) }
+	private func say(_ text: FormattedText, in chat: Chat, answering number: EntryID? = nil) {
+		send(text, in: chat, answering: number, as: Command.say)
 		settings.statistics.addChat(text.string)
+	}
+
+	/// If the text has to be divided, only its beginning is the reply.
+	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, as command: (ChatID, FormattedText, EntryID?) -> Command) {
+		for (index, part) in messages(in: text).enumerated() {
+			send(command(chat.chatID, part, index == 0 ? number : nil))
+		}
+	}
+
+	private func takeAnswered(of chat: Chat) -> EntryID? {
+		defer { chat.endAnswering() }
+
+		return canAnswerLines(of: chat) ? chat.answered?.number : nil
 	}
 
 	/// The parts of a text that the server takes as one message each, without empty lines around them. In Wired 1.1, it
@@ -682,6 +695,20 @@ final class Session: Identifiable {
 		guard hasChangeableLines(chat), line.number != nil, !line.isPlaceholder else { return false }
 
 		return canEdit(line, in: chat) || has(.moderate)
+	}
+
+	/// Whether the user can answer single lines of this chat.
+	func canAnswerLines(of chat: Chat) -> Bool {
+		hasChangeableLines(chat) && agreement?.has(.change, version: 2) == true
+	}
+
+	func canAnswer(_ line: Transcript.Entry, in chat: Chat) -> Bool {
+		canAnswerLines(of: chat) && line.number != nil
+	}
+
+	/// The last line that somebody else has said, if it can be answered.
+	func lastAnswerableLine(in chat: Chat) -> Transcript.Entry? {
+		chat.transcript.entries.last { $0.isFromOthers && canAnswer($0, in: chat) }
 	}
 
 	/// The last line that the user has said, if it can still be edited.
@@ -1224,6 +1251,8 @@ final class Session: Identifiable {
 				line.date = date
 			}
 
+			line.answeredNumber = chat.isPublic ? stamp.answeredEntry : nil
+
 			if let number = stamp.entryID, chat.isPublic {
 				guard archive.receive(number, isOwn: isOwn) else { return }
 
@@ -1235,7 +1264,7 @@ final class Session: Identifiable {
 
 		guard let person = chat.receive(line), !isOwn else { return }
 
-		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text.string).isEmpty }
+		let isHighlighted = chat.isOwnLine(stamp.answeredEntry) || settings.chatOptions.highlights.contains { !$0.ranges(in: text.string).isEmpty }
 
 		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text.string)" : "\(person.nick): \(text.string)", page(of: chat))
 	}

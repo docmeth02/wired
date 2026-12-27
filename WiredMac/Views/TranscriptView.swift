@@ -31,6 +31,8 @@ struct TranscriptView: NSViewRepresentable {
 /// Something that can be done with an entry.
 struct TranscriptAction {
 	var title: String
+	/// The symbol of a button beside the entry under the pointer. Only frequent actions have one.
+	var symbol: String?
 	var perform: @MainActor () -> Void
 }
 
@@ -110,6 +112,9 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	private let didReachEnd: () -> Void
 	private let didMove: () -> Void
 	private let didSelect: (Transcript.Entry.ID?) -> Void
+	private let didOpenQuote: (Transcript.Entry.ID) -> Void
+	/// The entry that the user wants to see, until it is in the text.
+	private var revealedID: Transcript.Entry.ID?
 	/// Whether the position is not that of the user, because the text is changing.
 	private var isUpdating = false
 
@@ -121,11 +126,14 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	private var shownRevision = 0
 
 	/// `didReachEnd` is called whenever the user sees the end of the text, `didMove` whenever another part of it is visible or
-	/// has changed, and `didSelect` with the entry where the selection begins.
-	init(didReachEnd: @escaping () -> Void = {}, didMove: @escaping () -> Void = {}, didSelect: @escaping (Transcript.Entry.ID?) -> Void = { _ in }) {
+	/// has changed, `didSelect` with the entry where the selection begins, and `didOpenQuote` with the one above which the
+	/// user has clicked on what it answers.
+	init(didReachEnd: @escaping () -> Void = {}, didMove: @escaping () -> Void = {}, didSelect: @escaping (Transcript.Entry.ID?) -> Void = { _ in },
+		didOpenQuote: @escaping (Transcript.Entry.ID) -> Void = { _ in }) {
 		self.didReachEnd = didReachEnd
 		self.didMove = didMove
 		self.didSelect = didSelect
+		self.didOpenQuote = didOpenQuote
 		super.init()
 
 		textView.isEditable = false
@@ -190,6 +198,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		// The first lines come before the view has a size.
 		guard !isUpdating, openingID == nil, !scrollView.documentVisibleRect.isEmpty else { return }
 
+		transcriptView.updateButtons()
 		isAtEnd = textView.isScrolledToEnd
 
 		if isAtEnd {
@@ -200,7 +209,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	}
 
 	func scrollToEnd() {
-		openingID = nil
+		(openingID, revealedID) = (nil, nil)
 		textView.scrollToEndOfDocument(nil)
 	}
 
@@ -220,6 +229,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 		defer {
 			isUpdating = false
+			showRevealedEntry()
 			updatePosition()
 			updateSelection()
 		}
@@ -264,11 +274,11 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 			let text = NSMutableAttributedString()
 			let new = change.new.map { offset in
 				let index = entries.startIndex + offset
-				let (entryText, separatorLength) = style.text(for: entries[index], after: index > entries.startIndex ? entries[index - 1] : nil)
+				let (entryText, separatorLength, start) = style.text(for: entries[index], after: index > entries.startIndex ? entries[index - 1] : nil)
 
 				text.append(entryText)
 
-				return ShownEntry(key: Key(entries, at: index), length: entryText.length, separatorLength: separatorLength)
+				return ShownEntry(key: Key(entries, at: index), length: entryText.length, separatorLength: separatorLength, start: start)
 			}
 
 			move(to: change.old.upperBound)
@@ -358,6 +368,19 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		}?.key.id
 	}
 
+	/// The text of an entry without what tells the time before it.
+	fileprivate func characters(ofEntry id: Transcript.Entry.ID) -> NSRange? {
+		var start = 0
+
+		for entry in shown {
+			if entry.key.id == id { return NSRange(location: start + entry.start, length: entry.length - entry.start) }
+
+			start += entry.length
+		}
+
+		return nil
+	}
+
 	// MARK: - Position
 
 	/// Shows an entry near the top as soon as it is there, or the end of the text if all that follows fits.
@@ -365,6 +388,21 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		openingID = id
 		isAtEnd = false
 		keepEnd {}
+	}
+
+	/// Goes to an entry because the user wants to see it.
+	func reveal(_ id: Transcript.Entry.ID) {
+		revealedID = id
+		showRevealedEntry()
+	}
+
+	private func showRevealedEntry() {
+		guard let id = revealedID, !scrollView.documentVisibleRect.isEmpty, let characters = characters(ofEntry: id) else { return }
+
+		(revealedID, openingID) = (nil, nil)
+		textView.show(ReadingPosition(character: characters.location, offset: -scrollView.documentVisibleRect.height / 3))
+		isAtEnd = textView.isScrolledToEnd
+		textView.showFindIndicator(for: characters)
 	}
 
 	/// Whether the user is reading close to an entry or above it, so that what comes before it is needed soon. Without an
@@ -411,6 +449,17 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		return true
 	}
 
+	/// Does what belongs to a part of the text that can be clicked. Returns whether there is something.
+	@discardableResult
+	func click(at character: Int) -> Bool {
+		guard let storage = textView.textStorage, character < storage.length, storage.attribute(.quotedLine, at: character, effectiveRange: nil) != nil,
+			let id = entryID(at: character) else { return false }
+
+		didOpenQuote(id)
+
+		return true
+	}
+
 	/// Lets the text view perform an action such as scrolling a page.
 	func perform(_ action: Selector) {
 		textView.tryToPerform(action, with: nil)
@@ -429,6 +478,8 @@ private struct ShownEntry {
 	let key: Key
 	let length: Int
 	let separatorLength: Int
+	/// Where its text begins, after the time that can be above it.
+	let start: Int
 }
 
 /// What decides how the text of an entry looks: the entry itself, and the one before it.
@@ -562,6 +613,84 @@ private final class TranscriptTextView: NSTextView {
 		}
 	}
 
+	// MARK: - Pointer
+
+	private let buttons = LineButtons()
+	/// The entry that has the buttons.
+	private var pointedID: Transcript.Entry.ID?
+
+	override func updateTrackingAreas() {
+		super.updateTrackingAreas()
+
+		if !trackingAreas.contains(where: { $0.owner === buttons }) {
+			buttons.textView = self
+			addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: buttons))
+		}
+	}
+
+	/// The character at a point, if there is one.
+	private func character(at point: NSPoint) -> Int? {
+		guard let layoutManager, let textContainer, let length = textStorage?.length, length > 0 else { return nil }
+
+		let point = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+		let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
+
+		guard layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point) else { return nil }
+
+		return layoutManager.characterIndexForGlyph(at: glyph)
+	}
+
+	private func frame(ofEntry id: Transcript.Entry.ID) -> NSRect? {
+		guard let layoutManager, let textContainer, let characters = controller?.characters(ofEntry: id) else { return nil }
+
+		return layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil), in: textContainer)
+			.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+	}
+
+	/// Shows the buttons for the entry at a point, or none.
+	func pointerMoved(to point: NSPoint?) {
+		guard let point else { return showButtons(for: nil) }
+
+		if buttons.superview != nil, buttons.frame.contains(point) { return }
+
+		let id = controller?.entryID(at: characterIndexForInsertion(at: point))
+
+		showButtons(for: id.flatMap(frame).map { $0.minY <= point.y && point.y <= $0.maxY } == true ? id : nil)
+	}
+
+	private func showButtons(for id: Transcript.Entry.ID?) {
+		guard id != pointedID else { return }
+
+		pointedID = id
+		buttons.actions = id.flatMap { controller?.actions($0) }?.filter { $0.symbol != nil } ?? []
+		updateButtons()
+	}
+
+	/// Puts the buttons beside their entry, after it may have moved.
+	func updateButtons() {
+		guard let pointedID, !buttons.actions.isEmpty, let frame = frame(ofEntry: pointedID) else { return buttons.removeFromSuperview() }
+
+		let size = buttons.fittingSize
+		let end = min(bounds.maxX, textContainerOrigin.x + TranscriptStyle.maximumWidth) - 12
+
+		buttons.frame = NSRect(x: end - size.width, y: max(frame.minY - size.height / 2, 0), width: size.width, height: size.height)
+
+		if buttons.superview == nil {
+			addSubview(buttons)
+		}
+	}
+
+	/// The system follows the pointer until the button is released. A click that selects nothing can be for a part of the text.
+	override func mouseDown(with event: NSEvent) {
+		let start = character(at: convert(event.locationInWindow, from: nil))
+
+		super.mouseDown(with: event)
+
+		if event.clickCount == 1, event.modifierFlags.isDisjoint(with: [.shift, .command]), selectedRange().length == 0, let start {
+			controller?.click(at: start)
+		}
+	}
+
 	/// Begins with what can be done with the entry under the pointer.
 	override func menu(for event: NSEvent) -> NSMenu? {
 		let menu = super.menu(for: event)
@@ -583,12 +712,21 @@ private final class TranscriptTextView: NSTextView {
 		return result
 	}
 
-	/// Without its look, a quotation needs marks.
+	/// Without its look, a quotation needs marks. What is around the words of the users is left out, unless nothing else is selected.
 	override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
 		let result = super.writeSelection(to: pasteboard, types: types)
 
-		if result, let text = textStorage?.attributedSubstring(from: selectedRange()), text.stringWithQuotationMarks != text.string {
+		guard result, let selection = textStorage?.attributedSubstring(from: selectedRange()) else { return result }
+
+		let words = selection.withoutAdditions
+		let text = words.length > 0 ? words : selection
+
+		if text.stringWithQuotationMarks != selection.string {
 			pasteboard.setString(text.stringWithQuotationMarks, forType: .string)
+		}
+
+		if text.length != selection.length, let data = text.rtf(from: NSRange(location: 0, length: text.length)) {
+			pasteboard.setData(data, forType: .rtf)
 		}
 
 		return result
@@ -627,7 +765,98 @@ private final class TranscriptTextView: NSTextView {
 	}
 }
 
+/// Buttons for the entry under the pointer.
+private final class LineButtons: NSBox {
+	weak var textView: TranscriptTextView?
+
+	var actions: [TranscriptAction] = [] {
+		didSet { update() }
+	}
+
+	private let stack = NSStackView()
+
+	init() {
+		super.init(frame: .zero)
+
+		boxType = .custom
+		cornerRadius = 7
+		borderColor = .separatorColor
+		fillColor = .controlBackgroundColor
+		contentViewMargins = NSSize(width: 3, height: 2)
+		stack.spacing = 2
+		contentView = stack
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) {
+		fatalError("init(coder:) is not supported")
+	}
+
+	private func update() {
+		stack.setViews(actions.map(LineButton.init), in: .leading)
+	}
+
+	override func mouseMoved(with event: NSEvent) {
+		textView?.pointerMoved(to: textView?.convert(event.locationInWindow, from: nil))
+	}
+
+	override func mouseEntered(with event: NSEvent) {
+		mouseMoved(with: event)
+	}
+
+	override func mouseExited(with event: NSEvent) {
+		textView?.pointerMoved(to: nil)
+	}
+
+	/// The text below has another pointer.
+	override func resetCursorRects() {
+		addCursorRect(bounds, cursor: .arrow)
+	}
+}
+
+private final class LineButton: NSButton {
+	private let perform: () -> Void
+
+	init(_ action: TranscriptAction) {
+		perform = action.perform
+		super.init(frame: .zero)
+
+		image = action.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: action.title) }
+		imagePosition = .imageOnly
+		isBordered = false
+		contentTintColor = .secondaryLabelColor
+		toolTip = action.title
+		setAccessibilityLabel(action.title)
+		target = self
+		self.action = #selector(performAction)
+		widthAnchor.constraint(equalToConstant: 26).isActive = true
+		heightAnchor.constraint(equalToConstant: 22).isActive = true
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) {
+		fatalError("init(coder:) is not supported")
+	}
+
+	@objc private func performAction() {
+		perform()
+	}
+}
+
 private extension NSAttributedString {
+	/// Only what users have said and what has happened, without the lines about it.
+	var withoutAdditions: NSAttributedString {
+		let result = NSMutableAttributedString(attributedString: self)
+
+		enumerateAttribute(.addition, in: NSRange(location: 0, length: length), options: .reverse) { value, range, _ in
+			if value != nil {
+				result.deleteCharacters(in: range)
+			}
+		}
+
+		return result
+	}
+
 	var stringWithQuotationMarks: String {
 		let result = NSMutableString(string: string)
 		var starts: [Int] = []
@@ -662,6 +891,10 @@ private extension NSAttributedString {
 private extension NSAttributedString.Key {
 	/// Marks the line beside which the picture of a user is drawn.
 	static let speaker = NSAttributedString.Key("WiredSpeaker")
+	/// Marks what an entry answers.
+	static let quotedLine = NSAttributedString.Key("WiredQuotedLine")
+	/// Marks what is not a part of the words of an entry.
+	static let addition = NSAttributedString.Key("WiredAddition")
 }
 
 /// Turns what happens in a chat into text with the look that the user has chosen.
@@ -670,7 +903,7 @@ struct TranscriptStyle {
 	static let avatarSize = 32.0
 	private static let textIndent = 44.0
 	/// Longer lines are hard to read.
-	private static let maximumWidth = 760.0
+	static let maximumWidth = 760.0
 	/// After this time, somebody who goes on speaking is named again.
 	private static let groupDuration: TimeInterval = 5 * 60
 	/// Fingerprints and the like are easier to compare if all characters have the same width.
@@ -736,7 +969,7 @@ struct TranscriptStyle {
 	}
 
 	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
-		let result = NSMutableAttributedString(attributedString: content(of: entry, isContinued: false))
+		let result = NSMutableAttributedString(attributedString: content(of: entry, isContinued: false, hasAdditions: false))
 		var attributes = result.attributes(at: 0, effectiveRange: nil)
 
 		attributes[.link] = nil
@@ -749,7 +982,7 @@ struct TranscriptStyle {
 	}
 
 	/// The text begins with what separates it from the entry before.
-	func text(for entry: Transcript.Entry, after previous: Transcript.Entry?) -> (text: NSAttributedString, separatorLength: Int) {
+	func text(for entry: Transcript.Entry, after previous: Transcript.Entry?) -> (text: NSAttributedString, separatorLength: Int, start: Int) {
 		let result = NSMutableAttributedString()
 		// What was stored on another day would look as if it was from today.
 		let isFromOtherDay = previous == nil && entry.number != nil && !Calendar.current.isDateInToday(entry.date)
@@ -768,9 +1001,11 @@ struct TranscriptStyle {
 			result.append(line)
 		}
 
+		let start = result.length
+
 		result.append(content(of: entry, isContinued: pause == nil && previous.map { continues($0, with: entry) } ?? false))
 
-		return (result, separatorLength)
+		return (result, separatorLength, start)
 	}
 
 	private var smallAttributes: [NSAttributedString.Key: Any] {
@@ -802,8 +1037,9 @@ struct TranscriptStyle {
 		return previousNick == nick && previous.person === entry.person && entry.date.timeIntervalSince(previous.date) < Self.groupDuration
 	}
 
-	private func content(of entry: Transcript.Entry, isContinued: Bool) -> NSAttributedString {
+	private func content(of entry: Transcript.Entry, isContinued: Bool, hasAdditions: Bool = true) -> NSAttributedString {
 		let result = NSMutableAttributedString()
+		let quote = hasAdditions ? entry.quote.map(line(for:)) : nil
 
 		if isCompact, options.showsTimes {
 			result.append(NSAttributedString(string: "\(entry.date.timeDescription)  ", attributes: smallAttributes))
@@ -815,11 +1051,13 @@ struct TranscriptStyle {
 			result.append(words(text, textLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
+			insert(quote, above: result, as: .text)
 
 		case .said(let text, _) where isContinued:
 			result.append(words(text, textLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .continuedText)
+			insert(quote, above: result, as: .continuedText)
 
 		case .said(let text, let nick):
 			var attributes = nickAttributes(nick, of: entry.person)
@@ -833,6 +1071,7 @@ struct TranscriptStyle {
 
 			words.append(editedMark(of: entry))
 			arrange(words, as: .continuedText)
+			insert(quote, above: words, as: .continuedText)
 			result.append(words)
 
 		case .action(let text, let nick):
@@ -841,6 +1080,7 @@ struct TranscriptStyle {
 			result.append(words(text, actionLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
+			insert(quote, above: result, as: .text)
 
 		case .event(let text):
 			result.append(NSAttributedString(string: text.string, attributes: smallAttributes))
@@ -854,6 +1094,60 @@ struct TranscriptStyle {
 		}
 
 		return result
+	}
+
+	/// What an entry answers, in one line. An own one has the color for what is important.
+	private func line(for quote: Transcript.Quote) -> NSMutableAttributedString {
+		var attributes = smallAttributes
+		let text: String
+
+		attributes[.addition] = true
+
+		if quote.canBeShown {
+			attributes[.quotedLine] = true
+			attributes[.cursor] = NSCursor.pointingHand
+			attributes[.toolTip] = String(localized: "Show the line that this one answers")
+		}
+
+		switch quote {
+		case .text(let words, let nick, let isOwn):
+			text = nick.map { "\($0): \(words)" } ?? words
+
+			if isOwn, !hasOwnColors {
+				attributes[.foregroundColor] = NSColor.controlAccentColor
+			}
+
+		case .deleted: text = String(localized: "Answers a line that was deleted")
+		case .notLoaded: text = String(localized: "Answers an older line")
+		case .missing: text = String(localized: "Answers a line that is not available")
+		}
+
+		return NSMutableAttributedString(string: "\u{21A9}\u{FE0E} \(text)\n", attributes: attributes)
+	}
+
+	/// Puts what is answered above the text of an entry, which then continues it.
+	private func insert(_ quote: NSMutableAttributedString?, above text: NSMutableAttributedString, as layout: Layout) {
+		guard let quote else { return }
+
+		arrange(quote, as: layout)
+
+		let firstLine = text.mutableString.paragraphRange(for: NSRange(location: 0, length: 0))
+
+		for (target, range) in [(quote, NSRange(location: 0, length: quote.length)), (text, firstLine)] {
+			guard let style = (target.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { continue }
+
+			if target === quote {
+				style.lineBreakMode = .byTruncatingTail
+				style.firstLineHeadIndent = style.headIndent
+				style.paragraphSpacingBefore = max(style.paragraphSpacingBefore, isCompact ? 5 : 6)
+			} else {
+				style.paragraphSpacingBefore = 1
+			}
+
+			target.addAttribute(.paragraphStyle, value: style, range: range)
+		}
+
+		text.insert(quote, at: 0)
 	}
 
 	/// If the server tells whether the user is a member, the pointer shows that and the login.
@@ -1008,7 +1302,7 @@ struct TranscriptStyle {
 
 		let firstLine = text.mutableString.paragraphRange(for: NSRange(location: 0, length: 0))
 
-		text.addAttribute(.paragraphStyle, value: style, range: firstLine)
+		text.addAttribute(.paragraphStyle, value: style.copy(), range: firstLine)
 
 		// The other lines of the same text belong to the first one.
 		if firstLine.length < text.length {
