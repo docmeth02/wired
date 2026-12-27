@@ -1,0 +1,56 @@
+/* $Id$ */
+
+/* $Id$ */
+
+#ifndef WD_STORE_SQLITE_H
+#define WD_STORE_SQLITE_H 1
+
+#include <sqlite3.h>
+#include <stdarg.h>
+#include <wired/wired.h>
+
+#include "store.h"
+
+/* What the parts of the store share. All of it needs the lock. */
+
+/* bytes that are read, before others get their turn */
+#define WD_STORE_READ_SIZE			1048576
+
+/* entries that are deleted at the same time, and seconds until the next ones */
+#define WD_STORE_EXPIRE_COUNT		500
+#define WD_STORE_EXPIRE_PAUSE		0.01
+
+
+/* how much of a step must be on the disk when it is done */
+enum _wd_store_safety {
+	/* everything, also if the computer loses its power right after it */
+	WD_STORE_SAFE,
+	
+	/* the last steps may be missing then, but not after a crash of the server */
+	WD_STORE_FAST
+};
+typedef enum _wd_store_safety		wd_store_safety_t;
+
+
+extern wi_lock_t					*wd_store_lock;
+extern sqlite3						*wd_store_database;
+
+/* the log beside the database may still have what was deleted or replaced */
+extern wi_boolean_t					wd_store_has_remains;
+
+
+wi_boolean_t						wd_store_connect(void);
+int									wd_store_prepare(sqlite3_stmt **, const char *, const char *, va_list);
+int									wd_store_execute(wi_string_t **, const char *, const char *, ...);
+wi_boolean_t						wd_store_read_number(int64_t *, const char *, const char *, ...);
+wi_string_t *						wd_store_string_in_column(sqlite3_stmt *, int);
+wi_boolean_t						wd_store_begin(wd_store_safety_t);
+wi_boolean_t						wd_store_end(wi_boolean_t);
+wi_boolean_t						wd_store_fail(void);
+wi_boolean_t						wd_store_reserve_numbers(wi_uinteger_t);
+uint64_t							wd_store_next_number(void);
+wi_boolean_t						wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
+
+void								wd_store_boards_init(void);
+
+#endif /* WD_STORE_SQLITE_H */
