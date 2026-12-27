@@ -72,7 +72,6 @@ struct _wd_topic {
 	
 	/* of its entry; 0 if it was not stored, as in private chats */
 	uint64_t						number;
-	wi_string_t						*identity;
 };
 
 
@@ -479,10 +478,8 @@ wd_topic_t * wd_topic_with_string(wi_string_t *string, wi_string_t *style, wd_st
 	topic->ip		= wi_copy(wd_user_ip(user));
 	topic->member	= wd_user_is_member(user);
 	
-	if(entry) {
-		topic->number	= entry->number;
-		topic->identity	= wi_retain(entry->identity);
-	}
+	if(entry)
+		topic->number = entry->number;
 	
 	return wi_autorelease(topic);
 }
@@ -501,7 +498,6 @@ wd_topic_t * wd_topic_with_entry(wd_store_entry_t *entry) {
 	topic->ip		= wi_retain(entry->address);
 	topic->member	= entry->member;
 	topic->number	= entry->number;
-	topic->identity	= wi_retain(entry->identity);
 	
 	return wi_autorelease(topic);
 }
@@ -510,12 +506,6 @@ wd_topic_t * wd_topic_with_entry(wd_store_entry_t *entry) {
 
 uint64_t wd_topic_number(wd_topic_t *topic) {
 	return topic->number;
-}
-
-
-
-wi_string_t * wd_topic_identity(wd_topic_t *topic) {
-	return topic->identity;
 }
 
 
@@ -535,5 +525,4 @@ static void wd_topic_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(topic->nick);
 	wi_release(topic->login);
 	wi_release(topic->ip);
-	wi_release(topic->identity);
 }

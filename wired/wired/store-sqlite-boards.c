@@ -49,6 +49,9 @@
 #define WD_STORE_POST_SIZE			400
 
 /* what remains of an entry whose place is still needed */
+/* posts that are deleted at the same time, as each can take others with it */
+#define WD_STORE_DELETE_COUNT		100
+
 #define WD_STORE_CLEAR_POST \
 	"UPDATE posts SET deleted = 1, nick = '', login = '', title = NULL, text = '', style = NULL, news = NULL, member = 0, " \
 	"identity = NULL, session = NULL, edited = 0, listed = 0 "
@@ -69,10 +72,8 @@ static wi_boolean_t					wd_store_insert_post(wd_store_post_t *);
 static wi_boolean_t					wd_store_insert_posts(wi_array_t *);
 static wi_boolean_t					wd_store_save_news_keys(wi_array_t *);
 static wi_boolean_t					wd_store_remove_post(wd_store_post_t *, wi_mutable_array_t *);
-static wi_boolean_t					wd_store_delete_empty_placeholders(void);
 static wi_mutable_array_t *			wd_store_read_posts(wi_boolean_t *, const char *, const char *, ...);
 static wi_array_t *					wd_store_posts_between(const char *, const char *, wi_string_t *, uint64_t, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
-static wi_mutable_array_t *			wd_store_read_numbers(const char *, const char *, ...);
 static wi_string_t *				wd_store_board_conversation(uint64_t);
 static int64_t						wd_store_post_size(wd_store_post_t *);
 
@@ -412,7 +413,7 @@ wi_boolean_t wd_store_delete_remains_of_boards(void) {
 		wi_lock_unlock(wd_store_lock);
 		
 		if(result && board > 0)
-			wi_thread_sleep(WD_STORE_EXPIRE_PAUSE);
+			wi_thread_sleep(WD_STORE_PAUSE);
 	} while(result && board > 0);
 	
 	return result;
@@ -696,56 +697,43 @@ wd_store_result_t wd_store_delete_topic(uint64_t number) {
 
 
 
-/* Returns the numbers of the boards on which there were some, or NULL if it fails. What has replies of others leaves a
-   placeholder. */
+/* The latest ones of an account, as many as go at the same time. Returns the numbers of their boards, which are none if there
+   are no posts left, or NULL if it fails. What has replies of others leaves a placeholder. */
 wi_array_t * wd_store_delete_posts_of_account(wi_string_t *identity) {
-	wi_mutable_array_t	*boards = NULL;
+	wi_mutable_array_t	*boards, *posts, *changed;
+	wd_store_post_t		*post;
+	wi_number_t			*board;
+	wi_uinteger_t		i;
+	wi_boolean_t		more, result = false;
+	
+	boards	= wi_mutable_array();
+	changed	= wi_mutable_array();
 	
 	wi_lock_lock(wd_store_lock);
 	
-	if(wd_store_begin(WD_STORE_SAFE)) {
-		boards = wd_store_read_numbers("SELECT DISTINCT board FROM posts WHERE identity = ?", "s", identity);
+	if(wd_store_begin(WD_STORE_FAST)) {
+		posts	= wd_store_read_posts(&more, "SELECT " WD_STORE_POST_COLUMNS ", 0 FROM " WD_STORE_POSTS " WHERE p.identity = ? "
+									  "ORDER BY p.number DESC LIMIT ?", "sn", identity, (int64_t) WD_STORE_DELETE_COUNT);
+		result	= (posts != NULL);
 		
-		if(!wd_store_end(boards &&
-				(wi_array_count(boards) == 0 ||
-				 (wd_store_execute(NULL, WD_STORE_CLEAR_POST "WHERE identity = ?", "s", identity) == SQLITE_DONE &&
-				  wd_store_delete_empty_placeholders()))))
-			boards = NULL;
+		/* a reply always has a higher number than what it answers */
+		for(i = 0; result && i < wi_array_count(posts); i++) {
+			post	= WI_ARRAY(posts, i);
+			board	= wi_number_with_int64(post->board);
+			result	= wd_store_remove_post(post, changed);
+			
+			if(!wi_array_contains_data(boards, board))
+				wi_mutable_array_add_data(boards, board);
+		}
+		
+		result = (posts && wd_store_end(result));
 		
 		wd_store_has_remains = true;
 	}
 	
 	wi_lock_unlock(wd_store_lock);
 	
-	return boards;
-}
-
-
-
-/* The latest ones first, as a reply always has a higher number than what it answers */
-static wi_boolean_t wd_store_delete_empty_placeholders(void) {
-	wi_mutable_array_t	*numbers;
-	sqlite3_stmt		*statement;
-	wi_uinteger_t		i, count;
-	wi_boolean_t		result = true;
-	
-	numbers = wd_store_read_numbers("SELECT number FROM posts WHERE deleted ORDER BY number DESC", "");
-	
-	if(!numbers || sqlite3_prepare_v2(wd_store_database,
-			"DELETE FROM posts WHERE number = ?1 AND NOT EXISTS (SELECT 1 FROM posts WHERE reply = ?1)", -1, &statement, NULL) != SQLITE_OK)
-		return false;
-	
-	count = wi_array_count(numbers);
-	
-	for(i = 0; result && i < count; i++) {
-		sqlite3_bind_int64(statement, 1, wi_number_int64(WI_ARRAY(numbers, i)));
-		
-		result = (sqlite3_step(statement) == SQLITE_DONE && sqlite3_reset(statement) == SQLITE_OK);
-	}
-	
-	sqlite3_finalize(statement);
-	
-	return result;
+	return result ? boards : NULL;
 }
 
 
@@ -883,30 +871,6 @@ static int64_t wd_store_post_size(wd_store_post_t *post) {
 	return ((int64_t) WD_STORE_POST_SIZE + wi_string_length(post->nick) + wi_string_length(post->login) + wi_string_length(post->text) +
 			(post->style ? wi_string_length(post->style) : 0) + (post->title ? wi_string_length(post->title) : 0) +
 			(post->news ? wi_string_length(post->news) : 0));
-}
-
-
-
-/* Must be called within a step */
-static wi_mutable_array_t * wd_store_read_numbers(const char *sql, const char *types, ...) {
-	wi_mutable_array_t	*numbers;
-	sqlite3_stmt		*statement;
-	va_list				ap;
-	int					result;
-	
-	va_start(ap, types);
-	result = wd_store_prepare(&statement, sql, types, ap);
-	va_end(ap);
-	
-	if(result != SQLITE_OK)
-		return NULL;
-	
-	numbers = wi_mutable_array();
-	
-	while(sqlite3_step(statement) == SQLITE_ROW)
-		wi_mutable_array_add_data(numbers, wi_number_with_int64(sqlite3_column_int64(statement, 0)));
-	
-	return (sqlite3_finalize(statement) == SQLITE_OK) ? numbers : NULL;
 }
 
 

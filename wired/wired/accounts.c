@@ -93,6 +93,7 @@ static wi_boolean_t					wd_accounts_lock_file(wd_store_type_t, wi_string_t *, in
 static void							wd_accounts_unlock_file(wd_store_type_t, int);
 static wi_boolean_t					wd_accounts_write_contents(wd_store_type_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_accounts_replace_line(wd_store_type_t, wi_string_t *, wi_string_t *, wi_string_t *);
+static wi_boolean_t					wd_accounts_delete_entries(wi_string_t *);
 static wi_boolean_t					wd_accounts_remove_group(wd_settings_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi_string_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
@@ -147,6 +148,9 @@ static wi_lock_t					*wd_groups_lock;
    changes accounts holds it from its first check until all users have the new ones, so what was checked stays true. */
 static wi_lock_t					*wd_accounts_lock;
 
+/* only one thread deletes entries of accounts */
+static wi_lock_t					*wd_accounts_deletion_lock;
+
 static wi_runtime_id_t				wd_account_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_account_runtime_class = {
 	"wd_account_t",
@@ -164,6 +168,7 @@ void wd_accounts_init(void) {
 	wd_users_lock = wi_lock_init(wi_lock_alloc());
 	wd_groups_lock = wi_lock_init(wi_lock_alloc());
 	wd_accounts_lock = wi_lock_init(wi_lock_alloc());
+	wd_accounts_deletion_lock = wi_lock_init(wi_lock_alloc());
 }
 
 
@@ -725,7 +730,7 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *
 
 
 
-/* With the entries that were written with it, if wanted. The account is gone also if only those could not be deleted. */
+/* With the entries that were written with it, if wanted. The account is gone also if those could not be deleted yet. */
 wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t entries) {
 	wd_accounts_power_t		power;
 	wd_account_t			*account = NULL;
@@ -750,7 +755,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	else if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL)) {
 		/* a line that brings it back is another account */
 		if(account->identity) {
-			wd_store_delete_account(WD_STORE_USER, account->identity);
+			wd_store_delete_account(WD_STORE_USER, account->identity, entries);
 			wd_boards_forget_account(WD_STORE_USER, account->identity);
 		}
 		
@@ -759,22 +764,56 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	
 	wi_lock_unlock(wd_users_lock);
 	
-	if(result == WD_ACCOUNTS_OK) {
+	if(result == WD_ACCOUNTS_OK)
 		wd_accounts_disconnect_users_with_account(name, account->identity);
-		
-		/* nobody can add another one now */
-		if(entries && account->identity) {
-			if(!wd_history_delete_entries_of_account(account->identity))
-				result = WD_ACCOUNTS_FAILED;
-			
-			if(!wd_boards_delete_entries_of_account(account->identity))
-				result = WD_ACCOUNTS_FAILED;
-		}
-	}
 	
 	wd_accounts_end_change(folder);
 	
+	/* nobody can add another one now, and others need not wait for it */
+	if(result == WD_ACCOUNTS_OK && entries && account->identity) {
+		wi_lock_lock(wd_accounts_deletion_lock);
+		
+		if(!wd_accounts_delete_entries(account->identity))
+			result = WD_ACCOUNTS_FAILED;
+		
+		wi_lock_unlock(wd_accounts_deletion_lock);
+	}
+	
 	return result;
+}
+
+
+
+/* Goes on where a failure of the store or the end of the server has interrupted it */
+void wd_accounts_finish_deletions(void) {
+	wi_array_t		*identities;
+	wi_uinteger_t	i;
+	
+	/* one that still runs is not unfinished */
+	if(!wi_lock_trylock(wd_accounts_deletion_lock))
+		return;
+	
+	identities = wd_store_unfinished_deletions();
+	
+	for(i = 0; identities && i < wi_array_count(identities); i++)
+		wd_accounts_delete_entries(WI_ARRAY(identities, i));
+	
+	wi_lock_unlock(wd_accounts_deletion_lock);
+}
+
+
+
+/* Must be called with the deletion lock, and no other one */
+static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity) {
+	wi_boolean_t	chat, boards;
+	
+	chat	= wd_history_delete_entries_of_account(identity);
+	boards	= wd_boards_delete_entries_of_account(identity);
+	
+	if(chat && boards)
+		wd_store_finish_deletion(identity);
+	
+	return (chat && boards);
 }
 
 
@@ -814,7 +853,7 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 			result = WD_ACCOUNTS_FAILED;
 		
 		if(result == WD_ACCOUNTS_OK && group->identity) {
-			wd_store_delete_account(WD_STORE_GROUP, group->identity);
+			wd_store_delete_account(WD_STORE_GROUP, group->identity, false);
 			wd_boards_forget_account(WD_STORE_GROUP, group->identity);
 		}
 	}

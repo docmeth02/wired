@@ -1,0 +1,6 @@
+admin:$pbkdf2-sha256$i=600000$BR/1Sj9B7CK6feuJAMn9OA==$yUzfutUZg1JN8W77aTCL/WQAc7JpTGwOR3KcbXF+X5s=::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1
+guest:::1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
+member:$pbkdf2-sha256$i=600000$begmUXPkaOtMUlEYcCXSeQ==$W77XtVrOoj8iGIy+zcaPkDhf8ZJYJ9lUf0YgJUsTvVM=:Crew:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:
+editor:$pbkdf2-sha256$i=600000$9vxD8NeVdgHXErsUVwNtMQ==$WEueywKcRnHkkTOlq/0wd1A3Ekvmp/F1zxdCAN9Du08=::0:0:1:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:
+Jörg:$pbkdf2-sha256$i=600000$94e2AlX0Lf8t/VGAPcNYqA==$0A/V4MR7lxXVoBzFg2teGhlRP4ezXpHbXgugG6KyymU=::0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:/folder
+nopass:::1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:

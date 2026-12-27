@@ -30,6 +30,7 @@
 
 #include <wired/wired.h>
 
+#include "identities.h"
 #include "store.h"
 #include "store-sqlite.h"
 
@@ -49,9 +50,12 @@ static wi_mutable_array_t *			wd_store_read_pictures(const char *, const char *,
 static wi_boolean_t					wd_store_change_pictures(const char *, int64_t);
 
 
-/* A picture can lose its entry in many ways, but its row stays until its files are gone. "stored" tells that there may be
+/* "pictures" of the store is the mark of the folders that belong to it.
+   
+   A picture can lose its entry in many ways, but its row stays until its files are gone. "stored" tells that there may be
    some, and "deleted" that the entry has lost the picture. */
 const char							wd_store_pictures_change[] =
+	"ALTER TABLE store ADD COLUMN pictures TEXT;"
 	"CREATE TABLE pictures ("
 		"number INTEGER PRIMARY KEY,"
 		"entry INTEGER,"
@@ -114,6 +118,26 @@ static void wd_store_picture_dealloc(wi_runtime_instance_t *instance) {
 
 
 #pragma mark -
+
+/* What the folders with the files of these pictures are marked with, so that none is mistaken for another. Unlike the
+   identifier of the store, a copy keeps it. Returns NULL if it fails. */
+wi_string_t * wd_store_mark_of_pictures(void) {
+	wi_string_t		*mark = NULL;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_begin(WD_STORE_SAFE)) {
+		if(!wd_store_end(wd_store_execute(NULL, "UPDATE store SET pictures = ? WHERE pictures IS NULL", "s", wd_identity_random()) == SQLITE_DONE &&
+						 wd_store_execute(&mark, "SELECT pictures FROM store", "") == SQLITE_ROW))
+			mark = NULL;
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return mark;
+}
+
+
 
 /* One that no entry and no other picture has, also after a crash */
 wi_boolean_t wd_store_take_number(uint64_t *number) {
