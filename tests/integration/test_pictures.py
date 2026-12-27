@@ -42,7 +42,7 @@ class PicturesTestCase(BoardsTestCase):
                     "member": dict(password="secret", download=1, post_news=1), "other": dict(password="secret", download=1),
                     "guest": dict(download=1), **accounts}
         confined = account_line(user_fields("confined", "secret", files="/folder", download=1))
-        return self.start_boards(users=confined + users, config=config, **accounts)
+        return self.start_boards(users=confined + users, config={"attachments": "yes", **(config or {})}, **accounts)
 
     def pictures(self, server, name="member", password="secret"):
         """A session that knows pictures."""

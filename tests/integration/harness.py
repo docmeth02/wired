@@ -320,6 +320,8 @@ class WiredServer(Daemon):
             "idle time": 600, "ban time": 1800,
             "zeroconf": "no", "register": "no",
             "files": "files", "search method": "live",
+            # Without the folder that the server would add to those of each test.
+            "attachments": "no",
             "total downloads": 20, "total uploads": 20, "client downloads": 5, "client uploads": 5,
             "pid": "wired.pid", "status": "wired.status",
             "users": "users", "groups": "groups", "news": "news", "banlist": "banlist",
