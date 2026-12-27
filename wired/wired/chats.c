@@ -35,6 +35,7 @@
 
 #include "chats.h"
 #include "messages.h"
+#include "pictures.h"
 #include "server.h"
 #include "text.h"
 
@@ -168,8 +169,10 @@ void wd_chats_remove_user(wd_user_t *user) {
 		empty = (wi_array_count(chat->users) == 0);
 		wi_array_unlock(chat->users);
 
-		if(chat != wd_public_chat && empty)
+		if(chat != wd_public_chat && empty) {
+			wd_pictures_remove_chat(chat->cid);
 			wi_mutable_dictionary_remove_data_for_key(wd_chats, key);
+		}
 	}
 	
 	wi_dictionary_unlock(wd_chats);
@@ -330,6 +333,7 @@ void wd_chat_remove_user(wd_chat_t *chat, wd_user_t *user) {
 	wi_array_unlock(chat->users);
 
 	if(chat != wd_public_chat && empty) {
+		wd_pictures_remove_chat(chat->cid);
 		wi_dictionary_wrlock(wd_chats);
 		wi_mutable_dictionary_remove_data_for_key(wd_chats, wi_number_with_int32(chat->cid));
 		wi_dictionary_unlock(wd_chats);

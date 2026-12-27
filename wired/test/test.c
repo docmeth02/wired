@@ -551,7 +551,7 @@ static void wd_test_set_clock(void) {
 static void wd_test_rights(void) {
 	static const wd_rights_t	everybody = WD_RIGHT_CHANGE_PASSWORD | WD_RIGHT_PAGE_SYSOP | WD_RIGHT_READ_LATEST |
 									WD_RIGHT_STYLE_TEXT | WD_RIGHT_READ_BOARDS;
-	static const wd_rights_t	members = WD_RIGHT_READ_HISTORY | WD_RIGHT_START_TOPICS | WD_RIGHT_WRITE_REPLIES;
+	static const wd_rights_t	members = WD_RIGHT_READ_HISTORY | WD_RIGHT_START_TOPICS | WD_RIGHT_WRITE_REPLIES | WD_RIGHT_SEND_PICTURES;
 	static const struct {
 		const char				*settings;
 		wd_rights_t				added;

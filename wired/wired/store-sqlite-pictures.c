@@ -280,6 +280,30 @@ wi_boolean_t wd_store_space_of_pictures(wi_string_t *sender, int64_t *size, uint
 
 
 
+/* By their bytes. The sender is NULL if there are no pictures. */
+wi_boolean_t wd_store_sender_with_most_pictures(wi_string_t **sender, int64_t *size) {
+	wi_boolean_t	result = false;
+	
+	*sender	= NULL;
+	*size	= 0;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		result = (wd_store_execute(sender, "SELECT (SELECT sender FROM pictures WHERE stored GROUP BY sender ORDER BY SUM(size) DESC LIMIT 1)", "") == SQLITE_ROW &&
+				  wd_store_read_number(size, "SELECT SUM(size) FROM pictures WHERE stored AND sender = ?", "s", *sender));
+		
+		if(!result)
+			wd_store_fail();
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
 #pragma mark -
 
 /* The entry stays, and so do the name and the kind of the picture */

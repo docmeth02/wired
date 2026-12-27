@@ -35,6 +35,7 @@
 #include "connections.h"
 #include "history.h"
 #include "messages.h"
+#include "pictures.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -312,6 +313,7 @@ uint32_t wd_history_reply_entries(uint64_t after, uint64_t before, wi_uinteger_t
 
 uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *style) {
 	wd_user_t			*user = wd_users_user_for_thread();
+	wi_array_t			*pictures;
 	wd_store_entry_t	*entry;
 	uint32_t			code;
 	
@@ -326,6 +328,16 @@ uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *
 			code = 546;
 		else
 			code = wd_user_check_style(user, style, text);
+	}
+	
+	if(code == 0) {
+		pictures = wi_retain(wd_pictures_by_removing_deleted(entry->pictures));
+		wi_release(entry->pictures);
+		entry->pictures = pictures;
+		
+		/* only pictures can do without a text */
+		if(wi_string_length(text) == 0 && !pictures)
+			code = 542;
 	}
 	
 	if(code == 0) {
@@ -580,6 +592,7 @@ static wd_message_t * wd_history_message(uint32_t number, wd_store_entry_t *entr
 	wd_message_add_string(message, entry->login);
 	wd_message_add_string(message, entry->text);
 	wd_message_add_style(message, entry->style);
+	wd_pictures_add_to_message(message, entry->pictures);
 	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("member=%u"), entry->member);
 	
 	if(entry->edited > 0)

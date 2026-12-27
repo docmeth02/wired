@@ -140,6 +140,8 @@ docker compose cp wired:/data/copy wired-database
 docker compose exec wired rm copy
 ```
 
+The pictures are not in it. The backup of the whole volume above has both.
+
 And to put it back:
 
 ```sh

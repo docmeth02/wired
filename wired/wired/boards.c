@@ -37,6 +37,7 @@
 #include "messages.h"
 #include "news.h"
 #include "rights.h"
+#include "pictures.h"
 #include "server.h"
 #include "store.h"
 #include "text.h"
@@ -47,11 +48,14 @@
 /* between attempts for what has failed */
 #define WD_BOARDS_TIMER_INTERVAL		60.0
 
-/* times that the news are written to their file if they change before the link to them is removed */
-#define WD_BOARDS_MAX_UNLINKS			5
+/* attempts to change a board, if the news change before the link to them is removed or public files have to go first */
+#define WD_BOARDS_MAX_ATTEMPTS			6
 
 /* in place of an error: the file of the news is not what they are */
 #define WD_BOARDS_NEWS_HAVE_CHANGED		1
+
+/* the same: files that everybody can see have to go first */
+#define WD_BOARDS_HAS_PUBLIC_FILES		2
 
 /* entries at the same time that clients get one by one */
 #define WD_BOARDS_MAX_ANNOUNCEMENTS		100
@@ -76,6 +80,9 @@ struct _wd_board {
 	
 	/* what was set, by type and identity */
 	wi_mutable_dictionary_t				*grants;
+	
+	/* everybody can read it, so its pictures may be files as well */
+	wi_boolean_t						is_public;
 };
 typedef struct _wd_board				wd_board_t;
 
@@ -107,8 +114,9 @@ static wi_boolean_t						wd_board_allows(wd_store_value_t, wd_store_value_t, wi_
 static wd_store_grant_t *				wd_board_grant(wd_board_t *, wd_store_type_t, wi_string_t *);
 static wd_board_access_t				wd_board_access(wd_board_t *, wd_user_t *);
 static wd_member_t						wd_boards_member(wd_user_t *);
+static wi_boolean_t						wd_board_is_public(wd_board_t *, wi_array_t *);
 static wi_boolean_t						wd_board_is_read_by_everybody(wd_board_t *, wi_array_t *);
-static void								wd_boards_announce_board(wd_board_t *);
+static void								wd_boards_announce_board(wd_board_t *, wd_features_t);
 static void								wd_boards_announce_board_to_user(wd_board_state_t *, wd_user_t *);
 static void								wd_boards_sreply_removal(wd_user_t *, uint64_t);
 static wd_message_t *					wd_boards_board_message(uint32_t, wd_board_state_t *, wd_user_t *, wd_board_access_t);
@@ -129,6 +137,7 @@ static uint32_t							wd_boards_change(uint64_t *, wd_boards_changes_t *);
 static uint32_t							wd_boards_apply_changes(uint64_t *, wd_boards_changes_t *, wi_array_t *, uint32_t, wi_array_t *);
 static wd_store_board_t *				wd_boards_attributes_by_changing(wd_store_board_t *, wd_boards_changes_t *);
 static uint32_t							wd_boards_check_link(wd_board_t *, wi_array_t *, wi_array_t **, wi_array_t **);
+static void								wd_boards_add_files(wd_store_post_t *, uint64_t);
 static uint32_t							wd_boards_write(wd_store_post_t *, wd_board_t *);
 static wi_string_t *					wd_boards_identity_of_reader(void);
 static uint32_t							wd_boards_reply_posts(wi_array_t *, uint64_t);
@@ -157,6 +166,9 @@ const wd_boards_changes_t				wd_boards_no_changes = {
 /* All of this needs the publishing lock. There is nothing before the store has worked for the first time. */
 static wi_mutable_array_t				*wd_boards;
 static wi_boolean_t						wd_boards_are_loaded;
+
+/* whether the accounts could be read since then */
+static wi_boolean_t						wd_boards_public_is_known;
 
 static wi_timer_t						*wd_boards_timer;
 
@@ -297,6 +309,93 @@ void wd_boards_update(void) {
 		wd_boards_change_session(user);
 		wd_server_unlock_publishing();
 	}
+	
+	wd_boards_update_public();
+}
+
+
+
+#pragma mark -
+
+/* After boards, accounts or groups have changed, or at the start. Nobody gets to know that a board is not public any more
+   before its files are gone. If the accounts can't be read, everything stays as it is. */
+void wd_boards_update_public(void) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*changed_boards, *restricted_boards;
+	wi_array_t			*accounts;
+	wi_number_t			*number;
+	wd_board_t			*board;
+	wi_boolean_t		is_public;
+	wi_uinteger_t		i;
+	
+	changed_boards		= wi_mutable_array();
+	restricted_boards	= wi_mutable_array();
+	
+	wd_accounts_begin_reading();
+	accounts = wd_accounts_all_accounts();
+	wd_server_lock_publishing();
+	
+	enumerator = wi_array_data_enumerator(wd_boards);
+	
+	if(accounts && wd_boards_are_loaded)
+		wd_boards_public_is_known = true;
+	
+	while(accounts && (board = wi_enumerator_next_data(enumerator))) {
+		is_public = wd_board_is_public(board, accounts);
+		
+		if(is_public != board->is_public) {
+			number				= wi_number_with_int64(board->attributes->number);
+			board->is_public	= is_public;
+			
+			wi_mutable_array_add_data(changed_boards, number);
+			
+			if(!is_public)
+				wi_mutable_array_add_data(restricted_boards, number);
+		}
+	}
+	
+	wd_server_unlock_publishing();
+	wd_accounts_end_reading();
+	
+	for(i = 0; i < wi_array_count(restricted_boards); i++)
+		wd_pictures_remove_files_of_board(wi_number_int64(WI_ARRAY(restricted_boards, i)));
+	
+	wd_server_lock_publishing();
+	
+	for(i = 0; i < wi_array_count(changed_boards); i++) {
+		board = wd_boards_board_with_number(wi_number_int64(WI_ARRAY(changed_boards, i)));
+		
+		if(board)
+			wd_boards_announce_board(board, WD_FEATURE_PICTURES);
+	}
+	
+	wd_server_unlock_publishing();
+}
+
+
+
+/* Whether it is certain that not everybody can read the board */
+wi_boolean_t wd_boards_board_is_restricted(uint64_t number) {
+	wd_board_t		*board;
+	wi_boolean_t	is_restricted;
+	
+	wd_server_lock_publishing();
+	
+	board			= wd_boards_board_with_number(number);
+	is_restricted	= (wd_boards_public_is_known && board && !board->is_public);
+	
+	wd_server_unlock_publishing();
+	
+	return is_restricted;
+}
+
+
+
+/* Must be called with the publishing lock held */
+wi_boolean_t wd_boards_user_can_read(wd_user_t *user, uint64_t number) {
+	wd_board_t		*board = wd_boards_board_with_number(number);
+	
+	return (board && wd_board_access(board, user));
 }
 
 
@@ -318,6 +417,7 @@ static wd_board_t * wd_boards_board_with_attributes(wd_store_board_t *attributes
 	board				= wi_runtime_create_instance(wd_board_runtime_id, sizeof(wd_board_t));
 	board->attributes	= wi_retain(attributes);
 	board->grants		= wi_dictionary_init(wi_mutable_dictionary_alloc());
+	board->is_public	= attributes->news;
 	
 	return wi_autorelease(board);
 }
@@ -462,6 +562,13 @@ static wd_member_t wd_boards_member(wd_user_t *user) {
 
 
 
+/* The accounts are all that exist */
+static wi_boolean_t wd_board_is_public(wd_board_t *board, wi_array_t *accounts) {
+	return (board->attributes->news || wd_board_is_read_by_everybody(board, accounts));
+}
+
+
+
 static wi_boolean_t wd_board_is_read_by_everybody(wd_board_t *board, wi_array_t *accounts) {
 	wi_enumerator_t		*enumerator;
 	wd_account_t		*account;
@@ -565,16 +672,17 @@ void wd_boards_change_session(wd_user_t *user) {
 
 
 
-/* To all who can read it, and to all who no longer can */
-static void wd_boards_announce_board(wd_board_t *board) {
+/* To all who can read it, and to all who no longer can, if they know this feature */
+static void wd_boards_announce_board(wd_board_t *board, wd_features_t feature) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
 	wd_board_state_t	state = { .board = board };
 	
-	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	feature		|= WD_FEATURE_BOARDS;
+	enumerator	= wi_array_data_enumerator(wd_users_all_users());
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if((wd_user_features(user) & WD_FEATURE_BOARDS) && wd_user_state(user) == WD_USER_LOGGED_IN)
+		if((wd_user_features(user) & feature) == feature && wd_user_state(user) == WD_USER_LOGGED_IN)
 			wd_boards_announce_board_to_user(&state, user);
 	}
 }
@@ -641,6 +749,9 @@ static wd_message_t * wd_boards_board_message(uint32_t number, wd_board_state_t 
 	
 	if(board->news)
 		wd_message_add_attribute(message, WD_FEATURE_BOARDS, WI_STR("news=1"));
+	
+	if(state->board->is_public)
+		wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("public=1"));
 	
 	if(access & WD_BOARD_START_TOPICS)
 		wd_message_add_attribute(message, WD_FEATURE_BOARDS, WI_STR("write=1"));
@@ -1028,6 +1139,7 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 	wi_array_t			*grants, *accounts;
 	wi_uinteger_t		i;
 	uint32_t			code, grants_code = 0;
+	wi_boolean_t		links, had_files = false;
 	
 	if(!(wd_user_rights(wd_users_user_for_thread()) & WD_RIGHT_MANAGE_BOARDS))
 		return 516;
@@ -1049,29 +1161,38 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 	
 	grants = wd_boards_identify_grants(grants, &grants_code);
 	
-	if(changes->news == WD_BOARDS_UNCHANGED) {
-		wd_server_lock_publishing();
-		code = wd_boards_apply_changes(number, changes, grants, grants_code, NULL);
-		wd_server_unlock_publishing();
-	} else {
-		accounts = changes->news ? wd_accounts_all_accounts() : NULL;
+	links		= (changes->news != WD_BOARDS_UNCHANGED);
+	accounts	= (links || *number == 0 || changes->closed != WD_BOARDS_UNCHANGED || wi_array_count(grants) > 0) ? wd_accounts_all_accounts() : NULL;
+	
+	if(links)
 		wd_news_begin_link();
-		
-		for(i = 0, code = WD_BOARDS_NEWS_HAVE_CHANGED; i < WD_BOARDS_MAX_UNLINKS && code == WD_BOARDS_NEWS_HAVE_CHANGED; i++) {
+	
+	for(i = 0, code = WD_BOARDS_NEWS_HAVE_CHANGED;
+		i < WD_BOARDS_MAX_ATTEMPTS && (code == WD_BOARDS_NEWS_HAVE_CHANGED || code == WD_BOARDS_HAS_PUBLIC_FILES); i++) {
+		if(links)
 			wd_news_prepare_link();
-			
-			wd_server_lock_publishing();
-			code = wd_boards_apply_changes(number, changes, grants, grants_code, accounts);
-			wd_server_unlock_publishing();
+		
+		wd_server_lock_publishing();
+		code = wd_boards_apply_changes(number, changes, grants, grants_code, accounts);
+		wd_server_unlock_publishing();
+		
+		if(code == WD_BOARDS_HAS_PUBLIC_FILES) {
+			wd_pictures_remove_files_of_board(*number);
+			had_files = true;
 		}
-		
-		wd_news_end_link();
-		
-		if(code == WD_BOARDS_NEWS_HAVE_CHANGED)
-			code = 500;
 	}
 	
+	if(links)
+		wd_news_end_link();
+	
+	if(code == WD_BOARDS_NEWS_HAVE_CHANGED || code == WD_BOARDS_HAS_PUBLIC_FILES)
+		code = 500;
+	
 	wd_accounts_end_reading();
+	
+	/* it still is what it was */
+	if(code != 0 && had_files)
+		wd_boards_update_public();
 	
 	return code;
 }
@@ -1115,6 +1236,13 @@ static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *c
 	wd_boards_set_grants(board, old_grants);
 	wd_boards_set_grants(board, grants);
 	
+	/* without knowing the accounts, it is safer to take it for one that is not public */
+	if(accounts)
+		board->is_public = wd_board_is_public(board, accounts);
+	else
+		board->is_public = (old_board && old_board->is_public && wi_array_count(grants) == 0 &&
+							changes->closed == WD_BOARDS_UNCHANGED && changes->news == WD_BOARDS_UNCHANGED);
+	
 	posts = keys = wi_array();
 	
 	if(board->attributes->news != (old_board && old_board->attributes->news)) {
@@ -1122,6 +1250,12 @@ static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *c
 		
 		if(code != 0)
 			return code;
+	}
+	
+	if(old_board && old_board->is_public && !board->is_public) {
+		old_board->is_public = false;
+		
+		return WD_BOARDS_HAS_PUBLIC_FILES;
 	}
 	
 	result = old_board
@@ -1136,7 +1270,7 @@ static uint32_t wd_boards_apply_changes(uint64_t *number, wd_boards_changes_t *c
 	
 	wi_mutable_array_add_data(wd_boards, board);
 	wi_mutable_array_sort(wd_boards, wd_boards_compare_boards);
-	wd_boards_announce_board(board);
+	wd_boards_announce_board(board, 0);
 	
 	*number = board->attributes->number;
 	
@@ -1206,6 +1340,7 @@ uint32_t wd_boards_delete(uint64_t number) {
 	wd_board_t			*board;
 	wd_board_access_t	access;
 	uint32_t			code;
+	wi_boolean_t		is_public = false;
 	
 	if(!(wd_user_rights(user) & WD_RIGHT_MANAGE_BOARDS))
 		return 516;
@@ -1221,6 +1356,7 @@ uint32_t wd_boards_delete(uint64_t number) {
 		code = wd_boards_code_for_result(wd_store_delete_board(number));
 	
 	if(code == 0) {
+		is_public = board->is_public;
 		wi_mutable_array_remove_data(wd_boards, board);
 		enumerator = wi_array_data_enumerator(wd_users_all_users());
 		
@@ -1234,6 +1370,10 @@ uint32_t wd_boards_delete(uint64_t number) {
 	
 	wd_server_unlock_publishing();
 	
+	/* the entries are deleted later */
+	if(is_public)
+		wd_pictures_remove_files_of_board(number);
+	
 	return code;
 }
 
@@ -1241,15 +1381,18 @@ uint32_t wd_boards_delete(uint64_t number) {
 
 #pragma mark -
 
-uint32_t wd_boards_start_topic(uint64_t board_number, wi_string_t *text, wi_string_t *style, wi_string_t *title, uint64_t *number) {
+uint32_t wd_boards_start_topic(uint64_t board_number, wi_string_t *text, wi_string_t *style, wi_array_t *pictures, wi_string_t *title, uint64_t *number) {
 	wd_store_post_t		*post;
 	wd_board_t			*board;
 	wd_board_access_t	access;
 	uint32_t			code;
 	wi_boolean_t		news = false;
 	
-	post		= wd_boards_post_from_user(text, style);
-	post->title	= wi_retain(title);
+	post			= wd_boards_post_from_user(text, style);
+	post->pictures	= wi_retain(pictures);
+	post->title		= wi_retain(title);
+	
+	wd_boards_add_files(post, board_number);
 	
 	wd_server_lock_publishing();
 	
@@ -1276,13 +1419,20 @@ uint32_t wd_boards_start_topic(uint64_t board_number, wi_string_t *text, wi_stri
 
 
 /* Without an entry that it answers, it answers the first one */
-uint32_t wd_boards_reply(uint64_t topic_number, uint64_t reply, wi_string_t *text, wi_string_t *style, uint64_t *number) {
+uint32_t wd_boards_reply(uint64_t topic_number, uint64_t reply, wi_string_t *text, wi_string_t *style, wi_array_t *pictures, uint64_t *number) {
 	wd_store_post_t		*post, *topic;
+	wd_store_result_t	result;
 	wd_board_t			*board;
 	wd_board_access_t	access;
 	uint32_t			code;
 	
-	post = wd_boards_post_from_user(text, style);
+	post			= wd_boards_post_from_user(text, style);
+	post->pictures	= wi_retain(pictures);
+	
+	topic = pictures ? wd_store_post(topic_number, &result) : NULL;
+	
+	if(topic)
+		wd_boards_add_files(post, topic->board);
 	
 	wd_server_lock_publishing();
 	
@@ -1324,6 +1474,26 @@ wd_store_post_t * wd_boards_post_from_user(wi_string_t *text, wi_string_t *style
 
 
 
+/* Before the board is locked, as this can take long. Without the right to write there, nobody creates a file. */
+static void wd_boards_add_files(wd_store_post_t *post, uint64_t number) {
+	wd_user_t		*user = wd_users_user_for_thread();
+	wd_board_t		*board;
+	wi_boolean_t	result;
+	
+	if(!post->pictures)
+		return;
+	
+	wd_server_lock_publishing();
+	board	= wd_boards_board_with_number(number);
+	result	= (board && board->is_public && (wd_board_access(board, user) & (WD_BOARD_START_TOPICS | WD_BOARD_REPLY)));
+	wd_server_unlock_publishing();
+	
+	if(result)
+		wd_pictures_add_files(post->pictures);
+}
+
+
+
 static uint32_t wd_boards_write(wd_store_post_t *post, wd_board_t *board) {
 	uint32_t		code;
 	
@@ -1332,11 +1502,17 @@ static uint32_t wd_boards_write(wd_store_post_t *post, wd_board_t *board) {
 	if(code != 0)
 		return code;
 	
+	/* it was public a moment ago */
+	if(!board->is_public)
+		wd_pictures_remove_files(post->pictures);
+	
 	post->board	= board->attributes->number;
 	code		= wd_boards_code_for_result(wd_store_add_post(post));
 	
-	if(code == 0)
+	if(code == 0) {
+		wd_pictures_were_stored(post->pictures);
 		wd_boards_publish(board, wd_boards_new_post_message(post), 0);
+	}
 	
 	return code;
 }
@@ -1442,6 +1618,7 @@ static uint32_t wd_boards_reply_posts(wi_array_t *posts, uint64_t number) {
 /* Returns false if there is no such entry for the user. Without a title, it stays as it is. */
 wi_boolean_t wd_boards_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *style, wi_string_t *title, uint32_t *code) {
 	wd_user_t			*user = wd_users_user_for_thread();
+	wi_array_t			*pictures;
 	wd_store_post_t		*post;
 	wd_board_t			*board;
 	wd_board_access_t	access;
@@ -1463,6 +1640,16 @@ wi_boolean_t wd_boards_edit_entry(uint64_t number, wi_string_t *text, wi_string_
 		*code = 516;
 	else
 		*code = wd_user_check_style(user, style, text);
+	
+	if(*code == 0) {
+		pictures = wi_retain(wd_pictures_by_removing_deleted(post->pictures));
+		wi_release(post->pictures);
+		post->pictures = pictures;
+		
+		/* only pictures can do without a text */
+		if(wi_string_length(text) == 0 && !pictures)
+			*code = 542;
+	}
 	
 	if(*code == 0) {
 		wi_release(post->text);
@@ -1680,6 +1867,7 @@ static wd_message_t * wd_boards_post_message(uint32_t number, wd_store_post_t *p
 		wd_message_add_string(message, post->login);
 		wd_message_add_string(message, post->text);
 		wd_message_add_style(message, post->style);
+		wd_pictures_add_to_message(message, post->pictures);
 		
 		if(post->identity || post->session)
 			wd_message_add_attribute(message, WD_FEATURE_BOARDS, WI_STR("member=%u"), post->member);
@@ -1887,7 +2075,7 @@ wd_store_result_t wd_boards_add_news_board(wi_array_t *posts, wi_array_t *keys) 
 	if(result == WD_STORE_DONE) {
 		wi_mutable_array_add_data(wd_boards, board);
 		wi_mutable_array_sort(wd_boards, wd_boards_compare_boards);
-		wd_boards_announce_board(board);
+		wd_boards_announce_board(board, 0);
 	}
 	
 	return result;
@@ -1902,7 +2090,7 @@ void wd_boards_publish_news_posts(wi_array_t *posts) {
 	wd_store_post_t		*post;
 	
 	if(wi_array_count(posts) > WD_BOARDS_MAX_ANNOUNCEMENTS) {
-		wd_boards_announce_board(board);
+		wd_boards_announce_board(board, 0);
 		wd_boards_publish_out_of_date(board);
 		
 		return;

@@ -1,0 +1,795 @@
+"""Wired 1.2: pictures in the chat, in messages and on boards, and the files behind them."""
+
+import concurrent.futures
+import os
+import signal
+import time
+
+import client
+from harness import account_line, user_fields, wait_until
+from test_boards import ADMIN, NEWS, BoardsTestCase, grants
+from test_rights import rights_line
+
+GS, RS = "\x1d", "\x1e"
+PICTURES = client.EXTENSION + " pictures=1"
+FIXTURES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fixtures", "pictures")
+FORMATS = {"picture.png": "png", "picture.jpeg": "jpeg", "picture.gif": "gif", "picture.heic": "heic", "lossy.webp": "webp",
+           "lossless.webp": "webp", "extended.webp": "webp"}
+FIELDS = ("id", "type", "size", "name", "path", "width", "height")
+MARK = ".wired-pictures"
+
+
+def fixture(name):
+    with open(os.path.join(FIXTURES, name), "rb") as file:
+        return file.read()
+
+
+PNG = fixture("picture.png")
+
+
+def png(size):
+    """With as many bytes; what follows after the picture is not looked at."""
+    return PNG + bytes(size - len(PNG))
+
+
+class PicturesTestCase(BoardsTestCase):
+    def start_pictures(self, config=None, users="", **accounts):
+        """With "confined" as well, who can only reach a folder."""
+        accounts = {"admin": dict(ADMIN, delete_files=1, alter_files=1, create_folders=1, upload=1, upload_anywhere=1, download=1,
+                                  view_dropboxes=1),
+                    "member": dict(password="secret", download=1, post_news=1), "other": dict(password="secret", download=1),
+                    "guest": dict(download=1), **accounts}
+        confined = account_line(user_fields("confined", "secret", files="/folder", download=1))
+        return self.start_boards(users=confined + users, config=config, **accounts)
+
+    def pictures(self, server, name="member", password="secret"):
+        """A session that knows pictures."""
+        return self.extended(server, name, "" if name == "guest" else password, extension=PICTURES)
+
+    def transfer(self, server, key):
+        connection = client.TransferConnection(server.port + 1, key)
+        self.addCleanup(connection.close)
+        return connection
+
+    def begin(self, connection, size, name="Sunset.png"):
+        """The number and the key."""
+        result = connection.run("ATTACH", name, size)
+        self.assertEqual(0, result.code)
+        message = next(message for message in result.messages if message.code == 403)
+        connection.pending += [other for other in result.messages if other.code != 403]
+        return message.fields
+
+    def upload(self, server, connection, data=PNG, name="Sunset.png", code=0):
+        """The 404 after the transfer."""
+        number, key = self.begin(connection, len(data), name)
+        with self.transfer(server, key) as transfer:
+            transfer.write(data)
+            transfer.wait_finished()
+        message = connection.wait_for(404)
+        self.assertEqual([number, str(code)], message.fields)
+        return message
+
+    def attach(self, server, connection, data=PNG, name="Sunset.png"):
+        return self.upload(server, connection, data, name).fields[0]
+
+    def fetch(self, server, connection, number, code=0):
+        """The octets, or None after the expected error."""
+        result = connection.run("PICTURE", number)
+        self.assertEqual(code, result.code)
+        connection.pending += [message for message in result.messages if message.code != 403]
+        if code:
+            return None
+        message = next(message for message in result.messages if message.code == 403)
+        with self.transfer(server, message.fields[1]) as transfer:
+            data = transfer.read_all()
+        self.assertEqual(str(len(data)), message.attributes["size"])
+        return data
+
+    def show(self, connection, *numbers, text="Look", code=0):
+        """In the public chat; returns the number of the entry."""
+        result = connection.run("SAY", 1, text, "pictures=" + GS.join(numbers))
+        self.assertEqual(code, result.code)
+        connection.pending += result.messages
+        return result.attributes.get("id")
+
+    @staticmethod
+    def parse(attribute):
+        return [dict(zip(FIELDS, item.split(RS))) for item in attribute.split(GS)]
+
+    def stored(self, server):
+        """The numbers of all pictures that are on the disk."""
+        return sorted((name for name in os.listdir(server.path("pictures")) if name != MARK), key=int)
+
+    def attachments(self, server, folder="Attachments"):
+        return sorted(os.path.relpath(os.path.join(path, name), server.file())
+                      for path, _, names in os.walk(server.file(folder)) for name in names if ".wired" not in path)
+
+    def wait_stored(self, server, *numbers):
+        wait_until(lambda: self.stored(server) == list(numbers), message="the pictures are not " + repr(numbers))
+
+    def wait_attachments(self, server, count):
+        wait_until(lambda: len(self.attachments(server)) == count, message="there are not %d attachments" % count)
+
+
+class SendingTest(PicturesTestCase):
+    def test_negotiation(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        self.assertIn(" pictures=1", member.extension)
+        self.assertEqual(("4", "10000000"), (member.parameters["pictures"], member.parameters["picture-size"]))
+        old = self.member(server, "other")
+        self.assertNotIn("pictures", old.extension)
+        self.assertFalse({"pictures", "picture-size"} & set(old.parameters))
+        for command in (("ATTACH", "a.png", 100), ("PICTURE", 1)):
+            self.assertEqual(501, old.run(*command).code)
+        self.assertNotIn("pictures", self.extended(server, extension="x1 draft=1 pictures=1").extension)
+        self.assertEqual([503], member.codes("ATTACH", "a.png", 100))
+
+    def test_switch(self):
+        server = self.start_pictures({"pictures": "no"})
+        self.assertNotIn("pictures", self.pictures(server).extension)
+        self.reload(server, pictures="yes", message_pictures=2, picture_size=5000)
+        member = self.pictures(server)
+        self.assertEqual(("2", "5000"), (member.parameters["pictures"], member.parameters["picture-size"]))
+        number = self.attach(server, member)
+        self.reload(server, pictures="no")
+        parameters = member.wait_for(210).fields[1].split(" ")
+        self.assertIn("pictures=0", parameters)
+        self.assertEqual(516, member.run("ATTACH", "a.png", 100).code)
+        self.show(member, number, code=516)
+
+    def test_formats(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        for name, kind in FORMATS.items():
+            with self.subTest(name):
+                data = fixture(name)
+                # The name says nothing about the format.
+                message = self.upload(server, member, data, "Sunset.txt")
+                self.assertEqual({"type": kind, "width": "80", "height": "48"}, message.attributes)
+                self.show(member, message.fields[0])
+                self.assertEqual(data, self.fetch(server, member, message.fields[0]))
+                time.sleep(0.1)
+
+    def test_refused_content(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        width = PNG.index(b"IHDR") + 4
+        for data in (b"Hello", b"<svg xmlns='http://www.w3.org/2000/svg'/>", PNG[:20], b"GIF89a", bytes(1000),
+                     PNG[:width] + b"\x00\x01\x00\x00" + PNG[width + 4:]):
+            with self.subTest(data[:30]):
+                self.assertEqual({}, self.upload(server, member, data, code=542).attributes)
+        self.assertEqual([], self.stored(server))
+
+    def test_errors(self):
+        server = self.start_pictures(users=rights_line(user_fields("silent", "secret"), "send-pictures=0"))
+        member = self.pictures(server)
+        self.assert_codes(member, (
+            (542, "ATTACH", "", 100), (542, "ATTACH", "x" * 201, 100), (542, "ATTACH", "a\nb", 100), (542, "ATTACH", "a\tb", 100),
+            (542, "ATTACH", "a.png", 0), (542, "ATTACH", "a.png", 10000001), (503, "ATTACH", "a.png", -1), (503, "ATTACH", "a.png", "x"),
+            (503, "ATTACH", "a.png"), (540, "PICTURE", 1), (540, "PICTURE", 999999), (503, "PICTURE", "x"), (540, "PICTURE", 2 ** 64)))
+        for name in ("silent", "guest"):
+            self.assertEqual(516, self.pictures(server, name).run("ATTACH", "a.png", 100).code)
+        self.show(member, self.attach(server, member, name="x" * 200))
+        self.assertEqual("x" * 200, self.parse(member.wait_for(300).attributes["pictures"])[0]["name"])
+
+    def test_lost_connection(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number, key = self.begin(member, 1000)
+        self.show(member, number, code=540)
+        with self.transfer(server, key) as transfer:
+            transfer.write(PNG[:50])
+            wait_until(lambda: self.stored(server) == [number])
+            # A key is only good for a single connection.
+            with self.transfer(server, key) as other:
+                self.assertEqual(b"", other.read_all())
+        self.assertEqual([number, "500"], member.wait_for(404).fields)
+        self.show(member, number, code=540)
+        self.assertEqual([], self.stored(server))
+
+    def test_unused_key(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number, key = self.begin(member, len(PNG))
+        self.assertEqual([number, "500"], member.wait_for(404).fields)
+        with self.transfer(server, key) as transfer:
+            self.assertEqual(b"", transfer.read_all())
+
+    def test_chunks_and_surplus(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        data = png(100000)
+        number, key = self.begin(member, len(data))
+        with self.transfer(server, key) as transfer:
+            transfer.write(data[:10], chunk=1)
+            transfer.write(data[10:] + b"more than was announced", chunk=777)
+            self.assertEqual([number, "0"], member.wait_for(404).fields)
+        self.show(member, number)
+        self.assertEqual(data, self.fetch(server, member, number))
+
+    def test_use(self):
+        """Only the sender, only once, and only as often as the server says; a command that fails uses nothing."""
+        server = self.start_pictures()
+        member, other = self.pictures(server), self.pictures(server, "other")
+        numbers = [self.attach(server, member) for _ in range(5)]
+        self.show(other, numbers[0], code=540)
+        self.show(member, *numbers, code=542)
+        self.show(member, numbers[0], numbers[0], code=542)
+        self.show(member, numbers[0], "999999", code=540)
+        self.show(member, "", code=542)
+        self.show(member, "x", code=542)
+        self.assertEqual(540, member.run("WRITE", "b99", "text", "pictures=" + numbers[0]).code)
+        self.assertEqual(540, member.run("SAY", 99, "text", "pictures=" + numbers[0]).code)
+        self.assertEqual(542, member.run("SAY", 1, "text", "style=x", "pictures=" + numbers[0]).code)
+        self.assertEqual(542, member.run("SAY", 1, "").code)
+        self.assertEqual(542, member.run("ME", 1, "", "pictures=" + numbers[0]).code)
+        self.assertEqual([], self.attachments(server))
+        self.show(member, *numbers[:4], text="")
+        self.assertEqual(numbers[:4], [picture["id"] for picture in self.parse(member.wait_for(300).attributes["pictures"])])
+        for number in numbers[:4]:
+            self.show(member, number, code=540)
+        self.show(member, numbers[4])
+        self.assertEqual(5, len(self.attachments(server)))
+
+    def test_same_picture_twice(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        first, second = self.attach(server, member), self.attach(server, member)
+        self.assertNotEqual(first, second)
+        entry = self.show(member, first)
+        self.show(member, second)
+        self.assertEqual(0, member.run("DELETEENTRY", entry).code)
+        self.wait_stored(server, second)
+        self.assertEqual(PNG, self.fetch(server, member, second))
+
+    def test_end_of_the_session(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        self.attach(server, member)
+        number, key = self.begin(member, 1000)
+        transfer = self.transfer(server, key)
+        transfer.write(PNG[:50])
+        wait_until(lambda: len(self.stored(server)) == 2)
+        member.close()
+        self.wait_stored(server)
+        self.assertEqual(b"", transfer.read_all())
+
+    def test_limits(self):
+        server = self.start_pictures({"picture size": 100000000})
+        member, other = self.pictures(server), self.pictures(server, "other")
+        for _ in range(4):
+            self.begin(member, 1000)
+        self.assertEqual((541, {}), member.run("ATTACH", "a.png", 1000)[:2])
+        self.begin(other, 90000000)
+        self.begin(other, 90000000)
+        result = other.run("ATTACH", "a.png", 90000000)
+        self.assertEqual(541, result.code)
+        self.assertGreater(int(result.attributes["retry"]), 3600)
+        for _ in range(5):
+            result = member.run("ATTACH", "a.png", 1000)
+        self.assertIn(int(member.run("ATTACH", "a.png", 1000).attributes["retry"]), range(1, 61))
+
+    def test_downloads_at_the_same_time(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        keys = []
+        for _ in range(4):
+            result = member.run("PICTURE", number)
+            keys += [message.fields[1] for message in result.messages if message.code == 403]
+        self.fetch(server, member, number, code=541)
+        for key in keys:
+            with self.transfer(server, key) as transfer:
+                self.assertEqual(PNG, transfer.read_all())
+        wait_until(lambda: member.run("PICTURE", number).code == 0)
+
+
+class ChatTest(PicturesTestCase):
+    def test_public_chat(self):
+        server = self.start_pictures()
+        member, guest, confined = self.pictures(server), self.pictures(server, "guest"), self.pictures(server, "confined")
+        old, plain, narrow = self.member(server, "other"), self.plain(server), self.plain(server, "confined", "secret")
+        number = self.attach(server, member)
+        self.assertEqual([number], self.stored(server))
+        for connection in (guest, old, plain):
+            connection.sync()
+        entry = self.show(member, number)
+        path = "/Attachments/%s/%s-Sunset.png" % (time.strftime("%Y-%m"), number)
+        attribute = dict(zip(FIELDS, (number, "png", str(len(PNG)), "Sunset.png", path, "80", "48")))
+        for connection in (member, guest):
+            message = connection.wait_for(300)
+            self.assertEqual(("Look", [attribute]), (message.fields[2], self.parse(message.attributes["pictures"])))
+        self.assertEqual([{**attribute, "path": ""}], self.parse(confined.wait_for(300).attributes["pictures"]))
+        message = old.wait_for(300)
+        self.assertEqual(("Look\n[Picture] " + path, {"id", "time"}), (message.fields[2], set(message.attributes)))
+        self.assertEqual([(3, "Look"), (3, "[Picture] " + path)], [(len(message.fields), message.fields[2]) for message in (
+            plain.wait_for(300), plain.wait_for(300))])
+        self.assertEqual(["Look", "[Picture] Sunset.png"], [narrow.wait_for(300).fields[2] for _ in range(2)])
+        # The same in the history.
+        self.assertEqual([attribute], self.parse(self.entries(member)[0][0]["pictures"]))
+        self.assertEqual("Look\n[Picture] " + path, self.entries(old)[0][0]["text"])
+        self.assertNotIn("pictures", self.entries(old)[0][0])
+        for connection in (member, guest, confined):
+            self.assertEqual(PNG, self.fetch(server, connection, number))
+        self.assertIn(path, plain.list("/Attachments", recursive=True)[0])
+        self.assertEqual(PNG, plain.download(path))
+        self.assertEqual([(entry,)], [(str(row[0]),) for row in self.query(server, "SELECT entry FROM pictures")])
+
+    def test_without_text(self):
+        server = self.start_pictures()
+        member, plain = self.pictures(server), self.plain(server)
+        self.show(member, self.attach(server, member), self.attach(server, member), text="")
+        self.assertEqual("", member.wait_for(300).fields[2])
+        texts = [plain.wait_for(300).fields[2] for _ in range(2)]
+        self.assertTrue(all(text.startswith("[Picture] /Attachments/") for text in texts), texts)
+        self.assertEqual([], [message for message in plain.sync() if message.code == 300])
+
+    def test_edit_and_delete(self):
+        server = self.start_pictures()
+        member, guest = self.pictures(server), self.pictures(server, "guest")
+        number = self.attach(server, member)
+        entry = self.show(member, number)
+        self.assertEqual(0, member.run("EDIT", entry, "").code)
+        message = guest.wait_for(353)
+        self.assertEqual(("", number), (message.fields[6], self.parse(message.attributes["pictures"])[0]["id"]))
+        words = self.say(member, "words")
+        self.assertEqual(542, member.run("EDIT", words, "").code)
+        self.assertEqual(0, member.run("DELETEENTRY", entry).code)
+        self.fetch(server, guest, number, code=540)
+        self.wait_stored(server)
+        self.wait_attachments(server, 0)
+        wait_until(lambda: self.query(server, "SELECT COUNT(*) FROM pictures") == [(0,)])
+
+    def test_older_entries(self):
+        """Who may not read an entry gets the same answer as for a picture that never was."""
+        server = self.start_pictures(users=rights_line(user_fields("newcomer", "secret"), "read-history=0 read-latest=0"))
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        newcomer = self.pictures(server, "newcomer")
+        self.fetch(server, newcomer, number, code=540)
+        number = self.attach(server, member)
+        self.show(member, number)
+        self.assertEqual(PNG, self.fetch(server, newcomer, number))
+
+    def test_private_chat(self):
+        server = self.start_pictures()
+        member, other, admin, plain = (self.pictures(server), self.pictures(server, "other"), self.pictures(server, "admin"),
+                                       self.plain(server))
+        chat = member.run("PRIVCHAT").messages[-1].fields[0]
+        for connection in (other, plain):
+            member.run("INVITE", connection.uid, chat)
+            connection.send("JOIN", chat)
+            connection.sync()
+        number = self.attach(server, member)
+        self.assertEqual(0, member.run("SAY", chat, "Secret", "pictures=" + number).code)
+        self.assertEqual("", self.parse(other.wait_for(300).attributes["pictures"])[0]["path"])
+        self.assertEqual(["Secret", "[Picture] Sunset.png"], [plain.wait_for(300).fields[2] for _ in range(2)])
+        self.assertEqual([], self.attachments(server))
+        self.assertEqual([(0,)], self.query(server, "SELECT COUNT(*) FROM pictures"))
+        self.assertEqual(PNG, self.fetch(server, other, number))
+        self.assertEqual(PNG, self.fetch(server, self.pictures(server), number))     # another session of the sender
+        self.fetch(server, admin, number, code=540)
+        # Somebody who joins later has not received it.
+        member.run("INVITE", admin.uid, chat)
+        admin.run("JOIN", chat)
+        self.fetch(server, admin, number, code=540)
+        member.close()
+        other.run("LEAVE", chat)
+        admin.run("LEAVE", chat)
+        self.assertEqual([number], self.stored(server))
+        plain.send("LEAVE", chat)
+        self.wait_stored(server)
+
+    def test_private_messages(self):
+        server = self.start_pictures()
+        member, guest, other_guest = self.pictures(server), self.pictures(server, "guest"), self.pictures(server, "guest")
+        plain = self.plain(server)
+        number = self.attach(server, member)
+        self.assertEqual(0, member.run("MSG", guest.uid, "", "pictures=" + number).code)
+        message = guest.wait_for(305)
+        self.assertEqual(("", ""), (message.fields[1], self.parse(message.attributes["pictures"])[0]["path"]))
+        for connection in (guest, member):
+            self.assertEqual(PNG, self.fetch(server, connection, number))
+        self.fetch(server, other_guest, number, code=540)
+        number = self.attach(server, member)
+        self.assertEqual(0, member.run("MSG", plain.uid, "Look", "pictures=" + number).code)
+        self.assertEqual([str(member.uid), "Look\n[Picture] Sunset.png"], plain.wait_for(305).fields)
+        self.assertEqual(512, member.run("MSG", 9999, "x", "pictures=" + self.attach(server, member)).code)
+        # Nobody knows any more who has received them.
+        server.restart()
+        self.assertEqual([], self.stored(server))
+
+    def test_without_history(self):
+        server = self.start_pictures({"history time": 0})
+        member, guest = self.pictures(server), self.pictures(server, "guest")
+        number = self.attach(server, member)
+        self.show(member, number)
+        self.assertIn("/Attachments/", self.parse(guest.wait_for(300).attributes["pictures"])[0]["path"])
+        self.assertEqual(PNG, self.fetch(server, guest, number))
+        self.fetch(server, self.pictures(server, "other"), number, code=540)
+        self.assertEqual(1, len(self.attachments(server)))
+        server.restart()
+        self.assertEqual(([], []), (self.stored(server), self.attachments(server)))
+
+
+class BoardPicturesTest(PicturesTestCase):
+    def test_public_board(self):
+        server = self.start_pictures()
+        admin, member, guest, old = (self.pictures(server, "admin"), self.pictures(server), self.pictures(server, "guest"),
+                                     self.member(server, "other"))
+        board = self.create(admin)
+        self.assertEqual("1", self.boards(member)[board]["public"])
+        self.assertNotIn("public", self.boards(old)[board])
+        topic = self.write(member, "b" + board, "", "pictures=" + self.attach(server, member))
+        number = self.attach(server, member)
+        self.write(member, "t" + topic, "Me too", "pictures=" + number)
+        messages = [guest.wait_for(352) for _ in range(2)]
+        self.assertTrue(all("/Attachments/" in message.attributes["pictures"] for message in messages))
+        self.assertIn("Me too\n[Picture] /Attachments/", [old.wait_for(352) for _ in range(2)][1].fields[6])
+        self.assertEqual(number, self.parse(self.listed(guest, "t" + topic)[1]["pictures"])[0]["id"])
+        self.assertEqual(PNG, self.fetch(server, guest, number))
+        self.assertEqual((0, 542), (member.run("EDIT", topic, "").code, member.run("EDIT", self.write(member, "b" + board), "").code))
+        self.assertEqual(0, admin.run("DELETEBOARD", board).code)
+        self.assertEqual([], self.attachments(server))
+        self.fetch(server, guest, number, code=540)
+        wait_until(lambda: not self.stored(server), 150)
+
+    def test_restricted_board(self):
+        server = self.start_pictures()
+        admin, member, other = self.pictures(server, "admin"), self.pictures(server), self.pictures(server, "other")
+        board = self.create(admin, "Closed", "closed=1", grants(("user", "member", 1, 1, 1)))
+        self.assertNotIn("public", self.boards(member)[board])
+        number = self.attach(server, member)
+        topic = self.write(member, "b" + board, "text", "pictures=" + number)
+        self.assertEqual("", self.parse(self.listed(member, "t" + topic)[0]["pictures"])[0]["path"])
+        self.assertEqual([], self.attachments(server))
+        self.assertEqual(PNG, self.fetch(server, admin, number))
+        self.fetch(server, other, number, code=540)
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "member", 0, None, None))).code)
+        self.fetch(server, member, number, code=540)
+
+    def test_board_that_is_no_longer_public(self):
+        server = self.start_pictures()
+        admin, member, guest = self.pictures(server, "admin"), self.pictures(server), self.pictures(server, "guest")
+        board = self.create(admin)
+        number = self.attach(server, member)
+        self.write(member, "b" + board, "text", "pictures=" + number)
+        self.show(member, self.attach(server, member))
+        self.assertEqual(2, len(self.attachments(server)))
+        member.sync()
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1", grants(("user", "member", 1, 1, 1))).code)
+        self.assertNotIn("public", member.wait_for(361).attributes)
+        self.assertEqual(1, len(self.attachments(server)))
+        self.assertEqual("", self.parse(self.listed(member, "b" + board)[0]["pictures"])[0]["path"])
+        self.assertEqual(PNG, self.fetch(server, member, number))
+        self.fetch(server, guest, number, code=540)
+        # It is public again, but what was written when it was not stays where it is.
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=0", grants(("user", "member", None, None, None))).code)
+        self.assertEqual("1", self.boards(guest)[board]["public"])
+        self.assertEqual(1, len(self.attachments(server)))
+
+    def test_changes_of_accounts(self):
+        server = self.start_pictures()
+        admin, member = self.pictures(server, "admin"), self.pictures(server)
+        board = self.create(admin)
+        self.write(member, "b" + board, "text", "pictures=" + self.attach(server, member))
+        topic = self.write(member, "b" + NEWS, "text", "pictures=" + self.attach(server, member))
+        member.sync()
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("excluded", "secret"), "rights=read-boards=0").code)
+        message = member.wait_for(361)
+        self.assertEqual(([board, "Board"], None), (message.fields, message.attributes.get("public")))
+        # Everybody can read the news in any case.
+        self.assertEqual(["Attachments"], [path.split("/")[0] for path in self.attachments(server)])
+        self.assertIn("/Attachments/", self.listed(member, "t" + topic)[0]["pictures"])
+        self.assertEqual(0, admin.run("DELETEUSER", "excluded").code)
+        self.assertEqual("1", member.wait_for(361).attributes["public"])
+
+    def test_news(self):
+        server = self.start_pictures()
+        member, plain, narrow = self.pictures(server), self.plain(server), self.plain(server, "confined", "secret")
+        entry = self.write(member, "b" + NEWS, "Look", "title=Holiday", "pictures=" + self.attach(server, member))
+        path = "/" + self.attachments(server)[0]
+        text = "Holiday\nLook\n[Picture] "
+        self.assertEqual(text + path, plain.wait_for(322).fields[2])
+        self.assertEqual(text + "Sunset.png", narrow.wait_for(322).fields[2])
+        for connection, name in ((plain, path), (narrow, "Sunset.png")):
+            items, _ = connection.request_list("NEWS", item=320, end=321)
+            self.assertEqual([text + name], [item.fields[2] for item in items])
+        self.assertIn(path, server.read("news"))
+        # Whoever deletes the file deletes the picture.
+        os.unlink(server.file(path[1:]))
+        self.reload(server)
+        wait_until(lambda: path not in server.read("news"))
+        self.assertIn("[Picture] Sunset.png", server.read("news"))
+        self.assertEqual(entry, self.listed(member, "b" + NEWS)[0]["id"])
+        self.assertEqual(1, len(self.listed(member, "b" + NEWS)))
+
+
+class AttachmentsTest(PicturesTestCase):
+    def test_names(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        for name, expected in (("a/b:c.png", "a_b_c.png"), (".hidden", "_hidden.png"), ("Photo.PNG", "Photo.png"), ("x.jpg", "x.jpg.png"),
+                               (".png", "Picture.png"), ("..", "_..png"), ("ü" * 100, "ü" * 55 + ".png"), ("a.exe", "a.exe.png")):
+            with self.subTest(name):
+                number = self.attach(server, member, name=name)
+                self.show(member, number)
+                picture = self.parse(member.wait_for(300).attributes["pictures"])[0]
+                self.assertEqual((name, "%s-%s" % (number, expected)), (picture["name"], picture["path"].split("/")[-1]))
+                self.assertTrue(os.path.exists(server.file(picture["path"][1:])))
+
+    def test_reserved_folder(self):
+        server = self.start_pictures()
+        member, admin = self.pictures(server), self.pictures(server, "admin")
+        self.show(member, self.attach(server, member))
+        path = "/" + self.attachments(server)[0]
+        month = os.path.dirname(path)
+        os.symlink(server.file("Attachments"), server.file("link"))
+        insensitive = os.path.exists(server.file("attachments"))
+        places = [path, month, "/Attachments", "/link" + path[len("/Attachments"):]] + ["/attachments"] * insensitive
+        for place in places:
+            for command in (("TYPE", place, 1), ("COMMENT", place, "x"), ("MOVE", place, "/elsewhere"), ("MOVE", "/readme.txt", place + "/x")):
+                self.assertEqual(516, admin.run(*command).code, command)
+        for command in (("PUT", month + "/x", 5, client.file_checksum(b"12345")), ("PUT", "/link/x", 5, client.file_checksum(b"12345")),
+                        ("FOLDER", "/Attachments/x"), ("FOLDER", "/link/x/y"), ("DELETE", "/Attachments")):
+            self.assertEqual(516, admin.run(*command).code, command)
+        # The link itself is nothing special.
+        self.assertEqual(0, admin.run("MOVE", "/link", "/link2").code)
+        self.assertEqual(0, admin.run("DELETE", "/link2").code)
+        self.assertEqual(1, len(self.attachments(server)))
+        self.assertEqual(0, admin.run("FOLDER", "/Attachments 2").code)
+
+    def test_deletion_by_users(self):
+        server = self.start_pictures()
+        member, admin = self.pictures(server), self.pictures(server, "admin")
+        numbers = [self.attach(server, member) for _ in range(3)]
+        for number in numbers:
+            self.show(member, number)
+        paths = ["/" + path for path in self.attachments(server)]
+        self.assertEqual(0, admin.run("DELETE", paths[0]).code)
+        self.fetch(server, member, numbers[0], code=540)
+        self.wait_stored(server, *numbers[1:])
+        picture = self.parse(self.entries(member)[0][0]["pictures"])[0]
+        self.assertEqual((numbers[0], "Sunset.png", ""), (picture["id"], picture["name"], picture["path"]))
+        self.assertEqual(0, admin.run("DELETE", os.path.dirname(paths[1])).code)
+        self.wait_stored(server)
+        self.assertEqual(3, len(self.entries(member)[0]))
+        # An entry that is changed forgets them.
+        self.assertEqual(0, member.run("EDIT", self.entries(member)[0][0]["id"], "x").code)
+        self.assertNotIn("pictures", self.entries(member)[0][0])
+        self.show(member, self.attach(server, member))
+        self.assertEqual(1, len(self.attachments(server)))
+
+    def test_folder_of_somebody_else(self):
+        server = self.start_pictures()
+        os.mkdir(server.file("Attachments"))
+        server.write("files/Attachments/1-mine.png", "mine")
+        member, plain = self.pictures(server), self.plain(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        self.assertEqual("", self.parse(member.wait_for(300).attributes["pictures"])[0]["path"])
+        self.assertEqual(["Look", "[Picture] Sunset.png"], [plain.wait_for(300).fields[2] for _ in range(2)])
+        self.assertEqual(PNG, self.fetch(server, member, number))
+        server.wait_log("that is not the one of this server")
+        self.reload(server, attachments_folder="Shared Pictures")
+        self.show(member, self.attach(server, member))
+        self.assertEqual(1, len(self.attachments(server, "Shared Pictures")))
+        server.restart()
+        self.assertEqual(["Attachments/1-mine.png"], self.attachments(server))
+
+    def test_setting(self):
+        server = self.start_pictures()
+        member, plain = self.pictures(server), self.plain(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        self.write(member, "b" + NEWS, "text", "pictures=" + self.attach(server, member))
+        self.wait_attachments(server, 2)
+        plain.sync()
+        self.reload(server, attachments="no")
+        self.wait_attachments(server, 0)
+        self.assertEqual("", self.parse(self.entries(member)[0][0]["pictures"])[0]["path"])
+        self.assertEqual(PNG, self.fetch(server, member, number))
+        wait_until(lambda: "[Picture] Sunset.png" in server.read("news"))
+        self.show(member, self.attach(server, member))
+        self.assertEqual(["Look", "[Picture] Sunset.png"], [plain.wait_for(300).fields[2] for _ in range(2)])
+        self.assertEqual([], self.attachments(server))
+        # Only new pictures get a file again.
+        self.reload(server, attachments="yes")
+        self.show(member, self.attach(server, member))
+        self.assertEqual(1, len(self.attachments(server)))
+        self.assertEqual(["", "", "/" + self.attachments(server)[0]],
+                         [self.parse(entry["pictures"])[0]["path"] for entry in self.entries(member)[0]])
+
+
+class StorageTest(PicturesTestCase):
+    def test_folder(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number))))
+        self.assertNotIn("pictures", " ".join(member.list("/")[0]))
+
+    def test_oldest_go_first(self):
+        server = self.start_pictures({"picture space": 100000})
+        member, other = self.pictures(server), self.pictures(server, "other")
+        numbers = []
+        for connection, size in ((other, 20000), (member, 30000), (member, 30000)):
+            numbers.append(self.attach(server, connection, png(size)))
+            self.show(connection, numbers[-1])
+        # More than a half belongs to one member, so its own ones go.
+        numbers.append(self.attach(server, member, png(30000)))
+        self.show(member, numbers[-1])
+        self.wait_stored(server, numbers[0], *numbers[2:])
+        self.fetch(server, other, numbers[1], code=540)
+        self.assertEqual(4, len(self.entries(member)[0]))
+        self.assertEqual("", self.parse(self.entries(member)[0][1]["pictures"])[0]["path"])
+        self.wait_attachments(server, 3)
+        self.assertEqual(542, member.run("ATTACH", "a.png", 100001).code)
+        # Without a limit, everything stays.
+        self.reload(server, picture_space=0)
+        numbers.append(self.attach(server, member, png(90000)))
+        self.show(member, numbers[-1])
+        server.restart()
+        self.assertEqual(4, len(self.stored(server)))
+        self.reload(server, picture_space=60000)
+        self.wait_stored(server, numbers[0])
+
+    def test_unused_pictures_have_half_of_the_space(self):
+        server = self.start_pictures({"picture space": 100000})
+        member, other = self.pictures(server), self.pictures(server, "other")
+        self.attach(server, member, png(40000))
+        self.assertEqual(541, other.run("ATTACH", "a.png", 20000).code)
+        self.begin(other, 5000)
+
+    def test_restart(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number, unused = self.attach(server, member), self.attach(server, member)
+        self.show(member, number)
+        for name in ("pictures/99999", "files/Attachments/2020-01/99999-x.png", "files/Attachments/2020-01/mine.txt"):
+            server.write(name, "x")
+        self.assertEqual([number, unused, "99999"], self.stored(server))
+        server.restart()
+        self.assertEqual([number], self.stored(server))
+        self.assertEqual(["Attachments/2020-01/mine.txt", "Attachments/%s/%s-Sunset.png" % (time.strftime("%Y-%m"), number)],
+                         self.attachments(server))
+        self.assertEqual(PNG, self.fetch(server, self.pictures(server), number))
+
+    def test_missing_files(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        os.truncate(server.path("pictures", number), 10)
+        self.fetch(server, member, number, code=540)
+        os.unlink(server.path("pictures", number))
+        self.fetch(server, member, number, code=540)
+        self.assertEqual(1, len(self.entries(member)[0]))
+
+    def test_folder_of_another_database(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        server.stop()
+        os.rename(server.path("database"), server.path("moved"))
+        server.start()
+        member = self.pictures(server)
+        self.assertNotIn("pictures", member.extension)
+        self.assertEqual([number], self.stored(server))
+        self.assertEqual(1, len(self.attachments(server)))
+        server.wait_log("does not belong to this database")
+        os.rename(server.path("pictures"), server.path("old pictures"))
+        self.assertIn("pictures", self.pictures(server).extension)
+
+    def test_without_the_database(self):
+        server = self.start_pictures()
+        member, plain = self.pictures(server), self.plain(server)
+        number, second = self.attach(server, member), self.attach(server, member)
+        self.show(member, number)
+        os.rename(server.path("database"), server.path("moved"))
+        os.mkdir(server.path("database"))
+        self.assertEqual(500, member.run("ATTACH", "a.png", 100).code)
+        self.assertNotIn("pictures", self.pictures(server).extension)
+        # It is said without a number, and those who have received it can see it for a while.
+        self.assertIsNone(self.show(member, second))
+        self.assertEqual(PNG, self.fetch(server, member, second))
+        self.assertEqual(4, len([plain.wait_for(300) for _ in range(4)]))
+        self.assertEqual([number, second], self.stored(server))
+
+    def test_kill(self):
+        """After a crash, each entry has its pictures, and there is nothing else."""
+        server = self.start_pictures()
+        for round_ in range(3):
+            sessions = [self.pictures(server) for _ in range(2)]
+
+            def send(session):
+                try:
+                    while True:
+                        number = self.attach(server, session)
+                        entry = self.show(session, number)
+                        if int(number) % 3 == 0:
+                            session.run("DELETEENTRY", entry)
+                except (OSError, client.ProtocolError, AssertionError):
+                    pass
+
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                futures = [executor.submit(send, session) for session in sessions]
+                time.sleep(0.5 + round_ * 0.1)
+                server.stop(signal.SIGKILL)
+                for future in futures:
+                    future.result()
+            server.start()
+            rows = self.query(server, "SELECT number, file FROM pictures ORDER BY number")
+            self.assertEqual([str(row[0]) for row in rows], self.stored(server))
+            self.assertEqual(sorted(row[1] for row in rows if row[1]), self.attachments(server))
+            self.assertTrue(all(os.path.getsize(server.path("pictures", number)) == len(PNG) for number in self.stored(server)))
+
+
+class RacesTest(PicturesTestCase):
+    def test_sending_and_leaving(self):
+        """Sessions end while their pictures are transferred, checked and used."""
+        server = self.start_pictures()
+
+        def run(index):
+            for round_ in range(4):
+                session = self.pictures(server, ("member", "other")[index % 2])
+                number, key = self.begin(session, len(PNG))
+                transfer = self.transfer(server, key)
+                transfer.write(PNG[:60 if round_ % 2 else len(PNG)])
+                if round_ % 4 == 0:
+                    session.send_tagged("SAY", 1, "x", "pictures=" + number)
+                session.reset()
+                transfer.close()
+
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            list(executor.map(run, range(4)))
+        wait_until(lambda: len(self.stored(server)) == self.query(server, "SELECT COUNT(*) FROM pictures")[0][0])
+        self.assert_alive(server)
+
+    def test_writing_while_the_board_is_closed(self):
+        """There is never a file of a picture on a board that is not public."""
+        server = self.start_pictures()
+        admin, member = self.pictures(server, "admin"), self.pictures(server)
+        board = self.create(admin, "Board", grants(("user", "member", 1, 1, 1)))
+        numbers = [self.attach(server, member) for _ in range(8)]
+
+        def write():
+            for number in numbers:
+                self.write(member, "b" + board, "x", "pictures=" + number)
+
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(write)
+            for index in range(20):
+                self.assertEqual(0, admin.run("EDITBOARD", board, "closed=%d" % (1 - index % 2)).code)
+                if index % 2 == 0:
+                    self.assertEqual([], self.query(server, "SELECT number FROM pictures WHERE file IS NOT NULL"))
+            future.result()
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual([], self.attachments(server))
+
+    def test_fetching_while_entries_are_deleted(self):
+        server = self.start_pictures()
+        member, other = self.pictures(server), self.pictures(server, "other")
+        pairs = []
+        for _ in range(8):
+            number = self.attach(server, member, png(200000))
+            pairs.append((number, self.show(member, number)))
+
+        def fetch():
+            for number, _ in pairs:
+                for message in other.run("PICTURE", number).messages:
+                    if message.code == 403:
+                        with self.transfer(server, message.fields[1]) as transfer:
+                            self.assertIn(len(transfer.read_all()), (0, 200000))
+
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(fetch)
+            for _, entry in reversed(pairs):
+                self.assertEqual(0, member.run("DELETEENTRY", entry).code)
+            future.result()
+        self.wait_stored(server)
+        self.assert_alive(server)

@@ -42,12 +42,14 @@ wd_message_t *							wd_message_with_number(uint32_t);
 
 void									wd_message_add_field(wd_message_t *, wi_string_t *, ...);
 void									wd_message_add_string(wd_message_t *, wi_string_t *);
+void									wd_message_add_string_with_paths(wd_message_t *, wi_string_t *, wi_string_t *);
 void									wd_message_add_text(wd_message_t *, wi_string_t *);
 void									wd_message_add_lines(wd_message_t *, wi_string_t *);
 void									wd_message_add_line(wd_message_t *, wi_string_t *, wi_uinteger_t);
 void									wd_message_add_address(wd_message_t *, wi_string_t *);
 void									wd_message_add_image(wd_message_t *, wi_string_t *);
 void									wd_message_add_style(wd_message_t *, wi_string_t *);
+void									wd_message_add_pictures(wd_message_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_string_t *);
 void									wd_message_add_attribute(wd_message_t *, wd_features_t, wi_string_t *, ...);
 
 wi_string_t *							wd_message_string_for_user(wd_message_t *, wd_user_t *);

@@ -116,6 +116,9 @@ struct _wd_store_entry {
 	/* 0 if it was not stored */
 	uint64_t							number;
 	
+	/* false if it only has a number, as the history is switched off */
+	wi_boolean_t						is_stored;
+	
 	wd_store_entry_type_t				type;
 	int64_t								time;
 	wi_string_t							*nick;
@@ -372,6 +375,7 @@ wd_store_picture_t *					wd_store_picture(uint64_t, wd_store_result_t *);
 wi_array_t *							wd_store_pictures_with_file(uint64_t, wi_uinteger_t);
 wi_array_t *							wd_store_useless_pictures(uint64_t, wi_uinteger_t);
 wi_boolean_t							wd_store_space_of_pictures(wi_string_t *, int64_t *, uint64_t *);
+wi_boolean_t							wd_store_sender_with_most_pictures(wi_string_t **, int64_t *);
 wi_boolean_t							wd_store_delete_picture(uint64_t);
 wi_boolean_t							wd_store_clear_file_of_picture(uint64_t);
 wi_boolean_t							wd_store_finish_picture(uint64_t);

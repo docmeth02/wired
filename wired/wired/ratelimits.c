@@ -60,7 +60,7 @@ struct _wd_ratelimit_record {
 typedef struct _wd_ratelimit_record		wd_ratelimit_record_t;
 
 
-static wi_boolean_t						wd_ratelimits_allow(wd_ratelimit_t, wd_user_t *, wi_boolean_t, wi_uinteger_t *);
+static wi_boolean_t						wd_ratelimits_allow(wd_ratelimit_t, wd_user_t *, wi_uinteger_t, wi_boolean_t, wi_uinteger_t *);
 static wd_ratelimit_record_t *			wd_ratelimits_create_record(wi_string_t *, wi_time_interval_t, wi_time_interval_t);
 
 
@@ -73,7 +73,10 @@ static const wd_ratelimit_rule_t		wd_ratelimits_rules[] = {
 	[WD_RATELIMIT_PASSWORDS]			= { 3,		WD_RATELIMITS_HOUR,		false },
 	[WD_RATELIMIT_CODES]				= { 100,	WD_RATELIMITS_DAY,		false },
 	[WD_RATELIMIT_PAGES]				= { 3,		WD_RATELIMITS_HOUR,		false },
-	[WD_RATELIMIT_WRITES]				= { 10,		WD_RATELIMITS_MINUTE,	false }
+	[WD_RATELIMIT_WRITES]				= { 10,		WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_ATTACHMENTS]			= { 10,		WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_ATTACHED_SIZE]		= { 200000,	WD_RATELIMITS_DAY,		false },
+	[WD_RATELIMIT_PICTURES]				= { 120,	WD_RATELIMITS_MINUTE,	false }
 };
 
 static wi_mutable_dictionary_t			*wd_ratelimits_records;
@@ -100,19 +103,26 @@ void wd_ratelimits_init(void) {
 /* Counts a command for the account, or for the address of a guest. Returns false if there were too many, and the seconds
    until the next one is allowed. */
 wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t *retry) {
-	return wd_ratelimits_allow(limit, user, true, retry);
+	return wd_ratelimits_allow(limit, user, 1, true, retry);
+}
+
+
+
+/* The same for a command that counts as much as so many */
+wi_boolean_t wd_ratelimits_count_amount(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t amount, wi_uinteger_t *retry) {
+	return wd_ratelimits_allow(limit, user, amount, true, retry);
 }
 
 
 
 /* The same without counting it, for a command that can still fail for another reason */
 wi_boolean_t wd_ratelimits_check(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t *retry) {
-	return wd_ratelimits_allow(limit, user, false, retry);
+	return wd_ratelimits_allow(limit, user, 1, false, retry);
 }
 
 
 
-static wi_boolean_t wd_ratelimits_allow(wd_ratelimit_t limit, wd_user_t *user, wi_boolean_t count, wi_uinteger_t *retry) {
+static wi_boolean_t wd_ratelimits_allow(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t amount, wi_boolean_t count, wi_uinteger_t *retry) {
 	const wd_ratelimit_rule_t	*rule = &wd_ratelimits_rules[limit];
 	wd_ratelimit_record_t		*record;
 	wi_string_t					*key;
@@ -129,12 +139,12 @@ static wi_boolean_t wd_ratelimits_allow(wd_ratelimit_t limit, wd_user_t *user, w
 	if(!record || interval >= record->end)
 		record = wd_ratelimits_create_record(key, interval, interval + rule->interval);
 	
-	allowed = (record->count < rule->count);
+	allowed = (amount <= rule->count && record->count <= rule->count - amount);
 	
 	if(!allowed)
 		*retry = (wi_uinteger_t) (record->end - interval) + 1;
 	else if(count)
-		record->count++;
+		record->count += amount;
 	
 	wi_dictionary_unlock(wd_ratelimits_records);
 	

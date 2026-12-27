@@ -45,6 +45,7 @@ const wd_right_rule_t				wd_right_rules[WD_RIGHT_RULES_COUNT] = {
 	{ "start-topics",		WD_RIGHT_START_TOPICS,		WD_RIGHT_FROM_MEMBERS },
 	{ "write-replies",		WD_RIGHT_WRITE_REPLIES,		WD_RIGHT_FROM_MEMBERS },
 	{ "manage-boards",		WD_RIGHT_MANAGE_BOARDS,		WD_RIGHT_FROM_EDIT_ACCOUNTS },
+	{ "send-pictures",		WD_RIGHT_SEND_PICTURES,		WD_RIGHT_FROM_MEMBERS }
 };
 
 

@@ -131,7 +131,9 @@ Copies the database to
 .Ar file ,
 which must not exist yet, and checks the copy. The server can run meanwhile. Do not copy the file
 .Pa database
-of a running server with other programs: a part of its contents is in the files beside it, and the copy may be damaged.
+of a running server with other programs: a part of its contents is in the files beside it, and the copy may be damaged. The folder
+.Pa pictures
+is not a part of it. Copy it with another program after the database.
 .It Cm restore-database Op Ar file
 Puts a copy from
 .Cm backup-database
@@ -255,6 +257,10 @@ The news as they were before
 made a board from them, once. It is no longer used, and can be deleted.
 .It Pa news.authors
 Who has posted the news while the database could not be used. It disappears when they are on the board.
+.It Pa pictures/
+The pictures that users have sent. Their files have numbers, and only the database knows what they are, so a backup needs both. A file that the database does not know is deleted when the server starts. If the folder belongs to another database,
+.Nm wired
+does not touch it, logs this, and nobody can send pictures.
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8
@@ -347,7 +353,7 @@ can edit accounts
 can kick users or can ban users
 .It moderate
 can clear news
-.It read-history , start-topics , write-replies
+.It read-history , start-topics , write-replies , send-pictures
 members, which are all accounts with a password except "guest"
 .It change-password , page-sysop , read-latest , style-text , read-boards
 everybody

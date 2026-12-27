@@ -43,6 +43,7 @@
 #include "main.h"
 #include "messages.h"
 #include "passwords.h"
+#include "pictures.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -437,6 +438,8 @@ wi_boolean_t wd_accounts_begin_change(wi_string_t *path, int *folder) {
 void wd_accounts_end_change(int folder) {
 	wd_accounts_end_reading();
 	wd_storage_unlock_folder(folder);
+	
+	wd_boards_update_public();
 }
 
 
@@ -813,6 +816,8 @@ static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity) {
 	if(chat && boards)
 		wd_store_finish_deletion(identity);
 	
+	wd_pictures_clean_up();
+	
 	return (chat && boards);
 }
 
@@ -868,6 +873,8 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	
 	wd_storage_unlock_folder(groups_folder);
 	wd_storage_unlock_folder(users_folder);
+	
+	wd_boards_update_public();
 	
 	return result;
 }

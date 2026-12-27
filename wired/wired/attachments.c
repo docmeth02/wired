@@ -1,0 +1,450 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <sys/param.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <wired/wired.h>
+
+#include "attachments.h"
+#include "files.h"
+#include "identities.h"
+#include "settings.h"
+#include "storage.h"
+#include "text.h"
+
+/* a file in the folder of the attachments, by which the server knows it again, whatever its name is */
+#define WD_ATTACHMENTS_MARK				WD_FILES_META_PATH "/attachments"
+
+/* bytes of the name of a picture in that of its file, which some volumes limit to 143 */
+#define WD_ATTACHMENTS_NAME_LENGTH		110
+
+
+static wi_string_t *					wd_attachments_path(wi_string_t *);
+static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
+static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
+static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
+static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
+static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
+static void								wd_attachments_remove_unknown_in_folder(wi_string_t *, wd_attachments_is_known_func_t *);
+static wi_boolean_t						wd_attachments_find_folder(const char *);
+
+
+/* protects the folder while it is created, and the following */
+static wi_lock_t						*wd_attachments_lock;
+
+/* what the folder of this server is marked with, or NULL as long as this is unknown */
+static wi_string_t						*_Atomic wd_attachments_mark;
+
+/* one that belongs to somebody else, which is logged once */
+static wi_string_t						*wd_attachments_refused_path;
+
+
+void wd_attachments_init(void) {
+	wd_attachments_lock = wi_lock_init(wi_lock_alloc());
+}
+
+
+
+/* It stays the same as long as the server runs */
+void wd_attachments_set_mark(wi_string_t *mark) {
+	wi_lock_lock(wd_attachments_lock);
+	
+	if(!wd_attachments_mark)
+		wd_attachments_mark = wi_retain(mark);
+	
+	wi_lock_unlock(wd_attachments_lock);
+}
+
+
+
+wi_boolean_t wd_attachments_are_enabled(void) {
+	return wd_settings->attachments;
+}
+
+
+
+#pragma mark -
+
+/* Returns the path in the files area, or NULL if there is no file */
+wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string_t *name, wd_picture_type_t type) {
+	wi_string_t		*folder, *file, *path;
+	struct tm		tm;
+	time_t			now = time(NULL);
+	char			month[16];
+	wi_boolean_t	result;
+	
+	if(!wd_attachments_are_enabled())
+		return NULL;
+	
+	wi_lock_lock(wd_attachments_lock);
+	result = wd_attachments_prepare_folder(wd_attachments_path(wd_settings->attachmentsfolder));
+	wi_lock_unlock(wd_attachments_lock);
+	
+	if(!result)
+		return NULL;
+	
+	localtime_r(&now, &tm);
+	strftime(month, sizeof(month), "%Y-%m", &tm);
+	
+	folder	= wi_string_with_format(WI_STR("%@/%s"), wd_settings->attachmentsfolder, month);
+	file	= wi_string_with_format(WI_STR("%@/%@"), folder, wd_attachments_file_name(number, name, type));
+	path	= wd_attachments_path(file);
+	
+	if(mkdir(wi_string_cstring(wd_attachments_path(folder)), 0777) < 0 && errno != EEXIST) {
+		wi_log_error(WI_STR("Could not create %@: %s"), wd_attachments_path(folder), strerror(errno));
+		
+		return NULL;
+	}
+	
+	/* the same file takes no more space, but both can be on different volumes */
+	if(link(wi_string_cstring(source), wi_string_cstring(path)) < 0 && !wd_attachments_copy_file(source, path)) {
+		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
+		
+		return NULL;
+	}
+	
+	return file;
+}
+
+
+
+/* Returns false if the file may still be there */
+wi_boolean_t wd_attachments_remove(wi_string_t *file) {
+	wi_string_t		*path = wd_attachments_path(file);
+	
+	if(wd_attachments_state(file) != WD_ATTACHMENT_FOUND)
+		return true;
+	
+	if(unlink(wi_string_cstring(path)) < 0 && errno != ENOENT) {
+		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
+	
+	/* fails unless the month is empty */
+	(void) rmdir(wi_string_cstring(wi_string_by_deleting_last_path_component(path)));
+	
+	return true;
+}
+
+
+
+wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
+	struct stat		sb;
+	
+	if(!wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
+		return WD_ATTACHMENT_UNKNOWN;
+	
+	return (lstat(wi_string_cstring(wd_attachments_path(file)), &sb) == 0) ? WD_ATTACHMENT_FOUND : WD_ATTACHMENT_DELETED;
+}
+
+
+
+/* What a crash has left there, or pictures that the database has forgotten. Files that somebody else has put there stay. */
+void wd_attachments_remove_unknown(wd_attachments_is_known_func_t *function) {
+	wi_string_t		*path = wd_attachments_path(wd_settings->attachmentsfolder);
+	DIR				*directory;
+	struct dirent	*entry;
+	int				year, month, length;
+	
+	if(!wd_attachments_folder_is_own(path) || !(directory = opendir(wi_string_cstring(path))))
+		return;
+	
+	while((entry = readdir(directory))) {
+		if(sscanf(entry->d_name, "%4d-%2d%n", &year, &month, &length) == 2 && length == 7 && entry->d_name[length] == '\0') {
+			wd_attachments_remove_unknown_in_folder(
+				wi_string_with_format(WI_STR("%@/%s"), wd_settings->attachmentsfolder, entry->d_name), function);
+		}
+	}
+	
+	closedir(directory);
+}
+
+
+
+static void wd_attachments_remove_unknown_in_folder(wi_string_t *folder, wd_attachments_is_known_func_t *function) {
+	wi_pool_t		*pool;
+	wi_string_t		*path = wd_attachments_path(folder), *file;
+	DIR				*directory;
+	struct dirent	*entry;
+	size_t			length;
+	uint64_t		number;
+	
+	directory = opendir(wi_string_cstring(path));
+	
+	if(!directory)
+		return;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((entry = readdir(directory))) {
+		length = strspn(entry->d_name, "0123456789");
+		
+		if(length == 0 || entry->d_name[length] != '-' ||
+		   !wd_text_parse_number(wi_string_cstring(wi_string_with_bytes(entry->d_name, length)), INT64_MAX, &number))
+			continue;
+		
+		file = wi_string_with_format(WI_STR("%@/%s"), folder, entry->d_name);
+		
+		if(!function(number, file) && unlink(wi_string_cstring(wd_attachments_path(file))) == 0)
+			wi_log_info(WI_STR("Deleted %@, which belongs to no picture"), wd_attachments_path(file));
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+	closedir(directory);
+	
+	(void) rmdir(wi_string_cstring(path));
+}
+
+
+
+#pragma mark -
+
+/* Whether creating, moving or changing something there would change the attachments. What counts is the place and not the
+   name: links can lead there, and some volumes know a file by several names. The last part of the path can be missing. With
+   a link at the end, it is the link itself that counts, unless it is followed. */
+wi_boolean_t wd_attachments_contain_path(wi_string_t *path, wi_boolean_t follow) {
+	char			resolved[MAXPATHLEN];
+	wi_string_t		*parent;
+	struct stat		sb;
+	
+	if(!follow && lstat(wi_string_cstring(path), &sb) == 0 && S_ISLNK(sb.st_mode))
+		path = wi_string_by_deleting_last_path_component(path);
+	
+	while(!realpath(wi_string_cstring(path), resolved)) {
+		parent = wi_string_by_deleting_last_path_component(path);
+		
+		if(wi_string_length(parent) == 0 || wi_is_equal(parent, path))
+			return false;
+		
+		path = parent;
+	}
+	
+	return wd_attachments_find_folder(resolved);
+}
+
+
+
+/* Pictures and whole months can go, but not the folder itself */
+wi_boolean_t wd_attachments_allow_deletion(wi_string_t *path) {
+	wi_string_t		*parent = wi_string_by_deleting_last_path_component(path);
+	
+	if(!wd_attachments_contain_path(path, false))
+		return true;
+	
+	return wd_attachments_contain_path(parent, true);
+}
+
+
+
+/* Whether it is this path, or one above it */
+static wi_boolean_t wd_attachments_find_folder(const char *path) {
+	char			folder[MAXPATHLEN], mark[MAXPATHLEN + sizeof(WD_ATTACHMENTS_MARK)];
+	char			*separator;
+	struct stat		sb;
+	
+	wi_strlcpy(folder, path, sizeof(folder));
+	
+	while(true) {
+		snprintf(mark, sizeof(mark), "%s/%s", folder, WD_ATTACHMENTS_MARK);
+		
+		if(lstat(mark, &sb) == 0)
+			return true;
+		
+		separator = strrchr(folder, '/');
+		
+		if(!separator || separator == folder)
+			return false;
+		
+		*separator = '\0';
+	}
+}
+
+
+
+#pragma mark -
+
+/* The number comes first, so that no two are the same, whatever the volume takes for the same name */
+wi_string_t * wd_attachments_file_name(uint64_t number, wi_string_t *name, wd_picture_type_t type) {
+	wi_string_t		*extension;
+	char			*string, *p;
+	
+	extension = wi_string_path_extension(name);
+	
+	if(wd_picture_type_has_extension(type, wi_string_cstring(extension)))
+		name = wi_string_by_deleting_path_extension(name);
+	
+	string = strdup(wi_string_cstring(wd_text_by_cutting(name, WD_ATTACHMENTS_NAME_LENGTH)));
+	
+	for(p = string; *p; p++) {
+		if((unsigned char) *p < 0x20 || *p == 0x7F || *p == '/' || *p == ':' || (p == string && *p == '.'))
+			*p = '_';
+	}
+	
+	name = wi_string_with_format(WI_STR("%llu-%s.%s"), number, *string ? string : "Picture", wd_picture_type_extension(type));
+	
+	free(string);
+	
+	return name;
+}
+
+
+
+static wi_string_t * wd_attachments_path(wi_string_t *file) {
+	return wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, file);
+}
+
+
+
+/* Its first part */
+static wi_string_t * wd_attachments_folder_of_file(wi_string_t *file) {
+	return wi_array_first_data(wi_string_components_separated_by_string(file, WI_STR("/")));
+}
+
+
+
+/* Must be called with the lock held */
+static wi_boolean_t wd_attachments_prepare_folder(wi_string_t *path) {
+	struct stat		sb;
+	
+	if(!wd_attachments_mark)
+		return false;
+	
+	if(lstat(wi_string_cstring(path), &sb) < 0) {
+		if(errno == ENOENT && wd_attachments_create_folder(path))
+			return true;
+		
+		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
+	
+	if(wd_attachments_folder_is_own(path))
+		return true;
+	
+	if(!wi_is_equal(path, wd_attachments_refused_path)) {
+		wi_release(wd_attachments_refused_path);
+		wd_attachments_refused_path = wi_retain(path);
+		
+		wi_log_error(WI_STR("There is a folder %@ that is not the one of this server: Pictures will not be among the files, "
+							"unless \"attachments folder\" in the config is another name"), path);
+	}
+	
+	return false;
+}
+
+
+
+/* It is complete when it gets its name */
+static wi_boolean_t wd_attachments_create_folder(wi_string_t *path) {
+	wi_string_t		*folder, *mark;
+	wi_boolean_t	result;
+	
+	folder	= wd_attachments_path(wi_string_with_format(WI_STR(".attachments.%@"), wd_identity_random()));
+	mark	= wi_string_by_appending_path_component(folder, WI_STR(WD_ATTACHMENTS_MARK));
+	result	= (mkdir(wi_string_cstring(folder), 0777) == 0 &&
+			  mkdir(wi_string_cstring(wi_string_by_deleting_last_path_component(mark)), 0777) == 0 &&
+			  wd_storage_write_file(mark, wd_attachments_mark, 0644) &&
+			  wi_fs_rename_path_without_replacing(folder, path));
+	
+	if(!result)
+		wi_fs_delete_path(folder);
+	
+	return result;
+}
+
+
+
+static wi_boolean_t wd_attachments_folder_is_own(wi_string_t *path) {
+	wi_string_t		*mark = wi_string_by_appending_path_component(path, WI_STR(WD_ATTACHMENTS_MARK));
+	char			buffer[64];
+	struct stat		sb;
+	ssize_t			length;
+	int				fd;
+	
+	if(!wd_attachments_mark || lstat(wi_string_cstring(path), &sb) < 0 || !S_ISDIR(sb.st_mode))
+		return false;
+	
+	fd = open(wi_string_cstring(mark), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	
+	if(fd < 0)
+		return false;
+	
+	length = read(fd, buffer, sizeof(buffer));
+	close(fd);
+	
+	return (length > 0 && wi_is_equal(wi_string_with_bytes(buffer, length), wd_attachments_mark));
+}
+
+
+
+static wi_boolean_t wd_attachments_copy_file(wi_string_t *source, wi_string_t *path) {
+	char			buffer[65536];
+	ssize_t			length = -1;
+	int				in, out, error;
+	
+	in	= open(wi_string_cstring(source), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	out	= (in >= 0) ? open(wi_string_cstring(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666) : -1;
+	
+	if(out >= 0) {
+		while((length = read(in, buffer, sizeof(buffer))) > 0) {
+			if(!wd_storage_write_descriptor(out, buffer, length)) {
+				length = -1;
+				
+				break;
+			}
+		}
+	}
+	
+	error = errno;
+	
+	if(in >= 0)
+		close(in);
+	
+	if(out >= 0) {
+		close(out);
+		
+		if(length < 0)
+			unlink(wi_string_cstring(path));
+	}
+	
+	errno = error;
+	
+	return (length == 0);
+}

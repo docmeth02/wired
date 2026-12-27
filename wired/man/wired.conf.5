@@ -59,6 +59,14 @@ A specific address, host name or interface name to bind to, instead of binding t
 Without this setting, the server accepts connections with IPv4 and IPv6. An IPv6 address is written without brackets, and a link-local one with its interface.
 .Pp
 Example: address = 127.0.0.1, address = 2001:db8::1, address = localhost, address = eth0
+.It Va attachments
+Whether pictures in the public chat, and on boards that everybody can read, are in a folder among the files as well. Users of old clients can download them there; without it they only see the name of a picture. Everybody who can see the files can see them, too, and whoever can delete files can delete a picture for all. If this is changed to no, the files are removed, and the pictures stay for new clients. If it is changed to yes, only new pictures get a file. The default is yes.
+.Pp
+Example: attachments = yes
+.It Va attachments folder
+Name of the folder for them, directly in the one of the files. The server creates it, and only the server can put something into it. If there is one with this name that somebody else has created, the server logs this and does not use it. The default is "Attachments".
+.Pp
+Example: attachments folder = Attachments
 .It Va ban time
 Number of seconds a temporary ban lasts. The default is 1800.
 .Pp
@@ -173,6 +181,10 @@ Example: legacy tls = no
 Number of seconds a client has to log in after connecting. Clients that take longer are disconnected.
 .Pp
 Example: login timeout = 30
+.It Va message pictures
+Maximum number of pictures in a message, at most 16. The default is 4.
+.Pp
+Example: message pictures = 4
 .It Va name
 Name of the server.
 .Pp
@@ -203,6 +215,24 @@ Example: news = news
 If set, users and the news file only get this many entries, the latest ones. The others stay on the board that is linked to the news.
 .Pp
 Example: news limit = 100
+.It Va picture folder
+Path to a folder with the pictures. The server creates it, and only the user of the server can read it. It belongs to the database, and nothing else can be in there. A change applies when the server is started again. The default is "pictures".
+.Pp
+Example: picture folder = pictures
+.It Va picture size
+Maximum size of a picture in bytes, at most 100000000. The default is 10000000.
+.Pp
+Example: picture size = 10000000
+.It Va picture space
+Maximum size of all pictures together in bytes. When it is exceeded, the oldest ones are deleted, and their messages stay. As long as a single user, or all guests together, have more than a half of it, only their own ones are. 0 is no limit. The default is 1000000000.
+.Pp
+Example: picture space = 1000000000
+.It Va pictures
+Whether users of new clients can send pictures in the chat, in private messages and on boards. They need the right "send-pictures", which all members have unless it is set to 0; see
+.Xr wired 8 .
+Users of older clients receive a line of text in place of each. Pictures in private chats and messages are deleted after 24 hours. The default is yes.
+.Pp
+Example: pictures = yes
 .It Va pid
 Path to a file in which to place the process id of the running
 .Xr wired 8

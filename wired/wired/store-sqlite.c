@@ -1097,10 +1097,12 @@ wd_store_result_t wd_store_add_entry(wd_store_entry_t *entry) {
 		}
 		else if(wd_store_begin(WD_STORE_FAST)) {
 			if(wd_store_end(wd_store_has_room(entry, wd_store_entry_size(entry), &has_room) &&
-							(!has_room || (wd_store_insert_entry(entry) && wd_store_delete_excess(&deleted)))))
-				result = has_room ? WD_STORE_DONE : WD_STORE_NO_ROOM;
-			else
+							(!has_room || (wd_store_insert_entry(entry) && wd_store_delete_excess(&deleted))))) {
+				result				= has_room ? WD_STORE_DONE : WD_STORE_NO_ROOM;
+				entry->is_stored	= has_room;
+			} else {
 				entry->number = 0;
+			}
 		}
 	}
 	

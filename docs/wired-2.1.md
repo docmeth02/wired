@@ -16,6 +16,11 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 |---|---|---|
 | `history time` | 7 days | **The public chat is stored**, also what people with old clients say. Please tell your users, or switch it off with `0` |
 | `history size` | 50 MB | The limit for the stored chat. The oldest lines go first |
+| `pictures` | `yes` | Members can send pictures with a new client. Guests only can if you give them the right "send-pictures" |
+| `picture space` | 1 GB | The limit for all pictures together. The oldest ones go first, their messages stay. `0` is no limit |
+| `picture size`, `message pictures` | 10 MB, 4 | The limits for a picture, and for the number of them in a message |
+| `attachments`, `attachments folder` | `yes`, `Attachments` | **Pictures that everybody can see are also in a folder among your files**, so that people with old clients can download them |
+| `picture folder` | `pictures` | A new folder in the data folder with all pictures |
 | `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
 | `new accounts group` | none | Nobody can create an account until you name a group |
 | `new accounts` | `invite` | Does nothing without a group |
@@ -39,6 +44,16 @@ You can create more boards, and so can everybody with the right "manage-boards",
 
 The board of the news is special: everybody can read it, and starting a topic needs the privilege to post news. If you'd rather keep the two apart, remove its link to the news.
 
+## Pictures
+
+Pictures can be sent in the chat, in private messages and on boards. People with an old client get a line of text instead, such as `[Picture] /Attachments/2026-12/4712-Sunset.png`, and can download the file there.
+
+Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
+
+If you don't want the folder, set `attachments = no` and reload the configuration. This removes the files, and people with a new client still see the pictures. People with an old client only see their names then. If you switch it on again, only new pictures get a file.
+
+The server only accepts PNG, JPEG, GIF, HEIC and WebP. It checks what a file is, but it doesn't look at the picture. So it can't tell what a picture shows, and doesn't remove the place where it was taken, which is up to the client.
+
 ## What is stored
 
 | What | How long |
@@ -48,7 +63,9 @@ The board of the news is special: everybody can read it, and starting a topic ne
 | Boards | Until somebody deletes them |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
-| Private chats and private messages | Never |
+| Pictures in the public chat and on boards | As long as their messages, up to `picture space` |
+| Pictures in private chats and private messages | 24 hours, or until the private chat ends or the server is started again |
+| The text of private chats and private messages | Never |
 
 Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
 
@@ -64,6 +81,8 @@ wiredctl restore-database /path/to/copy         # stop the server first
 ```
 
 The database that was there before is kept as `database.old`.
+
+The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Always put both back together: the server deletes pictures that the database doesn't know when it starts, and the other way round, people get an error in place of a picture.
 
 | Your server | How to run the commands |
 |---|---|

@@ -93,6 +93,13 @@ wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
 
 
 /* What is longer than the limit is cut off at the end of a character. Returns the same string if it is not. */
+/* If the text is empty, the first one takes its place */
+wi_string_t * wd_text_by_appending_lines(wi_string_t *string, wi_string_t *lines) {
+	return (wi_string_length(string) > 0) ? wi_string_with_format(WI_STR("%@\n%@"), string, lines) : lines;
+}
+
+
+
 wi_string_t * wd_text_by_cutting(wi_string_t *string, wi_uinteger_t limit) {
 	if(wi_string_length(string) <= limit)
 		return string;

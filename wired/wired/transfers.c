@@ -307,8 +307,7 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 	for(i = count; i > 0; i--) {
 		transfer = WI_ARRAY(wd_transfers, i - 1);
 		
-		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
-		   interval - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL) {
+		if(wd_transfer_has_expired(transfer)) {
 			wd_transfers_move_user_to_end_of_queue(transfer->user, interval);
 			wd_transfer_send_end(transfer, 500);
 			wi_mutable_array_remove_data_at_index(wd_transfers, i - 1);
@@ -394,12 +393,7 @@ void wd_transfers_remove_user(wd_user_t *user) {
    same network, as the address may have changed since the login */
 wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *socket) {
 	wi_enumerator_t		*enumerator;
-	wi_string_t			*client;
-	wi_time_interval_t	interval;
 	wd_transfer_t		*transfer, *claimed_transfer = NULL;
-	
-	client = wd_connections_client_for_ip(wi_address_string(wi_socket_address(socket)));
-	interval = wi_time_interval();
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_rdlock(wd_transfers);
@@ -407,18 +401,12 @@ wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *sock
 	enumerator = wi_array_data_enumerator(wd_transfers);
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
-		if(wi_string_length(hash) == wi_string_length(transfer->hash) &&
-		   CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
-		   wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
-		   interval - transfer->waiting_time <= WD_TRANSFERS_WAITING_INTERVAL &&
-		   wi_is_equal(client, wd_connections_client_for_ip(wd_user_ip(transfer->user))))
+		if(wd_transfer_can_be_claimed(transfer, hash, socket))
 			claimed_transfer = wi_autorelease(wi_retain(transfer));
 	}
 	
-	if(claimed_transfer) {
-		claimed_transfer->socket = wi_retain(socket);
-		wd_transfer_set_state(claimed_transfer, WD_TRANSFER_RUNNING);
-	}
+	if(claimed_transfer)
+		wd_transfer_begin(claimed_transfer, socket);
 
 	wi_array_unlock(wd_transfers);
 	wi_lock_unlock(wd_transfers_update_queue_lock);
@@ -778,6 +766,25 @@ static wd_transfer_t * wd_transfer_init_upload_with_user(wd_transfer_t *transfer
 
 
 
+/* One that needs no place in the queue. Whoever creates it opens the file. */
+wd_transfer_t * wd_transfer_for_picture(wd_user_t *user, wd_transfer_type_t type, uint64_t number, wi_string_t *name, wi_string_t *realpath, wi_file_offset_t size) {
+	wd_transfer_t	*transfer;
+	
+	transfer				= wd_transfer_init_with_user(wd_transfer_alloc(), user);
+	transfer->type			= type;
+	transfer->picture		= number;
+	transfer->path			= wi_retain(name);
+	transfer->realpath		= wi_retain(realpath);
+	transfer->size			= size;
+	transfer->waiting_time	= wi_time_interval();
+	
+	wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
+	
+	return wi_autorelease(transfer);
+}
+
+
+
 static void wd_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wd_transfer_t		*transfer = instance;
 
@@ -827,6 +834,38 @@ wd_transfer_state_t wd_transfer_state(wd_transfer_t *transfer) {
 	wi_condition_lock_unlock(transfer->state_lock);
 	
 	return state;
+}
+
+
+
+wi_boolean_t wd_transfer_can_be_claimed(wd_transfer_t *transfer, wi_string_t *hash, wi_socket_t *socket) {
+	return (wi_string_length(hash) == wi_string_length(transfer->hash) &&
+			CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
+			wd_transfer_state(transfer) == WD_TRANSFER_WAITING && !wd_transfer_has_expired(transfer) &&
+			wi_is_equal(wd_connections_client_for_ip(wi_address_string(wi_socket_address(socket))),
+						wd_connections_client_for_ip(wd_user_ip(transfer->user))));
+}
+
+
+
+/* Whether the client has not connected in time */
+wi_boolean_t wd_transfer_has_expired(wd_transfer_t *transfer) {
+	return (wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
+			wi_time_interval() - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL);
+}
+
+
+
+void wd_transfer_begin(wd_transfer_t *transfer, wi_socket_t *socket) {
+	transfer->socket = wi_retain(socket);
+	wd_transfer_set_state(transfer, WD_TRANSFER_RUNNING);
+}
+
+
+
+/* Without waiting for its thread */
+void wd_transfer_stop(wd_transfer_t *transfer) {
+	wd_transfer_set_state(transfer, WD_TRANSFER_STOP);
 }
 
 
@@ -919,14 +958,9 @@ static void wd_transfer_send_failure(wd_transfer_t *transfer, wi_boolean_t queue
 
 /* The input may already hold the beginning of an upload */
 void wd_transfer_loop(wd_transfer_t *transfer, wd_input_t *input) {
-	uint32_t	code = 500;
+	uint32_t	code;
 	
-	if(transfer->fd < 0)
-		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
-	else if(transfer->type == WD_TRANSFER_DOWNLOAD)
-		code = wd_transfer_download(transfer);
-	else
-		code = wd_transfer_upload(transfer, input);
+	code = wd_transfer_run(transfer, input);
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 
@@ -940,6 +974,19 @@ void wd_transfer_loop(wd_transfer_t *transfer, wd_input_t *input) {
 	wd_transfers_update_queue();
 
 	wi_lock_unlock(wd_transfers_update_queue_lock);
+}
+
+
+
+/* Returns 0 if everything was transferred, or an error */
+uint32_t wd_transfer_run(wd_transfer_t *transfer, wd_input_t *input) {
+	if(transfer->fd < 0) {
+		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
+		
+		return 500;
+	}
+	
+	return (transfer->type == WD_TRANSFER_DOWNLOAD) ? wd_transfer_download(transfer) : wd_transfer_upload(transfer, input);
 }
 
 
@@ -1302,7 +1349,7 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_lock_unlock(wd_status_lock);
 
 	if(transfer->transferred == transfer->size)
-		code = wd_transfer_finish_upload(transfer);
+		code = (transfer->picture > 0) ? 0 : wd_transfer_finish_upload(transfer);
 
 	wi_release(pool);
 	

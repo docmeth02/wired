@@ -51,6 +51,7 @@
 #include "maintenance.h"
 #include "messages.h"
 #include "news.h"
+#include "pictures.h"
 #include "ratelimits.h"
 #include "registration.h"
 #include "server.h"
@@ -265,6 +266,7 @@ int main(int argc, const char **argv) {
 	wd_banlist_init();
 	wd_trackers_init();
 	wd_transfers_init();
+	wd_pictures_init();
 
 	/* read the config file */
 	wd_settings_init();
@@ -317,6 +319,7 @@ int main(int argc, const char **argv) {
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
+	wd_pictures_start();
 	wd_accounts_finish_deletions();
 	
 	/* create server threads after privilege drop */
@@ -324,6 +327,7 @@ int main(int argc, const char **argv) {
 	wd_block_signals();
 	wd_users_schedule();
 	wd_transfers_schedule();
+	wd_pictures_schedule();
 	wd_history_schedule();
 	wd_boards_schedule();
 	wd_registration_schedule();
@@ -561,6 +565,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_history_update();
 				wd_boards_update();
 				wd_news_update();
+				wd_pictures_files_have_changed();
 				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
