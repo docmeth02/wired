@@ -301,7 +301,10 @@ int main(int argc, const char **argv) {
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();
+	
+	wi_lock_lock(wd_status_lock);
 	wd_write_status(true);
+	wi_lock_unlock(wd_status_lock);
 	
 	/* run startup tasks */
 	wd_accounts_warn_about_empty_passwords();
