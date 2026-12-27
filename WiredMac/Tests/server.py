@@ -1,10 +1,18 @@
 """Runs a server for the Swift tests until its standard input ends.
 
-  server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended]
+  server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended | simulated]
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
 line of output, encoded in the same way.
+
+These lines of input change a wired, and "ok" is the answer to each:
+
+  account NAME RIGHT=0|1 ...  gives rights to an account, which is created with the password "secret" if necessary
+  history N                   the public chat is stored for N seconds
+  restart                     it ends and starts again
+  kill                        the same, but it has no time to end
+  reset                       the same as restart, but it finds no stored data any more
 
 A tracker registers a server for each line "category|url|name|description", and answers with "ok".
 
@@ -17,8 +25,9 @@ say what happens to the next transfer connection, and "ok" is the answer to each
   slow N     like all later ones, it moves at most N bytes in a second
   drop       all connections end, also those that exist
 
-With "extended", clients can use Wired 1.2 with a wired, proxied or hostile server, and otherwise only Wired 1.1. What the
-server doesn't do itself, an Extension in front of it does.
+Clients can only use Wired 1.1 unless there is another argument. With "extended", they can use what the server knows of
+Wired 1.2. With "simulated", an Extension in front of it does this, which also knows what the server doesn't do yet. In
+front of a hostile server there is always one.
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -29,7 +38,9 @@ import base64
 import hashlib
 import os
 import queue
+import re
 import select
+import signal
 import socket
 import ssl
 import sys
@@ -54,24 +65,62 @@ class Output(list):
         print(base64.b64encode(line).decode(), flush=True)
 
 
-def run_wired(is_extended):
-    server = harness.WiredServer()
+class Wired:
+    """The server, with an Extension in front of it unless clients can use all that it knows."""
+
+    def __init__(self, version):
+        self.server = harness.WiredServer()
+        self.extension = None
+        try:
+            self.server.start()
+            if version != "extended":
+                self.extension = Extension(self.server.port, self.server.file(), agrees=version == "simulated")
+        except BaseException:
+            self.server.dispose()
+            raise
+        self.port = (self.extension or self.server).port
+
+    def order(self, command, arguments):
+        if command == "account":
+            self.set_rights(*arguments)
+        elif command == "history":
+            self.server.settings["history time"] = arguments[0]
+            self.server.write_config()
+            self.server.send_signal(signal.SIGHUP)
+            if self.extension:
+                self.extension.set_duration(int(arguments[0]))
+        else:
+            self.server.stop(signal.SIGKILL if command == "kill" else signal.SIGTERM)
+            if command == "reset":
+                for name in os.listdir(self.server.root):
+                    if name.startswith("database"):
+                        os.remove(self.server.path(name))
+                if self.extension:
+                    self.extension.history.reset()
+            self.server.start()
+
+    def set_rights(self, name, *rights):
+        users = self.server.read("users")
+        if not re.search("^%s:" % name, users, re.MULTILINE):
+            users += harness.account_line(harness.user_fields(name, "secret", get_user_info=1) + [""])
+        users = re.sub("^%s:.*$" % name, lambda line: re.sub(":rights=[^:]*", "", line[0]) + ":rights=" + " ".join(rights),
+                       users, flags=re.MULTILINE)
+        self.server.write("users", users)
+        self.server.send_signal(signal.SIGHUP)
+        if self.extension:
+            self.extension.set_rights(name, dict(right.split("=") for right in rights))
+
+
+def run_wired(version):
+    wired = Wired(version)
     try:
-        server.start()
-        print(port_for_version(server, is_extended), flush=True)
-        sys.stdin.read()
+        print(wired.port, flush=True)
+        for line in sys.stdin:
+            command, *arguments = line.split()
+            wired.order(command, arguments)
+            print("ok", flush=True)
     finally:
-        server.dispose()
-
-
-def port_for_version(server, is_extended):
-    """The port where the server uses Wired 1.2 if the client offers it, or never does."""
-    with server.connect() as connection:
-        connection.hello()
-        connection.send("CLIENT", "Test/1.0", Extension.HEADING)
-        connection.send("PING")
-        knows_extensions = connection.wait_for(202, 210).code == 210
-    return server.port if knows_extensions == is_extended else Extension(server.port, server.file(), is_extended).port
+        wired.server.dispose()
 
 
 class Extension:
@@ -82,8 +131,7 @@ class Extension:
     """
 
     HEADING = "x1 draft=1"
-    CAPABILITIES = ("rights", "transfers", "entries", "change", "style")
-    PARAMETERS = "protocol=1.2 command=262144 text=65536 store=Test1 history=604800 latest=25 edit=900 styles=256 later=1"
+    CAPABILITIES = ("transfers", "entries", "change", "style")
 
     def __init__(self, target, folder=None, agrees=True):
         self.port, self.lock = harness.reserve_ports()
@@ -92,6 +140,9 @@ class Extension:
         self.folder = folder        # with the files of the server, if they exist
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
+        self.sessions = []          # those that are logged in
+        self.rights = {}            # what was set for accounts, by login
+        self.counts = {}            # of commands since a time, by their kind and who has sent them
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(harness.CERTIFICATE)
         for offset, serve in ((0, self.control), (1, self.transfer)):
@@ -116,6 +167,34 @@ class Extension:
             pass    # one side has closed the connection
         finally:
             raw.close()
+
+    def agreement(self, capabilities):
+        parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 later=1" % (
+            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, date())
+        return " ".join([self.HEADING] + [name + "=1" for name in capabilities]), parameters
+
+    def set_duration(self, duration):
+        with self.history.lock:
+            self.history.duration = duration
+            self.history.expire()
+            for session in self.sessions:
+                session.send_later(b"210", *self.agreement(session.capabilities))
+
+    def set_rights(self, login, rights):
+        self.rights[login] = rights
+        with self.history.lock:
+            for session in self.sessions:
+                if session.login == login and session.privileges and "change" in session.capabilities:
+                    session.send_later(b"602", *session.fields_with_rights())
+
+    def delay(self, kind, limit, sender):
+        """The seconds until this command is allowed, or 0 if it is."""
+        start, count = self.counts.get((kind, sender), (0, 0))
+        now = time.monotonic()
+        if now - start >= 60:
+            start, count = now, 0
+        self.counts[kind, sender] = (start, min(count + 1, limit))
+        return int(start + 60 - now) + 1 if count >= limit else 0
 
     @staticmethod
     def send(destination, data):
@@ -198,17 +277,22 @@ class Entry:
 class History:
     """The stored public chat. The server gets the number of an entry behind its text, and sends it back to everybody."""
 
-    MARK = b"\x02"
+    MARK = "\ue002".encode()    # a character that nobody uses, but which the server can store in a topic
+    EDIT_TIME = 900
 
     def __init__(self):
         self.lock = threading.RLock()           # for everything here
         self.publishing = threading.Lock()      # held while a session says something, so that all get it in the same order
+        self.duration = 604800
+        self.reset()
+
+    def reset(self):
+        self.store = "Test%d" % time.monotonic_ns()
         self.last = 0
         self.pending = {}                       # what the server has not accepted yet
         self.entries = {}
         self.formats = []                       # of messages and private chats, which are not stored
         self.markers = {}                       # by login
-        self.sessions = []
         self.topic = None                       # the number of the current one
 
     def add(self, entry):
@@ -230,12 +314,19 @@ class History:
             self.formats.append(style)
             return self.MARK + b"f%d" % (len(self.formats) - 1)
 
+    def expire(self):
+        """Removes what is too old, except for the current topic. Nobody is told."""
+        for number, entry in list(self.entries.items()):
+            if number != self.topic and time.time() - entry.created > self.duration:
+                del self.entries[number]
+
     def numbers(self, session):
-        return [number for number in sorted(self.entries) if number >= session.bound]
+        return [number for number in sorted(self.entries) if number >= session.bound] if self.duration else []
 
     def marker(self, session):
         marker = self.markers.get(session.login, 0)
-        unread = [number for number in self.numbers(session) if number > marker and not self.entries[number].is_by(session)]
+        unread = [number for number in self.numbers(session)
+                  if number > marker and self.entries[number].kind != "topic" and not self.entries[number].is_by(session)]
         return ["c1", marker, len(unread)]
 
 
@@ -245,13 +336,20 @@ def date():
 
 
 class ExtendedSession:
+    # The privilege that gives each right to those for whom it was not set, or whether everybody or only members have it.
+    RIGHTS = {
+        "invite": "create_accounts", "approve-accounts": "create_accounts", "change-password": "all", "page-sysop": "all",
+        "answer-pages": "kick_users", "read-history": "members", "read-latest": "all", "style-text": "all", "edit-profile": "all",
+        "read-connects": "members", "manage-boards": "edit_accounts", "moderate": "clear_news", "send-pictures": "upload",
+        "react": "all", "read-boards": "all", "start-topics": "members", "write-replies": "members"}
+
     def __init__(self, extension, client_side, server_side):
         self.extension = extension
-        self.history = extension.history
         self.capabilities = ()
         self.nick = self.login = ""
         self.is_member = False
         self.bound = 0              # the first entry that can be seen
+        self.has_latest = False     # whether the latest ones were among them
         self.publishing_count = 0   # how many of its commands with entries are not over
         self.client_side, self.server_side = client_side, server_side
         self.is_extended = False
@@ -260,9 +358,14 @@ class ExtendedSession:
         # For each ping what its command was: a function that is called at its end, or None if the ping is one of the client.
         self.expected = []
         self.error = b"0"           # of the current command
+        self.privileges = []        # the fields of the last message about them
         self.rights = []
         self.transfers = {}         # tag and direction of the latest request, by path
         self.queued = {}            # tags by path
+
+    @property
+    def history(self):
+        return self.extension.history
 
     @staticmethod
     def message(code, *fields):
@@ -281,8 +384,8 @@ class ExtendedSession:
 
     def close(self):
         with self.history.lock:
-            if self in self.history.sessions:
-                self.history.sessions.remove(self)
+            if self in self.extension.sessions:
+                self.extension.sessions.remove(self)
         if self.publishing_count:
             self.history.publishing.release()
 
@@ -296,15 +399,17 @@ class ExtendedSession:
         attributes = ["id=%d" % number] if number in self.history.entries and "entries" in self.capabilities else []
         self.send(b"211", tag, usual_error if error == b"500" else error, *attributes)
 
-    def answer(self, tag, handler, fields):
+    def answer(self, tag, name, fields):
+        handler, kind, limit = self.HANDLERS[name]
         with self.history.lock:
+            delay = self.extension.delay(kind, limit, self.login)
             topic = self.history.topic
-            code, *attributes = handler([client.text(field) for field in fields])
+            result = [541, "retry=%d" % delay] if delay else handler(self, [client.text(field) for field in fields])
             is_topic_gone = topic and topic not in self.history.entries
         if is_topic_gone:
             self.history.topic = None
             self.publish(None, b"TOPIC", b"", "")
-        self.send(b"211", tag, code, *attributes)
+        self.ping(lambda: self.send(b"211", tag, *result))
 
     def receive_command(self, line):
         tag = None
@@ -317,7 +422,7 @@ class ExtendedSession:
                 self.is_extended = True
                 offered = client.text(fields[1]).split()
                 self.capabilities = [name for name in Extension.CAPABILITIES if name + "=1" in offered]
-                self.send(b"210", " ".join([Extension.HEADING] + [name + "=1" for name in self.capabilities]), Extension.PARAMETERS)
+                self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
         if tag and name in (b"GET", b"PUT"):
             self.transfers[client.text(fields[0])] = (client.text(tag), name == b"PUT")
@@ -325,10 +430,10 @@ class ExtendedSession:
             self.nick = client.text(fields[0])
         if name == b"USER":
             self.login = client.text(fields[0])
-            self.is_member = self.login != "guest"
-        handler = self.HANDLERS.get(name)
-        if tag and handler:
-            return self.ping(lambda: self.answer(tag, handler.__get__(self), fields))
+        if name == b"PASS":
+            self.is_member = self.login != "guest" and bool(rest)
+        if tag and name in self.HANDLERS:
+            return self.ping(lambda: self.answer(tag, name, fields))
         if name in (b"SAY", b"ME", b"TOPIC", b"MSG"):
             style = client.text(self.options(fields[2:]).get(b"style", b"")) if tag and "style" in self.capabilities else ""
             error = self.style_error(fields[1], style)
@@ -375,6 +480,8 @@ class ExtendedSession:
             self.history.publishing.release()
         if tag:
             self.end(tag, number=number)
+        else:
+            self.error = b"0"
 
     @staticmethod
     def options(fields):
@@ -394,18 +501,18 @@ class ExtendedSession:
     def refusal(self, number, may_moderate=False):
         """Why the entry can't be changed."""
         entry = self.history.entries.get(number)
-        if not entry or number < self.bound:
+        if not entry or number < self.bound or not self.history.duration:
             return 540
         if may_moderate:
             return 0
         if not entry.is_by(self) or entry.kind == "topic":
             return 516
-        return 546 if time.time() - entry.created >= 900 else 0
+        return 546 if time.time() - entry.created > History.EDIT_TIME else 0
 
     def edit(self, fields):
         number, text = int(fields[0]), fields[1]
         style = self.options(fields[2:]).get("style", "") if "style" in self.capabilities else ""
-        error = self.refusal(number) or (542 if not text or "\n" in text else 0) or self.style_error(text.encode(), style)
+        error = (542 if not text or "\n" in text else 0) or self.refusal(number) or self.style_error(text.encode(), style)
         if not error:
             entry = self.history.entries[number]
             entry.text, entry.style, entry.edited = text, style, date()
@@ -421,7 +528,7 @@ class ExtendedSession:
         return [error]
 
     def announce(self, number, code, fields):
-        for session in self.history.sessions:
+        for session in self.extension.sessions:
             if "change" in session.capabilities and number >= session.bound:
                 (self.send if session is self else session.send_later)(code, *fields(session))
 
@@ -431,8 +538,8 @@ class ExtendedSession:
         number = min(int(fields[1]), max(self.history.entries, default=0))
         if number > self.history.markers.get(self.login, 0):
             self.history.markers[self.login] = number
-            for session in self.history.sessions:
-                if session is not self and session.login == self.login and "entries" in session.capabilities:
+            for session in self.extension.sessions:
+                if session is not self and session.is_member and session.login == self.login and "entries" in session.capabilities:
                     session.send_later(b"356", *self.history.marker(session))
         return [0]
 
@@ -442,14 +549,30 @@ class ExtendedSession:
         self.send(b"356", *self.history.marker(self))
         return [0]
 
-    HANDLERS = {b"ENTRIES": list_entries, b"EDIT": edit, b"DELETEENTRY": delete, b"SEEN": see, b"MARKERS": list_markers}
+    # With what is counted together, and how often this is allowed in a minute.
+    HANDLERS = {b"ENTRIES": (list_entries, "entries", 60), b"EDIT": (edit, "changes", 30), b"DELETEENTRY": (delete, "changes", 30),
+                b"SEEN": (see, "markers", 120), b"MARKERS": (list_markers, "markers", 120)}
 
     def begin(self):
-        """The login has succeeded. Guests only see the latest entries."""
+        """The login has succeeded. The rights, which come later, tell which entries can be seen."""
         with self.history.lock:
-            numbers = sorted(self.history.entries)
-            self.bound = 0 if self.is_member or len(numbers) < 25 else numbers[-25]
-            self.history.sessions.append(self)
+            self.bound = self.history.last + 1
+            self.extension.sessions.append(self)
+
+    def fields_with_rights(self):
+        """The privileges and rights. A right that is new shows older entries, and one that is gone counts at the next login."""
+        given = {"all": True, "members": self.is_member, **{
+            name: field == b"1" for name, field in zip(harness.PRIVILEGES, self.privileges)}}
+        given["kick_users"] |= given["ban_users"]
+        settings = self.extension.rights.get(self.login, {})
+        self.rights = [name for name, source in self.RIGHTS.items() if settings.get(name, "1" if given[source] else "0") == "1"]
+        numbers = sorted(self.history.entries)
+        if "read-history" in self.rights:
+            self.bound = 0
+        elif "read-latest" in self.rights and not self.has_latest:
+            self.bound = min(self.bound, numbers[-25] if len(numbers) >= 25 else 0)
+        self.has_latest = "read-latest" in self.rights
+        return self.privileges + ["effective=" + " ".join(self.rights)]
 
     def add_entry(self, code, fields):
         """Takes the number out of a message with text, which gets it as an attribute."""
@@ -491,10 +614,12 @@ class ExtendedSession:
             if code == b"500" and len(self.queued) == 1:
                 path, tag = self.queued.popitem()
                 return self.send(b"405", path, int(self.transfers[path][1]), code, "tag=%s" % tag)
-        elif code == b"602" and "rights" in self.capabilities:
-            self.rights = ["read-latest"] + ["read-history"] * self.is_member + ["moderate"] * (fields[3] == b"1") + (
-                ["style-text"] * (self.nick != "Plain"))
-            fields.append("effective=" + " ".join(self.rights))
+        elif code == b"602":
+            self.privileges = fields
+            with self.history.lock:
+                fields = self.fields_with_rights()
+            if "change" not in self.capabilities:
+                fields.pop()
         elif code in (b"302", b"310"):
             fields += ["member=%d" % (fields[6] != b"guest"), "extended=1", "later"]
         elif code in (b"400", b"401") and path in self.transfers:
@@ -588,19 +713,18 @@ class Proxy:
             self.close(pair)
 
 
-def run_proxied(is_extended):
-    server = harness.WiredServer()
+def run_proxied(version):
+    wired = Wired(version)
     try:
-        server.start()
-        proxy = Proxy(port_for_version(server, is_extended))
+        proxy = Proxy(wired.port)
         print(proxy.port, flush=True)
-        print(server.file(), flush=True)
+        print(wired.server.file(), flush=True)
         for line in sys.stdin:
             command, *arguments = line.split()
             proxy.order(command, arguments)
             print("ok", flush=True)
     finally:
-        server.dispose()
+        wired.server.dispose()
 
 
 class HostileFiles:
@@ -766,14 +890,14 @@ def wait_for_closing(listener):
         print("closed", flush=True)
 
 
-is_extended = sys.argv[2:] == ["extended"]
+version = sys.argv[2] if len(sys.argv) > 2 else "plain"
 
 {
-    "wired": lambda: run_wired(is_extended),
+    "wired": lambda: run_wired(version),
     "trackerd": run_tracker,
-    "proxied": lambda: run_proxied(is_extended),
+    "proxied": lambda: run_proxied(version),
     "scripted": run_scripted,
-    "hostile": lambda: run_hostile(is_extended),
+    "hostile": lambda: run_hostile(version != "plain"),
     "impostor": lambda: run_hostile(certificate=os.path.join(REPOSITORY, "tests", "wire", "fixtures", "other-certificate.pem")),
     "silent": run_silent,
 }[sys.argv[1]]()

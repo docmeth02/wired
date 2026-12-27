@@ -1229,7 +1229,7 @@ final class ViewTests: ViewTestCase {
 
 /// The stored chat in the window, as a server for Wired 1.2 sends it.
 final class ExtendedViewTests: ViewTestCase {
-	override class var usesExtendedServers: Bool { true }
+	override class var serverVersion: TestServer.Version { .extended }
 
 	private func textView(of session: Session) -> NSTextView {
 		session.publicChat.transcriptController.textView

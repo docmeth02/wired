@@ -3,14 +3,6 @@ import XCTest
 
 @testable import WiredMacKit
 
-private struct Transcription: View {
-	let chat: Chat
-
-	var body: some View {
-		TranscriptView(transcript: chat.transcript, look: ChatLook(), firstUnreadID: chat.firstUnreadID, controller: chat.transcriptController)
-	}
-}
-
 /// The stored public chat of a server for Wired 1.2, and what can go wrong while it is loaded.
 final class ChatArchiveTests: ServerTestCase {
 	private static let agreement = "x1 draft=1 rights=1 transfers=1 entries=1 change=1"

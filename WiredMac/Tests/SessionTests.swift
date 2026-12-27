@@ -78,9 +78,12 @@ class SessionTests: ServerTestCase {
 		let server = try await startServer(.wired)
 		let alex = try await logIn("Alex", to: server, login: "admin")
 		let mira = try await logIn("Mira", to: server)
-		// The test server doesn't give this one the right.
-		let plain = try await logIn("Plain", to: server)
-		let isFormatted = Self.usesExtendedServers
+		let isFormatted = alex.agreement?.capabilities.contains(.style) == true
+
+		XCTAssertTrue(isFormatted || Self.serverVersion != .simulated)
+		try await server.order("account plain style-text=0")
+
+		let plain = try await logIn("Plain", to: server, login: "plain")
 
 		try await wait { alex.publicChat.people.count == 3 && mira.publicChat.people.count == 3 && plain.privileges.getUserInfo == alex.privileges.getUserInfo }
 		try await wait { alex.takesFormatting == isFormatted && mira.takesFormatting == isFormatted && !plain.takesFormatting }
