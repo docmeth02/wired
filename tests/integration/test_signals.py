@@ -30,6 +30,7 @@ class SignalTest(DaemonTestCase):
             with open(server.path("banner.png"), "wb") as file:
                 os.unlink(server.path("banner.png"))
                 server.write("banner.png", b"image")
+                wait_until(lambda: server.process, message="the process is not known")
                 server.send_signal(signal.SIGHUP)
                 file.write(b"image")
 
