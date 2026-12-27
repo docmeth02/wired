@@ -336,6 +336,7 @@ final class Chat: Identifiable {
 	func clear() {
 		archive?.clear()
 		transcript.clear()
+		answered = nil
 		firstUnreadID = nil
 	}
 

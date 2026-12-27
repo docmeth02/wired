@@ -297,7 +297,6 @@ struct Transcript {
 		revision += 1
 		characterCount = 0
 		numbers = []
-		completeStart = .max
 	}
 
 	private mutating func makeEntry(_ item: Item) -> Entry {

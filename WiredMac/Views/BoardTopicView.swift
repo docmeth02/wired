@@ -246,7 +246,7 @@ private struct EntryRow: View {
 
 		let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
 
-		EmojiCatcher.pick(in: view, at: NSRect(x: point.x, y: point.y, width: 1, height: 1)) { [session, id = entry.id] in session.react(with: $0, to: id) }
+		EmojiCatcher.pick(in: view, at: NSRect(x: point.x, y: point.y, width: 1, height: 1)) { [weak session, id = entry.id] in session?.react(with: $0, to: id) }
 	}
 
 	private var heading: some View {
@@ -315,7 +315,7 @@ private struct EntryRow: View {
 
 		if session.canReact(to: entry.id) {
 			Menu("React") {
-				ForEach(CommonEmoji.all, id: \.self) { emoji in
+				ForEach(CommonEmoji.all(with: entry.reactions), id: \.self) { emoji in
 					let reaction = entry.reactions.first { $0.emoji == emoji }
 
 					Toggle(emoji, isOn: Binding(get: { reaction?.isOwn == true }, set: { [weak session, id = entry.id] _ in session?.react(with: emoji, to: id) }))

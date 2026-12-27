@@ -3,6 +3,11 @@ import SwiftUI
 /// The emoji that are at hand. All others are in the picker of the system.
 enum CommonEmoji {
 	static let all = ["👍", "❤️", "😂", "🎉", "😮", "😢"]
+
+	/// Those with what others have added to an entry, so that everything can be added and taken back with the keyboard.
+	static func all(with reactions: [Reaction]) -> [String] {
+		all + reactions.map(\.emoji).filter { !all.contains($0) }
+	}
 }
 
 extension Reaction {
@@ -218,7 +223,7 @@ struct FlowLayout: Layout {
 
 /// Shows the panel for the reactions beside a line of the chat.
 @MainActor
-final class ReactionPopover {
+final class ReactionPopover: NSObject, NSPopoverDelegate {
 	/// How long the pointer has to rest on a reaction until its names are shown.
 	static let delay = Duration.milliseconds(600)
 
@@ -233,6 +238,7 @@ final class ReactionPopover {
 
 		self.isHint = isHint
 		popover.behavior = isHint ? .semitransient : .transient
+		popover.delegate = self
 		popover.contentViewController = NSHostingController(rootView: content { [weak self] wantsMore in
 			self?.close()
 
@@ -249,6 +255,13 @@ final class ReactionPopover {
 	func close() {
 		popover?.close()
 		popover = nil
+	}
+
+	/// The user can also close it with a click elsewhere. The view in it holds the session.
+	func popoverDidClose(_ notification: Notification) {
+		if notification.object as? NSPopover === popover {
+			popover = nil
+		}
 	}
 }
 

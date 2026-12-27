@@ -68,31 +68,28 @@ extension Session {
 
 	/// Asks who has reacted to an entry, in the order of the first use of each emoji.
 	func reactors(of number: EntryID) async throws -> [Reactors] {
-		var result: [Reactors] = []
-		var count = 0
+		var changes: [ReactionChange] = []
 
-		// What changes meanwhile comes between, and is applied like the rest.
+		// What changes meanwhile comes between, and the list can already have it.
 		try await perform([.reactions(number)]) { message in
 			guard case .reactionChanged(let change) = message, change.entryID == number else { return }
 
-			let index = result.firstIndex { $0.emoji == change.emoji }
+			let index = changes.firstIndex { $0.emoji == change.emoji && $0.login == change.login }
 
 			if !change.isAdded {
-				if let index, let nick = result[index].nicks.firstIndex(of: change.nick) {
-					result[index].nicks.remove(at: nick)
-				}
-			} else if count < Self.maximumReactors {
-				count += 1
-
-				if let index {
-					result[index].nicks.append(change.nick)
-				} else {
-					result.append(Reactors(emoji: change.emoji, nicks: [change.nick]))
-				}
+				index.map { _ = changes.remove(at: $0) }
+			} else if index == nil, changes.count < Self.maximumReactors {
+				changes.append(change)
 			}
 		}
 
-		return result.filter { !$0.nicks.isEmpty }
+		return changes.reduce(into: []) { result, change in
+			if let index = result.firstIndex(where: { $0.emoji == change.emoji }) {
+				result[index].nicks.append(change.nick)
+			} else {
+				result.append(Reactors(emoji: change.emoji, nicks: [change.nick]))
+			}
+		}
 	}
 }
 

@@ -307,6 +307,11 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		if let anchor {
 			let start = anchor.isKept ? nil : character(ofEntry: anchor.id)
 
+			// Something was added to a line that fills the view, or only a part of it has changed.
+			if let start, let offset = anchor.characterOffset, let end = characters(ofEntry: anchor.id).map(NSMaxRange), start + offset < end {
+				return textView.show(ReadingPosition(character: start + offset, offset: anchor.position.offset))
+			}
+
 			textView.show(ReadingPosition(character: min(start ?? anchor.position.character + shift, max(storage.length - 1, 0)),
 				offset: start == nil ? anchor.position.offset : 0))
 		} else {
@@ -322,6 +327,8 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		/// Whether its text stays the same.
 		var isKept: Bool
 		var position: ReadingPosition
+		/// How far the position is behind the beginning of an entry that changes, unless all of it looks different.
+		var characterOffset: Int?
 	}
 
 	/// The first visible entry whose text stays the same. If there is none, the first one that is visible.
@@ -341,7 +348,8 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 			// The last visible character of the entry before can be the one that ends its line.
 			if first == nil {
-				first = Anchor(id: entry.key.id, index: index, isKept: isKept, position: position)
+				first = Anchor(id: entry.key.id, index: index, isKept: isKept, position: position,
+					characterOffset: isKept || isNewLook || range.location < start + entry.separatorLength ? nil : range.location - start - entry.separatorLength)
 
 				if isKept { break }
 			} else if isKept, let position = textView.readingPosition(of: start + entry.separatorLength) {

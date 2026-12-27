@@ -86,7 +86,7 @@ struct Agreement: Equatable, Sendable {
 			clockDifference = values.date("time")?.timeIntervalSinceNow ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
-			reactionCount = values.number("reactions") ?? 12
+			reactionCount = min(values.number("reactions") ?? 12, Reaction.maximumCount)
 			imageSize = min(values.number("image-size") ?? 0, 48 * 1024)
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}
