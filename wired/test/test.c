@@ -75,6 +75,7 @@ static void							wd_test_entries(void);
 static void							wd_test_entry_limits(void);
 static void							wd_test_topics(void);
 static void							wd_test_deletions(void);
+static void							wd_test_lost_accounts(void);
 static void							wd_test_markers(void);
 static void							wd_test_boards(void);
 static void							wd_test_posts(void);
@@ -95,7 +96,7 @@ static uint64_t						wd_test_say(const char *, const char *);
 static wi_string_t *				wd_test_entries_between(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t);
 static wd_store_board_t *			wd_test_board(const char *);
 static uint64_t						wd_test_write(uint64_t, uint64_t, uint64_t, const char *);
-static wi_string_t *				wd_test_posts_string(wi_array_t *, wi_boolean_t);
+static wi_string_t *				wd_test_posts_string(wi_array_t *, const wi_boolean_t *);
 static wi_string_t *				wd_test_delete(uint64_t);
 
 
@@ -150,6 +151,7 @@ int main(int argc, const char **argv) {
 	wd_test_entry_limits();
 	wd_test_topics();
 	wd_test_deletions();
+	wd_test_lost_accounts();
 	wd_test_markers();
 	wd_test_boards();
 	wd_test_posts();
@@ -1094,6 +1096,7 @@ static wi_string_t * wd_test_entries_between(uint64_t after, uint64_t before, wi
 
 static void wd_test_undo_sixth_change(wi_string_t *path) {
 	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN unwanted");
+	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN password");
 }
 
 
@@ -1448,6 +1451,43 @@ static void wd_test_deletions(void) {
 
 
 
+/* What an older version has dropped from the lines of accounts */
+static void wd_test_lost_accounts(void) {
+	wi_string_t			*path = wd_test_path("lost.db"), *line, *plain, *first = WI_STR("first"), *second = WI_STR("second");
+	wd_store_account_t	account;
+	int64_t				login;
+	
+	wd_store_open(path);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { first, WI_STR("anna"), WI_STR("rights=invite=1:later=2"), WI_STR("p") } }, 1));
+	WD_TEST(wd_store_set_login_time(first));
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { second, WI_STR("anna"), WI_STR("") } }, 1));
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), second, &account, &login) == WD_STORE_DONE);
+	WD_TEST(wi_is_equal(account.identity, first) && wi_is_equal(account.password, WI_STR("p")) && login > 0);
+	WD_TEST(wd_store_lost_account(WD_STORE_GROUP, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("berta"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	
+	/* what the line has is newer */
+	plain = WI_STR("anna:x::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1:");
+	line = wd_identity_restore_line(WD_STORE_USER, plain, &account);
+	WD_TEST(wi_is_equal(line, wi_string_by_appending_string(plain, WI_STR(":id=first:rights=invite=1:later=2"))));
+	line = wd_identity_restore_line(WD_STORE_USER, wi_string_by_appending_string(plain, WI_STR(":id=second:rights=invite=0")), &account);
+	WD_TEST(wi_is_equal(line, wi_string_by_appending_string(plain, WI_STR(":id=first:rights=invite=0:later=2"))));
+	
+	/* never the other way round, and none that was deleted */
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { first, WI_STR("anna"), WI_STR("") } }, 1));
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), first, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_delete_account(WD_STORE_USER, second, false));
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	wd_store_close();
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_FAILED);
+	
+	WD_TEST(wi_is_equal(wd_identity_password_in_line(WD_STORE_USER, WI_STR("anna::")), WI_STR("")));
+	WD_TEST(!wd_identity_password_in_line(WD_STORE_USER, WI_STR("anna:da39a3ee5e6b4b0d3255bfef95601890afd80700:")));
+}
+
+
+
 static void wd_test_markers(void) {
 	wi_string_t			*path = wd_test_path("markers.db"), *chat = WI_STR("c1");
 	uint64_t			number, count;
@@ -1526,7 +1566,8 @@ static uint64_t wd_test_write(uint64_t board, uint64_t topic, uint64_t reply, co
 
 
 /* The numbers, in brackets for placeholders, with what is known about each topic */
-static wi_string_t * wd_test_posts_string(wi_array_t *posts, wi_boolean_t more) {
+/* Takes a pointer, as the posts and "more" come from the same call, and the arguments are evaluated in any order */
+static wi_string_t * wd_test_posts_string(wi_array_t *posts, const wi_boolean_t *more) {
 	wi_mutable_string_t	*string;
 	wi_enumerator_t		*enumerator;
 	wd_store_post_t		*post;
@@ -1549,7 +1590,7 @@ static wi_string_t * wd_test_posts_string(wi_array_t *posts, wi_boolean_t more) 
 		wi_mutable_string_append_string(string, WI_STR(" "));
 	}
 	
-	wi_mutable_string_append_string(string, more ? WI_STR("+") : WI_STR("."));
+	wi_mutable_string_append_string(string, (more && *more) ? WI_STR("+") : WI_STR("."));
 	
 	return string;
 }
@@ -1562,7 +1603,7 @@ static wi_string_t * wd_test_delete(uint64_t number) {
 	
 	posts = wd_store_delete_post(number, &result);
 	
-	return (result == WD_STORE_DONE) ? wd_test_posts_string(posts, false) : (result == WD_STORE_NOT_FOUND) ? WI_STR("not found") : WI_STR("failed");
+	return (result == WD_STORE_DONE) ? wd_test_posts_string(posts, NULL) : (result == WD_STORE_NOT_FOUND) ? WI_STR("not found") : WI_STR("failed");
 }
 
 
@@ -1699,14 +1740,14 @@ static void wd_test_posts(void) {
 	/* only to an entry of the same topic and board */
 	WD_TEST(wd_test_write(1, 1, 4, "anna") == 0 && wd_test_write(1, 1, 2, "anna") == 0 && wd_test_write(2, 1, 1, "anna") == 0);
 	
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), more), WI_STR("1:3,7,0 4:0,4,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, INT64_MAX, 9, true, &more), more), WI_STR("4:0,4,0 1:3,7,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, INT64_MAX, 1, false, &more), more), WI_STR("1:3,7,0 +")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 4, INT64_MAX, 1, true, &more), more), WI_STR("1:3,7,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, 7, 1, false, &more), more), WI_STR("4:0,4,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 0, INT64_MAX, 9, true, &more), more), WI_STR("1:3,7,0 3 6 7 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 1, 7, 1, false, &more), more), WI_STR("6 +")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(3, NULL, 0, 7, 1, false, &more), more), WI_STR(".")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), &more), WI_STR("1:3,7,0 4:0,4,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, INT64_MAX, 9, true, &more), &more), WI_STR("4:0,4,0 1:3,7,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, INT64_MAX, 1, false, &more), &more), WI_STR("1:3,7,0 +")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 4, INT64_MAX, 1, true, &more), &more), WI_STR("1:3,7,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, true, 0, 7, 1, false, &more), &more), WI_STR("4:0,4,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 0, INT64_MAX, 9, true, &more), &more), WI_STR("1:3,7,0 3 6 7 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 1, 7, 1, false, &more), &more), WI_STR("6 +")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(3, NULL, 0, 7, 1, false, &more), &more), WI_STR(".")));
 	
 	post = wd_store_post(1, &result);
 	WD_TEST(result == WD_STORE_DONE && post->board == 1 && post->topic == 1 && post->reply == 0 && wi_is_equal(post->last_nick, WI_STR("anna")));
@@ -1752,7 +1793,7 @@ static void wd_test_deleted_posts(void) {
 	
 	WD_TEST(wi_is_equal(wd_test_delete(5), WI_STR("5- .")));
 	WD_TEST(wi_is_equal(wd_test_delete(5), WI_STR("not found")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), more), WI_STR("1:3,4,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), &more), WI_STR("1:3,4,0 .")));
 	WD_TEST(wd_store_expire_entries() && !wd_test_file_contains(path, "very secret author"));
 	
 	/* placeholders can be answered, but not deleted again */
@@ -1761,7 +1802,7 @@ static void wd_test_deleted_posts(void) {
 	WD_TEST(wi_is_equal(wd_test_delete(2), WI_STR("(2) .")));
 	WD_TEST(wi_is_equal(wd_test_delete(1), WI_STR("(1):1,4,0 .")));
 	WD_TEST(wd_test_write(1, 1, 3, "dora") == 6);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 0, INT64_MAX, 9, true, &more), more), WI_STR("(1):2,6,0 (2) (3) 4 6 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(1, NULL, 0, INT64_MAX, 9, true, &more), &more), WI_STR("(1):2,6,0 (2) (3) 4 6 .")));
 	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT nick || login || text || (identity IS NULL) || member FROM posts WHERE number = 1"), WI_STR("10")));
 	WD_TEST(wi_is_equal(wd_test_delete(6), WI_STR("6- .")));
 	WD_TEST(wd_store_board_counts(1, &topics, &last) && topics == 1 && last == 4);
@@ -1782,8 +1823,8 @@ static void wd_test_deleted_posts(void) {
 	WD_TEST(wi_is_equal(wd_test_delete(14), WI_STR("(14) .")));
 	boards = wd_store_delete_posts_of_account(WI_STR("anna"));
 	WD_TEST(wi_array_count(boards) == 2 && wi_array_count(wd_store_delete_posts_of_account(WI_STR("anna"))) == 0);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), more), WI_STR("(9):1,10,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(13, NULL, 0, INT64_MAX, 9, true, &more), more), WI_STR("13:0,13,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, NULL, false, 0, INT64_MAX, 9, true, &more), &more), WI_STR("(9):1,10,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_posts_of_topic(13, NULL, 0, INT64_MAX, 9, true, &more), &more), WI_STR("13:0,13,0 .")));
 	WD_TEST(wd_store_board_counts(1, &topics, &last) && topics == 1 && last == 10);
 	
 	/* a very long row of replies */
@@ -1822,7 +1863,7 @@ static void wd_test_board_markers(void) {
 	WD_TEST(wd_store_board_marker(anna, 1, &number) && number == 1);
 	WD_TEST(wd_store_count_unread_on_board(anna, 1, &count) && count == 4);
 	WD_TEST(wd_store_count_unread_on_board(berta, 1, &count) && count == 4);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, anna, false, 0, INT64_MAX, 9, true, &more), more), WI_STR("1:2,6,1 3:2,5,3 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_topics(1, anna, false, 0, INT64_MAX, 9, true, &more), &more), WI_STR("1:2,6,1 3:2,5,3 .")));
 	
 	/* the higher one of a topic and its board counts */
 	number = 4;
@@ -1902,8 +1943,8 @@ static void wd_test_news(void) {
 	board->news		= true;
 	WD_TEST(wd_store_add_board(board, wi_array(), posts, keys) == WD_STORE_DONE);
 	WD_TEST(wd_store_news_were_linked(&linked) && linked);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 2, &more), false), WI_STR("3:0,3,0 2:0,2,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(2, 2, &more), false), WI_STR("1:0,1,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 2, &more), NULL), WI_STR("3:0,3,0 2:0,2,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(2, 2, &more), NULL), WI_STR("1:0,1,0 .")));
 	WD_TEST(wi_is_equal(((wd_store_post_t *) wi_array_first_data(wd_store_news(INT64_MAX, 2, &more)))->news, WI_STR("post 3 \xff")));
 	WD_TEST(wd_store_count_unread_on_board(WI_STR("anna"), 1, &count) && count == 0);
 	WD_TEST(wi_array_count(wd_store_news_keys()) == 3 && ((wd_store_news_key_t *) wi_array_last_data(wd_store_news_keys()))->noted == 3);
@@ -1911,13 +1952,13 @@ static void wd_test_news(void) {
 	key = wd_store_news_key(WI_STR("key1"));
 	WD_TEST(wd_store_change_news(wi_array(), wi_array_with_data(key, NULL), wi_array_with_data(wi_number_with_int64(1), NULL)) == WD_STORE_DONE);
 	WD_TEST(wi_array_count(wd_store_news_keys()) == 2);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), more), WI_STR("3:0,3,0 2:0,2,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), &more), WI_STR("3:0,3,0 2:0,2,0 .")));
 	WD_TEST(wd_test_write(1, 2, 2, "anna") == 4 && wi_is_equal(wd_test_delete(2), WI_STR("(2):1,4,0 .")));
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), more), WI_STR("3:0,3,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), &more), WI_STR("3:0,3,0 .")));
 	WD_TEST(wd_store_clear_news() == WD_STORE_DONE);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), more), WI_STR(".")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), &more), WI_STR(".")));
 	WD_TEST(wd_test_write(1, 0, 0, "anna") == 5);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), more), WI_STR("5:0,5,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), &more), WI_STR("5:0,5,0 .")));
 	
 	/* the link goes, and comes back without what was cleared */
 	board = wi_array_first_data(wd_store_boards());
@@ -1927,7 +1968,7 @@ static void wd_test_news(void) {
 	WD_TEST(wd_store_news_were_linked(&linked) && linked);
 	board->news = true;
 	WD_TEST(wd_store_change_board(board, wi_array(), wi_array(), wi_array()) == WD_STORE_DONE);
-	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), more), WI_STR("5:0,5,0 .")));
+	WD_TEST(wi_is_equal(wd_test_posts_string(wd_store_news(INT64_MAX, 9, &more), &more), WI_STR("5:0,5,0 .")));
 	
 	/* no second one */
 	board = wd_test_board("other");
