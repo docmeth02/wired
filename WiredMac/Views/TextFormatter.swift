@@ -541,14 +541,20 @@ final class TextFormatter {
 			line.item = nextBlock()
 		}
 
-		let text = NSMutableAttributedString(string: "\n", attributes: textView.typingAttributes)
-		let rest = NSRange(location: NSMaxRange(selection), length: NSMaxRange(storage.mutableString.paragraphRange(for: selection)) - NSMaxRange(selection))
+		guard textView.shouldChangeText(in: selection, replacementString: "\n") else { return }
+
+		textView.breakUndoCoalescing()
+		storage.replaceCharacters(in: selection, with: NSAttributedString(string: "\n", attributes: textView.typingAttributes))
+
+		let start = NSRange(location: selection.location + 1, length: 0)
 
 		// What comes after it goes to the new line.
-		text.append(storage.attributedSubstring(from: rest))
-		text.setValue(line, for: .lineStyle, in: NSRange(location: 1, length: rest.length))
-		replace(NSUnionRange(selection, rest), with: text)
-		textView.setSelectedRange(NSRange(location: selection.location + 1, length: 0))
+		if start.location < storage.length {
+			storage.setValue(line, for: .lineStyle, in: storage.mutableString.paragraphRange(for: start))
+		}
+
+		textView.setSelectedRange(start)
+		textView.didChangeText()
 		textView.typingAttributes = typingAttributes(textView.typingAttributes[.characterStyle] as? CharacterStyle ?? CharacterStyle(), line)
 		updateState()
 	}

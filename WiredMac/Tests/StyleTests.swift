@@ -113,7 +113,9 @@ final class StyleTests: XCTestCase {
 		// Both links are extended to the same character, and one of them has to win.
 		let text = FormattedText(received: "e\u{301}", style: "link:0,1:http://a.example link:1,2:http://b.example")
 
-		XCTAssertEqual(text.formattedParts.count, 1)
+		XCTAssertEqual(text.attribute, "link:0,3:http://a.example")
+		XCTAssertEqual(FormattedText(received: "e\u{301}", style: "code:0,1 bold:1,2").attribute, "code:0,3")
+		XCTAssertEqual(FormattedText(received: "a\r\nb", style: "link:0,2:http://a.example").attribute, "link:0,2:http://a.example")
 	}
 
 	func testPlainTextForSending() {
@@ -163,6 +165,7 @@ final class StyleTests: XCTestCase {
 			let sent = received.plain()
 
 			XCTAssertEqual(received.string, text.printableText)
+			XCTAssertEqual(received.valid, received)
 			XCTAssertEqual(sent.string, received.string.plainText)
 			XCTAssertTrue(received.links.allSatisfy { !$0.text.isEmpty })
 			XCTAssertEqual(received.lines.count, received.string.unicodeScalars.filter { $0 == "\n" }.count + 1)

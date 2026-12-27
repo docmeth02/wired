@@ -36,11 +36,12 @@ extension LinkAddress {
 	/// Nobody reads more of the text of a link. This also keeps the search in it short.
 	private static let maximumTextLength = 200
 
-	/// Whether the text of a link is an address at the same host, so that it says where the link leads.
+	/// Whether the text of a link is an address of the same server, so that it says where the link leads.
 	func isShown(by text: String) -> Bool {
-		guard let shown = LinkAddress(typed: text) else { return false }
+		// Other scripts have letters that look the same.
+		guard text.utf8.allSatisfy({ $0 < 0x80 }), let shown = LinkAddress(typed: text), shown.host == host, shown.url.port == url.port else { return false }
 
-		return shown.host == host && (shown.url.scheme == url.scheme || !text.contains("://"))
+		return text.contains("://") ? shown.url.scheme == url.scheme : url.scheme != "wired"
 	}
 
 	/// Whether a text could be taken for the address of another host.
@@ -48,13 +49,14 @@ extension LinkAddress {
 		guard text.utf8.count <= Self.maximumTextLength * 4 else { return true }
 
 		// Other full stops separate the parts of a name as well.
-		let names = text.matches(of: /(?:[\p{L}\p{N}_\-]+[.\u{3002}\u{FF0E}\u{FF61}])+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+/).map(\.output)
+		let text = text.replacing(/[\u{3002}\u{FF0E}\u{FF61}]/, with: ".")
+		let names = text.matches(of: /(?:[\p{L}\p{N}_\-]+\.)+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]/).map(\.output)
 
 		return names.contains { name in
 			// Numbers such as 1.5 are no address, but four of them are.
-			guard name.contains(where: \.isLetter) || name.split(separator: ".").count == 4 || name.hasPrefix(":") else { return false }
+			guard name.contains(where: \.isLetter) || name.split(separator: ".").count == 4 || name.contains(":") else { return false }
 
-			return LinkAddress(typed: name.hasPrefix(":") ? "https\(name)" : String(name)).map { $0.host.withoutPrefix != host.withoutPrefix } ?? true
+			return LinkAddress(typed: name.hasPrefix("://") ? "https\(name)" : String(name)).map { $0.host.withoutPrefix != host.withoutPrefix } ?? true
 		}
 	}
 

@@ -246,6 +246,12 @@ final class FormattingTests: ViewTestCase {
 		paste(.rtf, try XCTUnwrap(text.rtf(from: NSRange(location: 0, length: text.length), documentAttributes: [:])))
 		XCTAssertEqual(field.content, "big red link away mono|bold:0,3 color:4,3:red link:8,4:https://a.example/ code:18,4")
 
+		// A character is not formatted in part.
+		let accent = NSMutableAttributedString(string: "e\u{301}a", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+
+		accent.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 12), range: NSRange(location: 1, length: 1))
+		XCTAssertEqual(FormattedText(accent).attribute, "bold:0,3")
+
 		// The look is that of the field.
 		XCTAssertEqual((field.view.textStorage?.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.pointSize, 15)
 		XCTAssertNil(field.view.textStorage?.attribute(.backgroundColor, at: 5, effectiveRange: nil))
@@ -270,6 +276,15 @@ final class FormattingTests: ViewTestCase {
 		XCTAssertEqual(field.content, "abcdefghij|italic:0,10")
 		field.type("x")
 		XCTAssertEqual(field.content, "abcdefghij|italic:0,10")
+
+		// A new line takes only its own room.
+		field.view.setSelectedRange(NSRange(location: 9, length: 1))
+		field.view.insertText("", replacementRange: field.view.selectedRange())
+		field.view.setSelectedRange(NSRange(location: 4, length: 0))
+		formatter.insertNewline()
+		XCTAssertEqual(field.chat.draft.string, "abcd\nefghi")
+		formatter.insertNewline()
+		XCTAssertEqual(field.chat.draft.string, "abcd\nefghi")
 	}
 
 	/// A server without formatting gets a field like before.
@@ -523,10 +538,17 @@ final class FormattingTests: ViewTestCase {
 			("www.example.com.evil.example", false, true), ("https://www.example.com@evil.example/", false, true), ("bücher.example", false, true),
 			("ехаmple.com", false, true), ("bank。example", false, true), ("10.0.0.1", false, true), ("http://localhost/", false, true),
 			("version 1.5", false, false), ("wired://www.example.com", false, false),
+			("127。0。0。1", false, true), ("[2001:db8::1]", false, true), ("https://www.example.com:8443", false, false),
 		] {
 			XCTAssertEqual(address.isShown(by: text), isShown, text)
 			XCTAssertEqual(address.isContradicted(by: text), isContradicted, text)
 		}
+
+		let encoded = try XCTUnwrap(LinkAddress("https://xn--pple-43d.com/")), wired = try XCTUnwrap(LinkAddress("wired://www.example.com/"))
+
+		XCTAssertFalse(encoded.isShown(by: "аpple.com"))
+		XCTAssertTrue(encoded.isContradicted(by: "apple.com"))
+		XCTAssertFalse(wired.isShown(by: "www.example.com"))
 
 		// A long text must not hold up the application.
 		let start = ContinuousClock.now

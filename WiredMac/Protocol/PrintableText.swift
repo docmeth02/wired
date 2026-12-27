@@ -119,7 +119,8 @@ extension FormattedText {
 			self = replacing(scalars)
 		}
 
-		self = coveringWholeCharacters
+		// Then parts can overlap that didn't before.
+		self = coveringWholeCharacters.valid
 	}
 
 	/// Text as Wired 1.2 allows it, see `String.plainText` and `String.plainLine`. What can't be sent is left out of the formatting.

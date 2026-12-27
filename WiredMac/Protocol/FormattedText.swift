@@ -332,7 +332,7 @@ extension FormattedText {
 			open = continued
 		}
 
-		self = FormattedText(string, styles: styles + open).valid
+		self = FormattedText(string, styles: styles + open).coveringWholeCharacters.valid
 		self.styles = self.styles.inUsualOrder
 	}
 }
