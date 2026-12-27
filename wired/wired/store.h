@@ -57,16 +57,79 @@ struct _wd_store_account {
 };
 typedef struct _wd_store_account		wd_store_account_t;
 
+enum _wd_store_result {
+	WD_STORE_FAILED						= 0,
+	WD_STORE_DONE,
+	WD_STORE_NOT_FOUND,
+	
+	/* the sender has no room left for so much */
+	WD_STORE_NO_ROOM
+};
+typedef enum _wd_store_result			wd_store_result_t;
+
+enum _wd_store_entry_type {
+	WD_STORE_SAY						= 1,
+	WD_STORE_ME							= 2,
+	WD_STORE_TOPIC						= 3
+};
+typedef enum _wd_store_entry_type		wd_store_entry_type_t;
+
+/* A line of the public chat, or a topic of it */
+struct _wd_store_entry {
+	wi_runtime_base_t					base;
+	
+	/* 0 if it was not stored */
+	uint64_t							number;
+	
+	wd_store_entry_type_t				type;
+	int64_t								time;
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_string_t							*text;
+	wi_boolean_t						member;
+	
+	/* of the account, and of the connection if the account does not tell who the author is */
+	wi_string_t							*identity;
+	wi_string_t							*session;
+	
+	/* what the entries of a guest are counted for, and what users with the privilege see with a topic */
+	wi_string_t							*address;
+	
+	/* 0 if it was not edited */
+	int64_t								edited;
+};
+typedef struct _wd_store_entry			wd_store_entry_t;
+
 
 void									wd_store_init(void);
 void									wd_store_open(wi_string_t *);
 void									wd_store_close(void);
 
+wi_boolean_t							wd_store_is_available(void);
 wi_string_t *							wd_store_identifier(void);
+wi_string_t *							wd_store_last_identifier(void);
 
 wd_store_state_t						wd_store_account_state(wd_store_type_t, wi_string_t *, wi_string_t **);
 wi_boolean_t							wd_store_set_accounts(wd_store_type_t, const wd_store_account_t *, wi_uinteger_t);
 wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *);
 wi_boolean_t							wd_store_set_login_time(wi_string_t *);
+
+void									wd_store_set_history_limits(int64_t, int64_t);
+wd_store_entry_t *						wd_store_entry_with_type(wd_store_entry_type_t);
+wd_store_result_t						wd_store_add_entry(wd_store_entry_t *);
+wd_store_result_t						wd_store_edit_entry(wd_store_entry_t *);
+wd_store_result_t						wd_store_delete_entry(uint64_t, wd_store_entry_t *);
+wd_store_result_t						wd_store_delete_entries_of_account(wi_string_t *, wd_store_entry_t *);
+wi_boolean_t							wd_store_expire_entries(void);
+
+wd_store_entry_t *						wd_store_entry(uint64_t, wd_store_result_t *);
+wd_store_entry_t *						wd_store_topic(wd_store_result_t *);
+wi_array_t *							wd_store_entries(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
+wi_boolean_t							wd_store_highest_number(uint64_t *);
+wi_boolean_t							wd_store_number_of_latest(wi_uinteger_t, uint64_t *);
+
+wd_store_result_t						wd_store_set_marker(wi_string_t *, wi_string_t *, uint64_t *);
+wi_boolean_t							wd_store_marker(wi_string_t *, wi_string_t *, uint64_t *);
+wi_boolean_t							wd_store_count_unread(wi_string_t *, uint64_t, uint64_t *);
 
 #endif /* WD_STORE_H */

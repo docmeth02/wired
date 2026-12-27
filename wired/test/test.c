@@ -63,6 +63,11 @@ static void							wd_test_identity(void);
 static void							wd_test_accounts(void);
 static void							wd_test_store(void);
 static void							wd_test_store_failures(void);
+static void							wd_test_store_changes(void);
+static void							wd_test_entries(void);
+static void							wd_test_entry_limits(void);
+static void							wd_test_topics(void);
+static void							wd_test_markers(void);
 
 static wi_string_t *				wd_test_path(const char *);
 static wi_string_t *				wd_test_user_line(const char *, const char *);
@@ -70,6 +75,10 @@ static wi_string_t *				wd_test_identity_at_line(wi_string_t *, wi_uinteger_t);
 static wi_string_t *				wd_test_change_users(wi_string_t *);
 static wi_string_t *				wd_test_query(wi_string_t *, const char *);
 static mode_t						wd_test_mode(wi_string_t *);
+static wi_boolean_t					wd_test_file_contains(wi_string_t *, const char *);
+static wd_store_entry_t *			wd_test_entry(wd_store_entry_type_t, const char *, const char *);
+static uint64_t						wd_test_say(const char *, const char *);
+static wi_string_t *				wd_test_entries_between(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t);
 
 
 static int							wd_tests_failed;
@@ -106,6 +115,11 @@ int main(int argc, const char **argv) {
 	wd_test_accounts();
 	wd_test_store();
 	wd_test_store_failures();
+	wd_test_store_changes();
+	wd_test_entries();
+	wd_test_entry_limits();
+	wd_test_topics();
+	wd_test_markers();
 	
 	wi_fs_delete_path(wi_string_with_cstring(wd_test_folder));
 	wi_release(pool);
@@ -519,7 +533,7 @@ static void wd_test_store(void) {
 	WD_TEST(wd_test_mode(path) == 0600);
 	WD_TEST(wd_test_mode(wd_test_path("store.db-wal")) == 0600);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA journal_mode"), WI_STR("wal")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("1")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
 	
 	/* only of a user */
 	WD_TEST(wd_store_set_login_time(identity));
@@ -561,14 +575,14 @@ static void wd_test_store_failures(void) {
 	wd_store_open(path);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &(wd_store_account_t) { identity, WI_STR("name"), WI_STR("") }, 1));
 	wd_store_close();
-	wd_test_query(path, "PRAGMA user_version = 2");
+	wd_test_query(path, "PRAGMA user_version = 3");
 	wd_store_open(path);
 	WD_TEST(!wd_store_identifier());
 	WD_TEST(!wd_store_set_accounts(WD_STORE_USER, NULL, 0));
 	WD_TEST(wd_store_account_state(WD_STORE_USER, identity, &name) == WD_STORE_UNAVAILABLE);
 	wd_store_close();
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
-	wd_test_query(path, "PRAGMA user_version = 1");
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
+	wd_test_query(path, "PRAGMA user_version = 2");
 	
 	/* one that was created and deleted without the database */
 	wd_store_open(path);
@@ -614,5 +628,354 @@ static void wd_test_store_failures(void) {
 	wd_store_close();
 	wd_store_open(wi_string_with_cstring(wd_test_folder));
 	WD_TEST(!wd_store_identifier());
+	wd_store_close();
+}
+
+
+
+#pragma mark -
+
+/* Also in the log beside the database */
+static wi_boolean_t wd_test_file_contains(wi_string_t *path, const char *text) {
+	wi_string_t		*log = wi_string_with_format(WI_STR("%@-wal"), path);
+	wi_data_t		*data;
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < 2; i++) {
+		data = wi_autorelease(wi_data_init_with_contents_of_file(wi_data_alloc(), (i == 0) ? path : log));
+		
+		if(data && memmem(wi_data_bytes(data), wi_data_length(data), text, strlen(text)))
+			return true;
+	}
+	
+	return false;
+}
+
+
+
+/* One of a member, or of a guest if the author is an address */
+static wd_store_entry_t * wd_test_entry(wd_store_entry_type_t type, const char *author, const char *text) {
+	wd_store_entry_t	*entry;
+	
+	entry			= wd_store_entry_with_type(type);
+	entry->member	= (strchr(author, '.') == NULL);
+	entry->nick		= wi_string_init_with_cstring(wi_string_alloc(), author);
+	entry->login	= wi_string_init_with_cstring(wi_string_alloc(), author);
+	entry->text		= wi_string_init_with_cstring(wi_string_alloc(), text);
+	entry->identity	= wi_string_init_with_cstring(wi_string_alloc(), entry->member ? author : "guest");
+	
+	if(!entry->member) {
+		entry->session	= wi_retain(WI_STR("session"));
+		entry->address	= wi_string_init_with_cstring(wi_string_alloc(), author);
+	}
+	
+	return entry;
+}
+
+
+
+/* Returns the number, or 0 if it was not stored */
+static uint64_t wd_test_say(const char *author, const char *text) {
+	wd_store_entry_t	*entry = wd_test_entry(WD_STORE_SAY, author, text);
+	
+	return (wd_store_add_entry(entry) == WD_STORE_DONE) ? entry->number : 0;
+}
+
+
+
+/* The texts, and "+" at the end if there are more */
+static wi_string_t * wd_test_entries_between(uint64_t after, uint64_t before, wi_uinteger_t limit, wi_boolean_t from_start) {
+	wi_mutable_string_t	*string;
+	wi_enumerator_t		*enumerator;
+	wi_array_t			*entries;
+	wd_store_entry_t	*entry;
+	wi_boolean_t		more;
+	
+	entries		= wd_store_entries(after, before, limit, from_start, &more);
+	string		= wi_mutable_string();
+	enumerator	= wi_array_data_enumerator(entries);
+	
+	while((entry = wi_enumerator_next_data(enumerator)))
+		wi_mutable_string_append_format(string, WI_STR("%@ "), entry->text);
+	
+	wi_mutable_string_append_string(string, more ? WI_STR("+") : WI_STR("."));
+	
+	return string;
+}
+
+
+
+/* A database of the version before */
+static void wd_test_store_changes(void) {
+	wi_string_t		*path = wd_test_path("changes.db"), *name;
+	sqlite3			*database;
+	
+	sqlite3_open(wi_string_cstring(path), &database);
+	sqlite3_exec(database,
+		"CREATE TABLE store (identifier TEXT NOT NULL);"
+		"CREATE TABLE accounts (number INTEGER PRIMARY KEY AUTOINCREMENT, type INTEGER NOT NULL, identity TEXT NOT NULL,"
+		"name TEXT NOT NULL, fields TEXT NOT NULL, created INTEGER NOT NULL, login INTEGER, missing INTEGER, deleted INTEGER,"
+		"UNIQUE (type, identity));"
+		"INSERT INTO store VALUES ('before');"
+		"INSERT INTO accounts (type, identity, name, fields, created) VALUES (1, 'anna', 'Anna', '', 1);"
+		"PRAGMA user_version = 1;", NULL, NULL, NULL);
+	sqlite3_close(database);
+	
+	wd_store_set_history_limits(3600, 1000000);
+	wd_store_open(path);
+	WD_TEST(wi_is_equal(wd_store_identifier(), WI_STR("before")));
+	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("anna"), &name) == WD_STORE_KNOWN && wi_is_equal(name, WI_STR("Anna")));
+	WD_TEST(wd_test_say("anna", "a") == 1);
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA auto_vacuum"), WI_STR("2")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
+	wd_store_close();
+}
+
+
+
+static void wd_test_entries(void) {
+	wi_string_t			*path = wd_test_path("entries.db"), *copy = wd_test_path("copy.db");
+	wd_store_entry_t	*entry;
+	wd_store_result_t	result;
+	wi_mutable_string_t	*text;
+	uint64_t			number;
+	wi_uinteger_t		i;
+	
+	wd_store_set_history_limits(3600, 10000000);
+	wd_store_open(path);
+	
+	WD_TEST(wd_store_highest_number(&number) && number == 0);
+	WD_TEST(wd_store_number_of_latest(1, &number) && number == 0);
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR(".")));
+	
+	for(i = 1; i <= 5; i++)
+		WD_TEST(wd_test_say((i % 2) ? "anna" : "1.2.3.4", wi_string_cstring(wi_string_with_format(WI_STR("e%u"), i))) == i);
+	
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("e1 e2 e3 e4 e5 .")));
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 4, true), WI_STR("e1 e2 e3 e4 +")));
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 4, false), WI_STR("e2 e3 e4 e5 +")));
+	WD_TEST(wi_is_equal(wd_test_entries_between(1, 5, 3, false), WI_STR("e2 e3 e4 .")));
+	WD_TEST(wi_is_equal(wd_test_entries_between(1, 5, 2, true), WI_STR("e2 e3 +")));
+	WD_TEST(wi_is_equal(wd_test_entries_between(5, INT64_MAX, 2, true), WI_STR(".")));
+	WD_TEST(wd_store_number_of_latest(5, &number) && number == 1);
+	WD_TEST(wd_store_number_of_latest(6, &number) && number == 0);
+	
+	entry = wd_store_entry(2, &result);
+	WD_TEST(result == WD_STORE_DONE && entry->number == 2 && entry->type == WD_STORE_SAY && !entry->member && entry->edited == 0);
+	WD_TEST(wi_is_equal(entry->nick, WI_STR("1.2.3.4")) && wi_is_equal(entry->session, WI_STR("session")));
+	WD_TEST(!wd_store_entry(6, &result) && result == WD_STORE_NOT_FOUND);
+	
+	/* only the text and the time of the edit */
+	wi_release(entry->text);
+	wi_release(entry->nick);
+	entry->text		= wi_retain(WI_STR("edited"));
+	entry->nick		= wi_retain(WI_STR("other"));
+	entry->edited	= 7;
+	WD_TEST(wd_store_edit_entry(entry) == WD_STORE_DONE);
+	entry = wd_store_entry(2, &result);
+	WD_TEST(wi_is_equal(entry->text, WI_STR("edited")) && wi_is_equal(entry->nick, WI_STR("1.2.3.4")) && entry->edited == 7);
+	
+	/* gone for good, also from the files */
+	WD_TEST(wd_test_say("anna", "very secret words") == 6);
+	WD_TEST(wd_test_file_contains(path, "very secret words"));
+	WD_TEST(wd_store_delete_entry(6, NULL) == WD_STORE_DONE);
+	WD_TEST(wd_store_delete_entry(6, NULL) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_expire_entries());
+	WD_TEST(!wd_test_file_contains(path, "very secret words") && wd_test_file_contains(path, "edited"));
+	WD_TEST(wd_test_say("anna", "e7") == 7);
+	WD_TEST(wd_store_edit_entry(wd_test_entry(WD_STORE_SAY, "anna", "x")) == WD_STORE_NOT_FOUND);
+	
+	/* what a crash leaves behind. Numbers are never used again. */
+	WD_TEST(system(wi_string_cstring(wi_string_with_format(WI_STR("cp %@ %@ && cp %@-wal %@-wal"), path, copy, path, copy))) == 0);
+	wd_store_close();
+	wd_store_open(copy);
+	WD_TEST(wi_is_equal(wd_test_entries_between(4, INT64_MAX, 5, true), WI_STR("e5 e7 .")));
+	WD_TEST(wd_test_say("anna", "e") == 1001);
+	wd_store_close();
+	wd_store_open(path);
+	WD_TEST(wd_test_say("anna", "e") == 8);
+	WD_TEST(wd_store_delete_entry(8, NULL) == WD_STORE_DONE);
+	wd_store_close();
+	wd_store_open(path);
+	WD_TEST(wd_test_say("anna", "e") == 9);
+	
+	/* all of an account */
+	WD_TEST(wd_store_delete_entries_of_account(WI_STR("anna"), NULL) == WD_STORE_DONE);
+	WD_TEST(wd_store_delete_entries_of_account(WI_STR("anna"), NULL) == WD_STORE_NOT_FOUND);
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 9, true), WI_STR("edited e4 .")));
+	
+	/* long ones come in several parts, but at least one of them */
+	text = wi_mutable_string();
+	
+	for(i = 0; i < 700000; i++)
+		wi_mutable_string_append_string(text, WI_STR("x"));
+	
+	for(i = 0; i < 3; i++)
+		wd_test_say((i == 0) ? "berta" : (i == 1) ? "carl" : "dora", wi_string_cstring(text));
+	
+	WD_TEST(wi_string_length(wd_test_entries_between(9, INT64_MAX, 9, true)) == 700002);
+	WD_TEST(wi_string_has_suffix(wd_test_entries_between(9, INT64_MAX, 9, false), WI_STR("+")));
+	
+	/* without a history, all but topics only get their number */
+	wd_store_set_history_limits(0, 10000000);
+	WD_TEST(wd_test_say("anna", "e") == 13);
+	WD_TEST(wd_store_expire_entries());
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 9, true), WI_STR(".")));
+	wd_store_close();
+	
+	/* nothing works now */
+	WD_TEST(wd_test_say("anna", "e") == 0);
+	WD_TEST(!wd_store_entry(1, &result) && result == WD_STORE_FAILED);
+	WD_TEST(wd_store_entries(0, 9, 9, true, &(wi_boolean_t) { false }) == NULL);
+	WD_TEST(wd_store_delete_entry(1, NULL) == WD_STORE_FAILED);
+	WD_TEST(!wd_store_expire_entries());
+}
+
+
+
+static void wd_test_entry_limits(void) {
+	wi_string_t			*path = wd_test_path("limits.db");
+	wd_store_entry_t	*entry;
+	wd_store_result_t	result;
+	wi_uinteger_t		i, count;
+	
+	/* 212 bytes each, or 220 of a guest: 11 fit into a share of 2500, and 56 into the one of 12500 */
+	wd_store_set_history_limits(3600, 25000);
+	wd_store_open(path);
+	
+	for(count = 0; wd_test_say("anna", "text") > 0; count++)
+		;
+	
+	WD_TEST(count == 11);
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_SAY, "anna", "text")) == WD_STORE_NO_ROOM);
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "anna", "text")) == WD_STORE_DONE);
+	
+	/* an edit must fit as well, but can always make a text shorter */
+	entry = wd_store_entry(1, &result);
+	wi_release(entry->text);
+	entry->text = wi_retain(wi_string_with_format(WI_STR("%0200u"), 0));
+	WD_TEST(wd_store_edit_entry(entry) == WD_STORE_NO_ROOM);
+	wi_release(entry->text);
+	entry->text = wi_retain(WI_STR("a"));
+	WD_TEST(wd_store_edit_entry(entry) == WD_STORE_DONE);
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT size FROM sizes WHERE name = 'anna'"), WI_STR("2329")));
+	
+	/* guests have a share each and one together */
+	for(i = count = 0; i < 100; i++)
+		count += (wd_test_say(wi_string_cstring(wi_string_with_format(WI_STR("10.0.0.%u"), i / 20)), "text") > 0);
+	
+	WD_TEST(count == 5 * 11);
+	WD_TEST(wd_test_say("10.0.1.1", "text") > 0);
+	WD_TEST(wd_test_say("10.0.1.1", "text") == 0);
+	WD_TEST(wd_test_say("berta", "text") > 0);
+	
+	/* the oldest ones go, but not the topic */
+	for(i = 0; i < 80; i++)
+		wd_test_say(wi_string_cstring(wi_string_with_format(WI_STR("member%u"), i)), "text");
+	
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT size <= 25000 AND size > 24700 FROM sizes WHERE name = ''"), WI_STR("1")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT MIN(number) FROM entries"), WI_STR("12")));
+	WD_TEST(wd_test_say("anna", "text") > 0);
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT (SELECT SUM(size) FROM entries) = (SELECT size FROM sizes WHERE name = '')"), WI_STR("1")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT SUM(size) FROM entries WHERE member = 0"),
+		wd_test_query(path, "SELECT size FROM sizes WHERE name = 'guests'")));
+	
+	/* a lower limit */
+	wd_store_set_history_limits(3600, 1000);
+	WD_TEST(wd_store_expire_entries());
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM entries"), WI_STR("4")));
+	
+	/* the time */
+	wd_test_query(path, "UPDATE entries SET time = time - 3600 WHERE number < (SELECT MAX(number) FROM entries)");
+	WD_TEST(wd_store_expire_entries());
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT group_concat(type) FROM entries"), WI_STR("3,1")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM sizes WHERE size = 0 AND name NOT IN ('', 'guests')"), WI_STR("0")));
+	wd_store_close();
+	
+	/* the file gets smaller again */
+	wd_store_set_history_limits(3600, 100000000);
+	wd_store_open(path);
+	wd_test_query(path, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) INSERT INTO entries "
+		"(number, type, time, size, member, identity, nick, login, text) SELECT 1000 + i, 1, 0, 4000, 1, i, '', '', "
+		"hex(zeroblob(2000)) FROM n");
+	WD_TEST(wi_string_int64(wd_test_query(path, "PRAGMA page_count")) > 5000);
+	
+	for(i = 0; i < 4; i++)
+		WD_TEST(wd_store_expire_entries());
+	
+	WD_TEST(wi_string_int64(wd_test_query(path, "PRAGMA page_count")) < 1200);
+	wd_store_close();
+}
+
+
+
+static void wd_test_topics(void) {
+	wi_string_t			*path = wd_test_path("topics.db");
+	wd_store_entry_t	*topic;
+	wd_store_result_t	result;
+	
+	wd_store_set_history_limits(3600, 1000000);
+	wd_store_open(path);
+	
+	WD_TEST(!wd_store_topic(&result) && result == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "1.1.1.1", "one")) == WD_STORE_DONE);
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "2.2.2.2", "two")) == WD_STORE_DONE);
+	topic = wd_store_topic(&result);
+	WD_TEST(topic && wi_is_equal(topic->text, WI_STR("two")) && wi_is_equal(topic->address, WI_STR("2.2.2.2")));
+	WD_TEST(!wd_store_entry(1, &result)->address);
+	
+	/* stays without a history, and without the ones before it */
+	wd_store_set_history_limits(0, 1000000);
+	WD_TEST(wd_store_expire_entries());
+	WD_TEST(!wd_store_entry(1, &result) && result == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "anna", "three")) == WD_STORE_DONE);
+	wd_store_close();
+	wd_store_open(path);
+	topic = wd_store_topic(&result);
+	WD_TEST(topic && topic->number == 3 && wi_is_equal(topic->text, WI_STR("three")) && topic->member);
+	
+	/* another one takes its place, but only if there was something to delete */
+	topic = wd_test_entry(WD_STORE_TOPIC, "berta", "");
+	WD_TEST(wd_store_delete_entry(1, topic) == WD_STORE_NOT_FOUND && topic->number == 0);
+	WD_TEST(wd_store_delete_entry(3, topic) == WD_STORE_DONE && topic->number == 4);
+	WD_TEST(wd_store_topic(&result)->number == 4);
+	WD_TEST(wd_store_delete_entries_of_account(WI_STR("berta"), wd_test_entry(WD_STORE_TOPIC, "carl", "")) == WD_STORE_DONE);
+	WD_TEST(wd_store_topic(&result)->number == 5);
+	wd_store_close();
+}
+
+
+
+static void wd_test_markers(void) {
+	wi_string_t			*path = wd_test_path("markers.db"), *chat = WI_STR("c1");
+	uint64_t			number, count;
+	
+	wd_store_set_history_limits(3600, 1000000);
+	wd_store_open(path);
+	
+	WD_TEST(wd_test_say("anna", "1") == 1 && wd_test_say("1.1.1.1", "2") == 2);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) {
+		{ WI_STR("anna"), WI_STR("Anna"), WI_STR("") }, { WI_STR("berta"), WI_STR("Berta"), WI_STR("") } }, 2));
+	WD_TEST(wd_test_say("anna", "3") == 3 && wd_test_say("berta", "4") == 4 && wd_test_say("1.1.1.1", "5") == 5);
+	
+	/* before the first time it stands where the account began */
+	WD_TEST(wd_store_marker(WI_STR("anna"), chat, &number) && number == 2);
+	WD_TEST(wd_store_marker(WI_STR("nobody"), chat, &number) && number == 0);
+	WD_TEST(wd_store_count_unread(WI_STR("anna"), 2, &count) && count == 2);
+	WD_TEST(wd_store_count_unread(WI_STR("berta"), 0, &count) && count == 4);
+	
+	/* only forward, and not beyond the latest entry */
+	number = 1;
+	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_NOT_FOUND && number == 2);
+	number = 4;
+	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_DONE && number == 4);
+	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_NOT_FOUND && number == 4);
+	number = UINT64_MAX;
+	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_DONE && number == 5);
+	WD_TEST(wd_store_marker(WI_STR("anna"), WI_STR("b1"), &number) && number == 2);
+	WD_TEST(wd_store_marker(WI_STR("berta"), chat, &number) && number == 2);
+	
+	WD_TEST(wd_store_delete_account(WD_STORE_USER, WI_STR("anna")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM markers"), WI_STR("0")));
 	wd_store_close();
 }
