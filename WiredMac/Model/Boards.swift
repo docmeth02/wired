@@ -145,9 +145,12 @@ final class Boards {
 			return
 		}
 
-		// The numbers mean something else now.
+		// The numbers mean something else now. The same boards may be there again.
 		if store != nil, store != agreement.parameters.store {
-			close(selectedBoard)
+			if let board = selectedBoard, hasDraft(board) {
+				close(board)
+			}
+
 			boards = []
 			(selection, topicDrafts, replyDrafts, newMarkers) = (nil, [:], [:], [:])
 		}
@@ -544,9 +547,7 @@ final class Boards {
 	}
 
 	/// Tells the user that the board is gone, and keeps what was typed there.
-	private func close(_ board: BoardContents?) {
-		guard let board else { return }
-
+	private func close(_ board: BoardContents) {
 		closedBoard = ClosedBoard(name: board.board.name, draft: drafts(in: board).joined(separator: "\n\n"))
 	}
 
