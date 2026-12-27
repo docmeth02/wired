@@ -191,6 +191,27 @@ class HardeningTest(DaemonTestCase):
         with self.assertRaisesRegex(client.CommandFailed, "510"):
             self.connect_to(client.ControlConnection, LINK_LOCAL, server.port).login("admin")
 
+    def test_refused_admin_without_password_looks_like_unknown_user(self):
+        self.require_link_local()
+        server = self.start_with_open_admin(LINK_LOCAL)
+
+        def attempt(name):
+            connection = self.connect_to(client.ControlConnection, LINK_LOCAL, server.port)
+            connection.hello()
+            connection.send("USER", name)
+            started = time.monotonic()
+            connection.send("PASS", "")
+            with self.assertRaisesRegex(client.CommandFailed, "510"):
+                connection.wait_for(201)
+            return time.monotonic() - started
+
+        open_admin, unknown = zip(*[(attempt("admin"), attempt("nobody")) for _ in range(2)])
+        ratio = min(open_admin) / min(unknown)
+        self.assertTrue(0.2 < ratio < 5, "an admin without a password takes %.2f times as long as unknown user" % ratio)
+        # Both count: the fifth failure is the last one that is checked.
+        attempt("admin")
+        server.wait_log("Refusing logins from")
+
     # Connections
 
     def test_connections_of_a_client_are_limited(self):

@@ -2095,6 +2095,8 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 		}
 		
 		if(!wd_accounts_allow_login_from_ip(account, ip)) {
+			/* takes as long as for an unknown account and counts as a failure, so that nobody finds this one */
+			wd_logins_check_password(NULL, password, ip);
 			wd_refuse_login(user, WI_STR("An account that can administer the server needs a password"));
 			
 			return;
