@@ -41,6 +41,11 @@ if(BUILD_TESTING)
 	target_compile_options(wired-tests PRIVATE -Wall -Wno-unknown-pragmas)
 	target_link_libraries(wired-tests PRIVATE libwired SQLite::SQLite3)
 	add_test(NAME wired-parts COMMAND wired-tests ${PROJECT_SOURCE_DIR}/tests/fixtures/styles.json)
+
+	add_executable(wired-picture-tests test/pictureheaders.c wired/pictureheaders.c)
+	target_include_directories(wired-picture-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
+	target_compile_options(wired-picture-tests PRIVATE -Wall -Wno-unknown-pragmas)
+	add_test(NAME wired-pictures COMMAND wired-picture-tests ${PROJECT_SOURCE_DIR}/tests/fixtures/pictures 500000)
 endif()
 
 set(wireddir "${WIRED_ROOT}")
