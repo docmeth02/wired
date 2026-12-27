@@ -104,7 +104,7 @@ class ServerAppTestCase: XCTestCase {
 		if !WCInstaller.isInstalled() {
 			try WCInstaller.installDefaults()
 
-			let port = freePort()
+			let port = try freePort()
 			let config = try WCConfig(contentsOfFile: path("etc/wired.conf"))
 
 			config.setString(String(port), forKey: "port")
@@ -143,9 +143,9 @@ class ServerAppTestCase: XCTestCase {
 		try await wait { model.progress == nil && model.status.isRunning }
 	}
 
-	/// A port whose next one is free as well, between those of the integration tests and those that the system hands out by
-	/// itself.
-	func freePort() -> Int {
+	/// A port whose next one is free as well, below those that the system hands out by itself. Both are reserved until this
+	/// process ends, in the same way as `reserve_ports()` in harness.py does it.
+	func freePort() throws -> Int {
 		func isFree(_ port: Int) -> Bool {
 			let descriptor = socket(AF_INET, SOCK_STREAM, 0)
 			var address = sockaddr_in()
@@ -164,10 +164,23 @@ class ServerAppTestCase: XCTestCase {
 			}
 		}
 
+		let reservations = FileManager.default.temporaryDirectory.appending(path: "wired-integration-ports-\(getuid())")
+
+		try FileManager.default.createDirectory(at: reservations, withIntermediateDirectories: true)
+
 		while true {
-			let port = Int.random(in: 32_000..<45_000)
+			let port = 2 * Int.random(in: 16_000..<22_500)
+			let reservation = open(reservations.appending(path: String(port)).path, O_CREAT | O_RDWR | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
+
+			guard reservation >= 0 else {
+				guard errno == EWOULDBLOCK else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+
+				continue
+			}
 
 			if isFree(port), isFree(port + 1) { return port }
+
+			close(reservation)
 		}
 	}
 }
