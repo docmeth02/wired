@@ -384,6 +384,11 @@ final class Boards {
 
 			board.take(page.filter { $0.place == .board(id) }, before: end, hasMore: hasMore)
 
+			// Topics can have been deleted while there was no connection.
+			if board.start == 0 {
+				replyPlaces.filter { $0.value.board == id && board.topic($0.key) == nil }.keys.sorted().forEach { keepDraft(ofTopic: $0, on: id) }
+			}
+
 			// It is further down, so nobody has said yet what has become of it.
 			if end == .max, let topic = board.selectedTopic, topic.lastEntry < board.start ?? 0 {
 				missingTopics.insert(topic.id)
@@ -613,6 +618,9 @@ final class Boards {
 
 	/// Tells the user that the board is gone, and keeps what was typed there.
 	private func close(_ board: BoardContents) {
+		// The topic would not be there again with the board.
+		moveDraftOfGoneTopic(on: board)
+
 		let text = drafts(in: board).joined(separator: "\n\n"), pictures = pictures(in: board)
 		let hasDrafts = !text.isEmpty || !pictures.isEmpty
 
@@ -680,7 +688,14 @@ final class Boards {
 	private func leaveGonePage() {
 		if let closedBoard, !closedBoard.draft.isEmpty || !closedBoard.pictures.isEmpty, closedID.flatMap({ board($0) }) == nil {
 			lostDrafts.append(LostDraft(name: closedBoard.name, text: closedBoard.draft, pictures: closedBoard.pictures, board: closedID))
-		} else if let board = selectedBoard, let id = board.selection, board.selectedTopic == nil {
+		}
+
+		(closedBoard, closedID) = (nil, nil)
+		selectedBoard.map(moveDraftOfGoneTopic)
+	}
+
+	private func moveDraftOfGoneTopic(on board: BoardContents) {
+		if let id = board.selection, self.board(ofTopic: id) == nil {
 			moveDraft(ofTopic: id)
 		}
 	}
@@ -767,7 +782,6 @@ final class Boards {
 		guard id != selection || closedBoard != nil else { return }
 
 		leaveGonePage()
-		(closedBoard, closedID) = (nil, nil)
 		selection = id
 		load()
 	}
