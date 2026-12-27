@@ -1,0 +1,810 @@
+import XCTest
+
+@testable import WiredMacKit
+
+/// New accounts, invitation codes, passwords, pages and rights, with a server for Wired 1.2.
+final class JoiningTests: ServerTestCase {
+	private let passwords = TestPasswords()
+
+	private func makeModel() throws -> AppModel {
+		let defaults = try XCTUnwrap(UserDefaults(suiteName: applicationID))
+
+		return AppModel(settings: Settings(defaults: defaults), certificates: certificates, passwords: passwords)
+	}
+
+	private func user(_ name: String) -> AccountID {
+		AccountID(kind: .user, name: name)
+	}
+
+	/// An administrator who sees everything.
+	private func logInAdmin(to server: TestServer) async throws -> Session {
+		let admin = try await logIn("Alex", to: server, login: "admin")
+
+		try await wait { admin.canSeeCodes && admin.codes.canList }
+
+		return admin
+	}
+
+	private func createCode(_ admin: Session, note: String = "") async throws -> String {
+		let (codes, error) = await admin.codes.create(count: 1, validFor: nil, note: note)
+
+		XCTAssertNil(error)
+
+		return try XCTUnwrap(codes.first?.code)
+	}
+
+	private func createAccount(_ name: String, in accounts: Accounts, change: (AccountEditor) -> Void = { _ in }) async throws {
+		accounts.go(to: .create)
+
+		let editor = try XCTUnwrap(accounts.editor)
+
+		editor.id = user(name)
+		editor.passwordChange = .new("lighthouse")
+		change(editor)
+		XCTAssertTrue(accounts.canSave)
+		accounts.save()
+		try await wait { accounts.editor?.isNew == false }
+	}
+
+	private func edit(_ id: AccountID, in accounts: Accounts) async throws -> AccountEditor {
+		accounts.go(to: .select([id]))
+		try await wait { accounts.editor?.id == id && accounts.editor?.privileges != nil }
+
+		return try XCTUnwrap(accounts.editor)
+	}
+
+	private func fill(_ registration: Registration, login: String, code: String = "") {
+		registration.login = login
+		registration.password = "lighthouse"
+		registration.repeatedPassword = "lighthouse"
+		registration.code = code
+	}
+
+	private func registration(_ model: AppModel) async throws -> Registration {
+		try await wait { !model.isConnecting }
+
+		guard case .registration(let registration) = model.sheet else {
+			XCTFail("no form: \(String(describing: model.alerts.failure))")
+
+			throw CancellationError()
+		}
+
+		return registration
+	}
+
+	// MARK: - New accounts
+
+	func testRegistrationWithCode() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+		let code = try await createCode(admin)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", savesBookmark: true)
+		model.askForRegistration()
+		XCTAssertTrue(model.isConnecting)
+
+		let registration = try await registration(model)
+
+		XCTAssertEqual(registration.serverName, "Test Server")
+		XCTAssertTrue(registration.needsCode)
+		XCTAssertEqual(registration.login, "zoe")
+		fill(registration, login: "zoe")
+		XCTAssertFalse(registration.canRegister)
+
+		// Nothing that the user has typed is in the error.
+		registration.code = "AAAABBBBCCCCDDDD"
+		model.register(registration)
+		try await wait { !registration.isRunning }
+		XCTAssertEqual(registration.failure, "The invitation code is unknown, was already used, or has expired.")
+		XCTAssertNotNil(model.sheet)
+
+		registration.code = InvitationCode.grouped(code).lowercased()
+		registration.login = "ADMIN"
+		model.register(registration)
+		XCTAssertEqual(registration.failure, "This login is already taken or reserved. Please choose another one.")
+		registration.login = "zoe"
+		model.register(registration)
+		try await wait { model.sessions.count == 1 }
+		XCTAssertNil(model.sheet)
+		XCTAssertNil(model.alerts.failure)
+		XCTAssertEqual(model.sessions[0].login, "zoe")
+		try await wait { model.sessions[0].ownPerson?.isMember == true }
+
+		// The new login is saved like that of any other connection.
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		XCTAssertEqual(bookmark.login, "zoe")
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+
+		// The code is used, and the administrator sees who has given it away.
+		admin.codes.load()
+		try await wait { !admin.codes.isLoading }
+		XCTAssertEqual(admin.codes.list, [])
+
+		let editor = try await edit(user("zoe"), in: admin.accounts)
+
+		XCTAssertEqual(editor.original?.inviter, "admin")
+		XCTAssertEqual(editor.group, "newcomers")
+
+		let other = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor", mode: .invite))
+
+		fill(other, login: "mira", code: code)
+		other.start(as: Profile(nick: "Mira", status: ""), certificates: certificates) { _ in XCTFail("registered twice") }
+		try await wait { !other.isRunning }
+		XCTAssertEqual(other.failure, "The invitation code is unknown, was already used, or has expired.")
+		model.disconnect(from: model.sessions[0])
+	}
+
+	func testOpenRegistrationOfGuest() async throws {
+		let server = try await startJoiningServer(.open)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, savesBookmark: true)
+		model.connect()
+		try await wait { model.sessions.count == 1 }
+
+		let guest = model.sessions[0]
+
+		try await wait { guest.canRegister }
+
+		let registration = Registration(guest: guest)
+
+		XCTAssertFalse(registration.needsCode)
+		fill(registration, login: "zoe")
+		model.sheet = .registration(registration)
+		model.register(registration)
+		try await wait { model.sessions.first?.login == "zoe" }
+
+		// The new session takes the place of that of the guest, also in the bookmark.
+		XCTAssertEqual(model.sessions.count, 1)
+		XCTAssertFalse(guest.isConnected)
+		XCTAssertNil(model.sheet)
+
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+		XCTAssertEqual(bookmark.login, "zoe")
+		XCTAssertEqual(model.sessions[0].bookmarkID, bookmark.id)
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+		try await wait { model.sessions[0].ownPerson?.isMember == true }
+		XCTAssertFalse(model.sessions[0].canRegister)
+		model.disconnect(from: model.sessions[0])
+	}
+
+	/// The mode can change while the form is open.
+	func testRegistrationThatIsClosed() async throws {
+		let server = try await startJoiningServer()
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canRegister }
+
+		let form = Registration(guest: guest)
+
+		fill(form, login: "zoe")
+		XCTAssertTrue(form.needsCode)
+		try await server.order("open")
+		try await wait { !form.needsCode }
+		XCTAssertTrue(form.canRegister)
+		try await server.order("off")
+		try await wait { !guest.canRegister }
+		XCTAssertFalse(form.canRegister)
+
+		// This form doesn't know it.
+		let late = Registration(address: server.address, offer: RegistrationOffer(serverName: "", mode: .open))
+
+		fill(late, login: "zoe")
+		late.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("registered") }
+		try await wait { !late.isRunning }
+		XCTAssertEqual(late.failure, "The server does not accept registrations.")
+
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.askForRegistration()
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.alerts.failure?.title, "No New Accounts")
+		XCTAssertNil(model.sheet)
+	}
+
+	func testTooManyRegistrations() async throws {
+		let server = try await startJoiningServer(.open)
+		var failure: String?
+
+		for number in 1...4 {
+			let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "", mode: .open))
+
+			fill(form, login: "zoe\(number)")
+			form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { result in
+				(try? result.get())?.link.close()
+			}
+			try await wait { !form.isRunning }
+			failure = form.failure
+		}
+
+		XCTAssertEqual(failure, "The server received too many requests. Please wait: 1 hour")
+	}
+
+	/// Servers for Wired 1.1 have no accounts for everybody.
+	func testOldServer() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.askForRegistration()
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.alerts.failure?.title, "No New Accounts")
+
+		let guest = try await logIn("Zoe", to: server)
+		let admin = try await logIn("Alex", to: server, login: "admin")
+
+		try await wait { admin.canManageAccounts }
+		XCTAssertFalse(guest.canRegister || guest.canPage || admin.canPage || admin.canChangePassword)
+		XCTAssertFalse(admin.has(.codes) || admin.has(.pages) || admin.canSeeCodes || admin.canAnswerPages)
+
+		let editor = try await edit(user("guest"), in: admin.accounts)
+
+		XCTAssertFalse(editor.hasRights)
+		XCTAssertNil(editor.obstacle(with: admin.power))
+		admin.accounts.go(to: .create)
+		XCTAssertEqual(admin.accounts.editor?.hasRights, false)
+	}
+
+	/// The account exists after the server has said so, whatever happens then.
+	func testLoginAfterRegistrationFails() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor", mode: .open))
+
+		fill(form, login: "zoe")
+		model.sheet = .registration(form)
+		model.register(form)
+
+		while let command = await server.nextCommand() {
+			switch command.prefix(while: { $0 != " " }) {
+			case "HELLO": try server.send("200 Wired/2.1|1.1|Harbor||")
+			case "CLIENT": try server.send("210 x1 draft=1 account=1|protocol=1.2 command=262144 text=65536 register=open")
+			case "PING": try server.send("202 Pong")
+			case "PASS": try server.send("510 Login Failed")
+			default: break
+			}
+
+			if command.hasPrefix("@") {
+				XCTAssertEqual(command, "@1 REGISTER zoe|\(PasswordHash(password: "lighthouse").string)")
+				try server.send("211 1|0")
+			}
+
+			if command.hasPrefix("PASS") { break }
+		}
+
+		try await wait { model.sheet == nil }
+		XCTAssertEqual(model.form.login, "zoe")
+		XCTAssertEqual(model.form.password, "lighthouse")
+		XCTAssertTrue(try XCTUnwrap(model.alerts.failure?.message).hasPrefix("The account was created, but you are not logged in"))
+		XCTAssertEqual(model.sessions.count, 0)
+	}
+
+	func testConnectionLostDuringRegistration() async throws {
+		let server = try await startServer(.scripted)
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "", mode: .open))
+
+		fill(form, login: "zoe")
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("registered") }
+
+		while let command = await server.nextCommand() {
+			switch command.prefix(while: { $0 != " " }) {
+			case "HELLO": try server.send("200 Wired/2.1|1.1|Harbor||")
+			case "CLIENT": try server.send("210 x1 draft=1 account=1|protocol=1.2 command=262144 text=65536 register=open")
+			case "PING": try server.send("202 Pong")
+			default: break
+			}
+
+			if command.hasPrefix("@") { break }
+		}
+
+		try server.closeConnection()
+		try await wait { !form.isRunning }
+		XCTAssertEqual(form.failure, RegistrationFailure.unclear.failureReason)
+	}
+
+	/// Nothing is created after the user has given up.
+	func testCancelledRegistration() async throws {
+		let server = try await startServer(.scripted)
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "", mode: .open))
+		var commands: [String] = []
+
+		fill(form, login: "zoe")
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("registered") }
+
+		let reading = Task {
+			while let command = await server.nextCommand() {
+				commands.append(command)
+			}
+		}
+
+		defer { reading.cancel() }
+
+		try await wait { commands.last == "HELLO" }
+		try server.send("200 Wired/2.1|1.1|Harbor||")
+		try await wait { commands.last == "PING" }
+		form.cancel()
+		try server.send("210 x1 draft=1 account=1|protocol=1.2 command=262144 text=65536 register=open")
+		try server.send("202 Pong")
+		try await wait { !form.isRunning }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(commands.last, "PING")
+		XCTAssertNil(form.failure)
+	}
+
+	/// The guest keeps the bookmark until the new login works.
+	func testBookmarkAfterFailedLogin() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let answers = server.answer(agreement: "x1 draft=1 account=1", parameters: "protocol=1.2 command=262144 text=65536 register=open")
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "guest")
+
+		model.settings.bookmarks = [bookmark]
+		model.connect(to: bookmark)
+		try await wait { model.sessions.count == 1 && model.sessions[0].ownPerson != nil }
+
+		let form = Registration(guest: model.sessions[0])
+
+		fill(form, login: "zoe")
+		answers.cancel()
+		// This server only takes one connection.
+		model.finish(form, with: .failure(RegistrationFailure.notLoggedIn(reason: "")))
+		XCTAssertEqual(model.settings.bookmarks.map(\.login), ["guest"])
+		XCTAssertEqual(model.form.login, "zoe")
+		XCTAssertTrue(model.form.savesBookmark)
+		model.close(model.sessions[0])
+	}
+
+	func testForm() {
+		let form = Registration(address: ServerAddress(host: "harbor.example.com"), offer: RegistrationOffer(serverName: "", mode: .invite))
+
+		XCTAssertEqual(form.serverName, "harbor.example.com")
+		XCTAssertNil(form.problem)
+
+		for login in ["zoé", "a b", "a/b", String(repeating: "a", count: 33), "ゾーイ", "a\u{663}"] {
+			form.login = login
+			XCTAssertEqual(form.problem, .login, login)
+		}
+
+		form.login = "Zoe.M-1_2"
+		XCTAssertNil(form.problem)
+		form.password = "short"
+		XCTAssertEqual(form.problem, .password(.tooShort))
+		form.password = "zoe.m-1_2"
+		XCTAssertEqual(form.problem, .password(.sameAsLogin))
+		form.password = "lighthouse"
+		XCTAssertNil(form.problem)
+		form.repeatedPassword = "lighthorse"
+		XCTAssertEqual(form.problem, .password(.notRepeated))
+		form.repeatedPassword = "lighthouse"
+		XCTAssertFalse(form.canRegister)
+		form.code = "K7QF"
+		XCTAssertEqual(form.problem, .code)
+		form.code = "k7qf 2mzx 4rtb 3wna"
+		XCTAssertTrue(form.canRegister)
+		XCTAssertEqual(PasswordProblem(of: "lighthouse", repeated: "", login: "zoe", old: "lighthouse"), .sameAsBefore)
+	}
+
+	// MARK: - Codes
+
+	func testInvitationCodes() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+		let codes = admin.codes
+
+		XCTAssertTrue(admin.has(.codes) && codes.canCreate)
+
+		let (created, error) = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe")
+
+		XCTAssertNil(error)
+		XCTAssertEqual(Set(created.compactMap(\.code)).count, 2)
+		XCTAssertEqual(created.map(\.note), ["for Zoe", "for Zoe"])
+		XCTAssertEqual(created[0].expires.timeIntervalSinceNow, 24 * 3600, accuracy: 60)
+		try await wait { codes.list.count == 2 && !codes.isLoading }
+		XCTAssertEqual(codes.list.map(\.id), created.map(\.id).reversed())
+		// The server doesn't repeat them, but they are known as long as the session lasts.
+		XCTAssertEqual(codes.list.compactMap(\.code), [])
+		XCTAssertEqual(codes.secret(of: codes.list[1]), created[0].code)
+
+		// The server allows five on a day.
+		let (more, limit) = await codes.create(count: 5, validFor: nil, note: "")
+
+		XCTAssertEqual(more.count, 3)
+		XCTAssertEqual((limit as? ServerError)?.code, .tooManyRequests)
+		try await wait { codes.list.count == 5 && !codes.isLoading }
+		codes.selection = Set(created.map(\.id))
+		XCTAssertTrue(codes.canDelete(codes.selectedCodes))
+		codes.delete(codes.selectedCodes)
+		try await wait { codes.list.count == 3 }
+		XCTAssertEqual(codes.selection, [])
+
+		// Others only see their own, and only with the right.
+		try await createAccount("helper", in: admin.accounts) { $0.set(.invite, to: .given) }
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+
+		try await wait { helper.canSeeCodes }
+		helper.codes.load()
+		try await wait { !helper.codes.isLoading }
+		XCTAssertEqual(helper.codes.list, [])
+		XCTAssertFalse(helper.codes.canDelete(codes.list))
+		_ = try await createCode(helper, note: "from the helper")
+		try await wait { helper.codes.list.map(\.creator) == ["helper"] }
+		XCTAssertTrue(helper.codes.canDelete(helper.codes.list))
+
+		try await server.order("off")
+		try await wait { !codes.canCreate }
+		XCTAssertTrue(codes.canList)
+
+		let editor = try await edit(user("helper"), in: admin.accounts)
+
+		editor.set(.invite, to: .denied)
+		admin.accounts.save()
+		try await wait { !helper.has(.codes) }
+		XCTAssertEqual(helper.codes.list, [])
+
+		// They come back with the right.
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+		try await edit(user("helper"), in: admin.accounts).set(.invite, to: .given)
+		admin.accounts.save()
+		try await wait { helper.codes.list.count == 1 }
+	}
+
+	/// The dates are those of the clock of the server.
+	func testExpiryByClockOfServer() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let time = Date.now.addingTimeInterval(-10 * 24 * 3600)
+		var expires: String?
+		let answers = server.answer(agreement: "x1 draft=1 account=1 rights=1",
+			parameters: "protocol=1.2 command=262144 text=65536 register=invite time=\(time.protocolString)") { command in
+			if command.hasPrefix("CREATECODE") {
+				expires = command.split(separator: "expires=").last.map(String.init)
+			}
+
+			return []
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.privileges.createAccounts == true }
+		_ = await model.sessions[0].codes.create(count: 1, validFor: .seconds(24 * 3600), note: "")
+
+		let date = try Date(try XCTUnwrap(expires), strategy: .iso8601)
+
+		XCTAssertEqual(date.timeIntervalSince(time), 24 * 3600, accuracy: 30)
+		model.close(model.sessions[0])
+	}
+
+	// MARK: - Password
+
+	func testChangePassword() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("zoe", in: admin.accounts)
+
+		let model = try makeModel()
+		let bookmarks = [
+			Bookmark(name: "Saved", address: server.address, login: "zoe"),
+			Bookmark(name: "Asks", address: server.address, login: "zoe"),
+			Bookmark(name: "Other", address: server.address, login: "admin"),
+		]
+
+		model.settings.bookmarks = bookmarks
+		try await passwords.setPassword("lighthouse", for: bookmarks[0])
+		try await passwords.setPassword("secret", for: bookmarks[2])
+		model.connect(to: bookmarks[0])
+		try await wait { model.sessions.first?.canChangePassword == true }
+
+		let session = model.sessions[0]
+		let second = try await logIn("Zoe", to: server, login: "zoe", password: "lighthouse")
+
+		do {
+			try await session.changePassword(from: "wrong", to: "new lighthouse")
+			XCTFail("changed with a wrong password")
+		} catch {
+			XCTAssertEqual(PasswordProblem.explain(error), "The old password is wrong.")
+		}
+
+		XCTAssertEqual(session.credentials.password, "lighthouse")
+		try await session.changePassword(from: "lighthouse", to: "new lighthouse")
+		try await wait { self.passwords.passwords[bookmarks[0].id] == "new lighthouse" }
+		XCTAssertNil(passwords.passwords[bookmarks[1].id])
+		XCTAssertEqual(passwords.passwords[bookmarks[2].id], "secret")
+
+		// Other sessions stay, and the new password is the one for the next login.
+		XCTAssertTrue(second.isConnected)
+		_ = try await logIn("Zoe 2", to: server, login: "zoe", password: "new lighthouse")
+
+		do {
+			_ = try await logIn("Zoe 3", to: server, login: "zoe", password: "lighthouse")
+			XCTFail("the old password still works")
+		} catch {
+			XCTAssertEqual((error as? ServerError)?.code, .loginFailed)
+		}
+
+		let guest = try await logIn("Guest", to: server)
+
+		try await wait { guest.ownPerson?.isMember == false }
+		XCTAssertFalse(guest.canChangePassword)
+		model.disconnect(from: session)
+	}
+
+	// MARK: - Pages
+
+	func testPages() async throws {
+		let server = try await startJoiningServer()
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage }
+		XCTAssertFalse(guest.has(.pages))
+
+		// Nobody is there.
+		let isStored = try await guest.page("The printer is on fire.")
+
+		XCTAssertTrue(isStored)
+
+		let admin = try await logInAdmin(to: server)
+		var reports: [String] = []
+
+		try await wait { admin.has(.pages) && admin.pages.list.count == 1 }
+		XCTAssertEqual(admin.pages.list[0].text, "The printer is on fire.")
+		XCTAssertEqual(admin.pages.list[0].nick, "Zoe")
+		XCTAssertEqual(admin.pages.list[0].isMember, false)
+		XCTAssertEqual(admin.pages.unreadCount, 1)
+		XCTAssertEqual(admin.unreadCount, 1)
+		admin.report = { kind, text, page in reports.append("\(kind) \(page): \(text)") }
+
+		// Now somebody is. It comes as a message, also from a user who is ignored.
+		let sender = try XCTUnwrap(admin.publicChat.people.first { $0.nick == "Zoe" })
+
+		settings["Alex"]?.ignore(sender)
+
+		let isStoredAgain = try await guest.page("Please help.")
+
+		XCTAssertFalse(isStoredAgain)
+		try await wait { admin.messages.conversations.first?.messages.last?.isPage == true }
+		XCTAssertEqual(admin.messages.conversations[0].messages.last?.text.string, "Please help.")
+		XCTAssertEqual(reports, ["page messages: Zoe: Please help."])
+		XCTAssertEqual(admin.pages.list.count, 1)
+
+		// The same words are news again if the server stores them later.
+		admin.close()
+		_ = try await guest.page("Please help.")
+
+		let second = try await logInAdmin(to: server)
+
+		try await wait { second.pages.list.count == 2 }
+		XCTAssertEqual(second.pages.unreadCount, 2)
+		try await usePages(of: second, guest: guest)
+	}
+
+	private func usePages(of admin: Session, guest: Session) async throws {
+		admin.shownPage = .pages
+		XCTAssertEqual(admin.pages.unreadCount, 0)
+		admin.pages.delete(admin.pages.list)
+		try await wait { admin.pages.list.isEmpty }
+
+		// Three in an hour are enough.
+		do {
+			_ = try await guest.page("And again.")
+			XCTFail("too many pages")
+		} catch {
+			XCTAssertEqual((error as? ServerError)?.code, .tooManyRequests)
+		}
+	}
+
+	/// Whoever is idle gets a page twice, but only hears about it once.
+	func testPageForIdleUser() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logIn("Idle", to: server, login: "admin")
+
+		try await wait { admin.has(.pages) && !admin.pages.isLoading }
+
+		var kinds: [EventKind] = []
+
+		admin.report = { kind, _, _ in kinds.append(kind) }
+
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage }
+
+		let isStored = try await guest.page("The printer is on fire.")
+
+		XCTAssertTrue(isStored)
+		try await wait { admin.pages.list.count == 1 }
+		XCTAssertEqual(admin.pages.unreadCount, 0)
+		XCTAssertEqual(admin.messages.unreadCount, 1)
+		XCTAssertEqual(kinds.filter { $0 == .page }, [.page])
+	}
+
+	// MARK: - Rights
+
+	/// What a session can do follows the rights, also while it is connected.
+	func testRightsOfSession() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("zoe", in: admin.accounts)
+
+		let zoe = try await logIn("Zoe", to: server, login: "zoe", password: "lighthouse")
+
+		try await wait { zoe.canPage && zoe.canChangePassword }
+		XCTAssertFalse(zoe.has(.codes) || zoe.has(.pages) || zoe.has(.moderate))
+
+		var editor = try await edit(user("zoe"), in: admin.accounts)
+
+		editor.set(.pageSysop, to: .denied)
+		editor.set(.changePassword, to: .denied)
+		editor.set(.answerPages, to: .given)
+		editor.set(.invite, to: .given)
+		editor.set(.moderate, to: .given)
+		XCTAssertTrue(admin.accounts.canSave)
+		admin.accounts.save()
+		try await wait { zoe.has(.pages) && zoe.has(.codes) && zoe.has(.moderate) }
+		XCTAssertFalse(zoe.canPage || zoe.canChangePassword)
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+
+		// They follow the privileges again.
+		editor = try await edit(user("zoe"), in: admin.accounts)
+		XCTAssertEqual(editor.setting(of: .answerPages), .given)
+		XCTAssertEqual(editor.setting(of: .readLatest), .derived)
+		editor.set(.answerPages, to: .derived)
+		XCTAssertFalse(editor.gives(.answerPages, with: admin.power))
+		editor.set(\.kickUsers, to: true)
+		XCTAssertTrue(editor.gives(.answerPages, with: admin.power))
+		editor.set(\.kickUsers, to: false)
+		admin.accounts.save()
+		try await wait { !zoe.has(.pages) }
+		XCTAssertTrue(zoe.has(.codes))
+	}
+
+	/// In a group, only its rights count.
+	func testRightsOfGroup() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+		let group = AccountID(kind: .group, name: "newcomers")
+		var editor = try await edit(group, in: admin.accounts)
+
+		XCTAssertTrue(editor.gives(.readHistory, with: admin.power))
+		editor.set(.invite, to: .given)
+		admin.accounts.save()
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+
+		admin.accounts.go(to: .create)
+		editor = try XCTUnwrap(admin.accounts.editor)
+		editor.id = user("zoe")
+		editor.group = "newcomers"
+		XCTAssertNil(editor.results(in: .invite, with: admin.power))
+		admin.accounts.readGroup()
+		try await wait { editor.groupRights != nil }
+		XCTAssertEqual(editor.results(in: .invite, with: admin.power), true)
+		XCTAssertFalse(editor.gives(.invite, with: admin.power))
+		// Without a password this is a guest.
+		XCTAssertEqual(editor.results(in: .readHistory, with: admin.power), false)
+		editor.passwordChange = .new("lighthouse")
+		XCTAssertEqual(editor.results(in: .readHistory, with: admin.power), true)
+		admin.accounts.save()
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.isNew == false }
+
+		let zoe = try await logIn("Zoe", to: server, login: "zoe", password: "lighthouse")
+
+		try await wait { zoe.canSeeCodes }
+	}
+
+	/// Nobody can hand out what they don't have, and the editor says so before the server refuses it.
+	func testLimitedAdministrator() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("helper", in: admin.accounts) {
+			$0.set(\.createAccounts, to: true)
+			$0.set(\.editAccounts, to: true)
+			$0.set(.manageBoards, to: .denied)
+			$0.set(.invite, to: .denied)
+		}
+		try await createAccount("zoe", in: admin.accounts) { $0.set(.pageSysop, to: .denied) }
+		try await createAccount("mira", in: admin.accounts) { $0.set(.answerPages, to: .given) }
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+		let accounts = helper.accounts
+
+		try await wait { helper.canManageAccounts && helper.has(.approveAccounts) }
+
+		var editor = try await edit(user("zoe"), in: accounts)
+		let power = helper.power
+
+		XCTAssertNil(accounts.obstacle)
+		XCTAssertFalse(power.canGive(.answerPages))
+		XCTAssertFalse(editor.canChoose(.given, for: .answerPages, with: power))
+		XCTAssertTrue(editor.canChoose(.denied, for: .answerPages, with: power))
+		XCTAssertTrue(editor.canChoose(.derived, for: .answerPages, with: power))
+		XCTAssertTrue(editor.canChoose(.given, for: .pageSysop, with: power))
+
+		// A right that would follow from a new privilege isn't given.
+		editor.set(\.editAccounts, to: true)
+		XCTAssertFalse(editor.gives(.manageBoards, with: power))
+		XCTAssertNil(accounts.obstacle)
+		editor.set(.pageSysop, to: .given)
+		accounts.save()
+		try await wait { !accounts.isSaving && accounts.editor?.hasChanges == false }
+		XCTAssertNil(alerts.failure)
+		editor = try await edit(user("zoe"), in: accounts)
+		XCTAssertEqual(editor.setting(of: .manageBoards), .denied)
+		XCTAssertEqual(editor.setting(of: .pageSysop), .given)
+
+		// This account has more than the helper, whatever is changed in it.
+		editor = try await edit(user("mira"), in: accounts)
+		XCTAssertEqual(accounts.obstacle, .rights([.answerPages]))
+		editor.set(.pageSysop, to: .denied)
+		XCTAssertFalse(accounts.canSave)
+		editor.set(.answerPages, to: .denied)
+		XCTAssertNil(accounts.obstacle)
+		XCTAssertTrue(accounts.canSave)
+		accounts.discard(andGoTo: .select([user("admin")]))
+		editor = try await edit(user("admin"), in: accounts)
+		XCTAssertEqual(accounts.obstacle, .privileges)
+
+		// The server does refuse it.
+		do {
+			var account = try XCTUnwrap(editor.original)
+
+			account.id = user("mira")
+			account.privileges = Privileges()
+			try await helper.perform([.editUser(account.user, rights: [.answerPages: .given])])
+			XCTFail("the server gives more than it should")
+		} catch {
+			XCTAssertEqual((error as? ServerError)?.code, .permissionDenied)
+		}
+	}
+
+	/// Others can change rights at the same time, as only the own changes are sent.
+	func testRightsChangedByOthers() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("zoe", in: admin.accounts)
+
+		let editor = try await edit(user("zoe"), in: admin.accounts)
+		let other = try await logIn("Sam", to: server, login: "admin")
+
+		try await wait { other.canManageAccounts && other.canSeeCodes }
+
+		var otherEditor = try await edit(user("zoe"), in: other.accounts)
+
+		otherEditor.set(.invite, to: .given)
+		other.accounts.save()
+		try await wait { !other.accounts.isSaving && other.accounts.editor?.hasChanges == false }
+
+		editor.set(.moderate, to: .given)
+		admin.accounts.save()
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+		XCTAssertNil(admin.accounts.question)
+
+		let saved = try XCTUnwrap(admin.accounts.editor)
+
+		XCTAssertEqual(saved.setting(of: .invite), .given)
+		XCTAssertEqual(saved.setting(of: .moderate), .given)
+
+		// Both change the same one.
+		otherEditor = try await edit(user("admin"), in: other.accounts)
+		otherEditor = try await edit(user("zoe"), in: other.accounts)
+		otherEditor.set(.invite, to: .denied)
+		other.accounts.save()
+		try await wait { !other.accounts.isSaving && other.accounts.editor?.hasChanges == false }
+		saved.set(.invite, to: .derived)
+		admin.accounts.save()
+		try await wait { admin.accounts.question != nil }
+
+		guard case .conflict(let current) = admin.accounts.question else { return XCTFail("no question") }
+
+		XCTAssertEqual(current.rights?.settings[.invite], false)
+	}
+}

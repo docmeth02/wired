@@ -13,6 +13,8 @@ final class Conversation: Identifiable {
 		let date: Date
 		let text: FormattedText
 		let isOwn: Bool
+		/// Whether this calls the user as one of those who run the server.
+		let isPage: Bool
 		/// Whether there was a longer pause before it, so that the time is shown again.
 		let isAfterPause: Bool
 		/// Whether it belongs to the message before, because the same user went on writing.
@@ -39,12 +41,12 @@ final class Conversation: Identifiable {
 		self.person = person
 	}
 
-	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date) {
+	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool) {
 		let last = messages.last
 		let isAfterPause = last.map { date.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
-			isContinuation: !isAfterPause && last?.isOwn == isOwn))
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isPage: isPage,
+			isAfterPause: isAfterPause, isContinuation: !isAfterPause && last?.isOwn == isOwn && !isPage))
 		characterCount += text.fallback.utf16.count
 
 		while messages.count > Self.maximumMessages || characterCount > Self.maximumCharacters, messages.count > 1 {
@@ -105,12 +107,12 @@ final class Messages {
 		return conversation
 	}
 
-	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now) {
-		conversation.add(text, isOwn: isOwn, date: date)
+	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now, isPage: Bool = false) {
+		conversation.add(text, isOwn: isOwn, date: date, isPage: isPage)
 
 		if !isOwn {
 			if isShown, selection == conversation.id {
-				announcer.add("\(conversation.person.nick): \(text.string)")
+				announcer.add(isPage ? String(localized: "Page from \(conversation.person.nick): \(text.string)") : "\(conversation.person.nick): \(text.string)")
 			} else {
 				conversation.unreadCount += 1
 			}

@@ -8,8 +8,9 @@ enum ServerMessage: Equatable, Sendable {
 	case banner(Data?)
 	/// What the server agrees to beyond Wired 1.1, or `nil` if this client can't use it.
 	case agreement(Agreement?)
-	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent.
-	case commandEnded(Tag, ServerError?, hasMore: Bool = false)
+	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent, and
+	/// a page to the sysop is stored or not.
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil)
 
 	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
@@ -33,7 +34,9 @@ enum ServerMessage: Equatable, Sendable {
 	/// What the client knows about the entries may be wrong.
 	case entriesOutdated(Place)
 
-	case message(from: UserID, text: FormattedText, date: Date? = nil)
+	/// It can be a page to those who run the server.
+	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false)
+	case storedPage(StoredPage)
 	case broadcast(from: UserID, text: String)
 
 	case privateChatCreated(ChatID)
@@ -63,6 +66,7 @@ enum ServerMessage: Equatable, Sendable {
 	case userAccountsCompleted
 	case groupAccountName(String)
 	case groupAccountsCompleted
+	case invitationCode(InvitationCode)
 
 	case trackerCategory(String)
 	case trackerCategoriesCompleted
@@ -98,7 +102,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 211:
 			let attributes = fields.attributes(from: 2)
 
-			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true)
+			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true,
+				isStored: attributes.flag("stored"))
 
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
@@ -112,7 +117,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 305:
 			let attributes = fields.attributes(from: 2)
 
-			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"))
+			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"),
+				isPage: attributes.flag("page") == true)
 
 		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
@@ -135,6 +141,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: try fields.number(2))
 		case 357: self = .entriesOutdated(try Place(fields[0]))
 
+		case 380: self = .storedPage(try StoredPage(fields))
+
 		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2],
 			tag: fields.attributes(from: 3).number("tag"))
 		case 401: self = .transferQueued(path: fields[0], position: try fields.number(1), tag: fields.attributes(from: 2).number("tag"))
@@ -154,14 +162,20 @@ enum ServerMessage: Equatable, Sendable {
 
 		case 500...599: self = .error(ServerError(code: ServerError.Code(rawValue: code), text: fields.line(0)))
 
-		case 600: self = .userAccount(UserAccount(name: fields[0], password: PasswordHash(received: fields[1]), group: fields[2],
-			privileges: try Privileges(fields, from: 3)))
-		case 601: self = .groupAccount(GroupAccount(name: fields[0], privileges: try Privileges(fields, from: 1)))
+		case 600:
+			let attributes = fields.attributes(from: 3 + Privileges.fieldCount)
+
+			self = .userAccount(UserAccount(name: fields[0], password: PasswordHash(received: fields[1]), group: fields[2],
+				privileges: try Privileges(fields, from: 3), rights: AccountRights(attributes), inviter: attributes["inviter"]?.printableLine))
+
+		case 601: self = .groupAccount(GroupAccount(name: fields[0], privileges: try Privileges(fields, from: 1),
+			rights: AccountRights(fields.attributes(from: 1 + Privileges.fieldCount))))
 		case 602: self = .privileges(try Privileges(fields), Set<Right>(fields.attributes(from: Privileges.fieldCount)))
 		case 610: self = .userAccountName(fields[0])
 		case 611: self = .userAccountsCompleted
 		case 620: self = .groupAccountName(fields[0])
 		case 621: self = .groupAccountsCompleted
+		case 630: self = .invitationCode(try InvitationCode(fields))
 
 		case 710: self = .trackerCategory(fields.line(0))
 		case 711: self = .trackerCategoriesCompleted

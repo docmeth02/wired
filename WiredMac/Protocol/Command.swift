@@ -10,6 +10,10 @@ enum Command: Equatable, Sendable {
 	case icon(Data)
 	case user(String)
 	case pass(PasswordHash)
+	/// Creates an account before the login. The code is missing if the server needs none.
+	case register(String, PasswordHash, code: String?)
+	/// Changes the own password.
+	case changePassword(from: PasswordHash, to: PasswordHash)
 	case ping
 	case banner
 	case privileges
@@ -37,6 +41,11 @@ enum Command: Equatable, Sendable {
 	case kick(UserID, reason: String)
 	case ban(UserID, reason: String)
 
+	/// Calls those who run the server.
+	case page(String)
+	case pages
+	case deletePage(EntryID)
+
 	case news
 	case postNews(String)
 	case clearNews
@@ -60,12 +69,19 @@ enum Command: Equatable, Sendable {
 	case groups
 	case readUser(String)
 	case readGroup(String)
-	case createUser(UserAccount)
-	case createGroup(GroupAccount)
-	case editUser(UserAccount)
-	case editGroup(GroupAccount)
+	/// The rights are what changes, and not those of the account.
+	case createUser(UserAccount, rights: RightChanges = [:])
+	case createGroup(GroupAccount, rights: RightChanges = [:])
+	case editUser(UserAccount, rights: RightChanges = [:])
+	case editGroup(GroupAccount, rights: RightChanges = [:])
 	case deleteUser(String)
 	case deleteGroup(String)
+
+	/// Lists the invitation codes that can still be used.
+	case codes
+	/// Without a date, the server decides how long the code is valid.
+	case createCode(expires: Date?, note: String)
+	case deleteCode(EntryID)
 
 	case trackerCategories
 	case trackerServers
@@ -88,7 +104,8 @@ enum Command: Equatable, Sendable {
 
 		// A search that fails ends like any other.
 		case .search, .privateChat, .join, .say, .me, .entries, .edit, .deleteEntry, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
-			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup:
+			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .changePassword, .page, .pages, .deletePage,
+			.codes, .createCode, .deleteCode:
 			.failure
 
 		case .hello, .client, .nick, .status, .icon, .user, .pass, .ping, .banner, .privileges, .who, .topic, .invite, .decline, .leave,
@@ -171,6 +188,9 @@ enum Command: Equatable, Sendable {
 		case .icon(let image): ("ICON", ["0", .line(image.base64EncodedString())])		// 0 was the number of a built-in icon
 		case .user(let login): ("USER", [.line(login)])
 		case .pass(let password): ("PASS", [.line(password.string)])
+		case .register(let login, let password, let code):
+			("REGISTER", [.line(login), .line(password.string)] + (code.map { [.line("code=\($0)")] } ?? []))
+		case .changePassword(let old, let new): ("PASSWORD", [.line(old.string), .line(new.string)])
 		case .ping: ("PING", [])
 		case .banner: ("BANNER", [])
 		case .privileges: ("PRIVILEGES", [])
@@ -198,6 +218,10 @@ enum Command: Equatable, Sendable {
 		case .kick(let user, let reason): ("KICK", ["\(user)", .text(reason)])
 		case .ban(let user, let reason): ("BAN", ["\(user)", .text(reason)])
 
+		case .page(let text): ("PAGE", [.text(text)])
+		case .pages: ("PAGES", [])
+		case .deletePage(let id): ("DELETEPAGE", ["\(id)"])
+
 		case .news: ("NEWS", [])
 		case .postNews(let text): ("POST", [.text(text)])
 		case .clearNews: ("CLEARNEWS", [])
@@ -220,16 +244,25 @@ enum Command: Equatable, Sendable {
 		case .groups: ("GROUPS", [])
 		case .readUser(let name): ("READUSER", [.line(name)])
 		case .readGroup(let name): ("READGROUP", [.line(name)])
-		case .createUser(let account): ("CREATEUSER", account.arguments.map { .line($0) })
-		case .createGroup(let account): ("CREATEGROUP", account.arguments.map { .line($0) })
-		case .editUser(let account): ("EDITUSER", account.arguments.map { .line($0) })
-		case .editGroup(let account): ("EDITGROUP", account.arguments.map { .line($0) })
+		case .createUser(let account, let rights): ("CREATEUSER", Self.arguments(account.arguments, rights))
+		case .createGroup(let account, let rights): ("CREATEGROUP", Self.arguments(account.arguments, rights))
+		case .editUser(let account, let rights): ("EDITUSER", Self.arguments(account.arguments, rights))
+		case .editGroup(let account, let rights): ("EDITGROUP", Self.arguments(account.arguments, rights))
 		case .deleteUser(let name): ("DELETEUSER", [.line(name)])
 		case .deleteGroup(let name): ("DELETEGROUP", [.line(name)])
+
+		case .codes: ("CODES", [])
+		case .createCode(let date, let note):
+			("CREATECODE", (date.map { [.line("expires=\($0.protocolString)")] } ?? []) + (note.isEmpty ? [] : [.line("note=\(note)")]))
+		case .deleteCode(let id): ("DELETECODE", ["\(id)"])
 
 		case .trackerCategories: ("CATEGORIES", [])
 		case .trackerServers: ("SERVERS", [])
 		}
+	}
+
+	private static func arguments(_ fields: [String], _ rights: RightChanges) -> [Argument] {
+		(fields + [rights.attribute].compactMap(\.self)).map { .line($0) }
 	}
 }
 

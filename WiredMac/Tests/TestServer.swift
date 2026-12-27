@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class TestServer {
 	enum Kind: String {
-		case wired, proxied, trackerd, scripted, hostile, impostor, silent
+		case wired, joining, proxied, trackerd, scripted, hostile, impostor, silent
 	}
 
 	/// What real and hostile servers know.
@@ -25,12 +25,12 @@ final class TestServer {
 	private let input = Pipe()
 	private let output: AsyncStream<String>
 
-	init(_ kind: Kind, version: Version = .plain) async throws {
+	init(_ kind: Kind, options: [String] = []) async throws {
 		let environment = ProcessInfo.processInfo.environment
 		let pipe = Pipe()
 
 		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
-		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue, version.rawValue]
+		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue] + options
 		process.standardInput = input
 		process.standardOutput = pipe
 		try process.run()
@@ -83,7 +83,8 @@ final class TestServer {
 		try send(Data(message.replacing("|", with: "\u{1C}").utf8) + [4])
 	}
 
-	/// Tells a proxied server what to do with connections, or a real one to change or to start again, and waits until this is done.
+	/// Tells a proxied server what to do with connections, a real one to change or to start again, or a joining one how to
+	/// register, and waits until this is done.
 	func order(_ command: String) async throws {
 		try input.fileHandleForWriting.write(contentsOf: Data("\(command)\n".utf8))
 
@@ -197,7 +198,16 @@ class ServerTestCase: XCTestCase {
 	}
 
 	func startServer(_ kind: TestServer.Kind) async throws -> TestServer {
-		let server = try await TestServer(kind, version: Self.serverVersion)
+		try await startServer(kind, options: [Self.serverVersion.rawValue])
+	}
+
+	/// A server for Wired 1.2 where users can create accounts, or not.
+	func startJoiningServer(_ mode: RegistrationMode = .invite) async throws -> TestServer {
+		try await startServer(.joining, options: [mode.rawValue])
+	}
+
+	private func startServer(_ kind: TestServer.Kind, options: [String]) async throws -> TestServer {
+		let server = try await TestServer(kind, options: options)
 
 		addTeardownBlock { @MainActor in
 			server.stop()
@@ -211,15 +221,16 @@ class ServerTestCase: XCTestCase {
 		try RemoteFile(Fields("\(path)\u{1C}\(kind.rawValue)\u{1C}\(size)\u{1C}\u{1C}"))
 	}
 
-	/// Logs in a user with preferences of their own, which stay the same for a nick.
-	func logIn(_ nick: String, to server: TestServer, login: String = Credentials.guest, image: Data? = nil) async throws -> Session {
+	/// Logs in a user with preferences of their own, which stay the same for a nick. All accounts but that of guests have a password.
+	func logIn(_ nick: String, to server: TestServer, login: String = Credentials.guest, password: String? = nil,
+		image: Data? = nil) async throws -> Session {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
 		let settings = Settings(defaults: defaults)
 
 		self.settings[nick] = settings
 		settings.profile = Profile(nick: nick, status: "", image: image)
 
-		let credentials = Credentials(login: login, password: login == Credentials.guest ? "" : "secret")
+		let credentials = Credentials(login: login, password: password ?? (login == Credentials.guest ? "" : "secret"))
 		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
 		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
 			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), reconnectDelay: 0.1...0.2)

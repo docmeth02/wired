@@ -69,7 +69,7 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1 style=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1 style=1 account=1 page=1")
 	}
 
 	/// The rules of Wired 1.2 about control characters are different for texts, lines and paths.
@@ -106,6 +106,28 @@ final class CommandTests: XCTestCase {
 		XCTAssertEqual(encoded(.editUser(user)), "EDITUSER alex|hash||\(fields)")
 		XCTAssertEqual(encoded(.createGroup(group)), "CREATEGROUP staff|\(fields)")
 		XCTAssertEqual(encoded(.editGroup(group)), "EDITGROUP staff|\(fields)")
+
+		// Only what was changed is sent.
+		let rights: RightChanges = [.moderate: .derived, .invite: .given, .pageSysop: .denied]
+
+		XCTAssertEqual(encoded(.createUser(user, rights: rights)), "CREATEUSER alex|hash||\(fields)|rights=invite=1 page-sysop=0 moderate=")
+		XCTAssertEqual(encoded(.editGroup(group, rights: [.manageBoards: .given])), "EDITGROUP staff|\(fields)|rights=manage-boards=1")
+	}
+
+	func testJoining() {
+		let (old, new) = (PasswordHash(received: "old"), PasswordHash(received: "new"))
+
+		XCTAssertEqual(encoded(.register("zoe", new, code: nil)), "REGISTER zoe|new")
+		XCTAssertEqual(encoded(.register("zoe", new, code: "K7QF2MZX4RTB3WNA")), "REGISTER zoe|new|code=K7QF2MZX4RTB3WNA")
+		XCTAssertEqual(encoded(.changePassword(from: old, to: new)), "PASSWORD old|new")
+		XCTAssertEqual(encoded(.codes), "CODES")
+		XCTAssertEqual(encoded(.createCode(expires: nil, note: "")), "CREATECODE")
+		XCTAssertEqual(encoded(.createCode(expires: nil, note: "for b=c")), "CREATECODE note=for b=c")
+		XCTAssertTrue(encoded(.createCode(expires: Date(timeIntervalSince1970: 0), note: "")).hasPrefix("CREATECODE expires=19"))
+		XCTAssertEqual(encoded(.deleteCode(7)), "DELETECODE 7")
+		XCTAssertEqual(encoded(.page("one\ntwo")), "PAGE one\ntwo")
+		XCTAssertEqual(encoded(.pages), "PAGES")
+		XCTAssertEqual(encoded(.deletePage(7)), "DELETEPAGE 7")
 	}
 
 	/// Pasted text can't begin another command or argument.

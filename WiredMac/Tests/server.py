@@ -1,6 +1,7 @@
 """Runs a server for the Swift tests until its standard input ends.
 
   server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended | simulated]
+  server.py joining [invite | open | off]
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
@@ -33,6 +34,9 @@ Clients can only use Wired 1.1 unless there is another argument. With "extended"
 Wired 1.2. With "simulated", an Extension in front of it does this, which also knows what the server doesn't do yet. In
 front of a hostile server there is always one.
 
+A joining server is wired for Wired 1.2 with rights, new accounts and pages, see joining.py. The group for new accounts is
+"newcomers". A line of input is another mode for the registration, and "ok" is the answer. Whoever has the nick "Idle" is idle.
+
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
 "closed" when one has ended.
@@ -58,6 +62,7 @@ sys.path[:0] = [os.path.join(REPOSITORY, "tests", folder) for folder in ("integr
 import client
 import harness
 import hostileserver
+import joining
 import styles
 import wiretest
 
@@ -153,6 +158,21 @@ def run_wired(version):
         wired.dispose()
 
 
+def run_joining(mode="invite"):
+    newcomers = harness.group_fields("newcomers", get_user_info=1, download=1)
+    server = harness.WiredServer(groups=harness.account_line(newcomers))
+    try:
+        server.start()
+        extension = Extension(server.port, server.file(), administration=joining.Administration(server, mode))
+        print(extension.port, flush=True)
+        for line in sys.stdin:
+            extension.administration.mode = line.strip()
+            extension.send_agreements()
+            print("ok", flush=True)
+    finally:
+        server.dispose()
+
+
 class Extension:
     """Speaks Wired 1.2 with clients that offer it, for a server that only knows Wired 1.1. Or it hides what clients offer.
 
@@ -163,11 +183,12 @@ class Extension:
     HEADING = "x1 draft=1"
     CAPABILITIES = ("transfers", "entries", "change", "style")
 
-    def __init__(self, target, folder=None, agrees=True):
+    def __init__(self, target, folder=None, agrees=True, administration=None):
         self.port, self.lock = harness.reserve_ports()
         self.target = target
         self.agrees = agrees
         self.folder = folder        # with the files of the server, if they exist
+        self.administration = administration    # what it knows about accounts, if it does
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
         self.sessions = []          # those that are logged in
@@ -200,14 +221,20 @@ class Extension:
 
     def agreement(self, capabilities):
         parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 later=1" % (
-            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, date())
+            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date())
+        if "account" in capabilities:
+            parameters += " register=" + self.administration.mode
         return " ".join([self.HEADING] + [name + "=1" for name in capabilities]), parameters
 
     def set_duration(self, duration):
         with self.history.lock:
             self.history.duration = duration
             self.history.expire()
-            for session in self.sessions:
+            self.send_agreements()
+
+    def send_agreements(self):
+        for session in list(self.sessions):
+            if session.is_extended:
                 session.send_later(b"210", *self.agreement(session.capabilities))
 
     def set_rights(self, login, rights):
@@ -257,7 +284,7 @@ class Extension:
         buffers = {client_side: b"", server_side: b""}
         for source, data in self.receive([client_side, server_side], session.wake):
             if source is session.wake:
-                self.send(client_side, session.ends.get())
+                session.ends.get()()
                 continue
             if not data:
                 return session.close()
@@ -292,7 +319,7 @@ class Entry:
         self.session, self.kind, self.text, self.style = session, kind, text, style
         self.nick, self.login, self.is_member = session.nick, session.login, session.is_member
         self.created = time.time()
-        self.time, self.edited = date(), None
+        self.time, self.edited = joining.date(), None
 
     def is_by(self, session):
         return self.login == session.login if session.is_member else self.session is session
@@ -360,11 +387,6 @@ class History:
         return ["c1", marker, len(unread)]
 
 
-def date():
-    zone = time.strftime("%z")
-    return time.strftime("%Y-%m-%dT%H:%M:%S") + zone[:3] + ":" + zone[3:]
-
-
 class ExtendedSession:
     # The privilege that gives each right to those for whom it was not set, or whether everybody or only members have it.
     RIGHTS = {
@@ -383,7 +405,8 @@ class ExtendedSession:
         self.publishing_count = 0   # how many of its commands with entries are not over
         self.client_side, self.server_side = client_side, server_side
         self.is_extended = False
-        self.ends = queue.Queue()   # messages about transfers from their threads
+        self.administration = extension.administration
+        self.ends = queue.Queue()   # functions that other threads want to be called
         self.wake, self.waker = socket.socketpair()
         # For each ping what its command was: a function that is called at its end, or None if the ping is one of the client.
         self.expected = []
@@ -406,7 +429,10 @@ class ExtendedSession:
 
     def send_later(self, code, *fields):
         """Sends a message that is caused by another thread."""
-        self.ends.put(self.message(code, *fields))
+        self.call_later(lambda: self.send(code, *fields))
+
+    def call_later(self, function):
+        self.ends.put(function)
         self.waker.send(b"x")
 
     def end_transfer(self, tag, path, is_upload, code):
@@ -429,10 +455,9 @@ class ExtendedSession:
         attributes = ["id=%d" % number] if number in self.history.entries and "entries" in self.capabilities else []
         self.send(b"211", tag, usual_error if error == b"500" else error, *attributes)
 
-    def answer(self, tag, name, fields):
-        handler, kind, limit = self.HANDLERS[name]
+    def answer(self, tag, handler, limit, fields):
         with self.history.lock:
-            delay = self.extension.delay(kind, limit, self.login)
+            delay = self.extension.delay(*limit, self.login) if limit else 0
             topic = self.history.topic
             result = [541, "retry=%d" % delay] if delay else handler(self, [client.text(field) for field in fields])
             is_topic_gone = topic and topic not in self.history.entries
@@ -454,7 +479,8 @@ class ExtendedSession:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
                 offered = client.text(fields[1]).split()
-                self.capabilities = [name for name in Extension.CAPABILITIES if name + "=1" in offered]
+                known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ())
+                self.capabilities = [name for name in known if name + "=1" in offered]
                 self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
         if tag and name in (b"GET", b"PUT"):
@@ -465,8 +491,11 @@ class ExtendedSession:
             self.login = client.text(fields[0])
         if name == b"PASS":
             self.is_member = self.login != "guest" and bool(rest)
-        if tag and name in self.HANDLERS:
-            return self.ping(lambda: self.answer(tag, name, fields))
+        handler, *limit = self.HANDLERS.get(name) or self.administration and self.ACCOUNT_HANDLERS.get(name) or [None]
+        if tag and handler:
+            return self.ping(lambda: self.answer(tag, handler, limit, fields))
+        if tag and self.administration and name in self.ACCOUNT_COMMANDS:
+            return self.change_account(tag, name, [client.text(field) for field in fields])
         if name in (b"SAY", b"ME", b"TOPIC", b"MSG"):
             style = client.text(self.options(fields[2:]).get(b"style", b"")) if tag and "style" in self.capabilities else ""
             error = self.style_error(fields[1], style)
@@ -548,7 +577,7 @@ class ExtendedSession:
         error = (542 if not text or "\n" in text else 0) or self.refusal(number) or self.style_error(text.encode(), style)
         if not error:
             entry = self.history.entries[number]
-            entry.text, entry.style, entry.edited = text, style, date()
+            entry.text, entry.style, entry.edited = text, style, joining.date()
             self.announce(number, b"353", lambda session: entry.fields(number, session))
         return [error]
 
@@ -586,8 +615,109 @@ class ExtendedSession:
     HANDLERS = {b"ENTRIES": (list_entries, "entries", 60), b"EDIT": (edit, "changes", 30), b"DELETEENTRY": (delete, "changes", 30),
                 b"SEEN": (see, "markers", 120), b"MARKERS": (list_markers, "markers", 120)}
 
+    # Accounts, codes and pages
+
+    ACCOUNT_COMMANDS = {b"CREATEUSER": "user", b"EDITUSER": "user", b"DELETEUSER": "user",
+                        b"CREATEGROUP": "group", b"EDITGROUP": "group", b"DELETEGROUP": "group"}
+
+    def change_account(self, tag, name, fields):
+        kind = self.ACCOUNT_COMMANDS[name]
+        if name.startswith(b"DELETE"):
+            error, apply = 0, lambda: self.administration.delete(kind, fields[0])
+        else:
+            account = joining.Account(kind, fields)
+            rights = self.options(fields[len(account.fields):]).get("rights", "") if "rights" in self.capabilities else ""
+            error, settings = self.administration.check(self, account, rights)
+            apply = lambda: self.administration.settings.update({account.key: settings})
+            fields = account.fields
+        if error:
+            return self.ping(lambda: self.send(b"211", tag, error))
+        self.extension.send(self.server_side, name + b" " + client.FS.join(map(client.encode, fields)) + client.EOT)
+        self.ping(lambda: self.end_account(tag, apply))
+
+    def end_account(self, tag, apply):
+        if self.error == b"0":
+            apply()
+            for session in list(self.extension.sessions):
+                session.call_later(session.update_rights)
+        self.end(tag)
+
+    def update_rights(self):
+        """The server sends a 602, which gets the rights on its way."""
+        if self.is_extended and self.administration.rights(self) != self.rights:
+            self.extension.send(self.server_side, b"PRIVILEGES" + client.EOT)
+
+    def register(self, fields):
+        if self.login or "account" not in self.capabilities:
+            return [516]
+        return self.administration.register(fields[0], fields[1], self.options(fields[2:]))
+
+    def change_password(self, fields):
+        if not self.is_member or "change-password" not in self.rights:
+            return [516]
+        return self.administration.change_password(self.login, *fields)
+
+    def list_codes(self, _):
+        if not {"invite", "approve-accounts"} & set(self.rights):
+            return [516]
+        for number, code in sorted(self.administration.valid_codes().items()):
+            if "approve-accounts" in self.rights or code["creator"] == self.login:
+                self.send(b"630", *self.administration.code_fields(number))
+        return [0]
+
+    def create_code(self, fields):
+        if "invite" not in self.rights:
+            return [516]
+        number, error = self.administration.create_code(self.login, self.options(fields))
+        if number:
+            self.send(b"630", *self.administration.code_fields(number), "code=" + self.administration.codes[number]["code"])
+        return [error]
+
+    def delete_code(self, fields):
+        if not {"invite", "approve-accounts"} & set(self.rights):
+            return [516]
+        code = self.administration.valid_codes().get(int(fields[0]))
+        if not code or code["creator"] != self.login and "approve-accounts" not in self.rights:
+            return [540]
+        del self.administration.codes[int(fields[0])]
+        return [0]
+
+    def page(self, fields):
+        text = fields[0]
+        if "page-sysop" not in self.rights:
+            return [516]
+        if not text or len(client.encode(text)) > 1000:
+            return [542]
+        if self.administration.is_over_limit("page", self.login, self.administration.PAGES_PER_HOUR):
+            return [541, "retry=3600"]
+        receivers = [session for session in self.extension.sessions if session is not self and "answer-pages" in self.administration.rights(session)]
+        is_stored = all(session.nick == "Idle" for session in receivers) and self.administration.store_page(self, text)
+        if not receivers and not is_stored:
+            return [541]
+        self.administration.count("page", self.login)
+        for session in receivers:
+            session.send_later(b"305", self.user_id, text, *["page=1"] * ("page" in session.capabilities))
+        return [0, "stored=%d" % is_stored]
+
+    def list_pages(self, _):
+        if "answer-pages" not in self.rights:
+            return [516]
+        for number, page in sorted(self.administration.pages.items()):
+            self.send(b"380", number, *page["fields"])
+        return [0]
+
+    def delete_page(self, fields):
+        if "answer-pages" not in self.rights:
+            return [516]
+        return [0 if self.administration.pages.pop(int(fields[0]), None) else 540]
+
+    ACCOUNT_HANDLERS = {b"REGISTER": (register,), b"PASSWORD": (change_password,), b"CODES": (list_codes,), b"CREATECODE": (create_code,),
+                        b"DELETECODE": (delete_code,), b"PAGE": (page,), b"PAGES": (list_pages,), b"DELETEPAGE": (delete_page,)}
+
     def begin(self):
         """The login has succeeded. The rights, which come later, tell which entries can be seen."""
+        if self.administration:
+            self.is_member = self.administration.read("user", self.login).is_member
         with self.history.lock:
             self.bound = self.history.last + 1
             self.extension.sessions.append(self)
@@ -598,7 +728,8 @@ class ExtendedSession:
             name: field == b"1" for name, field in zip(harness.PRIVILEGES, self.privileges)}}
         given["kick_users"] |= given["ban_users"]
         settings = self.extension.rights.get(self.login, {})
-        self.rights = [name for name, source in self.RIGHTS.items() if settings.get(name, "1" if given[source] else "0") == "1"]
+        self.rights = self.administration.rights(self) if self.administration else [
+            name for name, source in self.RIGHTS.items() if settings.get(name, "1" if given[source] else "0") == "1"]
         numbers = sorted(self.history.entries)
         if "read-history" in self.rights:
             self.bound = 0
@@ -624,12 +755,13 @@ class ExtendedSession:
             if entry:
                 fields += ["id=%s" % client.text(number), "time=" + entry.time] + (["member=%d" % entry.is_member] if code == b"341" else [])
             elif code != b"341":
-                fields.append("time=" + date())
+                fields.append("time=" + joining.date())
 
     def receive_message(self, line):
         code, _, rest = line.partition(b" ")
         fields = rest.split(client.FS)
         if code == b"201":
+            self.user_id = client.text(fields[0])
             self.begin()
         if code in (b"300", b"301", b"305", b"341"):
             self.add_entry(code, fields)
@@ -651,8 +783,10 @@ class ExtendedSession:
             self.privileges = fields
             with self.history.lock:
                 fields = self.fields_with_rights()
-            if "change" not in self.capabilities:
+            if not {"rights", "change"} & set(self.capabilities):
                 fields.pop()
+        elif code in (b"600", b"601") and self.administration:
+            fields += self.administration.attributes("user" if code == b"600" else "group", path, self)
         elif code in (b"302", b"310"):
             fields += ["member=%d" % (fields[6] != b"guest"), "extended=1", "later"]
         elif code in (b"400", b"401") and path in self.transfers:
@@ -927,6 +1061,7 @@ version = sys.argv[2] if len(sys.argv) > 2 else "plain"
 
 {
     "wired": lambda: run_wired(version),
+    "joining": lambda: run_joining(*sys.argv[2:]),
     "trackerd": run_tracker,
     "proxied": lambda: run_proxied(version),
     "scripted": run_scripted,

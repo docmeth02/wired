@@ -65,6 +65,63 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(parse("721 Done"), .trackedServersCompleted)
 	}
 
+	func testJoining() throws {
+		XCTAssertEqual(parse("305 7|help|page=1"), .message(from: 7, text: "help", isPage: true))
+		XCTAssertEqual(parse("305 7|help|page=0"), .message(from: 7, text: "help"))
+
+		guard case .storedPage(let page) = parse("380 3|2026-01-02T03:04:05+01:00|Zoe|zoe|one\ntwo|member=1|later") else { return XCTFail("no page") }
+
+		XCTAssertEqual(page.id, 3)
+		XCTAssertEqual(page.date, date("2026-01-02T02:04:05Z"))
+		XCTAssertEqual([page.nick, page.login, page.text], ["Zoe", "zoe", "one\ntwo"])
+		XCTAssertEqual(page.isMember, true)
+
+		let times = "2026-01-02T03:04:05+01:00|2026-01-09T03:04:05+01:00"
+
+		guard case .invitationCode(let code) = parse("630 4|alex|\(times)|note=for a=b|code=k7qf2mzx4rtb3wna") else { return XCTFail("no code") }
+
+		XCTAssertEqual(code.id, 4)
+		XCTAssertEqual([code.creator, code.note, code.code], ["alex", "for a=b", "K7QF2MZX4RTB3WNA"])
+		XCTAssertEqual(code.expires.timeIntervalSince(code.created), 7 * 24 * 3600)
+
+		guard case .invitationCode(let listed) = parse("630 4|alex|\(times)") else { return XCTFail("no code") }
+
+		XCTAssertEqual(listed.note, "")
+		XCTAssertNil(listed.code)
+
+		for message in ["380 0|2026-01-02T03:04:05+01:00|Zoe|zoe|a", "380 3||Zoe|zoe|a", "630 x|alex|\(times)", "630 4|alex"] {
+			XCTAssertNil(parse(message), message)
+		}
+	}
+
+	/// Codes can be typed as people write them down.
+	func testInvitationCode() {
+		XCTAssertEqual(InvitationCode.normalized(" k7qf-2mzx 4rtb\n3wna "), "K7QF2MZX4RTB3WNA")
+		XCTAssertEqual(InvitationCode.grouped("K7QF2MZX4RTB3WNA"), "K7QF 2MZX 4RTB 3WNA")
+
+		for code in ["", "K7QF2MZX4RTB3WN", "K7QF2MZX4RTB3WNA2", "K7QF2MZX4RTB3WN1", "K7QF2MZX4RTB3WNÄ"] {
+			XCTAssertNil(InvitationCode.normalized(code), code)
+		}
+	}
+
+	func testRightsOfAccounts() {
+		let flags = Array(repeating: "0", count: 23).joined(separator: "|")
+
+		guard case .userAccount(let user) = parse("600 zoe|hash|staff|\(flags)|rights=invite=1 later=1 moderate=0|effective=invite read-latest later|inviter=alex") else {
+			return XCTFail("no account")
+		}
+
+		XCTAssertEqual(user.rights, AccountRights(settings: [.invite: true, .moderate: false], effective: [.invite, .readLatest]))
+		XCTAssertEqual(user.inviter, "alex")
+
+		guard case .groupAccount(let group) = parse("601 staff|\(flags)|rights=|effective="), case .groupAccount(let old) = parse("601 staff|\(flags)") else {
+			return XCTFail("no group")
+		}
+
+		XCTAssertEqual(group.rights, AccountRights(settings: [:], effective: []))
+		XCTAssertNil(old.rights)
+	}
+
 	func testServerInfo() throws {
 		guard case .serverInfo(let info) = parse("200 Wired/1.4|1.1|Harbor|By the sea|2026-01-02T03:04:05+01:00|3|4") else {
 			return XCTFail("no server info")

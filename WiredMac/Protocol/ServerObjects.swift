@@ -238,6 +238,66 @@ struct StoredEntry: Equatable, Sendable {
 	}
 }
 
+/// A page that nobody has answered yet, so that the server keeps it for those who run it.
+struct StoredPage: Equatable, Identifiable, Sendable {
+	var id: EntryID
+	var date: Date
+	var nick: String
+	var login: String
+	var text: String
+	var isMember: Bool?
+
+	init(_ fields: Fields) throws {
+		guard let id = EntryID(fields[0]), id > 0, let date = fields.date(1) else { throw MalformedMessage() }
+
+		self.id = id
+		self.date = date
+		nick = fields.shortLine(2)
+		login = fields.shortLine(3)
+		text = fields.text(4)
+		isMember = fields.attributes(from: 5).flag("member")
+	}
+}
+
+/// A code with which one person can create an account.
+struct InvitationCode: Equatable, Identifiable, Sendable {
+	var id: EntryID
+	var creator: String
+	var created: Date
+	var expires: Date
+	var note: String
+	/// Only known after the code was created.
+	var code: String?
+
+	init(_ fields: Fields) throws {
+		guard let id = EntryID(fields[0]), id > 0, let created = fields.date(2), let expires = fields.date(3) else { throw MalformedMessage() }
+
+		let attributes = fields.attributes(from: 4)
+
+		self.id = id
+		creator = fields.shortLine(1)
+		self.created = created
+		self.expires = expires
+		note = (attributes["note"] ?? "").prefix(bytes: 1000).printableLine
+		code = attributes["code"].flatMap(Self.normalized)
+	}
+
+	private static let length = 16
+	private static let characters = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+
+	/// The code that somebody means who has typed this, or `nil` if it can't be one.
+	static func normalized(_ text: String) -> String? {
+		let code = text.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+
+		return code.count == length && code.allSatisfy(characters.contains) ? code : nil
+	}
+
+	/// The code in groups, which are easier to read. Whoever types it can leave out the spaces.
+	static func grouped(_ code: String) -> String {
+		stride(from: 0, to: code.count, by: 4).map { String(code.dropFirst($0).prefix(4)) }.joined(separator: " ")
+	}
+}
+
 struct NewsPost: Equatable, Sendable {
 	var nick: String
 	var date: Date?

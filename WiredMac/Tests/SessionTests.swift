@@ -80,7 +80,7 @@ class SessionTests: ServerTestCase {
 		let mira = try await logIn("Mira", to: server)
 		let isFormatted = alex.agreement?.capabilities.contains(.style) == true
 
-		XCTAssertTrue(isFormatted || Self.serverVersion != .simulated)
+		XCTAssertEqual(isFormatted, Self.usesExtendedServers)
 		try await server.order("account plain style-text=0")
 
 		let plain = try await logIn("Plain", to: server, login: "plain")
