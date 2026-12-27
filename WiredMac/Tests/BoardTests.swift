@@ -854,6 +854,70 @@ class BoardTests: ServerTestCase {
 		return (session, { asked })
 	}
 
+	/// Nobody knows whether the server has done what it didn't answer any more. So the text stays and nothing is sent again.
+	func testLostAnswers() async throws {
+		let server = try await startServer(.scripted)
+		let creating = ["SAY", "WRITE", "PAGE", "CREATECODE"]
+		var received: [String] = []
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1 page=1 invites=1") { command in
+			let name = String(command.prefix { $0 != " " })
+
+			if creating.contains(name) {
+				received.append(command)
+				try? server.closeConnection()
+			}
+
+			return switch command {
+			case "BOARDS": [Self.board()]
+			case Self.topics: [Self.topic()]
+			default: []
+			}
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		settings["Alex"]?.reconnectsAutomatically = true
+		try await wait { session.boards.boards.first?.topics.count == 1 }
+
+		func lose(_ action: () async -> Void) async throws {
+			let count = received.count, connections = session.connectionCount
+
+			await action()
+			try await wait { received.count == count + 1 && session.connectionCount == connections + 1 && session.isConnected && !session.publicChat.isLoading }
+			// Whatever is sent after the login comes before this.
+			try await session.perform([.ping])
+			XCTAssertEqual(received.count, count + 1)
+		}
+
+		func fail(_ action: () async throws -> Void) async {
+			do {
+				try await action()
+				XCTFail("no error")
+			} catch {
+				XCTAssertTrue(error is LinkError, "\(error)")
+			}
+		}
+
+		let topic = try XCTUnwrap(session.boards.boards.first?.topics.first)
+
+		session.boards.setDraft("A reply", for: topic)
+		try await lose { session.boards.reply(to: topic) }
+		XCTAssertEqual(session.boards.replyDrafts[topic.id]?.string, "A reply")
+
+		let board = try XCTUnwrap(session.boards.boards.first)
+
+		session.boards.setDraft(Boards.Draft(title: "Rope", text: "Who has some?"), for: board)
+		try await lose { await fail { try await session.boards.post(in: board) } }
+		XCTAssertEqual(session.boards.topicDrafts[2]?.title, "Rope")
+		try await lose { await fail { _ = try await session.page("Help") } }
+		try await lose { _ = await session.codes.create(count: 3, validFor: nil, note: "") }
+		try await lose { session.submit("Hello", in: session.publicChat) }
+		XCTAssertEqual(received.map { $0.prefix { $0 != " " } }, ["WRITE", "WRITE", "PAGE", "CREATECODE", "SAY"])
+	}
+
 	private static let topics = "ENTRIES b2|limit=50|sort=last", replies = "ENTRIES t5|limit=100"
 
 	private static func board(topics: Int = 1, last: Int = 5, unread: Int = 1) -> String {
