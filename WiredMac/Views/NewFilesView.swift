@@ -41,6 +41,7 @@ struct NewFilesView: View {
 					Text("Since the Last Visit").tag(NewFiles.Period.visit)
 					Text("Last 30 Days").tag(NewFiles.Period.month)
 				}
+				.accessibilityLabel("Period")
 				.help("Choose since when files are listed")
 			}
 		}
