@@ -1,7 +1,7 @@
 """Runs a server for the Swift tests until its standard input ends.
 
   server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended | simulated]
-  server.py joining [invite | open | off]
+  server.py joining (invite | open | off) (extended | simulated)
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
@@ -34,8 +34,12 @@ Clients can only use Wired 1.1 unless there is another argument. With "extended"
 Wired 1.2. With "simulated", an Extension in front of it does this, which also knows what the server doesn't do yet. In
 front of a hostile server there is always one.
 
-A joining server is wired for Wired 1.2 with rights, new accounts and pages, see joining.py. The group for new accounts is
-"newcomers". A line of input is another mode for the registration, and "ok" is the answer. Whoever has the nick "Idle" is idle.
+A joining server is wired for Wired 1.2, where the group for new accounts is "newcomers". The simulated one is told about
+rights, new accounts and pages by joining.py. "ok" is the answer to each of these lines of input:
+
+  invite, open or off         another mode for the registration
+  idle NICK                   waits until this user is idle, which takes up to a minute if the server is a real one
+  forget                      the limits are over
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -158,19 +162,62 @@ def run_wired(version):
         wired.dispose()
 
 
-def run_joining(mode="invite"):
-    newcomers = harness.group_fields("newcomers", get_user_info=1, download=1)
-    server = harness.WiredServer(groups=harness.account_line(newcomers))
+class Joining:
+    """A server whose users can create accounts."""
+
+    def __init__(self, mode, version):
+        newcomers = harness.group_fields(joining.Administration.GROUP, get_user_info=1, download=1)
+        self.server = harness.WiredServer({"new accounts": mode, "new accounts group": joining.Administration.GROUP},
+                                          groups=harness.account_line(newcomers))
+        self.extension = None
+        try:
+            self.server.start()
+            if version == "simulated":
+                self.extension = Extension(self.server.port, self.server.file(), administration=joining.Administration(self.server, mode))
+        except BaseException:
+            self.server.dispose()
+            raise
+        self.port = (self.extension or self.server).port
+
+    def configure(self, name, value):
+        self.server.settings[name] = value
+        self.server.write_config()
+        self.server.send_signal(signal.SIGHUP)
+
+    def order(self, command, arguments):
+        if command == "idle":
+            self.wait_for_idle(*arguments)
+        elif command == "forget":
+            if self.extension:
+                self.extension.administration.uses.clear()
+            else:
+                self.server.restart()
+        elif self.extension:
+            self.extension.administration.mode = command
+            self.extension.send_agreements()
+        else:
+            self.configure("new accounts", command)
+
+    def wait_for_idle(self, nick):
+        if self.extension:
+            return self.extension.set_idle(nick)
+        self.configure("idle time", 1)
+        with self.server.connect() as connection:
+            connection.login()
+            harness.wait_until(lambda: any(user["nick"] == nick and user["idle"] == "1" for user in connection.users().values()), timeout=75)
+        self.configure("idle time", 600)
+
+
+def run_joining(mode, version):
+    server = Joining(mode, version)
     try:
-        server.start()
-        extension = Extension(server.port, server.file(), administration=joining.Administration(server, mode))
-        print(extension.port, flush=True)
+        print(server.port, flush=True)
         for line in sys.stdin:
-            extension.administration.mode = line.strip()
-            extension.send_agreements()
+            command, *arguments = line.split()
+            server.order(command, arguments)
             print("ok", flush=True)
     finally:
-        server.dispose()
+        server.server.dispose()
 
 
 class Extension:
@@ -243,6 +290,16 @@ class Extension:
             for session in self.sessions:
                 if session.login == login and session.privileges and "change" in session.capabilities:
                     session.send_later(b"602", *session.fields_with_rights())
+
+    def set_idle(self, nick):
+        for session in list(self.sessions):
+            if session.nick == nick:
+                session.is_idle = True
+                self.announce_state(session)
+
+    def announce_state(self, session):
+        for receiver in list(self.sessions):
+            receiver.send_later(b"304", session.user_id, int(session.is_idle), int(session.login == "admin"), 0, session.nick, "")
 
     def delay(self, kind, limit, sender):
         """The seconds until this command is allowed, or 0 if it is."""
@@ -400,6 +457,7 @@ class ExtendedSession:
         self.capabilities = ()
         self.nick = self.login = ""
         self.is_member = False
+        self.is_idle = False
         self.bound = 0              # the first entry that can be seen
         self.has_latest = False     # whether the latest ones were among them
         self.publishing_count = 0   # how many of its commands with entries are not over
@@ -475,6 +533,9 @@ class ExtendedSession:
             tag, _, line = line[1:].partition(b" ")
         name, _, rest = line.partition(b" ")
         fields = rest.split(client.FS)
+        if self.is_idle and name not in (b"PING", b"SEEN", b"MARKERS"):
+            self.is_idle = False
+            self.extension.announce_state(self)
         if name == b"CLIENT" and len(fields) > 1:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
@@ -627,7 +688,8 @@ class ExtendedSession:
         else:
             account = joining.Account(kind, fields)
             rights = self.options(fields[len(account.fields):]).get("rights", "") if "rights" in self.capabilities else ""
-            error, settings = self.administration.check(self, account, rights)
+            is_online = any(session.is_member and session.login == fields[0] for session in self.extension.sessions)
+            error, settings = self.administration.check(self, account, rights, is_online)
             apply = lambda: self.administration.settings.update({account.key: settings})
             fields = account.fields
         if error:
@@ -668,10 +730,10 @@ class ExtendedSession:
     def create_code(self, fields):
         if "invite" not in self.rights:
             return [516]
-        number, error = self.administration.create_code(self.login, self.options(fields))
+        number, result = self.administration.create_code(self, self.options(fields))
         if number:
             self.send(b"630", *self.administration.code_fields(number), "code=" + self.administration.codes[number]["code"])
-        return [error]
+        return result
 
     def delete_code(self, fields):
         if not {"invite", "approve-accounts"} & set(self.rights):
@@ -686,17 +748,19 @@ class ExtendedSession:
         text = fields[0]
         if "page-sysop" not in self.rights:
             return [516]
-        if not text or len(client.encode(text)) > 1000:
+        if not text.strip("\n") or len(client.encode(text)) > 1000:
             return [542]
         if self.administration.is_over_limit("page", self.login, self.administration.PAGES_PER_HOUR):
             return [541, "retry=3600"]
+        self.administration.count("page", self.login)
         receivers = [session for session in self.extension.sessions if session is not self and "answer-pages" in self.administration.rights(session)]
-        is_stored = all(session.nick == "Idle" for session in receivers) and self.administration.store_page(self, text)
+        time = joining.date()
+        is_stored = all(session.is_idle for session in receivers) and self.administration.store_page(self, text, time)
         if not receivers and not is_stored:
             return [541]
-        self.administration.count("page", self.login)
         for session in receivers:
-            session.send_later(b"305", self.user_id, text, *["page=1"] * ("page" in session.capabilities))
+            session.send_later(b"305", self.user_id, text, *["time=" + time] * ("entries" in session.capabilities),
+                               *["page=1"] * ("page" in session.capabilities))
         return [0, "stored=%d" % is_stored]
 
     def list_pages(self, _):

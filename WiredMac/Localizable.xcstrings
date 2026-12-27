@@ -13446,6 +13446,35 @@
         }
       }
     },
+    "New accounts would have more rights than you, so you can't create codes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Accounts hätten mehr Rechte als Sie, deshalb können Sie keine Codes erstellen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux comptes auraient plus de droits que vous ; vous ne pouvez donc pas créer de codes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi account avrebbero più diritti di te, quindi non puoi creare codici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいアカウントの権利が自分より多くなるため、コードを作成できません。"
+          }
+        }
+      }
+    },
     "New Codes…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14544,6 +14573,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接続していない間はだれも表示されません。"
+          }
+        }
+      }
+    },
+    "Nobody is there, and too many pages are already waiting for an answer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es ist niemand da, und es warten schon zu viele Rufe auf eine Antwort."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’y a personne, et trop d’appels attendent déjà une réponse."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non c’è nessuno e troppe chiamate attendono già una risposta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "担当者が不在で、返事を待っている呼び出しが多すぎます。"
           }
         }
       }
@@ -19451,64 +19509,6 @@
         }
       }
     },
-    "The invitation code is missing, unknown, expired or has already been used." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Einladungscode fehlt, ist unbekannt, abgelaufen oder wurde bereits verwendet."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le code d’invitation est absent, inconnu, expiré ou déjà utilisé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il codice di invito manca, è sconosciuto, scaduto o già stato usato."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "招待コードがないか、不明、期限切れ、または使用済みです。"
-          }
-        }
-      }
-    },
-    "The invitation code is unknown, was already used, or has expired." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Einladungscode ist unbekannt, wurde schon verwendet oder ist abgelaufen."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le code d’invitation est inconnu, déjà utilisé ou expiré."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il codice di invito è sconosciuto, già usato o scaduto."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "招待コードが間違っているか、使用済みか、期限切れです。"
-          }
-        }
-      }
-    },
     "The keychain did not answer in time." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20294,6 +20294,35 @@
         }
       }
     },
+    "The server needs an invitation code now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server verlangt jetzt einen Einladungscode."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur demande maintenant un code d’invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ora il server richiede un codice di invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバで招待コードが必要になりました。"
+          }
+        }
+      }
+    },
     "The server received too many requests. Please try again later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -20986,6 +21015,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このフォルダは空です。"
+          }
+        }
+      }
+    },
+    "This invitation code is not valid. It may be mistyped, used, expired or withdrawn, or the one who created it may not invite others any more. Please ask for another one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Einladungscode ist nicht gültig. Vielleicht ist er falsch geschrieben, schon verwendet, abgelaufen oder zurückgezogen, oder wer ihn erstellt hat, darf niemanden mehr einladen. Bitte fragen Sie nach einem anderen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce code d’invitation n’est pas valable. Il est peut-être mal saisi, déjà utilisé, expiré ou retiré, ou la personne qui l’a créé n’a plus le droit d’inviter. Veuillez en demander un autre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo codice di invito non è valido. Forse è scritto male, già usato, scaduto o ritirato, oppure chi lo ha creato non può più invitare nessuno. Chiedine un altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この招待コードは無効です。入力間違い、使用済み、期限切れ、取り消し、または作成者が招待できなくなった可能性があります。別のコードをもらってください。"
           }
         }
       }
@@ -23223,31 +23281,31 @@
         }
       }
     },
-    "You have too many valid codes, or have created too many of them today." : {
+    "You have too many valid codes. Delete some that nobody needs any more." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie haben zu viele gültige Codes oder heute zu viele erstellt."
+            "value" : "Sie haben zu viele gültige Codes. Löschen Sie einige, die niemand mehr braucht."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous avez trop de codes valables, ou en avez créé trop aujourd’hui."
+            "value" : "Vous avez trop de codes valables. Supprimez ceux dont personne n’a plus besoin."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hai troppi codici validi, o oggi ne hai creati troppi."
+            "value" : "Hai troppi codici validi. Elimina quelli che non servono più a nessuno."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有効なコードが多すぎるか、今日作成したコードが多すぎます。"
+            "value" : "有効なコードが多すぎます。不要なコードを削除してください。"
           }
         }
       }

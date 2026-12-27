@@ -3,7 +3,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// New accounts, invitation codes, passwords, pages and rights, with a server for Wired 1.2.
-final class JoiningTests: ServerTestCase {
+class JoiningTests: ServerTestCase {
 	private let passwords = TestPasswords()
 
 	private func makeModel() throws -> AppModel {
@@ -96,7 +96,7 @@ final class JoiningTests: ServerTestCase {
 		registration.code = "AAAABBBBCCCCDDDD"
 		model.register(registration)
 		try await wait { !registration.isRunning }
-		XCTAssertEqual(registration.failure, "The invitation code is unknown, was already used, or has expired.")
+		XCTAssertEqual(registration.failure, RegistrationFailure.refused(ServerError(code: .invalidInvitation, text: "")).failureReason)
 		XCTAssertNotNil(model.sheet)
 
 		registration.code = InvitationCode.grouped(code).lowercased()
@@ -132,7 +132,7 @@ final class JoiningTests: ServerTestCase {
 		fill(other, login: "mira", code: code)
 		other.start(as: Profile(nick: "Mira", status: ""), certificates: certificates) { _ in XCTFail("registered twice") }
 		try await wait { !other.isRunning }
-		XCTAssertEqual(other.failure, "The invitation code is unknown, was already used, or has expired.")
+		XCTAssertEqual(other.failure, RegistrationFailure.refused(ServerError(code: .invalidInvitation, text: "")).failureReason)
 		model.disconnect(from: model.sessions[0])
 	}
 
@@ -198,6 +198,18 @@ final class JoiningTests: ServerTestCase {
 		try await wait { !late.isRunning }
 		XCTAssertEqual(late.failure, "The server does not accept registrations.")
 
+		// Nor that a code is needed. Then it asks for one.
+		try await server.order("invite")
+		try await wait { guest.canRegister }
+		XCTAssertFalse(late.needsCode)
+		late.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("registered") }
+		try await wait { !late.isRunning }
+		XCTAssertEqual(late.failure, "The server needs an invitation code now.")
+		XCTAssertTrue(late.needsCode)
+		XCTAssertFalse(late.canRegister)
+		try await server.order("off")
+		try await wait { !guest.canRegister }
+
 		let model = try makeModel()
 
 		model.form.address = server.address.hostAndPort
@@ -222,20 +234,40 @@ final class JoiningTests: ServerTestCase {
 			failure = form.failure
 		}
 
-		XCTAssertEqual(failure, "The server received too many requests. Please wait: 1 hour")
+		XCTAssertEqual(failure?.hasPrefix("The server received too many requests. Please wait: "), true)
+	}
+
+	/// Those for Wired 1.2 need not have a group for new accounts. All else is there.
+	func testServerWithoutGroupForNewAccounts() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let model = try makeModel()
+
+		model.form.address = server.address.hostAndPort
+		model.askForRegistration()
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.alerts.failure?.title, "No New Accounts")
+		XCTAssertNil(model.sheet)
+
+		let guest = try await logIn("Zoe", to: server)
+		let admin = try await logInAdmin(to: server)
+
+		try await wait { guest.canPage && admin.canChangePassword }
+		XCTAssertFalse(guest.canRegister || admin.codes.canCreate)
+		XCTAssertTrue(admin.canPage && admin.has(.codes) && admin.has(.pages))
+
+		let (codes, error) = await admin.codes.create(count: 1, validFor: nil, note: "")
+
+		XCTAssertEqual(codes, [])
+		XCTAssertEqual((error as? ServerError)?.code, .registrationClosed)
+
+		let editor = try await edit(user("guest"), in: admin.accounts)
+
+		XCTAssertTrue(editor.hasRights)
 	}
 
 	/// Servers for Wired 1.1 have no accounts for everybody.
 	func testOldServer() async throws {
-		try await checkServerWithoutAccounts(startServer(.wired))
-	}
-
-	/// Those for Wired 1.2 need not have them either, and this one doesn't yet.
-	func testServerWithoutAccounts() async throws {
-		try await checkServerWithoutAccounts(startServer(.wired, version: .extended))
-	}
-
-	private func checkServerWithoutAccounts(_ server: TestServer) async throws {
+		let server = try await startServer(.wired, version: .plain)
 		let model = try makeModel()
 
 		model.form.address = server.address.hostAndPort
@@ -418,20 +450,18 @@ final class JoiningTests: ServerTestCase {
 		XCTAssertEqual(codes.list.compactMap(\.code), [])
 		XCTAssertEqual(codes.secret(of: codes.list[1]), created[0].code)
 
-		// The server allows five on a day.
-		let (more, limit) = await codes.create(count: 5, validFor: nil, note: "")
-
-		XCTAssertEqual(more.count, 3)
-		XCTAssertEqual((limit as? ServerError)?.code, .tooManyRequests)
-		try await wait { codes.list.count == 5 && !codes.isLoading }
-		codes.selection = Set(created.map(\.id))
+		codes.selection = [created[0].id]
 		XCTAssertTrue(codes.canDelete(codes.selectedCodes))
 		codes.delete(codes.selectedCodes)
-		try await wait { codes.list.count == 3 }
+		try await wait { codes.list.count == 1 }
 		XCTAssertEqual(codes.selection, [])
 
 		// Others only see their own, and only with the right.
-		try await createAccount("helper", in: admin.accounts) { $0.set(.invite, to: .given) }
+		try await createAccount("helper", in: admin.accounts) {
+			$0.set(.invite, to: .given)
+			$0.set(\.getUserInfo, to: true)
+			$0.set(\.download, to: true)
+		}
 
 		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
 
@@ -460,6 +490,66 @@ final class JoiningTests: ServerTestCase {
 		try await edit(user("helper"), in: admin.accounts).set(.invite, to: .given)
 		admin.accounts.save()
 		try await wait { helper.codes.list.count == 1 }
+	}
+
+	/// Whoever creates many codes gets those that the server still allows, and is told what is in the way.
+	func testTooManyCodes() async throws {
+		let server = try await startJoiningServer()
+		var admin = try await logInAdmin(to: server)
+
+		for _ in 0..<4 {
+			let (codes, error) = await admin.codes.create(count: InvitationCodes.maximumNewCodes, validFor: nil, note: "")
+
+			XCTAssertNil(error)
+			XCTAssertEqual(codes.count, InvitationCodes.maximumNewCodes)
+		}
+
+		_ = await admin.codes.create(count: 15, validFor: nil, note: "")
+
+		let (rest, limit) = await admin.codes.create(count: 10, validFor: nil, note: "")
+
+		XCTAssertEqual(rest.count, 5)
+		XCTAssertEqual((limit as? ServerError)?.code, .tooManyRequests)
+		XCTAssertTrue(InvitationCodes.explain(try XCTUnwrap(limit), isPartial: true).contains("Please wait: "))
+		try await wait { admin.codes.list.count == 100 && !admin.codes.isLoading }
+
+		// On another day, there are still too many of them.
+		admin.close()
+		try await server.order("forget")
+		admin = try await logInAdmin(to: server)
+
+		let (none, error) = await admin.codes.create(count: 1, validFor: nil, note: "")
+
+		XCTAssertEqual(none, [])
+		XCTAssertEqual(InvitationCodes.explain(try XCTUnwrap(error)), "You have too many valid codes. Delete some that nobody needs any more.")
+	}
+
+	/// Whoever has less than the new accounts would get can't invite anybody.
+	func testInviterWithFewerRights() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("helper", in: admin.accounts) { $0.set(.invite, to: .given) }
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+
+		try await wait { helper.codes.canCreate }
+
+		let (codes, error) = await helper.codes.create(count: 1, validFor: nil, note: "")
+
+		XCTAssertEqual(codes, [])
+		XCTAssertEqual(InvitationCodes.explain(try XCTUnwrap(error)), "New accounts would have more rights than you, so you can't create codes.")
+
+		let editor = try await edit(user("helper"), in: admin.accounts)
+
+		editor.set(\.getUserInfo, to: true)
+		editor.set(\.download, to: true)
+		admin.accounts.save()
+		try await wait { helper.privileges.download }
+
+		let code = try await createCode(helper)
+
+		XCTAssertNotNil(InvitationCode.normalized(code))
 	}
 
 	/// The dates are those of the clock of the server.
@@ -609,10 +699,10 @@ final class JoiningTests: ServerTestCase {
 		}
 	}
 
-	/// Whoever is idle gets a page twice, but only hears about it once.
+	/// Whoever is idle gets a page twice, but only hears about it once. Getting it doesn't make anybody active.
 	func testPageForIdleUser() async throws {
 		let server = try await startJoiningServer()
-		let admin = try await logIn("Idle", to: server, login: "admin")
+		let admin = try await logInAdmin(to: server)
 
 		try await wait { admin.has(.pages) && !admin.pages.isLoading }
 
@@ -622,15 +712,50 @@ final class JoiningTests: ServerTestCase {
 
 		let guest = try await logIn("Zoe", to: server)
 
-		try await wait { guest.canPage }
+		try await server.order("idle Alex")
+		try await wait { guest.canPage && admin.ownPerson?.isIdle == true }
 
-		let isStored = try await guest.page("The printer is on fire.")
+		for text in ["The printer is on fire.", "Now the desk is, too."] {
+			let isStored = try await guest.page(text)
 
-		XCTAssertTrue(isStored)
-		try await wait { admin.pages.list.count == 1 }
+			XCTAssertTrue(isStored)
+			try await wait { admin.messages.conversations.first?.messages.last?.text.string == text }
+		}
+
+		XCTAssertEqual(admin.ownPerson?.isIdle, true)
+		XCTAssertEqual(admin.pages.list, [])
+
+		// Whoever comes back finds them.
+		admin.submit("I am here", in: admin.publicChat)
+		try await wait { admin.pages.list.count == 2 }
 		XCTAssertEqual(admin.pages.unreadCount, 0)
-		XCTAssertEqual(admin.messages.unreadCount, 1)
-		XCTAssertEqual(kinds.filter { $0 == .page }, [.page])
+		XCTAssertEqual(admin.messages.unreadCount, 2)
+		XCTAssertEqual(kinds.filter { $0 == .page }, [.page, .page])
+
+		// Too many are stored, but somebody gets this one.
+		let isStored = try await guest.page("Thank you!")
+
+		XCTAssertFalse(isStored)
+	}
+
+	/// The sender learns why nobody gets the page.
+	func testTooManyStoredPages() async throws {
+		let server = try await startJoiningServer()
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage }
+		_ = try await guest.page("One")
+		_ = try await guest.page("Two")
+
+		for (text, reason) in [("Three", "Nobody is there, and too many pages are already waiting for an answer."),
+			("Four", "The server received too many requests. Please wait: ")] {
+			do {
+				_ = try await guest.page(text)
+				XCTFail("sent \(text)")
+			} catch {
+				XCTAssertTrue(StoredPages.explain(error).hasPrefix(reason), StoredPages.explain(error))
+			}
+		}
 	}
 
 	// MARK: - Rights
@@ -773,6 +898,65 @@ final class JoiningTests: ServerTestCase {
 		}
 	}
 
+	/// A guest has less in a group than a member, and a member who is online stays one without a password.
+	func testLimitedAdministratorAndMembers() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("helper", in: admin.accounts) {
+			$0.set(\.createAccounts, to: true)
+			$0.set(\.editAccounts, to: true)
+			$0.set(\.getUserInfo, to: true)
+			$0.set(\.download, to: true)
+			$0.set(.readHistory, to: .denied)
+		}
+		try await createAccount("mira", in: admin.accounts) {
+			$0.passwordChange = .unchanged
+			$0.group = "newcomers"
+		}
+		try await createAccount("zoe", in: admin.accounts)
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+		let accounts = helper.accounts
+
+		try await wait { helper.canManageAccounts && !helper.has(.readHistory) }
+
+		// The group only gives this right to members, and this is a guest.
+		var editor = try await edit(user("mira"), in: accounts)
+
+		XCTAssertNil(accounts.obstacle)
+		editor.set(\.getUserInfo, to: true)
+		accounts.save()
+		try await wait { !accounts.isSaving && accounts.editor?.hasChanges == false }
+		XCTAssertNil(alerts.failure)
+		editor = try await edit(user("mira"), in: accounts)
+		editor.passwordChange = .new("lighthouse")
+		XCTAssertEqual(accounts.obstacle, .group)
+
+		accounts.discard(andGoTo: .select([user("zoe")]))
+		editor = try await edit(user("zoe"), in: accounts)
+		XCTAssertEqual(accounts.obstacle, .rights([.readHistory]))
+		editor.passwordChange = .removed
+		XCTAssertNil(accounts.obstacle)
+
+		let zoe = try await logIn("Zoe", to: server, login: "zoe", password: "lighthouse")
+
+		try await wait { accounts.obstacle == .rights([.readHistory]) }
+
+		do {
+			try await helper.perform([.editUser(try XCTUnwrap(editor.result).user, rights: [:])])
+			XCTFail("the server lets the member keep more than it should")
+		} catch {
+			XCTAssertEqual((error as? ServerError)?.code, .permissionDenied)
+		}
+
+		zoe.close()
+		try await wait { accounts.obstacle == nil }
+		accounts.save()
+		try await wait { !accounts.isSaving && accounts.editor?.hadPassword == false }
+		XCTAssertNil(alerts.failure)
+	}
+
 	/// Others can change rights at the same time, as only the own changes are sent.
 	func testRightsChangedByOthers() async throws {
 		let server = try await startJoiningServer()
@@ -815,4 +999,9 @@ final class JoiningTests: ServerTestCase {
 
 		XCTAssertEqual(current.rights?.settings[.invite], false)
 	}
+}
+
+/// The same with the script that other tests use for what the server doesn't know yet, so that both behave the same.
+final class SimulatedJoiningTests: JoiningTests {
+	override class var serverVersion: TestServer.Version { .simulated }
 }

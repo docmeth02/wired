@@ -27,8 +27,8 @@ final class StoredPages {
 	private let alerts: AlertQueue
 	@ObservationIgnored private var isLoaded = false
 	@ObservationIgnored private var loading: Task<Void, Never>?
-	/// The pages that have come as messages, too, where they are counted and reported.
-	@ObservationIgnored private var received: [(login: String, text: String)] = []
+	/// What has come as messages, where pages are counted and reported, and may also be stored.
+	@ObservationIgnored private var received: [(login: String, text: String, date: Date?)] = []
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -70,11 +70,11 @@ final class StoredPages {
 		}
 	}
 
-	/// A page has come as a message. The server stores it, too, if nobody was active.
-	func receive(_ text: String, from login: String) {
-		received.append((login, text))
+	/// A page has come as a message. The server stores it, too, if nobody was active. The list is loaded when the user comes
+	/// back, because the command for it makes the user active: the server would not store the next page then.
+	func receive(_ text: String, from login: String, date: Date?) {
+		received.append((login, text, date))
 		received.removeFirst(max(received.count - Self.maximumReceivedPages, 0))
-		load()
 	}
 
 	/// Loads the list. Another call begins anew.
@@ -114,14 +114,11 @@ final class StoredPages {
 		let known = Set(list.map(\.id))
 
 		for page in pages where !known.contains(page.id) {
-			if let index = received.firstIndex(where: { $0.login == page.login && $0.text == page.text }) {
+			if let index = received.firstIndex(where: { $0.login == page.login && $0.text == page.text && ($0.date ?? page.date) == page.date }) {
 				received.remove(at: index)
 				seen.insert(page.id)
 			}
 		}
-
-		// The server has not stored the others.
-		received = []
 
 		let new = pages.filter { !known.contains($0.id) && !seen.contains($0.id) }
 
@@ -158,7 +155,12 @@ final class StoredPages {
 
 	/// Why a page was not sent.
 	static func explain(_ error: any Error) -> String {
-		error is LinkError ? String(localized: "The connection was lost before the server answered. Your page may have been sent.") : error.reasonOrTitle
+		switch error {
+		case is LinkError: String(localized: "The connection was lost before the server answered. Your page may have been sent.")
+		case let error as ServerError where error.code == .tooManyRequests && error.retryDelay == nil:
+			String(localized: "Nobody is there, and too many pages are already waiting for an answer.")
+		default: error.reasonOrTitle
+		}
 	}
 
 	private func show(_ error: any Error) {

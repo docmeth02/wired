@@ -24,6 +24,8 @@ final class InvitationCodes {
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
 	@ObservationIgnored private var loading: Task<Void, Never>?
+	/// Whether the list was loaded with the codes of everybody, or `nil` if it was not loaded.
+	@ObservationIgnored private var hasLoadedAll: Bool?
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -54,11 +56,19 @@ final class InvitationCodes {
 		secrets[code.id]
 	}
 
-	/// The user may see other codes now, or none.
+	func connectionBegan() {
+		hasLoadedAll = nil
+	}
+
+	/// The user may see other codes now, or none. If not, nothing is loaded, because the command for it makes the user
+	/// active for the server.
 	func rightsChanged() {
 		if canList {
-			load()
+			if hasLoadedAll != session?.has(.approveAccounts) {
+				load()
+			}
 		} else {
+			hasLoadedAll = nil
 			loading?.cancel()
 			isLoading = false
 			list = []
@@ -70,6 +80,7 @@ final class InvitationCodes {
 	func load() {
 		guard canList else { return }
 
+		hasLoadedAll = session?.has(.approveAccounts)
 		isLoading = true
 		loading?.cancel()
 		loading = Task {
@@ -91,6 +102,7 @@ final class InvitationCodes {
 			} catch {
 				guard !Task.isCancelled else { return }
 
+				hasLoadedAll = nil
 				show(error)
 			}
 
@@ -151,7 +163,9 @@ final class InvitationCodes {
 		}
 
 		let reason = switch (error as? ServerError)?.code {
-		case .tooManyRequests: String(localized: "You have too many valid codes, or have created too many of them today.")
+		case .tooManyRequests where (error as? ServerError)?.retryDelay == nil:
+			String(localized: "You have too many valid codes. Delete some that nobody needs any more.")
+		case .permissionDenied: String(localized: "New accounts would have more rights than you, so you can't create codes.")
 		case .contentRefused: String(localized: "The server does not accept the note or how long the code is valid.")
 		default: error.reasonOrTitle
 		}

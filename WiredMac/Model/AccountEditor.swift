@@ -260,9 +260,14 @@ final class AccountEditor {
 		initial.rights?.effective.contains(right) == true
 	}
 
+	/// Whether the user of the account will be a member.
+	private var isMember: Bool {
+		(result ?? initial).isMember
+	}
+
 	/// What the privileges say about a right that is not set.
 	private func derives(_ right: Right) -> Bool {
-		let isDerived = right.isDerived(from: ownPrivileges, isMember: (result ?? initial).isMember)
+		let isDerived = right.isDerived(from: ownPrivileges, isMember: isMember)
 		let isUnchanged = !isNew && originalSetting(of: right) == .derived && isDerived == right.isDerived(from: initial.privileges, isMember: initial.isMember)
 
 		// The server knows best as long as nothing has changed.
@@ -282,16 +287,16 @@ final class AccountEditor {
 
 	/// Whether the user of the account will have a right, or `nil` until the group is known.
 	func results(in right: Right, with power: Power) -> Bool? {
-		hasGroup ? groupRights.map { groupGives(right, $0) } : gives(right, with: power)
+		hasGroup ? groupRights.map { groupGives(right, $0, toMember: isMember) } : gives(right, with: power)
 	}
 
-	private func groupGives(_ right: Right, _ rights: AccountRights) -> Bool {
+	private func groupGives(_ right: Right, _ rights: AccountRights, toMember isMember: Bool) -> Bool {
 		// What the server says about a group is true for members.
 		let needsMember = rights.settings[right] == nil && groupPrivileges.map {
 			right.isDerived(from: $0, isMember: true) && !right.isDerived(from: $0, isMember: false)
 		} == true
 
-		return rights.effective.contains(right) && (!needsMember || (result ?? initial).isMember)
+		return rights.effective.contains(right) && (!needsMember || isMember)
 	}
 
 	/// Whether the server would take this setting of a right from the user.
@@ -303,18 +308,28 @@ final class AccountEditor {
 		}
 	}
 
-	/// Why the server would refuse the account from this user, if it knows rights.
-	func obstacle(with power: Power) -> Obstacle? {
+	/// Whether a member had a right that is not set, and still has it.
+	private func keeps(_ right: Right) -> Bool {
+		setting(of: right) == .derived && originalSetting(of: right) == .derived
+			&& right.isDerived(from: initial.privileges, isMember: true) && right.isDerived(from: ownPrivileges, isMember: true)
+	}
+
+	/// Why the server would refuse the account from this user, if it knows rights. A member who is online stays one without
+	/// a password.
+	func obstacle(with power: Power, hasMemberOnline: Bool = false) -> Obstacle? {
 		guard hasRights, !power.privileges.elevatePrivileges else { return nil }
 
-		let rights = Right.allCases.filter { gives($0, with: power) && !power.canGive($0) }
+		let countsAsMember = isMember || hasMemberOnline
+		let rights = Right.allCases.filter { right in
+			!power.canGive(right) && (gives(right, with: power) || hasMemberOnline && keeps(right))
+		}
 
 		return if ownPrivileges.exceed(power.privileges) {
 			.privileges
 		} else if !rights.isEmpty {
 			.rights(rights)
 		} else if hasGroup, let groupPrivileges, let groupRights,
-			groupPrivileges.exceed(power.privileges) || !groupRights.effective.allSatisfy(power.canGive) {
+			groupPrivileges.exceed(power.privileges) || Right.allCases.contains(where: { groupGives($0, groupRights, toMember: countsAsMember) && !power.canGive($0) }) {
 			.group
 		} else {
 			nil

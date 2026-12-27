@@ -31,7 +31,7 @@ NO_PASSWORDS = ("", client.password_hash(""))
 SETTING = re.compile(r"([a-z-]+)=([01]?)")
 LOGIN = re.compile(r"[A-Za-z0-9._-]{1,32}")
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-WEEK = 7 * 24 * 3600
+DAY = 24 * 3600
 
 
 def date(seconds=None):
@@ -63,14 +63,21 @@ class Account:
     def exceeds(self, other):
         return any(self.privileges[name] and not other.privileges[name] for name in FLAGS)
 
+    def exceeds_limits(self, other):
+        """0 is no limit."""
+        limits = [(int(account.fields[-len(harness.PRIVILEGES) + harness.PRIVILEGES.index(name)] or 0) for name in harness.LIMITS)
+                  for account in (self, other)]
+        return any(limit and not 0 < own <= limit for own, limit in zip(*limits))
+
 
 class Administration:
     """The accounts of a wired, which it reads and changes with a connection of its own."""
 
     GROUP = "newcomers"
     PASSWORDS_PER_HOUR = PAGES_PER_HOUR = REGISTRATIONS_PER_HOUR = 3
-    CODES_PER_DAY = WRONG_CODES = 5
-    PAGES_PER_SENDER = 2
+    CODES_PER_DAY = VALID_CODES = 100
+    FAILURES = 5                # wrong codes and passwords
+    PAGES_PER_SENDER, PAGES = 2, 50
 
     def __init__(self, server, mode):
         self.server = server
@@ -136,8 +143,12 @@ class Administration:
             attributes.append("inviter=" + self.inviters[name])
         return attributes
 
-    def check(self, session, account, rights):
-        """Returns the error for a changed account, and the settings that it would have."""
+    def is_more(self, account, is_member, user, rights):
+        """Whether an account gives more than its user has."""
+        return account.exceeds(user) or not set(self.effective(account, is_member)) <= set(rights)
+
+    def check(self, session, account, rights, counts_as_member):
+        """Returns the error for a changed account, and the settings that it would have. A member who is there stays one."""
         changes = parse(rights)
         if changes is None:
             return 542, None
@@ -150,15 +161,19 @@ class Administration:
         user = self.session_account(session)
         if user.privileges["elevate_privileges"]:
             return 0, settings
-        before = self.effective(old) if old else []
-        for name in self.effective(account, settings=settings):
+        is_member = account.is_member or counts_as_member
+        before = self.effective(old, old.is_member or counts_as_member) if old else []
+        for name in self.effective(account, is_member, settings):
             if name in session.rights:
                 continue
             if name in settings or name in before:
                 return 516, None
             settings[name] = "0"
         group = self.read("group", account.group)
-        if account.exceeds(user) or group and (group.exceeds(user) or set(self.effective(group)) - set(session.rights)):
+        # Somebody could create a group that doesn't exist with more.
+        is_missing = account.group and not group and not (old and old.group == account.group)
+        if is_missing or account.exceeds(user) or (group or account).exceeds_limits(user) or (
+                group and self.is_more(group, is_member, user, session.rights)):
             return 516, None
         return 0, settings
 
@@ -170,38 +185,52 @@ class Administration:
 
     # Registration
 
+    def can_invite(self, account, rights):
+        """Whether somebody has the right and all that new accounts get."""
+        group = self.read("group", self.GROUP)
+        return "invite" in rights and (account.privileges["elevate_privileges"] or not (
+            self.is_more(group, True, account, rights) or group.exceeds_limits(account)))
+
     def valid_codes(self):
-        """The codes whose creators still have the right."""
+        """The codes whose creators could still create them."""
         creators = {}
         for name in {code["creator"] for code in self.codes.values()}:
             account = self.read("user", name)
             source = account and (self.read("group", account.group) or account)
-            creators[name] = source and "invite" in self.effective(source, account.is_member)
+            creators[name] = source and self.can_invite(source, self.effective(source, account.is_member))
         return {number: code for number, code in self.codes.items() if code["expires"] > time.time() and creators[code["creator"]]}
 
     def register(self, login, password, options):
         """Returns the fields of the 211 behind the tag."""
         if self.mode == "off":
             return [544]
-        if self.is_over_limit("register", None, self.REGISTRATIONS_PER_HOUR) or self.is_over_limit("wrong code", None, self.WRONG_CODES):
-            return [541, "retry=3600"]
+        if self.is_over_limit("failure", None, self.FAILURES):
+            return [541, "retry=5"]
         if not LOGIN.fullmatch(login) or password in NO_PASSWORDS:
             return [542]
         code = options.get("code")
-        number = next((number for number, each in self.valid_codes().items() if each["code"] == (code or "").upper()), None)
-        if number is None and (code is not None or self.mode == "invite"):
-            self.count("wrong code", None)
+        if code is None and self.mode == "invite":
+            return [543]
+        number = next((number for number, each in self.codes.items() if each["code"] == (code or "").upper()), None)
+        if number is None and code is not None:
+            self.count("failure", None)
+            return [543]
+        if self.is_over_limit("register", None, self.REGISTRATIONS_PER_HOUR):
+            return [541, "retry=3600"]
+        self.count("register", None)
+        if number is not None and number not in self.valid_codes():
             return [543]
         if login.lower() in ["guest", "admin"] + [name.lower() for name in self.logins()]:
             return [514]
         if not self.write("CREATEUSER", [login, password, self.GROUP] + ["0"] * len(harness.PRIVILEGES)):
             return [500]
-        self.count("register", None)
         if number is not None:
             self.inviters[login] = self.codes.pop(number)["creator"]
         return [0]
 
     def change_password(self, login, old, new):
+        if self.is_over_limit("failure", None, self.FAILURES):
+            return [541, "retry=5"]
         if self.is_over_limit("password", login, self.PASSWORDS_PER_HOUR):
             return [541, "retry=3600"]
         if new in NO_PASSWORDS:
@@ -211,6 +240,7 @@ class Administration:
             for command, value in (("NICK", login), ("CLIENT", "Test/1.0"), ("USER", login), ("PASS", old)):
                 connection.send(command, value)
             if connection.wait_for(201, 510).code == 510:
+                self.count("failure", None)
                 return [510]
         self.count("password", login)
         fields = self.read("user", login).fields
@@ -218,23 +248,29 @@ class Administration:
 
     # Codes
 
-    def create_code(self, creator, options):
-        if self.mode == "off":
-            return None, 544
-        if self.is_over_limit("code", creator, self.CODES_PER_DAY):
-            return None, 541
+    def create_code(self, session, options):
+        """Returns its number, or None and the error."""
+        creator = session.login
         note = options.get("note", "")
         try:
-            expires = datetime.datetime.fromisoformat(options["expires"]).timestamp() if "expires" in options else time.time() + WEEK
+            expires = datetime.datetime.fromisoformat(options["expires"]).timestamp() if "expires" in options else time.time() + 7 * DAY
         except ValueError:
-            return None, 542
-        if len(client.encode(note)) > 200 or expires <= time.time():
-            return None, 542
+            return None, [542]
+        if len(client.encode(note)) > 200 or not 0 < expires - time.time() <= 365 * DAY:
+            return None, [542]
+        if self.mode == "off":
+            return None, [544]
+        if not self.can_invite(self.session_account(session), session.rights):
+            return None, [516]
+        if self.is_over_limit("code", creator, self.CODES_PER_DAY):
+            return None, [541, "retry=86400"]
         self.count("code", creator)
+        if sum(code["creator"] == creator for code in self.codes.values()) >= self.VALID_CODES:
+            return None, [541]
         number = self.number()
         self.codes[number] = {"creator": creator, "created": time.time(), "expires": expires, "note": note,
                               "code": "".join(secrets.choice(LETTERS) for _ in range(16))}
-        return number, 0
+        return number, [0]
 
     def code_fields(self, number):
         code = self.codes[number]
@@ -242,8 +278,9 @@ class Administration:
 
     # Pages
 
-    def store_page(self, session, text):
-        if sum(page["session"] is session for page in self.pages.values()) >= self.PAGES_PER_SENDER:
+    def store_page(self, session, text, time):
+        senders = [page["sender"] for page in self.pages.values()]
+        if len(senders) >= self.PAGES or senders.count(session.login) >= self.PAGES_PER_SENDER:
             return False
-        self.pages[self.number()] = {"session": session, "fields": [date(), session.nick, session.login, text, "member=%d" % session.is_member]}
+        self.pages[self.number()] = {"sender": session.login, "fields": [time, session.nick, session.login, text, "member=%d" % session.is_member]}
         return True

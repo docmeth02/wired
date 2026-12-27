@@ -449,7 +449,7 @@ extension ServerError: LocalizedError {
 				String(localized: "The server received too many requests. Please try again later.")
 			}
 		case .contentRefused: String(localized: "The text is too long, or contains something that the server doesn't accept.")
-		case .invalidInvitation: String(localized: "The invitation code is missing, unknown, expired or has already been used.")
+		case .invalidInvitation: String(localized: "This invitation code is not valid. It may be mistyped, used, expired or withdrawn, or the one who created it may not invite others any more. Please ask for another one.")
 		case .registrationClosed: String(localized: "The server does not accept registrations.")
 		case .waitingForApproval: String(localized: "Your account has not been approved yet.")
 		case .tooLate: String(localized: "The time in which this could be changed has passed.")

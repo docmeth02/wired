@@ -63,7 +63,9 @@ final class Accounts {
 
 	/// Why the server would refuse the account in the editor.
 	var obstacle: AccountEditor.Obstacle? {
-		session.flatMap { editor?.obstacle(with: $0.power) }
+		guard let session, let editor else { return nil }
+
+		return editor.obstacle(with: session.power, hasMemberOnline: session.hasMemberOnline(as: editor.id))
 	}
 
 	var canSave: Bool {

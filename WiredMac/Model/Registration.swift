@@ -19,7 +19,6 @@ extension RegistrationFailure: LocalizedError {
 		case .refused(let error):
 			switch error.code {
 			case .accountExists: String(localized: "This login is already taken or reserved. Please choose another one.")
-			case .invalidInvitation: String(localized: "The invitation code is unknown, was already used, or has expired.")
 			case .contentRefused: String(localized: "The server does not accept this login or password.")
 			default: error.reasonOrTitle
 			}
@@ -155,7 +154,7 @@ final class Registration: Identifiable {
 	let serverName: String
 	/// The guest who wants an account.
 	let guest: Session?
-	private let offeredMode: RegistrationMode
+	private var offeredMode: RegistrationMode
 
 	var login = ""
 	var password = ""
@@ -244,9 +243,14 @@ final class Registration: Identifiable {
 			} catch {
 				guard !Task.isCancelled else { return }
 
-				if case RegistrationFailure.notLoggedIn = error {
+				switch error {
+				case RegistrationFailure.notLoggedIn:
 					finish(.failure(error))
-				} else {
+				// The mode has changed while the user has filled in the form.
+				case RegistrationFailure.refused(let error) where error.code == .invalidInvitation && !needsCode:
+					offeredMode = .invite
+					failure = String(localized: "The server needs an invitation code now.")
+				default:
 					failure = error.reasonOrTitle
 				}
 			}

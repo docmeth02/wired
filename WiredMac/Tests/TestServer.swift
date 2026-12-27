@@ -203,7 +203,7 @@ class ServerTestCase: XCTestCase {
 
 	/// A server for Wired 1.2 where users can create accounts, or not.
 	func startJoiningServer(_ mode: RegistrationMode = .invite) async throws -> TestServer {
-		try await startServer(.joining, options: [mode.rawValue])
+		try await startServer(.joining, options: [mode.rawValue, (Self.serverVersion == .simulated ? TestServer.Version.simulated : .extended).rawValue])
 	}
 
 	private func startServer(_ kind: TestServer.Kind, options: [String]) async throws -> TestServer {

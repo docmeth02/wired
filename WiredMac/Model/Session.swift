@@ -274,6 +274,7 @@ final class Session: Identifiable {
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
+		codes.connectionBegan()
 		pages.connectionBegan()
 	}
 
@@ -747,6 +748,11 @@ final class Session: Identifiable {
 		isConnected && agreement?.capabilities.contains(.account) == true && isMember && has(.changePassword)
 	}
 
+	/// Whether somebody has logged in as a member with this account.
+	func hasMemberOnline(as account: AccountID) -> Bool {
+		account.kind == .user && publicChat.people.contains { $0.login == account.name && $0.isMember == true }
+	}
+
 	/// Whether this is a guest who can get an account.
 	var canRegister: Bool {
 		isConnected && ownPerson?.isMember == false && agreement.map { $0.registration != .off } == true
@@ -1086,7 +1092,7 @@ final class Session: Identifiable {
 			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage)
 
 			if isPage, let person = people[id] {
-				pages.receive(text.string, from: person.login)
+				pages.receive(text.string, from: person.login, date: date)
 			}
 
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
@@ -1185,10 +1191,15 @@ final class Session: Identifiable {
 	private func receive(_ change: UserChange) {
 		guard let person = people[change.id] else { return }
 
-		let (oldNick, oldStatus) = (person.nick, person.status)
+		let (oldNick, oldStatus, wasIdle) = (person.nick, person.status, person.isIdle)
 		let chats = ([publicChat] + privateChats).filter { $0.contains(person) }
 
 		person.change(change)
+
+		// Others may have paged or deleted pages meanwhile.
+		if person.id == userID, wasIdle, !person.isIdle {
+			pages.load()
+		}
 
 		if person.nick != oldNick {
 			tell(.nickChanged, String(localized: "\(oldNick) is now known as \(person.nick)"), about: person.id, in: chats)
