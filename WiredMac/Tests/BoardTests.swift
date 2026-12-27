@@ -691,6 +691,193 @@ final class BoardTests: ServerTestCase {
 		XCTAssertEqual(boats.selectedTopic?.id, topic.id)
 	}
 
+	// MARK: - Answers and messages in between
+
+	/// Answers the questions for boards and entries, one after the other, and everything else with nothing. The last answer
+	/// to a command counts for all that follow.
+	private func logIn(answering answers: [String: [[String]]], agreement: String = "x1 draft=1 entries=1 change=1 boards=1") async throws
+		-> (session: Session, asked: () -> [String]) {
+		let server = try await startServer(.scripted)
+		var left = answers, asked: [String] = []
+		let work = server.answer(agreement: agreement) { command in
+			guard let list = left[command] else { return [] }
+
+			asked.append(command)
+
+			if list.count > 1 {
+				left[command]?.removeFirst()
+			}
+
+			return list[0]
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+
+		return (session, { asked })
+	}
+
+	private static let topics = "ENTRIES b2|limit=50|sort=last", replies = "ENTRIES t5|limit=100"
+
+	private static func board(topics: Int = 1, last: Int = 5, unread: Int = 1) -> String {
+		"360 2|Boats|write=1|answer=1|position=1|topics=\(topics)|last=\(last)|unread=\(unread)"
+	}
+
+	private static func topic(replies: Int = 0, last: Int = 5, unread: Int = 1) -> String {
+		"350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Who has some?|title=Sails|replies=\(replies)|last=\(last)|unread=\(unread)"
+	}
+
+	private static func reply(_ code: Int, _ id: Int, _ text: String) -> String {
+		"\(code) t5|\(id)|post|2026-12-24T12:00:00+00:00|Mira|mira|\(text)"
+	}
+
+	/// What others do while the server answers is neither lost nor counted twice.
+	func testMessagesDuringAnswer() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board()], [Self.board(last: 6, unread: 2)]],
+			// The topic is still as it was before the reply.
+			Self.topics: [[Self.reply(352, 6, "Me"), Self.topic()]],
+			Self.replies: [[Self.reply(353, 6, "Not me"), "354 t5|7|replies=2|last=8", Self.reply(350, 6, "Me"), Self.reply(350, 7, "Gone"),
+				Self.reply(350, 8, "Yes"), Self.reply(352, 8, "Yes"), Self.reply(352, 9, "Really")]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topic(5)?.state.lastEntry == 6 }
+
+		let board = try XCTUnwrap(session.boards.selectedBoard), topic = try XCTUnwrap(board.topic(5))
+
+		XCTAssertEqual(topic.state.replyCount, 1)
+		XCTAssertEqual(topic.unreadCount, 2)
+		try await wait { board.unreadCount == 2 }
+		try await open(topic, session)
+		XCTAssertEqual(topic.replies.map(\.text.string), ["Not me", "Yes", "Really"])
+		XCTAssertEqual(topic.state, TopicState(replyCount: 3, lastEntry: 9))
+		XCTAssertNil(session.boards.failure)
+	}
+
+	/// An answer that was already on its way when everything became outdated is not used.
+	func testOutdatedAnswer() async throws {
+		let (session, asked) = try await logIn(answering: [
+			"BOARDS": [[Self.board(last: 7)]],
+			Self.topics: [[Self.topic(replies: 2, last: 7)]],
+			Self.replies: [[Self.reply(350, 6, "Old"), "357 b2", Self.reply(350, 7, "Older")], [Self.reply(350, 7, "New")]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topic(5) != nil }
+		session.boards.selectTopic(5)
+
+		let topic = try XCTUnwrap(session.boards.selectedBoard?.topic(5))
+
+		try await wait { !topic.isOpening }
+		XCTAssertEqual(topic.replies.map(\.text.string), ["New"])
+		try await wait { session.boards.selectedBoard?.start == 0 }
+		XCTAssertEqual(asked().filter { $0 == Self.replies }.count, 2)
+		XCTAssertEqual(asked().filter { $0 == Self.topics }.count, 2)
+		XCTAssertEqual(asked().filter { $0 == "BOARDS" }.count, 2)
+	}
+
+	/// A busy server is asked again, and what doesn't exist any more disappears.
+	func testRefusedQuestions() async throws {
+		let (session, asked) = try await logIn(answering: [
+			"BOARDS": [["541|retry=1"], [Self.board()]],
+			Self.topics: [["541|retry=1"], [Self.topic()]],
+			Self.replies: [["540 Not Found"]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topic(5) != nil }
+		XCTAssertNil(session.boards.failure)
+		XCTAssertEqual(asked(), ["BOARDS", "BOARDS", Self.topics, Self.topics])
+		session.boards.selectTopic(5)
+		try await wait { session.boards.selectedBoard?.topics.isEmpty == true }
+		XCTAssertEqual(session.boards.selectedBoard?.selection, 5)
+		XCTAssertNil(session.boards.selectedBoard?.selectedTopic)
+
+		let (other, _) = try await logIn(answering: ["BOARDS": [[Self.board()]], Self.topics: [["500 Command Failed"], [Self.topic()]]])
+
+		// Another error waits for the user.
+		try await wait { other.boards.failure != nil }
+		XCTAssertTrue(other.boards.selectedBoard?.topics.isEmpty == true)
+		other.boards.reload()
+		try await wait { other.boards.selectedBoard?.topics.count == 1 }
+		XCTAssertNil(other.boards.failure)
+	}
+
+	/// A reply to a topic that isn't loaded can be on any board.
+	func testUnknownTopic() async throws {
+		let server = try await startServer(.scripted)
+		var isAsked = false
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			switch command {
+			case "BOARDS": return [Self.board(last: isAsked ? 6 : 5, unread: isAsked ? 2 : 1)]
+			case Self.topics: return []
+			case "ENTRIES t5|after=0|limit=1":
+				isAsked = true
+
+				return [Self.topic(replies: 1, last: 6, unread: 2)]
+			default: return []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		try await wait { session.boards.selectedBoard?.start == 0 }
+		try server.send(Self.reply(352, 6, "Me"))
+		try await wait { session.boards.selectedBoard?.topics.first?.state.replyCount == 1 }
+		XCTAssertEqual(session.boards.selectedBoard?.topics.first?.unreadCount, 2)
+		try await wait { session.boards.unreadCount == 2 }
+	}
+
+	/// Boards need the capability for entries, so a server that offers only the boards gets no question for them.
+	func testBoardsWithoutEntries() async throws {
+		let (session, asked) = try await logIn(answering: ["BOARDS": [[Self.board()]]], agreement: "x1 draft=1 boards=1")
+
+		XCTAssertFalse(session.usesBoards)
+		XCTAssertTrue(session.hasNews)
+		XCTAssertEqual(session.newsPage, .news)
+		XCTAssertEqual(asked(), [])
+	}
+
+	/// What was typed and the open topic stay when the connection comes back, unless the server has begun anew.
+	func testReconnecting() async throws {
+		let server = try await startServer(.scripted)
+		var store = "A"
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1", parameters: "protocol=1.2 command=262144 text=65536 store=\(store)") { command in
+			switch command {
+			case "BOARDS": [Self.board()]
+			case Self.topics: [Self.topic()]
+			default: []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		try await wait { session.boards.selectedBoard?.topic(5) != nil }
+
+		let topic = try XCTUnwrap(session.boards.selectedBoard?.topic(5))
+
+		try await open(topic, session)
+		session.boards.setDraft("I do", for: topic)
+
+		for (next, isKept) in [("A", true), ("B", false)] {
+			store = next
+			try server.closeConnection()
+			try await wait { !session.isConnected }
+			session.reconnect()
+			try await wait { session.isConnected && (isKept ? session.boards.selectedBoard?.start == 0 : session.boards.closedBoard != nil) }
+			XCTAssertEqual(session.boards.replyDrafts[5]?.string, isKept ? "I do" : nil)
+			XCTAssertEqual(session.boards.selectedBoard?.selection, isKept ? 5 : nil)
+			XCTAssertEqual(session.boards.closedBoard?.draft, isKept ? nil : "I do")
+		}
+	}
+
 	// MARK: - Size
 
 	func testManyEntries() async throws {
