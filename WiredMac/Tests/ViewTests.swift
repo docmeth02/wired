@@ -1585,6 +1585,8 @@ final class ExtendedViewTests: ViewTestCase {
 		try await wait { chat?.transcriptController.textView.string.isEmpty == false }
 		model.close(model.sessions[0])
 		window.contentView = nil
+		// On macOS 14, the toolbar of the window would stay as it was, with buttons for the chat.
+		window.toolbar = nil
 		try await wait { session == nil && chat == nil }
 	}
 }
