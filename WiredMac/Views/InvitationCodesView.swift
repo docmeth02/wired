@@ -142,7 +142,7 @@ struct NewCodesView: View {
 	@State private var count = 1
 	@State private var validity = Validity.week
 	@State private var note = ""
-	@State private var created: [InvitationCode] = []
+	@State var created: [InvitationCode] = []
 	@State private var failure: String?
 	@Environment(\.dismiss) private var dismiss
 

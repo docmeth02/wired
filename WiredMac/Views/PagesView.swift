@@ -89,7 +89,7 @@ private struct PageRow: View {
 						.fontWeight(.semibold)
 
 					// Apart from the nick, which could say the same.
-					Text([page.login, page.isMember.map(Person.description)].compactMap(\.self).joinedPhrases)
+					Text([page.login == Credentials.guest ? nil : page.login, page.isMember.map(Person.description)].compactMap(\.self).joinedPhrases)
 						.font(.callout)
 						.foregroundStyle(.secondary)
 					Spacer(minLength: 0)
@@ -155,7 +155,7 @@ struct PageSysopView: View {
 	@State private var isRunning = false
 	@State private var failure: String?
 	/// Whether the server has stored the page, after it was sent.
-	@State private var isStored: Bool?
+	@State var isStored: Bool?
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {

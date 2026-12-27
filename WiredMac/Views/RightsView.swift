@@ -74,7 +74,7 @@ struct RightsView: View {
 					.disabled(!editor.canChoose(setting, for: right, with: power))
 			}
 		}
-		.frame(width: 190)
+		.fixedSize()
 		.help(power.canGive(right) ? "" : String(localized: "You can't give this right, because you don't have it."))
 		.accessibilityLabel(right.title)
 		.accessibilityValue(description(of: editor.setting(of: right), for: right))
