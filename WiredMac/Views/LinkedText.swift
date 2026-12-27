@@ -30,6 +30,8 @@ struct LinkedText: View {
 	/// The colors in the text have to be readable on this one.
 	var backgroundColor = NSColor.windowBackgroundColor
 
+	private static let maximumHelpLines = 10
+
 	@Environment(\.openURL) private var openURL
 	@Environment(LinkOpener.self) private var opener: LinkOpener?
 
@@ -66,9 +68,11 @@ struct LinkedText: View {
 	}
 
 	private var hiddenAddresses: String {
-		text.links.compactMap { link in
-			link.address.flatMap { $0.string == link.text ? nil : "\(link.text.printableLine): \($0.shownString)" }
-		}.joined(separator: "\n")
+		let addresses = text.links.compactMap { link in
+			link.address.flatMap { $0.string == link.text ? nil : "\(LinkAddress.shownText(link.text)): \($0.shownString)" }
+		}
+
+		return addresses.prefix(Self.maximumHelpLines).joined(separator: "\n")
 	}
 }
 

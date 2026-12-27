@@ -8,10 +8,11 @@ final class LinkOpener {
 		let text: String
 
 		var message: String {
-			let text = text.printableLine
+			let isContradicted = address.isContradicted(by: text)
+			let text = LinkAddress.shownText(text)
 			let address = address.shownString
 
-			return self.address.isContradicted(by: text) ?
+			return isContradicted ?
 				String(localized: "“\(text)” looks like another address, but the link leads to:\n\n\(address)") :
 				String(localized: "“\(text)” leads to:\n\n\(address)")
 		}
@@ -32,6 +33,8 @@ final class LinkOpener {
 extension LinkAddress {
 	/// How much of an address is shown. The host always fits.
 	private static let shownLength = 500
+	/// Nobody reads more of the text of a link. This also keeps the search in it short.
+	private static let maximumTextLength = 200
 
 	/// Whether the text of a link is an address at the same host, so that it says where the link leads.
 	func isShown(by text: String) -> Bool {
@@ -42,6 +45,8 @@ extension LinkAddress {
 
 	/// Whether a text could be taken for the address of another host.
 	func isContradicted(by text: String) -> Bool {
+		guard text.utf8.count <= Self.maximumTextLength * 4 else { return true }
+
 		// Other full stops separate the parts of a name as well.
 		let names = text.matches(of: /(?:[\p{L}\p{N}_\-]+[.\u{3002}\u{FF0E}\u{FF61}])+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+/).map(\.output)
 
@@ -54,11 +59,21 @@ extension LinkAddress {
 	}
 
 	var shownString: String {
-		string.count > Self.shownLength ? "\(string.prefix(Self.shownLength))…" : string
+		string.shortened(to: Self.shownLength)
+	}
+
+	static func shownText(_ text: String) -> String {
+		text.shortened(to: maximumTextLength).printableLine
 	}
 }
 
 private extension String {
+	func shortened(to length: Int) -> String {
+		let start = String(unicodeScalars.prefix(length))
+
+		return start == self ? self : start + "…"
+	}
+
 	/// The same site usually has both names.
 	var withoutPrefix: Substring {
 		hasPrefix("www.") ? dropFirst(4) : self[...]

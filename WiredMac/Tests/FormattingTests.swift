@@ -528,6 +528,14 @@ final class FormattingTests: ViewTestCase {
 			XCTAssertEqual(address.isContradicted(by: text), isContradicted, text)
 		}
 
+		// A long text must not hold up the application.
+		let start = ContinuousClock.now
+		let long = LinkOpener.Question(address: address, text: String(repeating: "a", count: 60_000)).message
+
+		XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+		XCTAssertTrue(address.isContradicted(by: String(repeating: "a", count: 60_000)))
+		XCTAssertLessThan(long.count, 400)
+
 		let opener = LinkOpener()
 		var opened: [URL] = []
 		let openURL = OpenURLAction { url in
