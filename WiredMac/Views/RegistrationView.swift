@@ -34,7 +34,7 @@ struct RegistrationView: View {
 
 				if registration.needsCode || registration.mode == .approval {
 					LabeledField("Invitation Code") {
-						TextField("Invitation Code", text: $registration.code, prompt: Text(registration.needsCode ? "" : "If you have one, you don't have to wait"))
+						TextField("Invitation Code", text: $registration.code, prompt: registration.needsCode ? Text(verbatim: "") : Text("If you have one, you don't have to wait"))
 							.accessibilityLabel("Invitation Code")
 							.font(.body.monospaced())
 					}

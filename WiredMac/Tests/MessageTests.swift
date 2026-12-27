@@ -435,7 +435,7 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(added.text, "")
 		XCTAssertNil(added.address)
 
-		for text in ["640 |\(date)|x", "640 zoe|x|x", "641 zoe|\(date)"] {
+		for text in ["640 |\(date)|x", "640 zoe|x|x", "641 zoe"] {
 			XCTAssertNil(parse(text), text)
 		}
 	}

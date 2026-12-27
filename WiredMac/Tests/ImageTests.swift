@@ -365,6 +365,7 @@ final class ImageTests: ViewTestCase {
 		let session = model.sessions[0], connects = session.connects
 
 		model.show(.connects, of: session)
+		connects.load()
 		try await wait { !connects.isLoading && connects.list.count == 6 }
 		connects.selection = 3
 		try await draw(model, name: "connects", showing: "Lighthouse_Keeper", "Quentin")

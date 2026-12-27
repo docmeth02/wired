@@ -177,7 +177,7 @@ private struct NewFileRow: View {
 			Text(size)
 				.monospacedDigit()
 			Text(date.relativeDescription)
-				.frame(minWidth: 110, alignment: .trailing)
+				.frame(minWidth: 130, alignment: .trailing)
 		}
 		.font(.callout)
 		.foregroundStyle(.secondary)
