@@ -44,6 +44,11 @@ enum ChatInput: Equatable {
 		}
 	}
 
+	/// How a text has to be typed to be said or done.
+	static func typed(_ text: FormattedText, isAction: Bool) -> FormattedText {
+		isAction ? "/me " + text : text.string.hasPrefix("/") ? "/" + text : text
+	}
+
 	/// Completes a nick or command as far as there is only one possibility.
 	static func completion(of text: String, nicks: [String]) -> String? {
 		func matches(in candidates: [String]) -> [String] {
