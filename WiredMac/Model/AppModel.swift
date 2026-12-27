@@ -499,7 +499,7 @@ final class AppModel {
 
 			// A guest keeps the bookmark, which still works.
 			if registration.savesBookmark {
-				saveBookmark(for: applicant, password: registration.password)
+				saveBookmark(for: applicant, serverName: registration.serverName, password: registration.password)
 			}
 
 			settings.applications[applicant.key] = .now
@@ -539,9 +539,9 @@ final class AppModel {
 	}
 
 	/// The password is right, although it can't be used yet. After an earlier application there can already be a bookmark.
-	private func saveBookmark(for applicant: Applicant, password: String) {
+	private func saveBookmark(for applicant: Applicant, serverName: String = "", password: String) {
 		let bookmark = settings.bookmarks.first { $0.address.key == applicant.address.key && $0.login == applicant.login } ??
-			Bookmark(name: "", address: applicant.address, login: applicant.login)
+			Bookmark(name: "", address: applicant.address, login: applicant.login, serverName: serverName)
 
 		if !settings.bookmarks.contains(where: { $0.id == bookmark.id }) {
 			settings.bookmarks.append(bookmark)

@@ -1,7 +1,7 @@
 """Runs a server for the Swift tests until its standard input ends.
 
   server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended | simulated]
-  server.py joining (invite | open | off) (extended | simulated) [boards]
+  server.py joining (invite | approval | open | off) (extended | simulated) [boards] [profiles] [files]
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
@@ -37,15 +37,21 @@ Wired 1.2. With "simulated", an Extension in front of it does this, which also k
 front of a hostile server there is always one.
 
 A joining server is wired for Wired 1.2, where the group for new accounts is "newcomers". The simulated one is told about
-rights, new accounts and pages by joining.py, and has the boards of boards.py if wanted. "ok" is the answer to each of
-these lines of input:
+rights, new accounts and pages by joining.py, and has the boards of boards.py, the profiles of profiles.py and the new
+files of newfiles.py only if wanted. "ok" is the answer to each of these lines of input:
 
-  invite, open or off         another mode for the registration
+  invite, approval, open or off
+                              another mode for the registration
   idle NICK                   waits until this user is idle, which takes up to a minute if the server is a real one
   forget                      the limits are over
   fill BOARD N M              creates a board with N topics of a user who is gone, of which the last one has M replies. If
                               the server is a real one, it starts again
   outdate N                   much on the board with this number has changed at once
+  connected N NICK LOGIN      this user has logged in N minutes ago
+  created LOGIN N             the account was created N days ago, only for a simulated server
+  file N SIZE PATH            there is a new file since N minutes, and its folders
+  files N                     there are N new files in the folder "Samples"
+  applied LOGIN N TEXT ...    somebody has applied for an account N minutes ago, only for a simulated server
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -190,8 +196,7 @@ class Joining:
 
     def __init__(self, mode, version, *options):
         newcomers = harness.group_fields(joining.Administration.GROUP, get_user_info=1, download=1)
-        self.server = harness.WiredServer({"new accounts": "invite" if mode == "approval" else mode, "new accounts group": joining.Administration.GROUP},
-                                          groups=harness.account_line(newcomers))
+        self.server = harness.WiredServer({"new accounts": mode, "new accounts group": joining.Administration.GROUP}, groups=harness.account_line(newcomers))
         self.extension = None
         try:
             self.server.start()
@@ -221,16 +226,15 @@ class Joining:
             name, *counts = arguments
             (self.extension.boards.fill if self.extension else self.fill)(name, *map(int, counts))
         elif command == "file":
-            self.add_file(int(arguments[0]), int(arguments[1]), " ".join(arguments[2:]))
+            self.add_files(int(arguments[0]), int(arguments[1]), " ".join(arguments[2:]))
         elif command == "files":
-            for number in range(int(arguments[0])):
-                self.extension.new_files.add("/Samples/%d.wav" % number, newfiles.NewFiles.FILE, 1000, time.time() - 60)
+            self.add_files(1, 10, *("/Samples/%d.wav" % number for number in range(int(arguments[0]))))
         elif command == "applied":
             login, minutes, *text = arguments
             self.extension.administration.applications[login] = {"password": client.password_hash("lighthouse"), "time": time.time() - int(minutes) * 60, "text": " ".join(text)}
         elif command == "connected":
             minutes, *user = arguments
-            self.extension.profiles.add(time.time() - int(minutes) * 60, *user, is_member=user[1] != "guest")
+            self.add_connect(int(time.time()) - int(minutes) * 60, *user)
         elif command == "created":
             self.extension.profiles.since[arguments[0]] = time.time() - int(arguments[1]) * 86400
         elif command == "outdate":
@@ -246,16 +250,33 @@ class Joining:
         else:
             self.configure("new accounts", command)
 
-    def add_file(self, minutes, size, path):
-        """Creates a file with its folders, or only a folder if the path ends with a slash. The server knows it since some minutes."""
-        is_folder = path.endswith("/")
-        path = path.rstrip("/")
-        real_path = self.server.path("files" + path)
-        os.makedirs(real_path if is_folder else os.path.dirname(real_path), exist_ok=True)
-        if not is_folder:
+    def change_database(self, sql, *rows):
+        """The server reads this again each time."""
+        with contextlib.closing(sqlite3.connect(self.server.path("database"), timeout=10)) as database, database:
+            database.executemany(sql, rows)
+
+    def add_files(self, minutes, size, *paths):
+        """Creates files with their folders, which the server knows since some minutes."""
+        found, rows = int(time.time()) - minutes * 60, []
+        for path in paths:
+            real_path = self.server.path("files" + path)
+            os.makedirs(os.path.dirname(real_path), exist_ok=True)
             with open(real_path, "wb") as file:
                 file.write(b"x" * size)
-        self.extension.new_files.add(path, int(is_folder), size, time.time() - minutes * 60)
+            stat = os.stat(real_path)
+            rows.append((path, stat.st_ino, size, int(stat.st_mtime), found))
+        if self.extension:
+            for path in paths:
+                self.extension.new_files.add(path, size, found)
+        else:
+            self.change_database("INSERT OR REPLACE INTO files (path, inode, size, modified, found) VALUES (?, ?, ?, ?, ?)", *rows)
+
+    def add_connect(self, seconds, nick, login):
+        is_member = login != "guest"
+        if self.extension:
+            return self.extension.profiles.add(seconds, nick, login, is_member)
+        self.change_database("INSERT INTO connects (time, nick, login, member) VALUES (?, ?, ?, ?)", (seconds, nick, login, is_member))
+        self.change_database("UPDATE accounts SET login = ? WHERE type = 1 AND name = ?", (seconds, login))
 
     @contextlib.contextmanager
     def member(self, login, password):

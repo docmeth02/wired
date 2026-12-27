@@ -1484,6 +1484,12 @@ final class ExtendedViewTests: ViewTestCase {
 			return try XCTUnwrap(textView.menu(for: event))
 		}
 
+		func choose(_ title: String, at text: String) throws {
+			let menu = try menu(at: text)
+
+			menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
+		}
+
 		func titles(_ text: String) throws -> [String] {
 			try menu(at: text).items.map(\.title).filter { $0.hasPrefix("Edit Line") || $0.hasPrefix("Delete Line") }
 		}
@@ -1494,7 +1500,7 @@ final class ExtendedViewTests: ViewTestCase {
 		field.insertText("unfinished", replacementRange: field.selectedRange())
 		try await wait { chat.draft == "unfinished" }
 		window.makeFirstResponder(textView)
-		try menu(at: "Helo").performActionForItem(at: 0)
+		try choose("Edit Line", at: "Helo")
 		try await wait { field.string == "Helo" && window.firstResponder === field }
 
 		// The keys for what was typed before do nothing now.
@@ -1519,7 +1525,7 @@ final class ExtendedViewTests: ViewTestCase {
 		textView.setSelectedRange((textView.string as NSString).range(of: "words"))
 		XCTAssertEqual(chat.selectedLine?.plainText, "Mira: Bad words")
 		XCTAssertNil(model.question)
-		try menu(at: "Bad words").performActionForItem(at: 0)
+		try choose("Delete Line…", at: "Bad words")
 
 		guard case .deleteLine(let line, _) = model.question else { return XCTFail("no question") }
 

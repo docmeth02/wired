@@ -211,7 +211,7 @@ final class ImageTests: ViewTestCase {
 
 		try server.send("302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1")
 		try await wait { chat.people.count == 2 }
-		try await draw(model, name: "chat-entries", showing: "a warm blanket", "Good question")
+		try await draw(model, name: "chat-entries", showing: "on Friday!", "Good question")
 		chat.answer(try XCTUnwrap(chat.transcript.entries.first { $0.number == 7 }))
 		chat.draft = "one more thing:\nthe batteries"
 		try await draw(model, name: "chat-answering", showing: "Reply to Alex", "the batteries")
@@ -459,20 +459,20 @@ final class ImageTests: ViewTestCase {
 		let server = try await startJoiningServer(version: .simulated, with: "profiles", "files")
 		let model = try makeModel(bookmarks: [])
 
-		for order in ["connected 1500 Alex admin", "file 9000 40000 /Audio/Buoys.wav"] + (1...7).map({ "file \(1300 - $0) \($0 * 30_000) /Audio/Field Recordings/Harbor at night \($0).wav" })
-			+ ["file 700 1 /Walks/", "file 700 90000 /Walks/Map.pdf", "file 690 120000 /Walks/Lighthouse.jpg", "file 95 800000 /Archive.zip", "file 12 3000 /Audio/Read me.txt"] {
+		for order in ["connected 1500 Alex admin", "file 9000 40000 /Audio/Buoys.wav"] + (1...6).map({ "file \(1300 - $0) \($0 * 30_000) /Audio/Field Recordings/Harbor at night \($0).wav" })
+			+ ["file 700 90000 /Walks/Map.pdf", "file 690 120000 /Walks/Lighthouse.jpg", "file 95 800000 /Archive.zip", "file 12 3000 /Audio/Read me.txt"] {
 			try await server.order(order)
 		}
 
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.first?.newFiles.rows.count == 4 }
+		try await wait { model.sessions.first?.newFiles.rows.count == 5 }
 
 		let session = model.sessions[0], newFiles = session.newFiles
 
 		model.show(.files, of: session)
 		try await wait { !session.files.listing.isLoading }
-		try await draw(model, name: "files-new", showing: "11 new files", "Archive.zip")
+		try await draw(model, name: "files-new", showing: "10 new files", "Archive.zip")
 		model.settings.filesStyle = .columns
 		session.files.select(["/Audio"], inColumn: "/")
 		session.files.select(["/Audio/Read me.txt"], inColumn: "/Audio")

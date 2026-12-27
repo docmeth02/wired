@@ -5,8 +5,6 @@ import XCTest
 
 /// Profiles of members and the last logins, with a server for Wired 1.2.
 class ProfileTests: ServerTestCase {
-	override class var serverVersion: TestServer.Version { .simulated }
-
 	private func logInAdmin(to server: TestServer) async throws -> Session {
 		let admin = try await logIn("Alex", to: server, login: "admin")
 
@@ -74,6 +72,8 @@ class ProfileTests: ServerTestCase {
 		var empty = MemberProfile(login: "mira")
 		let first = try await admin.profile(of: "mira")
 
+		// The simulated server doesn't know since when.
+		empty.since = first.since
 		XCTAssertEqual(first, empty)
 		empty.isHidden = false
 
@@ -258,7 +258,7 @@ class ProfileTests: ServerTestCase {
 
 	/// Nothing of this is there on other servers.
 	func testServerWithoutProfiles() async throws {
-		let server = try await startJoiningServer()
+		let server = try await startJoiningServer(version: .simulated)
 		let admin = try await logIn("Alex", to: server, login: "admin")
 
 		try await wait { admin.rights != nil }
@@ -268,4 +268,9 @@ class ProfileTests: ServerTestCase {
 		XCTAssertFalse(admin.has(.connects))
 		XCTAssertFalse(admin.hasProfile(isMember: true))
 	}
+}
+
+/// The same with the script that other tests use, so that both behave the same.
+final class SimulatedProfileTests: ProfileTests {
+	override class var serverVersion: TestServer.Version { .simulated }
 }

@@ -96,7 +96,7 @@ struct NewFilesView: View {
 	private func showInFolder(_ selection: Set<NewFiles.Row.ID>) {
 		guard let row = newFiles.rows.first(where: { selection.contains($0.id) }) else { return }
 
-		if case .group(let group) = row.content, group.folder == nil {
+		if case .group(let group) = row.content {
 			model.show(.files, of: session)
 			session.files.open(group.path)
 		} else {
@@ -140,15 +140,15 @@ private struct NewFileRow: View {
 		HStack(spacing: 10) {
 			switch row.content {
 			case .file(let file):
-				content(icon: file.file, name: file.file.name, detail: row.group == nil ? RemotePath.location(of: file.file.path) : "",
+				content(icon: .icon(for: file.file.kind, path: file.file.path), name: file.file.name, detail: row.group == nil ? RemotePath.location(of: file.file.path) : "",
 					size: file.file.sizeDescription, date: file.found)
 			case .group(let group):
 				Button(isExpanded ? "Hide Files" : "Show Files", systemImage: "chevron.right", action: toggle)
 					.labelStyle(.iconOnly)
 					.buttonStyle(.borderless)
 					.rotationEffect(.degrees(isExpanded ? 90 : 0))
-				content(icon: group.folder, name: group.path == RemotePath.root ? String(localized: "Files") : RemotePath.name(of: group.path).printableLine,
-					detail: [String(localized: "\(group.files.count { !$0.file.isFolder }) new files"), RemotePath.location(of: group.path)].filter { !$0.isEmpty }.joinedPhrases,
+				content(icon: .icon(for: .folder, path: group.path), name: group.path == RemotePath.root ? String(localized: "Files") : RemotePath.name(of: group.path).printableLine,
+					detail: [String(localized: "\(group.files.count) new files"), RemotePath.location(of: group.path)].filter { !$0.isEmpty }.joinedPhrases,
 					size: group.files.map(\.file).sizeDescription ?? "", date: group.files[0].found)
 			}
 		}
@@ -159,8 +159,8 @@ private struct NewFileRow: View {
 	}
 
 	@ViewBuilder
-	private func content(icon file: RemoteFile?, name: String, detail: String, size: String, date: Date) -> some View {
-		FileIcon(.icon(for: file?.kind ?? .folder, path: file?.path ?? ""), size: 24)
+	private func content(icon: NSImage, name: String, detail: String, size: String, date: Date) -> some View {
+		FileIcon(icon, size: 24)
 
 		VStack(alignment: .leading, spacing: 0) {
 			Text(name)

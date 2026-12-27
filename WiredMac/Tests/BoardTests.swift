@@ -104,7 +104,6 @@ class BoardTests: ServerTestCase {
 		let server = try await startBoardServer()
 		let admin = try await logInAdmin(to: server)
 
-		try XCTSkipUnless(admin.hasReactions, "the server doesn't know reactions yet")
 		try await createMember(admin)
 
 		let member = try await logInMember(to: server), guest = try await logInGuest(to: server)
