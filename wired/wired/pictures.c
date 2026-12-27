@@ -154,9 +154,13 @@ static wi_boolean_t						wd_pictures_folder_is_empty(wi_string_t *);
 static wi_boolean_t						wd_pictures_sort_files(void);
 static wi_boolean_t						wd_pictures_sort_known_files(uint64_t *);
 static wi_boolean_t						wd_pictures_sort_old_files(uint64_t *);
+static wi_boolean_t						wd_pictures_take_back(wd_store_picture_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_restore_attachment(wi_string_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_is_waiting(uint64_t);
 static wi_boolean_t						wd_pictures_parse_file_name(const char *, uint64_t *, wi_boolean_t *);
 static wi_boolean_t						wd_pictures_move_to_old_folder(wi_string_t *);
 static wi_string_t *					wd_pictures_old_folder(void);
+static wi_string_t *					wd_pictures_old_path(uint64_t);
 static void								wd_pictures_check_attachment(uint64_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_has_copy(uint64_t, wi_string_t *);
 static wi_boolean_t						wd_pictures_free_space(uint64_t *);
@@ -519,7 +523,7 @@ static void wd_pictures_check_files(void) {
 					break;
 				
 				case WD_ATTACHMENT_DELETED:
-					if(wd_pictures_files_were_checked)
+					if(wd_pictures_files_were_checked || wd_pictures_is_waiting(number))
 						break;
 					
 					wi_log_info(WI_STR("The file \"%@\" of picture %llu was missing at the start, but the picture stays"), picture->file, number);
@@ -721,7 +725,7 @@ static wi_boolean_t wd_pictures_file_was_deleted(wd_store_picture_t *picture) {
 	
 	picture = wd_store_picture(picture->number, &result);
 	
-	return (picture && picture->file);
+	return (picture && picture->file && !wd_pictures_is_waiting(picture->number));
 }
 
 
@@ -973,12 +977,9 @@ static wi_boolean_t wd_pictures_sort_old_files(uint64_t *highest) {
 		path		= wi_string_by_appending_path_component(folder, wi_string_with_cstring(entry->d_name));
 		
 		if(picture && picture->entry > 0 && !picture->deleted && lstat(wi_string_cstring(path), &sb) == 0 && S_ISREG(sb.st_mode) &&
-		   (uint64_t) sb.st_size == picture->size && wi_fs_rename_path_without_replacing(path, wd_pictures_path(number))) {
+		   (uint64_t) sb.st_size == picture->size && wd_storage_is_missing(wd_pictures_path(number)) && wd_pictures_take_back(picture, path)) {
 			returned++;
 			left--;
-			
-			if(picture->file)
-				wd_attachments_restore(wd_pictures_path(number), picture->file);
 		}
 		
 		wi_pool_drain(pool);
@@ -994,6 +995,63 @@ static wi_boolean_t wd_pictures_sort_old_files(uint64_t *highest) {
 		wi_log_info(WI_STR("%@ has %lu files that the database doesn't know: You can delete them if you don't need another database"), folder, left);
 	
 	return (result != WD_STORE_FAILED);
+}
+
+
+
+/* Its public file comes first, as one that is missing would look like one that somebody has deleted, and the picture would be
+   deleted as well. If this fails, it is tried again at the next start. */
+static wi_boolean_t wd_pictures_take_back(wd_store_picture_t *picture, wi_string_t *path) {
+	if(picture->file && !wd_pictures_restore_attachment(path, picture->file)) {
+		wi_log_warn(WI_STR("Picture %llu stays in %@ until the next start, as its public file could not be created"),
+			picture->number, wd_pictures_old_folder());
+		
+		return false;
+	}
+	
+	if(wi_fs_rename_path_without_replacing(path, wd_pictures_path(picture->number)))
+		return true;
+	
+	wi_log_error(WI_STR("Could not move %@ to %@: %m"), path, wd_pictures_folder);
+	
+	return false;
+}
+
+
+
+/* Returns true also if there will be none. What is there already can be from an attempt that was interrupted, also in the
+   middle of the file. */
+static wi_boolean_t wd_pictures_restore_attachment(wi_string_t *source, wi_string_t *file) {
+	wi_string_t		*path = wd_attachments_path(file);
+	
+	if(!wd_attachments_are_enabled())
+		return true;
+	
+	switch(wd_attachments_state(file)) {
+		case WD_ATTACHMENT_UNKNOWN:
+			return true;
+		
+		case WD_ATTACHMENT_FOUND:
+			if(wd_storage_files_are_equal(source, path))
+				return true;
+			
+			if(!wd_pictures_move_to_old_folder(path))
+				return false;
+			break;
+		
+		case WD_ATTACHMENT_DELETED:
+			break;
+	}
+	
+	return wd_attachments_create_file(source, file);
+}
+
+
+
+/* Whether the database knows the picture, but could not get it back yet */
+static wi_boolean_t wd_pictures_is_waiting(uint64_t number) {
+	return (wd_storage_is_missing(wd_pictures_path(number)) && wd_storage_is_missing(wd_pictures_new_path(number)) &&
+			!wd_storage_is_missing(wd_pictures_old_path(number)));
 }
 
 
@@ -1041,6 +1099,12 @@ static wi_string_t * wd_pictures_old_folder(void) {
 
 
 
+static wi_string_t * wd_pictures_old_path(uint64_t number) {
+	return wi_string_with_format(WI_STR("%@/%llu"), wd_pictures_old_folder(), number);
+}
+
+
+
 /* A crash can leave one there, and so can a picture that lost its file while the volume was missing. If it is no copy of the
    picture, it can be one that only another database knows, or somebody else has put it there. */
 static void wd_pictures_check_attachment(uint64_t number, wi_string_t *file, wi_string_t *path) {
@@ -1073,17 +1137,11 @@ static void wd_pictures_check_attachment(uint64_t number, wi_string_t *file, wi_
 
 
 static wi_boolean_t wd_pictures_has_copy(uint64_t number, wi_string_t *path) {
-	wi_string_t		*paths[] = {
-		wd_pictures_path(number), wd_pictures_new_path(number), wi_string_with_format(WI_STR("%@/%llu"), wd_pictures_old_folder(), number)
-	};
-	struct stat		sb, copy_sb;
+	wi_string_t		*paths[] = { wd_pictures_path(number), wd_pictures_new_path(number), wd_pictures_old_path(number) };
 	wi_uinteger_t	i;
 	
-	if(lstat(wi_string_cstring(path), &sb) < 0)
-		return false;
-	
 	for(i = 0; i < WI_ARRAY_SIZE(paths); i++) {
-		if(lstat(wi_string_cstring(paths[i]), &copy_sb) == 0 && copy_sb.st_size == sb.st_size)
+		if(wd_storage_files_are_equal(path, paths[i]))
 			return true;
 	}
 	
