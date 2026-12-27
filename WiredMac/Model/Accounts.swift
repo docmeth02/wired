@@ -61,9 +61,9 @@ final class Accounts {
 	var mayDelete: Bool { privileges?.deleteAccounts == true }
 	var canDelete: Bool { mayDelete && !selection.isEmpty }
 
-	/// Why the server would refuse the account in the editor.
+	/// Why the server would refuse the account in the editor. It doesn't compare the account if only its access to boards is changed.
 	var obstacle: AccountEditor.Obstacle? {
-		guard let session, let editor else { return nil }
+		guard let session, let editor, editor.changesAccount || editor.boardChanges.isEmpty else { return nil }
 
 		return editor.obstacle(with: session.power, hasMemberOnline: session.hasMemberOnline(as: editor.id))
 	}

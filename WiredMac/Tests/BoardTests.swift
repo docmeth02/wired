@@ -661,6 +661,34 @@ final class BoardTests: ServerTestCase {
 		XCTAssertEqual(admin.accounts.editor?.downloadLimit, "10")
 	}
 
+	/// Whoever manages boards can change the access of an account that has more privileges, but not the account.
+	func testBoardsOfPowerfulAccount() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+		let boats = try await createBoard("Boats", admin)
+		var privileges = Privileges()
+
+		privileges.editAccounts = true
+		try await admin.perform([.createUser(UserAccount(name: "zoe", password: PasswordHash(password: "lighthouse"), group: "",
+			privileges: privileges), rights: [:])])
+
+		let helper = try await logInMember("Helper", to: server)
+
+		try await wait { helper.boards.canManage }
+		helper.accounts.go(to: .select([user("admin")]))
+		try await wait { helper.accounts.editor?.boards?.count == 2 }
+
+		let editor = try XCTUnwrap(helper.accounts.editor)
+
+		XCTAssertEqual(helper.accounts.obstacle, .privileges)
+		editor.set(Board.Access(canReply: true), on: boats.board)
+		XCTAssertNil(helper.accounts.obstacle)
+		XCTAssertTrue(helper.accounts.canSave)
+		helper.accounts.save()
+		try await wait { boats.board.access == [self.user("admin"): Board.Access(canReply: true)] }
+		XCTAssertNil(alerts.failure)
+	}
+
 	/// The board that the user reads goes away, but what was typed stays.
 	func testLostAccess() async throws {
 		let server = try await startBoardServer()
