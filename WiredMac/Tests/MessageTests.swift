@@ -67,6 +67,7 @@ final class MessageTests: XCTestCase {
 
 	func testJoining() throws {
 		XCTAssertEqual(parse("305 7|help|page=1"), .message(from: 7, text: "help", isPage: true))
+		XCTAssertEqual(parse("305 7|help|page=1|id=12"), .message(from: 7, text: "help", isPage: true, pageID: 12))
 		XCTAssertEqual(parse("305 7|help|page=0"), .message(from: 7, text: "help"))
 
 		guard case .storedPage(let page) = parse("380 3|2026-01-02T03:04:05+01:00|Zoe|zoe|one\ntwo|member=1|later") else { return XCTFail("no page") }
@@ -88,6 +89,10 @@ final class MessageTests: XCTestCase {
 
 		XCTAssertEqual(listed.note, "")
 		XCTAssertNil(listed.code)
+
+		guard case .storedPage(let long) = parse("380 3|2026-01-02T03:04:05+01:00|Zoe|zoe|" + String(repeating: "x", count: 20_000)) else { return XCTFail("no page") }
+
+		XCTAssertEqual(long.text.count, 10_000)
 
 		for message in ["380 0|2026-01-02T03:04:05+01:00|Zoe|zoe|a", "380 3||Zoe|zoe|a", "630 x|alex|\(times)", "630 4|alex"] {
 			XCTAssertNil(parse(message), message)
@@ -268,7 +273,7 @@ final class MessageTests: XCTestCase {
 		for string in ["", "2", "200", "20 a", "2000 a", "-20 a", "٢٠٠ a", "200\ta", " 200 a", "999 a", "100 a", "000 ",
 			"201 ", "201 x", "201 -1", "201 4294967296", "201 99999999999999999999999999", "201 7.5",
 			"300 ", "300 1", "300 x|7|a", "302 1", "302 |7", "303 1|", "304 ", "308 x", "331 1", "341 x|a",
-			"410 /a", "410 |0|1", "410 /a|4|1", "410 /a|0|-1", "410 /a|0|18446744073709551616", "400 /a|x|hash"] {
+			"410 /a", "410 |0|1", "410 /a|4|1", "410 /a|0|-1", "410 /a|0|18446744073709551616", "410 /\(String(repeating: "a", count: 4096))|0|1", "400 /a|x|hash"] {
 			XCTAssertNil(parse(string), string)
 		}
 	}
@@ -512,6 +517,8 @@ final class MessageTests: XCTestCase {
 	func testResults() {
 		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
 		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil, created: 5))
+		XCTAssertEqual(parse("211 7|0|stored=1|active=0"), .commandEnded(7, nil, delivery: PageDelivery(isStored: true, isActive: false)))
+		XCTAssertEqual(parse("211 7|0|stored=0|active=1"), .commandEnded(7, nil, delivery: PageDelivery(isStored: false, isActive: true)))
 		XCTAssertEqual(parse("211 7|516"), .commandEnded(7, ServerError(code: .permissionDenied, text: "")))
 		XCTAssertEqual(parse("211 7|541|retry=90"), .commandEnded(7, ServerError(code: .tooManyRequests, text: "", retryDelay: 90)))
 

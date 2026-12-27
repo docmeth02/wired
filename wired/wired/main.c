@@ -33,6 +33,7 @@
 #include <CoreServices/CoreServices.h>
 #endif
 
+#include <sys/param.h>
 #include <unistd.h>
 #include <signal.h>
 #include <syslog.h>
@@ -47,6 +48,7 @@
 #include "history.h"
 #include "logins.h"
 #include "main.h"
+#include "maintenance.h"
 #include "messages.h"
 #include "news.h"
 #include "ratelimits.h"
@@ -94,7 +96,8 @@ int main(int argc, const char **argv) {
 	wi_pool_t				*pool;
 	wi_string_t				*string, *root_path, *user, *group;
 	int						ch, facility;
-	wi_boolean_t			daemonize;
+	char					current_path[MAXPATHLEN];
+	wi_boolean_t			daemonize, has_command;
 
 	/* init libwired */
 	wi_initialize();
@@ -117,8 +120,8 @@ int main(int argc, const char **argv) {
 	/* init reexec argument list */
 	arguments				= wi_array_init(wi_mutable_array_alloc());
 
-	/* parse command line switches */
-	while((ch = getopt(argc, (char * const *) argv, "46Dd:f:hi:L:ls:tuVvX")) != -1) {
+	/* parse command line switches, up to a command, which has its own ones */
+	while((ch = getopt(argc, (char * const *) argv, "+46Dd:f:hi:L:ls:tuVvX")) != -1) {
 		switch(ch) {
 			case '4':
 				wd_address_family = WI_ADDRESS_IPV4;
@@ -198,6 +201,20 @@ int main(int argc, const char **argv) {
 			wi_mutable_array_add_data(arguments, wi_string_with_cstring(optarg));
 	}
 
+	has_command = (optind < argc);
+	
+	if(has_command) {
+		if(!getcwd(current_path, sizeof(current_path)))
+			wi_strlcpy(current_path, "/", sizeof(current_path));
+		
+		daemonize		= false;
+		wi_log_syslog	= false;
+		wi_log_file		= false;
+		wi_log_stderr	= false;
+		wi_log_plain	= true;
+		wi_log_level	= WI_LOG_WARN;
+	}
+	
 	/* detach */
 	if(daemonize) {
 		wi_mutable_array_add_data(arguments, WI_STR("-X"));
@@ -254,6 +271,9 @@ int main(int argc, const char **argv) {
 
 	if(!wd_settings_read_config())
 		exit(1);
+	
+	if(has_command)
+		exit(wd_maintenance_run(argc - optind, argv + optind, wi_string_with_cstring(current_path)));
 
 	/* apply settings */
 	wd_settings_apply_settings();
@@ -297,6 +317,7 @@ int main(int argc, const char **argv) {
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
+	wd_accounts_finish_deletions();
 	
 	/* create server threads after privilege drop */
 	wd_signals_init();
@@ -352,6 +373,9 @@ static void wd_cleanup(void) {
 static void wd_usage(void) {
 	fprintf(stderr,
 "Usage: wired [-Dlhtv] [-d path] [-f file] [-i lines] [-L file] [-s facility]\n\
+       wired [-d path] [-f file] backup-database file\n\
+       wired [-d path] [-f file] restore-database [file]\n\
+       wired [-d path] [-f file] restore-accounts [-y] [name...]\n\
 \n\
 Options:\n\
     -4             listen on IPv4 addresses only\n\
@@ -537,6 +561,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_history_update();
 				wd_boards_update();
 				wd_news_update();
+				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
 				if(wd_settings->index && wd_settings->index_changed)

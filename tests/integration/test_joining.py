@@ -25,6 +25,12 @@ SECRET, OTHER = client.password_hash("secret"), client.password_hash("other")
 DAY = 86400
 
 
+def slow_trigger(table, condition="1"):
+    """SQL that lets the server take its time for deleting a row."""
+    return ("CREATE TRIGGER slow BEFORE DELETE ON %s WHEN %s BEGIN SELECT (WITH RECURSIVE n (value) AS "
+            "(SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 3000000) SELECT MAX(value) FROM n); END" % (table, condition))
+
+
 class JoiningTestCase(ExtensionsTestCase, IdentityTestCase):
     def start(self, mode="invite", group="new", users="", groups="", config=None, **options):
         """With the group "new", an account "inviter" that has all that it gives, and "manager"."""
@@ -640,6 +646,21 @@ class CodesTest(JoiningTestCase):
         self.assertEqual(1, len(self.codes(inviter)))
         self.assertNotIn("yves", server.identities("accounts/users"))
 
+    def test_account_is_deleted_meanwhile(self):
+        """A session that has ended deletes no codes of others."""
+        server = self.start(users=rights_line(user_fields("helper", **NEWS), "approve-accounts=1 invite=1"))
+        admin, helper = self.member(server, "admin"), self.member(server, "helper")
+        self.code(self.member(server, "inviter"))
+        (number, creator), = self.query(server, "SELECT number, creator FROM codes")
+        self.code(helper)
+        self.query(server, slow_trigger("codes", "OLD.creator != '%s'" % creator))
+        tag = admin.send_tagged("DELETEUSER", "helper")
+        time.sleep(0.3)
+        helper.send_tagged("DELETECODE", number)
+        self.assertEqual(0, admin.result(tag).code)
+        helper.wait_closed()
+        self.assertEqual([(number,)], self.query(server, "SELECT number FROM codes"))
+
     def test_guests_share_their_codes(self):
         server = self.start(groups=account_line(group_fields("guests")), group="guests",
                             users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1"))
@@ -742,22 +763,28 @@ class PagesTest(JoiningTestCase):
         server = self.start()
         member, sysop = self.member(server), self.member(server, "sysop", extension=client.EXTENSION)
         plain, manager = self.plain(server, "second", "secret"), self.member(server, "manager")
-        self.assertEqual((0, {"stored": "0"}), member.run("PAGE", "Help\nme")[:2])
+        self.assertEqual((0, {"stored": "1", "active": "1"}), member.run("PAGE", "Help\nme")[:2])
         message = sysop.wait_for(305)
-        self.assertEqual(([str(member.uid), "Help\nme"], {"time", "page"}), (message.fields, set(message.attributes)))
+        self.assertEqual(([str(member.uid), "Help\nme"], {"time", "page", "id"}), (message.fields, set(message.attributes)))
         self.assertEqual("1", message.attributes["page"])
         self.assertEqual([str(member.uid), "Help\nme"], plain.wait_for(305).fields)
         self.assertEqual([], [message for message in member.sync() + manager.sync() if message.code == 305])
+        # The same page, also for somebody who comes later.
+        for connection in (sysop, self.member(server, "second")):
+            (number, page), = self.pages(connection).items()
+            self.assertEqual((message.attributes["id"], message.attributes["time"], ["member", "member", "Help\nme"]),
+                             (number, page.fields[1], page.fields[2:]))
+        self.assertEqual(0, sysop.run("DELETEPAGE", number).code)
         self.assertEqual({}, self.pages(sysop))
         # A private message is none.
         member.run("MSG", sysop.uid, "text")
-        self.assertNotIn("page", sysop.wait_for(305).attributes)
+        self.assertFalse({"page", "id"} & set(sysop.wait_for(305).attributes))
 
     def test_stored(self):
         server = self.start()
         member, guest = self.member(server), self.extended(server, extension=ACCOUNT)
-        self.assertEqual((0, {"stored": "1"}), member.run("PAGE", "one")[:2])
-        self.assertEqual({"stored": "1"}, guest.run("PAGE", "two").attributes)
+        self.assertEqual((0, {"stored": "1", "active": "0"}), member.run("PAGE", "one")[:2])
+        self.assertEqual({"stored": "1", "active": "0"}, guest.run("PAGE", "two").attributes)
         server.restart()
         sysop, second = self.member(server, "sysop"), self.member(server, "second")
         pages = self.pages(sysop)
@@ -775,8 +802,9 @@ class PagesTest(JoiningTestCase):
         """Nobody else is there."""
         server = self.start()
         sysop = self.member(server, "sysop")
-        self.assertEqual({"stored": "1"}, sysop.run("PAGE", "text").attributes)
+        self.assertEqual({"stored": "1", "active": "0"}, sysop.run("PAGE", "text").attributes)
         self.assertEqual([], [message for message in sysop.sync() if message.code == 305])
+        self.assertEqual(1, len(self.pages(sysop)))
 
     def test_idle(self):
         server = self.start(config={"idle time": "1"})
@@ -784,11 +812,47 @@ class PagesTest(JoiningTestCase):
         member = self.member(server)
         sysop_is_idle = lambda: member.users()[sysop.uid]["idle"] == "1"
         wait_until(sysop_is_idle, timeout=75)        # the server looks once a minute
-        self.assertEqual({"stored": "1"}, member.run("PAGE", "text").attributes)
-        sysop.wait_for(305)
+        self.assertEqual({"stored": "1", "active": "0"}, member.run("PAGE", "text").attributes)
+        first = sysop.wait_for(305).attributes["id"]
         second = self.member(server, "second")
-        self.assertEqual({"stored": "0"}, member.run("PAGE", "text").attributes)
-        self.assertEqual(1, len(self.pages(second)))
+        self.assertEqual({"stored": "1", "active": "1"}, member.run("PAGE", "text").attributes)
+        self.assertEqual({first, second.wait_for(305).attributes["id"]}, set(self.pages(second)))
+
+    def test_session_ends_meanwhile(self):
+        """Nothing is deleted any more by a session after its end, although its command has begun before."""
+        server = self.start()
+        admin, sysop, second = (self.member(server, name) for name in ("admin", "sysop", "second"))
+        self.fill(server, "'x'", 2)
+        first, last = self.pages(sysop)
+        self.query(server, slow_trigger("pages"))
+        slow = second.send_tagged("DELETEPAGE", first)
+        time.sleep(0.2)
+        sysop.send_tagged("DELETEPAGE", last)
+        time.sleep(0.2)
+        self.assertEqual(0, admin.run("KICK", sysop.uid, "").code)
+        pages = self.query(server, "SELECT number FROM pages WHERE number = ?", last)
+        self.assertEqual(0, second.result(slow).code)
+        sysop.wait_closed()
+        time.sleep(1)
+        self.assertEqual(pages, self.query(server, "SELECT number FROM pages WHERE number = ?", last))
+
+    def test_withdrawn_right(self):
+        server = self.start()
+        admin, sysop = self.member(server, "admin"), self.member(server, "sysop")
+        self.fill(server, "'x'", 1)
+        number, = self.pages(sysop)
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("sysop", "secret")).code)
+        self.assertEqual((516, 516), (sysop.run("PAGES").code, sysop.run("DELETEPAGE", number).code))
+
+    def test_expiration(self):
+        """After 90 days, which the server looks for at the start and once a minute."""
+        server = self.start()
+        for text in ("old", "new"):
+            self.assertEqual(0, self.member(server).run("PAGE", text).code)
+        self.query(server, "UPDATE pages SET time = time - 90 * 86400 WHERE text = 'old'")
+        self.query(server, "UPDATE pages SET time = time - 90 * 86400 + 600 WHERE text = 'new'")
+        server.restart()
+        self.assertEqual(["new"], [page.fields[4] for page in self.pages(self.member(server, "sysop")).values()])
 
     def test_refused(self):
         server = self.start()
@@ -798,28 +862,39 @@ class PagesTest(JoiningTestCase):
             self.assertEqual(542, member.run("PAGE", text).code)
         self.assertEqual(0, member.run("PAGE", "a" * 1000).code)
 
+    def fill(self, server, sender, count):
+        self.query(server, "INSERT INTO pages (time, sender, nick, login, text, member) SELECT %d, %s, 'x', 'x', 'x', 1 "
+                           "FROM (WITH RECURSIVE n (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < %d) SELECT value FROM n)"
+                   % (time.time(), sender, count))
+
     def test_limits(self):
         server = self.start()
-        member, sysop = self.member(server), None
-        self.assertEqual([0, 0], [member.run("PAGE", "text").code for _ in range(2)])
-        self.assertEqual((541, {}), member.run("PAGE", "text")[:2])         # two are stored
+        member = self.member(server)
+        self.assertEqual(0, member.run("PAGE", "text").code)
+        self.fill(server, "(SELECT sender FROM pages WHERE number = 1)", 8)
+        self.assertEqual(0, member.run("PAGE", "text").code)
+        self.assertEqual((541, {}), member.run("PAGE", "text")[:2])         # ten are stored
         result = member.run("PAGE", "text")
         self.assertEqual(541, result.code)
         self.assertIn(int(result.attributes["retry"]), range(3000, 3601))
+        # Somebody gets it at least.
         self.forget_limits(server)
         member, sysop = self.member(server), self.member(server, "sysop")
-        self.assertEqual((0, {"stored": "0"}), member.run("PAGE", "text")[:2])
-        self.query(server, "INSERT INTO pages (time, sender, nick, login, text, member) SELECT 1, 'x' || value, 'x', 'x', 'x', 1 "
-                           "FROM (WITH RECURSIVE n (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 48) SELECT value FROM n)")
+        self.assertEqual((0, {"stored": "0", "active": "1"}), member.run("PAGE", "text")[:2])
+        self.assertNotIn("id", sysop.wait_for(305).attributes)
+        self.fill(server, "'x' || value", 189)
+        self.assertEqual({"stored": "1", "active": "1"}, self.member(server, "manager").run("PAGE", "text").attributes)
         sysop.close()
         self.assertEqual(541, self.member(server, "manager").run("PAGE", "text").code)
+        self.assertEqual(200, len(self.pages(self.member(server, "sysop"))))
         self.assertIn("Could not store a page from manager/manager/", server.log())
 
     def test_without_the_database(self):
         server = self.start()
         member, sysop = self.member(server), self.member(server, "sysop")
         os.rename(server.path("database"), server.path("moved"))
-        self.assertEqual({"stored": "0"}, member.run("PAGE", "text").attributes)
+        self.assertEqual({"stored": "0", "active": "1"}, member.run("PAGE", "text").attributes)
+        self.assertNotIn("id", sysop.wait_for(305).attributes)
         self.assertEqual((500, 500), (sysop.run("PAGES").code, sysop.run("DELETEPAGE", 1).code))
         self.assertEqual(500, sysop.run("PAGE", "text").code)
 

@@ -194,6 +194,7 @@ final class BoardTopic: Identifiable {
 			first = entry
 		} else if let index = index(of: entry.id) {
 			replace(index..<index + 1, with: [entry])
+			removeFirst()
 		}
 
 		if let state = entry.topicState {
@@ -231,9 +232,17 @@ final class BoardTopic: Identifiable {
 			firstUnreadID = entry.id
 		}
 
-		if isFull, replies.count > 1 {
+		removeFirst()
+	}
+
+	/// Makes room, for which one reply may not be enough.
+	private func removeFirst() {
+		while isFull, replies.count > 1 {
 			replace(0..<1, with: [])
-			start = replies[0].id
+
+			if start != nil {
+				start = replies[0].id
+			}
 		}
 	}
 
@@ -298,6 +307,17 @@ final class BoardTopic: Identifiable {
 
 		if unreadCount == 0 {
 			firstUnreadID = nil
+		}
+	}
+}
+
+extension ServerMessage {
+	/// The size of a message about a board, as far as it can be large.
+	var byteCount: Int {
+		switch self {
+		case .entryAdded(let entry), .entryChanged(let entry): entry.byteCount
+		case .boardChanged(let board): board.name.utf8.count + board.about.utf8.count + (board.access ?? [:]).keys.reduce(0) { $0 + $1.name.utf8.count }
+		default: 0
 		}
 	}
 }

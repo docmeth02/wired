@@ -262,16 +262,17 @@ final class ImageTests: ViewTestCase {
 
 		try await wait { guest.canPage }
 		try await drawSheet(.page(guest), name: "page-sysop", showing: "Those who run the server")
-		try await draw(PageSysopView(session: guest, isStored: true).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
-			showing: ["Your page was stored"])
+		try await draw(PageSysopView(session: guest, delivery: PageDelivery(isStored: true, isActive: false)).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
+			showing: ["Nobody may be there at the moment"])
+		model.show(.pages, of: session)
+		try await wait { !session.pages.isLoading }
+		try await draw(model, name: "pages-none", showing: "No Pages", "All of them see the pages here")
+		model.show(.chat, of: session)
 		_ = try await guest.page("The folder for uploads is full. Can you make some room?")
 		try await wait { session.messages.conversations.count == 1 }
 		session.messages.selection = session.messages.conversations[0].id
 		model.show(.messages, of: session)
 		try await draw(model, name: "page-received", showing: "The folder for uploads is full")
-		model.show(.pages, of: session)
-		try await wait { !session.pages.isLoading }
-		try await draw(model, name: "pages-none", showing: "No Pages")
 		model.close(session)
 
 		// Nobody is there for a while.
@@ -284,13 +285,13 @@ final class ImageTests: ViewTestCase {
 		_ = try await other.page("Is the server moving on Friday?")
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.first?.pages.list.count == 2 }
+		try await wait { model.sessions.first?.pages.list.count == 3 }
 
 		let second = model.sessions[0]
 
 		second.pages.selection = [second.pages.list[0].id]
 		model.show(.pages, of: second)
-		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk")
+		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk", "The folder for uploads")
 
 		let form = Registration(guest: guest)
 
@@ -613,6 +614,14 @@ final class ImageTests: ViewTestCase {
 		try await boards.save(BoardChanges(isClosed: true, access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: false)]), of: boats)
 		try await wait { member.boards.closedBoard != nil }
 		try await draw(other, name: "boards-closed", showing: "Is Gone", "Copy My Text")
+
+		// The same while the user reads another board.
+		try await boards.save(BoardChanges(isClosed: false, access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: true)]), of: boats)
+		try await wait { member.boards.board(boats.id) != nil }
+		member.boards.select(try XCTUnwrap(member.boards.boards.first { $0.id != boats.id }).id)
+		try await boards.save(BoardChanges(access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: false)]), of: boats)
+		try await wait { member.boards.lostDrafts.count == 1 && member.boards.selectedBoard?.start != nil }
+		try await draw(other, name: "boards-lost-draft", showing: "Is Gone", "Copy My Text")
 
 		model.show(.accounts, of: session)
 		session.accounts.go(to: .select([AccountID(kind: .user, name: "zoe")]))

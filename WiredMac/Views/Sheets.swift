@@ -47,7 +47,7 @@ private struct TopicView: View {
 	init(session: Session, chat: Chat) {
 		self.session = session
 		self.chat = chat
-		text = chat.topic?.text ?? ""
+		text = chat.topicDraft ?? chat.topic?.text ?? ""
 	}
 
 	var body: some View {
@@ -80,8 +80,11 @@ private struct TopicView: View {
 			}
 		} buttons: {
 			if session.canSetTopic(of: chat) {
-				Button("Cancel", role: .cancel) { dismiss() }
-					.keyboardShortcut(.cancelAction)
+				Button("Cancel", role: .cancel) {
+					chat.topicDraft = nil
+					dismiss()
+				}
+				.keyboardShortcut(.cancelAction)
 				Button("Set Topic", action: setTopic)
 					.keyboardShortcut(.defaultAction)
 			} else {
@@ -142,19 +145,17 @@ private struct NewsPostView: View {
 
 	var body: some View {
 		ComposeView(title: "Post News", action: "Post", canSend: session.isConnected, text: $news.draft) {
-			session.post(news.draft)
+			session.postNews()
 		}
 	}
 }
 
 private struct BroadcastView: View {
-	let session: Session
-
-	@State private var text = ""
+	@Bindable var session: Session
 
 	var body: some View {
-		ComposeView(title: "Broadcast to Everyone", action: "Send", canSend: session.isConnected, text: $text) {
-			session.broadcast(text)
+		ComposeView(title: "Broadcast to Everyone", action: "Send", canSend: session.isConnected, text: $session.broadcastDraft) {
+			session.broadcast()
 		}
 	}
 }

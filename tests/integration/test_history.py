@@ -12,7 +12,7 @@ import time
 import unittest
 
 import client
-from harness import account_line, user_fields, wait_until
+from harness import account_line, slowness, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
 
@@ -565,6 +565,129 @@ class AccountsTest(HistoryTestCase):
                 victim.close()
 
 
+class UnfinishedDeletionTest(HistoryTestCase):
+    """The entries of a deleted account go later if they can't at once."""
+
+    def start_and_fail(self, interrupted="entries"):
+        """The account is gone, and its entries, or those on the board, can't be deleted."""
+        server = self.start(manager=MODERATOR, member=dict(MEMBER, post_news=1, set_topic=1))
+        manager, member = self.member(server, "manager"), self.member(server)
+        board = "b%d" % self.query(server, "SELECT number FROM boards WHERE news")[0][0]
+        manager.run("TOPIC", 1, "older")
+        self.assertEqual(0, member.run("TOPIC", 1, "by the member").code)
+        self.assertEqual(0, member.run("WRITE", board, "title", "topic by the member").code)
+        self.say(member, "one", "two")
+        self.say(manager, "kept")
+        # The database can be tried again before the deletion comes to the board.
+        for table in {interrupted, "posts"}:
+            self.query(server, "CREATE TRIGGER failure_%s BEFORE DELETE ON %s BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END" % (table, table))
+        self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
+        member.wait_closed()
+        self.assertNotIn("member", server.identities())
+        self.assertEqual(1, self.count(server, "accounts", "unwanted"))
+        return server, manager, board
+
+    def repair(self, server):
+        for name, in self.query(server, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'failure%'"):
+            self.query(server, "DROP TRIGGER " + name)
+
+    def count(self, server, table, condition="login = 'member'"):
+        return self.query(server, "SELECT COUNT(*) FROM %s WHERE %s" % (table, condition))[0][0]
+
+    def assert_deleted(self, server):
+        self.assertEqual([0, 0, 0], [self.count(server, "entries"), self.count(server, "posts"), self.count(server, "accounts", "unwanted")])
+        self.assertNotIn("topic by the member", server.read("news"))
+
+    def test_after_a_failure(self):
+        for interrupted in ("entries", "posts"):    # The chat comes first.
+            with self.subTest(interrupted):
+                server, manager, board = self.start_and_fail(interrupted)
+                self.assertGreater(self.count(server, interrupted), 0)
+                time.sleep(5.1)
+                manager.sync()
+                self.repair(server)
+                self.reload(server)
+                wait_until(lambda: self.count(server, "accounts", "unwanted") == 0)
+                self.assertEqual(["c1", board] if interrupted == "entries" else [board], [message.fields[0] for message in manager.sync() if message.code == 357])
+                self.assertEqual(["", "kept", "older"], sorted(self.texts(manager)))
+                self.assert_deleted(server)
+
+    def test_after_a_crash(self):
+        """The topic is not replaced by an older one."""
+        server, _, _ = self.start_and_fail()
+        server.process.kill()
+        server.process.wait()
+        self.repair(server)
+        server.start()
+        self.assert_deleted(server)
+        topic = self.login(server).wait_for(341).fields
+        self.assertEqual("", topic[5])
+        self.assertNotIn("member", topic)
+        self.assertEqual(["", "kept", "older"], sorted(self.texts(self.member(server, "manager"))))
+
+    def test_after_a_crash_before_it_has_begun(self):
+        """The file has the account no more, but the database could not be told."""
+        server = self.start(manager=MODERATOR)
+        manager, member = self.member(server, "manager"), self.member(server)
+        self.say(member, "one")
+        self.say(manager, "kept")
+        self.query(server, "CREATE TRIGGER failure BEFORE UPDATE ON accounts WHEN NEW.missing OR NEW.deleted BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END")
+        manager.run("DELETEUSER", "member", "entries=1")
+        member.wait_closed()
+        server.process.kill()
+        server.process.wait()
+        self.repair(server)
+        self.assertGreater(self.count(server, "entries"), 0)
+        server.start()
+        self.assertEqual([0, 0], [self.count(server, "entries"), self.count(server, "accounts", "unwanted")])
+        self.assertEqual([(1,)], self.query(server, "SELECT COUNT(*) FROM accounts WHERE deleted IS NOT NULL"))
+        self.assertEqual(["kept"], self.texts(self.member(server, "manager")))
+
+    def test_account_that_can_not_be_deleted(self):
+        """It stays with its entries, also if it is missing later."""
+        if os.getuid() == 0:
+            self.skipTest("root can write everywhere")
+        server = self.start(manager=MODERATOR)
+        server.stop()
+        os.mkdir(server.path("folder"))
+        os.rename(server.path("users"), server.path("folder/users"))
+        server.settings["users"] = "folder/users"
+        server.write_config()
+        server.start()
+        manager, member = self.member(server, "manager"), self.member(server)
+        self.say(member, "one")
+        self.addCleanup(os.chmod, server.path("folder"), 0o700)
+        os.chmod(server.path("folder"), 0o500)
+        self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
+        os.chmod(server.path("folder"), 0o700)
+        self.assertEqual(0, self.count(server, "accounts", "unwanted"))
+        self.say(member, "two")
+        self.assertEqual(["one", "two"], self.texts(member))
+
+    def test_others_go_on(self):
+        """A deletion of very many entries is announced once, and nobody has to wait for all of it."""
+        server = self.start(other=MEMBER)
+        identity = server.identities()["member"]
+        server.stop()
+        self.query(server, "WITH RECURSIVE numbers (number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 20000) "
+                           "INSERT INTO entries (number, type, time, size, member, identity, nick, login, text) "
+                           "SELECT number, 1, strftime('%s', 'now'), 300, 1, ?, 'member', 'member', 'text' FROM numbers", identity)
+        self.query(server, "UPDATE store SET reserved = 20000")
+        server.start()
+        moderator, other, guest = self.member(server, "moderator"), self.member(server, "other"), self.extended(server)
+        tag = moderator.send_tagged("DELETEUSER", "member", "entries=1")
+        wait_until(lambda: self.count(server, "accounts", "unwanted") == 1)
+        self.reload(server)     # This looks for unfinished deletions, and must leave this one alone.
+        during = 0
+        while self.count(server, "entries") > 0:
+            self.say(other, "text")
+            during += 1
+        self.assertGreater(during, 1)
+        self.assertEqual(["c1"], [message.fields[0] for message in moderator.result(tag).messages if message.code == 357])
+        self.assertEqual(["c1"], [message.fields[0] for message in guest.sync() if message.code == 357])
+        self.assertEqual(during, self.count(server, "entries", "login = 'other'"))
+
+
 class MarkersTest(HistoryTestCase):
     def marker(self, connection):
         result = connection.run("MARKERS")
@@ -706,13 +829,15 @@ class LimitsTest(HistoryTestCase):
         self.query(server, "UPDATE store SET reserved = 60000")
         server.start()
         member = self.member(server)
-        self.reload(server, history_size=1000000)
-        longest = 0
+        self.begin_reload(server, history_size=1000000)
+        longest = count = 0
         while self.query(server, "SELECT size FROM sizes WHERE name = ''")[0][0] > 1000000:
             start = time.monotonic()
             self.say(member, "text")
             longest = max(longest, time.monotonic() - start)
-        self.assertLess(longest, 0.7)
+            count += 1
+        self.assertGreater(count, 5)
+        self.assertLess(longest, 0.7 * slowness())
 
     def test_settings(self):
         server = self.start({"history size": 5, "history time": "1.9"})

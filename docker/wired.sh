@@ -1,7 +1,9 @@
 #!/bin/bash
 # Creates whatever is missing in /data and starts the server. Nothing that exists is ever changed, except
-# "legacy tls" in the config if LEGACY_TLS is set.
+# "legacy tls" in the config if LEGACY_TLS is set. With arguments, wired runs with these instead of the server.
 set -euo pipefail
+
+[ $# = 0 ] || exec wired "$@"
 
 share=/usr/local/share/wired
 

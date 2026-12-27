@@ -11461,6 +11461,35 @@
         }
       }
     },
+    "Delete for Everybody…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für alle löschen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer pour tous…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina per tutti…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全員から削除…"
+          }
+        }
+      }
+    },
     "Delete Line…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17520,6 +17549,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "担当者が不在で、返事を待っている呼び出しが多すぎます。"
+          }
+        }
+      }
+    },
+    "Nobody may be there at the moment. Those who run the server will see your page as soon as they are back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Moment ist vielleicht niemand da. Die Betreiber des Servers sehen Ihren Ruf, sobald sie zurück sind."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’y a peut-être personne en ce moment. Les responsables du serveur verront votre appel dès leur retour."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al momento forse non c’è nessuno. I responsabili del server vedranno la tua chiamata appena saranno tornati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在は誰もいない可能性があります。サーバの運営者が戻りしだい、呼び出しを確認します。"
           }
         }
       }
@@ -26027,31 +26085,31 @@
         }
       }
     },
-    "Users can page you while nobody is there. The server keeps these pages here." : {
+    "Users can page those who run this server. All of them see the pages here, until somebody deletes them." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer können Sie rufen, während niemand da ist. Der Server bewahrt diese Rufe hier auf."
+            "value" : "Benutzer können die Betreiber dieses Servers rufen. Sie alle sehen die Rufe hier, bis jemand sie löscht."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les utilisateurs peuvent vous appeler quand personne n’est là. Le serveur garde ces appels ici."
+            "value" : "Les utilisateurs peuvent appeler les responsables de ce serveur. Ceux-ci voient tous les appels ici, jusqu’à ce que quelqu’un les supprime."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gli utenti possono chiamarti quando non c’è nessuno. Il server conserva qui queste chiamate."
+            "value" : "Gli utenti possono chiamare i responsabili di questo server. Tutti loro vedono qui le chiamate, finché qualcuno non le elimina."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "担当者がいないときの呼び出しは、サーバがここに保存します。"
+            "value" : "ユーザはこのサーバの運営者を呼び出すことができます。誰かが削除するまで、運営者全員がここで呼び出しを確認できます。"
           }
         }
       }
@@ -27390,6 +27448,35 @@
         }
       }
     },
+    "Your page was delivered, but nobody may be there at the moment, and the server could not store it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihr Ruf wurde zugestellt, aber im Moment ist vielleicht niemand da, und der Server konnte ihn nicht speichern."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre appel a été transmis, mais il n’y a peut-être personne en ce moment, et le serveur n’a pas pu le conserver."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua chiamata è stata consegnata, ma al momento forse non c’è nessuno, e il server non ha potuto conservarla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼び出しは届きましたが、現在は誰もいない可能性があり、サーバは保存できませんでした。"
+          }
+        }
+      }
+    },
     "Your page was delivered. The answer comes as a private message." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27415,35 +27502,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "呼び出しが届きました。返事はプライベートメッセージで届きます。"
-          }
-        }
-      }
-    },
-    "Your page was stored, because nobody may be there at the moment. Those who run the server will see it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ihr Ruf wurde gespeichert, weil im Moment vielleicht niemand da ist. Die Betreiber des Servers werden ihn sehen."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre appel a été conservé, car il n’y a peut-être personne en ce moment. Les responsables du serveur le verront."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La tua chiamata è stata conservata, perché al momento forse non c’è nessuno. I responsabili del server la vedranno."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現在は誰もいない可能性があるため、呼び出しは保存されました。サーバの運営者が後で確認します。"
           }
         }
       }

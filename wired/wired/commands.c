@@ -2241,16 +2241,18 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 */
 
 static void wd_cmd_page(wi_array_t *arguments) {
-	wi_boolean_t	stored;
+	wi_boolean_t	stored, active;
 	wi_uinteger_t	retry = 0;
 	uint32_t		code;
 	
-	code = wd_pages_send(wd_users_user_for_thread(), WI_ARRAY(arguments, 0), &stored, &retry);
+	code = wd_pages_send(wd_users_user_for_thread(), WI_ARRAY(arguments, 0), &stored, &active, &retry);
 	
-	if(code != 0)
+	if(code != 0) {
 		wd_reply_code(code, retry);
-	else
+	} else {
 		wd_message_add_attribute(wd_command_result(), WD_FEATURE_PAGE, WI_STR("stored=%u"), stored);
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_PAGE, WI_STR("active=%u"), active);
+	}
 }
 
 

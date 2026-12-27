@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The pages to the sysop that nobody has answered yet.
+/// The pages to the sysop, which all who run the server share.
 struct PagesView: View {
 	let model: AppModel
 	let session: Session
@@ -21,7 +21,7 @@ struct PagesView: View {
 			if !selected.isEmpty {
 				answerButton(selected)
 				Button("Copy") { copy(selected.map(\.text)) }
-				Button("Delete…", role: .destructive) { pages.deletion = selected }
+				Button("Delete for Everybody…", role: .destructive) { pages.deletion = selected }
 			}
 		}
 		.onDeleteCommand(perform: canDelete ? { pages.deletion = pages.selectedPages } : nil)
@@ -69,7 +69,7 @@ struct PagesView: View {
 			if pages.isLoading {
 				LoadingView()
 			} else {
-				ContentUnavailableView("No Pages", systemImage: "bell", description: Text("Users can page you while nobody is there. The server keeps these pages here."))
+				ContentUnavailableView("No Pages", systemImage: "bell", description: Text("Users can page those who run this server. All of them see the pages here, until somebody deletes them."))
 			}
 		}
 	}
@@ -155,15 +155,16 @@ struct PageSysopView: View {
 	@State private var text = ""
 	@State private var isRunning = false
 	@State private var failure: String?
-	/// Whether the server has stored the page, after it was sent.
-	@State var isStored: Bool?
+	/// What has become of the page, after it was sent.
+	@State var delivery: PageDelivery?
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
 		SheetFrame("Page the Sysop", width: .text) {
-			if let isStored {
-				Text(isStored ? "Your page was stored, because nobody may be there at the moment. Those who run the server will see it." :
-					"Your page was delivered. The answer comes as a private message.")
+			if let delivery {
+				Text(delivery.isActive ? "Your page was delivered. The answer comes as a private message." :
+					delivery.isStored ? "Nobody may be there at the moment. Those who run the server will see your page as soon as they are back." :
+					"Your page was delivered, but nobody may be there at the moment, and the server could not store it.")
 					.fixedSize(horizontal: false, vertical: true)
 			} else {
 				Text("Those who run the server get this message, or see it as soon as they are there.")
@@ -184,7 +185,7 @@ struct PageSysopView: View {
 				ProblemText(isTooLong ? String(localized: "The text is too long.") : failure)
 			}
 		} buttons: {
-			if isStored == nil {
+			if delivery == nil {
 				if isRunning {
 					LoadingView()
 						.controlSize(.small)
@@ -215,7 +216,7 @@ struct PageSysopView: View {
 
 		Task {
 			do {
-				isStored = try await session.page(text)
+				delivery = try await session.page(text)
 			} catch {
 				failure = StoredPages.explain(error)
 			}

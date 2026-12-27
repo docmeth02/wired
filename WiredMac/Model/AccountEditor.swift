@@ -171,6 +171,15 @@ final class AccountEditor {
 		hasGroup ? groupPrivileges : ownPrivileges
 	}
 
+	/// The password that the account gets, if it changes.
+	var newPassword: String? {
+		switch passwordChange {
+		case .unchanged: nil
+		case .removed: ""
+		case .new(let password): password
+		}
+	}
+
 	/// The account with the changes, or `nil` if a limit is no number.
 	var result: Account? {
 		guard let download = SpeedLimit.bytes(downloadLimit, original: initial.privileges.downloadSpeedLimit),

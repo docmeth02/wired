@@ -12,7 +12,7 @@ enum ServerMessage: Equatable, Sendable {
 	case agreement(Agreement?)
 	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent, and
 	/// a page to the sysop is stored or not. The number is that of what was created.
-	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil, created: EntryID? = nil, isWaiting: Bool = false)
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false, delivery: PageDelivery? = nil, created: EntryID? = nil, isWaiting: Bool = false)
 
 	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
@@ -52,7 +52,7 @@ enum ServerMessage: Equatable, Sendable {
 	case boardRemoved(EntryID)
 
 	/// It can be a page to those who run the server.
-	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false)
+	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false, pageID: EntryID? = nil)
 	case storedPage(StoredPage)
 	case broadcast(from: UserID, text: String)
 
@@ -120,7 +120,7 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true,
-				isStored: attributes.flag("stored"), created: attributes.entryID(), isWaiting: attributes.flag("waiting") == true)
+				delivery: PageDelivery(attributes), created: attributes.entryID(), isWaiting: attributes.flag("waiting") == true)
 
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
@@ -135,7 +135,7 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"),
-				isPage: attributes.flag("page") == true)
+				isPage: attributes.flag("page") == true, pageID: attributes.entryID())
 
 		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
