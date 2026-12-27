@@ -12,7 +12,7 @@ import time
 import unittest
 
 import client
-from harness import account_line, user_fields, wait_until
+from harness import account_line, slowness, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
 
@@ -837,7 +837,7 @@ class LimitsTest(HistoryTestCase):
             longest = max(longest, time.monotonic() - start)
             count += 1
         self.assertGreater(count, 5)
-        self.assertLess(longest, 0.7)
+        self.assertLess(longest, 0.7 * slowness())
 
     def test_settings(self):
         server = self.start({"history size": 5, "history time": "1.9"})

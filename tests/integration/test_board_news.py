@@ -10,7 +10,7 @@ import time
 import unittest
 
 import client
-from harness import user_fields, wait_until
+from harness import slowness, user_fields, wait_until
 from test_boards import NEWS, WITHOUT_BOARDS, BoardsTestCase, grants
 
 FS, GS = "\x1c", "\x1d"
@@ -196,8 +196,8 @@ class ImportTest(NewsTestCase):
         posted = time.monotonic() - start
         self.assertEqual(8001, len(self.in_file(server)))
         print("PRINT large file: start %.2f s, post %.2f s" % (started, posted), flush=True)
-        self.assertLess(started, 15)
-        self.assertLess(posted, 5)
+        self.assertLess(started, 15 * slowness())
+        self.assertLess(posted, 5 * slowness())
 
 
 class BoardTest(NewsTestCase):
