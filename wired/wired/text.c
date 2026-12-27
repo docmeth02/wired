@@ -63,20 +63,6 @@ wi_boolean_t wd_text_has_lines(wi_string_t *string) {
 
 
 /* As far as this can be told without the tables of Unicode. The colon separates it from the numbers after it. */
-wi_boolean_t wd_text_is_emoji(wi_string_t *string) {
-	const char		*p = wi_string_cstring(string);
-	wi_boolean_t	result = false;
-	
-	if(wi_string_length(string) > WD_TEXT_EMOJI_LIMIT || strpbrk(p, " :") || !wd_text_is_valid(string, false))
-		return false;
-	
-	for(; *p; p++) {
-		if((unsigned char) *p > 127)
-			result = true;
-	}
-	
-	return result;
-}
 
 
 
@@ -156,6 +142,37 @@ static wi_string_t * wd_text_clean(wi_string_t *string, wi_boolean_t multiline) 
 		}
 		
 		bytes += length;
+	}
+	
+	return text;
+}
+
+
+
+/* Without what is not visible but changes how the text around it looks: directions, spaces without a width and the like. With
+   these, the name "photo\u202Egpj.exe" looks like that of a picture. Joiners stay, as scripts and emojis need them. */
+wi_string_t * wd_text_by_removing_invisible(wi_string_t *string) {
+	static const char		*invisible[] = {
+		"\xC2\xAD", "\xD8\x9C", "\xE1\xA0\x8E", "\xE2\x80\x8B", "\xE2\x80\x8E", "\xE2\x80\x8F", "\xE2\x80\xAA", "\xE2\x80\xAB",
+		"\xE2\x80\xAC", "\xE2\x80\xAD", "\xE2\x80\xAE", "\xE2\x81\xA0", "\xE2\x81\xA1", "\xE2\x81\xA2", "\xE2\x81\xA3", "\xE2\x81\xA4",
+		"\xE2\x81\xA5", "\xE2\x81\xA6", "\xE2\x81\xA7", "\xE2\x81\xA8", "\xE2\x81\xA9", "\xE2\x81\xAA", "\xE2\x81\xAB", "\xE2\x81\xAC",
+		"\xE2\x81\xAD", "\xE2\x81\xAE", "\xE2\x81\xAF", "\xEF\xBB\xBF", "\xEF\xBF\xB9", "\xEF\xBF\xBA", "\xEF\xBF\xBB"
+	};
+	wi_mutable_string_t		*text;
+	const char				*bytes;
+	wi_uinteger_t			i;
+	
+	text	= wi_mutable_string();
+	bytes	= wi_string_cstring(string);
+	
+	while(*bytes) {
+		for(i = 0; i < WI_ARRAY_SIZE(invisible) && strncmp(bytes, invisible[i], strlen(invisible[i])) != 0; i++)
+			;
+		
+		if(i < WI_ARRAY_SIZE(invisible))
+			bytes += strlen(invisible[i]);
+		else
+			wi_mutable_string_append_bytes(text, bytes++, 1);
 	}
 	
 	return text;

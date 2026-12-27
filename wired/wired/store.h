@@ -415,7 +415,7 @@ wi_boolean_t							wd_store_marker(wi_string_t *, wi_string_t *, uint64_t *);
 wi_boolean_t							wd_store_count_unread(wi_string_t *, uint64_t, uint64_t *);
 
 wd_store_reaction_t *					wd_store_reaction(void);
-wd_store_result_t						wd_store_change_reaction(wd_store_reaction_t *, wi_boolean_t, wi_uinteger_t);
+wd_store_result_t						wd_store_change_reaction(wd_store_reaction_t *, wi_boolean_t, wi_uinteger_t, wi_uinteger_t);
 wi_array_t *							wd_store_reactions(uint64_t);
 wi_array_t *							wd_store_reaction_counts(uint64_t, wi_string_t *);
 wi_mutable_array_t *					wd_store_boards_with_reactions(wi_string_t *);

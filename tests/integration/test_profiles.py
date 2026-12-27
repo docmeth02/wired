@@ -270,5 +270,7 @@ class ConnectsTest(ProfilesTestCase):
     def test_rate(self):
         server = self.start_server_with()
         member = self.member(server)
-        codes = [member.run("CONNECTS").code for _ in range(61)]
-        self.assertEqual([0] * 60 + [541], codes)
+        entry = self.say(member, "text")
+        commands = ("CONNECTS",), ("PROFILE", "member"), ("REACTIONS", entry)
+        codes = [member.run(*commands[number % 3]).code for number in range(63)]
+        self.assertEqual([0] * 60 + [541] * 3, codes)

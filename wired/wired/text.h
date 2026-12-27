@@ -35,17 +35,15 @@
 #define WD_TEXT_LIMIT				65536
 #define WD_TEXT_NAME_LIMIT			1024
 
-#define WD_TEXT_EMOJI_LIMIT			64
-
 
 wi_boolean_t						wd_text_is_valid(wi_string_t *, wi_boolean_t);
 wi_boolean_t						wd_text_has_lines(wi_string_t *);
-wi_boolean_t						wd_text_is_emoji(wi_string_t *);
 wi_uinteger_t						wd_text_count_lines(wi_string_t *);
 wi_string_t *						wd_text_lines(wi_string_t *);
 wi_string_t *						wd_text_line(wi_string_t *, wi_uinteger_t);
 wi_string_t *						wd_text_by_appending_lines(wi_string_t *, wi_string_t *);
 wi_string_t *						wd_text_by_cutting(wi_string_t *, wi_uinteger_t);
+wi_string_t *						wd_text_by_removing_invisible(wi_string_t *);
 wi_string_t *						wd_text_by_replacing_bytes(wi_string_t *, const char *);
 wi_boolean_t						wd_text_parse_number(const char *, uint64_t, uint64_t *);
 

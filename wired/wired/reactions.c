@@ -31,6 +31,7 @@
 #include <wired/wired.h>
 
 #include "boards.h"
+#include "emojis.h"
 #include "history.h"
 #include "reactions.h"
 #include "rights.h"
@@ -51,7 +52,8 @@ uint32_t wd_reactions_change(uint64_t number, wi_string_t *emoji, wi_boolean_t a
 	uint64_t				board;
 	uint32_t				code;
 	
-	if(!wd_text_is_emoji(emoji))
+	/* one that was allowed once can still be taken back */
+	if(add && !wd_emojis_is_emoji(emoji))
 		return 542;
 	
 	wd_server_lock_publishing();
@@ -72,7 +74,7 @@ uint32_t wd_reactions_change(uint64_t number, wi_string_t *emoji, wi_boolean_t a
 		reaction->nick		= wi_retain(wd_text_line(wd_user_nick(user), WD_TEXT_NAME_LIMIT));
 		reaction->login		= wi_retain(wd_text_line(wd_user_login(user), WD_TEXT_NAME_LIMIT));
 		
-		switch(wd_store_change_reaction(reaction, add, WD_REACTIONS_LIMIT)) {
+		switch(wd_store_change_reaction(reaction, add, WD_REACTIONS_LIMIT, WD_REACTIONS_ACCOUNT_LIMIT)) {
 			case WD_STORE_DONE:
 				message = wd_reactions_message(reaction, add);
 				

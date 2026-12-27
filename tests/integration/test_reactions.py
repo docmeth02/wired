@@ -9,7 +9,7 @@ from test_replies import FIRST_VERSION
 from test_rights import rights_line
 
 THUMB, HEART, KEYCAP = "\N{THUMBS UP SIGN}", "\N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16}", "1\N{VARIATION SELECTOR-16}\N{COMBINING ENCLOSING KEYCAP}"
-LIMIT = 12
+LIMIT, ACCOUNT_LIMIT = 12, 4
 
 
 class ReactionsTestCase(BoardsTestCase):
@@ -105,10 +105,12 @@ class ReactionsTest(ReactionsTestCase):
     def test_errors(self):
         server, admin = self.start_with_board()
         member = self.member(server)
-        for _, entry in self.entries_of_both(member):
-            for emoji in ("", "a", ":", "+1", THUMB + ":", THUMB + " ", THUMB + "\n", THUMB * 17, "\x85"):
-                self.react(member, entry, emoji, code=542)
-            self.react(member, entry, THUMB * 16)
+        for (_, entry), connection in zip(self.entries_of_both(member), (member, self.member(server, "anna"))):
+            for emoji in ("", "a", ":", "+1", "\u00e9", "\u4e2d", THUMB + ":", THUMB + " ", THUMB + "\n", THUMB * 2, "\u202e" + THUMB, "\x85"):
+                self.react(connection, entry, emoji, code=542)
+            self.react(connection, entry, "a", 0)
+            for emoji in (THUMB + "\U0001f3fd", "\U0001f1e9\U0001f1ea", "\U0001f469\u200d\U0001f4bb", KEYCAP):
+                self.react(connection, entry, emoji)
         self.assertEqual([503, 503, 503, 503], [member.run(*command).code for command in (
             ("REACT", "x", THUMB, 1), ("REACT", 1, THUMB, 2), ("REACT", 1, THUMB, ""), ("REACTIONS", "x"))])
         self.assertEqual((503, 503), (member.run("REACT", 1, THUMB).code, member.run("REACTIONS").code))
@@ -116,14 +118,19 @@ class ReactionsTest(ReactionsTestCase):
         self.reactions(member, 999, code=540)
 
     def test_limit(self):
-        server, admin = self.start_with_board()
+        server, admin = self.start_with_board(first=dict(password="secret"), second=dict(password="secret"))
         self.assertEqual(str(LIMIT), admin.parameters["reactions"])
         self.assertNotIn("reactions", self.extended(server, extension=FIRST_VERSION).parameters)
         member, anna = self.member(server), self.member(server, "anna")
+        others = [self.member(server, name) for name in ("first", "second")]
         emojis = [chr(0x1F600 + index) for index in range(LIMIT + 1)]
         entry = self.write(member, "b" + self.board)
-        for emoji in emojis[:LIMIT]:
-            self.react(member, entry, emoji)
+        for index, connection in enumerate((member, *others)):
+            for emoji in emojis[index * ACCOUNT_LIMIT:(index + 1) * ACCOUNT_LIMIT]:
+                self.react(connection, entry, emoji)
+            for emoji in emojis[index * ACCOUNT_LIMIT - 1], emojis[LIMIT]:
+                self.react(connection, entry, emoji, code=542)
+        self.react(member, entry, emojis[0], code=0)
         self.react(anna, entry, emojis[LIMIT], code=542)
         self.react(anna, entry, emojis[0])
         self.assertEqual([emojis[0] + ":2:1"] + [emoji + ":1" for emoji in emojis[1:LIMIT]],
