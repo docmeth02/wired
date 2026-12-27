@@ -640,7 +640,7 @@ class UnfinishedDeletionTest(HistoryTestCase):
         self.assertGreater(during, 1)
         self.assertEqual(["c1"], [message.fields[0] for message in moderator.result(tag).messages if message.code == 357])
         self.assertEqual(["c1"], [message.fields[0] for message in guest.sync() if message.code == 357])
-        self.assertEqual(during, len(self.entries(guest, "limit=200")[0]))
+        self.assertEqual(during, self.count(server, "entries", "login = 'other'"))
 
 
 class MarkersTest(HistoryTestCase):
