@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# The Wired server (default target "wired") and its tracker (target "trackerd"), see README.md
+# The Wired server (default target "wired") and its tracker (target "trackerd"), see docs/docker.md
 
 FROM debian:trixie-slim AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
