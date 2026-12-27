@@ -1471,6 +1471,7 @@ static void wd_test_lost_accounts(void) {
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { second, WI_STR("anna"), WI_STR("") } }, 1));
 	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), second, others, &account, &login) == WD_STORE_DONE);
 	WD_TEST(wi_is_equal(account.identity, first) && wi_is_equal(account.password, WI_STR("p")) && login > 0);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), WI_STR("unknown"), others, &account, &login) == WD_STORE_NOT_FOUND);
 	WD_TEST(wd_store_lost_account(WD_STORE_GROUP, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
 	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("berta"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
 	

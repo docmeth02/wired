@@ -979,7 +979,8 @@ wi_boolean_t wd_store_set_login_time(wi_string_t *identity) {
 
 
 /* The latest account that had this name before the one with the given identity, or before a line that has none. It is none of
-   the others, whose identities are in the lines that there are now. Also returns its last login, or 0. */
+   the others, whose identities are in the lines that there are now. None is found before an identity that the store does not
+   know. Also returns its last login, or 0. */
 wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name, wi_string_t *identity, wi_set_t *others, wd_store_account_t *account, int64_t *login) {
 	sqlite3_stmt		*statement = NULL;
 	wd_store_result_t	result = WD_STORE_FAILED;
@@ -991,7 +992,7 @@ wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name,
 		status = sqlite3_prepare_v2(wd_store_database,
 			"SELECT identity, name, fields, password, login FROM accounts "
 			"WHERE type = ?1 AND name = ?2 AND deleted IS NULL AND "
-				"number < COALESCE((SELECT number FROM accounts WHERE type = ?1 AND identity = ?3), 9223372036854775807) "
+				"(?3 IS NULL OR number < (SELECT number FROM accounts WHERE type = ?1 AND identity = ?3)) "
 			"ORDER BY missing IS NOT NULL, missing DESC, number", -1, &statement, NULL);
 		
 		if(status == SQLITE_OK) {

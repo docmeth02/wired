@@ -199,15 +199,16 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	static const char	*suffixes[] = { "-wal", "-journal", "-shm" };
 	wi_string_t			*file;
 	wi_uinteger_t		i;
-	wi_boolean_t		existed[WI_ARRAY_SIZE(suffixes)], result = true;
+	wi_boolean_t		existed[WI_ARRAY_SIZE(suffixes)], kept = false, result = true;
 	
 	/* claiming it creates files as well, which disappear again */
 	for(i = 0; i < WI_ARRAY_SIZE(suffixes); i++)
 		existed[i] = !wd_storage_is_missing(wi_string_with_format(WI_STR("%@%s"), path, suffixes[i]));
 	
 	if(!wd_storage_is_missing(path)) {
-		result = ((wd_store_connect_to_file(path) || wd_store_file_fails(path)) && wd_store_claim_file(path) &&
-				  wd_store_keep_file(path, old_path));
+		kept	= ((wd_store_connect_to_file(path) || wd_store_file_fails(path)) && wd_store_claim_file(path) &&
+				   wd_store_keep_file(path, old_path));
+		result	= kept;
 	}
 	
 	/* a log that could not be read is still there, and would damage the new one */
@@ -219,6 +220,14 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	}
 	
 	result = (result && wd_store_move_file(new_path, path));
+	
+	if(!result && kept) {
+		if(wd_storage_is_missing(path))
+			wd_store_move_file(old_path, path);
+		else
+			unlink(wi_string_cstring(old_path));
+	}
+	
 	wd_store_close_file();
 	
 	return result;
