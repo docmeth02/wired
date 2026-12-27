@@ -216,6 +216,7 @@ final class ImageTests: ViewTestCase {
 		model.close(session)
 
 		// Nobody is there for a while.
+		try await wait { guest.publicChat.people.count == 1 }
 		_ = try await guest.page("I have uploaded the photos from the lighthouse walk, but the server says that my login has expired. What should I do?\nThank you!")
 
 		let other = try await logIn("Mira", to: server)
