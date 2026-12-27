@@ -874,8 +874,8 @@ class BoardTests: ServerTestCase {
 		return if case .entryAdded(let entry) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) { entry } else { nil }
 	}
 
-	private static func reply(_ code: Int, _ id: Int, _ text: String) -> String {
-		"\(code) t5|\(id)|post|2026-12-24T12:00:00+00:00|Mira|mira|\(text)"
+	private static func reply(_ code: Int, _ id: Int, _ text: String, topic: Int = 5) -> String {
+		"\(code) t\(topic)|\(id)|post|2026-12-24T12:00:00+00:00|Mira|mira|\(text)"
 	}
 
 	/// What others do while the server answers is neither lost nor counted twice.
@@ -1197,6 +1197,16 @@ class BoardTests: ServerTestCase {
 
 		try await wait { session.boards.selectedBoard?.topics.map(\.id) == [5] }
 		XCTAssertEqual(session.boards.selectedBoard?.topics.first?.unreadCount, 2)
+	}
+
+	/// So many that the client loads the list again instead of each topic.
+	func testManyRepliesDuringTopics() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board()]],
+			Self.topics: [(100...120).map { Self.reply(352, $0, "Me", topic: $0 - 50) + "|board=2" }, [Self.topic(replies: 1, last: 120, unread: 2)]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topics.map(\.id) == [5] }
 	}
 
 	/// A board of the list that is gone at its end is not selected.

@@ -633,6 +633,7 @@ final class Boards {
 
 		if missingTopics.count > Self.maximumMissingTopics {
 			missingTopics = []
+			isAnswerObsolete = true
 			boards.forEach { $0.invalidate() }
 		}
 	}
