@@ -233,27 +233,41 @@ struct Reaction: Hashable, Sendable {
 	var count: Int
 	var isOwn: Bool
 
-	/// Whether a text is a single emoji, and nothing that only begins with one or looks like a word.
+	/// Whether a text is a single emoji as Wired 1.2 describes it, also one that this system can't draw.
 	static func isValid(_ emoji: String) -> Bool {
-		let scalars = emoji.unicodeScalars
+		let scalars = Array(emoji.unicodeScalars)
 
-		guard emoji.count == 1, emoji.utf8.count <= maximumBytes, let first = scalars.first, first.properties.isEmoji else { return false }
-		guard scalars.allSatisfy({ $0.properties.isEmoji || $0.isEmojiPart }) else { return false }
+		guard emoji.utf8.count <= maximumBytes else { return false }
+
+		if scalars.count == 2, scalars.allSatisfy(\.isRegionalIndicator) { return true }
 
 		// A digit is only one on a key.
-		guard !first.isASCII || scalars.contains("\u{20E3}") else { return false }
+		if let first = scalars.first, first.isASCII {
+			return first.properties.isEmoji && ["\u{20E3}", "\u{FE0F}\u{20E3}"].contains(String(emoji.unicodeScalars.dropFirst()))
+		}
 
-		return first.isRegionalIndicator ? scalars.count == 2 : first.properties.isEmojiPresentation || scalars.contains("\u{FE0F}")
+		// The flag of a part of a country.
+		if scalars.count > 2, scalars[0] == "\u{1F3F4}", scalars.last == "\u{E007F}" {
+			return scalars[1..<(scalars.count - 1)].allSatisfy(("\u{E0020}"..."\u{E007E}").contains)
+		}
+
+		return scalars.split(separator: "\u{200D}", omittingEmptySubsequences: false).allSatisfy { element in
+			guard let symbol = element.first, symbol.isEmojiSymbol else { return false }
+
+			return element.count == 1 || element.count == 2 && (element.last == "\u{FE0F}" || element.last?.isSkinTone == true && symbol.takesSkinTone)
+		}
 	}
 }
 
 private extension Unicode.Scalar {
 	var isRegionalIndicator: Bool { ("\u{1F1E6}"..."\u{1F1FF}").contains(self) }
+	var isSkinTone: Bool { ("\u{1F3FB}"..."\u{1F3FF}").contains(self) }
 
-	/// Whether this can follow in an emoji: what joins two, asks for a picture, puts it on a key, or names a region.
-	var isEmojiPart: Bool {
-		["\u{200D}", "\u{FE0F}", "\u{20E3}"].contains(self) || ("\u{E0020}"..."\u{E007F}").contains(self)
-	}
+	/// Whether a later version of Unicode can have an emoji here.
+	var isReservedForEmoji: Bool { ("\u{1F000}"..."\u{1FAFF}").contains(self) && properties.generalCategory == .unassigned }
+
+	var isEmojiSymbol: Bool { properties.isEmoji && !isASCII && !isRegionalIndicator && !isSkinTone || isReservedForEmoji }
+	var takesSkinTone: Bool { properties.isEmojiModifierBase || isReservedForEmoji }
 }
 
 /// Somebody has given an emoji to an entry, or taken it back.
