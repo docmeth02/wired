@@ -173,6 +173,111 @@ final class ModelTests: ServerAppTestCase {
 		config.messagePictures = "99"
 		check("yes", "100000000", "16", "1000000000", "no")
 		XCTAssertEqual([config.pictureSize, config.messagePictures], ["100", "16"])
+		// The same once more changes nothing, but the page must not say something else.
+		config.pictureSize = "600"
+		config.messagePictures = "99"
+		check("yes", "100000000", "16", "1000000000", "no")
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["100", "16"])
+		// A picture that is larger than the space is refused.
+		config.pictureSpace = "50"
+		check("yes", "50000000", "16", "50000000", "no")
+		XCTAssertEqual(config.pictureSize, "50")
+	}
+
+	/// The pages show what the server does, also with values that they would not write.
+	func testUnusualValues() async throws {
+		let model = try await openModel()
+		let config = model.config
+		let file = read("etc/wired.conf").split(separator: "\n").filter { !$0.contains("picture") && !$0.hasPrefix("attachments") && !$0.hasPrefix("history") }
+			.joined(separator: "\n") + "\n"
+
+		func use(_ lines: String...) throws {
+			try write(file + lines.map { $0 + "\n" }.joined(), to: "etc/wired.conf")
+			model.reload()
+		}
+
+		try use("pictures =", "attachments =", "picture space =", "picture size =", "message pictures =", "history time =")
+		XCTAssertEqual([config.allowsPictures, config.addsPicturesToFiles, config.limitsPictures, config.storesChat], [false, false, false, false])
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["10", "4"])
+		try use("pictures = no", "picture size = 900000000", "message pictures = 20", "picture space = 20000000", "history time = 9999999999")
+		XCTAssertEqual([config.pictureSize, config.messagePictures, config.pictureSpace, config.chatDays], ["20", "16", "20", "49710"])
+
+		let saved = read("etc/wired.conf")
+
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(read("etc/wired.conf"), saved, "nothing was changed")
+	}
+
+	/// The server would not start with a number that it can't read.
+	func testNumbersOfTheServer() async throws {
+		let model = try await openModel()
+		let config = model.config
+		let huge = "99999999999999999999"
+
+		for value in [huge, "5000000", "-5", "many", "0"] {
+			(config.totalDownloads, config.clientDownloads, config.downloadSpeed) = (value, value, value)
+			(config.totalUploads, config.clientUploads, config.uploadSpeed) = (value, value, value)
+			(config.limitsNews, config.newsLimit, config.storesChat, config.chatDays, config.chatSize) = (true, value, true, value, value)
+			(config.limitsPictures, config.pictureSpace, config.pictureSize, config.messagePictures) = (true, value, value, value)
+			XCTAssertTrue(model.save())
+			XCTAssertEqual(try check(), "", value)
+		}
+
+		// Unlimited, or more than fits into 32 bits.
+		(config.pictureSpace, config.chatSize) = ("5000000", "8000")
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\npicture space = 5000000000000\n"))
+		XCTAssertEqual(try check(), "")
+		XCTAssertEqual(config.pictureSpace, "5000000")
+		XCTAssertTrue(prompter.errors.isEmpty)
+
+		// One for which there is no better one.
+		let port = config.port
+
+		for value in ["70000", "65535", "", "ten"] {
+			config.port = value
+			XCTAssertFalse(model.save())
+			XCTAssertEqual(config.port, port)
+		}
+
+		XCTAssertEqual(prompter.errors.count, 4)
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(try check(), "")
+	}
+
+	/// What the server says about the configuration.
+	private func check() throws -> String {
+		let process = Process(), pipe = Pipe()
+
+		process.executableURL = URL(filePath: WCServer.shared().executablePath())
+		process.arguments = ["-t", "-d", path(""), "-f", path("etc/wired.conf")]
+		process.standardError = pipe
+		process.standardOutput = pipe
+		try process.run()
+
+		let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+
+		process.waitUntilExit()
+
+		return process.terminationStatus == 0 ? "" : output
+	}
+
+	/// A setting that is changed and changed back is not added to a file without it.
+	func testChangeThatIsTakenBack() async throws {
+		let model = try await openModel()
+		let file = read("etc/wired.conf").split(separator: "\n").filter { !$0.hasPrefix("connects time") && !$0.hasPrefix("pictures") }
+			.joined(separator: "\n") + "\n"
+
+		try write(file, to: "etc/wired.conf")
+		model.reload()
+		model.config.connectsTime = .off
+		model.config.allowsPictures = false
+		try write(file + "# theirs\n", to: "etc/wired.conf")
+		model.reload()
+		model.config.connectsTime = .hours(720)
+		model.config.allowsPictures = true
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(read("etc/wired.conf"), file + "# theirs\n")
 	}
 
 	func testKeptLogins() async throws {

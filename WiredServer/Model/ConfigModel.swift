@@ -8,11 +8,13 @@ import WiredServerModel
 final class ConfigModel {
 	private static let bannerPrefix = "banner-"
 	private static let indexFile = "files.index"
-	/// Those of the server: seconds and bytes.
-	private static let defaultHistory = (time: 7 * day, size: 50 * megabyte)
-	private static let defaultPictures = (size: 10 * megabyte, count: 4, space: 1000 * megabyte)
-	/// More than this many MB or pictures is not possible.
-	private static let maximumPictures = (size: 100, count: 16)
+	/// Those of the server for 0, in bytes, and what it takes instead of more.
+	private static let defaultPictures = (size: 10 * megabyte, count: 4)
+	private static let maximumPictures = (size: 100 * megabyte, count: 16)
+	/// What the pages show again when something is switched on that was off.
+	private static let proposedDays = 7, proposedPictureSpace = 1000
+	/// The highest number of the server for everything but sizes in bytes, and more MB than any disk has.
+	private static let highestNumber = Int(UInt32.max), highestSize = 1_000_000_000
 	private static let day = 86400, megabyte = 1_000_000
 	private static let unlimitedConnectsTime = "unlimited"
 	private static let highestConnectsTime = 1_000_000
@@ -125,7 +127,7 @@ final class ConfigModel {
 	/// The values as they were read, to tell what the user has changed.
 	@ObservationIgnored private var shownValues: [String: String] = [:]
 	/// What the settings were that are changed but not saved, in case the user changes them back.
-	@ObservationIgnored private var originalValues: [String: String] = [:]
+	@ObservationIgnored private var originalValues: [String: [String]] = [:]
 
 	var transferPort: String {
 		String((port as NSString).intValue &+ 1)
@@ -148,16 +150,9 @@ final class ConfigModel {
 		let settings = WCSettings.shared()!
 
 		name = config.string(forKey: "name")
-		port = config.string(forKey: "port")
 		serverDescription = config.string(forKey: "description")
 		usesBonjour = config.bool(forKey: "zeroconf")
 		banner = config.string(forKey: "banner").isEmpty ? nil : NSImage(contentsOfFile: config.path(forKey: "banner"))
-		totalDownloads = config.string(forKey: "total downloads")
-		clientDownloads = config.string(forKey: "client downloads")
-		downloadSpeed = speed(config, "total download speed")
-		totalUploads = config.string(forKey: "total uploads")
-		clientUploads = config.string(forKey: "client uploads")
-		uploadSpeed = speed(config, "total upload speed")
 		files = config.path(forKey: "files")
 		registersWithTrackers = config.bool(forKey: "register")
 		url = config.string(forKey: "url")
@@ -177,25 +172,12 @@ final class ConfigModel {
 		// The server turns it off for a word that it doesn't know.
 		registration = Registration(rawValue: config.string(forKey: "new accounts")) ?? .off
 
-		let history = (time: number(config, "history time") ?? Self.defaultHistory.time,
-			size: number(config, "history size") ?? Self.defaultHistory.size)
-
-		storesChat = history.time > 0
-		chatDays = String(max((storesChat ? history.time : Self.defaultHistory.time) / Self.day, 1))
-		chatSize = String(max(history.size / Self.megabyte, 1))
-
-		// Old files don't have these, for which the server takes its defaults.
-		let space = number(config, "picture space") ?? Self.defaultPictures.space
-		let size = number(config, "picture size") ?? 0, count = number(config, "message pictures") ?? 0
-
-		allowsPictures = flag(config, "pictures")
-		pictureSize = String(max((size > 0 ? size : Self.defaultPictures.size) / Self.megabyte, 1))
-		messagePictures = String(count > 0 ? count : Self.defaultPictures.count)
-		limitsPictures = space > 0
-		pictureSpace = String(max((limitsPictures ? space : Self.defaultPictures.space) / Self.megabyte, 1))
-		addsPicturesToFiles = flag(config, "attachments")
+		storesChat = number(config, "history time") > 0
+		allowsPictures = config.bool(forKey: "pictures")
+		limitsPictures = number(config, "picture space") > 0
+		addsPicturesToFiles = config.bool(forKey: "attachments")
 		limitsNews = config.int(forKey: "news limit") > 0
-		newsLimit = config.string(forKey: "news limit")
+		showNumbers(config)
 		allowsLegacyTLS = config.bool(forKey: "legacy tls")
 
 		startsAtLogin = WCServer.shared().startsAtLogin()
@@ -212,33 +194,62 @@ final class ConfigModel {
 		updateCertificate()
 	}
 
-	/// What the pages show for each setting that is a single value.
+	/// As the server takes them, which can be others than those that were typed.
+	private func showNumbers(_ config: WCConfig) {
+		func megabytes(_ bytes: Int) -> String { String(max(bytes / Self.megabyte, 1)) }
+
+		let days = min(number(config, "history time"), Self.highestNumber) / Self.day
+		let space = number(config, "picture space")
+		let size = number(config, "picture size"), count = number(config, "message pictures")
+
+		port = config.string(forKey: "port")
+		totalDownloads = config.string(forKey: "total downloads")
+		clientDownloads = config.string(forKey: "client downloads")
+		downloadSpeed = speed(config, "total download speed")
+		totalUploads = config.string(forKey: "total uploads")
+		clientUploads = config.string(forKey: "client uploads")
+		uploadSpeed = speed(config, "total upload speed")
+		newsLimit = config.string(forKey: "news limit")
+		chatDays = String(storesChat ? max(days, 1) : Self.proposedDays)
+		chatSize = megabytes(number(config, "history size"))
+		pictureSize = megabytes(min(size > 0 ? size : Self.defaultPictures.size, Self.maximumPictures.size, limitsPictures ? space : .max))
+		messagePictures = String(min(count > 0 ? count : Self.defaultPictures.count, Self.maximumPictures.count))
+		pictureSpace = limitsPictures ? megabytes(space) : String(Self.proposedPictureSpace)
+	}
+
+	/// What the pages show for each setting that is a single value. The server would not start with a number that it can't read.
 	private var values: [String: String] {
 		func flag(_ value: Bool) -> String { value ? "yes" : "no" }
 
 		func bytes(_ kilobytes: String) -> String {
-			let kilobytes = (kilobytes as NSString).intValue
-
-			return kilobytes > 0 ? String(kilobytes &* 1024) : ""
+			product(kilobytes, 1024, maximum: Self.highestNumber / 1024)
 		}
 
 		/// Without a number, the server takes its default.
-		func product(_ count: String, _ unit: Int, maximum: Int = 1_000_000) -> String {
+		func product(_ count: String, _ unit: Int, maximum: Int) -> String {
 			let count = min((count as NSString).integerValue, maximum)
 
 			return count > 0 ? String(count * unit) : ""
 		}
+
+		/// 0 has a meaning here.
+		func number(_ count: String) -> String {
+			Int(count.trimmingCharacters(in: .whitespaces)).map { String(min(max($0, 0), Self.highestNumber)) } ?? ""
+		}
+
+		let space = product(pictureSpace, 1, maximum: Self.highestSize)
+		let pictureLimit = min(limitsPictures ? Int(space) ?? .max : .max, Self.maximumPictures.size / Self.megabyte)
 
 		return [
 			"name": name,
 			"port": port,
 			"description": serverDescription,
 			"zeroconf": flag(usesBonjour),
-			"total downloads": totalDownloads,
-			"client downloads": clientDownloads,
+			"total downloads": number(totalDownloads),
+			"client downloads": number(clientDownloads),
 			"total download speed": bytes(downloadSpeed),
-			"total uploads": totalUploads,
-			"client uploads": clientUploads,
+			"total uploads": number(totalUploads),
+			"client uploads": number(clientUploads),
 			"total upload speed": bytes(uploadSpeed),
 			"files": files,
 			"register": flag(registersWithTrackers),
@@ -251,14 +262,14 @@ final class ConfigModel {
 			"connects time": word(connectsTime),
 			"new accounts group": newAccountsGroup,
 			"new accounts": registration.rawValue,
-			"history time": storesChat ? product(chatDays, Self.day) : "0",
-			"history size": product(chatSize, Self.megabyte),
+			"history time": storesChat ? product(chatDays, Self.day, maximum: Self.highestNumber / Self.day) : "0",
+			"history size": product(chatSize, Self.megabyte, maximum: Self.highestSize),
 			"pictures": flag(allowsPictures),
-			"picture size": product(pictureSize, Self.megabyte, maximum: Self.maximumPictures.size),
+			"picture size": product(pictureSize, Self.megabyte, maximum: pictureLimit),
 			"message pictures": product(messagePictures, 1, maximum: Self.maximumPictures.count),
-			"picture space": limitsPictures ? product(pictureSpace, Self.megabyte) : "0",
+			"picture space": limitsPictures ? product(space, Self.megabyte, maximum: Self.highestSize) : "0",
 			"attachments": flag(addsPicturesToFiles),
-			"news limit": limitsNews ? newsLimit : "",
+			"news limit": limitsNews ? number(newsLimit) : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]
 	}
@@ -276,15 +287,9 @@ final class ConfigModel {
 		return speed > 0 ? String(max(speed / 1024, 1)) : ""
 	}
 
-	private func number(_ config: WCConfig, _ key: String) -> Int? {
-		let value = config.string(forKey: key) ?? ""
-
-		return value.isEmpty ? nil : (value as NSString).integerValue
-	}
-
-	/// One that is on unless the file says something else.
-	private func flag(_ config: WCConfig, _ key: String) -> Bool {
-		(config.string(forKey: key) ?? "").isEmpty || config.bool(forKey: key)
+	/// 0 if it is empty, as for the server.
+	private func number(_ config: WCConfig, _ key: String) -> Int {
+		((config.string(forKey: key) ?? "") as NSString).integerValue
 	}
 
 	/// The server keeps nothing if it doesn't know the value, and takes its highest number instead of a higher one.
@@ -331,10 +336,11 @@ final class ConfigModel {
 
 		for (key, value) in values {
 			if value != shownValues[key] {
-				originalValues[key] = originalValues[key] ?? config.string(forKey: key)
+				// An empty one for a setting that is not in the file.
+				originalValues[key] = originalValues[key] ?? config.array(forKey: key) as? [String]
 				config.setString(value, forKey: key)
 			} else if let original = originalValues.removeValue(forKey: key) {
-				config.setString(original, forKey: key)
+				config.setArray(original, forKey: key)
 			}
 		}
 
@@ -374,8 +380,15 @@ final class ConfigModel {
 		}
 	}
 
-	func save() -> Bool {
+	/// With files of accounts that must not be saved without the configuration, nor it without them.
+	func save(with accounts: [WCAccounts] = []) -> Bool {
 		guard let config else { return true }
+
+		if port != shownValues["port"], !model.attempt({ try WCServer.shared().checkPort(Int32(port) ?? 0) }) {
+			port = shownValues["port"] ?? ""
+
+			return false
+		}
 
 		// The server reads these only when it starts.
 		let (shownPort, shownBonjour) = (shownValues["port"], shownValues["zeroconf"])
@@ -383,8 +396,8 @@ final class ConfigModel {
 
 		applyValues()
 
-		if config.isChanged() {
-			guard model.save([config]) else { return false }
+		if config.isChanged() || !accounts.isEmpty {
+			guard model.save((config.isChanged() ? [config] : []) + accounts, isOneChange: !accounts.isEmpty) else { return false }
 
 			read()
 
@@ -397,6 +410,8 @@ final class ConfigModel {
 			}
 
 			model.didSaveFiles()
+		} else {
+			showNumbers(config)
 		}
 
 		if needsRestart, WCServer.shared().isRunning() {

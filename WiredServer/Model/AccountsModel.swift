@@ -119,6 +119,9 @@ final class AccountsModel {
 	@ObservationIgnored private var users: WCAccounts?
 	@ObservationIgnored private var groups: WCAccounts?
 	@ObservationIgnored private var accounts: [WCAccount] = []
+	/// Whether a group got another name or is gone, which users and the configuration refer to, or an account moves to the
+	/// other file. This is saved as a whole or not at all, or members would lose their group.
+	@ObservationIgnored private(set) var changesOtherFiles = false
 
 	var selection: ObjectIdentifier? {
 		shown.map(ObjectIdentifier.init)
@@ -178,6 +181,10 @@ final class AccountsModel {
 		speed > 0 ? String(max(speed / 1024, 1)) : ""
 	}
 
+	private static func bytes(_ kilobytes: String) -> Int32 {
+		min(max((kilobytes as NSString).intValue, 0), .max / 1024) * 1024
+	}
+
 	private func applyShownAccount() {
 		guard let account = shown else { return }
 
@@ -195,11 +202,11 @@ final class AccountsModel {
 
 		// The fields show rounded values.
 		if draft.downloadSpeed != Self.speed(account.downloadSpeed()) {
-			account.setDownloadSpeed((draft.downloadSpeed as NSString).intValue &* 1024)
+			account.setDownloadSpeed(Self.bytes(draft.downloadSpeed))
 		}
 
 		if draft.uploadSpeed != Self.speed(account.uploadSpeed()) {
-			account.setUploadSpeed((draft.uploadSpeed as NSString).intValue &* 1024)
+			account.setUploadSpeed(Self.bytes(draft.uploadSpeed))
 		}
 	}
 
@@ -243,6 +250,7 @@ final class AccountsModel {
 			if isGroup {
 				users?.replaceGroup(oldName, withGroup: account.name())
 				model.config.replaceGroup(oldName, with: account.name())
+				changesOtherFiles = true
 			}
 
 			draft.name = account.name()
@@ -289,6 +297,7 @@ final class AccountsModel {
 		show(nil)
 		users = read("users", type: WCAccountUser)
 		groups = read("groups", type: WCAccountGroup)
+		changesOtherFiles = false
 		updateRows()
 		select(name.flatMap { (type == WCAccountGroup ? groups : users)?.account(withName: $0) })
 	}
@@ -327,6 +336,7 @@ final class AccountsModel {
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
 			model.config.replaceGroup(account.name(), with: "")
+			changesOtherFiles = true
 		}
 
 		let row = max((accounts.firstIndex { $0 === account } ?? 0) - 1, 0)
@@ -355,6 +365,7 @@ final class AccountsModel {
 			model.config.replaceGroup(account.name(), with: "")
 		}
 
+		changesOtherFiles = true
 		users?.deleteAccount(account)
 		groups?.deleteAccount(account)
 		account.setType(isGroup ? WCAccountGroup : WCAccountUser)
@@ -401,7 +412,7 @@ final class AccountsModel {
 	func save() -> Bool {
 		applyShownAccount()
 
-		if changedFiles.isEmpty { return true }
+		if changedFiles.isEmpty, !changesOtherFiles { return true }
 
 		// A running server uses the file at once, so the password has to be there before it is saved.
 		if administratorWithoutPassword != nil, WCServer.shared().administratorNameWithoutPassword() == nil, !askForPasswords() {
@@ -416,12 +427,18 @@ final class AccountsModel {
 
 		let files = changedFiles
 
-		if files.isEmpty { return true }
+		if files.isEmpty, !changesOtherFiles { return true }
 
-		guard model.save(files) else { return false }
+		if changesOtherFiles {
+			guard model.config.save(with: files) else { return false }
 
-		read()
-		model.didSaveFiles()
+			read()
+		} else {
+			guard model.save(files) else { return false }
+
+			read()
+			model.didSaveFiles()
+		}
 
 		return true
 	}
