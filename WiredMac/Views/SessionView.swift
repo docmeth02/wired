@@ -52,6 +52,8 @@ struct SessionView: View {
 				PagesView(model: model, session: session, pages: session.pages)
 			case .newFiles:
 				NewFilesView(model: model, session: session, newFiles: session.newFiles)
+			case .applications:
+				ApplicationsView(model: model, session: session, applications: session.applications)
 			case .connects:
 				ConnectsView(model: model, session: session, connects: session.connects)
 			}
@@ -79,6 +81,7 @@ private extension SessionPage {
 		case .accounts: String(localized: "Accounts")
 		case .codes: String(localized: "Invitation Codes")
 		case .pages: String(localized: "Sysop Pages")
+		case .applications: String(localized: "Applications")
 		case .connects: String(localized: "Last Connects")
 		case .newFiles: String(localized: "New Files")
 		}

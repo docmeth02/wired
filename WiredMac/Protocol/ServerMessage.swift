@@ -12,7 +12,7 @@ enum ServerMessage: Equatable, Sendable {
 	case agreement(Agreement?)
 	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent, and
 	/// a page to the sysop is stored or not. The number is that of what was created.
-	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil, created: EntryID? = nil)
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil, created: EntryID? = nil, isWaiting: Bool = false)
 
 	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
@@ -34,6 +34,9 @@ enum ServerMessage: Equatable, Sendable {
 	case entryChanged(StoredEntry)
 	/// If it was a reply on a board, this also tells what is left of the topic.
 	case entryRemoved(Place, EntryID, TopicState? = nil)
+	case application(AccountApplication)
+	/// Somebody has just applied for an account.
+	case applicationAdded(AccountApplication)
 	case connect(Connect)
 	case profile(MemberProfile)
 	/// Somebody has reacted to an entry of the chat or a board, now or earlier.
@@ -117,7 +120,7 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true,
-				isStored: attributes.flag("stored"), created: attributes.entryID())
+				isStored: attributes.flag("stored"), created: attributes.entryID(), isWaiting: attributes.flag("waiting") == true)
 
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
@@ -160,6 +163,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 361: self = .boardChanged(try Board(fields))
 		case 362: self = .boardRemoved(try fields.number(0))
 
+		case 640: self = .application(try AccountApplication(fields))
+		case 641: self = .applicationAdded(try AccountApplication(fields))
 		case 370: self = .connect(try Connect(fields))
 		case 371: self = .profile(try MemberProfile(fields))
 		case 380: self = .storedPage(try StoredPage(fields))

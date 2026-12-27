@@ -413,6 +413,12 @@ private struct SessionPages: View {
 			row("Invitation Codes", "ticket", .codes)
 		}
 
+		if session.has(.applications) {
+			let count = session.applications.list.count
+
+			row("Applications", "person.badge.clock", .applications, count: count, countLabel: Text("\(count) applications"))
+		}
+
 		if session.has(.pages) {
 			row("Sysop Pages", "bell", .pages, count: session.pages.unreadCount)
 		}

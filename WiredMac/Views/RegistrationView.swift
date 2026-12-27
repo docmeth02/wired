@@ -9,7 +9,8 @@ struct RegistrationView: View {
 
 	var body: some View {
 		SheetFrame("Create an Account") {
-			Text(registration.guest == nil ? "You get an account on “\(registration.serverName)” and are logged in with it." :
+			Text(registration.mode == .approval ? "Somebody who runs “\(registration.serverName)” decides about your application. Until then, the login is reserved for you." :
+				registration.guest == nil ? "You get an account on “\(registration.serverName)” and are logged in with it." :
 				"You get an account on “\(registration.serverName)” and are logged in with it. The connection as a guest ends.")
 				.foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
@@ -23,15 +24,23 @@ struct RegistrationView: View {
 
 				NewPasswordFields(password: $registration.password, repeated: $registration.repeatedPassword)
 
-				if registration.needsCode {
+				if registration.mode == .approval {
+					LabeledField("About You") {
+						TextField("About You", text: $registration.text, prompt: Text("Who are you, and how do you know this server?"), axis: .vertical)
+							.accessibilityLabel("About You")
+							.lineLimit(3...8)
+					}
+				}
+
+				if registration.needsCode || registration.mode == .approval {
 					LabeledField("Invitation Code") {
-						TextField("Invitation Code", text: $registration.code, prompt: Text(verbatim: ""))
+						TextField("Invitation Code", text: $registration.code, prompt: Text(registration.needsCode ? "" : "If you have one, you don't have to wait"))
 							.accessibilityLabel("Invitation Code")
 							.font(.body.monospaced())
 					}
 				}
 
-				Toggle(registration.guest?.bookmark == nil ? "Save as bookmark" : "Use the new login in the bookmark", isOn: $registration.savesBookmark)
+				Toggle(registration.guest?.bookmark == nil || registration.needsApproval ? "Save as bookmark" : "Use the new login in the bookmark", isOn: $registration.savesBookmark)
 			}
 			.disabled(registration.isRunning)
 
@@ -48,7 +57,7 @@ struct RegistrationView: View {
 				dismiss()
 			}
 			.keyboardShortcut(.cancelAction)
-			Button("Create Account") { model.register(registration) }
+			Button(registration.needsApproval ? "Apply" : "Create Account") { model.register(registration) }
 				.keyboardShortcut(.defaultAction)
 				.disabled(!registration.canRegister)
 		}

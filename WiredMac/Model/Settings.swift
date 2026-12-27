@@ -96,6 +96,7 @@ final class Settings {
 		static let readMarkers = "ReadMarkers"
 		static let seenBulletins = "SeenBulletins"
 		static let lastVisits = "LastVisits"
+		static let applications = "Applications"
 	}
 
 	var profile: Profile {
@@ -206,6 +207,11 @@ final class Settings {
 		didSet { save(lastVisits, for: Key.lastVisits) }
 	}
 
+	/// When the user has applied for accounts that nobody has approved yet, by the login and the address.
+	var applications: [String: Date] {
+		didSet { save(applications, for: Key.applications) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -242,6 +248,7 @@ final class Settings {
 		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
 		seenBulletins = Self.decode(defaults.data(forKey: Key.seenBulletins)) ?? [:]
 		lastVisits = Self.decode(defaults.data(forKey: Key.lastVisits)) ?? [:]
+		applications = Self.decode(defaults.data(forKey: Key.applications)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

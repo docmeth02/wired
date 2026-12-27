@@ -26,6 +26,7 @@ struct SheetView: View {
 		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
 		case .registration(let registration): RegistrationView(model: model, registration: registration)
 		case .profile(let session, let login, let nick): MemberProfileView(session: session, login: login, nick: nick)
+		case .waiting(let applicant): WaitingView(model: model, applicant: applicant)
 		case .password(let session): ChangePasswordView(session: session)
 		case .page(let session): PageSysopView(session: session)
 		case .newCodes(let session): NewCodesView(codes: session.codes)

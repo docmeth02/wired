@@ -136,6 +136,164 @@ class JoiningTests: ServerTestCase {
 		model.disconnect(from: model.sessions[0])
 	}
 
+	// MARK: - Applications
+
+	/// Applies for the account "zoe" like somebody who doesn't know the server yet.
+	private func apply(_ model: AppModel, to server: TestServer) async throws {
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", savesBookmark: true)
+		model.askForRegistration()
+
+		let form = try await registration(model)
+
+		fill(form, login: "zoe")
+		form.text = "I am a friend of Mira.\n"
+		XCTAssertTrue(form.needsApproval)
+		XCTAssertFalse(form.needsCode)
+		model.register(form)
+		try await wait { !form.isRunning }
+	}
+
+	private func applicant(_ model: AppModel) throws -> AppModel.Applicant {
+		guard case .waiting(let applicant) = model.sheet else {
+			XCTFail("not waiting: \(String(describing: model.alerts.failure))")
+
+			throw CancellationError()
+		}
+
+		return applicant
+	}
+
+	func testApplication() async throws {
+		let server = try await startJoiningServer(.approval)
+		let admin = try await logInAdmin(to: server), other = try await logIn("Ben", to: server, login: "admin")
+		var reports: [String] = []
+
+		admin.report = { kind, text, page in reports.append("\(kind) \(text) \(page)") }
+		try await wait { other.canDecideApplications && other.rights != nil && !other.applications.isLoading && !admin.applications.isLoading }
+		XCTAssertTrue(admin.has(.applications))
+		XCTAssertEqual(admin.unreadCount, 0)
+
+		let model = try makeModel()
+
+		try await apply(model, to: server)
+
+		let new = try applicant(model)
+
+		XCTAssertTrue(new.isNew)
+		XCTAssertEqual(new.login, "zoe")
+		XCTAssertNil(model.alerts.failure)
+		XCTAssertEqual(model.sessions.count, 0)
+
+		// It arrives at once at those who decide.
+		try await wait { admin.applications.list.count == 1 && other.applications.list.count == 1 }
+		XCTAssertEqual(admin.applications.list[0].text, "I am a friend of Mira.")
+		XCTAssertEqual(admin.applications.list[0].address, "127.0.0.1")
+		XCTAssertEqual(admin.unreadCount, 1)
+		XCTAssertEqual(reports, ["page zoe wants an account. applications"])
+
+		// The bookmark already has the login, and explains what is missing.
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+		model.sheet = nil
+		model.connect(to: bookmark)
+		try await wait { !model.isConnecting }
+
+		let waiting = try applicant(model)
+
+		XCTAssertFalse(waiting.isNew)
+
+		// Nobody else can take the login, and a guest can come in meanwhile.
+		model.connectAsGuest(insteadOf: waiting)
+		XCTAssertNil(model.sheet)
+		try await wait { model.sessions.first?.ownPerson?.isMember == false }
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+
+		admin.applications.decide(admin.applications.list, isApproved: true)
+		try await wait { admin.applications.list.isEmpty && !admin.applications.isLoading }
+
+		// Somebody else has decided already.
+		other.applications.decide(other.applications.list, isApproved: false)
+		try await wait { other.applications.list.isEmpty && !other.applications.isLoading }
+		XCTAssertNil(alerts.current)
+		model.connect(to: bookmark)
+		try await wait { model.sessions.count == 2 }
+		XCTAssertEqual(model.sessions[1].login, "zoe")
+		XCTAssertEqual(model.settings.applications, [:])
+		model.sessions.forEach(model.close)
+	}
+
+	/// The server doesn't know the login any more, which the client can explain.
+	func testDeclinedApplication() async throws {
+		let server = try await startJoiningServer(.approval)
+		let admin = try await logInAdmin(to: server), model = try makeModel()
+
+		try await apply(model, to: server)
+		try await wait { admin.applications.list.count == 1 }
+		admin.applications.decide(admin.applications.list, isApproved: false)
+		try await wait { admin.applications.list.isEmpty && !admin.applications.isLoading }
+
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+		model.sheet = nil
+		model.connect(to: bookmark)
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.refusal(of: bookmark), DeclinedApplication().failureReason)
+
+		// Another application is possible.
+		try await apply(model, to: server)
+		XCTAssertTrue(try applicant(model).isNew)
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+	}
+
+	/// A code makes the account at once, and a wrong one is not an application.
+	func testCodeInsteadOfApplication() async throws {
+		let server = try await startJoiningServer(.approval)
+		let admin = try await logInAdmin(to: server)
+		let code = try await createCode(admin)
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor", mode: .approval))
+		var logins: [Login] = []
+
+		fill(form, login: "zoe", code: "AAAABBBBCCCCDDDD")
+		XCTAssertFalse(form.needsApproval)
+		XCTAssertTrue(form.canRegister)
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("no error") }
+		try await wait { !form.isRunning }
+		XCTAssertEqual(form.failure, RegistrationFailure.refused(ServerError(code: .invalidInvitation, text: "")).failureReason)
+		form.code = code
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { result in
+			if case .success(let login) = result { logins.append(login) }
+		}
+		try await wait { logins.count == 1 }
+		logins[0].link.close()
+		XCTAssertEqual(admin.applications.list, [])
+		form.text = String(repeating: "x", count: 2001)
+		XCTAssertEqual(form.problem, .text)
+	}
+
+	/// A guest stays on the server while the application waits.
+	func testApplicationOfGuest() async throws {
+		let server = try await startJoiningServer(.approval)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, savesBookmark: true)
+		model.connect()
+		try await wait { model.sessions.first?.canRegister == true }
+
+		let guest = model.sessions[0]
+		let form = Registration(guest: guest)
+
+		model.sheet = .registration(form)
+		fill(form, login: "zoe")
+		model.register(form)
+		try await wait { !form.isRunning }
+		XCTAssertTrue(try applicant(model).isGuest)
+		XCTAssertTrue(guest.isConnected)
+		XCTAssertEqual(model.settings.bookmarks.map(\.loginOrGuest), [Credentials.guest, "zoe"])
+		model.close(guest)
+	}
+
 	func testOpenRegistrationOfGuest() async throws {
 		let server = try await startJoiningServer(.open)
 		let model = try makeModel()

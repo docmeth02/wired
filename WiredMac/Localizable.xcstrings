@@ -668,6 +668,35 @@
         }
       }
     },
+    "%@ wants an account." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ möchte einen Account."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ souhaite un compte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ desidera un account."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ さんがアカウントを希望しています。"
+          }
+        }
+      }
+    },
     "%@ was banned by %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1570,6 +1599,95 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld 個のアカウントを選択中"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld application"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld applications"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Bewerbung"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Bewerbungen"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld demande"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld demandes"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld richiesta"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld richieste"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "申請 %lld 件"
                 }
               }
             }
@@ -4864,6 +4982,35 @@
         }
       }
     },
+    "Accept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annehmen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accepter"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accetta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認"
+          }
+        }
+      }
+    },
     "Accept New Certificate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6028,6 +6175,64 @@
         }
       }
     },
+    "Applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewerbungen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richieste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請"
+          }
+        }
+      }
+    },
+    "Apply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewerben"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer la demande"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia Richiesta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請"
+          }
+        }
+      }
+    },
     "Are you sure you want to clear the messages?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6082,6 +6287,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本当にニュースを消去しますか？"
+          }
+        }
+      }
+    },
+    "Are you sure you want to decline %lld applications?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie %lld Bewerbungen wirklich ablehnen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment refuser %lld demandes ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi davvero rifiutare %lld richieste?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件の申請を却下してもよろしいですか?"
+          }
+        }
+      }
+    },
+    "Are you sure you want to decline the application of %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie die Bewerbung von %@ wirklich ablehnen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous vraiment refuser la demande de %@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi davvero rifiutare la richiesta di %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ さんの申請を却下してもよろしいですか?"
           }
         }
       }
@@ -9371,6 +9634,35 @@
         }
       }
     },
+    "Come In as Guest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als Gast kommen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrer comme invité"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entra come Ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲストとして入る"
+          }
+        }
+      }
+    },
     "Comment" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10734,6 +11026,35 @@
         }
       }
     },
+    "Create the accounts of the selected applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Accounts der ausgewählten Bewerbungen erstellen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer les comptes des demandes sélectionnées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea gli account delle richieste selezionate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した申請のアカウントを作成します"
+          }
+        }
+      }
+    },
     "Created" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10846,6 +11167,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "辞退"
+          }
+        }
+      }
+    },
+    "Decline Application" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewerbung ablehnen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuser la demande"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rifiuta Richiesta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請を却下"
+          }
+        }
+      }
+    },
+    "Decline the selected applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ausgewählten Bewerbungen ablehnen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuser les demandes sélectionnées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rifiuta le richieste selezionate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した申請を却下します"
+          }
+        }
+      }
+    },
+    "Decline…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ablehnen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refuser…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rifiuta…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "却下…"
           }
         }
       }
@@ -27133,6 +27541,64 @@
         }
       }
     },
+    "If the password is right, your application was declined, or nobody has decided in time. You can apply for an account again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falls das Passwort stimmt, wurde Ihre Bewerbung abgelehnt, oder niemand hat rechtzeitig entschieden. Sie können sich erneut bewerben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le mot de passe est correct, votre demande a été refusée, ou personne n’a décidé à temps. Vous pouvez faire une nouvelle demande."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se la password è giusta, la tua richiesta è stata rifiutata, o nessuno ha deciso in tempo. Puoi fare una nuova richiesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードが正しい場合、申請は却下されたか、期限内に承認されませんでした。もう一度申請することができます。"
+          }
+        }
+      }
+    },
+    "If you have one, you don't have to wait" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit einem Code müssen Sie nicht warten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec un code, vous n’avez pas à attendre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un codice non devi aspettare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードがあれば待つ必要はありません"
+          }
+        }
+      }
+    },
     "including you" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27539,6 +28005,64 @@
         }
       }
     },
+    "No Applications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Bewerbungen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune demande"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna Richiesta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請はありません"
+          }
+        }
+      }
+    },
+    "No Guests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Gäste"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas d’invités"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun Ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲスト不可"
+          }
+        }
+      }
+    },
     "No Reactions" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27564,6 +28088,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "リアクションはありません"
+          }
+        }
+      }
+    },
+    "No text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Text"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun texte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun testo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本文なし"
           }
         }
       }
@@ -28625,6 +29178,64 @@
         }
       }
     },
+    "Somebody who runs “%@” decides about your application. Until then, the login is reserved for you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand, der „%@“ betreibt, entscheidet über Ihre Bewerbung. Bis dahin ist das Login für Sie reserviert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne qui gère « %@ » décidera de votre demande. D’ici là, le nom d’utilisateur vous est réservé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi gestisce “%@” decide sulla tua richiesta. Fino ad allora il login è riservato a te."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”の管理者が申請を審査します。それまでの間、このログイン名はあなたのために確保されます。"
+          }
+        }
+      }
+    },
+    "Somebody who runs “%@” has to approve the account “%@”. After that, you can log in with it and your password." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand, der „%@“ betreibt, muss den Account „%@“ freigeben. Danach können Sie sich mit ihm und Ihrem Passwort anmelden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne qui gère « %@ » doit approuver le compte « %@ ». Ensuite, vous pourrez vous connecter avec celui-ci et votre mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi gestisce “%@” deve approvare l’account “%@”. Dopo potrai accedere con questo e la tua password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”の管理者がアカウント“%@”を承認する必要があります。承認されると、そのアカウントとパスワードでログインできます。"
+          }
+        }
+      }
+    },
     "The name of a link is too long." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28712,6 +29323,35 @@
         }
       }
     },
+    "They can apply again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue Bewerbung ist möglich."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une nouvelle demande reste possible."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È possibile fare una nuova richiesta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再度申請することができます。"
+          }
+        }
+      }
+    },
     "This account doesn't exist any more." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28741,6 +29381,64 @@
         }
       }
     },
+    "This server doesn't let guests in. You can log in as soon as your account is approved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server lässt keine Gäste herein. Sie können sich anmelden, sobald Ihr Account freigegeben ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur n’accepte pas les invités. Vous pourrez vous connecter dès que votre compte sera approuvé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo server non ammette ospiti. Potrai accedere appena il tuo account sarà approvato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバはゲストを受け入れていません。アカウントが承認されるとログインできます。"
+          }
+        }
+      }
+    },
+    "Until then, you can come in as a guest if the server has guests." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bis dahin können Sie als Gast kommen, falls der Server Gäste hat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D’ici là, vous pouvez entrer comme invité si le serveur accepte les invités."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fino ad allora puoi entrare come ospite, se il server ammette ospiti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それまでは、サーバがゲストを受け入れていれば、ゲストとして入ることができます。"
+          }
+        }
+      }
+    },
     "What others may know about you" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28766,6 +29464,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ほかの人に知らせたいこと"
+          }
+        }
+      }
+    },
+    "Who are you, and how do you know this server?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer sind Sie, und woher kennen Sie diesen Server?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qui êtes-vous, et comment connaissez-vous ce serveur ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi sei, e come conosci questo server?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "どなたですか? このサーバをどこで知りましたか?"
+          }
+        }
+      }
+    },
+    "Whoever wants an account waits here until you decide." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wer einen Account möchte, wartet hier auf Ihre Entscheidung."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceux qui souhaitent un compte attendent ici votre décision."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi desidera un account attende qui la tua decisione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントを希望する人は、承認されるまでここに表示されます。"
           }
         }
       }
@@ -28857,6 +29613,35 @@
         }
       }
     },
+    "You may not decide about accounts on this server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie dürfen auf diesem Server nicht über Accounts entscheiden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n’avez pas le droit de décider des comptes sur ce serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non puoi decidere sugli account di questo server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバのアカウントを承認する権限がありません。"
+          }
+        }
+      }
+    },
     "You may not see the last connects of this server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28911,6 +29696,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "変更できるのは、リストに表示するかどうかだけです。"
+          }
+        }
+      }
+    },
+    "Your Application Is Waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Bewerbung wartet noch"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre demande est en attente"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La Tua Richiesta È in Attesa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請は承認待ちです"
+          }
+        }
+      }
+    },
+    "Your Application Was Sent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Bewerbung wurde gesendet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre demande a été envoyée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La Tua Richiesta È Stata Inviata"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申請を送信しました"
           }
         }
       }

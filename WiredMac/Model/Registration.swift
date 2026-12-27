@@ -5,6 +5,8 @@ import Observation
 enum RegistrationFailure: Error, Equatable {
 	/// The server has created none.
 	case refused(ServerError)
+	/// The server has kept the application until somebody decides.
+	case waiting
 	/// The connection was lost before the server has answered.
 	case unclear
 	/// The account exists, but the login has failed.
@@ -22,6 +24,7 @@ extension RegistrationFailure: LocalizedError {
 			case .contentRefused: String(localized: "The server does not accept this login or password.")
 			default: error.reasonOrTitle
 			}
+		case .waiting: ServerError(code: .waitingForApproval, text: "").failureReason
 		case .unclear:
 			String(localized: "The connection was lost before the server answered. If the account was created, you can already log in with it.")
 		case .notLoggedIn(let reason):
@@ -135,19 +138,22 @@ enum PasswordProblem: Equatable {
 final class Registration: Identifiable {
 	/// What the user can fill in wrongly.
 	enum Problem: Equatable {
-		case login, code
+		case login, code, text
 		case password(PasswordProblem)
 
 		var description: String {
 			switch self {
 			case .login: String(localized: "A login has up to 32 letters without accents, digits, dots, hyphens and underscores.")
 			case .code: String(localized: "An invitation code has 16 letters and digits.")
+			case .text: String(localized: "The text is too long.")
 			case .password(let problem): problem.description
 			}
 		}
 	}
 
 	private static let maximumLoginLength = 32
+	/// In bytes.
+	private static let maximumTextLength = 2000
 	private static let reservedLogins = [Credentials.guest, "admin"]
 
 	let address: ServerAddress
@@ -160,6 +166,8 @@ final class Registration: Identifiable {
 	var password = ""
 	var repeatedPassword = ""
 	var code = ""
+	/// Introduces the user to those who approve accounts.
+	var text = ""
 	/// Whether the new login is saved in a bookmark, which is that of the guest if there is one.
 	var savesBookmark = true
 
@@ -191,7 +199,12 @@ final class Registration: Identifiable {
 	}
 
 	var needsCode: Bool {
-		mode != .open
+		mode == .invite
+	}
+
+	/// Whether somebody has to approve the account. Those who have a code don't have to wait.
+	var needsApproval: Bool {
+		mode == .approval && code.allSatisfy(\.isWhitespace)
 	}
 
 	/// What is wrong with the fields that are not empty.
@@ -201,7 +214,9 @@ final class Registration: Identifiable {
 		} else if !password.isEmpty, let problem = PasswordProblem(of: password, repeated: repeatedPassword, login: login),
 			problem != .notRepeated || !repeatedPassword.isEmpty {
 			.password(problem)
-		} else if needsCode, !code.isEmpty, InvitationCode.normalized(code) == nil {
+		} else if mode == .approval, text.utf8.count > Self.maximumTextLength {
+			.text
+		} else if mode != .open, !code.allSatisfy(\.isWhitespace), InvitationCode.normalized(code) == nil {
 			.code
 		} else {
 			nil
@@ -229,7 +244,8 @@ final class Registration: Identifiable {
 		guard !isLoginReserved else { return failure = RegistrationFailure.refused(ServerError(code: .accountExists, text: "")).failureReason }
 
 		// The mode can change until the server answers.
-		let sentCode = needsCode ? InvitationCode.normalized(code) : nil
+		let sentCode = mode != .open ? InvitationCode.normalized(code) : nil
+		let sentText = needsApproval ? text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
 		isRunning = true
 		failure = nil
@@ -237,7 +253,7 @@ final class Registration: Identifiable {
 			defer { isRunning = false }
 
 			do {
-				let login = try await Login(to: address, with: credentials, as: profile, account: .new(code: sentCode),
+				let login = try await Login(to: address, with: credentials, as: profile, account: .new(code: sentCode, text: sentText.isEmpty ? nil : sentText),
 					certificates: certificates)
 
 				guard !Task.isCancelled else { return login.link.close() }
@@ -247,7 +263,7 @@ final class Registration: Identifiable {
 				guard !Task.isCancelled else { return }
 
 				switch error {
-				case RegistrationFailure.notLoggedIn:
+				case RegistrationFailure.notLoggedIn, RegistrationFailure.waiting:
 					finish(.failure(error))
 				case RegistrationFailure.refused(let error) where error.code == .invalidInvitation && sentCode == nil:
 					offeredMode = .invite

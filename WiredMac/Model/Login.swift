@@ -31,6 +31,11 @@ extension Error {
 	var isRefusedLogin: Bool {
 		(self as? ServerError)?.code == .loginFailed
 	}
+
+	/// Whether somebody has to approve the account first.
+	var isWaitingForApproval: Bool {
+		(self as? ServerError)?.code == .waitingForApproval
+	}
 }
 
 struct MissingPassword: LocalizedError {
@@ -39,6 +44,14 @@ struct MissingPassword: LocalizedError {
 	var errorDescription: String? { String(localized: "Login Failed") }
 	var failureReason: String? {
 		String(localized: "The bookmark “\(bookmarkName)” has no password for this server and login.")
+	}
+}
+
+/// A login that the server doesn't know, although the user has applied for it.
+struct DeclinedApplication: LocalizedError {
+	var errorDescription: String? { String(localized: "Login Failed") }
+	var failureReason: String? {
+		String(localized: "If the password is right, your application was declined, or nobody has decided in time. You can apply for an account again.")
 	}
 }
 
@@ -60,7 +73,8 @@ struct Login: Sendable {
 	enum Account: Equatable {
 		case existing
 		/// It is created first, with an invitation code if the server needs one.
-		case new(code: String?)
+		/// With a text for those who approve accounts, if they have to.
+		case new(code: String?, text: String? = nil)
 	}
 
 	/// Connects and logs in. If the task is cancelled, the connection is closed.
@@ -122,15 +136,16 @@ struct Login: Sendable {
 						return
 
 					case .pong where registration == .offered:
-						guard case .new(let code) = account, let agreement, agreement.capabilities.contains(.account) else {
+						guard case .new(let code, let text) = account, let agreement, agreement.capabilities.contains(.account) else {
 							throw RegistrationFailure.refused(ServerError(code: .registrationClosed, text: ""))
 						}
 
 						registration = .requested
-						link.send(.register(credentials.login, PasswordHash(password: credentials.password), code: code), tag: Self.registrationTag)
+						link.send(.register(credentials.login, PasswordHash(password: credentials.password), code: code, text: text), tag: Self.registrationTag)
 
-					case .commandEnded(Self.registrationTag, let error, _, _, _) where registration == .requested:
+					case .commandEnded(Self.registrationTag, let error, _, _, _, let isWaiting) where registration == .requested:
 						if let error { throw RegistrationFailure.refused(error) }
+						if isWaiting { throw RegistrationFailure.waiting }
 
 						registration = .done
 						Self.send(credentials, over: link)

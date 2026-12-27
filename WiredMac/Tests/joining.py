@@ -90,6 +90,7 @@ class Administration:
         self.settings = {}      # rights that were set, by the key of the account
         self.inviters = {}      # by login
         self.codes = {}         # by number
+        self.applications = {}  # with the password, time and text, by login
         self.pages = {}
         self.last = 0
         self.uses = {}          # how often something was done, for the limits
@@ -219,6 +220,8 @@ class Administration:
         code = options.get("code")
         if code is None and self.mode == "invite":
             return [543]
+        if code is None and self.mode == "approval":
+            return self.apply(login, password, options)
         number = next((number for number, each in self.codes.items() if each["code"] == (code or "").upper()), None)
         if number is None and code is not None:
             self.count("failure", None)
@@ -228,13 +231,38 @@ class Administration:
         self.count("register", None)
         if number is not None and number not in self.valid_codes():
             return [543]
-        if login.lower() in ["guest", "admin"] + [name.lower() for name in self.logins()]:
+        if self.is_taken(login):
             return [514]
-        if not self.write("CREATEUSER", [login, password, self.GROUP] + ["0"] * len(harness.PRIVILEGES)):
+        if not self.create(login, password):
             return [500]
         if number is not None:
             self.inviters[login] = self.codes.pop(number)["creator"]
         return [0]
+
+    def is_taken(self, login):
+        return login.lower() in ["guest", "admin"] + [name.lower() for name in [*self.logins(), *self.applications]]
+
+    def create(self, login, password):
+        return self.write("CREATEUSER", [login, password, self.GROUP] + ["0"] * len(harness.PRIVILEGES))
+
+    def apply(self, login, password, options):
+        if self.is_over_limit("register", None, self.REGISTRATIONS_PER_HOUR):
+            return [541, "retry=3600"]
+        self.count("register", None)
+        if self.is_taken(login):
+            return [514]
+        self.applications[login] = {"password": password, "time": time.time(), "text": options.get("text", "")}
+        return [0, "waiting=1"]
+
+    def application_fields(self, login, session):
+        application = self.applications[login]
+        return [login, date(application["time"]), application["text"]] + ["ip=127.0.0.1"] * self.session_account(session).privileges["get_user_info"]
+
+    def decide(self, login, is_approved):
+        application = self.applications.pop(login, None)
+        if not application:
+            return [540]
+        return [0 if not is_approved or self.create(login, application["password"]) else 500]
 
     def change_password(self, login, old, new):
         if self.is_over_limit("failure", None, self.FAILURES):

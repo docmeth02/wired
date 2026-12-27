@@ -16,13 +16,15 @@ enum SessionPage: Hashable {
 	case codes
 	/// The stored pages to the sysop.
 	case pages
+	/// Who wants an account.
+	case applications
 	/// The last logins.
 	case connects
 	case newFiles
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .pages, .connects, .newFiles].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles].contains(self)
 	}
 }
 
@@ -102,6 +104,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var boards = Boards(session: self)
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var applications = Applications(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var newFiles = NewFiles(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
@@ -242,7 +245,7 @@ final class Session: Identifiable {
 
 	/// What was sent to the user and not seen yet. The public chat is for all.
 	var unreadCount: Int {
-		messages.unreadCount + (hasNews ? news.unreadCount : 0) + boards.unreadCount + pages.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
+		messages.unreadCount + (hasNews ? news.unreadCount : 0) + boards.unreadCount + pages.unreadCount + applications.list.count + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
 	}
 
 	/// The transfers that end with the connection.
@@ -303,6 +306,7 @@ final class Session: Identifiable {
 		accounts.connectionBegan()
 		codes.connectionBegan()
 		pages.connectionBegan()
+		applications.connectionBegan()
 		newFiles.connectionBegan(lastVisit: login.lastVisit)
 	}
 
@@ -844,6 +848,10 @@ final class Session: Identifiable {
 		return profile
 	}
 
+	var canDecideApplications: Bool {
+		agreement?.has(.account, version: 2) == true && has(.approveAccounts)
+	}
+
 	var canSeeCodes: Bool {
 		agreement?.capabilities.contains(.account) == true && (has(.invite) || has(.approveAccounts))
 	}
@@ -897,7 +905,7 @@ final class Session: Identifiable {
 		var isStored = false
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let stored?, _) = message {
+			if case .commandEnded(_, _, _, let stored?, _, _) = message {
 				isStored = stored
 			}
 		}
@@ -1041,6 +1049,8 @@ final class Session: Identifiable {
 		case .privateChat: false
 		case .accounts: canManageAccounts
 		case .codes: canSeeCodes
+		// In other modes, nobody comes who is not in the list already.
+		case .applications: canDecideApplications && (agreement?.registration == .approval || !applications.list.isEmpty)
 		case .pages: canAnswerPages
 		case .connects: canSeeConnects
 		case .newFiles: hasNewFiles
@@ -1203,6 +1213,7 @@ final class Session: Identifiable {
 			updateFormatting()
 			codes.rightsChanged()
 			pages.rightsChanged()
+			applications.rightsChanged()
 			connects.rightsChanged()
 
 			archive.rightsChanged()
@@ -1273,6 +1284,8 @@ final class Session: Identifiable {
 
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
+		case .applicationAdded(let application): applications.receive(application)
+
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
 			if let request = requests.current, case .news = request.purpose {
@@ -1284,7 +1297,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

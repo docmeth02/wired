@@ -415,6 +415,44 @@ final class ImageTests: ViewTestCase {
 		model.close(session)
 	}
 
+	func testApplications() async throws {
+		let server = try await startJoiningServer(.approval, version: .simulated)
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.has(.applications) == true }
+
+		let session = model.sessions[0], applications = session.applications
+
+		model.show(.applications, of: session)
+		try await wait { !applications.isLoading }
+		try await draw(model, name: "applications-none", showing: "No Applications")
+
+		for order in ["applied zoe 3000 I am a friend of Mira. We record harbors together, and she told me that you have a collection of buoys and foghorns. I would like to share mine.",
+			"applied quentin 200", "applied keeper 12 I keep the lighthouse."] {
+			try await server.order(order)
+		}
+
+		applications.load()
+		try await wait { applications.list.count == 3 && !applications.isLoading }
+		applications.selection = ["zoe"]
+		try await draw(model, name: "applications", showing: "friend of Mira", "keeper", "127.0.0.1")
+
+		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat, showing texts: String...) async throws {
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
+		}
+
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor Lights", mode: .approval))
+
+		try await drawSheet(.registration(form), name: "application", height: 520, showing: "decides about your application", "Who are you")
+		try await drawSheet(.waiting(AppModel.Applicant(address: server.address, login: "zoe", isNew: true)), name: "application-sent", height: 260,
+			showing: "Your Application Was Sent", "Come In as Guest")
+		try await drawSheet(.waiting(AppModel.Applicant(address: server.address, login: "zoe", isGuest: true)), name: "application-waiting", height: 260,
+			showing: "Your Application Is Waiting")
+		model.close(session)
+	}
+
 	func testNewFiles() async throws {
 		let server = try await startJoiningServer(version: .simulated, with: "profiles", "files")
 		let model = try makeModel(bookmarks: [])

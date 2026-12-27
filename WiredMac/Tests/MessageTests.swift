@@ -414,6 +414,27 @@ final class MessageTests: XCTestCase {
 		}
 	}
 
+	func testApplications() throws {
+		let date = "2026-10-05T12:00:00+02:00"
+
+		XCTAssertEqual(parse("211 7|0|waiting=1"), .commandEnded(7, nil, isWaiting: true))
+		XCTAssertEqual(parse("211 7|0|waiting=0"), .commandEnded(7, nil))
+
+		guard case .application(let application) = parse("640 zoe|\(date)|one\ntwo|ip=127.0.0.1|later=1") else { return XCTFail("no application") }
+
+		XCTAssertEqual([application.login, application.text, application.address], ["zoe", "one\ntwo", "127.0.0.1"])
+		XCTAssertEqual(application.date, self.date(date))
+
+		guard case .applicationAdded(let added) = parse("641 zoe|\(date)|") else { return XCTFail("no application") }
+
+		XCTAssertEqual(added.text, "")
+		XCTAssertNil(added.address)
+
+		for text in ["640 |\(date)|x", "640 zoe|x|x", "641 zoe|\(date)"] {
+			XCTAssertNil(parse(text), text)
+		}
+	}
+
 	func testNewFiles() throws {
 		let date = "2026-10-05T12:00:00+02:00"
 

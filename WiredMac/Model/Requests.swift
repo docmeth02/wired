@@ -268,7 +268,7 @@ final class TaggedRequests: Requests {
 
 	func receive(_ message: ServerMessage) {
 		switch message {
-		case .commandEnded(let tag, let error, let hasMore, let isStored, let created):
+		case .commandEnded(let tag, let error, let hasMore, let isStored, let created, _):
 			if hasMore || isStored != nil || created != nil, case .exchange(let exchange) = requests[tag]?.purpose {
 				exchange.receive(message)
 			}

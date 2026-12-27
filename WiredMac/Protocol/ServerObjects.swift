@@ -395,6 +395,28 @@ struct StoredPage: Equatable, Identifiable, Sendable {
 	}
 }
 
+/// What somebody has written who wants an account.
+struct AccountApplication: Equatable, Identifiable, Sendable {
+	private static let maximumTextLength = 8192
+
+	var login: String
+	var date: Date
+	var text: String
+	/// Only for those who may see addresses.
+	var address: String?
+
+	var id: String { login }
+
+	init(_ fields: Fields) throws {
+		guard !fields[0].isEmpty, let date = fields.date(1) else { throw MalformedMessage() }
+
+		login = fields.shortLine(0)
+		self.date = date
+		text = fields[2].prefix(bytes: Self.maximumTextLength).printableText
+		address = fields.attributes(from: 3)["ip"].map { $0.prefix(bytes: 64).printableLine }.flatMap { $0.isEmpty ? nil : $0 }
+	}
+}
+
 /// A code with which one person can create an account.
 struct InvitationCode: Equatable, Identifiable, Sendable {
 	var id: EntryID

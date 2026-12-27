@@ -122,6 +122,7 @@ struct DeletionQuestion<Item>: ViewModifier {
 	@Binding var items: [Item]?
 	let title: ([Item]) -> String
 	let message: LocalizedStringKey
+	var button: LocalizedStringKey = "Delete"
 	let delete: ([Item]) -> Void
 
 	func body(content: Content) -> some View {
@@ -131,7 +132,7 @@ struct DeletionQuestion<Item>: ViewModifier {
 					items = nil
 				}
 			}), presenting: items) { items in
-				Button("Delete", role: .destructive) { delete(items) }
+				Button(button, role: .destructive) { delete(items) }
 				Button("Cancel", role: .cancel) {}
 			} message: { _ in
 				Text(message)

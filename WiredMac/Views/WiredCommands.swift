@@ -120,6 +120,10 @@ struct WiredCommands: Commands {
 				Button("Invitation Codes") { show(.codes) }
 			}
 
+			if session?.has(.applications) == true {
+				Button("Applications") { show(.applications) }
+			}
+
 			if session?.has(.pages) == true {
 				Button("Sysop Pages") { show(.pages) }
 			}
