@@ -1004,6 +1004,7 @@ static void wd_test_pages(void) {
 		
 		/* the third one of each, and the last one of all */
 		WD_TEST(wd_store_add_page(page, 2, 3) == ((i == 2 || i > 3) ? WD_STORE_NO_ROOM : WD_STORE_DONE));
+		WD_TEST(page->number == ((i == 2 || i > 3) ? 0 : (i == 3) ? 3 : i + 1));
 	}
 	
 	WD_TEST(wi_array_count(wd_store_pages()) == 3);
@@ -1011,9 +1012,11 @@ static void wd_test_pages(void) {
 	WD_TEST(page->number == 2 && page->time == 1001 && !page->member && wi_is_equal(page->text, WI_STR("two\nlines")));
 	WD_TEST(wd_store_delete_page(2) == WD_STORE_DONE && wd_store_delete_page(2) == WD_STORE_NOT_FOUND);
 	WD_TEST(wi_array_count(wd_store_pages()) == 2);
+	WD_TEST(wd_store_expire_pages(999) && wi_array_count(wd_store_pages()) == 2);
+	WD_TEST(wd_store_expire_pages(1000) && wi_array_count(wd_store_pages()) == 1);
 	
 	wd_store_close();
-	WD_TEST(!wd_store_pages() && wd_store_delete_page(1) == WD_STORE_FAILED);
+	WD_TEST(!wd_store_pages() && wd_store_delete_page(1) == WD_STORE_FAILED && !wd_store_expire_pages(1000));
 }
 
 

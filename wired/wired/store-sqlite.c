@@ -1812,6 +1812,7 @@ wd_store_result_t wd_store_add_page(wd_store_page_t *page, wi_uinteger_t sender_
 		if(has_room) {
 			done = (wd_store_execute(NULL, "INSERT INTO pages (time, sender, nick, login, text, member) VALUES (?, ?, ?, ?, ?, ?)", "nssssn",
 									 page->time, page->sender, page->nick, page->login, page->text, (int64_t) page->member) == SQLITE_DONE);
+			page->number = sqlite3_last_insert_rowid(wd_store_database);
 		}
 		
 		if(wd_store_end(done))
@@ -1872,4 +1873,26 @@ wi_array_t * wd_store_pages(void) {
 
 wd_store_result_t wd_store_delete_page(uint64_t number) {
 	return wd_store_change_row("DELETE FROM pages WHERE number = ?", "n", (int64_t) number);
+}
+
+
+
+/* Those that were stored until then */
+wi_boolean_t wd_store_expire_pages(int64_t time) {
+	int64_t			count;
+	wi_boolean_t	result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	result = (wd_store_connect() &&
+			  (wd_store_read_number(&count, "SELECT COUNT(*) FROM pages WHERE time <= ?", "n", time) || wd_store_fail()));
+	
+	if(result && count > 0) {
+		result = (wd_store_begin(WD_STORE_FAST) &&
+				  wd_store_end(wd_store_execute(NULL, "DELETE FROM pages WHERE time <= ?", "n", time) == SQLITE_DONE));
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
 }

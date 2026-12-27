@@ -35,6 +35,7 @@
 #include "connections.h"
 #include "history.h"
 #include "messages.h"
+#include "pages.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -95,6 +96,7 @@ static void wd_history_update_with_timer(wi_timer_t *timer) {
 /* Deletes what is too old or too much, also after the settings have changed */
 void wd_history_update(void) {
 	wd_store_expire_entries();
+	wd_pages_update();
 	wd_history_restore_topic();
 }
 
