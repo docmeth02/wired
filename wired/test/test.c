@@ -44,6 +44,7 @@
 
 #include "accounts.h"
 #include "connections.h"
+#include "emojis.h"
 #include "identities.h"
 #include "logins.h"
 #include "protocol.h"
@@ -64,6 +65,7 @@ static void							wd_test(wi_boolean_t, const char *, int);
 static wi_string_t *				wd_test_message(uint32_t, wi_uinteger_t);
 static void							wd_test_protocol(void);
 static void							wd_test_text(void);
+static void							wd_test_emojis(void);
 static void							wd_test_line(void);
 static void							wd_test_styles(const char *);
 static void							wd_test_style_limits(void);
@@ -167,6 +169,7 @@ int main(int argc, const char **argv) {
 	
 	wd_test_protocol();
 	wd_test_text();
+	wd_test_emojis();
 	wd_test_line();
 	wd_test_styles(argv[1]);
 	wd_test_style_limits();
@@ -263,17 +266,32 @@ static void wd_test_protocol(void) {
 
 
 
-static void wd_test_text(void) {
+static void wd_test_emojis(void) {
 	static const char		*emojis[] = {
-		"\xF0\x9F\x91\x8D", "\xE2\x9D\xA4\xEF\xB8\x8F", "1\xEF\xB8\x8F\xE2\x83\xA3",
-		"\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB"
+		"\U0001F44D", "\U0001F44D\U0001F3FD", "\u2764", "\u2764\uFE0F", "\u261D\U0001F3FF", "1\uFE0F\u20E3", "#\u20E3", "\U0001F1E9\U0001F1EA",
+		"\U0001F469\u200D\U0001F4BB", "\U0001F3F3\uFE0F\u200D\U0001F308", "\U0001F3F4\u200D\u2620\uFE0F", "\U0001F937\U0001F3FB\u200D\u2642\uFE0F",
+		"\U0001F469\U0001F3FB\u200D\u2764\uFE0F\u200D\U0001F48B\u200D\U0001F468\U0001F3FF", "\U0001FAE8", "\u00A9\uFE0F",
+		"\U0001F3F4\U000E0067\U000E0062\U000E0073\U000E0063\U000E0074\U000E007F"
 	};
 	static const char		*others[] = {
-		"", "a", "1", ":-)", "\xF0\x9F\x91\x8D ", "\xF0\x9F\x91\x8D:1", "\xF0\x9F\x91\x8D\n", "\xC2\x85",
-		"\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D"
-		"\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D"
-		"\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D\xF0\x9F\x91\x8D" "1"
+		"", "a", "1", "#", ":-)", "\u00E9", "\u4E2D", "\u0416", "\uFE0F", "\u200D", "\u20E3", "\u2714x", "x\U0001F44D", "\U0001F44D ", "\U0001F44D:1",
+		"\U0001F44D\n", "\xC2\x85", "\u202E\U0001F44D", "\U0001F44D\U0001F44D", "\U0001F34E\U0001F3FD", "\U0001F3FD", "\U0001F44D\uFE0E",
+		"\U0001F44D\u200D", "\U0001F469\u200Da", "\U0001F1E9", "\U0001F1E9\U0001F1EA\U0001F1E9", "12\u20E3", "\u2764\uFE0F\uFE0F",
+		"\U0001F3F4\U000E0067", "\U0001F44D\U000E0067\U000E007F", "\u2122a", "\u25A0", "\U0001F44D\u0301",
+		"\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469\u200D\U0001F469"
 	};
+	wi_uinteger_t			i;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(emojis); i++)
+		WD_TEST(wd_emojis_is_emoji(wi_string_with_cstring(emojis[i])));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(others); i++)
+		WD_TEST(!wd_emojis_is_emoji(wi_string_with_cstring(others[i])));
+}
+
+
+
+static void wd_test_text(void) {
 	static const char		*valid[] = {
 		"", "text", "\302\240", "\303\237", "\342\200\247", "\342\200\252", "\360\237\230\200", "\357\277\275"
 	};
@@ -295,11 +313,11 @@ static void wd_test_text(void) {
 	WD_TEST(wd_text_is_valid(WI_STR("a\n\tb"), true));
 	WD_TEST(wd_text_count_lines(WI_STR("")) == 1);
 	
-	for(i = 0; i < WI_ARRAY_SIZE(emojis); i++)
-		WD_TEST(wd_text_is_emoji(wi_string_with_cstring(emojis[i])));
-	
-	for(i = 0; i < WI_ARRAY_SIZE(others); i++)
-		WD_TEST(!wd_text_is_emoji(wi_string_with_cstring(others[i])));
+	/* the text around it is what it was, and an emoji of several characters stays one */
+	WD_TEST(wi_is_equal(wd_text_by_removing_invisible(WI_STR("photo\u202Egpj.exe")), WI_STR("photogpj.exe")));
+	WD_TEST(wi_is_equal(wd_text_by_removing_invisible(WI_STR("\u200E\u2066a\u00AD\u200Bb\u2069\uFEFF\u061C")), WI_STR("ab")));
+	WD_TEST(wi_is_equal(wd_text_by_removing_invisible(WI_STR("\U0001F469\u200D\U0001F4BB \u00E9\u2026\u05D0")), WI_STR("\U0001F469\u200D\U0001F4BB \u00E9\u2026\u05D0")));
+	WD_TEST(wi_string_length(wd_text_by_removing_invisible(WI_STR("\u202E\u200B"))) == 0);
 	
 	WD_TEST(wd_text_count_lines(WI_STR("a")) == 1);
 	WD_TEST(wd_text_count_lines(WI_STR("\na\n\nb\n")) == 5);
@@ -1578,7 +1596,7 @@ static wd_store_result_t wd_test_react(uint64_t entry, const char *emoji, wi_str
 	reaction->nick		= wi_retain(identity);
 	reaction->login		= wi_retain(identity);
 	
-	return wd_store_change_reaction(reaction, add, 3);
+	return wd_store_change_reaction(reaction, add, 4, 3);
 }
 
 
@@ -1625,8 +1643,12 @@ static void wd_test_reactions(void) {
 	WD_TEST(wd_test_react(1, "b", berta, true) == WD_STORE_DONE && wd_test_react(1, "a", berta, true) == WD_STORE_DONE);
 	WD_TEST(wi_is_equal(wd_test_reactions_of_entry(1, berta), WI_STR("a2! b1! a=anna,2 a=berta,2 b=berta,1 ")));
 	WD_TEST(wi_is_equal(wd_test_reactions_of_entry(1, NULL), WI_STR("a2 b1 a=anna,2 a=berta,2 b=berta,1 ")));
-	WD_TEST(wd_test_react(1, "c", anna, true) == WD_STORE_DONE && wd_test_react(1, "d", anna, true) == WD_STORE_NO_ROOM);
+	WD_TEST(wd_test_react(1, "c", anna, true) == WD_STORE_DONE && wd_test_react(1, "d", berta, true) == WD_STORE_DONE);
+	WD_TEST(wd_test_react(1, "e", anna, true) == WD_STORE_NO_ROOM && wd_test_react(1, "d", berta, false) == WD_STORE_DONE);
 	WD_TEST(wd_test_react(1, "b", anna, true) == WD_STORE_DONE);
+	
+	/* and one for each account, also for what others have added already */
+	WD_TEST(wd_test_react(1, "d", anna, true) == WD_STORE_NO_ROOM && wd_test_react(1, "b", anna, true) == WD_STORE_NOT_FOUND);
 	
 	/* the place stays as long as somebody has it */
 	WD_TEST(wd_test_react(1, "a", anna, false) == WD_STORE_DONE && wd_test_react(1, "a", anna, false) == WD_STORE_NOT_FOUND);

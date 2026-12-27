@@ -68,11 +68,14 @@
 #define WD_PICTURES_CLEAN_UP_INTERVAL	60.0
 #define WD_PICTURES_SEARCH_INTERVAL		3600.0
 
-/* transfers in each direction that a user can have at the same time */
+/* transfers in each direction that an account, or the address of a guest, can have at the same time */
 #define WD_PICTURES_MAX_TRANSFERS		4
 
-/* pictures of a user that are in no message yet */
+/* pictures of one of them that are in no message yet, and the part of the space that these may take: together, and those of
+   one */
 #define WD_PICTURES_MAX_UNUSED			16
+#define WD_PICTURES_UNUSED_SPACE(space)	((space) / 2)
+#define WD_PICTURES_SENDER_SPACE(space)	((space) / 8)
 
 /* bytes of the disk that pictures leave to everything else */
 #define WD_PICTURES_FREE_SPACE			100000000
@@ -147,6 +150,7 @@ static void								wd_pictures_delete_file(uint64_t);
 
 static uint32_t							wd_pictures_reserve(wd_picture_t *, wd_transfer_t *, uint64_t);
 static wi_boolean_t						wd_pictures_user_can_transfer(wd_user_t *, wd_transfer_type_t);
+static wi_boolean_t						wd_pictures_users_are_same(wd_user_t *, wd_user_t *);
 static uint32_t							wd_pictures_find(uint64_t, wd_store_picture_t **);
 static void								wd_pictures_receive(wd_transfer_t *, wd_input_t *);
 static uint32_t							wd_pictures_check_content(wd_transfer_t *, wd_picture_header_t *);
@@ -161,7 +165,7 @@ static wi_string_t *					wd_pictures_attribute(wi_array_t *, wi_boolean_t);
 static wi_string_t *					wd_pictures_fallback_lines(wi_array_t *, wi_boolean_t);
 
 
-/* protects everything here. Comes after all other locks, and is never held while something is written or sent. */
+/* protects everything here. Comes after all other locks but those of a single user, and is never held while something is written or sent. */
 static wi_lock_t						*wd_pictures_lock;
 
 static wi_mutable_array_t				*wd_pictures;
@@ -902,6 +906,12 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 	   size == 0 || size > wd_settings->picturesize)
 		return 542;
 	
+	/* a name must not look like that of another kind of file */
+	name = wd_text_by_removing_invisible(name);
+	
+	if(wi_string_length(name) == 0)
+		return 542;
+	
 	if(!wd_pictures_are_available() || !wd_pictures_free_space(&free_space))
 		return 500;
 	
@@ -940,14 +950,15 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 
 
 
-/* What is not in a message yet may only take a half of the space, or it would push out all that is */
+/* What is not in a message yet may only take a half of the space, or it would push out all that is. A single sender may only
+   take a smaller part, but always a first one as long as there is any space. */
 static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transfer, uint64_t free_space) {
 	wd_picture_t	*other_picture;
-	uint64_t		size, uploading_size, limit = wd_settings->picturespace;
+	uint64_t		size, sender_size, uploading_size, limit = wd_settings->picturespace;
 	wi_uinteger_t	i, unused = 0;
 	uint32_t		code = 0;
 	
-	size = uploading_size = picture->attributes->size;
+	size = sender_size = uploading_size = picture->attributes->size;
 	
 	wi_lock_lock(wd_pictures_lock);
 	
@@ -957,17 +968,19 @@ static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transf
 		if(other_picture->state != WD_PICTURE_DELIVERED) {
 			size += other_picture->attributes->size;
 			
-			if(other_picture->user == picture->user)
+			if(wd_pictures_users_are_same(other_picture->user, picture->user)) {
+				sender_size += other_picture->attributes->size;
 				unused++;
+			}
 		}
 		
 		if(other_picture->state == WD_PICTURE_UPLOADING)
 			uploading_size += other_picture->attributes->size;
 	}
 	
-	/* a single one is always possible */
 	if(unused >= WD_PICTURES_MAX_UNUSED || !wd_pictures_user_can_transfer(picture->user, WD_TRANSFER_UPLOAD) ||
-	   (limit > 0 && size > limit / 2 && size > picture->attributes->size)) {
+	   (limit > 0 && (unused == 0 ? size > limit
+								  : size > WD_PICTURES_UNUSED_SPACE(limit) || sender_size > WD_PICTURES_SENDER_SPACE(limit)))) {
 		code = 541;
 	}
 	else if(uploading_size + WD_PICTURES_FREE_SPACE > free_space) {
@@ -995,11 +1008,18 @@ static wi_boolean_t wd_pictures_user_can_transfer(wd_user_t *user, wd_transfer_t
 	for(i = 0; i < wi_array_count(wd_pictures_transfers); i++) {
 		transfer = WI_ARRAY(wd_pictures_transfers, i);
 		
-		if(transfer->user == user && transfer->type == type)
+		if(transfer->type == type && wd_pictures_users_are_same(transfer->user, user))
 			count++;
 	}
 	
 	return (count < WD_PICTURES_MAX_TRANSFERS);
+}
+
+
+
+/* Or sessions of the same one */
+static wi_boolean_t wd_pictures_users_are_same(wd_user_t *user, wd_user_t *other_user) {
+	return (user == other_user || wi_is_equal(wd_user_sender(user), wd_user_sender(other_user)));
 }
 
 

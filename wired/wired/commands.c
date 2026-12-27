@@ -2798,7 +2798,8 @@ static void wd_cmd_put(wi_array_t *arguments) {
 */
 
 static void wd_cmd_profile(wi_array_t *arguments) {
-	wd_reply_code(wd_profiles_reply(WI_ARRAY(arguments, 0)), 0);
+	if(wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
+		wd_reply_code(wd_profiles_reply(WI_ARRAY(arguments, 0)), 0);
 }
 
 
@@ -2826,7 +2827,7 @@ static void wd_cmd_react(wi_array_t *arguments) {
 static void wd_cmd_reactions(wi_array_t *arguments) {
 	uint64_t		number;
 	
-	if(wd_number_argument(WI_ARRAY(arguments, 0), &number))
+	if(wd_number_argument(WI_ARRAY(arguments, 0), &number) && wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
 		wd_reply_code(wd_reactions_reply(number), 0);
 }
 

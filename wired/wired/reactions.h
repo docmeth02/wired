@@ -39,6 +39,9 @@
 /* the most different ones to an entry */
 #define WD_REACTIONS_LIMIT				12
 
+/* the same for each account, so that nobody can use up the others */
+#define WD_REACTIONS_ACCOUNT_LIMIT		4
+
 
 uint32_t								wd_reactions_change(uint64_t, wi_string_t *, wi_boolean_t);
 uint32_t								wd_reactions_reply(uint64_t);

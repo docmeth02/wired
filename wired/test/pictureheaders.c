@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "pictureheaders.h"
 
@@ -64,6 +65,7 @@ static void							wd_test_samples(void);
 static void							wd_test_other_files(void);
 static void							wd_test_sizes(void);
 static void							wd_test_broken_headers(void);
+static void							wd_test_many_properties(void);
 static void							wd_test_random_changes(unsigned long);
 static void							wd_test_types(void);
 
@@ -72,6 +74,9 @@ static bool							wd_test_read(void *, uint64_t, void *, size_t);
 static bool							wd_test_is_picture(const uint8_t *, size_t, wd_picture_header_t *);
 static bool							wd_test_is_changed_picture(const char *, ptrdiff_t, const char *, size_t);
 static size_t						wd_test_find(const wd_test_sample_t *, const char *);
+static uint8_t *					wd_test_add_box(uint8_t *, const char *, size_t);
+static uint8_t *					wd_test_add_number(uint8_t *, uint32_t, size_t);
+static bool							wd_test_has_properties(uint32_t, uint32_t);
 static uint32_t						wd_test_random(uint32_t);
 
 
@@ -114,6 +119,7 @@ int main(int argc, const char **argv) {
 	wd_test_other_files();
 	wd_test_sizes();
 	wd_test_broken_headers();
+	wd_test_many_properties();
 	wd_test_random_changes(strtoul(argv[2], NULL, 10));
 	wd_test_types();
 	
@@ -248,6 +254,74 @@ static void wd_test_broken_headers(void) {
 	WD_TEST(!wd_test_is_changed_picture("VP8 ", 11, "\x00", 1));
 	WD_TEST(!wd_test_is_changed_picture("VP8 ", 8, "\x01", 1));
 	WD_TEST(!wd_test_is_changed_picture("RIFF", 4, "\xFF\xFF\xFF\xFF", 4));
+}
+
+
+
+/* As many as there can be in a file must not keep the server busy, neither accepted nor refused */
+static void wd_test_many_properties(void) {
+	clock_t		start = clock();
+	
+	WD_TEST(wd_test_has_properties(1, 1));
+	WD_TEST(wd_test_has_properties(4096, 4096));
+	WD_TEST(wd_test_has_properties(4096, 1));
+	WD_TEST(!wd_test_has_properties(4096, 4097));
+	WD_TEST(!wd_test_has_properties(4097, 1));
+	WD_TEST(!wd_test_has_properties(12800, 12800));
+	
+	WD_TEST((double) (clock() - start) / CLOCKS_PER_SEC < 1.0);
+}
+
+
+
+/* A picture with so many sizes, of which it uses this one, after many others that belong to no picture */
+static bool wd_test_has_properties(uint32_t count, uint32_t used) {
+	static uint8_t			bytes[1024 * 1024];
+	wd_picture_header_t		header;
+	uint8_t					*p = bytes;
+	uint32_t				i, others = (count > 4097) ? 50000 : 20000;
+	size_t					sizes = count * 20, associations = 8 + (others + 1) * 5;
+	
+	p = wd_test_add_box(p, "ftyp", 12);
+	memcpy(p, "heic\0\0\0\0heic", 12);
+	p = wd_test_add_box(p + 12, "meta", 4 + 14 + 8 + 8 + sizes + 8 + associations);
+	p = wd_test_add_number(p, 0, 4);
+	p = wd_test_add_box(p, "pitm", 6);
+	p = wd_test_add_number(wd_test_add_number(p, 0, 4), 1, 2);
+	p = wd_test_add_box(p, "iprp", 8 + sizes + 8 + associations);
+	p = wd_test_add_box(p, "ipco", sizes);
+	
+	for(i = 0; i < count; i++) {
+		p = wd_test_add_box(p, "ispe", 12);
+		p = wd_test_add_number(wd_test_add_number(wd_test_add_number(p, 0, 4), 80, 4), 48, 4);
+	}
+	
+	p = wd_test_add_box(p, "ipma", associations);
+	p = wd_test_add_number(wd_test_add_number(p, 1, 4), others + 1, 4);
+	
+	for(i = 0; i <= others; i++)
+		p = wd_test_add_number(wd_test_add_number(wd_test_add_number(p, (i < others) ? 2 : 1, 2), 1, 1), used, 2);
+	
+	return (wd_test_is_picture(bytes, p - bytes, &header) && header.width == 80 && header.height == 48);
+}
+
+
+
+/* Returns the place for its content, which has this length */
+static uint8_t * wd_test_add_box(uint8_t *bytes, const char *type, size_t length) {
+	bytes = wd_test_add_number(bytes, (uint32_t) length + 8, 4);
+	memcpy(bytes, type, 4);
+	
+	return bytes + 4;
+}
+
+
+
+static uint8_t * wd_test_add_number(uint8_t *bytes, uint32_t number, size_t length) {
+	while(length > 0)
+		*bytes++ = (uint8_t) (number >> (8 * --length));
+	
+	return bytes;
 }
 
 

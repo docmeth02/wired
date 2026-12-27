@@ -41,6 +41,7 @@
 #define WD_PICTURE_HEIC_MAX_BOXES		64
 #define WD_PICTURE_HEIC_MAX_BRANDS		32
 #define WD_PICTURE_HEIC_MAX_META		(512 * 1024)
+#define WD_PICTURE_HEIC_MAX_PROPERTIES	4096
 
 #define WD_PICTURE_BOX(a, b, c, d)		(((uint32_t) (a) << 24) | ((uint32_t) (b) << 16) | ((uint32_t) (c) << 8) | (uint32_t) (d))
 
@@ -77,7 +78,7 @@ static bool								wd_picture_read_webp(const wd_picture_file_t *, wd_picture_he
 
 static bool								wd_picture_heic_has_brand(const wd_picture_file_t *, uint64_t, uint64_t);
 static bool								wd_picture_heic_read_meta(wd_picture_reader_t, wd_picture_header_t *);
-static bool								wd_picture_heic_is_associated(wd_picture_reader_t, uint32_t, uint32_t);
+static bool								wd_picture_heic_find_properties(wd_picture_reader_t, uint32_t, uint8_t *);
 
 static bool								wd_picture_read_bytes(const wd_picture_file_t *, uint64_t, void *, size_t);
 static bool								wd_picture_size_is_allowed(uint32_t, uint32_t);
@@ -423,6 +424,7 @@ static bool wd_picture_heic_has_brand(const wd_picture_file_t *file, uint64_t of
    properties each has, and "ispe" is the property with the size. None of them may be too large. */
 static bool wd_picture_heic_read_meta(wd_picture_reader_t meta, wd_picture_header_t *header) {
 	wd_picture_reader_t		primary, properties, container, associations, box;
+	uint8_t					item_properties[WD_PICTURE_HEIC_MAX_PROPERTIES / 8 + 1] = { 0 };
 	uint32_t				item, type, version, width, height, i;
 	bool					found = false;
 	
@@ -438,11 +440,14 @@ static bool wd_picture_heic_read_meta(wd_picture_reader_t meta, wd_picture_heade
 	wd_picture_reader_number(&primary, 3);
 	item	= wd_picture_reader_number(&primary, (version == 0) ? 2 : 4);
 	
-	if(primary.failed)
+	if(primary.failed || !wd_picture_heic_find_properties(associations, item, item_properties))
 		return false;
 	
 	/* the properties are numbered from 1 */
 	for(i = 1; wd_picture_reader_box(&container, &type, &box); i++) {
+		if(i > WD_PICTURE_HEIC_MAX_PROPERTIES)
+			return false;
+		
 		if(type != WD_PICTURE_BOX('i', 's', 'p', 'e'))
 			continue;
 		
@@ -453,7 +458,7 @@ static bool wd_picture_heic_read_meta(wd_picture_reader_t meta, wd_picture_heade
 		if(box.failed || !wd_picture_size_is_allowed(width, height))
 			return false;
 		
-		if(!found && wd_picture_heic_is_associated(associations, item, i)) {
+		if(!found && (item_properties[i / 8] & (1 << (i % 8)))) {
 			header->width	= width;
 			header->height	= height;
 			found			= true;
@@ -465,27 +470,28 @@ static bool wd_picture_heic_read_meta(wd_picture_reader_t meta, wd_picture_heade
 
 
 
-static bool wd_picture_heic_is_associated(wd_picture_reader_t reader, uint32_t item, uint32_t property) {
-	uint32_t		version, flags, count, associations, number, i;
-	bool			result = false;
+/* Sets a bit for the number of each property that the item has, so that the associations are read only once */
+static bool wd_picture_heic_find_properties(wd_picture_reader_t reader, uint32_t item, uint8_t *properties) {
+	uint32_t		version, flags, count, associations, number, property, i;
 	
 	version	= wd_picture_reader_number(&reader, 1);
 	flags	= wd_picture_reader_number(&reader, 3);
 	count	= wd_picture_reader_number(&reader, 4);
 	
-	for(; count > 0 && !result && !reader.failed; count--) {
+	for(; count > 0 && !reader.failed; count--) {
 		number			= wd_picture_reader_number(&reader, (version == 0) ? 2 : 4);
 		associations	= wd_picture_reader_number(&reader, 1);
 		
-		/* the first bit says whether the property is essential */
-		for(i = 0; i < associations; i++) {
-			if(((flags & 1) ? wd_picture_reader_number(&reader, 2) & 0x7FFF : wd_picture_reader_number(&reader, 1) & 0x7F) == property &&
-			   number == item)
-				result = true;
+		for(i = 0; i < associations && !reader.failed; i++) {
+			/* the first bit says whether the property is essential */
+			property = (flags & 1) ? wd_picture_reader_number(&reader, 2) & 0x7FFF : wd_picture_reader_number(&reader, 1) & 0x7F;
+			
+			if(number == item && property <= WD_PICTURE_HEIC_MAX_PROPERTIES)
+				properties[property / 8] |= 1 << (property % 8);
 		}
 	}
 	
-	return (result && !reader.failed);
+	return !reader.failed;
 }
 
 

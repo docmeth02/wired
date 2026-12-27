@@ -38,7 +38,7 @@
 
 
 static void							wd_store_reaction_dealloc(wi_runtime_instance_t *);
-static wi_boolean_t					wd_store_add_reaction(wd_store_reaction_t *, wi_uinteger_t, wd_store_result_t *);
+static wi_boolean_t					wd_store_add_reaction(wd_store_reaction_t *, wi_uinteger_t, wi_uinteger_t, wd_store_result_t *);
 static wi_boolean_t					wd_store_remove_reaction(wd_store_reaction_t *, wd_store_result_t *);
 static wi_array_t *					wd_store_read_reactions(const char *, const char *, ...);
 
@@ -80,15 +80,15 @@ static void wd_store_reaction_dealloc(wi_runtime_instance_t *instance) {
 
 
 /* Adds or removes it, and sets the number of users who have the same one afterwards. Nothing is found if it is like that
-   already. There is no room for more different ones than the limit. */
-wd_store_result_t wd_store_change_reaction(wd_store_reaction_t *reaction, wi_boolean_t add, wi_uinteger_t limit) {
+   already. There is no room for more different ones than the limit, or than that of the account. */
+wd_store_result_t wd_store_change_reaction(wd_store_reaction_t *reaction, wi_boolean_t add, wi_uinteger_t limit, wi_uinteger_t account_limit) {
 	wd_store_result_t	result = WD_STORE_FAILED, change;
 	int64_t				count = 0;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_begin(WD_STORE_FAST)) {
-		if(wd_store_end((add ? wd_store_add_reaction(reaction, limit, &change) : wd_store_remove_reaction(reaction, &change)) &&
+		if(wd_store_end((add ? wd_store_add_reaction(reaction, limit, account_limit, &change) : wd_store_remove_reaction(reaction, &change)) &&
 						wd_store_read_number(&count, "SELECT COUNT(*) FROM reactions WHERE entry = ? AND emoji = ?", "ns",
 											 (int64_t) reaction->entry, reaction->emoji)))
 			result = change;
@@ -104,15 +104,17 @@ wd_store_result_t wd_store_change_reaction(wd_store_reaction_t *reaction, wi_boo
 
 
 /* The position of an emoji is the number of its first use, also if that is gone */
-static wi_boolean_t wd_store_add_reaction(wd_store_reaction_t *reaction, wi_uinteger_t limit, wd_store_result_t *result) {
-	int64_t		present, others;
+static wi_boolean_t wd_store_add_reaction(wd_store_reaction_t *reaction, wi_uinteger_t limit, wi_uinteger_t account_limit, wd_store_result_t *result) {
+	int64_t		present, others, own;
 	
 	if(!wd_store_read_number(&present, "SELECT EXISTS (SELECT 1 FROM reactions WHERE entry = ? AND emoji = ?)", "ns",
 							 (int64_t) reaction->entry, reaction->emoji) ||
-	   !wd_store_read_number(&others, "SELECT COUNT(DISTINCT emoji) FROM reactions WHERE entry = ?", "n", (int64_t) reaction->entry))
+	   !wd_store_read_number(&others, "SELECT COUNT(DISTINCT emoji) FROM reactions WHERE entry = ?", "n", (int64_t) reaction->entry) ||
+	   !wd_store_read_number(&own, "SELECT COUNT(*) FROM reactions WHERE entry = ? AND identity = ? AND emoji != ?", "nss",
+							 (int64_t) reaction->entry, reaction->identity, reaction->emoji))
 		return false;
 	
-	if(!present && others >= (int64_t) limit) {
+	if((!present && others >= (int64_t) limit) || own >= (int64_t) account_limit) {
 		*result = WD_STORE_NO_ROOM;
 		
 		return true;
