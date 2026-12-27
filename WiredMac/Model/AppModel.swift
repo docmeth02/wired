@@ -334,7 +334,7 @@ final class AppModel {
 		let next = sessions[(index + (forward ? 1 : sessions.count - 1)) % sessions.count]
 
 		if next !== session {
-			show(next.has(page) ? page : page == session.newsPage ? next.newsPage : .chat, of: next)
+			show(next.has(page) ? page : [.news, .boards].contains(page) ? next.newsPage : .chat, of: next)
 		}
 	}
 

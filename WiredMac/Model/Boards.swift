@@ -824,9 +824,14 @@ final class Boards {
 		}
 	}
 
+	/// Whether the server would refuse a text because of its length.
+	func isTooLong(_ text: FormattedText) -> Bool {
+		text.plain().fallback.utf8.count > session.agreement?.parameters.textLength ?? .max
+	}
+
 	/// Sends the draft for a topic. If the server refuses it, the text stays.
 	func reply(to topic: BoardTopic) {
-		guard !isReplying, session.isConnected, let draft = replyDrafts[topic.id], session.formattingProblem(of: draft) == nil else { return }
+		guard !isReplying, session.isConnected, let draft = replyDrafts[topic.id], session.formattingProblem(of: draft) == nil, !isTooLong(draft) else { return }
 
 		isReplying = true
 

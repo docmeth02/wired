@@ -643,6 +643,16 @@ final class BoardTests: ServerTestCase {
 		try await wait { admin.accounts.editor.map { $0 !== editor && $0.boards != nil } == true }
 		XCTAssertEqual(admin.accounts.editor?.access(to: boats.board), Board.Access(canRead: false))
 		XCTAssertNil(alerts.failure)
+
+		// If the server refuses it, the editor keeps everything.
+		let second = try XCTUnwrap(admin.accounts.editor)
+
+		second.set(Board.Access(canReply: false), on: boats.board)
+		try await admin.perform([.deleteBoard(boats.id)])
+		admin.accounts.save()
+		try await wait { self.alerts.failure != nil && !admin.accounts.isSaving }
+		XCTAssertTrue(admin.accounts.editor === second)
+		XCTAssertTrue(second.hasChanges)
 	}
 
 	/// The board that the user reads goes away, but what was typed stays.
@@ -954,6 +964,16 @@ final class BoardTests: ServerTestCase {
 		for topic in board.topics.sorted(by: { $0.id < $1.id }) {
 			session.boards.setDraft(FormattedText("Answer to \(topic.id)"), for: topic)
 		}
+
+		// What is too long for the server stays in the field.
+		let text = FormattedText(String(repeating: "x", count: 65537))
+		let topic = board.topics[0]
+
+		XCTAssertTrue(session.boards.isTooLong(text))
+		session.boards.setDraft(text, for: topic)
+		session.boards.reply(to: topic)
+		XCTAssertFalse(session.boards.isReplying)
+		session.boards.setDraft(FormattedText("Answer to \(topic.id)"), for: topic)
 
 		session.boards.receive(.boardRemoved(2))
 		XCTAssertEqual(session.boards.closedBoard?.draft, "Answer to 4\n\nAnswer to 5")

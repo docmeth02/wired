@@ -188,11 +188,11 @@ private struct AccountForm: View {
 						if editor.hasRights {
 							Divider()
 							RightsView(editor: editor, power: session.power)
+						}
 
-							if let boards = editor.boards, !boards.isEmpty {
-								Divider()
-								AccountBoardsView(editor: editor, boards: boards, power: session.power)
-							}
+						if let boards = editor.boards, !boards.isEmpty {
+							Divider()
+							AccountBoardsView(editor: editor, boards: boards, power: session.power)
 						}
 					} else if editor.isGroupUnavailable {
 						HStack {

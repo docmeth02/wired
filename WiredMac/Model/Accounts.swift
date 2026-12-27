@@ -172,8 +172,12 @@ final class Accounts {
 
 	/// Loads what the user has chosen while there was no connection.
 	private func readMissing() {
-		if editor != nil {
+		if let editor {
 			readGroup()
+
+			if editor.boards == nil {
+				readBoards()
+			}
 		} else if selection.count == 1, let id = selection.first {
 			reading?.cancel()
 			read(id)
@@ -275,6 +279,13 @@ final class Accounts {
 					guard editor.isOriginal(current) else { return question = .conflict(current) }
 				}
 
+				let boards = editor.boardChanges.map { Command.editBoard($0.key, BoardChanges(access: [account.id: $0.value])) }
+
+				// They come first, so that the editor still has everything if one is refused.
+				if !editor.isNew {
+					try await session?.perform(boards)
+				}
+
 				if editor.isNew || editor.changesAccount {
 					do {
 						try await session?.perform([Self.command(for: account, rights: editor.rightChanges, isNew: editor.isNew)])
@@ -284,11 +295,13 @@ final class Accounts {
 					}
 				}
 
-				do {
-					try await session?.perform(editor.boardChanges.map { .editBoard($0.key, BoardChanges(access: [account.id: $0.value])) })
-				} catch {
-					// The account itself is saved.
-					show(error)
+				if editor.isNew {
+					do {
+						try await session?.perform(boards)
+					} catch {
+						// The account itself exists.
+						show(error)
+					}
 				}
 
 				discard(andGoTo: step ?? .select([account.id]))

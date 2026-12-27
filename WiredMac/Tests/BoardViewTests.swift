@@ -11,9 +11,11 @@ final class BoardViewTests: ViewTestCase {
 	}
 
 	private func connect(_ model: AppModel, to server: TestServer) async throws -> Session {
+		let count = model.sessions.count
+
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.last?.publicChat.people.isEmpty == false && model.sessions.last?.isConnected == true }
+		try await wait { model.sessions.count > count && model.sessions.last?.publicChat.people.isEmpty == false && model.sessions.last?.isConnected == true }
 
 		return try XCTUnwrap(model.sessions.last)
 	}
@@ -220,7 +222,11 @@ final class BoardViewTests: ViewTestCase {
 
 		let topic = try XCTUnwrap(board.selectedTopic)
 
-		for sheet in [AppModel.Sheet.newTopic(session, board), .editedEntry(session, topic.first), .board(session, nil), .board(session, board)] {
+		boards.setDraft("I do", for: topic)
+		boards.reply(to: topic)
+		try await wait { topic.replies.count == 1 }
+
+		for sheet in [AppModel.Sheet.newTopic(session, board), .editedEntry(session, topic.first), .editedEntry(session, topic.replies[0]), .board(session, nil), .board(session, board)] {
 			let window = openWindow(NSHostingView(rootView: SheetView(model: model, sheet: sheet)), width: 640, height: 600)
 
 			try await wait { (window.firstResponder as? NSTextView)?.isEditable == true }
@@ -256,6 +262,16 @@ final class BoardViewTests: ViewTestCase {
 		// The link to the news is removed, so both exist.
 		try await session.boards.save(BoardChanges(isNews: false), of: session.boards.boards[0])
 		try await wait { self.labels(of: window).contains("News") && self.labels(of: window).contains("Boards") }
+
+		// The other server has the news on a board.
+		let other = try await connect(model, to: try await startBoardServer())
+
+		try await wait { other.boards.newsBoard != nil }
+		model.show(.news, of: session)
+		model.showOtherSession(forward: true)
+		XCTAssertTrue(model.shownSession?.session === other)
+		XCTAssertEqual(model.shownSession?.page, .boards)
+		model.close(other)
 		model.close(session)
 	}
 }

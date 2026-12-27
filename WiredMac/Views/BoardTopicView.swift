@@ -125,7 +125,7 @@ struct BoardTopicView: View {
 		} else if topic.canLoadMore {
 			Divider()
 			Button("Show Earlier Replies (\(topic.earlierCount))") {
-				previousFirst = topic.replies.first?.id
+				previousFirst = boards.replies(to: topic).first?.id
 				boards.loadMoreReplies()
 			}
 			.buttonStyle(.link)
@@ -327,7 +327,7 @@ private struct ReplyField: View {
 				.padding(.top, 10)
 			}
 
-			InputField(text: Binding(get: { draft }, set: { boards.setDraft($0, for: topic) }), prompt: prompt, note: session.formattingProblem(of: draft),
+			InputField(text: Binding(get: { draft }, set: { boards.setDraft($0, for: topic) }), prompt: prompt, note: boards.isTooLong(draft) ? String(localized: "The text is too long.") : session.formattingProblem(of: draft),
 				takesFormatting: session.takesFormatting, editedID: topic.answered?.id) { key in
 				switch key {
 				case .send: boards.reply(to: topic)

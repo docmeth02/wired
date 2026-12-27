@@ -29,7 +29,7 @@ struct EditedEntryView: View {
 	}
 
 	var body: some View {
-		EntryEditor(session: session, title: isTopic ? "Edit Topic" : "Edit Reply", action: "Save", canSend: session.isConnected && hasChanges, hasTitle: isTopic,
+		EntryEditor(session: session, title: isTopic ? "Edit Topic" : "Edit Reply", action: "Save", canSend: session.isConnected && hasChanges, replyID: isTopic ? nil : entry.id,
 			draft: $draft) {
 			try await session.boards.save(draft, of: entry)
 		}
@@ -51,7 +51,8 @@ private struct EntryEditor: View {
 	let title: LocalizedStringKey
 	let action: LocalizedStringKey
 	let canSend: Bool
-	var hasTitle = true
+	/// The reply that is changed. Only topics have a title.
+	var replyID: EntryID?
 	@Binding var draft: Boards.Draft
 	let send: () async throws -> Void
 
@@ -62,7 +63,7 @@ private struct EntryEditor: View {
 	var body: some View {
 		SheetFrame(title, width: .text) {
 			Group {
-				if hasTitle {
+				if replyID == nil {
 					LabeledField("Title") {
 						TextField("Title", text: $draft.title, prompt: Text("Can be left empty"))
 							.accessibilityLabel("Title")
@@ -72,7 +73,7 @@ private struct EntryEditor: View {
 
 				LabeledField("Text") {
 					InputField(text: $draft.text, prompt: String(localized: "Text"), note: session.formattingProblem(of: draft.text), takesFormatting: session.takesFormatting,
-						insets: EdgeInsets(), heights: 180...320, sendsWithReturn: false) { key in
+						insets: EdgeInsets(), editedID: replyID, heights: 180...320, sendsWithReturn: false) { key in
 						guard case .clear = key else { return false }
 
 						// The Escape key must not remove the text.
@@ -102,11 +103,11 @@ private struct EntryEditor: View {
 				.disabled(isSending || !canSend || isTooLong || draft.text.string.allSatisfy(\.isWhitespace) || session.formattingProblem(of: draft.text) != nil)
 		}
 		.interactiveDismissDisabled(isSending)
+		.onChange(of: draft) { failure = nil }
 	}
 
 	private var isTooLong: Bool {
-		draft.title.plainLine.utf8.count > Self.maximumTitleLength
-			|| draft.text.plain().fallback.utf8.count > session.agreement?.parameters.textLength ?? .max
+		draft.title.plainLine.utf8.count > Self.maximumTitleLength || session.boards.isTooLong(draft.text)
 	}
 
 	private func perform() {
@@ -255,6 +256,7 @@ struct BoardEditorView: View {
 							.buttonStyle(.plain)
 							.foregroundStyle(.secondary)
 							.help("Remove what is set for “\(id.name.printableLine)”")
+							.accessibilityLabel("Remove what is set for “\(id.name.printableLine)”")
 					}
 				}
 			}
@@ -289,6 +291,7 @@ struct BoardEditorView: View {
 				}
 				.labelsHidden()
 				.fixedSize()
+				.accessibilityLabel("Type")
 
 				TextField("Name", text: $newName, prompt: Text("Name"))
 					.accessibilityLabel("Name")
