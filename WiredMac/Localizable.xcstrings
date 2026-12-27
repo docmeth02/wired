@@ -24585,7 +24585,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das kann nicht rückgängig gemacht werden. Was im Chat und in Foren geschrieben wurde, bleibt erhalten, wenn du es nicht ebenfalls löschst."
+            "value" : "Das kann nicht rückgängig gemacht werden. Was im Chat und in Foren geschrieben wurde, bleibt erhalten, wenn Sie es nicht ebenfalls löschen."
           }
         },
         "fr" : {
@@ -27723,7 +27723,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "auch du"
+            "value" : "auch von Ihnen"
           }
         },
         "fr" : {
@@ -28669,6 +28669,35 @@
         }
       }
     },
+    "Reaction Not Possible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reaktion nicht möglich"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réaction impossible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reazione non possibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リアクションできません"
+          }
+        }
+      }
+    },
     "Reply to a deleted line" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29408,6 +29437,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新しいファイルを確認できません"
+          }
+        }
+      }
+    },
+    "The server doesn't take another emoji from you here. Take one of yours back first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt hier kein weiteres Emoji von Ihnen an. Nehmen Sie zuerst eines von Ihren zurück."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’accepte pas d’autre emoji de votre part ici. Retirez d’abord l’un des vôtres."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non accetta altre emoji da te qui. Prima togli una delle tue."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここにはこれ以上絵文字を追加できません。先に自分の絵文字を1つ取り消してください。"
           }
         }
       }

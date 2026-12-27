@@ -88,6 +88,18 @@ final class RequestCountTests: ViewTestCase {
 		XCTAssertEqual(list.reactors?.map(\.nicks), [(1...50).map { "User \($0)" }, ["Mira"]])
 	}
 
+	/// A server can limit how many different ones each user gives, which only its answer tells.
+	func testRefusedReaction() async throws {
+		let (server, session, count) = try await logIn { $0 == "REACT" ? ["542 Refused"] : [] }
+
+		try server.send("300 1|9|Hello|id=7|time=2026-12-24T12:00:00+01:00")
+		try await wait { session.canReact(to: 7) }
+		session.react(with: "👍", to: 7)
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.title, "Harbor: Reaction Not Possible")
+		XCTAssertEqual(count("REACT"), 1)
+	}
+
 	/// Whoever is idle and loads a list is active again because of that, which is no reason to load it once more.
 	func testListsForIdleUser() async throws {
 		let (server, session, count) = try await logIn { command in

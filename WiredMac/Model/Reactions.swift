@@ -56,6 +56,8 @@ extension Session {
 
 			do {
 				try await perform([.react(number, emoji, isAdded: reaction?.isOwn != true)])
+			} catch let error as ServerError where error.code == .contentRefused {
+				show(TooManyReactions())
 			} catch {
 				if let error = error as? ServerError {
 					show(error)
@@ -111,6 +113,12 @@ final class ReactorList {
 			reactions.append(change)
 		}
 	}
+}
+
+/// The server says this in the same way as for a text that is too long. How many are possible is only known for all users together.
+struct TooManyReactions: LocalizedError {
+	var errorDescription: String? { String(localized: "Reaction Not Possible") }
+	var failureReason: String? { String(localized: "The server doesn't take another emoji from you here. Take one of yours back first.") }
 }
 
 /// What a command for a reaction is about.

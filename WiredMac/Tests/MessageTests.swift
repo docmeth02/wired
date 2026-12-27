@@ -422,7 +422,17 @@ final class MessageTests: XCTestCase {
 		}
 
 		XCTAssertEqual(popular.reactions.map { "\($0.emoji) \($0.count) \($0.isOwn)" },
-			["👍🏽 2 true", "❤️ 1 false", "🇩🇪 4 false", "👨‍👩‍👧 12 false", "1️⃣ 1 false", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 1 false"])
+			["👍🏽 2 true", "❤️ 1 false", "❤ 4 false", "🇩🇪 4 false", "👨‍👩‍👧 12 false", "1️⃣ 1 false", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 1 false"])
+
+		for emoji in ["\u{2764}", "\u{263A}\u{FE0F}", "\u{1F44B}\u{1F3FD}", "\u{1F1E9}\u{1F1EA}", "#\u{20E3}", "*\u{FE0F}\u{20E3}", "\u{1F469}\u{1F3FD}\u{200D}\u{1F680}",
+			"\u{2764}\u{FE0F}\u{200D}\u{1F525}", "\u{1F3F4}", "\u{1F3F4}\u{200D}\u{2620}\u{FE0F}", "\u{1FAFF}", "\u{1FAFF}\u{1F3FD}"] {
+			XCTAssertTrue(Reaction.isValid(emoji), emoji)
+		}
+
+		for text in ["", "a", "1", "1\u{FE0F}", "\u{1F3FD}", "\u{1F600}\u{1F3FD}", "\u{1F600}\u{FE0E}", "\u{1F600}\u{1F600}", "\u{1F1E9}", "\u{200D}", "\u{1F600}\u{200D}",
+			"\u{1F600}\u{0301}", "\u{1F600}a", " \u{1F600}", "\u{1F3F4}\u{E007F}", "\u{1F3F4}\u{E0067}", String(repeating: "\u{1F468}\u{200D}", count: 10) + "\u{1F468}"] {
+			XCTAssertFalse(Reaction.isValid(text), text)
+		}
 
 		guard case .reactionChanged(let change) = parse("355 7|👍|1|Mira|mira|3|later=1") else { return XCTFail("no change") }
 
