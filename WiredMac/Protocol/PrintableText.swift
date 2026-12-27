@@ -127,7 +127,7 @@ extension FormattedText {
 	func plain(isLine: Bool = false) -> FormattedText {
 		guard !styles.isEmpty else { return FormattedText(isLine ? string.plainLine : string.plainText) }
 
-		return replacing(string.scalarsWithoutForbidden(except: isLine ? [] : ["\t", "\n"])).valid
+		return replacing(string.scalarsWithoutForbidden(except: isLine ? [] : ["\t", "\n"])).coveringWholeCharacters.valid
 	}
 }
 

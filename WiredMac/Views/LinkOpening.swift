@@ -50,7 +50,7 @@ extension LinkAddress {
 
 		// Other full stops separate the parts of a name as well.
 		let text = text.replacing(/[\u{3002}\u{FF0E}\u{FF61}]/, with: ".")
-		let names = text.matches(of: /(?:[\p{L}\p{N}_\-]+\.)+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]/).map(\.output)
+		let names = text.matches(of: /(?:[\p{L}\p{M}\p{N}\p{Pd}_]+\.)+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+|\[[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]/).map(\.output)
 
 		return names.contains { name in
 			// Numbers such as 1.5 are no address, but four of them are.

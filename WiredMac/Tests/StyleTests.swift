@@ -124,6 +124,8 @@ final class StyleTests: XCTestCase {
 		XCTAssertEqual(text.plain().string, "one\ntwo !")
 		XCTAssertEqual(text.plain().attribute, "code:0,3 code:4,3 quote:4,5 bold:8,1")
 		XCTAssertEqual(text.plain(isLine: true).string, "one two !")
+		// The accent belongs to the letter when nothing is between them.
+		XCTAssertEqual(FormattedText("e\0\u{301}", styles: [TextStyle(kind: .bold, range: 0..<1)]).plain().attribute, "bold:0,3")
 	}
 
 	func testSentence() {

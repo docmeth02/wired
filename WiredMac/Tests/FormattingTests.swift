@@ -538,7 +538,7 @@ final class FormattingTests: ViewTestCase {
 			("www.example.com.evil.example", false, true), ("https://www.example.com@evil.example/", false, true), ("bücher.example", false, true),
 			("ехаmple.com", false, true), ("bank。example", false, true), ("10.0.0.1", false, true), ("http://localhost/", false, true),
 			("version 1.5", false, false), ("wired://www.example.com", false, false),
-			("127。0。0。1", false, true), ("[2001:db8::1]", false, true), ("https://www.example.com:8443", false, false),
+			("127。0。0。1", false, true), ("bu\u{308}www.example.com", false, true), ("evil\u{2010}www.example.com", false, true), ("[2001:db8::1]", false, true), ("https://www.example.com:8443", false, false),
 		] {
 			XCTAssertEqual(address.isShown(by: text), isShown, text)
 			XCTAssertEqual(address.isContradicted(by: text), isContradicted, text)
