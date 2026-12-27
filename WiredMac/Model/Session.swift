@@ -511,11 +511,15 @@ final class Session: Identifiable {
 		accounts.hasChanges || files.details.hasChanges || search.details.hasChanges
 	}
 
+	/// Whether the user has chosen pictures that were not sent yet, or not completely.
+	var hasUnsentPictures: Bool {
+		([publicChat] + privateChats).contains(where: \.pictures.hasPictures) || messages.conversations.contains(where: \.pictures.hasPictures) || boards.hasUnsentPictures
+	}
+
 	/// Whether the user has typed or chosen something and not sent it.
 	var hasDrafts: Bool {
-		([publicChat] + privateChats).contains { !$0.draft.isEmpty || $0.topicDraft != nil || $0.editing != nil || $0.pictures.hasPictures }
-			|| messages.conversations.contains { !$0.draft.isEmpty || $0.pictures.hasPictures }
-			|| boards.hasDrafts || !news.draft.isEmpty || !broadcastDraft.isEmpty
+		hasUnsentPictures || ([publicChat] + privateChats).contains { !$0.draft.isEmpty || $0.topicDraft != nil || $0.editing != nil }
+			|| messages.conversations.contains { !$0.draft.isEmpty } || boards.hasDrafts || !news.draft.isEmpty || !broadcastDraft.isEmpty
 	}
 
 	// MARK: - Commands
@@ -610,8 +614,8 @@ final class Session: Identifiable {
 		chat.send(text)
 
 		switch input {
-		case .say(let text): say(text, in: chat, answering: takeAnswered(of: chat))
-		case .action(let text): send(text, in: chat, answering: takeAnswered(of: chat), as: Command.me)
+		case .say(let text): say(text, in: chat, answering: takeAnswered(of: chat), draft: draft)
+		case .action(let text): send(text, in: chat, answering: takeAnswered(of: chat), draft: draft, as: Command.me)
 		case .execute(let command): execute(command, in: chat)
 		case .nick(let nick): send(.nick(nick))
 		case .status(let status): send(.status(status))
@@ -624,8 +628,8 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func say(_ text: FormattedText, in chat: Chat, answering number: EntryID? = nil) {
-		send(text, in: chat, answering: number) { .say($0, $1, answering: $2) }
+	private func say(_ text: FormattedText, in chat: Chat, answering number: EntryID? = nil, draft: FormattedText = FormattedText()) {
+		send(text, in: chat, answering: number, draft: draft) { .say($0, $1, answering: $2) }
 		settings.statistics.addChat(text.string)
 	}
 
@@ -634,25 +638,40 @@ final class Session: Identifiable {
 		let parts = messages(in: text), answered = canAnswerLines(of: chat) ? chat.answered : nil
 
 		Task {
-			guard await pictures.send(with: self, message: { [self] pictures in
+			let outcome = await pictures.send(with: self, needing: answered == nil ? .none : .answered) { [self] pictures in
 				try await perform([.say(chat.chatID, parts.first ?? FormattedText(), answering: answered?.number, pictures: pictures.map(\.id))])
-			}) else { return }
+			}
 
-			parts.dropFirst().forEach { send(.say(chat.chatID, $0)) }
-			settings.statistics.addChat(text.string)
-
-			if chat.answered?.number == answered?.number {
+			if outcome != .failed, chat.answered?.number == answered?.number {
 				chat.endAnswering()
 			}
 
+			guard outcome == .sent else { return }
+
+			parts.dropFirst().forEach { send(.say(chat.chatID, $0)) }
+			settings.statistics.addChat(text.string)
 			chat.finishSending(draft)
 		}
 	}
 
-	/// If the text has to be divided, only its beginning is the reply.
-	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, as command: (ChatID, FormattedText, EntryID?) -> Command) {
-		for (index, part) in messages(in: text).enumerated() {
-			send(command(chat.chatID, part, index == 0 ? number : nil))
+	/// If the text has to be divided, only its beginning is the reply. If what it answers is gone, the draft comes back.
+	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, draft: FormattedText, as command: (ChatID, FormattedText, EntryID?) -> Command) {
+		let commands = messages(in: text).enumerated().map { command(chat.chatID, $1, $0 == 0 ? number : nil) }
+
+		guard number != nil else { return commands.forEach { send($0) } }
+
+		Task {
+			do {
+				try await perform(Array(commands.prefix(1)))
+				commands.dropFirst().forEach { send($0) }
+			} catch let error as ServerError where error.code == .notFound {
+				chat.takeBack(draft, because: Chat.AnsweredIsGone().explanation)
+			} catch {
+				// The session itself shows that the connection is lost.
+				if !(error is LinkError) {
+					show(error)
+				}
+			}
 		}
 	}
 
@@ -1201,19 +1220,17 @@ final class Session: Identifiable {
 		Task {
 			var sent: [Picture] = []
 
-			let isSent = await conversation.pictures.send(with: self) { [self] pictures in
+			let outcome = await conversation.pictures.send(with: self) { [self] pictures in
 				try await perform([.message(usableText, to: person.id, pictures: pictures.map(\.id))])
 				sent = pictures
 			}
 
-			guard isSent else { return }
+			guard outcome == .sent else { return }
 
 			addOwnMessage(usableText, to: self.conversation(with: person), pictures: sent)
 
 			// The user can have gone on typing.
-			if conversation.draft == text {
-				conversation.draft = FormattedText()
-			}
+			conversation.draft = conversation.draft.added(to: text)
 		}
 	}
 
@@ -1544,7 +1561,6 @@ final class Session: Identifiable {
 		if person.id == userID, wasIdle, !person.isIdle {
 			archive.userReturned()
 			boards.userReturned()
-			pictures.update()
 			updateNewsPage()
 			codes.rightsChanged()
 

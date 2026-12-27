@@ -820,12 +820,23 @@ private final class TranscriptTextView: NSTextView {
 			}
 		}
 
+		let turned = cells.filter { pictures.dimensions($0.cell.picture, $0.cell.entry) != $0.cell.dimensions }
+
+		if !turned.isEmpty {
+			controller?.keepEnd {
+				for (cell, characters) in turned {
+					cell.dimensions = pictures.dimensions(cell.picture, cell.entry)
+					layoutManager.invalidateLayout(forCharacterRange: characters, actualCharacterRange: nil)
+				}
+			}
+		}
+
 		for (cell, characters) in cells {
 			let glyph = layoutManager.glyphIndexForCharacter(at: characters.location)
 			let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
 			let location = layoutManager.location(forGlyphAt: glyph)
 			let size = layoutManager.attachmentSize(forGlyphAt: glyph)
-			let view = pictureViews[cell] ?? PictureHost(rootView: pictures.view(cell.picture, cell.entry))
+			let view = pictureViews[cell] ?? PictureHost(rootView: pictures.view(cell.picture, cell.entry) { [weak self] in self?.updatePictures() })
 			let frame = NSRect(x: textContainerOrigin.x + line.minX + location.x, y: textContainerOrigin.y + line.minY + location.y - size.height,
 				width: size.width, height: size.height)
 
@@ -901,20 +912,41 @@ private final class TranscriptTextView: NSTextView {
 	override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
 		let result = super.writeSelection(to: pasteboard, types: types)
 
-		guard result, let selection = textStorage?.attributedSubstring(from: selectedRange()) else { return result }
+		guard result, let shown = textStorage?.attributedSubstring(from: selectedRange()) else { return result }
 
+		let selection = shown.withOmittedLines
 		let words = selection.withoutAdditions
 		let text = words.length > 0 ? words : selection
 
-		if text.stringWithQuotationMarks != selection.string {
+		if text.stringWithQuotationMarks != shown.string {
 			pasteboard.setString(text.stringWithQuotationMarks, forType: .string)
 		}
 
-		if text.length != selection.length, let data = text.rtf(from: NSRange(location: 0, length: text.length)) {
+		if text.length != shown.length, let data = text.rtf(from: NSRange(location: 0, length: text.length)) {
 			pasteboard.setData(data, forType: .rtf)
 		}
 
 		return result
+	}
+
+	/// A bar beside all lines of a message but the first, so that none of them can look like something that somebody else has said.
+	private func drawFurtherLines(in rect: NSRect) {
+		guard let layoutManager, let textContainer, let textStorage else { return }
+
+		let origin = textContainerOrigin
+		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+
+		blockColor.withAlphaComponent(0.18).setFill()
+
+		textStorage.enumerateAttribute(.furtherLines, in: layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { value, range, _ in
+			guard let indent = value as? Double else { return }
+
+			let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+			let top = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
+			let bottom = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+
+			NSRect(x: origin.x + textContainer.lineFragmentPadding + indent, y: origin.y + top, width: 2, height: bottom - top).fill(using: .sourceOver)
+		}
 	}
 
 	private func drawReactions(in rect: NSRect) {
@@ -938,6 +970,7 @@ private final class TranscriptTextView: NSTextView {
 	override func drawBackground(in rect: NSRect) {
 		super.drawBackground(in: rect)
 
+		drawFurtherLines(in: rect)
 		drawBlocks(in: rect, color: blockColor)
 		drawReactions(in: rect)
 
@@ -980,8 +1013,10 @@ struct TranscriptReactions {
 
 /// What the chat shows for the pictures of its lines.
 struct TranscriptPictures {
-	/// Makes the view of a picture, which belongs to a stored entry or to none.
-	var view: (Picture, EntryID?) -> AnyView
+	/// Makes the view of a picture, which belongs to a stored entry or to none. The last argument is called when its dimensions change.
+	var view: (Picture, EntryID?, _ didTurn: @escaping () -> Void) -> AnyView
+	/// As it is seen.
+	var dimensions: (Picture, EntryID?) -> PictureDimensions
 	/// The first one is that of a click.
 	var actions: (Picture, EntryID?) -> [TranscriptAction]
 	var state: (Picture, EntryID?) -> String
@@ -991,13 +1026,15 @@ struct TranscriptPictures {
 private final class PictureCell: NSTextAttachmentCell {
 	let picture: Picture
 	let entry: EntryID?
+	/// The server doesn't know whether the picture has to be turned.
+	var dimensions: PictureDimensions
 	/// Is known as soon as somebody could see it.
 	var actions: () -> [TranscriptAction] = { [] }
 	var spokenState: () -> String = { "" }
 	private let indent: Double
 
 	init(_ picture: Picture, entry: EntryID?, indent: Double) {
-		(self.picture, self.entry, self.indent) = (picture, entry, indent)
+		(self.picture, self.entry, self.indent, dimensions) = (picture, entry, indent, picture.dimensions)
 		super.init()
 	}
 
@@ -1010,11 +1047,11 @@ private final class PictureCell: NSTextAttachmentCell {
 		// This is also asked where there is little room left in the line, but then the picture begins another one.
 		let width = textContainer.size.width - 2 * textContainer.lineFragmentPadding - indent
 
-		return NSRect(origin: .zero, size: PictureView.size(of: picture.dimensions, width: max(width, PictureView.minimumSide)))
+		return NSRect(origin: .zero, size: PictureView.size(of: dimensions, width: max(width, PictureView.minimumSide)))
 	}
 
 	override func cellSize() -> NSSize {
-		PictureView.size(of: picture.dimensions)
+		PictureView.size(of: dimensions)
 	}
 
 	/// The view above the text does this.
@@ -1207,6 +1244,27 @@ private extension NSAttributedString {
 		return result as String
 	}
 
+	/// The text with all empty lines that it has.
+	var withOmittedLines: NSAttributedString {
+		var omitted: [(NSAttributedString, Int)] = []
+
+		enumerateAttribute(.omittedLines, in: NSRange(location: 0, length: length)) { value, range, _ in
+			if let lines = value as? NSAttributedString {
+				omitted.append((lines, NSMaxRange(range)))
+			}
+		}
+
+		guard !omitted.isEmpty else { return self }
+
+		let result = NSMutableAttributedString(attributedString: self)
+
+		for (lines, index) in omitted.reversed() {
+			result.insert(lines, at: index)
+		}
+
+		return result
+	}
+
 	func containsLink(in range: NSRange) -> Bool {
 		var result = false
 
@@ -1221,6 +1279,52 @@ private extension NSAttributedString {
 	}
 }
 
+private extension NSMutableAttributedString {
+	/// Leaves only one of several empty lines, because many of them would separate the lines of a message like those of different users.
+	func omitEmptyLines() {
+		var emptyLines: [NSRange] = [], start = 0
+
+		while start < length {
+			let line = mutableString.lineRange(for: NSRange(location: start, length: 0))
+
+			// The mark of a list can be seen.
+			if mutableString.substring(with: line).isInvisible, (attribute(.blockLook, at: start, effectiveRange: nil) as? BlockLook)?.mark == nil {
+				emptyLines.append(line)
+			}
+
+			start = NSMaxRange(line)
+		}
+
+		while let last = emptyLines.popLast() {
+			var omitted = last
+
+			while let line = emptyLines.last, NSMaxRange(line) == omitted.location {
+				omitted = NSUnionRange(line, omitted)
+				emptyLines.removeLast()
+			}
+
+			let kept = mutableString.lineRange(for: NSRange(location: omitted.location, length: 0))
+
+			guard kept.length < omitted.length else { continue }
+
+			omitted = NSRange(location: NSMaxRange(kept), length: omitted.length - kept.length)
+
+			let lines = attributedSubstring(from: omitted)
+
+			deleteCharacters(in: omitted)
+			addAttribute(.omittedLines, value: lines, range: NSRange(location: omitted.location - 1, length: 1))
+		}
+	}
+}
+
+private extension String {
+	/// Whether there is nothing to see of it.
+	var isInvisible: Bool {
+		// The braille pattern without dots is no space for Unicode.
+		unicodeScalars.allSatisfy { $0.properties.isWhitespace || $0.properties.isDefaultIgnorableCodePoint || $0 == "\u{2800}" }
+	}
+}
+
 private extension NSAttributedString.Key {
 	/// Marks the line beside which the picture of a user is drawn.
 	static let speaker = NSAttributedString.Key("WiredSpeaker")
@@ -1232,6 +1336,10 @@ private extension NSAttributedString.Key {
 	static let picture = NSAttributedString.Key("WiredPicture")
 	/// Marks what is not a part of the words of an entry.
 	static let addition = NSAttributedString.Key("WiredAddition")
+	/// Marks the lines of an entry that follow its first one, with the place of the bar beside them.
+	static let furtherLines = NSAttributedString.Key("WiredFurtherLines")
+	/// Has the empty lines that are left out behind a character.
+	static let omittedLines = NSAttributedString.Key("WiredOmittedLines")
 }
 
 /// Turns what happens in a chat into text with the look that the user has chosen.
@@ -1239,6 +1347,9 @@ private extension NSAttributedString.Key {
 struct TranscriptStyle {
 	static let avatarSize = 32.0
 	private static let textIndent = 44.0
+	private static let compactIndent = 12.0
+	/// How far the bar beside the further lines of a message is from their text.
+	private static let barDistance = 8.0
 	/// Longer lines are hard to read.
 	static let maximumWidth = 760.0
 	/// After this time, somebody who goes on speaking is named again.
@@ -1307,7 +1418,7 @@ struct TranscriptStyle {
 
 	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
 		let result = NSMutableAttributedString(attributedString: content(of: entry, isContinued: false, hasAdditions: false))
-		var attributes = result.attributes(at: 0, effectiveRange: nil)
+		var attributes = result.length > 0 ? result.attributes(at: 0, effectiveRange: nil) : [:]
 
 		attributes[.link] = nil
 		attributes[.font] = smallFont
@@ -1439,7 +1550,7 @@ struct TranscriptStyle {
 		let style = NSMutableParagraphStyle()
 
 		if isCompact {
-			(style.firstLineHeadIndent, style.headIndent) = (12, 12)
+			(style.firstLineHeadIndent, style.headIndent) = (Self.compactIndent, Self.compactIndent)
 		} else {
 			(style.firstLineHeadIndent, style.headIndent, style.tailIndent) = (Self.textIndent, Self.textIndent, Self.maximumWidth)
 		}
@@ -1461,13 +1572,13 @@ struct TranscriptStyle {
 		switch entry.content {
 		case .said(let text, let nick) where isCompact:
 			result.append(NSAttributedString(string: "\(nick):\(separator(before: text))", attributes: nickAttributes(nick, of: entry.person)))
-			result.append(words(text, textLook))
+			result.append(shownWords(text, textLook, hasAdditions))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 			insert(quote, above: result, as: .text)
 
 		case .said(let text, _) where isContinued:
-			result.append(words(text, textLook))
+			result.append(shownWords(text, textLook, hasAdditions))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .continuedText)
 			insert(quote, above: result, as: .continuedText)
@@ -1480,7 +1591,7 @@ struct TranscriptStyle {
 			result.append(NSAttributedString(string: "  \(entry.date.timeDescription)\n", attributes: smallAttributes))
 			arrange(result, as: .text)
 
-			let words = words(text, textLook)
+			let words = shownWords(text, textLook, hasAdditions)
 
 			words.append(editedMark(of: entry))
 			arrange(words, as: .continuedText)
@@ -1490,7 +1601,7 @@ struct TranscriptStyle {
 		case .action(let text, let nick):
 			result.append(NSAttributedString(string: nick, attributes: nickAttributes(nick, of: entry.person)))
 			result.append(NSAttributedString(string: separator(before: text), attributes: actionLook.plainAttributes))
-			result.append(words(text, actionLook))
+			result.append(shownWords(text, actionLook, hasAdditions))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 			insert(quote, above: result, as: .text)
@@ -1580,7 +1691,8 @@ struct TranscriptStyle {
 
 		let firstLine = text.mutableString.paragraphRange(for: NSRange(location: 0, length: 0))
 
-		for (target, range) in [(quote, NSRange(location: 0, length: quote.length)), (text, firstLine)] {
+		// A message can have only pictures, and then no line of its own.
+		for (target, range) in [(quote, NSRange(location: 0, length: quote.length)), (text, firstLine)] where target.length > 0 {
 			guard let style = (target.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { continue }
 
 			if target === quote {
@@ -1615,6 +1727,17 @@ struct TranscriptStyle {
 	/// A quotation or list doesn't begin beside the nick.
 	private func separator(before text: FormattedText) -> String {
 		text.hasBlocks && text.lines[0].isPlain == false ? "\n" : " "
+	}
+
+	/// The words as they are shown, or with all their lines for a file.
+	private func shownWords(_ text: FormattedText, _ look: TextLook, _ isShown: Bool) -> NSMutableAttributedString {
+		let result = words(text, look)
+
+		if isShown {
+			result.omitEmptyLines()
+		}
+
+		return result
 	}
 
 	/// The text of a user with its formatting, links, highlights and perhaps smileys.
@@ -1719,7 +1842,7 @@ struct TranscriptStyle {
 		let style = NSMutableParagraphStyle()
 
 		if isCompact {
-			style.headIndent = 12
+			style.headIndent = Self.compactIndent
 			style.lineSpacing = 2
 			style.paragraphSpacingBefore = isPause ? 8 : 3
 		} else {
@@ -1753,9 +1876,15 @@ struct TranscriptStyle {
 
 		// The other lines of the same text belong to the first one.
 		if firstLine.length < text.length {
+			let furtherLines = NSRange(location: firstLine.length, length: text.length - firstLine.length)
+
 			style.firstLineHeadIndent = style.headIndent
 			style.paragraphSpacingBefore = min(style.paragraphSpacingBefore, 3)
-			text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: firstLine.length, length: text.length - firstLine.length))
+			text.addAttribute(.paragraphStyle, value: style, range: furtherLines)
+
+			if style.alignment != .center {
+				text.addAttribute(.furtherLines, value: Double(style.headIndent) - Self.barDistance, range: furtherLines)
+			}
 		}
 
 		arrangeBlocks(in: text)

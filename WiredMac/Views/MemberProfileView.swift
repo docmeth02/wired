@@ -94,7 +94,7 @@ struct MemberProfileView: View {
 	private func save() {
 		guard let draft, let profile else { return }
 
-		let changes = draft.changes(from: profile, onlyHidden: !session.canEditProfile)
+		let changes = draft.changes(from: profile, in: session)
 
 		guard !changes.isEmpty else { return self.draft = nil }
 
@@ -162,6 +162,16 @@ struct ProfileDraft: Equatable {
 		} else {
 			nil
 		}
+	}
+
+	/// What the server takes from this user now.
+	@MainActor
+	func changes(from profile: MemberProfile, in session: Session) -> ProfileChanges {
+		var changes = changes(from: profile, onlyHidden: !session.canEditProfile)
+
+		changes.text = changes.text.map(session.usable)
+
+		return changes
 	}
 
 	/// `onlyHidden` leaves out everything that a member without the right can't change.

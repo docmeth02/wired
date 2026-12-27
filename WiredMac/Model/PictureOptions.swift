@@ -8,8 +8,8 @@ struct PictureOptions: Codable, Equatable, Sendable {
 		case always
 
 		static let maximumBytes = 2_000_000
-		/// A small file can have many pixels, which need memory.
-		private static let maximumPixels = 50_000_000
+		/// A small file can have many pixels, and some formats need memory for all of them at once. Others wait for a click.
+		private static let maximumPixels = 16_000_000
 
 		func includes(_ picture: Picture) -> Bool {
 			guard picture.dimensions.pixelCount <= Self.maximumPixels else { return false }

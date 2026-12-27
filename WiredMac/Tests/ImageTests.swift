@@ -431,15 +431,28 @@ final class ImageTests: ViewTestCase {
 		try await wait { !applications.isLoading }
 		try await draw(model, name: "applications-none", showing: "No Applications")
 
+		// Nobody wants to read all of it at once.
+		let story = """
+			My grandfather repaired boats in a village that you will not find on many maps. When he was old, he gave me his tape recorder and forty tapes. \
+			On most of them there is only wind. On some, somebody hums while a saw is running, and on one a storm takes the roof of the shed. \
+			I have begun to clean them up, which takes much longer than I thought, because the oldest ones stick together and have to be warmed first. \
+			Last winter I met Noor at the ferry, who carried a microphone as long as an oar, and we talked until the last boat had gone. \
+			She said that you collect such things and know how to keep them for a long time. I would bring the tapes, a list of what is on them, and cake. \
+			If you want to hear one before you decide, I can send it. The one with the storm is the best, but please turn down the volume first. \
+			I also have a question about the old foghorn on the pier, whose sound I can only remember. Has anybody recorded it before it was taken away? \
+			That would be worth more to me than everything else, since we could always hear it from the kitchen when the weather changed.
+			"""
+
 		for order in ["applied zoe 3000 I am a friend of Mira. We record harbors together, and she told me that you have a collection of buoys and foghorns. I would like to share mine.",
-			"applied quentin 200", "applied keeper 12 I keep the lighthouse."] {
+			"applied quentin 200", "applied keeper 12 I keep the lighthouse.",
+			"applied otto 5 \(story)"] {
 			try await server.order(order)
 		}
 
 		applications.load()
-		try await wait { applications.list.count == 3 && !applications.isLoading }
+		try await wait { applications.list.count == 4 && !applications.isLoading }
 		applications.selection = ["zoe"]
-		try await draw(model, name: "applications", showing: "friend of Mira", "keeper", "127.0.0.1")
+		try await draw(model, name: "applications", showing: "friend of Mira", "keeper", "127.0.0.1", "My grandfather", "Show All")
 
 		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat, showing texts: String...) async throws {
 			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
@@ -762,6 +775,12 @@ final class ImageTests: ViewTestCase {
 		boards.setDraft("Two more", for: topic)
 		boards.reply(to: topic)
 		try await wait { topic.replies.count == 1 && !boards.isReplying }
+
+		// An answer without words.
+		topic.answered = topic.replies[0]
+		try await add([(TestPicture.photo(width: 120, height: 80), "Jetty.jpg")], to: boards.pictures(for: topic))
+		boards.reply(to: topic)
+		try await wait { topic.replies.count == 2 && !boards.isReplying }
 		try await add([(TestPicture.photo(width: 300, height: 400), "Tower.jpg")], to: boards.pictures(for: topic))
 		try await draw(model, name: "pictures-topic", showing: "Two more")
 

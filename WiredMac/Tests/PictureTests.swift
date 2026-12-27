@@ -40,9 +40,9 @@ final class PictureTests: ServerTestCase {
 	}
 
 	/// A scripted server that takes and has any pictures. What `answers` returns for a command comes instead of the usual answer.
-	private func startScript(_ answers: @escaping (String) -> [String]? = { _ in nil }) async throws -> (server: TestServer, session: Session) {
+	private func startScript(with capabilities: String = "", _ answers: @escaping (String) -> [String]? = { _ in nil }) async throws -> (server: TestServer, session: Session) {
 		let server = try await startServer(.scripted)
-		let work = server.answer(agreement: Self.agreement, parameters: Self.parameters) { command in
+		let work = server.answer(agreement: Self.agreement + capabilities, parameters: Self.parameters) { command in
 			if let answer = answers(command) { return answer }
 
 			return switch command.prefix(while: { $0 != " " }) {
@@ -350,9 +350,9 @@ final class PictureTests: ServerTestCase {
 		XCTAssertTrue(draft.hasChanges(maximumBytes: 5000))
 		draft.keepsOriginals = true
 
-		let isSent = await draft.send(with: session) { _ in XCTFail("this must not be sent") }
+		let outcome = await draft.send(with: session) { _ in XCTFail("this must not be sent") }
 
-		XCTAssertFalse(isSent)
+		XCTAssertEqual(outcome, .failed)
 		XCTAssertEqual(draft.items.count, 1)
 		XCTAssertNotNil(draft.problem)
 	}
@@ -431,6 +431,222 @@ final class PictureTests: ServerTestCase {
 
 		XCTAssertTrue(session.publicChat.pictures.isEmpty)
 		XCTAssertEqual(says, ["SAY 1|Look|pictures=31", "SAY 1|Look|pictures=31", "SAY 1|Look|pictures=32"])
+	}
+
+	/// What the user answers is gone. The pictures are not to blame, and all of it can be sent without that.
+	func testGoneAnswer() async throws {
+		var uploads = 0, says: [String] = [], answers = [["540"], [], ["516"], ["540"], ["540"], []]
+		let (server, session) = try await startScript(with: " change=2") { command in
+			if command.hasPrefix("ATTACH") {
+				uploads += 1
+			}
+
+			guard command.hasPrefix("SAY") else { return nil }
+
+			says.append(command)
+
+			return answers.removeFirst()
+		}
+		let chat = session.publicChat
+
+		func send() async throws {
+			session.submit(chat.draft, in: chat)
+			await Task.yield()
+			try await wait { !chat.pictures.isSending }
+			await Task.yield()
+		}
+
+		func answer() throws {
+			chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+		}
+
+		try await wait { session.canSendPictures }
+		try server.send("300 1|9|Old|id=7|time=2026-12-24T12:00:00+01:00")
+		try await wait { chat.transcript.entries.last?.number == 7 }
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		chat.draft = "Look"
+		try answer()
+		try await send()
+		XCTAssertEqual(chat.pictures.problem, Chat.AnsweredIsGone().explanation)
+		XCTAssertNil(chat.answered)
+		XCTAssertEqual(chat.draft, "Look")
+		XCTAssertEqual(chat.pictures.items.count, 1)
+		try await send()
+		XCTAssertTrue(chat.pictures.isEmpty)
+		XCTAssertTrue(chat.draft.isEmpty)
+		XCTAssertEqual(says, ["SAY 1|Look|reply=7|pictures=31", "SAY 1|Look|pictures=31"])
+		XCTAssertEqual(uploads, 1)
+
+		// What the server says about the message is not about the pictures.
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		chat.draft = "Again"
+		try answer()
+		try await send()
+		XCTAssertEqual(chat.pictures.problem, ServerError(code: .permissionDenied, text: "").failureReason)
+		XCTAssertNotNil(chat.answered)
+		XCTAssertEqual(uploads, 2)
+
+		// After a long time, both can be the reason. So the pictures are sent again, but only once.
+		chat.pictures.uploadLifetime = .zero
+		try await send()
+		XCTAssertEqual(uploads, 3)
+		XCTAssertEqual(chat.pictures.problem, Chat.AnsweredIsGone().explanation)
+		XCTAssertNil(chat.answered)
+		chat.pictures.uploadLifetime = .seconds(60)
+		try await send()
+		XCTAssertTrue(chat.pictures.isEmpty)
+		XCTAssertEqual(uploads, 3)
+	}
+
+	/// The same without pictures. The text comes back, before what was typed meanwhile.
+	func testGoneAnswerToText() async throws {
+		var commands: [String] = [], isGone = true
+		let (server, session) = try await startScript(with: " change=2") { command in
+			guard command.hasPrefix("SAY") || command.hasPrefix("ME ") else { return nil }
+
+			commands.append(command)
+
+			return isGone ? ["540"] : []
+		}
+		let chat = session.publicChat
+
+		try server.send("300 1|9|Old|id=7|time=2026-12-24T12:00:00+01:00")
+		try await wait { chat.transcript.entries.last?.number == 7 }
+
+		for (text, command) in [("Here", "SAY 1|Here"), ("/me waves", "ME 1|waves")] as [(FormattedText, String)] {
+			(commands, isGone) = ([], true)
+			chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+			chat.draft = text
+			session.submit(chat.draft, in: chat)
+			XCTAssertTrue(chat.draft.isEmpty)
+			chat.draft = "More"
+			try await wait { chat.refusal != nil }
+			XCTAssertEqual(chat.draft, text + "\nMore")
+			XCTAssertEqual(chat.refusal, Chat.AnsweredIsGone().explanation)
+			XCTAssertNil(chat.answered)
+			isGone = false
+			chat.draft = text
+			XCTAssertNil(chat.refusal)
+			session.submit(chat.draft, in: chat)
+			try await wait { commands.count == 2 }
+			XCTAssertEqual(commands, [command + "|reply=7", command])
+		}
+
+		XCTAssertNil(alerts.current)
+
+		// The text goes back to where the user has typed it, also if there is an old line in the field.
+		isGone = true
+		chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+		session.submit("Here", in: chat)
+		chat.edit(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+		try await wait { chat.refusal != nil }
+		XCTAssertEqual(chat.draft, "Old")
+		chat.endEditing()
+		XCTAssertEqual(chat.draft, "Here")
+	}
+
+	/// An entry on a board that was answered is gone, or the topic.
+	func testGoneAnswerOnBoard() async throws {
+		var writes: [String] = [], uploads = 0, isGone = true
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement + " boards=1", parameters: Self.parameters) { command in
+			switch command {
+			case "BOARDS": return ["360 2|Boats|position=1|topics=1|unread=0|last=5|write=1|answer=1"]
+			case _ where command.hasPrefix("ENTRIES b2"): return ["350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Sails|title=Sails|replies=0|last=5"]
+			case _ where command.hasPrefix("ATTACH"):
+				uploads += 1
+
+				return ["403 31|nothing", "404 31|0"]
+			case _ where command.hasPrefix("WRITE"):
+				writes.append(command)
+
+				return isGone ? ["540"] : []
+			default: return []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin"), boards = session.boards
+
+		boards.delay = .milliseconds(50)
+		session.shownPage = .boards
+		try await wait { boards.isLoaded && session.canSendPictures }
+		boards.select(2)
+		try await wait { boards.board(2)?.topics.count == 1 }
+
+		let topic = try XCTUnwrap(boards.board(2)?.topic(5)), pictures = boards.pictures(for: topic)
+
+		func reply() async throws {
+			let count = writes.count
+
+			boards.reply(to: topic)
+			try await wait { writes.count > count && !boards.isReplying }
+		}
+
+		boards.setDraft("Wood", for: topic)
+		topic.answered = topic.first
+		try await reply()
+		XCTAssertEqual(alerts.failure?.title.hasSuffix(": What you want to answer doesn't exist any more."), true)
+		alerts.dismiss()
+		XCTAssertNil(topic.answered)
+		XCTAssertEqual(boards.replyDrafts[topic.id], "Wood")
+
+		try await add([TestPicture.photo(.png)], to: pictures, of: session)
+		topic.answered = topic.first
+		try await reply()
+		XCTAssertEqual(pictures.problem, Chat.AnsweredIsGone().explanation)
+		XCTAssertNil(topic.answered)
+
+		// Now it can only be the topic, and not the pictures.
+		try await reply()
+		XCTAssertEqual(pictures.problem, ServerError(code: .notFound, text: "").failureReason)
+		XCTAssertEqual(boards.replyDrafts[topic.id], "Wood")
+		XCTAssertEqual(pictures.items.count, 1)
+		isGone = false
+		try await reply()
+		XCTAssertTrue(pictures.isEmpty)
+		XCTAssertNil(boards.replyDrafts[topic.id])
+		XCTAssertEqual(uploads, 1)
+		XCTAssertEqual(writes.map { $0.contains("reply=5") }, [true, true, false, false])
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Only what was typed while the pictures were sent stays in the field.
+	func testTypingWhileSending() async throws {
+		var type: () -> Void = {}
+		let (server, session) = try await startScript { command in
+			if command.hasPrefix("SAY") || command.hasPrefix("MSG") {
+				type()
+			}
+
+			return nil
+		}
+		let chat = session.publicChat
+
+		try await wait { session.canSendPictures }
+
+		for (typed, rest) in [("Look\nMore", "More"), ("Look", ""), ("A look", "A look"), ("", "")] as [(FormattedText, FormattedText)] {
+			type = { chat.draft = typed }
+			try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+			chat.draft = "Look"
+			session.submit(chat.draft, in: chat)
+			try await wait { chat.pictures.isEmpty }
+			await Task.yield()
+			XCTAssertEqual(chat.draft, rest)
+		}
+
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try await wait { chat.people.count == 2 }
+
+		let conversation = session.conversation(with: try XCTUnwrap(chat.people.first { $0.nick == "Zoe" }))
+
+		type = { conversation.draft = "Look here, and there" }
+		try await add([TestPicture.photo(.png)], to: conversation.pictures, of: session)
+		conversation.draft = "Look here"
+		session.reply(conversation.draft, to: conversation)
+		try await wait { conversation.pictures.isEmpty && conversation.messages.count == 1 }
+		XCTAssertEqual(conversation.draft, ", and there")
 	}
 
 	/// The user begins to edit a line before the server has taken the pictures.
@@ -759,7 +975,7 @@ final class PictureTests: ServerTestCase {
 		session.pictures.load(other)
 		try await wait { count == 6 && self.problem(other) == .busy }
 
-		// The user goes away before the next attempt.
+		// The next attempt also comes if the user goes away before.
 		answers = [["541|retry=1"]]
 		try server.send("300 1|9|Late|id=9|time=2026-12-24T12:00:00+01:00|pictures=" + parts(35, "png", 100, 10))
 		try await wait { self.line(session)?.number == 9 }
@@ -769,10 +985,10 @@ final class PictureTests: ServerTestCase {
 		session.pictures.appear(late)
 		try await wait { count == 7 }
 		try server.send("304 9|1|1|0|Alex|")
-		try await wait { session.isIdle && self.isWaiting(late) }
+		try await wait { session.isIdle }
 		XCTAssertEqual(count, 7)
-		try server.send("304 9|0|1|0|Alex|")
-		try await wait { count == 8 }
+		try await wait { count == 8 && self.problem(late) != nil }
+		XCTAssertTrue(session.isIdle)
 	}
 
 	/// A server that says something else about a picture that is known, or something impossible.
@@ -810,6 +1026,14 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(huge.pixelCount, .max)
 		XCTAssertFalse(huge.isAllowed)
 		XCTAssertFalse(PictureOptions.Loading.always.includes(Picture(id: 1, kind: .png, size: 1, name: "", dimensions: huge)))
+
+		// What needs much memory waits for a click, however small the file is.
+		for (side, isIncluded) in [(4000, true), (4100, false)] {
+			let picture = Picture(id: 1, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: side, height: side))
+
+			XCTAssertEqual(PictureOptions.Loading.small.includes(picture), isIncluded)
+			XCTAssertEqual(PictureOptions.Loading.always.includes(picture), isIncluded)
+		}
 	}
 
 	/// All pictures together have a limit, also those that can be seen.
@@ -870,7 +1094,7 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual([visible, other].count { $0.shown != nil }, 1)
 	}
 
-	/// Pictures wait for a click if the user wants that, and nothing is loaded by itself as long as the user is away.
+	/// Pictures wait for a click if the user wants that. To load them doesn't end the idle time, so they also come while the user is away.
 	func testSettings() async throws {
 		var count = 0
 		let (server, session) = try await startScript { command in
@@ -907,18 +1131,15 @@ final class PictureTests: ServerTestCase {
 		try await wait { self.problem(small) != nil }
 		XCTAssertEqual(count, 2)
 
-		// To ask for a picture would end the idle time.
 		session.settings.pictureOptions.loading = .always
 		try server.send("304 9|1|1|0|Alex|")
 		try await wait { session.isIdle }
 
 		let late = try await show(43, size: 100)
 
-		try await Task.sleep(for: .milliseconds(300))
-		XCTAssertTrue(isWaiting(late))
-		XCTAssertEqual(count, 2)
-		try server.send("304 9|0|1|0|Alex|")
-		try await wait { count == 3 }
+		try await wait { self.problem(late) != nil }
+		XCTAssertEqual(count, 3)
+		XCTAssertTrue(session.isIdle)
 	}
 
 	/// The server only looks at the header, and so somebody can send anything behind it.

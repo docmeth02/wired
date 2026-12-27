@@ -853,9 +853,10 @@ final class AppModel {
 
 	// MARK: - Disconnecting
 
-	/// Whether to ask before the connections end: if the user wants that, or if it would stop transfers or lose what was changed.
+	/// Whether to ask before the connections end: if the user wants that, or if it would stop transfers, or lose what was changed or
+	/// pictures that were chosen.
 	func mustConfirmEnd(of sessions: [Session]) -> Bool {
-		sessions.contains { $0.isConnected && settings.confirmsDisconnect || $0.hasUnsavedChanges || $0.runningTransferCount > 0 }
+		sessions.contains { $0.isConnected && settings.confirmsDisconnect || $0.hasUnsavedChanges || $0.hasUnsentPictures || $0.runningTransferCount > 0 }
 	}
 
 	func disconnect(from session: Session) {

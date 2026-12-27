@@ -28,6 +28,14 @@ final class Chat: Identifiable {
 		let quote: Transcript.Quote
 	}
 
+	/// Why something was not sent that answers a line or an entry.
+	struct AnsweredIsGone: LocalizedError {
+		var errorDescription: String? { String(localized: "What you want to answer doesn't exist any more.") }
+		var failureReason: String? { String(localized: "If you send this again, it has no relation to that.") }
+		/// Both in one text.
+		var explanation: String { [errorDescription, failureReason].compactMap(\.self).joined(separator: " ") }
+	}
+
 	/// A line that is being changed in the field for new ones.
 	struct Editing: Equatable {
 		let number: EntryID
@@ -312,14 +320,23 @@ final class Chat: Identifiable {
 		send(usable(sent))
 
 		if var editing = currentEditing {
-			if editing.draft == sent {
-				editing.draft = FormattedText()
-			}
-
+			editing.draft = editing.draft.added(to: sent)
 			(self.editing, draft) = (editing, current)
-		} else if current != sent {
-			draft = current
+		} else {
+			draft = current.added(to: sent)
 		}
+	}
+
+	/// Brings back a text that the server has refused, before what was typed since then.
+	func takeBack(_ text: FormattedText, because reason: String) {
+		if editing == nil {
+			draft.restore(usable(text))
+		} else {
+			editing?.draft.restore(usable(text))
+		}
+
+		refusal = reason
+		announcer.add(reason)
 	}
 
 	/// Leaves a text in the field that can't be sent.

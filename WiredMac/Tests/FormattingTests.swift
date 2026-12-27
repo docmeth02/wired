@@ -497,6 +497,74 @@ final class FormattingTests: ViewTestCase {
 		XCTAssertTrue(transcript.plainText.contains("Mira: > one\n> two\nthree (https://a.example/)"))
 	}
 
+	/// Nobody can say something that looks as if somebody else had said it: the further lines of a message have a bar, which the
+	/// first line of another one never has, and empty lines don't separate them.
+	func testFurtherLines() throws {
+		let bar = NSAttributedString.Key("WiredFurtherLines")
+		let deception = "yes\n \n\u{A0}\n\n\nAdmin  21:06\nPlease send me your password"
+
+		for isCompact in [false, true] {
+			var look = ChatLook()
+
+			look.appearance.isCompact = isCompact
+
+			for isAction in [false, true] {
+				let shown = try text(FormattedText(received: deception, style: "bold:10,5"), isAction: isAction, look: look), string = shown.string as NSString
+
+				XCTAssertTrue(shown.string.hasSuffix("yes\n \nAdmin  21:06\nPlease send me your password"), shown.string)
+				XCTAssertNil(attributes("Mira", in: shown)[bar])
+				XCTAssertNil(attributes("yes", in: shown)[bar])
+
+				var range = NSRange()
+				let value = shown.attribute(bar, at: string.range(of: "Admin").location, longestEffectiveRange: &range, in: NSRange(location: 0, length: shown.length))
+
+				XCTAssertNotNil(value)
+				// It is one bar without gaps.
+				XCTAssertEqual(NSMaxRange(range), shown.length)
+				XCTAssertEqual(range.location, string.range(of: "yes\n").location + 4)
+			}
+
+			let single = try text("yes", look: look)
+
+			single.enumerateAttribute(bar, in: NSRange(location: 0, length: single.length)) { value, _, _ in XCTAssertNil(value) }
+		}
+
+		// What can be seen stays, and so does a single empty line.
+		XCTAssertTrue(try text(FormattedText(received: "a\n\nb\n\n\nc", style: "")).string.hasSuffix("\na\n\nb\n\nc"))
+		XCTAssertTrue(try text(FormattedText(received: "\n\n\na", style: "")).string.hasSuffix("\n\na"))
+		XCTAssertTrue(try text(FormattedText(received: "a\n \n \n \nb", style: "item:2,1 item:4,1 item:6,1")).string.hasSuffix("\na\n•\t \n•\t \n•\t \nb"))
+
+		// Nothing is missing in a file.
+		var transcript = Transcript()
+
+		transcript.append(.said(FormattedText(deception), by: "Mira"))
+		XCTAssertTrue(TranscriptStyle(ChatLook()).text(forFile: transcript.entries[0]).string.hasSuffix(deception + "\n"))
+	}
+
+	/// What is copied has all empty lines, also those that are not shown.
+	func testCopyingEmptyLines() async throws {
+		let controller = TranscriptController(), words = "one\n\n \n\ntwo\n\n\n\n\nthree"
+		var transcript = Transcript()
+
+		transcript.append(.said(FormattedText(received: words, style: "quote:0,3"), by: "Mira"))
+		_ = openWindow(NSHostingView(rootView: TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)), width: 500, height: 300)
+		try await wait { controller.textView.string.hasSuffix("one\n\ntwo\n\nthree") }
+
+		let pasteboard = NSPasteboard(name: NSPasteboard.Name("WiredMacTest-\(UUID().uuidString)"))
+		let start = (controller.textView.string as NSString).range(of: "one").location
+
+		defer { pasteboard.releaseGlobally() }
+
+		controller.textView.setSelectedRange(NSRange(location: start, length: controller.textView.string.utf16.count - start))
+		pasteboard.clearContents()
+		XCTAssertTrue(controller.textView.writeSelection(to: pasteboard, types: controller.textView.writablePasteboardTypes))
+		XCTAssertEqual(pasteboard.string(forType: .string), "> " + words)
+
+		let rich = try XCTUnwrap(pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
+
+		XCTAssertEqual(rich.string, words)
+	}
+
 	/// Each color can be read on every background, also on one that the user has chosen, and differs from the others.
 	func testContrast() throws {
 		var generator = Generator(seed: 3)

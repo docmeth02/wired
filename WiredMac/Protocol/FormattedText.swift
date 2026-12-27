@@ -72,6 +72,15 @@ struct FormattedText: Equatable, Sendable, ExpressibleByStringInterpolation {
 		self[count..<string.utf8.count]
 	}
 
+	/// What was typed behind a text that was sent meanwhile. If its beginning is another one now, this is everything.
+	func added(to sent: Self) -> Self {
+		guard string.hasPrefix(sent.string), string.utf8.starts(with: sent.string.utf8), !sent.isEmpty else { return self }
+
+		let rest = dropFirst(bytes: sent.string.utf8.count)
+
+		return rest.dropFirst(bytes: rest.string.prefix(while: \.isWhitespace).utf8.count)
+	}
+
 	/// The characters of a part in the string.
 	func characters(_ range: Range<Int>) -> Range<String.Index> {
 		let start = string.utf8.index(string.startIndex, offsetBy: range.lowerBound)

@@ -269,8 +269,10 @@ struct ChatView: View {
 	}
 
 	private static func pictures(_ session: Session) -> TranscriptPictures {
-		TranscriptPictures { [weak session] picture, entry in
-			session.map { AnyView(PictureView(session: $0, picture: picture, entry: entry, hasMenu: false)) } ?? AnyView(EmptyView())
+		TranscriptPictures { [weak session] picture, entry, didTurn in
+			session.map { AnyView(PictureView(session: $0, picture: picture, entry: entry, hasMenu: false, didTurn: didTurn)) } ?? AnyView(EmptyView())
+		} dimensions: { [weak session] picture, entry in
+			session?.pictures.picture(picture, of: entry).dimensions ?? picture.dimensions
 		} actions: { [weak session] picture, entry in
 			session.map { PictureActions(session: $0, picture: $0.pictures.picture(picture, of: entry)).all } ?? []
 		} state: { [weak session] picture, entry in

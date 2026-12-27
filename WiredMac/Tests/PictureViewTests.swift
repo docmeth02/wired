@@ -105,6 +105,132 @@ final class PictureViewTests: ViewTestCase {
 		try await wait { shown().isEmpty }
 	}
 
+	/// Whatever a line has or lacks can be drawn, also a reply that is only a picture.
+	func testLinesWithoutWords() {
+		let picture = Picture(id: 31, kind: .png, size: 100, name: "Harbor.png", dimensions: PictureDimensions(width: 60, height: 40))
+		let contents: [Transcript.Item.Content] = ["", "Look", "\n", "Look\nthere"].flatMap { (text: FormattedText) in [.said(text, by: "Noor"), .action(text, by: "Noor")] }
+		// Nobody, somebody, a deleted line and one that is not there.
+		let answers: [(number: EntryID?, isPlaceholder: Bool)] = [(nil, false), (1, false), (1, true), (99, false)]
+
+		func look(isCompact: Bool, showsTimes: Bool) -> ChatLook {
+			var look = ChatLook()
+
+			(look.appearance.isCompact, look.options.showsTimes) = (isCompact, showsTimes)
+
+			return look
+		}
+
+		for look in [look(isCompact: false, showsTimes: true), look(isCompact: true, showsTimes: false), look(isCompact: true, showsTimes: true)] {
+			let style = TranscriptStyle(look)
+
+			for content in contents {
+				for (answer, isEdited, pictures) in answers.flatMap({ answer in [(answer, false, []), (answer, false, [picture]), (answer, true, [picture])] }) {
+					var transcript = Transcript()
+
+					transcript.append(Transcript.Item(content: .said("Before", by: "Noor"), number: 1, isPlaceholder: answer.isPlaceholder))
+					transcript.append(Transcript.Item(content: content, number: 2, isEdited: isEdited, pictures: pictures, answeredNumber: answer.number))
+
+					let entries = Array(transcript.entries)
+
+					XCTAssertEqual(entries[1].quote == nil, answer.number == nil)
+
+					for previous in [nil, entries[0]] {
+						let text = style.text(for: entries[1], after: previous).text
+
+						XCTAssertEqual(text.string.contains("\u{FFFC}"), !pictures.isEmpty)
+						XCTAssertEqual(text.string.contains("\u{21A9}\u{FE0E}"), answer.number != nil)
+					}
+
+					XCTAssertTrue(style.text(forFile: entries[1]).string.hasSuffix("\n"))
+				}
+			}
+		}
+
+		var transcript = Transcript()
+
+		transcript.append(.event(""))
+		XCTAssertTrue(transcript.entries.allSatisfy { TranscriptStyle(ChatLook()).text(forFile: $0).string.hasSuffix("] \n") })
+	}
+
+	/// Such a reply also appears on boards and in messages, which have views of their own.
+	func testRepliesWithoutWords() async throws {
+		let (server, session) = try await startScript()
+
+		session.settings.pictureOptions.loading = .onClick
+		try server.send("300 1|9|Who has the map?|id=1|time=2026-12-24T12:00:00+01:00")
+		try server.send("300 1|9||id=2|time=2026-12-24T12:00:00+01:00|reply=1|pictures=31\u{1E}png\u{1E}100\u{1E}Harbor.png\u{1E}\u{1E}60\u{1E}40")
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8||pictures=32\u{1E}png\u{1E}100\u{1E}Boats.png\u{1E}\u{1E}60\u{1E}40")
+		try await wait { session.publicChat.transcript.lastNumber == 2 && session.messages.conversations.count == 1 }
+
+		let model = try makeModel(bookmarks: []), window = openWindow(NSHostingView(rootView: ChatView(model: model, session: session, chat: session.publicChat)), width: 900, height: 600)
+
+		try await wait { self.find(NSTextView.self, in: window.contentView).contains { $0.textStorage?.string.contains("\u{21A9}\u{FE0E}") == true } }
+		session.messages.selection = session.messages.conversations[0].id
+		window.contentView = NSHostingView(rootView: MessagesView(model: model, session: session, messages: session.messages))
+		window.contentView?.layoutSubtreeIfNeeded()
+		try await wait { !self.find(PromptTextView.self, in: window.contentView).isEmpty }
+	}
+
+	/// A photo that a camera has only marked as turned gets the place that it needs, as soon as that is known.
+	func testTurnedPicture() async throws {
+		let (server, session) = try await startScript(), chat = session.publicChat
+		let content = try await PictureDecoder.shared.decode(TestPicture.photo(width: 300, height: 100, orientation: 6))
+		let picture = Picture(id: 31, kind: .jpeg, size: 100, name: "", dimensions: content.file.dimensions)
+
+		session.settings.pictureOptions.loading = .onClick
+		try say("Look", 1, pictures: [(31, 300, 100)], from: server)
+		try await wait { chat.transcript.entries.last?.number == 1 }
+
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat)), width: 900, height: 600)
+
+		func size() -> CGSize? {
+			find(NSTextView.self, in: window.contentView).first { !$0.isEditable }?.subviews.first { $0.frame.width >= 100 || $0.frame.height >= 100 }?.frame.size
+		}
+
+		try await wait { size() == CGSize(width: 300, height: 100) }
+		session.pictures.add(picture, content: content)
+		try await wait { size() == self.size(100, 300) }
+
+		// It stays so when it is not in the memory any more, and in a new view.
+		window.contentView = NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat))
+		try await wait { size() == self.size(100, 300) }
+
+		// The server can claim anything, but only that one difference counts.
+		let other = Picture(id: 32, kind: .jpeg, size: 100, name: "", dimensions: PictureDimensions(width: 200, height: 200))
+
+		session.pictures.add(other, content: content)
+		XCTAssertEqual(session.pictures.picture(other, of: nil).dimensions, other.dimensions)
+	}
+
+	/// If the right is taken away while a topic is written, the user can still see the pictures and take them away.
+	func testRightForTopic() async throws {
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement + " boards=1", parameters: Self.parameters) { command in
+			command == "BOARDS" ? ["360 2|Boats|position=1|topics=0|unread=0|write=1|answer=1"] : []
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin"), boards = session.boards
+
+		session.shownPage = .boards
+		try await wait { boards.isLoaded && session.canSendPictures }
+
+		let board = try XCTUnwrap(boards.board(2)), draft = boards.pictures(for: board)
+
+		draft.add([.data(try TestPicture.photo(.png), name: "Harbor.png")], maximumCount: 1)
+		try await wait { draft.items.count == 1 }
+		try server.send("\(Self.privileges)|effective=read-history")
+		try await wait { !session.canSendPictures }
+
+		let isSent = try await boards.post(in: board)
+
+		XCTAssertFalse(isSent)
+		_ = try await drawImages(of: SheetView(model: try makeModel(bookmarks: []), sheet: .newTopic(session, board)).background(.background), name: "topic-without-right",
+			size: NSSize(width: 600, height: 480), into: nil, showing: ["New Topic", "does not allow this picture"])
+	}
+
 	/// A narrow window makes them smaller.
 	func testNarrowTranscript() async throws {
 		let (server, session) = try await startScript()
@@ -262,6 +388,46 @@ final class PictureViewTests: ViewTestCase {
 
 		// Without a window, nobody sees it.
 		XCTAssertFalse(AnimatedPictureView(PictureFrames(file, maximumSide: 60), count: 3).isVisible)
+	}
+
+	/// Frames that take longer than they are shown.
+	private final class SlowFrames: PictureFrames {
+		private var isSlow: (Int) -> Bool = { _ in true }
+		private var count = 0
+
+		func slowDown(_ isSlow: @escaping @Sendable (Int) -> Bool) {
+			self.isSlow = isSlow
+		}
+
+		override func frame(_ index: Int) -> Frame? {
+			count += 1
+
+			return super.frame(index).map { Frame(image: $0.image, duration: $0.duration, decodingTime: isSlow(count) ? $0.duration * 2 : .zero) }
+		}
+	}
+
+	/// If the computer can't keep up, the still image is there again until somebody wants to see it move.
+	func testSlowAnimation() async throws {
+		let file = try PictureFile(TestPicture.animation(delays: [2, 2, 2])), frames = SlowFrames(file, maximumSide: 60)
+		let view = SeenPictureView(frames, count: file.frameCount)
+		var fallCount = 0
+
+		view.didFallBehind = { [unowned view] in
+			fallCount += 1
+			view.isPlaying = false
+		}
+		view.isPlaying = true
+		try await wait { fallCount == 1 }
+		XCTAssertNil(view.layer?.contents)
+		XCTAssertEqual(view.index, 0)
+
+		// A slow one now and then is no reason.
+		await frames.slowDown { $0 % 4 != 0 }
+		view.isPlaying = true
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(fallCount, 1)
+		XCTAssertNotNil(view.layer?.contents)
+		view.isPlaying = false
 	}
 
 	func testMotion() {

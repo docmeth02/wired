@@ -13,7 +13,7 @@ final class PictureDraft {
 		/// Decoded for the preview.
 		let image: CGImage
 		/// What the server has, and since which connection. If only the message fails, it can be used for the next one.
-		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int)?
+		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int, time: ContinuousClock.Instant)?
 
 		fileprivate init(name: String, content: ShownPicture) {
 			self.name = name
@@ -42,6 +42,27 @@ final class PictureDraft {
 		}
 	}
 
+	/// What the server may not find besides the pictures.
+	enum Reference {
+		case none
+		/// Where the message belongs to, such as a topic.
+		case place
+		case answered
+	}
+
+	enum Outcome {
+		case sent, failed
+		/// The message answers something that doesn't exist any more. It can be sent without that.
+		case answeredIsGone
+	}
+
+	/// The server has taken the pictures, but not the message.
+	private struct MessageFailure: Error {
+		let error: any Error
+
+		var isNotFound: Bool { (error as? ServerError)?.code == .notFound }
+	}
+
 	private(set) var items: [Item] = []
 	/// What is still being read, one after the other.
 	private var sources: [Source] = []
@@ -53,6 +74,8 @@ final class PictureDraft {
 	/// Why something could not be read or sent.
 	private(set) var problem: String?
 
+	/// After this time, the server may have forgotten pictures that no message has used, which happens after ten minutes.
+	@ObservationIgnored var uploadLifetime = Duration.seconds(9 * 60)
 	@ObservationIgnored private var work: Task<Void, any Error>?
 	@ObservationIgnored private var reading: Task<Void, Never>?
 
@@ -135,19 +158,19 @@ final class PictureDraft {
 
 	// MARK: - Sending
 
-	/// Sends the pictures and then the message that `message` makes with them. If something fails, they stay with the reason,
-	/// and this returns `false`.
-	func send(with session: Session, message: @escaping ([Picture]) async throws -> Void) async -> Bool {
-		guard !isSending, hasPictures else { return false }
+	/// Sends the pictures and then the message that `message` makes with them. If something fails, they stay with the reason.
+	/// `reference` is what the message needs besides them.
+	func send(with session: Session, needing reference: Reference = .none, message: @escaping ([Picture]) async throws -> Void) async -> Outcome {
+		guard !isSending, hasPictures else { return .failed }
 
 		guard session.canSendPictures else {
 			problem = PictureError.notAllowed.localizedDescription
 
-			return false
+			return .failed
 		}
 
 		// One of them could not be read, which the user may not have seen while the others still are.
-		guard problem == nil || readingCount == 0 else { return false }
+		guard problem == nil || readingCount == 0 else { return .failed }
 
 		(isSending, progress, problem) = (true, 0, nil)
 
@@ -156,7 +179,13 @@ final class PictureDraft {
 
 			try Task.checkCancellation()
 			// It is too late to cancel this, because the server may have the message already.
-			try await Task { try await message(pictures) }.value
+			try await Task {
+				do {
+					try await message(pictures)
+				} catch {
+					throw MessageFailure(error: error)
+				}
+			}.value
 		}
 
 		let work = Task {
@@ -166,12 +195,13 @@ final class PictureDraft {
 			// It says which one could not be read, and nothing is sent without it.
 			guard problem == nil else { throw CancellationError() }
 
-			let wasSent = items.contains { $0.sent != nil }
+			// The server only keeps them for some minutes until a message needs them. If it may miss something else, the time decides.
+			let start = ContinuousClock.now
+			let mayBeForgotten = items.compactMap(\.sent).contains { reference == .none || start - $0.time >= uploadLifetime }
 
 			do {
 				try await finish()
-			} catch let error as ServerError where error.code == .notFound && wasSent {
-				// The server only keeps them for some minutes until a message needs them.
+			} catch let failure as MessageFailure where failure.isNotFound && mayBeForgotten {
 				items.forEach { $0.sent = nil }
 				try await finish()
 			}
@@ -185,13 +215,22 @@ final class PictureDraft {
 			try await work.value
 			(items, keepsOriginals) = ([], false)
 
-			return true
+			return .sent
+		} catch let failure as MessageFailure where failure.isNotFound && reference == .answered {
+			problem = Chat.AnsweredIsGone().explanation
+
+			return .answeredIsGone
+		} catch let failure as MessageFailure {
+			// Both have the same error if the right to send pictures was taken away meanwhile.
+			problem = session.isConnected && !session.canSendPictures ? PictureError.notAllowed.localizedDescription : failure.error.reasonOrTitle
+
+			return .failed
 		} catch {
 			if !(error is CancellationError) {
 				problem = PictureError(error).localizedDescription
 			}
 
-			return false
+			return .failed
 		}
 	}
 
@@ -239,7 +278,7 @@ final class PictureDraft {
 
 			// The message can come back before it is known that it was sent.
 			session.pictures.add(picture, content: content)
-			item.sent = (picture, preparation, connection)
+			item.sent = (picture, preparation, connection, .now)
 			pictures.append(picture)
 			update(1)
 		}

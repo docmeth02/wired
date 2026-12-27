@@ -96,13 +96,16 @@ private struct EntryEditor: View {
 			}
 			.disabled(isSending)
 
-			if let pictures, session.canSendPictures {
+			if let pictures {
+				// Without the right to send them, the user can still take them away.
 				if !pictures.draft.isEmpty {
 					PictureStrip(session: session, draft: pictures.draft, audience: pictures.audience, margin: 0)
 				}
 
-				PictureButton(session: session, draft: pictures.draft)
-					.labelStyle(.titleAndIcon)
+				if session.canSendPictures {
+					PictureButton(session: session, draft: pictures.draft)
+						.labelStyle(.titleAndIcon)
+				}
 			}
 
 			ProblemText(isTooLong ? String(localized: "The text is too long.") : failure)
