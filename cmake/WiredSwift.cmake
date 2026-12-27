@@ -99,6 +99,11 @@ function(wired_add_swift_tests target prefix)
 	macro(add name class language)
 		add_test(NAME ${name} COMMAND ${target} -AppleLanguages "(${language})" -AppleLocale ${language} ${class})
 		set_tests_properties(${name} PROPERTIES TIMEOUT 300 ENVIRONMENT "${tests_ENVIRONMENT};WIRED_TEST_LANGUAGE=${language}")
+
+		# An old Mac needs several minutes to draw all views and read their texts.
+		if("${class}" STREQUAL "ImageTests")
+			set_tests_properties(${name} PROPERTIES TIMEOUT 1200)
+		endif()
 	endmacro()
 
 	foreach(file ${tests_SOURCES})
