@@ -169,6 +169,10 @@ final class ModelTests: ServerAppTestCase {
 		config.messagePictures = "many"
 		check("yes", "20000000", nil, "1000000000", "no")
 		XCTAssertEqual(config.messagePictures, "4")
+		config.pictureSize = "500"
+		config.messagePictures = "99"
+		check("yes", "100000000", "16", "1000000000", "no")
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["100", "16"])
 	}
 
 	func testNewAccounts() async throws {
