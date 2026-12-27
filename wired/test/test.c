@@ -2147,6 +2147,7 @@ static wi_string_t * wd_test_space(const char *sender) {
 
 static void wd_test_pictures(void) {
 	wi_string_t			*path = wd_test_path("pictures.db"), *mark;
+	wi_mutable_dictionary_t	*sizes;
 	wd_store_entry_t	*entry;
 	wd_store_post_t		*post, *reply;
 	wd_store_picture_t	*picture;
@@ -2192,6 +2193,9 @@ static void wd_test_pictures(void) {
 	WD_TEST(wi_is_equal(wd_test_space(NULL), WI_STR("350 1")));
 	WD_TEST(wi_is_equal(wd_test_space("berta"), WI_STR("50 6")));
 	WD_TEST(wi_is_equal(wd_test_space("nobody"), WI_STR("0 0")));
+	sizes = wd_store_space_of_senders();
+	WD_TEST(wi_dictionary_count(sizes) == 2 && wi_number_int64(wi_dictionary_data_for_key(sizes, WI_STR("anna"))) == 300 &&
+			wi_number_int64(wi_dictionary_data_for_key(sizes, WI_STR("berta"))) == 50);
 	WD_TEST(wi_is_equal(wd_test_picture_numbers(wd_store_pictures_with_file(1, 5)), WI_STR("2f 3f ")));
 	WD_TEST(wi_is_equal(wd_test_picture_numbers(wd_store_useless_pictures(0, 5)), WI_STR("")));
 	
@@ -2240,5 +2244,6 @@ static void wd_test_pictures(void) {
 	wd_store_set_history_limits(3600, 1000000);
 	wd_store_close();
 	WD_TEST(!wd_store_take_number(&number) && !wd_store_picture(6, &result) && result == WD_STORE_FAILED);
-	WD_TEST(!wd_store_useless_pictures(0, 5) && !wd_store_finish_picture(6) && !wd_test_space(NULL));
+	WD_TEST(!wd_store_useless_pictures(0, 5) && !wd_store_finish_picture(6) && !wd_test_space(NULL) &&
+			!wd_store_space_of_senders());
 }

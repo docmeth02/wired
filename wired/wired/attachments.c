@@ -52,6 +52,9 @@
 /* bytes of the name of a picture in that of its file, which some volumes limit to 143 */
 #define WD_ATTACHMENTS_NAME_LENGTH		110
 
+/* attempts to create a file in a folder that may be deleted at the same time */
+#define WD_ATTACHMENTS_TRIES			3
+
 
 static wi_string_t *					wd_attachments_path(wi_string_t *);
 static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
@@ -105,6 +108,7 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	struct tm		tm;
 	time_t			now = time(NULL);
 	char			month[16];
+	wi_uinteger_t	i;
 	wi_boolean_t	result;
 	
 	if(!wd_attachments_are_enabled())
@@ -124,18 +128,28 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	file	= wi_string_with_format(WI_STR("%@/%@"), folder, wd_attachments_file_name(number, name, type));
 	path	= wd_attachments_path(file);
 	
-	if(mkdir(wi_string_cstring(wd_attachments_path(folder)), 0777) < 0 && errno != EEXIST) {
-		wi_log_error(WI_STR("Could not create %@: %s"), wd_attachments_path(folder), strerror(errno));
+	/* somebody may delete the last file of the month in between, and the folder with it */
+	for(i = 0, result = false; i < WD_ATTACHMENTS_TRIES && !result; i++) {
+		if(mkdir(wi_string_cstring(wd_attachments_path(folder)), 0777) == 0)
+			wd_storage_sync_folder(wd_attachments_path(wd_settings->attachmentsfolder));
+		else if(errno != EEXIST)
+			break;
 		
-		return NULL;
+		/* the same file takes no more space, but both can be on different volumes */
+		result = (link(wi_string_cstring(source), wi_string_cstring(path)) == 0 || wd_attachments_copy_file(source, path));
+		
+		if(!result && errno != ENOENT)
+			break;
 	}
 	
-	/* the same file takes no more space, but both can be on different volumes */
-	if(link(wi_string_cstring(source), wi_string_cstring(path)) < 0 && !wd_attachments_copy_file(source, path)) {
+	if(!result) {
 		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
 		
 		return NULL;
 	}
+	
+	/* a missing file would look like one that somebody has deleted */
+	wd_storage_sync_folder(wd_attachments_path(folder));
 	
 	return file;
 }
@@ -169,12 +183,16 @@ wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
 	if(!wd_attachments_folder_is_own(wd_attachments_path(wd_attachments_folder_of_file(file))))
 		return WD_ATTACHMENT_UNKNOWN;
 	
-	return (lstat(wi_string_cstring(wd_attachments_path(file)), &sb) == 0) ? WD_ATTACHMENT_FOUND : WD_ATTACHMENT_DELETED;
+	/* with any other error it may still be there */
+	return (lstat(wi_string_cstring(wd_attachments_path(file)), &sb) < 0 && (errno == ENOENT || errno == ENOTDIR))
+		? WD_ATTACHMENT_DELETED
+		: WD_ATTACHMENT_FOUND;
 }
 
 
 
-/* What a crash has left there, or pictures that the database has forgotten. Files that somebody else has put there stay. */
+/* What a crash has left there, or pictures that lost their file while the volume was missing. Files that somebody else has
+   put there stay. */
 void wd_attachments_remove_unknown(wd_attachments_is_known_func_t *function) {
 	wi_string_t		*path = wd_attachments_path(wd_settings->attachmentsfolder);
 	DIR				*directory;
@@ -380,8 +398,14 @@ static wi_boolean_t wd_attachments_create_folder(wi_string_t *path) {
 	mark	= wi_string_by_appending_path_component(folder, WI_STR(WD_ATTACHMENTS_MARK));
 	result	= (mkdir(wi_string_cstring(folder), 0777) == 0 &&
 			  mkdir(wi_string_cstring(wi_string_by_deleting_last_path_component(mark)), 0777) == 0 &&
-			  wd_storage_write_file(mark, wd_attachments_mark, 0644) &&
-			  wi_fs_rename_path_without_replacing(folder, path));
+			  wd_storage_write_file(mark, wd_attachments_mark, 0644));
+	
+	if(result) {
+		wd_storage_sync_folder(wi_string_by_deleting_last_path_component(mark));
+		wd_storage_sync_folder(folder);
+		
+		result = wi_fs_rename_path_without_replacing(folder, path);
+	}
 	
 	if(!result)
 		wi_fs_delete_path(folder);
@@ -430,6 +454,9 @@ static wi_boolean_t wd_attachments_copy_file(wi_string_t *source, wi_string_t *p
 				break;
 			}
 		}
+		
+		if(length == 0 && fsync(out) < 0)
+			length = -1;
 	}
 	
 	error = errno;

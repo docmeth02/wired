@@ -342,6 +342,18 @@ class ChatTest(PicturesTestCase):
         self.wait_attachments(server, 0)
         wait_until(lambda: self.query(server, "SELECT COUNT(*) FROM pictures") == [(0,)])
 
+    def test_edit_after_the_file_was_deleted(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        entry = self.show(member, self.attach(server, member))
+        for path in self.attachments(server):
+            os.unlink(server.path("files", path))
+        self.assertEqual(542, member.run("EDIT", entry, "").code)
+        message, = member.run("EDIT", entry, "words").messages
+        self.assertEqual((353, "words"), (message.code, message.fields[6]))
+        self.assertNotIn("pictures", message.attributes)
+        self.wait_stored(server)
+
     def test_older_entries(self):
         """Who may not read an entry gets the same answer as for a picture that never was."""
         server = self.start_pictures(users=rights_line(user_fields("newcomer", "secret"), "read-history=0 read-latest=0"))
@@ -637,6 +649,30 @@ class StorageTest(PicturesTestCase):
         self.reload(server, picture_space=60000)
         self.wait_stored(server, numbers[0])
 
+    def test_private_pictures_count_for_their_sender(self):
+        server = self.start_pictures({"picture space": 100000})
+        member, other = self.pictures(server), self.pictures(server, "other")
+        public = self.attach(server, other, png(30000))
+        self.show(other, public)
+        self.wait_stored(server, public)
+        numbers = []
+        for _ in range(3):
+            numbers.append(self.attach(server, member, png(30000)))
+            self.assertEqual(0, member.run("MSG", member.uid, "x", "pictures=" + numbers[-1]).code)
+        self.wait_stored(server, public, *numbers[1:])
+        self.fetch(server, member, numbers[0], code=540)
+        self.fetch(server, member, numbers[1])
+
+    def test_files_without_a_picture(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        self.show(member, self.attach(server, member))
+        self.wait_attachments(server, 1)
+        # As if the volume had been missing while the picture was deleted.
+        server.write("files/Attachments/2020-01/99999-x.png", "x")
+        self.reload(server, picture_space=0)
+        self.wait_attachments(server, 1)
+
     def test_unused_pictures_have_half_of_the_space(self):
         server = self.start_pictures({"picture space": 100000})
         member, other = self.pictures(server), self.pictures(server, "other")
@@ -657,6 +693,13 @@ class StorageTest(PicturesTestCase):
         self.assertEqual(["Attachments/2020-01/mine.txt", "Attachments/%s/%s-Sunset.png" % (time.strftime("%Y-%m"), number)],
                          self.attachments(server))
         self.assertEqual(PNG, self.fetch(server, self.pictures(server), number))
+
+    def test_folder_among_the_files(self):
+        for folder in ("files", "files/pictures"):
+            server = self.start_pictures({"picture folder": folder})
+            self.assertNotIn("pictures", self.pictures(server).extension)
+            server.wait_log("is among the files that users can see")
+            self.assertFalse(os.path.exists(server.path(folder, ".wired-pictures")))
 
     def test_missing_files(self):
         server = self.start_pictures()

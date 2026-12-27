@@ -375,7 +375,7 @@ wd_store_picture_t *					wd_store_picture(uint64_t, wd_store_result_t *);
 wi_array_t *							wd_store_pictures_with_file(uint64_t, wi_uinteger_t);
 wi_array_t *							wd_store_useless_pictures(uint64_t, wi_uinteger_t);
 wi_boolean_t							wd_store_space_of_pictures(wi_string_t *, int64_t *, uint64_t *);
-wi_boolean_t							wd_store_sender_with_most_pictures(wi_string_t **, int64_t *);
+wi_mutable_dictionary_t *				wd_store_space_of_senders(void);
 wi_boolean_t							wd_store_delete_picture(uint64_t);
 wi_boolean_t							wd_store_clear_file_of_picture(uint64_t);
 wi_boolean_t							wd_store_finish_picture(uint64_t);

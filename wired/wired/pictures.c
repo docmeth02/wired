@@ -28,11 +28,13 @@
 
 #include "config.h"
 
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <wired/wired.h>
@@ -125,20 +127,23 @@ static void								wd_pictures_expire_transfers(void);
 static wi_boolean_t						wd_pictures_delete_useless(void);
 static void								wd_pictures_check_files(void);
 static void								wd_pictures_make_room(void);
+static wi_boolean_t						wd_pictures_space(int64_t *, int64_t, wi_string_t **);
+static wd_picture_t *					wd_pictures_take_oldest(wi_string_t *, uint64_t);
 static void								wd_pictures_forget(wd_picture_t *);
 static wi_boolean_t						wd_pictures_remove_file_of_picture(wd_store_picture_t *);
 static void								wd_pictures_news_have_changed(wd_store_picture_t *, wi_boolean_t *);
 
 static wi_boolean_t						wd_pictures_prepare_folder(void);
 static wi_boolean_t						wd_pictures_mark_folder(wi_string_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_folder_is_public(wi_string_t *);
 static wi_boolean_t						wd_pictures_folder_is_empty(wi_string_t *);
 static wi_boolean_t						wd_pictures_remove_unknown_files(void);
 static wi_boolean_t						wd_pictures_attachment_is_known(uint64_t, wi_string_t *);
-static wi_boolean_t						wd_pictures_disk_has_room(uint64_t);
+static wi_boolean_t						wd_pictures_free_space(uint64_t *);
 static wi_string_t *					wd_pictures_path(uint64_t);
 static void								wd_pictures_delete_file(uint64_t);
 
-static uint32_t							wd_pictures_reserve(wd_picture_t *, wd_transfer_t *);
+static uint32_t							wd_pictures_reserve(wd_picture_t *, wd_transfer_t *, uint64_t);
 static wi_boolean_t						wd_pictures_user_can_transfer(wd_user_t *, wd_transfer_type_t);
 static uint32_t							wd_pictures_find(uint64_t, wd_store_picture_t **);
 static void								wd_pictures_receive(wd_transfer_t *, wd_input_t *);
@@ -486,6 +491,7 @@ static void wd_pictures_check_files(void) {
 	if(news_have_changed)
 		wd_news_write_file();
 	
+	wd_attachments_remove_unknown(wd_pictures_attachment_is_known);
 	wd_pictures_delete_useless();
 }
 
@@ -495,76 +501,116 @@ static void wd_pictures_check_files(void) {
    push out the pictures of all others. */
 static void wd_pictures_make_room(void) {
 	wi_pool_t			*pool;
-	wd_picture_t		*picture, *oldest_picture;
+	wd_picture_t		*picture;
 	wi_string_t			*sender;
-	int64_t				size, sender_size, limit;
+	int64_t				size, limit;
 	uint64_t			oldest;
-	wi_uinteger_t		i;
-	wi_boolean_t		finished = false;
 	
 	if(!wd_pictures_are_prepared)
 		return;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
-	while(!finished) {
-		limit = wd_settings->picturespace;
-		
-		if(limit == 0 || !wd_store_space_of_pictures(NULL, &size, &oldest) || !wd_store_sender_with_most_pictures(&sender, &sender_size))
+	while((limit = wd_settings->picturespace) > 0 && wd_pictures_space(&size, limit / 2, &sender) && size > limit) {
+		if(!wd_store_space_of_pictures(sender, &size, &oldest))
 			break;
 		
-		if(sender_size <= limit / 2)
-			sender = NULL;
-		else if(!wd_store_space_of_pictures(sender, &sender_size, &oldest))
-			break;
+		picture = wd_pictures_take_oldest(sender, oldest);
 		
-		wi_lock_lock(wd_pictures_lock);
-		
-		for(i = 0, oldest_picture = NULL; i < wi_array_count(wd_pictures); i++) {
-			picture	= WI_ARRAY(wd_pictures, i);
-			
-			/* the database may have it already */
-			if(picture->state == WD_PICTURE_TAKEN)
-				continue;
-			
-			size += picture->attributes->size;
-			
-			if(picture->state == WD_PICTURE_DELIVERED && (!sender || wi_is_equal(picture->attributes->sender, sender)) &&
-			   (!oldest_picture || picture->attributes->number < oldest_picture->attributes->number))
-				oldest_picture = picture;
+		if(picture) {
+			wd_pictures_forget(picture);
 		}
-		
-		if(size <= limit) {
-			finished = true;
-		}
-		else if(oldest_picture && (oldest == 0 || oldest_picture->attributes->number < oldest)) {
-			oldest = 0;
-			wi_autorelease(wi_retain(oldest_picture));
-			wi_mutable_array_remove_data(wd_pictures, oldest_picture);
+		else if(oldest > 0 && wd_store_delete_picture(oldest)) {
+			wi_log_info(WI_STR("Deleted picture %llu to make room for newer ones"), oldest);
+			
+			/* deleting more would not help */
+			if(!wd_pictures_delete_useless())
+				break;
 		} else {
-			oldest_picture = NULL;
-		}
-		
-		wi_lock_unlock(wd_pictures_lock);
-		
-		if(!finished) {
-			if(oldest_picture) {
-				wd_pictures_forget(oldest_picture);
-			}
-			else if(oldest > 0 && wd_store_delete_picture(oldest)) {
-				wi_log_info(WI_STR("Deleted picture %llu to make room for newer ones"), oldest);
-				
-				/* deleting more would not help */
-				finished = !wd_pictures_delete_useless();
-			} else {
-				finished = true;
-			}
+			break;
 		}
 		
 		wi_pool_drain(pool);
 	}
 	
 	wi_release(pool);
+}
+
+
+
+/* The bytes of all pictures, and the sender of more than so many of them, or NULL */
+static wi_boolean_t wd_pictures_space(int64_t *size, int64_t limit, wi_string_t **sender) {
+	wi_mutable_dictionary_t	*sizes;
+	wi_enumerator_t			*enumerator;
+	wd_picture_t			*picture;
+	wi_string_t				*key;
+	wi_number_t				*number;
+	int64_t					sender_size;
+	wi_uinteger_t			i;
+	
+	sizes = wd_store_space_of_senders();
+	
+	if(!sizes)
+		return false;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures); i++) {
+		picture = WI_ARRAY(wd_pictures, i);
+		
+		/* the database may have it already */
+		if(picture->state != WD_PICTURE_TAKEN) {
+			number		= wi_dictionary_data_for_key(sizes, picture->attributes->sender);
+			sender_size	= picture->attributes->size + (number ? wi_number_int64(number) : 0);
+			
+			wi_mutable_dictionary_set_data_for_key(sizes, wi_number_with_int64(sender_size), picture->attributes->sender);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	*size		= 0;
+	*sender		= NULL;
+	enumerator	= wi_dictionary_key_enumerator(sizes);
+	
+	while((key = wi_enumerator_next_data(enumerator))) {
+		sender_size	= wi_number_int64(wi_dictionary_data_for_key(sizes, key));
+		*size		+= sender_size;
+		
+		if(sender_size > limit)
+			*sender = key;
+	}
+	
+	return true;
+}
+
+
+
+/* The oldest one that was delivered without being stored, if it comes before this number of a stored one, or 0 */
+static wd_picture_t * wd_pictures_take_oldest(wi_string_t *sender, uint64_t number) {
+	wd_picture_t	*picture, *oldest = NULL;
+	wi_uinteger_t	i;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures); i++) {
+		picture = WI_ARRAY(wd_pictures, i);
+		
+		if(picture->state == WD_PICTURE_DELIVERED && (!sender || wi_is_equal(picture->attributes->sender, sender)) &&
+		   (number == 0 || picture->attributes->number < number)) {
+			number	= picture->attributes->number;
+			oldest	= picture;
+		}
+	}
+	
+	if(oldest) {
+		wi_autorelease(wi_retain(oldest));
+		wi_mutable_array_remove_data(wd_pictures, oldest);
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	return oldest;
 }
 
 
@@ -643,14 +689,28 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 		return false;
 	}
 	
+	if(wd_pictures_folder_is_public(path)) {
+		if(!wd_pictures_folder_was_refused) {
+			wd_pictures_folder_was_refused = true;
+			
+			wi_log_error(WI_STR("%@ is among the files that users can see: Nobody can send pictures until \"picture folder\" in the "
+								"config is another folder"), path);
+		}
+		
+		return false;
+	}
+	
 	if(wd_storage_is_missing(mark_path) && wd_pictures_folder_is_empty(path) && !wd_storage_write_file(mark_path, mark, 0600)) {
 		wi_log_error(WI_STR("Could not write %@: %m"), mark_path);
 		
 		return false;
 	}
 	
-	if(wi_is_equal(wd_storage_read_file(mark_path), mark) && chmod(wi_string_cstring(path), 0700) == 0)
+	if(wi_is_equal(wd_storage_read_file(mark_path), mark) && chmod(wi_string_cstring(path), 0700) == 0) {
+		wd_storage_sync_folder(path);
+		
 		return true;
+	}
 	
 	if(!wd_pictures_folder_was_refused) {
 		wd_pictures_folder_was_refused = true;
@@ -660,6 +720,21 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 	}
 	
 	return false;
+}
+
+
+
+/* Whether it is in the files area, or that itself */
+static wi_boolean_t wd_pictures_folder_is_public(wi_string_t *path) {
+	char		folder[MAXPATHLEN], files[MAXPATHLEN];
+	size_t		length;
+	
+	if(!realpath(wi_string_cstring(path), folder) || !realpath(wi_string_cstring(wd_settings->files), files))
+		return false;
+	
+	length = strcmp(files, "/") == 0 ? 0 : strlen(files);
+	
+	return (strncmp(folder, files, length) == 0 && (folder[length] == '/' || folder[length] == '\0'));
 }
 
 
@@ -727,6 +802,15 @@ static wi_boolean_t wd_pictures_remove_unknown_files(void) {
 static wi_boolean_t wd_pictures_attachment_is_known(uint64_t number, wi_string_t *file) {
 	wd_store_picture_t	*picture;
 	wd_store_result_t	result;
+	wi_boolean_t		known;
+	
+	/* the database gets to know it before it is removed there */
+	wi_lock_lock(wd_pictures_lock);
+	known = (wd_pictures_picture_with_number(number) != NULL);
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(known)
+		return true;
 	
 	picture = wd_store_picture(number, &result);
 	
@@ -735,7 +819,7 @@ static wi_boolean_t wd_pictures_attachment_is_known(uint64_t number, wi_string_t
 
 
 
-static wi_boolean_t wd_pictures_disk_has_room(uint64_t size) {
+static wi_boolean_t wd_pictures_free_space(uint64_t *size) {
 	struct statvfs	sb;
 	
 	if(statvfs(wi_string_cstring(wd_pictures_folder), &sb) < 0) {
@@ -744,12 +828,9 @@ static wi_boolean_t wd_pictures_disk_has_room(uint64_t size) {
 		return false;
 	}
 	
-	if((uint64_t) sb.f_bavail * sb.f_frsize >= size + WD_PICTURES_FREE_SPACE)
-		return true;
+	*size = (uint64_t) sb.f_bavail * sb.f_frsize;
 	
-	wi_log_warn(WI_STR("Refused a picture, as the disk is almost full"));
-	
-	return false;
+	return true;
 }
 
 
@@ -778,7 +859,7 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 	wd_store_picture_t	*attributes;
 	wd_transfer_t		*transfer;
 	wd_message_t		*message;
-	uint64_t			number;
+	uint64_t			number, free_space;
 	uint32_t			code;
 	
 	*retry = 0;
@@ -790,7 +871,7 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 	   size == 0 || size > wd_settings->picturesize)
 		return 542;
 	
-	if(!wd_pictures_are_available() || !wd_pictures_disk_has_room(size))
+	if(!wd_pictures_are_available() || !wd_pictures_free_space(&free_space))
 		return 500;
 	
 	if(!wd_ratelimits_count(WD_RATELIMIT_ATTACHMENTS, user, retry) ||
@@ -813,7 +894,7 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 	picture->user		= wi_retain(user);
 	
 	transfer			= wd_transfer_for_picture(user, WD_TRANSFER_UPLOAD, number, name, wd_pictures_path(number), size);
-	code				= wd_pictures_reserve(picture, transfer);
+	code				= wd_pictures_reserve(picture, transfer, free_space);
 	
 	if(code != 0)
 		return code;
@@ -829,13 +910,13 @@ uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *ret
 
 
 /* What is not in a message yet may only take a half of the space, or it would push out all that is */
-static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transfer) {
+static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transfer, uint64_t free_space) {
 	wd_picture_t	*other_picture;
-	uint64_t		size, limit = wd_settings->picturespace;
+	uint64_t		size, uploading_size, limit = wd_settings->picturespace;
 	wi_uinteger_t	i, unused = 0;
 	uint32_t		code = 0;
 	
-	size = picture->attributes->size;
+	size = uploading_size = picture->attributes->size;
 	
 	wi_lock_lock(wd_pictures_lock);
 	
@@ -848,18 +929,27 @@ static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transf
 			if(other_picture->user == picture->user)
 				unused++;
 		}
+		
+		if(other_picture->state == WD_PICTURE_UPLOADING)
+			uploading_size += other_picture->attributes->size;
 	}
 	
 	/* a single one is always possible */
 	if(unused >= WD_PICTURES_MAX_UNUSED || !wd_pictures_user_can_transfer(picture->user, WD_TRANSFER_UPLOAD) ||
 	   (limit > 0 && size > limit / 2 && size > picture->attributes->size)) {
 		code = 541;
+	}
+	else if(uploading_size + WD_PICTURES_FREE_SPACE > free_space) {
+		code = 500;
 	} else {
 		wi_mutable_array_add_data(wd_pictures, picture);
 		wi_mutable_array_add_data(wd_pictures_transfers, transfer);
 	}
 	
 	wi_lock_unlock(wd_pictures_lock);
+	
+	if(code == 500)
+		wi_log_warn(WI_STR("Refused a picture, as the disk is almost full"));
 	
 	return code;
 }
@@ -1069,6 +1159,8 @@ static uint32_t wd_pictures_check_content(wd_transfer_t *transfer, wd_picture_he
 		
 		return 500;
 	}
+	
+	wd_storage_sync_folder(wd_pictures_folder);
 	
 	return 0;
 }
@@ -1355,8 +1447,12 @@ void wd_pictures_were_delivered(wi_array_t *pictures, wi_array_t *users, wd_cid_
 	
 	readers = wi_mutable_set();
 	
+	wi_array_rdlock(users);
+	
 	for(i = 0; i < wi_array_count(users); i++)
 		wi_mutable_set_add_data(readers, wd_pictures_key_for_reader(WI_ARRAY(users, i)));
+	
+	wi_array_unlock(users);
 	
 	wi_lock_lock(wd_pictures_lock);
 	
@@ -1388,7 +1484,7 @@ void wd_pictures_remove_files_of_board(uint64_t board) {
 	wd_store_picture_t	*picture;
 	uint64_t			number = 0;
 	wi_uinteger_t		i;
-	wi_boolean_t		news_have_changed;
+	wi_boolean_t		news_have_changed = false;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -1422,8 +1518,17 @@ wi_array_t * wd_pictures_by_removing_deleted(wi_array_t *pictures) {
 	for(i = 0; i < count; i++) {
 		picture = WI_ARRAY(pictures, i);
 		
-		if(!picture->deleted)
-			wi_mutable_array_add_data(present_pictures, picture);
+		if(picture->deleted)
+			continue;
+		
+		/* the search for deleted files may not have been there yet */
+		if(picture->file && wd_attachments_state(picture->file) == WD_ATTACHMENT_DELETED && wd_store_delete_picture(picture->number)) {
+			wd_pictures_clean_up();
+			
+			continue;
+		}
+		
+		wi_mutable_array_add_data(present_pictures, picture);
 	}
 	
 	return (wi_array_count(present_pictures) > 0) ? present_pictures : NULL;

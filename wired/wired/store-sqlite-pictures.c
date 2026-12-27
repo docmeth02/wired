@@ -280,26 +280,38 @@ wi_boolean_t wd_store_space_of_pictures(wi_string_t *sender, int64_t *size, uint
 
 
 
-/* By their bytes. The sender is NULL if there are no pictures. */
-wi_boolean_t wd_store_sender_with_most_pictures(wi_string_t **sender, int64_t *size) {
-	wi_boolean_t	result = false;
-	
-	*sender	= NULL;
-	*size	= 0;
+/* The bytes of the pictures of each sender, or NULL if it fails */
+wi_mutable_dictionary_t * wd_store_space_of_senders(void) {
+	wi_mutable_dictionary_t	*sizes = NULL;
+	sqlite3_stmt			*statement = NULL;
+	int						result;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_connect()) {
-		result = (wd_store_execute(sender, "SELECT (SELECT sender FROM pictures WHERE stored GROUP BY sender ORDER BY SUM(size) DESC LIMIT 1)", "") == SQLITE_ROW &&
-				  wd_store_read_number(size, "SELECT SUM(size) FROM pictures WHERE stored AND sender = ?", "s", *sender));
+		sizes	= wi_mutable_dictionary();
+		result	= sqlite3_prepare_v2(wd_store_database, "SELECT sender, SUM(size) FROM pictures WHERE stored GROUP BY sender", -1, &statement, NULL);
 		
-		if(!result)
+		while(result == SQLITE_OK || result == SQLITE_ROW) {
+			result = sqlite3_step(statement);
+			
+			if(result == SQLITE_ROW) {
+				wi_mutable_dictionary_set_data_for_key(sizes, wi_number_with_int64(sqlite3_column_int64(statement, 1)),
+					wd_store_string_in_column(statement, 0));
+			}
+		}
+		
+		sqlite3_finalize(statement);
+		
+		if(result != SQLITE_DONE) {
 			wd_store_fail();
+			sizes = NULL;
+		}
 	}
 	
 	wi_lock_unlock(wd_store_lock);
 	
-	return result;
+	return sizes;
 }
 
 
