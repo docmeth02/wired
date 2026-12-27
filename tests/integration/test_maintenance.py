@@ -317,6 +317,12 @@ class AccountsTest(MaintenanceTestCase):
         self.assertIn("rights=page-sysop=0", server.read("users"))
         server.restart()
         self.assertEqual(4, server.log().count("has a new identity"))
+        # The server may only notice it when it writes the file.
+        admin = self.member(server, "admin")
+        self.assertEqual(0, admin.run("CREATEGROUP", *group_fields("Crew")).code)
+        server.write("users", "".join(self.older(line) if line.startswith("member:") else line for line in server.read("users").splitlines(True)))
+        self.assertEqual(0, admin.run("DELETEGROUP", "Crew").code)
+        self.assertEqual(5, server.log().count("has a new identity"))
 
     def test_other_person(self):
         """An account with another password can be a new one."""

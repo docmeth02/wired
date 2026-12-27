@@ -631,7 +631,7 @@ class UnfinishedDeletionTest(HistoryTestCase):
         manager, member = self.member(server, "manager"), self.member(server)
         self.say(member, "one")
         self.say(manager, "kept")
-        self.query(server, "CREATE TRIGGER failure BEFORE UPDATE OF missing, deleted ON accounts BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END")
+        self.query(server, "CREATE TRIGGER failure BEFORE UPDATE ON accounts WHEN NEW.missing OR NEW.deleted BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END")
         manager.run("DELETEUSER", "member", "entries=1")
         member.wait_closed()
         server.process.kill()

@@ -904,17 +904,17 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 
 /* Both files are complete before the first one is replaced, so that a full disk changes nothing */
 static wi_boolean_t wd_accounts_remove_group(wd_settings_t *settings, wi_string_t *name) {
-	wi_string_t		*old_users, *users, *groups, *new_users, *new_groups;
+	wi_string_t		*old_users, *changed_users, *changed_groups, *users, *groups, *new_users, *new_groups;
 	
-	old_users	= wd_storage_read_file(settings->users);
-	users		= wd_accounts_contents_by_replacing_field(settings->users, 2, NULL, name, WI_STR(""));
-	groups		= wd_accounts_contents_by_replacing_line(settings->groups, name, NULL);
+	old_users		= wd_storage_read_file(settings->users);
+	changed_users	= wd_accounts_contents_by_replacing_field(settings->users, 2, NULL, name, WI_STR(""));
+	changed_groups	= wd_accounts_contents_by_replacing_line(settings->groups, name, NULL);
 	
-	if(!old_users || !users || !groups)
+	if(!old_users || !changed_users || !changed_groups)
 		return false;
 	
-	users		= wd_identities_complete_contents(WD_STORE_USER, users);
-	groups		= wd_identities_complete_contents(WD_STORE_GROUP, groups);
+	users		= wd_identities_complete_contents(WD_STORE_USER, changed_users);
+	groups		= wd_identities_complete_contents(WD_STORE_GROUP, changed_groups);
 	new_users	= wd_storage_prepare_file(settings->users, wi_string_cstring(users), wi_string_length(users), 0600);
 	
 	if(!new_users)
@@ -941,6 +941,8 @@ static wi_boolean_t wd_accounts_remove_group(wd_settings_t *settings, wi_string_
 		return false;
 	}
 	
+	wd_identities_warn_about_new(WD_STORE_USER, changed_users, users);
+	wd_identities_warn_about_new(WD_STORE_GROUP, changed_groups, groups);
 	wd_identities_store_contents(WD_STORE_USER, users);
 	wd_identities_store_contents(WD_STORE_GROUP, groups);
 	

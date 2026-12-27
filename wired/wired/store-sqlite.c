@@ -950,8 +950,8 @@ wi_boolean_t wd_store_delete_account(wd_store_type_t type, wi_string_t *identity
 
 
 
-/* A note that the user is going to be deleted with its entries, before it disappears from the file. It counts as soon as the
-   user is missing there, and not at all if the file is found with it. */
+/* A note that the user, who is in the file, is going to be deleted with its entries. It counts as soon as the user is missing
+   there, and not at all if the file is found with it again. */
 wi_boolean_t wd_store_begin_deletion(wi_string_t *identity) {
 	wi_boolean_t	result;
 	
@@ -963,7 +963,7 @@ wi_boolean_t wd_store_begin_deletion(wi_string_t *identity) {
 	if(result) {
 		result = wd_store_end(wd_store_execute(NULL,
 			"INSERT INTO accounts (type, identity, name, fields, created, unwanted) VALUES (?, ?, '', '', ?, 1) "
-			"ON CONFLICT (type, identity) DO UPDATE SET unwanted = 1", "nsn",
+			"ON CONFLICT (type, identity) DO UPDATE SET unwanted = 1, missing = NULL", "nsn",
 			(int64_t) WD_STORE_USER, identity, (int64_t) time(NULL)) == SQLITE_DONE);
 	}
 	

@@ -1456,6 +1456,9 @@ static void wd_test_deletions(void) {
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &dora, 1) && wi_array_count(wd_store_unfinished_deletions()) == 0);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0) && wi_array_count(wd_store_unfinished_deletions()) == 0);
 	
+	/* it was missing before, but is back without the store having noticed */
+	WD_TEST(wd_store_begin_deletion(dora.identity) && wi_array_count(wd_store_unfinished_deletions()) == 0);
+	
 	/* only the identity stays */
 	WD_TEST(wd_store_set_login_time(dora.identity) && wd_store_delete_account(WD_STORE_USER, dora.identity, false));
 	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT name || fields || (login IS NULL) || (password IS NULL) FROM accounts WHERE identity = 'dora'"), WI_STR("11")));
