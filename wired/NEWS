@@ -36,7 +36,8 @@ NEWS
 - Members have a profile with a text, an image and links, and new clients show
   who has logged in and when, without addresses. Members can hide themselves. The
   new setting "connects time" says for how long this is kept, 30 days if it is
-  not set, and the new rights "edit-profile" and "read-connects" who can do it
+  not set, and the new rights "edit-profile" and "read-connects" who can do it.
+  Accounts and groups with the new right "hide-activity" are not shown there
 - New clients can list the files that have come since a certain time, as far as
   the user can see them. What others than the server put into the files folder is
   only found with the setting "index"

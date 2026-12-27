@@ -50,6 +50,8 @@ struct Privilege: Identifiable, Sendable {
 struct Right: Identifiable, Sendable {
 	let id: String
 	let title: LocalizedStringResource
+	/// What the title can't say.
+	var note: LocalizedStringResource?
 
 	static let chat = [
 		Right(id: "read-history", title: "Read the Whole Stored Chat"),
@@ -73,6 +75,8 @@ struct Right: Identifiable, Sendable {
 		Right(id: "approve-accounts", title: "Approve Accounts and See All Codes"),
 		Right(id: "edit-profile", title: "Edit Own Profile"),
 		Right(id: "read-connects", title: "See Who Has Logged In"),
+		Right(id: "hide-activity", title: "Hidden from Activities",
+			note: "Not listed in Last Connects, and the profile doesn't say when the account was here last."),
 		Right(id: "page-sysop", title: "Page the Sysop"),
 		Right(id: "answer-pages", title: "Receive Pages"),
 	]

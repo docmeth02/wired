@@ -27,7 +27,9 @@ RIGHTS = {
     "write-replies": MEMBERS,
     "manage-boards": lambda privileges, _: privileges["edit_accounts"],
 }
-PROFILE_RIGHTS = {"edit-profile": ALWAYS, "read-connects": MEMBERS}
+PROFILE_RIGHTS = {"edit-profile": ALWAYS, "read-connects": MEMBERS, "hide-activity": lambda privileges, _: False}
+# Whoever can edit accounts can give these without having them.
+HARMLESS_RIGHTS = {"hide-activity"}
 FLAGS = [name for name in harness.PRIVILEGES if name not in harness.LIMITS]
 NO_PASSWORDS = ("", client.password_hash(""))
 SETTING = re.compile(r"([a-z-]+)=([01]?)")
@@ -137,6 +139,11 @@ class Administration:
         account = self.read("user", session.login)
         return account and (self.read("group", account.group) or account)
 
+    def is_hidden(self, login):
+        """Whether the server hides when the account was here."""
+        account = self.read("user", login)
+        return bool(account) and "hide-activity" in self.effective(self.read("group", account.group) or account)
+
     def rights(self, session):
         account = self.session_account(session)
         return self.effective(account, session.is_member) if account else []
@@ -154,7 +161,7 @@ class Administration:
 
     def is_more(self, account, is_member, user, rights):
         """Whether an account gives more than its user has."""
-        return account.exceeds(user) or not set(self.effective(account, is_member)) <= set(rights)
+        return account.exceeds(user) or not set(self.effective(account, is_member)) - HARMLESS_RIGHTS <= set(rights)
 
     def check(self, session, account, rights, counts_as_member):
         """Returns the error for a changed account, and the settings that it would have. A member who is there stays one."""
@@ -164,6 +171,8 @@ class Administration:
         old = self.read(*account.key)
         settings = dict(self.settings.get(account.key, {}) if old else {})
         for name, value in changes.items():
+            if name not in self.known_rights:
+                continue
             settings.pop(name, None)
             if value:
                 settings[name] = value
@@ -173,7 +182,7 @@ class Administration:
         is_member = account.is_member or counts_as_member
         before = self.effective(old, old.is_member or counts_as_member) if old else []
         for name in self.effective(account, is_member, settings):
-            if name in session.rights:
+            if name in session.rights or name in HARMLESS_RIGHTS:
                 continue
             if name in settings or name in before:
                 return 516, None

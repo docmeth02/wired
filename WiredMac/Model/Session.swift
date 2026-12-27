@@ -81,6 +81,8 @@ final class Session: Identifiable {
 	private(set) var hasNewCertificate: Bool
 	/// What the user may do beyond the privileges, if the server tells it.
 	private(set) var rights: Set<Right>?
+	/// Those that the server has turned out not to know, although its agreement suggests it.
+	private var unknownRights: Set<Right> = []
 	private(set) var privileges = Privileges() {
 		didSet {
 			if !privileges.getUserInfo {
@@ -270,6 +272,7 @@ final class Session: Identifiable {
 		userID = login.userID
 		serverInfo = login.serverInfo
 		agreement = login.agreement
+		unknownRights = []
 		requests = makeRequests(for: login)
 		requests.handler = self
 		security = login.link.security
@@ -615,7 +618,7 @@ final class Session: Identifiable {
 
 		switch input {
 		case .say(let text): say(text, in: chat, answering: takeAnswered(of: chat), draft: draft)
-		case .action(let text): send(text, in: chat, answering: takeAnswered(of: chat), draft: draft, as: Command.me)
+		case .action(let text): send(text, in: chat, answering: takeAnswered(of: chat), draft: draft, isAction: true)
 		case .execute(let command): execute(command, in: chat)
 		case .nick(let nick): send(.nick(nick))
 		case .status(let status): send(.status(status))
@@ -629,7 +632,7 @@ final class Session: Identifiable {
 	}
 
 	private func say(_ text: FormattedText, in chat: Chat, answering number: EntryID? = nil, draft: FormattedText = FormattedText()) {
-		send(text, in: chat, answering: number, draft: draft) { .say($0, $1, answering: $2) }
+		send(text, in: chat, answering: number, draft: draft, isAction: false)
 		settings.statistics.addChat(text.string)
 	}
 
@@ -654,22 +657,39 @@ final class Session: Identifiable {
 		}
 	}
 
-	/// If the text has to be divided, only its beginning is the reply. It comes back if what it answers is gone.
-	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, draft: FormattedText, as command: (ChatID, FormattedText, EntryID?) -> Command) {
-		let parts = messages(in: text), commands = parts.enumerated().map { command(chat.chatID, $1, $0 == 0 ? number : nil) }
+	/// If the text has to be divided, only its beginning is the reply. If what it answers is gone, all comes back that was refused.
+	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, draft: FormattedText, isAction: Bool) {
+		let parts = messages(in: text)
+		let commands = parts.enumerated().map { index, part in
+			let number = index == 0 ? number : nil
+
+			return isAction ? Command.me(chat.chatID, part, answering: number) : .say(chat.chatID, part, answering: number)
+		}
 
 		guard number != nil else { return commands.forEach { send($0) } }
 
+		// All are sent at once, so that nothing gets between them.
+		let attempts = commands.map { command in Task { try await perform([command]) } }
+
 		Task {
-			do {
-				try await perform(commands)
-			} catch let error as ServerError where error.code == .notFound {
-				chat.takeBack(parts.count == 1 ? draft : parts[0], because: Chat.AnsweredIsGone().explanation)
-			} catch {
+			var refused: [FormattedText] = [], errors: [ServerError] = []
+
+			for (part, attempt) in zip(parts, attempts) {
 				// The session itself shows that the connection is lost.
-				if !(error is LinkError) {
-					show(error)
+				if case .failure(let error as ServerError) = await attempt.result {
+					refused.append(part)
+					errors.append(error)
 				}
+			}
+
+			if errors.contains(where: { $0.code == .notFound }) {
+				let text = refused.reversed().reduce(into: FormattedText()) { $0.restore($1) }
+
+				chat.takeBack(refused.count == parts.count ? draft : ChatInput.typed(text, isAction: isAction), because: Chat.AnsweredIsGone().explanation)
+			}
+
+			if let error = errors.first(where: { $0.code != .notFound }) {
+				show(error)
 			}
 		}
 	}
@@ -902,7 +922,12 @@ final class Session: Identifiable {
 	/// What the user can give to others.
 	var power: Power {
 		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil,
-			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false })
+			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false && !unknownRights.contains(right) })
+	}
+
+	/// The server has ignored a right.
+	func removeKnownRight(_ right: Right) {
+		unknownRights.insert(right)
 	}
 
 	var hasNewFiles: Bool {
@@ -916,6 +941,11 @@ final class Session: Identifiable {
 
 	var canSeeConnects: Bool {
 		hasProfiles && has(.readConnects)
+	}
+
+	/// Whether the server lists the logins of the user for nobody, whatever the own profile says.
+	var isHiddenByServer: Bool {
+		hasProfiles && has(.hideActivity)
 	}
 
 	/// Whether the user can change more in the own profile than whether it is hidden.

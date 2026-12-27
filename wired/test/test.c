@@ -70,6 +70,7 @@ static void							wd_test_line(void);
 static void							wd_test_styles(const char *);
 static void							wd_test_style_limits(void);
 static void							wd_test_random_styles(void);
+static void							wd_test_copy(void);
 static void							wd_test_lock(void);
 static void							wd_test_set_clock(void);
 static void							wd_test_rights(void);
@@ -174,6 +175,7 @@ int main(int argc, const char **argv) {
 	wd_test_styles(argv[1]);
 	wd_test_style_limits();
 	wd_test_random_styles();
+	wd_test_copy();
 	wd_test_lock();
 	wd_test_set_clock();
 	wd_test_rights();
@@ -553,6 +555,31 @@ static void wd_test_random_styles(void) {
 
 
 
+/* The copy is complete or not there, and nothing is replaced */
+static void wd_test_copy(void) {
+	wi_string_t		*source = wd_test_path("source"), *path = wd_test_path("copy"), *link = wd_test_path("link");
+	struct stat		sb;
+	
+	WD_TEST(wd_storage_write_file(source, WI_STR("content"), 0644));
+	WD_TEST(wd_storage_copy_file(source, path, 0600));
+	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
+	WD_TEST(stat(wi_string_cstring(path), &sb) == 0 && (sb.st_mode & 0777) == 0600);
+	
+	WD_TEST(wd_storage_write_file(source, WI_STR("other"), 0644));
+	WD_TEST(!wd_storage_copy_file(source, path, 0600) && errno == EEXIST);
+	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
+	
+	WD_TEST(unlink(wi_string_cstring(path)) == 0);
+	WD_TEST(!wd_storage_copy_file(wi_string_by_deleting_last_path_component(source), path, 0600) && errno == EISDIR);
+	WD_TEST(wd_storage_is_missing(path));
+	WD_TEST(!wd_storage_copy_file(wd_test_path("missing"), path, 0600) && errno == ENOENT);
+	WD_TEST(symlink(wi_string_cstring(source), wi_string_cstring(link)) == 0);
+	WD_TEST(!wd_storage_copy_file(link, path, 0600) && errno == ELOOP);
+	WD_TEST(wd_storage_is_missing(path));
+}
+
+
+
 /* Without locks everything goes on, but not if there are some and it does not get one */
 static void wd_test_lock(void) {
 	static const int	without_locks[] = { ENOTSUP, EOPNOTSUPP, ENOSYS, ENOLCK };
@@ -625,7 +652,8 @@ static void wd_test_rights(void) {
 		{ "style-text= style-text=0", 0, WD_RIGHT_STYLE_TEXT },
 		{ "start-topics=0 write-replies=1", 0, WD_RIGHT_START_TOPICS },
 		{ "invite=2 invite invite= invite=11 xinvite=1 invite1=1 Invite=1 later-version=1 =1 =", 0, 0 },
-		{ "invite=x invite=1", WD_RIGHT_INVITE, 0 }
+		{ "invite=x invite=1", WD_RIGHT_INVITE, 0 },
+		{ "hide-activity=1", WD_RIGHT_HIDE_ACTIVITY, 0 }
 	};
 	wd_account_t				account;
 	wi_uinteger_t				i;
@@ -1707,9 +1735,9 @@ static int64_t wd_test_login_at(wi_string_t *identity, const char *nick, int64_t
 
 
 
-static wi_string_t * wd_test_connects(int64_t time) {
+static wi_string_t * wd_test_connects_without(int64_t time, const char *hidden) {
 	wi_mutable_string_t		*string = wi_mutable_string();
-	wi_array_t				*connects = wd_store_connects(time, 4);
+	wi_array_t				*connects = wd_store_connects(time, wi_string_with_cstring(hidden), 4);
 	wd_store_connect_t		*connect;
 	wi_uinteger_t			i;
 	
@@ -1719,6 +1747,12 @@ static wi_string_t * wd_test_connects(int64_t time) {
 	}
 	
 	return string;
+}
+
+
+
+static wi_string_t * wd_test_connects(int64_t time) {
+	return wd_test_connects_without(time, "\n");
 }
 
 
@@ -1740,6 +1774,10 @@ static void wd_test_connects_and_sessions(void) {
 	WD_TEST(wi_is_equal(wd_test_connects(0), WI_STR("3002:x/guest 3001:y/guest 2199:b/anna 1600:b/berta")));
 	WD_TEST(wi_is_equal(wd_test_connects(2199), WI_STR("3002:x/guest 3001:y/guest 2199:b/anna")));
 	
+	/* others take the place of those that are left out */
+	WD_TEST(wi_is_equal(wd_test_connects_without(0, "\nanna\nann\n"), WI_STR("3002:x/guest 3001:y/guest 1600:b/berta")));
+	WD_TEST(wi_is_equal(wd_test_connects_without(0, "\nguest\nann\n"), WI_STR("2199:b/anna 1600:b/berta 1599:b/anna")));
+	
 	WD_TEST(wd_store_expire_connects(1600) && wi_is_equal(wd_test_query(path, "SELECT group_concat(time) FROM connects"), WI_STR("1600,2199,3001,3002")));
 	
 	/* all that is known of somebody who hides, or whose account is deleted, is gone */
@@ -1760,7 +1798,7 @@ static void wd_test_connects_and_sessions(void) {
 	/* the setting is off */
 	WD_TEST(wd_store_expire_connects(INT64_MAX) && wi_is_equal(wd_test_connects(0), WI_STR("")));
 	wd_store_close();
-	WD_TEST(!wd_store_connects(0, 1) && !wd_store_expire_connects(1) && wd_test_login_at(berta, "b", 1) == -1 && !wd_store_end_session(berta));
+	WD_TEST(!wd_store_connects(0, WI_STR("\n"), 1) && !wd_store_expire_connects(1) && wd_test_login_at(berta, "b", 1) == -1 && !wd_store_end_session(berta));
 	last = 1;
 	WD_TEST(!wd_store_begin_session(wd_store_connect_record(), true, &last) && last == 0);
 }

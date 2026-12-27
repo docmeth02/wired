@@ -157,6 +157,7 @@ final class CommandTests: XCTestCase {
 
 		XCTAssertEqual(encoded(.createUser(user, rights: rights)), "CREATEUSER alex|hash||\(fields)|rights=invite=1 page-sysop=0 moderate=")
 		XCTAssertEqual(encoded(.editGroup(group, rights: [.manageBoards: .given])), "EDITGROUP staff|\(fields)|rights=manage-boards=1")
+		XCTAssertEqual(encoded(.editGroup(group, rights: [.hideActivity: .given])), "EDITGROUP staff|\(fields)|rights=hide-activity=1")
 	}
 
 	func testJoining() {

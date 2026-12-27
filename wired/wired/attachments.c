@@ -60,7 +60,6 @@ static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
-static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
 
@@ -158,7 +157,8 @@ wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) 
 			break;
 		
 		/* the same file takes no more space, but both can be on different volumes */
-		result = (link(wi_string_cstring(source), wi_string_cstring(path)) == 0 || wd_attachments_copy_file(source, path));
+		result = (link(wi_string_cstring(source), wi_string_cstring(path)) == 0 ||
+				  wd_storage_copy_file(source, path, 0666));
 		
 		if(!result && errno != ENOENT)
 			break;
@@ -178,15 +178,16 @@ wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) 
 
 
 
-/* Returns false if the file may still be there */
-wi_boolean_t wd_attachments_remove(wi_string_t *file) {
+/* Returns false with what has failed if the file is still there. What is in a folder that is gone or that belongs to somebody
+   else is not waited for, as it may never come back. */
+wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {
 	wi_string_t		*path = wd_attachments_path(file);
 	
 	if(wd_attachments_state(file) != WD_ATTACHMENT_FOUND)
 		return true;
 	
 	if(unlink(wi_string_cstring(path)) < 0 && errno != ENOENT) {
-		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
+		*error = wi_string_with_format(WI_STR("%@: %s"), path, strerror(errno));
 		
 		return false;
 	}
@@ -476,44 +477,4 @@ static wi_boolean_t wd_attachments_folder_is_own(wi_string_t *path) {
 	close(fd);
 	
 	return (length > 0 && wi_is_equal(wi_string_with_bytes(buffer, length), wd_attachments_mark));
-}
-
-
-
-static wi_boolean_t wd_attachments_copy_file(wi_string_t *source, wi_string_t *path) {
-	char			buffer[65536];
-	ssize_t			length = -1;
-	int				in, out, error;
-	
-	in	= open(wi_string_cstring(source), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-	out	= (in >= 0) ? open(wi_string_cstring(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666) : -1;
-	
-	if(out >= 0) {
-		while((length = read(in, buffer, sizeof(buffer))) > 0) {
-			if(!wd_storage_write_descriptor(out, buffer, length)) {
-				length = -1;
-				
-				break;
-			}
-		}
-		
-		if(length == 0 && fsync(out) < 0)
-			length = -1;
-	}
-	
-	error = errno;
-	
-	if(in >= 0)
-		close(in);
-	
-	if(out >= 0) {
-		close(out);
-		
-		if(length < 0)
-			unlink(wi_string_cstring(path));
-	}
-	
-	errno = error;
-	
-	return (length == 0);
 }

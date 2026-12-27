@@ -500,13 +500,13 @@ final class PictureTests: ServerTestCase {
 
 	/// The same without pictures. The text comes back, before what was typed meanwhile.
 	func testGoneAnswerToText() async throws {
-		var commands: [String] = [], isGone = true
+		var commands: [String] = [], refused: Set<String> = [], isGone = true, otherAnswer = "540"
 		let (server, session) = try await startScript(with: " change=2") { command in
 			guard command.hasPrefix("SAY") || command.hasPrefix("ME ") else { return nil }
 
 			commands.append(command)
 
-			return isGone && command.contains("|reply=") ? ["540"] : []
+			return refused.contains(command) ? [otherAnswer] : isGone && command.contains("|reply=") ? ["540"] : []
 		}
 		let chat = session.publicChat
 
@@ -544,6 +544,30 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(commands, ["SAY 1|one|reply=7", "SAY 1|two", "SAY 1|Next"])
 		XCTAssertEqual(chat.draft, "one")
 		chat.draft = ""
+
+		// All that was refused comes back, and as it was typed if that is everything. What is left of an action stays one.
+		for (typed, others, isReplyGone, draft) in [("one\n\ntwo\nthree", ["SAY 1|two", "SAY 1|three"], true, "one\n\ntwo\nthree"),
+			("one\ntwo\nthree", ["SAY 1|three"], true, "one\nthree"), ("one\ntwo\nthree", ["SAY 1|two", "SAY 1|three"], false, "two\nthree"),
+			("one\n/two\nthree", ["SAY 1|/two"], false, "//two"), ("/me one\ntwo\nthree", ["ME 1|two"], false, "/me two")] as [(FormattedText, Set<String>, Bool, FormattedText)] {
+			(commands, refused, isGone) = ([], others, isReplyGone)
+			chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+			session.submit(typed, in: chat)
+			try await wait { chat.refusal != nil }
+			XCTAssertEqual(commands.count, 3)
+			XCTAssertEqual(commands.map { $0.hasSuffix("|reply=7") }, [true, false, false])
+			XCTAssertEqual(chat.draft, draft)
+			chat.draft = ""
+		}
+
+		// Another reason is told as well.
+		(commands, refused, isGone, otherAnswer) = ([], ["SAY 1|two"], true, "516")
+		chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+		session.submit("one\ntwo", in: chat)
+		try await wait { chat.refusal != nil && self.alerts.current != nil }
+		XCTAssertEqual(chat.draft, "one\ntwo")
+		chat.draft = ""
+		alerts.dismiss()
+		refused = []
 
 		// A message with pictures that is on its way doesn't stay in the field because of it.
 		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)

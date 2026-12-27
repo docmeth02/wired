@@ -48,12 +48,14 @@ const wd_right_rule_t				wd_right_rules[WD_RIGHT_RULES_COUNT] = {
 	{ "start-topics",		WD_RIGHT_START_TOPICS,		WD_RIGHT_FROM_MEMBERS },
 	{ "write-replies",		WD_RIGHT_WRITE_REPLIES,		WD_RIGHT_FROM_MEMBERS },
 	{ "manage-boards",		WD_RIGHT_MANAGE_BOARDS,		WD_RIGHT_FROM_EDIT_ACCOUNTS },
-	{ "send-pictures",		WD_RIGHT_SEND_PICTURES,		WD_RIGHT_FROM_MEMBERS }
+	{ "send-pictures",		WD_RIGHT_SEND_PICTURES,		WD_RIGHT_FROM_MEMBERS },
+	{ "hide-activity",		WD_RIGHT_HIDE_ACTIVITY,		WD_RIGHT_FROM_NOBODY }
 };
 
 
 bool wd_right_is_derived(const wd_right_rule_t *rule, const wd_right_privileges_t *privileges, bool member) {
 	switch(rule->source) {
+		case WD_RIGHT_FROM_NOBODY:				return false;
 		case WD_RIGHT_FROM_EVERYBODY:			return true;
 		case WD_RIGHT_FROM_MEMBERS:				return member;
 		case WD_RIGHT_FROM_CLEAR_NEWS:			return privileges->clear_news;

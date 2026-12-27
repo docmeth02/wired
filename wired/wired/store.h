@@ -423,7 +423,7 @@ wi_mutable_array_t *					wd_store_boards_with_reactions(wi_string_t *);
 wd_store_connect_t *					wd_store_connect_record(void);
 wi_boolean_t							wd_store_begin_session(wd_store_connect_t *, wi_boolean_t, uint64_t *);
 wi_boolean_t							wd_store_end_session(wi_string_t *);
-wi_array_t *							wd_store_connects(int64_t, wi_uinteger_t);
+wi_array_t *							wd_store_connects(int64_t, wi_string_t *, wi_uinteger_t);
 wi_boolean_t							wd_store_expire_connects(int64_t);
 wd_store_result_t						wd_store_change_profile(wi_string_t *, const wd_store_profile_changes_t *);
 wd_store_profile_t *					wd_store_profile(wi_string_t *);

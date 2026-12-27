@@ -317,6 +317,14 @@ final class Accounts {
 					}
 				}
 
+				// The first servers with profiles ignore this right, and nothing else tells that they don't know it.
+				if editor.rightChanges[.hideActivity] == .given, let saved = try? await self.account(account.id),
+					saved.rights?.effective.contains(.hideActivity) == false {
+					session?.removeKnownRight(.hideActivity)
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "This server can't hide accounts"),
+						message: String(localized: "It doesn't know the right “\(Right.hideActivity.title)”. Everything else was saved."))))
+				}
+
 				discard(andGoTo: step ?? .select([account.id]))
 
 				if editor.isNew {

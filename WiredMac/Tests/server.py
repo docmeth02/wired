@@ -213,6 +213,8 @@ class Joining:
                 if "profiles" in options:
                     self.extension.profiles = profiles.Profiles()
                     self.extension.administration.known_rights = {**joining.RIGHTS, **joining.PROFILE_RIGHTS}
+                if "no-hiding" in options:
+                    del self.extension.administration.known_rights["hide-activity"]
         except BaseException:
             self.server.dispose()
             raise

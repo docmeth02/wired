@@ -80,6 +80,7 @@ attachments folder = Attachments
 # Number of hours for which new clients can list who has logged in, with the
 # time, the nick and the login, but no address. Members can hide. 0 records
 # nothing, and "unlimited" keeps the latest 10000 logins, however old they are.
+# Accounts with the right "hide-activity" are left out.
 # (default 720)
 connects time = 720
 
