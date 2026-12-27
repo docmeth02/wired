@@ -176,6 +176,25 @@ final class ChatViewTests: ViewTestCase {
 		try await wait { textView.string.components(separatedBy: "🦉").count == 3 }
 		XCTAssertEqual(place(of: "Line 25.", in: textView), oldPlace, accuracy: 1)
 
+		// Also in a line that is higher than the view, whose end changes.
+		let words = (1...600).map { "word\($0)" }.joined(separator: " ")
+
+		mira.submit(FormattedText(words), in: mira.publicChat)
+		try await wait { textView.string.contains("word600") }
+
+		let long = try XCTUnwrap(chat.transcript.entries.last?.number)
+
+		textView.scrollRangeToVisible((textView.string as NSString).range(of: "word300"))
+		try await wait { !controller.isAtEnd }
+
+		let place = place(of: "word300", in: textView)
+
+		mira.react(with: "🦉", to: long)
+		try await wait { textView.string.components(separatedBy: "🦉").count == 4 }
+		XCTAssertEqual(self.place(of: "word300", in: textView), place, accuracy: 1)
+		mira.delete(try XCTUnwrap(mira.publicChat.transcript.entries.last))
+		try await wait { !textView.string.contains("word600") }
+
 		// The menu has the usual ones, and the button beside the line opens the panel.
 		controller.scrollToEnd()
 		try send([.mouseMoved], at: "Line 60.", in: chat, window)

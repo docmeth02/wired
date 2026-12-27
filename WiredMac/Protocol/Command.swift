@@ -11,7 +11,11 @@ enum Command: Equatable, Sendable {
 	case user(String)
 	case pass(PasswordHash)
 	/// Creates an account before the login. The code is missing if the server needs none.
-	case register(String, PasswordHash, code: String?)
+	/// `text` introduces the applicant if somebody has to approve the account.
+	case register(String, PasswordHash, code: String?, text: String? = nil)
+	/// Lists who wants an account.
+	case applications
+	case decide(login: String, isApproved: Bool)
 	/// Changes the own password.
 	case changePassword(from: PasswordHash, to: PasswordHash)
 	case ping
@@ -129,7 +133,7 @@ enum Command: Equatable, Sendable {
 
 		// A search that fails ends like any other.
 		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .newFiles, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
-			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .changePassword, .page, .pages, .deletePage,
+			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .applications, .decide, .changePassword, .page, .pages, .deletePage,
 			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write:
 			.failure
 
@@ -215,8 +219,10 @@ enum Command: Equatable, Sendable {
 		case .icon(let image): ("ICON", ["0", .line(image.base64EncodedString())])		// 0 was the number of a built-in icon
 		case .user(let login): ("USER", [.line(login)])
 		case .pass(let password): ("PASS", [.line(password.string)])
-		case .register(let login, let password, let code):
-			("REGISTER", [.line(login), .line(password.string)] + (code.map { [.line("code=\($0)")] } ?? []))
+		case .applications: ("APPLICATIONS", [])
+		case .decide(let login, let isApproved): ("DECIDE", [.line(login), isApproved ? "1" : "0"])
+		case .register(let login, let password, let code, let text):
+			("REGISTER", [.line(login), .line(password.string)] + (code.map { [.line("code=\($0)")] } ?? []) + (text.map { [.text("text=\($0)")] } ?? []))
 		case .changePassword(let old, let new): ("PASSWORD", [.line(old.string), .line(new.string)])
 		case .ping: ("PING", [])
 		case .banner: ("BANNER", [])

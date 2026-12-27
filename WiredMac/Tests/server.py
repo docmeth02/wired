@@ -190,7 +190,7 @@ class Joining:
 
     def __init__(self, mode, version, *options):
         newcomers = harness.group_fields(joining.Administration.GROUP, get_user_info=1, download=1)
-        self.server = harness.WiredServer({"new accounts": mode, "new accounts group": joining.Administration.GROUP},
+        self.server = harness.WiredServer({"new accounts": "invite" if mode == "approval" else mode, "new accounts group": joining.Administration.GROUP},
                                           groups=harness.account_line(newcomers))
         self.extension = None
         try:
@@ -225,6 +225,9 @@ class Joining:
         elif command == "files":
             for number in range(int(arguments[0])):
                 self.extension.new_files.add("/Samples/%d.wav" % number, newfiles.NewFiles.FILE, 1000, time.time() - 60)
+        elif command == "applied":
+            login, minutes, *text = arguments
+            self.extension.administration.applications[login] = {"password": client.password_hash("lighthouse"), "time": time.time() - int(minutes) * 60, "text": " ".join(text)}
         elif command == "connected":
             minutes, *user = arguments
             self.extension.profiles.add(time.time() - int(minutes) * 60, *user, is_member=user[1] != "guest")
@@ -325,7 +328,7 @@ class Extension:
 
     HEADING = "x1 draft=1"
     CAPABILITIES = ("transfers", "entries", "change", "style")
-    VERSIONS = {"change": 2}    # those that are not 1
+    VERSIONS = {"change": 2, "account": 2}    # those that are not 1
 
     def __init__(self, target, folder=None, agrees=True, administration=None):
         self.port, self.lock = harness.reserve_ports()
@@ -370,7 +373,8 @@ class Extension:
         parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 lines=%d reactions=%d later=1" % (
             self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES, Reactions.LIMIT)
         if "account" in capabilities:
-            parameters += " register=" + self.administration.mode
+            mode = self.administration.mode
+            parameters += " register=" + ("invite" if mode == "approval" and capabilities["account"] < 2 else mode)
         if "profile" in capabilities:
             parameters += " image-size=%d" % self.profiles.IMAGE_SIZE
         return " ".join([self.HEADING] + ["%s=%d" % capability for capability in capabilities.items()]), parameters
@@ -570,6 +574,7 @@ class ExtendedSession:
         self.nick = self.login = ""
         self.is_member = False
         self.is_idle = False
+        self.is_waiting = False     # whether somebody has to approve the account first
         self.bound = 0              # the first entry that can be seen
         self.has_latest = False     # whether the latest ones were among them
         self.publishing_count = 0   # how many of its commands with entries are not over
@@ -593,6 +598,10 @@ class ExtendedSession:
     @property
     def has_replies(self):
         return self.capabilities.get("change", 0) >= 2
+
+    @property
+    def knows_applications(self):
+        return self.capabilities.get("account", 0) >= 2
 
     @property
     def history(self):
@@ -681,6 +690,8 @@ class ExtendedSession:
             self.login = client.text(fields[0])
         if name == b"PASS":
             self.is_member = self.login != "guest" and bool(rest)
+            application = self.administration and self.administration.applications.get(self.login)
+            self.is_waiting = bool(application) and self.knows_applications and application["password"] == client.text(rest)
         if tag and "boards" in self.capabilities and self.is_about_boards(name, fields):
             handler, *limit = self.boards.HANDLERS[name]
             if name == b"SEEN":
@@ -955,7 +966,28 @@ class ExtendedSession:
     def register(self, fields):
         if self.login or "account" not in self.capabilities:
             return [516]
-        return self.administration.register(fields[0], fields[1], self.options(fields[2:]))
+        options = self.options(fields[2:])
+        if not self.knows_applications:
+            options.pop("text", None)
+        result = self.administration.register(fields[0], fields[1], options)
+        if "waiting=1" in result:
+            for session in list(self.extension.sessions):
+                if session.knows_applications and "approve-accounts" in session.rights:
+                    session.send_later(b"641", *self.administration.application_fields(fields[0], session))
+        return result
+
+    def list_applications(self, _):
+        if not self.knows_applications or "approve-accounts" not in self.rights:
+            return [516]
+        applications = self.administration.applications
+        for login in sorted(applications, key=lambda login: applications[login]["time"]):
+            self.send(b"640", *self.administration.application_fields(login, self))
+        return [0]
+
+    def decide(self, fields):
+        if not self.knows_applications or "approve-accounts" not in self.rights:
+            return [516]
+        return self.administration.decide(fields[0], fields[1] == "1")
 
     def change_password(self, fields):
         if not self.is_member or "change-password" not in self.rights:
@@ -998,13 +1030,13 @@ class ExtendedSession:
         self.administration.count("page", self.login)
         receivers = [session for session in self.extension.sessions if session is not self and "answer-pages" in self.administration.rights(session)]
         time = joining.date()
-        is_stored = all(session.is_idle for session in receivers) and self.administration.store_page(self, text, time)
-        if not receivers and not is_stored:
+        number = self.administration.store_page(self, text, time)
+        if not receivers and not number:
             return [541]
         for session in receivers:
             session.send_later(b"305", self.user_id, text, *["time=" + time] * ("entries" in session.capabilities),
-                               *["page=1"] * ("page" in session.capabilities))
-        return [0, "stored=%d" % is_stored]
+                               *(["page=1"] + ["id=%d" % number] * bool(number)) * ("page" in session.capabilities))
+        return [0, "stored=%d" % bool(number), "active=%d" % any(not session.is_idle for session in receivers)]
 
     def list_pages(self, _):
         if "answer-pages" not in self.rights:
@@ -1019,7 +1051,7 @@ class ExtendedSession:
         return [0 if self.administration.pages.pop(int(fields[0]), None) else 540]
 
     ACCOUNT_HANDLERS = {b"REGISTER": (register,), b"PASSWORD": (change_password,), b"CODES": (list_codes,), b"CREATECODE": (create_code,),
-                        b"DELETECODE": (delete_code,), b"PAGE": (page,), b"PAGES": (list_pages,), b"DELETEPAGE": (delete_page,)}
+                        b"DELETECODE": (delete_code,), b"APPLICATIONS": (list_applications,), b"DECIDE": (decide,), b"PAGE": (page,), b"PAGES": (list_pages,), b"DELETEPAGE": (delete_page,)}
 
     def begin(self):
         """The login has succeeded. The rights, which come later, tell which entries can be seen."""
@@ -1067,6 +1099,8 @@ class ExtendedSession:
     def receive_message(self, line):
         code, _, rest = line.partition(b" ")
         fields = rest.split(client.FS)
+        if code == b"510" and self.is_waiting:
+            return self.send(b"545", "Waiting For Approval")
         if code == b"201":
             self.user_id = client.text(fields[0])
             self.begin()

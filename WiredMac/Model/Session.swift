@@ -16,13 +16,15 @@ enum SessionPage: Hashable {
 	case codes
 	/// The stored pages to the sysop.
 	case pages
+	/// Who wants an account.
+	case applications
 	/// The last logins.
 	case connects
 	case newFiles
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .pages, .connects, .newFiles].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles].contains(self)
 	}
 }
 
@@ -91,17 +93,20 @@ final class Session: Identifiable {
 	private(set) var privateChats: [Chat] = []
 	private var allInvitations: [Invitation] = []
 	let messages = Messages()
+	/// What is typed for everybody but not sent.
+	var broadcastDraft = ""
 	let news = News()
 	@ObservationIgnored private(set) lazy var files = Files(session: self)
 	@ObservationIgnored private(set) lazy var search = FileSearch(session: self)
 	@ObservationIgnored private(set) lazy var transfers = Transfers(session: self, settings: settings, reservedPaths: reservedPaths, alerts: alerts)
 
 	/// The stored part of the public chat.
-	@ObservationIgnored private lazy var archive = ChatArchive(session: self, chat: publicChat)
+	@ObservationIgnored private(set) lazy var archive = ChatArchive(session: self, chat: publicChat)
 
 	@ObservationIgnored private(set) lazy var boards = Boards(session: self)
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var applications = Applications(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var newFiles = NewFiles(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
@@ -128,7 +133,7 @@ final class Session: Identifiable {
 	/// Called when the user leaves files whose changed details are not saved.
 	@ObservationIgnored var askToSave: (FileDetails.Unsaved) -> Void = { _ in }
 	/// Called when the server has taken a new password.
-	@ObservationIgnored var didChangePassword: () -> Void = {}
+	@ObservationIgnored var didChangePassword: (_ login: String, _ password: String) -> Void = { _, _ in }
 	/// Called when there is a new page to see, with whether the user has asked for it.
 	@ObservationIgnored var show: (SessionPage, _ isWanted: Bool) -> Void = { _, _ in }
 
@@ -188,6 +193,7 @@ final class Session: Identifiable {
 		sentProfile = login.profile
 		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
 		publicChat.archive = archive
+		messages.didShow = { [weak self] in self?.pages.markAsSeen($0.messages.compactMap(\.pageID)) }
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
 
@@ -242,7 +248,7 @@ final class Session: Identifiable {
 
 	/// What was sent to the user and not seen yet. The public chat is for all.
 	var unreadCount: Int {
-		messages.unreadCount + (hasNews ? news.unreadCount : 0) + boards.unreadCount + pages.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
+		messages.unreadCount + (hasNews ? news.unreadCount : 0) + boards.unreadCount + pages.unreadCount + applications.list.count + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
 	}
 
 	/// The transfers that end with the connection.
@@ -302,8 +308,12 @@ final class Session: Identifiable {
 		transfers.connectionBegan()
 		accounts.connectionBegan()
 		codes.connectionBegan()
-		pages.connectionBegan()
+		applications.connectionBegan()
 		newFiles.connectionBegan(lastVisit: login.lastVisit)
+
+		if pages.connectionBegan(store: agreement?.parameters.store) {
+			messages.forgetPageIDs()
+		}
 	}
 
 	private func makeRequests(for login: Login) -> any Requests {
@@ -493,6 +503,24 @@ final class Session: Identifiable {
 		requests.send(command)
 	}
 
+	/// Sends what the user has typed. Calls `restore` if the server refuses it or can't tell any more what became of it.
+	private func send(_ command: Command, restore: @escaping () -> Void) {
+		guard hasCertainErrors else { return send(command) }
+
+		Task {
+			do {
+				try await perform([command])
+			} catch {
+				restore()
+
+				// The session itself shows that the connection is lost.
+				if !(error is LinkError) {
+					show(error)
+				}
+			}
+		}
+	}
+
 	private func send(_ commands: [Command], for purpose: Request.Purpose) {
 		if isConnected {
 			requests.send(commands, for: Request(purpose))
@@ -618,7 +646,8 @@ final class Session: Identifiable {
 	}
 
 	func setTopic(_ topic: FormattedText, of chat: Chat) {
-		send(.topic(chat.chatID, usable(topic)))
+		chat.topicDraft = nil
+		send(.topic(chat.chatID, usable(topic))) { chat.topicDraft = topic }
 	}
 
 	func canSetTopic(of chat: Chat) -> Bool {
@@ -731,6 +760,7 @@ final class Session: Identifiable {
 
 		isSavingLine = true
 
+		let typed = chat.draft
 		let line = takesLinesInChat ? text.withoutEmptyEnds : text.plain(isLine: true)
 
 		Task {
@@ -738,7 +768,7 @@ final class Session: Identifiable {
 
 			// Otherwise the text stays in the field.
 			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing == editing {
-				chat.endEditing(isSaved: true)
+				chat.finishEditing(savedAs: line, typed: typed)
 			}
 		}
 	}
@@ -844,6 +874,10 @@ final class Session: Identifiable {
 		return profile
 	}
 
+	var canDecideApplications: Bool {
+		agreement?.has(.account, version: 2) == true && has(.approveAccounts)
+	}
+
 	var canSeeCodes: Bool {
 		agreement?.capabilities.contains(.account) == true && (has(.invite) || has(.approveAccounts))
 	}
@@ -884,29 +918,30 @@ final class Session: Identifiable {
 	func changePassword(from old: String, to new: String) async throws {
 		try await perform([.changePassword(from: PasswordHash(password: old), to: PasswordHash(password: new))])
 		credentials.password = new
-		didChangePassword()
+		didChangePassword(credentials.login, new)
 	}
 
-	/// Another connection has changed the password of the login.
+	/// Somebody has changed the password of the login with this client.
 	func adoptPassword(_ password: String) {
 		credentials.password = password
 	}
 
-	/// Calls those who run the server. Returns whether the server has stored the page, since nobody may have read it at once.
-	func page(_ text: String) async throws -> Bool {
-		var isStored = false
+	/// Calls those who run the server.
+	func page(_ text: String) async throws -> PageDelivery {
+		var delivery = PageDelivery(isStored: false, isActive: false)
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let stored?, _) = message {
-				isStored = stored
+			if case .commandEnded(_, _, _, let reported?, _, _) = message {
+				delivery = reported
 			}
 		}
 
-		if isStored {
+		// The user gets no message about the own page.
+		if delivery.isStored {
 			pages.load()
 		}
 
-		return isStored
+		return delivery
 	}
 
 	// MARK: - Users
@@ -1041,6 +1076,8 @@ final class Session: Identifiable {
 		case .privateChat: false
 		case .accounts: canManageAccounts
 		case .codes: canSeeCodes
+		// In other modes, nobody comes who is not in the list already.
+		case .applications: canDecideApplications && (agreement?.registration == .approval || !applications.list.isEmpty)
 		case .pages: canAnswerPages
 		case .connects: canSeeConnects
 		case .newFiles: hasNewFiles
@@ -1100,29 +1137,40 @@ final class Session: Identifiable {
 		let text = usable(text)
 		let target = self.conversation(with: person)
 
-		send(.message(text, to: person.id))
+		send(.message(text, to: person.id)) { [messages] in messages.takeBack(text, from: target) }
 		settings.statistics.addSentMessage()
 		messages.add(text, to: target, isOwn: true)
 		messages.selection = target.id
 		conversation.draft = FormattedText()
 	}
 
-	func broadcast(_ text: String) {
-		send(.broadcast(text))
+	/// Sends the draft to everybody.
+	func broadcast() {
+		let text = broadcastDraft
+
+		broadcastDraft = ""
+		send(.broadcast(text)) { [weak self] in self?.broadcastDraft.restore(text) }
 	}
 
-	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false) {
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
 		// Whoever runs the server has to know about each page.
 		guard let person = people[id], isPage || !settings.ignores(person) else { return }
 
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
 
 		settings.statistics.addReceivedMessage()
-		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage)
+
+		let pageID = canAnswerPages ? pageID : nil
+
+		let isNew = pageID.map { pages.receive(StoredPage(id: $0, date: date, sender: person, text: text.string)) } ?? true
+
+		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage, pageID: pageID)
 
 		guard id != userID else { return }
 
-		report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
+		if isNew {
+			report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", pageID == nil ? .messages : .pages)
+		}
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
@@ -1178,9 +1226,12 @@ final class Session: Identifiable {
 		send([.news], for: .news)
 	}
 
-	func post(_ text: String) {
-		send(.postNews(text))
+	/// Posts the draft in the news.
+	func postNews() {
+		let text = news.draft
+
 		news.draft = ""
+		send(.postNews(text)) { [news] in news.draft.restore(text) }
 	}
 
 	func clearNews() {
@@ -1203,6 +1254,7 @@ final class Session: Identifiable {
 			updateFormatting()
 			codes.rightsChanged()
 			pages.rightsChanged()
+			applications.rightsChanged()
 			connects.rightsChanged()
 
 			archive.rightsChanged()
@@ -1264,14 +1316,12 @@ final class Session: Identifiable {
 				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
 			}
 
-		case .message(let id, let text, let date, let isPage):
-			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage)
-
-			if isPage, let person = people[id] {
-				pages.receive(text.string, from: person.login, date: date)
-			}
+		case .message(let id, let text, let date, let isPage, let pageID):
+			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage, pageID: isPage ? pageID : nil)
 
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
+
+		case .applicationAdded(let application): applications.receive(application)
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
@@ -1284,7 +1334,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

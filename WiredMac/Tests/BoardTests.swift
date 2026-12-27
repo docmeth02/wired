@@ -801,6 +801,47 @@ class BoardTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
+	/// What was typed for something that ends while the user is somewhere else.
+	func testLostDrafts() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createMember(admin)
+
+		let (boats, party) = (try await createBoard("Boats", admin), try await createBoard("Party", admin))
+		let topics = (try await post("Sails", in: boats, admin), try await post("Oars", in: boats, admin))
+		let member = try await logInMember(to: server)
+		let memberBoats = try await board("Boats", member)
+
+		try await wait { memberBoats.topics.count == 2 }
+		member.boards.setDraft("Red ones", for: try XCTUnwrap(memberBoats.topic(topics.0.id)))
+		member.boards.setDraft("Two", for: try XCTUnwrap(memberBoats.topic(topics.1.id)))
+		member.boards.setDraft(Boards.Draft(title: "Rope", text: "Who?"), for: memberBoats)
+		_ = try await board("Party", member)
+
+		func lost() -> [[String]] {
+			member.boards.lostDrafts.map { [$0.name, $0.text] }
+		}
+
+		admin.boards.delete(topics.0.first)
+		try await wait { !lost().isEmpty }
+		XCTAssertEqual(lost(), [["Sails", "Red ones"]])
+		XCTAssertNil(member.boards.closedBoard)
+
+		try await admin.boards.save(BoardChanges(isClosed: true), of: boats)
+		try await wait { lost().count == 2 }
+		XCTAssertEqual(lost(), [["Sails", "Red ones"], ["Boats", "Rope\n\nWho?\n\nTwo"]])
+		XCTAssertEqual(member.boards.selectedBoard?.id, party.id)
+
+		// The fields of the board are there again, those of the topic are not.
+		try await admin.boards.save(BoardChanges(isClosed: false), of: boats)
+		try await wait { member.boards.board(boats.id) != nil }
+		XCTAssertEqual(lost(), [["Sails", "Red ones"]])
+		XCTAssertEqual(member.boards.replyDrafts[topics.1.id], "Two")
+		member.boards.dismiss(member.boards.lostDrafts[0])
+		XCTAssertEqual(lost(), [])
+	}
+
 	/// All entries of an account go at once.
 	func testDeletedAccount() async throws {
 		let server = try await startBoardServer()
@@ -883,6 +924,81 @@ class BoardTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
+	/// A server can send small entries first and then large ones, or make them larger.
+	func testSizeLimits() throws {
+		func entry(_ id: Int, _ size: Int, in place: String = "t1") throws -> StoredEntry {
+			let message = "350 \(place)|\(id)|post|2026-12-24T12:00:00+00:00|Mira|mira|\(String(repeating: "x", count: size))|title=T|replies=0|last=\(id)"
+
+			guard case .entry(let entry) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) else { throw MalformedMessage() }
+
+			return entry
+		}
+
+		let large = 1_000_000
+		let topic = try XCTUnwrap(BoardTopic(entry(1, 1, in: "b2"), unreadCount: 0))
+
+		topic.take(try (2...101).map { try entry($0, 1) }, before: .max, hasMore: false) { _ in false }
+
+		for id in 102...113 {
+			topic.add(try entry(id, large), isUnread: false, isSeen: false)
+		}
+
+		XCTAssertLessThan(topic.replies.reduce(0) { $0 + $1.byteCount }, 10_000_000)
+		XCTAssertEqual(topic.replies.last?.id, 113)
+		topic.take(try (2...101).map { try entry($0, 1) }, before: .max, hasMore: false) { _ in false }
+
+		for id in 80...101 {
+			topic.change(try entry(id, large))
+		}
+
+		XCTAssertLessThan(topic.replies.reduce(0) { $0 + $1.byteCount }, 10_000_000)
+
+		let board = BoardContents(try XCTUnwrap(Self.parsedBoard(Self.board())))
+
+		board.take(try (1...100).map { try entry($0, 1, in: "b2") }, before: .max, hasMore: false)
+
+		for id in 101...125 {
+			board.add(try XCTUnwrap(BoardTopic(entry(id, large, in: "b2"), unreadCount: 0)))
+		}
+
+		XCTAssertLessThan(board.topics.reduce(0) { $0 + $1.first.byteCount }, 20_000_000)
+		XCTAssertEqual(board.topics.first?.id, 125)
+
+		var transcript = Transcript()
+
+		for number in 1...10 {
+			transcript.append(Transcript.Item(content: .said("x", by: "Mira"), number: EntryID(number)))
+		}
+
+		for number in 1...10 {
+			transcript.change(Transcript.Item(content: .said(FormattedText(String(repeating: "x", count: large / 2)), by: "Mira"), number: EntryID(number)))
+		}
+
+		XCTAssertLessThan(transcript.entries.count, 5)
+	}
+
+	/// The client asks less and less often if the server says each time that the answer is not true any more.
+	func testEndlessAnswers() async throws {
+		let server = try await startServer(.scripted)
+		var count = 0
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			guard command == "BOARDS" else { return [] }
+
+			count += 1
+
+			return ["357 b2", Self.board()]
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		session.boards.delay = .milliseconds(100)
+		session.boards.reload()
+		try await Task.sleep(for: .seconds(2))
+		XCTAssertLessThan(count, 10)
+	}
+
 	// MARK: - Answers and messages in between
 
 	/// Answers the questions for boards and entries, one after the other, and everything else with nothing. The last answer
@@ -910,6 +1026,70 @@ class BoardTests: ServerTestCase {
 		prepare(session)
 
 		return (session, { asked })
+	}
+
+	/// Nobody knows whether the server has done what it didn't answer any more. So the text stays and nothing is sent again.
+	func testLostAnswers() async throws {
+		let server = try await startServer(.scripted)
+		let creating = ["SAY", "WRITE", "PAGE", "CREATECODE"]
+		var received: [String] = []
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1 page=1 invites=1") { command in
+			let name = String(command.prefix { $0 != " " })
+
+			if creating.contains(name) {
+				received.append(command)
+				try? server.closeConnection()
+			}
+
+			return switch command {
+			case "BOARDS": [Self.board()]
+			case Self.topics: [Self.topic()]
+			default: []
+			}
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		settings["Alex"]?.reconnectsAutomatically = true
+		try await wait { session.boards.boards.first?.topics.count == 1 }
+
+		func lose(_ action: () async -> Void) async throws {
+			let count = received.count, connections = session.connectionCount
+
+			await action()
+			try await wait { received.count == count + 1 && session.connectionCount == connections + 1 && session.isConnected && !session.publicChat.isLoading }
+			// Whatever is sent after the login comes before this.
+			try await session.perform([.ping])
+			XCTAssertEqual(received.count, count + 1)
+		}
+
+		func fail(_ action: () async throws -> Void) async {
+			do {
+				try await action()
+				XCTFail("no error")
+			} catch {
+				XCTAssertTrue(error is LinkError, "\(error)")
+			}
+		}
+
+		let topic = try XCTUnwrap(session.boards.boards.first?.topics.first)
+
+		session.boards.setDraft("A reply", for: topic)
+		try await lose { session.boards.reply(to: topic) }
+		XCTAssertEqual(session.boards.replyDrafts[topic.id]?.string, "A reply")
+
+		let board = try XCTUnwrap(session.boards.boards.first)
+
+		session.boards.setDraft(Boards.Draft(title: "Rope", text: "Who has some?"), for: board)
+		try await lose { await fail { try await session.boards.post(in: board) } }
+		XCTAssertEqual(session.boards.topicDrafts[2]?.title, "Rope")
+		try await lose { await fail { _ = try await session.page("Help") } }
+		try await lose { _ = await session.codes.create(count: 3, validFor: nil, note: "") }
+		try await lose { session.submit("Hello", in: session.publicChat) }
+		XCTAssertEqual(received.map { $0.prefix { $0 != " " } }, ["WRITE", "WRITE", "PAGE", "CREATECODE", "SAY"])
 	}
 
 	private static let topics = "ENTRIES b2|limit=50|sort=last", replies = "ENTRIES t5|limit=100"
@@ -1385,6 +1565,25 @@ class BoardTests: ServerTestCase {
 			XCTAssertEqual(session.boards.selectedBoard?.selection, isKept ? 5 : nil)
 			XCTAssertEqual(session.boards.closedBoard?.draft, isKept ? nil : "I do")
 		}
+
+		// Also what was typed on boards that are not shown.
+		try await wait { !session.boards.boards.isEmpty }
+
+		let boats = try XCTUnwrap(session.boards.boards.first)
+
+		session.boards.select(boats.id)
+		try await wait { boats.topic(5) != nil }
+		session.boards.setDraft("I do", for: try XCTUnwrap(boats.topic(5)))
+		session.boards.setDraft(Boards.Draft(title: "Rope", text: "Who?"), for: boats)
+		session.shownPage = .chat
+		session.boards.select(nil)
+		store = "C"
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { session.isConnected && !session.boards.lostDrafts.isEmpty }
+		XCTAssertEqual(session.boards.lostDrafts.map { [$0.name, $0.text] }, [["Boats", "Rope\n\nWho?\n\nI do"]])
+		XCTAssertNil(session.boards.lostDrafts[0].board)
 	}
 
 	// MARK: - Size

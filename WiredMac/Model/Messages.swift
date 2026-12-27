@@ -15,6 +15,8 @@ final class Conversation: Identifiable {
 		let isOwn: Bool
 		/// Whether this calls the user as one of those who run the server.
 		let isPage: Bool
+		/// The number under which the server has stored it for all who run it.
+		fileprivate(set) var pageID: EntryID?
 		/// Whether there was a longer pause before it, so that the time is shown again.
 		let isAfterPause: Bool
 		/// Whether it belongs to the message before, because the same user went on writing.
@@ -41,11 +43,23 @@ final class Conversation: Identifiable {
 		self.person = person
 	}
 
-	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool) {
+	fileprivate func removeOwnMessage(_ text: FormattedText) {
+		if let index = messages.lastIndex(where: { $0.isOwn && $0.text == text }) {
+			characterCount -= messages.remove(at: index).text.fallback.utf16.count
+		}
+	}
+
+	fileprivate func forgetPageIDs() {
+		for index in messages.indices where messages[index].pageID != nil {
+			messages[index].pageID = nil
+		}
+	}
+
+	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool, pageID: EntryID?) {
 		let last = messages.last
 		let isAfterPause = last.map { date.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isPage: isPage,
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isPage: isPage, pageID: pageID,
 			isAfterPause: isAfterPause, isContinuation: !isAfterPause && last?.isOwn == isOwn && !isPage))
 		characterCount += text.fallback.utf16.count
 
@@ -68,6 +82,8 @@ final class Messages {
 	}
 
 	@ObservationIgnored var announcer = Announcer()
+	/// Told that the user sees a conversation.
+	@ObservationIgnored var didShow: (Conversation) -> Void = { _ in }
 
 	/// Whether the user sees the messages.
 	@ObservationIgnored var isShown = false {
@@ -107,13 +123,26 @@ final class Messages {
 		return conversation
 	}
 
-	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now, isPage: Bool = false) {
-		conversation.add(text, isOwn: isOwn, date: date, isPage: isPage)
+	/// A message was not sent. It goes back to where it was typed.
+	func takeBack(_ text: FormattedText, from conversation: Conversation) {
+		conversation.removeOwnMessage(text)
+		conversation.draft.restore(text)
+	}
+
+	/// The server has other pages now.
+	func forgetPageIDs() {
+		conversations.forEach { $0.forgetPageIDs() }
+	}
+
+	/// A page with a number is not counted here, but with the other pages.
+	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
+		conversation.add(text, isOwn: isOwn, date: date, isPage: isPage, pageID: pageID)
 
 		if !isOwn {
 			if isShown, selection == conversation.id {
 				announcer.add(isPage ? String(localized: "Page from \(conversation.person.nick): \(text.string)") : "\(conversation.person.nick): \(text.string)")
-			} else {
+				didShow(conversation)
+			} else if pageID == nil {
 				conversation.unreadCount += 1
 			}
 		}
@@ -129,8 +158,12 @@ final class Messages {
 	}
 
 	private func markAsRead() {
-		if isShown, let conversation = selectedConversation, conversation.unreadCount > 0 {
+		guard isShown, let conversation = selectedConversation else { return }
+
+		if conversation.unreadCount > 0 {
 			conversation.unreadCount = 0
 		}
+
+		didShow(conversation)
 	}
 }

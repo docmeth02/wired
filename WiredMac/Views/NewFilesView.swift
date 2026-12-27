@@ -147,7 +147,7 @@ private struct NewFileRow: View {
 					.rotationEffect(.degrees(isExpanded ? 90 : 0))
 				content(icon: group.folder, name: group.path == RemotePath.root ? String(localized: "Files") : RemotePath.name(of: group.path).printableLine,
 					detail: [String(localized: "\(group.files.count { !$0.file.isFolder }) new files"), RemotePath.location(of: group.path)].filter { !$0.isEmpty }.joinedPhrases,
-					size: group.files.map(\.file).sizeDescription, date: group.files[0].found)
+					size: group.files.map(\.file).sizeDescription ?? "", date: group.files[0].found)
 			}
 		}
 		.padding(.leading, row.group == nil ? 0 : 28)
@@ -177,7 +177,7 @@ private struct NewFileRow: View {
 			Text(size)
 				.monospacedDigit()
 			Text(date.relativeDescription)
-				.frame(minWidth: 110, alignment: .trailing)
+				.frame(minWidth: 130, alignment: .trailing)
 		}
 		.font(.callout)
 		.foregroundStyle(.secondary)

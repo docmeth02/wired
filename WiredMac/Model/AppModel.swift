@@ -50,6 +50,8 @@ final class AppModel {
 		case ban(Person, Session)
 		case registration(Registration)
 		case password(Session)
+		/// Somebody has to approve the account that the user wants.
+		case waiting(Applicant)
 		/// The profile of the member with a login.
 		case profile(Session, login: String, nick: String)
 		case page(Session)
@@ -71,6 +73,7 @@ final class AppModel {
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
 			case .registration: "registration"
 			case .profile(let session, let login, _): "profile \(session.id) \(login)"
+			case .waiting: "waiting"
 			case .password(let session): "password \(session.id)"
 			case .page(let session): "page \(session.id)"
 			case .newCodes(let session): "codes \(session.id)"
@@ -109,12 +112,30 @@ final class AppModel {
 		case removeTransfer(Transfer, Session)
 	}
 
+	/// Who waits until somebody approves the account.
+	struct Applicant {
+		var address: ServerAddress
+		var login: String
+		/// Whether the application was sent just now.
+		var isNew = false
+		/// Whether the user is a guest on the server meanwhile.
+		var isGuest = false
+
+		fileprivate var key: String { Self.key(login: login, address: address) }
+
+		fileprivate static func key(login: String, address: ServerAddress) -> String {
+			"\(login)@\(address.key)"
+		}
+	}
+
 	struct Request {
 		var address: ServerAddress
 		/// `nil` for the login of the bookmark, with the password in the keychain.
 		var credentials: Credentials?
 		var bookmark: Bookmark?
 		var savesBookmark = false
+		/// Whether the user comes as a guest because the account is not approved yet.
+		var isInsteadOfWaiting = false
 
 		var login: String {
 			credentials?.login ?? bookmark?.loginOrGuest ?? Credentials.guest
@@ -259,7 +280,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .pages, .connects, .newFiles: nil
+		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .applications, .pages, .connects, .newFiles: nil
 		}
 	}
 
@@ -363,6 +384,7 @@ final class AppModel {
 		case .accounts: session.accounts.canList
 		case .codes: session.codes.canList
 		case .pages: session.pages.canList
+		case .applications: session.applications.canList
 		case .connects: session.connects.canList
 		case .newFiles: session.newFiles.canList
 		case .chat, .privateChat, .messages, .search, .transfers: false
@@ -383,6 +405,7 @@ final class AppModel {
 			case .accounts: session.accounts.load()
 			case .codes: session.codes.load()
 			case .pages: session.pages.load()
+			case .applications: session.applications.load()
 			case .connects: session.connects.load()
 			case .newFiles: session.newFiles.load()
 			case .chat, .privateChat, .messages, .search, .transfers: break
@@ -469,6 +492,20 @@ final class AppModel {
 		sheet = nil
 
 		switch result {
+		case .failure(RegistrationFailure.waiting):
+			let applicant = Applicant(address: registration.address, login: registration.login, isNew: true, isGuest: registration.guest?.isConnected == true)
+
+			// A guest keeps the bookmark, which still works.
+			if registration.savesBookmark, !settings.bookmarks.contains(where: { $0.address.key == registration.address.key && $0.login == registration.login }) {
+				let bookmark = Bookmark(name: "", address: registration.address, login: registration.login)
+
+				settings.bookmarks.append(bookmark)
+				save(registration.password, for: bookmark)
+			}
+
+			settings.applications[applicant.key] = .now
+			sheet = .waiting(applicant)
+
 		case .success(let login):
 			var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
 
@@ -500,6 +537,12 @@ final class AppModel {
 			show(.start)
 			alerts.show(error)
 		}
+	}
+
+	/// Comes in without the account that nobody has approved yet.
+	func connectAsGuest(insteadOf applicant: Applicant) {
+		sheet = nil
+		start(Request(address: applicant.address, credentials: Credentials(login: Credentials.guest, password: ""), isInsteadOfWaiting: true))
 	}
 
 	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
@@ -651,12 +694,23 @@ final class AppModel {
 
 				attempt = nil
 
+				let applicant = Applicant(address: request.address, login: request.login)
+				let isDeclined = error.isRefusedLogin && !credentials.password.isEmpty && settings.applications[applicant.key] != nil
+
 				if case LinkError.certificateChanged(let change) = error {
 					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
 						self?.start(request, accepting: change)
 					}))
+				} else if error.isWaitingForApproval {
+					settings.applications[applicant.key] = .now
+					sheet = .waiting(applicant)
 				} else if error.isRefusedLogin, let bookmark = request.bookmark {
-					refuse(bookmark, because: credentials.explain(error, for: bookmark))
+					refuse(bookmark, because: isDeclined ? DeclinedApplication() : credentials.explain(error, for: bookmark))
+				} else if isDeclined {
+					alerts.show(DeclinedApplication())
+				} else if error.isRefusedLogin, request.isInsteadOfWaiting {
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "No Guests"),
+						message: String(localized: "This server doesn't let guests in. You can log in as soon as your account is approved."))))
 				} else {
 					alerts.show(error)
 				}
@@ -744,10 +798,12 @@ final class AppModel {
 			}
 		}
 
-		session.didChangePassword = { [weak self, weak session] in
-			if let self, let session {
-				passwordChanged(in: session)
-			}
+		session.didChangePassword = { [weak self, address = session.address] in self?.passwordChanged(of: $0, to: $1, at: address) }
+
+		let key = Applicant.key(login: request.login, address: request.address)
+
+		if settings.applications[key] != nil {
+			settings.applications[key] = nil
 		}
 
 		if request.savesBookmark {
@@ -837,15 +893,15 @@ final class AppModel {
 	}
 
 	/// All bookmarks for the login that have a password get the new one, and the other sessions use it when they connect again.
-	private func passwordChanged(in session: Session) {
-		let (address, credentials) = (session.address, session.credentials)
+	private func passwordChanged(of login: String, to password: String, at address: ServerAddress) {
+		let affected = sessions.filter { $0.address.key == address.key && $0.credentials.login == login }
 
-		for other in sessions where other !== session && other.address.key == address.key && other.credentials.login == credentials.login {
-			other.adoptPassword(credentials.password)
-		}
+		guard !affected.isEmpty else { return }
 
-		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == credentials.login {
-			save(credentials.password, for: bookmark, onlyReplacing: true)
+		affected.forEach { $0.adoptPassword(password) }
+
+		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == login {
+			save(password, for: bookmark, onlyReplacing: true)
 		}
 	}
 

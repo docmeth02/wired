@@ -120,7 +120,8 @@ static wi_string_t *					wd_news_authors_path(void);
 static wi_boolean_t						wd_news_add_author(wi_string_t *);
 static wi_dictionary_t *				wd_news_authors(void);
 static wi_boolean_t						wd_news_are_cleared(void);
-static void								wd_news_set_author(wd_store_post_t *, wi_dictionary_t *, wi_string_t *);
+static void								wd_news_set_authors(wi_array_t *, wi_array_t *, wi_dictionary_t *);
+static void								wd_news_set_author(wd_store_post_t *, wi_array_t *);
 
 
 /* Held while the file is read or replaced, and as long as the news must keep their source. Comes after the one of the accounts
@@ -720,7 +721,7 @@ static wi_boolean_t wd_news_check_file(void) {
 /* A post that is new becomes a topic, and one that is missing is no longer listed. The latest ones come first. */
 static wi_boolean_t wd_news_take_over(wi_array_t *strings) {
 	wi_enumerator_t			*enumerator;
-	wi_mutable_array_t		*posts, *changed_keys, *missing;
+	wi_mutable_array_t		*posts, *post_strings, *changed_keys, *missing;
 	wi_mutable_set_t		*present_keys, *present, *written, *noted;
 	wi_array_t				*keys;
 	wi_dictionary_t			*authors;
@@ -736,6 +737,7 @@ static wi_boolean_t wd_news_take_over(wi_array_t *strings) {
 	authors			= wd_news_authors();
 	cleared			= (wi_array_count(strings) == 0 || (authors && wi_dictionary_contains_key(authors, WI_STR(WD_NEWS_AUTHORS_CLEARED))));
 	posts			= wi_mutable_array();
+	post_strings	= wi_mutable_array();
 	changed_keys	= wi_mutable_array();
 	missing			= wi_mutable_array();
 	present_keys	= wi_mutable_set();
@@ -758,11 +760,13 @@ static wi_boolean_t wd_news_take_over(wi_array_t *strings) {
 			key				= wd_store_news_key(string);
 			key->post		= wi_retain(post);
 			
-			wd_news_set_author(post, authors, WI_ARRAY(strings, i - 1));
 			wi_mutable_array_add_data(posts, post);
+			wi_mutable_array_add_data(post_strings, WI_ARRAY(strings, i - 1));
 			wi_mutable_array_add_data(changed_keys, key);
 		}
 	}
+	
+	wd_news_set_authors(posts, post_strings, authors);
 	
 	enumerator = wi_dictionary_data_enumerator(wd_news_keys);
 	
@@ -1201,7 +1205,7 @@ static wi_string_t * wd_news_utf8_string(wi_string_t *string) {
 /* All in the file, with the oldest first. They count as read, as they were there before. */
 static wi_boolean_t wd_news_get_posts(wi_mutable_array_t **posts, wi_mutable_array_t **news_keys) {
 	wi_array_t				*strings, *keys;
-	wi_dictionary_t			*authors;
+	wi_mutable_array_t		*post_strings = wi_mutable_array();
 	wd_store_post_t			*post;
 	wd_store_news_key_t		*key;
 	wd_news_signature_t		signature;
@@ -1221,8 +1225,7 @@ static wi_boolean_t wd_news_get_posts(wi_mutable_array_t **posts, wi_mutable_arr
 		return false;
 	}
 	
-	keys	= wd_news_keys_for_strings(strings);
-	authors	= wd_news_authors();
+	keys = wd_news_keys_for_strings(strings);
 	
 	for(i = wi_array_count(strings); i > 0; i--) {
 		post		= wd_news_post_with_string(WI_ARRAY(strings, i - 1), time);
@@ -1231,10 +1234,12 @@ static wi_boolean_t wd_news_get_posts(wi_mutable_array_t **posts, wi_mutable_arr
 		key			= wd_store_news_key(WI_ARRAY(keys, i - 1));
 		key->post	= wi_retain(post);
 		
-		wd_news_set_author(post, authors, WI_ARRAY(strings, i - 1));
 		wi_mutable_array_add_data(*posts, post);
+		wi_mutable_array_add_data(post_strings, WI_ARRAY(strings, i - 1));
 		wi_mutable_array_add_data(*news_keys, key);
 	}
+	
+	wd_news_set_authors(*posts, post_strings, wd_news_authors());
 	
 	return true;
 }
@@ -1270,12 +1275,14 @@ static wi_boolean_t wd_news_add_author(wi_string_t *string) {
 
 
 
-/* The fields of each line, by post. Returns NULL if there are none. */
+/* For each post an array with the fields of its lines, the first one first, as several posts can be the same. Returns NULL if
+   there are none. */
 static wi_dictionary_t * wd_news_authors(void) {
 	wi_enumerator_t				*enumerator;
 	wi_mutable_dictionary_t		*authors;
 	wi_string_t					*path = wd_news_authors_path(), *contents, *line;
 	wi_array_t					*fields;
+	wi_mutable_array_t			*lines;
 	
 	if(wd_storage_is_missing(path))
 		return NULL;
@@ -1291,8 +1298,17 @@ static wi_dictionary_t * wd_news_authors(void) {
 	while((line = wi_enumerator_next_data(enumerator))) {
 		fields = wi_string_components_separated_by_string(line, WI_STR(WD_FIELD_SEPARATOR_STR));
 		
-		if(wi_array_count(fields) == 4 || wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_CLEARED)) || wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_MISSING)))
-			wi_mutable_dictionary_set_data_for_key(authors, fields, WI_ARRAY(fields, 0));
+		if(wi_array_count(fields) != 4 && !wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_CLEARED)) && !wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_MISSING)))
+			continue;
+		
+		lines = wi_dictionary_data_for_key(authors, WI_ARRAY(fields, 0));
+		
+		if(!lines) {
+			lines = wi_mutable_array();
+			wi_mutable_dictionary_set_data_for_key(authors, lines, WI_ARRAY(fields, 0));
+		}
+		
+		wi_mutable_array_add_data(lines, fields);
 	}
 	
 	return authors;
@@ -1309,15 +1325,51 @@ static wi_boolean_t wd_news_are_cleared(void) {
 
 
 
-/* The connection is gone, or can't be found any more, so what a guest has written is nobody's */
-static void wd_news_set_author(wd_store_post_t *post, wi_dictionary_t *authors, wi_string_t *string) {
-	wi_array_t		*fields;
+/* Both arrays have the oldest one first. If there are not as many of the same posts as lines for them, nobody knows which one
+   is whose. */
+static void wd_news_set_authors(wi_array_t *posts, wi_array_t *strings, wi_dictionary_t *authors) {
+	wi_enumerator_t				*enumerator;
+	wi_mutable_dictionary_t		*same_posts;
+	wi_mutable_array_t			*same;
+	wi_array_t					*lines;
+	wi_string_t					*key;
+	wi_uinteger_t				i;
 	
-	fields = authors ? wi_dictionary_data_for_key(authors, wi_string_sha1(string)) : NULL;
-	
-	if(!fields)
+	if(!authors)
 		return;
 	
+	same_posts = wi_mutable_dictionary();
+	
+	for(i = 0; i < wi_array_count(posts); i++) {
+		key		= wi_string_sha1(WI_ARRAY(strings, i));
+		same	= wi_dictionary_data_for_key(same_posts, key);
+		
+		if(!same) {
+			same = wi_mutable_array();
+			wi_mutable_dictionary_set_data_for_key(same_posts, same, key);
+		}
+		
+		wi_mutable_array_add_data(same, WI_ARRAY(posts, i));
+	}
+	
+	enumerator = wi_dictionary_key_enumerator(same_posts);
+	
+	while((key = wi_enumerator_next_data(enumerator))) {
+		same	= wi_dictionary_data_for_key(same_posts, key);
+		lines	= wi_dictionary_data_for_key(authors, key);
+		
+		if(!lines || wi_array_count(lines) != wi_array_count(same))
+			continue;
+		
+		for(i = 0; i < wi_array_count(same); i++)
+			wd_news_set_author(WI_ARRAY(same, i), WI_ARRAY(lines, i));
+	}
+}
+
+
+
+/* The connection is gone, or can't be found any more, so what a guest has written is nobody's */
+static void wd_news_set_author(wd_store_post_t *post, wi_array_t *fields) {
 	wi_release(post->login);
 	post->login		= wi_retain(WI_ARRAY(fields, 3));
 	post->member	= wi_string_bool(WI_ARRAY(fields, 1));

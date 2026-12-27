@@ -364,3 +364,21 @@ private extension Array {
 		return start
 	}
 }
+
+/// What the user types.
+protocol DraftText {
+	var isEmpty: Bool { get }
+
+	init(stringLiteral value: String)
+	static func + (first: Self, second: Self) -> Self
+}
+
+extension DraftText {
+	/// Brings back a text that could not be sent, before what was typed since then.
+	mutating func restore(_ text: Self) {
+		self = isEmpty ? text : text + Self(stringLiteral: "\n") + self
+	}
+}
+
+extension String: DraftText {}
+extension FormattedText: DraftText {}

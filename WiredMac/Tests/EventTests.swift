@@ -85,12 +85,13 @@ final class EventTests: ServerTestCase {
 		let alex = try XCTUnwrap(mira.publicChat.people.first)
 
 		mira.reply("Hi", to: mira.conversation(with: alex))
-		mira.post("Listening session")
+		mira.news.draft = "Listening session"
+		mira.postNews()
 		mira.startPrivateChat(with: alex)
 		try await wait { self.recorder.notices.count == 9 }
 		session.submit("own words", in: session.publicChat)
 		mira.close()
-		try await wait { self.recorder.notices.count == 10 }
+		try await wait { self.recorder.notices.count == 10 && self.recorder.badge == 2 }
 
 		XCTAssertEqual(recorder.texts, [
 			"Connected: Connected to Test Server", "User Joined: Mira has joined", "Chat Received: Mira: Hello",
@@ -99,7 +100,6 @@ final class EventTests: ServerTestCase {
 			"Private Chat Invitation Received: Miriam", "User Left: Miriam has left",
 		])
 		XCTAssertEqual(recorder.sounds, ["Pop"])
-		XCTAssertEqual(recorder.badge, 2)
 		XCTAssertEqual(Set(recorder.notices.dropFirst().map(\.subtitle)), ["Test Server"])
 		XCTAssertEqual(session.publicChat.transcript.entries.map(\.plainText).suffix(3),
 			["Mira is now known as Miriam", "Miriam is now “Mixing”", "Alex: own words"])

@@ -42,22 +42,40 @@
 #define WD_PAGES_LENGTH					1000
 
 /* that are stored at the same time */
-#define WD_PAGES_MAX_PAGES_OF_SENDER	2
-#define WD_PAGES_MAX_PAGES				50
+#define WD_PAGES_MAX_PAGES_OF_SENDER	10
+#define WD_PAGES_MAX_PAGES				200
+
+#define WD_PAGES_TIME					(90 * 86400)
 
 
-/* To all who answer pages. If nobody is there to read it, it is stored as well. Returns 0 or the number of the error, with
-   the seconds until the next attempt if they are known. */
-uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored, wi_uinteger_t *retry) {
+static wi_boolean_t						wd_pages_user_has_right(wd_user_t *, wd_rights_t);
+
+
+/* Deletes what is too old */
+void wd_pages_update(void) {
+	wd_store_expire_pages(time(NULL) - WD_PAGES_TIME);
+}
+
+
+
+/* Whether the session still has it. What follows from that must happen before the publishing lock is released. */
+static wi_boolean_t wd_pages_user_has_right(wd_user_t *user, wd_rights_t right) {
+	return (wd_user_state(user) == WD_USER_LOGGED_IN && (wd_user_rights(user) & right));
+}
+
+
+
+/* To all who answer pages, and into the store until one of them deletes it. "active" tells whether somebody may read it at
+   once. Returns 0 or the number of the error, with the seconds until the next attempt if they are known. */
+uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored, wi_boolean_t *active, wi_uinteger_t *retry) {
 	wi_enumerator_t			*enumerator;
 	wi_mutable_array_t		*receivers;
 	wd_user_t				*receiver;
 	wd_store_page_t			*page;
-	wd_store_result_t		result = WD_STORE_FAILED;
+	wd_store_result_t		result;
 	wd_message_t			*message;
-	wi_boolean_t			active = false;
 	
-	*stored = false;
+	*stored = *active = false;
 	
 	if(!(wd_user_rights(user) & WD_RIGHT_PAGE_SYSOP))
 		return 516;
@@ -86,21 +104,28 @@ uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored,
 	
 	wd_server_lock_publishing();
 	
+	if(!wd_pages_user_has_right(user, WD_RIGHT_PAGE_SYSOP)) {
+		wd_server_unlock_publishing();
+		
+		return 516;
+	}
+	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
 	while((receiver = wi_enumerator_next_data(enumerator))) {
-		if(receiver != user && wd_user_state(receiver) == WD_USER_LOGGED_IN && (wd_user_rights(receiver) & WD_RIGHT_ANSWER_PAGES)) {
+		if(receiver != user && wd_pages_user_has_right(receiver, WD_RIGHT_ANSWER_PAGES)) {
 			wi_mutable_array_add_data(receivers, receiver);
 			
 			if(!wd_user_is_idle(receiver))
-				active = true;
+				*active = true;
 		}
 	}
 	
-	if(!active) {
-		result	= wd_store_add_page(page, WD_PAGES_MAX_PAGES_OF_SENDER, WD_PAGES_MAX_PAGES);
-		*stored	= (result == WD_STORE_DONE);
-	}
+	result	= wd_store_add_page(page, WD_PAGES_MAX_PAGES_OF_SENDER, WD_PAGES_MAX_PAGES);
+	*stored	= (result == WD_STORE_DONE);
+	
+	if(*stored)
+		wd_message_add_attribute(message, WD_FEATURE_PAGE, WI_STR("id=%llu"), page->number);
 	
 	enumerator = wi_array_data_enumerator(receivers);
 	
@@ -109,32 +134,35 @@ uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored,
 	
 	wd_server_unlock_publishing();
 	
+	if(result == WD_STORE_NO_ROOM)
+		wi_log_warn(WI_STR("Could not store a page from %@: There are too many"), wd_user_identifier(user));
+	
 	if(*stored || wi_array_count(receivers) > 0)
 		return 0;
 	
-	if(result != WD_STORE_NO_ROOM)
-		return 500;
-	
-	wi_log_warn(WI_STR("Could not store a page from %@: Too many are waiting for an answer"), wd_user_identifier(user));
-	
-	return 541;
+	return (result == WD_STORE_NO_ROOM) ? 541 : 500;
 }
 
 
 
 uint32_t wd_pages_reply_pages(wd_user_t *user) {
 	wi_enumerator_t		*enumerator;
-	wi_array_t			*pages;
+	wi_array_t			*pages = NULL;
 	wd_store_page_t		*page;
 	wd_message_t		*message;
+	wi_boolean_t		has_right;
 	
-	if(!(wd_user_rights(user) & WD_RIGHT_ANSWER_PAGES))
-		return 516;
+	wd_server_lock_publishing();
 	
-	pages = wd_store_pages();
+	has_right = wd_pages_user_has_right(user, WD_RIGHT_ANSWER_PAGES);
+	
+	if(has_right)
+		pages = wd_store_pages();
+	
+	wd_server_unlock_publishing();
 	
 	if(!pages)
-		return 500;
+		return has_right ? 500 : 516;
 	
 	enumerator = wi_array_data_enumerator(pages);
 	
@@ -156,10 +184,22 @@ uint32_t wd_pages_reply_pages(wd_user_t *user) {
 
 
 uint32_t wd_pages_delete_page(wd_user_t *user, uint64_t number) {
-	if(!(wd_user_rights(user) & WD_RIGHT_ANSWER_PAGES))
+	wd_store_result_t	result = WD_STORE_FAILED;
+	wi_boolean_t		has_right;
+	
+	wd_server_lock_publishing();
+	
+	has_right = wd_pages_user_has_right(user, WD_RIGHT_ANSWER_PAGES);
+	
+	if(has_right)
+		result = wd_store_delete_page(number);
+	
+	wd_server_unlock_publishing();
+	
+	if(!has_right)
 		return 516;
 	
-	switch(wd_store_delete_page(number)) {
+	switch(result) {
 		case WD_STORE_DONE:			return 0;
 		case WD_STORE_NOT_FOUND:	return 540;
 		default:					return 500;

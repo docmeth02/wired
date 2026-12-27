@@ -221,7 +221,7 @@ struct ChatView: View {
 
 		if session.canReact(to: number) {
 			let hasRoom = session.hasRoomForReaction(to: number)
-			let common = CommonEmoji.all.compactMap { emoji -> TranscriptAction? in
+			let common = CommonEmoji.all(with: line.reactions).compactMap { emoji -> TranscriptAction? in
 				let reaction = line.reactions.first { $0.emoji == emoji }
 
 				return hasRoom || reaction != nil ? TranscriptAction(title: emoji, isOn: reaction?.isOwn == true) { [weak session] in session?.react(with: emoji, to: number) } : nil

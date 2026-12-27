@@ -27,8 +27,8 @@ enum Capability: String, CaseIterable, Sendable {
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
-		case .change: 2
-		case .rights, .transfers, .entries, .style, .account, .page, .boards, .profile, .files: 1
+		case .change, .account: 2
+		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files: 1
 		}
 	}
 }
@@ -38,6 +38,8 @@ enum RegistrationMode: String, Sendable {
 	case off
 	/// An invitation code is needed.
 	case invite
+	/// Somebody has to approve it, unless there is a code.
+	case approval
 	case open
 }
 
@@ -86,7 +88,7 @@ struct Agreement: Equatable, Sendable {
 			clockDifference = values.date("time")?.timeIntervalSinceNow ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
-			reactionCount = values.number("reactions") ?? 12
+			reactionCount = min(values.number("reactions") ?? 12, Reaction.maximumCount)
 			imageSize = min(values.number("image-size") ?? 0, 48 * 1024)
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}

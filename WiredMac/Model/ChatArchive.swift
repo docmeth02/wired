@@ -35,6 +35,7 @@ final class ChatArchive {
 	private static let pause = Duration.seconds(30)
 	private static let maximumAuthors = 1000
 	private static let maximumChanges = 1000
+	private static let maximumChangedBytes = 10_000_000
 
 	private unowned let session: Session
 	private let chat: Chat
@@ -71,6 +72,7 @@ final class ChatArchive {
 	private var changes: [EntryID: Change] = [:]
 	/// The reactions since the last request.
 	private var reactionChanges: [ReactionChange] = []
+	private var changedByteCount = 0
 	/// What the user could read before the rights have changed, or `nil` if they are not known yet.
 	private var access: HistoryAccess?
 
@@ -97,6 +99,8 @@ final class ChatArchive {
 	private var hasServerMarker = false
 
 	private var work: Task<Void, Never>?
+	/// How long the client waits when an answer is obsolete again.
+	var obsoleteDelay = Duration.seconds(1)
 	private var markerWork: Task<Void, Never>?
 	/// Authors who are not online, so that lines of the same one belong together.
 	private var authors: [Author: Person] = [:]
@@ -208,9 +212,12 @@ final class ChatArchive {
 		guard isAvailable, work == nil, isWanted || !session.isIdle, needsMore else { return }
 
 		work = Task {
+			var pauses = ObsoleteAnswers(delay: obsoleteDelay)
+
 			while !Task.isCancelled, needsMore {
 				do {
 					try await loadPage()
+					try await pauses.wait(after: isAnswerObsolete)
 				} catch let error as ServerError where error.code == .tooManyRequests {
 					try? await Task.sleep(for: .seconds(max(error.retryDelay ?? Self.retryDelay, 1)))
 				} catch {
@@ -289,9 +296,7 @@ final class ChatArchive {
 			}
 		}
 
-		arrivals = []
-		changes = [:]
-		reactionChanges = []
+		(arrivals, changes, reactionChanges, changedByteCount) = ([], [:], [], 0)
 		isAnswerObsolete = false
 
 		try await session.perform(commands) { message in
@@ -300,7 +305,7 @@ final class ChatArchive {
 				if entry.id < end, entry.id > page.last?.id ?? 0 {
 					page.append(entry)
 				}
-			case .commandEnded(_, _, hasMore: true, _, _): hasMore = true
+			case .commandEnded(_, _, hasMore: true, _, _, _): hasMore = true
 			default: break
 			}
 		}
@@ -417,6 +422,7 @@ final class ChatArchive {
 
 		if work != nil {
 			arrivals.insert(number)
+			checkSize()
 		}
 
 		if !isOwn {
@@ -449,7 +455,8 @@ final class ChatArchive {
 		case .reactionChanged(let change):
 			if work != nil {
 				reactionChanges.append(change)
-				limitChanges()
+				changedByteCount += change.nick.utf8.count
+				checkSize()
 			}
 
 			chat.changeReactions(change, isOwn: isOwn(change))
@@ -487,13 +494,18 @@ final class ChatArchive {
 		guard work != nil else { return }
 
 		changes[number] = change
-		limitChanges()
+
+		if case .changed(let entry) = change {
+			changedByteCount += entry.byteCount
+		}
+
+		checkSize()
 	}
 
-	/// It is easier to ask again than to remember too much.
-	private func limitChanges() {
-		if changes.count + reactionChanges.count > Self.maximumChanges {
-			(changes, reactionChanges) = ([:], [])
+	/// It is easier to ask again if too much happens meanwhile.
+	private func checkSize() {
+		if max(arrivals.count, changes.count, reactionChanges.count) > Self.maximumChanges || changedByteCount > Self.maximumChangedBytes {
+			(arrivals, changes, reactionChanges, changedByteCount) = ([], [:], [], 0)
 			isAnswerObsolete = true
 		}
 	}

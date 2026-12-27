@@ -136,6 +136,174 @@ class JoiningTests: ServerTestCase {
 		model.disconnect(from: model.sessions[0])
 	}
 
+	// MARK: - Applications
+
+	/// Applies for the account "zoe" like somebody who doesn't know the server yet.
+	private func startApprovingServer() async throws -> TestServer {
+		let server = try await startJoiningServer(.approval)
+
+		let offer = try await RegistrationOffer.request(from: server.address, certificates: certificates)
+
+		try XCTSkipUnless(offer.mode == .approval, "the server doesn't know applications yet")
+
+		return server
+	}
+
+	private func apply(_ model: AppModel, to server: TestServer) async throws {
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", savesBookmark: true)
+		model.askForRegistration()
+
+		let form = try await registration(model)
+
+		fill(form, login: "zoe")
+		form.text = "I am a friend of Mira.\n"
+		XCTAssertTrue(form.needsApproval)
+		XCTAssertFalse(form.needsCode)
+		model.register(form)
+		try await wait { !form.isRunning }
+	}
+
+	private func applicant(_ model: AppModel) throws -> AppModel.Applicant {
+		guard case .waiting(let applicant) = model.sheet else {
+			XCTFail("not waiting: \(String(describing: model.alerts.failure))")
+
+			throw CancellationError()
+		}
+
+		return applicant
+	}
+
+	func testApplication() async throws {
+		let server = try await startApprovingServer()
+		let admin = try await logInAdmin(to: server), other = try await logIn("Ben", to: server, login: "admin")
+		var reports: [String] = []
+
+		admin.report = { kind, text, page in reports.append("\(kind) \(text) \(page)") }
+		try await wait { other.canDecideApplications && other.rights != nil && !other.applications.isLoading && !admin.applications.isLoading }
+		XCTAssertTrue(admin.has(.applications))
+		XCTAssertEqual(admin.unreadCount, 0)
+
+		let model = try makeModel()
+
+		try await apply(model, to: server)
+
+		let new = try applicant(model)
+
+		XCTAssertTrue(new.isNew)
+		XCTAssertEqual(new.login, "zoe")
+		XCTAssertNil(model.alerts.failure)
+		XCTAssertEqual(model.sessions.count, 0)
+
+		// It arrives at once at those who decide.
+		try await wait { admin.applications.list.count == 1 && other.applications.list.count == 1 }
+		XCTAssertEqual(admin.applications.list[0].text, "I am a friend of Mira.")
+		XCTAssertEqual(admin.applications.list[0].address, "127.0.0.1")
+		XCTAssertEqual(admin.unreadCount, 1)
+		XCTAssertEqual(reports, ["page zoe wants an account. applications"])
+
+		// The bookmark already has the login, and explains what is missing.
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+		model.sheet = nil
+		model.connect(to: bookmark)
+		try await wait { !model.isConnecting }
+
+		let waiting = try applicant(model)
+
+		XCTAssertFalse(waiting.isNew)
+
+		// Nobody else can take the login, and a guest can come in meanwhile.
+		model.connectAsGuest(insteadOf: waiting)
+		XCTAssertNil(model.sheet)
+		try await wait { model.sessions.first?.ownPerson?.isMember == false }
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+
+		admin.applications.decide(admin.applications.list, isApproved: true)
+		try await wait { admin.applications.list.isEmpty && !admin.applications.isLoading }
+
+		// Somebody else has decided already.
+		other.applications.decide(other.applications.list, isApproved: false)
+		try await wait { other.applications.list.isEmpty && !other.applications.isLoading }
+		XCTAssertNil(alerts.current)
+		model.connect(to: bookmark)
+		try await wait { model.sessions.count == 2 }
+		XCTAssertEqual(model.sessions[1].login, "zoe")
+		XCTAssertEqual(model.settings.applications, [:])
+		model.sessions.forEach(model.close)
+	}
+
+	/// The server doesn't know the login any more, which the client can explain.
+	func testDeclinedApplication() async throws {
+		let server = try await startApprovingServer()
+		let admin = try await logInAdmin(to: server), model = try makeModel()
+
+		try await apply(model, to: server)
+		try await wait { admin.applications.list.count == 1 }
+		admin.applications.decide(admin.applications.list, isApproved: false)
+		try await wait { admin.applications.list.isEmpty && !admin.applications.isLoading }
+
+		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
+
+		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
+		model.sheet = nil
+		model.connect(to: bookmark)
+		try await wait { !model.isConnecting }
+		XCTAssertEqual(model.refusal(of: bookmark), DeclinedApplication().failureReason)
+
+		// Another application is possible.
+		try await apply(model, to: server)
+		XCTAssertTrue(try applicant(model).isNew)
+		XCTAssertEqual(model.settings.bookmarks.count, 1)
+	}
+
+	/// A code makes the account at once, and a wrong one is not an application.
+	func testCodeInsteadOfApplication() async throws {
+		let server = try await startApprovingServer()
+		let admin = try await logInAdmin(to: server)
+		let code = try await createCode(admin)
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor", mode: .approval))
+		var logins: [Login] = []
+
+		fill(form, login: "zoe", code: "AAAABBBBCCCCDDDD")
+		XCTAssertFalse(form.needsApproval)
+		XCTAssertTrue(form.canRegister)
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("no error") }
+		try await wait { !form.isRunning }
+		XCTAssertEqual(form.failure, RegistrationFailure.refused(ServerError(code: .invalidInvitation, text: "")).failureReason)
+		form.code = code
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { result in
+			if case .success(let login) = result { logins.append(login) }
+		}
+		try await wait { logins.count == 1 }
+		logins[0].link.close()
+		XCTAssertEqual(admin.applications.list, [])
+		form.text = String(repeating: "x", count: 2001)
+		XCTAssertEqual(form.problem, .text)
+	}
+
+	/// A guest stays on the server while the application waits.
+	func testApplicationOfGuest() async throws {
+		let server = try await startApprovingServer()
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, savesBookmark: true)
+		model.connect()
+		try await wait { model.sessions.first?.canRegister == true }
+
+		let guest = model.sessions[0]
+		let form = Registration(guest: guest)
+
+		model.sheet = .registration(form)
+		fill(form, login: "zoe")
+		model.register(form)
+		try await wait { !form.isRunning }
+		XCTAssertTrue(try applicant(model).isGuest)
+		XCTAssertTrue(guest.isConnected)
+		XCTAssertEqual(model.settings.bookmarks.map(\.loginOrGuest), [Credentials.guest, "zoe"])
+		model.close(guest)
+	}
+
 	func testOpenRegistrationOfGuest() async throws {
 		let server = try await startJoiningServer(.open)
 		let model = try makeModel()
@@ -632,7 +800,35 @@ class JoiningTests: ServerTestCase {
 
 		try await wait { guest.ownPerson?.isMember == false }
 		XCTAssertFalse(guest.canChangePassword)
-		model.disconnect(from: session)
+
+		// Another way is to edit the account, also one with which this client is logged in as somebody else.
+		model.connect(to: bookmarks[2])
+		try await wait { model.sessions.count == 2 && model.sessions[1].has(.accounts) }
+
+		let own = model.sessions[1]
+
+		for (name, password) in [("zoe", "third"), ("admin", "own")] {
+			let editor = try await edit(user(name), in: own.accounts)
+
+			editor.passwordChange = .new(password)
+			own.accounts.save()
+			try await wait { !own.accounts.isSaving }
+		}
+
+		try await wait { self.passwords.passwords[bookmarks[0].id] == "third" && self.passwords.passwords[bookmarks[2].id] == "own" }
+		XCTAssertNil(passwords.passwords[bookmarks[1].id])
+		XCTAssertEqual([session, own].map(\.credentials.password), ["third", "own"])
+
+		// An account that this client doesn't use at the moment is none of its business.
+		model.close(session)
+
+		let editor = try await edit(user("zoe"), in: own.accounts)
+
+		editor.passwordChange = .new("fourth")
+		own.accounts.save()
+		try await wait { !own.accounts.isSaving }
+		model.close(own)
+		XCTAssertEqual(passwords.passwords[bookmarks[0].id], "third")
 	}
 
 	// MARK: - Pages
@@ -645,14 +841,14 @@ class JoiningTests: ServerTestCase {
 		XCTAssertFalse(guest.has(.pages))
 
 		// Nobody is there.
-		let isStored = try await guest.page("The printer is on fire.")
+		let first = try await guest.page("The printer is on fire.")
 
-		XCTAssertTrue(isStored)
+		XCTAssertEqual(first, PageDelivery(isStored: true, isActive: false))
 
 		let admin = try await logInAdmin(to: server)
 		var reports: [String] = []
 
-		try await wait { admin.has(.pages) && admin.pages.list.count == 1 }
+		try await wait { admin.has(.pages) && admin.pages.list.count == 1 && !admin.pages.isLoading }
 		XCTAssertEqual(admin.pages.list[0].text, "The printer is on fire.")
 		XCTAssertEqual(admin.pages.list[0].nick, "Zoe")
 		XCTAssertEqual(admin.pages.list[0].isMember, false)
@@ -660,36 +856,52 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(admin.unreadCount, 1)
 		admin.report = { kind, text, page in reports.append("\(kind) \(page): \(text)") }
 
-		// Now somebody is. It comes as a message, also from a user who is ignored.
+		// Now somebody is. It comes as a message, also from a user who is ignored, and is in the list at once.
 		let sender = try XCTUnwrap(admin.publicChat.people.first { $0.nick == "Zoe" })
 
 		settings["Alex"]?.ignore(sender)
 
-		let isStoredAgain = try await guest.page("Please help.")
+		let second = try await guest.page("Please help.")
 
-		XCTAssertFalse(isStoredAgain)
+		XCTAssertEqual(second, PageDelivery(isStored: true, isActive: true))
 		try await wait { admin.messages.conversations.first?.messages.last?.isPage == true }
 		XCTAssertEqual(admin.messages.conversations[0].messages.last?.text.string, "Please help.")
-		XCTAssertEqual(reports, ["page messages: Zoe: Please help."])
-		XCTAssertEqual(admin.pages.list.count, 1)
+		XCTAssertEqual(reports, ["page pages: Zoe: Please help."])
 
-		// The same words are news again if the server stores them later.
+		let live = admin.pages.list
+
+		XCTAssertEqual(live.map(\.text), ["Please help.", "The printer is on fire."])
+
+		// It is the same that the server has, and counted once.
+		admin.pages.load()
+		try await wait { !admin.pages.isLoading }
+		XCTAssertEqual(admin.pages.list.map(\.id), live.map(\.id))
+		XCTAssertEqual(admin.pages.list.map(\.isMember), [false, false])
+		XCTAssertEqual(reports.count, 1)
+		XCTAssertEqual([admin.pages.unreadCount, admin.messages.unreadCount, admin.unreadCount], [2, 0, 2])
+
+		// Whoever reads the message has seen the page.
+		admin.messages.selection = admin.messages.conversations[0].id
+		admin.shownPage = .messages
+		XCTAssertEqual(admin.pages.list.map(admin.pages.isUnread), [false, true])
+		admin.shownPage = .pages
+		XCTAssertEqual(admin.unreadCount, 0)
 		admin.close()
 		try await wait { !guest.publicChat.people.contains { $0.nick == "Alex" } }
-		_ = try await guest.page("Please help.")
+		_ = try await guest.page("Is anybody there?")
 
-		let second = try await logInAdmin(to: server)
+		// Only this one is new after the next start.
+		let next = try await logInAdmin(to: server)
 
-		try await wait { second.pages.list.count == 2 }
-		XCTAssertEqual(second.pages.unreadCount, 2)
-		try await usePages(of: second, guest: guest)
+		try await wait { next.pages.list.count == 3 }
+		XCTAssertEqual(next.pages.list.map(next.pages.isUnread), [true, false, false])
+		try await deletePages(of: next, guest: guest)
 	}
 
-	private func usePages(of admin: Session, guest: Session) async throws {
-		admin.shownPage = .pages
-		XCTAssertEqual(admin.pages.unreadCount, 0)
+	private func deletePages(of admin: Session, guest: Session) async throws {
 		admin.pages.delete(admin.pages.list)
 		try await wait { admin.pages.list.isEmpty }
+		XCTAssertEqual(admin.pages.unreadCount, 0)
 
 		// Three in an hour are enough.
 		do {
@@ -697,10 +909,81 @@ class JoiningTests: ServerTestCase {
 			XCTFail("too many pages")
 		} catch {
 			XCTAssertEqual((error as? ServerError)?.code, .tooManyRequests)
+			XCTAssertTrue(StoredPages.explain(error).hasPrefix("The server received too many requests. Please wait: "), StoredPages.explain(error))
 		}
+
+		XCTAssertEqual(StoredPages.explain(ServerError(code: .tooManyRequests, text: "")), "Nobody is there, and too many pages are already waiting for an answer.")
 	}
 
-	/// Whoever is idle gets a page twice, but only hears about it once. Getting it doesn't make anybody active.
+	/// All who run the server share the list, and whoever deletes a page does it for the others, too.
+	func testPageForSeveral() async throws {
+		let server = try await startJoiningServer()
+		let (admin, other) = (try await logInAdmin(to: server), try await logInAdmin(to: server))
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage && [admin, other].allSatisfy { $0.has(.pages) && !$0.pages.isLoading } }
+		_ = try await guest.page("Help")
+		try await wait { admin.pages.list.count == 1 && other.pages.list.count == 1 }
+		XCTAssertEqual(admin.pages.list.map(\.id), other.pages.list.map(\.id))
+
+		let page = admin.pages.list
+
+		admin.pages.delete(page)
+		try await wait { admin.pages.list.isEmpty && !admin.pages.isLoading }
+
+		// It is gone already, which is no error.
+		other.pages.delete(page)
+		try await wait { other.pages.list.isEmpty }
+		XCTAssertNil(alerts.failure)
+	}
+
+	/// Pages that arrive before the list, are in it already, or have the number of another one from before the server has lost its data.
+	func testPagesBesideList() async throws {
+		let server = try await startServer(.scripted)
+		let old = "380 4|2026-12-24T12:00:00+00:00|Zoe|guest|old|member=0", new = "380 5|2026-12-24T12:00:01+00:00|Zoe|guest|new|member=0"
+		let live = "305 8|new|time=2026-12-24T12:00:01+00:00|page=1|id=5"
+		var store = "A", lists = [[], [live, old, new], ["380 5|2026-12-25T12:00:00+00:00|Mira|guest|other|member=0"]]
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 page=1", parameters: "protocol=1.2 command=262144 text=65536 store=\(store)") { command in
+			command == "PAGES" ? lists.removeFirst() : []
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+		var reports: [String] = []
+
+		try await wait { session.has(.pages) && !session.pages.isLoading }
+		session.report = { kind, text, _ in reports.append("\(kind): \(text)") }
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8|Hello")
+		try await wait { session.messages.conversations.count == 1 }
+		session.messages.selection = session.messages.conversations[0].id
+		session.shownPage = .messages
+		reports = []
+
+		// Reading the new one doesn't say anything about the old one, which is not known yet.
+		session.pages.load()
+		try await wait { session.pages.list.map(\.id) == [5, 4] && !session.pages.isLoading }
+		XCTAssertEqual(session.pages.list.map(session.pages.isUnread), [false, true])
+		XCTAssertEqual(reports, ["page: Zoe: new", "page: Zoe: old"])
+
+		// The message of a page that is in the list.
+		try server.send(live)
+		try await session.perform([.ping])
+		XCTAssertEqual(session.pages.list.count, 2)
+		XCTAssertEqual(reports.count, 2)
+
+		store = "B"
+		session.shownPage = .chat
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { session.pages.list.map(\.text) == ["other"] }
+		session.shownPage = .messages
+		XCTAssertEqual(session.pages.unreadCount, 1)
+	}
+
+	/// Whoever is idle gets a page at once and only hears about it once. Getting it doesn't make anybody active.
 	func testPageForIdleUser() async throws {
 		let server = try await startJoiningServer()
 		let admin = try await logInAdmin(to: server)
@@ -722,20 +1005,19 @@ class JoiningTests: ServerTestCase {
 		try await wait { guest.canPage && admin.ownPerson?.isIdle == true && helper.ownPerson?.isIdle == true }
 
 		for text in ["The printer is on fire.", "Now the desk is, too."] {
-			let isStored = try await guest.page(text)
+			let delivery = try await guest.page(text)
 
-			XCTAssertTrue(isStored)
-			try await wait { admin.messages.conversations.first?.messages.last?.text.string == text }
+			XCTAssertEqual(delivery, PageDelivery(isStored: true, isActive: false))
+			try await wait { admin.pages.list.first?.text == text }
 		}
 
 		XCTAssertEqual(admin.ownPerson?.isIdle, true)
-		XCTAssertEqual(admin.pages.list, [])
 
-		// Whoever comes back finds them.
+		// Whoever comes back loads the list, which has the same.
 		admin.submit("I am here", in: admin.publicChat)
-		try await wait { admin.pages.list.count == 2 }
-		XCTAssertEqual(admin.pages.unreadCount, 0)
-		XCTAssertEqual(admin.messages.unreadCount, 2)
+		try await wait { admin.ownPerson?.isIdle == false && !admin.pages.isLoading }
+		XCTAssertEqual(admin.pages.list.count, 2)
+		XCTAssertEqual([admin.pages.unreadCount, admin.messages.unreadCount], [2, 0])
 		XCTAssertEqual(kinds.filter { $0 == .page }, [.page, .page])
 
 		// Nor does getting the right.
@@ -749,31 +1031,6 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(helper.pages.list, [])
 		helper.submit("Me, too", in: helper.publicChat)
 		try await wait { helper.pages.list.count == 2 }
-
-		// Too many are stored, but somebody gets this one.
-		let isStored = try await guest.page("Thank you!")
-
-		XCTAssertFalse(isStored)
-	}
-
-	/// The sender learns why nobody gets the page.
-	func testTooManyStoredPages() async throws {
-		let server = try await startJoiningServer()
-		let guest = try await logIn("Zoe", to: server)
-
-		try await wait { guest.canPage }
-		_ = try await guest.page("One")
-		_ = try await guest.page("Two")
-
-		for (text, reason) in [("Three", "Nobody is there, and too many pages are already waiting for an answer."),
-			("Four", "The server received too many requests. Please wait: ")] {
-			do {
-				_ = try await guest.page(text)
-				XCTFail("sent \(text)")
-			} catch {
-				XCTAssertTrue(StoredPages.explain(error).hasPrefix(reason), StoredPages.explain(error))
-			}
-		}
 	}
 
 	// MARK: - Rights

@@ -27,6 +27,15 @@ final class Boards {
 		/// What the user has typed there and not sent.
 		var draft: String
 	}
+	struct LostDraft: Identifiable {
+		let id = UUID()
+		/// Of the board or the topic.
+		let name: String
+		let text: String
+		/// The board, as long as it can come back.
+		var board: EntryID?
+	}
+
 
 	/// What the client asks the server for.
 	private enum Step: Equatable {
@@ -45,6 +54,7 @@ final class Boards {
 	private static let maximumRetryDelay: UInt32 = 300
 	/// More messages are not kept for later.
 	private static let maximumMessages = 1000
+	private static let maximumMessageBytes = 10_000_000
 	/// If there are more, the list of topics is loaded again.
 	private static let maximumMissingTopics = 20
 	/// How often a list can end early before the client gives up.
@@ -63,6 +73,10 @@ final class Boards {
 	/// By the numbers of the boards and topics.
 	private(set) var topicDrafts: [EntryID: Draft] = [:]
 	private(set) var replyDrafts: [EntryID: FormattedText] = [:]
+	/// Where the topics of these are, which need not be loaded.
+	@ObservationIgnored private var replyPlaces: [EntryID: (board: EntryID, title: String)] = [:]
+	/// What was typed for boards and topics that are gone, if the user was somewhere else.
+	private(set) var lostDrafts: [LostDraft] = []
 
 	/// Whether the user sees the boards, so that entries are read.
 	@ObservationIgnored var isShown = false {
@@ -102,6 +116,8 @@ final class Boards {
 	@ObservationIgnored private var step: Step?
 	/// What has come since the request. The answer may show the state before it.
 	@ObservationIgnored private var arrivals: [ServerMessage] = []
+	@ObservationIgnored private var arrivedByteCount = 0
+	@ObservationIgnored private var doubtfulByteCount = 0
 	/// Whether the answer to the request can't be used any more.
 	@ObservationIgnored private var isAnswerObsolete = false
 
@@ -158,12 +174,10 @@ final class Boards {
 
 		// The numbers mean something else now. The same boards may be there again.
 		if store != nil, store != agreement.parameters.store {
-			if let board = selectedBoard, hasDraft(board) {
-				close(board)
-			}
-
+			boards.filter { !drafts(in: $0).isEmpty }.forEach(close)
+			lostDrafts = lostDrafts.map { LostDraft(name: $0.name, text: $0.text) }
 			boards = []
-			(selection, topicDrafts, replyDrafts, newMarkers) = (nil, [:], [:], [:])
+			(selection, topicDrafts, replyDrafts, replyPlaces, newMarkers) = (nil, [:], [:], [:], [:])
 		}
 
 		store = agreement.parameters.store
@@ -237,10 +251,12 @@ final class Boards {
 
 		work = Task {
 			var interruptions = 0
+			var pauses = ObsoleteAnswers(delay: delay)
 
 			while !Task.isCancelled, let step = nextStep {
 				do {
 					try await perform(step)
+					try await pauses.wait(after: isAnswerObsolete)
 				} catch let error as ServerError where error.code == .tooManyRequests {
 					try? await Task.sleep(for: Self.pause(after: error))
 				} catch let error as ServerError where error.code == .notFound && (step != .boards || interruptions < Self.maximumInterruptions) {
@@ -301,7 +317,7 @@ final class Boards {
 		}
 
 		self.step = step
-		arrivals = []
+		(arrivals, arrivedByteCount) = ([], 0)
 		topicsRead = Set(newMarkers.keys.compactMap { if case .topic(let id) = $0 { id } else { nil } })
 		isAnswerObsolete = false
 
@@ -327,7 +343,7 @@ final class Boards {
 				switch message {
 				case .board(let board) where boards.count < Self.maximumBoards: boards.append(board)
 				case .entry(let entry) where entry.kind == .post && page.count < 200: page.append(entry)
-				case .commandEnded(_, _, hasMore: true, _, _): hasMore = true
+				case .commandEnded(_, _, hasMore: true, _, _, _): hasMore = true
 				default: break
 				}
 			}
@@ -422,7 +438,9 @@ final class Boards {
 	// MARK: - Messages
 
 	func receive(_ message: ServerMessage) {
-		if writingCount > 0, !session.isMember, case .entryAdded(let entry) = message, entry.nick == session.ownPerson?.nick, doubtfulEntries.count < Self.maximumMessages {
+		if writingCount > 0, !session.isMember, case .entryAdded(let entry) = message, entry.nick == session.ownPerson?.nick, doubtfulEntries.count < Self.maximumMessages, doubtfulByteCount < Self.maximumMessageBytes {
+			doubtfulByteCount += message.byteCount
+
 			return doubtfulEntries.append(message)
 		}
 
@@ -436,7 +454,7 @@ final class Boards {
 
 				if isAffected {
 					isAnswerObsolete = true
-					arrivals = []
+					(arrivals, arrivedByteCount) = ([], 0)
 				}
 			case .entryRemoved, .entryChanged, .readMarker:
 				// The numbers of a board don't tell whether this is counted.
@@ -447,10 +465,11 @@ final class Boards {
 			}
 
 			arrivals.append(message)
+			arrivedByteCount += message.byteCount
 
-			if arrivals.count > Self.maximumMessages {
+			if arrivals.count > Self.maximumMessages || arrivedByteCount > Self.maximumMessageBytes {
 				isAnswerObsolete = true
-				arrivals = []
+				(arrivals, arrivedByteCount) = ([], 0)
 			}
 		}
 
@@ -561,6 +580,8 @@ final class Boards {
 			known.change(board)
 		} else if boards.count < Self.maximumBoards {
 			boards.append(BoardContents(board))
+			// They are in its fields again.
+			lostDrafts.removeAll { $0.board == board.id }
 		}
 
 		boards.sort { ($0.board.position, $0.id) < ($1.board.position, $1.id) }
@@ -570,11 +591,9 @@ final class Boards {
 	private func removeBoard(_ id: EntryID) {
 		guard let board = board(id) else { return }
 
-		if selection == id {
-			if isShown || isInWindow || hasDraft(board) {
-				close(board)
-			}
+		close(board)
 
+		if selection == id {
 			selection = nil
 		}
 
@@ -584,22 +603,30 @@ final class Boards {
 
 	/// Tells the user that the board is gone, and keeps what was typed there.
 	private func close(_ board: BoardContents) {
-		closedBoard = ClosedBoard(name: board.board.name, draft: drafts(in: board).joined(separator: "\n\n"))
-	}
+		let text = drafts(in: board).joined(separator: "\n\n")
 
-	private func hasDraft(_ board: BoardContents) -> Bool {
-		!drafts(in: board).isEmpty
+		if board.id == selection, isShown || isInWindow || !text.isEmpty {
+			closedBoard = ClosedBoard(name: board.board.name, draft: text)
+		} else if !text.isEmpty {
+			lostDrafts.append(LostDraft(name: board.board.name, text: text, board: board.id))
+		}
 	}
 
 	private func drafts(in board: BoardContents) -> [String] {
 		let topic = topicDrafts[board.id]
-
-		let replies = Set(board.topics.map(\.id)).union(board.selection.map { [$0] } ?? []).sorted().map { replyDrafts[$0]?.fallback }
+		let replies = replyPlaces.filter { $0.value.board == board.id }.keys.sorted().map { replyDrafts[$0]?.fallback }
 
 		return ([topic?.title, topic?.text.fallback] + replies).compactMap(\.self).filter { !$0.isEmpty }
 	}
 
+	/// The user doesn't need it any more.
+	func dismiss(_ draft: LostDraft) {
+		lostDrafts.removeAll { $0.id == draft.id }
+	}
+
 	private func removeTopic(_ id: EntryID, from boardID: EntryID, isRepeated: Bool = false) {
+		keepDraft(ofTopic: id, on: boardID)
+
 		guard let board = board(boardID), let topic = board.topic(id) else { return }
 
 		if !isRepeated {
@@ -607,6 +634,14 @@ final class Boards {
 		}
 
 		board.remove(id)
+	}
+
+	/// The page itself says it if the topic is shown.
+	private func keepDraft(ofTopic id: EntryID, on boardID: EntryID) {
+		guard let text = replyDrafts[id], let place = replyPlaces[id], boardID != selection || id != selectedBoard?.selection else { return }
+
+		lostDrafts.append(LostDraft(name: place.title, text: text.fallback))
+		(replyDrafts[id], replyPlaces[id]) = (nil, nil)
 	}
 
 	private func add(_ entry: StoredEntry, isRepeated: Bool) {
@@ -877,6 +912,7 @@ final class Boards {
 
 	func setDraft(_ text: FormattedText, for topic: BoardTopic) {
 		replyDrafts[topic.id] = text.isEmpty ? nil : text
+		replyPlaces[topic.id] = text.isEmpty ? nil : (topic.boardID, topic.title)
 	}
 
 	/// The user may not use formatting any more.
@@ -921,7 +957,7 @@ final class Boards {
 				try await write(.write(.topic(topic.id), session.usable(draft), answering: answered?.id))
 
 				if replyDrafts[topic.id] == draft {
-					replyDrafts[topic.id] = nil
+					(replyDrafts[topic.id], replyPlaces[topic.id]) = (nil, nil)
 				}
 
 				if topic.answered?.id == answered?.id {
@@ -938,7 +974,7 @@ final class Boards {
 		var id: EntryID?
 
 		try await session.perform([command]) { message in
-			if case .commandEnded(_, _, _, _, let created?) = message {
+			if case .commandEnded(_, _, _, _, let created?, _) = message {
 				id = created
 			}
 		}
@@ -957,7 +993,7 @@ final class Boards {
 			if writingCount == 0 {
 				let entries = doubtfulEntries
 
-				doubtfulEntries = []
+				(doubtfulEntries, doubtfulByteCount) = ([], 0)
 				entries.forEach(receive)
 			}
 		}

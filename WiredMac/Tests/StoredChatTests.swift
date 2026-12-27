@@ -130,6 +130,7 @@ class StoredChatTests: ServerTestCase {
 
 		alex.setTopic("Friday", of: alex.publicChat)
 		lines.append("Alex has set the topic “Friday”")
+		try await wait(for: lines, in: all)
 
 		for order in ["restart", "kill"] {
 			let counts = all.map(\.connectionCount)

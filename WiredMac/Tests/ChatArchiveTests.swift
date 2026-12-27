@@ -596,6 +596,53 @@ final class ChatArchiveTests: ServerTestCase {
 		try await wait { !session.hasChangeableLines(session.publicChat) }
 	}
 
+	/// What is typed while the server saves the line is not saved yet, and stays.
+	func testTypingWhileSaving() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+		let chat = session.publicChat
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["211 4|0"] + list([entry(3, "mine", by: "Alex", login: "alex", minutes: 1)]) + ["211 5|0|more=0"], from: server)
+		try await wait { session.lastEditableLine(in: chat) != nil }
+		chat.draft = "unfinished"
+		chat.edit(try line("mine", in: session))
+		chat.draft = "better"
+		session.submit(chat.draft, in: chat)
+		await next("@6 EDIT 3|better", from: server)
+		chat.draft = "better than before"
+		try send(["353 c1|\(entry(3, "better", by: "Alex", login: "alex", minutes: 1, more: "|edited=\(date(0))"))", "211 6|0"], from: server)
+		try await wait { chat.editing?.text == "better" }
+		XCTAssertEqual(chat.draft, "better than before")
+
+		session.submit(chat.draft, in: chat)
+		await next("@7 EDIT 3|better than before", from: server)
+		try server.send("211 7|0")
+		try await wait { chat.editing == nil }
+		XCTAssertEqual(chat.draft, "unfinished")
+	}
+
+	/// The client asks again instead of keeping everything that comes meanwhile, and less and less often if this goes on.
+	func testEndlessAnswers() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		session.archive.obsoleteDelay = .milliseconds(100)
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try server.send(Data((1...1100).map { "300 1\u{1C}8\u{1C}line\u{1C}id=\($0)\u{4}" }.joined().utf8))
+		try send(["211 4|0", "211 5|0|more=0"], from: server)
+
+		let start = ContinuousClock.now
+
+		for tag in stride(from: 7, through: 15, by: 2) {
+			await next("@\(tag) ENTRIES c1|limit=200", from: server)
+			try send(["211 \(tag - 1)|0", "357 c1", "211 \(tag)|0|more=0"], from: server)
+		}
+
+		// 100, 200, 400 and 800 ms
+		XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(1500))
+	}
+
 	func testEditing() async throws {
 		let server = try await startServer(.scripted)
 		let session = try await logIn(to: server)

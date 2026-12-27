@@ -232,6 +232,22 @@ class EntryTests: ServerTestCase {
 		stored(session).last { $0.plainText.contains(text) }?.reactions.map { "\($0.emoji)\($0.count)\($0.isOwn ? "!" : "")" }.joined(separator: " ")
 	}
 
+	/// Nothing answers a line that the user has removed, and an older answered line can't be shown.
+	func testReplyAfterClearing() async throws {
+		let server = try await startServer(.wired)
+		let all = try await logInAll(to: server)
+		let (alex, mira) = (all[0], all[1])
+
+		try await say("Hello", as: mira, to: all)
+		alex.publicChat.answer(try line("Hello", in: alex))
+		alex.submit("/clear", in: alex.publicChat)
+		XCTAssertNil(alex.publicChat.answered)
+		mira.publicChat.answer(try line("Hello", in: mira))
+		mira.submit("Myself", in: mira.publicChat)
+		try await wait { self.stored(alex).count == 1 }
+		XCTAssertEqual(stored(alex)[0].item.quote, .missing)
+	}
+
 	func testReactions() async throws {
 		let server = try await startServer(.wired)
 		let all = try await logInAll(to: server)

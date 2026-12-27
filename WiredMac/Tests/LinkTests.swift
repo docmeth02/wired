@@ -321,7 +321,7 @@ final class LinkTests: ServerTestCase {
 
 		let received = try await receive(from: link) { $0.count >= count / 2 }
 
-		XCTAssertEqual(received, (0..<UserID(received.count)).map(ServerMessage.loggedIn))
+		XCTAssertEqual(received, (0..<UserID(received.count)).map({ .loggedIn($0) }))
 		XCTAssertLessThan(received.count, count)
 		link.close()
 

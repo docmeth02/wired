@@ -262,16 +262,17 @@ final class ImageTests: ViewTestCase {
 
 		try await wait { guest.canPage }
 		try await drawSheet(.page(guest), name: "page-sysop", showing: "Those who run the server")
-		try await draw(PageSysopView(session: guest, isStored: true).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
-			showing: ["Your page was stored"])
+		try await draw(PageSysopView(session: guest, delivery: PageDelivery(isStored: true, isActive: false)).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
+			showing: ["Nobody may be there at the moment"])
+		model.show(.pages, of: session)
+		try await wait { !session.pages.isLoading }
+		try await draw(model, name: "pages-none", showing: "No Pages", "All of them see the pages here")
+		model.show(.chat, of: session)
 		_ = try await guest.page("The folder for uploads is full. Can you make some room?")
 		try await wait { session.messages.conversations.count == 1 }
 		session.messages.selection = session.messages.conversations[0].id
 		model.show(.messages, of: session)
 		try await draw(model, name: "page-received", showing: "The folder for uploads is full")
-		model.show(.pages, of: session)
-		try await wait { !session.pages.isLoading }
-		try await draw(model, name: "pages-none", showing: "No Pages")
 		model.close(session)
 
 		// Nobody is there for a while.
@@ -284,13 +285,13 @@ final class ImageTests: ViewTestCase {
 		_ = try await other.page("Is the server moving on Friday?")
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.first?.pages.list.count == 2 }
+		try await wait { model.sessions.first?.pages.list.count == 3 }
 
 		let second = model.sessions[0]
 
 		second.pages.selection = [second.pages.list[0].id]
 		model.show(.pages, of: second)
-		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk")
+		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk", "The folder for uploads")
 
 		let form = Registration(guest: guest)
 
@@ -364,6 +365,7 @@ final class ImageTests: ViewTestCase {
 		let session = model.sessions[0], connects = session.connects
 
 		model.show(.connects, of: session)
+		connects.load()
 		try await wait { !connects.isLoading && connects.list.count == 6 }
 		connects.selection = 3
 		try await draw(model, name: "connects", showing: "Lighthouse_Keeper", "Quentin")
@@ -412,6 +414,44 @@ final class ImageTests: ViewTestCase {
 
 		try await wait { mira.rights != nil }
 		try await drawSheet("profile-hiding", height: 300, draft: ProfileDraft(try await mira.profile(of: "mira")), of: mira, showing: "You may only change whether")
+		model.close(session)
+	}
+
+	func testApplications() async throws {
+		let server = try await startJoiningServer(.approval, version: .simulated)
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.has(.applications) == true }
+
+		let session = model.sessions[0], applications = session.applications
+
+		model.show(.applications, of: session)
+		try await wait { !applications.isLoading }
+		try await draw(model, name: "applications-none", showing: "No Applications")
+
+		for order in ["applied zoe 3000 I am a friend of Mira. We record harbors together, and she told me that you have a collection of buoys and foghorns. I would like to share mine.",
+			"applied quentin 200", "applied keeper 12 I keep the lighthouse."] {
+			try await server.order(order)
+		}
+
+		applications.load()
+		try await wait { applications.list.count == 3 && !applications.isLoading }
+		applications.selection = ["zoe"]
+		try await draw(model, name: "applications", showing: "friend of Mira", "keeper", "127.0.0.1")
+
+		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat, showing texts: String...) async throws {
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
+		}
+
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor Lights", mode: .approval))
+
+		try await drawSheet(.registration(form), name: "application", height: 520, showing: "decides about your application", "Who are you")
+		try await drawSheet(.waiting(AppModel.Applicant(address: server.address, login: "zoe", isNew: true)), name: "application-sent", height: 260,
+			showing: "Your Application Was Sent", "Come In as Guest")
+		try await drawSheet(.waiting(AppModel.Applicant(address: server.address, login: "zoe", isGuest: true)), name: "application-waiting", height: 260,
+			showing: "Your Application Is Waiting")
 		model.close(session)
 	}
 
@@ -575,6 +615,14 @@ final class ImageTests: ViewTestCase {
 		try await boards.save(BoardChanges(isClosed: true, access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: false)]), of: boats)
 		try await wait { member.boards.closedBoard != nil }
 		try await draw(other, name: "boards-closed", showing: "Is Gone", "Copy My Text")
+
+		// The same while the user reads another board.
+		try await boards.save(BoardChanges(isClosed: false, access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: true)]), of: boats)
+		try await wait { member.boards.board(boats.id) != nil }
+		member.boards.select(try XCTUnwrap(member.boards.boards.first { $0.id != boats.id }).id)
+		try await boards.save(BoardChanges(access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: false)]), of: boats)
+		try await wait { member.boards.lostDrafts.count == 1 && member.boards.selectedBoard?.start != nil }
+		try await draw(other, name: "boards-lost-draft", showing: "Is Gone", "Copy My Text")
 
 		model.show(.accounts, of: session)
 		session.accounts.go(to: .select([AccountID(kind: .user, name: "zoe")]))
