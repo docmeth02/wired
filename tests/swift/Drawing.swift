@@ -157,6 +157,11 @@ extension XCTestCase {
 				XCTAssertFalse(label?.isEmpty ?? true, "\(name): no label for \(path)", line: line)
 			}
 
+			// An element that combines others can end up without their texts.
+			if role == .unknown, label?.isEmpty ?? true, element.accessibilityElements.isEmpty {
+				XCTAssertFalse(element.accessibilityText("accessibilityValue", .value)?.isEmpty ?? true, "\(name): nothing to say about \(path)", line: line)
+			}
+
 			if role == .incrementor {
 				XCTAssertNotNil(element.accessibilityText("accessibilityValueDescription", .valueDescription), "\(name): no value for \(path)", line: line)
 			}
@@ -179,13 +184,25 @@ extension XCTestCase {
 }
 
 private extension NSBitmapImageRep {
-	/// The text that can be read in the image, in one line.
+	/// The height of the parts of a tall image, in which macOS 14 can't read small text otherwise, and how much they overlap.
+	private static let readHeight = 1600
+	private static let readOverlap = 200
+
+	/// The text that can be read in the image, in one line. What is in two parts of a tall image can be there twice.
 	func readText() throws -> String {
+		let image = try XCTUnwrap(cgImage)
+
+		return try stride(from: 0, to: max(image.height - Self.readOverlap, 1), by: Self.readHeight - Self.readOverlap).map { start in
+			try Self.readText(in: XCTUnwrap(image.cropping(to: CGRect(x: 0, y: start, width: image.width, height: Self.readHeight))))
+		}.joined(separator: " ")
+	}
+
+	private static func readText(in image: CGImage) throws -> String {
 		let request = VNRecognizeTextRequest()
 
 		request.recognitionLanguages = ["en-US"]
 		request.usesLanguageCorrection = false
-		try VNImageRequestHandler(cgImage: try XCTUnwrap(cgImage)).perform([request])
+		try VNImageRequestHandler(cgImage: image).perform([request])
 
 		return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
 	}

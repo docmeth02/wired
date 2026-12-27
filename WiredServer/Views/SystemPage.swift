@@ -16,11 +16,15 @@ struct SystemPage: View {
 			}
 
 			Section {
+				let folder = (WCDataPath() as NSString).abbreviatingWithTildeInPath
+
 				LabeledContent("Data folder") {
-					Text((WCDataPath() as NSString).abbreviatingWithTildeInPath)
+					Text(folder)
 						.textSelection(.enabled)
 				}
 				.accessibilityElement(children: .combine)
+				// On macOS 14, text that can be selected would leave the element without any.
+				.accessibilityLabel(Text("Data folder") + Text(verbatim: ", \(folder)"))
 				Button("Show in Finder") { model.showDataFolder() }
 			}
 

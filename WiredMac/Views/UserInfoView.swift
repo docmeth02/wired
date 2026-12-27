@@ -201,6 +201,8 @@ struct DetailRow: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 		}
 		.accessibilityElement(children: .combine)
+		// On macOS 14, text that can be selected would leave the element without any.
+		.accessibilityLabel(Text(title) + Text(verbatim: ", \(value)"))
 	}
 }
 
