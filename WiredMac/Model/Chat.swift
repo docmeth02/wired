@@ -36,7 +36,7 @@ final class Chat: Identifiable {
 		/// Whether it can be without text, because its pictures stay.
 		let hasPictures: Bool
 		/// What was in the field.
-		fileprivate let draft: FormattedText
+		fileprivate var draft: FormattedText
 	}
 
 	/// What was said before the list of users is complete.
@@ -303,6 +303,23 @@ final class Chat: Identifiable {
 		draft = FormattedText()
 		firstUnreadID = nil
 		transcriptController.scrollToEnd()
+	}
+
+	/// Takes a draft away that the server has got only now. Meanwhile, the user can have gone on typing or begun to edit a line.
+	func finishSending(_ sent: FormattedText) {
+		let (current, currentEditing) = (draft, editing)
+
+		send(usable(sent))
+
+		if var editing = currentEditing {
+			if editing.draft == sent {
+				editing.draft = FormattedText()
+			}
+
+			(self.editing, draft) = (editing, current)
+		} else if current != sent {
+			draft = current
+		}
 	}
 
 	/// Leaves a text in the field that can't be sent.

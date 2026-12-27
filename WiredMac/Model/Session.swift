@@ -639,14 +639,7 @@ final class Session: Identifiable {
 				chat.endAnswering()
 			}
 
-			let isDraftSent = chat.draft == draft, newDraft = chat.draft
-
-			chat.send(usable(draft))
-
-			// The user has gone on typing.
-			if !isDraftSent {
-				chat.draft = newDraft
-			}
+			chat.finishSending(draft)
 		}
 	}
 
@@ -818,7 +811,7 @@ final class Session: Identifiable {
 			defer { isSavingLine = false }
 
 			// Otherwise the text stays in the field.
-			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing == editing {
+			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing?.number == editing.number {
 				chat.finishEditing(savedAs: line, typed: typed)
 			}
 		}

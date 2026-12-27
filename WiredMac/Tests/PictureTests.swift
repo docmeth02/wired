@@ -396,6 +396,41 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(says, ["SAY 1|Look|pictures=31", "SAY 1|Look|pictures=31", "SAY 1|Look|pictures=32"])
 	}
 
+	/// The user begins to edit a line before the server has taken the pictures.
+	func testEditingWhileSending() async throws {
+		var begin: () -> Void = {}, edits: [String] = []
+		let (server, session) = try await startScript { command in
+			if command.hasPrefix("SAY") {
+				begin()
+			} else if command.hasPrefix("EDIT ") {
+				edits.append(command)
+			}
+
+			return nil
+		}
+		let chat = session.publicChat
+
+		try await wait { session.canSendPictures }
+		try server.send("300 1|9|Old|id=7|time=2026-12-24T12:00:00+01:00")
+		try await wait { chat.transcript.entries.last?.number == 7 }
+
+		let line = try XCTUnwrap(chat.transcript.entries.last)
+
+		begin = { chat.edit(line) }
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		chat.draft = "Look"
+		session.submit(chat.draft, in: chat)
+		try await wait { chat.editing != nil && !chat.pictures.isSending }
+		await Task.yield()
+		XCTAssertEqual(chat.draft, "Old")
+		chat.draft = "New"
+		session.submit(chat.draft, in: chat)
+		try await wait { chat.editing == nil }
+		XCTAssertEqual(edits.count, 1)
+		// It was sent, and doesn't come back.
+		XCTAssertTrue(chat.draft.isEmpty)
+	}
+
 	/// The user is faster than the files.
 	func testSendingWhileReading() async throws {
 		var says: [String] = []
