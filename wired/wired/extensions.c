@@ -46,7 +46,6 @@
 #include "style.h"
 #include "text.h"
 
-#define WD_EXTENSIONS_PROTOCOL_VERSION	"1.2"
 
 /* what this server implements, and the draft that describes it */
 #define WD_EXTENSIONS_FRAMEWORK			1

@@ -33,6 +33,8 @@
 
 #include "users.h"
 
+#define WD_EXTENSIONS_PROTOCOL_VERSION		"1.2"
+
 void									wd_extensions_negotiate(wd_user_t *, wi_string_t *);
 void									wd_extensions_announce_parameters(void);
 

@@ -44,6 +44,7 @@
 #include "banlist.h"
 #include "boards.h"
 #include "connections.h"
+#include "extensions.h"
 #include "files.h"
 #include "history.h"
 #include "logins.h"
@@ -407,15 +408,17 @@ By Axel Andersson <%s>\n", WD_BUGREPORT);
 
 static void wd_version(void) {
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
-	fprintf(stderr, "Wired Classic %s, protocol %s, %s, CoreFoundation %.1f\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s and %s, %s, CoreFoundation %.1f\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
+		WD_EXTENSIONS_PROTOCOL_VERSION,
 		SSLeay_version(SSLEAY_VERSION),
 		kCFCoreFoundationVersionNumber);
 #else
-	fprintf(stderr, "Wired Classic %s, protocol %s, %s\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s and %s, %s\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
+		WD_EXTENSIONS_PROTOCOL_VERSION,
 		SSLeay_version(SSLEAY_VERSION));
 #endif
 

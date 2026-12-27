@@ -1,6 +1,7 @@
 """Signals, reloading the configuration, stopping, and command line options."""
 
 import os
+import re
 import signal
 import socket
 import threading
@@ -271,9 +272,10 @@ class CommandLineTest(DaemonTestCase):
                         self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
-        for start, name in ((self.start_server, "Wired Classic"), (self.start_tracker, "Wired Tracker")):
+        for start, name, protocol in ((self.start_server, "Wired Classic", "1.1 and 1.2"),
+                                      (self.start_tracker, "Wired Tracker", "1.0")):
             result = start(start=False).run_to_completion("-v")
-            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol 1\.[01]," % (name, FULL_VERSION))
+            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol %s," % (name, FULL_VERSION, re.escape(protocol)))
 
     def test_missing_config(self):
         server = self.start_server(start=False)
