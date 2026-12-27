@@ -48,6 +48,35 @@ history time = 604800
 # (default 50000000)
 history size = 50000000
 
+# Whether users of new clients can send pictures in the chat, in messages and on
+# boards. They need the right "send-pictures", which all members have.
+# (default yes)
+pictures = yes
+
+# Maximum size of a picture in bytes, at most 100000000.
+# (default 10000000)
+picture size = 10000000
+
+# Maximum number of pictures in a message, at most 16.
+# (default 4)
+message pictures = 4
+
+# Maximum size of all pictures together in bytes. The oldest ones are deleted
+# when it is exceeded. 0 is no limit.
+# (default 1000000000)
+picture space = 1000000000
+
+# Whether pictures that everybody can see are in a folder among the files as
+# well, so that users of old clients can download them. "no" also removes those
+# that are there.
+# (default yes)
+attachments = yes
+
+# Name of this folder. The server creates it, and never uses one that somebody
+# else has created.
+# (default "Attachments")
+attachments folder = Attachments
+
 # Maximum number of connections across all clients. Each transfer uses one
 # as well.
 # (default 400)
@@ -234,11 +263,18 @@ news = news
 # (default "banlist")
 banlist = banlist
 
-# Path to the database with the stored chat and what the server knows about
-# accounts beyond the users and groups files. The server creates it, and only reads this setting
-# when it starts. It needs a local disk, and must not be deleted.
+# Path to the database with the boards, the stored chat and what the server
+# knows about accounts beyond the users and groups files. The server creates
+# it, and only reads this setting when it starts. It needs a local disk, and
+# must not be deleted. See "backup-database" in wired(8) for copying it.
 # (default "database")
 database = database
+
+# Path to the folder with the pictures. It belongs to the database, and needs a
+# backup as well. Nothing else can be in there. A change applies when the server
+# is started again.
+# (default "pictures")
+picture folder = pictures
 
 # Path to an OpenSSL certificate PEM file. See req(1) for information
 # on its format. The file needs to contain an RSA key of at least 2048 bits.

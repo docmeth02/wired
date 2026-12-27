@@ -123,6 +123,7 @@ wd_accounts_result_t				wd_accounts_create_group(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *, wi_boolean_t);
+void								wd_accounts_finish_deletions(void);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 wi_boolean_t						wd_accounts_add_member_of_group(wi_string_t *, wi_string_t *, wi_string_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_change_password(wi_string_t *, wi_string_t *);

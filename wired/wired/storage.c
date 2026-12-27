@@ -210,6 +210,20 @@ void wd_storage_discard_file(wi_string_t *temporary) {
 
 
 
+
+/* So that new files are still there after a crash of the system. Some volumes can't do this. */
+void wd_storage_sync_folder(wi_string_t *path) {
+	int		fd;
+	
+	fd = open(wi_string_cstring(path), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	
+	if(fd >= 0) {
+		(void) fsync(fd);
+		close(fd);
+	}
+}
+
+
 /* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
    descriptor, so a thread must not lock a folder twice. Returns false if the lock isn't available: then nothing in the
    folder may be changed. Where the file system has no locks, the descriptor is -1. */

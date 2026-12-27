@@ -39,12 +39,14 @@
 #include "commands.h"
 #include "messages.h"
 #include "news.h"
+#include "pictures.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
 #include "store.h"
 #include "style.h"
 #include "text.h"
+#include "users.h"
 
 /* As long as a board is linked to the news, its topics are the original, and the file is written from them, for older versions
    and in case the store fails. Then the news are what is in the file, and the difference is taken over later. */
@@ -109,7 +111,7 @@ static wi_boolean_t						wd_news_get_signature(wi_string_t *, wd_news_signature_
 static wi_boolean_t						wd_news_signature_is_equal(const wd_news_signature_t *, const wd_news_signature_t *);
 
 static wi_array_t *						wd_news_keys_for_strings(wi_array_t *);
-static wi_string_t *					wd_news_string_with_post(wd_store_post_t *);
+static wi_string_t *					wd_news_string_with_post(wd_store_post_t *, wi_boolean_t);
 static wd_store_post_t *				wd_news_post_with_string(wi_string_t *, int64_t);
 static wi_string_t *					wd_news_utf8_string(wi_string_t *);
 static wi_boolean_t						wd_news_get_posts(wi_mutable_array_t **, wi_mutable_array_t **);
@@ -315,7 +317,9 @@ static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent, wi_string_t **
 	wd_store_post_t		*post;
 	wi_uinteger_t		count = 0, limit = wd_settings->newslimit;
 	uint64_t			board, before = INT64_MAX;
-	wi_boolean_t		more = true, complete = true;
+	wi_boolean_t		more = true, complete = true, paths;
+	
+	paths = ((wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_ALL_FILES) != 0);
 	
 	wd_server_lock_publishing();
 	board = wd_boards_news_board();
@@ -336,9 +340,9 @@ static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent, wi_string_t **
 		
 		while((post = wi_enumerator_next_data(enumerator))) {
 			wi_release(string);
-			string = wi_retain(wd_news_string_with_post(post));
+			string = wi_retain(wd_news_string_with_post(post, true));
 			
-			wd_reply(320, WI_STR("%@"), string);
+			wd_reply(320, WI_STR("%@"), paths ? string : wd_news_string_with_post(post, false));
 			before = post->number;
 			count++;
 		}
@@ -377,7 +381,7 @@ void wd_news_post_news(wi_string_t *text) {
 		text), WI_STR(WD_NEWS_SEPARATOR));
 	
 	/* others can have sent what boards don't have */
-	if(!wi_is_equal(string, wd_news_string_with_post(post)))
+	if(!wi_is_equal(string, wd_news_string_with_post(post, true)))
 		post->news = wi_retain(string);
 	
 	wi_lock_lock(wd_news_lock);
@@ -566,7 +570,7 @@ void wd_news_publish_post(wd_store_post_t *post) {
 	wd_message_t	*message;
 	
 	message = wd_message_with_number(322);
-	wd_message_add_string(message, wd_news_string_with_post(post));
+	wd_message_add_string_with_paths(message, wd_news_string_with_post(post, true), wd_news_string_with_post(post, false));
 	wd_publish_news_message(message);
 	
 	wd_news_have_changed();
@@ -976,7 +980,7 @@ static wi_boolean_t wd_news_strings_on_board(wi_string_t **contents, wi_mutable_
 		
 		while((post = wi_enumerator_next_data(enumerator))) {
 			before = post->number;
-			wi_mutable_array_add_data(strings, wd_news_string_with_post(post));
+			wi_mutable_array_add_data(strings, wd_news_string_with_post(post, true));
 			wi_mutable_array_add_data(posts_numbers, wi_number_with_int64(post->number));
 		}
 	}
@@ -1119,13 +1123,15 @@ static wi_array_t * wd_news_keys_for_strings(wi_array_t *strings) {
 
 
 /* In the form of Wired 1.1, with everything that boards have in addition as text */
-static wi_string_t * wd_news_string_with_post(wd_store_post_t *post) {
+/* Everybody gets the pictures as lines here, with paths only if the reader can reach the files */
+static wi_string_t * wd_news_string_with_post(wd_store_post_t *post, wi_boolean_t paths) {
 	wi_string_t		*text;
 	
 	if(post->news)
 		return post->news;
 	
 	text = post->style ? wd_style_fallback_text(post->style, post->text) : post->text;
+	text = wd_pictures_fallback_text(text, post->pictures, paths);
 	
 	return wi_string_with_format(WI_STR("%#@%c%@%c%#@%s%#@"),
 		post->nick,										WD_FIELD_SEPARATOR,
@@ -1162,7 +1168,7 @@ static wd_store_post_t * wd_news_post_with_string(wi_string_t *string, int64_t t
 	post->login	= wi_retain(WI_STR(""));
 	post->text	= wi_retain(wd_text_by_cutting(wd_text_lines(wd_news_utf8_string(text)), WD_TEXT_LIMIT));
 	
-	if(!wi_is_equal(string, wd_news_string_with_post(post)))
+	if(!wi_is_equal(string, wd_news_string_with_post(post, true)))
 		post->news = wi_retain(string);
 	
 	return post;

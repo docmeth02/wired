@@ -53,10 +53,13 @@ wd_settings_t					*_Atomic wd_settings = &wd_empty_settings;
 static wi_settings_t			*wd_wi_settings;
 
 static void						wd_settings_set_defaults(wd_settings_t *);
+static wi_boolean_t				wd_settings_name_is_valid(wi_string_t *);
 
 
 static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "address",				WI_SETTINGS_STRING_ARRAY,	&wd_new_settings.address },
+	{ "attachments",			WI_SETTINGS_BOOL,			&wd_new_settings.attachments, "yes" },
+	{ "attachments folder",		WI_SETTINGS_STRING,			&wd_new_settings.attachmentsfolder, "Attachments" },
 	{ "ban time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.bantime, "1800" },
 	{ "bandwidth",				WI_SETTINGS_NUMBER,			&wd_new_settings.bandwidth },
 	{ "banlist",				WI_SETTINGS_PATH,			&wd_new_settings.banlist, "banlist" },
@@ -79,11 +82,16 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "index time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.indextime },
 	{ "legacy tls",				WI_SETTINGS_BOOL,			&wd_new_settings.legacytls },
 	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
+	{ "message pictures",		WI_SETTINGS_NUMBER,			&wd_new_settings.messagepictures },
 	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name, "Wired Server" },
 	{ "new accounts",			WI_SETTINGS_STRING,			&wd_new_settings.newaccounts, "invite" },
 	{ "new accounts group",		WI_SETTINGS_STRING,			&wd_new_settings.newaccountsgroup },
 	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
 	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_new_settings.newslimit },
+	{ "picture folder",			WI_SETTINGS_PATH,			&wd_new_settings.picturefolder, "pictures" },
+	{ "picture size",			WI_SETTINGS_NUMBER,			&wd_new_settings.picturesize },
+	{ "picture space",			WI_SETTINGS_NUMBER,			&wd_new_settings.picturespace, "1000000000" },
+	{ "pictures",				WI_SETTINGS_BOOL,			&wd_new_settings.pictures, "yes" },
 	{ "pid",					WI_SETTINGS_PATH,			&wd_new_settings.pid, "wired.pid" },
 	{ "port",					WI_SETTINGS_PORT,			&wd_new_settings.port, "2000" },
 	{ "register",				WI_SETTINGS_BOOL,			&wd_new_settings._register },
@@ -129,12 +137,39 @@ static void wd_settings_set_defaults(wd_settings_t *settings) {
 	
 	settings->historysize = WI_CLAMP(settings->historysize, WD_SETTINGS_MIN_HISTORY_SIZE, INT64_MAX);
 	
+	if(settings->picturesize == 0)
+		settings->picturesize = WD_SETTINGS_PICTURE_SIZE;
+	
+	settings->picturesize = WI_MIN(settings->picturesize, WD_SETTINGS_MAX_PICTURE_SIZE);
+	
+	/* a picture that does not fit in there would be deleted at once */
+	if(settings->picturespace > 0)
+		settings->picturesize = WI_MIN(settings->picturesize, settings->picturespace);
+	
+	if(settings->messagepictures == 0)
+		settings->messagepictures = WD_SETTINGS_MESSAGE_PICTURES;
+	
+	settings->messagepictures = WI_MIN(settings->messagepictures, WD_SETTINGS_MAX_MESSAGE_PICTURES);
+	
+	if(!wd_settings_name_is_valid(settings->attachmentsfolder)) {
+		wi_log_warn(WI_STR("\"attachments folder\" in the config is no name of a folder, using \"Attachments\""));
+		
+		settings->attachmentsfolder = wi_string_init_with_cstring(wi_string_alloc(), "Attachments");
+	}
+	
 	/* an empty path stands for no file */
 	if(wi_string_length(settings->pid) == 0)
 		settings->pid = NULL;
 	
 	if(wi_string_length(settings->status) == 0)
 		settings->status = NULL;
+}
+
+
+
+static wi_boolean_t wd_settings_name_is_valid(wi_string_t *name) {
+	return (wi_string_length(name) > 0 && !wi_string_has_prefix(name, WI_STR(".")) && !wi_string_contains_string(name, WI_STR("/"), 0) &&
+			wd_files_path_is_valid(name));
 }
 
 

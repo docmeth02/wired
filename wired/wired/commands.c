@@ -34,6 +34,7 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "attachments.h"
 #include "banlist.h"
 #include "boards.h"
 #include "chats.h"
@@ -46,6 +47,7 @@
 #include "main.h"
 #include "messages.h"
 #include "news.h"
+#include "pictures.h"
 #include "passwords.h"
 #include "pages.h"
 #include "ratelimits.h"
@@ -99,6 +101,8 @@ typedef struct _wd_commands		wd_commands_t;
 #define WD_ARGUMENT_TOPIC		'o'
 #define WD_ARGUMENT_TEXT		't'
 #define WD_ARGUMENT_CHAT		'c'
+#define WD_ARGUMENT_MESSAGE		'p'
+#define WD_ARGUMENT_ENTRY		'e'
 
 
 /* what has entries */
@@ -136,6 +140,9 @@ static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
 static wi_boolean_t				wd_conversation_argument(wi_string_t *, wd_conversation_t *);
 static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
 static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
+static wi_string_t *			wd_pictures_attribute(wi_array_t *, wi_uinteger_t);
+static wi_boolean_t				wd_take_pictures(wi_array_t *, wi_uinteger_t, wi_array_t **);
+static wi_boolean_t				wd_attachments_are_protected(wi_string_t *);
 static wi_boolean_t				wd_line_attribute(wi_array_t *, wi_uinteger_t, const char *, wi_uinteger_t, wi_string_t **);
 static wi_boolean_t				wd_flag_attribute(wi_array_t *, wi_uinteger_t, const char *, int *);
 static wi_boolean_t				wd_board_attributes(wi_array_t *, wd_boards_changes_t *);
@@ -148,6 +155,7 @@ static void						wd_reply_accounts_result(wd_accounts_result_t);
 static void						wd_reply_refusal(uint32_t);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
+static void						wd_cmd_attach(wi_array_t *);
 static void						wd_cmd_ban(wi_array_t *);
 static void						wd_cmd_banner(wi_array_t *);
 static void						wd_cmd_boards(wi_array_t *);
@@ -195,6 +203,7 @@ static void						wd_cmd_page(wi_array_t *);
 static void						wd_cmd_pages(wi_array_t *);
 static void						wd_cmd_pass(wi_array_t *);
 static void						wd_cmd_password(wi_array_t *);
+static void						wd_cmd_picture(wi_array_t *);
 static void						wd_cmd_ping(wi_array_t *);
 static void						wd_cmd_post(wi_array_t *);
 static void						wd_cmd_privchat(wi_array_t *);
@@ -217,12 +226,14 @@ static void						wd_cmd_write(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 static void						wd_chat_say(wi_array_t *, wd_store_entry_type_t);
-static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *, wi_string_t *);
+static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *, wi_string_t *, wi_array_t *);
 
 
 static _Thread_local wd_tagged_command_t	wd_tagged_command;
 
 static wd_commands_t			wd_commands[] = {
+ { "ATTACH",
+   WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_attach,		WD_FEATURE_PICTURES },
  { "BAN",
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_ban },
  { "BANNER",
@@ -264,7 +275,7 @@ static wd_commands_t			wd_commands[] = {
  { "DELETEUSER",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deleteuser },
  { "EDIT",
-   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_edit,		WD_FEATURE_CHANGE },
+   WD_USER_LOGGED_IN,		2,	"-e",	true,		wd_cmd_edit,		WD_FEATURE_CHANGE },
  { "EDITBOARD",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_editboard,	WD_FEATURE_BOARDS },
  { "EDITGROUP",
@@ -304,7 +315,7 @@ static wd_commands_t			wd_commands[] = {
  { "MOVE",
    WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_move },
  { "MSG",
-   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_msg },
+   WD_USER_LOGGED_IN,		2,	"-p",	true,		wd_cmd_msg },
  { "NEWS",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_news },
  { "NICK",
@@ -317,6 +328,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_GAVE_USER,		1,	"l",	true,		wd_cmd_pass },
  { "PASSWORD",
    WD_USER_LOGGED_IN,		2,	"ll",	true,		wd_cmd_password,		WD_FEATURE_ACCOUNT },
+ { "PICTURE",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_picture,		WD_FEATURE_PICTURES },
  { "PING",
    WD_USER_CONNECTED,		0,	"",	false,		wd_cmd_ping },
  { "POST",
@@ -334,7 +347,7 @@ static wd_commands_t			wd_commands[] = {
  { "REGISTER",
    WD_USER_SAID_HELLO,		2,	"ll",	true,		wd_cmd_register,		WD_FEATURE_ACCOUNT },
  { "SAY",
-   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_say },
+   WD_USER_LOGGED_IN,		2,	"-p",	true,		wd_cmd_say },
  { "SEARCH",
    WD_USER_LOGGED_IN,		1,	"l",	true,		wd_cmd_search },
  { "SEEN",
@@ -354,7 +367,7 @@ static wd_commands_t			wd_commands[] = {
  { "WHO",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_who },
  { "WRITE",
-   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_write,		WD_FEATURE_BOARDS },
+   WD_USER_LOGGED_IN,		2,	"-p",	true,		wd_cmd_write,		WD_FEATURE_BOARDS },
 };
 
 
@@ -596,8 +609,13 @@ static wi_boolean_t wd_command_arguments_are_valid(const char *types, wi_array_t
 				valid = wd_text_is_valid(argument, true);
 				break;
 			
-			/* must have something to say */
+			/* must have something to say, unless there are pictures; those of an entry are only known later */
 			case WD_ARGUMENT_CHAT:
+			case WD_ARGUMENT_MESSAGE:
+			case WD_ARGUMENT_ENTRY:
+				if(length == 0 && (types[i] == WD_ARGUMENT_ENTRY || (types[i] == WD_ARGUMENT_MESSAGE && wd_pictures_attribute(arguments, i + 1))))
+					break;
+				
 				valid = (length <= WD_TEXT_LIMIT && strspn(wi_string_cstring(argument), "\n") < length && wd_text_is_valid(argument, true));
 				break;
 		}
@@ -756,6 +774,16 @@ static wi_string_t * wd_style_attribute(wi_array_t *arguments, wi_uinteger_t ind
 
 
 
+/* The numbers of pictures, or NULL if there are none, or if the session can't send any */
+static wi_string_t * wd_pictures_attribute(wi_array_t *arguments, wi_uinteger_t index) {
+	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_PICTURES))
+		return NULL;
+	
+	return wd_attribute(arguments, index, "pictures");
+}
+
+
+
 /* NULL if there is no such attribute. Returns false after a reply with an error, like the functions below. */
 static wi_boolean_t wd_line_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, wi_uinteger_t limit, wi_string_t **line) {
 	*line = wd_attribute(arguments, index, key);
@@ -880,6 +908,43 @@ static void wd_reply_refusal(uint32_t code) {
 
 
 
+/* Those that a message is sent with, or NULL if there are none. After that, they must be used or given back. Returns false after
+   a reply with an error, like the next function. */
+static wi_boolean_t wd_take_pictures(wi_array_t *arguments, wi_uinteger_t index, wi_array_t **pictures) {
+	wi_string_t		*string;
+	uint32_t		code;
+	
+	*pictures	= NULL;
+	string		= wd_pictures_attribute(arguments, index);
+	
+	if(!string)
+		return true;
+	
+	code = wd_pictures_take(string, pictures);
+	
+	if(code == 0)
+		return true;
+	
+	if(!wd_command_fail(code))
+		wd_reply_refusal((code == 540) ? 542 : code);
+	
+	return false;
+}
+
+
+
+/* Only the server changes the folder with public pictures */
+static wi_boolean_t wd_attachments_are_protected(wi_string_t *realpath) {
+	if(!wd_attachments_contain_path(realpath, true))
+		return false;
+	
+	wd_reply(516, WI_STR("Permission Denied"));
+	
+	return true;
+}
+
+
+
 /* Users can only register while the group for new accounts exists */
 static void wd_group_has_changed(wi_string_t *name) {
 	if(wi_is_equal(name, wd_settings->newaccountsgroup))
@@ -919,10 +984,6 @@ static void wd_reply_accounts_result(wd_accounts_result_t result) {
 
 #pragma mark -
 
-/*
-	BAN <uid> <reason>
-*/
-
 /* Others have to receive it, so it must not be as long as a command may be */
 static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 	if(wi_string_length(text) <= WD_TEXT_LIMIT)
@@ -935,12 +996,12 @@ static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 
 
 
-/* For "SAY" and "ME": a message for each line that is not empty. Sessions that know entries, as all with formatting do, get
-   an error for several lines. All others have always sent them. */
+/* For "SAY" and "ME": what a session that knows entries sends stays together, as only such ones can have formatting. For all
+   others, each line that is not empty is a message of its own. */
 static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_chat_t		*chat;
-	wi_array_t		*lines;
+	wi_array_t		*lines, *pictures = NULL;
 	wi_string_t		*text = WI_ARRAY(arguments, 1);
 	wi_uinteger_t	i, count;
 	
@@ -955,8 +1016,11 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	if(!wd_chat_text_is_accepted(text))
 		return;
 	
-	if((wd_user_features(user) & WD_FEATURE_ENTRIES) && wd_text_has_lines(text)) {
-		wd_reply(542, WI_STR("Content Refused"));
+	if(wd_user_features(user) & WD_FEATURE_ENTRIES) {
+		if(wd_text_count_lines(text) > WD_HISTORY_LINES)
+			wd_reply(542, WI_STR("Content Refused"));
+		else if(type != WD_STORE_SAY || wd_take_pictures(arguments, 2, &pictures))
+			wd_chat_publish_text(chat, type, text, wd_style_attribute(arguments, 2), pictures);
 		
 		return;
 	}
@@ -966,7 +1030,7 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	
 	for(i = 0; i < count; i++) {
 		if(wi_string_length(WI_ARRAY(lines, i)) > 0)
-			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), wd_style_attribute(arguments, 2));
+			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), NULL, NULL);
 	}
 }
 
@@ -974,24 +1038,29 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 
 /* What is said in the public chat becomes an entry in the same step in which all others get it. If this is not possible,
    they get it without a number. */
-static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style) {
+static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style, wi_array_t *pictures) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry;
 	wd_message_t		*message;
 	uint32_t			code;
 	wi_boolean_t		stored;
 	
+	if(chat == wd_public_chat)
+		wd_pictures_add_files(pictures);
+	
 	message = wd_message_with_number((type == WD_STORE_SAY) ? 300 : 301);
 	wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
-	wd_message_add_text(message, text);
+	wd_message_add_lines(message, text);
 	wd_message_add_style(message, style);
+	wd_pictures_add_to_message(message, pictures);
 	
 	wd_server_lock_publishing();
 	
 	/* the account may just have been deleted, and its entries with it */
 	if(wd_user_state(user) != WD_USER_LOGGED_IN) {
 		wd_server_unlock_publishing();
+		wd_pictures_give_back(pictures);
 		wd_command_fail(516);
 		
 		return;
@@ -1001,13 +1070,20 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 	
 	if(code != 0) {
 		wd_server_unlock_publishing();
+		wd_pictures_give_back(pictures);
 		wd_reply_refusal(code);
 		
 		return;
 	}
 	
-	entry	= wd_history_entry(type, text, style);
-	stored	= (chat == wd_public_chat && wd_store_add_entry(entry) == WD_STORE_DONE);
+	entry			= wd_history_entry(type, text, style);
+	entry->pictures	= wi_retain(pictures);
+	stored			= (chat == wd_public_chat && wd_store_add_entry(entry) == WD_STORE_DONE);
+	
+	if(entry->is_stored)
+		wd_pictures_were_stored(pictures);
+	else
+		wd_pictures_were_delivered(pictures, wd_chat_users(chat), (chat == wd_public_chat) ? 0 : wd_chat_cid(chat));
 	
 	if(stored)
 		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("id=%llu"), entry->number);
@@ -1022,6 +1098,31 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 }
 
 
+
+#pragma mark -
+
+/*
+	ATTACH <name> <size>
+*/
+
+static void wd_cmd_attach(wi_array_t *arguments) {
+	uint64_t		size;
+	wi_uinteger_t	retry;
+	uint32_t		code;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 1), &size))
+		return;
+	
+	code = wd_pictures_attach(WI_ARRAY(arguments, 0), size, &retry);
+	
+	wd_reply_code(code, retry);
+}
+
+
+
+/*
+	BAN <uid> <reason>
+*/
 
 static void wd_cmd_ban(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
@@ -1171,7 +1272,7 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
 	
-	if(path && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
+	if(path && !wd_attachments_are_protected(wi_string_by_resolving_aliases_in_path(wd_files_real_path(path))) && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
 		wd_reply(500, WI_STR("Command Failed"));
 }
 
@@ -1322,7 +1423,8 @@ static void wd_cmd_decline(wi_array_t *arguments) {
 
 static void wd_cmd_delete(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*path;
+	wi_string_t		*path, *realpath;
+	wi_boolean_t	has_attachments;
 	
 	if(!wd_user_account(user)->delete_files) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -1341,7 +1443,20 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 		return;
 	}
 	
+	realpath = wd_files_real_path(path);
+	
+	if(!wd_attachments_allow_deletion(realpath)) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
+		return;
+	}
+	
+	has_attachments = wd_attachments_contain_path(realpath, false);
+	
 	if(wd_files_delete_path(path)) {
+		if(has_attachments)
+			wd_pictures_files_have_changed();
+		
 		wi_log_info(WI_STR("%@ deleted \"%@\""),
 			wd_user_identifier(user),
 			path);
@@ -1400,6 +1515,8 @@ static void wd_cmd_deleteentry(wi_array_t *arguments) {
 	/* only a topic on a board has one */
 	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_BOARDS) || !wd_boards_delete_entry(number, tree, &code))
 		code = tree ? 540 : wd_history_delete_entry(number);
+	
+	wd_pictures_clean_up();
 	
 	wd_reply_code(code, 0);
 }
@@ -1500,20 +1617,13 @@ static void wd_cmd_edit(wi_array_t *arguments) {
 	   (boards && !wd_line_attribute(arguments, 2, "title", WD_BOARDS_TITLE_LIMIT, &title)))
 		return;
 	
-	/* without boards, this can't be right */
-	if(!boards && wd_text_has_lines(text)) {
-		wd_command_fail(542);
-		
-		return;
-	}
-	
 	if(!wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
 		return;
 	
 	style = wd_style_attribute(arguments, 2);
 	
 	if(!boards || !wd_boards_edit_entry(number, text, style, title, &code))
-		code = wd_text_has_lines(text) ? 542 : wd_history_edit_entry(number, text, style);
+		code = (wd_text_count_lines(text) > WD_HISTORY_LINES) ? 542 : wd_history_edit_entry(number, text, style);
 	
 	wd_reply_code(code, 0);
 }
@@ -1683,6 +1793,10 @@ static void wd_cmd_folder(wi_array_t *arguments) {
 		return;
 	
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	if(wd_attachments_are_protected(realpath))
+		return;
+	
 	parentpath	= wi_string_by_deleting_last_path_component(realpath);
 	type		= wd_files_type(parentpath);
 
@@ -2150,6 +2264,16 @@ static void wd_cmd_move(wi_array_t *arguments) {
 		return;
 	}
 
+	/* a link that leads there can be moved */
+	if(wd_attachments_contain_path(wd_files_real_path(frompath), false)) {
+		wd_reply(516, WI_STR("Permission Denied"));
+		
+		return;
+	}
+	
+	if(wd_attachments_are_protected(wi_string_by_resolving_aliases_in_path(wd_files_real_path(topath))))
+		return;
+
 	if(wd_files_move_path(frompath, topath)) {
 		wi_log_info(WI_STR("%@ moved \"%@\" to \"%@\""),
 			wd_user_identifier(user),
@@ -2168,6 +2292,7 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	wd_user_t		*other_user;
 	wd_message_t	*message;
 	wi_string_t		*text = WI_ARRAY(arguments, 1), *style;
+	wi_array_t		*pictures;
 	wd_uid_t		uid;
 	uint32_t		code;
 
@@ -2180,7 +2305,7 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 		return;
 	}
 
-	if(!wd_chat_text_is_accepted(text))
+	if(!wd_chat_text_is_accepted(text) || !wd_take_pictures(arguments, 2, &pictures))
 		return;
 	
 	style = wd_style_attribute(arguments, 2);
@@ -2189,19 +2314,24 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
 	wd_message_add_text(message, text);
 	wd_message_add_style(message, style);
+	wd_pictures_add_to_message(message, pictures);
 	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), wi_time_interval_rfc3339_string(floor(wi_time_interval())));
 	
 	wd_server_lock_publishing();
 	
 	code = wd_user_check_style(user, style, text);
 	
-	if(code == 0)
+	if(code == 0) {
+		wd_pictures_were_delivered(pictures, wi_array_with_data(user, other_user, NULL), 0);
 		wd_sreply_message(other_user, message);
+	}
 	
 	wd_server_unlock_publishing();
 	
-	if(code != 0)
+	if(code != 0) {
+		wd_pictures_give_back(pictures);
 		wd_reply_refusal(code);
+	}
 }
 
 
@@ -2379,6 +2509,21 @@ static void wd_cmd_password(wi_array_t *arguments) {
 
 
 /*
+	PICTURE <picture>
+*/
+
+static void wd_cmd_picture(wi_array_t *arguments) {
+	uint64_t		number;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number) || !wd_command_is_within_limit(WD_RATELIMIT_PICTURES))
+		return;
+	
+	wd_reply_code(wd_pictures_request(number), 0);
+}
+
+
+
+/*
 	PING
 */
 
@@ -2461,6 +2606,10 @@ static void wd_cmd_put(wi_array_t *arguments) {
 	}
 	
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	if(wd_attachments_are_protected(realpath))
+		return;
+	
 	parentpath	= wi_string_by_deleting_last_path_component(realpath);
 
 	switch(wd_files_type(parentpath)) {
@@ -2708,6 +2857,9 @@ static void wd_cmd_type(wi_array_t *arguments) {
 	
 	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
 	
+	if(wd_attachments_are_protected(realpath))
+		return;
+	
 	/* opening a drop box needs the same privilege as looking into it */
 	if(!account->view_dropboxes && wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -2795,6 +2947,7 @@ static void wd_cmd_who(wi_array_t *arguments) {
 static void wd_cmd_write(wi_array_t *arguments) {
 	wd_conversation_t	conversation;
 	wi_string_t			*text = WI_ARRAY(arguments, 1), *style, *title = NULL;
+	wi_array_t			*pictures;
 	uint64_t			number, reply = 0;
 	uint32_t			code;
 	
@@ -2809,18 +2962,21 @@ static void wd_cmd_write(wi_array_t *arguments) {
 	
 	if(!wd_line_attribute(arguments, 2, "title", WD_BOARDS_TITLE_LIMIT, &title) ||
 	   !wd_number_attribute(arguments, 2, "reply", 1, INT64_MAX, &reply) ||
-	   !wd_command_is_within_limit(WD_RATELIMIT_WRITES))
+	   !wd_command_is_within_limit(WD_RATELIMIT_WRITES) ||
+	   !wd_take_pictures(arguments, 2, &pictures))
 		return;
 	
 	style = wd_style_attribute(arguments, 2);
 	
 	if(conversation.type == WD_CONVERSATION_BOARD)
-		code = wd_boards_start_topic(conversation.number, text, style, (title && wi_string_length(title) > 0) ? title : NULL, &number);
+		code = wd_boards_start_topic(conversation.number, text, style, pictures, (title && wi_string_length(title) > 0) ? title : NULL, &number);
 	else
-		code = wd_boards_reply(conversation.number, reply, text, style, &number);
+		code = wd_boards_reply(conversation.number, reply, text, style, pictures, &number);
 	
 	if(code == 0)
 		wd_message_add_attribute(wd_command_result(), WD_FEATURE_BOARDS, WI_STR("id=%llu"), number);
+	else
+		wd_pictures_give_back(pictures);
 	
 	wd_reply_code(code, 0);
 }

@@ -70,7 +70,7 @@ class EntriesTest(HistoryTestCase):
         server = self.start()
         store, = self.query(server, "SELECT identifier FROM store")[0]
         base = {"protocol": "1.2", "command": "262144", "text": "65536"}
-        entries = {**base, "store": store, "history": "604800", "latest": "25"}
+        entries = {**base, "store": store, "history": "604800", "latest": "25", "lines": "100"}
         for offer, granted, parameters in (
                 ("entries=1", "entries=1", entries), ("entries=3", "entries=1", entries),
                 ("entries=1 change=1", "entries=1 change=1", {**entries, "edit": "900"}),
@@ -135,15 +135,56 @@ class EntriesTest(HistoryTestCase):
         self.assertEqual([(0,)], self.query(server, "SELECT COUNT(*) FROM entries"))
 
     def test_lines(self):
-        """They are never split for those that know entries, and always for others."""
+        """They stay together for those that know entries, and are always split for and by others."""
+        server = self.start()
+        member, old, tags = self.member(server), self.plain(server), self.extended(server, extension=WITHOUT_ENTRIES)
+        for command, code in (("SAY", 300), ("ME", 301)):
+            text = "\none\n\n  \ttwo\nthree\n"
+            result = member.run(command, 1, text)
+            own, = [message for message in result.messages if message.code == code]
+            self.assertEqual((text, result.attributes["id"]), (own.fields[2], own.attributes["id"]))
+            for other in (old, tags):
+                other.send("PING")
+                messages = []
+                while not messages or messages[-1].code != 202:
+                    messages.append(other.wait_for(code, 202))
+                self.assertEqual([(["1", str(member.uid), line], {}) for line in ("one", "  \ttwo", "three")],
+                                 [(message.fields, message.attributes) for message in messages[:-1]])
+        self.assertEqual([text] * 2, self.texts(member))
+        old.send("SAY", 1, "one\r\ntwo\n\nthree\x01")
+        old.sync()
+        self.assertEqual((0, {}), tags.run("ME", 1, "four\nfive")[:2])
+        self.assertEqual(["one", "two", "three ", "four", "five"], self.texts(member)[2:])
+
+    def test_most_lines(self):
+        """Empty ones count, and one that is longer than allowed says nothing."""
         server = self.start()
         member, old = self.member(server), self.plain(server)
-        self.assertEqual(542, member.run("SAY", 1, "one\ntwo").code)
-        self.assertEqual(542, member.run("ME", 1, "one\n").code)
-        old.send("SAY", 1, "one\r\ntwo\n\nthree\x01")
-        tags = self.extended(server, extension=WITHOUT_ENTRIES)
-        self.assertEqual((0, {}), tags.run("ME", 1, "four\nfive")[:2])
-        self.assertEqual(["one", "two", "three ", "four", "five"], self.texts(member))
+        numbers = [self.say(member, "\n" * 99 + "x", command=command) for command in ("SAY", "ME")]
+        for command in ("SAY", "ME"):
+            self.assertEqual(542, member.run(command, 1, "\n" * 100 + "x").code)
+            self.assertEqual(542, member.run(command, 1, "x" + "\n" * 100).code)
+        self.assertEqual(["x", "x"], [message.fields[2] for message in old.sync() if message.code in (300, 301)])
+        self.assertEqual(0, member.run("EDIT", numbers[0], "a\n" * 99).code)
+        self.assertEqual(542, member.run("EDIT", numbers[0], "a\n" * 100).code)
+        self.assertEqual(["a\n" * 99, "\n" * 99 + "x"], self.texts(member))
+        self.assert_nothing(old, 300, 301, 353)
+
+    def test_lines_in_a_private_chat(self):
+        server = self.start()
+        member, guest, old = self.member(server), self.extended(server), self.plain(server)
+        member.send("PRIVCHAT")
+        cid = member.wait_for(330).fields[0]
+        for user in (guest, old):
+            member.send("INVITE", user.uid, cid)
+            user.wait_for(331)
+            user.send("JOIN", cid)
+            member.wait_for(302, match=lambda message: message.fields[0] == cid)
+        self.assertEqual(0, member.run("SAY", cid, "one\n\ntwo").code)
+        self.assertEqual("one\n\ntwo", guest.wait_for(300).fields[2])
+        self.assertEqual(["one", "two"], [old.wait_for(300).fields[2] for _ in range(2)])
+        self.assertEqual(542, member.run("SAY", cid, "\n" * 100 + "x").code)
+        self.assert_nothing(guest, 300)
 
     def test_ranges(self):
         server = self.start()
@@ -172,7 +213,7 @@ class EntriesTest(HistoryTestCase):
             (542, "ENTRIES", "c1", "limit=0"), (542, "ENTRIES", "c1", "limit=201"), (542, "ENTRIES", "c1", "limit="),
             (542, "ENTRIES", "c1", "after=-1"), (542, "ENTRIES", "c1", "before=x"), (542, "ENTRIES", "c1", "sort=last"),
             (503, "EDIT", 1), (503, "EDIT", "x", "text"), (503, "EDIT", "-1", "text"), (542, "EDIT", 1, ""),
-            (542, "EDIT", 1, "a\nb"), (542, "EDIT", 1, "a\x01"), (542, "EDIT", 1, "x" * 65537), (540, "EDIT", 2, "text"),
+            (542, "EDIT", 1, "\n\n"), (542, "EDIT", 1, "\n" * 100 + "x"), (542, "EDIT", 1, "a\x01"), (542, "EDIT", 1, "x" * 65537), (540, "EDIT", 2, "text"),
             (540, "EDIT", 0, "text"), (540, "EDIT", "9" * 40, "text"),
             (503, "DELETEENTRY"), (503, "DELETEENTRY", "c1"), (540, "DELETEENTRY", 2), (540, "DELETEENTRY", 1, "tree=1"),
             (542, "DELETEENTRY", 1, "tree=2"), (503, "SEEN"), (503, "SEEN", "c1"), (503, "SEEN", "c1", "x"),
@@ -565,6 +606,90 @@ class AccountsTest(HistoryTestCase):
                 victim.close()
 
 
+class UnfinishedDeletionTest(HistoryTestCase):
+    """The entries of a deleted account go later if they can't at once."""
+
+    def start_and_fail(self, interrupted="entries"):
+        """The account is gone, and its entries, or those on the board, can't be deleted."""
+        server = self.start(manager=MODERATOR, member=dict(MEMBER, post_news=1, set_topic=1))
+        manager, member = self.member(server, "manager"), self.member(server)
+        board = "b%d" % self.query(server, "SELECT number FROM boards WHERE news")[0][0]
+        manager.run("TOPIC", 1, "older")
+        self.assertEqual(0, member.run("TOPIC", 1, "by the member").code)
+        self.assertEqual(0, member.run("WRITE", board, "title", "topic by the member").code)
+        self.say(member, "one", "two")
+        self.say(manager, "kept")
+        # The database can be tried again before the deletion comes to the board.
+        for table in {interrupted, "posts"}:
+            self.query(server, "CREATE TRIGGER failure_%s BEFORE DELETE ON %s BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END" % (table, table))
+        self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
+        member.wait_closed()
+        self.assertNotIn("member", server.identities())
+        self.assertEqual(1, self.count(server, "accounts", "unwanted"))
+        return server, manager, board
+
+    def repair(self, server):
+        for name, in self.query(server, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'failure%'"):
+            self.query(server, "DROP TRIGGER " + name)
+
+    def count(self, server, table, condition="login = 'member'"):
+        return self.query(server, "SELECT COUNT(*) FROM %s WHERE %s" % (table, condition))[0][0]
+
+    def assert_deleted(self, server):
+        self.assertEqual([0, 0, 0], [self.count(server, "entries"), self.count(server, "posts"), self.count(server, "accounts", "unwanted")])
+        self.assertNotIn("topic by the member", server.read("news"))
+
+    def test_after_a_failure(self):
+        for interrupted in ("entries", "posts"):    # The chat comes first.
+            with self.subTest(interrupted):
+                server, manager, board = self.start_and_fail(interrupted)
+                self.assertGreater(self.count(server, interrupted), 0)
+                time.sleep(5.1)
+                manager.sync()
+                self.repair(server)
+                self.reload(server)
+                wait_until(lambda: self.count(server, "accounts", "unwanted") == 0)
+                self.assertEqual(["c1", board] if interrupted == "entries" else [board], [message.fields[0] for message in manager.sync() if message.code == 357])
+                self.assertEqual(["", "kept", "older"], sorted(self.texts(manager)))
+                self.assert_deleted(server)
+
+    def test_after_a_crash(self):
+        """The topic is not replaced by an older one."""
+        server, _, _ = self.start_and_fail()
+        server.process.kill()
+        server.process.wait()
+        self.repair(server)
+        server.start()
+        self.assert_deleted(server)
+        topic = self.login(server).wait_for(341).fields
+        self.assertEqual("", topic[5])
+        self.assertNotIn("member", topic)
+        self.assertEqual(["", "kept", "older"], sorted(self.texts(self.member(server, "manager"))))
+
+    def test_others_go_on(self):
+        """A deletion of very many entries is announced once, and nobody has to wait for all of it."""
+        server = self.start(other=MEMBER)
+        identity = server.identities()["member"]
+        server.stop()
+        self.query(server, "WITH RECURSIVE numbers (number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 20000) "
+                           "INSERT INTO entries (number, type, time, size, member, identity, nick, login, text) "
+                           "SELECT number, 1, strftime('%s', 'now'), 300, 1, ?, 'member', 'member', 'text' FROM numbers", identity)
+        self.query(server, "UPDATE store SET reserved = 20000")
+        server.start()
+        moderator, other, guest = self.member(server, "moderator"), self.member(server, "other"), self.extended(server)
+        tag = moderator.send_tagged("DELETEUSER", "member", "entries=1")
+        wait_until(lambda: self.count(server, "accounts", "unwanted") == 1)
+        self.reload(server)     # This looks for unfinished deletions, and must leave this one alone.
+        during = 0
+        while self.count(server, "entries") > 0:
+            self.say(other, "text")
+            during += 1
+        self.assertGreater(during, 1)
+        self.assertEqual(["c1"], [message.fields[0] for message in moderator.result(tag).messages if message.code == 357])
+        self.assertEqual(["c1"], [message.fields[0] for message in guest.sync() if message.code == 357])
+        self.assertEqual(during, self.count(server, "entries", "login = 'other'"))
+
+
 class MarkersTest(HistoryTestCase):
     def marker(self, connection):
         result = connection.run("MARKERS")
@@ -706,12 +831,14 @@ class LimitsTest(HistoryTestCase):
         self.query(server, "UPDATE store SET reserved = 60000")
         server.start()
         member = self.member(server)
-        self.reload(server, history_size=1000000)
-        longest = 0
+        self.begin_reload(server, history_size=1000000)
+        longest = count = 0
         while self.query(server, "SELECT size FROM sizes WHERE name = ''")[0][0] > 1000000:
             start = time.monotonic()
             self.say(member, "text")
             longest = max(longest, time.monotonic() - start)
+            count += 1
+        self.assertGreater(count, 5)
         self.assertLess(longest, 0.7)
 
     def test_settings(self):

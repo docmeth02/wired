@@ -14,7 +14,7 @@ from test_identities import IdentityTestCase
 
 RIGHTS_ONLY = "x1 draft=1 rights=1"
 EVERYBODY = {"change-password", "page-sysop", "read-latest", "style-text", "read-boards"}
-MEMBERS = {"read-history", "start-topics", "write-replies"}
+MEMBERS = {"read-history", "start-topics", "write-replies", "send-pictures"}
 DERIVED = {
     "create_accounts": {"invite", "approve-accounts"},
     "edit_accounts": {"manage-boards"},

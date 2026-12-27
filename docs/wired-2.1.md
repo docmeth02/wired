@@ -1,0 +1,109 @@
+# New in 2.1
+
+[← Back to the README](../README.md)
+
+**2.1 isn't finished or released yet.** This page describes what its server does so far.
+
+The server gets message boards, a public chat that you can read back, formatted text, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Client 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
+
+The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x.
+
+## What changes on your server
+
+You can update without touching `wired.conf`. As long as it doesn't have the new settings, these defaults apply:
+
+| Setting | Default | What it means for you |
+|---|---|---|
+| `history time` | 7 days | **The public chat is stored**, also what people with old clients say. Please tell your users, or switch it off with `0` |
+| `history size` | 50 MB | The limit for the stored chat. The oldest lines go first |
+| `pictures` | `yes` | Members can send pictures with a new client. Guests only can if you give them the right "send-pictures" |
+| `picture space` | 1 GB | The limit for all pictures together. The oldest ones go first, their messages stay. `0` is no limit |
+| `picture size`, `message pictures` | 10 MB, 4 | The limits for a picture, and for the number of them in a message |
+| `attachments`, `attachments folder` | `yes`, `Attachments` | **Pictures that everybody can see are also in a folder among your files**, so that people with old clients can download them |
+| `picture folder` | `pictures` | A new folder in the data folder with all pictures |
+| `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
+| `new accounts group` | none | Nobody can create an account until you name a group |
+| `new accounts` | `invite` | Does nothing without a group |
+| `database` | `database` | A new file in the data folder. It holds the stored chat, the boards and what else the server has to remember |
+
+`news limit` now only limits what the news show. Older posts stay on the board.
+
+## Letting people create accounts
+
+1. Create a group in a client, with everything that newcomers may do.
+2. Write its name into `wired.conf`, as in `new accounts group = Users`, and reload the configuration. In Wired Server you choose the group on the page "Advanced".
+3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
+
+A code only works as long as the person who made it has everything that the group gives.
+
+## Boards and the news
+
+At the first start, the server turns the news into a board. People with a new client can reply there. All others still see the news and post as before. The old file is kept as `news.original`.
+
+You can create more boards, and so can everybody with the right "manage-boards", by default those who can edit accounts. A board can be closed, so that only the accounts and groups you choose get in. Old clients don't see these boards at all.
+
+The board of the news is special: everybody can read it, and starting a topic needs the privilege to post news. If you'd rather keep the two apart, remove its link to the news.
+
+## Pictures
+
+Pictures can be sent in the chat, in private messages and on boards. People with an old client get a line of text instead, such as `[Picture] /Attachments/2026-12/4712-Sunset.png`, and can download the file there.
+
+Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
+
+If you don't want the folder, set `attachments = no` and reload the configuration. This removes the files, and people with a new client still see the pictures. People with an old client only see their names then. If you switch it on again, only new pictures get a file.
+
+The server only accepts PNG, JPEG, GIF, HEIC and WebP. It checks what a file is, but it doesn't look at the picture. So it can't tell what a picture shows, and doesn't remove the place where it was taken, which is up to the client.
+
+## What is stored
+
+| What | How long |
+|---|---|
+| Public chat, with nick and login | `history time`, up to `history size`. People can edit and delete their own lines for 15 minutes. Accounts that can clear the news can delete any line |
+| Topic of the public chat | Until there is a new one |
+| Boards | Until somebody deletes them |
+| Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
+| Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
+| Pictures in the public chat and on boards | As long as their messages, up to `picture space` |
+| Pictures in private chats and private messages | 24 hours, or until the private chat ends or the server is started again |
+| The text of private chats and private messages | Never |
+
+Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
+
+You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
+
+## Backup of the database
+
+Don't just copy the file `database` while the server is running, the copy can be damaged. Use this instead:
+
+```sh
+wiredctl backup-database /path/to/copy          # the server can keep running
+wiredctl restore-database /path/to/copy         # stop the server first
+```
+
+The database that was there before is kept as `database.old`.
+
+The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Always put both back together: the server deletes pictures that the database doesn't know when it starts, and the other way round, people get an error in place of a picture.
+
+| Your server | How to run the commands |
+|---|---|
+| Linux | `sudo -u wired wiredctl …`, with a path that the user `wired` can write to, such as `/var/lib/wired/copy` |
+| Docker | See [Backup](docker.md#backup) |
+| Wired Server | In Terminal: `"/Applications/Wired Server.app/Contents/MacOS/wired" -d ~/"Library/Application Support/Wired Server" …` |
+
+**Did you restore the whole data folder?** Then run `wiredctl restore-database` once without a file before you start the server. Otherwise clients could mistake new messages for ones they already know.
+
+## Going back to an older version
+
+That works. 1.4.2 and 2.0 can read all files of 2.1. You don't see the boards and the stored chat there, but the news are complete. When you return to 2.1, it takes over what was posted in the meantime.
+
+There is one catch. If you change an account or a group with 1.4.2 or the first beta of 2.0, it loses its identity and its new rights. 2.1 would then treat it as a new account, and its owner couldn't edit old messages any more. So when you return to 2.1, run this before you start the server:
+
+```sh
+wiredctl restore-accounts
+```
+
+It shows you the accounts and asks before it changes anything. If an account has another password now, it could belong to somebody else, so it is only put back if you name it. You have 90 days for this. The man page `wired(8)` has the details.
+
+## SQLite
+
+The database is made with SQLite, which is in the public domain. The server uses the one that comes with your system.

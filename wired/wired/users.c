@@ -37,8 +37,10 @@
 #include <wired/wired.h>
 
 #include "chats.h"
+#include "files.h"
 #include "identities.h"
 #include "messages.h"
+#include "pictures.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -253,6 +255,7 @@ void wd_users_add_user(wd_user_t *user) {
 void wd_users_remove_user(wd_user_t *user) {
 	wd_chats_remove_user(user);
 	wd_transfers_remove_user(user);
+	wd_pictures_remove_user(user);
 	
 	wi_dictionary_wrlock(wd_users);
 	wi_mutable_dictionary_remove_data_for_key(wd_users, wi_number_with_int32(wd_user_uid(user)));
@@ -712,6 +715,9 @@ wd_features_t wd_user_features(wd_user_t *user) {
 	
 	if(wd_settings->showaddresses || (user->account && user->account->get_user_info))
 		features |= WD_FEATURE_ADDRESSES;
+	
+	if(user->account && (!user->account->files || wi_is_equal(wd_files_canonical_path(user->account->files), WI_STR("/"))))
+		features |= WD_FEATURE_ALL_FILES;
 	
 	wi_recursive_lock_unlock(user->user_lock);
 	

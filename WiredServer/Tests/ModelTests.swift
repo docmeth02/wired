@@ -133,6 +133,44 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
 	}
 
+	func testPictures() async throws {
+		let model = try await openModel()
+		let config = model.config
+		let keys = ["pictures", "picture size", "message pictures", "picture space", "attachments"]
+
+		func check(_ values: String?..., line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+
+			let lines = read("etc/wired.conf").split(separator: "\n").map(String.init)
+
+			XCTAssertEqual(keys.map { key in lines.first { $0.hasPrefix(key + " = ") }?.dropFirst(key.count + 3) }.map { $0.map(String.init) },
+				values, line: line)
+		}
+
+		// An older file has none of them, and gets none if nothing changes.
+		try write(read("etc/wired.conf").split(separator: "\n").filter { line in !keys.contains { line.hasPrefix($0 + " = ") } }
+			.joined(separator: "\n") + "\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertTrue(config.allowsPictures && config.limitsPictures && config.addsPicturesToFiles)
+		XCTAssertEqual([config.pictureSize, config.messagePictures, config.pictureSpace], ["10", "4", "1000"])
+		check(nil, nil, nil, nil, nil)
+		config.pictureSize = "20"
+		config.messagePictures = "8"
+		config.pictureSpace = "5000"
+		check(nil, "20000000", "8", "5000000000", nil)
+		config.limitsPictures = false
+		config.allowsPictures = false
+		config.addsPicturesToFiles = false
+		check("no", "20000000", "8", "0", "no")
+		XCTAssertFalse(config.limitsPictures)
+		XCTAssertEqual(config.pictureSpace, "1000")
+		config.limitsPictures = true
+		config.allowsPictures = true
+		config.messagePictures = "many"
+		check("yes", "20000000", nil, "1000000000", "no")
+		XCTAssertEqual(config.messagePictures, "4")
+	}
+
 	func testNewAccounts() async throws {
 		try WCInstaller.installDefaults()
 

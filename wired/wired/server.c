@@ -48,6 +48,7 @@
 #include "history.h"
 #include "main.h"
 #include "messages.h"
+#include "pictures.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -524,10 +525,18 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	if(wi_is_equal(command, WI_STR("TRANSFER")) && wi_array_count(arguments) >= 1) {
 		transfer = wd_transfers_claim_transfer(WI_ARRAY(arguments, 0), socket);
 		
+		if(!transfer)
+			transfer = wd_pictures_claim_transfer(WI_ARRAY(arguments, 0), socket);
+		
 		if(transfer) {
 			wd_connections_establish_ip(ip);
 			wd_users_set_user_for_thread(transfer->user);
-			wd_transfer_loop(transfer, input);
+			
+			if(transfer->picture > 0)
+				wd_pictures_transfer(transfer, input);
+			else
+				wd_transfer_loop(transfer, input);
+			
 			wd_users_unset_user_for_thread();
 		} else {
 			wi_log_warn(WI_STR("Refused transfer connection from %@: No such transfer"), ip);

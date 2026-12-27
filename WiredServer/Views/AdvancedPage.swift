@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The trackers, how files are searched and shown, the addresses of users, new accounts, the stored chat, and the news.
+/// The trackers, how files are searched and shown, the addresses of users, new accounts, the stored chat, pictures, and the news.
 struct AdvancedPage: View {
 	@Bindable var config: ConfigModel
 	let groupNames: [String]
@@ -105,6 +105,8 @@ struct AdvancedPage: View {
 				SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
 			}
 
+			PicturesSection(config: config)
+
 			Section("News") {
 				SettingsToggle("Limit the number of entries", isOn: $config.limitsNews)
 				SettingsField("Entries", text: $config.newsLimit)
@@ -118,5 +120,28 @@ struct AdvancedPage: View {
 	/// The one that is set may be missing.
 	private var groups: [String] {
 		config.newAccountsGroup.isEmpty || groupNames.contains(config.newAccountsGroup) ? groupNames : groupNames + [config.newAccountsGroup]
+	}
+}
+
+/// Who can send pictures, and how much space they get.
+struct PicturesSection: View {
+	@Bindable var config: ConfigModel
+
+	var body: some View {
+		Section("Pictures") {
+			SettingsToggle("Users of new clients can send pictures", isOn: $config.allowsPictures)
+
+			Group {
+				SettingsField("Size of a picture in MB", text: $config.pictureSize)
+				SettingsField("Pictures in a message", text: $config.messagePictures)
+				SettingsToggle("Limit the size of all pictures", isOn: $config.limitsPictures)
+				SettingsField("Size of all pictures in MB", text: $config.pictureSpace)
+					.disabled(!config.limitsPictures)
+			}
+			.disabled(!config.allowsPictures)
+			SettingsNote("When they need more space, the oldest pictures are deleted. The messages stay.")
+			SettingsToggle("Put public pictures into the files folder", isOn: $config.addsPicturesToFiles)
+			SettingsNote("Users of older clients can download them there. Everybody who can see the files can see these pictures.")
+		}
 	}
 }

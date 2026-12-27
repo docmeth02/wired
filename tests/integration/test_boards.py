@@ -164,7 +164,7 @@ class BoardsTest(BoardsTestCase):
             (540, "SEEN", "b9", 1), (540, "SEEN", "t" + reply, 1), (540, "SEEN", "t9", 1),
             (540, "DELETEENTRY", reply, "tree=1"), (540, "DELETEENTRY", 99, "tree=1"),
             (542, "EDIT", topic, "x", "title=" + "x" * 201), (542, "EDIT", topic, "x", "title=a\nb"),
-            (540, "EDIT", 99, "text"), (542, "EDIT", 99, "a\nb"), (542, "EDIT", topic, "\n\n"), (542, "EDIT", topic, "x" * 65537)))
+            (540, "EDIT", 99, "text"), (540, "EDIT", 99, "a\nb"), (542, "EDIT", topic, "\n\n"), (542, "EDIT", topic, "x" * 65537)))
         writer = self.member(server)
         self.assert_codes(writer, (
             (503, "WRITE", "b" + board), (503, "WRITE", board, "x"), (542, "WRITE", "b" + board, ""), (542, "WRITE", "b" + board, "\n"),

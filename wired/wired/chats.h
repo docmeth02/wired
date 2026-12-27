@@ -69,7 +69,6 @@ wd_topic_t *							wd_topic_with_string(wi_string_t *, wi_string_t *, wd_store_e
 wd_topic_t *							wd_topic_with_entry(wd_store_entry_t *);
 
 uint64_t								wd_topic_number(wd_topic_t *);
-wi_string_t *							wd_topic_identity(wd_topic_t *);
 
 
 extern wd_chat_t						*wd_public_chat;

@@ -62,6 +62,21 @@ wi_boolean_t wd_text_has_lines(wi_string_t *string) {
 
 
 
+/* Of a text in the form in which extended sessions send and get it, with the empty ones */
+wi_uinteger_t wd_text_count_lines(wi_string_t *string) {
+	const char		*p = wi_string_cstring(string);
+	wi_uinteger_t	count = 1;
+	
+	while((p = strchr(p, '\n'))) {
+		count++;
+		p++;
+	}
+	
+	return count;
+}
+
+
+
 /* What a plain session has sent, as extended ones get it: with LF for CR LF and CR, and a space for any other control
    character except for tabs */
 wi_string_t * wd_text_lines(wi_string_t *string) {
@@ -78,6 +93,13 @@ wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
 
 
 /* What is longer than the limit is cut off at the end of a character. Returns the same string if it is not. */
+/* If the text is empty, the first one takes its place */
+wi_string_t * wd_text_by_appending_lines(wi_string_t *string, wi_string_t *lines) {
+	return (wi_string_length(string) > 0) ? wi_string_with_format(WI_STR("%@\n%@"), string, lines) : lines;
+}
+
+
+
 wi_string_t * wd_text_by_cutting(wi_string_t *string, wi_uinteger_t limit) {
 	if(wi_string_length(string) <= limit)
 		return string;

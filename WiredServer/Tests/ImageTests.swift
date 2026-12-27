@@ -114,6 +114,8 @@ final class ImageTests: ServerAppTestCase {
 		// With what the window only shows after scrolling.
 		try await draw(AdvancedPage(config: config, groupNames: accounts.groupNames), name: "advanced-page", size: NSSize(width: 620, height: 1600),
 			showing: ["New Accounts", "With an invitation code", "Store the public chat", "Size in MB"])
+		try await draw(Form { PicturesSection(config: config) }.formStyle(.grouped), name: "advanced-pictures", size: NSSize(width: 620, height: 480),
+			showing: ["Users of new clients can send pictures", "Size of all pictures in MB", "Put public pictures into the files folder"])
 		model.show(.system)
 		try await draw(model, name: "system-legacy", showing: "Old Clients")
 		model.log.read()

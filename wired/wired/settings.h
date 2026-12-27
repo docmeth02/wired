@@ -44,6 +44,12 @@
 /* bytes; with less, there would be no room for a long text in the share of a sender */
 #define WD_SETTINGS_MIN_HISTORY_SIZE	1000000
 
+/* bytes of a single picture, which nobody can choose larger than the most, and pictures of a message */
+#define WD_SETTINGS_PICTURE_SIZE		10000000
+#define WD_SETTINGS_MAX_PICTURE_SIZE	100000000
+#define WD_SETTINGS_MESSAGE_PICTURES	4
+#define WD_SETTINGS_MAX_MESSAGE_PICTURES	16
+
 
 struct _wd_settings {
 	wi_string_t						*name;
@@ -70,6 +76,14 @@ struct _wd_settings {
 	wi_uinteger_t					newslimit;
 	wi_time_interval_t				historytime;
 	wi_uinteger_t					historysize;
+
+	wi_boolean_t					pictures;
+	wi_string_t						*picturefolder;
+	wi_uinteger_t					picturesize;
+	wi_uinteger_t					picturespace;
+	wi_uinteger_t					messagepictures;
+	wi_boolean_t					attachments;
+	wi_string_t						*attachmentsfolder;
 
 	wi_string_t						*files;
 	wi_string_t						*index;

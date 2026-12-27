@@ -74,6 +74,16 @@ sudo systemctl restart wired trackerd
 
 Everything that needs a backup is in `/var/lib/wired` and `/var/lib/trackerd`. That includes `etc/certificate.pem` with the private key, so keep the copies private. Comments and types of files are in hidden folders named `.wired`, which must be copied along.
 
+From 2.1 on there is a [database](wired-2.1.md#backup-of-the-database) as well. Stop the server before you copy the folder, or it can be damaged in the copy. To back up only the database, the server can keep running:
+
+```sh
+sudo -u wired wiredctl backup-database /var/lib/wired/copy
+```
+
+The pictures are in the folder `pictures`, which you can copy after that.
+
+If you restore the whole folder, run `sudo -u wired wiredctl restore-database` once before you start the server.
+
 ## File names
 
 File names are case-sensitive on Linux, and two names that look the same can still be two files if their accents are stored differently.

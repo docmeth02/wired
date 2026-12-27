@@ -39,6 +39,7 @@ wi_boolean_t						wd_storage_write_bytes(wi_string_t *, const void *, size_t, ui
 wi_string_t *						wd_storage_prepare_file(wi_string_t *, const void *, size_t, uint32_t);
 wi_boolean_t						wd_storage_commit_file(wi_string_t *, wi_string_t *);
 void								wd_storage_discard_file(wi_string_t *);
+void								wd_storage_sync_folder(wi_string_t *);
 wi_boolean_t						wd_storage_lock_folder(wi_string_t *, int *);
 void								wd_storage_unlock_folder(int);
 wi_boolean_t						wd_storage_folder_is_same(wi_string_t *, wi_string_t *);

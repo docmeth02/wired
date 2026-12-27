@@ -1,0 +1,1612 @@
+/* $Id$ */
+
+/*
+ *  Copyright (c) 2003-2007 Axel Andersson
+ *  All rights reserved.
+ *
+ *  Redistribution and use in source and binary forms, with or without
+ *  modification, are permitted provided that the following conditions
+ *  are met:
+ *  1. Redistributions of source code must retain the above copyright
+ *     notice, this list of conditions and the following disclaimer.
+ *  2. Redistributions in binary form must reproduce the above copyright
+ *     notice, this list of conditions and the following disclaimer in the
+ *     documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
+ * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ * STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ * ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "config.h"
+
+#include <sys/param.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wired/wired.h>
+
+#include "attachments.h"
+#include "boards.h"
+#include "history.h"
+#include "main.h"
+#include "news.h"
+#include "pictureheaders.h"
+#include "pictures.h"
+#include "ratelimits.h"
+#include "rights.h"
+#include "server.h"
+#include "settings.h"
+#include "storage.h"
+#include "text.h"
+
+/* Pictures are files with their number as the name, in a folder that only the server can read. The database knows those of
+   stored entries. All others are only known here, so nothing on the disk tells who has sent them to whom, and their files are
+   deleted when the server starts again. */
+
+/* in the folder, so that no other one is taken for it */
+#define WD_PICTURES_MARK				".wired-pictures"
+
+/* seconds until a picture must be used, and for which one is kept that no stored entry has */
+#define WD_PICTURES_UNUSED_TIME			600.0
+#define WD_PICTURES_KEEP_TIME			86400.0
+
+/* between searches for what has to be deleted, and for files that somebody else has deleted */
+#define WD_PICTURES_CLEAN_UP_INTERVAL	60.0
+#define WD_PICTURES_SEARCH_INTERVAL		3600.0
+
+/* transfers in each direction that a user can have at the same time */
+#define WD_PICTURES_MAX_TRANSFERS		4
+
+/* pictures of a user that are in no message yet */
+#define WD_PICTURES_MAX_UNUSED			16
+
+/* bytes of the disk that pictures leave to everything else */
+#define WD_PICTURES_FREE_SPACE			100000000
+
+/* rows that are read from the database at the same time */
+#define WD_PICTURES_BATCH				100
+
+/* in place of the identity of a sender */
+#define WD_PICTURES_GUESTS				"guests"
+
+
+enum _wd_picture_state {
+	WD_PICTURE_UPLOADING				= 0,
+	WD_PICTURE_READY,
+	
+	/* belongs to a command that is still executed */
+	WD_PICTURE_TAKEN,
+	
+	/* in a message that was not stored */
+	WD_PICTURE_DELIVERED
+};
+typedef enum _wd_picture_state			wd_picture_state_t;
+
+/* One that the database doesn't know */
+struct _wd_picture {
+	wi_runtime_base_t					base;
+	
+	wd_store_picture_t					*attributes;
+	wd_picture_state_t					state;
+	
+	/* when it came into this state */
+	wi_time_interval_t					time;
+	
+	/* who has sent it, until it is delivered */
+	wd_user_t							*user;
+	
+	/* who can request it then, and the private chat in which it was said, or 0 */
+	wi_mutable_set_t					*readers;
+	wd_cid_t							chat;
+};
+typedef struct _wd_picture				wd_picture_t;
+
+
+static void								wd_picture_dealloc(wi_runtime_instance_t *);
+static wd_picture_t *					wd_pictures_picture_with_number(uint64_t);
+static wi_string_t *					wd_pictures_key_for_reader(wd_user_t *);
+static wi_string_t *					wd_pictures_sender(wd_user_t *);
+
+static void								wd_pictures_thread(wi_runtime_instance_t *);
+static void								wd_pictures_expire(void);
+static void								wd_pictures_expire_transfers(void);
+static wi_boolean_t						wd_pictures_delete_useless(void);
+static void								wd_pictures_check_files(void);
+static void								wd_pictures_make_room(void);
+static wi_boolean_t						wd_pictures_space(int64_t *, int64_t, wi_string_t **);
+static wd_picture_t *					wd_pictures_take_oldest(wi_string_t *, uint64_t);
+static void								wd_pictures_forget(wd_picture_t *);
+static wi_boolean_t						wd_pictures_remove_file_of_picture(wd_store_picture_t *);
+static void								wd_pictures_news_have_changed(wd_store_picture_t *, wi_boolean_t *);
+
+static wi_boolean_t						wd_pictures_prepare_folder(void);
+static wi_boolean_t						wd_pictures_mark_folder(wi_string_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_folder_is_public(wi_string_t *);
+static wi_boolean_t						wd_pictures_folder_is_empty(wi_string_t *);
+static wi_boolean_t						wd_pictures_remove_unknown_files(void);
+static wi_boolean_t						wd_pictures_attachment_is_known(uint64_t, wi_string_t *);
+static wi_boolean_t						wd_pictures_free_space(uint64_t *);
+static wi_string_t *					wd_pictures_path(uint64_t);
+static void								wd_pictures_delete_file(uint64_t);
+
+static uint32_t							wd_pictures_reserve(wd_picture_t *, wd_transfer_t *, uint64_t);
+static wi_boolean_t						wd_pictures_user_can_transfer(wd_user_t *, wd_transfer_type_t);
+static uint32_t							wd_pictures_find(uint64_t, wd_store_picture_t **);
+static void								wd_pictures_receive(wd_transfer_t *, wd_input_t *);
+static uint32_t							wd_pictures_check_content(wd_transfer_t *, wd_picture_header_t *);
+static bool								wd_pictures_read_bytes(void *, uint64_t, void *, size_t);
+static void								wd_pictures_send(wd_transfer_t *, wd_input_t *);
+static wi_boolean_t						wd_pictures_open(wd_transfer_t *);
+static void								wd_pictures_send_end(wd_transfer_t *, uint32_t, const wd_picture_header_t *);
+static void								wd_pictures_add_dimensions(wd_message_t *, uint32_t, uint32_t);
+
+static wi_string_t *					wd_pictures_visible_path(wd_store_picture_t *);
+static wi_string_t *					wd_pictures_attribute(wi_array_t *, wi_boolean_t);
+static wi_string_t *					wd_pictures_fallback_lines(wi_array_t *, wi_boolean_t);
+
+
+/* protects everything here. Comes after all other locks, and is never held while something is written or sent. */
+static wi_lock_t						*wd_pictures_lock;
+
+static wi_mutable_array_t				*wd_pictures;
+static wi_mutable_array_t				*wd_pictures_transfers;
+
+/* the condition tells whether there is something to delete */
+static wi_condition_lock_t				*wd_pictures_condition;
+static _Atomic wi_boolean_t				wd_pictures_should_check_files;
+
+/* the folder is there, belongs to this database, and has nothing that is not known. It stays the same until the server is
+   started again. */
+static wi_lock_t						*wd_pictures_folder_lock;
+static wi_string_t						*wd_pictures_folder;
+static _Atomic wi_boolean_t				wd_pictures_are_prepared;
+static wi_boolean_t						wd_pictures_folder_was_refused;
+
+static wi_runtime_id_t					wd_picture_runtime_id = WI_RUNTIME_ID_NULL;
+static wi_runtime_class_t				wd_picture_runtime_class = {
+	"wd_picture_t",
+	wd_picture_dealloc,
+	NULL,
+	NULL,
+	NULL,
+	NULL
+};
+
+
+void wd_pictures_init(void) {
+	wd_picture_runtime_id	= wi_runtime_register_class(&wd_picture_runtime_class);
+	wd_pictures_lock		= wi_lock_init(wi_lock_alloc());
+	wd_pictures				= wi_array_init(wi_mutable_array_alloc());
+	wd_pictures_transfers	= wi_array_init(wi_mutable_array_alloc());
+	wd_pictures_folder_lock	= wi_lock_init(wi_lock_alloc());
+	wd_pictures_condition	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), 0);
+	
+	wd_attachments_init();
+}
+
+
+
+/* Before anybody can log in, as this deletes what a crash has left */
+void wd_pictures_start(void) {
+	wd_pictures_prepare_folder();
+	wd_pictures_delete_useless();
+	wd_pictures_check_files();
+	wd_pictures_make_room();
+}
+
+
+
+void wd_pictures_schedule(void) {
+	if(!wi_thread_create_thread(wd_pictures_thread, NULL))
+		wi_log_fatal(WI_STR("Could not create a thread for pictures: %m"));
+}
+
+
+
+/* Soon, and in another thread, as deleting files takes time */
+void wd_pictures_clean_up(void) {
+	wi_condition_lock_lock(wd_pictures_condition);
+	wi_condition_lock_unlock_with_condition(wd_pictures_condition, 1);
+}
+
+
+
+/* After somebody has deleted files that could be attachments, or the settings have changed */
+void wd_pictures_files_have_changed(void) {
+	wd_pictures_should_check_files = true;
+	wd_pictures_clean_up();
+}
+
+
+
+/* Whether new clients can send and get pictures now */
+wi_boolean_t wd_pictures_are_available(void) {
+	return (wd_settings->pictures && wd_pictures_prepare_folder());
+}
+
+
+
+#pragma mark -
+
+static void wd_picture_dealloc(wi_runtime_instance_t *instance) {
+	wd_picture_t	*picture = instance;
+	
+	wi_release(picture->attributes);
+	wi_release(picture->user);
+	wi_release(picture->readers);
+}
+
+
+
+/* Must be called with the lock held */
+static wd_picture_t * wd_pictures_picture_with_number(uint64_t number) {
+	wd_picture_t	*picture;
+	wi_uinteger_t	i, count = wi_array_count(wd_pictures);
+	
+	for(i = 0; i < count; i++) {
+		picture = WI_ARRAY(wd_pictures, i);
+		
+		if(picture->attributes->number == number)
+			return picture;
+	}
+	
+	return NULL;
+}
+
+
+
+/* All sessions of a member are the same reader. A guest is one only as long as the connection lasts. */
+static wi_string_t * wd_pictures_key_for_reader(wd_user_t *user) {
+	wi_string_t		*identity = wd_user_is_member(user) ? wd_user_identity(user) : NULL;
+	
+	return identity ? identity : wd_user_session(user);
+}
+
+
+
+/* Whom the bytes are counted for */
+static wi_string_t * wd_pictures_sender(wd_user_t *user) {
+	wi_string_t		*identity = wd_user_is_member(user) ? wd_user_identity(user) : NULL;
+	
+	return identity ? identity : WI_STR(WD_PICTURES_GUESTS);
+}
+
+
+
+#pragma mark -
+
+static void wd_pictures_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t			*pool;
+	wi_time_interval_t	interval, clean_up_time, search_time;
+	wi_boolean_t		requested;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	clean_up_time = search_time = wi_monotonic_time_interval();
+	
+	while(wd_running) {
+		requested = wi_condition_lock_lock_when_condition(wd_pictures_condition, 1, 1.0);
+		
+		if(requested)
+			wi_condition_lock_unlock_with_condition(wd_pictures_condition, 0);
+		
+		wd_pictures_expire_transfers();
+		
+		interval = wi_monotonic_time_interval();
+		
+		if(interval - search_time >= WD_PICTURES_SEARCH_INTERVAL)
+			wd_pictures_should_check_files = true;
+		
+		if(requested || interval - clean_up_time >= WD_PICTURES_CLEAN_UP_INTERVAL) {
+			clean_up_time = interval;
+			
+			wd_pictures_expire();
+			wd_pictures_prepare_folder();
+			wd_pictures_delete_useless();
+			
+			if(wd_pictures_should_check_files) {
+				search_time = interval;
+				wd_pictures_should_check_files = false;
+				wd_pictures_check_files();
+			}
+			
+			wd_pictures_make_room();
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+}
+
+
+
+/* Those that were not used, and those that were said to nobody but the ones who have received them */
+static void wd_pictures_expire(void) {
+	wi_mutable_array_t	*expired;
+	wd_picture_t		*picture;
+	wi_time_interval_t	age;
+	wi_uinteger_t		i;
+	
+	expired = wi_mutable_array();
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = wi_array_count(wd_pictures); i > 0; i--) {
+		picture	= WI_ARRAY(wd_pictures, i - 1);
+		age		= wi_monotonic_time_interval() - picture->time;
+		
+		if((picture->state == WD_PICTURE_READY && age >= WD_PICTURES_UNUSED_TIME) ||
+		   (picture->state == WD_PICTURE_DELIVERED && age >= WD_PICTURES_KEEP_TIME)) {
+			wi_mutable_array_add_data(expired, picture);
+			wi_mutable_array_remove_data_at_index(wd_pictures, i - 1);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(expired); i++)
+		wd_pictures_forget(WI_ARRAY(expired, i));
+}
+
+
+
+/* Those whose client has not connected in time */
+static void wd_pictures_expire_transfers(void) {
+	wi_mutable_array_t	*expired;
+	wd_transfer_t		*transfer;
+	wd_picture_t		*picture;
+	wi_uinteger_t		i;
+	
+	expired = wi_mutable_array();
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = wi_array_count(wd_pictures_transfers); i > 0; i--) {
+		transfer = WI_ARRAY(wd_pictures_transfers, i - 1);
+		
+		if(wd_transfer_has_expired(transfer)) {
+			wi_mutable_array_add_data(expired, transfer);
+			wi_mutable_array_remove_data_at_index(wd_pictures_transfers, i - 1);
+			
+			picture = (transfer->type == WD_TRANSFER_UPLOAD) ? wd_pictures_picture_with_number(transfer->picture) : NULL;
+			
+			if(picture)
+				wi_mutable_array_remove_data(wd_pictures, picture);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(expired); i++) {
+		transfer = WI_ARRAY(expired, i);
+		
+		if(transfer->type == WD_TRANSFER_UPLOAD)
+			wd_pictures_send_end(transfer, 500, NULL);
+	}
+}
+
+
+
+/* Those that the database has marked, or whose entries it has deleted. Returns false if some may still be there. */
+static wi_boolean_t wd_pictures_delete_useless(void) {
+	wi_pool_t			*pool;
+	wi_array_t			*pictures;
+	wd_store_picture_t	*picture;
+	uint64_t			number = 0;
+	wi_uinteger_t		i;
+	wi_boolean_t		news_have_changed = false, result = true;
+	
+	if(!wd_pictures_are_prepared)
+		return false;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((pictures = wd_store_useless_pictures(number, WD_PICTURES_BATCH)) && wi_array_count(pictures) > 0) {
+		for(i = 0; i < wi_array_count(pictures); i++) {
+			picture	= WI_ARRAY(pictures, i);
+			number	= picture->number;
+			
+			wd_pictures_delete_file(number);
+			
+			if((!picture->file || wd_attachments_remove(picture->file)) && wd_store_finish_picture(number))
+				wd_pictures_news_have_changed(picture, &news_have_changed);
+			else
+				result = false;
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	if(!pictures)
+		result = false;
+	
+	wi_release(pool);
+	
+	if(news_have_changed)
+		wd_news_write_file();
+	
+	return result;
+}
+
+
+
+/* Whoever deletes the file of a public picture deletes the picture. If the whole folder is gone or no longer wanted, the
+   picture only has no file any more. */
+static void wd_pictures_check_files(void) {
+	wi_pool_t				*pool;
+	wi_array_t				*pictures;
+	wd_store_picture_t		*picture;
+	uint64_t				number = 0;
+	wi_uinteger_t			i;
+	wi_boolean_t			news_have_changed = false;
+	
+	/* a volume can be missing for a while */
+	if(!wd_pictures_are_prepared || !wi_fs_path_exists(wd_settings->files, NULL))
+		return;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((pictures = wd_store_pictures_with_file(number, WD_PICTURES_BATCH)) && wi_array_count(pictures) > 0) {
+		for(i = 0; i < wi_array_count(pictures); i++) {
+			picture	= WI_ARRAY(pictures, i);
+			number	= picture->number;
+			
+			switch(wd_attachments_state(picture->file)) {
+				case WD_ATTACHMENT_FOUND:
+					if((!wd_attachments_are_enabled() || (picture->board > 0 && wd_boards_board_is_restricted(picture->board))) &&
+					   wd_pictures_remove_file_of_picture(picture))
+						wd_pictures_news_have_changed(picture, &news_have_changed);
+					break;
+				
+				case WD_ATTACHMENT_DELETED:
+					wd_store_delete_picture(number);
+					break;
+				
+				case WD_ATTACHMENT_UNKNOWN:
+					if(wd_store_clear_file_of_picture(number))
+						wd_pictures_news_have_changed(picture, &news_have_changed);
+					break;
+			}
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+	
+	if(news_have_changed)
+		wd_news_write_file();
+	
+	wd_attachments_remove_unknown(wd_pictures_attachment_is_known);
+	wd_pictures_delete_useless();
+}
+
+
+
+/* The oldest ones go until all others fit. Whoever has more than half of the space only loses the own ones, so that nobody can
+   push out the pictures of all others. */
+static void wd_pictures_make_room(void) {
+	wi_pool_t			*pool;
+	wd_picture_t		*picture;
+	wi_string_t			*sender;
+	int64_t				size, limit;
+	uint64_t			oldest;
+	
+	if(!wd_pictures_are_prepared)
+		return;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((limit = wd_settings->picturespace) > 0 && wd_pictures_space(&size, limit / 2, &sender) && size > limit) {
+		if(!wd_store_space_of_pictures(sender, &size, &oldest))
+			break;
+		
+		picture = wd_pictures_take_oldest(sender, oldest);
+		
+		if(picture) {
+			wd_pictures_forget(picture);
+		}
+		else if(oldest > 0 && wd_store_delete_picture(oldest)) {
+			wi_log_info(WI_STR("Deleted picture %llu to make room for newer ones"), oldest);
+			
+			/* deleting more would not help */
+			if(!wd_pictures_delete_useless())
+				break;
+		} else {
+			break;
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+}
+
+
+
+/* The bytes of all pictures, and the sender of more than so many of them, or NULL */
+static wi_boolean_t wd_pictures_space(int64_t *size, int64_t limit, wi_string_t **sender) {
+	wi_mutable_dictionary_t	*sizes;
+	wi_enumerator_t			*enumerator;
+	wd_picture_t			*picture;
+	wi_string_t				*key;
+	wi_number_t				*number;
+	int64_t					sender_size;
+	wi_uinteger_t			i;
+	
+	sizes = wd_store_space_of_senders();
+	
+	if(!sizes)
+		return false;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures); i++) {
+		picture = WI_ARRAY(wd_pictures, i);
+		
+		/* the database may have it already */
+		if(picture->state != WD_PICTURE_TAKEN) {
+			number		= wi_dictionary_data_for_key(sizes, picture->attributes->sender);
+			sender_size	= picture->attributes->size + (number ? wi_number_int64(number) : 0);
+			
+			wi_mutable_dictionary_set_data_for_key(sizes, wi_number_with_int64(sender_size), picture->attributes->sender);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	*size		= 0;
+	*sender		= NULL;
+	enumerator	= wi_dictionary_key_enumerator(sizes);
+	
+	while((key = wi_enumerator_next_data(enumerator))) {
+		sender_size	= wi_number_int64(wi_dictionary_data_for_key(sizes, key));
+		*size		+= sender_size;
+		
+		if(sender_size > limit)
+			*sender = key;
+	}
+	
+	return true;
+}
+
+
+
+/* The oldest one that was delivered without being stored, if it comes before this number of a stored one, or 0 */
+static wd_picture_t * wd_pictures_take_oldest(wi_string_t *sender, uint64_t number) {
+	wd_picture_t	*picture, *oldest = NULL;
+	wi_uinteger_t	i;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures); i++) {
+		picture = WI_ARRAY(wd_pictures, i);
+		
+		if(picture->state == WD_PICTURE_DELIVERED && (!sender || wi_is_equal(picture->attributes->sender, sender)) &&
+		   (number == 0 || picture->attributes->number < number)) {
+			number	= picture->attributes->number;
+			oldest	= picture;
+		}
+	}
+	
+	if(oldest) {
+		wi_autorelease(wi_retain(oldest));
+		wi_mutable_array_remove_data(wd_pictures, oldest);
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	return oldest;
+}
+
+
+
+/* After it was removed from the list */
+static void wd_pictures_forget(wd_picture_t *picture) {
+	if(picture->attributes->file)
+		wd_attachments_remove(picture->attributes->file);
+	
+	wd_pictures_delete_file(picture->attributes->number);
+}
+
+
+
+static wi_boolean_t wd_pictures_remove_file_of_picture(wd_store_picture_t *picture) {
+	return (wd_attachments_remove(picture->file) && wd_store_clear_file_of_picture(picture->number));
+}
+
+
+
+/* The path is a part of the text in the file of the news, which has to be written again */
+static void wd_pictures_news_have_changed(wd_store_picture_t *picture, wi_boolean_t *news_have_changed) {
+	if(picture->file && picture->board > 0) {
+		wd_server_lock_publishing();
+		
+		if(picture->board == wd_boards_news_board()) {
+			wd_news_have_changed();
+			*news_have_changed = true;
+		}
+		
+		wd_server_unlock_publishing();
+	}
+}
+
+
+
+#pragma mark -
+
+/* Returns false if it can't be used, for which it is tried again */
+static wi_boolean_t wd_pictures_prepare_folder(void) {
+	wi_string_t		*mark, *path;
+	
+	wi_lock_lock(wd_pictures_folder_lock);
+	
+	if(!wd_pictures_are_prepared) {
+		mark = wd_store_mark_of_pictures();
+		path = wd_settings->picturefolder;
+		
+		if(mark && wd_pictures_mark_folder(path, mark)) {
+			if(!wd_pictures_folder)
+				wd_pictures_folder = wi_retain(path);
+			
+			if(wd_pictures_remove_unknown_files()) {
+				wd_attachments_set_mark(mark);
+				wd_attachments_remove_unknown(wd_pictures_attachment_is_known);
+				
+				wd_pictures_are_prepared = true;
+			}
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_folder_lock);
+	
+	return (wd_pictures_are_prepared && wd_store_is_available());
+}
+
+
+
+/* A folder with something else is never used, as files in there will be deleted */
+static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark) {
+	wi_string_t		*mark_path = wi_string_by_appending_path_component(path, WI_STR(WD_PICTURES_MARK));
+	
+	if(mkdir(wi_string_cstring(path), 0700) < 0 && errno != EEXIST) {
+		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
+	
+	if(wd_pictures_folder_is_public(path)) {
+		if(!wd_pictures_folder_was_refused) {
+			wd_pictures_folder_was_refused = true;
+			
+			wi_log_error(WI_STR("%@ is among the files that users can see: Nobody can send pictures until \"picture folder\" in the "
+								"config is another folder"), path);
+		}
+		
+		return false;
+	}
+	
+	if(wd_storage_is_missing(mark_path) && wd_pictures_folder_is_empty(path) && !wd_storage_write_file(mark_path, mark, 0600)) {
+		wi_log_error(WI_STR("Could not write %@: %m"), mark_path);
+		
+		return false;
+	}
+	
+	if(wi_is_equal(wd_storage_read_file(mark_path), mark) && chmod(wi_string_cstring(path), 0700) == 0) {
+		wd_storage_sync_folder(path);
+		
+		return true;
+	}
+	
+	if(!wd_pictures_folder_was_refused) {
+		wd_pictures_folder_was_refused = true;
+		
+		wi_log_error(WI_STR("%@ does not belong to this database: Nobody can send pictures until \"picture folder\" in the config is "
+							"another folder, or this one is moved away"), path);
+	}
+	
+	return false;
+}
+
+
+
+/* Whether it is in the files area, or that itself */
+static wi_boolean_t wd_pictures_folder_is_public(wi_string_t *path) {
+	char		folder[MAXPATHLEN], files[MAXPATHLEN];
+	size_t		length;
+	
+	if(!realpath(wi_string_cstring(path), folder) || !realpath(wi_string_cstring(wd_settings->files), files))
+		return false;
+	
+	length = strcmp(files, "/") == 0 ? 0 : strlen(files);
+	
+	return (strncmp(folder, files, length) == 0 && (folder[length] == '/' || folder[length] == '\0'));
+}
+
+
+
+/* Apart from what the system may have put there */
+static wi_boolean_t wd_pictures_folder_is_empty(wi_string_t *path) {
+	DIR				*directory;
+	struct dirent	*entry;
+	wi_boolean_t	empty = true;
+	
+	directory = opendir(wi_string_cstring(path));
+	
+	if(!directory)
+		return false;
+	
+	while(empty && (entry = readdir(directory)))
+		empty = (entry->d_name[0] == '.');
+	
+	closedir(directory);
+	
+	return empty;
+}
+
+
+
+/* Those that were not used before the server ended, that only a few had received, or whose entries are gone */
+static wi_boolean_t wd_pictures_remove_unknown_files(void) {
+	wi_pool_t			*pool;
+	DIR					*directory;
+	struct dirent		*entry;
+	wd_store_picture_t	*picture;
+	wd_store_result_t	result = WD_STORE_DONE;
+	uint64_t			number;
+	
+	directory = opendir(wi_string_cstring(wd_pictures_folder));
+	
+	if(!directory) {
+		wi_log_error(WI_STR("Could not open %@: %s"), wd_pictures_folder, strerror(errno));
+		
+		return false;
+	}
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while(result != WD_STORE_FAILED && (entry = readdir(directory))) {
+		if(!wd_text_parse_number(entry->d_name, INT64_MAX, &number))
+			continue;
+		
+		picture = wd_store_picture(number, &result);
+		
+		if(result == WD_STORE_NOT_FOUND || (picture && (picture->entry == 0 || picture->deleted)))
+			wd_pictures_delete_file(number);
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+	closedir(directory);
+	
+	return (result != WD_STORE_FAILED);
+}
+
+
+
+static wi_boolean_t wd_pictures_attachment_is_known(uint64_t number, wi_string_t *file) {
+	wd_store_picture_t	*picture;
+	wd_store_result_t	result;
+	wi_boolean_t		known;
+	
+	/* the database gets to know it before it is removed there */
+	wi_lock_lock(wd_pictures_lock);
+	known = (wd_pictures_picture_with_number(number) != NULL);
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(known)
+		return true;
+	
+	picture = wd_store_picture(number, &result);
+	
+	return (result == WD_STORE_FAILED || (picture && wi_is_equal(picture->file, file)));
+}
+
+
+
+static wi_boolean_t wd_pictures_free_space(uint64_t *size) {
+	struct statvfs	sb;
+	
+	if(statvfs(wi_string_cstring(wd_pictures_folder), &sb) < 0) {
+		wi_log_error(WI_STR("Could not get the free space of %@: %s"), wd_pictures_folder, strerror(errno));
+		
+		return false;
+	}
+	
+	*size = (uint64_t) sb.f_bavail * sb.f_frsize;
+	
+	return true;
+}
+
+
+
+static wi_string_t * wd_pictures_path(uint64_t number) {
+	return wi_string_with_format(WI_STR("%@/%llu"), wd_pictures_folder, number);
+}
+
+
+
+static void wd_pictures_delete_file(uint64_t number) {
+	wi_string_t		*path = wd_pictures_path(number);
+	
+	if(unlink(wi_string_cstring(path)) < 0 && errno != ENOENT)
+		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
+}
+
+
+
+#pragma mark -
+
+/* Functions for a command return 0 or the number of an error. The user is that of this thread. */
+uint32_t wd_pictures_attach(wi_string_t *name, uint64_t size, wi_uinteger_t *retry) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_picture_t		*picture;
+	wd_store_picture_t	*attributes;
+	wd_transfer_t		*transfer;
+	wd_message_t		*message;
+	uint64_t			number, free_space;
+	uint32_t			code;
+	
+	*retry = 0;
+	
+	if(!wd_settings->pictures || !(wd_user_rights(user) & WD_RIGHT_SEND_PICTURES))
+		return 516;
+	
+	if(wi_string_length(name) == 0 || wi_string_length(name) > WD_PICTURES_NAME_LIMIT || !wd_text_is_valid(name, false) ||
+	   size == 0 || size > wd_settings->picturesize)
+		return 542;
+	
+	if(!wd_pictures_are_available() || !wd_pictures_free_space(&free_space))
+		return 500;
+	
+	if(!wd_ratelimits_count(WD_RATELIMIT_ATTACHMENTS, user, retry) ||
+	   !wd_ratelimits_count_amount(WD_RATELIMIT_ATTACHED_SIZE, user, (size + 999) / 1000, retry))
+		return 541;
+	
+	if(!wd_store_take_number(&number))
+		return 500;
+	
+	attributes			= wd_store_new_picture();
+	attributes->number	= number;
+	attributes->size	= size;
+	attributes->name	= wi_retain(name);
+	attributes->sender	= wi_retain(wd_pictures_sender(user));
+	
+	picture				= wi_autorelease(wi_runtime_create_instance(wd_picture_runtime_id, sizeof(wd_picture_t)));
+	picture->attributes	= wi_retain(attributes);
+	picture->state		= WD_PICTURE_UPLOADING;
+	picture->time		= wi_monotonic_time_interval();
+	picture->user		= wi_retain(user);
+	
+	transfer			= wd_transfer_for_picture(user, WD_TRANSFER_UPLOAD, number, name, wd_pictures_path(number), size);
+	code				= wd_pictures_reserve(picture, transfer, free_space);
+	
+	if(code != 0)
+		return code;
+	
+	message = wd_message_with_number(403);
+	wd_message_add_field(message, WI_STR("%llu"), number);
+	wd_message_add_string(message, transfer->hash);
+	wd_reply_message(message);
+	
+	return 0;
+}
+
+
+
+/* What is not in a message yet may only take a half of the space, or it would push out all that is */
+static uint32_t wd_pictures_reserve(wd_picture_t *picture, wd_transfer_t *transfer, uint64_t free_space) {
+	wd_picture_t	*other_picture;
+	uint64_t		size, uploading_size, limit = wd_settings->picturespace;
+	wi_uinteger_t	i, unused = 0;
+	uint32_t		code = 0;
+	
+	size = uploading_size = picture->attributes->size;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures); i++) {
+		other_picture = WI_ARRAY(wd_pictures, i);
+		
+		if(other_picture->state != WD_PICTURE_DELIVERED) {
+			size += other_picture->attributes->size;
+			
+			if(other_picture->user == picture->user)
+				unused++;
+		}
+		
+		if(other_picture->state == WD_PICTURE_UPLOADING)
+			uploading_size += other_picture->attributes->size;
+	}
+	
+	/* a single one is always possible */
+	if(unused >= WD_PICTURES_MAX_UNUSED || !wd_pictures_user_can_transfer(picture->user, WD_TRANSFER_UPLOAD) ||
+	   (limit > 0 && size > limit / 2 && size > picture->attributes->size)) {
+		code = 541;
+	}
+	else if(uploading_size + WD_PICTURES_FREE_SPACE > free_space) {
+		code = 500;
+	} else {
+		wi_mutable_array_add_data(wd_pictures, picture);
+		wi_mutable_array_add_data(wd_pictures_transfers, transfer);
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(code == 500)
+		wi_log_warn(WI_STR("Refused a picture, as the disk is almost full"));
+	
+	return code;
+}
+
+
+
+/* Must be called with the lock held */
+static wi_boolean_t wd_pictures_user_can_transfer(wd_user_t *user, wd_transfer_type_t type) {
+	wd_transfer_t	*transfer;
+	wi_uinteger_t	i, count = 0;
+	
+	for(i = 0; i < wi_array_count(wd_pictures_transfers); i++) {
+		transfer = WI_ARRAY(wd_pictures_transfers, i);
+		
+		if(transfer->user == user && transfer->type == type)
+			count++;
+	}
+	
+	return (count < WD_PICTURES_MAX_TRANSFERS);
+}
+
+
+
+uint32_t wd_pictures_request(uint64_t number) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_store_picture_t	*picture;
+	wd_transfer_t		*transfer;
+	wd_message_t		*message;
+	struct stat			sb;
+	uint32_t			code;
+	
+	code = wd_pictures_find(number, &picture);
+	
+	if(code != 0)
+		return code;
+	
+	transfer = wd_transfer_for_picture(user, WD_TRANSFER_DOWNLOAD, number, picture->name, wd_pictures_path(number), picture->size);
+	
+	if(stat(wi_string_cstring(transfer->realpath), &sb) < 0 || (uint64_t) sb.st_size != picture->size)
+		return 540;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	if(wd_pictures_user_can_transfer(user, WD_TRANSFER_DOWNLOAD))
+		wi_mutable_array_add_data(wd_pictures_transfers, transfer);
+	else
+		code = 541;
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(code != 0)
+		return code;
+	
+	message = wd_message_with_number(403);
+	wd_message_add_field(message, WI_STR("%llu"), number);
+	wd_message_add_string(message, transfer->hash);
+	wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("type=%s"), wd_picture_type_name(picture->type));
+	wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("size=%llu"), picture->size);
+	wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("name=%@"), picture->name);
+	wd_pictures_add_dimensions(message, picture->width, picture->height);
+	wd_reply_message(message);
+	
+	return 0;
+}
+
+
+
+/* Whoever can't see the message must not get to know whether there is such a picture */
+static uint32_t wd_pictures_find(uint64_t number, wd_store_picture_t **result) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_picture_t		*picture;
+	wd_store_picture_t	*attributes = NULL;
+	wd_store_result_t	store_result;
+	wi_boolean_t		known, readable;
+	
+	if(!wd_settings->pictures || !wd_pictures_are_prepared)
+		return 540;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	picture	= wd_pictures_picture_with_number(number);
+	known	= (picture && picture->state != WD_PICTURE_TAKEN);
+	
+	if(known && picture->state == WD_PICTURE_DELIVERED && wi_set_contains_data(picture->readers, wd_pictures_key_for_reader(user)))
+		attributes = wi_autorelease(wi_retain(picture->attributes));
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(!known) {
+		attributes = wd_store_picture(number, &store_result);
+		
+		if(store_result == WD_STORE_FAILED)
+			return 500;
+		
+		if(attributes) {
+			wd_server_lock_publishing();
+			
+			readable = (attributes->entry > 0 && !attributes->deleted && wd_user_state(user) == WD_USER_LOGGED_IN &&
+						(attributes->board > 0 ? wd_boards_user_can_read(user, attributes->board) : (wd_history_time() > 0 && wd_history_user_can_read_entry(user, attributes->entry))));
+			
+			wd_server_unlock_publishing();
+			
+			if(!readable)
+				return 540;
+			
+			/* whoever has deleted the file wants the picture to be gone */
+			if(attributes->file && wd_attachments_state(attributes->file) == WD_ATTACHMENT_DELETED) {
+				wd_pictures_files_have_changed();
+				
+				return 540;
+			}
+		}
+	}
+	
+	*result = attributes;
+	
+	return attributes ? 0 : 540;
+}
+
+
+
+#pragma mark -
+
+wd_transfer_t * wd_pictures_claim_transfer(wi_string_t *hash, wi_socket_t *socket) {
+	wd_transfer_t	*transfer, *claimed_transfer = NULL;
+	wi_uinteger_t	i;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(wd_pictures_transfers) && !claimed_transfer; i++) {
+		transfer = WI_ARRAY(wd_pictures_transfers, i);
+		
+		if(wd_transfer_can_be_claimed(transfer, hash, socket)) {
+			claimed_transfer = wi_autorelease(wi_retain(transfer));
+			wd_transfer_begin(claimed_transfer, socket);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	return claimed_transfer;
+}
+
+
+
+void wd_pictures_transfer(wd_transfer_t *transfer, wd_input_t *input) {
+	if(transfer->type == WD_TRANSFER_UPLOAD)
+		wd_pictures_receive(transfer, input);
+	else
+		wd_pictures_send(transfer, input);
+}
+
+
+
+static void wd_pictures_receive(wd_transfer_t *transfer, wd_input_t *input) {
+	wd_picture_t		*picture;
+	wd_picture_header_t	header;
+	uint32_t			code = 500;
+	
+	if(wd_pictures_open(transfer))
+		code = wd_transfer_run(transfer, input);
+	
+	if(code == 0)
+		code = wd_pictures_check_content(transfer, &header);
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	wi_mutable_array_remove_data(wd_pictures_transfers, transfer);
+	
+	/* it is gone if the user has left */
+	picture = wd_pictures_picture_with_number(transfer->picture);
+	
+	if(picture && code == 0) {
+		picture->attributes->type	= header.type;
+		picture->attributes->width	= header.width;
+		picture->attributes->height	= header.height;
+		picture->state				= WD_PICTURE_READY;
+		picture->time				= wi_monotonic_time_interval();
+	}
+	else if(picture) {
+		wi_mutable_array_remove_data(wd_pictures, picture);
+		picture = NULL;
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	if(!picture)
+		wd_pictures_delete_file(transfer->picture);
+	
+	wd_pictures_send_end(transfer, code, &header);
+}
+
+
+
+/* What the client says about it does not count. It is never decoded here. */
+static uint32_t wd_pictures_check_content(wd_transfer_t *transfer, wd_picture_header_t *header) {
+	if(!wd_picture_header_read(wd_pictures_read_bytes, &transfer->fd, transfer->size, header)) {
+		wi_log_info(WI_STR("Refused \"%@\" from %@: It is no picture of a known format, or too large"),
+			transfer->path, wd_user_identifier(transfer->user));
+		
+		return 542;
+	}
+	
+	/* an entry must not have a picture that a crash has damaged */
+	if(fsync(transfer->fd) < 0) {
+		wi_log_error(WI_STR("Could not write %@: %s"), transfer->realpath, strerror(errno));
+		
+		return 500;
+	}
+	
+	wd_storage_sync_folder(wd_pictures_folder);
+	
+	return 0;
+}
+
+
+
+static bool wd_pictures_read_bytes(void *context, uint64_t offset, void *buffer, size_t length) {
+	return (pread(*(int *) context, buffer, length, offset) == (ssize_t) length);
+}
+
+
+
+/* What the user may see can have changed since the request */
+static void wd_pictures_send(wd_transfer_t *transfer, wd_input_t *input) {
+	wd_store_picture_t	*picture;
+	
+	if(wd_pictures_find(transfer->picture, &picture) == 0 && wd_pictures_open(transfer))
+		wd_transfer_run(transfer, input);
+	
+	wi_lock_lock(wd_pictures_lock);
+	wi_mutable_array_remove_data(wd_pictures_transfers, transfer);
+	wi_lock_unlock(wd_pictures_lock);
+}
+
+
+
+static wi_boolean_t wd_pictures_open(wd_transfer_t *transfer) {
+	const char	*path = wi_string_cstring(transfer->realpath);
+	
+	transfer->fd = (transfer->type == WD_TRANSFER_UPLOAD)
+		? open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600)
+		: open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	
+	if(transfer->fd >= 0)
+		return true;
+	
+	wi_log_error(WI_STR("Could not open %@: %s"), transfer->realpath, strerror(errno));
+	
+	return false;
+}
+
+
+
+static void wd_pictures_send_end(wd_transfer_t *transfer, uint32_t code, const wd_picture_header_t *header) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(404);
+	wd_message_add_field(message, WI_STR("%llu"), transfer->picture);
+	wd_message_add_field(message, WI_STR("%u"), code);
+	
+	if(code == 0) {
+		wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("type=%s"), wd_picture_type_name(header->type));
+		wd_pictures_add_dimensions(message, header->width, header->height);
+	}
+	
+	wd_sreply_message(transfer->user, message);
+}
+
+
+
+static void wd_pictures_add_dimensions(wd_message_t *message, uint32_t width, uint32_t height) {
+	wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("width=%u"), width);
+	wd_message_add_attribute(message, WD_FEATURE_PICTURES, WI_STR("height=%u"), height);
+}
+
+
+
+/* When the session ends: what was not used by then never will be */
+void wd_pictures_remove_user(wd_user_t *user) {
+	wi_mutable_array_t	*unused;
+	wd_transfer_t		*transfer;
+	wd_picture_t		*picture;
+	wi_uinteger_t		i;
+	
+	unused = wi_mutable_array();
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = wi_array_count(wd_pictures_transfers); i > 0; i--) {
+		transfer = WI_ARRAY(wd_pictures_transfers, i - 1);
+		
+		if(transfer->user != user)
+			continue;
+		
+		/* the thread of a transfer that has begun removes it, and the file */
+		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING)
+			wi_mutable_array_remove_data_at_index(wd_pictures_transfers, i - 1);
+		else if(wd_transfer_state(transfer) == WD_TRANSFER_RUNNING)
+			wd_transfer_stop(transfer);
+	}
+	
+	for(i = wi_array_count(wd_pictures); i > 0; i--) {
+		picture = WI_ARRAY(wd_pictures, i - 1);
+		
+		if(picture->user == user && (picture->state == WD_PICTURE_UPLOADING || picture->state == WD_PICTURE_READY)) {
+			if(picture->state == WD_PICTURE_READY)
+				wi_mutable_array_add_data(unused, picture);
+			
+			wi_mutable_array_remove_data_at_index(wd_pictures, i - 1);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(unused); i++)
+		wd_pictures_forget(WI_ARRAY(unused, i));
+}
+
+
+
+/* When the last user has left the private chat */
+void wd_pictures_remove_chat(wd_cid_t cid) {
+	wi_mutable_array_t	*pictures;
+	wd_picture_t		*picture;
+	wi_uinteger_t		i;
+	
+	pictures = wi_mutable_array();
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = wi_array_count(wd_pictures); i > 0; i--) {
+		picture = WI_ARRAY(wd_pictures, i - 1);
+		
+		if(picture->state == WD_PICTURE_DELIVERED && picture->chat == cid) {
+			wi_mutable_array_add_data(pictures, picture);
+			wi_mutable_array_remove_data_at_index(wd_pictures, i - 1);
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(pictures); i++)
+		wd_pictures_forget(WI_ARRAY(pictures, i));
+}
+
+
+
+#pragma mark -
+
+/* For a message. After that, they must be given back, stored or delivered. The string has their numbers. */
+uint32_t wd_pictures_take(wi_string_t *string, wi_array_t **pictures) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wi_array_t			*strings;
+	wi_mutable_array_t	*attributes, *taken;
+	wi_mutable_set_t	*numbers;
+	wd_picture_t		*picture;
+	uint64_t			number;
+	wi_uinteger_t		i;
+	uint32_t			code = 0;
+	
+	if(!wd_settings->pictures || !(wd_user_rights(user) & WD_RIGHT_SEND_PICTURES))
+		return 516;
+	
+	strings		= wi_string_components_separated_by_string(string, WI_STR(WD_GROUP_SEPARATOR_STR));
+	attributes	= wi_mutable_array();
+	taken		= wi_mutable_array();
+	numbers		= wi_mutable_set();
+	
+	if(wi_array_count(strings) > wd_settings->messagepictures)
+		return 542;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(strings) && code != 542; i++) {
+		if(!wd_text_parse_number(wi_string_cstring(WI_ARRAY(strings, i)), INT64_MAX, &number) ||
+		   wi_set_contains_data(numbers, wi_number_with_int64(number))) {
+			code = 542;
+			
+			break;
+		}
+		
+		wi_mutable_set_add_data(numbers, wi_number_with_int64(number));
+		
+		picture = wd_pictures_picture_with_number(number);
+		
+		if(picture && picture->user == user && picture->state == WD_PICTURE_READY) {
+			wi_mutable_array_add_data(taken, picture);
+			wi_mutable_array_add_data(attributes, picture->attributes);
+		} else {
+			code = 540;
+		}
+	}
+	
+	for(i = 0; i < wi_array_count(taken) && code == 0; i++) {
+		picture			= WI_ARRAY(taken, i);
+		picture->state	= WD_PICTURE_TAKEN;
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	*pictures = attributes;
+	
+	return code;
+}
+
+
+
+/* If the message was not sent. None of this does anything if there are no pictures, for which NULL can stand. */
+void wd_pictures_give_back(wi_array_t *pictures) {
+	wd_picture_t	*picture;
+	wi_uinteger_t	i;
+	
+	if(!pictures)
+		return;
+	
+	wd_pictures_remove_files(pictures);
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(pictures); i++) {
+		picture = wd_pictures_picture_with_number(((wd_store_picture_t *) WI_ARRAY(pictures, i))->number);
+		
+		if(picture)
+			picture->state = WD_PICTURE_READY;
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+}
+
+
+
+/* For a message that everybody can see, before it is sent. A picture without a file is no error, as new clients don't need it. */
+void wd_pictures_add_files(wi_array_t *pictures) {
+	wd_store_picture_t	*picture;
+	wi_uinteger_t		i, count = pictures ? wi_array_count(pictures) : 0;
+	
+	for(i = 0; i < count; i++) {
+		picture			= WI_ARRAY(pictures, i);
+		picture->file	= wi_retain(wd_attachments_add(wd_pictures_path(picture->number), picture->number, picture->name, picture->type));
+	}
+}
+
+
+
+void wd_pictures_remove_files(wi_array_t *pictures) {
+	wd_store_picture_t	*picture;
+	wi_uinteger_t		i, count = pictures ? wi_array_count(pictures) : 0;
+	
+	for(i = 0; i < count; i++) {
+		picture = WI_ARRAY(pictures, i);
+		
+		if(picture->file) {
+			wd_attachments_remove(picture->file);
+			wi_release(picture->file);
+			picture->file = NULL;
+		}
+	}
+}
+
+
+
+/* From now on, the database knows them */
+void wd_pictures_were_stored(wi_array_t *pictures) {
+	wd_picture_t	*picture;
+	wi_uinteger_t	i;
+	
+	if(!pictures)
+		return;
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(pictures); i++) {
+		picture = wd_pictures_picture_with_number(((wd_store_picture_t *) WI_ARRAY(pictures, i))->number);
+		
+		if(picture)
+			wi_mutable_array_remove_data(wd_pictures, picture);
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	wd_pictures_clean_up();
+}
+
+
+
+/* In a message that was not stored, to these users. The chat is a private one, or 0. */
+void wd_pictures_were_delivered(wi_array_t *pictures, wi_array_t *users, wd_cid_t cid) {
+	wi_mutable_set_t	*readers;
+	wd_picture_t		*picture;
+	wi_uinteger_t		i;
+	
+	if(!pictures)
+		return;
+	
+	readers = wi_mutable_set();
+	
+	wi_array_rdlock(users);
+	
+	for(i = 0; i < wi_array_count(users); i++)
+		wi_mutable_set_add_data(readers, wd_pictures_key_for_reader(WI_ARRAY(users, i)));
+	
+	wi_array_unlock(users);
+	
+	wi_lock_lock(wd_pictures_lock);
+	
+	for(i = 0; i < wi_array_count(pictures); i++) {
+		picture = wd_pictures_picture_with_number(((wd_store_picture_t *) WI_ARRAY(pictures, i))->number);
+		
+		if(picture) {
+			picture->state		= WD_PICTURE_DELIVERED;
+			picture->time		= wi_monotonic_time_interval();
+			picture->chat		= cid;
+			picture->readers	= wi_retain(readers);
+			
+			wi_release(picture->user);
+			picture->user		= NULL;
+		}
+	}
+	
+	wi_lock_unlock(wd_pictures_lock);
+	
+	wd_pictures_clean_up();
+}
+
+
+
+/* Before it is announced that not everybody can read the board any more. The news file is not written here. */
+void wd_pictures_remove_files_of_board(uint64_t board) {
+	wi_pool_t			*pool;
+	wi_array_t			*pictures;
+	wd_store_picture_t	*picture;
+	uint64_t			number = 0;
+	wi_uinteger_t		i;
+	wi_boolean_t		news_have_changed = false;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((pictures = wd_store_pictures_with_file(number, WD_PICTURES_BATCH)) && wi_array_count(pictures) > 0) {
+		for(i = 0; i < wi_array_count(pictures); i++) {
+			picture	= WI_ARRAY(pictures, i);
+			number	= picture->number;
+			
+			if(picture->board == board && wd_pictures_remove_file_of_picture(picture))
+				wd_pictures_news_have_changed(picture, &news_have_changed);
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+}
+
+
+
+#pragma mark -
+
+/* For an entry that is changed. NULL if none is left. */
+wi_array_t * wd_pictures_by_removing_deleted(wi_array_t *pictures) {
+	wi_mutable_array_t	*present_pictures;
+	wd_store_picture_t	*picture;
+	wi_uinteger_t		i, count = pictures ? wi_array_count(pictures) : 0;
+	
+	present_pictures = wi_mutable_array();
+	
+	for(i = 0; i < count; i++) {
+		picture = WI_ARRAY(pictures, i);
+		
+		if(picture->deleted)
+			continue;
+		
+		/* the search for deleted files may not have been there yet */
+		if(picture->file && wd_attachments_state(picture->file) == WD_ATTACHMENT_DELETED && wd_store_delete_picture(picture->number)) {
+			wd_pictures_clean_up();
+			
+			continue;
+		}
+		
+		wi_mutable_array_add_data(present_pictures, picture);
+	}
+	
+	return (wi_array_count(present_pictures) > 0) ? present_pictures : NULL;
+}
+
+
+
+/* To its text, which must be there already */
+void wd_pictures_add_to_message(wd_message_t *message, wi_array_t *pictures) {
+	if(!pictures)
+		return;
+	
+	wd_message_add_pictures(message,
+							wd_pictures_attribute(pictures, true), wd_pictures_attribute(pictures, false),
+							wd_pictures_fallback_lines(pictures, true), wd_pictures_fallback_lines(pictures, false));
+}
+
+
+
+static wi_string_t * wd_pictures_attribute(wi_array_t *pictures, wi_boolean_t paths) {
+	wi_mutable_string_t	*string;
+	wd_store_picture_t	*picture;
+	wi_string_t			*path;
+	wi_uinteger_t		i;
+	
+	string = wi_mutable_string_with_format(WI_STR("pictures="));
+	
+	for(i = 0; i < wi_array_count(pictures); i++) {
+		picture	= WI_ARRAY(pictures, i);
+		path	= paths ? wd_pictures_visible_path(picture) : NULL;
+		
+		wi_mutable_string_append_format(string, WI_STR("%s%llu%c%s%c%llu%c%@%c%@%c%u%c%u"),
+			(i > 0) ? WD_GROUP_SEPARATOR_STR : "",
+			picture->number,							WD_RECORD_SEPARATOR,
+			wd_picture_type_name(picture->type),		WD_RECORD_SEPARATOR,
+			picture->size,								WD_RECORD_SEPARATOR,
+			picture->name,								WD_RECORD_SEPARATOR,
+			path ? path : WI_STR(""),					WD_RECORD_SEPARATOR,
+			picture->width,								WD_RECORD_SEPARATOR,
+			picture->height);
+	}
+	
+	return string;
+}
+
+
+
+/* The text for those who don't know pictures */
+wi_string_t * wd_pictures_fallback_text(wi_string_t *text, wi_array_t *pictures, wi_boolean_t paths) {
+	return pictures ? wd_text_by_appending_lines(text, wd_pictures_fallback_lines(pictures, paths)) : text;
+}
+
+
+
+static wi_string_t * wd_pictures_fallback_lines(wi_array_t *pictures, wi_boolean_t paths) {
+	wi_mutable_string_t	*string;
+	wd_store_picture_t	*picture;
+	wi_string_t			*path;
+	wi_uinteger_t		i;
+	
+	string = wi_mutable_string();
+	
+	for(i = 0; i < wi_array_count(pictures); i++) {
+		picture	= WI_ARRAY(pictures, i);
+		path	= paths ? wd_pictures_visible_path(picture) : NULL;
+		
+		wi_mutable_string_append_format(string, WI_STR("%s[Picture] %@"), (i > 0) ? "\n" : "", path ? path : picture->name);
+	}
+	
+	return string;
+}
+
+
+
+/* In the files area, or NULL if it is not there */
+static wi_string_t * wd_pictures_visible_path(wd_store_picture_t *picture) {
+	if(!picture->file || picture->deleted || !wd_attachments_are_enabled())
+		return NULL;
+	
+	return wi_string_with_format(WI_STR("/%@"), picture->file);
+}

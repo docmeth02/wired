@@ -36,8 +36,10 @@
 #include "extensions.h"
 #include "history.h"
 #include "messages.h"
+#include "pictures.h"
 #include "registration.h"
 #include "server.h"
+#include "settings.h"
 #include "store.h"
 #include "style.h"
 #include "text.h"
@@ -80,6 +82,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "account",	1,	WD_FEATURE_ACCOUNT,		0,						true },
 	{ "page",		1,	WD_FEATURE_PAGE,		0,						true },
 	{ "boards",		1,	WD_FEATURE_BOARDS,		WD_FEATURE_ENTRIES,		true },
+	{ "pictures",	1,	WD_FEATURE_PICTURES,	WD_FEATURE_ENTRIES,		true },
 };
 
 
@@ -105,7 +108,8 @@ void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
 		version = wd_extensions_offered_version(items, wd_capabilities[i].name);
 		
 		if(version > 0 && (features & wd_capabilities[i].needed_feature) == wd_capabilities[i].needed_feature &&
-		   (!wd_capabilities[i].stored || (wd_store_is_available() && wd_boards_load()))) {
+		   (!wd_capabilities[i].stored || (wd_store_is_available() && wd_boards_load())) &&
+		   (wd_capabilities[i].feature != WD_FEATURE_PICTURES || wd_pictures_are_available())) {
 			wi_mutable_string_append_format(granted, WI_STR(" %s=%u"),
 				wd_capabilities[i].name, WI_MIN(version, wd_capabilities[i].version));
 			
@@ -200,8 +204,17 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 			wd_history_edit_time(), wi_time_interval_rfc3339_string(wi_time_interval()));
 	}
 	
+	if(features & WD_FEATURE_ENTRIES)
+		wi_mutable_string_append_format(parameters, WI_STR(" lines=%u"), WD_HISTORY_LINES);
+	
 	if(features & WD_FEATURE_STYLE)
 		wi_mutable_string_append_format(parameters, WI_STR(" styles=%u"), WD_STYLE_MAX_RANGES);
+	
+	/* they can be switched off since the capability was granted */
+	if(features & WD_FEATURE_PICTURES) {
+		wi_mutable_string_append_format(parameters, WI_STR(" pictures=%u picture-size=%u"),
+			wd_settings->pictures ? wd_settings->messagepictures : 0, wd_settings->picturesize);
+	}
 	
 	/* what is sent later must not be older */
 	wd_accounts_begin_reading();

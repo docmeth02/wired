@@ -68,6 +68,10 @@ wi_boolean_t							wd_boards_load(void);
 void									wd_boards_forget_account(wd_store_type_t, wi_string_t *);
 void									wd_boards_update(void);
 
+void									wd_boards_update_public(void);
+wi_boolean_t							wd_boards_board_is_restricted(uint64_t);
+wi_boolean_t							wd_boards_user_can_read(wd_user_t *, uint64_t);
+
 void									wd_boards_begin_session(wd_user_t *);
 void									wd_boards_change_session(wd_user_t *);
 wi_boolean_t							wd_boards_compare_members(const wd_member_t *, const wd_member_t *, const wd_member_t *, wi_boolean_t *);
@@ -77,8 +81,8 @@ uint32_t								wd_boards_create(wd_boards_changes_t *, uint64_t *);
 uint32_t								wd_boards_edit(uint64_t, wd_boards_changes_t *);
 uint32_t								wd_boards_delete(uint64_t);
 
-uint32_t								wd_boards_start_topic(uint64_t, wi_string_t *, wi_string_t *, wi_string_t *, uint64_t *);
-uint32_t								wd_boards_reply(uint64_t, uint64_t, wi_string_t *, wi_string_t *, uint64_t *);
+uint32_t								wd_boards_start_topic(uint64_t, wi_string_t *, wi_string_t *, wi_array_t *, wi_string_t *, uint64_t *);
+uint32_t								wd_boards_reply(uint64_t, uint64_t, wi_string_t *, wi_string_t *, wi_array_t *, uint64_t *);
 uint32_t								wd_boards_reply_topics(uint64_t, wi_boolean_t, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
 uint32_t								wd_boards_reply_entries(uint64_t, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
 wi_boolean_t							wd_boards_edit_entry(uint64_t, wi_string_t *, wi_string_t *, wi_string_t *, uint32_t *);
