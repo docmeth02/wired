@@ -55,6 +55,7 @@ struct Right: Identifiable, Sendable {
 		Right(id: "read-history", title: "Read the Whole Stored Chat"),
 		Right(id: "read-latest", title: "Read the Latest Stored Chat"),
 		Right(id: "style-text", title: "Use Formatted Text"),
+		Right(id: "react", title: "Add Reactions"),
 		Right(id: "moderate", title: "Delete Entries of Others"),
 	]
 

@@ -48,6 +48,12 @@ history time = 604800
 # (default 50000000)
 history size = 50000000
 
+# Number of hours for which new clients can list who has logged in, with the
+# time, the nick and the login, but no address. Members can hide. 0 records
+# nothing, and "unlimited" keeps all.
+# (default 720)
+connects time = 720
+
 # Maximum number of connections across all clients. Each transfer uses one
 # as well.
 # (default 400)

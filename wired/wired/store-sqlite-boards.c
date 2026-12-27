@@ -49,9 +49,6 @@
 #define WD_STORE_POST_SIZE			400
 
 /* what remains of an entry whose place is still needed */
-/* posts that are deleted at the same time, as each can take others with it */
-#define WD_STORE_DELETE_COUNT		100
-
 #define WD_STORE_CLEAR_POST \
 	"UPDATE posts SET deleted = 1, nick = '', login = '', title = NULL, text = '', style = NULL, news = NULL, member = 0, " \
 	"identity = NULL, session = NULL, edited = 0, listed = 0 "

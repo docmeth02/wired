@@ -40,6 +40,7 @@
 
 
 wi_boolean_t						wd_style_is_valid(wi_string_t *, wi_string_t *);
+wi_boolean_t						wd_style_address_is_valid(wi_string_t *);
 wi_string_t *						wd_style_fallback_text(wi_string_t *, wi_string_t *);
 
 #endif /* WD_STYLE_H */

@@ -66,7 +66,7 @@
 
 #define WD_STORE_CODE_COLUMNS		"number, hash, creator, created, expires, note"
 
-#define WD_STORE_ENTRY_COLUMNS		"number, type, time, nick, login, text, member, identity, session, address, edited, style"
+#define WD_STORE_ENTRY_COLUMNS		"number, type, time, nick, login, text, member, identity, session, address, edited, style, reply, deleted"
 
 /* the current topic, which stays whatever its age is */
 #define WD_STORE_TOPIC_NUMBER		"(SELECT MAX(number) FROM entries WHERE type = 3)"
@@ -241,7 +241,57 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	/* "unwanted" of an account that was deleted tells that its entries have to go as well, and "password" changes with the
 	   password */
 	"ALTER TABLE accounts ADD COLUMN unwanted INTEGER NOT NULL DEFAULT 0;"
-	"ALTER TABLE accounts ADD COLUMN password TEXT;"
+	"ALTER TABLE accounts ADD COLUMN password TEXT;",
+	
+	/* An entry that is "deleted" keeps the place that others have answered. It counts for nobody. */
+	"ALTER TABLE entries ADD COLUMN reply INTEGER;"
+	"ALTER TABLE entries ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;"
+	"CREATE INDEX entries_by_reply ON entries (reply) WHERE reply IS NOT NULL;"
+	"DROP TRIGGER entry_changed;"
+	"CREATE TRIGGER entry_changed AFTER UPDATE OF size ON entries BEGIN "
+		"UPDATE sizes SET size = size + NEW.size - OLD.size WHERE name = '';"
+		"UPDATE sizes SET size = size + CASE WHEN NEW.deleted THEN 0 ELSE NEW.size END - OLD.size WHERE name = OLD.sender OR "
+			"(name = 'guests' AND NOT OLD.member AND OLD.sender IS NOT NULL);"
+		"DELETE FROM sizes WHERE name = OLD.sender AND size <= 0;"
+	"END;"
+	
+	/* to entries of the chat and of boards, which never have the same number */
+	"CREATE TABLE reactions ("
+		"number INTEGER PRIMARY KEY,"
+		"entry INTEGER NOT NULL,"
+		"emoji TEXT NOT NULL,"
+		"position INTEGER NOT NULL,"
+		"identity TEXT NOT NULL,"
+		"nick TEXT NOT NULL,"
+		"login TEXT NOT NULL,"
+		"UNIQUE (entry, emoji, identity)"
+	");"
+	"CREATE INDEX reactions_by_identity ON reactions (identity);"
+	"CREATE TRIGGER entry_with_reactions_deleted AFTER DELETE ON entries BEGIN DELETE FROM reactions WHERE entry = OLD.number; END;"
+	"CREATE TRIGGER entry_with_reactions_cleared AFTER UPDATE OF deleted ON entries BEGIN DELETE FROM reactions WHERE entry = OLD.number; END;"
+	"CREATE TRIGGER post_with_reactions_deleted AFTER DELETE ON posts BEGIN DELETE FROM reactions WHERE entry = OLD.number; END;"
+	"CREATE TRIGGER post_with_reactions_cleared AFTER UPDATE OF deleted ON posts BEGIN DELETE FROM reactions WHERE entry = OLD.number; END;"
+	
+	/* "created" of an account is only when the store has seen it for the first time, and "since" is when it was really new */
+	"ALTER TABLE accounts ADD COLUMN since INTEGER;"
+	"ALTER TABLE accounts ADD COLUMN logout INTEGER;"
+	"ALTER TABLE accounts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;"
+	"CREATE TABLE profiles (identity TEXT PRIMARY KEY, text TEXT, style TEXT, image TEXT, links TEXT);"
+	"CREATE TABLE connects ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"time INTEGER NOT NULL,"
+		"nick TEXT NOT NULL,"
+		"login TEXT NOT NULL,"
+		"member INTEGER NOT NULL,"
+		"identity TEXT"
+	");"
+	"CREATE INDEX connects_by_time ON connects (time);"
+	
+	"CREATE TRIGGER account_deleted AFTER UPDATE OF deleted ON accounts WHEN NEW.deleted IS NOT NULL BEGIN "
+		"DELETE FROM reactions WHERE identity = NEW.identity;"
+		"DELETE FROM profiles WHERE identity = NEW.identity;"
+		"DELETE FROM connects WHERE identity = NEW.identity;"
+	"END;"
 };
 
 
@@ -259,6 +309,7 @@ static void							wd_store_entry_dealloc(wi_runtime_instance_t *);
 static wi_boolean_t					wd_store_insert_entry(wd_store_entry_t *);
 static wi_boolean_t					wd_store_has_room(wd_store_entry_t *, int64_t, wi_boolean_t *);
 static wi_boolean_t					wd_store_delete_excess(int *);
+static wi_boolean_t					wd_store_remove_entry(uint64_t, wi_mutable_array_t *);
 static int64_t						wd_store_entry_size(wd_store_entry_t *);
 static wi_boolean_t					wd_store_clean_up(void);
 static wd_store_entry_t *			wd_store_read_entry(wd_store_result_t *, const char *, int64_t);
@@ -339,6 +390,8 @@ void wd_store_init(void) {
 	wd_store_code_runtime_id	= wi_runtime_register_class(&wd_store_code_runtime_class);
 	wd_store_page_runtime_id	= wi_runtime_register_class(&wd_store_page_runtime_class);
 	wd_store_boards_init();
+	wd_store_reactions_init();
+	wd_store_profiles_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
@@ -629,6 +682,44 @@ int wd_store_execute(wi_string_t **string, const char *sql, const char *types, .
 
 
 
+/* For several rows. The result is the one of the first step, and the statement has to be finalized. */
+int wd_store_query(sqlite3_stmt **statement, const char *sql, const char *types, ...) {
+	va_list		ap;
+	int			result;
+	
+	va_start(ap, types);
+	result = wd_store_prepare(statement, sql, types, ap);
+	va_end(ap);
+	
+	return (result == SQLITE_OK) ? sqlite3_step(*statement) : result;
+}
+
+
+
+/* The numbers in all rows, or NULL if there is an error */
+wi_mutable_array_t * wd_store_read_numbers(const char *sql, const char *types, ...) {
+	wi_mutable_array_t	*numbers;
+	sqlite3_stmt		*statement;
+	va_list				ap;
+	int					result;
+	
+	va_start(ap, types);
+	result = wd_store_prepare(&statement, sql, types, ap);
+	va_end(ap);
+	
+	if(result != SQLITE_OK)
+		return NULL;
+	
+	numbers = wi_mutable_array();
+	
+	while(sqlite3_step(statement) == SQLITE_ROW)
+		wi_mutable_array_add_data(numbers, wi_number_with_int64(sqlite3_column_int64(statement, 0)));
+	
+	return (sqlite3_finalize(statement) == SQLITE_OK) ? numbers : NULL;
+}
+
+
+
 /* The number in the only row, or 0 if this is NULL. Returns false if there is an error or no row. */
 wi_boolean_t wd_store_read_number(int64_t *number, const char *sql, const char *types, ...) {
 	sqlite3_stmt	*statement;
@@ -871,7 +962,7 @@ wd_store_state_t wd_store_account_state(wd_store_type_t type, wi_string_t *ident
 /* All accounts that the file has now. Others are missing from now on, and count as deleted after some time. */
 wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_t *accounts, wi_uinteger_t count) {
 	wi_uinteger_t	i;
-	int64_t			now = time(NULL);
+	int64_t			now = time(NULL), known = 0;
 	wi_boolean_t	result;
 	
 	wi_lock_lock(wd_store_lock);
@@ -879,7 +970,9 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 	result = wd_store_begin(WD_STORE_SAFE);
 	
 	if(result) {
-		result = (wd_store_execute(NULL, "UPDATE accounts SET deleted = ?, password = NULL WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
+		/* all others were there before */
+		result = (wd_store_read_number(&known, "SELECT EXISTS (SELECT 1 FROM accounts WHERE type = ?)", "n", (int64_t) type) &&
+				  wd_store_execute(NULL, "UPDATE accounts SET deleted = ?, password = NULL WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
 								   now, (int64_t) type, now - WD_STORE_MISSING_TIME) == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM markers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
@@ -895,11 +988,11 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 			result = (wd_store_execute(NULL, "INSERT OR IGNORE INTO present (identity) VALUES (?)", "s",
 									   accounts[i].identity) == SQLITE_DONE &&
 					  wd_store_execute(NULL,
-						"INSERT INTO accounts (type, identity, name, fields, created, entry, password) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) "
+						"INSERT INTO accounts (type, identity, name, fields, created, entry, password, since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULLIF(?8, 0)) "
 						"ON CONFLICT (type, identity) DO UPDATE SET name = ?3, fields = ?4, missing = NULL, password = ?7 "
-						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL OR password IS NOT ?7", "nsssnns",
+						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL OR password IS NOT ?7", "nsssnnsn",
 						(int64_t) type, accounts[i].identity, accounts[i].name, accounts[i].fields, now,
-						wd_store_last_number, accounts[i].password) == SQLITE_DONE);
+						wd_store_last_number, accounts[i].password, known ? now : (int64_t) 0) == SQLITE_DONE);
 		}
 		
 		result = wd_store_end(result &&
@@ -954,26 +1047,6 @@ wi_array_t * wd_store_unfinished_deletions(void) {
 /* There are no entries left */
 wi_boolean_t wd_store_finish_deletion(wi_string_t *identity) {
 	return (wd_store_change_row("UPDATE accounts SET unwanted = 0 WHERE identity = ?", "s", identity) != WD_STORE_FAILED);
-}
-
-
-
-/* Now, for a user */
-wi_boolean_t wd_store_set_login_time(wi_string_t *identity) {
-	wi_boolean_t	result;
-	
-	wi_lock_lock(wd_store_lock);
-	
-	result = wd_store_begin(WD_STORE_SAFE);
-	
-	if(result) {
-		result = wd_store_end(wd_store_execute(NULL, "UPDATE accounts SET login = ? WHERE type = ? AND identity = ?", "nns",
-											   (int64_t) time(NULL), (int64_t) WD_STORE_USER, identity) == SQLITE_DONE);
-	}
-	
-	wi_lock_unlock(wd_store_lock);
-	
-	return result;
 }
 
 
@@ -1148,9 +1221,9 @@ static wi_boolean_t wd_store_insert_entry(wd_store_entry_t *entry) {
 	}
 	
 	return (wd_store_execute(NULL,
-		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nnnsssnsssnsn",
+		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), 0, ?)", "nnnsssnsssnsnn",
 		(int64_t) entry->number, (int64_t) entry->type, entry->time, entry->nick, entry->login, entry->text,
-		(int64_t) entry->member, entry->identity, entry->session, entry->address, entry->edited, entry->style,
+		(int64_t) entry->member, entry->identity, entry->session, entry->address, entry->edited, entry->style, (int64_t) entry->reply,
 		wd_store_entry_size(entry)) == SQLITE_DONE);
 }
 
@@ -1245,42 +1318,84 @@ wd_store_result_t wd_store_edit_entry(wd_store_entry_t *entry) {
 
 
 
-/* If there is a topic, it takes the place of the current one in the same step */
-wd_store_result_t wd_store_delete_entry(uint64_t number, wd_store_entry_t *topic) {
-	wd_store_result_t	result = WD_STORE_FAILED;
-	int					changes = 0;
+/* Leaves a placeholder if somebody has answered it. Returns the numbers of what is gone: the entry, and the placeholders that
+   disappear with it, in this order. If there is a topic, it takes the place of the current one in the same step. */
+wi_array_t * wd_store_delete_entry(uint64_t number, wd_store_entry_t *topic, wd_store_result_t *result) {
+	wi_mutable_array_t	*numbers;
+	int64_t				found = 0;
+	
+	*result	= WD_STORE_FAILED;
+	numbers	= wi_mutable_array();
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if((!topic || wd_store_reserve_numbers(1)) && wd_store_begin(WD_STORE_SAFE)) {
-		if(wd_store_end(wd_store_execute(NULL, "DELETE FROM entries WHERE number = ?", "n", (int64_t) number) == SQLITE_DONE &&
-						(changes = sqlite3_changes(wd_store_database)) >= 0 &&
-						(!topic || changes == 0 || wd_store_insert_entry(topic))))
-			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+		if(wd_store_end(wd_store_read_number(&found, "SELECT EXISTS (SELECT 1 FROM entries WHERE number = ? AND NOT deleted)", "n",
+											 (int64_t) number) &&
+						(!found || (wd_store_remove_entry(number, numbers) && (!topic || wd_store_insert_entry(topic))))))
+			*result = found ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
 		
 		wd_store_has_remains = true;
 	}
 	
 	wi_lock_unlock(wd_store_lock);
 	
-	return result;
+	return numbers;
+}
+
+
+
+/* From the entry up to the first one that is still needed, like that of a board */
+static wi_boolean_t wd_store_remove_entry(uint64_t number, wi_mutable_array_t *numbers) {
+	int64_t			value = number, reply = 0, answered;
+	wi_boolean_t	first = true;
+	
+	while(value > 0) {
+		if(!wd_store_read_number(&answered, "SELECT EXISTS (SELECT 1 FROM entries WHERE reply = ?)", "n", value))
+			return false;
+		
+		if(answered) {
+			return (!first || wd_store_execute(NULL,
+				"UPDATE entries SET deleted = 1, nick = '', login = '', text = '', style = NULL, member = 0, identity = NULL, session = NULL, "
+				"address = NULL, edited = 0, size = ? WHERE number = ?", "nn", (int64_t) WD_STORE_ENTRY_SIZE, value) == SQLITE_DONE);
+		}
+		
+		if(!wd_store_read_number(&reply, "SELECT (SELECT p.number FROM entries e JOIN entries p ON p.number = e.reply WHERE e.number = ? AND p.deleted)", "n", value) ||
+		   wd_store_execute(NULL, "DELETE FROM entries WHERE number = ?", "n", value) != SQLITE_DONE)
+			return false;
+		
+		wi_mutable_array_add_data(numbers, wi_number_with_value(WI_NUMBER_INT64, &value));
+		
+		value = reply;
+		first = false;
+	}
+	
+	return true;
 }
 
 
 
 /* The latest ones of an account, as many as go at the same time. Nothing is found if there are none left. */
 wd_store_result_t wd_store_delete_entries_of_account(wi_string_t *identity) {
+	wi_mutable_array_t	*numbers;
 	wd_store_result_t	result = WD_STORE_FAILED;
-	int					changes = 0;
+	int64_t				number = 1;
+	wi_uinteger_t		i;
+	wi_boolean_t		done = true;
+	
+	numbers = wi_mutable_array();
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_begin(WD_STORE_FAST)) {
-		if(wd_store_end(wd_store_execute(NULL,
-							"DELETE FROM entries WHERE number IN (SELECT number FROM entries WHERE identity = ? ORDER BY number DESC LIMIT ?)",
-							"sn", identity, (int64_t) WD_STORE_EXPIRE_COUNT) == SQLITE_DONE &&
-						(changes = sqlite3_changes(wd_store_database)) >= 0))
-			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+		/* a reply always has a higher number than what it answers */
+		for(i = 0; done && number > 0 && i < WD_STORE_DELETE_COUNT; i++) {
+			done = (wd_store_read_number(&number, "SELECT (SELECT number FROM entries WHERE identity = ? ORDER BY number DESC LIMIT 1)", "s", identity) &&
+					(number == 0 || wd_store_remove_entry(number, numbers)));
+		}
+		
+		if(wd_store_end(done))
+			result = (i > 1 || number > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
 		
 		wd_store_has_remains = true;
 	}
@@ -1448,6 +1563,8 @@ static wi_mutable_array_t * wd_store_read_entries(wi_boolean_t *more, const char
 		entry->address	= wi_retain(wd_store_string_in_column(statement, 9));
 		entry->edited	= sqlite3_column_int64(statement, 10);
 		entry->style	= wi_retain(wd_store_string_in_column(statement, 11));
+		entry->reply	= sqlite3_column_int64(statement, 12);
+		entry->deleted	= (sqlite3_column_int(statement, 13) != 0);
 		size			+= wd_store_entry_size(entry);
 		
 		if(size > WD_STORE_READ_SIZE && wi_array_count(entries) > 0) {
@@ -1578,7 +1695,7 @@ wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint6
 	wi_lock_lock(wd_store_lock);
 	
 	result = (wd_store_connect() &&
-			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND type != 3 AND NOT (member AND identity IS ?)", "ns",
+			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND type != 3 AND NOT deleted AND NOT (member AND identity IS ?)", "ns",
 									(int64_t) number, identity) || wd_store_fail()));
 	
 	wi_lock_unlock(wd_store_lock);
@@ -1752,8 +1869,8 @@ wi_boolean_t wd_store_use_code(wi_string_t *identity, wi_string_t *name) {
 		/* the store may not have seen the account yet */
 		result = wd_store_end(
 			wd_store_execute(NULL,
-				"INSERT INTO accounts (type, identity, name, fields, created, entry, inviter) "
-				"SELECT 1, ?1, ?2, '', ?3, ?4, creator FROM codes WHERE account = ?1 "
+				"INSERT INTO accounts (type, identity, name, fields, created, entry, inviter, since) "
+				"SELECT 1, ?1, ?2, '', ?3, ?4, creator, ?3 FROM codes WHERE account = ?1 "
 				"ON CONFLICT (type, identity) DO UPDATE SET inviter = excluded.inviter", "ssnn",
 				identity, name, (int64_t) time(NULL), wd_store_last_number) == SQLITE_DONE &&
 			wd_store_execute(NULL, "DELETE FROM codes WHERE account = ?", "s", identity) == SQLITE_DONE);

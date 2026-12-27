@@ -16,6 +16,7 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 |---|---|---|
 | `history time` | 7 days | **The public chat is stored**, also what people with old clients say. Please tell your users, or switch it off with `0` |
 | `history size` | 50 MB | The limit for the stored chat. The oldest lines go first |
+| `connects time` | 720 hours | **Members can see who has logged in during the last 30 days**, without addresses. Switch it off with `0` |
 | `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
 | `new accounts group` | none | Nobody can create an account until you name a group |
 | `new accounts` | `invite` | Does nothing without a group |
@@ -46,8 +47,11 @@ The board of the news is special: everybody can read it, and starting a topic ne
 | Public chat, with nick and login | `history time`, up to `history size`. People can edit and delete their own lines for 15 minutes. Accounts that can clear the news can delete any line |
 | Topic of the public chat | Until there is a new one |
 | Boards | Until somebody deletes them |
+| Reactions with an emoji | As long as the entry and the account exist |
+| Profiles: text, image and links | Until the member removes them |
+| Logins, with time, nick and login | `connects time`. Those of members who hide aren't stored |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
-| Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
+| Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
 | Private chats and private messages | Never |
 
 Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.

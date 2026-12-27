@@ -48,7 +48,9 @@
 #include "news.h"
 #include "passwords.h"
 #include "pages.h"
+#include "profiles.h"
 #include "ratelimits.h"
+#include "reactions.h"
 #include "registration.h"
 #include "rights.h"
 #include "server.h"
@@ -156,6 +158,7 @@ static void						wd_cmd_clearnews(wi_array_t *);
 static void						wd_cmd_client(wi_array_t *);
 static void						wd_cmd_codes(wi_array_t *);
 static void						wd_cmd_comment(wi_array_t *);
+static void						wd_cmd_connects(wi_array_t *);
 static void						wd_cmd_createboard(wi_array_t *);
 static void						wd_cmd_createcode(wi_array_t *);
 static void						wd_cmd_creategroup(wi_array_t *);
@@ -200,12 +203,16 @@ static void						wd_cmd_post(wi_array_t *);
 static void						wd_cmd_privchat(wi_array_t *);
 static void						wd_cmd_privileges(wi_array_t *);
 static void						wd_cmd_put(wi_array_t *);
+static void						wd_cmd_profile(wi_array_t *);
+static void						wd_cmd_react(wi_array_t *);
+static void						wd_cmd_reactions(wi_array_t *);
 static void						wd_cmd_readgroup(wi_array_t *);
 static void						wd_cmd_readuser(wi_array_t *);
 static void						wd_cmd_register(wi_array_t *);
 static void						wd_cmd_say(wi_array_t *);
 static void						wd_cmd_search(wi_array_t *);
 static void						wd_cmd_seen(wi_array_t *);
+static void						wd_cmd_setprofile(wi_array_t *);
 static void						wd_cmd_stat(wi_array_t *);
 static void						wd_cmd_status(wi_array_t *);
 static void						wd_cmd_topic(wi_array_t *);
@@ -217,7 +224,7 @@ static void						wd_cmd_write(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 static void						wd_chat_say(wi_array_t *, wd_store_entry_type_t);
-static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *, wi_string_t *);
+static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *, wi_string_t *, uint64_t);
 
 
 static _Thread_local wd_tagged_command_t	wd_tagged_command;
@@ -239,6 +246,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_codes,		WD_FEATURE_ACCOUNT },
  { "COMMENT",
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_comment },
+ { "CONNECTS",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_connects,	WD_FEATURE_PROFILE },
  { "CREATEBOARD",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_createboard,	WD_FEATURE_BOARDS },
  { "CREATECODE",
@@ -325,8 +334,14 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_privchat },
  { "PRIVILEGES",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_privileges },
+ { "PROFILE",
+   WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_profile,		WD_FEATURE_PROFILE },
  { "PUT",
    WD_USER_LOGGED_IN,		3,	"--l",	true,		wd_cmd_put },
+ { "REACT",
+   WD_USER_LOGGED_IN,		3,	"---",	true,		wd_cmd_react,		WD_FEATURE_REPLIES },
+ { "REACTIONS",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_reactions,	WD_FEATURE_REPLIES },
  { "READGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_readgroup },
  { "READUSER",
@@ -339,6 +354,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"l",	true,		wd_cmd_search },
  { "SEEN",
    WD_USER_LOGGED_IN,		2,	"--",	false,		wd_cmd_seen,		WD_FEATURE_ENTRIES },
+ { "SETPROFILE",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_setprofile,	WD_FEATURE_PROFILE },
  { "STAT",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_stat },
  { "STATUS",
@@ -942,6 +959,7 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	wd_chat_t		*chat;
 	wi_array_t		*lines;
 	wi_string_t		*text = WI_ARRAY(arguments, 1);
+	uint64_t		reply = 0;
 	wi_uinteger_t	i, count;
 	
 	chat = wd_chats_chat_with_cid(wi_string_uint32(WI_ARRAY(arguments, 0)));
@@ -958,8 +976,8 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	if(wd_user_features(user) & WD_FEATURE_ENTRIES) {
 		if(wd_text_count_lines(text) > WD_HISTORY_LINES)
 			wd_reply(542, WI_STR("Content Refused"));
-		else
-			wd_chat_publish_text(chat, type, text, wd_style_attribute(arguments, 2));
+		else if(!(wd_user_features(user) & WD_FEATURE_REPLIES) || wd_number_attribute(arguments, 2, "reply", 1, INT64_MAX, &reply))
+			wd_chat_publish_text(chat, type, text, wd_style_attribute(arguments, 2), reply);
 		
 		return;
 	}
@@ -969,7 +987,7 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	
 	for(i = 0; i < count; i++) {
 		if(wi_string_length(WI_ARRAY(lines, i)) > 0)
-			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), NULL);
+			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), NULL, 0);
 	}
 }
 
@@ -977,12 +995,13 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 
 /* What is said in the public chat becomes an entry in the same step in which all others get it. If this is not possible,
    they get it without a number. */
-static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style) {
+static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style, uint64_t reply) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry;
 	wd_message_t		*message;
+	wd_store_result_t	result;
 	uint32_t			code;
-	wi_boolean_t		stored;
+	wi_boolean_t		stored = false;
 	
 	message = wd_message_with_number((type == WD_STORE_SAY) ? 300 : 301);
 	wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
@@ -1002,6 +1021,21 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 	
 	code = wd_user_check_style(user, style, text);
 	
+	if(code == 0 && reply > 0)
+		code = (chat == wd_public_chat) ? wd_history_check_reply(reply) : 540;
+	
+	entry			= wd_history_entry(type, text, style);
+	entry->reply	= reply;
+	
+	if(code == 0 && chat == wd_public_chat) {
+		result = wd_store_add_entry(entry);
+		stored = (result == WD_STORE_DONE);
+		
+		/* others would not see what it answers */
+		if(result == WD_STORE_FAILED && reply > 0)
+			code = 500;
+	}
+	
 	if(code != 0) {
 		wd_server_unlock_publishing();
 		wd_reply_refusal(code);
@@ -1009,13 +1043,14 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 		return;
 	}
 	
-	entry	= wd_history_entry(type, text, style);
-	stored	= (chat == wd_public_chat && wd_store_add_entry(entry) == WD_STORE_DONE);
-	
 	if(stored)
 		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("id=%llu"), entry->number);
 	
 	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), wi_time_interval_rfc3339_string(entry->time));
+	
+	if(entry->reply > 0)
+		wd_message_add_attribute(message, WD_FEATURE_REPLIES, WI_STR("reply=%llu"), entry->reply);
+	
 	wd_publish_message(chat, message);
 	
 	wd_server_unlock_publishing();
@@ -1176,6 +1211,21 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	if(path && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
 		wd_reply(500, WI_STR("Command Failed"));
+}
+
+
+
+/*
+	CONNECTS
+*/
+
+static void wd_cmd_connects(wi_array_t *arguments) {
+	uint64_t		limit = 50;
+	
+	if(!wd_number_attribute(arguments, 0, "limit", 1, WD_PROFILES_MAX_CONNECTS, &limit) || !wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
+		return;
+	
+	wd_reply_code(wd_profiles_reply_connects(limit), 0);
 }
 
 
@@ -2269,6 +2319,8 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wi_string_t		*ip, *password, *version, *tls = WI_STR("");
 	wd_account_t	*account;
+	wd_message_t	*message;
+	uint64_t		last;
 	wi_uinteger_t	count = 0;
 
 	if(wd_user_state(user) != WD_USER_GAVE_USER) {
@@ -2328,8 +2380,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	
 	wd_connections_establish_ip(ip);
 	
-	if(wd_user_identity(user))
-		wd_store_set_login_time(wd_user_identity(user));
+	wd_profiles_begin_session(user, &last);
 
 	wi_lock_lock(wd_status_lock);
 	wd_current_users++;
@@ -2337,7 +2388,13 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_write_status(true);
 	wi_lock_unlock(wd_status_lock);
 
-	wd_reply(201, WI_STR("%u"), wd_user_uid(user));
+	message = wd_message_with_number(201);
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	
+	if(last > 0)
+		wd_message_add_attribute(message, WD_FEATURE_PROFILE, WI_STR("last=%@"), wi_time_interval_rfc3339_string(last));
+	
+	wd_reply_message(message);
 	
 	wd_chat_add_user_and_broadcast(wd_public_chat, user);
 }
@@ -2486,6 +2543,51 @@ static void wd_cmd_put(wi_array_t *arguments) {
 
 
 /*
+	PROFILE <login>
+*/
+
+static void wd_cmd_profile(wi_array_t *arguments) {
+	wd_reply_code(wd_profiles_reply(WI_ARRAY(arguments, 0)), 0);
+}
+
+
+
+/*
+	REACT <id> <emoji> <add>
+*/
+
+static void wd_cmd_react(wi_array_t *arguments) {
+	uint64_t		number, add;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number) || !wd_number_argument(WI_ARRAY(arguments, 2), &add))
+		return;
+	
+	if(add > 1) {
+		wd_command_fail(503);
+		
+		return;
+	}
+	
+	if(wd_command_is_within_limit(WD_RATELIMIT_REACTIONS))
+		wd_reply_code(wd_reactions_change(number, WI_ARRAY(arguments, 1), add), 0);
+}
+
+
+
+/*
+	REACTIONS <id>
+*/
+
+static void wd_cmd_reactions(wi_array_t *arguments) {
+	uint64_t		number;
+	
+	if(wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		wd_reply_code(wd_reactions_reply(number), 0);
+}
+
+
+
+/*
 	READGROUP <name>
 */
 
@@ -2587,6 +2689,26 @@ static void wd_cmd_seen(wi_array_t *arguments) {
 	
 	if(code != 0)
 		wd_command_fail(code);
+}
+
+
+
+/*
+	SETPROFILE
+*/
+
+static void wd_cmd_setprofile(wi_array_t *arguments) {
+	wd_store_profile_changes_t	changes = { NULL, NULL, NULL, NULL, -1 };
+	
+	changes.text	= wd_attribute(arguments, 0, "text");
+	changes.style	= wd_attribute(arguments, 0, "style");
+	changes.image	= wd_attribute(arguments, 0, "image");
+	changes.links	= wd_attribute(arguments, 0, "links");
+	
+	if(!wd_flag_attribute(arguments, 0, "hidden", &changes.hidden) || !wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
+		return;
+	
+	wd_reply_code(wd_profiles_change(&changes), 0);
 }
 
 

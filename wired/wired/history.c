@@ -35,6 +35,7 @@
 #include "connections.h"
 #include "history.h"
 #include "messages.h"
+#include "reactions.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -52,10 +53,12 @@ static wi_boolean_t						wd_history_restore_topic(void);
 static void								wd_history_extend_session(wd_user_t *, wd_rights_t);
 static uint64_t							wd_history_number_before_entries(wd_user_t *, uint64_t);
 static uint32_t							wd_history_find_entry(uint64_t, wd_store_entry_t **);
+static uint32_t							wd_history_find_present_entry(uint64_t, wd_store_entry_t **);
 static wi_boolean_t						wd_history_entry_is_from_user(wd_store_entry_t *, wd_user_t *);
 static uint32_t							wd_history_code_for_result(wd_store_result_t);
 static wi_boolean_t						wd_history_is_current_topic(wd_store_entry_t *);
 static wd_store_entry_t *				wd_history_empty_topic(wi_string_t *);
+static wd_message_t *					wd_history_removal_message(uint64_t);
 static wd_message_t *					wd_history_message(uint32_t, wd_store_entry_t *);
 static wd_message_t *					wd_history_marker_message(wd_user_t *, uint64_t);
 
@@ -255,6 +258,35 @@ static uint32_t wd_history_find_entry(uint64_t number, wd_store_entry_t **entry)
 
 
 
+/* The same for one that can be changed, as a placeholder can only be answered */
+static uint32_t wd_history_find_present_entry(uint64_t number, wd_store_entry_t **entry) {
+	uint32_t		code;
+	
+	code = wd_history_find_entry(number, entry);
+	
+	return (code == 0 && (*entry)->deleted) ? 540 : code;
+}
+
+
+
+/* Whether the user of this thread can react to it. Must be called with the publishing lock held. */
+uint32_t wd_history_check_entry(uint64_t number) {
+	wd_store_entry_t	*entry;
+	
+	return wd_history_find_present_entry(number, &entry);
+}
+
+
+
+/* Whether the user of this thread can answer it. Must be called with the publishing lock held. */
+uint32_t wd_history_check_reply(uint64_t number) {
+	wd_store_entry_t	*entry;
+	
+	return wd_history_find_entry(number, &entry);
+}
+
+
+
 /* An account that many people share does not tell who has written it */
 static wi_boolean_t wd_history_entry_is_from_user(wd_store_entry_t *entry, wd_user_t *user) {
 	if(entry->session)
@@ -285,6 +317,7 @@ uint32_t wd_history_reply_entries(uint64_t after, uint64_t before, wi_uinteger_t
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*entries;
 	wd_store_entry_t	*entry;
+	wd_message_t		*message;
 	
 	wd_server_lock_publishing();
 	after = wd_history_number_before_entries(user, after);
@@ -302,8 +335,14 @@ uint32_t wd_history_reply_entries(uint64_t after, uint64_t before, wi_uinteger_t
 	
 	enumerator = wi_array_data_enumerator(entries);
 	
-	while((entry = wi_enumerator_next_data(enumerator)))
-		wd_reply_message(wd_history_message(350, entry));
+	while((entry = wi_enumerator_next_data(enumerator))) {
+		message = wd_history_message(350, entry);
+		
+		if(!wd_reactions_add_to_message(message, entry->number))
+			return 500;
+		
+		wd_reply_message(message);
+	}
 	
 	return 0;
 }
@@ -317,7 +356,7 @@ uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *
 	
 	wd_server_lock_publishing();
 	
-	code = wd_history_find_entry(number, &entry);
+	code = wd_history_find_present_entry(number, &entry);
 	
 	if(code == 0) {
 		if(!wd_history_entry_is_from_user(entry, user) || entry->type == WD_STORE_TOPIC)
@@ -339,7 +378,7 @@ uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *
 	}
 	
 	if(code == 0)
-		wd_publish_entry_message(wd_history_message(353, entry), number);
+		wd_publish_entry_message(wd_history_message(353, entry), WD_FEATURE_CHANGE, number);
 	
 	wd_server_unlock_publishing();
 	
@@ -351,12 +390,15 @@ uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *
 uint32_t wd_history_delete_entry(uint64_t number) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry, *topic = NULL;
-	wd_message_t		*message;
+	wd_store_result_t	result;
+	wi_array_t			*numbers = NULL;
+	uint64_t			removed;
+	wi_uinteger_t		i;
 	uint32_t			code;
 	
 	wd_server_lock_publishing();
 	
-	code = wd_history_find_entry(number, &entry);
+	code = wd_history_find_present_entry(number, &entry);
 	
 	if(code == 0 && !(wd_user_rights(user) & WD_RIGHT_MODERATE)) {
 		if(!wd_history_entry_is_from_user(entry, user) || entry->type == WD_STORE_TOPIC)
@@ -369,14 +411,20 @@ uint32_t wd_history_delete_entry(uint64_t number) {
 		if(wd_history_is_current_topic(entry))
 			topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""), NULL);
 		
-		code = wd_history_code_for_result(wd_store_delete_entry(number, topic));
+		numbers = wd_store_delete_entry(number, topic, &result);
+		code = wd_history_code_for_result(result);
 	}
 	
 	if(code == 0) {
-		message = wd_message_with_number(354);
-		wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
-		wd_message_add_field(message, WI_STR("%llu"), number);
-		wd_publish_entry_message(message, number);
+		if(wi_array_count(numbers) == 0) {
+			entry->deleted = true;
+			wd_publish_entry_message(wd_history_message(353, entry), WD_FEATURE_CHANGE, number);
+		}
+		
+		for(i = 0; i < wi_array_count(numbers); i++) {
+			removed = wi_number_int64(WI_ARRAY(numbers, i));
+			wd_publish_entry_message(wd_history_removal_message(removed), WD_FEATURE_CHANGE, removed);
+		}
 		
 		if(topic)
 			wd_chat_publish_topic(wd_public_chat, wd_topic_with_entry(topic));
@@ -389,10 +437,21 @@ uint32_t wd_history_delete_entry(uint64_t number) {
 
 
 
-/* A part at a time, and announced at once, as there can be very many. Returns false if there may be some left. */
-wi_boolean_t wd_history_delete_entries_of_account(wi_string_t *identity) {
+/* Must be called with the publishing lock held */
+void wd_history_publish_out_of_date(wd_features_t feature) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(357);
+	wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
+	wd_publish_entry_message(message, feature, 0);
+}
+
+
+
+/* A part at a time, and announced at once, as there can be very many. The public chat is then no longer among the boards that
+   have to be announced, as 0. Returns false if there may be some left. */
+wi_boolean_t wd_history_delete_entries_of_account(wi_string_t *identity, wi_mutable_array_t *reacted_boards) {
 	wd_store_entry_t	*topic, *new_topic = NULL;
-	wd_message_t		*message;
 	wd_store_result_t	result;
 	wi_boolean_t		deleted = false, is_stored;
 	
@@ -430,9 +489,8 @@ wi_boolean_t wd_history_delete_entries_of_account(wi_string_t *identity) {
 	wd_server_lock_publishing();
 	
 	if(deleted) {
-		message = wd_message_with_number(357);
-		wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
-		wd_publish_entry_message(message, 0);
+		wd_history_publish_out_of_date(WD_FEATURE_CHANGE);
+		wi_mutable_array_remove_data(reacted_boards, wi_number_with_int64(0));
 	}
 	
 	/* somebody can have set another one meanwhile */
@@ -566,6 +624,18 @@ static wd_store_entry_t * wd_history_empty_topic(wi_string_t *identity) {
 
 
 
+static wd_message_t * wd_history_removal_message(uint64_t number) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(354);
+	wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
+	wd_message_add_field(message, WI_STR("%llu"), number);
+	
+	return message;
+}
+
+
+
 /* Everybody gets the same, so the address and what belongs to the account stay here */
 static wd_message_t * wd_history_message(uint32_t number, wd_store_entry_t *entry) {
 	static const char	*types[] = { NULL, "say", "me", "topic" };
@@ -576,14 +646,25 @@ static wd_message_t * wd_history_message(uint32_t number, wd_store_entry_t *entr
 	wd_message_add_field(message, WI_STR("%llu"), entry->number);
 	wd_message_add_field(message, WI_STR("%s"), types[entry->type]);
 	wd_message_add_string(message, wi_time_interval_rfc3339_string(entry->time));
-	wd_message_add_string(message, entry->nick);
-	wd_message_add_string(message, entry->login);
-	wd_message_add_string(message, entry->text);
-	wd_message_add_style(message, entry->style);
-	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("member=%u"), entry->member);
 	
-	if(entry->edited > 0)
-		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("edited=%@"), wi_time_interval_rfc3339_string(entry->edited));
+	if(entry->deleted) {
+		wd_message_add_string(message, NULL);
+		wd_message_add_string(message, NULL);
+		wd_message_add_string(message, NULL);
+		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("deleted=1"));
+	} else {
+		wd_message_add_string(message, entry->nick);
+		wd_message_add_string(message, entry->login);
+		wd_message_add_string(message, entry->text);
+		wd_message_add_style(message, entry->style);
+		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("member=%u"), entry->member);
+		
+		if(entry->edited > 0)
+			wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("edited=%@"), wi_time_interval_rfc3339_string(entry->edited));
+	}
+	
+	if(entry->reply > 0)
+		wd_message_add_attribute(message, WD_FEATURE_REPLIES, WI_STR("reply=%llu"), entry->reply);
 	
 	return message;
 }

@@ -121,7 +121,7 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(Right.all.map(\.id).sorted(), (WCAccount.rights() as? [String])?.sorted(), "all that the server knows")
 
 		// Guests have less than members, and privileges give more.
-		let guest: Set = ["change-password", "page-sysop", "read-latest", "style-text", "read-boards"]
+		let guest: Set = ["change-password", "page-sysop", "read-latest", "style-text", "read-boards", "react"]
 		let member = guest.union(["read-history", "start-topics", "write-replies"])
 
 		accounts.add()

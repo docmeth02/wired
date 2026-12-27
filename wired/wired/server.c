@@ -687,10 +687,10 @@ void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
 
 
 
-/* About a change of what was said in the public chat. Only for clients that know such changes, and unless the number is 0,
-   only for users who can read this entry. Must be called with the publishing lock held. */
-void wd_publish_entry_message(wd_message_t *message, uint64_t number) {
-	wd_server_publish_message(wd_public_chat, message, WD_FEATURE_CHANGE, 0, number);
+/* About a change of what was said in the public chat. Only for clients with the feature, and unless the number is 0, only for
+   users who can read this entry. Must be called with the publishing lock held. */
+void wd_publish_entry_message(wd_message_t *message, wd_features_t feature, uint64_t number) {
+	wd_server_publish_message(wd_public_chat, message, feature, 0, number);
 }
 
 

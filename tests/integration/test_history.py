@@ -74,7 +74,7 @@ class EntriesTest(HistoryTestCase):
         for offer, granted, parameters in (
                 ("entries=1", "entries=1", entries), ("entries=3", "entries=1", entries),
                 ("entries=1 change=1", "entries=1 change=1", {**entries, "edit": "900"}),
-                ("change=2 entries=1", "entries=1 change=1", {**entries, "edit": "900"}), ("change=1", "", base)):
+                ("change=9 entries=1", "entries=1 change=2", {**entries, "edit": "900"}), ("change=1", "", base)):
             with self.subTest(offer):
                 connection = self.connect(server)
                 connection.hello()
