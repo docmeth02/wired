@@ -45,6 +45,7 @@
 #include "rights.h"
 #include "storage.h"
 #include "store.h"
+#include "style.h"
 #include "text.h"
 
 #define WD_TEST(expression)			wd_test((expression), #expression, __LINE__)
@@ -57,6 +58,9 @@ static wi_string_t *				wd_test_message(uint32_t, wi_uinteger_t);
 static void							wd_test_protocol(void);
 static void							wd_test_text(void);
 static void							wd_test_line(void);
+static void							wd_test_styles(const char *);
+static void							wd_test_style_limits(void);
+static void							wd_test_random_styles(void);
 static void							wd_test_lock(void);
 static void							wd_test_rights(void);
 static void							wd_test_identity(void);
@@ -74,6 +78,7 @@ static wi_string_t *				wd_test_user_line(const char *, const char *);
 static wi_string_t *				wd_test_identity_at_line(wi_string_t *, wi_uinteger_t);
 static wi_string_t *				wd_test_change_users(wi_string_t *);
 static wi_string_t *				wd_test_query(wi_string_t *, const char *);
+static wi_string_t *				wd_test_repeated(const char *, wi_uinteger_t, const char *);
 static mode_t						wd_test_mode(wi_string_t *);
 static wi_boolean_t					wd_test_file_contains(wi_string_t *, const char *);
 static wd_store_entry_t *			wd_test_entry(wd_store_entry_type_t, const char *, const char *);
@@ -89,12 +94,18 @@ static char							wd_test_folder[] = "/tmp/wired-tests.XXXXXX";
 static int							wd_test_lock_error;
 
 
-/* Tests of the parts of wired that need no server */
+/* Tests of the parts of wired that need no server. The argument is the file with examples of formatted text. */
 int main(int argc, const char **argv) {
 	wi_pool_t		*pool;
 	
 	wi_initialize();
 	wi_load(argc, argv);
+	
+	if(argc != 2) {
+		fprintf(stderr, "usage: %s styles.json\n", argv[0]);
+		
+		return EXIT_FAILURE;
+	}
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -109,6 +120,9 @@ int main(int argc, const char **argv) {
 	wd_test_protocol();
 	wd_test_text();
 	wd_test_line();
+	wd_test_styles(argv[1]);
+	wd_test_style_limits();
+	wd_test_random_styles();
 	wd_test_lock();
 	wd_test_rights();
 	wd_test_identity();
@@ -250,6 +264,161 @@ int flock(int fd, int operation) {
 	errno = wd_test_lock_error;
 	
 	return (wd_test_lock_error == 0) ? 0 : -1;
+}
+
+
+
+/* The examples that the tests of the clients use as well. The database can read their format. */
+static void wd_test_styles(const char *path) {
+	sqlite3			*database;
+	sqlite3_stmt	*statement = NULL;
+	wi_string_t		*contents, *text, *style, *fallback;
+	wi_uinteger_t	count = 0;
+	wi_boolean_t	accepted;
+	
+	contents = wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_string_with_cstring(path)));
+	WD_TEST(contents != NULL);
+	
+	sqlite3_open(":memory:", &database);
+	sqlite3_prepare_v2(database,
+		"SELECT json_extract(value, '$.name'), json_extract(value, '$.text'), json_extract(value, '$.style'), "
+		"json_extract(value, '$.accepted'), json_extract(value, '$.fallback') FROM json_each(?, '$.examples')", -1, &statement, NULL);
+	
+	if(contents)
+		sqlite3_bind_text(statement, 1, wi_string_cstring(contents), wi_string_length(contents), SQLITE_TRANSIENT);
+	
+	while(sqlite3_step(statement) == SQLITE_ROW) {
+		text		= wi_string_with_cstring((const char *) sqlite3_column_text(statement, 1));
+		style		= wi_string_with_cstring((const char *) sqlite3_column_text(statement, 2));
+		accepted	= (sqlite3_column_int(statement, 3) != 0);
+		fallback	= accepted ? wi_string_with_cstring((const char *) sqlite3_column_text(statement, 4)) : text;
+		
+		if(wd_style_is_valid(style, text) != accepted || !wi_is_equal(wd_style_fallback_text(style, text), fallback)) {
+			printf("example \"%s\"\n", sqlite3_column_text(statement, 0));
+			
+			wd_tests_failed++;
+		}
+		
+		count++;
+	}
+	
+	WD_TEST(count > 100);
+	
+	sqlite3_finalize(statement);
+	sqlite3_close(database);
+}
+
+
+
+static wi_string_t * wd_test_repeated(const char *string, wi_uinteger_t count, const char *end) {
+	wi_mutable_string_t	*result;
+	
+	for(result = wi_mutable_string(); count > 0; count--)
+		wi_mutable_string_append_bytes(result, string, strlen(string));
+	
+	wi_mutable_string_append_bytes(result, end, strlen(end));
+	
+	return result;
+}
+
+
+
+static void wd_test_style_limits(void) {
+	wi_string_t			*text = wd_test_repeated("a", WD_STYLE_MAX_LENGTH, "");
+	wi_mutable_string_t	*style = wi_mutable_string();
+	wi_uinteger_t		i;
+	
+	for(i = 0; i < WD_STYLE_MAX_RANGES; i++)
+		wi_mutable_string_append_format(style, WI_STR("%sbold:%u,1"), (i > 0) ? " " : "", i);
+	
+	WD_TEST(wd_style_is_valid(style, text));
+	wi_mutable_string_append_string(style, WI_STR(" bold:9999,1"));
+	WD_TEST(!wd_style_is_valid(style, text));
+	
+	/* the address of a link, and the name of its host */
+	WD_TEST(wd_style_is_valid(wi_string_with_format(WI_STR("link:0,1:http://a/%@"), wd_test_repeated("a", 2048 - 9, "")), text));
+	WD_TEST(!wd_style_is_valid(wi_string_with_format(WI_STR("link:0,1:http://a/%@"), wd_test_repeated("a", 2048 - 8, "")), text));
+	WD_TEST(wd_style_is_valid(wi_string_with_format(WI_STR("link:0,1:http://%@:12345"), wd_test_repeated("a", 253, "")), text));
+	WD_TEST(!wd_style_is_valid(wi_string_with_format(WI_STR("link:0,1:http://%@"), wd_test_repeated("a", 254, "")), text));
+	
+	/* all of it: seven links of 2067 bytes with the space, and one that takes the rest */
+	style = wi_mutable_string();
+	
+	for(i = 0; i < 7; i++)
+		wi_mutable_string_append_format(style, WI_STR("link:%07u,1:http://a/%@ "), i, wd_test_repeated("a", 2048 - 9, ""));
+	
+	wi_mutable_string_append_format(style, WI_STR("link:7,1:http://a/%@"), wd_test_repeated("a", WD_STYLE_MAX_LENGTH - 18 - wi_string_length(style), ""));
+	WD_TEST(wi_string_length(style) == WD_STYLE_MAX_LENGTH && wd_style_is_valid(style, text));
+	wi_mutable_string_append_string(style, WI_STR("a"));
+	WD_TEST(!wd_style_is_valid(style, text));
+	
+	/* the text for those without formatting must not be longer than any other: here each line gets two bytes more */
+	text = wd_test_repeated("\n", WD_TEXT_LIMIT / 3, "");
+	WD_TEST(!wd_style_is_valid(wi_string_with_format(WI_STR("quote:0,%u"), wi_string_length(text)), text));
+	text = wd_test_repeated("\n", WD_TEXT_LIMIT / 3 - 1, "aa");
+	WD_TEST(wd_style_is_valid(wi_string_with_format(WI_STR("quote:0,%u"), wi_string_length(text)), text));
+	WD_TEST(wi_string_length(wd_style_fallback_text(wi_string_with_format(WI_STR("quote:0,%u"), wi_string_length(text)), text)) == WD_TEXT_LIMIT);
+}
+
+
+
+/* Whatever comes, nothing outside of the text and its formatting is read, and nothing of the text is lost */
+static void wd_test_random_styles(void) {
+	static const char	*texts[] = { "a", "bc", " ", "\n", "\n\n", "\303\274", "\360\237\230\200", "e\314\201", "http://a.example" };
+	static const char	*kinds[] = { "bold", "italic", "strike", "code", "color", "link", "quote", "item", "number", "pre", "blink", "" };
+	static const char	*right_arguments[] = { "", "", "", "", ":bright-red", ":https://b.example/?%20", "", ":4", "", "", "", "" };
+	static const char	*arguments[] = {
+		"", ":red", ":bright-", ":2", ":9", ":01", ":http://a.example", ":http://[::1]:80/%20", ":https://b/%2", ":wired://a:",
+		":http://[", ":http://", ":x@y", ":"
+	};
+	wi_pool_t			*pool;
+	wi_mutable_string_t	*text, *style;
+	wi_string_t			*fallback;
+	const char			*p, *q;
+	wi_uinteger_t		i, j, kind, length, start, accepted = 0;
+	
+	srandom(4);
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	for(i = 0; i < 200000; i++) {
+		text	= wi_mutable_string();
+		style	= wi_mutable_string();
+		
+		for(j = random() % 9; j > 0; j--)
+			wi_mutable_string_append_string(text, wi_string_with_cstring(texts[random() % WI_ARRAY_SIZE(texts)]));
+		
+		length = wi_string_length(text);
+		
+		for(j = random() % 5, start = 0; j > 0; j--) {
+			kind	= random() % WI_ARRAY_SIZE(kinds);
+			start	+= random() % 3;
+			wi_mutable_string_append_format(style, WI_STR("%s:%u,%u%s%s"), kinds[kind], start, random() % (length + 2),
+				(random() % 4 > 0) ? right_arguments[kind] : arguments[random() % WI_ARRAY_SIZE(arguments)], (j > 1) ? " " : "");
+		}
+		
+		/* some of them with a wrong byte */
+		if(wi_string_length(style) > 0 && random() % 8 == 0)
+			((char *) wi_string_cstring(style))[random() % wi_string_length(style)] = 1 + random() % 255;
+		
+		fallback = wd_style_fallback_text(style, text);
+		
+		if(wd_style_is_valid(style, text)) {
+			for(p = wi_string_cstring(text), q = wi_string_cstring(fallback); *q; q++) {
+				if(*p && *p == *q)
+					p++;
+			}
+			
+			WD_TEST(*p == '\0' && wi_string_is_utf8(fallback));
+			accepted += (wi_string_length(style) > 0);
+		} else {
+			WD_TEST(fallback == text);
+		}
+		
+		wi_pool_drain(pool);
+	}
+	
+	WD_TEST(accepted > 5000);
+	wi_release(pool);
 }
 
 
@@ -533,7 +702,7 @@ static void wd_test_store(void) {
 	WD_TEST(wd_test_mode(path) == 0600);
 	WD_TEST(wd_test_mode(wd_test_path("store.db-wal")) == 0600);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA journal_mode"), WI_STR("wal")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
 	
 	/* only of a user */
 	WD_TEST(wd_store_set_login_time(identity));
@@ -575,14 +744,14 @@ static void wd_test_store_failures(void) {
 	wd_store_open(path);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &(wd_store_account_t) { identity, WI_STR("name"), WI_STR("") }, 1));
 	wd_store_close();
-	wd_test_query(path, "PRAGMA user_version = 3");
+	wd_test_query(path, "PRAGMA user_version = 4");
 	wd_store_open(path);
 	WD_TEST(!wd_store_identifier());
 	WD_TEST(!wd_store_set_accounts(WD_STORE_USER, NULL, 0));
 	WD_TEST(wd_store_account_state(WD_STORE_USER, identity, &name) == WD_STORE_UNAVAILABLE);
 	wd_store_close();
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
-	wd_test_query(path, "PRAGMA user_version = 2");
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
+	wd_test_query(path, "PRAGMA user_version = 3");
 	
 	/* one that was created and deleted without the database */
 	wd_store_open(path);
@@ -705,10 +874,11 @@ static wi_string_t * wd_test_entries_between(uint64_t after, uint64_t before, wi
 
 
 
-/* A database of the version before */
+/* Databases of the versions before */
 static void wd_test_store_changes(void) {
-	wi_string_t		*path = wd_test_path("changes.db"), *name;
-	sqlite3			*database;
+	wi_string_t			*path = wd_test_path("changes.db"), *name;
+	sqlite3				*database;
+	wd_store_result_t	result;
 	
 	sqlite3_open(wi_string_cstring(path), &database);
 	sqlite3_exec(database,
@@ -727,7 +897,15 @@ static void wd_test_store_changes(void) {
 	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("anna"), &name) == WD_STORE_KNOWN && wi_is_equal(name, WI_STR("Anna")));
 	WD_TEST(wd_test_say("anna", "a") == 1);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA auto_vacuum"), WI_STR("2")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("2")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
+	wd_store_close();
+	
+	/* from the second to the third */
+	wd_test_query(path, "ALTER TABLE entries DROP COLUMN style");
+	wd_test_query(path, "PRAGMA user_version = 2");
+	wd_store_open(path);
+	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")) && !wd_store_entry(1, &result)->style);
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
 	wd_store_close();
 }
 
@@ -765,15 +943,19 @@ static void wd_test_entries(void) {
 	WD_TEST(wi_is_equal(entry->nick, WI_STR("1.2.3.4")) && wi_is_equal(entry->session, WI_STR("session")));
 	WD_TEST(!wd_store_entry(6, &result) && result == WD_STORE_NOT_FOUND);
 	
-	/* only the text and the time of the edit */
+	/* only the text, its formatting and the time of the edit */
+	WD_TEST(!entry->style);
 	wi_release(entry->text);
 	wi_release(entry->nick);
 	entry->text		= wi_retain(WI_STR("edited"));
+	entry->style	= wi_retain(WI_STR("bold:0,6"));
 	entry->nick		= wi_retain(WI_STR("other"));
 	entry->edited	= 7;
 	WD_TEST(wd_store_edit_entry(entry) == WD_STORE_DONE);
 	entry = wd_store_entry(2, &result);
 	WD_TEST(wi_is_equal(entry->text, WI_STR("edited")) && wi_is_equal(entry->nick, WI_STR("1.2.3.4")) && entry->edited == 7);
+	WD_TEST(wi_is_equal(entry->style, WI_STR("bold:0,6")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT size FROM entries WHERE number = 2"), WI_STR("226")));
 	
 	/* gone for good, also from the files */
 	WD_TEST(wd_test_say("anna", "very secret words") == 6);

@@ -35,6 +35,7 @@
 #include "messages.h"
 #include "protocol.h"
 #include "server.h"
+#include "style.h"
 #include "text.h"
 
 #define WD_MESSAGE_MAX_FIELDS			32
@@ -60,6 +61,9 @@ struct _wd_message_field {
 	
 	/* of a line */
 	wi_uinteger_t						limit;
+	
+	/* the formatting of a text, or NULL */
+	wi_string_t							*style;
 	
 	/* what a session needs to get this attribute */
 	wd_features_t						feature;
@@ -134,8 +138,10 @@ static void wd_message_dealloc(wi_runtime_instance_t *instance) {
 	wd_message_t	*message = instance;
 	wi_uinteger_t	i;
 	
-	for(i = 0; i < message->fields_count; i++)
+	for(i = 0; i < message->fields_count; i++) {
 		wi_release(message->fields[i].string);
+		wi_release(message->fields[i].style);
+	}
 	
 	for(i = 0; i < message->renderings_count; i++)
 		wi_release(message->renderings[i].string);
@@ -204,6 +210,18 @@ void wd_message_add_address(wd_message_t *message, wi_string_t *string) {
 /* Empty in extended sessions if the message would get too long */
 void wd_message_add_image(wd_message_t *message, wi_string_t *string) {
 	wd_message_add(message, WD_MESSAGE_IMAGE, string);
+}
+
+
+
+/* The formatting of the text that was added last, or NULL. Sessions that don't know it get another text instead. */
+void wd_message_add_style(wd_message_t *message, wi_string_t *style) {
+	if(!style)
+		return;
+	
+	message->fields[message->fields_count - 1].style = wi_retain(style);
+	
+	wd_message_add_attribute(message, WD_FEATURE_STYLE, WI_STR("style=%@"), style);
 }
 
 
@@ -286,6 +304,9 @@ static wi_string_t * wd_message_render(wd_message_t *message, wd_features_t feat
 	for(i = 0; i < message->fields_count; i++) {
 		field = &message->fields[i];
 		value = field->string;
+		
+		if(field->style && !(features & WD_FEATURE_STYLE))
+			value = wd_style_fallback_text(field->style, value);
 		
 		switch(field->type) {
 			case WD_MESSAGE_STRING:

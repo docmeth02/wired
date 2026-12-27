@@ -56,7 +56,8 @@ enum _wd_features {
 	WD_FEATURE_ADDRESSES				= (1 << 1),
 	WD_FEATURE_TRANSFERS				= (1 << 2),
 	WD_FEATURE_ENTRIES					= (1 << 3),
-	WD_FEATURE_CHANGE					= (1 << 4)
+	WD_FEATURE_CHANGE					= (1 << 4),
+	WD_FEATURE_STYLE					= (1 << 5)
 };
 typedef uint32_t						wd_features_t;
 
@@ -109,6 +110,7 @@ wi_boolean_t							wd_user_lacks_latest_entries(wd_user_t *);
 wi_boolean_t							wd_user_is_member(wd_user_t *);
 wi_boolean_t							wd_user_is_admin(wd_user_t *);
 wd_rights_t								wd_user_rights(wd_user_t *);
+uint32_t								wd_user_check_style(wd_user_t *, wi_string_t *, wi_string_t *);
 void									wd_user_set_nick(wd_user_t *, wi_string_t *);
 wi_string_t	*							wd_user_nick(wd_user_t *);
 void									wd_user_set_login(wd_user_t *, wi_string_t *);

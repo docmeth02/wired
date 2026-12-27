@@ -203,7 +203,7 @@ static uint64_t wd_history_number_before_entries(wd_user_t *user, uint64_t numbe
 #pragma mark -
 
 /* What the user of this thread says now, in the form in which it is stored and extended sessions get it */
-wd_store_entry_t * wd_history_entry(wd_store_entry_type_t type, wi_string_t *text) {
+wd_store_entry_t * wd_history_entry(wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry;
 	
@@ -211,6 +211,7 @@ wd_store_entry_t * wd_history_entry(wd_store_entry_type_t type, wi_string_t *tex
 	entry->nick			= wi_retain(wd_text_line(wd_user_nick(user), WD_TEXT_NAME_LIMIT));
 	entry->login		= wi_retain(wd_text_line(wd_user_login(user), WD_TEXT_NAME_LIMIT));
 	entry->text			= wi_retain((type == WD_STORE_TOPIC) ? wd_text_line(text, WD_TEXT_LIMIT) : wd_text_lines(text));
+	entry->style		= wi_retain(style);
 	entry->member		= wd_user_is_member(user);
 	entry->identity		= wi_retain(wd_user_identity(user));
 	
@@ -304,7 +305,7 @@ uint32_t wd_history_reply_entries(uint64_t after, uint64_t before, wi_uinteger_t
 
 
 
-uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text) {
+uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text, wi_string_t *style) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry;
 	uint32_t			code;
@@ -318,11 +319,15 @@ uint32_t wd_history_edit_entry(uint64_t number, wi_string_t *text) {
 			code = 516;
 		else if(time(NULL) - entry->time > wd_history_edit_time())
 			code = 546;
+		else
+			code = wd_user_check_style(user, style, text);
 	}
 	
 	if(code == 0) {
 		wi_release(entry->text);
+		wi_release(entry->style);
 		entry->text		= wi_retain(text);
+		entry->style	= wi_retain(style);
 		entry->edited	= time(NULL);
 		
 		code = wd_history_code_for_result(wd_store_edit_entry(entry));
@@ -357,7 +362,7 @@ uint32_t wd_history_delete_entry(uint64_t number) {
 	
 	if(code == 0) {
 		if(wd_history_is_current_topic(entry))
-			topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""));
+			topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""), NULL);
 		
 		code = wd_history_code_for_result(wd_store_delete_entry(number, topic));
 	}
@@ -391,7 +396,7 @@ wi_boolean_t wd_history_delete_entries_of_account(wi_string_t *identity) {
 	current_topic = wd_chat_topic(wd_public_chat);
 	
 	if(current_topic && wd_topic_number(current_topic) > 0 && wi_is_equal(wd_topic_identity(current_topic), identity))
-		topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""));
+		topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""), NULL);
 	
 	result = wd_store_delete_entries_of_account(identity, topic);
 	
@@ -514,6 +519,7 @@ static wd_message_t * wd_history_message(uint32_t number, wd_store_entry_t *entr
 	wd_message_add_string(message, entry->nick);
 	wd_message_add_string(message, entry->login);
 	wd_message_add_string(message, entry->text);
+	wd_message_add_style(message, entry->style);
 	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("member=%u"), entry->member);
 	
 	if(entry->edited > 0)

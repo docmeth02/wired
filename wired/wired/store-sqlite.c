@@ -42,7 +42,7 @@
 #include "store.h"
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			2
+#define WD_STORE_VERSION			3
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -74,7 +74,7 @@
 #define WD_STORE_FREE_PAGES			1024
 #define WD_STORE_VACUUM_PAGES		"2000"
 
-#define WD_STORE_ENTRY_COLUMNS		"number, type, time, nick, login, text, member, identity, session, address, edited"
+#define WD_STORE_ENTRY_COLUMNS		"number, type, time, nick, login, text, member, identity, session, address, edited, style"
 
 /* the current topic, which stays whatever its age is */
 #define WD_STORE_TOPIC_NUMBER		"(SELECT MAX(number) FROM entries WHERE type = 3)"
@@ -148,7 +148,9 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"conversation TEXT NOT NULL,"
 		"entry INTEGER NOT NULL,"
 		"PRIMARY KEY (identity, conversation)"
-	") WITHOUT ROWID;"
+	") WITHOUT ROWID;",
+	
+	"ALTER TABLE entries ADD COLUMN style TEXT;"
 };
 
 
@@ -825,6 +827,7 @@ static void wd_store_entry_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(entry->nick);
 	wi_release(entry->login);
 	wi_release(entry->text);
+	wi_release(entry->style);
 	wi_release(entry->identity);
 	wi_release(entry->session);
 	wi_release(entry->address);
@@ -899,9 +902,9 @@ static wi_boolean_t wd_store_insert_entry(wd_store_entry_t *entry) {
 	}
 	
 	return (wd_store_execute(NULL,
-		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nnnsssnsssnn",
+		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nnnsssnsssnsn",
 		(int64_t) entry->number, (int64_t) entry->type, entry->time, entry->nick, entry->login, entry->text,
-		(int64_t) entry->member, entry->identity, entry->session, entry->address, entry->edited,
+		(int64_t) entry->member, entry->identity, entry->session, entry->address, entry->edited, entry->style,
 		wd_store_entry_size(entry)) == SQLITE_DONE);
 }
 
@@ -957,12 +960,13 @@ static wi_boolean_t wd_store_delete_excess(int *deleted) {
 
 
 static int64_t wd_store_entry_size(wd_store_entry_t *entry) {
-	return ((int64_t) WD_STORE_ENTRY_SIZE + wi_string_length(entry->nick) + wi_string_length(entry->login) + wi_string_length(entry->text));
+	return ((int64_t) WD_STORE_ENTRY_SIZE + wi_string_length(entry->nick) + wi_string_length(entry->login) + wi_string_length(entry->text) +
+			(entry->style ? wi_string_length(entry->style) : 0));
 }
 
 
 
-/* Stores the text and the time of the edit */
+/* Stores the text, its formatting and the time of the edit */
 wd_store_result_t wd_store_edit_entry(wd_store_entry_t *entry) {
 	wd_store_result_t	result = WD_STORE_FAILED;
 	wi_boolean_t		has_room = true;
@@ -975,8 +979,8 @@ wd_store_result_t wd_store_edit_entry(wd_store_entry_t *entry) {
 		if(wd_store_read_number(&size, "SELECT (SELECT size FROM entries WHERE number = ?)", "n", (int64_t) entry->number) &&
 		   wd_store_has_room(entry, wd_store_entry_size(entry) - size, &has_room) &&
 		   (!has_room ||
-			(wd_store_execute(NULL, "UPDATE entries SET text = ?, edited = ?, size = ? WHERE number = ?", "snnn",
-							  entry->text, entry->edited, wd_store_entry_size(entry), (int64_t) entry->number) == SQLITE_DONE &&
+			(wd_store_execute(NULL, "UPDATE entries SET text = ?, style = ?, edited = ?, size = ? WHERE number = ?", "ssnnn",
+							  entry->text, entry->style, entry->edited, wd_store_entry_size(entry), (int64_t) entry->number) == SQLITE_DONE &&
 			 (changes = sqlite3_changes(wd_store_database)) >= 0 &&
 			 wd_store_delete_excess(&deleted)))) {
 			if(wd_store_end(true))
@@ -1187,6 +1191,7 @@ static wi_mutable_array_t * wd_store_read_entries(wi_boolean_t *more, const char
 		entry->session	= wi_retain(wd_store_string_in_column(statement, 8));
 		entry->address	= wi_retain(wd_store_string_in_column(statement, 9));
 		entry->edited	= sqlite3_column_int64(statement, 10);
+		entry->style	= wi_retain(wd_store_string_in_column(statement, 11));
 		size			+= wd_store_entry_size(entry);
 		
 		if(size > WD_STORE_READ_SIZE && wi_array_count(entries) > 0) {

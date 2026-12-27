@@ -37,6 +37,7 @@
 #include "messages.h"
 #include "server.h"
 #include "store.h"
+#include "style.h"
 #include "text.h"
 
 #define WD_EXTENSIONS_PROTOCOL_VERSION	"1.2"
@@ -71,6 +72,7 @@ static void								wd_extensions_send_parameters(wd_user_t *);
 static const wd_capability_t			wd_capabilities[] = {
 	{ "transfers",	1,	WD_FEATURE_TRANSFERS,	0,						false },
 	{ "entries",	1,	WD_FEATURE_ENTRIES,		0,						true },
+	{ "style",		1,	WD_FEATURE_STYLE,		WD_FEATURE_ENTRIES,		true },
 	{ "change",		1,	WD_FEATURE_CHANGE,		WD_FEATURE_ENTRIES,		true },
 };
 
@@ -191,6 +193,9 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 		wi_mutable_string_append_format(parameters, WI_STR(" edit=%lld time=%@"),
 			wd_history_edit_time(), wi_time_interval_rfc3339_string(wi_time_interval()));
 	}
+	
+	if(features & WD_FEATURE_STYLE)
+		wi_mutable_string_append_format(parameters, WI_STR(" styles=%u"), WD_STYLE_MAX_RANGES);
 	
 	message = wd_message_with_number(210);
 	wd_message_add_string(message, wd_user_extension(user));

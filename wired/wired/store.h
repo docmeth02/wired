@@ -86,6 +86,10 @@ struct _wd_store_entry {
 	wi_string_t							*nick;
 	wi_string_t							*login;
 	wi_string_t							*text;
+	
+	/* the formatting of the text, or NULL */
+	wi_string_t							*style;
+	
 	wi_boolean_t						member;
 	
 	/* of the account, and of the connection if the account does not tell who the author is */

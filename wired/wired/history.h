@@ -60,10 +60,10 @@ void									wd_history_begin_session(wd_user_t *);
 void									wd_history_change_session(wd_user_t *, wd_rights_t);
 wi_boolean_t							wd_history_user_can_read_entry(wd_user_t *, uint64_t);
 
-wd_store_entry_t *						wd_history_entry(wd_store_entry_type_t, wi_string_t *);
+wd_store_entry_t *						wd_history_entry(wd_store_entry_type_t, wi_string_t *, wi_string_t *);
 
 uint32_t								wd_history_reply_entries(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
-uint32_t								wd_history_edit_entry(uint64_t, wi_string_t *);
+uint32_t								wd_history_edit_entry(uint64_t, wi_string_t *, wi_string_t *);
 uint32_t								wd_history_delete_entry(uint64_t);
 wi_boolean_t							wd_history_delete_entries_of_account(wi_string_t *);
 uint32_t								wd_history_set_marker(uint64_t);

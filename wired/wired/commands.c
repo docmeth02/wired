@@ -117,9 +117,11 @@ static wi_string_t *			wd_visible_path_argument(wi_string_t *);
 static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
 static wi_boolean_t				wd_conversation_argument(wi_string_t *);
 static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
+static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
 static wi_boolean_t				wd_number_attribute(wi_array_t *, wi_uinteger_t, const char *, uint64_t, uint64_t, uint64_t *);
 static wi_boolean_t				wd_command_is_within_limit(wd_ratelimit_t);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
+static void						wd_reply_refusal(uint32_t);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_ban(wi_array_t *);
@@ -178,7 +180,7 @@ static void						wd_cmd_who(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 static void						wd_chat_say(wi_array_t *, wd_store_entry_type_t);
-static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *);
+static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *, wi_string_t *);
 
 
 static _Thread_local wd_tagged_command_t	wd_tagged_command;
@@ -664,6 +666,20 @@ static wi_string_t * wd_attribute(wi_array_t *arguments, wi_uinteger_t index, co
 
 
 
+/* Returns NULL if there is no formatting, or if the session can't send any */
+static wi_string_t * wd_style_attribute(wi_array_t *arguments, wi_uinteger_t index) {
+	wi_string_t		*style;
+	
+	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_STYLE))
+		return NULL;
+	
+	style = wd_attribute(arguments, index, "style");
+	
+	return (style && wi_string_length(style) > 0) ? style : NULL;
+}
+
+
+
 /* The number stays as it is if there is no such attribute */
 static wi_boolean_t wd_number_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, uint64_t min, uint64_t max, uint64_t *number) {
 	wi_string_t		*value;
@@ -697,6 +713,13 @@ static wi_boolean_t wd_command_is_within_limit(wd_ratelimit_t limit) {
 	wd_message_add_attribute(wd_command_result(), WD_FEATURE_EXTENDED, WI_STR("retry=%u"), retry);
 	
 	return false;
+}
+
+
+
+/* What the user may not send, or nobody */
+static void wd_reply_refusal(uint32_t code) {
+	wd_reply(code, (code == 516) ? WI_STR("Permission Denied") : WI_STR("Content Refused"));
 }
 
 
@@ -748,8 +771,8 @@ static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 
 
 
-/* A message for each line that is not empty */
-/* For "SAY" and "ME". Sessions that know entries get an error for several lines, all others have always sent them. */
+/* For "SAY" and "ME": a message for each line that is not empty. Sessions that know entries, as all with formatting do, get
+   an error for several lines. All others have always sent them. */
 static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_chat_t		*chat;
@@ -779,7 +802,7 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	
 	for(i = 0; i < count; i++) {
 		if(wi_string_length(WI_ARRAY(lines, i)) > 0)
-			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i));
+			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), wd_style_attribute(arguments, 2));
 	}
 }
 
@@ -787,16 +810,18 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 
 /* What is said in the public chat becomes an entry in the same step in which all others get it. If this is not possible,
    they get it without a number. */
-static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text) {
+static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text, wi_string_t *style) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_entry_t	*entry;
 	wd_message_t		*message;
+	uint32_t			code;
 	wi_boolean_t		stored;
 	
 	message = wd_message_with_number((type == WD_STORE_SAY) ? 300 : 301);
 	wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
 	wd_message_add_text(message, text);
+	wd_message_add_style(message, style);
 	
 	wd_server_lock_publishing();
 	
@@ -808,7 +833,16 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 		return;
 	}
 	
-	entry	= wd_history_entry(type, text);
+	code = wd_user_check_style(user, style, text);
+	
+	if(code != 0) {
+		wd_server_unlock_publishing();
+		wd_reply_refusal(code);
+		
+		return;
+	}
+	
+	entry	= wd_history_entry(type, text, style);
 	stored	= (chat == wd_public_chat && wd_store_add_entry(entry) == WD_STORE_DONE);
 	
 	if(stored)
@@ -1184,7 +1218,7 @@ static void wd_cmd_edit(wi_array_t *arguments) {
 	if(!wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
 		return;
 	
-	code = wd_history_edit_entry(number, text);
+	code = wd_history_edit_entry(number, text, wd_style_attribute(arguments, 2));
 	
 	if(code != 0)
 		wd_command_fail(code);
@@ -1785,7 +1819,9 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_user_t		*other_user;
 	wd_message_t	*message;
+	wi_string_t		*text = WI_ARRAY(arguments, 1), *style;
 	wd_uid_t		uid;
+	uint32_t		code;
 
 	uid = wi_string_uint32(WI_ARRAY(arguments, 0));
 	other_user = wd_users_user_with_uid(uid);
@@ -1796,15 +1832,28 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 		return;
 	}
 
-	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
+	if(!wd_chat_text_is_accepted(text))
 		return;
+	
+	style = wd_style_attribute(arguments, 2);
 
 	message = wd_message_with_number(305);
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
-	wd_message_add_text(message, WI_ARRAY(arguments, 1));
+	wd_message_add_text(message, text);
+	wd_message_add_style(message, style);
 	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), wi_time_interval_rfc3339_string(floor(wi_time_interval())));
 	
-	wd_sreply_message(other_user, message);
+	wd_server_lock_publishing();
+	
+	code = wd_user_check_style(user, style, text);
+	
+	if(code == 0)
+		wd_sreply_message(other_user, message);
+	
+	wd_server_unlock_publishing();
+	
+	if(code != 0)
+		wd_reply_refusal(code);
 }
 
 
@@ -2165,8 +2214,8 @@ static void wd_cmd_topic(wi_array_t *arguments) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_chat_t			*chat;
 	wd_store_entry_t	*entry = NULL;
-	wi_string_t			*topic = WI_ARRAY(arguments, 1);
-	uint32_t			code = 0;
+	wi_string_t			*topic = WI_ARRAY(arguments, 1), *style;
+	uint32_t			code;
 
 	chat = wd_chats_chat_with_cid(wi_string_uint32(WI_ARRAY(arguments, 0)));
 
@@ -2176,23 +2225,28 @@ static void wd_cmd_topic(wi_array_t *arguments) {
 		return;
 	}
 	
+	style = wd_style_attribute(arguments, 2);
+	
 	wd_server_lock_publishing();
 	
-	if(wd_user_state(user) != WD_USER_LOGGED_IN || (chat == wd_public_chat && !wd_user_account(user)->set_topic)) {
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || (chat == wd_public_chat && !wd_user_account(user)->set_topic))
 		code = 516;
-	} else {
+	else
+		code = wd_user_check_style(user, style, topic);
+	
+	if(code == 0) {
 		if(chat == wd_public_chat) {
-			entry = wd_history_entry(WD_STORE_TOPIC, topic);
+			entry = wd_history_entry(WD_STORE_TOPIC, topic, style);
 			wd_store_add_entry(entry);
 		}
 		
-		wd_chat_publish_topic(chat, wd_topic_with_string(topic, entry));
+		wd_chat_publish_topic(chat, wd_topic_with_string(topic, style, entry));
 	}
 	
 	wd_server_unlock_publishing();
 	
 	if(code != 0)
-		wd_reply(code, WI_STR("Permission Denied"));
+		wd_reply_refusal(code);
 }
 
 

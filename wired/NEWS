@@ -20,6 +20,10 @@ NEWS
   remember how far it was read. The new settings "history time" and "history
   size" change this or switch it off
 - The topic of the public chat survives a restart
+- Formatted text for new clients in the chat, private messages and topics: bold,
+  italic, colors, links, quotations, lists and code. Other clients receive the
+  text with the addresses of links, and with marks for quotations and lists.
+  Accounts need the right "style-text", which all have unless it is set to 0
 - A change of an account fails if another program keeps the files locked,
   instead of overwriting its changes
 - A reload applies to all users at once

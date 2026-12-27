@@ -59,6 +59,9 @@ struct _wd_topic {
 	wi_runtime_base_t				base;
 	
 	wi_string_t						*topic;
+	
+	/* its formatting, or NULL */
+	wi_string_t						*style;
 
 	wi_date_t						*date;
 
@@ -398,6 +401,7 @@ static wd_message_t * wd_chat_topic_message(wd_chat_t *chat, wd_topic_t *topic) 
 	wd_message_add_address(message, topic->ip);
 	wd_message_add_string(message, date);
 	wd_message_add_line(message, topic->topic, WD_TEXT_LIMIT);
+	wd_message_add_style(message, topic->style);
 	
 	if(topic->number > 0)
 		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("id=%llu"), topic->number);
@@ -462,12 +466,13 @@ wi_array_t * wd_chat_users(wd_chat_t *chat) {
 #pragma mark -
 
 /* What the user of this thread has sent. Only the public chat has entries. */
-wd_topic_t * wd_topic_with_string(wi_string_t *string, wd_store_entry_t *entry) {
+wd_topic_t * wd_topic_with_string(wi_string_t *string, wi_string_t *style, wd_store_entry_t *entry) {
 	wd_user_t	*user = wd_users_user_for_thread();
 	wd_topic_t	*topic;
 	
 	topic			= wd_topic_alloc();
 	topic->topic	= wi_retain(string);
+	topic->style	= wi_retain(style);
 	topic->date		= wi_date_init_with_time_interval(wi_date_alloc(), entry ? entry->time : wi_time_interval());
 	topic->nick		= wi_copy(wd_user_nick(user));
 	topic->login	= wi_copy(wd_user_login(user));
@@ -489,6 +494,7 @@ wd_topic_t * wd_topic_with_entry(wd_store_entry_t *entry) {
 	
 	topic			= wd_topic_alloc();
 	topic->topic	= wi_retain(entry->text);
+	topic->style	= wi_retain(entry->style);
 	topic->date		= wi_date_init_with_time_interval(wi_date_alloc(), entry->time);
 	topic->nick		= wi_retain(entry->nick);
 	topic->login	= wi_retain(entry->login);
@@ -524,6 +530,7 @@ static void wd_topic_dealloc(wi_runtime_instance_t *instance) {
 	wd_topic_t		*topic = instance;
 	
 	wi_release(topic->topic);
+	wi_release(topic->style);
 	wi_release(topic->date);
 	wi_release(topic->nick);
 	wi_release(topic->login);
