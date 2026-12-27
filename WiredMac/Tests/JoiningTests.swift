@@ -830,6 +830,15 @@ class JoiningTests: ServerTestCase {
 		let zoe = try await logIn("Zoe", to: server, login: "zoe", password: "lighthouse")
 
 		try await wait { zoe.canSeeCodes }
+
+		// Outside of the group, the account has rights of its own.
+		editor = try await edit(user("zoe"), in: admin.accounts)
+		XCTAssertEqual(editor.original?.group, "newcomers")
+		editor.group = ""
+		editor.set(.answerPages, to: .given)
+		admin.accounts.save()
+		try await wait { !zoe.canSeeCodes && zoe.has(.pages) }
+		XCTAssertTrue(zoe.isConnected)
 	}
 
 	/// Nobody can hand out what they don't have, and the editor says so before the server refuses it.

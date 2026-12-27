@@ -13,7 +13,7 @@ import time
 import unittest
 
 import client
-from harness import account_line, group_fields, user_fields, wait_until
+from harness import PRIVILEGES, account_line, group_fields, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
 from test_rights import MANAGER, rights_line
@@ -447,6 +447,37 @@ class RaceTest(JoiningTestCase):
         self.assertEqual(server.identities(), self.known(server))
         self.assert_alive(server)
         server.stop()
+
+    def test_with_old_clients(self):
+        """An administrator with an old client manages those who have joined, and never receives anything new."""
+        server = self.start()
+        old, admin = self.plain(server, "admin", "secret"), self.member(server, "admin")
+        self.assertEqual(0, self.register(server, "zoe", self.code(admin)[0]).code)
+        zoe = self.member(server, "zoe")
+        received = []
+
+        def manage(*command):
+            received.extend(old.exchange(*command))
+            self.assertLess(max((message.code for message in received), default=0), 500)
+
+        self.assertEqual(0, zoe.run("PAGE", "Help").code)
+        self.assertEqual("new", old.request("READUSER", "zoe", reply=600).fields[2])
+        manage("EDITUSER", *user_fields("zoe", "secret", kick_users=1))
+        rights = zoe.wait_for(602)
+        self.assertIn("answer-pages", rights.attributes["effective"].split())
+        self.assertEqual("1", rights.fields[PRIVILEGES.index("kick_users")])
+        self.assertEqual(0, zoe.run("PASSWORD", SECRET, OTHER).code)
+        manage("CREATEGROUP", *group_fields("quiet"))
+        manage("EDITUSER", *user_fields("zoe", "other", "quiet"))
+        self.assertNotIn("answer-pages", zoe.wait_for(602).attributes["effective"].split())
+        self.assertEqual("admin", next(
+            message for message in admin.run("READUSER", "zoe").messages if message.code == 600).attributes["inviter"])
+        received.extend(old.sync())
+        self.assertLessEqual({message.code for message in received}, {200, 302, 303, 304, 305})
+        self.assertEqual([2], [len(message.fields) for message in received if message.code == 305])
+        manage("DELETEUSER", "zoe")
+        self.assertEqual(513, admin.run("READUSER", "zoe").code)
+
 
 
 class CodesTest(JoiningTestCase):
