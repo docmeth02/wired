@@ -366,6 +366,21 @@ final class ChatArchiveTests: ServerTestCase {
 		try await wait { self.lines(session) == ["Mira: one", "Mira: thirty", Self.note] }
 	}
 
+	/// The rights are still those from before the server has other data.
+	func testNewRightAfterOtherStore() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, isMember: false, rights: "read-latest")
+		let privileges = Array(repeating: "0", count: 23).joined(separator: "|")
+
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(30, "thirty")]) + ["211 4|0|more=0", "210 \(Self.agreement)|\(Self.parameters(store: "B"))"], from: server)
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["602 \(privileges)|effective=read-history read-latest"] + list([entry(3, "three")]) + ["211 5|0|more=0"], from: server)
+		await next("@6 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(1, "one"), entry(3, "three")]) + ["211 6|0|more=0"], from: server)
+		try await wait { self.lines(session).filter { $0.hasPrefix("Mira") } == ["Mira: one", "Mira: three"] }
+	}
+
 	/// The answer that is on its way may not have what the user can read since then.
 	func testNewRightWhileLoading() async throws {
 		let server = try await startServer(.scripted)

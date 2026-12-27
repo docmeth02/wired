@@ -130,7 +130,13 @@ final class ChatArchive {
 			// The markers of the old data mean nothing now.
 			marker = nil
 
-			return connectionBegan()
+			// The rights stay the same, so the server doesn't tell them again.
+			let couldReadHistory = couldReadHistory
+
+			connectionBegan()
+			self.couldReadHistory = couldReadHistory
+
+			return
 		}
 
 		let duration = agreement.parameters.historyDuration
