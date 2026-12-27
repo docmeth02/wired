@@ -82,7 +82,8 @@ def wait_until(condition, timeout=client.TIMEOUT, message="condition not met"):
 def reserve_ports():
     """Return a free port whose successor is free too, and a lock that reserves both.
 
-    The lock keeps test processes that run at the same time from choosing the same ports.
+    The lock keeps test processes that run at the same time from choosing the same ports. The Swift tests of the
+    server app use the same ones.
     """
     directory = os.path.join(tempfile.gettempdir(), "wired-integration-ports-%d" % os.getuid())
     os.makedirs(directory, exist_ok=True)

@@ -59,6 +59,7 @@ struct _wd_tracker {
 	wi_array_t							*addresses;
 
 	wi_string_t							*host;
+	wi_uinteger_t						port;
 	wi_string_t							*category;
 	wi_string_t							*key;
 };
@@ -77,6 +78,7 @@ static void								wd_trackers_update(void);
 static wi_array_t *						wd_trackers_all_trackers(void);
 
 static void								wd_tracker_register(wd_tracker_t *);
+static wi_boolean_t						wd_tracker_resolve(wd_tracker_t *);
 static wi_boolean_t						wd_tracker_connect(wd_tracker_t *, wi_address_t *);
 static wi_boolean_t						wd_tracker_connect_from(wd_tracker_t *, wi_address_t *, wi_address_t *);
 static wi_string_t *					wd_tracker_url(wd_tracker_t *);
@@ -124,12 +126,10 @@ void wd_trackers_init(void) {
 
 
 void wd_trackers_apply_settings(void) {
-	wi_enumerator_t		*enumerator, *address_enumerator;
+	wi_enumerator_t		*enumerator;
 	wi_string_t			*string, *path;
 	wi_url_t			*url;
-	wi_address_t		*address;
 	wd_tracker_t		*tracker;
-	wi_uinteger_t		port;
 	
 	wi_array_wrlock(wd_trackers);
 	wi_mutable_array_remove_all_data(wd_trackers);
@@ -168,25 +168,12 @@ void wd_trackers_apply_settings(void) {
 			path = WI_STR("/");
 
 		tracker->host		= wi_retain(wi_url_host(url));
+		tracker->port		= wi_url_port(url);
 		tracker->category	= wi_retain(wi_string_substring_from_index(path, 1));
-		tracker->addresses	= wi_retain(wi_host_addresses(wi_host_with_string(tracker->host)));
 
-		if(!tracker->addresses) {
-			wi_log_warn(WI_STR("Could not resolve \"%@\": %m"), tracker->host);
-			
-			continue;
-		}
-		
-		port = wi_url_port(url);
+		if(tracker->port == 0)
+			tracker->port = WD_TRACKER_PORT;
 
-		if(port == 0)
-			port = WD_TRACKER_PORT;
-
-		address_enumerator = wi_array_data_enumerator(tracker->addresses);
-		
-		while((address = wi_enumerator_next_data(address_enumerator)))
-			wi_address_set_port(address, port);
-		
 		wi_mutable_array_add_data(wd_trackers, tracker);
 	}
 	
@@ -342,6 +329,12 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 	if(!wi_lock_trylock(tracker->register_lock))
 		return;
 
+	if(!wd_tracker_resolve(tracker)) {
+		wi_lock_unlock(tracker->register_lock);
+		
+		return;
+	}
+
 	enumerator = wi_array_data_enumerator(tracker->addresses);
 	
 	while((address = wi_enumerator_next_data(enumerator))) {
@@ -426,6 +419,37 @@ static void wd_tracker_register(wd_tracker_t *tracker) {
 	}
 	
 	wi_lock_unlock(tracker->register_lock);
+}
+
+
+
+/* This can take long without a name server, so it must not happen in the thread that handles the signals. The previous
+   addresses are kept if the name can't be resolved again. */
+static wi_boolean_t wd_tracker_resolve(wd_tracker_t *tracker) {
+	wi_enumerator_t		*enumerator;
+	wi_array_t			*addresses;
+	wi_address_t		*address;
+	
+	addresses = wi_host_addresses(wi_host_with_string(tracker->host));
+	
+	if(!addresses) {
+		wi_log_warn(WI_STR("Could not resolve \"%@\": %m"), tracker->host);
+		
+		return (tracker->addresses != NULL);
+	}
+	
+	enumerator = wi_array_data_enumerator(addresses);
+	
+	while((address = wi_enumerator_next_data(enumerator)))
+		wi_address_set_port(address, tracker->port);
+	
+	tracker->active		= false;
+	tracker->address	= NULL;
+	
+	wi_release(tracker->addresses);
+	tracker->addresses = wi_retain(addresses);
+	
+	return true;
 }
 
 
