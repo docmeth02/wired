@@ -1307,7 +1307,7 @@ struct TranscriptStyle {
 
 	func text(forFile entry: Transcript.Entry) -> NSAttributedString {
 		let result = NSMutableAttributedString(attributedString: content(of: entry, isContinued: false, hasAdditions: false))
-		var attributes = result.attributes(at: 0, effectiveRange: nil)
+		var attributes = result.length > 0 ? result.attributes(at: 0, effectiveRange: nil) : [:]
 
 		attributes[.link] = nil
 		attributes[.font] = smallFont
@@ -1580,7 +1580,8 @@ struct TranscriptStyle {
 
 		let firstLine = text.mutableString.paragraphRange(for: NSRange(location: 0, length: 0))
 
-		for (target, range) in [(quote, NSRange(location: 0, length: quote.length)), (text, firstLine)] {
+		// A message can have only pictures, and then no line of its own.
+		for (target, range) in [(quote, NSRange(location: 0, length: quote.length)), (text, firstLine)] where target.length > 0 {
 			guard let style = (target.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { continue }
 
 			if target === quote {

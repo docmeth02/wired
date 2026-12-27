@@ -762,6 +762,12 @@ final class ImageTests: ViewTestCase {
 		boards.setDraft("Two more", for: topic)
 		boards.reply(to: topic)
 		try await wait { topic.replies.count == 1 && !boards.isReplying }
+
+		// An answer without words.
+		topic.answered = topic.replies[0]
+		try await add([(TestPicture.photo(width: 120, height: 80), "Jetty.jpg")], to: boards.pictures(for: topic))
+		boards.reply(to: topic)
+		try await wait { topic.replies.count == 2 && !boards.isReplying }
 		try await add([(TestPicture.photo(width: 300, height: 400), "Tower.jpg")], to: boards.pictures(for: topic))
 		try await draw(model, name: "pictures-topic", showing: "Two more")
 

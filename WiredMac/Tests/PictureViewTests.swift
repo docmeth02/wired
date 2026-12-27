@@ -105,6 +105,73 @@ final class PictureViewTests: ViewTestCase {
 		try await wait { shown().isEmpty }
 	}
 
+	/// Whatever a line has or lacks can be drawn, also a reply that is only a picture.
+	func testLinesWithoutWords() {
+		let picture = Picture(id: 31, kind: .png, size: 100, name: "Harbor.png", dimensions: PictureDimensions(width: 60, height: 40))
+		let contents: [Transcript.Item.Content] = ["", "Look", "\n", "Look\nthere"].flatMap { (text: FormattedText) in [.said(text, by: "Noor"), .action(text, by: "Noor")] }
+		// Nobody, somebody, a deleted line and one that is not there.
+		let answers: [(number: EntryID?, isPlaceholder: Bool)] = [(nil, false), (1, false), (1, true), (99, false)]
+
+		func look(isCompact: Bool, showsTimes: Bool) -> ChatLook {
+			var look = ChatLook()
+
+			(look.appearance.isCompact, look.options.showsTimes) = (isCompact, showsTimes)
+
+			return look
+		}
+
+		for look in [look(isCompact: false, showsTimes: true), look(isCompact: true, showsTimes: false), look(isCompact: true, showsTimes: true)] {
+			let style = TranscriptStyle(look)
+
+			for content in contents {
+				for (answer, isEdited, pictures) in answers.flatMap({ answer in [(answer, false, []), (answer, false, [picture]), (answer, true, [picture])] }) {
+					var transcript = Transcript()
+
+					transcript.append(Transcript.Item(content: .said("Before", by: "Noor"), number: 1, isPlaceholder: answer.isPlaceholder))
+					transcript.append(Transcript.Item(content: content, number: 2, isEdited: isEdited, pictures: pictures, answeredNumber: answer.number))
+
+					let entries = Array(transcript.entries)
+
+					XCTAssertEqual(entries[1].quote == nil, answer.number == nil)
+
+					for previous in [nil, entries[0]] {
+						let text = style.text(for: entries[1], after: previous).text
+
+						XCTAssertEqual(text.string.contains("\u{FFFC}"), !pictures.isEmpty)
+						XCTAssertEqual(text.string.contains("\u{21A9}\u{FE0E}"), answer.number != nil)
+					}
+
+					XCTAssertTrue(style.text(forFile: entries[1]).string.hasSuffix("\n"))
+				}
+			}
+		}
+
+		var transcript = Transcript()
+
+		transcript.append(.event(""))
+		XCTAssertTrue(transcript.entries.allSatisfy { TranscriptStyle(ChatLook()).text(forFile: $0).string.hasSuffix("] \n") })
+	}
+
+	/// Such a reply also appears on boards and in messages, which have views of their own.
+	func testRepliesWithoutWords() async throws {
+		let (server, session) = try await startScript()
+
+		session.settings.pictureOptions.loading = .onClick
+		try server.send("300 1|9|Who has the map?|id=1|time=2026-12-24T12:00:00+01:00")
+		try server.send("300 1|9||id=2|time=2026-12-24T12:00:00+01:00|reply=1|pictures=31\u{1E}png\u{1E}100\u{1E}Harbor.png\u{1E}\u{1E}60\u{1E}40")
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8||pictures=32\u{1E}png\u{1E}100\u{1E}Boats.png\u{1E}\u{1E}60\u{1E}40")
+		try await wait { session.publicChat.transcript.lastNumber == 2 && session.messages.conversations.count == 1 }
+
+		let model = try makeModel(bookmarks: []), window = openWindow(NSHostingView(rootView: ChatView(model: model, session: session, chat: session.publicChat)), width: 900, height: 600)
+
+		try await wait { self.find(NSTextView.self, in: window.contentView).contains { $0.textStorage?.string.contains("\u{21A9}\u{FE0E}") == true } }
+		session.messages.selection = session.messages.conversations[0].id
+		window.contentView = NSHostingView(rootView: MessagesView(model: model, session: session, messages: session.messages))
+		window.contentView?.layoutSubtreeIfNeeded()
+		try await wait { !self.find(PromptTextView.self, in: window.contentView).isEmpty }
+	}
+
 	/// A narrow window makes them smaller.
 	func testNarrowTranscript() async throws {
 		let (server, session) = try await startScript()
