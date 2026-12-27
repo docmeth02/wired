@@ -47,7 +47,7 @@
 
 
 static void								wd_history_update_with_timer(wi_timer_t *);
-static void								wd_history_restore_topic(void);
+static wi_boolean_t						wd_history_restore_topic(void);
 
 static void								wd_history_extend_session(wd_user_t *, wd_rights_t);
 static uint64_t							wd_history_number_before_entries(wd_user_t *, uint64_t);
@@ -55,6 +55,7 @@ static uint32_t							wd_history_find_entry(uint64_t, wd_store_entry_t **);
 static wi_boolean_t						wd_history_entry_is_from_user(wd_store_entry_t *, wd_user_t *);
 static uint32_t							wd_history_code_for_result(wd_store_result_t);
 static wi_boolean_t						wd_history_is_current_topic(wd_store_entry_t *);
+static wd_store_entry_t *				wd_history_empty_topic(wi_string_t *);
 static wd_message_t *					wd_history_message(uint32_t, wd_store_entry_t *);
 static wd_message_t *					wd_history_marker_message(wd_user_t *, uint64_t);
 
@@ -100,10 +101,11 @@ void wd_history_update(void) {
 
 
 
-/* At the start, or when the store works for the first time */
-static void wd_history_restore_topic(void) {
+/* At the start, or when the store works for the first time. Returns false until then. */
+static wi_boolean_t wd_history_restore_topic(void) {
 	wd_store_entry_t	*entry;
 	wd_store_result_t	result;
+	wi_boolean_t		is_restored;
 	
 	wd_server_lock_publishing();
 	
@@ -118,7 +120,10 @@ static void wd_history_restore_topic(void) {
 		}
 	}
 	
+	is_restored = wd_history_topic_is_restored;
 	wd_server_unlock_publishing();
+	
+	return is_restored;
 }
 
 
@@ -384,34 +389,59 @@ uint32_t wd_history_delete_entry(uint64_t number) {
 
 
 
-/* Announced at once, as there can be very many */
+/* A part at a time, and announced at once, as there can be very many. Returns false if there may be some left. */
 wi_boolean_t wd_history_delete_entries_of_account(wi_string_t *identity) {
-	wd_store_entry_t	*topic = NULL;
-	wd_topic_t			*current_topic;
+	wd_store_entry_t	*topic, *new_topic = NULL;
 	wd_message_t		*message;
 	wd_store_result_t	result;
+	wi_boolean_t		deleted = false, is_stored;
+	
+	if(!wd_history_restore_topic())
+		return false;
 	
 	wd_server_lock_publishing();
 	
-	current_topic = wd_chat_topic(wd_public_chat);
+	topic		= wd_store_topic(&result);
+	is_stored	= (result != WD_STORE_FAILED);
 	
-	if(current_topic && wd_topic_number(current_topic) > 0 && wi_is_equal(wd_topic_identity(current_topic), identity))
-		topic = wd_history_entry(WD_STORE_TOPIC, WI_STR(""), NULL);
-	
-	result = wd_store_delete_entries_of_account(identity, topic);
-	
-	if(result == WD_STORE_DONE) {
-		message = wd_message_with_number(357);
-		wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
-		wd_publish_entry_message(message, 0);
-		
-		if(topic)
-			wd_chat_publish_topic(wd_public_chat, wd_topic_with_entry(topic));
+	/* before the first part, as an older topic would be the current one after a crash otherwise */
+	if(topic && wi_is_equal(topic->identity, identity)) {
+		new_topic = wd_history_empty_topic(identity);
+		is_stored = (wd_store_add_entry(new_topic) == WD_STORE_DONE);
 	}
 	
 	wd_server_unlock_publishing();
 	
-	return (result != WD_STORE_FAILED);
+	if(!is_stored)
+		return false;
+	
+	while(true) {
+		wd_server_lock_publishing();
+		result = wd_store_delete_entries_of_account(identity);
+		wd_server_unlock_publishing();
+		
+		if(result != WD_STORE_DONE)
+			break;
+		
+		deleted = true;
+		wi_thread_sleep(WD_STORE_PAUSE);
+	}
+	
+	wd_server_lock_publishing();
+	
+	if(deleted) {
+		message = wd_message_with_number(357);
+		wd_message_add_string(message, WI_STR(WD_HISTORY_CHAT));
+		wd_publish_entry_message(message, 0);
+	}
+	
+	/* somebody can have set another one meanwhile */
+	if(new_topic && wd_history_is_current_topic(topic))
+		wd_chat_publish_topic(wd_public_chat, wd_topic_with_entry(new_topic));
+	
+	wd_server_unlock_publishing();
+	
+	return (result == WD_STORE_NOT_FOUND);
 }
 
 
@@ -504,6 +534,34 @@ static wi_boolean_t wd_history_is_current_topic(wd_store_entry_t *entry) {
 	wd_topic_t		*topic = wd_chat_topic(wd_public_chat);
 	
 	return (topic && wd_topic_number(topic) == entry->number);
+}
+
+
+
+/* In place of one that this account has set. It must not belong to the account as well, even if this deletes itself. Without
+   a user, it is the server that goes on with a deletion. */
+static wd_store_entry_t * wd_history_empty_topic(wi_string_t *identity) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_store_entry_t	*entry;
+	
+	if(user) {
+		entry = wd_history_entry(WD_STORE_TOPIC, WI_STR(""), NULL);
+		
+		if(wi_is_equal(entry->identity, identity)) {
+			wi_release(entry->identity);
+			wi_release(entry->session);
+			entry->identity	= NULL;
+			entry->session	= wi_retain(wd_user_session(user));
+		}
+	} else {
+		entry			= wd_store_entry_with_type(WD_STORE_TOPIC);
+		entry->nick		= wi_retain(wd_text_line(wd_settings->name, WD_TEXT_NAME_LIMIT));
+		entry->login	= wi_retain(WI_STR(""));
+		entry->text		= wi_retain(WI_STR(""));
+		entry->address	= wi_retain(WI_STR("127.0.0.1"));
+	}
+	
+	return entry;
 }
 
 

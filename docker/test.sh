@@ -195,6 +195,23 @@ compose start wired
 healthy wired
 client again
 
+step "backup and restoring of the database"
+wired wired backup-database copy > /dev/null || fail "no backup of a running server"
+[ "$(wired stat -c "%U %a" copy)" = "wired 600" ] || fail "others can read the backup"
+wired wired restore-database copy 2> /dev/null && fail "the database of a running server was replaced"
+backup=$(mktemp)
+compose cp wired:/data/copy "$backup" 2> /dev/null
+wired rm copy
+compose stop wired
+compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; cat > /data/copy' < "$backup"
+rm "$backup"
+compose run --rm --no-deps -T wired restore-database copy > /dev/null || fail "the database was not restored"
+compose run --rm --no-deps -T wired restore-accounts | grep "No account has lost anything" > /dev/null || fail "restore-accounts"
+compose start wired
+healthy wired
+wired rm copy database.old
+client again
+
 step "a new image with the old volume"
 printf 'FROM wired-docker-test-wired\nLABEL updated=yes\n' | docker build --quiet -t wired-docker-test-wired - > /dev/null
 compose up -d --no-build wired
