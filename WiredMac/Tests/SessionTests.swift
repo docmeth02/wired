@@ -41,7 +41,7 @@ class SessionTests: ServerTestCase {
 		mira.submit("/nick Miriam", in: mira.publicChat)
 		mira.submit("/status Mixing", in: mira.publicChat)
 		mira.submit("/exec echo shell", in: mira.publicChat)
-		try await wait { self.text(alex.publicChat).last == "Miriam: shell" }
+		try await wait { [alex, mira].allSatisfy { self.text($0.publicChat).last == "Miriam: shell" } }
 		XCTAssertEqual(text(alex.publicChat), ["Mira: Hello", "Mira: world", "Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
 		XCTAssertEqual(text(mira.publicChat), notes + text(alex.publicChat))
 		XCTAssertEqual(try person("Miriam", in: alex).status, "Mixing")
@@ -261,6 +261,13 @@ class SessionTests: ServerTestCase {
 		let server = try await startServer(.wired)
 		let alex = try await logIn("Alex", to: server, login: "admin")
 		let mira = try await logIn("Mira", to: server)
+
+		// A server with boards has the news on one of them, until its link is removed.
+		if alex.usesBoards {
+			try await wait { alex.boards.newsBoard != nil }
+			try await alex.boards.save(BoardChanges(isNews: false), of: alex.boards.newsBoard)
+			try await wait { alex.has(.news) && mira.has(.news) }
+		}
 
 		try await wait { alex.privileges.clearNews && mira.privileges.postNews && !alex.news.isLoading && !mira.news.isLoading }
 		mira.post("First")
