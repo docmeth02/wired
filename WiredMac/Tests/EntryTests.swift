@@ -182,6 +182,9 @@ class EntryTests: ServerTestCase {
 
 		let count = stored(other).count
 		let textView = other.publicChat.transcriptController.textView
+
+		try await wait { textView.string.contains("Answers an older line") }
+
 		let quote = (textView.string as NSString).range(of: "Answers an older line")
 
 		XCTAssertLessThan(count, 600)
