@@ -578,12 +578,18 @@ class UnfinishedDeletionTest(HistoryTestCase):
         self.assertEqual(0, member.run("WRITE", board, "title", "topic by the member").code)
         self.say(member, "one", "two")
         self.say(manager, "kept")
-        self.query(server, "CREATE TRIGGER failure BEFORE DELETE ON %s BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END" % interrupted)
+        # The database can be tried again before the deletion comes to the board.
+        for table in {interrupted, "posts"}:
+            self.query(server, "CREATE TRIGGER failure_%s BEFORE DELETE ON %s BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END" % (table, table))
         self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
         member.wait_closed()
         self.assertNotIn("member", server.identities())
         self.assertEqual(1, self.count(server, "accounts", "unwanted"))
         return server, manager, board
+
+    def repair(self, server):
+        for name, in self.query(server, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'failure%'"):
+            self.query(server, "DROP TRIGGER " + name)
 
     def count(self, server, table, condition="login = 'member'"):
         return self.query(server, "SELECT COUNT(*) FROM %s WHERE %s" % (table, condition))[0][0]
@@ -599,7 +605,7 @@ class UnfinishedDeletionTest(HistoryTestCase):
                 self.assertGreater(self.count(server, interrupted), 0)
                 time.sleep(5.1)
                 manager.sync()
-                self.query(server, "DROP TRIGGER failure")
+                self.repair(server)
                 self.reload(server)
                 wait_until(lambda: self.count(server, "accounts", "unwanted") == 0)
                 self.assertEqual(["c1", board] if interrupted == "entries" else [board], [message.fields[0] for message in manager.sync() if message.code == 357])
@@ -611,7 +617,7 @@ class UnfinishedDeletionTest(HistoryTestCase):
         server, _, _ = self.start_and_fail()
         server.process.kill()
         server.process.wait()
-        self.query(server, "DROP TRIGGER failure")
+        self.repair(server)
         server.start()
         self.assert_deleted(server)
         topic = self.login(server).wait_for(341).fields
