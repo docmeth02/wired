@@ -339,6 +339,8 @@ final class ImageTests: ViewTestCase {
 			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 600, height: height), showing: texts)
 		}
 
+		// What is older than an account is not new for it.
+		try await session.perform([.createUser(UserAccount(name: "zoe", password: PasswordHash(password: "lighthouse"), group: "", privileges: Privileges()), rights: [:])])
 		model.isWindowActive = true
 		model.show(.boards, of: session)
 
@@ -389,9 +391,7 @@ final class ImageTests: ViewTestCase {
 		try await wait { !session.accounts.isLoading }
 		try await drawSheet(.board(session, crew), name: "boards-edit-board", height: 700, showing: "Edit Board", "newcomers", "Access", "Result for")
 
-		// What a new user sees at first.
-		try await session.perform([.createUser(UserAccount(name: "zoe", password: PasswordHash(password: "lighthouse"), group: "", privileges: Privileges()), rights: [:])])
-
+		// What a user sees who comes back.
 		let other = try makeModel(bookmarks: [])
 
 		other.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", password: "lighthouse")
