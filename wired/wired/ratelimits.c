@@ -84,9 +84,9 @@ void wd_ratelimits_init(void) {
    until the next one is allowed. */
 wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t *retry) {
 	wd_ratelimit_record_t	*record;
-	wi_string_t			*sender = NULL, *key;
-	wi_time_interval_t	interval;
-	wi_boolean_t		allowed;
+	wi_string_t				*sender = NULL, *key;
+	wi_time_interval_t		interval;
+	wi_boolean_t			allowed;
 	
 	if(wd_user_is_member(user))
 		sender = wd_user_identity(user);
@@ -120,8 +120,8 @@ wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinte
 
 
 static wd_ratelimit_record_t * wd_ratelimits_create_record(wi_string_t *key, wi_time_interval_t interval) {
-	wi_enumerator_t		*enumerator;
-	wi_string_t			*other_key;
+	wi_enumerator_t			*enumerator;
+	wi_string_t				*other_key;
 	wd_ratelimit_record_t	*record;
 	
 	if(wi_dictionary_count(wd_ratelimits_records) >= WD_RATELIMITS_MAX_RECORDS) {

@@ -969,6 +969,9 @@ static void wd_test_markers(void) {
 	WD_TEST(wd_store_count_unread(WI_STR("anna"), 2, &count) && count == 2);
 	WD_TEST(wd_store_count_unread(WI_STR("berta"), 0, &count) && count == 4);
 	
+	/* what a guest wrote with the account before it got a password is that of somebody else */
+	WD_TEST(wd_store_count_unread(WI_STR("guest"), 0, &count) && count == 5);
+	
 	/* topics are no news */
 	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "carl", "topic")) == WD_STORE_DONE);
 	WD_TEST(wd_store_count_unread(WI_STR("anna"), 2, &count) && count == 2);

@@ -91,7 +91,7 @@ static wi_lock_t					*wd_banner_lock;
 static wi_string_t					*wd_banner;
 
 /* held while a message is given to its receivers, together with the change that it announces. Everybody gets the messages
-   in the same order then. Never held while waiting for a client, a file or a password. */
+   in the same order then. Never held while waiting for a client, a password or a file other than the database. */
 static wi_lock_t					*wd_publishing_lock;
 
 

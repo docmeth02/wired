@@ -428,9 +428,13 @@ uint32_t wd_history_set_marker(uint64_t number) {
 	
 	wd_server_lock_publishing();
 	
-	result = (wd_user_state(user) == WD_USER_LOGGED_IN)
-		? wd_store_set_marker(identity, WI_STR(WD_HISTORY_CHAT), &number)
-		: WD_STORE_FAILED;
+	if(wd_user_state(user) != WD_USER_LOGGED_IN) {
+		wd_server_unlock_publishing();
+		
+		return 516;
+	}
+	
+	result = wd_store_set_marker(identity, WI_STR(WD_HISTORY_CHAT), &number);
 	
 	if(result == WD_STORE_DONE) {
 		enumerator = wi_array_data_enumerator(wd_users_all_users());
@@ -459,6 +463,7 @@ uint32_t wd_history_reply_markers(void) {
 	wd_message_t		*message = NULL;
 	wi_string_t			*identity = wd_user_identity(user);
 	uint64_t			number;
+	wi_boolean_t		logged_in;
 	
 	if(!wd_user_is_member(user))
 		return 516;
@@ -468,13 +473,16 @@ uint32_t wd_history_reply_markers(void) {
 	
 	wd_server_lock_publishing();
 	
-	if(wd_store_marker(identity, WI_STR(WD_HISTORY_CHAT), &number))
+	/* otherwise the marker may just have been deleted with the account */
+	logged_in = (wd_user_state(user) == WD_USER_LOGGED_IN);
+	
+	if(logged_in && wd_store_marker(identity, WI_STR(WD_HISTORY_CHAT), &number))
 		message = wd_history_marker_message(user, number);
 	
 	wd_server_unlock_publishing();
 	
 	if(!message)
-		return 500;
+		return logged_in ? 500 : 516;
 	
 	wd_reply_message(message);
 	

@@ -1309,7 +1309,7 @@ static wi_boolean_t wd_store_read_marker(wi_string_t *identity, wi_string_t *con
 
 
 
-/* What was said with a higher number, except by the account itself. A topic is shown to everybody anyway. */
+/* What was said with a higher number, except by the member itself. A topic is shown to everybody anyway. */
 wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint64_t *count) {
 	int64_t			value = 0;
 	wi_boolean_t	result;
@@ -1317,7 +1317,7 @@ wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint6
 	wi_lock_lock(wd_store_lock);
 	
 	result = (wd_store_connect() &&
-			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND type != 3 AND identity IS NOT ?", "ns",
+			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND type != 3 AND NOT (member AND identity IS ?)", "ns",
 									(int64_t) number, identity) || wd_store_fail()));
 	
 	wi_lock_unlock(wd_store_lock);

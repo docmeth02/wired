@@ -528,6 +528,16 @@ class AccountsTest(HistoryTestCase):
         self.reload(server)
         watcher.wait_for(602)
 
+    def test_delete_after_another_program_has_renamed_it(self):
+        """The session still has the old name if the server has not read the file again."""
+        server = self.start()
+        member, moderator = self.member(server), self.member(server, "moderator")
+        self.say(member, "one")
+        self.edit(server, "users", lambda text: text.replace("member:", "new-name:"))
+        self.assertEqual(0, moderator.run("DELETEUSER", "new-name", "entries=1").code)
+        member.wait_closed()
+        self.assertEqual([], self.texts(moderator))
+
     def test_writing_while_the_account_is_removed(self):
         """Nothing that was written with it is left, whoever was first."""
         server = self.start()

@@ -99,7 +99,7 @@ static void							wd_accounts_reload_accounts(wi_string_t *, wi_string_t *);
 static wi_dictionary_t *			wd_accounts_lines_by_name(wd_store_type_t, wi_string_t *);
 static wd_account_t *				wd_accounts_user_and_group_with_lines(wi_dictionary_t *, wi_dictionary_t *, wi_string_t *);
 static void							wd_accounts_apply_changes(wd_accounts_change_t *, wi_uinteger_t);
-static void							wd_accounts_disconnect_users_with_account(wi_string_t *);
+static void							wd_accounts_disconnect_users_with_account(wi_string_t *, wi_string_t *);
 static void							wd_accounts_disconnect_user(wd_user_t *);
 static wi_boolean_t					wd_accounts_is_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *);
@@ -513,7 +513,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	wd_accounts_unlock_file(WD_STORE_USER, folder);
 	
 	if(result == WD_ACCOUNTS_OK) {
-		wd_accounts_disconnect_users_with_account(name);
+		wd_accounts_disconnect_users_with_account(name, account->identity);
 		
 		/* nobody can add another one now */
 		if(entries && account->identity && !wd_history_delete_entries_of_account(account->identity))
@@ -1152,7 +1152,8 @@ static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger
 
 
 
-static void wd_accounts_disconnect_users_with_account(wi_string_t *name) {
+/* The name in a session can be an older one, if another program has renamed the account */
+static void wd_accounts_disconnect_users_with_account(wi_string_t *name, wi_string_t *identity) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
 	wd_account_t		*account;
@@ -1165,7 +1166,7 @@ static void wd_accounts_disconnect_users_with_account(wi_string_t *name) {
 	while((user = wi_enumerator_next_data(enumerator))) {
 		account = wd_user_account(user);
 		
-		if(account && wi_is_equal(account->name, name))
+		if(account && (wi_is_equal(account->name, name) || (identity && wi_is_equal(wd_user_identity(user), identity))))
 			wd_accounts_disconnect_user(user);
 	}
 	
