@@ -45,14 +45,12 @@
 /* between checks for entries whose time has passed */
 #define WD_HISTORY_TIMER_INTERVAL		60.0
 
-/* the first entry of a user while this can't be found out. Nothing is visible then. */
-#define WD_HISTORY_UNKNOWN				UINT64_MAX
-
 
 static void								wd_history_update_with_timer(wi_timer_t *);
 static void								wd_history_restore_topic(void);
 
-static uint64_t							wd_history_first_entry_for_rights(wd_rights_t);
+static void								wd_history_extend_session(wd_user_t *, wd_rights_t);
+static uint64_t							wd_history_number_before_entries(wd_user_t *, uint64_t);
 static uint32_t							wd_history_find_entry(uint64_t, wd_store_entry_t **);
 static wi_boolean_t						wd_history_entry_is_from_user(wd_store_entry_t *, wd_user_t *);
 static uint32_t							wd_history_code_for_result(wd_store_result_t);
@@ -144,49 +142,60 @@ int64_t wd_history_edit_time(void) {
 
 /* Decides which entries exist for the user. Must be called with the publishing lock held. */
 void wd_history_begin_session(wd_user_t *user) {
-	if(wd_user_features(user) & WD_FEATURE_ENTRIES)
-		wd_user_set_first_entry(user, wd_history_first_entry_for_rights(wd_user_rights(user)));
+	uint64_t		number;
+	
+	if(wd_user_features(user) & WD_FEATURE_ENTRIES) {
+		/* sessions only have this feature if the store has worked before */
+		wd_store_highest_number(&number);
+		wd_user_set_first_entry(user, number + 1);
+		wd_history_extend_session(user, wd_user_rights(user));
+	}
 }
 
 
 
 /* The same after the account has changed. A right that is lost counts at the next login only. */
 void wd_history_change_session(wd_user_t *user, wd_rights_t old_rights) {
-	wd_rights_t		rights;
-	uint64_t		first_entry;
-	
-	rights = wd_user_rights(user) & ~old_rights & (WD_RIGHT_READ_HISTORY | WD_RIGHT_READ_LATEST);
-	
-	if(rights && (wd_user_features(user) & WD_FEATURE_ENTRIES)) {
-		first_entry = wd_history_first_entry_for_rights(rights);
-		
-		if(first_entry < wd_user_first_entry(user))
-			wd_user_set_first_entry(user, first_entry);
-	}
+	if(wd_user_features(user) & WD_FEATURE_ENTRIES)
+		wd_history_extend_session(user, wd_user_rights(user) & ~old_rights);
 }
 
 
 
-static uint64_t wd_history_first_entry_for_rights(wd_rights_t rights) {
-	uint64_t		number;
+/* Lets the user see what these rights allow in addition, or later if this can't be found out now */
+static void wd_history_extend_session(wd_user_t *user, wd_rights_t rights) {
+	uint64_t		number = 0;
 	
-	if(rights & WD_RIGHT_READ_HISTORY)
-		return 0;
+	if(!(rights & (WD_RIGHT_READ_HISTORY | WD_RIGHT_READ_LATEST)))
+		return;
 	
-	if(rights & WD_RIGHT_READ_LATEST)
-		return wd_store_number_of_latest(WD_HISTORY_LATEST, &number) ? number : WD_HISTORY_UNKNOWN;
+	if(!(rights & WD_RIGHT_READ_HISTORY) && !wd_store_number_of_latest(WD_HISTORY_LATEST, &number)) {
+		wd_user_set_lacks_latest_entries(user, true);
+		
+		return;
+	}
 	
-	return wd_store_highest_number(&number) ? number + 1 : WD_HISTORY_UNKNOWN;
+	wd_user_set_lacks_latest_entries(user, false);
+	
+	if(number < wd_user_first_entry(user))
+		wd_user_set_first_entry(user, number);
 }
 
 
 
 /* Must be called with the publishing lock held */
 wi_boolean_t wd_history_user_can_read_entry(wd_user_t *user, uint64_t number) {
-	if(wd_user_first_entry(user) == WD_HISTORY_UNKNOWN)
-		wd_history_begin_session(user);
+	if(wd_user_lacks_latest_entries(user))
+		wd_history_extend_session(user, WD_RIGHT_READ_LATEST);
 	
 	return (number >= wd_user_first_entry(user));
+}
+
+
+
+/* This number, or the one before the first entry that exists for the user if it is higher */
+static uint64_t wd_history_number_before_entries(wd_user_t *user, uint64_t number) {
+	return wd_history_user_can_read_entry(user, number) ? number : wd_user_first_entry(user) - 1;
 }
 
 
@@ -270,25 +279,15 @@ uint32_t wd_history_reply_entries(uint64_t after, uint64_t before, wi_uinteger_t
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*entries;
 	wd_store_entry_t	*entry;
-	uint64_t			first_entry;
-	wi_boolean_t		can_read;
 	
-	/* finds out where the entries begin, if this was not possible at the login */
 	wd_server_lock_publishing();
-	can_read	= wd_history_user_can_read_entry(user, INT64_MAX);
-	first_entry	= wd_user_first_entry(user);
+	after = wd_history_number_before_entries(user, after);
 	wd_server_unlock_publishing();
-	
-	if(!can_read)
-		return 500;
 	
 	*more = false;
 	
 	if(wd_history_time() == 0)
 		return wd_store_is_available() ? 0 : 500;
-	
-	if(first_entry > 0)
-		after = WI_MAX(after, first_entry - 1);
 	
 	entries = wd_store_entries(after, before, limit, from_start, more);
 	
@@ -521,15 +520,10 @@ static wd_message_t * wd_history_message(uint32_t number, wd_store_entry_t *entr
    publishing lock held. */
 static wd_message_t * wd_history_marker_message(wd_user_t *user, uint64_t number) {
 	wd_message_t	*message;
-	uint64_t		first_entry, count = 0;
-	
-	if(!wd_history_user_can_read_entry(user, INT64_MAX))
-		return NULL;
-	
-	first_entry = wd_user_first_entry(user);
+	uint64_t		count = 0;
 	
 	if(wd_history_time() > 0 &&
-	   !wd_store_count_unread(wd_user_identity(user), WI_MAX(number, (first_entry > 0) ? first_entry - 1 : 0), &count))
+	   !wd_store_count_unread(wd_user_identity(user), wd_history_number_before_entries(user, number), &count))
 		return NULL;
 	
 	message = wd_message_with_number(356);

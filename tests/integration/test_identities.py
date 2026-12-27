@@ -406,7 +406,11 @@ class DatabaseTest(IdentityTestCase):
             os.unlink(server.path("database"))
             self.query(server, "PRAGMA user_version = 1")
 
-        for damage in (newer, damaged, folder, without_tables):
+        def of_another_program(server):
+            os.unlink(server.path("database"))
+            self.query(server, "CREATE TABLE something (name TEXT)")
+
+        for damage in (newer, damaged, folder, without_tables, of_another_program):
             with self.subTest(damage.__name__):
                 server = self.start_server(member={})
                 server.stop()

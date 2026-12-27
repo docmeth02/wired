@@ -104,6 +104,8 @@ wi_string_t *							wd_user_identity(wd_user_t *);
 wi_string_t *							wd_user_session(wd_user_t *);
 void									wd_user_set_first_entry(wd_user_t *, uint64_t);
 uint64_t								wd_user_first_entry(wd_user_t *);
+void									wd_user_set_lacks_latest_entries(wd_user_t *, wi_boolean_t);
+wi_boolean_t							wd_user_lacks_latest_entries(wd_user_t *);
 wi_boolean_t							wd_user_is_member(wd_user_t *);
 wi_boolean_t							wd_user_is_admin(wd_user_t *);
 wd_rights_t								wd_user_rights(wd_user_t *);

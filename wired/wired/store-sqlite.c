@@ -363,7 +363,7 @@ static wi_boolean_t wd_store_create_file(void) {
 
 static wi_boolean_t wd_store_prepare_database(void) {
 	wi_string_t		*identifier;
-	int64_t			version, reserved;
+	int64_t			version, tables, reserved;
 	int				result, persistent = 0;
 	
 	if(!wd_store_read_number(&version, "PRAGMA user_version", ""))
@@ -372,20 +372,34 @@ static wi_boolean_t wd_store_prepare_database(void) {
 	if(version > WD_STORE_VERSION)
 		return wd_store_fail_with_reason(WI_STR("The file belongs to a newer version"));
 	
-	/* one that has a version without this is something else, and must stay as it is */
-	if(version == 0 && !wd_store_change_database(version))
-		return wd_store_fail();
+	if(version == 0) {
+		if(!wd_store_read_number(&tables, "SELECT COUNT(*) FROM sqlite_master", ""))
+			return wd_store_fail();
+		
+		if(tables > 0)
+			return wd_store_fail_with_reason(WI_STR("The file belongs to another program"));
+		
+		if(!wd_store_change_database(version))
+			return wd_store_fail();
+		
+		version = WD_STORE_VERSION;
+	}
 	
+	/* until it is certain that this is the right file, it must stay as it is */
 	result = wd_store_execute(&identifier, "SELECT identifier FROM store", "");
 	
 	if(result == SQLITE_DONE)
 		return wd_store_fail_with_reason(WI_STR("The file is incomplete"));
-	else if(result != SQLITE_ROW || (version > 0 && version < WD_STORE_VERSION && !wd_store_change_database(version)) || !wd_store_read_number(&reserved, "SELECT reserved FROM store", ""))
+	else if(result != SQLITE_ROW)
 		return wd_store_fail();
 	
 	/* clients keep numbers of the other one */
 	if(wd_store_was_open && !wi_is_equal(identifier, wd_store_current_identifier))
 		return wd_store_fail_with_reason(WI_STR("Another file has taken its place, which needs a restart"));
+	
+	if((version < WD_STORE_VERSION && !wd_store_change_database(version)) ||
+	   !wd_store_read_number(&reserved, "SELECT reserved FROM store", ""))
+		return wd_store_fail();
 	
 	/* not every volume can have a log beside the database, which works without it. What is deleted is overwritten. */
 	if(wd_store_execute(NULL, "PRAGMA journal_mode = WAL", "") != SQLITE_ROW ||
@@ -877,9 +891,12 @@ static wi_boolean_t wd_store_insert_entry(wd_store_entry_t *entry) {
 	entry->number = ++wd_store_last_number;
 	
 	/* only the current topic is still sent with its address */
-	if(entry->type == WD_STORE_TOPIC &&
-	   wd_store_execute(NULL, "UPDATE entries SET address = NULL WHERE type = 3 AND address IS NOT NULL", "") != SQLITE_DONE)
-		return false;
+	if(entry->type == WD_STORE_TOPIC) {
+		if(wd_store_execute(NULL, "UPDATE entries SET address = NULL WHERE type = 3 AND address IS NOT NULL", "") != SQLITE_DONE)
+			return false;
+		
+		wd_store_has_remains = true;
+	}
 	
 	return (wd_store_execute(NULL,
 		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nnnsssnsssnn",

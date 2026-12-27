@@ -919,10 +919,15 @@ static void wd_test_topics(void) {
 	
 	WD_TEST(!wd_store_topic(&result) && result == WD_STORE_NOT_FOUND);
 	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "1.1.1.1", "one")) == WD_STORE_DONE);
+	WD_TEST(wd_store_expire_entries());
 	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "2.2.2.2", "two")) == WD_STORE_DONE);
 	topic = wd_store_topic(&result);
 	WD_TEST(topic && wi_is_equal(topic->text, WI_STR("two")) && wi_is_equal(topic->address, WI_STR("2.2.2.2")));
 	WD_TEST(!wd_store_entry(1, &result)->address);
+	
+	WD_TEST(wd_store_expire_entries());
+	/* the address is followed by the nick and the login, which are the same here */
+	WD_TEST(!wd_test_file_contains(path, "1.1.1.11.1.1.11.1.1.1") && wd_test_file_contains(path, "2.2.2.22.2.2.22.2.2.2"));
 	
 	/* stays without a history, and without the ones before it */
 	wd_store_set_history_limits(0, 1000000);

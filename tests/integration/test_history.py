@@ -267,6 +267,23 @@ class VisibilityTest(HistoryTestCase):
                 self.assertEqual(count, len(self.texts(user)))
         self.assertEqual(0, len(self.texts(self.member(server, "changing"))))
 
+    def test_right_is_gained_while_the_database_fails(self):
+        server = self.start(rights={"changing": "read-latest=0 read-history=0"}, changing=MEMBER)
+        author, user = self.member(server), self.member(server, "changing")
+        user.close()
+        self.say(author, *map(str, range(10)))
+        user = self.member(server, "changing")
+        self.say(author, *map(str, range(10, 20)))
+        self.assertEqual([*map(str, range(10, 20))], self.texts(user))
+        os.rename(server.path("database"), server.path("moved"))
+        author.run("SAY", 1, "not stored")
+        self.edit(server, "users", lambda text: text.replace("read-latest=0", "read-latest=1"))
+        self.reload(server)
+        user.wait_for(602)
+        os.rename(server.path("moved"), server.path("database"))
+        time.sleep(5.1)
+        self.assertEqual([*map(str, range(20))], self.texts(user))
+
     def test_what_is_not_visible_does_not_exist(self):
         server = self.start(rights={"none": "read-latest=0 read-history=0 moderate=1"}, none=MEMBER)
         author, none = self.member(server), self.member(server, "none")

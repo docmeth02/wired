@@ -134,6 +134,7 @@ struct _wd_user {
 	/* tells the entries of this guest from those of others, and the first entry that exists for this user */
 	wi_string_t							*session;
 	uint64_t							first_entry;
+	wi_boolean_t						lacks_latest_entries;
 
 	wi_string_t							*nick;
 	wi_string_t							*login;
@@ -772,6 +773,19 @@ void wd_user_set_first_entry(wd_user_t *user, uint64_t first_entry) {
 
 uint64_t wd_user_first_entry(wd_user_t *user) {
 	WD_USER_RETURN_VALUE(user, user->first_entry);
+}
+
+
+
+/* Whether the user may read some that were there before, which could not be found out yet */
+void wd_user_set_lacks_latest_entries(wd_user_t *user, wi_boolean_t lacks_latest_entries) {
+	WD_USER_SET_VALUE(user, user->lacks_latest_entries, lacks_latest_entries);
+}
+
+
+
+wi_boolean_t wd_user_lacks_latest_entries(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->lacks_latest_entries);
 }
 
 
