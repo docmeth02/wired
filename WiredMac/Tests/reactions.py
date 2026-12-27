@@ -6,7 +6,8 @@ import re
 class Reactions:
     """Who has given which emoji to an entry, in the order of their first use."""
 
-    LIMIT = 12      # different ones for an entry
+    LIMIT = 12              # different ones for an entry
+    ACCOUNT_LIMIT = 4       # those of one account
 
     def __init__(self):
         self.users = {}     # nicks by login, by emoji
@@ -25,7 +26,8 @@ class Reactions:
         if (session.login in users) == is_added:
             return 0, False
         if is_added:
-            if not users and len(self.users) >= self.LIMIT:
+            count = sum(session.login in others for others in self.users.values())
+            if not users and len(self.users) >= self.LIMIT or count >= self.ACCOUNT_LIMIT:
                 return 542, False
             self.users.setdefault(emoji, users)[session.login] = session.nick
         else:
