@@ -10,6 +10,7 @@ final class Chat: Identifiable {
 	struct Line {
 		var userID: UserID
 		var text: FormattedText
+		var pictures: [Picture] = []
 		var isAction = false
 		/// Whether the user of this client has said it.
 		var isOwn = false
@@ -32,6 +33,8 @@ final class Chat: Identifiable {
 		let number: EntryID
 		/// The text before.
 		let text: FormattedText
+		/// Whether it can be without text, because its pictures stay.
+		let hasPictures: Bool
 		/// What was in the field.
 		fileprivate let draft: FormattedText
 	}
@@ -76,6 +79,9 @@ final class Chat: Identifiable {
 			}
 		}
 	}
+
+	/// The pictures that the user has chosen for the next line.
+	let pictures = PictureDraft()
 
 	/// Whether the server takes text with formatting here. Otherwise the draft can't have any.
 	var takesFormatting = false {
@@ -250,7 +256,7 @@ final class Chat: Identifiable {
 		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return nil }
 
 		addStoredLine(Transcript.Item(content: line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick),
-			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut, answeredNumber: line.answeredNumber))
+			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut, pictures: line.pictures, answeredNumber: line.answeredNumber))
 
 		return person
 	}
@@ -511,7 +517,7 @@ final class Chat: Identifiable {
 
 		let text = usable(line.content.text)
 
-		editing = Editing(number: number, text: text, draft: draft)
+		editing = Editing(number: number, text: text, hasPictures: !line.pictures.isEmpty, draft: draft)
 		self.draft = text
 	}
 
@@ -533,7 +539,7 @@ final class Chat: Identifiable {
 		if draft == typed {
 			endEditing(isSaved: true)
 		} else if let editing {
-			self.editing = Editing(number: editing.number, text: text, draft: editing.draft)
+			self.editing = Editing(number: editing.number, text: text, hasPictures: editing.hasPictures, draft: editing.draft)
 		}
 	}
 

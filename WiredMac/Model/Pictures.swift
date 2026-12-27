@@ -1,0 +1,362 @@
+import CoreGraphics
+import Foundation
+import Observation
+
+/// A picture that others or the user have sent, and what is known of it so far.
+@MainActor @Observable
+final class RemotePicture: Identifiable {
+	enum State {
+		/// It is loaded when the user asks for it, or as soon as that is possible.
+		case waiting
+		case loading
+		case shown(ShownPicture)
+		case failed(PictureError)
+	}
+
+	nonisolated let id: EntryID
+	fileprivate(set) var state: State
+
+	@ObservationIgnored fileprivate(set) var picture: Picture
+	/// The stored entry that it belongs to. Without one, it is not kept on the disk.
+	@ObservationIgnored fileprivate var entry: EntryID?
+	/// Whether the user has asked for it.
+	@ObservationIgnored fileprivate var isWanted = false
+	/// How many views show it now.
+	@ObservationIgnored fileprivate var viewCount = 0
+
+	fileprivate init(_ picture: Picture, entry: EntryID?) {
+		id = picture.id
+		self.picture = picture
+		self.entry = entry
+		state = picture.problem.map(State.failed) ?? .waiting
+	}
+
+	var shown: ShownPicture? {
+		if case .shown(let picture) = state { picture } else { nil }
+	}
+
+	/// Whether it makes sense to ask the server for it.
+	var canBeLoaded: Bool {
+		switch state {
+		case .waiting: true
+		case .failed(let error): error.isTemporary
+		case .loading, .shown: false
+		}
+	}
+
+	fileprivate var isWaiting: Bool {
+		if case .waiting = state { true } else { false }
+	}
+}
+
+/// A picture that was checked and decoded in the size for a chat.
+struct ShownPicture: Sendable {
+	let file: PictureFile
+	let image: CGImage
+
+	var isAnimated: Bool { file.frameCount > 1 }
+
+	fileprivate var cost: Int { file.data.count + image.bytesPerRow * image.height }
+}
+
+private extension Picture {
+	/// Why it is not even worth to load it.
+	var problem: PictureError? {
+		if kind == nil {
+			.unknownKind
+		} else if size > PictureFile.maximumBytes {
+			.tooLarge(PictureFile.maximumBytes)
+		} else if !dimensions.isAllowed {
+			.tooManyPixels
+		} else {
+			nil
+		}
+	}
+}
+
+/// Decodes one picture after the other, because a single one can need much memory for a moment.
+actor PictureDecoder {
+	static let shared = PictureDecoder()
+	/// In pixels, for the largest size in a chat on a screen with a high resolution.
+	static let usualSide = 720
+
+	func decode(_ data: Data) throws(PictureError) -> ShownPicture {
+		let file = try PictureFile(data)
+
+		return ShownPicture(file: file, image: try file.image(maximumSide: Self.usualSide))
+	}
+}
+
+/// The pictures of a server. They are loaded when they can be seen, and when the settings or the user want it.
+@MainActor
+final class Pictures {
+	/// As many as a server sends at once.
+	private static let maximumLoadingCount = 4
+	/// What is not seen at the moment is given up if there is more.
+	private static let maximumCost = 100_000_000
+	private static let maximumCount = 1000
+	private static let maximumAttempts = 3
+	private static let retryDelay: UInt32 = 5
+	private static let maximumRetryDelay: UInt32 = 60
+
+	/// Called when the user wants to see a picture in a window of its own.
+	var show: (Picture, ShownPicture, _ isPrivate: Bool) -> Void = { _, _, _ in }
+
+	private unowned let session: Session
+	private let cache: PictureCache?
+	private var section: PictureCache.Section?
+	private var store: String?
+	private var pictures: [EntryID: RemotePicture] = [:]
+	/// Those in the memory, the ones that were seen last at the end.
+	private var shown: [EntryID] = []
+	private var queue: [RemotePicture] = []
+	private var work: [EntryID: Task<Void, Never>] = [:]
+
+	init(session: Session, cache: PictureCache?) {
+		self.session = session
+		self.cache = cache
+	}
+
+	// MARK: - Connection
+
+	func connectionBegan() {
+		// The numbers can also have changed if there are no pictures any more.
+		guard let agreement = session.agreement, agreement.has(.entries) else { return }
+
+		if let store, store != agreement.parameters.store {
+			forgetAll()
+		}
+
+		let section = PictureCache.Section(server: session.address, login: session.credentials.login, store: agreement.parameters.store)
+
+		store = agreement.parameters.store
+		self.section = section
+
+		if let cache {
+			Task { await cache.removeOthers(than: section) }
+		}
+
+		// Most of these have failed because the last connection has ended.
+		pictures.values.filter(\.canBeLoaded).forEach { $0.state = .waiting }
+
+		update()
+	}
+
+	func connectionEnded() {
+		work.values.forEach { $0.cancel() }
+		(queue + work.keys.compactMap { pictures[$0] }).forEach { $0.state = .waiting }
+		(queue, work) = ([], [:])
+	}
+
+	/// The numbers mean something else now.
+	private func forgetAll() {
+		connectionEnded()
+		(pictures, shown) = ([:], [])
+	}
+
+	// MARK: - Seeing
+
+	/// The picture of an entry, or of a message that is not stored.
+	func picture(_ picture: Picture, of entry: EntryID?) -> RemotePicture {
+		if let known = pictures[picture.id] {
+			known.picture = picture
+			known.entry = entry
+
+			return known
+		}
+
+		if pictures.count >= Self.maximumCount {
+			pictures = pictures.filter { $0.value.viewCount > 0 || $0.value.shown != nil || work[$0.key] != nil }
+		}
+
+		let new = RemotePicture(picture, entry: entry)
+
+		pictures[picture.id] = new
+
+		return new
+	}
+
+	/// A view shows this now.
+	func appear(_ picture: RemotePicture) {
+		picture.viewCount += 1
+
+		if picture.shown != nil {
+			touch(picture)
+		} else {
+			loadIfPossible(picture)
+		}
+	}
+
+	func disappear(_ picture: RemotePicture) {
+		picture.viewCount -= 1
+
+		if picture.viewCount == 0, let index = queue.firstIndex(where: { $0 === picture }) {
+			queue.remove(at: index)
+			picture.state = .waiting
+		}
+	}
+
+	/// The user wants to see it, or to try it again.
+	func load(_ picture: RemotePicture) {
+		picture.isWanted = true
+
+		if picture.canBeLoaded {
+			start(picture)
+		}
+	}
+
+	func open(_ picture: RemotePicture) {
+		if let shown = picture.shown {
+			show(picture.picture, shown, picture.entry == nil)
+		}
+	}
+
+	/// Something has changed on which it depends whether pictures are loaded: the settings, or whether the user is idle.
+	func update() {
+		pictures.values.filter { $0.viewCount > 0 }.sorted { $0.id > $1.id }.forEach(loadIfPossible)
+	}
+
+	private func loadIfPossible(_ picture: RemotePicture) {
+		guard picture.isWaiting, picture.isWanted || session.settings.pictureOptions.loading.includes(picture.picture) else { return }
+
+		start(picture)
+	}
+
+	// MARK: - Loading
+
+	private func start(_ picture: RemotePicture) {
+		picture.state = .loading
+		queue.append(picture)
+		loadNext()
+	}
+
+	private func loadNext() {
+		while work.count < Self.maximumLoadingCount, !queue.isEmpty {
+			let picture = queue.removeFirst()
+
+			// The session has to stay until this has noticed that it was cancelled.
+			work[picture.id] = Task { [session] in
+				let state = await load(picture, for: session)
+
+				guard !Task.isCancelled else { return }
+
+				work[picture.id] = nil
+				picture.state = state
+				touch(picture)
+				loadNext()
+			}
+		}
+	}
+
+	private func load(_ picture: RemotePicture, for session: Session) async -> RemotePicture.State {
+		let place = picture.entry.flatMap { entry in section.map { (entry: entry, section: $0) } }
+
+		if let cache, let place, let data = await cache.data(of: picture.id, in: place.entry, of: place.section),
+			let shown = try? await PictureDecoder.shared.decode(data) {
+			return .shown(shown)
+		}
+
+		// This would end the idle time, which only the user may do.
+		guard session.isConnected, session.agreement?.has(.pictures) == true, picture.isWanted || !session.isIdle else { return .waiting }
+
+		do {
+			let data = try await content(of: picture.picture, for: session)
+			let shown = try await PictureDecoder.shared.decode(data)
+
+			if let cache, let place, !Task.isCancelled {
+				await cache.save(data, of: picture.id, in: place.entry, of: place.section)
+			}
+
+			return .shown(shown)
+		} catch {
+			return .failed(PictureError(error))
+		}
+	}
+
+	private func content(of picture: Picture, for session: Session) async throws -> Data {
+		var attempt = 1
+
+		while true {
+			do {
+				var hash: String?
+
+				try await session.perform([.picture(picture.id)]) { message in
+					if case .pictureReady(picture.id, let key) = message {
+						hash = key
+					}
+				}
+
+				guard let hash else { throw PictureError.noAnswer }
+
+				return try await session.transferConnection.receive(picture.size, with: TransferTicket(offset: 0, hash: hash))
+			} catch let error as ServerError where error.code == .tooManyRequests && attempt < Self.maximumAttempts {
+				attempt += 1
+				try await Task.sleep(for: .seconds(min(max(error.retryDelay ?? Self.retryDelay, 1), Self.maximumRetryDelay)))
+			}
+		}
+	}
+
+	/// Keeps a picture that the user has just sent, so that it is not loaded back.
+	func add(_ picture: Picture, content: ShownPicture) {
+		let picture = self.picture(picture, of: nil)
+
+		picture.state = .shown(content)
+		touch(picture)
+	}
+
+	/// Remembers that this was seen last, and gives up others if there are too many.
+	private func touch(_ picture: RemotePicture) {
+		guard picture.shown != nil else { return }
+
+		shown.removeAll { $0 == picture.id }
+		shown.append(picture.id)
+
+		var cost = shown.reduce(0) { $0 + (pictures[$1]?.shown?.cost ?? 0) }
+
+		for id in shown where cost > Self.maximumCost {
+			guard let other = pictures[id], other !== picture, other.viewCount == 0 else { continue }
+
+			cost -= other.shown?.cost ?? 0
+			other.state = .waiting
+			shown.removeAll { $0 == id }
+		}
+	}
+
+	// MARK: - Changes
+
+	/// An entry has other pictures now, or none because it was deleted.
+	func entryChanged(_ entry: EntryID, to newPictures: [Picture] = []) {
+		let ids = newPictures.map(\.id)
+
+		for picture in pictures.values where picture.entry == entry && !ids.contains(picture.id) {
+			work.removeValue(forKey: picture.id)?.cancel()
+			queue.removeAll { $0 === picture }
+			shown.removeAll { $0 == picture.id }
+			picture.state = .failed(.gone)
+			pictures[picture.id] = nil
+		}
+
+		loadNext()
+
+		if let cache, let section {
+			Task { await cache.remove(entry, of: section, keeping: ids) }
+		}
+	}
+}
+
+extension PictureError {
+	/// What an error of the server or the connection means for a picture.
+	init(_ error: any Error) {
+		if let error = error as? PictureError {
+			self = error
+			return
+		}
+
+		switch (error as? ServerError)?.code {
+		case .notFound: self = .gone
+		case .permissionDenied, .contentRefused: self = .notAllowed
+		case .tooManyRequests: self = .busy
+		default: self = .failed(error.reasonOrTitle)
+		}
+	}
+}

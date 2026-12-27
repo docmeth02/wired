@@ -22,6 +22,7 @@ struct Transcript {
 		var isPlaceholder = false
 		/// Whether the server has not stored it, unlike other lines of this chat.
 		var isLeftOut = false
+		var pictures: [Picture] = []
 		var reactions: [Reaction] = []
 		/// The number of the item that this one answers.
 		var answeredNumber: EntryID?
@@ -56,7 +57,7 @@ struct Transcript {
 		var canBeShown: Bool { self != .missing }
 
 		init(_ item: Item) {
-			self = item.isPlaceholder ? .deleted : .text(item.content.text.string.beginning(Self.maximumLength), by: item.content.nick, isOwn: item.isOwn)
+			self = item.isPlaceholder ? .deleted : .text(Item.text(item.content.text.string, with: item.pictures).beginning(Self.maximumLength), by: item.content.nick, isOwn: item.isOwn)
 		}
 	}
 
@@ -228,7 +229,8 @@ struct Transcript {
 		item.quote = old.quote
 		entries[index].item = item
 
-		if (item.content, item.isEdited, item.date, item.answeredNumber, item.reactions) != (old.content, old.isEdited, old.date, old.answeredNumber, old.reactions) {
+		if (item.content, item.isEdited, item.date, item.answeredNumber, item.reactions) != (old.content, old.isEdited, old.date, old.answeredNumber, old.reactions)
+			|| item.pictures != old.pictures {
 			entries[index].revision += 1
 			revision += 1
 			characterCount += item.plainText.utf16.count - old.plainText.utf16.count
@@ -370,7 +372,13 @@ extension Transcript.Item {
 		line(content.text.string)
 	}
 
+	/// Words that also tell which pictures belong to them.
+	static func text(_ text: String, with pictures: [Picture]) -> String {
+		([text].filter { !$0.isEmpty } + pictures.map(\.spokenName)).joined(separator: " ")
+	}
+
 	private func line(_ text: String) -> String {
+		let text = Self.text(text, with: pictures)
 		let mark = isEdited ? " \(Self.editedMark)" : ""
 
 		return switch content {
@@ -388,5 +396,12 @@ extension Transcript.Entry {
 
 	fileprivate var characterCount: Int {
 		item.plainText.utf16.count
+	}
+}
+
+extension Picture {
+	/// What stands for the picture where only text is possible.
+	var spokenName: String {
+		String(localized: "[Picture: \(name)]")
 	}
 }

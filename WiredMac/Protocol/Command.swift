@@ -23,8 +23,8 @@ enum Command: Equatable, Sendable {
 	case privileges
 
 	case who(ChatID)
-	/// In the public chat, this can answer a stored entry.
-	case say(ChatID, FormattedText, answering: EntryID? = nil)
+	/// In the public chat, this can answer a stored entry. The pictures were transferred before.
+	case say(ChatID, FormattedText, answering: EntryID? = nil, pictures: [EntryID] = [])
 	case me(ChatID, FormattedText, answering: EntryID? = nil)
 	case topic(ChatID, FormattedText)
 	case privateChat
@@ -61,9 +61,14 @@ enum Command: Equatable, Sendable {
 	case editBoard(EntryID, BoardChanges)
 	case deleteBoard(EntryID)
 	/// Begins a topic on a board, or answers an entry of a topic.
-	case write(Place, FormattedText, title: String = "", answering: EntryID? = nil)
+	case write(Place, FormattedText, title: String = "", answering: EntryID? = nil, pictures: [EntryID] = [])
 
-	case message(FormattedText, to: UserID)
+	/// Asks for a key to transfer a picture, which a message can then have.
+	case attach(name: String, size: Int)
+	/// Asks for a key to load a picture.
+	case picture(EntryID)
+
+	case message(FormattedText, to: UserID, pictures: [EntryID] = [])
 	case broadcast(String)
 	case info(UserID)
 	case kick(UserID, reason: String)
@@ -134,7 +139,7 @@ enum Command: Equatable, Sendable {
 		// A search that fails ends like any other.
 		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .newFiles, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .applications, .decide, .changePassword, .page, .pages, .deletePage,
-			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write:
+			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write, .attach, .picture:
 			.failure
 
 		case .hello, .client, .nick, .status, .icon, .user, .pass, .ping, .banner, .privileges, .who, .topic, .invite, .decline, .leave,
@@ -229,7 +234,8 @@ enum Command: Equatable, Sendable {
 		case .privileges: ("PRIVILEGES", [])
 
 		case .who(let chat): ("WHO", ["\(chat)"])
-		case .say(let chat, let text, let id): ("SAY", ["\(chat)", .formatted(text)] + Self.reply(to: id))
+		case .say(let chat, let text, let id, let pictures):
+			("SAY", ["\(chat)", .formatted(text)] + Self.reply(to: id) + Self.attribute(pictures))
 		case .me(let chat, let text, let id): ("ME", ["\(chat)", .formatted(text)] + Self.reply(to: id))
 		case .topic(let chat, let text): ("TOPIC", ["\(chat)", .formatted(text, isLine: true)])
 		case .privateChat: ("PRIVCHAT", [])
@@ -258,10 +264,13 @@ enum Command: Equatable, Sendable {
 		case .editBoard(let id, let changes):
 			("EDITBOARD", ["\(id)"] + (changes.name.map { [.line("name=\($0)")] } ?? []) + changes.attributes.map { .list($0) })
 		case .deleteBoard(let id): ("DELETEBOARD", ["\(id)"])
-		case .write(let place, let text, let title, let id):
-			("WRITE", [.line(place.string), .formatted(text)] + (title.isEmpty ? [] : [.line("title=\(title)")]) + Self.reply(to: id))
+		case .write(let place, let text, let title, let id, let pictures):
+			("WRITE", [.line(place.string), .formatted(text)] + (title.isEmpty ? [] : [.line("title=\(title)")]) + Self.reply(to: id)
+				+ Self.attribute(pictures))
+		case .attach(let name, let size): ("ATTACH", [.line(name), "\(size)"])
+		case .picture(let id): ("PICTURE", ["\(id)"])
 
-		case .message(let text, let user): ("MSG", ["\(user)", .formatted(text)])
+		case .message(let text, let user, let pictures): ("MSG", ["\(user)", .formatted(text)] + Self.attribute(pictures))
 		case .broadcast(let text): ("BROADCAST", [.text(text)])
 		case .info(let user): ("INFO", ["\(user)"])
 		case .kick(let user, let reason): ("KICK", ["\(user)", .text(reason)])
@@ -312,6 +321,10 @@ enum Command: Equatable, Sendable {
 
 	private static func reply(to id: EntryID?) -> [Argument] {
 		id.map { ["reply=\($0)"] } ?? []
+	}
+
+	private static func attribute(_ pictures: [EntryID]) -> [Argument] {
+		pictures.isEmpty ? [] : [.list("pictures=" + pictures.map(String.init).joined(separator: "\u{1D}"))]
 	}
 
 	private static func arguments(_ fields: [String], _ rights: RightChanges) -> [Argument] {

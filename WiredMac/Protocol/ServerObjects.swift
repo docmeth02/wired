@@ -330,6 +330,7 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 	var nick: String
 	var login: String
 	var text: FormattedText
+	var pictures: [Picture]
 	var isMember: Bool?
 	var isEdited: Bool
 	/// Whether this only keeps the place of an entry that was deleted, since others have answered it.
@@ -365,6 +366,7 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 		isEdited = attributes["edited"] != nil
 		isDeleted = attributes.flag("deleted") == true
 		answeredEntry = attributes.entryID("reply")
+		pictures = isDeleted ? [] : Picture.all(in: attributes)
 		reactions = isDeleted ? [] : [Reaction](summary: attributes["reactions"] ?? "")
 		title = (attributes["title"] ?? "").prefix(bytes: 1000).printableLine
 		topicState = TopicState(attributes)

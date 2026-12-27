@@ -22,13 +22,15 @@ enum Capability: String, CaseIterable, Sendable {
 	case profile
 	/// The server lists the files that are new since a time.
 	case files
+	/// Messages and entries can have pictures. This needs the entries.
+	case pictures
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
 		case .change, .account: 2
-		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files: 1
+		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files, .pictures: 1
 		}
 	}
 }
@@ -72,6 +74,10 @@ struct Agreement: Equatable, Sendable {
 		var registration: RegistrationMode
 		/// The most bytes of the picture in a profile.
 		var imageSize: Int
+		/// The most pictures in a message, or 0 if the server takes none now.
+		var pictureCount: Int
+		/// The most bytes of such a picture.
+		var pictureSize: Int
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -90,6 +96,8 @@ struct Agreement: Equatable, Sendable {
 			styleCount = values.number("styles") ?? 256
 			reactionCount = min(values.number("reactions") ?? 12, Reaction.maximumCount)
 			imageSize = min(values.number("image-size") ?? 0, 48 * 1024)
+			pictureCount = min(values.number("pictures") ?? 0, Picture.maximumCount)
+			pictureSize = values.number("picture-size") ?? 0
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}
 	}
@@ -118,7 +126,7 @@ struct Agreement: Equatable, Sendable {
 		}
 
 		if versions[.entries] == nil {
-			(versions[.style], versions[.boards]) = (nil, nil)
+			(versions[.style], versions[.boards], versions[.pictures]) = (nil, nil, nil)
 		}
 
 		self.versions = versions

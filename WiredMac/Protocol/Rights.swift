@@ -15,6 +15,7 @@ enum Right: String, CaseIterable, Sendable {
 	case readLatest = "read-latest"
 	/// Sending text with formatting.
 	case styleText = "style-text"
+	case sendPictures = "send-pictures"
 	/// Changing the own profile. Only members have one.
 	case editProfile = "edit-profile"
 	/// Seeing who has logged in lately.
@@ -34,6 +35,7 @@ enum Right: String, CaseIterable, Sendable {
 		switch self {
 		case .react: agreement.has(.change, version: 2)
 		case .editProfile, .readConnects: agreement.has(.profile)
+		case .sendPictures: agreement.has(.pictures)
 		default: true
 		}
 	}
@@ -46,7 +48,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .manageBoards: privileges.editAccounts
 		case .moderate: privileges.clearNews
 		case .changePassword, .pageSysop, .readLatest, .styleText, .editProfile, .react, .readBoards: true
-		case .readHistory, .readConnects, .startTopics, .writeReplies: isMember
+		case .readHistory, .readConnects, .startTopics, .writeReplies, .sendPictures: isMember
 		}
 	}
 }

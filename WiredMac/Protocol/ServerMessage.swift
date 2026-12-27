@@ -14,7 +14,7 @@ enum ServerMessage: Equatable, Sendable {
 	/// a page to the sysop is stored or not. The number is that of what was created.
 	case commandEnded(Tag, ServerError?, hasMore: Bool = false, delivery: PageDelivery? = nil, created: EntryID? = nil, isWaiting: Bool = false)
 
-	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
+	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp(), pictures: [Picture] = [])
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case userJoined(ChatID, User)
 	case userLeft(ChatID, UserID)
@@ -52,7 +52,7 @@ enum ServerMessage: Equatable, Sendable {
 	case boardRemoved(EntryID)
 
 	/// It can be a page to those who run the server.
-	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false, pageID: EntryID? = nil)
+	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false, pageID: EntryID? = nil, pictures: [Picture] = [])
 	case storedPage(StoredPage)
 	case broadcast(from: UserID, text: String)
 
@@ -74,6 +74,10 @@ enum ServerMessage: Equatable, Sendable {
 	case transferReady(path: String, offset: UInt64, hash: String, tag: Tag? = nil)
 	case transferQueued(path: String, position: UInt32, tag: Tag? = nil)
 	case transferEnded(Tag, ServerError?)
+	/// A picture can be transferred with this key.
+	case pictureReady(EntryID, hash: String)
+	/// The server has got a picture, or refused it.
+	case pictureReceived(EntryID, ServerError?)
 
 	/// The rights are missing if the server doesn't tell them.
 	case privileges(Privileges, Set<Right>? = nil)
@@ -125,8 +129,10 @@ enum ServerMessage: Equatable, Sendable {
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
 			let (chat, user, text) = (try fields.number(0) as ChatID, try fields.number(1) as UserID, fields.formattedText(2, attributes))
+			let stamp = Stamp(attributes)
 
-			self = code == 300 ? .chat(chat, from: user, text: text, stamp: Stamp(attributes)) : .action(chat, from: user, text: text, stamp: Stamp(attributes))
+			self = code == 300 ? .chat(chat, from: user, text: text, stamp: stamp, pictures: Picture.all(in: attributes))
+				: .action(chat, from: user, text: text, stamp: stamp)
 
 		case 302: self = .userJoined(try fields.number(0), try User(fields))
 		case 303: self = .userLeft(try fields.number(0), try fields.number(1))
@@ -135,7 +141,7 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"),
-				isPage: attributes.flag("page") == true, pageID: attributes.entryID())
+				isPage: attributes.flag("page") == true, pageID: attributes.entryID(), pictures: Picture.all(in: attributes))
 
 		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
@@ -173,6 +179,8 @@ enum ServerMessage: Equatable, Sendable {
 			tag: fields.attributes(from: 3).number("tag"))
 		case 401: self = .transferQueued(path: fields[0], position: try fields.number(1), tag: fields.attributes(from: 2).number("tag"))
 		case 402: self = .fileInfo(try RemoteFile(fields), checksum: fields[5], comment: fields.text(6))
+		case 403: self = .pictureReady(try fields.number(0), hash: fields[1])
+		case 404: self = .pictureReceived(try fields.number(0), ServerError(result: fields[1], attributes: fields.attributes(from: 2)))
 		case 405:
 			let attributes = fields.attributes(from: 3)
 

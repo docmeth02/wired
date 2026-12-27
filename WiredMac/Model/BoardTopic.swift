@@ -65,7 +65,7 @@ final class BoardTopic: Identifiable {
 	var title: String {
 		if first.isDeleted { return String(localized: "Deleted Topic") }
 
-		return first.title.isEmpty ? first.text.string.firstLine(characters: Self.maximumTitleLength) : first.title
+		return first.title.isEmpty ? first.words.firstLine(characters: Self.maximumTitleLength) : first.title
 	}
 
 	func entry(_ id: EntryID) -> StoredEntry? {
@@ -323,8 +323,11 @@ extension ServerMessage {
 }
 
 extension StoredEntry {
+	/// The text, or what stands for the pictures.
+	var words: String { Transcript.Item.text(text.string, with: pictures) }
+
 	var byteCount: Int {
-		text.string.utf8.count + title.utf8.count + nick.utf8.count + login.utf8.count + text.styles.count * 32
+		text.string.utf8.count + title.utf8.count + nick.utf8.count + login.utf8.count + text.styles.count * 32 + pictures.count * 256
 	}
 }
 

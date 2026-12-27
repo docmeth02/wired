@@ -1,0 +1,565 @@
+import Foundation
+import XCTest
+
+@testable import WiredMacKit
+
+/// Pictures as they are sent and loaded, mostly with a real server for Wired 1.2.
+final class PictureTests: ServerTestCase {
+	override class var serverVersion: TestServer.Version { .extended }
+
+	private static let agreement = "x1 draft=1 entries=1 pictures=1 rights=1"
+	private static let parameters = "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=2 picture-size=5000"
+
+	private func fileCount(_ folder: URL) -> Int {
+		(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []).count { !$0.hasDirectoryPath }
+	}
+
+	/// Chooses pictures and waits until they can be sent.
+	private func add(_ pictures: [Data], to draft: PictureDraft, of session: Session, name: String = "Harbor.png") async throws {
+		draft.add(pictures.map { .data($0, name: name) }, maximumCount: session.maximumPictureCount)
+		try await wait { draft.readingCount == 0 }
+	}
+
+	/// The last line of the public chat that has pictures.
+	private func line(_ session: Session) -> Transcript.Entry? {
+		session.publicChat.transcript.entries.last { !$0.pictures.isEmpty }
+	}
+
+	private func picture(_ session: Session, _ index: Int = 0) throws -> RemotePicture {
+		let line = try XCTUnwrap(line(session))
+
+		return session.pictures.picture(line.pictures[index], of: line.number)
+	}
+
+	private func problem(_ picture: RemotePicture) -> PictureError? {
+		if case .failed(let error) = picture.state { error } else { nil }
+	}
+
+	private func isWaiting(_ picture: RemotePicture) -> Bool {
+		if case .waiting = picture.state { true } else { false }
+	}
+
+	/// A scripted server that takes and has any pictures. What `answers` returns for a command comes instead of the usual answer.
+	private func startScript(_ answers: @escaping (String) -> [String]? = { _ in nil }) async throws -> (server: TestServer, session: Session) {
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement, parameters: Self.parameters) { command in
+			if let answer = answers(command) { return answer }
+
+			return switch command.prefix(while: { $0 != " " }) {
+			case "ATTACH": ["403 31|nothing", "404 31|0"]
+			case "PICTURE": ["403 \(command.dropFirst(8))|nothing"]
+			default: []
+			}
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		return (server, try await logIn("Alex", to: server, login: "admin"))
+	}
+
+	// MARK: - Chat
+
+	func testChat() async throws {
+		let server = try await startServer(.wired), folder = try makeFolder("Pictures")
+		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server, pictureCache: PictureCache(folder: folder))
+		let content = try TestPicture.photo(.png), animation = TestPicture.animation()
+		let draft = admin.publicChat.pictures
+
+		XCTAssertTrue(admin.canSendPictures)
+		XCTAssertFalse(guest.canSendPictures)
+		try await add([content, animation], to: draft, of: admin)
+		admin.publicChat.draft = "The harbor"
+		admin.submit(admin.publicChat.draft, in: admin.publicChat)
+		await Task.yield()
+		XCTAssertTrue(draft.isSending)
+		// Nothing is lost before the server has it.
+		XCTAssertEqual(admin.publicChat.draft, "The harbor")
+		try await wait { self.line(admin) != nil && self.line(guest) != nil && !draft.isSending }
+		XCTAssertNil(draft.problem)
+		XCTAssertTrue(draft.isEmpty)
+		XCTAssertTrue(admin.publicChat.draft.isEmpty)
+
+		let line = try XCTUnwrap(line(guest))
+
+		XCTAssertEqual(line.content.text.string, "The harbor")
+		XCTAssertEqual(line.pictures.map(\.kind), [.png, .gif])
+		XCTAssertEqual(line.pictures.map(\.dimensions), [PictureDimensions(width: 80, height: 60), PictureDimensions(width: 60, height: 40)])
+		XCTAssertEqual(line.pictures.map(\.name), ["Harbor.png", "Harbor.gif"])
+		XCTAssertTrue(line.pictures[0].isPublic)
+
+		// The user sees the own ones at once, and the others when they appear.
+		XCTAssertNotNil(try picture(admin).shown)
+
+		let first = try picture(guest), second = try picture(guest, 1)
+
+		XCTAssertTrue(isWaiting(first))
+		guest.pictures.appear(first)
+		guest.pictures.appear(second)
+		try await wait { first.shown != nil && second.shown != nil }
+		XCTAssertEqual(first.shown?.image.width, 80)
+		XCTAssertEqual(first.shown?.isAnimated, false)
+		XCTAssertEqual(second.shown?.file.frameCount, 3)
+		XCTAssertEqual(second.shown?.file.data, animation)
+		XCTAssertNil(first.shown?.file.data.range(of: Data("Secret".utf8)))
+		XCTAssertEqual(fileCount(folder), 2)
+
+		// It is not loaded twice, also after the connection was lost.
+		admin.settings.reconnectsAutomatically = true
+		guest.settings.reconnectsAutomatically = true
+		try await server.order("restart")
+		try await wait { [admin, guest].allSatisfy { $0.isConnected && $0.connectionCount == 2 && self.line($0) != nil && !$0.publicChat.isLoading } }
+		XCTAssertTrue(try picture(guest) === first)
+		XCTAssertNotNil(first.shown)
+
+		// The entry goes, and with it everything that was kept.
+		admin.delete(try XCTUnwrap(self.line(admin)))
+		try await wait { self.line(guest) == nil && self.fileCount(folder) == 0 }
+		XCTAssertEqual(problem(first), .gone)
+	}
+
+	/// A picture without words, and a text that is taken away later.
+	func testTextIsNotNecessary() async throws {
+		let server = try await startServer(.wired)
+		let admin = try await logIn("Alex", to: server, login: "admin"), chat = admin.publicChat
+
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: admin)
+		admin.submit(chat.draft, in: chat)
+		try await wait { self.line(admin) != nil }
+		XCTAssertEqual(line(admin)?.content.text.string, "")
+
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: admin)
+		chat.draft = "Words"
+		admin.submit(chat.draft, in: chat)
+		try await wait { self.line(admin)?.content.text.string == "Words" }
+		chat.edit(try XCTUnwrap(line(admin)))
+		XCTAssertNotNil(chat.editing)
+		admin.submit("", in: chat)
+		try await wait { chat.editing == nil }
+		try await wait { self.line(admin)?.content.text.string == "" }
+		XCTAssertEqual(line(admin)?.pictures.count, 1)
+		// Nothing else can be empty.
+		admin.submit("", in: chat)
+		XCTAssertEqual(chat.transcript.entries.count { !$0.pictures.isEmpty }, 2)
+	}
+
+	/// The server deletes these soon, so they never get to the disk.
+	func testPrivateMessages() async throws {
+		let server = try await startServer(.wired), folder = try makeFolder("Pictures")
+		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server, pictureCache: PictureCache(folder: folder))
+
+		try await wait { admin.publicChat.people.count == 2 }
+
+		let mira = try XCTUnwrap(admin.publicChat.people.first { $0.nick == "Mira" })
+		let conversation = admin.conversation(with: mira)
+
+		XCTAssertEqual(mira.isExtended, true)
+		try await add([TestPicture.photo(.png)], to: conversation.pictures, of: admin)
+		conversation.draft = "psst"
+		admin.reply(conversation.draft, to: conversation)
+		try await wait { guest.messages.conversations.first?.messages.count == 1 && conversation.messages.count == 1 }
+		XCTAssertTrue(conversation.draft.isEmpty)
+		XCTAssertTrue(conversation.pictures.isEmpty)
+
+		let message = try XCTUnwrap(guest.messages.conversations.first?.messages.first)
+		let picture = guest.pictures.picture(try XCTUnwrap(message.pictures.first), of: nil)
+
+		XCTAssertEqual(message.text.string, "psst")
+		XCTAssertFalse(picture.picture.isPublic)
+		guest.pictures.appear(picture)
+		try await wait { picture.shown != nil }
+		XCTAssertEqual(fileCount(folder), 0)
+		XCTAssertNotNil(admin.pictures.picture(try XCTUnwrap(conversation.messages[0].pictures.first), of: nil).shown)
+	}
+
+	/// The numbers of a new store mean something else.
+	func testNewStore() async throws {
+		let server = try await startServer(.wired), folder = try makeFolder("Pictures")
+		let admin = try await logIn("Alex", to: server, login: "admin", pictureCache: PictureCache(folder: folder))
+
+		try await add([TestPicture.photo(.png)], to: admin.publicChat.pictures, of: admin)
+		admin.submit("", in: admin.publicChat)
+		try await wait { self.line(admin) != nil }
+
+		let id = try picture(admin).id
+		// Another application of the same user has nothing yet.
+		let other = try await logIn("Zoe", to: server, login: "admin", pictureCache: PictureCache(folder: folder))
+		let remote = try picture(other)
+
+		other.pictures.appear(remote)
+		try await wait { remote.shown != nil }
+		XCTAssertEqual(fileCount(folder), 1)
+		other.close()
+		admin.settings.reconnectsAutomatically = true
+		try await server.order("reset")
+		try await wait { admin.isConnected && self.fileCount(folder) == 0 }
+		XCTAssertNil(admin.pictures.picture(Picture(id: id, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown)
+	}
+
+	// MARK: - Boards
+
+	func testBoards() async throws {
+		let server = try await startJoiningServer(version: .extended, with: "boards")
+		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server)
+
+		for session in [admin, guest] {
+			session.boards.delay = .milliseconds(50)
+			session.shownPage = .boards
+		}
+
+		try await wait { admin.boards.isLoaded && guest.boards.isLoaded }
+		try await admin.boards.save(BoardChanges(name: "Boats"), of: nil)
+
+		let board = try XCTUnwrap(admin.boards.boards.first { $0.board.name == "Boats" })
+
+		try await wait { board.start != nil }
+		try await add([TestPicture.photo(.png)], to: admin.boards.pictures(for: board), of: admin)
+		admin.boards.setDraft(Boards.Draft(title: "", text: ""), for: board)
+
+		let isPosted = try await admin.boards.post(in: board)
+		let topic = try XCTUnwrap(board.selectedTopic)
+
+		XCTAssertTrue(isPosted)
+		XCTAssertTrue(admin.boards.pictures(for: board).isEmpty)
+		XCTAssertEqual(topic.first.pictures.count, 1)
+		// The list has something to show.
+		XCTAssertTrue(topic.title.contains("Harbor.png"), topic.title)
+
+		try await add([TestPicture.animation()], to: admin.boards.pictures(for: topic), of: admin)
+		admin.boards.setDraft("And this", for: topic)
+		admin.boards.reply(to: topic)
+		try await wait { !admin.boards.isReplying && topic.replies.last?.pictures.count == 1 }
+		XCTAssertTrue(admin.boards.pictures(for: topic).isEmpty)
+
+		// Another user reads it.
+		try await wait { guest.boards.boards.contains { $0.board.name == "Boats" } }
+
+		let guestBoard = try XCTUnwrap(guest.boards.boards.first { $0.board.name == "Boats" })
+
+		guest.boards.select(guestBoard.id)
+		try await wait { guestBoard.topics.count == 1 }
+
+		let guestTopic = guestBoard.topics[0]
+
+		guest.boards.open(guestTopic)
+		try await wait { guestTopic.replies.count == 1 }
+
+		let reply = guestTopic.replies[0], picture = guest.pictures.picture(reply.pictures[0], of: reply.id)
+
+		guest.pictures.appear(picture)
+		try await wait { picture.shown?.isAnimated == true }
+
+		// The words of the reply go, and the picture stays.
+		try await admin.boards.save(Boards.Draft(title: "", text: ""), of: try XCTUnwrap(topic.replies.last))
+		try await wait { guestTopic.replies.last?.text.isEmpty == true }
+		XCTAssertEqual(guestTopic.replies.last?.pictures.count, 1)
+	}
+
+	// MARK: - Limits
+
+	/// Without the extension, and without the right, nothing is different.
+	func testOtherServers() async throws {
+		let server = try await startServer(.wired, version: .plain)
+		let admin = try await logIn("Alex", to: server, login: "admin")
+
+		XCTAssertFalse(admin.canSendPictures)
+		XCTAssertEqual(admin.maximumPictureCount, 0)
+		admin.publicChat.draft = "Hello"
+		admin.submit("Hello", in: admin.publicChat)
+		try await wait { admin.publicChat.transcript.entries.last?.content.text.string == "Hello" }
+		XCTAssertTrue(admin.publicChat.draft.isEmpty)
+	}
+
+	func testChoosing() async throws {
+		let (_, session) = try await startScript(), draft = session.publicChat.pictures, photo = try TestPicture.photo(.png)
+
+		try await wait { session.canSendPictures }
+		XCTAssertEqual(session.maximumPictureCount, 2)
+		try await add([Data("no picture".utf8)], to: draft, of: session)
+		XCTAssertTrue(draft.items.isEmpty)
+		XCTAssertTrue(draft.problem?.hasPrefix("Harbor.png: ") == true)
+		try await add([photo, photo, photo], to: draft, of: session)
+		XCTAssertEqual(draft.items.count, 2)
+		XCTAssertNotNil(draft.problem)
+		draft.remove(draft.items[0])
+		XCTAssertEqual(draft.items.count, 1)
+		XCTAssertNil(draft.problem)
+
+		// The names of folders and others are no pictures.
+		let folder = try makeFolder("Empty")
+
+		draft.add([.file(folder)], maximumCount: 2)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertEqual(draft.items.count, 1)
+		XCTAssertNotNil(draft.problem)
+
+		let url = folder.appending(path: "Photo.txt")
+
+		try photo.write(to: url)
+		draft.add([.file(url)], maximumCount: 2)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertEqual(draft.items.last?.name, "Photo.txt")
+		draft.removeAll()
+		XCTAssertTrue(draft.isEmpty)
+
+		// Nothing is sent that is too large, and it can be made smaller.
+		try await add([TestPicture.photo(.png, width: 200, height: 200, isNoise: true)], to: draft, of: session)
+		XCTAssertTrue(draft.hasChanges(maximumBytes: 5000))
+		draft.keepsOriginals = true
+
+		let isSent = await draft.send(with: session) { _ in XCTFail("this must not be sent") }
+
+		XCTAssertFalse(isSent)
+		XCTAssertEqual(draft.items.count, 1)
+		XCTAssertNotNil(draft.problem)
+	}
+
+	// MARK: - Failures
+
+	/// The text and the pictures stay whenever something fails.
+	func testRefusals() async throws {
+		var attachAnswers = [["516"], ["403 31|nothing", "404 31|542"], ["541 retry=1"]], sayAnswers = [["516"], []]
+		var commands: [String] = []
+		let (_, session) = try await startScript { command in
+			commands.append(command)
+
+			if command.hasPrefix("ATTACH"), !attachAnswers.isEmpty { return attachAnswers.removeFirst() }
+			if command.hasPrefix("SAY") { return sayAnswers.removeFirst() }
+
+			return nil
+		}
+		let chat = session.publicChat
+
+		try await wait { session.canSendPictures }
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		chat.draft = "Look"
+
+		for _ in 0..<3 {
+			session.submit(chat.draft, in: chat)
+			await Task.yield()
+			try await wait { !chat.pictures.isSending }
+			XCTAssertEqual(chat.draft, "Look")
+			XCTAssertEqual(chat.pictures.items.count, 1)
+			XCTAssertNotNil(chat.pictures.problem)
+		}
+
+		XCTAssertFalse(commands.contains { $0.hasPrefix("SAY") })
+
+		// The server takes the picture, but not the message. The picture need not be sent again.
+		session.submit(chat.draft, in: chat)
+		await Task.yield()
+		try await wait { !chat.pictures.isSending }
+		XCTAssertNotNil(chat.pictures.problem)
+		XCTAssertEqual(chat.draft, "Look")
+		session.submit(chat.draft, in: chat)
+		await Task.yield()
+		try await wait { !chat.pictures.isSending }
+		XCTAssertTrue(chat.pictures.isEmpty)
+		XCTAssertTrue(chat.draft.isEmpty)
+		XCTAssertEqual(commands.count { $0.hasPrefix("ATTACH") }, 4)
+		XCTAssertEqual(commands.filter { $0.hasPrefix("SAY") }, Array(repeating: "SAY 1|Look|pictures=31", count: 2))
+	}
+
+	/// The server has forgotten the picture meanwhile, so it is sent again.
+	func testExpiredUpload() async throws {
+		var number = 30, sayAnswers = [["516"], ["540"], []], says: [String] = []
+		let (_, session) = try await startScript { command in
+			if command.hasPrefix("ATTACH") {
+				number += 1
+
+				return ["403 \(number)|nothing", "404 \(number)|0"]
+			}
+
+			guard command.hasPrefix("SAY") else { return nil }
+
+			says.append(command)
+
+			return sayAnswers.removeFirst()
+		}
+
+		try await wait { session.canSendPictures }
+		try await add([TestPicture.photo(.png)], to: session.publicChat.pictures, of: session)
+
+		for _ in 0..<2 {
+			session.submit("Look", in: session.publicChat)
+			await Task.yield()
+			try await wait { !session.publicChat.pictures.isSending }
+		}
+
+		XCTAssertTrue(session.publicChat.pictures.isEmpty)
+		XCTAssertEqual(says, ["SAY 1|Look|pictures=31", "SAY 1|Look|pictures=31", "SAY 1|Look|pictures=32"])
+	}
+
+	/// The user has chosen pictures, and may not send them any more.
+	func testLostRight() async throws {
+		let (server, session) = try await startScript(), chat = session.publicChat
+
+		try await wait { session.canSendPictures }
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		try server.send("602 \(Array(repeating: "1", count: 18).joined(separator: "|"))|0|0|0|0|1|effective=read-history")
+		try await wait { !session.canSendPictures }
+		chat.draft = "Look"
+		session.submit(chat.draft, in: chat)
+		try await wait { chat.pictures.problem != nil }
+		XCTAssertEqual([chat.pictures.items.count, chat.draft.string.count], [1, 4])
+	}
+
+	func testCancelAndConnectionLoss() async throws {
+		let server = try await startServer(.proxied)
+		_ = await server.nextLine()
+		let admin = try await logIn("Alex", to: server, login: "admin"), chat = admin.publicChat
+		let photo = try TestPicture.photo(.png, width: 900, height: 700, isNoise: true)
+
+		try await add([photo], to: chat.pictures, of: admin)
+		admin.settings.reconnectsAutomatically = true
+		chat.pictures.keepsOriginals = true
+		chat.draft = "Look"
+		try await server.order("slow 200000")
+		admin.submit(chat.draft, in: chat)
+		try await wait { chat.pictures.progress > 0 }
+		XCTAssertLessThan(chat.pictures.progress, 1)
+		chat.pictures.cancel()
+		try await wait { !chat.pictures.isSending }
+		XCTAssertNil(chat.pictures.problem)
+		XCTAssertEqual([chat.pictures.items.count, chat.draft.string.count], [1, 4])
+
+		admin.submit(chat.draft, in: chat)
+		try await wait { chat.pictures.progress > 0 }
+		try await server.order("drop")
+		try await wait { !chat.pictures.isSending }
+		XCTAssertNotNil(chat.pictures.problem)
+		XCTAssertEqual([chat.pictures.items.count, chat.draft.string.count], [1, 4])
+
+		try await wait { admin.isConnected && admin.canSendPictures && !chat.isLoading }
+		try await server.order("slow 100000000")
+		admin.submit(chat.draft, in: chat)
+		try await wait { self.line(admin) != nil && !chat.pictures.isSending }
+		XCTAssertTrue(chat.pictures.isEmpty)
+		XCTAssertTrue(chat.draft.isEmpty)
+	}
+
+	/// The answers to a request for a picture.
+	func testLoading() async throws {
+		var answers = [["541 retry=1"], ["541 retry=1"], ["540"]], count = 0
+		let (server, session) = try await startScript { command in
+			guard command.hasPrefix("PICTURE") else { return nil }
+
+			count += 1
+
+			return answers.isEmpty ? nil : answers.removeFirst()
+		}
+		let parts = { (id: Int, kind: String, size: Int, side: Int) in "\(id)\u{1E}\(kind)\u{1E}\(size)\u{1E}Harbor\u{1E}\u{1E}\(side)\u{1E}\(side)" }
+
+		try server.send("300 1|9|Look|id=7|time=2026-12-24T12:00:00+01:00|pictures=" + [parts(31, "png", 100, 10), parts(32, "bmp", 100, 10), parts(33, "png", 100, 20_000)]
+			.joined(separator: "\u{1D}"))
+		try await wait { self.line(session)?.pictures.count == 3 }
+
+		let picture = try picture(session)
+
+		session.pictures.appear(picture)
+		try await wait { self.problem(picture) == .gone }
+		XCTAssertEqual(count, 3)
+
+		// What can't be shown is not even asked for.
+		for (index, error) in [(1, PictureError.unknownKind), (2, .tooManyPixels)] {
+			let picture = try self.picture(session, index)
+
+			XCTAssertEqual(problem(picture), error)
+			session.pictures.appear(picture)
+			session.pictures.load(picture)
+		}
+
+		XCTAssertEqual(count, 3)
+
+		// Nothing listens there, which can be tried again.
+		try server.send("300 1|9|More|id=8|time=2026-12-24T12:00:00+01:00|pictures=" + parts(34, "png", 100, 10))
+		try await wait { self.line(session)?.number == 8 }
+
+		let other = try self.picture(session)
+
+		session.pictures.appear(other)
+		try await wait { self.problem(other) != nil }
+		XCTAssertEqual(problem(other)?.isTemporary, true)
+		XCTAssertEqual(count, 4)
+		session.pictures.load(other)
+		try await wait { count == 5 && self.problem(other) != nil }
+	}
+
+	/// Pictures wait for a click if the user wants that, and nothing is loaded by itself as long as the user is away.
+	func testSettings() async throws {
+		var count = 0
+		let (server, session) = try await startScript { command in
+			count += command.hasPrefix("PICTURE") ? 1 : 0
+
+			return nil
+		}
+
+		func show(_ id: Int, size: Int) async throws -> RemotePicture {
+			try server.send("300 1|9|Look|id=\(id)|time=2026-12-24T12:00:00+01:00|pictures=\(id)\u{1E}png\u{1E}\(size)\u{1E}Harbor\u{1E}\u{1E}10\u{1E}10")
+			try await wait { self.line(session)?.number == EntryID(id) }
+
+			let picture = try picture(session)
+
+			session.pictures.appear(picture)
+
+			return picture
+		}
+
+		let large = try await show(41, size: 2_000_001)
+
+		XCTAssertTrue(isWaiting(large))
+		session.settings.pictureOptions.loading = .always
+		session.pictures.update()
+		XCTAssertFalse(isWaiting(large))
+		try await wait { self.problem(large) != nil }
+		XCTAssertEqual(count, 1)
+		session.settings.pictureOptions.loading = .onClick
+
+		let small = try await show(42, size: 100)
+
+		XCTAssertTrue(isWaiting(small))
+		session.pictures.load(small)
+		try await wait { self.problem(small) != nil }
+		XCTAssertEqual(count, 2)
+
+		// To ask for a picture would end the idle time.
+		session.settings.pictureOptions.loading = .always
+		try server.send("304 9|1|1|0|Alex|")
+		try await wait { session.isIdle }
+
+		let late = try await show(43, size: 100)
+
+		try await Task.sleep(for: .milliseconds(300))
+		XCTAssertTrue(isWaiting(late))
+		XCTAssertEqual(count, 2)
+		try server.send("304 9|0|1|0|Alex|")
+		try await wait { count == 3 }
+	}
+
+	/// The server only looks at the header, and so somebody can send anything behind it.
+	func testLies() async throws {
+		let server = try await startServer(.wired), folder = try makeFolder("Pictures")
+		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server, pictureCache: PictureCache(folder: folder))
+		let damaged = try TestPicture.photo(.png).prefix(33) + Data(count: 5000)
+		var ready: (id: EntryID, hash: String)?
+
+		// This client would not even let the user choose it.
+		try await admin.perform([.attach(name: "Harbor", size: damaged.count)]) { message in
+			if case .pictureReady(let id, let hash) = message {
+				ready = (id, hash)
+			}
+		}
+
+		let (id, hash) = try XCTUnwrap(ready)
+
+		try await admin.transferConnection.send(damaged, with: TransferTicket(offset: 0, hash: hash))
+		try await admin.perform([.say(1, "", pictures: [id])])
+		try await wait { self.line(guest) != nil }
+
+		let picture = try picture(guest)
+
+		guest.pictures.appear(picture)
+		try await wait { self.problem(picture) != nil }
+		XCTAssertEqual(problem(picture), .unreadable)
+		XCTAssertEqual(fileCount(folder), 0)
+	}
+}

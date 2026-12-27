@@ -109,6 +109,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var applications = Applications(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var newFiles = NewFiles(session: self)
+	@ObservationIgnored private(set) lazy var pictures = Pictures(session: self, cache: pictureCache)
+	@ObservationIgnored private(set) lazy var pictureUploads = PictureUploads(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
@@ -141,6 +143,7 @@ final class Session: Identifiable {
 	private let certificates: CertificateStore
 	private let alerts: AlertQueue
 	private let reservedPaths: ReservedPaths
+	private let pictureCache: PictureCache?
 
 	/// Everybody on the server.
 	@ObservationIgnored private var people: [UserID: Person] = [:] {
@@ -176,13 +179,15 @@ final class Session: Identifiable {
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
 
 	init(_ login: Login, acceptsCertificate: Bool = false, address: ServerAddress, credentials: Credentials, settings: Settings,
-		certificates: CertificateStore, alerts: AlertQueue, reservedPaths: ReservedPaths, reconnectDelay: ClosedRange<Double> = 10...30) {
+		certificates: CertificateStore, alerts: AlertQueue, reservedPaths: ReservedPaths, pictureCache: PictureCache? = nil,
+		reconnectDelay: ClosedRange<Double> = 10...30) {
 		self.address = address
 		self.credentials = credentials
 		self.settings = settings
 		self.certificates = certificates
 		self.alerts = alerts
 		self.reservedPaths = reservedPaths
+		self.pictureCache = pictureCache
 		self.reconnectDelay = reconnectDelay
 		link = login.link
 		userID = login.userID
@@ -301,6 +306,7 @@ final class Session: Identifiable {
 			}
 		}
 
+		pictures.connectionBegan()
 		archive.connectionBegan()
 		boards.connectionBegan()
 		updateNewsPage()
@@ -333,6 +339,8 @@ final class Session: Identifiable {
 
 		archive.connectionEnded()
 		boards.connectionEnded()
+		pictures.connectionEnded()
+		pictureUploads.connectionEnded()
 		status = .lost
 		link.close()
 		settings.statistics.connectionEnded()
@@ -485,6 +493,8 @@ final class Session: Identifiable {
 		status = .lost
 		work?.cancel()
 		inspect(nil)
+		pictures.connectionEnded()
+		pictureUploads.connectionEnded()
 		transfers.close()
 		endExchanges()
 		link.close()
@@ -565,13 +575,20 @@ final class Session: Identifiable {
 
 	/// Says what the user has typed in a chat, or does what it asks for.
 	func submit(_ text: FormattedText, in chat: Chat) {
-		guard isConnected, !chat.hasEnded, !text.isEmpty, !hasTooMuchFormatting(text) else { return }
+		guard isConnected, !chat.hasEnded, !text.isEmpty || !chat.pictures.items.isEmpty || chat.editing?.hasPictures == true, !hasTooMuchFormatting(text) else { return }
 
-		let text = usable(text)
+		let draft = text, text = usable(text)
 
 		guard chat.editing == nil else { return saveEditedLine(text, in: chat) }
 
 		let input = ChatInput(text)
+
+		// Anything else can't have pictures, which stay for the next line.
+		if case .say(let words) = input, !chat.pictures.items.isEmpty {
+			return say(words, with: chat.pictures, in: chat, draft: draft)
+		}
+
+		guard !text.isEmpty else { return }
 
 		if case .invalid(let reason) = input {
 			return chat.refuse(text, because: reason)
@@ -595,8 +612,35 @@ final class Session: Identifiable {
 	}
 
 	private func say(_ text: FormattedText, in chat: Chat, answering number: EntryID? = nil) {
-		send(text, in: chat, answering: number, as: Command.say)
+		send(text, in: chat, answering: number) { .say($0, $1, answering: $2) }
 		settings.statistics.addChat(text.string)
+	}
+
+	/// Everything stays in the field until the server has taken it.
+	private func say(_ text: FormattedText, with pictures: PictureDraft, in chat: Chat, draft: FormattedText) {
+		let parts = messages(in: text), answered = canAnswerLines(of: chat) ? chat.answered : nil
+
+		Task {
+			guard await pictures.send(with: self, message: { [self] pictures in
+				try await perform([.say(chat.chatID, parts.first ?? FormattedText(), answering: answered?.number, pictures: pictures.map(\.id))])
+			}) else { return }
+
+			parts.dropFirst().forEach { send(.say(chat.chatID, $0)) }
+			settings.statistics.addChat(text.string)
+
+			if chat.answered?.number == answered?.number {
+				chat.endAnswering()
+			}
+
+			let isDraftSent = chat.draft == draft, newDraft = chat.draft
+
+			chat.send(usable(draft))
+
+			// The user has gone on typing.
+			if !isDraftSent {
+				chat.draft = newDraft
+			}
+		}
 	}
 
 	/// If the text has to be divided, only its beginning is the reply.
@@ -1132,16 +1176,62 @@ final class Session: Identifiable {
 
 	/// Sends a private message. The answer to a broadcast is one, too.
 	func reply(_ text: FormattedText, to conversation: Conversation) {
-		guard isConnected, !text.isEmpty, !hasTooMuchFormatting(text), let person = recipient(of: conversation) else { return }
+		guard isConnected, !hasTooMuchFormatting(text), let person = recipient(of: conversation) else { return }
 
-		let text = usable(text)
-		let target = self.conversation(with: person)
+		let usableText = usable(text)
 
-		send(.message(text, to: person.id)) { [messages] in messages.takeBack(text, from: target) }
+		guard !conversation.pictures.items.isEmpty else {
+			if !text.isEmpty {
+				let target = self.conversation(with: person)
+
+				send(.message(usableText, to: person.id)) { [messages] in messages.takeBack(usableText, from: target) }
+				addOwnMessage(usableText, to: target)
+				conversation.draft = FormattedText()
+			}
+
+			return
+		}
+
+		Task {
+			var sent: [Picture] = []
+
+			let isSent = await conversation.pictures.send(with: self) { [self] pictures in
+				try await perform([.message(usableText, to: person.id, pictures: pictures.map(\.id))])
+				sent = pictures
+			}
+
+			guard isSent else { return }
+
+			addOwnMessage(usableText, to: self.conversation(with: person), pictures: sent)
+
+			// The user can have gone on typing.
+			if conversation.draft == text {
+				conversation.draft = FormattedText()
+			}
+		}
+	}
+
+	private func addOwnMessage(_ text: FormattedText, to conversation: Conversation, pictures: [Picture] = []) {
 		settings.statistics.addSentMessage()
-		messages.add(text, to: target, isOwn: true)
-		messages.selection = target.id
-		conversation.draft = FormattedText()
+		messages.add(text, to: conversation, isOwn: true, pictures: pictures)
+		messages.selection = conversation.id
+	}
+
+	// MARK: - Pictures
+
+	/// Whether the server takes pictures from this user now.
+	var canSendPictures: Bool {
+		isConnected && maximumPictureCount > 0 && has(.sendPictures)
+	}
+
+	/// The most pictures in a message.
+	var maximumPictureCount: Int {
+		agreement?.has(.pictures) == true ? agreement?.parameters.pictureCount ?? 0 : 0
+	}
+
+	/// A new connection for a transfer to or from this server.
+	var transferConnection: TransferConnection {
+		TransferConnection(address: ServerAddress(host: address.host, port: address.port + 1), fingerprint: security.fingerprint)
 	}
 
 	/// Sends the draft to everybody.
@@ -1152,7 +1242,8 @@ final class Session: Identifiable {
 		send(.broadcast(text)) { [weak self] in self?.broadcastDraft.restore(text) }
 	}
 
-	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil,
+		pictures: [Picture] = []) {
 		// Whoever runs the server has to know about each page.
 		guard let person = people[id], isPage || !settings.ignores(person) else { return }
 
@@ -1164,12 +1255,12 @@ final class Session: Identifiable {
 
 		let isNew = pageID.map { pages.receive(StoredPage(id: $0, date: date, sender: person, text: text.string)) } ?? true
 
-		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage, pageID: pageID)
+		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage, pageID: pageID, pictures: pictures)
 
 		guard id != userID else { return }
 
 		if isNew {
-			report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", pageID == nil ? .messages : .pages)
+			report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(Transcript.Item.text(text.string, with: pictures))", pageID == nil ? .messages : .pages)
 		}
 
 		if settings.opensMessages {
@@ -1264,7 +1355,8 @@ final class Session: Identifiable {
 			requests.receive(message)
 			receive(agreement)
 
-		case .chat(let chatID, let id, let text, let stamp): receive(text, isAction: false, from: id, in: chatID, stamp: stamp)
+		case .chat(let chatID, let id, let text, let stamp, let pictures):
+			receive(text, isAction: false, from: id, in: chatID, stamp: stamp, pictures: pictures)
 		case .action(let chatID, let id, let text, let stamp): receive(text, isAction: true, from: id, in: chatID, stamp: stamp)
 		case .topic(let chatID, let topic):
 			chat(chatID)?.setTopic(topic)
@@ -1274,6 +1366,12 @@ final class Session: Identifiable {
 			}
 
 		case .entryChanged, .entryRemoved, .readMarker, .entriesOutdated:
+			switch message {
+			case .entryChanged(let entry): pictures.entryChanged(entry.id, to: entry.pictures)
+			case .entryRemoved(_, let id, _): pictures.entryChanged(id)
+			default: break
+			}
+
 			if usesEntries, message.place == .chat(Chat.publicID) {
 				archive.receive(message)
 			} else if usesBoards {
@@ -1316,8 +1414,8 @@ final class Session: Identifiable {
 				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
 			}
 
-		case .message(let id, let text, let date, let isPage, let pageID):
-			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage, pageID: isPage ? pageID : nil)
+		case .message(let id, let text, let date, let isPage, let pageID, let pictures):
+			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage, pageID: isPage ? pageID : nil, pictures: pictures)
 
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
@@ -1334,10 +1432,12 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}
+
+		case .pictureReceived(let id, let error): pictureUploads.receiveEnd(of: id, error: error)
 
 		// These can also come long after the request, when others have ended their transfers.
 		case .transferReady(let path, let offset, let hash, let tag):
@@ -1351,7 +1451,7 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func receive(_ text: FormattedText, isAction: Bool, from id: UserID, in chatID: ChatID, stamp: Stamp) {
+	private func receive(_ text: FormattedText, isAction: Bool, from id: UserID, in chatID: ChatID, stamp: Stamp, pictures: [Picture] = []) {
 		if id != userID {
 			settings.statistics.addChat(text.string)
 		}
@@ -1359,7 +1459,7 @@ final class Session: Identifiable {
 		guard let chat = chat(chatID) else { return }
 
 		let isOwn = isSameUser(id)
-		var line = Chat.Line(userID: id, text: text, isAction: isAction, isOwn: isOwn)
+		var line = Chat.Line(userID: id, text: text, pictures: pictures, isAction: isAction, isOwn: isOwn)
 
 		if usesEntries {
 			if let date = stamp.date {
@@ -1381,7 +1481,7 @@ final class Session: Identifiable {
 
 		let isHighlighted = chat.isOwnLine(stamp.answeredEntry) || settings.chatOptions.highlights.contains { !$0.ranges(in: text.string).isEmpty }
 
-		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text.string)" : "\(person.nick): \(text.string)", page(of: chat))
+		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text.string)" : "\(person.nick): \(Transcript.Item.text(text.string, with: pictures))", page(of: chat))
 	}
 
 	/// The configuration of the server has changed. What was agreed on when the connection began stays.
@@ -1391,6 +1491,7 @@ final class Session: Identifiable {
 		guard let newAgreement else { return lose(LinkError.otherDraft) }
 
 		agreement?.parameters = newAgreement.parameters
+		pictures.connectionBegan()
 		archive.parametersChanged()
 	}
 
@@ -1428,6 +1529,7 @@ final class Session: Identifiable {
 		if person.id == userID, wasIdle, !person.isIdle {
 			archive.userReturned()
 			boards.userReturned()
+			pictures.update()
 			updateNewsPage()
 			codes.rightsChanged()
 			pages.load()

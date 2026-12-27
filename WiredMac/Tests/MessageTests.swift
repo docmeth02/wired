@@ -331,6 +331,61 @@ final class MessageTests: XCTestCase {
 		}
 	}
 
+	func testPictures() throws {
+		func parse(_ string: String) -> ServerMessage? {
+			self.parse(string.replacing("/", with: "\u{1D}").replacing(",", with: "\u{1E}").replacing("\\", with: "/"))
+		}
+
+		func pictures(_ attribute: String) -> [WiredMacKit.Picture] {
+			guard case .chat(1, from: 9, let text, _, let pictures) = parse("300 1|9||pictures=\(attribute)") else {
+				XCTFail(attribute)
+
+				return []
+			}
+
+			XCTAssertTrue(text.isEmpty)
+
+			return pictures
+		}
+
+		let found = pictures("31,png,1234,Harbor.png,\\Attachments\\31 Harbor.png,640,480/32,gif,99,Buoy.gif,,60,40,new,parts")
+
+		XCTAssertEqual(found.map(\.id), [31, 32])
+		XCTAssertEqual(found.map(\.kind), [.png, .gif])
+		XCTAssertEqual(found.map(\.size), [1234, 99])
+		XCTAssertEqual(found.map(\.name), ["Harbor.png", "Buoy.gif"])
+		XCTAssertEqual(found.map(\.path), ["/Attachments/31 Harbor.png", ""])
+		XCTAssertEqual(found.map(\.dimensions), [PictureDimensions(width: 640, height: 480), PictureDimensions(width: 60, height: 40)])
+
+		// What can't be true is left out, and what is only strange is shown as something that can't be loaded.
+		XCTAssertEqual(pictures("/,,/0,png,1,a,,1,1/-1,png,1,a,,1,1/x,png,1,a,,1,1/31,png,-1,a,,1,1/31,png,99999999999999999999,a,,1,1/31,png,1,a,1,1"), [])
+		XCTAssertNil(pictures("31,svg,1,a,,1,1").first?.kind)
+
+		for sides in ["0,1", "-1,1", "x,", "16385,1", "16384,16384", "4294967295,4294967295", "99999999999999999999,1"] {
+			XCTAssertEqual(pictures("31,png,1,a,,\(sides)").map(\.dimensions.isAllowed), [false], sides)
+		}
+
+		// Neither the same one twice nor more than any server allows.
+		XCTAssertEqual(pictures("31,png,1,a,,1,1/31,gif,1,b,,1,1").map(\.name), ["a"])
+		XCTAssertEqual(pictures((1...1000).map { "\($0),png,1,a,,1,1" }.joined(separator: "/")).count, 16)
+		XCTAssertEqual(pictures("31,png,1,a\u{202E}gnp,,1,1").first?.name.contains("\u{202E}"), false)
+
+		guard case .message(from: 9, _, _, _, _, let sent) = parse("305 9|Look|pictures=31,png,1,a,,1,1") else { return XCTFail("no message") }
+
+		XCTAssertEqual(sent.map(\.id), [31])
+		XCTAssertEqual(parse("403 31|hash"), .pictureReady(31, hash: "hash"))
+		XCTAssertEqual(parse("404 31|0"), .pictureReceived(31, nil))
+
+		guard case .pictureReceived(31, let error?) = parse("404 31|542") else { return XCTFail("no error") }
+
+		XCTAssertEqual(error.code, .contentRefused)
+
+		for message in ["403 x|hash", "403 |", "404 x|0"] {
+			if case .pictureReady = parse(message) { XCTFail(message) }
+			if case .pictureReceived = parse(message) { XCTFail(message) }
+		}
+	}
+
 	/// What a server for Wired 1.2 adds to messages, and what it sends about stored entries.
 	func testEntries() throws {
 		let date = "2026-01-02T03:04:05+00:00"

@@ -12,6 +12,7 @@ final class Conversation: Identifiable {
 		let id: Int
 		let date: Date
 		let text: FormattedText
+		let pictures: [Picture]
 		let isOwn: Bool
 		/// Whether this calls the user as one of those who run the server.
 		let isPage: Bool
@@ -35,6 +36,7 @@ final class Conversation: Identifiable {
 
 	/// What is typed but not sent.
 	var draft = FormattedText()
+	let pictures = PictureDraft()
 
 	@ObservationIgnored private var characterCount = 0
 
@@ -55,11 +57,11 @@ final class Conversation: Identifiable {
 		}
 	}
 
-	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool, pageID: EntryID?) {
+	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool, pageID: EntryID?, pictures: [Picture]) {
 		let last = messages.last
 		let isAfterPause = last.map { date.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isPage: isPage, pageID: pageID,
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, pictures: pictures, isOwn: isOwn, isPage: isPage, pageID: pageID,
 			isAfterPause: isAfterPause, isContinuation: !isAfterPause && last?.isOwn == isOwn && !isPage))
 		characterCount += text.fallback.utf16.count
 
@@ -116,7 +118,7 @@ final class Messages {
 		conversations.insert(conversation, at: 0)
 
 		if conversations.count > Self.maximumConversations,
-			let index = conversations.lastIndex(where: { $0.id != selection && $0.draft.isEmpty }) {
+			let index = conversations.lastIndex(where: { $0.id != selection && $0.draft.isEmpty && $0.pictures.isEmpty }) {
 			conversations.remove(at: index)
 		}
 
@@ -135,12 +137,12 @@ final class Messages {
 	}
 
 	/// A page with a number is not counted here, but with the other pages.
-	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
-		conversation.add(text, isOwn: isOwn, date: date, isPage: isPage, pageID: pageID)
+	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil, pictures: [Picture] = []) {
+		conversation.add(text, isOwn: isOwn, date: date, isPage: isPage, pageID: pageID, pictures: pictures)
 
 		if !isOwn {
 			if isShown, selection == conversation.id {
-				announcer.add(isPage ? String(localized: "Page from \(conversation.person.nick): \(text.string)") : "\(conversation.person.nick): \(text.string)")
+				announcer.add(isPage ? String(localized: "Page from \(conversation.person.nick): \(text.string)") : "\(conversation.person.nick): \(Transcript.Item.text(text.string, with: pictures))")
 				didShow(conversation)
 			} else if pageID == nil {
 				conversation.unreadCount += 1

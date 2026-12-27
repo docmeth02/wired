@@ -78,6 +78,7 @@ final class Settings {
 		static let trackers = "Trackers"
 		static let chatAppearance = "ChatAppearance"
 		static let chatOptions = "ChatOptions"
+		static let pictureOptions = "PictureOptions"
 		static let events = "Events"
 		static let opensMessages = "OpensMessages"
 		static let reconnectsAutomatically = "ReconnectsAutomatically"
@@ -127,6 +128,10 @@ final class Settings {
 
 	var chatOptions: ChatOptions {
 		didSet { save(chatOptions.valid, for: Key.chatOptions) }
+	}
+
+	var pictureOptions: PictureOptions {
+		didSet { save(pictureOptions, for: Key.pictureOptions) }
 	}
 
 	/// What happens at which event. Events that are missing do what is usual.
@@ -232,6 +237,7 @@ final class Settings {
 		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
 		chatAppearance = (Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()).valid
 		chatOptions = (Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()).valid
+		pictureOptions = Self.decode(defaults.data(forKey: Key.pictureOptions)) ?? PictureOptions()
 
 		var events: [String: EventOptions] = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
 

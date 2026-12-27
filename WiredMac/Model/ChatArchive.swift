@@ -533,6 +533,7 @@ final class ChatArchive {
 		item.person = entry.kind == .topic ? nil : author(of: entry)
 		item.isOwn = isOwn(entry)
 		item.isEdited = entry.isEdited
+		item.pictures = entry.pictures
 		item.answeredNumber = entry.answeredEntry
 		item.reactions = entry.reactions
 

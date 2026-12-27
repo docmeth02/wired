@@ -21,6 +21,8 @@ struct Board: Equatable, Identifiable, Sendable {
 	var isBulletin: Bool
 	/// Whether its topics are the News of older clients.
 	var isNews: Bool
+	/// Whether everybody can read it, so that its pictures can be found among the files.
+	var isPublic: Bool
 	var canStartTopics: Bool
 	var canReply: Bool
 	var position: Int
@@ -44,6 +46,7 @@ struct Board: Equatable, Identifiable, Sendable {
 		about = (attributes["about"] ?? "").prefix(bytes: 1000).printableLine
 		isBulletin = attributes.flag("bulletin") == true
 		isNews = attributes.flag("news") == true
+		isPublic = attributes.flag("public") == true
 		canStartTopics = attributes.flag("write") == true
 		canReply = attributes.flag("answer") == true
 		position = attributes.count("position") ?? 0

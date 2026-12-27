@@ -73,7 +73,7 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=2 page=1 boards=1 profile=1 files=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=2 page=1 boards=1 profile=1 files=1 pictures=1")
 	}
 
 	func testBoardCommands() {
@@ -100,6 +100,21 @@ final class CommandTests: XCTestCase {
 		for (command, expected) in commands {
 			XCTAssertEqual(encoded(command), "@7 " + expected)
 		}
+	}
+
+	func testPictureCommands() {
+		func encoded(_ command: Command) -> String {
+			String(command.encoded(with: 7).dropLast()).replacing("\u{1C}", with: "|").replacing("\u{1D}", with: "/")
+		}
+
+		XCTAssertEqual(encoded(.attach(name: "Har\nbor.png", size: 1234)), "@7 ATTACH Har bor.png|1234")
+		XCTAssertEqual(encoded(.picture(31)), "@7 PICTURE 31")
+		XCTAssertEqual(encoded(.say(1, "", pictures: [31, 32])), "@7 SAY 1||pictures=31/32")
+		XCTAssertEqual(encoded(.say(1, "Look", answering: 9, pictures: [31])), "@7 SAY 1|Look|reply=9|pictures=31")
+		XCTAssertEqual(encoded(.message("Look", to: 8, pictures: [31])), "@7 MSG 8|Look|pictures=31")
+		XCTAssertEqual(encoded(.write(.topic(7), "Look", answering: 9, pictures: [31, 32])), "@7 WRITE t7|Look|reply=9|pictures=31/32")
+		// Without pictures, nothing is different.
+		XCTAssertEqual(encoded(.message("Look", to: 8)), "@7 MSG 8|Look")
 	}
 
 	/// The rules of Wired 1.2 about control characters are different for texts, lines and paths.

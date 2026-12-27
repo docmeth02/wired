@@ -3,7 +3,7 @@ import SwiftUI
 /// What an account may do beyond the privileges: what is set, and what follows from the privileges or the group.
 struct RightsView: View {
 	private static let groups: [(title: LocalizedStringKey, rights: [Right])] = [
-		("Chat", [.readHistory, .readLatest, .styleText, .react, .moderate]),
+		("Chat", [.readHistory, .readLatest, .styleText, .sendPictures, .react, .moderate]),
 		("Boards", [.readBoards, .startTopics, .writeReplies, .manageBoards]),
 		("Accounts and Sysop", [.changePassword, .editProfile, .readConnects, .invite, .approveAccounts, .pageSysop, .answerPages]),
 	]
@@ -107,6 +107,7 @@ extension Right {
 		case .readHistory: String(localized: "Read the Whole Stored Chat")
 		case .readLatest: String(localized: "Read the Latest Stored Chat")
 		case .styleText: String(localized: "Use Formatted Text")
+		case .sendPictures: String(localized: "Send Pictures")
 		case .editProfile: String(localized: "Change Own Profile")
 		case .readConnects: String(localized: "See Last Connects")
 		case .react: String(localized: "React with Emoji")

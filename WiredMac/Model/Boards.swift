@@ -77,6 +77,8 @@ final class Boards {
 	@ObservationIgnored private var replyPlaces: [EntryID: (board: EntryID, title: String)] = [:]
 	/// What was typed for boards and topics that are gone, if the user was somewhere else.
 	private(set) var lostDrafts: [LostDraft] = []
+	@ObservationIgnored private var topicPictures: [EntryID: PictureDraft] = [:]
+	@ObservationIgnored private var replyPictures: [EntryID: PictureDraft] = [:]
 
 	/// Whether the user sees the boards, so that entries are read.
 	@ObservationIgnored var isShown = false {
@@ -178,6 +180,7 @@ final class Boards {
 			lostDrafts = lostDrafts.map { LostDraft(name: $0.name, text: $0.text) }
 			boards = []
 			(selection, topicDrafts, replyDrafts, replyPlaces, newMarkers) = (nil, [:], [:], [:], [:])
+			(topicPictures, replyPictures) = ([:], [:])
 		}
 
 		store = agreement.parameters.store
@@ -633,6 +636,9 @@ final class Boards {
 			board.subtractUnread(topic.unreadCount)
 		}
 
+		// The server has deleted the replies as well, without a message about each of them.
+		topic.replies.forEach { session.pictures.entryChanged($0.id) }
+		replyPictures[id] = nil
 		board.remove(id)
 	}
 
@@ -915,17 +921,49 @@ final class Boards {
 		replyPlaces[topic.id] = text.isEmpty ? nil : (topic.boardID, topic.title)
 	}
 
+	/// The pictures for a new topic on a board.
+	func pictures(for board: BoardContents) -> PictureDraft {
+		draft(board.id, in: &topicPictures)
+	}
+
+	/// The pictures for the next reply to a topic.
+	func pictures(for topic: BoardTopic) -> PictureDraft {
+		draft(topic.id, in: &replyPictures)
+	}
+
+	private func draft(_ id: EntryID, in drafts: inout [EntryID: PictureDraft]) -> PictureDraft {
+		if let draft = drafts[id] { return draft }
+
+		let draft = PictureDraft()
+
+		drafts = drafts.filter { !$0.value.isEmpty }
+		drafts[id] = draft
+
+		return draft
+	}
+
 	/// The user may not use formatting any more.
 	func removeFormatting() {
 		topicDrafts = topicDrafts.mapValues { Draft(title: $0.title, text: $0.text.withoutFormatting) }
 		replyDrafts = replyDrafts.mapValues(\.withoutFormatting)
 	}
 
-	/// Begins the topic of the draft for a board and shows it.
-	func post(in board: BoardContents) async throws {
-		guard let draft = topicDrafts[board.id] else { return }
+	/// Begins the topic of the draft for a board and shows it. Returns `false` if its pictures could not be sent, which
+	/// then tell why.
+	@discardableResult
+	func post(in board: BoardContents) async throws -> Bool {
+		let draft = topicDrafts[board.id] ?? Draft(), pictures = pictures(for: board)
+		var id: EntryID?
 
-		let id = try await write(.write(.board(board.id), session.usable(draft.text), title: draft.title.plainLine))
+		func post(with pictures: [Picture] = []) async throws {
+			id = try await write(.write(.board(board.id), session.usable(draft.text), title: draft.title.plainLine, pictures: pictures.map(\.id)))
+		}
+
+		if pictures.items.isEmpty {
+			try await post()
+		} else if await !pictures.send(with: session, message: post) {
+			return false
+		}
 
 		if topicDrafts[board.id] == draft {
 			topicDrafts[board.id] = nil
@@ -935,6 +973,8 @@ final class Boards {
 			select(board.id)
 			selectTopic(id)
 		}
+
+		return true
 	}
 
 	/// Whether the server would refuse a text because of its length.
@@ -944,7 +984,10 @@ final class Boards {
 
 	/// Sends the draft for a topic. If the server refuses it, the text stays.
 	func reply(to topic: BoardTopic) {
-		guard !isReplying, session.isConnected, let draft = replyDrafts[topic.id], session.formattingProblem(of: draft) == nil, !isTooLong(draft) else { return }
+		let draft = replyDrafts[topic.id] ?? FormattedText(), pictures = pictures(for: topic)
+
+		guard !isReplying, session.isConnected, !draft.isEmpty || !pictures.items.isEmpty, session.formattingProblem(of: draft) == nil,
+			!isTooLong(draft) else { return }
 
 		isReplying = true
 
@@ -954,7 +997,15 @@ final class Boards {
 			do {
 				let answered = topic.answered
 
-				try await write(.write(.topic(topic.id), session.usable(draft), answering: answered?.id))
+				func reply(with pictures: [Picture] = []) async throws {
+					try await write(.write(.topic(topic.id), session.usable(draft), answering: answered?.id, pictures: pictures.map(\.id)))
+				}
+
+				if pictures.items.isEmpty {
+					try await reply()
+				} else if await !pictures.send(with: session, message: reply) {
+					return
+				}
 
 				if replyDrafts[topic.id] == draft {
 					(replyDrafts[topic.id], replyPlaces[topic.id]) = (nil, nil)

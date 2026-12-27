@@ -953,8 +953,7 @@ final class Transfers {
 	private func connection() throws -> TransferConnection {
 		guard let session else { throw CancellationError() }
 
-		return TransferConnection(address: ServerAddress(host: session.address.host, port: session.address.port + 1),
-			fingerprint: session.security.fingerprint)
+		return session.transferConnection
 	}
 
 	// MARK: - Places

@@ -51,24 +51,25 @@ struct TransferConnection: Sendable {
 	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws -> End {
 		try await run {
 			try claim(ticket)
-
-			var rest = count
-
-			while rest > 0 {
-				guard let data = try socket.read(atMost: Int(min(rest, UInt64(Self.blockSize))), timeout: Self.timeout) else {
-					throw LinkError.closedByServer
-				}
-
-				try file.write(data)
-				progress.add(data.count)
-				rest -= UInt64(data.count)
-			}
+			try read(count) { try file.write($0) }
 
 			do {
 				return try socket.read(atMost: 1, timeout: Self.endTimeout) == nil ? .clean : .more
 			} catch {
 				return .unknown
 			}
+		}
+	}
+
+	/// Returns `count` bytes, and never more.
+	func receive(_ count: Int, with ticket: TransferTicket) async throws -> Data {
+		try await run {
+			var content = Data()
+
+			try claim(ticket)
+			try read(UInt64(count)) { content += $0 }
+
+			return content
 		}
 	}
 
@@ -82,13 +83,47 @@ struct TransferConnection: Sendable {
 			while rest > 0 {
 				let data = try file.read(atMost: Int(min(rest, UInt64(Self.blockSize))))
 
-				try socket.write(data, timeout: Self.timeout)
-				progress.add(data.count)
+				try write(data)
 				rest -= UInt64(data.count)
 			}
 
 			waitForEnd()
 		}
+	}
+
+	/// This can't tell either whether everything has arrived.
+	func send(_ content: Data, with ticket: TransferTicket) async throws {
+		try await run {
+			try claim(ticket)
+
+			var rest = content
+
+			while !rest.isEmpty {
+				try write(rest.prefix(Self.blockSize))
+				rest = rest.dropFirst(Self.blockSize)
+			}
+
+			waitForEnd()
+		}
+	}
+
+	private func read(_ count: UInt64, into write: (Data) throws -> Void) throws {
+		var rest = count
+
+		while rest > 0 {
+			guard let data = try socket.read(atMost: Int(min(rest, UInt64(Self.blockSize))), timeout: Self.timeout) else {
+				throw LinkError.closedByServer
+			}
+
+			try write(data)
+			progress.add(data.count)
+			rest -= UInt64(data.count)
+		}
+	}
+
+	private func write(_ data: Data) throws {
+		try socket.write(data, timeout: Self.timeout)
+		progress.add(data.count)
 	}
 
 	private func run<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
