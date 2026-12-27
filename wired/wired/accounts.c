@@ -47,6 +47,7 @@
 #include "settings.h"
 #include "storage.h"
 #include "store.h"
+#include "text.h"
 #include "users.h"
 
 /* the field for what was set of the rights */
@@ -73,6 +74,13 @@ struct _wd_accounts_change {
 };
 typedef struct _wd_accounts_change	wd_accounts_change_t;
 
+/* what somebody can hand out: the account with the privileges of its group, and the rights that apply to its user */
+struct _wd_accounts_power {
+	wd_account_t					*account;
+	wd_rights_t						rights;
+};
+typedef struct _wd_accounts_power	wd_accounts_power_t;
+
 
 static wd_account_t *				wd_accounts_read_account(wd_store_type_t, wi_string_t *);
 static wd_account_t *				wd_accounts_find_account(wd_store_type_t, wi_string_t *, wi_string_t *);
@@ -88,14 +96,21 @@ static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi
 static wi_string_t *				wd_accounts_contents_by_replacing_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
 static void							wd_accounts_identify_file(wd_store_type_t, wi_string_t *);
 static void							wd_accounts_reply_names(wi_string_t *, wi_lock_t *, uint32_t);
-static wi_boolean_t					wd_accounts_may_store_user(wd_account_t *);
-static wi_boolean_t					wd_accounts_may_store_group(wd_account_t *);
-static wi_boolean_t					wd_accounts_may_delete_group(wd_settings_t *, wi_string_t *);
+static wi_boolean_t					wd_accounts_get_power(wd_accounts_power_t *);
+static wd_accounts_result_t			wd_accounts_check_user(const wd_accounts_power_t *, wd_account_t *, wd_rights_t, wi_string_t *);
+static wd_accounts_result_t			wd_accounts_check_group(const wd_accounts_power_t *, wd_account_t *, wd_rights_t);
+static wd_accounts_result_t			wd_accounts_check_folders_of_members(const wd_accounts_power_t *, wi_string_t *);
+static wd_accounts_result_t			wd_accounts_check_deletion_of_group(const wd_accounts_power_t *, wd_settings_t *, wi_string_t *);
+static wi_array_t *					wd_accounts_members_of_group(wi_string_t *, wi_string_t *);
+static wd_accounts_result_t			wd_accounts_check_access(void);
+static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t, wd_rights_t);
+static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
+static wi_boolean_t					wd_accounts_power_covers_group(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
 static wi_boolean_t					wd_accounts_files_are_inside(wi_string_t *, wd_account_t *);
-static void							wd_accounts_reload_accounts(wi_string_t *, wi_string_t *);
+static void							wd_accounts_load_accounts(wi_string_t *, wi_string_t *);
 static wi_dictionary_t *			wd_accounts_lines_by_name(wd_store_type_t, wi_string_t *);
 static wd_account_t *				wd_accounts_user_and_group_with_lines(wi_dictionary_t *, wi_dictionary_t *, wi_string_t *);
 static void							wd_accounts_apply_changes(wd_accounts_change_t *, wi_uinteger_t);
@@ -105,22 +120,27 @@ static wi_boolean_t					wd_accounts_is_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *);
 static void							wd_accounts_drop_deleted_identity(wd_account_t *);
 static void							wd_accounts_sreply_privileges(wd_user_t *);
+static void							wd_accounts_add_rights(wd_message_t *, wd_account_t *, wi_boolean_t);
 static void							wd_accounts_copy_attributes(wd_account_t *, wd_account_t *);
 
 static wi_boolean_t					wd_account_is_valid(wd_account_t *);
+static wi_boolean_t					wd_account_has_folder(wd_account_t *);
 static wi_string_t *				wd_account_user_line(wd_account_t *);
 static wi_string_t *				wd_account_group_line(wd_account_t *);
+static void							wd_account_set_rights(wd_account_t *, wi_string_t *);
 static void							wd_account_set_additional_fields(wd_account_t *, wi_array_t *, wi_uinteger_t);
 static wi_string_t *				wd_account_line_with_additional_fields(wd_account_t *, wi_string_t *);
 static void							wd_account_dealloc(wi_runtime_instance_t *);
 
 
-/* Locks are always taken in this order: reload, folders of the files, users, groups, publishing (server.c), store */
+/* Locks are always taken in this order: folders of the files, accounts, users, groups, publishing (server.c), store. The
+   lock of a file is held while it is read or replaced. */
 static wi_lock_t					*wd_users_lock;
 static wi_lock_t					*wd_groups_lock;
 
-/* held while accounts are read and given to users, so that nobody gets an older one than others have read */
-static wi_lock_t					*wd_reload_lock;
+/* Held while accounts are read and given to users, so that nobody gets an older one than others have read. A command that
+   changes accounts holds it from its first check until all users have the new ones, so what was checked stays true. */
+static wi_lock_t					*wd_accounts_lock;
 
 static wi_runtime_id_t				wd_account_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_account_runtime_class = {
@@ -138,7 +158,7 @@ void wd_accounts_init(void) {
 
 	wd_users_lock = wi_lock_init(wi_lock_alloc());
 	wd_groups_lock = wi_lock_init(wi_lock_alloc());
-	wd_reload_lock = wi_lock_init(wi_lock_alloc());
+	wd_accounts_lock = wi_lock_init(wi_lock_alloc());
 }
 
 
@@ -278,6 +298,38 @@ static void wd_accounts_unlock_file(wd_store_type_t type, int folder) {
 
 
 
+/* Nobody else can change accounts, or what sessions may do. Returns false if another program keeps the folder locked. */
+wi_boolean_t wd_accounts_begin_change(wi_string_t *path, int *folder) {
+	if(!wd_storage_lock_folder(path, folder))
+		return false;
+	
+	wd_accounts_begin_reading();
+	
+	return true;
+}
+
+
+
+void wd_accounts_end_change(int folder) {
+	wd_accounts_end_reading();
+	wd_storage_unlock_folder(folder);
+}
+
+
+
+/* The same for what depends on accounts without changing them */
+void wd_accounts_begin_reading(void) {
+	wi_lock_lock(wd_accounts_lock);
+}
+
+
+
+void wd_accounts_end_reading(void) {
+	wi_lock_unlock(wd_accounts_lock);
+}
+
+
+
 /* Gives an identity to each account that has none. Must be called with the lock of the file held, as all that changes
    it. */
 static wi_boolean_t wd_accounts_write_contents(wd_store_type_t type, wi_string_t *path, wi_string_t *contents) {
@@ -344,67 +396,106 @@ void wd_accounts_identify_for_login(wd_account_t *account) {
 
 #pragma mark -
 
-wd_accounts_result_t wd_accounts_create_user(wd_account_t *account) {
-	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+/* What the user of this thread can hand out. Returns false if the session has ended meanwhile. Must be called between
+   wd_accounts_begin_reading() and wd_accounts_end_reading(), as what follows with it. */
+static wi_boolean_t wd_accounts_get_power(wd_accounts_power_t *power) {
+	wd_user_t	*user = wd_users_user_for_thread();
+	
+	power->account	= wd_user_account(user);
+	power->rights	= wd_user_rights(user);
+	
+	return (wd_user_state(user) == WD_USER_LOGGED_IN);
+}
+
+
+
+/* The changes of the rights are those of a command, or NULL, as in the following functions */
+wd_accounts_result_t wd_accounts_create_user(wd_account_t *account, wi_string_t *changes) {
+	wd_accounts_power_t		power;
+	wd_accounts_result_t	result;
 	wi_string_t				*path = wd_settings->users;
-	wd_account_t			*user_account = wd_user_account(wd_users_user_for_thread());
 	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
 	
-	/* protocol 1.1 has no field for the folder, so a new account gets the one of its creator */
-	if(!account->files && !user_account->elevate_privileges)
-		account->files = wi_retain(user_account->files);
-	
 	wd_account_set_password(account, wd_password_with_token(account->password));
 	
-	if(!wd_accounts_lock_file(WD_STORE_USER, path, &folder))
+	if(!wd_accounts_begin_change(path, &folder))
 		return WD_ACCOUNTS_FAILED;
 	
-	if(wd_accounts_find_account(WD_STORE_USER, path, account->name))
-		result = WD_ACCOUNTS_EXISTS;
-	else if(!wd_accounts_may_store_user(account))
-		result = WD_ACCOUNTS_DENIED;
-	else if(wd_accounts_replace_line(WD_STORE_USER, path, NULL, wd_account_user_line(account)))
-		result = WD_ACCOUNTS_OK;
+	wi_lock_lock(wd_users_lock);
 	
-	wd_accounts_unlock_file(WD_STORE_USER, folder);
+	if(!wd_accounts_get_power(&power) || !power.account->create_accounts) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else if(wd_accounts_find_account(WD_STORE_USER, path, account->name)) {
+		result = WD_ACCOUNTS_EXISTS;
+	} else {
+		/* protocol 1.1 has no field for the folder, so a new account gets the one of its creator */
+		if(!account->files && !power.account->elevate_privileges)
+			account->files = wi_retain(power.account->files);
+		
+		if(changes)
+			wd_account_set_rights(account, wd_rights_settings_by_changing(NULL, changes));
+		
+		result = wd_accounts_check_user(&power, account, 0, NULL);
+		
+		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_USER, path, NULL, wd_account_user_line(account)))
+			result = WD_ACCOUNTS_FAILED;
+	}
+	
+	wi_lock_unlock(wd_users_lock);
+	wd_accounts_end_change(folder);
 	
 	return result;
 }
 
 
 
-wd_accounts_result_t wd_accounts_create_group(wd_account_t *account) {
-	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+wd_accounts_result_t wd_accounts_create_group(wd_account_t *account, wi_string_t *changes) {
+	wd_accounts_power_t		power;
+	wd_accounts_result_t	result;
 	wi_string_t				*path = wd_settings->groups;
 	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
 	
-	if(!wd_accounts_lock_file(WD_STORE_GROUP, path, &folder))
+	if(!wd_accounts_begin_change(path, &folder))
 		return WD_ACCOUNTS_FAILED;
 	
-	if(wd_accounts_find_account(WD_STORE_GROUP, path, account->name))
-		result = WD_ACCOUNTS_EXISTS;
-	else if(!wd_accounts_may_store_group(account))
-		result = WD_ACCOUNTS_DENIED;
-	else if(wd_accounts_replace_line(WD_STORE_GROUP, path, NULL, wd_account_group_line(account)))
-		result = WD_ACCOUNTS_OK;
+	wi_lock_lock(wd_groups_lock);
 	
-	wd_accounts_unlock_file(WD_STORE_GROUP, folder);
+	if(!wd_accounts_get_power(&power) || !power.account->create_accounts) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else if(wd_accounts_find_account(WD_STORE_GROUP, path, account->name)) {
+		result = WD_ACCOUNTS_EXISTS;
+	} else {
+		if(changes)
+			wd_account_set_rights(account, wd_rights_settings_by_changing(NULL, changes));
+		
+		result = wd_accounts_check_group(&power, account, 0);
+		
+		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_GROUP, path, NULL, wd_account_group_line(account)))
+			result = WD_ACCOUNTS_FAILED;
+	}
+	
+	wi_lock_unlock(wd_groups_lock);
+	wd_accounts_end_change(folder);
 	
 	return result;
 }
 
 
 
-wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
+wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *changes) {
+	wd_accounts_power_t		power;
 	wd_account_t			*existing_account;
-	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
-	wi_string_t				*path = wd_settings->users;
+	wd_accounts_result_t	result;
+	wd_rights_t				old_rights;
+	wi_string_t				*old_group, *path = wd_settings->users;
 	wi_boolean_t			keep_password;
 	int						folder;
 	
@@ -416,14 +507,20 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
 	if(!keep_password)
 		wd_account_set_password(account, wd_password_with_token(account->password));
 	
-	if(!wd_accounts_lock_file(WD_STORE_USER, path, &folder))
+	if(!wd_accounts_begin_change(path, &folder))
 		return WD_ACCOUNTS_FAILED;
 	
-	existing_account = wd_accounts_find_account(WD_STORE_USER, path, account->name);
+	wi_lock_lock(wd_users_lock);
 	
-	if(!existing_account) {
+	if(!wd_accounts_get_power(&power) || !power.account->edit_accounts) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else if(!(existing_account = wd_accounts_find_account(WD_STORE_USER, path, account->name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	} else {
+		old_rights	= wd_rights_for_account(existing_account, wd_accounts_is_member(existing_account));
+		old_group	= wi_autorelease(wi_retain(existing_account->group));
+		
 		if(keep_password)
 			wd_account_set_password(account, wd_password_is_hashed(existing_account->password)
 				? existing_account->password
@@ -431,53 +528,77 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account) {
 		
 		wd_accounts_copy_attributes(account, existing_account);
 		
+		if(changes)
+			wd_account_set_rights(existing_account, wd_rights_settings_by_changing(existing_account->rights, changes));
+		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
-		if(!wd_accounts_may_store_user(existing_account))
-			result = WD_ACCOUNTS_DENIED;
-		else if(wd_accounts_replace_line(WD_STORE_USER, path, account->name, wd_account_user_line(existing_account)))
-			result = WD_ACCOUNTS_OK;
+		result = wd_accounts_check_user(&power, existing_account, old_rights, old_group);
+		
+		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_USER, path, account->name, wd_account_user_line(existing_account)))
+			result = WD_ACCOUNTS_FAILED;
 	}
 	
-	wd_accounts_unlock_file(WD_STORE_USER, folder);
+	wi_lock_unlock(wd_users_lock);
 	
 	if(result == WD_ACCOUNTS_OK)
-		wd_accounts_reload_accounts(account->name, NULL);
+		wd_accounts_load_accounts(account->name, NULL);
+	
+	wd_accounts_end_change(folder);
 	
 	return result;
 }
 
 
 
-wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
+wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *changes) {
+	wd_accounts_power_t		power;
 	wd_account_t			*existing_account;
-	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+	wd_accounts_result_t	result;
+	wd_rights_t				old_rights;
 	wi_string_t				*path = wd_settings->groups;
+	wi_boolean_t			had_files;
 	int						folder;
 	
 	if(!wd_account_is_valid(account))
 		return WD_ACCOUNTS_INVALID;
 	
-	if(!wd_accounts_lock_file(WD_STORE_GROUP, path, &folder))
+	if(!wd_accounts_begin_change(path, &folder))
 		return WD_ACCOUNTS_FAILED;
 	
-	existing_account = wd_accounts_find_account(WD_STORE_GROUP, path, account->name);
+	wi_lock_lock(wd_users_lock);
+	wi_lock_lock(wd_groups_lock);
 	
-	if(!existing_account) {
+	if(!wd_accounts_get_power(&power) || !power.account->edit_accounts) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else if(!(existing_account = wd_accounts_find_account(WD_STORE_GROUP, path, account->name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	} else {
+		old_rights	= wd_rights_for_account(existing_account, true);
+		had_files	= wd_account_has_folder(existing_account);
+		
 		wd_accounts_copy_attributes(account, existing_account);
 		
+		if(changes)
+			wd_account_set_rights(existing_account, wd_rights_settings_by_changing(existing_account->rights, changes));
+		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
-		if(!wd_accounts_may_store_group(existing_account))
-			result = WD_ACCOUNTS_DENIED;
-		else if(wd_accounts_replace_line(WD_STORE_GROUP, path, account->name, wd_account_group_line(existing_account)))
-			result = WD_ACCOUNTS_OK;
+		result = wd_accounts_check_group(&power, existing_account, old_rights);
+		
+		if(result == WD_ACCOUNTS_OK && had_files && !wd_account_has_folder(existing_account))
+			result = wd_accounts_check_folders_of_members(&power, existing_account->name);
+		
+		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_GROUP, path, account->name, wd_account_group_line(existing_account)))
+			result = WD_ACCOUNTS_FAILED;
 	}
 	
-	wd_accounts_unlock_file(WD_STORE_GROUP, folder);
+	wi_lock_unlock(wd_groups_lock);
+	wi_lock_unlock(wd_users_lock);
 	
 	if(result == WD_ACCOUNTS_OK)
-		wd_accounts_reload_accounts(NULL, account->name);
+		wd_accounts_load_accounts(NULL, account->name);
+	
+	wd_accounts_end_change(folder);
 	
 	return result;
 }
@@ -486,7 +607,8 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
 
 /* With the entries that were written with it, if wanted. The account is gone also if only those could not be deleted. */
 wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t entries) {
-	wd_account_t			*account;
+	wd_accounts_power_t		power;
+	wd_account_t			*account = NULL;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->users;
 	int						folder;
@@ -494,12 +616,15 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	if(entries && !wd_store_is_available())
 		return WD_ACCOUNTS_FAILED;
 	
-	if(!wd_accounts_lock_file(WD_STORE_USER, path, &folder))
+	if(!wd_accounts_begin_change(path, &folder))
 		return WD_ACCOUNTS_FAILED;
 	
-	account = wd_accounts_find_account(WD_STORE_USER, path, name);
+	wi_lock_lock(wd_users_lock);
 	
-	if(!account) {
+	if(!wd_accounts_get_power(&power) || !power.account->delete_accounts || (entries && !(power.rights & WD_RIGHT_MODERATE))) {
+		result = WD_ACCOUNTS_DENIED;
+	}
+	else if(!(account = wd_accounts_find_account(WD_STORE_USER, path, name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	}
 	else if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL)) {
@@ -510,7 +635,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 		result = WD_ACCOUNTS_OK;
 	}
 	
-	wd_accounts_unlock_file(WD_STORE_USER, folder);
+	wi_lock_unlock(wd_users_lock);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_disconnect_users_with_account(name, account->identity);
@@ -520,6 +645,8 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 			result = WD_ACCOUNTS_FAILED;
 	}
 	
+	wd_accounts_end_change(folder);
+	
 	return result;
 }
 
@@ -528,8 +655,9 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 /* Either deletes the group and removes its members from it, or does nothing */
 wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	wd_settings_t			*settings = wd_settings;
+	wd_accounts_power_t		power;
 	wd_account_t			*group;
-	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+	wd_accounts_result_t	result;
 	int						users_folder, groups_folder = -1;
 	
 	if(!wd_storage_lock_folder(settings->users, &users_folder))
@@ -542,32 +670,36 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 		return WD_ACCOUNTS_FAILED;
 	}
 	
+	wd_accounts_begin_reading();
+	
 	wi_lock_lock(wd_users_lock);
 	wi_lock_lock(wd_groups_lock);
 	
-	group = wd_accounts_find_account(WD_STORE_GROUP, settings->groups, name);
-	
-	if(!group) {
-		result = WD_ACCOUNTS_NOT_FOUND;
-	}
-	else if(!wd_accounts_may_delete_group(settings, name)) {
+	if(!wd_accounts_get_power(&power) || !power.account->delete_accounts) {
 		result = WD_ACCOUNTS_DENIED;
 	}
-	else if(wd_accounts_remove_group(settings, name)) {
-		if(group->identity)
-			wd_store_delete_account(WD_STORE_GROUP, group->identity);
+	else if(!(group = wd_accounts_find_account(WD_STORE_GROUP, settings->groups, name))) {
+		result = WD_ACCOUNTS_NOT_FOUND;
+	} else {
+		result = wd_accounts_check_deletion_of_group(&power, settings, name);
 		
-		result = WD_ACCOUNTS_OK;
+		if(result == WD_ACCOUNTS_OK && !wd_accounts_remove_group(settings, name))
+			result = WD_ACCOUNTS_FAILED;
+		
+		if(result == WD_ACCOUNTS_OK && group->identity)
+			wd_store_delete_account(WD_STORE_GROUP, group->identity);
 	}
 	
 	wi_lock_unlock(wd_groups_lock);
 	wi_lock_unlock(wd_users_lock);
 	
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_load_accounts(NULL, name);
+	
+	wd_accounts_end_reading();
+	
 	wd_storage_unlock_folder(groups_folder);
 	wd_storage_unlock_folder(users_folder);
-	
-	if(result == WD_ACCOUNTS_OK)
-		wd_accounts_reload_accounts(NULL, name);
 	
 	return result;
 }
@@ -725,80 +857,188 @@ wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
 
 
 
-/* Nobody may hand out more than they have, neither directly nor through a group; the same goes for the folder */
-static wi_boolean_t wd_accounts_may_store_user(wd_account_t *account) {
-	wd_account_t	*user_account, *group = NULL;
+#pragma mark -
+
+/* Nobody may hand out more than they have, neither directly nor through a group; the same goes for the folder. This is
+   about the whole account and not only about what was changed, as a new password is enough to take it over. */
+static wd_accounts_result_t wd_accounts_check_user(const wd_accounts_power_t *power, wd_account_t *account, wd_rights_t old_rights, wi_string_t *old_group) {
+	wi_dictionary_t		*groups;
+	wi_string_t			*line;
+	wi_boolean_t		member, covered;
 	
-	user_account = wd_user_account(wd_users_user_for_thread());
+	if(power->account->elevate_privileges)
+		return WD_ACCOUNTS_OK;
 	
-	if(user_account->elevate_privileges)
-		return true;
+	member = wd_accounts_is_member(account);
 	
-	if(account->group && wi_string_length(account->group) > 0)
-		group = wd_accounts_read_group(account->group);
+	if(!wd_accounts_withhold_rights(power, account, member, old_rights) ||
+	   !wd_accounts_power_covers_account(power, account, member) ||
+	   !wd_accounts_files_are_inside(account->files, power->account))
+		return WD_ACCOUNTS_DENIED;
 	
-	return (wd_accounts_has_privileges_of_account(user_account, account) &&
-			wd_accounts_files_are_inside(account->files, user_account) &&
-			(group ? wd_accounts_may_store_group(group) : wd_accounts_has_limits_of_account(user_account, account)));
+	if(account->group && wi_string_length(account->group) > 0) {
+		groups = wd_accounts_lines_by_name(WD_STORE_GROUP, wd_settings->groups);
+		
+		if(!groups)
+			return WD_ACCOUNTS_FAILED;
+		
+		line = wi_dictionary_data_for_key(groups, account->group);
+		
+		/* somebody else may create a group with this name later, and nobody knows what it gives then */
+		if(line)
+			covered = wd_accounts_power_covers_group(power, wd_accounts_account_with_line(WD_STORE_GROUP, line), member);
+		else
+			covered = (wi_is_equal(account->group, old_group) && wd_accounts_has_limits_of_account(power->account, account));
+	} else {
+		covered = wd_accounts_has_limits_of_account(power->account, account);
+	}
+	
+	return covered ? wd_accounts_check_access() : WD_ACCOUNTS_DENIED;
 }
 
 
 
-static wi_boolean_t wd_accounts_may_store_group(wd_account_t *account) {
-	wd_account_t	*user_account;
+/* What counts is what a member of it gets, as guests have less */
+static wd_accounts_result_t wd_accounts_check_group(const wd_accounts_power_t *power, wd_account_t *account, wd_rights_t old_rights) {
+	if(power->account->elevate_privileges)
+		return WD_ACCOUNTS_OK;
 	
-	user_account = wd_user_account(wd_users_user_for_thread());
+	if(!wd_accounts_withhold_rights(power, account, true, old_rights) || !wd_accounts_power_covers_group(power, account, true))
+		return WD_ACCOUNTS_DENIED;
 	
-	if(user_account->elevate_privileges)
-		return true;
-	
-	/* a group without a folder leaves its users in their own */
-	return (wd_accounts_has_privileges_of_account(user_account, account) &&
-			wd_accounts_has_limits_of_account(user_account, account) &&
-			(!account->files ||
-			 wi_string_length(account->files) == 0 ||
-			 wd_accounts_files_are_inside(account->files, user_account)));
+	return wd_accounts_check_access();
 }
 
 
 
-/* The members get the privileges in their own lines back. Must be called with the lock of the users held. */
-static wi_boolean_t wd_accounts_may_delete_group(wd_settings_t *settings, wi_string_t *name) {
+/* A member of a group without a folder keeps the own one, so clearing the one of the group can give access as well. Must be
+   called with the lock of the users held. */
+static wd_accounts_result_t wd_accounts_check_folders_of_members(const wd_accounts_power_t *power, wi_string_t *name) {
 	wi_enumerator_t	*enumerator;
-	wi_array_t		*fields;
-	wi_string_t		*contents, *line;
-	wd_account_t	*user_account, *account;
+	wi_array_t		*members;
+	wd_account_t	*account;
 	
-	user_account = wd_user_account(wd_users_user_for_thread());
+	if(power->account->elevate_privileges)
+		return WD_ACCOUNTS_OK;
 	
-	if(user_account->elevate_privileges)
-		return true;
+	members = wd_accounts_members_of_group(wd_settings->users, name);
 	
-	contents = wd_storage_read_file(settings->users);
+	if(!members)
+		return WD_ACCOUNTS_FAILED;
+	
+	enumerator = wi_array_data_enumerator(members);
+	
+	while((account = wi_enumerator_next_data(enumerator))) {
+		if(!wd_accounts_files_are_inside(account->files, power->account))
+			return WD_ACCOUNTS_DENIED;
+	}
+	
+	return WD_ACCOUNTS_OK;
+}
+
+
+
+/* The members get the privileges and rights in their own lines back. Must be called with the lock of the users held. */
+static wd_accounts_result_t wd_accounts_check_deletion_of_group(const wd_accounts_power_t *power, wd_settings_t *settings, wi_string_t *name) {
+	wi_enumerator_t	*enumerator;
+	wi_array_t		*members;
+	wd_account_t	*account;
+	
+	if(power->account->elevate_privileges)
+		return WD_ACCOUNTS_OK;
+	
+	members = wd_accounts_members_of_group(settings->users, name);
+	
+	if(!members)
+		return WD_ACCOUNTS_FAILED;
+	
+	enumerator = wi_array_data_enumerator(members);
+	
+	while((account = wi_enumerator_next_data(enumerator))) {
+		if(!wd_accounts_power_covers_account(power, account, wd_accounts_is_member(account)) ||
+		   !wd_accounts_has_limits_of_account(power->account, account) ||
+		   !wd_accounts_files_are_inside(account->files, power->account))
+			return WD_ACCOUNTS_DENIED;
+	}
+	
+	return wd_accounts_check_access();
+}
+
+
+
+/* The accounts as in their own lines, or NULL if they can't be read */
+static wi_array_t * wd_accounts_members_of_group(wi_string_t *path, wi_string_t *name) {
+	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*members;
+	wi_string_t			*contents, *line;
+	wd_account_t		*account;
+	
+	contents = wd_storage_read_file(path);
 	
 	if(!contents)
-		return false;
+		return NULL;
 	
-	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	members		= wi_mutable_array();
+	enumerator	= wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
 	
 	while((line = wi_enumerator_next_data(enumerator))) {
 		if(!wd_identities_name_in_line(line))
 			continue;
 		
-		fields	= wi_string_components_separated_by_string(line, WI_STR(":"));
-		account	= wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), fields));
+		account = wd_accounts_account_with_line(WD_STORE_USER, line);
 		
-		if(wi_is_equal(account->group, name) &&
-		   (!wd_accounts_has_privileges_of_account(user_account, account) ||
-			!wd_accounts_has_limits_of_account(user_account, account) ||
-			!wd_accounts_files_are_inside(account->files, user_account)))
-			return false;
+		if(wi_is_equal(account->group, name))
+			wi_mutable_array_add_data(members, account);
 	}
+	
+	return members;
+}
+
+
+
+/* The last check, for all that change what somebody can do on boards. Only the store knows about them. */
+static wd_accounts_result_t wd_accounts_check_access(void) {
+	return wd_store_is_available() ? WD_ACCOUNTS_OK : WD_ACCOUNTS_FAILED;
+}
+
+
+
+/* Plain sessions can't name rights. So one that would only be new because the privileges give it is set to 0 if the user
+   does not have it. Returns false if the account has such a right for another reason. */
+static wi_boolean_t wd_accounts_withhold_rights(const wd_accounts_power_t *power, wd_account_t *account, wi_boolean_t member, wd_rights_t old_rights) {
+	wd_rights_t		rights;
+	
+	rights = wd_rights_for_account(account, member) & ~power->rights;
+	
+	if(rights & (wd_rights_set_in_settings(account->rights) | old_rights))
+		return false;
+	
+	if(rights)
+		wd_account_set_rights(account, wd_rights_settings_by_denying(account->rights, rights));
 	
 	return true;
 }
 
 
+
+static wi_boolean_t wd_accounts_power_covers_account(const wd_accounts_power_t *power, wd_account_t *account, wi_boolean_t member) {
+	return (wd_accounts_has_privileges_of_account(power->account, account) &&
+			(wd_rights_for_account(account, member) & ~power->rights) == 0 &&
+			!wd_rights_settings_exceed(account->rights, power->account->rights));
+}
+
+
+
+/* A group without a folder leaves its users in their own */
+static wi_boolean_t wd_accounts_power_covers_group(const wd_accounts_power_t *power, wd_account_t *group, wi_boolean_t member) {
+	return (wd_accounts_power_covers_account(power, group, member) &&
+			wd_accounts_has_limits_of_account(power->account, group) &&
+			(!wd_account_has_folder(group) || wd_accounts_files_are_inside(group->files, power->account)));
+}
+
+
+
+#pragma mark -
 
 static wi_boolean_t wd_accounts_has_privileges_of_account(wd_account_t *user_account, wd_account_t *account) {
 	if(account->get_user_info && !user_account->get_user_info)
@@ -893,7 +1133,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 	wd_account_t	*account;
 	wi_boolean_t	result = false;
 	
-	wi_lock_lock(wd_reload_lock);
+	wi_lock_lock(wd_accounts_lock);
 	
 	account = wd_accounts_read_user_and_group(wd_user_login(user));
 	
@@ -910,7 +1150,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 		result = true;
 	}
 	
-	wi_lock_unlock(wd_reload_lock);
+	wi_lock_unlock(wd_accounts_lock);
 	
 	return result;
 }
@@ -954,7 +1194,10 @@ static void wd_accounts_drop_deleted_identity(wd_account_t *account) {
 /* Another program may have changed the files */
 void wd_accounts_reload_accounts_for_all_users(void) {
 	wd_accounts_identify();
-	wd_accounts_reload_accounts(NULL, NULL);
+	
+	wd_accounts_begin_reading();
+	wd_accounts_load_accounts(NULL, NULL);
+	wd_accounts_end_reading();
 }
 
 
@@ -1012,16 +1255,15 @@ static wi_string_t * wd_accounts_contents_by_replacing_line(wi_string_t *path, w
 
 
 /* Gives new accounts to the sessions with the name of a user or a group, or to all of them. Everything is read before the
-   first one changes, so that nobody sees a mixture of old and new ones. */
-static void wd_accounts_reload_accounts(wi_string_t *user_name, wi_string_t *group_name) {
+   first one changes, so that nobody sees a mixture of old and new ones. Must be called between
+   wd_accounts_begin_reading() and wd_accounts_end_reading(). */
+static void wd_accounts_load_accounts(wi_string_t *user_name, wi_string_t *group_name) {
 	wi_array_t				*sessions;
 	wi_dictionary_t			*users, *groups;
 	wd_accounts_change_t	*changes;
 	wd_user_t				*user;
 	wd_account_t			*account;
 	wi_uinteger_t			i, count = 0;
-	
-	wi_lock_lock(wd_reload_lock);
 	
 	users	= wd_accounts_lines_by_name(WD_STORE_USER, wd_settings->users);
 	groups	= wd_accounts_lines_by_name(WD_STORE_GROUP, wd_settings->groups);
@@ -1054,8 +1296,6 @@ static void wd_accounts_reload_accounts(wi_string_t *user_name, wi_string_t *gro
 		
 		wi_free(changes);
 	}
-	
-	wi_lock_unlock(wd_reload_lock);
 }
 
 
@@ -1114,7 +1354,7 @@ static wd_account_t * wd_accounts_user_and_group_with_lines(wi_dictionary_t *use
 
 
 
-/* In a single step for all others. Must be called with the reload lock held. */
+/* In a single step for all others. Must be called with the lock of the accounts held. */
 static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger_t count) {
 	wd_accounts_change_t	*change;
 	wi_uinteger_t			i;
@@ -1152,13 +1392,13 @@ static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger
 
 
 
-/* The name in a session can be an older one, if another program has renamed the account */
+/* The name in a session can be an older one, if another program has renamed the account. Must be called with the lock of
+   the accounts held. */
 static void wd_accounts_disconnect_users_with_account(wi_string_t *name, wi_string_t *identity) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
 	wd_account_t		*account;
 	
-	wi_lock_lock(wd_reload_lock);
 	wd_server_lock_publishing();
 	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
@@ -1171,13 +1411,12 @@ static void wd_accounts_disconnect_users_with_account(wi_string_t *name, wi_stri
 	}
 	
 	wd_server_unlock_publishing();
-	wi_lock_unlock(wd_reload_lock);
 }
 
 
 
-/* Must be called with the reload and publishing locks held. The thread of the user announces the parting, after the login
-   if that is still being answered. */
+/* Must be called with the locks of the accounts and of publishing held. The thread of the user announces the parting,
+   after the login if that is still being answered. */
 static void wd_accounts_disconnect_user(wd_user_t *user) {
 	if(wd_user_state(user) != WD_USER_LOGGED_IN)
 		return;
@@ -1224,8 +1463,8 @@ static void wd_accounts_sreply_privileges(wd_user_t *user) {
 	for(i = 0; i < WI_ARRAY_SIZE(privileges); i++)
 		wd_message_add_field(message, WI_STR("%u"), privileges[i]);
 	
-	/* tells who may delete the entries of others */
-	wd_message_add_attribute(message, WD_FEATURE_CHANGE, WI_STR("effective=%@"), wd_rights_names(wd_user_rights(user)));
+	/* sessions that can change entries need to know who may delete those of others */
+	wd_message_add_attribute(message, WD_FEATURE_RIGHTS | WD_FEATURE_CHANGE, WI_STR("effective=%@"), wd_rights_names(wd_user_rights(user)));
 	
 	wd_sreply_message(user, message);
 }
@@ -1285,6 +1524,7 @@ void wd_accounts_reply_privileges(void) {
 
 void wd_accounts_reply_user_account(wi_string_t *name) {
 	wd_account_t		*account;
+	wd_message_t		*message;
 	
 	account = wd_accounts_read_user(name);
 	
@@ -1294,7 +1534,8 @@ void wd_accounts_reply_user_account(wi_string_t *name) {
 		return;
 	}
 
-	wd_reply(600, WI_STR("%#@%c%#@%c%#@%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%u%c%u%c%u%c%u%c%d"),
+	message = wd_message_with_number(600);
+	wd_message_add_field(message, WI_STR("%#@%c%#@%c%#@%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%u%c%u%c%u%c%u%c%d"),
 			 account->name,						WD_FIELD_SEPARATOR,
 			 wd_password_is_empty(account->password) ? NULL : WI_STR(WD_PASSWORD_PLACEHOLDER),
 			 									WD_FIELD_SEPARATOR,
@@ -1322,12 +1563,17 @@ void wd_accounts_reply_user_account(wi_string_t *name) {
 			 account->download_limit,			WD_FIELD_SEPARATOR,
 			 account->upload_limit,				WD_FIELD_SEPARATOR,
 			 account->set_topic);
+	
+	wd_accounts_add_rights(message, account, wd_accounts_is_member(account));
+	
+	wd_reply_message(message);
 }
 
 
 
 void wd_accounts_reply_group_account(wi_string_t *name) {
 	wd_account_t		*account;
+	wd_message_t		*message;
 	
 	account = wd_accounts_read_group(name);
 	
@@ -1337,7 +1583,8 @@ void wd_accounts_reply_group_account(wi_string_t *name) {
 		return;
 	}
 
-	wd_reply(601, WI_STR("%#@%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%u%c%u%c%u%c%u%c%d"),
+	message = wd_message_with_number(601);
+	wd_message_add_field(message, WI_STR("%#@%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%u%c%u%c%u%c%u%c%d"),
 			 account->name,					WD_FIELD_SEPARATOR,
 			 account->get_user_info,		WD_FIELD_SEPARATOR,
 			 account->broadcast,			WD_FIELD_SEPARATOR,
@@ -1362,6 +1609,18 @@ void wd_accounts_reply_group_account(wi_string_t *name) {
 			 account->download_limit,		WD_FIELD_SEPARATOR,
 			 account->upload_limit,			WD_FIELD_SEPARATOR,
 			 account->set_topic);
+	
+	wd_accounts_add_rights(message, account, true);
+	
+	wd_reply_message(message);
+}
+
+
+
+/* Of the account itself, what was set and what results from it */
+static void wd_accounts_add_rights(wd_message_t *message, wd_account_t *account, wi_boolean_t member) {
+	wd_message_add_attribute(message, WD_FEATURE_RIGHTS, WI_STR("rights=%@"), wd_rights_well_formed_settings(account->rights));
+	wd_message_add_attribute(message, WD_FEATURE_RIGHTS, WI_STR("effective=%@"), wd_rights_names(wd_rights_for_account(account, member)));
 }
 
 
@@ -1496,6 +1755,12 @@ static wi_boolean_t wd_account_is_valid(wd_account_t *account) {
 
 
 
+static wi_boolean_t wd_account_has_folder(wd_account_t *account) {
+	return (account->files && wi_string_length(account->files) > 0);
+}
+
+
+
 static wi_string_t * wd_account_user_line(wd_account_t *account) {
 	wi_string_t		*line;
 	
@@ -1606,6 +1871,14 @@ static wi_string_t * wd_account_line_with_additional_fields(wd_account_t *accoun
 		line = wi_string_with_format(WI_STR("%@:%@"), line, account->additional_fields);
 	
 	return line;
+}
+
+
+
+static void wd_account_set_rights(wd_account_t *account, wi_string_t *rights) {
+	wi_retain(rights);
+	wi_release(account->rights);
+	account->rights = rights;
 }
 
 

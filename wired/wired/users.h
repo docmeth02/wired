@@ -57,7 +57,8 @@ enum _wd_features {
 	WD_FEATURE_TRANSFERS				= (1 << 2),
 	WD_FEATURE_ENTRIES					= (1 << 3),
 	WD_FEATURE_CHANGE					= (1 << 4),
-	WD_FEATURE_STYLE					= (1 << 5)
+	WD_FEATURE_STYLE					= (1 << 5),
+	WD_FEATURE_RIGHTS					= (1 << 6)
 };
 typedef uint32_t						wd_features_t;
 

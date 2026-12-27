@@ -32,6 +32,10 @@
 
 #include <wired/wired.h>
 
+/* the fields of a command for an account */
+#define WD_ACCOUNT_USER_FIELDS		26
+#define WD_ACCOUNT_GROUP_FIELDS		24
+
 /* a set of rights, see rights.h */
 typedef uint32_t					wd_rights_t;
 
@@ -66,8 +70,8 @@ struct _wd_account {
 	wi_boolean_t					set_topic;
 	wi_string_t						*files;
 	
-	/* only of the stored line, never of a command: the identity, what was set of the rights, and what is unknown to this
-	   version */
+	/* only of the stored line, and never taken from the fields of a command: the identity, what was set of the rights, and
+	   what is unknown to this version */
 	wi_string_t						*identity;
 	wi_string_t						*rights;
 	wi_string_t						*additional_fields;
@@ -90,10 +94,16 @@ void								wd_accounts_init(void);
 wd_account_t *						wd_accounts_read_user_and_group(wi_string_t *);
 wd_account_t *						wd_accounts_read_user(wi_string_t *);
 wd_account_t *						wd_accounts_read_group(wi_string_t *);
-wd_accounts_result_t				wd_accounts_create_user(wd_account_t *);
-wd_accounts_result_t				wd_accounts_create_group(wd_account_t *);
-wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *);
-wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
+
+wi_boolean_t						wd_accounts_begin_change(wi_string_t *, int *);
+void								wd_accounts_end_change(int);
+void								wd_accounts_begin_reading(void);
+void								wd_accounts_end_reading(void);
+
+wd_accounts_result_t				wd_accounts_create_user(wd_account_t *, wi_string_t *);
+wd_accounts_result_t				wd_accounts_create_group(wd_account_t *, wi_string_t *);
+wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *);
+wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *, wi_boolean_t);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 void								wd_accounts_identify(void);

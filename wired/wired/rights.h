@@ -32,32 +32,19 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "rightrules.h"
 
-/* What an account may do beyond Wired 1.1, whose privileges have fixed positions. Rights have names, and are derived from
-   the privileges as long as they are not set. */
-
-enum _wd_rights {
-	WD_RIGHT_INVITE						= (1 << 0),
-	WD_RIGHT_APPROVE_ACCOUNTS			= (1 << 1),
-	WD_RIGHT_CHANGE_PASSWORD			= (1 << 2),
-	WD_RIGHT_PAGE_SYSOP					= (1 << 3),
-	WD_RIGHT_ANSWER_PAGES				= (1 << 4),
-	WD_RIGHT_READ_HISTORY				= (1 << 5),
-	WD_RIGHT_READ_LATEST				= (1 << 6),
-	WD_RIGHT_STYLE_TEXT					= (1 << 7),
-	WD_RIGHT_EDIT_PROFILE				= (1 << 8),
-	WD_RIGHT_READ_CONNECTS				= (1 << 9),
-	WD_RIGHT_MANAGE_BOARDS				= (1 << 10),
-	WD_RIGHT_MODERATE					= (1 << 11),
-	WD_RIGHT_SEND_PICTURES				= (1 << 12),
-	WD_RIGHT_REACT						= (1 << 13),
-	WD_RIGHT_READ_BOARDS				= (1 << 14),
-	WD_RIGHT_START_TOPICS				= (1 << 15),
-	WD_RIGHT_WRITE_REPLIES				= (1 << 16)
-};
+#define WD_RIGHTS_MAX_LENGTH		4096
 
 
 wd_rights_t							wd_rights_for_account(wd_account_t *, wi_boolean_t);
 wi_string_t *						wd_rights_names(wd_rights_t);
+
+wd_rights_t							wd_rights_set_in_settings(wi_string_t *);
+wi_boolean_t						wd_rights_settings_exceed(wi_string_t *, wi_string_t *);
+wi_string_t *						wd_rights_well_formed_settings(wi_string_t *);
+wi_boolean_t						wd_rights_changes_are_valid(wi_string_t *);
+wi_string_t *						wd_rights_settings_by_changing(wi_string_t *, wi_string_t *);
+wi_string_t *						wd_rights_settings_by_denying(wi_string_t *, wd_rights_t);
 
 #endif /* WD_RIGHTS_H */

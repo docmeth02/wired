@@ -14,7 +14,13 @@ NEWS
   session ends if its login belongs to another account after a reload
 - The new file "database" contains what the server knows about accounts. Without
   it the server goes on, and logs the reason
-- Rights with names in the lines of accounts and groups, for new clients
+- Rights with names in the lines of accounts and groups. New clients can show and
+  set them
+- Accounts without the privilege to elevate privileges can hand out neither the
+  new rights nor a group that does not exist. This also applies to changing the
+  password of an account that has more, and to removing the folder of a group
+- A privilege that is withdrawn while a command for an account waits for its turn
+  no longer counts
 - Store the public chat for 7 days, up to 50 MB, for new clients: they can show
   what was said before, edit and delete their own lines for 15 minutes, and
   remember how far it was read. The new settings "history time" and "history

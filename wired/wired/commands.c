@@ -118,6 +118,7 @@ static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
 static wi_boolean_t				wd_conversation_argument(wi_string_t *);
 static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
 static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
+static wi_boolean_t				wd_rights_attribute(wi_array_t **, wi_uinteger_t, wi_string_t **);
 static wi_boolean_t				wd_number_attribute(wi_array_t *, wi_uinteger_t, const char *, uint64_t, uint64_t, uint64_t *);
 static wi_boolean_t				wd_command_is_within_limit(wd_ratelimit_t);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
@@ -680,6 +681,28 @@ static wi_string_t * wd_style_attribute(wi_array_t *arguments, wi_uinteger_t ind
 
 
 
+/* Of a command for an account. Sessions that know rights end the fields before them, as described for the protocol, so that
+   nothing that follows is taken for the folder which old programs can add. Without the attribute, the changes are NULL. */
+static wi_boolean_t wd_rights_attribute(wi_array_t **arguments, wi_uinteger_t fields, wi_string_t **changes) {
+	*changes = NULL;
+	
+	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_RIGHTS) || wi_array_count(*arguments) <= fields)
+		return true;
+	
+	*changes	= wd_attribute(*arguments, fields, "rights");
+	*arguments	= wi_array_subarray_with_range(*arguments, wi_make_range(0, fields));
+	
+	if(*changes && !wd_rights_changes_are_valid(*changes)) {
+		wd_reply(542, WI_STR("Content Refused"));
+		
+		return false;
+	}
+	
+	return true;
+}
+
+
+
 /* The number stays as it is if there is no such attribute */
 static wi_boolean_t wd_number_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, uint64_t min, uint64_t max, uint64_t *number) {
 	wi_string_t		*value;
@@ -1000,6 +1023,7 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 static void wd_cmd_creategroup(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
+	wi_string_t				*rights;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->create_accounts) {
@@ -1008,9 +1032,12 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 		return;
 	}
 	
+	if(!wd_rights_attribute(&arguments, WD_ACCOUNT_GROUP_FIELDS, &rights))
+		return;
+	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_create_group(account);
+	result = wd_accounts_create_group(account, rights);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ created the group \"%@\""),
@@ -1030,6 +1057,7 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 static void wd_cmd_createuser(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
+	wi_string_t				*rights;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->create_accounts) {
@@ -1038,9 +1066,12 @@ static void wd_cmd_createuser(wi_array_t *arguments) {
 		return;
 	}
 	
+	if(!wd_rights_attribute(&arguments, WD_ACCOUNT_USER_FIELDS, &rights))
+		return;
+	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_create_user(account);
+	result = wd_accounts_create_user(account, rights);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ created the user \"%@\""),
@@ -1233,6 +1264,7 @@ static void wd_cmd_edit(wi_array_t *arguments) {
 static void wd_cmd_editgroup(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
+	wi_string_t				*rights;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
@@ -1241,9 +1273,12 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 		return;
 	}
 	
+	if(!wd_rights_attribute(&arguments, WD_ACCOUNT_GROUP_FIELDS, &rights))
+		return;
+	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_edit_group(account);
+	result = wd_accounts_edit_group(account, rights);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the group \"%@\""),
@@ -1263,6 +1298,7 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 static void wd_cmd_edituser(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
+	wi_string_t				*rights;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
@@ -1271,9 +1307,12 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 		return;
 	}
 	
+	if(!wd_rights_attribute(&arguments, WD_ACCOUNT_USER_FIELDS, &rights))
+		return;
+	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_edit_user(account);
+	result = wd_accounts_edit_user(account, rights);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the user \"%@\""),

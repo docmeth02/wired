@@ -63,6 +63,7 @@ static void							wd_test_style_limits(void);
 static void							wd_test_random_styles(void);
 static void							wd_test_lock(void);
 static void							wd_test_rights(void);
+static void							wd_test_rights_settings(void);
 static void							wd_test_identity(void);
 static void							wd_test_accounts(void);
 static void							wd_test_store(void);
@@ -125,6 +126,7 @@ int main(int argc, const char **argv) {
 	wd_test_random_styles();
 	wd_test_lock();
 	wd_test_rights();
+	wd_test_rights_settings();
 	wd_test_identity();
 	wd_test_accounts();
 	wd_test_store();
@@ -452,9 +454,8 @@ static void wd_test_lock(void) {
 
 static void wd_test_rights(void) {
 	static const wd_rights_t	everybody = WD_RIGHT_CHANGE_PASSWORD | WD_RIGHT_PAGE_SYSOP | WD_RIGHT_READ_LATEST |
-									WD_RIGHT_STYLE_TEXT | WD_RIGHT_EDIT_PROFILE | WD_RIGHT_REACT | WD_RIGHT_READ_BOARDS;
-	static const wd_rights_t	members = WD_RIGHT_READ_HISTORY | WD_RIGHT_READ_CONNECTS | WD_RIGHT_START_TOPICS |
-									WD_RIGHT_WRITE_REPLIES;
+									WD_RIGHT_STYLE_TEXT | WD_RIGHT_READ_BOARDS;
+	static const wd_rights_t	members = WD_RIGHT_READ_HISTORY | WD_RIGHT_START_TOPICS | WD_RIGHT_WRITE_REPLIES;
 	static const struct {
 		const char				*settings;
 		wd_rights_t				added;
@@ -463,7 +464,8 @@ static void wd_test_rights(void) {
 		{ "", 0, 0 },
 		{ "invite=1", WD_RIGHT_INVITE, 0 },
 		{ "page-sysop=0 invite=1  moderate=1", WD_RIGHT_INVITE | WD_RIGHT_MODERATE, WD_RIGHT_PAGE_SYSOP },
-		{ "react=0 react=1", 0, WD_RIGHT_REACT },
+		{ "style-text=0 style-text=1", 0, WD_RIGHT_STYLE_TEXT },
+		{ "style-text= style-text=0", 0, WD_RIGHT_STYLE_TEXT },
 		{ "start-topics=0 write-replies=1", 0, WD_RIGHT_START_TOPICS },
 		{ "invite=2 invite invite= invite=11 xinvite=1 invite1=1 Invite=1 later-version=1 =1 =", 0, 0 },
 		{ "invite=x invite=1", WD_RIGHT_INVITE, 0 }
@@ -483,8 +485,8 @@ static void wd_test_rights(void) {
 		WD_TEST(wd_rights_for_account(&account, true) == (((everybody | members) | settings[i].added) & ~settings[i].removed));
 	}
 	
-	account.rights = WI_STR("start-topics=1 react=0");
-	WD_TEST(wd_rights_for_account(&account, false) == ((everybody | WD_RIGHT_START_TOPICS) & ~WD_RIGHT_REACT));
+	account.rights = WI_STR("start-topics=1 style-text=0");
+	WD_TEST(wd_rights_for_account(&account, false) == ((everybody | WD_RIGHT_START_TOPICS) & ~WD_RIGHT_STYLE_TEXT));
 	
 	account.rights = NULL;
 	
@@ -500,7 +502,7 @@ static void wd_test_rights(void) {
 	WD_TEST_DERIVED(kick_users, WD_RIGHT_ANSWER_PAGES);
 	WD_TEST_DERIVED(ban_users, WD_RIGHT_ANSWER_PAGES);
 	WD_TEST_DERIVED(clear_news, WD_RIGHT_MODERATE);
-	WD_TEST_DERIVED(upload, WD_RIGHT_SEND_PICTURES);
+	WD_TEST_DERIVED(upload, 0);
 	WD_TEST_DERIVED(upload_anywhere, 0);
 	WD_TEST_DERIVED(elevate_privileges, 0);
 	
@@ -508,6 +510,96 @@ static void wd_test_rights(void) {
 	account.create_accounts = true;
 	account.rights = WI_STR("invite=0");
 	WD_TEST(wd_rights_for_account(&account, false) == (everybody | WD_RIGHT_APPROVE_ACCOUNTS));
+}
+
+
+
+static void wd_test_rights_settings(void) {
+	static const struct {
+		const char				*changes;
+		wi_boolean_t			valid;
+	} changes[] = {
+		{ "", true },
+		{ "invite=1", true },
+		{ "invite=1 react= later-version=0", true },
+		{ "invite=1  react=1", false },
+		{ " invite=1", false },
+		{ "invite=1 ", false },
+		{ " ", false },
+		{ "invite", false },
+		{ "invite=2", false },
+		{ "invite=10", false },
+		{ "Invite=1", false },
+		{ "=1", false },
+		{ "invite=1\nreact=1", false },
+		{ "invite=1:react=1", false },
+		{ "invite=1 react=1 invite=", false },
+		{ "invite=1 invite2=1", true }
+	};
+	static const struct {
+		const char				*settings;
+		const char				*changes;
+		const char				*result;
+	} results[] = {
+		{ NULL, "", NULL },
+		{ NULL, "invite=1", "invite=1" },
+		{ NULL, "invite=", NULL },
+		{ NULL, "later-version=1", NULL },
+		{ "invite=1", "invite=", NULL },
+		{ "invite=1", "invite=0", "invite=0" },
+		{ "invite=1 react=1 moderate=0 invite=0", "invite= page-sysop=0", "react=1 moderate=0 page-sysop=0" },
+		{ "react=1", "react=0", "react=1" },
+		{ "x invite=7 invite=1", "moderate=1", "x invite=7 invite=1 moderate=1" }
+	};
+	static const struct {
+		const char				*settings;
+		const char				*other_settings;
+		wi_boolean_t			exceed;
+	} unknown[] = {
+		{ NULL, NULL, false },
+		{ "invite=1", NULL, false },
+		{ "later=0 other", NULL, false },
+		{ "later=1", NULL, true },
+		{ "later=1", "later=0", true },
+		{ "later=1", "x=1 later=1", false },
+		{ "later=0 later=1", NULL, false },
+		{ "later=1", "later=0 later=1", true }
+	};
+	wi_mutable_string_t			*string;
+	wi_string_t					*result;
+	wi_uinteger_t				i;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(changes); i++)
+		WD_TEST(wd_rights_changes_are_valid(wi_string_with_cstring(changes[i].changes)) == changes[i].valid);
+	
+	string = wi_mutable_string();
+	
+	while(wi_string_length(string) < 4000)
+		wi_mutable_string_append_format(string, WI_STR("%sright%u=1"), wi_string_length(string) > 0 ? " " : "", (uint32_t) wi_string_length(string));
+	
+	WD_TEST(wd_rights_changes_are_valid(string));
+	wi_mutable_string_append_format(string, WI_STR(" %s=1"), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+	WD_TEST(!wd_rights_changes_are_valid(string));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(results); i++) {
+		result = wd_rights_settings_by_changing(results[i].settings ? wi_string_with_cstring(results[i].settings) : NULL,
+			wi_string_with_cstring(results[i].changes));
+		
+		if(results[i].result)
+			WD_TEST(result && wi_is_equal(result, wi_string_with_cstring(results[i].result)));
+		else
+			WD_TEST(!result);
+	}
+	
+	for(i = 0; i < WI_ARRAY_SIZE(unknown); i++) {
+		WD_TEST(wd_rights_settings_exceed(unknown[i].settings ? wi_string_with_cstring(unknown[i].settings) : NULL,
+			unknown[i].other_settings ? wi_string_with_cstring(unknown[i].other_settings) : NULL) == unknown[i].exceed);
+	}
+	
+	WD_TEST(wi_is_equal(wd_rights_settings_by_denying(WI_STR("x=1"), WD_RIGHT_MODERATE | WD_RIGHT_INVITE), WI_STR("x=1 invite=0 moderate=0")));
+	WD_TEST(wi_is_equal(wd_rights_well_formed_settings(WI_STR("x invite=7 invite=0 later=1 invite=1 moderate= =1")), WI_STR("invite=0 later=1")));
+	WD_TEST(wi_is_equal(wd_rights_well_formed_settings(NULL), WI_STR("")));
+	WD_TEST(wd_rights_set_in_settings(WI_STR("invite=0 moderate=1 later=1 page-sysop=")) == (WD_RIGHT_INVITE | WD_RIGHT_MODERATE));
 }
 
 

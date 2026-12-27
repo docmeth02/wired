@@ -74,6 +74,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "entries",	1,	WD_FEATURE_ENTRIES,		0,						true },
 	{ "style",		1,	WD_FEATURE_STYLE,		WD_FEATURE_ENTRIES,		true },
 	{ "change",		1,	WD_FEATURE_CHANGE,		WD_FEATURE_ENTRIES,		true },
+	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						false },
 };
 
 

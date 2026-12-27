@@ -28,72 +28,39 @@
 
 #include "config.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <wired/wired.h>
 
 #include "rights.h"
 
 
-/* what gives a right that is not set */
-enum _wd_rights_source {
-	WD_RIGHTS_ALWAYS,
-	WD_RIGHTS_MEMBERS,
-	WD_RIGHTS_UPLOAD,
-	WD_RIGHTS_CLEAR_NEWS,
-	WD_RIGHTS_CREATE_ACCOUNTS,
-	WD_RIGHTS_EDIT_ACCOUNTS,
-	WD_RIGHTS_KICK_OR_BAN_USERS
-};
-typedef enum _wd_rights_source		wd_rights_source_t;
-
-struct _wd_rights_rule {
-	const char						*name;
-	wd_rights_t						right;
-	wd_rights_source_t				source;
-};
-typedef struct _wd_rights_rule		wd_rights_rule_t;
-
-
-static wi_boolean_t					wd_rights_are_derived_from_source(wd_rights_source_t, wd_account_t *, wi_boolean_t);
-static wi_boolean_t					wd_rights_get_setting(wi_string_t *, const char *, wi_boolean_t *);
-
-
-static const wd_rights_rule_t		wd_rights_rules[] = {
-	{ "invite",				WD_RIGHT_INVITE,			WD_RIGHTS_CREATE_ACCOUNTS },
-	{ "approve-accounts",	WD_RIGHT_APPROVE_ACCOUNTS,	WD_RIGHTS_CREATE_ACCOUNTS },
-	{ "change-password",	WD_RIGHT_CHANGE_PASSWORD,	WD_RIGHTS_ALWAYS },
-	{ "page-sysop",			WD_RIGHT_PAGE_SYSOP,		WD_RIGHTS_ALWAYS },
-	{ "answer-pages",		WD_RIGHT_ANSWER_PAGES,		WD_RIGHTS_KICK_OR_BAN_USERS },
-	{ "read-history",		WD_RIGHT_READ_HISTORY,		WD_RIGHTS_MEMBERS },
-	{ "read-latest",		WD_RIGHT_READ_LATEST,		WD_RIGHTS_ALWAYS },
-	{ "style-text",			WD_RIGHT_STYLE_TEXT,		WD_RIGHTS_ALWAYS },
-	{ "edit-profile",		WD_RIGHT_EDIT_PROFILE,		WD_RIGHTS_ALWAYS },
-	{ "read-connects",		WD_RIGHT_READ_CONNECTS,		WD_RIGHTS_MEMBERS },
-	{ "manage-boards",		WD_RIGHT_MANAGE_BOARDS,		WD_RIGHTS_EDIT_ACCOUNTS },
-	{ "moderate",			WD_RIGHT_MODERATE,			WD_RIGHTS_CLEAR_NEWS },
-	{ "send-pictures",		WD_RIGHT_SEND_PICTURES,		WD_RIGHTS_UPLOAD },
-	{ "react",				WD_RIGHT_REACT,				WD_RIGHTS_ALWAYS },
-	{ "read-boards",		WD_RIGHT_READ_BOARDS,		WD_RIGHTS_ALWAYS },
-	{ "start-topics",		WD_RIGHT_START_TOPICS,		WD_RIGHTS_MEMBERS },
-	{ "write-replies",		WD_RIGHT_WRITE_REPLIES,		WD_RIGHTS_MEMBERS },
-};
+static const char *					wd_rights_cstring(wi_string_t *);
+static wi_string_t *				wd_rights_settings_by_setting(wi_string_t *, const char *, wd_right_setting_t);
+static wi_boolean_t					wd_rights_find_item(const char *, const wd_right_item_t *, wd_right_item_t *);
+static wi_boolean_t					wd_rights_item_is_known(const wd_right_item_t *);
 
 
 /* Set and derived ones. For a session, the account is the one with the privileges and rights of its group, but its user
    is a member or a guest because of the own account. */
 wd_rights_t wd_rights_for_account(wd_account_t *account, wi_boolean_t member) {
-	const wd_rights_rule_t	*rule;
+	const wd_right_rule_t	*rule;
+	wd_right_setting_t		setting;
 	wd_rights_t				rights = 0;
 	wi_uinteger_t			i;
-	wi_boolean_t			given;
+	const wd_right_privileges_t privileges = {
+		.clear_news			= account->clear_news,
+		.create_accounts	= account->create_accounts,
+		.edit_accounts		= account->edit_accounts,
+		.kick_users			= account->kick_users,
+		.ban_users			= account->ban_users
+	};
 	
-	for(i = 0; i < WI_ARRAY_SIZE(wd_rights_rules); i++) {
-		rule = &wd_rights_rules[i];
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+		rule	= &wd_right_rules[i];
+		setting	= wd_right_setting(wd_rights_cstring(account->rights), rule->name);
 		
-		if(!wd_rights_get_setting(account->rights, rule->name, &given))
-			given = wd_rights_are_derived_from_source(rule->source, account, member);
-		
-		if(given)
+		if(setting == WD_RIGHT_GIVEN || (setting == WD_RIGHT_DERIVED && wd_right_is_derived(rule, &privileges, member)))
 			rights |= rule->right;
 	}
 	
@@ -109,9 +76,9 @@ wi_string_t * wd_rights_names(wd_rights_t rights) {
 	
 	names = wi_mutable_array();
 	
-	for(i = 0; i < WI_ARRAY_SIZE(wd_rights_rules); i++) {
-		if(rights & wd_rights_rules[i].right)
-			wi_mutable_array_add_data(names, wi_string_with_cstring(wd_rights_rules[i].name));
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+		if(rights & wd_right_rules[i].right)
+			wi_mutable_array_add_data(names, wi_string_with_cstring(wd_right_rules[i].name));
 	}
 	
 	return wi_array_components_joined_by_string(names, WI_STR(" "));
@@ -119,15 +86,43 @@ wi_string_t * wd_rights_names(wd_rights_t rights) {
 
 
 
-static wi_boolean_t wd_rights_are_derived_from_source(wd_rights_source_t source, wd_account_t *account, wi_boolean_t member) {
-	switch(source) {
-		case WD_RIGHTS_ALWAYS:				return true;
-		case WD_RIGHTS_MEMBERS:				return member;
-		case WD_RIGHTS_UPLOAD:				return account->upload;
-		case WD_RIGHTS_CLEAR_NEWS:			return account->clear_news;
-		case WD_RIGHTS_CREATE_ACCOUNTS:		return account->create_accounts;
-		case WD_RIGHTS_EDIT_ACCOUNTS:		return account->edit_accounts;
-		case WD_RIGHTS_KICK_OR_BAN_USERS:	return (account->kick_users || account->ban_users);
+#pragma mark -
+
+/* The settings are those of a line, or NULL if it has none */
+static const char * wd_rights_cstring(wi_string_t *settings) {
+	return settings ? wi_string_cstring(settings) : "";
+}
+
+
+
+/* Those that are not derived */
+wd_rights_t wd_rights_set_in_settings(wi_string_t *settings) {
+	wd_rights_t		rights = 0;
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+		if(wd_right_setting(wd_rights_cstring(settings), wd_right_rules[i].name) != WD_RIGHT_DERIVED)
+			rights |= wd_right_rules[i].right;
+	}
+	
+	return rights;
+}
+
+
+
+/* Whether they give a right that this version doesn't know, and that the others don't give */
+wi_boolean_t wd_rights_settings_exceed(wi_string_t *settings, wi_string_t *other_settings) {
+	const char			*string = wd_rights_cstring(settings);
+	wd_right_item_t		item, first_item, other_item;
+	
+	while(wd_right_read_item(&string, &item)) {
+		if(item.setting != WD_RIGHT_GIVEN || wd_rights_item_is_known(&item))
+			continue;
+		
+		/* the first one with the name counts */
+		if(wd_rights_find_item(wd_rights_cstring(settings), &item, &first_item) && first_item.string == item.string &&
+		   (!wd_rights_find_item(wd_rights_cstring(other_settings), &item, &other_item) || other_item.setting != WD_RIGHT_GIVEN))
+			return true;
 	}
 	
 	return false;
@@ -135,24 +130,124 @@ static wi_boolean_t wd_rights_are_derived_from_source(wd_rights_source_t source,
 
 
 
-/* Finds "name=0" or "name=1" in a list with spaces between. Anything else is left to newer versions. */
-static wi_boolean_t wd_rights_get_setting(wi_string_t *settings, const char *name, wi_boolean_t *given) {
-	const char		*string;
-	size_t			length, name_length = strlen(name);
+/* As clients get them */
+wi_string_t * wd_rights_well_formed_settings(wi_string_t *settings) {
+	wi_mutable_array_t	*items;
+	const char			*string = wd_rights_cstring(settings);
+	wd_right_item_t		item, first_item;
 	
-	if(!settings)
-		return false;
+	items = wi_mutable_array();
 	
-	for(string = wi_string_cstring(settings); *string; string += length + strspn(string + length, " ")) {
-		length = strcspn(string, " ");
-		
-		if(length == name_length + 2 && strncmp(string, name, name_length) == 0 && string[name_length] == '=' &&
-		   (string[name_length + 1] == '0' || string[name_length + 1] == '1')) {
-			*given = (string[name_length + 1] == '1');
-			
+	while(wd_right_read_item(&string, &item)) {
+		if(item.setting >= WD_RIGHT_DENIED && wd_rights_find_item(wd_rights_cstring(settings), &item, &first_item) &&
+		   first_item.string == item.string)
+			wi_mutable_array_add_data(items, wi_string_with_bytes(item.string, item.length));
+	}
+	
+	return wi_array_components_joined_by_string(items, WI_STR(" "));
+}
+
+
+
+/* The first one that is set and has the same name */
+static wi_boolean_t wd_rights_find_item(const char *settings, const wd_right_item_t *item, wd_right_item_t *found_item) {
+	while(wd_right_read_item(&settings, found_item)) {
+		if(found_item->setting >= WD_RIGHT_DENIED && wd_right_item_has_name(found_item, item->string, item->name_length))
 			return true;
-		}
 	}
 	
 	return false;
+}
+
+
+
+static wi_boolean_t wd_rights_item_is_known(const wd_right_item_t *item) {
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+		if(wd_right_item_has_name(item, wd_right_rules[i].name, strlen(wd_right_rules[i].name)))
+			return true;
+	}
+	
+	return false;
+}
+
+
+
+#pragma mark -
+
+/* Of a command, in which each right appears once at most */
+wi_boolean_t wd_rights_changes_are_valid(wi_string_t *changes) {
+	const char			*string = wi_string_cstring(changes), *other_string;
+	wd_right_item_t		item, other_item;
+	
+	if(wi_string_length(changes) == 0)
+		return true;
+	
+	if(wi_string_length(changes) > WD_RIGHTS_MAX_LENGTH)
+		return false;
+	
+	while(true) {
+		/* between two of them is a single space */
+		if(*string == ' ' || !wd_right_read_item(&string, &item) || item.setting == WD_RIGHT_MALFORMED)
+			return false;
+		
+		for(other_string = wi_string_cstring(changes); wd_right_read_item(&other_string, &other_item) && other_item.string < item.string; ) {
+			if(wd_right_item_has_name(&other_item, item.string, item.name_length))
+				return false;
+		}
+		
+		if(!*string)
+			return true;
+		
+		string++;
+	}
+}
+
+
+
+/* Only known ones can be changed. Returns NULL if nothing is set any more. */
+wi_string_t * wd_rights_settings_by_changing(wi_string_t *settings, wi_string_t *changes) {
+	const char			*string = wi_string_cstring(changes);
+	wd_right_item_t		item;
+	wi_uinteger_t		i;
+	
+	while(wd_right_read_item(&string, &item)) {
+		for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+			if(wd_right_item_has_name(&item, wd_right_rules[i].name, strlen(wd_right_rules[i].name)))
+				settings = wd_rights_settings_by_setting(settings, wd_right_rules[i].name, item.setting);
+		}
+	}
+	
+	return settings;
+}
+
+
+
+wi_string_t * wd_rights_settings_by_denying(wi_string_t *settings, wd_rights_t rights) {
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++) {
+		if(rights & wd_right_rules[i].right)
+			settings = wd_rights_settings_by_setting(settings, wd_right_rules[i].name, WD_RIGHT_DENIED);
+	}
+	
+	return settings;
+}
+
+
+
+static wi_string_t * wd_rights_settings_by_setting(wi_string_t *settings, const char *name, wd_right_setting_t setting) {
+	char			*string;
+	wi_string_t		*new_settings;
+	
+	string = wd_right_settings_by_setting(wd_rights_cstring(settings), name, setting);
+	
+	if(!string)
+		wi_log_fatal(WI_STR("Could not allocate memory for the rights of an account"));
+	
+	new_settings = (*string != '\0') ? wi_string_with_cstring(string) : NULL;
+	free(string);
+	
+	return new_settings;
 }
