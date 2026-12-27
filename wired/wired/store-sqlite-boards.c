@@ -464,6 +464,7 @@ static void wd_store_post_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(post->login);
 	wi_release(post->text);
 	wi_release(post->style);
+	wi_release(post->pictures);
 	wi_release(post->title);
 	wi_release(post->identity);
 	wi_release(post->session);
@@ -517,7 +518,8 @@ static wi_boolean_t wd_store_insert_post(wd_store_post_t *post) {
 		"VALUES (?1, ?2, ?3, NULLIF(?4, 0), ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0, ?14, ?15, CASE WHEN ?4 = 0 THEN ?1 END)", "nnnnnsssssnssns",
 		(int64_t) post->number, (int64_t) post->board, (int64_t) post->topic, (int64_t) post->reply, post->time, post->nick, post->login,
 		post->text, post->style, post->title, (int64_t) post->member, post->identity, post->session, (int64_t) post->old,
-		post->news) == SQLITE_DONE);
+		post->news) == SQLITE_DONE &&
+		wd_store_insert_pictures(post->pictures, post->number));
 }
 
 
@@ -566,7 +568,8 @@ wd_store_result_t wd_store_edit_post(wd_store_post_t *post) {
 		if(wd_store_end(wd_store_execute(NULL,
 							"UPDATE posts SET text = ?, style = ?, title = ?, edited = ?, news = NULL WHERE number = ? AND NOT deleted", "sssnn",
 							post->text, post->style, post->title, post->edited, (int64_t) post->number) == SQLITE_DONE &&
-						(changes = sqlite3_changes(wd_store_database)) >= 0))
+						(changes = sqlite3_changes(wd_store_database)) >= 0 &&
+						wd_store_forget_deleted_pictures(post->number)))
 			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
 		
 		wd_store_has_remains = true;
@@ -803,6 +806,7 @@ static wi_array_t * wd_store_posts_between(const char *condition, const char *ke
 /* Must be called with the lock held. There are more if they would be too long together. */
 static wi_mutable_array_t * wd_store_read_posts(wi_boolean_t *more, const char *sql, const char *types, ...) {
 	wi_mutable_array_t	*posts;
+	wi_array_t			*pictures;
 	wd_store_post_t		*post;
 	sqlite3_stmt		*statement;
 	va_list				ap;
@@ -845,6 +849,11 @@ static wi_mutable_array_t * wd_store_read_posts(wi_boolean_t *more, const char *
 		post->last_nick	= wi_retain(wd_store_string_in_column(statement, 19));
 		post->last_time	= sqlite3_column_int64(statement, 20);
 		post->unread	= sqlite3_column_int64(statement, 21);
+		
+		if(!wd_store_read_pictures_of_entry(post->number, &pictures))
+			break;
+		
+		post->pictures	= wi_retain(pictures);
 		size			+= wd_store_post_size(post);
 		
 		if(size > WD_STORE_READ_SIZE && wi_array_count(posts) > 0) {

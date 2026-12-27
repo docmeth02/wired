@@ -31,6 +31,8 @@
 
 #include <wired/wired.h>
 
+#include "pictureheaders.h"
+
 /* What the server keeps apart from the files of Wired 1.1. Every operation is a single step, and fails without having
    changed anything if the store can't be used at the moment. The server goes on then, with less. */
 
@@ -74,6 +76,33 @@ enum _wd_store_entry_type {
 };
 typedef enum _wd_store_entry_type		wd_store_entry_type_t;
 
+/* A picture of an entry. The files with its content are not here. */
+struct _wd_store_picture {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	
+	/* 0 without an entry, and the board of the entry, or 0 for the chat */
+	uint64_t							entry;
+	uint64_t							board;
+	
+	wd_picture_type_t					type;
+	uint64_t							size;
+	uint32_t							width;
+	uint32_t							height;
+	wi_string_t							*name;
+	
+	/* an identity, or the same for all guests, only to count the bytes */
+	wi_string_t							*sender;
+	
+	/* the path in the folder of the attachments, or NULL if it is not there */
+	wi_string_t							*file;
+	
+	/* the entry is still there, but the content is not */
+	wi_boolean_t						deleted;
+};
+typedef struct _wd_store_picture		wd_store_picture_t;
+
 /* A line of the public chat, or a topic of it */
 struct _wd_store_entry {
 	wi_runtime_base_t					base;
@@ -89,6 +118,9 @@ struct _wd_store_entry {
 	
 	/* the formatting of the text, or NULL */
 	wi_string_t							*style;
+	
+	/* or NULL if there are none */
+	wi_array_t							*pictures;
 	
 	wi_boolean_t						member;
 	
@@ -195,6 +227,7 @@ struct _wd_store_post {
 	wi_string_t							*login;
 	wi_string_t							*text;
 	wi_string_t							*style;
+	wi_array_t							*pictures;
 	wi_string_t							*title;
 	wi_boolean_t						member;
 	wi_string_t							*identity;
@@ -322,5 +355,15 @@ wd_store_result_t						wd_store_clear_news(void);
 wd_store_news_key_t *					wd_store_news_key(wi_string_t *);
 wi_array_t *							wd_store_news_keys(void);
 wd_store_result_t						wd_store_change_news(wi_array_t *, wi_array_t *, wi_array_t *);
+
+wd_store_picture_t *					wd_store_new_picture(void);
+wi_boolean_t							wd_store_take_number(uint64_t *);
+wd_store_picture_t *					wd_store_picture(uint64_t, wd_store_result_t *);
+wi_array_t *							wd_store_pictures_with_file(uint64_t, wi_uinteger_t);
+wi_array_t *							wd_store_useless_pictures(uint64_t, wi_uinteger_t);
+wi_boolean_t							wd_store_space_of_pictures(wi_string_t *, int64_t *, uint64_t *);
+wi_boolean_t							wd_store_delete_picture(uint64_t);
+wi_boolean_t							wd_store_clear_file_of_picture(uint64_t);
+wi_boolean_t							wd_store_finish_picture(uint64_t);
 
 #endif /* WD_STORE_H */

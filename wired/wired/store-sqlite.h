@@ -54,4 +54,11 @@ wi_boolean_t						wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
 
 void								wd_store_boards_init(void);
 
+extern const char					wd_store_pictures_change[];
+
+void								wd_store_pictures_init(void);
+wi_boolean_t						wd_store_insert_pictures(wi_array_t *, uint64_t);
+wi_boolean_t						wd_store_read_pictures_of_entry(uint64_t, wi_array_t **);
+wi_boolean_t						wd_store_forget_deleted_pictures(uint64_t);
+
 #endif /* WD_STORE_SQLITE_H */

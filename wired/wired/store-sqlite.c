@@ -43,7 +43,7 @@
 #include "store-sqlite.h"
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			5
+#define WD_STORE_VERSION			6
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -242,7 +242,9 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"PRIMARY KEY (identity, topic)"
 	") WITHOUT ROWID;"
 	"CREATE INDEX topicmarkers_by_topic ON topicmarkers (topic);"
-	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;"
+	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;",
+	
+	wd_store_pictures_change
 };
 
 
@@ -337,6 +339,7 @@ void wd_store_init(void) {
 	wd_store_code_runtime_id	= wi_runtime_register_class(&wd_store_code_runtime_class);
 	wd_store_page_runtime_id	= wi_runtime_register_class(&wd_store_page_runtime_class);
 	wd_store_boards_init();
+	wd_store_pictures_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
@@ -988,6 +991,7 @@ static void wd_store_entry_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(entry->login);
 	wi_release(entry->text);
 	wi_release(entry->style);
+	wi_release(entry->pictures);
 	wi_release(entry->identity);
 	wi_release(entry->session);
 	wi_release(entry->address);
@@ -1072,7 +1076,8 @@ static wi_boolean_t wd_store_insert_entry(wd_store_entry_t *entry) {
 		"INSERT INTO entries (" WD_STORE_ENTRY_COLUMNS ", size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nnnsssnsssnsn",
 		(int64_t) entry->number, (int64_t) entry->type, entry->time, entry->nick, entry->login, entry->text,
 		(int64_t) entry->member, entry->identity, entry->session, entry->address, entry->edited, entry->style,
-		wd_store_entry_size(entry)) == SQLITE_DONE);
+		wd_store_entry_size(entry)) == SQLITE_DONE &&
+		wd_store_insert_pictures(entry->pictures, entry->number));
 }
 
 
@@ -1149,6 +1154,7 @@ wd_store_result_t wd_store_edit_entry(wd_store_entry_t *entry) {
 			(wd_store_execute(NULL, "UPDATE entries SET text = ?, style = ?, edited = ?, size = ? WHERE number = ?", "ssnnn",
 							  entry->text, entry->style, entry->edited, wd_store_entry_size(entry), (int64_t) entry->number) == SQLITE_DONE &&
 			 (changes = sqlite3_changes(wd_store_database)) >= 0 &&
+			 wd_store_forget_deleted_pictures(entry->number) &&
 			 wd_store_delete_excess(&deleted)))) {
 			if(wd_store_end(true))
 				result = !has_room ? WD_STORE_NO_ROOM : (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
@@ -1327,6 +1333,7 @@ wi_array_t * wd_store_entries(uint64_t after, uint64_t before, wi_uinteger_t lim
 /* Must be called with the lock held. There are more if they would be too long together. */
 static wi_mutable_array_t * wd_store_read_entries(wi_boolean_t *more, const char *sql, const char *types, ...) {
 	wi_mutable_array_t	*entries;
+	wi_array_t			*pictures;
 	wd_store_entry_t	*entry;
 	sqlite3_stmt		*statement;
 	va_list				ap;
@@ -1359,6 +1366,11 @@ static wi_mutable_array_t * wd_store_read_entries(wi_boolean_t *more, const char
 		entry->address	= wi_retain(wd_store_string_in_column(statement, 9));
 		entry->edited	= sqlite3_column_int64(statement, 10);
 		entry->style	= wi_retain(wd_store_string_in_column(statement, 11));
+		
+		if(!wd_store_read_pictures_of_entry(entry->number, &pictures))
+			break;
+		
+		entry->pictures	= wi_retain(pictures);
 		size			+= wd_store_entry_size(entry);
 		
 		if(size > WD_STORE_READ_SIZE && wi_array_count(entries) > 0) {
