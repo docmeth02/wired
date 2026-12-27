@@ -336,6 +336,17 @@ class TrackerTest(DaemonTestCase):
         self.assert_alive(server)
         self.assert_tracker_alive(tracker)
 
+    def test_wired_resolves_trackers_in_the_background(self):
+        """A name server that doesn't answer must not hold up signals, and the name is tried again later."""
+        name = "x" * 64 + ".invalid"        # too long, so that nobody has to be asked
+        server = self.start_server({"register": "yes", "tracker": "wiredtracker://%s/" % name})
+        for count in (1, 2):
+            server.wait_log('Could not resolve "%s"' % name, count)
+            self.assertEqual(["Registering with trackers", "Could not resolve"] * count,
+                             re.findall("Registering with trackers|Could not resolve", server.log()))
+            server.send_signal(signal.SIGUSR1)
+        self.assert_alive(server)
+
     def test_wired_without_tracker(self):
         """A tracker that is down, refuses or talks nonsense does not disturb the server."""
         listener = socket.create_server(("127.0.0.1", 0))
