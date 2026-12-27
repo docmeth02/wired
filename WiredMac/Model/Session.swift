@@ -8,6 +8,7 @@ enum SessionPage: Hashable {
 	case privateChat(Chat.ID)
 	case messages
 	case news
+	case boards
 	case files
 	case search
 	case transfers
@@ -18,7 +19,7 @@ enum SessionPage: Hashable {
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.accounts, .codes, .pages].contains(self)
+		[.news, .boards, .accounts, .codes, .pages].contains(self)
 	}
 }
 
@@ -101,6 +102,7 @@ final class Session: Identifiable {
 	/// The stored part of the public chat.
 	@ObservationIgnored private lazy var archive = ChatArchive(session: self, chat: publicChat)
 
+	@ObservationIgnored private(set) lazy var boards = Boards(session: self)
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
@@ -149,6 +151,8 @@ final class Session: Identifiable {
 	/// Whether this session is over, whatever still happens.
 	@ObservationIgnored private var isClosed = false
 	@ObservationIgnored private var loadsNewsAgain = false
+	/// Whether the news were requested since the connection began.
+	@ObservationIgnored private var hasLoadedNews = false
 	/// How many seconds the clock of the server is ahead.
 	@ObservationIgnored private var serverTimeOffset: TimeInterval = 0
 	/// Whether the server has not answered yet whether it takes the new text of a line.
@@ -229,7 +233,7 @@ final class Session: Identifiable {
 
 	/// What was sent to the user and not seen yet. The public chat is for all.
 	var unreadCount: Int {
-		messages.unreadCount + news.unreadCount + pages.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
+		messages.unreadCount + (hasNews ? news.unreadCount : 0) + boards.unreadCount + pages.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
 	}
 
 	/// The transfers that end with the connection.
@@ -264,7 +268,11 @@ final class Session: Identifiable {
 		publicChat.setTopic(nil)
 		send(.privileges)
 		send([.who(Chat.publicID)], for: .publicUsers)
-		loadNews()
+		hasLoadedNews = false
+
+		if !usesBoards {
+			loadNews()
+		}
 
 		work = Task { [link] in
 			login.firstMessages.forEach(receive)
@@ -279,6 +287,8 @@ final class Session: Identifiable {
 		}
 
 		archive.connectionBegan()
+		boards.connectionBegan()
+		updateNewsPage()
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
@@ -301,6 +311,7 @@ final class Session: Identifiable {
 		}
 
 		archive.connectionEnded()
+		boards.connectionEnded()
 		status = .lost
 		link.close()
 		settings.statistics.connectionEnded()
@@ -444,6 +455,7 @@ final class Session: Identifiable {
 	func close() {
 		if isConnected {
 			archive.connectionEnded()
+			boards.connectionEnded()
 			settings.statistics.connectionEnded()
 		}
 
@@ -597,7 +609,8 @@ final class Session: Identifiable {
 		(agreement?.parameters.lineCount ?? 1) > 1
 	}
 
-	private func usable(_ text: FormattedText) -> FormattedText {
+	/// The text as the server takes it from this user.
+	func usable(_ text: FormattedText) -> FormattedText {
 		takesFormatting ? text : text.withoutFormatting
 	}
 
@@ -625,6 +638,8 @@ final class Session: Identifiable {
 			for conversation in messages.conversations where !conversation.draft.styles.isEmpty {
 				conversation.draft = conversation.draft.withoutFormatting
 			}
+
+			boards.removeFormatting()
 		}
 	}
 
@@ -705,6 +720,10 @@ final class Session: Identifiable {
 		send(.seen(.chat(Chat.publicID), number))
 	}
 
+	func sendReadMarkers(_ markers: [Place: EntryID]) {
+		markers.forEach { send(.seen($0.key, $0.value)) }
+	}
+
 	// MARK: - Rights
 
 	/// Whether the user may do something beyond the privileges. A server that doesn't tell the rights derives them from those.
@@ -713,7 +732,7 @@ final class Session: Identifiable {
 	}
 
 	/// Whether the user has an account of their own, and doesn't share one with other guests.
-	private var isMember: Bool {
+	var isMember: Bool {
 		ownPerson?.isMember == true
 	}
 
@@ -920,7 +939,9 @@ final class Session: Identifiable {
 		case .accounts: canManageAccounts
 		case .codes: canSeeCodes
 		case .pages: canAnswerPages
-		case .chat, .messages, .news, .files, .search, .transfers: true
+		case .boards: usesBoards
+		case .news: hasNews
+		case .chat, .messages, .files, .search, .transfers: true
 		}
 	}
 
@@ -1006,6 +1027,37 @@ final class Session: Identifiable {
 
 	// MARK: - News
 
+	/// Whether the server has boards instead of the simple news.
+	var usesBoards: Bool {
+		agreement?.capabilities.contains(.boards) == true
+	}
+
+	/// Whether there are news apart from the boards. Usually, one of the boards has them.
+	var hasNews: Bool {
+		!usesBoards || boards.isLoaded && boards.newsBoard == nil
+	}
+
+	/// The page for what is new on the server.
+	var newsPage: SessionPage {
+		usesBoards ? .boards : .news
+	}
+
+	/// Follows the news to a board, or away from it.
+	func updateNewsPage() {
+		if hasNews {
+			if !hasLoadedNews {
+				loadNews()
+			}
+		} else if boards.isLoaded, hasLoadedNews {
+			hasLoadedNews = false
+			news.stopLoading()
+		}
+
+		if let shownPage, [.news, .boards].contains(shownPage), !has(shownPage), !usesBoards || boards.isLoaded {
+			show(shownPage == .news ? .boards : .news, true)
+		}
+	}
+
 	func loadNews() {
 		guard isConnected else { return }
 
@@ -1016,6 +1068,7 @@ final class Session: Identifiable {
 		}
 
 		loadsNewsAgain = false
+		hasLoadedNews = true
 		news.startLoading()
 		send([.news], for: .news)
 	}
@@ -1069,6 +1122,13 @@ final class Session: Identifiable {
 		case .entryChanged, .entryRemoved, .readMarker, .entriesOutdated:
 			if usesEntries, message.place == .chat(Chat.publicID) {
 				archive.receive(message)
+			} else if usesBoards {
+				boards.receive(message)
+			}
+
+		case .entryAdded, .boardChanged, .boardRemoved:
+			if usesBoards {
+				boards.receive(message)
 			}
 
 		case .user(let chatID, let user), .userJoined(let chatID, let user): add(user, to: chatID)
@@ -1106,7 +1166,7 @@ final class Session: Identifiable {
 			news.add(post)
 			report(.news, "\(post.nick): \(post.text)", .news)
 
-		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .userAccount, .groupAccount,
+		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
 			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
@@ -1310,6 +1370,7 @@ final class Session: Identifiable {
 	private func updateShownPage() {
 		messages.isShown = shownPage == .messages
 		news.isShown = shownPage == .news
+		boards.isShown = shownPage == .boards
 		pages.isShown = shownPage == .pages
 		publicChat.isShown = shownPage == .chat
 

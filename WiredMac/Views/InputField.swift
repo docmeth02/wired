@@ -25,6 +25,9 @@ struct InputField: View {
 	var insets = EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
 	/// What the text belongs to, if it is not a new one. The field takes the focus for it, and Escape also ends it without text.
 	var editedID: AnyHashable?
+	var heights = 36.0...150.0
+	/// Whether the Return key sends the text. Otherwise it begins a new line.
+	var sendsWithReturn = true
 	/// Returns whether the key was used.
 	let onKey: (Key) -> Bool
 
@@ -35,7 +38,7 @@ struct InputField: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 5) {
 			InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, takesFormatting: takesFormatting, lineFormats: lineFormats, isEnabled: isEnabled,
-				editedID: editedID, formatter: formatter, formattingFocus: formattingFocus, onKey: onKey)
+				editedID: editedID, formatter: formatter, formattingFocus: formattingFocus, heights: heights, sendsWithReturn: sendsWithReturn, onKey: onKey)
 				.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
 				.overlay {
 					RoundedRectangle(cornerRadius: 8)
@@ -54,7 +57,6 @@ struct InputField: View {
 }
 
 private struct InputTextField: NSViewRepresentable {
-	private static let heights = 36.0...150.0
 	static let font = NSFont.systemFont(ofSize: 15)
 	private static let inset = NSSize(width: 9, height: 9)
 
@@ -67,6 +69,8 @@ private struct InputTextField: NSViewRepresentable {
 	let editedID: AnyHashable?
 	let formatter: TextFormatter
 	let formattingFocus: FormattingFocus?
+	let heights: ClosedRange<Double>
+	let sendsWithReturn: Bool
 	let onKey: (InputField.Key) -> Bool
 
 	func makeNSView(context: Context) -> NSScrollView {
@@ -128,7 +132,7 @@ private struct InputTextField: NSViewRepresentable {
 			.boundingRect(with: NSSize(width: max(width - padding, 1), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
 			.height + 2 * Self.inset.height
 
-		return CGSize(width: width, height: min(max(height.rounded(.up), Self.heights.lowerBound), Self.heights.upperBound))
+		return CGSize(width: width, height: Double(height.rounded(.up)).clamped(to: heights))
 	}
 
 	func makeCoordinator() -> Coordinator {
@@ -248,6 +252,8 @@ private struct InputTextField: NSViewRepresentable {
 		private func perform(_ selector: Selector, in textView: NSTextView) -> Bool {
 			switch selector {
 			case #selector(NSResponder.insertNewline):
+				guard field.sendsWithReturn else { return insertNewline() }
+
 				_ = field.onKey(.send)
 
 				return true

@@ -195,6 +195,11 @@ class ServerTestCase: XCTestCase {
 		try await startServer(.joining, options: [mode.rawValue])
 	}
 
+	/// The same with boards, of which one has the news.
+	func startBoardServer() async throws -> TestServer {
+		try await startServer(.joining, options: [RegistrationMode.invite.rawValue, "boards"])
+	}
+
 	private func startServer(_ kind: TestServer.Kind, options: [String]) async throws -> TestServer {
 		let server = try await TestServer(kind, options: options)
 

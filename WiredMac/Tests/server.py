@@ -43,6 +43,7 @@ import time
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(REPOSITORY, "tests", folder) for folder in ("integration", "wire")]
 
+import boards
 import client
 import harness
 import hostileserver
@@ -69,18 +70,30 @@ def run_wired(is_extended):
         server.dispose()
 
 
-def run_joining(mode="invite"):
+def run_joining(mode="invite", *options):
     newcomers = harness.group_fields("newcomers", get_user_info=1, download=1)
     server = harness.WiredServer(groups=harness.account_line(newcomers))
     try:
         server.start()
-        extension = Extension(server.port, server.file(), administration=joining.Administration(server, mode))
+        administration = joining.Administration(server, mode)
+        extension = Extension(server.port, server.file(), administration=administration)
+        if "boards" in options:
+            extension.boards = boards.Boards(administration, extension.history, administration.news())
         print(extension.port, flush=True)
         for line in sys.stdin:
-            extension.administration.mode = line.strip()
-            for session in list(extension.history.sessions):
-                if session.is_extended:
-                    session.send_later(b"210", *session.agreement())
+            order, *arguments = line.split()
+            with extension.history.lock:
+                if order == "fill":
+                    author = next(session for session in extension.history.sessions if session.nick == arguments[0])
+                    extension.boards.fill(arguments[1], int(arguments[2]), int(arguments[3]), author)
+                elif order == "outdate":
+                    for session in extension.boards.readers(extension.boards.boards[int(arguments[0])], "change"):
+                        session.send_later(b"357", "b" + arguments[0])
+                else:
+                    administration.mode = order
+                    for session in list(extension.history.sessions):
+                        if session.is_extended:
+                            session.send_later(b"210", *session.agreement())
             print("ok", flush=True)
     finally:
         server.dispose()
@@ -113,6 +126,7 @@ class Extension:
         self.agrees = agrees
         self.folder = folder        # with the files of the server, if they exist
         self.administration = administration    # what it knows about accounts, if it does
+        self.boards = None
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -274,6 +288,10 @@ class ExtendedSession:
         self.client_side, self.server_side = client_side, server_side
         self.is_extended = False
         self.administration = extension.administration
+        self.boards = extension.boards
+        self.group = ""
+        self.posts_news = False
+        self.views = None           # what it knows about boards, after the first 602
         self.ends = queue.Queue()   # functions that other threads want to be called
         self.wake, self.waker = socket.socketpair()
         # For each ping what its command was: a function that is called at its end, or None if the ping is one of the client.
@@ -343,7 +361,7 @@ class ExtendedSession:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
                 offered = client.text(fields[1]).split()
-                known = Extension.CAPABILITIES + (("account", "page") if self.administration else ())
+                known = Extension.CAPABILITIES + (("account", "page") if self.administration else ()) + (("boards",) if self.boards else ())
                 self.capabilities = [name for name in known if name + "=1" in offered]
                 self.send(b"210", *self.agreement())
             line = name + b" " + fields[0]
@@ -354,6 +372,17 @@ class ExtendedSession:
         if name == b"USER":
             self.login = client.text(fields[0])
             self.is_member = self.login != "guest"
+        if tag and "boards" in self.capabilities and self.is_about_boards(name, fields):
+            handler = self.boards.HANDLERS.get(name) or self.ENTRY_HANDLERS[name]
+            if name == b"SEEN":
+                # The client may close the connection right after it.
+                with self.history.lock:
+                    result = self.boards.handle(handler, self, [client.text(field) for field in fields])
+                return self.ping(lambda: self.send(b"211", tag, *result))
+            return self.ping(lambda: self.answer(tag, lambda fields: self.boards.handle(handler, self, fields), fields))
+        if name == b"POST" and self.boards and self.boards.news_board and self.posts_news:
+            with self.history.lock:
+                self.boards.add(self, self.boards.news_board, client.text(fields[0]))
         handler = self.HANDLERS.get(name) or self.administration and self.ACCOUNT_HANDLERS.get(name)
         if tag and handler:
             return self.ping(lambda: self.answer(tag, handler.__get__(self), fields))
@@ -373,6 +402,18 @@ class ExtendedSession:
         if tag:
             is_too_long = name in (b"SAY", b"ME", b"MSG") and len(fields[1]) > 65536
             self.ping(lambda: self.end(tag, b"542" if is_too_long else b"500"))
+
+    ENTRY_HANDLERS = {b"ENTRIES": boards.Boards.list_entries, b"EDIT": boards.Boards.edit, b"DELETEENTRY": boards.Boards.delete,
+                      b"SEEN": boards.Boards.see}
+
+    def is_about_boards(self, name, fields):
+        if name in (b"EDIT", b"DELETEENTRY"):
+            return fields[0].isdigit() and int(fields[0]) in self.boards.posts
+        return name in self.boards.HANDLERS or name in self.ENTRY_HANDLERS and fields[0][:1] in (b"b", b"t")
+
+    def post_news(self, text):
+        """Plain sessions get the topics of the linked board from the server itself."""
+        self.extension.send(self.server_side, b"POST " + client.encode(text) + client.EOT)
 
     def style_error(self, text, style):
         """Why a text can't have the formatting."""
@@ -470,6 +511,8 @@ class ExtendedSession:
         if not self.is_member:
             return [516]
         self.send(b"356", *self.history.marker(self))
+        if "boards" in self.capabilities:
+            self.boards.list_markers(self)
         return [0]
 
     HANDLERS = {b"ENTRIES": list_entries, b"EDIT": edit, b"DELETEENTRY": delete, b"SEEN": see, b"MARKERS": list_markers}
@@ -482,7 +525,7 @@ class ExtendedSession:
     def change_account(self, tag, name, fields):
         kind = self.ACCOUNT_COMMANDS[name]
         if name.startswith(b"DELETE"):
-            error, apply = 0, lambda: self.administration.delete(kind, fields[0])
+            error, apply = 0, lambda: self.delete_account(kind, fields[0])
         else:
             account = joining.Account(kind, fields)
             rights = self.options(fields[len(account.fields):]).get("rights", "") if "rights" in self.capabilities else ""
@@ -493,6 +536,15 @@ class ExtendedSession:
             return self.ping(lambda: self.send(b"211", tag, error))
         self.extension.send(self.server_side, name + b" " + client.FS.join(map(client.encode, fields)) + client.EOT)
         self.ping(lambda: self.end_account(tag, apply))
+
+    def delete_account(self, kind, name):
+        self.administration.delete(kind, name)
+        if self.boards:
+            with self.history.lock:
+                for board in self.boards.boards.values():
+                    board.access.pop((kind, name), None)
+                if kind == "user":
+                    self.boards.delete_author(self, name)
 
     def end_account(self, tag, apply):
         if self.error == b"0":
@@ -505,6 +557,14 @@ class ExtendedSession:
         """The server sends a 602, which gets the rights on its way."""
         if self.is_extended and self.administration.rights(self) != self.rights:
             self.extension.send(self.server_side, b"PRIVILEGES" + client.EOT)
+        elif self.boards:
+            self.update_boards()
+
+    def update_boards(self):
+        account = self.administration.read("user", self.login)
+        with self.history.lock:
+            self.group = account.group if account else ""
+            self.boards.update(self, self)
 
     def register(self, fields):
         if self.login or "account" not in self.capabilities:
@@ -612,6 +672,10 @@ class ExtendedSession:
         if code == b"202":
             end = self.expected.pop(0)
             return end() if end else self.send(code, *fields)
+        if code == b"602":
+            self.posts_news = fields[harness.PRIVILEGES.index("post_news")] == b"1"
+        if code == b"322" and "boards" in self.capabilities and self.boards.news_board:
+            return None         # it is a topic
         if not self.is_extended:
             return self.send(code, *fields)
         path = client.text(fields[0])
@@ -643,6 +707,8 @@ class ExtendedSession:
                 self.extension.claims[fields[2]] = (self, tag, path, is_upload)
             fields.append("tag=%s" % tag)
         self.send(code, *fields)
+        if code == b"602" and self.boards:
+            self.update_boards()
 
 
 class Proxy:

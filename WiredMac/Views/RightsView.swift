@@ -29,7 +29,9 @@ struct RightsView: View {
 						}
 					}
 
-					Text("Single boards can have other rights for this account, which are not shown here.")
+					if editor.boards == nil {
+						Text("Single boards can have other rights for this account, which are not shown here.")
+					}
 				}
 				.font(.callout)
 				.foregroundStyle(.secondary)

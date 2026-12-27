@@ -37,6 +37,8 @@ enum SheetWidth: CGFloat {
 	case form = 400
 	/// For longer texts.
 	case text = 500
+	/// For a table.
+	case table = 560
 }
 
 extension View {

@@ -106,6 +106,11 @@ class Administration:
         with self.lock:
             return [reply.fields[0] for reply in self.connection.exchange("USERS") if reply.code == 610]
 
+    def news(self):
+        """Nick, time and text of the posts, the latest first."""
+        with self.lock:
+            return [reply.fields for reply in self.connection.exchange("NEWS") if reply.code == 320]
+
     def write(self, command, fields):
         with self.lock:
             return not any(reply.code >= 500 and reply.code < 600 for reply in self.connection.exchange(command, *fields))

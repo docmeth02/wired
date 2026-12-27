@@ -94,6 +94,7 @@ final class Settings {
 		static let statistics = "Statistics"
 		static let widths = "Widths"
 		static let readMarkers = "ReadMarkers"
+		static let seenBulletins = "SeenBulletins"
 	}
 
 	var profile: Profile {
@@ -194,6 +195,11 @@ final class Settings {
 		didSet { save(readMarkers, for: Key.readMarkers) }
 	}
 
+	/// The last bulletin that a guest has seen, by the address of the server.
+	var seenBulletins: [String: ReadMarker] {
+		didSet { save(seenBulletins, for: Key.seenBulletins) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -228,6 +234,7 @@ final class Settings {
 		removesFinishedTransfers = defaults.bool(forKey: Key.removesFinishedTransfers)
 		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
 		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
+		seenBulletins = Self.decode(defaults.data(forKey: Key.seenBulletins)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

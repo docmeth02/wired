@@ -161,6 +161,7 @@ final class Accounts {
 		case .create:
 			selection = []
 			editor = session.flatMap { $0.isConnected ? AccountEditor(createdWith: $0.power) : nil }
+			readBoards()
 		}
 	}
 
@@ -184,7 +185,7 @@ final class Accounts {
 
 		reading = Task {
 			do {
-				let account = try await load(id)
+				let account = try await self.account(id)
 
 				if !Task.isCancelled {
 					edit(account)
@@ -202,6 +203,17 @@ final class Accounts {
 	func edit(_ account: Account) {
 		editor = AccountEditor(account)
 		readGroup()
+		readBoards()
+	}
+
+	/// Loads what the boards say about the account in the editor.
+	private func readBoards() {
+		guard let editor, let session, session.boards.canManage else { return }
+
+		Task {
+			// Without them, the editor says that there can be something.
+			editor.boards = try? await session.boards.current()
+		}
 	}
 
 	/// Loads the privileges of the group in the editor.
@@ -214,7 +226,7 @@ final class Accounts {
 		reading?.cancel()
 		reading = Task {
 			do {
-				let group = try await load(id)
+				let group = try await self.account(id)
 
 				if editor.group == id.name {
 					editor.setGroup(group)
@@ -228,7 +240,7 @@ final class Accounts {
 		}
 	}
 
-	private func load(_ id: AccountID) async throws -> Account {
+	func account(_ id: AccountID) async throws -> Account {
 		var account: Account?
 
 		try await session?.perform([id.kind == .user ? .readUser(id.name) : .readGroup(id.name)]) { message in
@@ -258,16 +270,25 @@ final class Accounts {
 
 			do {
 				if !editor.isNew, !overwriting {
-					let current = try await load(account.id)
+					let current = try await self.account(account.id)
 
 					guard editor.isOriginal(current) else { return question = .conflict(current) }
 				}
 
+				if editor.isNew || editor.changesAccount {
+					do {
+						try await session?.perform([Self.command(for: account, rights: editor.rightChanges, isNew: editor.isNew)])
+					} catch let error as ServerError where error.code == .commandFailed {
+						// The server may have meant an upload in its queue.
+						guard let current = try? await self.account(account.id), editor.isSaved(as: current) else { throw error }
+					}
+				}
+
 				do {
-					try await session?.perform([Self.command(for: account, rights: editor.rightChanges, isNew: editor.isNew)])
-				} catch let error as ServerError where error.code == .commandFailed {
-					// The server may have meant an upload in its queue.
-					guard let current = try? await load(account.id), editor.isSaved(as: current) else { throw error }
+					try await session?.perform(editor.boardChanges.map { .editBoard($0.key, BoardChanges(access: [account.id: $0.value])) })
+				} catch {
+					// The account itself is saved.
+					show(error)
 				}
 
 				discard(andGoTo: step ?? .select([account.id]))
