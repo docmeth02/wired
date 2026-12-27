@@ -58,5 +58,6 @@ enum _wd_rights {
 
 
 wd_rights_t							wd_rights_for_account(wd_account_t *, wi_boolean_t);
+wi_string_t *						wd_rights_names(wd_rights_t);
 
 #endif /* WD_RIGHTS_H */

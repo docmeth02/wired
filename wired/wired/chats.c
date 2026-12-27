@@ -65,6 +65,11 @@ struct _wd_topic {
 	wi_string_t						*nick;
 	wi_string_t						*login;
 	wi_string_t						*ip;
+	wi_boolean_t					member;
+	
+	/* of its entry; 0 if it was not stored, as in private chats */
+	uint64_t						number;
+	wi_string_t						*identity;
 };
 
 
@@ -76,19 +81,17 @@ static void							wd_chat_dealloc(wi_runtime_instance_t *);
 static wi_string_t *				wd_chat_description(wi_runtime_instance_t *);
 
 static wd_topic_t *					wd_topic_alloc(void);
-static wd_topic_t *					wd_topic_init_with_string(wd_topic_t *, wi_string_t *);
 static void							wd_topic_dealloc(wi_runtime_instance_t *);
 
 static wd_cid_t						wd_chat_random_cid(void);
 
 static wd_message_t *				wd_chat_user_message(wd_chat_t *, uint32_t, wd_user_t *);
-static wd_message_t *				wd_chat_topic_message(wd_chat_t *);
+static wd_message_t *				wd_chat_topic_message(wd_chat_t *, wd_topic_t *);
 
 
 wd_chat_t							*wd_public_chat;
 
 static wi_mutable_dictionary_t		*wd_chats;
-static wi_lock_t					*wd_chats_join_lock;
 
 static wi_runtime_id_t				wd_chat_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_chat_runtime_class = {
@@ -116,7 +119,6 @@ void wd_chats_init(void) {
 	wd_topic_runtime_id = wi_runtime_register_class(&wd_topic_runtime_class);
 
 	wd_chats = wi_dictionary_init(wi_mutable_dictionary_alloc());
-	wd_chats_join_lock = wi_lock_init(wi_lock_alloc());
 
 	wd_public_chat = wd_chat_init_public_chat(wd_chat_alloc());
 	wd_chats_add_chat(wd_public_chat);
@@ -294,17 +296,25 @@ wi_boolean_t wd_chat_contains_user(wd_chat_t *chat, wd_user_t *user) {
 
 
 
-/* Only one user joins at a time. Otherwise two could both be announced before either is added, and miss each other. */
+/* In one step: otherwise two users could both be announced before either is added, and miss each other, or a new one could
+   get an old topic after the latest one */
 void wd_chat_add_user_and_broadcast(wd_chat_t *chat, wd_user_t *user) {
-	wi_lock_lock(wd_chats_join_lock);
+	wd_topic_t		*topic;
 	
-	wd_broadcast_message(chat, wd_chat_user_message(chat, 302, user));
+	wd_server_lock_publishing();
+	
+	wd_publish_message(chat, wd_chat_user_message(chat, 302, user));
 	
 	wi_array_wrlock(chat->users);
 	wi_mutable_array_add_data(chat->users, user);
 	wi_array_unlock(chat->users);
 	
-	wi_lock_unlock(wd_chats_join_lock);
+	topic = wd_chat_topic(chat);
+	
+	if(topic)
+		wd_sreply_message(user, wd_chat_topic_message(chat, topic));
+	
+	wd_server_unlock_publishing();
 }
 
 
@@ -334,11 +344,11 @@ void wd_chat_reply_user_list(wd_chat_t *chat) {
 	wd_user_t		*user;
 	
 	/* A user who is just joining was announced already and must not be missing */
-	wi_lock_lock(wd_chats_join_lock);
+	wd_server_lock_publishing();
 	wi_array_rdlock(chat->users);
 	users = wi_autorelease(wi_copy(chat->users));
 	wi_array_unlock(chat->users);
-	wi_lock_unlock(wd_chats_join_lock);
+	wd_server_unlock_publishing();
 	
 	enumerator = wi_array_data_enumerator(users);
 	
@@ -376,45 +386,24 @@ static wd_message_t * wd_chat_user_message(wd_chat_t *chat, uint32_t number, wd_
 
 
 
-void wd_chat_reply_topic(wd_chat_t *chat) {
+static wd_message_t * wd_chat_topic_message(wd_chat_t *chat, wd_topic_t *topic) {
 	wd_message_t	*message;
+	wi_string_t		*date;
 	
-	message = wd_chat_topic_message(chat);
-	
-	if(message)
-		wd_reply_message(message);
-}
-
-
-
-void wd_chat_broadcast_topic(wd_chat_t *chat) {
-	wd_message_t	*message;
-	
-	message = wd_chat_topic_message(chat);
-	
-	if(message)
-		wd_broadcast_message(chat, message);
-}
-
-
-
-/* Returns NULL if there is no topic */
-static wd_message_t * wd_chat_topic_message(wd_chat_t *chat) {
-	wd_message_t	*message;
-	wd_topic_t		*topic;
-	
-	topic = wd_chat_topic(chat);
-	
-	if(!topic)
-		return NULL;
-	
+	date	= wi_date_rfc3339_string(topic->date);
 	message = wd_message_with_number(341);
 	wd_message_add_field(message, WI_STR("%u"), chat->cid);
 	wd_message_add_line(message, topic->nick, WD_TEXT_NAME_LIMIT);
 	wd_message_add_line(message, topic->login, WD_TEXT_NAME_LIMIT);
 	wd_message_add_address(message, topic->ip);
-	wd_message_add_string(message, wi_date_rfc3339_string(topic->date));
+	wd_message_add_string(message, date);
 	wd_message_add_line(message, topic->topic, WD_TEXT_LIMIT);
+	
+	if(topic->number > 0)
+		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("id=%llu"), topic->number);
+	
+	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), date);
+	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("member=%u"), topic->member);
 	
 	return message;
 }
@@ -431,12 +420,15 @@ void wd_chat_broadcast_user_leave(wd_chat_t *chat, wd_user_t *user) {
 
 #pragma mark -
 
-void wd_chat_set_topic(wd_chat_t *chat, wd_topic_t *topic) {
+/* Must be called with the publishing lock held */
+void wd_chat_publish_topic(wd_chat_t *chat, wd_topic_t *topic) {
 	wi_recursive_lock_lock(chat->lock);
 	wi_retain(topic);
 	wi_release(chat->topic);
 	chat->topic = topic;
 	wi_recursive_lock_unlock(chat->lock);
+	
+	wd_publish_message(chat, wd_chat_topic_message(chat, topic));
 }
 
 
@@ -469,30 +461,61 @@ wi_array_t * wd_chat_users(wd_chat_t *chat) {
 
 #pragma mark -
 
-wd_topic_t * wd_topic_with_string(wi_string_t *string) {
-	return wi_autorelease(wd_topic_init_with_string(wd_topic_alloc(), string));
-}
-
-
-
-#pragma mark -
-
-static wd_topic_t * wd_topic_alloc(void) {
-	return wi_runtime_create_instance(wd_topic_runtime_id, sizeof(wd_topic_t));
-}
-
-
-
-static wd_topic_t * wd_topic_init_with_string(wd_topic_t *topic, wi_string_t *string) {
+/* What the user of this thread has sent. Only the public chat has entries. */
+wd_topic_t * wd_topic_with_string(wi_string_t *string, wd_store_entry_t *entry) {
 	wd_user_t	*user = wd_users_user_for_thread();
+	wd_topic_t	*topic;
 	
+	topic			= wd_topic_alloc();
 	topic->topic	= wi_retain(string);
-	topic->date		= wi_date_init(wi_date_alloc());
+	topic->date		= wi_date_init_with_time_interval(wi_date_alloc(), entry ? entry->time : wi_time_interval());
 	topic->nick		= wi_copy(wd_user_nick(user));
 	topic->login	= wi_copy(wd_user_login(user));
 	topic->ip		= wi_copy(wd_user_ip(user));
+	topic->member	= wd_user_is_member(user);
 	
-	return topic;
+	if(entry) {
+		topic->number	= entry->number;
+		topic->identity	= wi_retain(entry->identity);
+	}
+	
+	return wi_autorelease(topic);
+}
+
+
+
+wd_topic_t * wd_topic_with_entry(wd_store_entry_t *entry) {
+	wd_topic_t	*topic;
+	
+	topic			= wd_topic_alloc();
+	topic->topic	= wi_retain(entry->text);
+	topic->date		= wi_date_init_with_time_interval(wi_date_alloc(), entry->time);
+	topic->nick		= wi_retain(entry->nick);
+	topic->login	= wi_retain(entry->login);
+	topic->ip		= wi_retain(entry->address);
+	topic->member	= entry->member;
+	topic->number	= entry->number;
+	topic->identity	= wi_retain(entry->identity);
+	
+	return wi_autorelease(topic);
+}
+
+
+
+uint64_t wd_topic_number(wd_topic_t *topic) {
+	return topic->number;
+}
+
+
+
+wi_string_t * wd_topic_identity(wd_topic_t *topic) {
+	return topic->identity;
+}
+
+
+
+static wd_topic_t * wd_topic_alloc(void) {
+	return wi_runtime_create_instance(wd_topic_runtime_id, sizeof(wd_topic_t));
 }
 
 
@@ -505,4 +528,5 @@ static void wd_topic_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(topic->nick);
 	wi_release(topic->login);
 	wi_release(topic->ip);
+	wi_release(topic->identity);
 }

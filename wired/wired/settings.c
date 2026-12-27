@@ -29,12 +29,14 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 #include <wired/wired.h>
 
 #include "connections.h"
 #include "extensions.h"
 #include "files.h"
+#include "history.h"
 #include "main.h"
 #include "server.h"
 #include "settings.h"
@@ -67,6 +69,8 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
 	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },
 	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups, "groups" },
+	{ "history size",			WI_SETTINGS_NUMBER,			&wd_new_settings.historysize, "50000000" },
+	{ "history time",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.historytime, "604800" },
 	{ "idle time",				WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.idletime, "600" },
 	{ "ignore expression",		WI_SETTINGS_REGEXP,			&wd_new_settings.ignoreexpression },
 	{ "index",					WI_SETTINGS_PATH,			&wd_new_settings.index },
@@ -116,6 +120,11 @@ static void wd_settings_set_defaults(wd_settings_t *settings) {
 	if(settings->logintimeout <= 0.0)
 		settings->logintimeout = WD_SETTINGS_LOGIN_TIMEOUT;
 	
+	/* clients get whole seconds */
+	settings->historytime = floor(WI_CLAMP(settings->historytime, 0.0, UINT32_MAX));
+	
+	settings->historysize = WI_CLAMP(settings->historysize, WD_SETTINGS_MIN_HISTORY_SIZE, INT64_MAX);
+	
 	/* an empty path stands for no file */
 	if(wi_string_length(settings->pid) == 0)
 		settings->pid = NULL;
@@ -159,6 +168,7 @@ void wd_settings_apply_settings(void) {
 	wd_connections_set_limits(wd_settings->totalconnections, wd_settings->clientconnections, WD_SETTINGS_PENDING_CONNECTIONS);
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
+	wd_history_apply_settings();
 	wd_extensions_announce_parameters();
 }
 

@@ -481,11 +481,11 @@ class RecordingsTest(DaemonTestCase):
     # The recordings themselves
 
     def test_everything_is_recorded(self):
-        """All commands of the server and all messages that it can send."""
+        """All commands and messages of Wired 1.1."""
         if RECORD:
             self.skipTest("the recordings are being made")
         text = "".join(self.expected(name.removesuffix(".txt")) for name in os.listdir(RECORDINGS))
-        commands = set(re.findall(r'^ \{ "([A-Z]+)",$', read_source("commands.c"), re.MULTILINE))
+        commands = set(re.findall(r'^ \{ "([A-Z]+)",\n.*\bwd_cmd_\w+ \},$', read_source("commands.c"), re.MULTILINE))
         self.assertGreater(len(commands), 40)
         self.assertEqual(commands, commands & set(re.findall(r"^> \w+: ([A-Z]+)", text, re.MULTILINE)))
         codes = set(re.findall(r"^\t\{ (\d{3}),", read_source("protocol.c"), re.MULTILINE))

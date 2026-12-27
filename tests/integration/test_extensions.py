@@ -81,7 +81,7 @@ class NegotiationTest(ExtensionsTestCase):
                 self.assertIsNone(self.granted(server, extension))
 
     def test_parameters(self):
-        connection = self.extended(self.start_server())
+        connection = self.extended(self.start_server(), extension=GRANTED + " transfers=1")
         self.assertEqual({"protocol": "1.2", "command": "262144", "text": "65536"}, connection.parameters)
 
     def test_answer_comes_before_the_login(self):
@@ -133,7 +133,7 @@ class NegotiationTest(ExtensionsTestCase):
         waiting = self.connect(server)
         waiting.hello()
         waiting.negotiate(GRANTED)
-        connections = {self.extended(server): GRANTED + " transfers=1", waiting: GRANTED}
+        connections = {self.extended(server, extension=GRANTED + " transfers=1"): GRANTED + " transfers=1", waiting: GRANTED}
         plain = self.plain(server)
         server.send_signal(signal.SIGHUP)
         for connection, extension in connections.items():
@@ -319,7 +319,7 @@ class StringsTest(ExtensionsTestCase):
 
     def test_forbidden_characters(self):
         server = self.start_server(target=dict(password="secret"))
-        admin, plain = self.extended(server, "admin", "secret"), self.plain(server)
+        admin, plain = self.extended(server, "admin", "secret", client.TAGS_ONLY), self.plain(server)
         texts = [("SAY", 1), ("ME", 1), ("MSG", plain.uid), ("BROADCAST",), ("POST",), ("KICK", 4711), ("BAN", 4711),
                  ("COMMENT", "/readme.txt")]
         lines = [("TOPIC", 1), ("NICK",), ("STATUS",), ("ICON", 1), ("SEARCH",), ("CREATEGROUP",), ("READUSER",)]

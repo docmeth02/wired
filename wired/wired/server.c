@@ -45,6 +45,7 @@
 #include "commands.h"
 #include "connections.h"
 #include "files.h"
+#include "history.h"
 #include "main.h"
 #include "messages.h"
 #include "server.h"
@@ -74,6 +75,7 @@ static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
 static wi_string_t *				wd_transfer_read_message(wd_input_t *, wi_string_t *);
 
+static void							wd_server_publish_message(wd_chat_t *, wd_message_t *, wi_boolean_t, uint64_t);
 static void							wd_server_write_message(wd_user_t *, wd_message_t *, wi_boolean_t);
 
 
@@ -680,6 +682,20 @@ void wd_server_unlock_publishing(void) {
 
 /* Must be called with the publishing lock held */
 void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
+	wd_server_publish_message(chat, message, false, 0);
+}
+
+
+
+/* About a change of what was said in the public chat. Only for clients that know such changes, and unless the number is 0,
+   only for users who can read this entry. Must be called with the publishing lock held. */
+void wd_publish_entry_message(wd_message_t *message, uint64_t number) {
+	wd_server_publish_message(wd_public_chat, message, true, number);
+}
+
+
+
+static void wd_server_publish_message(wd_chat_t *chat, wd_message_t *message, wi_boolean_t change, uint64_t number) {
 	wi_enumerator_t	*enumerator;
 	wi_array_t		*users;
 	wd_user_t		*user;
@@ -691,8 +707,14 @@ void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
 	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wd_user_state(user) == WD_USER_LOGGED_IN)
-			wd_server_write_message(user, message, false);
+		if(wd_user_state(user) != WD_USER_LOGGED_IN)
+			continue;
+		
+		if(change && (!(wd_user_features(user) & WD_FEATURE_CHANGE) ||
+					  (number > 0 && !wd_history_user_can_read_entry(user, number))))
+			continue;
+		
+		wd_server_write_message(user, message, false);
 	}
 	
 	wi_array_unlock(users);

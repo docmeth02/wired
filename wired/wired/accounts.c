@@ -37,9 +37,12 @@
 #include "commands.h"
 #include "connections.h"
 #include "files.h"
+#include "history.h"
 #include "identities.h"
 #include "main.h"
+#include "messages.h"
 #include "passwords.h"
+#include "rights.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -481,11 +484,15 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account) {
 
 
 
-wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
+/* With the entries that were written with it, if wanted. The account is gone also if only those could not be deleted. */
+wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t entries) {
 	wd_account_t			*account;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
 	wi_string_t				*path = wd_settings->users;
 	int						folder;
+	
+	if(entries && !wd_store_is_available())
+		return WD_ACCOUNTS_FAILED;
 	
 	if(!wd_accounts_lock_file(WD_STORE_USER, path, &folder))
 		return WD_ACCOUNTS_FAILED;
@@ -505,8 +512,13 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name) {
 	
 	wd_accounts_unlock_file(WD_STORE_USER, folder);
 	
-	if(result == WD_ACCOUNTS_OK)
+	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_disconnect_users_with_account(name);
+		
+		/* nobody can add another one now */
+		if(entries && account->identity && !wd_history_delete_entries_of_account(account->identity))
+			result = WD_ACCOUNTS_FAILED;
+	}
 	
 	return result;
 }
@@ -892,6 +904,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 		
 		wd_server_lock_publishing();
 		wd_user_begin_session(user, account, wd_accounts_is_member(account));
+		wd_history_begin_session(user);
 		wd_server_unlock_publishing();
 		
 		result = true;
@@ -1105,6 +1118,7 @@ static wd_account_t * wd_accounts_user_and_group_with_lines(wi_dictionary_t *use
 static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger_t count) {
 	wd_accounts_change_t	*change;
 	wi_uinteger_t			i;
+	wd_rights_t				rights;
 	wi_boolean_t			admin;
 	
 	wd_server_lock_publishing();
@@ -1113,8 +1127,10 @@ static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger
 		change = &changes[i];
 		
 		if(change->account) {
-			admin = wd_user_is_admin(change->user);
+			admin	= wd_user_is_admin(change->user);
+			rights	= wd_user_rights(change->user);
 			wd_user_set_account(change->user, change->account);
+			wd_history_change_session(change->user, rights);
 			change->admin_changed = (admin != wd_user_is_admin(change->user));
 		} else {
 			wd_accounts_disconnect_user(change->user);
@@ -1173,34 +1189,44 @@ static void wd_accounts_disconnect_user(wd_user_t *user) {
 
 
 static void wd_accounts_sreply_privileges(wd_user_t *user) {
-	wd_account_t	*account;
+	wd_account_t	*account = wd_user_account(user);
+	wd_message_t	*message;
+	wi_uinteger_t	i;
+	const uint32_t	privileges[] = {
+		account->get_user_info,
+		account->broadcast,
+		account->post_news,
+		account->clear_news,
+		account->download,
+		account->upload,
+		account->upload_anywhere,
+		account->create_folders,
+		account->alter_files,
+		account->delete_files,
+		account->view_dropboxes,
+		account->create_accounts,
+		account->edit_accounts,
+		account->delete_accounts,
+		account->elevate_privileges,
+		account->kick_users,
+		account->ban_users,
+		account->cannot_be_kicked,
+		account->download_speed,
+		account->upload_speed,
+		account->download_limit,
+		account->upload_limit,
+		account->set_topic
+	};
 	
-	account = wd_user_account(user);
+	message = wd_message_with_number(602);
 	
-	wd_sreply(user, 602, WI_STR("%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%d%c%u%c%u%c%u%c%u%c%d"),
-			  account->get_user_info,			WD_FIELD_SEPARATOR,
-			  account->broadcast,				WD_FIELD_SEPARATOR,
-			  account->post_news,				WD_FIELD_SEPARATOR,
-			  account->clear_news,				WD_FIELD_SEPARATOR,
-			  account->download,				WD_FIELD_SEPARATOR,
-			  account->upload,					WD_FIELD_SEPARATOR,
-			  account->upload_anywhere,			WD_FIELD_SEPARATOR,
-			  account->create_folders,			WD_FIELD_SEPARATOR,
-			  account->alter_files,				WD_FIELD_SEPARATOR,
-			  account->delete_files,			WD_FIELD_SEPARATOR,
-			  account->view_dropboxes,			WD_FIELD_SEPARATOR,
-			  account->create_accounts,			WD_FIELD_SEPARATOR,
-			  account->edit_accounts,			WD_FIELD_SEPARATOR,
-			  account->delete_accounts,			WD_FIELD_SEPARATOR,
-			  account->elevate_privileges,		WD_FIELD_SEPARATOR,
-			  account->kick_users,				WD_FIELD_SEPARATOR,
-			  account->ban_users,				WD_FIELD_SEPARATOR,
-			  account->cannot_be_kicked,		WD_FIELD_SEPARATOR,
-			  account->download_speed,			WD_FIELD_SEPARATOR,
-			  account->upload_speed,			WD_FIELD_SEPARATOR,
-			  account->download_limit,			WD_FIELD_SEPARATOR,
-			  account->upload_limit,			WD_FIELD_SEPARATOR,
-			  account->set_topic);
+	for(i = 0; i < WI_ARRAY_SIZE(privileges); i++)
+		wd_message_add_field(message, WI_STR("%u"), privileges[i]);
+	
+	/* tells who may delete the entries of others */
+	wd_message_add_attribute(message, WD_FEATURE_CHANGE, WI_STR("effective=%@"), wd_rights_names(wd_user_rights(user)));
+	
+	wd_sreply_message(user, message);
 }
 
 

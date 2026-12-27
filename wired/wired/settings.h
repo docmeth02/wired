@@ -41,6 +41,9 @@
 #define WD_SETTINGS_PENDING_CONNECTIONS	50
 #define WD_SETTINGS_LOGIN_TIMEOUT		30.0
 
+/* bytes; with less, there would be no room for a long text in the share of a sender */
+#define WD_SETTINGS_MIN_HISTORY_SIZE	1000000
+
 
 struct _wd_settings {
 	wi_string_t						*name;
@@ -63,6 +66,8 @@ struct _wd_settings {
 	wi_time_interval_t				idletime;
 	wi_time_interval_t				bantime;
 	wi_uinteger_t					newslimit;
+	wi_time_interval_t				historytime;
+	wi_uinteger_t					historysize;
 
 	wi_string_t						*files;
 	wi_string_t						*index;

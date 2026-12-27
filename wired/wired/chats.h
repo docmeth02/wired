@@ -32,6 +32,7 @@
 
 #include <wired/wired.h>
 
+#include "store.h"
 #include "users.h"
 
 typedef uint32_t						wd_cid_t;
@@ -55,18 +56,20 @@ void									wd_chat_add_user_and_broadcast(wd_chat_t *, wd_user_t *);
 void									wd_chat_remove_user(wd_chat_t *, wd_user_t *);
 
 void									wd_chat_reply_user_list(wd_chat_t *);
-void									wd_chat_reply_topic(wd_chat_t *);
-void									wd_chat_broadcast_topic(wd_chat_t *);
 void									wd_chat_broadcast_user_leave(wd_chat_t *, wd_user_t *);
 
-void									wd_chat_set_topic(wd_chat_t *, wd_topic_t *);
+void									wd_chat_publish_topic(wd_chat_t *, wd_topic_t *);
 wd_topic_t *							wd_chat_topic(wd_chat_t *);
 
 wd_cid_t								wd_chat_cid(wd_chat_t *);
 wi_array_t *							wd_chat_users(wd_chat_t *);
 
 
-wd_topic_t *							wd_topic_with_string(wi_string_t *);
+wd_topic_t *							wd_topic_with_string(wi_string_t *, wd_store_entry_t *);
+wd_topic_t *							wd_topic_with_entry(wd_store_entry_t *);
+
+uint64_t								wd_topic_number(wd_topic_t *);
+wi_string_t *							wd_topic_identity(wd_topic_t *);
 
 
 extern wd_chat_t						*wd_public_chat;

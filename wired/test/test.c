@@ -964,6 +964,10 @@ static void wd_test_markers(void) {
 	WD_TEST(wd_store_count_unread(WI_STR("anna"), 2, &count) && count == 2);
 	WD_TEST(wd_store_count_unread(WI_STR("berta"), 0, &count) && count == 4);
 	
+	/* topics are no news */
+	WD_TEST(wd_store_add_entry(wd_test_entry(WD_STORE_TOPIC, "carl", "topic")) == WD_STORE_DONE);
+	WD_TEST(wd_store_count_unread(WI_STR("anna"), 2, &count) && count == 2);
+	
 	/* only forward, and not beyond the latest entry */
 	number = 1;
 	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_NOT_FOUND && number == 2);
@@ -971,7 +975,7 @@ static void wd_test_markers(void) {
 	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_DONE && number == 4);
 	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_NOT_FOUND && number == 4);
 	number = UINT64_MAX;
-	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_DONE && number == 5);
+	WD_TEST(wd_store_set_marker(WI_STR("anna"), chat, &number) == WD_STORE_DONE && number == 6);
 	WD_TEST(wd_store_marker(WI_STR("anna"), WI_STR("b1"), &number) && number == 2);
 	WD_TEST(wd_store_marker(WI_STR("berta"), chat, &number) && number == 2);
 	

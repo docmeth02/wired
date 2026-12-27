@@ -37,6 +37,7 @@
 #include <wired/wired.h>
 
 #include "chats.h"
+#include "identities.h"
 #include "messages.h"
 #include "rights.h"
 #include "server.h"
@@ -129,6 +130,10 @@ struct _wd_user {
 	wd_account_t						*account;
 	wi_string_t							*identity;
 	wd_rights_t							rights;
+	
+	/* tells the entries of this guest from those of others, and the first entry that exists for this user */
+	wi_string_t							*session;
+	uint64_t							first_entry;
 
 	wi_string_t							*nick;
 	wi_string_t							*login;
@@ -373,6 +378,7 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	user->idle_time			= user->login_time;
 	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
+	user->session			= wi_retain(wd_identity_random());
 	
 	user->cipher_name		= wi_retain(wi_socket_cipher_name(socket));
 	user->cipher_bits		= wi_socket_cipher_bits(socket);
@@ -400,6 +406,7 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(user->extension);
 	wi_release(user->account);
 	wi_release(user->identity);
+	wi_release(user->session);
 	
 	wi_release(user->nick);
 	wi_release(user->login);
@@ -745,6 +752,26 @@ wd_account_t * wd_user_account(wd_user_t *user) {
 
 wi_string_t * wd_user_identity(wd_user_t *user) {
 	WD_USER_RETURN_INSTANCE(user, user->identity);
+}
+
+
+
+/* Random, and never the same again */
+wi_string_t * wd_user_session(wd_user_t *user) {
+	return user->session;
+}
+
+
+
+/* See history.c */
+void wd_user_set_first_entry(wd_user_t *user, uint64_t first_entry) {
+	WD_USER_SET_VALUE(user, user->first_entry, first_entry);
+}
+
+
+
+uint64_t wd_user_first_entry(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->first_entry);
 }
 
 

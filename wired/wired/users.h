@@ -54,7 +54,9 @@ typedef uint32_t						wd_icon_t;
 enum _wd_features {
 	WD_FEATURE_EXTENDED					= (1 << 0),
 	WD_FEATURE_ADDRESSES				= (1 << 1),
-	WD_FEATURE_TRANSFERS				= (1 << 2)
+	WD_FEATURE_TRANSFERS				= (1 << 2),
+	WD_FEATURE_ENTRIES					= (1 << 3),
+	WD_FEATURE_CHANGE					= (1 << 4)
 };
 typedef uint32_t						wd_features_t;
 
@@ -99,6 +101,9 @@ void									wd_user_begin_session(wd_user_t *, wd_account_t *, wi_boolean_t);
 void									wd_user_set_account(wd_user_t *, wd_account_t *);
 wd_account_t *							wd_user_account(wd_user_t *);
 wi_string_t *							wd_user_identity(wd_user_t *);
+wi_string_t *							wd_user_session(wd_user_t *);
+void									wd_user_set_first_entry(wd_user_t *, uint64_t);
+uint64_t								wd_user_first_entry(wd_user_t *);
 wi_boolean_t							wd_user_is_member(wd_user_t *);
 wi_boolean_t							wd_user_is_admin(wd_user_t *);
 wd_rights_t								wd_user_rights(wd_user_t *);

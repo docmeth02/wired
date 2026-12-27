@@ -33,21 +33,24 @@ INFO_FIELDS = ("uid", "idle", "admin", "icon", "nick", "login", "ip", "host", "v
 # Fields of 410 (list) and 420 (search) messages.
 FILE_FIELDS = ("path", "type", "size", "created", "modified")
 STAT_FIELDS = FILE_FIELDS + ("checksum", "comment")
+# Fields of a 350 (entry) and 353 (changed entry) message.
+ENTRY_FIELDS = ("conversation", "id", "type", "time", "nick", "login", "text")
 # Fields of a 720 (tracker server list) message.
 TRACKER_FIELDS = ("category", "url", "name", "users", "bandwidth", "guest", "download", "files", "size",
                   "description")
 
 
 # The extension of a client for all that the server implements, and of one that only wants tags.
-EXTENSION = "x1 draft=1 transfers=1"
+EXTENSION = "x1 draft=1 transfers=1 entries=1 change=1"
 TAGS_ONLY = "x1 draft=1"
 # Fields before the attributes, in the messages that can have some in an extended session.
-FIELDS_BEFORE_ATTRIBUTES = {201: 1, 211: 2, 300: 3, 301: 3, 302: 11, 305: 2, 310: 11, 341: 6, 400: 3, 401: 2, 405: 3,
-                            600: 26, 601: 24, 602: 23}
+FIELDS_BEFORE_ATTRIBUTES = {201: 1, 211: 2, 300: 3, 301: 3, 302: 11, 305: 2, 310: 11, 341: 6, 350: 7, 353: 7, 354: 2, 356: 3,
+                            357: 1, 400: 3, 401: 2, 405: 3, 600: 26, 601: 24, 602: 23}
 ERRORS = {500: "Command Failed", 501: "Command Not Recognized", 503: "Syntax Error", 510: "Login Failed", 511: "Banned",
           512: "Client Not Found", 513: "Account Not Found", 514: "Account Exists", 515: "Cannot Be Disconnected",
           516: "Permission Denied", 520: "File or Directory Not Found", 521: "File or Directory Exists",
-          522: "Checksum Mismatch", 523: "Queue Limit Exceeded", 540: "Not Found", 542: "Content Refused"}
+          522: "Checksum Mismatch", 523: "Queue Limit Exceeded", 540: "Not Found", 541: "Too Many Requests",
+          542: "Content Refused", 546: "Too Late"}
 
 # Set by `run.py --tagged`: login() negotiates tags, and every command after it gets one. For the tests, the results look
 # like the replies to commands without a tag.

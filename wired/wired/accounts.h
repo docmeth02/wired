@@ -94,7 +94,7 @@ wd_accounts_result_t				wd_accounts_create_user(wd_account_t *);
 wd_accounts_result_t				wd_accounts_create_group(wd_account_t *);
 wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *);
 wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *);
-wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *);
+wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *, wi_boolean_t);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 void								wd_accounts_identify(void);
 void								wd_accounts_identify_for_login(wd_account_t *);

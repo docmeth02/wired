@@ -57,7 +57,7 @@ class TagsTest(ExtensionsTestCase):
 
     def test_messages_come_before_the_end(self):
         server = self.start_server()
-        connection = self.extended(server)
+        connection = self.extended(server, extension=client.TAGS_ONLY)
         for command, codes in ((("PING",), [202]), (("SAY", 1, "hello"), [300]), (("LIST", "/folder"), [410, 410, 411]),
                                (("WHO", 1), [310, 311]), (("NEWS",), [321]), (("PRIVILEGES",), [602]), (("STAT", "/"), [402]),
                                (("PRIVCHAT",), [330]), (("INFO", connection.uid), [308])):

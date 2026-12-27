@@ -371,14 +371,15 @@ static wi_boolean_t wd_store_prepare_database(void) {
 	if(version > WD_STORE_VERSION)
 		return wd_store_fail_with_reason(WI_STR("The file belongs to a newer version"));
 	
-	if(version < WD_STORE_VERSION && !wd_store_change_database(version))
+	/* one that has a version without this is something else, and must stay as it is */
+	if(version == 0 && !wd_store_change_database(version))
 		return wd_store_fail();
 	
 	result = wd_store_execute(&identifier, "SELECT identifier FROM store", "");
 	
 	if(result == SQLITE_DONE)
 		return wd_store_fail_with_reason(WI_STR("The file is incomplete"));
-	else if(result != SQLITE_ROW || !wd_store_read_number(&reserved, "SELECT reserved FROM store", ""))
+	else if(result != SQLITE_ROW || (version > 0 && version < WD_STORE_VERSION && !wd_store_change_database(version)) || !wd_store_read_number(&reserved, "SELECT reserved FROM store", ""))
 		return wd_store_fail();
 	
 	/* clients keep numbers of the other one */
@@ -1187,13 +1188,14 @@ static wi_mutable_array_t * wd_store_read_entries(wi_boolean_t *more, const char
 
 
 
-/* That was assigned to any entry, also to those that are gone */
+/* That was assigned to any entry, also to those that are gone. Known even while the database can't be used, unless it never
+   could. */
 wi_boolean_t wd_store_highest_number(uint64_t *number) {
 	wi_boolean_t	result;
 	
 	wi_lock_lock(wd_store_lock);
 	
-	result	= wd_store_connect();
+	result	= (wd_store_was_open || wd_store_connect());
 	*number	= wd_store_last_number;
 	
 	wi_lock_unlock(wd_store_lock);
@@ -1283,7 +1285,7 @@ static wi_boolean_t wd_store_read_marker(wi_string_t *identity, wi_string_t *con
 
 
 
-/* Entries with a higher number, except for those of the account itself */
+/* What was said with a higher number, except by the account itself. A topic is shown to everybody anyway. */
 wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint64_t *count) {
 	int64_t			value = 0;
 	wi_boolean_t	result;
@@ -1291,7 +1293,7 @@ wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint6
 	wi_lock_lock(wd_store_lock);
 	
 	result = (wd_store_connect() &&
-			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND identity IS NOT ?", "ns",
+			  (wd_store_read_number(&value, "SELECT COUNT(*) FROM entries WHERE number > ? AND type != 3 AND identity IS NOT ?", "ns",
 									(int64_t) number, identity) || wd_store_fail()));
 	
 	wi_lock_unlock(wd_store_lock);

@@ -29,6 +29,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <string.h>
 #include <wired/wired.h>
 
@@ -39,11 +40,14 @@
 #include "connections.h"
 #include "extensions.h"
 #include "files.h"
+#include "history.h"
 #include "logins.h"
 #include "main.h"
 #include "messages.h"
 #include "news.h"
 #include "passwords.h"
+#include "ratelimits.h"
+#include "rights.h"
 #include "server.h"
 #include "settings.h"
 #include "store.h"
@@ -79,6 +83,9 @@ struct _wd_commands {
 	wi_boolean_t				activate;
 
 	void						(*action)(wi_array_t *);
+
+	/* the capability that it belongs to, if it is one of Wired 1.2 */
+	wd_features_t				feature;
 };
 typedef struct _wd_commands		wd_commands_t;
 
@@ -107,6 +114,11 @@ static wi_string_t *			wd_command_split_tag(wi_string_t *, wi_string_t **);
 
 static wi_string_t *			wd_path_argument(wi_string_t *);
 static wi_string_t *			wd_visible_path_argument(wi_string_t *);
+static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
+static wi_boolean_t				wd_conversation_argument(wi_string_t *);
+static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
+static wi_boolean_t				wd_number_attribute(wi_array_t *, wi_uinteger_t, const char *, uint64_t, uint64_t, uint64_t *);
+static wi_boolean_t				wd_command_is_within_limit(wd_ratelimit_t);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
@@ -120,10 +132,13 @@ static void						wd_cmd_creategroup(wi_array_t *);
 static void						wd_cmd_createuser(wi_array_t *);
 static void						wd_cmd_decline(wi_array_t *);
 static void						wd_cmd_delete(wi_array_t *);
+static void						wd_cmd_deleteentry(wi_array_t *);
 static void						wd_cmd_deletegroup(wi_array_t *);
 static void						wd_cmd_deleteuser(wi_array_t *);
+static void						wd_cmd_edit(wi_array_t *);
 static void						wd_cmd_editgroup(wi_array_t *);
 static void						wd_cmd_edituser(wi_array_t *);
+static void						wd_cmd_entries(wi_array_t *);
 static void						wd_cmd_folder(wi_array_t *);
 static void						wd_cmd_get(wi_array_t *);
 static void						wd_cmd_groups(wi_array_t *);
@@ -136,6 +151,7 @@ static void						wd_cmd_kick(wi_array_t *);
 static void						wd_cmd_leave(wi_array_t *);
 static void						wd_cmd_list(wi_array_t *);
 static void						wd_cmd_listrecursive(wi_array_t *);
+static void						wd_cmd_markers(wi_array_t *);
 static void						wd_cmd_me(wi_array_t *);
 static void						wd_cmd_move(wi_array_t *);
 static void						wd_cmd_msg(wi_array_t *);
@@ -151,6 +167,7 @@ static void						wd_cmd_readgroup(wi_array_t *);
 static void						wd_cmd_readuser(wi_array_t *);
 static void						wd_cmd_say(wi_array_t *);
 static void						wd_cmd_search(wi_array_t *);
+static void						wd_cmd_seen(wi_array_t *);
 static void						wd_cmd_stat(wi_array_t *);
 static void						wd_cmd_status(wi_array_t *);
 static void						wd_cmd_topic(wi_array_t *);
@@ -160,7 +177,8 @@ static void						wd_cmd_users(wi_array_t *);
 static void						wd_cmd_who(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
-static void						wd_chat_broadcast_lines(wd_chat_t *, uint32_t, wi_string_t *);
+static void						wd_chat_say(wi_array_t *, wd_store_entry_type_t);
+static void						wd_chat_publish_text(wd_chat_t *, wd_store_entry_type_t, wi_string_t *);
 
 
 static _Thread_local wd_tagged_command_t	wd_tagged_command;
@@ -186,14 +204,20 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_decline },
  { "DELETE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_delete },
+ { "DELETEENTRY",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deleteentry,	WD_FEATURE_CHANGE },
  { "DELETEGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deletegroup },
  { "DELETEUSER",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deleteuser },
+ { "EDIT",
+   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_edit,		WD_FEATURE_CHANGE },
  { "EDITGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_editgroup },
  { "EDITUSER",
    WD_USER_LOGGED_IN,		1,	"nln",	true,		wd_cmd_edituser },
+ { "ENTRIES",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_entries,		WD_FEATURE_ENTRIES },
  { "FOLDER",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_folder },
  { "GET",
@@ -218,6 +242,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_list },
  { "LISTRECURSIVE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_listrecursive },
+ { "MARKERS",
+   WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_markers,		WD_FEATURE_ENTRIES },
  { "ME",
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_me },
  { "MOVE",
@@ -248,6 +274,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_say },
  { "SEARCH",
    WD_USER_LOGGED_IN,		1,	"l",	true,		wd_cmd_search },
+ { "SEEN",
+   WD_USER_LOGGED_IN,		2,	"--",	false,		wd_cmd_seen,		WD_FEATURE_ENTRIES },
  { "STAT",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_stat },
  { "STATUS",
@@ -385,6 +413,7 @@ static void wd_execute_command(wi_string_t *buffer) {
 	wi_string_t		*command;
 	wi_uinteger_t	index;
 	wd_user_state_t	state;
+	wd_features_t	features = wd_user_features(user);
 	
 	/* only possible in an extended session */
 	if(!wi_string_is_utf8(buffer)) {
@@ -397,9 +426,16 @@ static void wd_execute_command(wi_string_t *buffer) {
 
 	index = wd_command_index(command);
 
-	if(index == WI_NOT_FOUND) {
+	if(index == WI_NOT_FOUND || (wd_commands[index].feature & ~features)) {
 		wd_reply(501, WI_STR("Command Not Recognized"));
 
+		return;
+	}
+	
+	/* only a 211 can end the answer */
+	if(wd_commands[index].feature && !wd_command_tag()) {
+		wd_reply(503, WI_STR("Syntax Error"));
+		
 		return;
 	}
 
@@ -418,7 +454,7 @@ static void wd_execute_command(wi_string_t *buffer) {
 		return;
 	}
 	
-	if((wd_user_features(user) & WD_FEATURE_EXTENDED) && !wd_command_arguments_are_valid(wd_commands[index].types, arguments)) {
+	if((features & WD_FEATURE_EXTENDED) && !wd_command_arguments_are_valid(wd_commands[index].types, arguments)) {
 		wd_reply(542, WI_STR("Content Refused"));
 		
 		return;
@@ -584,6 +620,87 @@ static wi_string_t * wd_visible_path_argument(wi_string_t *path) {
 
 
 
+/* Returns false after a reply with an error, like the functions below */
+static wi_boolean_t wd_number_argument(wi_string_t *argument, uint64_t *number) {
+	if(wd_text_parse_number(wi_string_cstring(argument), INT64_MAX, number))
+		return true;
+	
+	wd_command_fail(503);
+	
+	return false;
+}
+
+
+
+/* Only the public chat has entries */
+static wi_boolean_t wd_conversation_argument(wi_string_t *argument) {
+	const char		*string = wi_string_cstring(argument);
+	uint64_t		number;
+	
+	if(strcmp(string, WD_HISTORY_CHAT) == 0)
+		return true;
+	
+	wd_command_fail((*string != '\0' && strchr("cbt", *string) && wd_text_parse_number(string + 1, INT64_MAX, &number)) ? 540 : 503);
+	
+	return false;
+}
+
+
+
+/* Returns the value of the attribute, or NULL. The index is the one of the first field that can be an attribute. */
+static wi_string_t * wd_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key) {
+	wi_string_t		*argument;
+	size_t			length = strlen(key);
+	
+	for(; index < wi_array_count(arguments); index++) {
+		argument = WI_ARRAY(arguments, index);
+		
+		if(strncmp(wi_string_cstring(argument), key, length) == 0 && wi_string_cstring(argument)[length] == '=')
+			return wi_string_substring_from_index(argument, length + 1);
+	}
+	
+	return NULL;
+}
+
+
+
+/* The number stays as it is if there is no such attribute */
+static wi_boolean_t wd_number_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, uint64_t min, uint64_t max, uint64_t *number) {
+	wi_string_t		*value;
+	uint64_t		result;
+	
+	value = wd_attribute(arguments, index, key);
+	
+	if(!value)
+		return true;
+	
+	if(!wd_text_parse_number(wi_string_cstring(value), INT64_MAX, &result) || result < min || result > max) {
+		wd_reply(542, WI_STR("Content Refused"));
+		
+		return false;
+	}
+	
+	*number = result;
+	
+	return true;
+}
+
+
+
+static wi_boolean_t wd_command_is_within_limit(wd_ratelimit_t limit) {
+	wi_uinteger_t	retry;
+	
+	if(wd_ratelimits_count(limit, wd_users_user_for_thread(), &retry))
+		return true;
+	
+	wd_command_fail(541);
+	wd_message_add_attribute(wd_command_result(), WD_FEATURE_EXTENDED, WI_STR("retry=%u"), retry);
+	
+	return false;
+}
+
+
+
 static void wd_reply_accounts_result(wd_accounts_result_t result) {
 	switch(result) {
 		case WD_ACCOUNTS_OK:
@@ -632,26 +749,78 @@ static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 
 
 /* A message for each line that is not empty */
-static void wd_chat_broadcast_lines(wd_chat_t *chat, uint32_t number, wi_string_t *text) {
-	wi_array_t		*array;
-	wi_string_t		*string;
-	wd_message_t	*message;
+/* For "SAY" and "ME". Sessions that know entries get an error for several lines, all others have always sent them. */
+static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
+	wd_user_t		*user = wd_users_user_for_thread();
+	wd_chat_t		*chat;
+	wi_array_t		*lines;
+	wi_string_t		*text = WI_ARRAY(arguments, 1);
 	wi_uinteger_t	i, count;
 	
-	array = wi_string_components_separated_by_string(text, WI_STR("\n\r"));
-	count = wi_array_count(array);
+	chat = wd_chats_chat_with_cid(wi_string_uint32(WI_ARRAY(arguments, 0)));
+	
+	if(!chat || !wd_chat_contains_user(chat, user)) {
+		wd_command_fail(540);
+		
+		return;
+	}
+	
+	if(!wd_chat_text_is_accepted(text))
+		return;
+	
+	if((wd_user_features(user) & WD_FEATURE_ENTRIES) && wd_text_has_lines(text)) {
+		wd_reply(542, WI_STR("Content Refused"));
+		
+		return;
+	}
+	
+	lines = wi_string_components_separated_by_string(text, WI_STR("\n\r"));
+	count = wi_array_count(lines);
 	
 	for(i = 0; i < count; i++) {
-		string = WI_ARRAY(array, i);
-		
-		if(wi_string_length(string) > 0) {
-			message = wd_message_with_number(number);
-			wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
-			wd_message_add_field(message, WI_STR("%u"), wd_user_uid(wd_users_user_for_thread()));
-			wd_message_add_text(message, string);
-			wd_broadcast_message(chat, message);
-		}
+		if(wi_string_length(WI_ARRAY(lines, i)) > 0)
+			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i));
 	}
+}
+
+
+
+/* What is said in the public chat becomes an entry in the same step in which all others get it. If this is not possible,
+   they get it without a number. */
+static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi_string_t *text) {
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_store_entry_t	*entry;
+	wd_message_t		*message;
+	wi_boolean_t		stored;
+	
+	message = wd_message_with_number((type == WD_STORE_SAY) ? 300 : 301);
+	wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	wd_message_add_text(message, text);
+	
+	wd_server_lock_publishing();
+	
+	/* the account may just have been deleted, and its entries with it */
+	if(wd_user_state(user) != WD_USER_LOGGED_IN) {
+		wd_server_unlock_publishing();
+		wd_command_fail(516);
+		
+		return;
+	}
+	
+	entry	= wd_history_entry(type, text);
+	stored	= (chat == wd_public_chat && wd_store_add_entry(entry) == WD_STORE_DONE);
+	
+	if(stored)
+		wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("id=%llu"), entry->number);
+	
+	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), wi_time_interval_rfc3339_string(entry->time));
+	wd_publish_message(chat, message);
+	
+	wd_server_unlock_publishing();
+	
+	if(stored && wd_command_result() && (wd_user_features(user) & WD_FEATURE_ENTRIES))
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_ENTRIES, WI_STR("id=%llu"), entry->number);
 }
 
 
@@ -910,6 +1079,28 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 
 
 /*
+	DELETEENTRY <id> [tree=<0|1>]
+*/
+
+static void wd_cmd_deleteentry(wi_array_t *arguments) {
+	uint64_t		number, tree = 0;
+	uint32_t		code;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number) ||
+	   !wd_number_attribute(arguments, 1, "tree", 0, 1, &tree) ||
+	   !wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
+		return;
+	
+	/* only a topic on a board has one */
+	code = tree ? 540 : wd_history_delete_entry(number);
+	
+	if(code != 0)
+		wd_command_fail(code);
+}
+
+
+
+/*
 	DELETEGROUP <name>
 */
 
@@ -945,24 +1136,58 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 static void wd_cmd_deleteuser(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wi_string_t				*name;
+	uint64_t				entries = 0;
 	wd_accounts_result_t	result;
 
-	if(!wd_user_account(user)->delete_accounts) {
+	if((wd_user_features(user) & WD_FEATURE_CHANGE) && !wd_number_attribute(arguments, 1, "entries", 0, 1, &entries))
+		return;
+	
+	if(!wd_user_account(user)->delete_accounts || (entries && !(wd_user_rights(user) & WD_RIGHT_MODERATE))) {
 		wd_reply(516, WI_STR("Permission Denied"));
 		
 		return;
 	}
 	
 	name = WI_ARRAY(arguments, 0);
-	result = wd_accounts_delete_user(name);
+	result = wd_accounts_delete_user(name, entries);
 
 	if(result == WD_ACCOUNTS_OK) {
-		wi_log_info(WI_STR("%@ deleted the user \"%@\""),
+		wi_log_info(WI_STR("%@ deleted the user \"%@\"%s"),
 			wd_user_identifier(user),
-			name);
+			name,
+			entries ? " and all that was written with this account" : "");
 	}
 	
 	wd_reply_accounts_result(result);
+}
+
+
+
+/*
+	EDIT <id> <text>
+*/
+
+static void wd_cmd_edit(wi_array_t *arguments) {
+	wi_string_t		*text = WI_ARRAY(arguments, 1);
+	uint64_t		number;
+	uint32_t		code;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		return;
+	
+	if(wd_text_has_lines(text)) {
+		wd_command_fail(542);
+		
+		return;
+	}
+	
+	if(!wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
+		return;
+	
+	code = wd_history_edit_entry(number, text);
+	
+	if(code != 0)
+		wd_command_fail(code);
 }
 
 
@@ -1023,6 +1248,41 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 	}
 	
 	wd_reply_accounts_result(result);
+}
+
+
+
+/*
+	ENTRIES <conversation> [after=<id>] [before=<id>] [limit=<count>]
+*/
+
+static void wd_cmd_entries(wi_array_t *arguments) {
+	uint64_t		after = 0, before = INT64_MAX, limit = WD_HISTORY_LIMIT;
+	uint32_t		code;
+	wi_boolean_t	more = false;
+	
+	if(!wd_conversation_argument(WI_ARRAY(arguments, 0)) ||
+	   !wd_number_attribute(arguments, 1, "after", 0, INT64_MAX, &after) ||
+	   !wd_number_attribute(arguments, 1, "before", 0, INT64_MAX, &before) ||
+	   !wd_number_attribute(arguments, 1, "limit", 1, WD_HISTORY_MAX_LIMIT, &limit))
+		return;
+	
+	/* only topics on a board can be sorted */
+	if(wd_attribute(arguments, 1, "sort")) {
+		wd_command_fail(542);
+		
+		return;
+	}
+	
+	if(!wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
+		return;
+	
+	code = wd_history_reply_entries(after, before, limit, (wd_attribute(arguments, 1, "after") != NULL), &more);
+	
+	if(code != 0)
+		wd_command_fail(code);
+	else
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_ENTRIES, WI_STR("more=%u"), more);
 }
 
 
@@ -1342,7 +1602,6 @@ static void wd_cmd_join(wi_array_t *arguments) {
 	}
 
 	wd_chat_add_user_and_broadcast(chat, user);
-	wd_chat_reply_topic(chat);
 }
 
 
@@ -1452,27 +1711,29 @@ static void wd_cmd_listrecursive(wi_array_t *arguments) {
 
 
 /*
+	MARKERS
+*/
+
+static void wd_cmd_markers(wi_array_t *arguments) {
+	uint32_t		code;
+	
+	if(!wd_command_is_within_limit(WD_RATELIMIT_MARKERS))
+		return;
+	
+	code = wd_history_reply_markers();
+	
+	if(code != 0)
+		wd_command_fail(code);
+}
+
+
+
+/*
 	ME <cid> <chat>
 */
 
 static void wd_cmd_me(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wd_chat_t		*chat;
-	wd_cid_t		cid;
-
-	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
-	chat = wd_chats_chat_with_cid(cid);
-	
-	if(!chat || !wd_chat_contains_user(chat, user)) {
-		wd_command_fail(540);
-		
-		return;
-	}
-
-	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
-		return;
-
-	wd_chat_broadcast_lines(chat, 301, WI_ARRAY(arguments, 1));
+	wd_chat_say(arguments, WD_STORE_ME);
 }
 
 
@@ -1541,6 +1802,7 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	message = wd_message_with_number(305);
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
 	wd_message_add_text(message, WI_ARRAY(arguments, 1));
+	wd_message_add_attribute(message, WD_FEATURE_ENTRIES, WI_STR("time=%@"), wi_time_interval_rfc3339_string(floor(wi_time_interval())));
 	
 	wd_sreply_message(other_user, message);
 }
@@ -1654,7 +1916,6 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_reply(201, WI_STR("%u"), wd_user_uid(user));
 	
 	wd_chat_add_user_and_broadcast(wd_public_chat, user);
-	wd_chat_reply_topic(wd_public_chat);
 }
 
 
@@ -1826,23 +2087,7 @@ static void wd_cmd_readuser(wi_array_t *arguments) {
 */
 
 static void wd_cmd_say(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wd_chat_t		*chat;
-	wd_cid_t		cid;
-
-	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
-	chat = wd_chats_chat_with_cid(cid);
-	
-	if(!chat || !wd_chat_contains_user(chat, user)) {
-		wd_command_fail(540);
-		
-		return;
-	}
-
-	if(!wd_chat_text_is_accepted(WI_ARRAY(arguments, 1)))
-		return;
-
-	wd_chat_broadcast_lines(chat, 300, WI_ARRAY(arguments, 1));
+	wd_chat_say(arguments, WD_STORE_SAY);
 }
 
 
@@ -1853,6 +2098,26 @@ static void wd_cmd_say(wi_array_t *arguments) {
 
 static void wd_cmd_search(wi_array_t *arguments) {
 	wd_files_search(WI_ARRAY(arguments, 0));
+}
+
+
+
+/*
+	SEEN <conversation> <id>
+*/
+
+static void wd_cmd_seen(wi_array_t *arguments) {
+	uint64_t		number;
+	uint32_t		code;
+	
+	if(!wd_conversation_argument(WI_ARRAY(arguments, 0)) || !wd_number_argument(WI_ARRAY(arguments, 1), &number) ||
+	   !wd_command_is_within_limit(WD_RATELIMIT_MARKERS))
+		return;
+	
+	code = wd_history_set_marker(number);
+	
+	if(code != 0)
+		wd_command_fail(code);
 }
 
 
@@ -1897,36 +2162,37 @@ static void wd_cmd_status(wi_array_t *arguments) {
 */
 
 static void wd_cmd_topic(wi_array_t *arguments) {
-	wd_user_t		*user = wd_users_user_for_thread();
-	wd_chat_t		*chat;
-	wd_cid_t		cid;
+	wd_user_t			*user = wd_users_user_for_thread();
+	wd_chat_t			*chat;
+	wd_store_entry_t	*entry = NULL;
+	wi_string_t			*topic = WI_ARRAY(arguments, 1);
+	uint32_t			code = 0;
 
-	cid = wi_string_uint32(WI_ARRAY(arguments, 0));
-	chat = wd_chats_chat_with_cid(cid);
+	chat = wd_chats_chat_with_cid(wi_string_uint32(WI_ARRAY(arguments, 0)));
 
-	if(!chat) {
+	if(!chat || (chat != wd_public_chat && !wd_chat_contains_user(chat, user))) {
 		wd_command_fail(540);
 		
 		return;
 	}
-
-	if(chat == wd_public_chat) {
-		if(!wd_user_account(user)->set_topic) {
-			wd_reply(516, WI_STR("Permission Denied"));
-
-			return;
-		}
+	
+	wd_server_lock_publishing();
+	
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || (chat == wd_public_chat && !wd_user_account(user)->set_topic)) {
+		code = 516;
 	} else {
-		if(!wd_chat_contains_user(chat, user)) {
-			wd_command_fail(540);
-			
-			return;
+		if(chat == wd_public_chat) {
+			entry = wd_history_entry(WD_STORE_TOPIC, topic);
+			wd_store_add_entry(entry);
 		}
+		
+		wd_chat_publish_topic(chat, wd_topic_with_string(topic, entry));
 	}
-
-	wd_chat_set_topic(chat, wd_topic_with_string(WI_ARRAY(arguments, 1)));
-
-	wd_chat_broadcast_topic(chat);
+	
+	wd_server_unlock_publishing();
+	
+	if(code != 0)
+		wd_reply(code, WI_STR("Permission Denied"));
 }
 
 

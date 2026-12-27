@@ -102,6 +102,23 @@ wd_rights_t wd_rights_for_account(wd_account_t *account, wi_boolean_t member) {
 
 
 
+/* With spaces between */
+wi_string_t * wd_rights_names(wd_rights_t rights) {
+	wi_mutable_array_t	*names;
+	wi_uinteger_t		i;
+	
+	names = wi_mutable_array();
+	
+	for(i = 0; i < WI_ARRAY_SIZE(wd_rights_rules); i++) {
+		if(rights & wd_rights_rules[i].right)
+			wi_mutable_array_add_data(names, wi_string_with_cstring(wd_rights_rules[i].name));
+	}
+	
+	return wi_array_components_joined_by_string(names, WI_STR(" "));
+}
+
+
+
 static wi_boolean_t wd_rights_are_derived_from_source(wd_rights_source_t source, wd_account_t *account, wi_boolean_t member) {
 	switch(source) {
 		case WD_RIGHTS_ALWAYS:				return true;

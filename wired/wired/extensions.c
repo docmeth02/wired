@@ -33,8 +33,10 @@
 
 #include "connections.h"
 #include "extensions.h"
+#include "history.h"
 #include "messages.h"
 #include "server.h"
+#include "store.h"
 #include "text.h"
 
 #define WD_EXTENSIONS_PROTOCOL_VERSION	"1.2"
@@ -48,6 +50,12 @@ struct _wd_capability {
 	const char							*name;
 	uint32_t							version;
 	wd_features_t						feature;
+	
+	/* the other one that it is of no use without */
+	wd_features_t						needed_feature;
+	
+	/* whether it can only be offered while the store works */
+	wi_boolean_t						stored;
 };
 typedef struct _wd_capability			wd_capability_t;
 
@@ -56,13 +64,14 @@ static wi_boolean_t						wd_extensions_framework_is_supported(wi_string_t *);
 static wi_boolean_t						wd_extensions_draft_is_supported(wi_array_t *);
 static uint32_t							wd_extensions_offered_version(wi_array_t *, const char *);
 static const char *						wd_extensions_value(wi_string_t *, const char *);
-static wi_boolean_t						wd_extensions_parse_number(const char *, uint32_t *);
 static void								wd_extensions_send_parameters(wd_user_t *);
 
 
 /* Everything that this server has beyond Wired 1.1, with the highest version */
 static const wd_capability_t			wd_capabilities[] = {
-	{ "transfers",	1,	WD_FEATURE_TRANSFERS },
+	{ "transfers",	1,	WD_FEATURE_TRANSFERS,	0,						false },
+	{ "entries",	1,	WD_FEATURE_ENTRIES,		0,						true },
+	{ "change",		1,	WD_FEATURE_CHANGE,		WD_FEATURE_ENTRIES,		true },
 };
 
 
@@ -87,7 +96,8 @@ void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
 	for(i = 0; i < WI_ARRAY_SIZE(wd_capabilities); i++) {
 		version = wd_extensions_offered_version(items, wd_capabilities[i].name);
 		
-		if(version > 0) {
+		if(version > 0 && (features & wd_capabilities[i].needed_feature) == wd_capabilities[i].needed_feature &&
+		   (!wd_capabilities[i].stored || wd_store_is_available())) {
 			wi_mutable_string_append_format(granted, WI_STR(" %s=%u"),
 				wd_capabilities[i].name, WI_MIN(version, wd_capabilities[i].version));
 			
@@ -103,10 +113,10 @@ void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
 
 /* A client for a later framework gets the one of this server */
 static wi_boolean_t wd_extensions_framework_is_supported(wi_string_t *item) {
-	uint32_t		framework;
+	uint64_t		framework;
 	
 	return (wi_string_has_prefix(item, WI_STR("x")) &&
-			wd_extensions_parse_number(wi_string_cstring(item) + 1, &framework) &&
+			wd_text_parse_number(wi_string_cstring(item) + 1, UINT32_MAX, &framework) &&
 			framework >= WD_EXTENSIONS_FRAMEWORK);
 }
 
@@ -138,13 +148,13 @@ static wi_boolean_t wd_extensions_draft_is_supported(wi_array_t *items) {
 /* Returns 0 if the client does not offer the capability */
 static uint32_t wd_extensions_offered_version(wi_array_t *items, const char *name) {
 	const char			*value;
-	uint32_t			version;
+	uint64_t			version;
 	wi_uinteger_t		i;
 	
 	for(i = 1; i < wi_array_count(items); i++) {
 		value = wd_extensions_value(WI_ARRAY(items, i), name);
 		
-		if(value && wd_extensions_parse_number(value, &version))
+		if(value && wd_text_parse_number(value, UINT32_MAX, &version))
 			return version;
 	}
 	
@@ -163,30 +173,28 @@ static const char * wd_extensions_value(wi_string_t *item, const char *name) {
 
 
 
-/* False if there is anything but digits. Numbers that are too high become the highest one. */
-static wi_boolean_t wd_extensions_parse_number(const char *string, uint32_t *number) {
-	uint64_t		value = 0;
-	
-	if(*string == '\0' || string[strspn(string, "0123456789")] != '\0')
-		return false;
-	
-	for(; *string && value <= UINT32_MAX; string++)
-		value = value * 10 + (*string - '0');
-	
-	*number = WI_MIN(value, UINT32_MAX);
-	
-	return true;
-}
-
-
-
 static void wd_extensions_send_parameters(wd_user_t *user) {
-	wd_message_t		*message;
+	wd_message_t			*message;
+	wi_mutable_string_t		*parameters;
+	wd_features_t			features = wd_user_features(user);
+	
+	parameters = wi_mutable_string_with_format(WI_STR("protocol=%s command=%u text=%u"),
+		WD_EXTENSIONS_PROTOCOL_VERSION, WD_INPUT_MAX_SIZE, WD_TEXT_LIMIT);
+	
+	if(features & WD_FEATURE_ENTRIES) {
+		wi_mutable_string_append_format(parameters, WI_STR(" store=%@ history=%lld latest=%u"),
+			wd_store_last_identifier(), wd_history_time(), WD_HISTORY_LATEST);
+	}
+	
+	/* with the time, clients know how long an entry can still be edited */
+	if(features & WD_FEATURE_CHANGE) {
+		wi_mutable_string_append_format(parameters, WI_STR(" edit=%lld time=%@"),
+			wd_history_edit_time(), wi_time_interval_rfc3339_string(wi_time_interval()));
+	}
 	
 	message = wd_message_with_number(210);
 	wd_message_add_string(message, wd_user_extension(user));
-	wd_message_add_field(message, WI_STR("protocol=%s command=%u text=%u"),
-		WD_EXTENSIONS_PROTOCOL_VERSION, WD_INPUT_MAX_SIZE, WD_TEXT_LIMIT);
+	wd_message_add_string(message, parameters);
 	
 	wd_sreply_message(user, message);
 }

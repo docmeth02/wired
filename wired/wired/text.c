@@ -56,6 +56,12 @@ wi_boolean_t wd_text_is_valid(wi_string_t *string, wi_boolean_t multiline) {
 
 
 
+wi_boolean_t wd_text_has_lines(wi_string_t *string) {
+	return (strpbrk(wi_string_cstring(string), "\n\r") != NULL);
+}
+
+
+
 /* What a plain session has sent, as extended ones get it: with LF for CR LF and CR, and a space for any other control
    character except for tabs */
 wi_string_t * wd_text_lines(wi_string_t *string) {
@@ -131,6 +137,30 @@ wi_string_t * wd_text_by_replacing_bytes(wi_string_t *string, const char *bytes)
 		*buffer = ' ';
 	
 	return newstring;
+}
+
+
+
+/* False if there is anything but digits. Numbers that are too high become the highest one. */
+wi_boolean_t wd_text_parse_number(const char *string, uint64_t highest, uint64_t *number) {
+	uint64_t		digit;
+	
+	if(*string == '\0' || string[strspn(string, "0123456789")] != '\0')
+		return false;
+	
+	for(*number = 0; *string; string++) {
+		digit = *string - '0';
+		
+		if(*number > (highest - digit) / 10) {
+			*number = highest;
+			
+			break;
+		}
+		
+		*number = *number * 10 + digit;
+	}
+	
+	return true;
 }
 
 
