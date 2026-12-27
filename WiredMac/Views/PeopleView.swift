@@ -17,7 +17,7 @@ struct DraggedPerson: Codable, Transferable {
 struct PeopleView: View {
 	let model: AppModel
 	let session: Session
-	@Bindable var chat: Chat
+	let chat: Chat
 
 	var body: some View {
 		if chat.people.isEmpty {
@@ -42,7 +42,7 @@ struct PeopleView: View {
 	}
 
 	private var list: some View {
-		List(selection: $chat.selection) {
+		List(selection: Binding(in: chat, \.selection, none: nil)) {
 			if chat.isPublic {
 				section("Here", people: chat.people.filter { !$0.isIdle })
 				section("Idle", people: chat.people.filter(\.isIdle))

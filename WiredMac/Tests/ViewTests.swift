@@ -164,6 +164,53 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// Nothing in the window keeps a server that the user has closed, with its chats and lists. The window stays open.
+	func testClosedSessionsAreReleased() async throws {
+		struct Closed {
+			weak var session: Session?
+			weak var chat: Chat?
+			weak var transcript: TranscriptController?
+		}
+
+		let model = try makeModel(bookmarks: [])
+		let (first, server, _) = try await connect(model, files: [("Shelf/", 0)])
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+		let guest = try await logIn("Mira", to: server)
+		var closed: [Closed] = []
+
+		model.close(first)
+
+		for number in 0..<4 {
+			model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+			model.connect()
+			try await wait { model.sessions.first?.privileges.deleteFiles == true && model.sessions.first?.publicChat.people.count == 2 }
+
+			let session = model.sessions[0]
+
+			closed.append(Closed(session: session, chat: session.publicChat, transcript: session.publicChat.transcriptController))
+			guest.submit("Hello", in: guest.publicChat)
+			guest.startPrivateChat(with: try XCTUnwrap(guest.publicChat.people.first { !guest.isOwn($0) }))
+			try await wait { session.publicChat.transcript.entries.contains { $0.plainText == "Mira: Hello" } && session.invitations.count == 1 }
+			session.accept(session.invitations[0])
+			try await wait { !session.privateChats.isEmpty }
+			session.showConversation(with: try XCTUnwrap(session.publicChat.people.first { $0.nick == "Mira" }))
+
+			// The last one is closed with another page than the first one.
+			for page in [SessionPage.chat, .messages, .news, .files, .search, .transfers, .accounts].prefix(7 - number) {
+				model.show(page, of: session)
+				try await Task.sleep(for: .milliseconds(50))
+			}
+
+			session.display.isCollapsed = number == 1
+			try await Task.sleep(for: .milliseconds(100))
+			model.close(session)
+			try await wait { model.sessions.isEmpty }
+		}
+
+		try await wait { closed.allSatisfy { $0.session == nil && $0.chat == nil && $0.transcript == nil } }
+		XCTAssertNotNil(window.contentView)
+	}
+
 	/// Only the page that is shown is marked in the sidebar, also after its row was added or moved.
 	func testMarkedPage() async throws {
 		let model = try makeModel(bookmarks: [])
