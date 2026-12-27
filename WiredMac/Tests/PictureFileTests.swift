@@ -255,6 +255,25 @@ final class PictureFileTests: XCTestCase {
 		XCTAssertEqual(try PictureFile(TestPicture.fixture("picture.png")).frameCount, 1)
 	}
 
+	/// What can't be decoded in time doesn't move, but a whole screen does.
+	func testLargeAnimation() throws {
+		for (width, height, count) in [(1920, 1080, 3), (1920, 1200, 3), (1600, 1600, 1), (3000, 3000, 1)] {
+			let data = NSMutableData(), image = try TestPicture.image(width: width, height: height)
+			let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 3, nil))
+
+			for _ in 0..<3 {
+				CGImageDestinationAddImage(destination, image, nil)
+			}
+
+			XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+			let file = try PictureFile(data as Data)
+
+			XCTAssertEqual(file.dimensions, PictureDimensions(width: width, height: height))
+			XCTAssertEqual(file.frameCount, count, "\(width) × \(height)")
+		}
+	}
+
 	/// A picture that asks to be turned.
 	func testOrientation() throws {
 		let file = try PictureFile(TestPicture.photo(orientation: 6)), image = try file.image(maximumSide: 720)

@@ -820,12 +820,23 @@ private final class TranscriptTextView: NSTextView {
 			}
 		}
 
+		let turned = cells.filter { pictures.dimensions($0.cell.picture, $0.cell.entry) != $0.cell.dimensions }
+
+		if !turned.isEmpty {
+			controller?.keepEnd {
+				for (cell, characters) in turned {
+					cell.dimensions = pictures.dimensions(cell.picture, cell.entry)
+					layoutManager.invalidateLayout(forCharacterRange: characters, actualCharacterRange: nil)
+				}
+			}
+		}
+
 		for (cell, characters) in cells {
 			let glyph = layoutManager.glyphIndexForCharacter(at: characters.location)
 			let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
 			let location = layoutManager.location(forGlyphAt: glyph)
 			let size = layoutManager.attachmentSize(forGlyphAt: glyph)
-			let view = pictureViews[cell] ?? PictureHost(rootView: pictures.view(cell.picture, cell.entry))
+			let view = pictureViews[cell] ?? PictureHost(rootView: pictures.view(cell.picture, cell.entry) { [weak self] in self?.updatePictures() })
 			let frame = NSRect(x: textContainerOrigin.x + line.minX + location.x, y: textContainerOrigin.y + line.minY + location.y - size.height,
 				width: size.width, height: size.height)
 
@@ -1002,8 +1013,10 @@ struct TranscriptReactions {
 
 /// What the chat shows for the pictures of its lines.
 struct TranscriptPictures {
-	/// Makes the view of a picture, which belongs to a stored entry or to none.
-	var view: (Picture, EntryID?) -> AnyView
+	/// Makes the view of a picture, which belongs to a stored entry or to none. The last argument is called when its dimensions change.
+	var view: (Picture, EntryID?, _ didTurn: @escaping () -> Void) -> AnyView
+	/// As it is seen.
+	var dimensions: (Picture, EntryID?) -> PictureDimensions
 	/// The first one is that of a click.
 	var actions: (Picture, EntryID?) -> [TranscriptAction]
 	var state: (Picture, EntryID?) -> String
@@ -1013,13 +1026,15 @@ struct TranscriptPictures {
 private final class PictureCell: NSTextAttachmentCell {
 	let picture: Picture
 	let entry: EntryID?
+	/// The server doesn't know whether the picture has to be turned.
+	var dimensions: PictureDimensions
 	/// Is known as soon as somebody could see it.
 	var actions: () -> [TranscriptAction] = { [] }
 	var spokenState: () -> String = { "" }
 	private let indent: Double
 
 	init(_ picture: Picture, entry: EntryID?, indent: Double) {
-		(self.picture, self.entry, self.indent) = (picture, entry, indent)
+		(self.picture, self.entry, self.indent, dimensions) = (picture, entry, indent, picture.dimensions)
 		super.init()
 	}
 
@@ -1032,11 +1047,11 @@ private final class PictureCell: NSTextAttachmentCell {
 		// This is also asked where there is little room left in the line, but then the picture begins another one.
 		let width = textContainer.size.width - 2 * textContainer.lineFragmentPadding - indent
 
-		return NSRect(origin: .zero, size: PictureView.size(of: picture.dimensions, width: max(width, PictureView.minimumSide)))
+		return NSRect(origin: .zero, size: PictureView.size(of: dimensions, width: max(width, PictureView.minimumSide)))
 	}
 
 	override func cellSize() -> NSSize {
-		PictureView.size(of: picture.dimensions)
+		PictureView.size(of: dimensions)
 	}
 
 	/// The view above the text does this.

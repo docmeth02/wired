@@ -975,7 +975,7 @@ final class PictureTests: ServerTestCase {
 		session.pictures.load(other)
 		try await wait { count == 6 && self.problem(other) == .busy }
 
-		// The user goes away before the next attempt.
+		// The next attempt also comes if the user goes away before.
 		answers = [["541|retry=1"]]
 		try server.send("300 1|9|Late|id=9|time=2026-12-24T12:00:00+01:00|pictures=" + parts(35, "png", 100, 10))
 		try await wait { self.line(session)?.number == 9 }
@@ -985,10 +985,10 @@ final class PictureTests: ServerTestCase {
 		session.pictures.appear(late)
 		try await wait { count == 7 }
 		try server.send("304 9|1|1|0|Alex|")
-		try await wait { session.isIdle && self.isWaiting(late) }
+		try await wait { session.isIdle }
 		XCTAssertEqual(count, 7)
-		try server.send("304 9|0|1|0|Alex|")
-		try await wait { count == 8 }
+		try await wait { count == 8 && self.problem(late) != nil }
+		XCTAssertTrue(session.isIdle)
 	}
 
 	/// A server that says something else about a picture that is known, or something impossible.
@@ -1026,6 +1026,14 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(huge.pixelCount, .max)
 		XCTAssertFalse(huge.isAllowed)
 		XCTAssertFalse(PictureOptions.Loading.always.includes(Picture(id: 1, kind: .png, size: 1, name: "", dimensions: huge)))
+
+		// What needs much memory waits for a click, however small the file is.
+		for (side, isIncluded) in [(4000, true), (4100, false)] {
+			let picture = Picture(id: 1, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: side, height: side))
+
+			XCTAssertEqual(PictureOptions.Loading.small.includes(picture), isIncluded)
+			XCTAssertEqual(PictureOptions.Loading.always.includes(picture), isIncluded)
+		}
 	}
 
 	/// All pictures together have a limit, also those that can be seen.
@@ -1086,7 +1094,7 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual([visible, other].count { $0.shown != nil }, 1)
 	}
 
-	/// Pictures wait for a click if the user wants that, and nothing is loaded by itself as long as the user is away.
+	/// Pictures wait for a click if the user wants that. To load them doesn't end the idle time, so they also come while the user is away.
 	func testSettings() async throws {
 		var count = 0
 		let (server, session) = try await startScript { command in
@@ -1123,18 +1131,15 @@ final class PictureTests: ServerTestCase {
 		try await wait { self.problem(small) != nil }
 		XCTAssertEqual(count, 2)
 
-		// To ask for a picture would end the idle time.
 		session.settings.pictureOptions.loading = .always
 		try server.send("304 9|1|1|0|Alex|")
 		try await wait { session.isIdle }
 
 		let late = try await show(43, size: 100)
 
-		try await Task.sleep(for: .milliseconds(300))
-		XCTAssertTrue(isWaiting(late))
-		XCTAssertEqual(count, 2)
-		try server.send("304 9|0|1|0|Alex|")
-		try await wait { count == 3 }
+		try await wait { self.problem(late) != nil }
+		XCTAssertEqual(count, 3)
+		XCTAssertTrue(session.isIdle)
 	}
 
 	/// The server only looks at the header, and so somebody can send anything behind it.

@@ -14,7 +14,17 @@ final class RemotePicture: Identifiable {
 	}
 
 	nonisolated let id: EntryID
-	fileprivate(set) var state: State
+	fileprivate(set) var state: State {
+		didSet {
+			// The server only knows them before a rotation that the file asks for.
+			if let turned = shown?.file.shownDimensions, turned == PictureDimensions(width: dimensions.height, height: dimensions.width) {
+				dimensions = turned
+			}
+		}
+	}
+
+	/// As the picture is seen, as far as that is known.
+	private(set) var dimensions: PictureDimensions
 
 	@ObservationIgnored fileprivate(set) var picture: Picture
 	/// The stored entry that it belongs to. Without one, it is not kept on the disk.
@@ -28,6 +38,7 @@ final class RemotePicture: Identifiable {
 		id = picture.id
 		self.picture = picture
 		self.entry = entry
+		dimensions = picture.dimensions
 		state = picture.problem.map(State.failed) ?? .waiting
 	}
 
@@ -245,7 +256,7 @@ final class Pictures {
 		}
 	}
 
-	/// Something has changed on which it depends whether pictures are loaded: the settings, or whether the user is idle.
+	/// Something has changed on which it depends whether pictures are loaded, for example the settings.
 	func update() {
 		pictures.values.filter { $0.viewCount > 0 }.sorted { $0.id > $1.id }.forEach(loadIfPossible)
 	}
@@ -312,8 +323,7 @@ final class Pictures {
 		guard session.isConnected, session.agreement?.has(.pictures) == true else { return .waiting }
 
 		do {
-			guard let data = try await content(of: picture, for: session) else { return .waiting }
-
+			let data = try await content(of: picture.picture, for: session)
 			let shown = try await PictureDecoder.shared.decode(data)
 
 			if let cache, let place, !Task.isCancelled {
@@ -326,15 +336,10 @@ final class Pictures {
 		}
 	}
 
-	/// Returns `nil` if this has to wait until the user is back.
-	private func content(of remote: RemotePicture, for session: Session) async throws -> Data? {
-		let picture = remote.picture
+	private func content(of picture: Picture, for session: Session) async throws -> Data {
 		var attempt = 1
 
 		while true {
-			// This would end the idle time, which only the user may do.
-			guard remote.isWanted || !session.isIdle else { return nil }
-
 			do {
 				var hash: String?
 

@@ -11,6 +11,8 @@ struct PictureView: View {
 	let entry: EntryID?
 	/// Whether it has a menu of its own. In the chat, it is a part of that of the line.
 	var hasMenu = true
+	/// Called when it becomes known that the picture has to be turned, and so needs a place with other dimensions.
+	var didTurn: () -> Void = {}
 
 	@State private var playback = PicturePlayback()
 	@Environment(\.accessibilityReduceMotion) private var reducesMotion
@@ -49,6 +51,7 @@ struct PictureView: View {
 		.onAppear { session.pictures.appear(remote) }
 		.onDisappear { session.pictures.disappear(remote) }
 		.onChange(of: session.settings.pictureOptions.loading) { session.pictures.update() }
+		.onChange(of: remote.dimensions, didTurn)
 	}
 
 	/// The size on the screen, which fits into the width that is there.
@@ -72,7 +75,7 @@ struct PictureView: View {
 				.scaledToFit()
 				.overlay {
 					if shown.isAnimated {
-						AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: playback.repeats(motion)) { playback.hasEnded = true }
+						AnimatedPicture(picture: shown, playback: $playback, motion: motion)
 					}
 				}
 		case .loading:
@@ -210,7 +213,7 @@ struct PictureList: View {
 	var body: some View {
 		FlowLayout(spacing: 6) {
 			ForEach(pictures) { picture in
-				let size = PictureView.size(of: picture.dimensions)
+				let size = PictureView.size(of: session.pictures.picture(picture, of: entry).dimensions)
 
 				PictureView(session: session, picture: picture, entry: entry)
 					.frame(width: size.width, height: size.height)
@@ -222,19 +225,20 @@ struct PictureList: View {
 /// Shows the frames of a picture above its still image, as long as somebody can see them.
 struct AnimatedPicture: NSViewRepresentable {
 	let picture: ShownPicture
-	let isPlaying: Bool
-	let repeats: Bool
+	@Binding var playback: PicturePlayback
+	let motion: PictureOptions.Motion
 	var maximumSide = PictureDecoder.usualSide
-	var didEnd: () -> Void = {}
 
 	func makeNSView(context: Context) -> AnimatedPictureView {
 		AnimatedPictureView(PictureFrames(picture.file, maximumSide: maximumSide), count: picture.file.frameCount)
 	}
 
 	func updateNSView(_ view: AnimatedPictureView, context: Context) {
-		view.didEnd = didEnd
-		view.repeats = repeats
-		view.isPlaying = isPlaying
+		view.didEnd = { playback.hasEnded = true }
+		// Only a click starts it again.
+		view.didFallBehind = { playback.isStarted = false }
+		view.repeats = playback.repeats(motion)
+		view.isPlaying = playback.isPlaying(motion)
 	}
 
 	static func dismantleNSView(_ view: AnimatedPictureView, coordinator: ()) {
@@ -249,9 +253,13 @@ class AnimatedPictureView: NSView {
 	static let maximumMovingCount = 8
 	/// Those that move now.
 	private static let moving = NSHashTable<AnimatedPictureView>.weakObjects()
+	/// So many frames in a row can need more time than they are shown. One of them can be slow because of something else.
+	private static let maximumLateCount = 5
 
 	var repeats = true
 	var didEnd: () -> Void = {}
+	/// Called when the picture stays still because its frames can't be decoded in time.
+	var didFallBehind: () -> Void = {}
 
 	var isPlaying = false {
 		didSet {
@@ -299,6 +307,8 @@ class AnimatedPictureView: NSView {
 
 	private func play() -> Task<Void, Never> {
 		Task { [weak self, frames, count] in
+			var lateCount = 0
+
 			while !Task.isCancelled {
 				guard let index = self?.index, let canMove = self?.canMove() else { return }
 
@@ -312,6 +322,16 @@ class AnimatedPictureView: NSView {
 				// The still image stays if the file is damaged.
 				guard let frame = await frames.frame(index), !Task.isCancelled else {
 					self?.stopMoving()
+
+					return
+				}
+
+				lateCount = frame.decodingTime > frame.duration ? lateCount + 1 : 0
+
+				guard lateCount < Self.maximumLateCount else {
+					self?.show(nil, next: 0)
+					self?.stopMoving()
+					self?.didFallBehind()
 
 					return
 				}
@@ -355,7 +375,8 @@ class AnimatedPictureView: NSView {
 		return true
 	}
 
-	private func show(_ image: CGImage, next: Int) {
+	/// Without an image, the still one below can be seen.
+	private func show(_ image: CGImage?, next: Int) {
 		CATransaction.begin()
 		CATransaction.setDisableActions(true)
 		layer?.contents = image

@@ -172,6 +172,37 @@ final class PictureViewTests: ViewTestCase {
 		try await wait { !self.find(PromptTextView.self, in: window.contentView).isEmpty }
 	}
 
+	/// A photo that a camera has only marked as turned gets the place that it needs, as soon as that is known.
+	func testTurnedPicture() async throws {
+		let (server, session) = try await startScript(), chat = session.publicChat
+		let content = try await PictureDecoder.shared.decode(TestPicture.photo(width: 300, height: 100, orientation: 6))
+		let picture = Picture(id: 31, kind: .jpeg, size: 100, name: "", dimensions: content.file.dimensions)
+
+		session.settings.pictureOptions.loading = .onClick
+		try say("Look", 1, pictures: [(31, 300, 100)], from: server)
+		try await wait { chat.transcript.entries.last?.number == 1 }
+
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat)), width: 900, height: 600)
+
+		func size() -> CGSize? {
+			find(NSTextView.self, in: window.contentView).first { !$0.isEditable }?.subviews.first { $0.frame.width >= 100 || $0.frame.height >= 100 }?.frame.size
+		}
+
+		try await wait { size() == CGSize(width: 300, height: 100) }
+		session.pictures.add(picture, content: content)
+		try await wait { size() == self.size(100, 300) }
+
+		// It stays so when it is not in the memory any more, and in a new view.
+		window.contentView = NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat))
+		try await wait { size() == self.size(100, 300) }
+
+		// The server can claim anything, but only that one difference counts.
+		let other = Picture(id: 32, kind: .jpeg, size: 100, name: "", dimensions: PictureDimensions(width: 200, height: 200))
+
+		session.pictures.add(other, content: content)
+		XCTAssertEqual(session.pictures.picture(other, of: nil).dimensions, other.dimensions)
+	}
+
 	/// A narrow window makes them smaller.
 	func testNarrowTranscript() async throws {
 		let (server, session) = try await startScript()
@@ -329,6 +360,46 @@ final class PictureViewTests: ViewTestCase {
 
 		// Without a window, nobody sees it.
 		XCTAssertFalse(AnimatedPictureView(PictureFrames(file, maximumSide: 60), count: 3).isVisible)
+	}
+
+	/// Frames that take longer than they are shown.
+	private final class SlowFrames: PictureFrames {
+		private var isSlow: (Int) -> Bool = { _ in true }
+		private var count = 0
+
+		func slowDown(_ isSlow: @escaping @Sendable (Int) -> Bool) {
+			self.isSlow = isSlow
+		}
+
+		override func frame(_ index: Int) -> Frame? {
+			count += 1
+
+			return super.frame(index).map { Frame(image: $0.image, duration: $0.duration, decodingTime: isSlow(count) ? $0.duration * 2 : .zero) }
+		}
+	}
+
+	/// If the computer can't keep up, the still image is there again until somebody wants to see it move.
+	func testSlowAnimation() async throws {
+		let file = try PictureFile(TestPicture.animation(delays: [2, 2, 2])), frames = SlowFrames(file, maximumSide: 60)
+		let view = SeenPictureView(frames, count: file.frameCount)
+		var fallCount = 0
+
+		view.didFallBehind = { [unowned view] in
+			fallCount += 1
+			view.isPlaying = false
+		}
+		view.isPlaying = true
+		try await wait { fallCount == 1 }
+		XCTAssertNil(view.layer?.contents)
+		XCTAssertEqual(view.index, 0)
+
+		// A slow one now and then is no reason.
+		await frames.slowDown { $0 % 4 != 0 }
+		view.isPlaying = true
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(fallCount, 1)
+		XCTAssertNotNil(view.layer?.contents)
+		view.isPlaying = false
 	}
 
 	func testMotion() {

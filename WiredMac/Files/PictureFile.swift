@@ -101,8 +101,8 @@ struct PictureFile: Sendable {
 	static let maximumBytes = 100_000_000
 	/// The rest of a longer animation is not shown.
 	private static let maximumFrames = 2_000
-	/// A larger animation stays still, since each frame has to be decoded in time.
-	private static let maximumAnimatedPixels = 10_000_000
+	/// A larger animation stays still, since each frame has to be decoded in time. A whole screen with 1920 × 1200 is possible.
+	private static let maximumAnimatedPixels = 2_500_000
 
 	let data: Data
 	let kind: Picture.Kind
@@ -153,7 +153,14 @@ actor FrameDecoder {
 
 /// Decodes the frames of an animation one after the other, so that never more than one of them is in the memory.
 @FrameDecoder
-final class PictureFrames {
+class PictureFrames {
+	struct Frame {
+		let image: CGImage
+		/// How long it is shown.
+		let duration: Duration
+		var decodingTime = Duration.zero
+	}
+
 	/// Nobody means what is faster. Other programs show such frames for this time as well.
 	private static let shortestDelay = 0.02
 	private static let usualDelay = 0.1
@@ -167,14 +174,16 @@ final class PictureFrames {
 		self.maximumSide = maximumSide
 	}
 
-	/// The frame, and how long it is shown. Returns `nil` if it is damaged.
-	func frame(_ index: Int) -> (image: CGImage, duration: Duration)? {
+	/// Returns `nil` if the frame is damaged.
+	func frame(_ index: Int) -> Frame? {
+		let start = ContinuousClock.now
+
 		guard let source, let image = source.image(index, maximumSide: maximumSide) else { return nil }
 
 		let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
 		let values = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
 		let delay = (values?[kCGImagePropertyGIFUnclampedDelayTime] ?? values?[kCGImagePropertyGIFDelayTime]) as? Double ?? 0
 
-		return (image, .seconds(delay < Self.shortestDelay ? Self.usualDelay : min(delay, 60)))
+		return Frame(image: image, duration: .seconds(delay < Self.shortestDelay ? Self.usualDelay : min(delay, 60)), decodingTime: ContinuousClock.now - start)
 	}
 }

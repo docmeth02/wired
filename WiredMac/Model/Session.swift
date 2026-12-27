@@ -1557,7 +1557,6 @@ final class Session: Identifiable {
 		if person.id == userID, wasIdle, !person.isIdle {
 			archive.userReturned()
 			boards.userReturned()
-			pictures.update()
 			updateNewsPage()
 			codes.rightsChanged()
 

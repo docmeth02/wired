@@ -43,7 +43,7 @@ struct PictureViewer: View {
 			.scaledToFit()
 			.overlay {
 				if shown.isAnimated {
-					AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: playback.repeats(motion), maximumSide: Self.maximumSide) { playback.hasEnded = true }
+					AnimatedPicture(picture: shown, playback: $playback, motion: motion, maximumSide: Self.maximumSide)
 				}
 			}
 			.frame(maxWidth: Double(shown.file.shownDimensions.width), maxHeight: Double(shown.file.shownDimensions.height))
