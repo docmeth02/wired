@@ -178,15 +178,16 @@ wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) 
 
 
 
-/* Returns false if the file may still be there */
-wi_boolean_t wd_attachments_remove(wi_string_t *file) {
+/* Returns false with what has failed if the file is still there. What is in a folder that is gone or that belongs to somebody
+   else is not waited for, as it may never come back. */
+wi_boolean_t wd_attachments_remove(wi_string_t *file, wi_string_t **error) {
 	wi_string_t		*path = wd_attachments_path(file);
 	
 	if(wd_attachments_state(file) != WD_ATTACHMENT_FOUND)
 		return true;
 	
 	if(unlink(wi_string_cstring(path)) < 0 && errno != ENOENT) {
-		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
+		*error = wi_string_with_format(WI_STR("%@: %s"), path, strerror(errno));
 		
 		return false;
 	}

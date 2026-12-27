@@ -4,7 +4,9 @@ import concurrent.futures
 import os
 import shutil
 import signal
+import stat
 import time
+import unittest
 
 import client
 from harness import account_line, user_fields, wait_until
@@ -115,6 +117,28 @@ class PicturesTestCase(BoardsTestCase):
 
     def wait_attachments(self, server, count):
         wait_until(lambda: len(self.attachments(server)) == count, message="there are not %d attachments" % count)
+
+    def check_deletion_that_fails(self, server, folder, number, entry, files):
+        """The database only forgets the picture when the file is gone, and the log doesn't repeat it."""
+        if os.getuid() == 0:
+            self.skipTest("root can write everywhere")
+        member = self.pictures(server)
+        os.chmod(folder, 0o500)
+        self.addCleanup(lambda: os.path.isdir(folder) and os.chmod(folder, 0o700))
+        self.assertEqual(0, member.run("DELETEENTRY", entry).code)
+        server.wait_log("Could not delete 1 deleted pictures")
+        for _ in range(3):
+            self.reload(server)
+            time.sleep(0.2)
+        self.assertEqual(1, server.log().count("Could not delete"))
+        self.assertEqual([(int(number),)], self.query(server, "SELECT number FROM pictures WHERE stored"))
+        self.assertEqual(files, (self.stored(server), self.kept(server), self.attachments(server)))
+        self.fetch(server, member, number, code=540)
+        os.chmod(folder, 0o700)
+        self.reload(server)
+        wait_until(lambda: not self.query(server, "SELECT number FROM pictures WHERE stored"), message="the picture is still there")
+        self.assertEqual(([], [], []), (self.stored(server), self.kept(server), self.attachments(server)))
+        self.assertEqual(1, server.log().count("Could not delete"))
 
 
 class SendingTest(PicturesTestCase):
@@ -1165,6 +1189,19 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
                 server.restart()
                 self.assertEqual(([], expected), (self.stored(server), self.kept(server)))
 
+    def test_waiting_file_that_can_not_be_deleted(self):
+        server, number, path = self.start_with_a_picture_to_take_back()
+        folder = os.path.dirname(server.file(path))
+        os.makedirs(os.path.join(folder, "other"))
+        os.chmod(folder, 0o500)
+        try:
+            server.start()
+            server.wait_log("Picture %s stays in" % number)
+        finally:
+            os.chmod(folder, 0o700)
+        entry = self.entries(self.pictures(server))[0][-1]["id"]
+        self.check_deletion_that_fails(server, server.path("pictures.old"), number, entry, ([], [number], []))
+
     def test_old_folder_of_somebody_else(self):
         server = self.start_pictures()
         server.stop()
@@ -1174,6 +1211,57 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         server.wait_log("is not the folder of this server")
         self.assertEqual((["99999"], ["mine"]), (self.stored(server), self.kept(server)))
         self.assertGreater(int(self.attach(server, self.pictures(server))), 99999)
+
+
+class DiskTest(PicturesTestCase):
+    def start_with_a_picture(self):
+        server = self.start_pictures()
+        os.mkdir(server.path("pictures.old"))
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        return server, number, self.show(member, number)
+
+    def test_file_that_can_not_be_deleted(self):
+        server, number, entry = self.start_with_a_picture()
+        self.check_deletion_that_fails(server, server.path("pictures"), number, entry, ([number], [], []))
+
+    def test_public_file_that_can_not_be_deleted(self):
+        server, number, entry = self.start_with_a_picture()
+        path, = self.attachments(server)
+        self.check_deletion_that_fails(server, os.path.dirname(server.file(path)), number, entry, ([], [], [path]))
+
+    def test_missing_folder(self):
+        """A file that is on a missing volume is not gone."""
+        server, number, entry = self.start_with_a_picture()
+        os.rename(server.path("pictures"), server.path("away"))
+        self.assertEqual(0, self.pictures(server).run("DELETEENTRY", entry).code)
+        for _ in range(3):
+            self.reload(server)
+            time.sleep(0.2)
+        self.assertEqual([(int(number),)], self.query(server, "SELECT number FROM pictures WHERE stored"))
+        os.rename(server.path("away"), server.path("pictures"))
+        self.reload(server)
+        self.wait_stored(server)
+
+    @unittest.skipUnless(hasattr(os, "chflags"), "files can't be locked here")
+    def test_locked_file_makes_no_room(self):
+        """It does not cost others their place, and does not keep them from being deleted."""
+        server = self.start_pictures({"picture space": 100000})
+        member = self.pictures(server)
+        numbers = []
+        for index in range(4):
+            numbers.append(self.attach(server, member, png(40000)))
+            self.show(member, numbers[-1])
+            if index == 0:
+                path = server.path("pictures", numbers[0])
+                self.wait_stored(server, numbers[0])
+                os.chflags(path, stat.UF_IMMUTABLE)
+                self.addCleanup(lambda: os.path.exists(path) and os.chflags(path, 0))
+        self.wait_stored(server, numbers[0], *numbers[2:])
+        self.assertEqual(1, server.log().count("Could not delete"))
+        os.chflags(path, 0)
+        self.reload(server)
+        self.wait_stored(server, *numbers[2:])
 
 
 class RacesTest(PicturesTestCase):
