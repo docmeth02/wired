@@ -47,6 +47,12 @@ void wi_test_date_rfc3339(void) {
 	date = wi_date_with_rfc3339_string(WI_STR("2008-06-01T17:28:00Z"));
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_with_rfc3339_string(wi_date_rfc3339_string(date)), date, "");
 	
+	/* whatever the time zone of this computer is */
+	WI_TEST_ASSERT_EQUALS(wi_date_time_interval(date), 1212341280.0, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_with_rfc3339_string(WI_STR("2008-06-01T17:28:00+00:00")), date, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_with_rfc3339_string(WI_STR("2008-06-01T22:58:00+05:30")), date, "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_date_with_rfc3339_string(WI_STR("2008-06-01T09:28:00-08:00")), date, "");
+	
 	/* the year has more or fewer than four digits */
 	string = wi_date_rfc3339_string(wi_date_with_time_interval(-62000000000.0));
 	WI_TEST_ASSERT_EQUALS(wi_string_character_at_index(string, wi_string_length(string) - 3), ':', "");
