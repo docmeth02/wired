@@ -478,6 +478,26 @@ class FailureTest(NewsTestCase):
         self.assertEqual(516, self.extended(server, "extra").run("EDIT", messages[1].fields[1], "edited").code)
         self.assertEqual(["five", "four", "edited", "two", "one"], self.texts(plain))
 
+    def test_same_posts_while_the_store_fails(self):
+        """Each has the author who wrote it. Without all of them, nobody gets one that may be somebody else's."""
+        for lost in (False, True):
+            with self.subTest(lost=lost):
+                server = self.start_news(old_post("one"), extra=dict(post_news=1, password="secret"))
+                editor, extra = self.member(server, "editor"), self.member(server, "extra")
+                for connection in (editor, extra):
+                    connection.run("NICK", "Same")
+                self.stop_store(server)
+                time.sleep(1 - time.time() % 1)     # Both need the same second.
+                self.assertEqual([0, 0, 0], [connection.run("POST", "text").code for connection in (editor, extra, editor)])
+                self.assertEqual(1, len({post.split(FS)[1] for post in self.in_file(server)[:3]}))
+                if lost:
+                    self.change_file(server, lambda posts: posts[1:])
+                self.start_store(server)
+                self.assertEqual(["text"] * (2 if lost else 3) + ["one"], self.texts(extra))
+                topics = self.topics(extra)[1:]
+                self.assertEqual(["", ""] if lost else ["editor", "extra", "editor"], [topic["login"] for topic in topics])
+                self.assertEqual([516, 516] if lost else [516, 0, 516], [extra.run("EDIT", topic["id"], "edited").code for topic in topics])
+
     def test_clear_while_the_store_fails(self):
         server = self.start_news(old_post("one"))
         editor = self.member(server, "editor")

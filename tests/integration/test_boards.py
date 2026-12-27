@@ -5,6 +5,7 @@ import itertools
 import os
 import re
 import signal
+import threading
 import time
 import unittest
 
@@ -237,6 +238,54 @@ class BoardsTest(BoardsTestCase):
         self.assertEqual((0, 0), (admin.run("EDIT", self.write(admin, "t" + topic), "x").code, admin.run("DELETEENTRY", topic, "tree=1").code))
         self.assertEqual([361, 352, 352], [message.code for message in member.sync() if message.code in range(350, 370)])
         self.assertEqual((501, 501), (member.run("EDIT", topic, "x").code, member.run("DELETEENTRY", topic).code))
+
+
+class DeletedAccountTest(BoardsTestCase):
+    """What was set for an account or a group on a board counts as long as somebody is logged in with it."""
+
+    def boards_during(self, server, command):
+        """The boards that "eve" gets while the admin runs a command, before and after which there are more requests."""
+        sessions = [self.extended(server, "eve", "secret") for _ in range(4)]
+        done = threading.Event()
+
+        def request(session):
+            try:
+                while not done.wait(0.002):
+                    session.send_tagged("BOARDS")
+            except OSError:
+                pass    # The server has ended the session.
+
+        with concurrent.futures.ThreadPoolExecutor(len(sessions)) as executor:
+            futures = [executor.submit(request, session) for session in sessions]
+            time.sleep(0.02)
+            self.assertEqual(0, command().code)
+            done.set()
+            for future in futures:
+                future.result()
+        return {message.fields[0] for session in sessions for message in (session.sync() if self.stays else session.wait_closed())
+                if message.code in (360, 361)}
+
+    def test_account(self):
+        self.stays = False
+        server = self.start_boards(groups=account_line(group_fields("Crew")))
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Secret", "closed=1", grants(("group", "Crew", 1, 1, 1)))
+        for _ in range(8):
+            self.assertEqual(0, admin.run("CREATEUSER", *user_fields("eve", "secret", "Crew")).code)
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "eve", 0, 0, 0))).code)
+            self.assertEqual({NEWS}, self.boards_during(server, lambda: admin.run("DELETEUSER", "eve")))
+
+    def test_group(self):
+        self.stays = True
+        server = self.start_boards()
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Secret")
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("eve", "secret"), "rights=read-boards=0").code)
+        for _ in range(8):
+            self.assertEqual(0, admin.run("CREATEGROUP", *group_fields("Denied"), "rights=read-boards=1").code)
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "Denied", 0, 0, 0))).code)
+            self.assertEqual(0, admin.run("EDITUSER", *user_fields("eve", "secret", "Denied")).code)
+            self.assertEqual({NEWS}, self.boards_during(server, lambda: admin.run("DELETEGROUP", "Denied")))
 
 
 class AccessTest(BoardsTestCase):

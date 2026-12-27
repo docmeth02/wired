@@ -93,6 +93,7 @@ static wi_boolean_t					wd_accounts_lock_file(wd_store_type_t, wi_string_t *, in
 static void							wd_accounts_unlock_file(wd_store_type_t, int);
 static wi_boolean_t					wd_accounts_write_contents(wd_store_type_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_accounts_replace_line(wd_store_type_t, wi_string_t *, wi_string_t *, wi_string_t *);
+static void							wd_accounts_forget_account(wd_store_type_t, wi_string_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_delete_entries(wi_string_t *);
 static wi_boolean_t					wd_accounts_remove_group(wd_settings_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi_string_t *, wi_string_t *);
@@ -753,19 +754,16 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 		result = WD_ACCOUNTS_NOT_FOUND;
 	}
 	else if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL)) {
-		/* a line that brings it back is another account */
-		if(account->identity) {
-			wd_store_delete_account(WD_STORE_USER, account->identity, entries);
-			wd_boards_forget_account(WD_STORE_USER, account->identity);
-		}
-		
 		result = WD_ACCOUNTS_OK;
 	}
 	
 	wi_lock_unlock(wd_users_lock);
 	
-	if(result == WD_ACCOUNTS_OK)
+	/* what was set for it on boards counts until its sessions have ended */
+	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_disconnect_users_with_account(name, account->identity);
+		wd_accounts_forget_account(WD_STORE_USER, account->identity, entries);
+	}
 	
 	wd_accounts_end_change(folder);
 	
@@ -780,6 +778,17 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	}
 	
 	return result;
+}
+
+
+
+/* A line that brings it back is another account. Must be called with the lock of the accounts held. */
+static void wd_accounts_forget_account(wd_store_type_t type, wi_string_t *identity, wi_boolean_t entries) {
+	if(!identity)
+		return;
+	
+	wd_store_delete_account(type, identity, entries);
+	wd_boards_forget_account(type, identity);
 }
 
 
@@ -822,7 +831,7 @@ static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity) {
 wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	wd_settings_t			*settings = wd_settings;
 	wd_accounts_power_t		power;
-	wd_account_t			*group;
+	wd_account_t			*group = NULL;
 	wd_accounts_result_t	result;
 	int						users_folder, groups_folder = -1;
 	
@@ -851,18 +860,16 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 		
 		if(result == WD_ACCOUNTS_OK && !wd_accounts_remove_group(settings, name))
 			result = WD_ACCOUNTS_FAILED;
-		
-		if(result == WD_ACCOUNTS_OK && group->identity) {
-			wd_store_delete_account(WD_STORE_GROUP, group->identity, false);
-			wd_boards_forget_account(WD_STORE_GROUP, group->identity);
-		}
 	}
 	
 	wi_lock_unlock(wd_groups_lock);
 	wi_lock_unlock(wd_users_lock);
 	
-	if(result == WD_ACCOUNTS_OK)
+	/* what was set for it on boards counts until no session has it any more */
+	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_load_accounts(NULL, name);
+		wd_accounts_forget_account(WD_STORE_GROUP, group->identity, false);
+	}
 	
 	wd_accounts_end_reading();
 	
