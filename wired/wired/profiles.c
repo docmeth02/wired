@@ -61,6 +61,8 @@
 static void								wd_profiles_update_with_timer(wi_timer_t *);
 static wi_boolean_t						wd_profiles_read_connects_time(wi_string_t *, int64_t *);
 static int64_t							wd_profiles_first_connect_time(void);
+static wi_string_t *						wd_profiles_hidden_accounts(void);
+static wi_boolean_t						wd_profiles_account_is_hidden(wd_account_t *);
 
 static wi_boolean_t						wd_profiles_image_is_valid(wi_string_t *);
 static wi_boolean_t						wd_profiles_links_are_valid(wi_string_t *);
@@ -154,7 +156,7 @@ void wd_profiles_begin_session(wd_user_t *user, uint64_t *last) {
 	connect->member		= wd_user_is_member(user);
 	connect->identity	= wi_retain(wd_user_identity(user));
 	
-	wd_store_begin_session(connect, wd_profiles_first_connect_time() <= connect->time, last);
+	wd_store_begin_session(connect, wd_profiles_first_connect_time() <= connect->time && !(wd_user_rights(user) & WD_RIGHT_HIDE_ACTIVITY), last);
 	
 	if(!connect->member)
 		*last = 0;
@@ -300,7 +302,8 @@ uint32_t wd_profiles_reply(wi_string_t *login) {
 	
 	/* nobody learns why it is missing */
 	if(profile->seen > 0 && !profile->hidden && (wd_user_rights(user) & WD_RIGHT_READ_CONNECTS) &&
-	   (int64_t) profile->seen >= wd_profiles_first_connect_time() && !wd_profiles_is_connected(account->identity))
+	   (int64_t) profile->seen >= wd_profiles_first_connect_time() && !wd_profiles_is_connected(account->identity) &&
+	   !wd_profiles_account_is_hidden(account))
 		wd_message_add_attribute(message, WD_FEATURE_PROFILE, WI_STR("seen=%@"), wi_time_interval_rfc3339_string(profile->seen));
 	
 	if(wd_user_is_member(user) && wi_is_equal(wd_user_identity(user), account->identity))
@@ -335,6 +338,7 @@ uint32_t wd_profiles_reply_connects(wi_uinteger_t limit) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wi_enumerator_t			*enumerator;
 	wi_array_t				*connects;
+	wi_string_t				*hidden;
 	wd_store_connect_t		*connect;
 	wd_message_t			*message;
 	
@@ -343,7 +347,8 @@ uint32_t wd_profiles_reply_connects(wi_uinteger_t limit) {
 	
 	wd_user_wait_for_output(user);
 	
-	connects = wd_store_connects(wd_profiles_first_connect_time(), limit);
+	hidden		= wd_profiles_hidden_accounts();
+	connects	= hidden ? wd_store_connects(wd_profiles_first_connect_time(), hidden, limit) : NULL;
 	
 	if(!connects)
 		return 500;
@@ -360,4 +365,38 @@ uint32_t wd_profiles_reply_connects(wi_uinteger_t limit) {
 	}
 	
 	return 0;
+}
+
+
+
+/* Those with the right for it, also for logins from before, in the form that the store needs. NULL if this is not known. */
+static wi_string_t * wd_profiles_hidden_accounts(void) {
+	wi_enumerator_t			*enumerator;
+	wi_array_t				*accounts;
+	wi_mutable_string_t		*hidden;
+	wd_account_t			*account;
+	
+	accounts = wd_accounts_all_accounts();
+	
+	if(!accounts)
+		return NULL;
+	
+	hidden		= wi_mutable_string_with_format(WI_STR("\n"));
+	enumerator	= wi_array_data_enumerator(accounts);
+	
+	while((account = wi_enumerator_next_data(enumerator))) {
+		if(wd_rights_for_account(account, wd_accounts_is_member(account)) & WD_RIGHT_HIDE_ACTIVITY)
+			wi_mutable_string_append_format(hidden, WI_STR("%@\n%@\n"), account->identity ? account->identity : account->name, account->name);
+	}
+	
+	return hidden;
+}
+
+
+
+/* Also if it is not known, as when the groups can't be read */
+static wi_boolean_t wd_profiles_account_is_hidden(wd_account_t *account) {
+	wi_string_t		*hidden = wd_profiles_hidden_accounts();
+	
+	return (!hidden || wi_string_contains_string(hidden, wi_string_with_format(WI_STR("\n%@\n"), account->name), 0));
 }

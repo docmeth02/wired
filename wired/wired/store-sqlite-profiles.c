@@ -266,8 +266,9 @@ wd_store_profile_t * wd_store_profile(wi_string_t *identity) {
 
 #pragma mark -
 
-/* The latest ones since the time, with the latest first, or NULL if it fails */
-wi_array_t * wd_store_connects(int64_t time, wi_uinteger_t limit) {
+/* The latest ones since the time, with the latest first, or NULL if it fails. Those of the hidden accounts are left out, whose
+   identities, or logins as long as they have none, are lines with a line end before and after each. */
+wi_array_t * wd_store_connects(int64_t time, wi_string_t *hidden, wi_uinteger_t limit) {
 	wi_mutable_array_t		*connects = NULL;
 	wd_store_connect_t		*connect;
 	sqlite3_stmt			*statement;
@@ -278,7 +279,8 @@ wi_array_t * wd_store_connects(int64_t time, wi_uinteger_t limit) {
 	if(wd_store_connect()) {
 		connects = wi_mutable_array();
 		result = wd_store_query(&statement,
-			"SELECT time, nick, login, member FROM connects WHERE time >= ? ORDER BY time DESC, number DESC LIMIT ?", "nn", time, (int64_t) limit);
+			"SELECT time, nick, login, member FROM connects WHERE time >= ? AND instr(?, char(10) || COALESCE(identity, login) || char(10)) = 0 "
+			"ORDER BY time DESC, number DESC LIMIT ?", "nsn", time, hidden, (int64_t) limit);
 		
 		for(; result == SQLITE_ROW; result = sqlite3_step(statement)) {
 			connect				= wd_store_connect_record();

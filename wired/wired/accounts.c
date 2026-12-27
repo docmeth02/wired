@@ -1341,7 +1341,7 @@ static wd_member_t wd_accounts_new_member(wd_account_t *group) {
 static wi_boolean_t wd_accounts_withhold_rights(const wd_accounts_power_t *power, wd_account_t *account, wi_boolean_t member, wd_rights_t old_rights) {
 	wd_rights_t		rights;
 	
-	rights = wd_rights_for_account(account, member) & ~power->rights;
+	rights = wd_rights_for_account(account, member) & ~(power->rights | WD_RIGHTS_WITHOUT_POWER);
 	
 	if(rights & (wd_rights_set_in_settings(account->rights) | old_rights))
 		return false;
@@ -1356,7 +1356,7 @@ static wi_boolean_t wd_accounts_withhold_rights(const wd_accounts_power_t *power
 
 static wi_boolean_t wd_accounts_power_covers_account(const wd_accounts_power_t *power, wd_account_t *account, wi_boolean_t member) {
 	return (wd_accounts_has_privileges_of_account(power->account, account) &&
-			(wd_rights_for_account(account, member) & ~power->rights) == 0 &&
+			(wd_rights_for_account(account, member) & ~(power->rights | WD_RIGHTS_WITHOUT_POWER)) == 0 &&
 			!wd_rights_settings_exceed(account->rights, power->account->rights));
 }
 
