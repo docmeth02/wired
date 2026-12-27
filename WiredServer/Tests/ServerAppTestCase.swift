@@ -143,7 +143,8 @@ class ServerAppTestCase: XCTestCase {
 		try await wait { model.progress == nil && model.status.isRunning }
 	}
 
-	/// A port whose next one is free as well, below those that the system hands out by itself.
+	/// A port whose next one is free as well, between those of the integration tests and those that the system hands out by
+	/// itself.
 	func freePort() -> Int {
 		func isFree(_ port: Int) -> Bool {
 			let descriptor = socket(AF_INET, SOCK_STREAM, 0)
@@ -164,7 +165,7 @@ class ServerAppTestCase: XCTestCase {
 		}
 
 		while true {
-			let port = Int.random(in: 20_000..<45_000)
+			let port = Int.random(in: 32_000..<45_000)
 
 			if isFree(port), isFree(port + 1) { return port }
 		}
