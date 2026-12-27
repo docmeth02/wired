@@ -223,6 +223,15 @@ final class ModelTests: ServerAppTestCase {
 			XCTAssertEqual(try check(), "", value)
 		}
 
+		// What an earlier version has saved.
+		try write(read("etc/wired.conf").split(separator: "\n").filter { !$0.hasPrefix("total ") }.joined(separator: "\n")
+			+ "\ntotal downloads = 5000000000\ntotal upload speed = -2147483648\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertNotEqual(try check(), "")
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(try check(), "")
+		XCTAssertEqual([config.totalDownloads, config.uploadSpeed], ["4294967295", ""])
+
 		// Unlimited, or more than fits into 32 bits.
 		(config.pictureSpace, config.chatSize) = ("5000000", "8000")
 		XCTAssertTrue(model.save())
@@ -250,7 +259,7 @@ final class ModelTests: ServerAppTestCase {
 		let process = Process(), pipe = Pipe()
 
 		process.executableURL = URL(filePath: WCServer.shared().executablePath())
-		process.arguments = ["-t", "-d", path(""), "-f", path("etc/wired.conf")]
+		process.arguments = ["-t", "-D", "-d", path(""), "-f", path("etc/wired.conf")]
 		process.standardError = pipe
 		process.standardOutput = pipe
 		try process.run()

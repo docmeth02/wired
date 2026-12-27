@@ -260,6 +260,21 @@ final class AccountsTests: ServerAppTestCase {
 			try change(file) { accounts.selectType(isGroup: false) }
 		}
 
+		// Nor if one of them can't be written.
+		select("crew", in: model, isGroup: true)
+		accounts.draft.name = "friends"
+
+		let before = files.map(read)
+
+		chmod(path("etc"), 0o500)
+		XCTAssertFalse(model.save())
+		XCTAssertEqual(files.map(read), before)
+		XCTAssertEqual(prompter.errors.count, 1)
+		chmod(path("etc"), 0o700)
+		accounts.draft.name = "crew"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(files.map(read), before)
+
 		// Nor if the user does not enter a password that is needed.
 		select("crew", in: model, isGroup: true)
 		accounts.draft.name = "friends"

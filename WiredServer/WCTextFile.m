@@ -177,7 +177,8 @@
 
 
 
-- (BOOL)_writeData:(NSData *)data error:(NSError **)error {
+/* Returns the path of a complete file beside this one */
+- (NSString *)_writeTemporaryData:(NSData *)data error:(NSError **)error {
 	NSString		*path, *description;
 	struct stat		sb;
 	char			temp[PATH_MAX];
@@ -198,7 +199,6 @@
 				   fchmod(fd, mode) == 0 &&
 				   fsync(fd) == 0);
 		success = (close(fd) == 0 && success);
-		success = (success && rename(temp, [path fileSystemRepresentation]) == 0);
 	}
 	
 	if(!success) {
@@ -209,9 +209,23 @@
 		
 		if(error)
 			*error = [self _saveErrorWithReason:description];
+		
+		return NULL;
 	}
 	
-	return success;
+	return [[NSFileManager defaultManager] stringWithFileSystemRepresentation:temp length:strlen(temp)];
+}
+
+
+
+- (BOOL)_replaceWithFile:(NSString *)path error:(NSError **)error {
+	if(rename([path fileSystemRepresentation], [[self _resolvedPath] fileSystemRepresentation]) == 0)
+		return YES;
+	
+	if(error)
+		*error = [self _saveErrorWithReason:[NSString stringWithUTF8String:strerror(errno)]];
+	
+	return NO;
 }
 
 @end
@@ -291,9 +305,10 @@
 
 
 
-/* Nothing is written unless the changes to all of the files can be applied */
+/* No file is changed unless all of the new ones are there, for which only the names have to be exchanged then */
 + (BOOL)saveFiles:(NSArray *)files error:(NSError **)error {
-	NSMutableArray	*descriptors, *contents;
+	NSMutableArray	*descriptors, *contents, *paths;
+	NSString		*path;
 	NSNumber		*descriptor;
 	NSData			*data;
 	WCTextFile		*file;
@@ -302,6 +317,7 @@
 	
 	descriptors	= [NSMutableArray array];
 	contents	= [NSMutableArray array];
+	paths		= [NSMutableArray array];
 	success		= [self _lockFoldersOfFiles:files descriptors:descriptors error:error];
 	
 	for(i = 0; success && i < [files count]; i++) {
@@ -314,9 +330,18 @@
 	}
 	
 	for(i = 0; success && i < [files count]; i++) {
+		path = [[files objectAtIndex:i] _writeTemporaryData:[contents objectAtIndex:i] error:error];
+		
+		if(path)
+			[paths addObject:path];
+		else
+			success = NO;
+	}
+	
+	for(i = 0; success && i < [files count]; i++) {
 		file	= [files objectAtIndex:i];
 		data	= [contents objectAtIndex:i];
-		success	= [file _writeData:data error:error];
+		success	= [file _replaceWithFile:[paths objectAtIndex:i] error:error];
 		
 		if(success) {
 			[data retain];
@@ -325,6 +350,12 @@
 			
 			[file didSave];
 		}
+	}
+	
+	/* Those that got their name are no longer there */
+	if(!success) {
+		for(path in paths)
+			(void) unlink([path fileSystemRepresentation]);
 	}
 	
 	/* This unlocks the folders */

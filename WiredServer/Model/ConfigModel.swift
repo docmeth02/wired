@@ -15,6 +15,13 @@ final class ConfigModel {
 	private static let proposedDays = 7, proposedPictureSpace = 1000
 	/// The highest number of the server for everything but sizes in bytes, and more MB than any disk has.
 	private static let highestNumber = Int(UInt32.max), highestSize = 1_000_000_000
+	/// The settings that are a number, and the highest one that the server can read.
+	private static let numbers = [
+		"total downloads": highestNumber, "client downloads": highestNumber, "total download speed": highestNumber,
+		"total uploads": highestNumber, "client uploads": highestNumber, "total upload speed": highestNumber,
+		"news limit": highestNumber, "message pictures": highestNumber,
+		"history size": .max, "picture size": .max, "picture space": .max,
+	]
 	private static let day = 86400, megabyte = 1_000_000
 	private static let unlimitedConnectsTime = "unlimited"
 	private static let highestConnectsTime = 1_000_000
@@ -190,6 +197,14 @@ final class ConfigModel {
 
 		shownValues = values
 		originalValues = [:]
+
+		// One that the server can't read counts as changed, so it is replaced.
+		for (key, highest) in Self.numbers {
+			if let number = Double(config.string(forKey: key) ?? ""), number < 0 || number > Double(highest) {
+				shownValues[key] = config.string(forKey: key)
+			}
+		}
+
 		isRead = true
 		updateCertificate()
 	}
