@@ -1,6 +1,8 @@
-# Wired
+# Wired Classic
 
 Chat, news and file sharing on servers that people run themselves, over TLS. This is Wired 1.x by Zanka Software, brought up to date for current Macs and Linux. The original sources from 2011 are the first commit of this repository.
+
+The version numbers are those of this project: its versions 2.x still speak the simple protocol of Wired 1.x. They can't connect to the separate programs Wired 2.0 and 2.5, which have a different protocol.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Client, with the pages of two servers in the sidebar"></picture>
 
@@ -17,8 +19,8 @@ All versions are on the page [Releases](https://github.com/docmeth02/wired/relea
 
 | | Needs | Version |
 |---|---|---|
-| **Wired Client** and **Wired Server** | macOS 14 | 2.0, now in beta |
-| **Wired Classic**, the original client, and its server app | macOS 12 | 1.4.x |
+| **Wired Client** and **Wired Server** | macOS 14 | Wired Classic 2.0, now in beta |
+| **Wired Classic**, the original client that gave the project its name, and its server app | macOS 12 | 1.4.x |
 | Server and tracker for Linux | Docker, or build them yourself | see [Docker](#docker) and [Linux](#server-and-tracker-on-linux) |
 
 The programs for the Mac are notarized. If macOS still refuses to open a new release, because Apple has not checked it yet, allow it in System Settings, Privacy & Security. [Compatibility](#compatibility) tells what works together.

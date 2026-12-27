@@ -511,6 +511,9 @@ final class ImageTests: ViewTestCase {
 		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1180, height: 760)
 		let textView = session.publicChat.transcriptController.textView
 
+		// The button is above what is said, as notes in the middle around it would make it hard to read.
+		try (0..<5).forEach { try server.send("300 1|7|Line \($0)") }
+		try await wait { textView.string.contains("Line 4") }
 		(0..<60).forEach { session.publicChat.note("Note \($0)") }
 		try await wait { textView.string.contains("Note 59") && textView.window != nil && textView.visibleRect.height > 100 }
 		textView.scroll(.zero)
