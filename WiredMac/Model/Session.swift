@@ -18,10 +18,11 @@ enum SessionPage: Hashable {
 	case pages
 	/// The last logins.
 	case connects
+	case newFiles
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .pages, .connects].contains(self)
+		[.news, .boards, .accounts, .codes, .pages, .connects, .newFiles].contains(self)
 	}
 }
 
@@ -102,6 +103,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var newFiles = NewFiles(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
@@ -301,6 +303,7 @@ final class Session: Identifiable {
 		accounts.connectionBegan()
 		codes.connectionBegan()
 		pages.connectionBegan()
+		newFiles.connectionBegan(lastVisit: login.lastVisit)
 	}
 
 	private func makeRequests(for login: Login) -> any Requests {
@@ -336,6 +339,7 @@ final class Session: Identifiable {
 		loadsNewsAgain = false
 		news.stopLoading()
 		files.connectionEnded()
+		newFiles.connectionEnded()
 		transfers.connectionEnded()
 		publicChat.removePeople()
 		publicChat.note(String(localized: "Lost connection to \(name)"))
@@ -681,7 +685,7 @@ final class Session: Identifiable {
 	}
 
 	/// How many seconds the clock of the server is ahead.
-	private var serverTimeOffset: TimeInterval {
+	var serverTimeOffset: TimeInterval {
 		agreement?.parameters.clockDifference ?? 0
 	}
 
@@ -801,6 +805,10 @@ final class Session: Identifiable {
 	var power: Power {
 		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil,
 			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false })
+	}
+
+	var hasNewFiles: Bool {
+		agreement?.has(.files) == true
 	}
 
 	/// Whether members have a profile on this server.
@@ -1035,6 +1043,7 @@ final class Session: Identifiable {
 		case .codes: canSeeCodes
 		case .pages: canAnswerPages
 		case .connects: canSeeConnects
+		case .newFiles: hasNewFiles
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1275,7 +1284,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

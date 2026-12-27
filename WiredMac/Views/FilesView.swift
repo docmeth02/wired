@@ -12,6 +12,11 @@ struct FilesView: View {
 	var body: some View {
 		SplitPage(settings: model.settings, pane: .fileInfo, isShown: files.details.isShown) {
 			VStack(spacing: 0) {
+				if session.has(.newFiles), files.folder == RemotePath.root {
+					newFilesButton
+					Divider()
+				}
+
 				Group {
 					switch model.settings.filesStyle {
 					case .list: FileList(files: files, settings: model.settings, actions: actions)
@@ -39,6 +44,28 @@ struct FilesView: View {
 			}
 		}
 		.onChange(of: model.settings.filesStyle) { files.styleChanged() }
+	}
+
+	private var newFilesButton: some View {
+		let count = session.newFiles.newCount
+
+		return Button { model.show(.newFiles, of: session) } label: {
+			HStack(spacing: 7) {
+				Label("New", systemImage: "sparkles")
+				Text(count == 0 ? String(localized: "Nothing since your last visit") : String(localized: "\(count) new files"))
+					.foregroundStyle(.secondary)
+				Spacer(minLength: 0)
+				Image(systemName: "chevron.right")
+					.font(.system(size: 9, weight: .semibold))
+					.foregroundStyle(.tertiary)
+					.accessibilityHidden(true)
+			}
+			.padding(.horizontal, 16)
+			.frame(height: 34)
+			.contentShape(.rect)
+		}
+		.buttonStyle(.plain)
+		.help("Show the new files of this server")
 	}
 
 	@ViewBuilder
@@ -127,7 +154,7 @@ private struct FileList: View {
 
 	var body: some View {
 		FileTable(files: files.listing.files, version: .init(listing: files.listing.version), columns: [.name, .kind, .modified, .size],
-			order: $settings.fileOrder, selection: files.selection, select: { files.selection = $0 }, actions: actions,
+			order: $settings.fileOrder, selection: files.selection, select: { files.selection = $0 }, actions: actions, newPaths: actions.session.newFiles.newPaths,
 			folder: FileTable.Folder(path: files.folder, kind: files.kind(of: files.folder)), hasFocus: files.focusedColumn != nil,
 			didFocus: { files.focusedColumn = files.folder })
 			.id(files.folder)
@@ -168,7 +195,7 @@ private struct FileColumns: View {
 		let listing = files.listings[column] ?? Files.Listing()
 
 		return FileTable(files: listing.files, version: .init(listing: listing.version), order: $settings.fileOrder, selection: selection(in: column),
-			select: { files.select($0, inColumn: column) }, actions: actions,
+			select: { files.select($0, inColumn: column) }, actions: actions, newPaths: actions.session.newFiles.newPaths,
 			folder: FileTable.Folder(path: column, kind: files.kind(of: column)),
 			moveFocus: { files.moveFocus(from: column, forward: $0) }, hasFocus: files.focusedColumn == column,
 			didFocus: { files.focusedColumn = column })

@@ -414,6 +414,22 @@ final class MessageTests: XCTestCase {
 		}
 	}
 
+	func testNewFiles() throws {
+		let date = "2026-10-05T12:00:00+02:00"
+
+		XCTAssertEqual(parse("201 7|last=\(date)|later"), .loggedIn(7, lastVisit: self.date(date)))
+		XCTAssertEqual(parse("201 7"), .loggedIn(7))
+
+		guard case .newFile(let file) = parse("420 /a|0|5|\(date)|\(date)|id=9|found=\(date)|later=1") else { return XCTFail("no file") }
+
+		XCTAssertEqual(file.number, 9)
+		XCTAssertEqual(file.found, self.date(date))
+		XCTAssertEqual(file.file.path, "/a")
+
+		// The results of a search have no number.
+		guard case .foundFile = parse("420 /a|0|5|\(date)|\(date)") else { return XCTFail("no result") }
+	}
+
 	func testBoardEntries() throws {
 		let date = "2026-01-02T03:04:05+00:00"
 		let fields = "b3|7|post|\(date)|Mira|mira|Hi|member=1|title=Boats|replies=2|last=12"

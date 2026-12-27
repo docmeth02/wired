@@ -95,6 +95,7 @@ final class Settings {
 		static let widths = "Widths"
 		static let readMarkers = "ReadMarkers"
 		static let seenBulletins = "SeenBulletins"
+		static let lastVisits = "LastVisits"
 	}
 
 	var profile: Profile {
@@ -200,6 +201,11 @@ final class Settings {
 		didSet { save(seenBulletins, for: Key.seenBulletins) }
 	}
 
+	/// When the visits of servers that don't know it began, by the login and the address.
+	var lastVisits: [String: Date] {
+		didSet { save(lastVisits, for: Key.lastVisits) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -235,6 +241,7 @@ final class Settings {
 		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
 		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
 		seenBulletins = Self.decode(defaults.data(forKey: Key.seenBulletins)) ?? [:]
+		lastVisits = Self.decode(defaults.data(forKey: Key.lastVisits)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

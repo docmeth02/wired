@@ -26,6 +26,8 @@ struct FileTable: NSViewRepresentable {
 	let selection: Set<String>
 	let select: (Set<String>) -> Void
 	let actions: FileActions
+	/// The files that get a mark.
+	var newPaths: Set<String> = []
 	/// `nil` for the results of a search.
 	var folder: Folder?
 	/// Called with the direction when an arrow key leads to the next or previous column.
@@ -99,6 +101,7 @@ struct FileTable: NSViewRepresentable {
 		private var files: [RemoteFile] = []
 		private var shownVersion: Version?
 		private var shownOrder: FileOrder?
+		private var markedPaths: Set<String> = []
 		/// Whether the selection changes because the model has changed.
 		private var isUpdating = false
 		private var hadFocus = false
@@ -121,6 +124,11 @@ struct FileTable: NSViewRepresentable {
 				shownOrder = parent.order
 				table.reloadData()
 				table.sortDescriptors = [NSSortDescriptor(key: parent.order.column.rawValue, ascending: parent.order.isAscending)]
+			}
+
+			if markedPaths != parent.newPaths {
+				markedPaths = parent.newPaths
+				table.reloadData(forRowIndexes: IndexSet(files.indices), columnIndexes: IndexSet(table.tableColumns.indices))
 			}
 
 			let rows = IndexSet(files.indices.filter { parent.selection.contains(files[$0].path) })
@@ -203,7 +211,7 @@ struct FileTable: NSViewRepresentable {
 			let cell = table.makeView(withIdentifier: identifier, owner: nil) as? FileCell ?? FileCell(column, showsArrow: parent.columns.count == 1)
 
 			cell.identifier = identifier
-			cell.show(files[row])
+			cell.show(files[row], isNew: markedPaths.contains(files[row].path))
 
 			return cell
 		}
@@ -384,6 +392,7 @@ final class FileTableView: NSTableView {
 private final class FileCell: NSTableCellView {
 	private let column: FileOrder.Column
 	private let arrow = NSImageView()
+	private let mark = NSImageView()
 	private let showsArrow: Bool
 
 	init(_ column: FileOrder.Column, showsArrow: Bool) {
@@ -408,6 +417,13 @@ private final class FileCell: NSTableCellView {
 			imageView = icon
 			stack.insertArrangedSubview(icon, at: 0)
 			label.setContentHuggingPriority(.init(1), for: .horizontal)
+			mark.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+			mark.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 6, weight: .regular)
+			mark.contentTintColor = .controlAccentColor
+			mark.cell?.setAccessibilityElement(false)
+			mark.toolTip = String(localized: "New since your last visit")
+			mark.isHidden = true
+			stack.addArrangedSubview(mark)
 			stack.setHuggingPriority(.init(1), for: .horizontal)
 		} else {
 			label.textColor = .secondaryLabelColor
@@ -443,12 +459,15 @@ private final class FileCell: NSTableCellView {
 		fatalError("init(coder:) is not supported")
 	}
 
-	func show(_ file: RemoteFile) {
+	func show(_ file: RemoteFile, isNew: Bool) {
 		textField?.stringValue = column.text(of: file)
 		toolTip = column == .name || column == .location ? textField?.stringValue : nil
 		imageView?.image = .icon(for: file.kind, path: file.path)
 		// Without the column for it, only the picture tells the kind.
-		textField?.setAccessibilityLabel(showsArrow && file.isFolder ? [file.name, file.kindDescription].joinedPhrases : nil)
+		let details = [showsArrow && file.isFolder ? file.kindDescription : nil, column == .name && isNew ? String(localized: "New") : nil].compactMap(\.self)
+
+		textField?.setAccessibilityLabel(details.isEmpty ? nil : ([file.name] + details).joinedPhrases)
+		mark.isHidden = !isNew
 		arrow.isHidden = !file.isFolder
 	}
 }

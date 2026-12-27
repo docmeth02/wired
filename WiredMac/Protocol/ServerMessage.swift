@@ -3,7 +3,9 @@ import Foundation
 /// Everything a server or tracker says.
 enum ServerMessage: Equatable, Sendable {
 	case serverInfo(ServerInfo)
-	case loggedIn(UserID)
+	/// With the begin of the last visit, if the server knows it.
+	case loggedIn(UserID, lastVisit: Date? = nil)
+	case newFile(NewFile)
 	case pong
 	case banner(Data?)
 	/// What the server agrees to beyond Wired 1.1, or `nil` if this client can't use it.
@@ -107,7 +109,7 @@ enum ServerMessage: Equatable, Sendable {
 	private init?(code: Int, fields: Fields) throws {
 		switch code {
 		case 200: self = .serverInfo(ServerInfo(fields))
-		case 201: self = .loggedIn(try fields.number(0))
+		case 201: self = .loggedIn(try fields.number(0), lastVisit: fields.attributes(from: 1).date("last"))
 		case 202: self = .pong
 		case 203: self = .banner(fields.image(0))
 		case 210: self = .agreement(Agreement(fields[0], parameters: fields[1]))
@@ -176,7 +178,14 @@ enum ServerMessage: Equatable, Sendable {
 
 		case 410: self = .file(try RemoteFile(fields))
 		case 411: self = .filesCompleted(path: fields[0], available: fields.optionalNumber(1))
-		case 420: self = .foundFile(try RemoteFile(fields))
+		case 420:
+			let file = try RemoteFile(fields), attributes = fields.attributes(from: 5)
+
+			if let number: UInt64 = attributes.number("id"), let found = attributes.date("found") {
+				self = .newFile(NewFile(number: number, found: found, file: file))
+			} else {
+				self = .foundFile(file)
+			}
 		case 421: self = .searchCompleted
 
 		case 500...599: self = .error(ServerError(code: ServerError.Code(rawValue: code), text: fields.line(0)))

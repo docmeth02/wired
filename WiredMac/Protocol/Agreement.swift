@@ -20,13 +20,15 @@ enum Capability: String, CaseIterable, Sendable {
 	case boards
 	/// Members have a profile, and the server lists the last logins.
 	case profile
+	/// The server lists the files that are new since a time.
+	case files
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
 		case .change: 2
-		case .rights, .transfers, .entries, .style, .account, .page, .boards, .profile: 1
+		case .rights, .transfers, .entries, .style, .account, .page, .boards, .profile, .files: 1
 		}
 	}
 }

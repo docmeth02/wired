@@ -46,6 +46,8 @@ struct MissingPassword: LocalizedError {
 struct Login: Sendable {
 	let link: Link
 	let userID: UserID
+	/// When the last visit began, if the server knows it.
+	let lastVisit: Date?
 	/// What the server knows about the user.
 	let profile: Profile
 	let serverInfo: ServerInfo
@@ -106,11 +108,12 @@ struct Login: Sendable {
 
 						agreement = answer
 
-					case .loggedIn(let userID):
+					case .loggedIn(let userID, let lastVisit):
 						guard let serverInfo else { break }
 
 						self.link = link
 						self.userID = userID
+						self.lastVisit = lastVisit
 						self.profile = profile
 						self.serverInfo = serverInfo
 						self.agreement = agreement

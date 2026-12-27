@@ -108,6 +108,10 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("u")
 				.disabled(session?.canManageAccounts != true)
 
+			if session?.has(.newFiles) == true {
+				Button("New Files") { show(.newFiles) }
+			}
+
 			if session?.has(.connects) == true {
 				Button("Last Connects") { show(.connects) }
 			}

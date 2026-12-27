@@ -40,6 +40,8 @@ enum Command: Equatable, Sendable {
 	case deleteEntry(EntryID, withReplies: Bool = false)
 	/// Adds an emoji to an entry, or takes it back.
 	case react(EntryID, String, isAdded: Bool)
+	/// Lists the files that are new since a time, the latest first and only those before a number.
+	case newFiles(since: Date, before: UInt64?, limit: Int)
 	/// Lists the last logins.
 	case connects(limit: Int)
 	/// Asks for the profile of a member.
@@ -126,7 +128,7 @@ enum Command: Equatable, Sendable {
 			.always
 
 		// A search that fails ends like any other.
-		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
+		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .newFiles, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .changePassword, .page, .pages, .deletePage,
 			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write:
 			.failure
@@ -235,6 +237,8 @@ enum Command: Equatable, Sendable {
 		case .topicStart(let id): ("ENTRIES", [.line(Place.topic(id).string), "after=0", "limit=1"])
 		case .edit(let id, let text, let title): ("EDIT", ["\(id)", .formatted(text)] + (title.map { [.line("title=\($0)")] } ?? []))
 		case .react(let id, let emoji, let isAdded): ("REACT", ["\(id)", .line(emoji), isAdded ? "1" : "0"])
+		case .newFiles(let since, let number, let limit):
+			("NEWFILES", [.line(since.protocolString)] + (number.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"])
 		case .connects(let limit): ("CONNECTS", ["limit=\(limit)"])
 		case .profile(let login): ("PROFILE", [.line(login)])
 		case .setProfile(let changes): ("SETPROFILE", changes.attributes.map { .list($0) })

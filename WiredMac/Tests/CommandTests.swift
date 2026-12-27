@@ -73,7 +73,7 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=1 page=1 boards=1 profile=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=1 page=1 boards=1 profile=1 files=1")
 	}
 
 	func testBoardCommands() {
@@ -171,6 +171,13 @@ final class CommandTests: XCTestCase {
 		XCTAssertEqual(encoded(.setProfile(changes)), "SETPROFILE text=Hello\nall|style=bold:0,5|image=AQID|"
 			+ "links=My page\u{1E}https://example.org/\u{1D}Harbor\u{1E}wired://example.org/|hidden=1")
 		XCTAssertEqual(encoded(.setProfile(ProfileChanges(text: "", image: Data(), links: [], isHidden: false))), "SETPROFILE text=|image=|links=|hidden=0")
+	}
+
+	func testNewFiles() {
+		let date = Date(timeIntervalSince1970: 0)
+
+		XCTAssertEqual(encoded(.newFiles(since: date, before: nil, limit: 200)), "NEWFILES \(date.protocolString)|limit=200")
+		XCTAssertEqual(encoded(.newFiles(since: date, before: 7, limit: 200)), "NEWFILES \(date.protocolString)|before=7|limit=200")
 	}
 
 	/// Pasted text can't begin another command or argument.

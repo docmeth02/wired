@@ -76,6 +76,7 @@ import client
 import harness
 import hostileserver
 import joining
+import newfiles
 import profiles
 from reactions import Reactions
 import styles
@@ -198,6 +199,8 @@ class Joining:
                 self.extension = Extension(self.server.port, self.server.file(), administration=joining.Administration(self.server, mode))
                 if "boards" in options:
                     self.extension.boards = boards.Boards(self.extension)
+                if "files" in options:
+                    self.extension.new_files = newfiles.NewFiles()
                 if "profiles" in options:
                     self.extension.profiles = profiles.Profiles()
                     self.extension.administration.known_rights = {**joining.RIGHTS, **joining.PROFILE_RIGHTS}
@@ -217,6 +220,11 @@ class Joining:
         elif command == "fill":
             name, *counts = arguments
             (self.extension.boards.fill if self.extension else self.fill)(name, *map(int, counts))
+        elif command == "file":
+            self.add_file(int(arguments[0]), int(arguments[1]), " ".join(arguments[2:]))
+        elif command == "files":
+            for number in range(int(arguments[0])):
+                self.extension.new_files.add("/Samples/%d.wav" % number, newfiles.NewFiles.FILE, 1000, time.time() - 60)
         elif command == "connected":
             minutes, *user = arguments
             self.extension.profiles.add(time.time() - int(minutes) * 60, *user, is_member=user[1] != "guest")
@@ -234,6 +242,17 @@ class Joining:
             self.extension.send_agreements()
         else:
             self.configure("new accounts", command)
+
+    def add_file(self, minutes, size, path):
+        """Creates a file with its folders, or only a folder if the path ends with a slash. The server knows it since some minutes."""
+        is_folder = path.endswith("/")
+        path = path.rstrip("/")
+        real_path = self.server.path("files" + path)
+        os.makedirs(real_path if is_folder else os.path.dirname(real_path), exist_ok=True)
+        if not is_folder:
+            with open(real_path, "wb") as file:
+                file.write(b"x" * size)
+        self.extension.new_files.add(path, int(is_folder), size, time.time() - minutes * 60)
 
     @contextlib.contextmanager
     def member(self, login, password):
@@ -316,6 +335,7 @@ class Extension:
         self.administration = administration    # what it knows about accounts, if it does
         self.boards = None
         self.profiles = None
+        self.new_files = None
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
         self.sessions = []          # those that are logged in
@@ -648,7 +668,8 @@ class ExtendedSession:
                 self.is_extended = True
                 offered = {name: int(version) for name, version in (item.split("=") for item in client.text(fields[1]).split()[1:])}
                 known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ()) + (
-                    ("boards",) if self.boards else ()) + (("profile",) if self.extension.profiles else ())
+                    ("boards",) if self.boards else ()) + (("profile",) if self.extension.profiles else ()) + (
+                    ("files",) if self.extension.new_files else ())
                 self.capabilities = {name: min(offered[name], Extension.VERSIONS.get(name, 1)) for name in known if name in offered}
                 self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
@@ -675,6 +696,9 @@ class ExtendedSession:
         if tag and "profile" in self.capabilities and name in self.extension.profiles.HANDLERS:
             method, *limit = self.extension.profiles.HANDLERS[name]
             return self.ping(lambda: self.answer(tag, lambda session, fields: method(session.extension.profiles, session, fields), limit, fields))
+        if tag and "files" in self.capabilities and name in self.extension.new_files.HANDLERS:
+            list_files, *limit = self.extension.new_files.HANDLERS[name]
+            return self.ping(lambda: self.answer(tag, lambda session, fields: list_files(session.extension.new_files, session, fields), limit, fields))
         handler, *limit = self.HANDLERS.get(name) or self.administration and self.ACCOUNT_HANDLERS.get(name) or [None]
         if tag and handler:
             return self.ping(lambda: self.answer(tag, handler, limit, fields))

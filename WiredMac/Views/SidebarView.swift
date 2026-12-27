@@ -390,6 +390,13 @@ private struct SessionPages: View {
 		}
 
 		row("Files", "folder", .files)
+
+		if session.has(.newFiles) {
+			let count = session.newFiles.unseenCount
+
+			row("New Files", "sparkles", .newFiles, quietCount: count, quietLabel: Text("\(count) new files"))
+		}
+
 		row("Search", "magnifyingglass", .search)
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,
 			quietLabel: Text("\(unfinishedCount) unfinished"))

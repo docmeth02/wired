@@ -470,6 +470,15 @@ struct RemoteFile: Hashable, Sendable {
 	}
 }
 
+/// A file that is new on the server.
+struct NewFile: Hashable, Sendable {
+	/// Later files have higher ones.
+	var number: UInt64
+	/// When the server has found it, which is what makes it new.
+	var found: Date
+	var file: RemoteFile
+}
+
 struct TrackedServer: Equatable, Sendable {
 	var category: String
 	var url: String
