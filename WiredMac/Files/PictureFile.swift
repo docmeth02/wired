@@ -128,8 +128,13 @@ struct PictureFile: Sendable {
 		// From 5 on, the sides are exchanged.
 		shownDimensions = (source.properties[kCGImagePropertyOrientation] as? Int ?? 1) < 5 ? dimensions
 			: PictureDimensions(width: dimensions.height, height: dimensions.width)
-		frameCount = kind == .gif && dimensions.width * dimensions.height <= Self.maximumAnimatedPixels
+		frameCount = kind == .gif && dimensions.pixelCount <= Self.maximumAnimatedPixels
 			? min(max(CGImageSourceGetCount(source), 1), Self.maximumFrames) : 1
+	}
+
+	/// What it says about the place, the time and the camera.
+	var details: [CFString: Any] {
+		CGImageSourceCreateWithData(data as CFData, nil)?.details ?? [:]
 	}
 
 	/// Decodes the picture, or its first frame, turned as it has to be seen.
@@ -140,17 +145,25 @@ struct PictureFile: Sendable {
 	}
 }
 
+/// All animations share the time of one processor. If there are too many, they are slower.
+@globalActor
+actor FrameDecoder {
+	static let shared = FrameDecoder()
+}
+
 /// Decodes the frames of an animation one after the other, so that never more than one of them is in the memory.
-actor PictureFrames {
+@FrameDecoder
+final class PictureFrames {
 	/// Nobody means what is faster. Other programs show such frames for this time as well.
 	private static let shortestDelay = 0.02
 	private static let usualDelay = 0.1
 
-	private let source: CGImageSource?
+	private let data: Data
 	private let maximumSide: Int
+	private lazy var source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
 
-	init(_ file: PictureFile, maximumSide: Int) {
-		source = CGImageSourceCreateWithData(file.data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+	nonisolated init(_ file: PictureFile, maximumSide: Int) {
+		data = file.data
 		self.maximumSide = maximumSide
 	}
 

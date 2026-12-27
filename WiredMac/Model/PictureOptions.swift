@@ -12,7 +12,7 @@ struct PictureOptions: Codable, Equatable, Sendable {
 		private static let maximumPixels = 50_000_000
 
 		func includes(_ picture: Picture) -> Bool {
-			guard picture.dimensions.width * picture.dimensions.height <= Self.maximumPixels else { return false }
+			guard picture.dimensions.pixelCount <= Self.maximumPixels else { return false }
 
 			return switch self {
 			case .onClick: false

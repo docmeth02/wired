@@ -48,15 +48,21 @@ enum PictureDetails {
 
 	/// Keeps only the chunks that the picture and its animation need.
 	private static func webp(_ data: Data) -> Data? {
-		guard orientation(data) == nil else { return nil }
+		guard orientation(data) == nil, let chunks = webpChunks(data.dropFirst(12)) else { return nil }
 
+		let length = UInt32(chunks.count + 4)
+
+		return Data("RIFF".utf8) + (0..<4).map { UInt8(truncatingIfNeeded: length >> ($0 * 8)) } + Data("WEBP".utf8) + chunks
+	}
+
+	/// A frame of an animation has chunks of its own.
+	private static func webpChunks(_ data: Data, inFrame isFrame: Bool = false) -> Data? {
 		var reader = BlockReader(data)
 		var chunks = Data()
 
-		_ = reader.next(12)
-
 		while case let header = reader.next(8), header.count == 8 {
-			let name = String(decoding: header.prefix(4), as: UTF8.self), length = header.suffix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
+			let name = String(decoding: header.prefix(4), as: UTF8.self)
+			var length = header.suffix(4).reversed().reduce(0) { $0 << 8 | Int($1) }
 			var content = reader.next(length + length % 2)
 
 			guard content.count >= length else { return nil }
@@ -66,15 +72,21 @@ enum PictureDetails {
 				content[content.startIndex] &= 0b0011_0010
 			}
 
-			if ["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"].contains(name) {
-				chunks += header
+			if name == "ANMF", !isFrame {
+				guard length >= 16, let frame = webpChunks(content.prefix(length).dropFirst(16), inFrame: true) else { return nil }
+
+				content = content.prefix(16) + frame
+				length = content.count
+			}
+
+			if (isFrame ? ["VP8 ", "VP8L", "ALPH"] : ["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"]).contains(name) {
+				chunks += header.prefix(4)
+				chunks += (0..<4).map { UInt8(truncatingIfNeeded: length >> ($0 * 8)) }
 				chunks += content
 			}
 		}
 
-		let length = UInt32(chunks.count + 4)
-
-		return Data("RIFF".utf8) + (0..<4).map { UInt8(truncatingIfNeeded: length >> ($0 * 8)) } + Data("WEBP".utf8) + chunks
+		return chunks
 	}
 
 	/// Keeps only the segments that the picture needs. The rotation is among those with the details, so it is written again.
@@ -119,6 +131,10 @@ enum PictureDetails {
 					result += [0xFF, marker, 0, 16]
 					result += content.prefix(12)
 					result += [0, 0]
+				} else if marker == 0xEE, content.starts(with: "Adobe".utf8), content.count >= 12 {
+					// Tells how the colours are stored.
+					result += [0xFF, marker, 0, 14]
+					result += content.prefix(12)
 				} else if isNeeded(marker, content) {
 					result += [0xFF, marker]
 					result += length
@@ -136,10 +152,9 @@ enum PictureDetails {
 		switch marker {
 		// The colour profile. The other ones are for more pictures in the file.
 		case 0xE2: content.starts(with: "ICC_PROFILE".utf8)
-		// Tells how the colours are stored.
-		case 0xEE: content.starts(with: "Adobe".utf8)
-		case 0xE0...0xEF, 0xFE: false
-		default: true
+		// Those that the compressed picture consists of.
+		case 0xC0...0xC7, 0xC9...0xCF, 0xDA...0xDF: true
+		default: false
 		}
 	}
 

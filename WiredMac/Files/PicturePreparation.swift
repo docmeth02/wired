@@ -34,14 +34,15 @@ struct PicturePreparation: Equatable, Sendable {
 			return try PictureFile(data)
 		}
 
+		let details = removesDetails ? [:] : original.details
 		var side = Self.usualSide
 
 		while side >= 640 {
 			let image = try original.image(maximumSide: side)
-			let isPhoto = [.jpeg, .heic].contains(original.kind)
+			let isTransparent = image.isTransparent, isPhoto = [.jpeg, .heic].contains(original.kind) && !isTransparent
 
 			// A photo in another format would only be larger, and a drawing worse as a photo.
-			for data in [isPhoto ? nil : image.file(as: .png), image.isTransparent ? nil : image.file(as: .jpeg, quality: Self.photoQuality)] {
+			for data in [isPhoto ? nil : image.file(as: .png, details: details), isTransparent ? nil : image.file(as: .jpeg, quality: Self.photoQuality, details: details)] {
 				if let data, data.count <= maximumBytes { return try PictureFile(data) }
 			}
 
@@ -79,7 +80,7 @@ extension PictureFile {
 
 		guard let source = CGImageSourceCreateWithData(data as CFData, nil), let dimensions = source.dimensions else { throw .unreadable }
 		guard dimensions.isAllowed else { throw .tooManyPixels }
-		guard let png = source.image(maximumSide: max(dimensions.width, dimensions.height))?.file(as: .png) else { throw .unreadable }
+		guard let png = source.image(maximumSide: max(dimensions.width, dimensions.height))?.file(as: .png, details: source.details) else { throw .unreadable }
 
 		try self.init(png)
 	}

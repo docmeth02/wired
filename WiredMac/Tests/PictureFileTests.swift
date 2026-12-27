@@ -313,10 +313,36 @@ final class PictureFileTests: XCTestCase {
 		XCTAssertNotNil(result.data.range(of: Data("JFIF".utf8) + [0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
 		XCTAssertEqual(try TestPicture.pixels(result.image(maximumSide: 720)), try TestPicture.pixels(PictureFile(jpeg).image(maximumSide: 720)))
 
+		// A segment that no picture needs, and more than is needed in another one.
+		let unknown = Data([0xFF, 0xD8, 0xFF, 0xF3, 0, 8]) + secret + Data([0xFF, 0xEE, 0, 20]) + Data("Adobe".utf8) + [0, 100, 0, 0, 0, 0, 1] + secret
+		let known = try PicturePreparation(keepsOriginal: true, maximumBytes: 1_000_000).file(from: PictureFile(unknown + jpeg.dropFirst(2)))
+
+		XCTAssertNil(known.data.range(of: secret))
+		XCTAssertNotNil(known.data.range(of: Data([0xFF, 0xEE, 0, 14]) + Data("Adobe".utf8)))
+		XCTAssertEqual(try TestPicture.pixels(known.image(maximumSide: 720)), try TestPicture.pixels(PictureFile(jpeg).image(maximumSide: 720)))
+
 		// Whoever wants that sends the file as it is.
 		let photo = try PictureFile(TestPicture.photo())
 
 		XCTAssertEqual(try PicturePreparation(removesDetails: false, maximumBytes: 1_000_000).file(from: photo).data, photo.data)
+	}
+
+	/// Whoever wants to send them does so, also with pictures that become other ones.
+	func testDetailsAreKept() throws {
+		for (type, width) in [(UTType.heic, 80), (.jpeg, 3000), (.png, 3000), (.tiff, 80)] {
+			for orientation in [1, 6] {
+				let name = "\(type), \(orientation)"
+				let original = try PictureFile(converting: TestPicture.photo(type, width: width, height: 60, orientation: orientation))
+				let result = try PicturePreparation(removesDetails: false, maximumBytes: 10_000_000).file(from: original)
+				let (before, after) = try (original.image(maximumSide: 720), result.image(maximumSide: 720))
+
+				XCTAssertEqual(try details(result.data).count, try details(original.data).count, name)
+				XCTAssertTrue(try details(result.data).contains("GPS"), name)
+				// It is not turned twice.
+				XCTAssertEqual([before.width, before.height], [after.width, after.height], name)
+				XCTAssertEqual(try details(PicturePreparation(maximumBytes: 10_000_000).file(from: original).data), [], name)
+			}
+		}
 	}
 
 	func testDetailsOfAnimations() throws {
@@ -358,6 +384,19 @@ final class PictureFileTests: XCTestCase {
 			// The length in the file is that of the file.
 			XCTAssertEqual(result.data[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }, result.data.count - 8, name)
 		}
+
+		// The frames of an animation have parts of their own.
+		let still = try PictureFile(TestPicture.fixture("lossy.webp")), image = still.data[12...]
+		let (width, height) = (UInt8(still.dimensions.width - 1), UInt8(still.dimensions.height - 1))
+		let frame = Data([0, 0, 0, 0, 0, 0, width, 0, 0, height, 0, 0, 100, 0, 0, 0])
+
+		func animation(_ more: Data) throws -> PictureFile {
+			let content = chunk("VP8X", Data([2, 0, 0, 0, width, 0, 0, height, 0, 0])) + chunk("ANIM", Data(count: 6)) + chunk("ANMF", frame + image + more) + chunk("ANMF", frame + image)
+
+			return try PictureFile(Data("RIFF".utf8) + (0..<4).map { UInt8(truncatingIfNeeded: (content.count + 4) >> ($0 * 8)) } + Data("WEBP".utf8) + content)
+		}
+
+		XCTAssertEqual(try limits.file(from: animation(chunk("Any ", Data("Secret".utf8)))).data, try animation(Data()).data)
 	}
 
 	// MARK: - Preparation
@@ -381,6 +420,12 @@ final class PictureFileTests: XCTestCase {
 			.file(from: PictureFile(TestPicture.photo(.heic)))
 
 		XCTAssertEqual([photo.kind, kept.kind], [.jpeg, .heic])
+
+		// What can be seen through stays so.
+		let glass = try limits.file(from: PictureFile(TestPicture.photo(.heic, isTransparent: true)))
+
+		XCTAssertEqual(glass.kind, .png)
+		XCTAssertEqual(glass.dimensions, PictureDimensions(width: 80, height: 60))
 
 		// A format that no server takes becomes another one when the picture is chosen.
 		let scan = try PictureFile(converting: TestPicture.photo(.tiff))
