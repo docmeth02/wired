@@ -43,7 +43,7 @@ TRACKER_FIELDS = ("category", "url", "name", "users", "bandwidth", "guest", "dow
 
 
 # The extension of a client for all that the server implements, and of one that only wants tags.
-EXTENSION = "x1 draft=1 transfers=1 entries=1 style=1 change=2 rights=1 account=1 page=1 boards=1 profile=1 files=1"
+EXTENSION = "x1 draft=1 transfers=1 entries=1 style=1 change=2 rights=1 account=2 page=1 boards=1 profile=1 files=1"
 TAGS_ONLY = "x1 draft=1"
 # Fields before the attributes, in the messages that can have some in an extended session.
 FIELDS_BEFORE_ATTRIBUTES = {201: 1, 211: 2, 300: 3, 301: 3, 302: 11, 305: 2, 310: 11, 341: 6, 350: 7, 352: 7, 353: 7, 354: 2, 355: 6, 356: 3,

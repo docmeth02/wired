@@ -65,5 +65,6 @@ void								wd_store_boards_init(void);
 void								wd_store_reactions_init(void);
 void								wd_store_profiles_init(void);
 void								wd_store_newfiles_init(void);
+void								wd_store_applications_init(void);
 
 #endif /* WD_STORE_SQLITE_H */

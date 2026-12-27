@@ -186,12 +186,14 @@ How users of new clients can create an account:
 .Dq invite
 with a code from a user who has the right "invite", see
 .Xr wired 8 ,
+.Dq approval
+with a code, or after somebody who has the right "approve-accounts" has approved it,
 .Dq open
 for everybody, or
 .Dq off
 for nobody. It has no effect as long as
 .Va new accounts group
-is not set. An address can create 3 accounts in an hour, and all together 30. The default is "invite".
+is not set. An address can create 3 accounts in an hour, and all together 30. One application of each address can wait, and 100 of all. Those that nobody has decided on are deleted after 30 days. The default is "invite".
 .Pp
 Example: new accounts = open
 .It Va new accounts group

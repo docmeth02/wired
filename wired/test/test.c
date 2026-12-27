@@ -85,6 +85,7 @@ static void							wd_test_reactions(void);
 static void							wd_test_connects_and_sessions(void);
 static void							wd_test_profiles(void);
 static void							wd_test_new_files(void);
+static void							wd_test_applications(void);
 static void							wd_test_entry_limits(void);
 static void							wd_test_topics(void);
 static void							wd_test_deletions(void);
@@ -114,6 +115,7 @@ static int64_t						wd_test_login_at(wi_string_t *, const char *, int64_t);
 static wi_string_t *				wd_test_connects(int64_t);
 static wd_store_result_t			wd_test_change_profile(wi_string_t *, const char *, const char *, const char *, int);
 static wi_string_t *				wd_test_profile(wi_string_t *);
+static wi_boolean_t				wd_test_apply(const char *, const char *);
 static wi_string_t *				wd_test_find_file(const char *, uint64_t, uint64_t, wi_boolean_t);
 static wi_string_t *				wd_test_files(uint64_t, uint64_t, wi_uinteger_t);
 static wd_store_result_t			wd_test_react(uint64_t, const char *, wi_string_t *, wi_boolean_t);
@@ -182,6 +184,7 @@ int main(int argc, const char **argv) {
 	wd_test_connects_and_sessions();
 	wd_test_profiles();
 	wd_test_new_files();
+	wd_test_applications();
 	wd_test_entry_limits();
 	wd_test_topics();
 	wd_test_deletions();
@@ -1213,6 +1216,7 @@ static void wd_test_undo_seventh_change(wi_string_t *path) {
 	wd_test_query(path, "DROP TABLE profiles");
 	wd_test_query(path, "DROP TABLE connects");
 	wd_test_query(path, "DROP TABLE files");
+	wd_test_query(path, "DROP TABLE applications");
 	wd_test_query(path, "ALTER TABLE store DROP COLUMN files");
 	wd_test_query(path, "ALTER TABLE store DROP COLUMN indexed");
 	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN since");
@@ -1869,6 +1873,51 @@ static void wd_test_new_files(void) {
 	file = wd_store_file(WI_STR("/a"), 1, 1, 1);
 	WD_TEST(!wd_store_begin_files(folder, &last) && !wd_store_add_file(file) && !wd_store_find_files(wi_array_with_data(file, (void *) NULL)) &&
 			!wd_store_files(0, 1, 1) && !wd_store_numbers_of_files(0, 1) && !wd_store_end_files() && !wd_store_move_files(folder, folder));
+}
+
+
+
+static wi_boolean_t wd_test_apply(const char *login, const char *client) {
+	wd_store_application_t	*application = wd_store_application();
+	
+	application->login		= wi_string_init_with_cstring(wi_string_alloc(), login);
+	application->password	= wi_string_init_with_cstring(wi_string_alloc(), "hash");
+	application->text		= wi_string_init_with_cstring(wi_string_alloc(), "I\n'am\303\237");
+	application->ip			= wi_string_init_with_cstring(wi_string_alloc(), "fe80::1");
+	application->time		= time(NULL);
+	
+	return wd_store_add_application(application, wi_string_with_cstring(client));
+}
+
+
+
+static void wd_test_applications(void) {
+	wi_string_t				*path = wd_test_path("applications.db"), *a = WI_STR("a"), *b = WI_STR("b"), *ben = WI_STR("ben");
+	wd_store_application_t	*application;
+	wd_store_result_t		result;
+	
+	wd_store_open(path);
+	WD_TEST(wd_store_check_application(a, 1, 2) == WD_STORE_DONE && wi_array_count(wd_store_applications()) == 0);
+	WD_TEST(!wd_store_application_for_login(ben, &result) && result == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_test_apply("Ben", "a") && wd_store_check_application(a, 1, 2) == WD_STORE_NO_ROOM && wd_store_check_application(b, 1, 2) == WD_STORE_DONE);
+	WD_TEST(wd_test_apply("carl", "b") && wd_store_check_application(WI_STR("c"), 1, 2) == WD_STORE_NO_ROOM);
+	
+	application = wd_store_application_for_login(ben, &result);
+	WD_TEST(result == WD_STORE_DONE && wi_is_equal(application->login, WI_STR("Ben")) && wi_is_equal(application->password, WI_STR("hash")));
+	WD_TEST(wi_is_equal(application->text, WI_STR("I\n'am\303\237")) && wi_is_equal(application->ip, WI_STR("fe80::1")) && application->time > 0);
+	
+	/* one that has expired is not there any more, also before it is deleted */
+	WD_TEST(wd_store_expire_applications() && wi_array_count(wd_store_applications()) == 2);
+	wd_test_query(path, "UPDATE applications SET time = time - 30 * 86400 WHERE login = 'BEN'");
+	WD_TEST(!wd_store_application_for_login(ben, &result) && result == WD_STORE_NOT_FOUND && wd_store_check_application(a, 1, 2) == WD_STORE_DONE);
+	WD_TEST(wi_array_count(wd_store_applications()) == 1 && wd_test_apply("BEN", "a") && wi_array_count(wd_store_applications()) == 2);
+	wd_test_query(path, "UPDATE applications SET time = time - 30 * 86400 WHERE login = 'ben'");
+	WD_TEST(wd_store_expire_applications() && wi_is_equal(wd_test_query(path, "SELECT group_concat(login) FROM applications"), WI_STR("carl")));
+	
+	WD_TEST(wd_store_delete_application(WI_STR("CARL")) == WD_STORE_DONE && wd_store_delete_application(WI_STR("carl")) == WD_STORE_NOT_FOUND);
+	wd_store_close();
+	WD_TEST(!wd_test_apply("d", "d") && wd_store_check_application(a, 1, 2) == WD_STORE_FAILED && !wd_store_applications() && !wd_store_expire_applications());
+	WD_TEST(!wd_store_application_for_login(ben, &result) && result == WD_STORE_FAILED && wd_store_delete_application(ben) == WD_STORE_FAILED);
 }
 
 

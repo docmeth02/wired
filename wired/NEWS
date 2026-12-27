@@ -31,9 +31,9 @@ NEWS
 - New clients can list the files that have come since a certain time, as far as
   the user can see them. What others than the server put into the files folder is
   only found with the setting "index"
-- Users of new clients can create an account themselves, with an invitation code
-  or without one. Off until the new setting "new accounts group" names the group
-  that they get, and changed with "new accounts"
+- Users of new clients can create an account themselves, with an invitation code,
+  without one, or after somebody has approved it. Off until the new setting "new
+  accounts group" names the group that they get, and changed with "new accounts"
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and

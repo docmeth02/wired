@@ -75,8 +75,9 @@ login timeout = 30
 #new accounts group = Users
 
 # How users can create their account: "invite" with a code from somebody who
-# has the right "invite", "open" for everybody, or "off" for nobody. Has no
-# effect without a group.
+# has the right "invite", "approval" with a code or after somebody with the
+# right "approve-accounts" has approved it, "open" for everybody, or "off" for
+# nobody. Has no effect without a group.
 # (default "invite")
 new accounts = invite
 

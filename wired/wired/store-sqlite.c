@@ -304,6 +304,17 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	"CREATE INDEX files_by_inode ON files (inode);"
 	"CREATE INDEX files_by_time ON files (found, number) WHERE found IS NOT NULL;"
 	
+	/* "client" is the address that counts for limits */
+	"CREATE TABLE applications ("
+		"number INTEGER PRIMARY KEY,"
+		"login TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+		"password TEXT NOT NULL,"
+		"text TEXT NOT NULL,"
+		"ip TEXT NOT NULL,"
+		"client TEXT NOT NULL,"
+		"time INTEGER NOT NULL"
+	");"
+	
 	"CREATE TRIGGER account_deleted AFTER UPDATE OF deleted ON accounts WHEN NEW.deleted IS NOT NULL BEGIN "
 		"DELETE FROM reactions WHERE identity = NEW.identity;"
 		"DELETE FROM profiles WHERE identity = NEW.identity;"
@@ -409,6 +420,7 @@ void wd_store_init(void) {
 	wd_store_reactions_init();
 	wd_store_profiles_init();
 	wd_store_newfiles_init();
+	wd_store_applications_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());

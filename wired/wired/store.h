@@ -169,6 +169,18 @@ struct _wd_store_connect {
 };
 typedef struct _wd_store_connect		wd_store_connect_t;
 
+/* An application for an account, with the hash of the password */
+struct _wd_store_application {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*login;
+	wi_string_t							*password;
+	wi_string_t							*text;
+	wi_string_t							*ip;
+	int64_t								time;
+};
+typedef struct _wd_store_application	wd_store_application_t;
+
 enum _wd_store_file_state {
 	WD_STORE_FILE_NEW					= 0,
 	
@@ -379,6 +391,14 @@ wi_array_t *							wd_store_connects(int64_t, wi_uinteger_t);
 wi_boolean_t							wd_store_expire_connects(int64_t);
 wd_store_result_t						wd_store_change_profile(wi_string_t *, const wd_store_profile_changes_t *);
 wd_store_profile_t *					wd_store_profile(wi_string_t *);
+
+wd_store_application_t *				wd_store_application(void);
+wd_store_result_t						wd_store_check_application(wi_string_t *, wi_uinteger_t, wi_uinteger_t);
+wi_boolean_t							wd_store_add_application(wd_store_application_t *, wi_string_t *);
+wd_store_application_t *				wd_store_application_for_login(wi_string_t *, wd_store_result_t *);
+wi_array_t *							wd_store_applications(void);
+wd_store_result_t						wd_store_delete_application(wi_string_t *);
+wi_boolean_t							wd_store_expire_applications(void);
 
 wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
 wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);

@@ -30,7 +30,7 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 
 1. Create a group in a client, with everything that newcomers may do.
 2. Write its name into `wired.conf`, as in `new accounts group = Users`, and reload the configuration. In Wired Server you choose the group on the page "Advanced".
-3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
+3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = approval`, people without a code can apply for an account. Whoever has the right "approve-accounts" decides in the client, and until then they can only come in as a guest. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
 A code only works as long as the person who made it has everything that the group gives.
 
@@ -53,11 +53,12 @@ The board of the news is special: everybody can read it, and starting a topic ne
 | Profiles: text, image and links | Until the member removes them |
 | Logins, with time, nick and login | `connects time`. Those of members who hide aren't stored |
 | Names of all files, with the time when they were found | Until the file is gone, 30 days longer if another program has removed it |
+| Applications for an account, with login, text, address and the hash of the password | Until somebody decides, at most 30 days |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
 | Private chats and private messages | Never |
 
-Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
+Addresses are only stored with the current topic, with what guests say and with applications. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
 
 You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
 

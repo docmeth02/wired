@@ -82,7 +82,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "style",		1,	WD_FEATURE_STYLE,		0,						WD_FEATURE_ENTRIES,		true },
 	{ "change",		2,	WD_FEATURE_CHANGE,		WD_FEATURE_REPLIES,		WD_FEATURE_ENTRIES,		true },
 	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						0,						false },
-	{ "account",	1,	WD_FEATURE_ACCOUNT,		0,						0,						true },
+	{ "account",	2,	WD_FEATURE_ACCOUNT,		WD_FEATURE_APPLICATIONS,	0,						true },
 	{ "page",		1,	WD_FEATURE_PAGE,		0,						0,						true },
 	{ "boards",		1,	WD_FEATURE_BOARDS,		0,						WD_FEATURE_ENTRIES,		true },
 	{ "profile",	1,	WD_FEATURE_PROFILE,		0,						0,						true },
@@ -226,7 +226,7 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 	wd_accounts_begin_reading();
 	
 	if(features & WD_FEATURE_ACCOUNT)
-		wi_mutable_string_append_format(parameters, WI_STR(" register=%s"), wd_registration_mode_name());
+		wi_mutable_string_append_format(parameters, WI_STR(" register=%s"), wd_registration_mode_name(features));
 	
 	message = wd_message_with_number(210);
 	wd_message_add_string(message, wd_user_extension(user));

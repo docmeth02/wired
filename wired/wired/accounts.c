@@ -577,6 +577,11 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account, wi_string_t 
 	}
 	
 	wi_lock_unlock(wd_users_lock);
+	
+	/* somebody who has applied for this login can no longer get it */
+	if(result == WD_ACCOUNTS_OK)
+		wd_store_delete_application(account->name);
+	
 	wd_accounts_end_change(folder);
 	
 	return result;
