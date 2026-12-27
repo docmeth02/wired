@@ -451,9 +451,9 @@ class HardeningTest(DaemonTestCase):
         self.assertEqual("new", server.read("files/Uploads/data"))
         self.assertEqual("uploaded", server.read("files/Uploads/data.WiredTransfer"))
 
-    def start_limited(self, limit):
+    def start_limited(self, limit, **options):
         """A server that is started by a shell after this command."""
-        server = self.start_server(start=False)
+        server = self.start_server(start=False, **options)
         command = server.command
         server.command = lambda *options: ["/bin/sh", "-c", limit + ' && exec "$@"', "sh", *command(*options)]
         return server.start()
@@ -480,6 +480,19 @@ class HardeningTest(DaemonTestCase):
         server = self.start_limited("ulimit -n 100")
         server.wait_log('Limiting "total connections" to 18')
         self.assert_alive(server)
+
+    def test_many_accounts_with_a_low_limit(self):
+        """The accounts are read at the start and with each reload, which must not need a descriptor for each of them."""
+        users = "".join(account_line(user_fields("user%d" % number, group="crew")) for number in range(200))
+        server = self.start_limited("ulimit -n 100", files={"users": self._default_users() + users + account_line(user_fields("root", kick_users=1)),
+                                                            "groups": account_line(group_fields("crew"))})
+        warning = 'The account "root" can administer the server and has no password'
+        server.wait_log(warning)
+        for count in range(2, 5):
+            self.reload(server)
+            server.wait_log(warning, count)
+        self.assertNotIn("Could not", server.log())
+        self.login(server, "user199").sync()
 
     # Transfers
 

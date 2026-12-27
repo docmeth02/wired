@@ -182,6 +182,9 @@ static wd_account_t * wd_accounts_find_user(wi_string_t *path, wi_string_t *name
 		}
 	}
 	
+	/* the pool can keep the file for much longer */
+	wi_file_close(file);
+	
 	return wi_autorelease(account);
 }
 
@@ -223,6 +226,9 @@ static wd_account_t * wd_accounts_find_group(wi_string_t *path, wi_string_t *nam
 			break;
 		}
 	}
+	
+	/* the pool can keep the file for much longer */
+	wi_file_close(file);
 	
 	return wi_autorelease(account);
 }
@@ -544,6 +550,7 @@ void wd_accounts_upgrade_password(wd_account_t *account, wi_string_t *token) {
 
 /* The account that ships with the server has every privilege and no password */
 void wd_accounts_warn_about_empty_passwords(void) {
+	wi_pool_t			*pool;
 	wi_enumerator_t		*enumerator;
 	wi_string_t			*contents, *line, *name;
 	wd_account_t		*account;
@@ -554,6 +561,7 @@ void wd_accounts_warn_about_empty_passwords(void) {
 		return;
 	
 	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	pool = wi_pool_init(wi_pool_alloc());
 	
 	while((line = wi_enumerator_next_data(enumerator))) {
 		name = wd_accounts_name_in_line(line);
@@ -563,7 +571,12 @@ void wd_accounts_warn_about_empty_passwords(void) {
 			wi_log_warn(WI_STR("The account \"%@\" can administer the server and has no password: It can only log in from this computer until a password is set"),
 				name);
 		}
+		
+		/* each account was searched in the whole file */
+		wi_pool_drain(pool);
 	}
+	
+	wi_release(pool);
 }
 
 
@@ -772,6 +785,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 
 
 void wd_accounts_reload_accounts_for_all_users(void) {
+	wi_pool_t			*pool;
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;
 	wd_account_t		*account;
@@ -779,13 +793,18 @@ void wd_accounts_reload_accounts_for_all_users(void) {
 	wi_lock_lock(wd_reload_lock);
 	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	pool = wi_pool_init(wi_pool_alloc());
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
 		account = wd_user_account(user);
 		
 		if(account)
 			wd_accounts_reload_account_for_user(account, user);
+		
+		wi_pool_drain(pool);
 	}
+	
+	wi_release(pool);
 	
 	wi_lock_unlock(wd_reload_lock);
 }
