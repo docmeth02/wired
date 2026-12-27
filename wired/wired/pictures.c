@@ -131,10 +131,12 @@ static wi_boolean_t						wd_pictures_space(int64_t *, int64_t, wi_string_t **);
 static wd_picture_t *					wd_pictures_take_oldest(wi_string_t *, uint64_t);
 static void								wd_pictures_forget(wd_picture_t *);
 static wi_boolean_t						wd_pictures_remove_file_of_picture(wd_store_picture_t *);
+static wi_boolean_t						wd_pictures_file_was_deleted(wd_store_picture_t *);
 static void								wd_pictures_news_have_changed(wd_store_picture_t *, wi_boolean_t *);
 
 static wi_boolean_t						wd_pictures_prepare_folder(void);
 static wi_boolean_t						wd_pictures_mark_folder(wi_string_t *, wi_string_t *);
+static wi_string_t *					wd_pictures_parent_folder(wi_string_t *);
 static wi_boolean_t						wd_pictures_folder_is_public(wi_string_t *);
 static wi_boolean_t						wd_pictures_folder_is_empty(wi_string_t *);
 static wi_boolean_t						wd_pictures_remove_unknown_files(void);
@@ -473,7 +475,8 @@ static void wd_pictures_check_files(void) {
 					break;
 				
 				case WD_ATTACHMENT_DELETED:
-					wd_store_delete_picture(number);
+					if(wd_pictures_file_was_deleted(picture))
+						wd_store_delete_picture(number);
 					break;
 				
 				case WD_ATTACHMENT_UNKNOWN:
@@ -625,8 +628,23 @@ static void wd_pictures_forget(wd_picture_t *picture) {
 
 
 
+/* If the file can't be deleted, it is found later as one without a picture */
 static wi_boolean_t wd_pictures_remove_file_of_picture(wd_store_picture_t *picture) {
-	return (wd_attachments_remove(picture->file) && wd_store_clear_file_of_picture(picture->number));
+	return (wd_store_clear_file_of_picture(picture->number) && wd_attachments_remove(picture->file));
+}
+
+
+
+/* By somebody who wants the picture to be gone. When the server removes the file itself, the database knows it before. */
+static wi_boolean_t wd_pictures_file_was_deleted(wd_store_picture_t *picture) {
+	wd_store_result_t	result;
+	
+	if(!picture->file || wd_attachments_state(picture->file) != WD_ATTACHMENT_DELETED)
+		return false;
+	
+	picture = wd_store_picture(picture->number, &result);
+	
+	return (picture && picture->file);
 }
 
 
@@ -683,12 +701,6 @@ static wi_boolean_t wd_pictures_prepare_folder(void) {
 static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark) {
 	wi_string_t		*mark_path = wi_string_by_appending_path_component(path, WI_STR(WD_PICTURES_MARK));
 	
-	if(mkdir(wi_string_cstring(path), 0700) < 0 && errno != EEXIST) {
-		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
-		
-		return false;
-	}
-	
 	if(wd_pictures_folder_is_public(path)) {
 		if(!wd_pictures_folder_was_refused) {
 			wd_pictures_folder_was_refused = true;
@@ -696,6 +708,12 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 			wi_log_error(WI_STR("%@ is among the files that users can see: Nobody can send pictures until \"picture folder\" in the "
 								"config is another folder"), path);
 		}
+		
+		return false;
+	}
+	
+	if(mkdir(wi_string_cstring(path), 0700) < 0 && errno != EEXIST) {
+		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
 		
 		return false;
 	}
@@ -708,6 +726,7 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 	
 	if(wi_is_equal(wd_storage_read_file(mark_path), mark) && chmod(wi_string_cstring(path), 0700) == 0) {
 		wd_storage_sync_folder(path);
+		wd_storage_sync_folder(wd_pictures_parent_folder(path));
 		
 		return true;
 	}
@@ -724,12 +743,24 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 
 
 
-/* Whether it is in the files area, or that itself */
+/* The path can be relative */
+static wi_string_t * wd_pictures_parent_folder(wi_string_t *path) {
+	wi_string_t		*parent = wi_string_by_deleting_last_path_component(path);
+	
+	return (wi_string_length(parent) > 0) ? parent : WI_STR(".");
+}
+
+
+
+/* Whether it is in the files area, or that itself. It may not be there yet. */
 static wi_boolean_t wd_pictures_folder_is_public(wi_string_t *path) {
 	char		folder[MAXPATHLEN], files[MAXPATHLEN];
 	size_t		length;
 	
-	if(!realpath(wi_string_cstring(path), folder) || !realpath(wi_string_cstring(wd_settings->files), files))
+	if(!realpath(wi_string_cstring(path), folder) && !realpath(wi_string_cstring(wd_pictures_parent_folder(path)), folder))
+		return false;
+	
+	if(!realpath(wi_string_cstring(wd_settings->files), files))
 		return false;
 	
 	length = strcmp(files, "/") == 0 ? 0 : strlen(files);
@@ -1056,7 +1087,7 @@ static uint32_t wd_pictures_find(uint64_t number, wd_store_picture_t **result) {
 				return 540;
 			
 			/* whoever has deleted the file wants the picture to be gone */
-			if(attributes->file && wd_attachments_state(attributes->file) == WD_ATTACHMENT_DELETED) {
+			if(wd_pictures_file_was_deleted(attributes)) {
 				wd_pictures_files_have_changed();
 				
 				return 540;
@@ -1522,7 +1553,7 @@ wi_array_t * wd_pictures_by_removing_deleted(wi_array_t *pictures) {
 			continue;
 		
 		/* the search for deleted files may not have been there yet */
-		if(picture->file && wd_attachments_state(picture->file) == WD_ATTACHMENT_DELETED && wd_store_delete_picture(picture->number)) {
+		if(wd_pictures_file_was_deleted(picture) && wd_store_delete_picture(picture->number)) {
 			wd_pictures_clean_up();
 			
 			continue;

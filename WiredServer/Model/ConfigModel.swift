@@ -11,6 +11,8 @@ final class ConfigModel {
 	/// Those of the server: seconds and bytes.
 	private static let defaultHistory = (time: 7 * day, size: 50 * megabyte)
 	private static let defaultPictures = (size: 10 * megabyte, count: 4, space: 1000 * megabyte)
+	/// More than this many MB or pictures is not possible.
+	private static let maximumPictures = (size: 100, count: 16)
 	private static let day = 86400, megabyte = 1_000_000
 
 	/// What the server takes a second.
@@ -209,8 +211,8 @@ final class ConfigModel {
 		}
 
 		/// Without a number, the server takes its default.
-		func product(_ count: String, _ unit: Int) -> String {
-			let count = min((count as NSString).integerValue, 1_000_000)
+		func product(_ count: String, _ unit: Int, maximum: Int = 1_000_000) -> String {
+			let count = min((count as NSString).integerValue, maximum)
 
 			return count > 0 ? String(count * unit) : ""
 		}
@@ -239,8 +241,8 @@ final class ConfigModel {
 			"history time": storesChat ? product(chatDays, Self.day) : "0",
 			"history size": product(chatSize, Self.megabyte),
 			"pictures": flag(allowsPictures),
-			"picture size": product(pictureSize, Self.megabyte),
-			"message pictures": product(messagePictures, 1),
+			"picture size": product(pictureSize, Self.megabyte, maximum: Self.maximumPictures.size),
+			"message pictures": product(messagePictures, 1, maximum: Self.maximumPictures.count),
 			"picture space": limitsPictures ? product(pictureSpace, Self.megabyte) : "0",
 			"attachments": flag(addsPicturesToFiles),
 			"news limit": limitsNews ? newsLimit : "",
