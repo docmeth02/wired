@@ -86,7 +86,8 @@ enum Command: Equatable, Sendable {
 	case createGroup(GroupAccount, rights: RightChanges = [:])
 	case editUser(UserAccount, rights: RightChanges = [:])
 	case editGroup(GroupAccount, rights: RightChanges = [:])
-	case deleteUser(String)
+	/// With everything that the user has written, if wanted. This needs the capability for changes.
+	case deleteUser(String, withEntries: Bool = false)
 	case deleteGroup(String)
 
 	/// Lists the invitation codes that can still be used.
@@ -271,7 +272,7 @@ enum Command: Equatable, Sendable {
 		case .createGroup(let account, let rights): ("CREATEGROUP", Self.arguments(account.arguments, rights))
 		case .editUser(let account, let rights): ("EDITUSER", Self.arguments(account.arguments, rights))
 		case .editGroup(let account, let rights): ("EDITGROUP", Self.arguments(account.arguments, rights))
-		case .deleteUser(let name): ("DELETEUSER", [.line(name)])
+		case .deleteUser(let name, let withEntries): ("DELETEUSER", [.line(name)] + (withEntries ? [.line("entries=1")] : []))
 		case .deleteGroup(let name): ("DELETEGROUP", [.line(name)])
 
 		case .codes: ("CODES", [])

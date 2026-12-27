@@ -333,7 +333,12 @@ final class Accounts {
 		}
 	}
 
-	func delete(_ accounts: [AccountID]) {
+	func canDeleteEntries(of accounts: [AccountID]) -> Bool {
+		session?.canDeleteAuthors == true && accounts.contains { $0.kind == .user }
+	}
+
+	/// Deletes everything that the users have written as well, if wanted.
+	func delete(_ accounts: [AccountID], withEntries: Bool = false) {
 		guard mayDelete else { return }
 
 		if !selection.isDisjoint(with: accounts) {
@@ -342,7 +347,11 @@ final class Accounts {
 
 		Task {
 			do {
-				try await session?.perform(accounts.map { $0.kind == .user ? .deleteUser($0.name) : .deleteGroup($0.name) })
+				try await session?.perform(accounts.map { $0.kind == .user ? .deleteUser($0.name, withEntries: withEntries) : .deleteGroup($0.name) })
+			} catch let error as ServerError where error.code == .commandFailed && withEntries {
+				// It can't be repeated for an account that is gone.
+				alerts.show(.failure(AlertQueue.Failure(title: error.fullDescription, message: String(
+					localized: "If the account is gone nevertheless, the server deletes what it has written later by itself."))))
 			} catch {
 				show(error)
 			}

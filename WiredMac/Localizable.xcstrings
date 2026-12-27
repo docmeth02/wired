@@ -10670,6 +10670,35 @@
         }
       }
     },
+    "Delete with Everything Written" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samt allem Geschriebenen löschen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer avec tout ce qui a été écrit"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina con tutto ciò che è stato scritto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き込みもすべて削除"
+          }
+        }
+      }
+    },
     "Deleted Topic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12841,6 +12870,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離席"
+          }
+        }
+      }
+    },
+    "If the account is gone nevertheless, the server deletes what it has written later by itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falls der Account trotzdem weg ist, löscht der Server später von selbst, was damit geschrieben wurde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le compte a tout de même disparu, le serveur supprimera plus tard de lui-même ce qu’il a écrit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se l’account è comunque sparito, il server eliminerà più tardi da solo ciò che ha scritto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それでもアカウントが消えている場合、書き込まれた内容は後でサーバーが自動的に削除します。"
           }
         }
       }
@@ -23231,6 +23289,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "これは取り消しできません。"
+          }
+        }
+      }
+    },
+    "This cannot be undone. What was written in the chat and on boards stays, unless you delete it as well." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das kann nicht rückgängig gemacht werden. Was im Chat und in Foren geschrieben wurde, bleibt erhalten, wenn du es nicht ebenfalls löschst."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette action est irréversible. Ce qui a été écrit dans la discussion et sur les forums est conservé, sauf si vous le supprimez aussi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa operazione non può essere annullata. Quanto scritto nella chat e nelle bacheche rimane, a meno che non elimini anche quello."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この操作は取り消せません。チャットや掲示板に書かれた内容は、一緒に削除しない限り残ります。"
           }
         }
       }

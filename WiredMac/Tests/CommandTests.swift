@@ -57,6 +57,7 @@ final class CommandTests: XCTestCase {
 			(.readUser("alex"), "READUSER alex"),
 			(.readGroup("staff"), "READGROUP staff"),
 			(.deleteUser("alex"), "DELETEUSER alex"),
+			(.deleteUser("alex", withEntries: true), "DELETEUSER alex|entries=1"),
 			(.deleteGroup("staff"), "DELETEGROUP staff"),
 			(.trackerCategories, "CATEGORIES"),
 			(.trackerServers, "SERVERS"),

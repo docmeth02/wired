@@ -115,6 +115,10 @@ private struct AccountQuestions: ViewModifier {
 					Button("Show the Other Version") { accounts.edit(account) }
 				case .delete(let selection):
 					Button("Delete", role: .destructive) { accounts.delete(selection) }
+
+					if accounts.canDeleteEntries(of: selection) {
+						Button("Delete with Everything Written", role: .destructive) { accounts.delete(selection, withEntries: true) }
+					}
 				}
 
 				Button("Cancel", role: .cancel) {}
@@ -122,6 +126,8 @@ private struct AccountQuestions: ViewModifier {
 				switch question {
 				case .unsaved: Text("Your changes will be lost if you don't save them.")
 				case .conflict: Text("If you overwrite the account, the changes of the other person are lost.")
+				case .delete(let selection) where accounts.canDeleteEntries(of: selection):
+					Text("This cannot be undone. What was written in the chat and on boards stays, unless you delete it as well.")
 				case .delete: Text("This cannot be undone.")
 				}
 			}

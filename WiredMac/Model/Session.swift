@@ -778,6 +778,11 @@ final class Session: Identifiable {
 		isConnected && agreement?.capabilities.contains(.page) == true && has(.pageSysop)
 	}
 
+	/// Whether everything that an account has written can be deleted with it.
+	var canDeleteAuthors: Bool {
+		isConnected && agreement?.capabilities.contains(.change) == true && has(.moderate)
+	}
+
 	var canChangePassword: Bool {
 		isConnected && agreement?.capabilities.contains(.account) == true && isMember && has(.changePassword)
 	}
