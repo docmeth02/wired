@@ -12,6 +12,7 @@ final class ConfigModel {
 	private static let defaultHistory = (time: 7 * day, size: 50 * megabyte)
 	private static let day = 86400, megabyte = 1_000_000
 	private static let unlimitedConnectsTime = "unlimited"
+	private static let highestConnectsTime = 1_000_000
 
 	/// What the server takes a second.
 	static let bandwidths: [(name: LocalizedStringResource, value: Int)] = [
@@ -255,13 +256,15 @@ final class ConfigModel {
 		return value.isEmpty ? nil : (value as NSString).integerValue
 	}
 
-	/// 30 days if there is none, and nothing for what the server doesn't know.
+	/// The server keeps nothing if it doesn't know the value, and takes its highest number instead of a higher one.
 	private func connectsTime(of config: WCConfig) -> ConnectsTime {
 		let value = config.string(forKey: "connects time") ?? ""
 
-		if value.isEmpty { return .hours(30 * 24) }
+		if value == Self.unlimitedConnectsTime { return .unlimited }
 
-		return value == Self.unlimitedConnectsTime ? .unlimited : .hours(max(Int(value) ?? 0, 0))
+		guard !value.isEmpty, value.allSatisfy({ ("0"..."9").contains($0) }) else { return .off }
+
+		return .hours(min(Int(value) ?? .max, Self.highestConnectsTime))
 	}
 
 	private func word(_ time: ConnectsTime) -> String {

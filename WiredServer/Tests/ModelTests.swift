@@ -155,7 +155,8 @@ final class ModelTests: ServerAppTestCase {
 		}
 
 		// What another program has written stays until the user changes it.
-		for (value, time) in [("5", ConfigModel.ConnectsTime.hours(5)), ("soon", .off), ("-1", .off), ("unlimited", .unlimited)] {
+		for (value, time) in [("5", ConfigModel.ConnectsTime.hours(5)), ("soon", .off), ("-1", .off), ("+5", .off), ("", .off),
+			("3000000000000000", .hours(1_000_000)), ("99999999999999999999", .hours(1_000_000)), ("unlimited", .unlimited)] {
 			try write(read("etc/wired.conf").replacing(/connects time = .*/, with: "connects time = \(value)"), to: "etc/wired.conf")
 			model.reload()
 			XCTAssertEqual(config.connectsTime, time)

@@ -142,6 +142,7 @@
 			@"database",			@"database",
 			@"etc/certificate.pem",	@"certificate",
 			@"invite",				@"new accounts",
+			@"720",					@"connects time",
 			NULL];
 	});
 	
