@@ -160,7 +160,8 @@ final class PictureDraft {
 		}
 
 		let work = Task {
-			try await waitUntilRead()
+			// The files are read to their end if this is cancelled, because the pictures stay.
+			try await reading?.waitUntilCancelled()
 
 			// It says which one could not be read, and nothing is sent without it.
 			guard problem == nil else { throw CancellationError() }
@@ -194,20 +195,6 @@ final class PictureDraft {
 		}
 	}
 
-	/// The files are read to their end if this is cancelled, because the pictures stay.
-	private func waitUntilRead() async throws {
-		let (end, continuation) = AsyncStream<Never>.makeStream()
-
-		Task { [reading] in
-			await reading?.value
-			continuation.finish()
-		}
-
-		for await _ in end {}
-
-		try Task.checkCancellation()
-	}
-
 	/// Stops sending. The pictures stay.
 	func cancel() {
 		work?.cancel()
@@ -231,10 +218,13 @@ final class PictureDraft {
 
 			let original = item.original
 			let connection = session.connectionCount
-			let content = try await PictureDecoder.shared.prepare(original, as: preparation)
+			let preparing = Task { try await PictureDecoder.shared.prepare(original, as: preparation) }
 
-			try Task.checkCancellation()
+			defer { preparing.cancel() }
 
+			try await preparing.waitUntilCancelled()
+
+			let content = try await preparing.value
 			var observation: Task<Void, Never>?
 
 			defer { observation?.cancel() }

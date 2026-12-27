@@ -245,6 +245,10 @@ struct AnimatedPicture: NSViewRepresentable {
 class AnimatedPictureView: NSView {
 	/// How often a hidden view looks whether it can be seen again.
 	private static let pause = Duration.milliseconds(300)
+	/// More animations don't move at the same time.
+	static let maximumMovingCount = 8
+	/// Those that move now.
+	private static let moving = NSHashTable<AnimatedPictureView>.weakObjects()
 
 	var repeats = true
 	var didEnd: () -> Void = {}
@@ -254,6 +258,7 @@ class AnimatedPictureView: NSView {
 			guard isPlaying != oldValue else { return }
 
 			work?.cancel()
+			Self.moving.remove(self)
 			work = isPlaying ? play() : nil
 		}
 	}
@@ -295,9 +300,9 @@ class AnimatedPictureView: NSView {
 	private func play() -> Task<Void, Never> {
 		Task { [weak self, frames, count] in
 			while !Task.isCancelled {
-				guard let index = self?.index, let isVisible = self?.isVisible else { return }
+				guard let index = self?.index, let canMove = self?.canMove() else { return }
 
-				guard isVisible else {
+				guard canMove else {
 					try? await Task.sleep(for: Self.pause)
 					continue
 				}
@@ -305,18 +310,45 @@ class AnimatedPictureView: NSView {
 				let start = ContinuousClock.now
 
 				// The still image stays if the file is damaged.
-				guard let frame = await frames.frame(index), !Task.isCancelled else { return }
+				guard let frame = await frames.frame(index), !Task.isCancelled else {
+					self?.stopMoving()
+
+					return
+				}
 
 				self?.show(frame.image, next: (index + 1) % count)
 				try? await Task.sleep(until: start + frame.duration)
 
 				if index + 1 == count, !Task.isCancelled, self?.repeats == false {
+					self?.stopMoving()
 					self?.didEnd()
 
 					return
 				}
 			}
 		}
+	}
+
+	private func stopMoving() {
+		if !Task.isCancelled {
+			Self.moving.remove(self)
+		}
+	}
+
+	/// Takes one of the places for moving views as long as somebody can see this one.
+	private func canMove() -> Bool {
+		guard isVisible else {
+			Self.moving.remove(self)
+
+			return false
+		}
+
+		guard !Self.moving.contains(self) else { return true }
+		guard Self.moving.allObjects.count < Self.maximumMovingCount else { return false }
+
+		Self.moving.add(self)
+
+		return true
 	}
 
 	private func show(_ image: CGImage, next: Int) {

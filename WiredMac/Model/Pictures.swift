@@ -60,6 +60,11 @@ struct ShownPicture: Sendable {
 }
 
 private extension Picture {
+	/// What it needs in the memory at most, with the image for the chat.
+	var expectedCost: Int {
+		size + 4 * min(dimensions.pixelCount, PictureDecoder.usualSide * PictureDecoder.usualSide)
+	}
+
 	/// Why it is not even worth to load it.
 	var problem: PictureError? {
 		if kind == nil {
@@ -101,8 +106,8 @@ actor PictureDecoder {
 final class Pictures {
 	/// As many as a server sends at once.
 	private static let maximumLoadingCount = 4
-	/// What is not seen at the moment is given up if there is more.
-	private static let maximumCost = 100_000_000
+	/// The bytes that all pictures in the memory have together, also those that can be seen.
+	var maximumCost = 100_000_000
 	private static let maximumCount = 1000
 	private static let maximumAttempts = 3
 	private static let retryDelay: UInt32 = 5
@@ -168,8 +173,8 @@ final class Pictures {
 	/// The picture of an entry, or of a message that is not stored.
 	func picture(_ picture: Picture, of entry: EntryID?) -> RemotePicture {
 		if let known = pictures[picture.id] {
-			known.picture = picture
-			known.entry = entry
+			// The same number is always the same file. What was checked before can't become something else.
+			(known.picture.name, known.picture.path, known.entry) = (picture.name, picture.path, entry)
 
 			return known
 		}
@@ -203,6 +208,11 @@ final class Pictures {
 			queue.remove(at: index)
 			picture.state = .waiting
 		}
+
+		// Others may have waited for its place in the memory.
+		if picture.viewCount == 0 {
+			update()
+		}
 	}
 
 	/// The user wants to see it, or to try it again.
@@ -226,9 +236,22 @@ final class Pictures {
 	}
 
 	private func loadIfPossible(_ picture: RemotePicture) {
-		guard picture.isWaiting, picture.isWanted || session.settings.pictureOptions.loading.includes(picture.picture) else { return }
+		guard picture.isWaiting, picture.isWanted || session.settings.pictureOptions.loading.includes(picture.picture) && hasSpace(for: picture) else { return }
 
 		start(picture)
+	}
+
+	/// Whether this fits into the memory beside all that can be seen or is on its way. Otherwise it waits for a click.
+	private func hasSpace(for picture: RemotePicture) -> Bool {
+		let used = pictures.values.reduce(0) { sum, other in
+			switch other.state {
+			case .shown(let shown): sum + (other.viewCount > 0 ? shown.cost : 0)
+			case .loading: sum + other.picture.expectedCost
+			case .waiting, .failed: sum
+			}
+		}
+
+		return used + picture.picture.expectedCost <= maximumCost
 	}
 
 	// MARK: - Loading
@@ -240,8 +263,12 @@ final class Pictures {
 	}
 
 	private func loadNext() {
-		while work.count < Self.maximumLoadingCount, !queue.isEmpty {
-			let picture = queue.removeFirst()
+		while work.count < Self.maximumLoadingCount, let picture = queue.first {
+			let loadingCost = work.keys.reduce(0) { $0 + (pictures[$1]?.picture.expectedCost ?? 0) }
+
+			guard work.isEmpty || loadingCost + picture.picture.expectedCost <= maximumCost else { return }
+
+			queue.removeFirst()
 
 			// The session has to stay until this has noticed that it was cancelled.
 			work[picture.id] = Task { [session] in
@@ -331,12 +358,16 @@ final class Pictures {
 
 		var cost = shown.reduce(0) { $0 + (pictures[$1]?.shown?.cost ?? 0) }
 
-		for id in shown where cost > Self.maximumCost {
-			guard let other = pictures[id], other !== picture, other.viewCount == 0 else { continue }
+		// Those that can be seen only go if that is not enough, and then wait for another click.
+		for canBeSeen in [false, true] {
+			for id in shown where cost > maximumCost {
+				guard let other = pictures[id], other !== picture, (other.viewCount > 0) == canBeSeen else { continue }
 
-			cost -= other.shown?.cost ?? 0
-			other.state = .waiting
-			shown.removeAll { $0 == id }
+				cost -= other.shown?.cost ?? 0
+				other.state = .waiting
+				other.isWanted = other.isWanted && !canBeSeen
+				shown.removeAll { $0 == id }
+			}
 		}
 	}
 

@@ -59,3 +59,19 @@ func runInThread<Result: Sendable>(_ work: @escaping @Sendable (Cancellation) th
 
 	return try await runInThread({ try work(cancellation) }, onCancel: cancellation.cancel)
 }
+
+extension Task {
+	/// Waits for the end of this task. If the one that waits is cancelled, it goes on at once with an error.
+	func waitUntilCancelled() async throws {
+		let (end, continuation) = AsyncStream<Never>.makeStream()
+
+		Task<Void, Never> {
+			_ = await result
+			continuation.finish()
+		}
+
+		for await _ in end {}
+
+		try Task<Never, Never>.checkCancellation()
+	}
+}

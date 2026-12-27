@@ -699,6 +699,91 @@ final class PictureTests: ServerTestCase {
 		try await wait { count == 8 }
 	}
 
+	/// A server that says something else about a picture that is known, or something impossible.
+	func testChangedNumbers() async throws {
+		var count = 0
+		let (server, session) = try await startScript { command in
+			count += command.hasPrefix("PICTURE") ? 1 : 0
+
+			return nil
+		}
+
+		func show(_ id: Int, size: Int, side: Int) async throws -> RemotePicture {
+			try server.send("300 1|9|Look|id=\(id)|time=2026-12-24T12:00:00+01:00|pictures=31\u{1E}png\u{1E}\(size)\u{1E}Harbor \(id)\u{1E}\u{1E}\(side)\u{1E}\(side)")
+			try await wait { self.line(session)?.number == EntryID(id) }
+
+			return try picture(session)
+		}
+
+		let first = try await show(41, size: 2_000_001, side: 10)
+
+		session.pictures.appear(first)
+		XCTAssertTrue(isWaiting(first))
+
+		let second = try await show(42, size: Int(UInt32.max), side: Int(UInt32.max))
+
+		XCTAssertTrue(first === second)
+		session.pictures.appear(second)
+		XCTAssertTrue(isWaiting(second))
+		XCTAssertEqual(second.picture.name, "Harbor 42")
+		XCTAssertEqual([second.picture.size, second.picture.dimensions.width], [2_000_001, 10])
+		XCTAssertEqual(count, 0)
+
+		let huge = PictureDimensions(width: .max, height: .max)
+
+		XCTAssertEqual(huge.pixelCount, .max)
+		XCTAssertFalse(huge.isAllowed)
+		XCTAssertFalse(PictureOptions.Loading.always.includes(Picture(id: 1, kind: .png, size: 1, name: "", dimensions: huge)))
+	}
+
+	/// All pictures together have a limit, also those that can be seen.
+	func testMemory() async throws {
+		let (server, session) = try await startScript(), pictures = session.pictures
+		let content = try await PictureDecoder.shared.decode(TestPicture.photo(.png) + Data(count: 100_000))
+
+		func add(_ id: EntryID) -> RemotePicture {
+			let picture = Picture(id: id, kind: .png, size: content.file.data.count, name: "", dimensions: content.file.dimensions)
+
+			pictures.add(picture, content: content)
+
+			return pictures.picture(picture, of: nil)
+		}
+
+		pictures.maximumCost = 300_000
+		session.settings.pictureOptions.loading = .always
+
+		let hidden = add(1), visible = add(2)
+
+		pictures.appear(visible)
+
+		// There is room for two of them. The first one to go is what nobody sees.
+		let other = add(3)
+
+		pictures.appear(other)
+		XCTAssertTrue(isWaiting(hidden))
+		XCTAssertNotNil(visible.shown)
+
+		// One that is loaded by itself has to wait until there is room again.
+		try server.send("300 1|9|Look|id=41|time=2026-12-24T12:00:00+01:00|pictures=31\u{1E}png\u{1E}150000\u{1E}Harbor\u{1E}\u{1E}10\u{1E}10")
+		try await wait { self.line(session)?.number == 41 }
+
+		let late = try picture(session)
+
+		pictures.appear(late)
+		XCTAssertTrue(isWaiting(late))
+		pictures.disappear(visible)
+		XCTAssertFalse(isWaiting(late))
+		try await wait { self.problem(late) != nil }
+
+		// The user wants to see more than there is room for.
+		pictures.appear(visible)
+
+		let last = add(4)
+
+		XCTAssertNotNil(last.shown)
+		XCTAssertEqual([visible, other].count { $0.shown != nil }, 1)
+	}
+
 	/// Pictures wait for a click if the user wants that, and nothing is loaded by itself as long as the user is away.
 	func testSettings() async throws {
 		var count = 0

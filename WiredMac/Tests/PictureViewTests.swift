@@ -280,6 +280,32 @@ final class PictureViewTests: ViewTestCase {
 		XCTAssertTrue(PicturePlayback(isStarted: true).repeats(.once))
 	}
 
+	/// Many animations at once would need the whole computer.
+	func testMovingCount() async throws {
+		let file = try PictureFile(TestPicture.animation(delays: [2, 2, 2]))
+		let container = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+		let views = (0..<AnimatedPictureView.maximumMovingCount + 4).map { _ in SeenPictureView(PictureFrames(file, maximumSide: 100), count: file.frameCount) }
+
+		for view in views {
+			view.frame = NSRect(x: 0, y: 0, width: 60, height: 40)
+			container.addSubview(view)
+			view.isPlaying = true
+		}
+
+		func movingCount() -> Int {
+			views.count { $0.layer?.contents != nil }
+		}
+
+		try await wait { movingCount() == AnimatedPictureView.maximumMovingCount }
+		try await Task.sleep(for: .milliseconds(500))
+		XCTAssertEqual(movingCount(), AnimatedPictureView.maximumMovingCount)
+
+		// Another one takes the place of one that has stopped.
+		try XCTUnwrap(views.first { $0.layer?.contents != nil }).isPlaying = false
+		try await wait { movingCount() == AnimatedPictureView.maximumMovingCount + 1 }
+		views.forEach { $0.isPlaying = false }
+	}
+
 	// MARK: - Saving
 
 	/// Pictures of a draft for something that is gone can be sent somewhere else.
