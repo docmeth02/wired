@@ -141,6 +141,7 @@
 			@"banlist",				@"banlist",
 			@"database",			@"database",
 			@"etc/certificate.pem",	@"certificate",
+			@"invite",				@"new accounts",
 			NULL];
 	});
 	

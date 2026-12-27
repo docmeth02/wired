@@ -152,11 +152,8 @@ final class ConfigModel {
 		showsAddresses = config.bool(forKey: "show addresses")
 
 		newAccountsGroup = config.string(forKey: "new accounts group") ?? ""
-
-		let newAccounts = config.string(forKey: "new accounts") ?? ""
-
-		// The server has the same default, and turns it off for a word that it doesn't know.
-		registration = newAccounts.isEmpty ? .invite : Registration(rawValue: newAccounts) ?? .off
+		// The server turns it off for a word that it doesn't know.
+		registration = Registration(rawValue: config.string(forKey: "new accounts")) ?? .off
 
 		let history = (time: number(config, "history time") ?? Self.defaultHistory.time,
 			size: number(config, "history size") ?? Self.defaultHistory.size)

@@ -163,6 +163,9 @@ final class ModelTests: ServerAppTestCase {
 		model.reload()
 		XCTAssertEqual(config.registration, .off)
 		check("everybody")
+		try write(read("etc/wired.conf").replacingOccurrences(of: "new accounts = everybody", with: "new accounts ="), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .off)
 	}
 
 	/// Also when saving failed in between.
