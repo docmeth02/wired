@@ -256,6 +256,30 @@ class HandingOutTest(RightsTestCase):
                 self.assertEqual(516, code("EDITUSER", *user_fields("target", "other", "group")))
                 self.assertEqual(516, code("CREATEUSER", *user_fields("new", "other", "group")))
 
+    def test_removed_password(self):
+        """The sessions of a member stay that, so they would get what members have from another group or from the own line."""
+        privileges = dict(create_accounts=1, edit_accounts=1, delete_accounts=1)
+        for index in range(3):
+            server = self.start(
+                users=account_line(user_fields("limited", "secret", "limited", **privileges)) +
+                rights_line(user_fields("target", "secret", "limited"), "read-history=0 start-topics=0 write-replies=0"),
+                groups=rights_line(group_fields("limited", **privileges), "read-history=0 start-topics=0 write-replies=0") +
+                account_line(group_fields("open", **privileges)))
+            session, code = list(self.sessions(server, "limited"))[index]
+            with self.subTest(session), self.login(server, "target", "secret") as target:
+                for group in ("open", "limited"):
+                    self.assertEqual(516, code("EDITUSER", *user_fields("limited", "", group, **privileges)))
+                self.assertEqual(516, code("EDITUSER", *user_fields("target", "", "open")))
+                self.assertEqual(0, code("EDITUSER", *user_fields("target", "", "limited")))
+                self.assertEqual(516, code("EDITUSER", *user_fields("target", "", "open")))
+                target.close()
+                wait_until(lambda: code("EDITUSER", *user_fields("target", "", "open")) == 0)
+                # Somebody else has removed it.
+                self.assertEqual([], self.login(server, "admin").codes("EDITUSER", *user_fields("limited", "", "limited", **privileges)))
+                code("PRIVILEGES")        # the change has caused a 602
+                self.assertEqual(516, code("DELETEGROUP", "limited"))
+            server.stop()
+
     def test_missing_group(self):
         """Somebody can create it later, with whatever privileges. It has none now that could be compared."""
         server = self.start(users=account_line(user_fields("target")) + account_line(user_fields("orphan", "", "lost")))

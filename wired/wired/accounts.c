@@ -118,6 +118,7 @@ static void							wd_accounts_apply_changes(wd_accounts_change_t *, wi_uinteger_
 static void							wd_accounts_disconnect_users_with_account(wi_string_t *, wi_string_t *);
 static void							wd_accounts_disconnect_user(wd_user_t *);
 static wi_boolean_t					wd_accounts_is_member(wd_account_t *);
+static wi_boolean_t					wd_accounts_counts_as_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *);
 static void							wd_accounts_drop_deleted_identity(wd_account_t *);
 static void							wd_accounts_sreply_privileges(wd_user_t *);
@@ -569,7 +570,7 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *c
 	else if(!(existing_account = wd_accounts_find_account(WD_STORE_USER, path, account->name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	} else {
-		old_rights	= wd_rights_for_account(existing_account, wd_accounts_is_member(existing_account));
+		old_rights	= wd_rights_for_account(existing_account, wd_accounts_counts_as_member(existing_account));
 		old_group	= wi_autorelease(wi_retain(existing_account->group));
 		
 		if(keep_password)
@@ -983,7 +984,7 @@ static wd_accounts_result_t wd_accounts_check_user(const wd_accounts_power_t *po
 	if(power->account->elevate_privileges)
 		return WD_ACCOUNTS_OK;
 	
-	member = wd_accounts_is_member(account);
+	member = wd_accounts_counts_as_member(account);
 	
 	if(!wd_accounts_withhold_rights(power, account, member, old_rights) ||
 	   !wd_accounts_power_covers_account(power, account, member) ||
@@ -1069,7 +1070,7 @@ static wd_accounts_result_t wd_accounts_check_deletion_of_group(const wd_account
 	enumerator = wi_array_data_enumerator(members);
 	
 	while((account = wi_enumerator_next_data(enumerator))) {
-		if(!wd_accounts_power_covers_account(power, account, wd_accounts_is_member(account)) ||
+		if(!wd_accounts_power_covers_account(power, account, wd_accounts_counts_as_member(account)) ||
 		   !wd_accounts_has_limits_of_account(power->account, account) ||
 		   !wd_accounts_files_are_inside(account->files, power->account))
 			return WD_ACCOUNTS_DENIED;
@@ -1317,6 +1318,27 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 /* Accounts without a password are shared by people who don't know each other */
 static wi_boolean_t wd_accounts_is_member(wd_account_t *account) {
 	return (!wd_password_is_empty(account->password) && !wi_is_equal(account->name, WI_STR("guest")));
+}
+
+
+
+/* A session stays one of a member when the account loses its password, and so has what the account gives to members. Must be
+   called between wd_accounts_begin_reading() and wd_accounts_end_reading(). */
+static wi_boolean_t wd_accounts_counts_as_member(wd_account_t *account) {
+	wi_enumerator_t		*enumerator;
+	wd_user_t			*user;
+	
+	if(wd_accounts_is_member(account))
+		return true;
+	
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wd_user_state(user) == WD_USER_LOGGED_IN && wd_user_is_member(user) && wi_is_equal(wd_user_login(user), account->name))
+			return true;
+	}
+	
+	return false;
 }
 
 

@@ -33,6 +33,7 @@
 #include <string.h>
 #include <wired/wired.h>
 
+#include "accounts.h"
 #include "connections.h"
 #include "extensions.h"
 #include "files.h"
@@ -159,8 +160,11 @@ wi_boolean_t wd_settings_read_config(void) {
 	if(wi_is_equal(settings->searchmethod, WI_STR("index")) && !settings->index)
 		wi_log_warn(WI_STR("Search method is \"index\" but \"index\" setting is missing, search method will revert to live"));
 	
-	/* other threads may still use the old settings, so they are never released */
+	/* other threads may still use the old settings, so they are never released; who checks an account for one of them
+	   must find the same afterwards */
+	wd_accounts_begin_reading();
 	wd_settings = settings;
+	wd_accounts_end_reading();
 	
 	return true;
 }

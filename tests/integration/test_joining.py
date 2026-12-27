@@ -2,6 +2,7 @@
 
 import datetime
 import fcntl
+import itertools
 import os
 import random
 import re
@@ -387,7 +388,9 @@ class RaceTest(JoiningTestCase):
                 self.race()
 
     def race(self):
-        server = self.start(users="".join(rights_line(user_fields("inviter%d" % number, **NEWS), "invite=1") for number in range(2)))
+        server = self.start(users="".join(rights_line(user_fields("inviter%d" % number, **NEWS), "invite=1") for number in range(2)),
+                            groups=account_line(group_fields("strong", post_news=1, kick_users=1)))
+        groups = itertools.cycle(("new", "new", "strong"))
         end = time.monotonic() + 1.5
         problems, created, used = [], [], set()
         admin, editor = self.login(server, "admin"), self.login(server, "admin")
@@ -400,6 +403,8 @@ class RaceTest(JoiningTestCase):
                 problems.append(repr(error))
 
         def reload():
+            server.settings["new accounts group"] = next(groups)
+            server.write_config()
             server.send_signal(signal.SIGHUP)
             time.sleep(0.05)
 
@@ -418,7 +423,7 @@ class RaceTest(JoiningTestCase):
             created.append(number)
             with self.visitor(server, source=source) as visitor, self.member(server, "inviter0") as inviter:
                 result = inviter.run("CREATECODE")
-                if result.code == 544:
+                if result.code in (516, 544):
                     return
                 code = next(message for message in result.messages if message.code == 630).attributes["code"]      # others can come between
                 login = "zoe%d" % number
@@ -435,6 +440,7 @@ class RaceTest(JoiningTestCase):
         for thread in threads:
             thread.join()
         self.assertEqual([], problems)
+        self.assertNotRegex(server.read("users"), "zoe[0-9]+:[^:]*:strong")
         self.assertEqual(used, {name for name in server.identities() if name.startswith("zoe")})
         self.assertEqual(used, {name for name, in self.query(server, "SELECT name FROM accounts WHERE inviter IS NOT NULL")})
         self.assertEqual([], self.query(server, "SELECT * FROM codes WHERE account IS NOT NULL"))
