@@ -18,14 +18,16 @@ struct PictureComposer<Field: View>: View {
 	let audience: PictureAudience
 	/// Whether the text can't have pictures now, for example because it is an old one.
 	var isOff = false
+	/// Whether nothing can be sent here any more, so that the pictures can only be taken somewhere else.
+	var hasEnded = false
 	@ViewBuilder let field: Field
 
 	var body: some View {
-		let isPossible = session.canSendPictures && !isOff
+		let isPossible = session.canSendPictures && !isOff && !hasEnded
 
 		VStack(spacing: 0) {
 			if !draft.isEmpty, !isOff {
-				PictureStrip(session: session, draft: draft, audience: audience)
+				PictureStrip(session: session, draft: draft, audience: audience, hasEnded: hasEnded)
 			}
 
 			HStack(alignment: .bottom, spacing: 0) {
@@ -74,6 +76,7 @@ struct PictureStrip: View {
 	let audience: PictureAudience
 	/// The space beside it.
 	var margin = 16.0
+	var hasEnded = false
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
@@ -116,6 +119,9 @@ struct PictureStrip: View {
 						.controlSize(.small)
 						.help("Stop sending. The text and the pictures stay here.")
 				}
+			} else if hasEnded {
+				CopyPicturesButton(drafts: [draft])
+					.controlSize(.small)
 			} else if !draft.items.isEmpty {
 				if draft.hasChanges(maximumBytes: session.agreement?.parameters.pictureSize ?? 0) {
 					Toggle("Keep the original size and format", isOn: $draft.keepsOriginals)
@@ -176,6 +182,20 @@ struct PictureStrip: View {
 		let hasDetails = !session.settings.pictureOptions.removesDetails
 
 		return [audienceNote, hasDetails ? String(localized: "What the pictures say about the place, the time and the camera is sent as well.") : nil].compactMap(\.self)
+	}
+}
+
+/// Copies pictures that were chosen for something that is gone, so that they can be sent somewhere else.
+struct CopyPicturesButton: View {
+	let drafts: [PictureDraft]
+
+	var body: some View {
+		let pictures = drafts.flatMap(\.originals)
+
+		if !pictures.isEmpty {
+			Button("Copy My Pictures") { NSPasteboard.general.copy(pictures) }
+				.help("Copies the pictures that you have chosen there and not sent")
+		}
 	}
 }
 
@@ -271,14 +291,28 @@ extension NSPasteboard {
 		canReadObject(forClasses: [NSURL.self], options: Self.pictureFiles) || string(forType: .string) == nil && availableType(from: Self.pictureTypes) != nil
 	}
 
-	/// The pictures on the pasteboard: files, or one that was copied in another application. Text comes first, as many
-	/// applications also offer a picture of it.
+	/// Puts pictures there, which `pictures` finds again.
+	func copy(_ pictures: [PictureFile]) {
+		clearContents()
+		writeObjects(pictures.map { picture in
+			let item = NSPasteboardItem()
+
+			item.setData(picture.data, forType: PasteboardType(picture.kind.type.identifier))
+
+			return item
+		})
+	}
+
+	/// The pictures on the pasteboard: files, or those that were copied in this or another application. Text comes first,
+	/// as many applications also offer a picture of it.
 	var pictures: [PictureDraft.Source] {
 		let urls = readObjects(forClasses: [NSURL.self], options: Self.pictureFiles) as? [URL] ?? []
 
 		guard urls.isEmpty else { return urls.map(PictureDraft.Source.file) }
 		guard string(forType: .string) == nil else { return [] }
 
-		return availableType(from: Self.pictureTypes).flatMap(data).map { [.data($0, name: String(localized: "Picture"))] } ?? []
+		return (pasteboardItems ?? []).compactMap { item in
+			item.availableType(from: Self.pictureTypes).flatMap(item.data).map { .data($0, name: String(localized: "Picture")) }
+		}
 	}
 }

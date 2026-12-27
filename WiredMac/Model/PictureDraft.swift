@@ -70,6 +70,9 @@ final class PictureDraft {
 		items.contains { PicturePreparation(maximumBytes: maximumBytes).changes($0.original) }
 	}
 
+	/// The chosen pictures as they were, for what can't be sent any more.
+	var originals: [PictureFile] { items.map(\.original) }
+
 	// MARK: - Choosing
 
 	/// Reads the pictures, of which a message can only have a number.
@@ -252,5 +255,11 @@ final class PictureDraft {
 		}
 
 		return pictures
+	}
+}
+
+extension PictureDraft: Equatable {
+	nonisolated static func == (left: PictureDraft, right: PictureDraft) -> Bool {
+		left === right
 	}
 }

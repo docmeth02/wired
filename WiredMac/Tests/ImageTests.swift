@@ -715,6 +715,12 @@ final class ImageTests: ViewTestCase {
 		session.messages.selection = session.messages.conversations.first { $0.person.nick == "Mira" }?.id
 		try await draw(model, name: "pictures-message", showing: "Look")
 
+		// What was chosen for somebody who has left can be sent to another one.
+		session.messages.selection = conversation.id
+		try server.send("303 1|10")
+		try await wait { chat.people.count == 2 }
+		try await draw(model, name: "pictures-message-left", showing: "Copy My Pictures", "has left")
+
 		for (name, content, isPrivate) in [("photo", photo, true), ("animation", animation, false)] {
 			let picture = Picture(id: 1, kind: content.file.kind, size: content.file.data.count, name: "Harbor", dimensions: content.file.dimensions)
 
@@ -763,6 +769,13 @@ final class ImageTests: ViewTestCase {
 		try await add([(TestPicture.photo(width: 3000, height: 2000), "Sail.jpg")], to: boards.pictures(for: board))
 		try await draw(SheetView(model: model, sheet: .newTopic(session, board)).background(.background), name: "pictures-new-topic", size: NSSize(width: 600, height: 480),
 			showing: ["New Topic", "Keep the original"])
+
+		// The board goes, and with it the topic with a reply that was not sent.
+		try await boards.save(BoardChanges(name: "Party"), of: nil)
+		boards.select(try XCTUnwrap(boards.boards.first { $0.board.name == "Party" }).id)
+		boards.delete(board)
+		try await wait { boards.lostDrafts.count == 1 }
+		try await draw(model, name: "pictures-board-gone", showing: "Is Gone", "Copy My Text", "Copy My Pictures")
 	}
 
 	/// Text with all formats, in the chat with its looks, in messages, in the topic and while it is written.

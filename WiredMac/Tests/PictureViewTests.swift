@@ -282,6 +282,21 @@ final class PictureViewTests: ViewTestCase {
 
 	// MARK: - Saving
 
+	/// Pictures of a draft for something that is gone can be sent somewhere else.
+	func testCopiedDraft() async throws {
+		let (_, session) = try await startScript(), draft = session.publicChat.pictures
+		let files = try [PictureFile(TestPicture.animation()), PictureFile(TestPicture.photo())]
+		let pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		pasteboard.copy(files)
+		XCTAssertTrue(pasteboard.hasPictures)
+		draft.add(pasteboard.pictures, maximumCount: 4)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertEqual(draft.originals.map(\.data), files.map(\.data))
+	}
+
 	func testExport() async throws {
 		let animation = TestPicture.animation()
 		let export = PictureExport(file: try PictureFile(animation), name: "../Harbor\n.app")

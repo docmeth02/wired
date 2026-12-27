@@ -26,12 +26,15 @@ final class Boards {
 		var name: String
 		/// What the user has typed there and not sent.
 		var draft: String
+		/// The pictures that were chosen there and not sent.
+		var pictures: [PictureDraft] = []
 	}
 	struct LostDraft: Identifiable {
 		let id = UUID()
 		/// Of the board or the topic.
 		let name: String
 		let text: String
+		var pictures: [PictureDraft] = []
 		/// The board, as long as it can come back.
 		var board: EntryID?
 	}
@@ -176,8 +179,8 @@ final class Boards {
 
 		// The numbers mean something else now. The same boards may be there again.
 		if store != nil, store != agreement.parameters.store {
-			boards.filter { !drafts(in: $0).isEmpty }.forEach(close)
-			lostDrafts = lostDrafts.map { LostDraft(name: $0.name, text: $0.text) }
+			boards.filter { !drafts(in: $0).isEmpty || !pictures(in: $0).isEmpty }.forEach(close)
+			lostDrafts = lostDrafts.map { LostDraft(name: $0.name, text: $0.text, pictures: $0.pictures) }
 			boards = []
 			(selection, topicDrafts, replyDrafts, replyPlaces, newMarkers) = (nil, [:], [:], [:], [:])
 			(topicPictures, replyPictures) = ([:], [:])
@@ -607,13 +610,26 @@ final class Boards {
 
 	/// Tells the user that the board is gone, and keeps what was typed there.
 	private func close(_ board: BoardContents) {
-		let text = drafts(in: board).joined(separator: "\n\n")
+		let text = drafts(in: board).joined(separator: "\n\n"), pictures = pictures(in: board)
+		let hasDrafts = !text.isEmpty || !pictures.isEmpty
 
-		if board.id == selection, isShown || isInWindow || !text.isEmpty {
-			closedBoard = ClosedBoard(name: board.board.name, draft: text)
-		} else if !text.isEmpty {
-			lostDrafts.append(LostDraft(name: board.board.name, text: text, board: board.id))
+		if board.id == selection, isShown || isInWindow || hasDrafts {
+			closedBoard = ClosedBoard(name: board.board.name, draft: text, pictures: pictures)
+		} else if hasDrafts {
+			lostDrafts.append(LostDraft(name: board.board.name, text: text, pictures: pictures, board: board.id))
 		}
+	}
+
+	private func pictures(in board: BoardContents) -> [PictureDraft] {
+		let replies = replyPlaces.filter { $0.value.board == board.id }.keys.sorted().map { replyPictures[$0] }
+
+		return ([topicPictures[board.id]] + replies).compactMap(\.self).filter(\.hasPictures)
+	}
+
+	/// Whether something was typed or chosen here and not sent, also for what is gone.
+	var hasDrafts: Bool {
+		!topicDrafts.isEmpty || !replyDrafts.isEmpty || !lostDrafts.isEmpty || closedBoard.map { !$0.draft.isEmpty || !$0.pictures.isEmpty } == true
+			|| [topicPictures, replyPictures].contains { $0.values.contains(where: \.hasPictures) }
 	}
 
 	private func drafts(in board: BoardContents) -> [String] {
@@ -639,16 +655,18 @@ final class Boards {
 
 		// The server has deleted the replies as well, without a message about each of them.
 		session.pictures.entriesDeleted([id] + topic.replies.map(\.id), areAll: topic.hasAllReplies)
-		replyPictures[id] = nil
 		board.remove(id)
 	}
 
 	/// The page itself says it if the topic is shown.
 	private func keepDraft(ofTopic id: EntryID, on boardID: EntryID) {
-		guard let text = replyDrafts[id], let place = replyPlaces[id], boardID != selection || id != selectedBoard?.selection else { return }
+		let pictures = [replyPictures[id]].compactMap(\.self).filter(\.hasPictures)
 
-		lostDrafts.append(LostDraft(name: place.title, text: text.fallback))
-		(replyDrafts[id], replyPlaces[id]) = (nil, nil)
+		guard replyDrafts[id] != nil || !pictures.isEmpty, let place = replyPlaces[id],
+			boardID != selection || id != selectedBoard?.selection else { return }
+
+		lostDrafts.append(LostDraft(name: place.title, text: replyDrafts[id]?.fallback ?? "", pictures: pictures))
+		(replyDrafts[id], replyPictures[id], replyPlaces[id]) = (nil, nil, nil)
 	}
 
 	private func add(_ entry: StoredEntry, isRepeated: Bool) {
@@ -919,7 +937,7 @@ final class Boards {
 
 	func setDraft(_ text: FormattedText, for topic: BoardTopic) {
 		replyDrafts[topic.id] = text.isEmpty ? nil : text
-		replyPlaces[topic.id] = text.isEmpty ? nil : (topic.boardID, topic.title)
+		replyPlaces[topic.id] = text.isEmpty && replyPictures[topic.id] == nil ? nil : (topic.boardID, topic.title)
 	}
 
 	/// The pictures for a new topic on a board.
@@ -929,7 +947,17 @@ final class Boards {
 
 	/// The pictures for the next reply to a topic.
 	func pictures(for topic: BoardTopic) -> PictureDraft {
-		draft(topic.id, in: &replyPictures)
+		let draft = draft(topic.id, in: &replyPictures)
+
+		replyPlaces = replyPlaces.filter { replyDrafts[$0.key] != nil || replyPictures[$0.key] != nil }
+		replyPlaces[topic.id] = (topic.boardID, topic.title)
+
+		return draft
+	}
+
+	/// What was chosen for a topic that is gone.
+	func pictures(ofTopic id: EntryID) -> [PictureDraft] {
+		[replyPictures[id]].compactMap(\.self)
 	}
 
 	private func draft(_ id: EntryID, in drafts: inout [EntryID: PictureDraft]) -> PictureDraft {
@@ -1009,7 +1037,7 @@ final class Boards {
 				}
 
 				if replyDrafts[topic.id] == draft {
-					(replyDrafts[topic.id], replyPlaces[topic.id]) = (nil, nil)
+					setDraft(FormattedText(), for: topic)
 				}
 
 				if topic.answered?.id == answered?.id {

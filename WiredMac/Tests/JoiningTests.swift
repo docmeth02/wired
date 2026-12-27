@@ -315,6 +315,32 @@ class JoiningTests: ServerTestCase {
 		model.close(guest)
 	}
 
+	/// What the guest has typed is not lost with the new account.
+	func testRegistrationWithDraft() async throws {
+		let server = try await startJoiningServer(.open)
+		let model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, savesBookmark: true)
+		model.connect()
+		try await wait { model.sessions.first?.canRegister == true }
+
+		let guest = model.sessions[0], registration = Registration(guest: guest)
+
+		XCTAssertFalse(guest.hasDrafts)
+		guest.publicChat.draft = "What I wanted to say"
+		fill(registration, login: "zoe")
+		model.sheet = .registration(registration)
+		model.register(registration)
+		try await wait { model.sessions.contains { $0.login == "zoe" && $0.isConnected } }
+		XCTAssertEqual(model.sessions.count, 2)
+		XCTAssertTrue(guest.isConnected)
+		XCTAssertEqual(guest.publicChat.draft, "What I wanted to say")
+		// The bookmark is for the new login.
+		XCTAssertNil(guest.bookmarkID)
+		XCTAssertEqual(model.settings.bookmarks.map(\.login), ["zoe"])
+		model.close(guest)
+	}
+
 	func testOpenRegistrationOfGuest() async throws {
 		let server = try await startJoiningServer(.open)
 		let model = try makeModel()

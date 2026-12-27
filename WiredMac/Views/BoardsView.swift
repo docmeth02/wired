@@ -61,7 +61,7 @@ struct BoardsView: View {
 				BoardTopicView(model: model, session: session, boards: boards, board: board, topic: topic)
 					.id(topic.id)
 			} else if let id = board.selection {
-				DeletedTopicView(boards: boards, draft: boards.replyDrafts[id])
+				DeletedTopicView(boards: boards, draft: boards.replyDrafts[id], pictures: boards.pictures(ofTopic: id))
 			} else {
 				TopicList(model: model, session: session, boards: boards, board: board)
 					.id(board.id)
@@ -376,7 +376,7 @@ private struct LostDraftView: View {
 
 			Spacer(minLength: 0)
 
-			CopyDraftButton(draft: draft.text)
+			CopyDraftButton(draft: draft.text, pictures: draft.pictures)
 			Button("Close", systemImage: "xmark") { boards.dismiss(draft) }
 				.labelStyle(.iconOnly)
 				.buttonStyle(.plain)
@@ -398,7 +398,7 @@ private struct ClosedBoardView: View {
 		} description: {
 			Text("The board was deleted, or you may not read it any more.")
 		} actions: {
-			CopyDraftButton(draft: closedBoard.draft)
+			CopyDraftButton(draft: closedBoard.draft, pictures: closedBoard.pictures)
 		}
 	}
 }
@@ -406,26 +406,30 @@ private struct ClosedBoardView: View {
 private struct DeletedTopicView: View {
 	let boards: Boards
 	let draft: FormattedText?
+	let pictures: [PictureDraft]
 
 	var body: some View {
 		ContentUnavailableView {
 			Label("This Topic Was Deleted", systemImage: "trash")
 		} actions: {
 			Button("Show Topics") { boards.selectTopic(nil) }
-			CopyDraftButton(draft: draft?.string ?? "")
+			CopyDraftButton(draft: draft?.string ?? "", pictures: pictures)
 		}
 	}
 }
 
-/// Saves what was typed for something that is gone.
+/// Saves what was typed and chosen for something that is gone.
 private struct CopyDraftButton: View {
 	let draft: String
+	let pictures: [PictureDraft]
 
 	var body: some View {
 		if !draft.isEmpty {
 			Button("Copy My Text") { copy([draft]) }
 				.help("Copies what you have typed there and not sent")
 		}
+
+		CopyPicturesButton(drafts: pictures)
 	}
 }
 

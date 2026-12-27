@@ -505,6 +505,13 @@ final class Session: Identifiable {
 		accounts.hasChanges || files.details.hasChanges || search.details.hasChanges
 	}
 
+	/// Whether the user has typed or chosen something and not sent it.
+	var hasDrafts: Bool {
+		([publicChat] + privateChats).contains { !$0.draft.isEmpty || $0.topicDraft != nil || $0.editing != nil || $0.pictures.hasPictures }
+			|| messages.conversations.contains { !$0.draft.isEmpty || $0.pictures.hasPictures }
+			|| boards.hasDrafts || !news.draft.isEmpty || !broadcastDraft.isEmpty
+	}
+
 	// MARK: - Commands
 
 	private func send(_ command: Command) {

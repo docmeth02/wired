@@ -22,14 +22,14 @@ struct ChatView: View {
 					ReplyBar(title: answered.quote.replyTitle, text: answered.quote.text, help: "Send the text without a relation to that line", cancel: chat.endAnswering)
 				}
 
-				PictureComposer(session: session, draft: chat.pictures, audience: pictureAudience, isOff: takesNoPictures) {
+				PictureComposer(session: session, draft: chat.pictures, audience: pictureAudience, isOff: takesNoPictures, hasEnded: chat.hasEnded) {
 					InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
 						takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
 						editedID: chat.editing?.number ?? shownAnswered?.number, takesLines: session.takesLinesInChat, onKey: receive)
 						.disabled(chat.hasEnded)
 				}
 			}
-			.takesPictures(session, chat.pictures, isOff: takesNoPictures)
+			.takesPictures(session, chat.pictures, isOff: takesNoPictures || chat.hasEnded)
 		} side: {
 			if let person = session.inspectedPerson, chat.contains(person) {
 				UserInfoView(model: model, session: session, person: person)
@@ -86,7 +86,7 @@ struct ChatView: View {
 
 	/// An old line keeps the pictures that it has.
 	private var takesNoPictures: Bool {
-		chat.hasEnded || chat.editing != nil
+		chat.editing != nil
 	}
 
 	private var pictureAudience: PictureAudience {

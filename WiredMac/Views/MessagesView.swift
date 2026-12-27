@@ -164,7 +164,7 @@ private struct ConversationView: View {
 
 			Divider()
 
-			PictureComposer(session: session, draft: conversation.pictures, audience: pictureAudience, isOff: hasLeft) {
+			PictureComposer(session: session, draft: conversation.pictures, audience: pictureAudience, hasEnded: hasLeft) {
 				InputField(text: $conversation.draft, prompt: prompt,
 					note: hasLeft && !conversation.draft.isEmpty ? prompt : session.formattingProblem(of: conversation.draft), takesFormatting: session.takesFormatting) { key in
 					guard case .send = key else { return false }

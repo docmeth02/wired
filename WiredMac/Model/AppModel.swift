@@ -517,7 +517,8 @@ final class AppModel {
 			}
 
 			if let guest = registration.guest {
-				if guest.hasUnsavedChanges || guest.runningTransferCount > 0 {
+				// The guest stays beside the new login until everything is saved, sent or given up.
+				if guest.hasUnsavedChanges || guest.hasDrafts || guest.runningTransferCount > 0 {
 					if bookmark != nil {
 						guest.bookmarkID = nil
 					}

@@ -449,6 +449,76 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(chat.draft, "Look")
 	}
 
+	/// What was chosen for something that is gone while the user is somewhere else, or looks at it.
+	func testLostDrafts() async throws {
+		var store = "a"
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement + " boards=1", parameters: Self.parameters.replacing("store=a", with: "store=\(store)")) { command in
+			switch command {
+			case "BOARDS": ["360 2|Boats|position=1|topics=2|unread=0|last=6|write=1|answer=1", "360 3|Party|position=2|topics=0|unread=0|write=1|answer=1"]
+			case _ where command.hasPrefix("ENTRIES b2"):
+				["350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Sails|title=Sails|replies=0|last=5", "350 b2|6|post|2026-12-24T12:00:00+00:00|Mira|mira|Oars|title=Oars|replies=0|last=6"]
+			default: []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin"), boards = session.boards, photo = try TestPicture.photo(.png)
+
+		boards.delay = .milliseconds(50)
+		session.shownPage = .boards
+		try await wait { boards.isLoaded && boards.boards.count == 2 && session.canSendPictures }
+		boards.select(2)
+		try await wait { boards.board(2)?.topics.count == 2 }
+
+		let boats = try XCTUnwrap(boards.board(2)), topics = try [XCTUnwrap(boats.topic(5)), XCTUnwrap(boats.topic(6))]
+
+		func lost() -> [String] {
+			boards.lostDrafts.map { "\($0.name): \($0.text), \($0.pictures.flatMap(\.originals).count)" }
+		}
+
+		XCTAssertFalse(session.hasDrafts)
+		try await add([photo, photo], to: boards.pictures(for: topics[0]), of: session)
+		try await add([photo], to: boards.pictures(for: topics[1]), of: session)
+		boards.setDraft("Wood", for: topics[1])
+		boards.setDraft("", for: topics[1])
+		try await add([photo], to: boards.pictures(for: boats), of: session)
+		XCTAssertTrue(session.hasDrafts)
+
+		// A topic, whose pictures were chosen without any words.
+		boards.select(3)
+		try server.send("354 b2|5")
+		try await wait { !lost().isEmpty }
+		XCTAssertEqual(lost(), ["Sails: , 2"])
+
+		// A board, which comes back.
+		try server.send("362 2")
+		try await wait { lost().count == 2 }
+		XCTAssertEqual(lost(), ["Sails: , 2", "Boats: , 2"])
+		try server.send("361 2|Boats|position=1|topics=1|unread=0|last=6|write=1|answer=1")
+		try await wait { lost().count == 1 }
+
+		let again = try XCTUnwrap(boards.board(2))
+
+		XCTAssertEqual(boards.pictures(for: again).items.count, 1)
+		boards.select(2)
+
+		// The numbers mean something else now.
+		store = "b"
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertEqual(boards.pictures(for: again).items.count, 1)
+		session.reconnect()
+		try await wait { session.isConnected && boards.closedBoard != nil }
+		XCTAssertEqual(boards.closedBoard?.pictures.flatMap(\.originals).count, 2)
+		XCTAssertEqual(lost(), ["Sails: , 2"])
+		boards.dismiss(boards.lostDrafts[0])
+		XCTAssertTrue(session.hasDrafts)
+		boards.select(3)
+		XCTAssertFalse(session.hasDrafts)
+	}
+
 	/// The user has chosen pictures, and may not send them any more.
 	func testLostRight() async throws {
 		let (server, session) = try await startScript(), chat = session.publicChat
