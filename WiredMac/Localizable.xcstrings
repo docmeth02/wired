@@ -14044,6 +14044,35 @@
         }
       }
     },
+    "If you send this again, it has no relation to that." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn Sie dies noch einmal senden, hat es keinen Bezug darauf."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vous envoyez ceci de nouveau, ce sera sans lien avec cela."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se lo invii di nuovo, sarà senza quel riferimento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度送信すると、返信にせずに送信されます。"
+          }
+        }
+      }
+    },
     "Ignore" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26518,6 +26547,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "指定されたものは存在しないか、アクセス権がありません。"
+          }
+        }
+      }
+    },
+    "What you want to answer doesn't exist any more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das, worauf Sie antworten möchten, gibt es nicht mehr."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce à quoi vous voulez répondre n’existe plus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò a cui vuoi rispondere non esiste più."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返信先はもう存在しません。"
           }
         }
       }

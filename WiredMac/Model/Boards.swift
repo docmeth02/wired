@@ -1034,7 +1034,7 @@ final class Boards {
 
 		if !pictures.hasPictures {
 			try await post()
-		} else if await !pictures.send(with: session, message: post) {
+		} else if await pictures.send(with: session, needing: .place, message: post) != .sent {
 			return false
 		}
 
@@ -1067,29 +1067,43 @@ final class Boards {
 		Task {
 			defer { isReplying = false }
 
-			do {
-				let answered = topic.answered
+			let answered = topic.answered
 
+			do {
 				func reply(with pictures: [Picture] = []) async throws {
 					try await write(.write(.topic(topic.id), session.usable(draft), answering: answered?.id, pictures: pictures.map(\.id)))
 				}
 
 				if !pictures.hasPictures {
 					try await reply()
-				} else if await !pictures.send(with: session, message: reply) {
-					return
+				} else {
+					let outcome = await pictures.send(with: session, needing: answered == nil ? .place : .answered, message: reply)
+
+					if outcome == .answeredIsGone {
+						endAnswering(answered, in: topic)
+					}
+
+					guard outcome == .sent else { return }
 				}
 
 				if replyDrafts[topic.id] == draft {
 					setDraft(FormattedText(), for: topic)
 				}
 
-				if topic.answered?.id == answered?.id {
-					topic.answered = nil
-				}
+				endAnswering(answered, in: topic)
+			} catch let error as ServerError where error.code == .notFound && answered != nil {
+				endAnswering(answered, in: topic)
+				session.show(Chat.AnsweredIsGone())
 			} catch {
 				show(error)
 			}
+		}
+	}
+
+	/// The user may have begun to answer something else.
+	private func endAnswering(_ answered: StoredEntry?, in topic: BoardTopic) {
+		if topic.answered?.id == answered?.id {
+			topic.answered = nil
 		}
 	}
 
