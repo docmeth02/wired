@@ -184,17 +184,23 @@ extension XCTestCase {
 }
 
 private extension NSBitmapImageRep {
-	/// The height of the parts of a tall image, in which macOS 14 can't read small text otherwise, and how much they overlap.
-	private static let readHeight = 1600
-	private static let readOverlap = 200
+	/// The height of the parts of a tall image, and how much they overlap.
+	private static let partHeight = 1600
+	private static let partOverlap = 200
 
-	/// The text that can be read in the image, in one line. What is in two parts of a tall image can be there twice.
+	/// The text that can be read in the image, in one line. A tall image is read as a whole and in parts, as macOS 14 finds
+	/// some small texts only in one of them.
 	func readText() throws -> String {
 		let image = try XCTUnwrap(cgImage)
+		var texts = [try Self.readText(in: image)]
 
-		return try stride(from: 0, to: max(image.height - Self.readOverlap, 1), by: Self.readHeight - Self.readOverlap).map { start in
-			try Self.readText(in: XCTUnwrap(image.cropping(to: CGRect(x: 0, y: start, width: image.width, height: Self.readHeight))))
-		}.joined(separator: " ")
+		if image.height > Self.partHeight {
+			texts += try stride(from: 0, to: image.height - Self.partOverlap, by: Self.partHeight - Self.partOverlap).map { start in
+				try Self.readText(in: XCTUnwrap(image.cropping(to: CGRect(x: 0, y: start, width: image.width, height: Self.partHeight))))
+			}
+		}
+
+		return texts.joined(separator: " ")
 	}
 
 	private static func readText(in image: CGImage) throws -> String {
