@@ -361,6 +361,76 @@ final class AgreementTests: ServerTestCase {
 		XCTAssertEqual(notes(of: session).count, 1)
 	}
 
+	/// What the server refuses, or doesn't answer any more, is not lost.
+	func testRefusedTexts() async throws {
+		let server = try await startServer(.scripted)
+		var isRefusing = true, received: [String] = []
+		let work = server.answer(agreement: Self.agreement) { command in
+			let name = String(command.prefix { $0 != " " })
+
+			guard ["POST", "MSG", "TOPIC", "BROADCAST"].contains(name) else { return [] }
+
+			received.append(name)
+
+			if !isRefusing {
+				try? server.closeConnection()
+			}
+
+			return ["516"]
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8|Hello")
+		try await wait { session.messages.conversations.count == 1 }
+
+		let conversation = session.messages.conversations[0]
+
+		for refuses in [true, false] {
+			isRefusing = refuses
+
+			func expect(_ name: String, _ isRestored: @escaping () -> Bool) async throws {
+				try await wait { received.last == name && isRestored() && session.isConnected == refuses }
+				XCTAssertEqual(alerts.failure != nil, refuses)
+				alerts.dismiss()
+
+				if !refuses {
+					session.reconnect()
+					try await wait { session.isConnected && !session.publicChat.isLoading }
+				}
+			}
+
+			session.news.draft = "News"
+			session.postNews()
+			XCTAssertEqual(session.news.draft, "")
+			try await expect("POST") { session.news.draft == "News" }
+
+			session.broadcastDraft = "All"
+			session.broadcast()
+			try await expect("BROADCAST") { session.broadcastDraft == "All" }
+
+			session.setTopic("Topic", of: session.publicChat)
+			try await expect("TOPIC") { session.publicChat.topicDraft == "Topic" }
+
+			if !refuses {
+				try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+				try await wait { session.recipient(of: conversation) != nil }
+			}
+
+			// What was typed meanwhile comes after it.
+			session.reply("How are you?", to: conversation)
+			XCTAssertEqual(conversation.messages.count, 2)
+			conversation.draft = "And"
+			try await expect("MSG") { conversation.draft == "How are you?\nAnd" }
+			XCTAssertEqual(conversation.messages.map(\.text.string), ["Hello"])
+		}
+
+		XCTAssertEqual(received.count, 8)
+	}
+
 	/// The server would close the connection.
 	func testTooLongCommand() async throws {
 		let server = try await startServer(.scripted)
@@ -369,7 +439,10 @@ final class AgreementTests: ServerTestCase {
 		let error = await perform(.postNews(text), in: session).value
 
 		XCTAssertEqual(error, ServerError(code: .contentRefused, text: ""))
-		session.post(text)
+		session.news.draft = text
+		session.postNews()
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(session.news.draft, text)
 		XCTAssertEqual(alerts.failure?.title, "Scripted: Content Refused")
 
 		try server.send("210 \(Self.agreement)|protocol=1.2.1 command=300000 text=65536")

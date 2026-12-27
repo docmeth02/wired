@@ -113,9 +113,17 @@ final class BoardContents: Identifiable {
 		topics.append(topic)
 		sort()
 
-		if isFull, let last = topics.lastIndex(where: { $0.id != selection }) {
+		removeLast()
+	}
+
+	/// Makes room, for which one topic may not be enough.
+	private func removeLast() {
+		while isFull, let last = topics.lastIndex(where: { $0.id != selection }) {
 			topics.remove(at: last)
-			start = topics.last { $0.id != selection }?.lastEntry
+
+			if start != nil {
+				start = topics.last { $0.id != selection }?.lastEntry
+			}
 		}
 	}
 
@@ -132,6 +140,8 @@ final class BoardContents: Identifiable {
 		if topic.lastEntry != last {
 			sort()
 		}
+
+		removeLast()
 	}
 
 	/// Counts a new entry, unless it was counted before.

@@ -178,7 +178,8 @@ class SessionTests: ServerTestCase {
 		mira.messages.selection = received.id
 		XCTAssertEqual(mira.messages.unreadCount, 0)
 
-		alex.broadcast("Everyone")
+		alex.broadcastDraft = "Everyone"
+		alex.broadcast()
 		try await wait { mira.messages.conversations.count == 2 && alex.messages.conversations.count == 2 }
 		XCTAssertEqual(alex.messages.unreadCount, 0)
 		XCTAssertEqual(mira.messages.unreadCount, 1)
@@ -270,8 +271,12 @@ class SessionTests: ServerTestCase {
 		}
 
 		try await wait { alex.privileges.clearNews && mira.privileges.postNews && !alex.news.isLoading && !mira.news.isLoading }
-		mira.post("First")
-		mira.post("Second")
+
+		for text in ["First", "Second"] {
+			mira.news.draft = text
+			mira.postNews()
+		}
+
 		try await wait { alex.news.unreadCount == 2 }
 		XCTAssertEqual(alex.news.items.map(\.post.text), ["Second", "First"])
 		alex.shownPage = .news

@@ -33,7 +33,8 @@
 
 #include "users.h"
 
-uint32_t								wd_pages_send(wd_user_t *, wi_string_t *, wi_boolean_t *, wi_uinteger_t *);
+void									wd_pages_update(void);
+uint32_t								wd_pages_send(wd_user_t *, wi_string_t *, wi_boolean_t *, wi_boolean_t *, wi_uinteger_t *);
 uint32_t								wd_pages_reply_pages(wd_user_t *);
 uint32_t								wd_pages_delete_page(wd_user_t *, uint64_t);
 

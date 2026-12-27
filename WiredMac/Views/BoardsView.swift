@@ -8,7 +8,15 @@ struct BoardsView: View {
 
 	var body: some View {
 		SplitPage(settings: model.settings, pane: .boards, edge: .leading) {
-			content
+			VStack(spacing: 0) {
+				ForEach(boards.lostDrafts) { draft in
+					LostDraftView(boards: boards, draft: draft)
+					Divider()
+				}
+
+				content
+					.frame(maxWidth: .infinity, maxHeight: .infinity)
+			}
 		} side: {
 			BoardList(model: model, session: session, boards: boards)
 		}
@@ -353,6 +361,30 @@ private struct TopicRow: View {
 		.alignmentGuide(.listRowSeparatorLeading) { _ in 50 }
 		.contentShape(.rect)
 		.accessibilityElement(children: .combine)
+	}
+}
+
+/// Says that there is unsent text for something that is gone.
+private struct LostDraftView: View {
+	let boards: Boards
+	let draft: Boards.LostDraft
+
+	var body: some View {
+		HStack(spacing: 12) {
+			Label("“\(draft.name)” Is Gone", systemImage: "text.bubble")
+				.lineLimit(1)
+
+			Spacer(minLength: 0)
+
+			CopyDraftButton(draft: draft.text)
+			Button("Close", systemImage: "xmark") { boards.dismiss(draft) }
+				.labelStyle(.iconOnly)
+				.buttonStyle(.plain)
+				.foregroundStyle(.secondary)
+				.help("Close")
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
 	}
 }
 

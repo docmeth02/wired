@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version")
 
 # The version of all programs.
-project(Wired VERSION 2.0 LANGUAGES C)
+project(Wired VERSION 2.1 LANGUAGES C)
 
 if(APPLE)
 	enable_language(OBJC)

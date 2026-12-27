@@ -664,7 +664,7 @@ uint32_t wd_registration_reply_codes(wd_user_t *user) {
 	
 	wd_accounts_begin_reading();
 	
-	if(!(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
 		result = 516;
 	
 	if(result == 0) {
@@ -798,7 +798,7 @@ uint32_t wd_registration_delete_code(wd_user_t *user, uint64_t number) {
 	
 	wd_accounts_begin_reading();
 	
-	rights = wd_user_rights(user);
+	rights = (wd_user_state(user) == WD_USER_LOGGED_IN) ? wd_user_rights(user) : 0;
 	
 	if(rights & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)) {
 		code = wd_store_code_with_number(number, &result);
@@ -837,7 +837,7 @@ uint32_t wd_registration_reply_applications(wd_user_t *user) {
 	wi_array_t				*applications;
 	wd_store_application_t	*application;
 	
-	if(!(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS))
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS))
 		return 516;
 	
 	applications = wd_store_applications();
@@ -867,7 +867,7 @@ uint32_t wd_registration_decide(wd_user_t *user, wi_string_t *login, wi_boolean_
 	if(!wd_accounts_begin_change(wd_settings->users, &folder))
 		return 500;
 	
-	if(!(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS)) {
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS)) {
 		result = 516;
 	} else {
 		application = wd_store_application_for_login(login, &stored);

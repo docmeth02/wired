@@ -430,6 +430,7 @@ wd_store_page_t *						wd_store_page(void);
 wd_store_result_t						wd_store_add_page(wd_store_page_t *, wi_uinteger_t, wi_uinteger_t);
 wi_array_t *							wd_store_pages(void);
 wd_store_result_t						wd_store_delete_page(uint64_t);
+wi_boolean_t							wd_store_expire_pages(int64_t);
 
 wd_store_board_t *						wd_store_board(void);
 wd_store_grant_t *						wd_store_grant(wd_store_type_t, wi_string_t *);

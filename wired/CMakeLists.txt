@@ -34,8 +34,8 @@ target_link_libraries(wired PRIVATE libwired SQLite::SQLite3 ${UNISTRING_LIBRARY
 
 if(BUILD_TESTING)
 	add_executable(wired-tests test/test.c wired/identities.c wired/logins.c wired/passwords.c wired/protocol.c wired/ratelimits.c wired/rightrules.c wired/rights.c
-		wired/storage.c wired/store-sqlite.c wired/store-sqlite-boards.c wired/store-sqlite-files.c wired/store-sqlite-reactions.c wired/store-sqlite-profiles.c wired/store-sqlite-newfiles.c
-	wired/store-sqlite-applications.c
+		wired/storage.c wired/store-sqlite.c wired/store-sqlite-boards.c wired/store-sqlite-files.c wired/store-sqlite-reactions.c
+		wired/store-sqlite-profiles.c wired/store-sqlite-newfiles.c wired/store-sqlite-applications.c
 		wired/style.c wired/text.c)
 	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)

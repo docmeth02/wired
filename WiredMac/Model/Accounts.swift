@@ -304,6 +304,10 @@ final class Accounts {
 					}
 				}
 
+				if account.id.kind == .user, let password = editor.newPassword {
+					session?.didChangePassword(account.id.name, password)
+				}
+
 				if editor.isNew {
 					do {
 						try await session?.perform(boards)

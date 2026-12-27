@@ -51,6 +51,8 @@ final class Chat: Identifiable {
 	/// The users in the order in which they came.
 	private(set) var people: [Person] = []
 	private(set) var topic: Topic?
+	/// A new topic that the server did not take.
+	var topicDraft: FormattedText?
 	private(set) var unreadCount = 0
 	/// Whether the list of users has not come yet.
 	private(set) var isLoading = true
@@ -460,6 +462,16 @@ final class Chat: Identifiable {
 
 		self.editing = nil
 		draft = editing.draft
+	}
+
+	/// The server has the new text of the line. `typed` is what was in the field then; if the user has changed it since, that is
+	/// not saved yet, and the editing goes on.
+	func finishEditing(savedAs text: FormattedText, typed: FormattedText) {
+		if draft == typed {
+			endEditing(isSaved: true)
+		} else if let editing {
+			self.editing = Editing(number: editing.number, text: text, draft: editing.draft)
+		}
 	}
 
 	/// A line that is gone can't be edited.
