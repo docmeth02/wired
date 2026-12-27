@@ -114,7 +114,12 @@ enum PictureDetails {
 
 				guard count >= 2, content.count == count - 2 else { return nil }
 
-				if isNeeded(marker, content) {
+				if marker == 0xE0, content.starts(with: "JFIF".utf8), content.count >= 14 {
+					// The resolution stays. A small picture behind it can show what was cut off since then.
+					result += [0xFF, marker, 0, 16]
+					result += content.prefix(12)
+					result += [0, 0]
+				} else if isNeeded(marker, content) {
 					result += [0xFF, marker]
 					result += length
 					result += content
@@ -129,12 +134,11 @@ enum PictureDetails {
 
 	private static func isNeeded(_ marker: UInt8, _ content: Data) -> Bool {
 		switch marker {
-		case 0xE0: content.starts(with: "JFIF".utf8)
 		// The colour profile. The other ones are for more pictures in the file.
 		case 0xE2: content.starts(with: "ICC_PROFILE".utf8)
 		// Tells how the colours are stored.
 		case 0xEE: content.starts(with: "Adobe".utf8)
-		case 0xE1...0xEF, 0xFE: false
+		case 0xE0...0xEF, 0xFE: false
 		default: true
 		}
 	}
@@ -171,11 +175,15 @@ enum PictureDetails {
 
 			case 0x21:
 				let label = reader.next(1), blocks = reader.gifBlocks()
+				let isRepetition = label.first == 0xFF && ["NETSCAPE2.0", "ANIMEXTS1.0"].contains { blocks.dropFirst().starts(with: $0.utf8) }
+				// More than these bytes have no meaning.
+				let length = label.first == 0xF9 ? 5 : isRepetition ? 16 : 0
 
-				if label.first == 0xF9 || label.first == 0xFF && ["NETSCAPE2.0", "ANIMEXTS1.0"].contains(where: { blocks.dropFirst().starts(with: $0.utf8) }) {
+				if length > 0, blocks.count > length {
 					result += [kind]
 					result += label
-					result += blocks
+					result += blocks.prefix(length)
+					result += [0]
 				}
 
 			case 0x3B: return result + [kind]

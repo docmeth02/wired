@@ -303,6 +303,16 @@ final class PictureFileTests: XCTestCase {
 			}
 		}
 
+		// The small picture in the first segment can show more than the large one.
+		let small = Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 22]) + Data("JFIF".utf8) + [0, 1, 1, 0, 0, 1, 0, 1, 2, 1] + Data("Secret".utf8)
+		let jpeg = try TestPicture.photo()
+		let result = try PicturePreparation(keepsOriginal: true, maximumBytes: 1_000_000).file(from: PictureFile(small + jpeg.dropFirst(2)))
+
+		XCTAssertNil(result.data.range(of: secret))
+		XCTAssertEqual(Array(result.data.prefix(2)), [0xFF, 0xD8])
+		XCTAssertNotNil(result.data.range(of: Data("JFIF".utf8) + [0, 1, 1, 0, 0, 1, 0, 1, 0, 0]))
+		XCTAssertEqual(try TestPicture.pixels(result.image(maximumSide: 720)), try TestPicture.pixels(PictureFile(jpeg).image(maximumSide: 720)))
+
 		// Whoever wants that sends the file as it is.
 		let photo = try PictureFile(TestPicture.photo())
 
@@ -319,6 +329,13 @@ final class PictureFileTests: XCTestCase {
 
 		XCTAssertEqual(result.data, animation)
 		XCTAssertEqual(result.frameCount, 3)
+
+		// The blocks for the repetition and the first frame end here.
+		for end in [43, 51] {
+			let more = try limits.file(from: PictureFile(animation[..<end] + [6] + Data("Secret".utf8) + animation[end...]))
+
+			XCTAssertEqual(more.data, animation, "\(end)")
+		}
 	}
 
 	func testDetailsOfWebP() throws {
@@ -463,6 +480,8 @@ final class PictureFileTests: XCTestCase {
 		XCTAssertNil(data)
 		data = await cache.data(of: 31, in: 7, of: section("mira"))
 		XCTAssertEqual(data, harbor)
+		await cache.removeAll(of: section("mira"))
+		XCTAssertEqual(files(folder), [])
 	}
 
 	func testCacheIsLimited() async throws {
@@ -491,6 +510,13 @@ final class PictureFileTests: XCTestCase {
 		// The first one that is saved after the start of the application looks at all.
 		await PictureCache(folder: folder, maximumSize: 1000).save(Data(count: 1), of: 60, in: 60, of: section())
 		XCTAssertEqual(files(folder).count, 1)
+
+		for url in files(folder) {
+			try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-31 * 86_400)], ofItemAtPath: url.path)
+		}
+
+		await PictureCache(folder: folder, maximumSize: 1000).removeOthers(than: section())
+		XCTAssertEqual(files(folder), [])
 	}
 }
 

@@ -84,13 +84,23 @@ actor PictureCache {
 		rmdir(folder.path)
 	}
 
-	/// Removes what the server had stored before, whose numbers now belong to something else.
+	func removeAll(of section: Section) {
+		try? FileManager.default.removeItem(at: folder.appending(path: section.server).appending(path: section.store))
+		size = nil
+	}
+
+	/// Removes what the server had stored before, whose numbers now belong to something else. The first time, this also
+	/// looks for what is too old.
 	func removeOthers(than section: Section) {
 		let folder = folder.appending(path: section.server)
 
 		for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name != section.store {
 			try? FileManager.default.removeItem(at: folder.appending(path: name))
 			size = nil
+		}
+
+		if size == nil {
+			trim()
 		}
 	}
 
