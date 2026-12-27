@@ -11,9 +11,10 @@ import unittest
 import client
 from harness import account_line, group_fields, user_fields, wait_until
 from test_history import DATE, HistoryTestCase
-from test_rights import rights_line
+from test_rights import MANAGER, RightsTestCase, rights_line
 
 GS, RS = "\x1d", "\x1e"
+WITHOUT_ALL_BOARDS = "manage-boards=0"
 NEWS = "1"      # the board that every server has
 WITHOUT_BOARDS = client.EXTENSION.replace(" boards=1", "")
 WITHOUT_CHANGE = "x1 draft=1 entries=1 boards=1"
@@ -459,6 +460,185 @@ class AccessTest(BoardsTestCase):
         time.sleep(5.1)
         self.assertEqual("rta", self.can(member, board))
         self.assertIn("boards", self.extended(server).extension)
+
+
+class HandingOutTest(BoardsTestCase, RightsTestCase):
+    """Every way to an account that can do more on a board than the own one (RFC 4, section 5.4), in all kinds of sessions.
+    "manager" has the privileges for accounts, but not the board, which is there for "strong"."""
+
+    def start_with_board(self, users="", groups="", attributes=("closed=1",), access=(), **accounts):
+        server = self.start_boards(rights_line(user_fields("manager", **MANAGER), WITHOUT_ALL_BOARDS) + users,
+                                   "".join(account_line(group_fields(name)) for name in ("strong", "weak")) + groups, strong=dict(password="secret"), target={}, **accounts)
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Board", *attributes, grants(
+            ("user", "strong", 1, None, None), ("group", "strong", 1, None, None), *access))
+        return server, admin, board
+
+    def assert_everywhere(self, server, *cases, name="manager"):
+        """The files don't change because of a command that fails."""
+        for session, code in self.sessions(server, name):
+            for expected, *command in cases:
+                before = server.read("users"), server.read("groups")
+                with self.subTest(session, command=command):
+                    self.assertEqual(expected, code(*command))
+                    if expected:
+                        self.assertEqual(before, (server.read("users"), server.read("groups")))
+
+    def test_accounts(self):
+        server, admin, board = self.start_with_board(users=account_line(user_fields("grouped", "secret", "strong")))
+        self.assert_everywhere(
+            server,
+            (516, "CREATEUSER", *user_fields("new", "", "strong")),
+            (516, "EDITUSER", *user_fields("target", "", "strong")),
+            (516, "EDITUSER", *user_fields("strong", "other")),           # takes it over
+            (516, "EDITUSER", *user_fields("strong")),
+            (516, "EDITUSER", *user_fields("strong", "secret", "weak")),
+            (516, "EDITUSER", *user_fields("grouped", "other", "strong")),
+            (516, "EDITGROUP", *group_fields("strong")),
+            (0, "EDITUSER", *user_fields("target", "", "weak")),
+            (0, "EDITUSER", *user_fields("target", "other", "weak")),
+            (0, "EDITUSER", *user_fields("target")),
+            (0, "EDITGROUP", *group_fields("weak")))
+        self.assertEqual(0, self.member(server, "manager").run("EDITUSER", *user_fields("grouped", "other")).code)
+        for access in ((("user", "manager", 1, None, None),), (("user", "manager", 1, 0, 0),)):
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(*access)).code)
+            self.assert_everywhere(server, (0, "EDITUSER", *user_fields("target", "", "strong")), (0, "EDITUSER", *user_fields("target")),
+                                   (0, "EDITUSER", *user_fields("strong", "secret")), (0, "EDITGROUP", *group_fields("strong")))
+
+    def test_each_kind_of_access(self):
+        """To read alone is not enough for an account that can write."""
+        server, admin, board = self.start_with_board(access=[("user", "manager", 1, 0, 0)])
+        for topics, replies in ((1, 0), (0, 1), (1, 1)):
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "strong", 1, topics, replies))).code)
+            self.assert_everywhere(server, (516, "CREATEUSER", *user_fields("new", "", "strong")), (516, "EDITGROUP", *group_fields("strong")))
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "strong", 0, topics, replies))).code)
+            self.assert_everywhere(server, (0, "EDITUSER", *user_fields("target", "", "strong")), (0, "EDITUSER", *user_fields("target")))
+
+    def test_user_who_is_excluded(self):
+        """New accounts could read an open board that is forbidden to their creator."""
+        server, admin, board = self.start_with_board(attributes=("closed=0",), access=[
+            ("user", "manager", 0, None, None), ("group", "weak", 0, None, None)])
+        self.assert_everywhere(
+            server, (516, "CREATEUSER", *user_fields("new")), (516, "CREATEGROUP", *group_fields("new")), (516, "EDITUSER", *user_fields("target")),
+            (0, "EDITUSER", *user_fields("target", "", "weak")), (0, "EDITGROUP", *group_fields("weak")),
+            (516, "EDITUSER", *user_fields("target")))                   # leaves the group that keeps it out
+        # An account that can read nothing at all gains nothing.
+        self.assertEqual(0, self.member(server, "manager").run("CREATEUSER", *user_fields("new"), "rights=read-boards=0").code)
+
+    def test_group_of_the_user(self):
+        """What the user has includes the group, and the value for the account comes first."""
+        server, admin, board = self.start_with_board(
+            users=account_line(user_fields("in", group="strong", **MANAGER)) + account_line(user_fields("out", group="strong", **MANAGER)))
+        self.assertEqual(0, admin.run("EDITGROUP", *group_fields("strong", create_accounts=1, edit_accounts=1),
+                                      "rights=" + WITHOUT_ALL_BOARDS).code)
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "out", 0, None, None))).code)
+        for name, expected in (("in", 0), ("out", 516)):
+            self.assert_everywhere(server, (expected, "EDITUSER", *user_fields("target", "", "strong")), name=name)
+            self.assertEqual([], self.login(server, "admin").codes("EDITUSER", *user_fields("target")))
+
+    def test_deletion_of_a_group(self):
+        """A member must not get more by it than the user has."""
+        server, admin, board = self.start_with_board(
+            users="".join(account_line(user_fields("in " + name, "secret", name)) for name in ("weak", "strong", "free")) +
+            account_line(user_fields("in same", "secret", "same")),
+            groups=account_line(group_fields("free")) + account_line(group_fields("same")),
+            attributes=("closed=0",), access=[("user", "manager", 0, None, None), ("group", "weak", 0, None, None), ("group", "same", 1, 0, 0),
+                                              ("user", "in same", None, 0, 0)])
+        # "in strong", "in free" and "in same" can already read the board.
+        self.assert_everywhere(server, (516, "DELETEGROUP", "weak"))
+        manager = self.member(server, "manager")
+        self.assertEqual((0, 0, 0), tuple(manager.run("DELETEGROUP", name).code for name in ("strong", "free", "same")))
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "manager", None, None, None))).code)
+        self.assertEqual(0, manager.run("DELETEGROUP", "weak").code)
+
+    def test_deletion_of_a_group_that_only_forbids_to_write(self):
+        server, admin, board = self.start_with_board(
+            users=account_line(user_fields("in", "secret", "weak")), attributes=("closed=0",),
+            access=[("user", "manager", 1, 1, 0), ("group", "weak", 1, 1, 0)])
+        self.assert_everywhere(server, (516, "DELETEGROUP", "weak"))
+
+    def test_removed_password(self):
+        """Sessions of a member stay that, and would get what members can do."""
+        server, admin, board = self.start_with_board(attributes=("closed=0",), access=[
+            ("user", "manager", 1, 0, 0), ("group", "weak", 1, 0, 0)], sleeper=dict(password="secret", group="weak"))
+        for session, code in self.sessions(server):
+            with self.subTest(session), self.login(server, "sleeper", "secret") as target:
+                self.assertEqual(516, code("EDITUSER", *user_fields("sleeper")))
+                target.close()
+                wait_until(lambda: code("EDITUSER", *user_fields("sleeper")) == 0)
+                self.assertEqual([], self.login(server, "admin").codes("EDITUSER", *user_fields("sleeper", "secret", "weak")))
+
+    def test_linked_board(self):
+        """As if it was not linked: the values take effect when the link is removed. Until then, all can read it."""
+        server, admin, board = self.start_with_board(access=[("group", "weak", 1, None, 1)])
+        self.assertEqual(0, admin.run("EDITBOARD", NEWS, "closed=1", grants(("group", "weak", 1, 1, None))).code)
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "weak", None, None, None))).code)
+        self.assert_everywhere(server, (516, "CREATEUSER", *user_fields("new", "", "weak")), (0, "EDITUSER", *user_fields("target")))
+        self.assertEqual(0, admin.run("EDITBOARD", NEWS, grants(("group", "weak", 0, None, 1))).code)
+        self.assert_everywhere(server, (516, "CREATEUSER", *user_fields("new", "", "weak")))        # can reply all the same
+        self.assertEqual(0, admin.run("EDITBOARD", NEWS, grants(("group", "weak", 0, 1, None))).code)
+        self.assert_everywhere(server, (0, "EDITUSER", *user_fields("target", "", "weak")))
+
+    def test_invitations(self):
+        """The group for new accounts is compared for a code, and again when somebody uses it."""
+        server = self.start_boards(users=rights_line(user_fields("inviter", "secret"), "invite=1"), groups=account_line(group_fields("new")),
+                                   config={"new accounts": "invite", "new accounts group": "new"})
+        admin, inviter = self.extended(server, "admin", "secret"), self.member(server, "inviter")
+        board = self.create(admin, "Board", "closed=1")
+
+        def register(name, code):
+            visitor = self.connect(server)
+            visitor.hello()
+            visitor.negotiate()
+            return visitor.run("REGISTER", name, client.password_hash("secret"), "code=" + code).code
+
+        code = inviter.run("CREATECODE").messages[-1].attributes["code"]
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "new", 1, None, None))).code)
+        self.assertEqual((516, 543), (inviter.run("CREATECODE").code, register("one", code)))
+        self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "inviter", 1, None, None))).code)
+        self.assertEqual((0, 0), (inviter.run("CREATECODE").code, register("one", code)))
+        self.assertEqual("r", self.can(self.member(server, "one"), board))
+
+    def test_access_to_boards_of_others(self):
+        """Only those who can manage boards give access, and they have all of it, also if values forbid it to them."""
+        server, admin, board = self.start_with_board(users=rights_line(user_fields("keeper", "secret"), "manage-boards=1") +
+                                                     rights_line(user_fields("plain", **MANAGER), WITHOUT_ALL_BOARDS))
+        keeper = self.member(server, "keeper")
+        self.assertEqual(0, keeper.run("EDITBOARD", board, grants(("user", "keeper", 0, 0, 0), ("user", "member", 1, 1, 1))).code)
+        self.assertEqual("rta", self.can(keeper, board))
+        self.assertEqual(516, self.member(server, "plain").run("EDITBOARD", board, grants(("user", "plain", 1, 1, 1))).code)
+        self.assert_everywhere(server, (516, "EDITUSER", *user_fields("member", "other")), name="plain")
+
+    def test_without_the_database(self):
+        """While the server runs. Nothing gets lost, and whoever can elevate goes on."""
+        server, admin, board = self.start_with_board()
+        sessions = list(self.sessions(server))
+        os.rename(server.path("database"), server.path("moved"))
+        for session, code in sessions:
+            for command in (("CREATEUSER", *user_fields("new")), ("EDITUSER", *user_fields("target")), ("CREATEGROUP", *group_fields("new")),
+                            ("EDITGROUP", *group_fields("weak")), ("DELETEGROUP", "weak")):
+                with self.subTest(session, command=command):
+                    self.assertEqual(500, code(*command))
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("target", "", "strong")).code)
+        os.rename(server.path("moved"), server.path("database"))
+        time.sleep(5.1)
+        for session, code in sessions:
+            self.assertEqual((516, 0), (code("EDITUSER", *user_fields("target", "", "strong")), code("EDITGROUP", *group_fields("weak"))))
+
+    def test_races(self):
+        """Access that is given while an account is assigned to the group: one of both comes first, and nobody gets more by
+        an outdated comparison."""
+        server, admin, board = self.start_with_board()
+        manager = self.member(server, "manager")
+        for number in range(20):
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "strong", None, None, None))).code)
+            self.assertEqual(0, admin.run("EDITUSER", *user_fields("target")).code)
+            with concurrent.futures.ThreadPoolExecutor() as pool:
+                given = pool.submit(admin.run, "EDITBOARD", board, grants(("group", "strong", 1, None, None)))
+                assigned = pool.submit(manager.run, "EDITUSER", *user_fields("target", "", "strong"))
+                self.assertEqual(0, given.result().code)
+                self.assertIn(assigned.result().code, (0, 516))
+            self.assertEqual("r" if assigned.result().code == 0 else "", self.can(self.extended(server, "target"), board))
 
 
 class TopicsTest(BoardsTestCase):
