@@ -671,6 +671,23 @@ class LimitsTest(HistoryTestCase):
         self.assertIn("id", member.run("SAY", 1, "again").attributes)
         self.assertLess(os.path.getsize(server.path("database")), 2500000)
 
+    def test_chat_goes_on_while_entries_expire(self):
+        server = self.start()
+        server.stop()
+        self.query(server, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000) INSERT INTO entries "
+                           "(number, type, time, size, member, identity, nick, login, text) SELECT i, 1, ?, 250, 1, i, '', '', "
+                           "'text' FROM n", int(time.time()))
+        self.query(server, "UPDATE store SET reserved = 60000")
+        server.start()
+        member = self.member(server)
+        self.reload(server, history_size=1000000)
+        longest = 0
+        while self.query(server, "SELECT size FROM sizes WHERE name = ''")[0][0] > 1000000:
+            start = time.monotonic()
+            self.say(member, "text")
+            longest = max(longest, time.monotonic() - start)
+        self.assertLess(longest, 0.7)
+
     def test_settings(self):
         server = self.start({"history size": 5, "history time": "1.9"})
         member = self.member(server)

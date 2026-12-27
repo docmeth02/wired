@@ -67,6 +67,7 @@
 
 /* entries that are deleted, and bytes that are read, before others get their turn */
 #define WD_STORE_EXPIRE_COUNT		500
+#define WD_STORE_EXPIRE_PAUSE		0.01
 #define WD_STORE_READ_SIZE			1048576
 
 /* free pages that the file keeps, and how many are given back at the same time */
@@ -1018,7 +1019,7 @@ static wd_store_result_t wd_store_delete_entries(uint64_t number, wi_string_t *i
    files */
 wi_boolean_t wd_store_expire_entries(void) {
 	int				deleted, excess;
-	wi_boolean_t	result;
+	wi_boolean_t	result, finished;
 	
 	do {
 		deleted = excess = 0;
@@ -1040,11 +1041,17 @@ wi_boolean_t wd_store_expire_entries(void) {
 				wd_store_has_remains = true;
 		}
 		
-		if(result && deleted < WD_STORE_EXPIRE_COUNT && excess < WD_STORE_EXPIRE_COUNT && wd_store_has_remains)
+		finished = (!result || (deleted < WD_STORE_EXPIRE_COUNT && excess < WD_STORE_EXPIRE_COUNT));
+		
+		if(result && finished && wd_store_has_remains)
 			result = wd_store_clean_up();
 		
 		wi_lock_unlock(wd_store_lock);
-	} while(result && (deleted == WD_STORE_EXPIRE_COUNT || excess == WD_STORE_EXPIRE_COUNT));
+		
+		/* without it, this thread would often have the lock again before one that waits for it */
+		if(!finished)
+			wi_thread_sleep(WD_STORE_EXPIRE_PAUSE);
+	} while(!finished);
 	
 	return result;
 }
