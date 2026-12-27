@@ -14,7 +14,6 @@ struct Icon: Equatable, Sendable {
 
 	// Limits for the file that the user chooses, which can be a photo.
 	private static let maximumFileBytes = 100_000_000
-	private static let maximumFilePixels = 100_000_000
 
 	let image: CGImage
 
@@ -58,24 +57,11 @@ struct Icon: Equatable, Sendable {
 	}
 
 	private static func read(_ url: URL, pixels: Int, as type: UTType) -> Data? {
-		let data = NSMutableData()
-
 		guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), values.isRegularFile == true,
-			let size = values.fileSize, size <= maximumFileBytes,
-			let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-			let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-			let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...maximumFilePixels).contains(width),
-			let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...maximumFilePixels / width).contains(height),
-			let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-				kCGImageSourceCreateThumbnailFromImageAlways: true,
-				kCGImageSourceCreateThumbnailWithTransform: true,
-				kCGImageSourceThumbnailMaxPixelSize: pixels,
-			] as CFDictionary),
-			let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+			let size = values.fileSize, size <= maximumFileBytes, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+			source.dimensions?.isAllowed == true else { return nil }
 
-		CGImageDestinationAddImage(destination, image, nil)
-
-		return CGImageDestinationFinalize(destination) ? data as Data : nil
+		return source.image(maximumSide: pixels)?.file(as: type)
 	}
 }
 
