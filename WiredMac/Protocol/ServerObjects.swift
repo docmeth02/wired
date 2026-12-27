@@ -158,7 +158,7 @@ struct Topic: Equatable, Sendable {
 		let attributes = fields.attributes(from: 6)
 
 		text = fields.formattedText(5, attributes, isLine: true)
-		entryID = attributes.entryID
+		entryID = attributes.entryID()
 		isMember = attributes.flag("member")
 	}
 }
@@ -174,38 +174,54 @@ struct Stamp: Equatable, Sendable {
 	}
 
 	init(_ attributes: Attributes) {
-		entryID = attributes.entryID
+		entryID = attributes.entryID()
 		date = attributes.date("time")
 	}
 }
 
-private extension Attributes {
-	var entryID: EntryID? {
-		number("id").flatMap { $0 > 0 ? $0 : nil }
+extension Attributes {
+	func entryID(_ key: String = "id") -> EntryID? {
+		number(key).flatMap { $0 > 0 ? $0 : nil }
 	}
 }
 
-/// What entries belong to. Only the public chat has any so far.
-enum Place: Equatable, Sendable {
+/// What entries belong to.
+enum Place: Hashable, Sendable {
 	case chat(ChatID)
+	/// The topics of a board, each with its first entry.
+	case board(EntryID)
+	/// The replies in a topic, by its first entry.
+	case topic(EntryID)
 
 	init(_ string: String) throws {
-		guard string.first == "c", string.dropFirst().description.isNumber, let id = ChatID(string.dropFirst()) else { throw MalformedMessage() }
+		let digits = String(string.dropFirst())
 
-		self = .chat(id)
+		guard digits.isNumber, let number = EntryID(digits) else { throw MalformedMessage() }
+
+		switch string.first {
+		case "c":
+			guard let id = ChatID(exactly: number) else { throw MalformedMessage() }
+
+			self = .chat(id)
+		case "b": self = .board(number)
+		case "t": self = .topic(number)
+		default: throw MalformedMessage()
+		}
 	}
 
 	var string: String {
 		switch self {
 		case .chat(let id): "c\(id)"
+		case .board(let id): "b\(id)"
+		case .topic(let id): "t\(id)"
 		}
 	}
 }
 
 /// Something that the server has stored.
-struct StoredEntry: Equatable, Sendable {
+struct StoredEntry: Equatable, Identifiable, Sendable {
 	enum Kind: String, Sendable {
-		case said = "say", action = "me", topic
+		case said = "say", action = "me", topic, post
 	}
 
 	var place: Place
@@ -219,6 +235,14 @@ struct StoredEntry: Equatable, Sendable {
 	var isEdited: Bool
 	/// Whether this only keeps the place of an entry that was deleted, since others have answered it.
 	var isDeleted: Bool
+	/// The entry that this one answers.
+	var answeredEntry: EntryID?
+	/// The title of a topic on a board, or an empty string.
+	var title: String
+	/// Only for a topic on a board, or when a reply was deleted.
+	var topicState: TopicState?
+	/// The unread entries of a topic. Only listed topics have it, and only for members.
+	var unreadCount: Int?
 
 	init(_ fields: Fields) throws {
 		guard let id = EntryID(fields[1]), id > 0, let kind = Kind(rawValue: fields[2]), let date = fields.date(3) else { throw MalformedMessage() }
@@ -235,6 +259,10 @@ struct StoredEntry: Equatable, Sendable {
 		isMember = attributes.flag("member")
 		isEdited = attributes["edited"] != nil
 		isDeleted = attributes.flag("deleted") == true
+		answeredEntry = attributes.entryID("reply")
+		title = (attributes["title"] ?? "").prefix(bytes: 1000).printableLine
+		topicState = TopicState(attributes)
+		unreadCount = attributes.number("unread")
 	}
 }
 

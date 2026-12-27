@@ -770,7 +770,7 @@ final class Session: Identifiable {
 		var isStored = false
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let stored?) = message {
+			if case .commandEnded(_, _, _, let stored?, _) = message {
 				isStored = stored
 			}
 		}
@@ -795,6 +795,11 @@ final class Session: Identifiable {
 		guard usesEntries, let person = people[id], let ownPerson else { return false }
 
 		return person.isMember == true && ownPerson.isMember == true && person.login == ownPerson.login
+	}
+
+	/// Whether the account of the user has stored something. All guests have the same one.
+	func isOwnAccount(_ login: String, isMember: Bool?) -> Bool {
+		isMember == true && self.isMember && ownPerson?.login == login
 	}
 
 	/// Somebody in the public chat who has these names.
@@ -1397,7 +1402,7 @@ private extension ServerMessage {
 	var place: Place? {
 		switch self {
 		case .entryChanged(let entry): entry.place
-		case .entryRemoved(let place, _), .readMarker(let place, _, _), .entriesOutdated(let place): place
+		case .entryRemoved(let place, _, _), .readMarker(let place, _, _), .entriesOutdated(let place): place
 		default: nil
 		}
 	}

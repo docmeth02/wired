@@ -121,7 +121,7 @@ struct Login: Sendable {
 						registration = .requested
 						link.send(.register(credentials.login, PasswordHash(password: credentials.password), code: code), tag: Self.registrationTag)
 
-					case .commandEnded(Self.registrationTag, let error, _, _) where registration == .requested:
+					case .commandEnded(Self.registrationTag, let error, _, _, _) where registration == .requested:
 						if let error { throw RegistrationFailure.refused(error) }
 
 						registration = .done

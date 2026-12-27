@@ -28,12 +28,24 @@ enum Command: Equatable, Sendable {
 	case decline(ChatID)
 	case leave(ChatID)
 
-	/// Lists stored entries, the last ones before the number.
-	case entries(Place, before: EntryID?, limit: Int)
-	case edit(EntryID, FormattedText)
-	case deleteEntry(EntryID)
+	/// Lists stored entries, the last ones before the number. The topics of a board can be listed by their latest entry, which
+	/// the number is then about.
+	case entries(Place, before: EntryID?, limit: Int, sortedByLast: Bool = false)
+	/// Lists only the first entry of a topic, with what it says about the topic.
+	case topicStart(EntryID)
+	/// Only topics on boards have a title.
+	case edit(EntryID, FormattedText, title: String? = nil)
+	/// Deletes an entry, or a topic on a board with all of its replies.
+	case deleteEntry(EntryID, withReplies: Bool = false)
 	case seen(Place, EntryID)
 	case markers
+
+	case boards
+	case createBoard(String, BoardChanges)
+	case editBoard(EntryID, BoardChanges)
+	case deleteBoard(EntryID)
+	/// Begins a topic on a board, or answers an entry of a topic.
+	case write(Place, FormattedText, title: String = "", answering: EntryID? = nil)
 
 	case message(FormattedText, to: UserID)
 	case broadcast(String)
@@ -103,9 +115,9 @@ enum Command: Equatable, Sendable {
 			.always
 
 		// A search that fails ends like any other.
-		case .search, .privateChat, .join, .say, .me, .entries, .edit, .deleteEntry, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
+		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .changePassword, .page, .pages, .deletePage,
-			.codes, .createCode, .deleteCode:
+			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write:
 			.failure
 
 		case .hello, .client, .nick, .status, .icon, .user, .pass, .ping, .banner, .privileges, .who, .topic, .invite, .decline, .leave,
@@ -149,6 +161,8 @@ enum Command: Equatable, Sendable {
 		case formatted(FormattedText, isLine: Bool = false)
 		/// A path, which has to be the one that the server has sent.
 		case path(String)
+		/// A list with separators in it, whose parts have nothing that Wired 1.2 forbids.
+		case list(String)
 
 		init(stringLiteral value: String) {
 			self = .line(value)
@@ -156,7 +170,7 @@ enum Command: Equatable, Sendable {
 
 		var string: String {
 			switch self {
-			case .line(let string), .text(let string), .path(let string): string
+			case .line(let string), .text(let string), .path(let string), .list(let string): string
 			case .formatted(let text, _): text.string
 			}
 		}
@@ -167,7 +181,7 @@ enum Command: Equatable, Sendable {
 			case .line(let string): string.plainLine
 			case .text(let string): string.plainText
 			case .formatted(let text, let isLine): text.plain(isLine: isLine).string
-			case .path(let string): string
+			case .path(let string), .list(let string): string
 			}
 		}
 
@@ -205,12 +219,21 @@ enum Command: Equatable, Sendable {
 		case .decline(let chat): ("DECLINE", ["\(chat)"])
 		case .leave(let chat): ("LEAVE", ["\(chat)"])
 
-		case .entries(let place, let id, let limit):
-			("ENTRIES", [.line(place.string)] + (id.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"])
-		case .edit(let id, let text): ("EDIT", ["\(id)", .formatted(text)])
-		case .deleteEntry(let id): ("DELETEENTRY", ["\(id)"])
+		case .entries(let place, let id, let limit, let isSortedByLast):
+			("ENTRIES", [.line(place.string)] + (id.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"] + (isSortedByLast ? ["sort=last"] : []))
+		case .topicStart(let id): ("ENTRIES", [.line(Place.topic(id).string), "after=0", "limit=1"])
+		case .edit(let id, let text, let title): ("EDIT", ["\(id)", .formatted(text)] + (title.map { [.line("title=\($0)")] } ?? []))
+		case .deleteEntry(let id, let hasReplies): ("DELETEENTRY", ["\(id)"] + (hasReplies ? ["tree=1"] : []))
 		case .seen(let place, let id): ("SEEN", [.line(place.string), "\(id)"])
 		case .markers: ("MARKERS", [])
+
+		case .boards: ("BOARDS", [])
+		case .createBoard(let name, let changes): ("CREATEBOARD", [.line(name)] + changes.attributes.map { .list($0) })
+		case .editBoard(let id, let changes):
+			("EDITBOARD", ["\(id)"] + (changes.name.map { [.line("name=\($0)")] } ?? []) + changes.attributes.map { .list($0) })
+		case .deleteBoard(let id): ("DELETEBOARD", ["\(id)"])
+		case .write(let place, let text, let title, let id):
+			("WRITE", [.line(place.string), .formatted(text)] + (title.isEmpty ? [] : [.line("title=\(title)")]) + (id.map { ["reply=\($0)"] } ?? []))
 
 		case .message(let text, let user): ("MSG", ["\(user)", .formatted(text)])
 		case .broadcast(let text): ("BROADCAST", [.text(text)])

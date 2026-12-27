@@ -69,7 +69,33 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1 style=1 account=1 page=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1 style=1 account=1 page=1 boards=1")
+	}
+
+	func testBoardCommands() {
+		func encoded(_ command: Command) -> String {
+			String(command.encoded(with: 7).dropLast()).replacing("\u{1C}", with: "|").replacing("\u{1D}", with: "/").replacing("\u{1E}", with: ",")
+		}
+
+		let access = [AccountID(kind: .user, name: "zo\u{1D}e"): Board.Access(canRead: true, canReply: false), AccountID(kind: .group, name: "Crew"): Board.Access()]
+		let commands: [(Command, String)] = [
+			(.boards, "BOARDS"),
+			(.createBoard("Bo\u{1D}ats", BoardChanges()), "CREATEBOARD Bo ats"),
+			(.createBoard("Boats", BoardChanges(about: "", isBulletin: true, isClosed: false, position: 4)), "CREATEBOARD Boats|about=|position=4|bulletin=1|closed=0"),
+			(.editBoard(3, BoardChanges(name: "Ships", isNews: false, access: access)), "EDITBOARD 3|name=Ships|news=0|access=user,zo e,1,,0/group,Crew,,,"),
+			(.deleteBoard(3), "DELETEBOARD 3"),
+			(.entries(.board(3), before: 9, limit: 50, sortedByLast: true), "ENTRIES b3|before=9|limit=50|sort=last"),
+			(.topicStart(7), "ENTRIES t7|after=0|limit=1"),
+			(.write(.board(3), FormattedText("Hi\nall"), title: "New\nboats"), "WRITE b3|Hi\nall|title=New boats"),
+			(.write(.topic(7), FormattedText("Yes"), answering: 9), "WRITE t7|Yes|reply=9"),
+			(.edit(7, FormattedText("Hi"), title: ""), "EDIT 7|Hi|title="),
+			(.deleteEntry(7, withReplies: true), "DELETEENTRY 7|tree=1"),
+			(.seen(.topic(7), 12), "SEEN t7|12"),
+		]
+
+		for (command, expected) in commands {
+			XCTAssertEqual(encoded(command), "@7 " + expected)
+		}
 	}
 
 	/// The rules of Wired 1.2 about control characters are different for texts, lines and paths.

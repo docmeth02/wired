@@ -358,15 +358,73 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(parse("356 c1|7|3"), .readMarker(.chat(1), 7, unreadCount: 3))
 		XCTAssertEqual(parse("357 c1"), .entriesOutdated(.chat(1)))
 
-		for text in ["350 c1|7|post|\(date)|Mira|mira|x", "350 c1|0|say|\(date)|Mira|mira|x", "350 c1|7|say|x|Mira|mira|x",
-			"350 b1|7|say|\(date)|Mira|mira|x", "354 c1", "356 c1|7", "357 x", "357 "] {
+		for text in ["350 c1|7|later|\(date)|Mira|mira|x", "350 c1|0|say|\(date)|Mira|mira|x", "350 c1|7|say|x|Mira|mira|x",
+			"350 x1|7|say|\(date)|Mira|mira|x", "354 c1", "356 c1|7", "357 x", "357 "] {
+			XCTAssertNil(parse(text), text)
+		}
+	}
+
+	func testBoardEntries() throws {
+		let date = "2026-01-02T03:04:05+00:00"
+		let fields = "b3|7|post|\(date)|Mira|mira|Hi|member=1|title=Boats|replies=2|last=12"
+
+		guard case .entry(let topic) = parse("350 \(fields)|unread=1") else { return XCTFail("no topic") }
+
+		XCTAssertEqual(topic.place, .board(3))
+		XCTAssertEqual(topic.kind, .post)
+		XCTAssertEqual(topic.title, "Boats")
+		XCTAssertEqual(topic.topicState, TopicState(replyCount: 2, lastEntry: 12))
+		XCTAssertEqual(topic.unreadCount, 1)
+
+		guard case .entryAdded(let reply) = parse("352 t7|12|post|\(date)|Zoe|guest|Yes|reply=7") else { return XCTFail("no reply") }
+
+		XCTAssertEqual(reply.place, .topic(7))
+		XCTAssertEqual(reply.answeredEntry, 7)
+		XCTAssertNil(reply.topicState)
+		XCTAssertEqual(reply.title, "")
+
+		guard case .entryChanged(let placeholder) = parse("353 b3|7|post|\(date)||||deleted=1|replies=0") else { return XCTFail("no placeholder") }
+
+		XCTAssertTrue(placeholder.isDeleted)
+		XCTAssertEqual(placeholder.topicState, TopicState(replyCount: 0, lastEntry: nil))
+		XCTAssertEqual(parse("354 t7|12|replies=1|last=9"), .entryRemoved(.topic(7), 12, TopicState(replyCount: 1, lastEntry: 9)))
+		XCTAssertEqual(parse("354 b3|7"), .entryRemoved(.board(3), 7))
+		XCTAssertEqual(parse("356 t7|12|0"), .readMarker(.topic(7), 12, unreadCount: 0))
+		XCTAssertEqual(parse("357 b3"), .entriesOutdated(.board(3)))
+	}
+
+	func testBoards() throws {
+		guard case .board(let board) = parse("360 3|Boats|about=Sails|bulletin=1|news=1|write=1|position=4|topics=2|last=12|unread=5|later=1") else {
+			return XCTFail("no board")
+		}
+
+		XCTAssertEqual([board.name, board.about], ["Boats", "Sails"])
+		XCTAssertEqual([board.isBulletin, board.isNews, board.canStartTopics, board.canReply, board.isClosed], [true, true, true, false, false])
+		XCTAssertEqual([board.position, board.topicCount, board.unreadCount], [4, 2, 5])
+		XCTAssertEqual(board.lastEntry, 12)
+		XCTAssertNil(board.access)
+
+		let access = "group\u{1E}Crew\u{1E}1\u{1E}1\u{1E}1\u{1D}user\u{1E}zoe\u{1E}1\u{1E}\u{1E}0\u{1D}later\u{1E}x\u{1E}1\u{1E}1\u{1E}1\u{1D}user\u{1E}x"
+
+		guard case .boardChanged(let changed) = parse("361 3|Boats|closed=1|access=\(access)") else { return XCTFail("no board") }
+
+		XCTAssertTrue(changed.isClosed)
+		XCTAssertEqual(changed.access, [AccountID(kind: .group, name: "Crew"): Board.Access(canRead: true, canStartTopics: true, canReply: true),
+			AccountID(kind: .user, name: "zoe"): Board.Access(canRead: true, canReply: false)])
+		XCTAssertEqual(parse("362 3"), .boardRemoved(3))
+
+		guard case .board(let open) = parse("360 3||access=") else { return XCTFail("no board") }
+
+		XCTAssertEqual(open.access, [:])
+
+		for text in ["360 0|x", "360 x|x", "361 ", "362 x"] {
 			XCTAssertNil(parse(text), text)
 		}
 	}
 
 	func testResults() {
 		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
-		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil))
+		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil, created: 5))
 		XCTAssertEqual(parse("211 7|516"), .commandEnded(7, ServerError(code: .permissionDenied, text: "")))
 		XCTAssertEqual(parse("211 7|541|retry=90"), .commandEnded(7, ServerError(code: .tooManyRequests, text: "", retryDelay: 90)))
 
