@@ -451,7 +451,7 @@ static void WTTestLock(void) {
 	WCAccounts	*users, *groups;
 	WCAccount	*account;
 	NSDate		*date;
-	NSArray		*files;
+	NSArray		*files, *names;
 	NSString	*path;
 	NSError		*error = NULL;
 	int			fd;
@@ -543,6 +543,20 @@ static void WTTestLock(void) {
 	WTAssert(![WCTextFile saveFiles:files error:&error]);
 	WTAssert([[error localizedDescription] containsString:@"crew"]);
 	WTAssert([WTRead(@"test.users") isEqualToString:path] && [WTRead(@"test.groups") isEqualToString:@"staff:0\ncrew:1\n"]);
+	
+	/* The same if one of the files can't be written, and no temporary file is left */
+	WTWrite(@"staff:0\n", @"linked/groups");
+	groups = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"linked/groups") type:WCAccountGroup error:&error] autorelease];
+	WTAssert([groups renameAccount:[groups accountWithName:@"staff"] toName:@"crew"]);
+	files = [NSArray arrayWithObjects:users, groups, NULL];
+	names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL];
+	chmod([WCExpandWiredPath(@"linked") fileSystemRepresentation], 0500);
+	WTAssert(![WCTextFile saveFiles:files error:&error]);
+	WTAssert([users isChanged] && [groups isChanged] && [WTRead(@"test.users") isEqualToString:path]);
+	WTAssert([[[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL] isEqualToArray:names]);
+	chmod([WCExpandWiredPath(@"linked") fileSystemRepresentation], 0700);
+	WTAssert([WCTextFile saveFiles:files error:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"anna::crew:0"] && [WTRead(@"linked/groups") hasPrefix:@"crew:0"]);
 }
 
 

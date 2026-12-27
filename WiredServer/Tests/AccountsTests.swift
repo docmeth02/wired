@@ -109,6 +109,57 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(accounts.draft.group, "gone")
 	}
 
+	/// Members must not lose their group because only a part of a change was saved.
+	func testChangedGroupIsSavedAsAWhole() async throws {
+		try WCInstaller.installDefaults()
+		// A folder of its own, which can be made read-only.
+		try write(read("etc/wired.conf") + "groups = etc/groups\n", to: "etc/wired.conf")
+		try write(read("groups") + "crew:1\n", to: "etc/groups")
+		try write(read("users") + "mira::crew:1\n", to: "users")
+
+		let model = try await openModel()
+		let accounts = model.accounts
+		let files = ["users", "etc/groups"]
+		let original = files.map(read)
+
+		func change(_ file: String, _ action: () throws -> Void) throws {
+			select("crew", in: model, isGroup: true)
+			try action()
+
+			let contents = read(file)
+
+			try write(contents + "theirs:::1\n", to: file)
+
+			let changed = files.map(read)
+
+			XCTAssertTrue(model.save(), "discarded")
+			XCTAssertEqual(prompter.questions.last, .changedByOthers(file: URL(filePath: file).lastPathComponent))
+			XCTAssertEqual(files.map(read), changed)
+			try write(contents, to: file)
+			model.reload()
+		}
+
+		prompter.agreements = [.deleteAccount(name: "crew")]
+
+		for file in files {
+			try change(file) { accounts.draft.name = "friends" }
+			try change(file) { accounts.delete() }
+			try change(file) { accounts.selectType(isGroup: false) }
+		}
+
+		// Nor if one of them can't be written.
+		select("crew", in: model, isGroup: true)
+		accounts.draft.name = "friends"
+		chmod(path("etc"), 0o500)
+		XCTAssertFalse(model.save())
+		XCTAssertEqual(files.map(read), original)
+		XCTAssertEqual(prompter.errors.count, 1)
+		chmod(path("etc"), 0o700)
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("users").contains("\nmira::friends:"))
+		XCTAssertTrue(read("etc/groups").contains("\nfriends:"))
+	}
+
 	func testNamesThatExist() async throws {
 		let model = try await openModel()
 		let accounts = model.accounts

@@ -83,6 +83,9 @@ final class AccountsModel {
 	@ObservationIgnored private var users: WCAccounts?
 	@ObservationIgnored private var groups: WCAccounts?
 	@ObservationIgnored private var accounts: [WCAccount] = []
+	/// Whether a group got another name or is gone, which its members refer to, or an account moves to the other file. This
+	/// is saved as a whole or not at all, or members would lose their group.
+	@ObservationIgnored private var changesBothFiles = false
 
 	var selection: ObjectIdentifier? {
 		shown.map(ObjectIdentifier.init)
@@ -174,6 +177,7 @@ final class AccountsModel {
 		if (isGroup ? groups : users)?.renameAccount(account, toName: draft.name) == true {
 			if isGroup {
 				users?.replaceGroup(oldName, withGroup: account.name())
+				changesBothFiles = true
 			}
 
 			draft.name = account.name()
@@ -220,6 +224,7 @@ final class AccountsModel {
 		show(nil)
 		users = read("users", type: WCAccountUser)
 		groups = read("groups", type: WCAccountGroup)
+		changesBothFiles = false
 		updateRows()
 		select(name.flatMap { (type == WCAccountGroup ? groups : users)?.account(withName: $0) })
 	}
@@ -257,6 +262,7 @@ final class AccountsModel {
 
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
+			changesBothFiles = true
 		}
 
 		let row = max((accounts.firstIndex { $0 === account } ?? 0) - 1, 0)
@@ -284,6 +290,7 @@ final class AccountsModel {
 			users?.replaceGroup(account.name(), withGroup: "")
 		}
 
+		changesBothFiles = true
 		users?.deleteAccount(account)
 		groups?.deleteAccount(account)
 		account.setType(isGroup ? WCAccountGroup : WCAccountUser)
@@ -347,7 +354,7 @@ final class AccountsModel {
 
 		if files.isEmpty { return true }
 
-		guard model.save(files) else { return false }
+		guard model.save(files, isOneChange: changesBothFiles) else { return false }
 
 		read()
 		model.didSaveFiles()
