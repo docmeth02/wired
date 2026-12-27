@@ -191,6 +191,20 @@ class DatabaseTest(MaintenanceTestCase):
                     self.assertEqual(before, file.read())
                 self.assertEqual(["copy", "database"], self.files(server))
 
+    def test_wiredctl(self):
+        """It passes the arguments as they are, and the flags of the installation."""
+        server = self.start(config={"database": "data base"})
+        with open(os.path.join(os.path.dirname(server.command()[0]), "wiredctl")) as file:
+            script = file.read()
+        root = re.search(r'^CONFIGFILE="(.*)/etc/wired.conf"$', script, re.MULTILINE)[1]
+        server.write("wiredctl", re.sub(r'(?m)^WIRED=.*$', 'WIRED="%s"' % server.command()[0], script).replace(root, server.root))
+        os.makedirs(server.path("etc"), exist_ok=True)
+        server.write("etc/wired.flags", "-f %s" % server.config_path)
+        for arguments in (("backup-database", "a copy"), ("restore-accounts", "-y")):
+            subprocess.run(["/bin/sh", server.path("wiredctl"), *arguments], check=True, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                           env=server.environment(), cwd=server.root, timeout=60)
+        self.assertEqual([(3,)], self.query_file(server.path("a copy"), "SELECT COUNT(*) FROM accounts"))
+
     def test_usage(self):
         server = self.start_server(start=False)
         for arguments in (("unknown",), ("backup-database",), ("backup-database", "a", "b"), ("restore-database", "a", "b")):
