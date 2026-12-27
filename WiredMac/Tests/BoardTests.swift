@@ -309,6 +309,26 @@ final class BoardTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
+	/// Boards and entries have numbers of their own.
+	func testEntryWithNumberOfBoard() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+		let guest = try await logInGuest(to: server)
+		let boats = try await createBoard("Boats", admin, BoardChanges(access: [user("guest"): Board.Access(canStartTopics: true)]))
+
+		admin.shownPage = .chat
+
+		let guestBoats = try await board("Boats", guest)
+
+		for number in 1...Int(boats.id) {
+			try await post("Topic \(number)", in: guestBoats, guest)
+		}
+
+		XCTAssertNotNil(guestBoats.topic(boats.id))
+		try await wait { boats.board.topicCount == Int(boats.id) }
+		XCTAssertEqual(boats.unreadCount, Int(boats.id))
+	}
+
 	/// The markers are sent before the connection ends, also if the user has read something in the last seconds.
 	func testMarkersAtTheEnd() async throws {
 		let server = try await startBoardServer()

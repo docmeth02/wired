@@ -735,11 +735,22 @@ final class Boards {
 		}
 	}
 
+	/// Creates something, and returns its number.
+	private func create(_ command: Command) async throws -> EntryID? {
+		var id: EntryID?
+
+		try await session.perform([command]) { message in
+			if case .commandEnded(_, _, _, _, let created?) = message {
+				id = created
+			}
+		}
+
+		return id
+	}
+
 	/// Returns the number of the new entry.
 	@discardableResult
 	private func write(_ command: Command) async throws -> EntryID? {
-		var id: EntryID?
-
 		writingCount += 1
 
 		defer {
@@ -753,11 +764,10 @@ final class Boards {
 			}
 		}
 
-		try await session.perform([command]) { [weak self] message in
-			if case .commandEnded(_, _, _, _, let created?) = message {
-				id = created
-				self?.ownEntries.insert(created)
-			}
+		let id = try await create(command)
+
+		if let id {
+			ownEntries.insert(id)
 		}
 
 		return id
@@ -813,7 +823,7 @@ final class Boards {
 
 			(changes.name, changes.isNews) = (nil, nil)
 
-			let id = try await write(.createBoard(name, changes))
+			let id = try await create(.createBoard(name, changes))
 
 			if let id {
 				select(id)
