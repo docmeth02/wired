@@ -135,7 +135,12 @@ struct SidebarView: View {
 		} else if case .session(let id, .privateChat(let chatID)) = pages.first,
 			let session = model.sessions.first(where: { $0.id == id }),
 			let chat = session.privateChats.first(where: { $0.id == chatID }) {
-			Button(chat.hasEnded ? "Close" : "Leave") { model.leave(chat, of: session) }
+			// The system can keep the menu as well.
+			Button(chat.hasEnded ? "Close" : "Leave") { [weak session, weak chat] in
+				if let session, let chat {
+					model.leave(chat, of: session)
+				}
+			}
 		}
 	}
 
