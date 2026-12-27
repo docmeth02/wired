@@ -181,7 +181,8 @@ static wi_string_t *					wd_pictures_attribute(wi_array_t *, wi_boolean_t);
 static wi_string_t *					wd_pictures_fallback_lines(wi_array_t *, wi_boolean_t);
 
 
-/* protects everything here. Comes after all other locks but those of a single user, and is never held while something is written or sent. */
+/* protects everything here. Comes after all other locks but those of a single user, and is never held while something is
+   written or sent. */
 static wi_lock_t						*wd_pictures_lock;
 
 static wi_mutable_array_t				*wd_pictures;
