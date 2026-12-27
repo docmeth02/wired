@@ -171,6 +171,8 @@ class Administration:
         old = self.read(*account.key)
         settings = dict(self.settings.get(account.key, {}) if old else {})
         for name, value in changes.items():
+            if name not in self.known_rights:
+                continue
             settings.pop(name, None)
             if value:
                 settings[name] = value

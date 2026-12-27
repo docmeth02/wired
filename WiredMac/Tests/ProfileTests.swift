@@ -5,7 +5,7 @@ import XCTest
 
 /// Profiles of members and the last logins, with a server for Wired 1.2.
 class ProfileTests: ServerTestCase {
-	private func logInAdmin(to server: TestServer) async throws -> Session {
+	fileprivate func logInAdmin(to server: TestServer) async throws -> Session {
 		let admin = try await logIn("Alex", to: server, login: "admin")
 
 		try await wait { admin.canSeeConnects && admin.connects.canList }
@@ -13,7 +13,7 @@ class ProfileTests: ServerTestCase {
 		return admin
 	}
 
-	private func createMember(_ admin: Session, _ change: (AccountEditor) -> Void = { _ in }) async throws {
+	fileprivate func createMember(_ admin: Session, _ change: (AccountEditor) -> Void = { _ in }) async throws {
 		admin.accounts.go(to: .create)
 
 		let editor = try XCTUnwrap(admin.accounts.editor)
@@ -424,4 +424,26 @@ class ProfileTests: ServerTestCase {
 /// The same with the script that other tests use, so that both behave the same.
 final class SimulatedProfileTests: ProfileTests {
 	override class var serverVersion: TestServer.Version { .simulated }
+
+	/// A server from before the right to be hidden ignores it. All else is saved, and the user gets to know it.
+	func testServerWithoutHiding() async throws {
+		let server = try await startJoiningServer(with: "profiles", "no-hiding")
+		let admin = try await logInAdmin(to: server)
+
+		XCTAssertTrue(admin.power.knownRights.contains(.hideActivity))
+		try await createMember(admin) { $0.set(.pageSysop, to: .denied) }
+		XCTAssertTrue(admin.power.knownRights.contains(.hideActivity))
+		XCTAssertNil(alerts.current)
+		try await wait { admin.accounts.editor?.privileges != nil && !admin.accounts.isSaving }
+
+		let editor = try XCTUnwrap(admin.accounts.editor)
+
+		editor.set(.hideActivity, to: .given)
+		editor.set(.invite, to: .given)
+		admin.accounts.save()
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+		XCTAssertNotNil(alerts.failure)
+		XCTAssertFalse(admin.power.knownRights.contains(.hideActivity))
+		XCTAssertEqual(admin.accounts.editor?.original?.rights?.settings, [.invite: true, .pageSysop: false])
+	}
 }

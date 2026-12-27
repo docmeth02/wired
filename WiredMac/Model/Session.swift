@@ -81,6 +81,8 @@ final class Session: Identifiable {
 	private(set) var hasNewCertificate: Bool
 	/// What the user may do beyond the privileges, if the server tells it.
 	private(set) var rights: Set<Right>?
+	/// Those that the server has turned out not to know, although its agreement suggests it.
+	private var unknownRights: Set<Right> = []
 	private(set) var privileges = Privileges() {
 		didSet {
 			if !privileges.getUserInfo {
@@ -270,6 +272,7 @@ final class Session: Identifiable {
 		userID = login.userID
 		serverInfo = login.serverInfo
 		agreement = login.agreement
+		unknownRights = []
 		requests = makeRequests(for: login)
 		requests.handler = self
 		security = login.link.security
@@ -919,7 +922,12 @@ final class Session: Identifiable {
 	/// What the user can give to others.
 	var power: Power {
 		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil,
-			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false })
+			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false && !unknownRights.contains(right) })
+	}
+
+	/// The server has ignored a right.
+	func removeKnownRight(_ right: Right) {
+		unknownRights.insert(right)
 	}
 
 	var hasNewFiles: Bool {

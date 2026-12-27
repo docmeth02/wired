@@ -30572,6 +30572,35 @@
         }
       }
     },
+    "This server can't hide accounts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server kann Accounts nicht verbergen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur ne peut pas masquer les comptes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo server non può nascondere gli account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバはアカウントを非表示にできません"
+          }
+        }
+      }
+    },
     "The picture is too large. At most %@ are possible." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31090,6 +31119,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "システムで視差効果を減らす設定にしている場合、アニメーション画像は操作したときだけ再生されます。"
+          }
+        }
+      }
+    },
+    "It doesn't know the right “%@”. Everything else was saved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er kennt das Recht „%@“ nicht. Alles andere wurde gesichert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ne connaît pas le droit « %@ ». Tout le reste a été enregistré."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non conosce il diritto “%@”. Tutto il resto è stato salvato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の権利に対応していません。それ以外は保存されました。"
           }
         }
       }
