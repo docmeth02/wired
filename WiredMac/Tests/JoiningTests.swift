@@ -645,14 +645,14 @@ class JoiningTests: ServerTestCase {
 		XCTAssertFalse(guest.has(.pages))
 
 		// Nobody is there.
-		let isStored = try await guest.page("The printer is on fire.")
+		let first = try await guest.page("The printer is on fire.")
 
-		XCTAssertTrue(isStored)
+		XCTAssertEqual(first, PageDelivery(isStored: true, isActive: false))
 
 		let admin = try await logInAdmin(to: server)
 		var reports: [String] = []
 
-		try await wait { admin.has(.pages) && admin.pages.list.count == 1 }
+		try await wait { admin.has(.pages) && admin.pages.list.count == 1 && !admin.pages.isLoading }
 		XCTAssertEqual(admin.pages.list[0].text, "The printer is on fire.")
 		XCTAssertEqual(admin.pages.list[0].nick, "Zoe")
 		XCTAssertEqual(admin.pages.list[0].isMember, false)
@@ -660,36 +660,52 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(admin.unreadCount, 1)
 		admin.report = { kind, text, page in reports.append("\(kind) \(page): \(text)") }
 
-		// Now somebody is. It comes as a message, also from a user who is ignored.
+		// Now somebody is. It comes as a message, also from a user who is ignored, and is in the list at once.
 		let sender = try XCTUnwrap(admin.publicChat.people.first { $0.nick == "Zoe" })
 
 		settings["Alex"]?.ignore(sender)
 
-		let isStoredAgain = try await guest.page("Please help.")
+		let second = try await guest.page("Please help.")
 
-		XCTAssertFalse(isStoredAgain)
+		XCTAssertEqual(second, PageDelivery(isStored: true, isActive: true))
 		try await wait { admin.messages.conversations.first?.messages.last?.isPage == true }
 		XCTAssertEqual(admin.messages.conversations[0].messages.last?.text.string, "Please help.")
-		XCTAssertEqual(reports, ["page messages: Zoe: Please help."])
-		XCTAssertEqual(admin.pages.list.count, 1)
+		XCTAssertEqual(reports, ["page pages: Zoe: Please help."])
 
-		// The same words are news again if the server stores them later.
+		let live = admin.pages.list
+
+		XCTAssertEqual(live.map(\.text), ["Please help.", "The printer is on fire."])
+
+		// It is the same that the server has, and counted once.
+		admin.pages.load()
+		try await wait { !admin.pages.isLoading }
+		XCTAssertEqual(admin.pages.list.map(\.id), live.map(\.id))
+		XCTAssertEqual(admin.pages.list.map(\.isMember), [false, false])
+		XCTAssertEqual(reports.count, 1)
+		XCTAssertEqual([admin.pages.unreadCount, admin.messages.unreadCount, admin.unreadCount], [2, 0, 2])
+
+		// Whoever reads the message has seen the page.
+		admin.messages.selection = admin.messages.conversations[0].id
+		admin.shownPage = .messages
+		XCTAssertEqual(admin.pages.list.map(admin.pages.isUnread), [false, true])
+		admin.shownPage = .pages
+		XCTAssertEqual(admin.unreadCount, 0)
 		admin.close()
 		try await wait { !guest.publicChat.people.contains { $0.nick == "Alex" } }
-		_ = try await guest.page("Please help.")
+		_ = try await guest.page("Is anybody there?")
 
-		let second = try await logInAdmin(to: server)
+		// Only this one is new after the next start.
+		let next = try await logInAdmin(to: server)
 
-		try await wait { second.pages.list.count == 2 }
-		XCTAssertEqual(second.pages.unreadCount, 2)
-		try await usePages(of: second, guest: guest)
+		try await wait { next.pages.list.count == 3 }
+		XCTAssertEqual(next.pages.list.map(next.pages.isUnread), [true, false, false])
+		try await deletePages(of: next, guest: guest)
 	}
 
-	private func usePages(of admin: Session, guest: Session) async throws {
-		admin.shownPage = .pages
-		XCTAssertEqual(admin.pages.unreadCount, 0)
+	private func deletePages(of admin: Session, guest: Session) async throws {
 		admin.pages.delete(admin.pages.list)
 		try await wait { admin.pages.list.isEmpty }
+		XCTAssertEqual(admin.pages.unreadCount, 0)
 
 		// Three in an hour are enough.
 		do {
@@ -697,10 +713,35 @@ class JoiningTests: ServerTestCase {
 			XCTFail("too many pages")
 		} catch {
 			XCTAssertEqual((error as? ServerError)?.code, .tooManyRequests)
+			XCTAssertTrue(StoredPages.explain(error).hasPrefix("The server received too many requests. Please wait: "), StoredPages.explain(error))
 		}
+
+		XCTAssertEqual(StoredPages.explain(ServerError(code: .tooManyRequests, text: "")), "Nobody is there, and too many pages are already waiting for an answer.")
 	}
 
-	/// Whoever is idle gets a page twice, but only hears about it once. Getting it doesn't make anybody active.
+	/// All who run the server share the list, and whoever deletes a page does it for the others, too.
+	func testPageForSeveral() async throws {
+		let server = try await startJoiningServer()
+		let (admin, other) = (try await logInAdmin(to: server), try await logInAdmin(to: server))
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage && [admin, other].allSatisfy { $0.has(.pages) && !$0.pages.isLoading } }
+		_ = try await guest.page("Help")
+		try await wait { admin.pages.list.count == 1 && other.pages.list.count == 1 }
+		XCTAssertEqual(admin.pages.list.map(\.id), other.pages.list.map(\.id))
+
+		let page = admin.pages.list
+
+		admin.pages.delete(page)
+		try await wait { admin.pages.list.isEmpty && !admin.pages.isLoading }
+
+		// It is gone already, which is no error.
+		other.pages.delete(page)
+		try await wait { other.pages.list.isEmpty }
+		XCTAssertNil(alerts.failure)
+	}
+
+	/// Whoever is idle gets a page at once and only hears about it once. Getting it doesn't make anybody active.
 	func testPageForIdleUser() async throws {
 		let server = try await startJoiningServer()
 		let admin = try await logInAdmin(to: server)
@@ -722,20 +763,19 @@ class JoiningTests: ServerTestCase {
 		try await wait { guest.canPage && admin.ownPerson?.isIdle == true && helper.ownPerson?.isIdle == true }
 
 		for text in ["The printer is on fire.", "Now the desk is, too."] {
-			let isStored = try await guest.page(text)
+			let delivery = try await guest.page(text)
 
-			XCTAssertTrue(isStored)
-			try await wait { admin.messages.conversations.first?.messages.last?.text.string == text }
+			XCTAssertEqual(delivery, PageDelivery(isStored: true, isActive: false))
+			try await wait { admin.pages.list.first?.text == text }
 		}
 
 		XCTAssertEqual(admin.ownPerson?.isIdle, true)
-		XCTAssertEqual(admin.pages.list, [])
 
-		// Whoever comes back finds them.
+		// Whoever comes back loads the list, which has the same.
 		admin.submit("I am here", in: admin.publicChat)
-		try await wait { admin.pages.list.count == 2 }
-		XCTAssertEqual(admin.pages.unreadCount, 0)
-		XCTAssertEqual(admin.messages.unreadCount, 2)
+		try await wait { admin.ownPerson?.isIdle == false && !admin.pages.isLoading }
+		XCTAssertEqual(admin.pages.list.count, 2)
+		XCTAssertEqual([admin.pages.unreadCount, admin.messages.unreadCount], [2, 0])
 		XCTAssertEqual(kinds.filter { $0 == .page }, [.page, .page])
 
 		// Nor does getting the right.
@@ -749,31 +789,6 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(helper.pages.list, [])
 		helper.submit("Me, too", in: helper.publicChat)
 		try await wait { helper.pages.list.count == 2 }
-
-		// Too many are stored, but somebody gets this one.
-		let isStored = try await guest.page("Thank you!")
-
-		XCTAssertFalse(isStored)
-	}
-
-	/// The sender learns why nobody gets the page.
-	func testTooManyStoredPages() async throws {
-		let server = try await startJoiningServer()
-		let guest = try await logIn("Zoe", to: server)
-
-		try await wait { guest.canPage }
-		_ = try await guest.page("One")
-		_ = try await guest.page("Two")
-
-		for (text, reason) in [("Three", "Nobody is there, and too many pages are already waiting for an answer."),
-			("Four", "The server received too many requests. Please wait: ")] {
-			do {
-				_ = try await guest.page(text)
-				XCTFail("sent \(text)")
-			} catch {
-				XCTAssertTrue(StoredPages.explain(error).hasPrefix(reason), StoredPages.explain(error))
-			}
-		}
 	}
 
 	// MARK: - Rights

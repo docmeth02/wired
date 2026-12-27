@@ -878,13 +878,13 @@ class ExtendedSession:
         self.administration.count("page", self.login)
         receivers = [session for session in self.extension.sessions if session is not self and "answer-pages" in self.administration.rights(session)]
         time = joining.date()
-        is_stored = all(session.is_idle for session in receivers) and self.administration.store_page(self, text, time)
-        if not receivers and not is_stored:
+        number = self.administration.store_page(self, text, time)
+        if not receivers and not number:
             return [541]
         for session in receivers:
             session.send_later(b"305", self.user_id, text, *["time=" + time] * ("entries" in session.capabilities),
-                               *["page=1"] * ("page" in session.capabilities))
-        return [0, "stored=%d" % is_stored]
+                               *(["page=1"] + ["id=%d" % number] * bool(number)) * ("page" in session.capabilities))
+        return [0, "stored=%d" % bool(number), "active=%d" % any(not session.is_idle for session in receivers)]
 
     def list_pages(self, _):
         if "answer-pages" not in self.rights:

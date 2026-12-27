@@ -67,6 +67,7 @@ final class MessageTests: XCTestCase {
 
 	func testJoining() throws {
 		XCTAssertEqual(parse("305 7|help|page=1"), .message(from: 7, text: "help", isPage: true))
+		XCTAssertEqual(parse("305 7|help|page=1|id=12"), .message(from: 7, text: "help", isPage: true, pageID: 12))
 		XCTAssertEqual(parse("305 7|help|page=0"), .message(from: 7, text: "help"))
 
 		guard case .storedPage(let page) = parse("380 3|2026-01-02T03:04:05+01:00|Zoe|zoe|one\ntwo|member=1|later") else { return XCTFail("no page") }
@@ -425,6 +426,8 @@ final class MessageTests: XCTestCase {
 	func testResults() {
 		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
 		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil, created: 5))
+		XCTAssertEqual(parse("211 7|0|stored=1|active=0"), .commandEnded(7, nil, delivery: PageDelivery(isStored: true, isActive: false)))
+		XCTAssertEqual(parse("211 7|0|stored=0|active=1"), .commandEnded(7, nil, delivery: PageDelivery(isStored: false, isActive: true)))
 		XCTAssertEqual(parse("211 7|516"), .commandEnded(7, ServerError(code: .permissionDenied, text: "")))
 		XCTAssertEqual(parse("211 7|541|retry=90"), .commandEnded(7, ServerError(code: .tooManyRequests, text: "", retryDelay: 90)))
 

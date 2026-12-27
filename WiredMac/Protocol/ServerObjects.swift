@@ -272,7 +272,25 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 	}
 }
 
-/// A page that nobody has answered yet, so that the server keeps it for those who run it.
+/// What has become of a page to the sysop.
+struct PageDelivery: Equatable, Sendable {
+	var isStored: Bool
+	/// Whether somebody who is not idle has received it.
+	var isActive: Bool
+
+	init(isStored: Bool, isActive: Bool) {
+		self.isStored = isStored
+		self.isActive = isActive
+	}
+
+	init?(_ attributes: Attributes) {
+		guard let isStored = attributes.flag("stored") else { return nil }
+
+		self.init(isStored: isStored, isActive: attributes.flag("active") == true)
+	}
+}
+
+/// A page to the sysop, which the server keeps for all who run it until one of them deletes it.
 struct StoredPage: Equatable, Identifiable, Sendable {
 	var id: EntryID
 	var date: Date
@@ -280,6 +298,17 @@ struct StoredPage: Equatable, Identifiable, Sendable {
 	var login: String
 	var text: String
 	var isMember: Bool?
+
+	/// One that has just come as a message.
+	@MainActor
+	init(id: EntryID, date: Date, sender: Person, text: String) {
+		self.id = id
+		self.date = date
+		nick = sender.nick
+		login = sender.login
+		self.text = text
+		isMember = sender.isMember
+	}
 
 	init(_ fields: Fields) throws {
 		guard let id = EntryID(fields[0]), id > 0, let date = fields.date(1) else { throw MalformedMessage() }

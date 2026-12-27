@@ -1,12 +1,11 @@
 import Foundation
 import Observation
 
-/// The pages to the sysop that the server keeps until one of those who run it deletes them.
+/// The pages to the sysop. The server keeps them until one of those who run it deletes them, or for some months.
 @MainActor @Observable
 final class StoredPages {
 	/// More are not shown.
 	private static let maximumPages = 1000
-	private static let maximumReceivedPages = 100
 
 	/// The latest page first.
 	private(set) var list: [StoredPage] = []
@@ -15,7 +14,7 @@ final class StoredPages {
 	/// What the user has to confirm before it is deleted.
 	var deletion: [StoredPage]?
 
-	/// Those that the user has seen.
+	/// Those that the user has seen since the application was started. The settings know the last one from before.
 	private var seen: Set<StoredPage.ID> = []
 
 	/// Whether the user sees the pages.
@@ -27,8 +26,10 @@ final class StoredPages {
 	private let alerts: AlertQueue
 	@ObservationIgnored private var isLoaded = false
 	@ObservationIgnored private var loading: Task<Void, Never>?
-	/// What has come as messages, where pages are counted and reported, and may also be stored.
-	@ObservationIgnored private var received: [(login: String, text: String, date: Date?)] = []
+	/// What has come while the list was on its way, which may lack it.
+	@ObservationIgnored private var arrivals: [StoredPage] = []
+	/// The data of the server, which the numbers belong to.
+	@ObservationIgnored private var store: String?
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -40,7 +41,7 @@ final class StoredPages {
 	}
 
 	var unreadCount: Int {
-		session?.canAnswerPages == true ? list.count { !seen.contains($0.id) } : 0
+		session?.canAnswerPages == true ? list.count(where: isUnread) : 0
 	}
 
 	var selectedPages: [StoredPage] {
@@ -48,11 +49,22 @@ final class StoredPages {
 	}
 
 	func isUnread(_ page: StoredPage) -> Bool {
-		!seen.contains(page.id)
+		page.id > lastSeen && !seen.contains(page.id)
 	}
 
-	func connectionBegan() {
+	private var lastSeen: EntryID {
+		session.flatMap { $0.settings.seenPages[$0.address.key] }.flatMap { $0.store == store ? $0.entryID : nil } ?? 0
+	}
+
+	/// The numbers begin anew if the server has lost its data.
+	func connectionBegan(store: String?) {
 		isLoaded = false
+
+		if store != self.store {
+			seen = []
+			list = []
+			self.store = store
+		}
 	}
 
 	/// The user may have got the right to answer pages, or lost it. Whoever is idle stays that way: the list is loaded later.
@@ -70,11 +82,20 @@ final class StoredPages {
 		}
 	}
 
-	/// A page has come as a message. The server stores it, too, if nobody was active. The list is loaded when the user comes
-	/// back, because the command for it makes the user active: the server would not store the next page then.
-	func receive(_ text: String, from login: String, date: Date?) {
-		received.append((login, text, date))
-		received.removeFirst(max(received.count - Self.maximumReceivedPages, 0))
+	/// A page has come as a message, which also tells the user about it.
+	func receive(_ page: StoredPage) {
+		if isLoading {
+			arrivals.append(page)
+		}
+
+		add([page])
+		markAsSeen()
+	}
+
+	private func add(_ pages: [StoredPage]) {
+		let known = Set(list.map(\.id))
+
+		list = Array((pages.filter { !known.contains($0.id) } + list).sorted { $0.id > $1.id }.prefix(Self.maximumPages))
 	}
 
 	/// Loads the list. Another call begins anew.
@@ -83,6 +104,7 @@ final class StoredPages {
 
 		isLoaded = true
 		isLoading = true
+		arrivals = []
 		loading?.cancel()
 		loading = Task {
 			var pages: [StoredPage] = []
@@ -112,18 +134,11 @@ final class StoredPages {
 
 	private func take(_ pages: [StoredPage]) {
 		let known = Set(list.map(\.id))
-
-		for page in pages where !known.contains(page.id) {
-			if let index = received.firstIndex(where: { $0.login == page.login && $0.text == page.text && ($0.date ?? page.date) == page.date }) {
-				received.remove(at: index)
-				seen.insert(page.id)
-			}
-		}
-
-		let new = pages.filter { !known.contains($0.id) && !seen.contains($0.id) }
+		let new = pages.filter { !known.contains($0.id) && isUnread($0) }
 
 		list = pages
-		selection.formIntersection(pages.map(\.id))
+		add(arrivals)
+		selection.formIntersection(list.map(\.id))
 
 		if let page = new.first {
 			session?.report(.page, new.count == 1 ? "\(page.nick): \(page.text)" : String(localized: "\(new.count) pages are waiting for an answer."), .pages)
@@ -133,8 +148,19 @@ final class StoredPages {
 	}
 
 	private func markAsSeen() {
-		if isShown, unreadCount > 0 {
-			seen.formUnion(list.map(\.id))
+		if isShown {
+			markAsSeen(list.map(\.id))
+		}
+	}
+
+	/// The user has seen these, here or as messages.
+	func markAsSeen(_ ids: [StoredPage.ID]) {
+		guard unreadCount > 0 else { return }
+
+		seen.formUnion(ids)
+
+		if unreadCount == 0, let session, let store, let last = list.first?.id {
+			session.settings.seenPages[session.address.key] = ReadMarker(store: store, entryID: last)
 		}
 	}
 

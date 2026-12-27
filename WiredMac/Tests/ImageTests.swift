@@ -203,16 +203,17 @@ final class ImageTests: ViewTestCase {
 
 		try await wait { guest.canPage }
 		try await drawSheet(.page(guest), name: "page-sysop", showing: "Those who run the server")
-		try await draw(PageSysopView(session: guest, isStored: true).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
-			showing: ["Your page was stored"])
+		try await draw(PageSysopView(session: guest, delivery: PageDelivery(isStored: true, isActive: false)).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
+			showing: ["Nobody may be there at the moment"])
+		model.show(.pages, of: session)
+		try await wait { !session.pages.isLoading }
+		try await draw(model, name: "pages-none", showing: "No Pages", "All of them see the pages here")
+		model.show(.chat, of: session)
 		_ = try await guest.page("The folder for uploads is full. Can you make some room?")
 		try await wait { session.messages.conversations.count == 1 }
 		session.messages.selection = session.messages.conversations[0].id
 		model.show(.messages, of: session)
 		try await draw(model, name: "page-received", showing: "The folder for uploads is full")
-		model.show(.pages, of: session)
-		try await wait { !session.pages.isLoading }
-		try await draw(model, name: "pages-none", showing: "No Pages")
 		model.close(session)
 
 		// Nobody is there for a while.
@@ -225,13 +226,13 @@ final class ImageTests: ViewTestCase {
 		_ = try await other.page("Is the server moving on Friday?")
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
-		try await wait { model.sessions.first?.pages.list.count == 2 }
+		try await wait { model.sessions.first?.pages.list.count == 3 }
 
 		let second = model.sessions[0]
 
 		second.pages.selection = [second.pages.list[0].id]
 		model.show(.pages, of: second)
-		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk")
+		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk", "The folder for uploads")
 
 		let form = Registration(guest: guest)
 

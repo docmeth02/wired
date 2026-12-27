@@ -181,6 +181,7 @@ final class Session: Identifiable {
 		sentProfile = login.profile
 		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
 		publicChat.archive = archive
+		messages.didShow = { [weak self] in self?.pages.markAsSeen($0.messages.compactMap(\.pageID)) }
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
 
@@ -295,7 +296,7 @@ final class Session: Identifiable {
 		transfers.connectionBegan()
 		accounts.connectionBegan()
 		codes.connectionBegan()
-		pages.connectionBegan()
+		pages.connectionBegan(store: agreement?.parameters.store)
 	}
 
 	private func makeRequests(for login: Login) -> any Requests {
@@ -814,21 +815,22 @@ final class Session: Identifiable {
 		credentials.password = password
 	}
 
-	/// Calls those who run the server. Returns whether the server has stored the page, since nobody may have read it at once.
-	func page(_ text: String) async throws -> Bool {
-		var isStored = false
+	/// Calls those who run the server.
+	func page(_ text: String) async throws -> PageDelivery {
+		var delivery = PageDelivery(isStored: false, isActive: false)
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let stored?, _) = message {
-				isStored = stored
+			if case .commandEnded(_, _, _, let reported?, _) = message {
+				delivery = reported
 			}
 		}
 
-		if isStored {
+		// The user gets no message about the own page.
+		if delivery.isStored {
 			pages.load()
 		}
 
-		return isStored
+		return delivery
 	}
 
 	// MARK: - Users
@@ -1031,18 +1033,25 @@ final class Session: Identifiable {
 		send(.broadcast(text))
 	}
 
-	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false) {
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
 		// Whoever runs the server has to know about each page.
 		guard let person = people[id], isPage || !settings.ignores(person) else { return }
 
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
 
 		settings.statistics.addReceivedMessage()
-		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage)
+
+		let pageID = canAnswerPages ? pageID : nil
+
+		if let pageID {
+			pages.receive(StoredPage(id: pageID, date: date, sender: person, text: text.string))
+		}
+
+		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage, pageID: pageID)
 
 		guard id != userID else { return }
 
-		report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
+		report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", pageID == nil ? .messages : .pages)
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
@@ -1168,12 +1177,8 @@ final class Session: Identifiable {
 				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
 			}
 
-		case .message(let id, let text, let date, let isPage):
-			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage)
-
-			if isPage, let person = people[id] {
-				pages.receive(text.string, from: person.login, date: date)
-			}
+		case .message(let id, let text, let date, let isPage, let pageID):
+			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage, pageID: isPage ? pageID : nil)
 
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
