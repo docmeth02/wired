@@ -73,19 +73,20 @@ struct PictureExport: Transferable {
 
 	@MainActor
 	func copy() {
-		copy(to: .general)
+		Task { await copy(to: .general) }
 	}
 
 	/// Not every application takes each format, so there is also a usual one.
 	@MainActor
-	func copy(to pasteboard: NSPasteboard) {
-		let type = NSPasteboard.PasteboardType(file.kind.type.identifier)
+	func copy(to pasteboard: NSPasteboard) async {
+		let type = NSPasteboard.PasteboardType(file.kind.type.identifier), file = file
+		let png = file.kind == .png ? nil : try? await runInThread { try file.image(maximumSide: PicturePreparation.usualSide).file(as: .png) }
 
 		pasteboard.clearContents()
 		pasteboard.setData(file.data, forType: type)
 
-		if file.kind != .png, let image = try? file.image(maximumSide: PicturePreparation.usualSide), let data = image.file(as: .png) {
-			pasteboard.setData(data, forType: .png)
+		if let png {
+			pasteboard.setData(png, forType: .png)
 		}
 	}
 }

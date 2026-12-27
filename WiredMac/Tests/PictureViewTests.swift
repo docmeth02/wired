@@ -268,6 +268,16 @@ final class PictureViewTests: ViewTestCase {
 		XCTAssertEqual(PictureOptions().motion, .always)
 		XCTAssertEqual([.always, .once, .onClick, .onHover].map { (motion: PictureOptions.Motion) in motion.with(reducedMotion: true) }, [.onClick, .onClick, .onClick, .onHover])
 		XCTAssertEqual(PictureOptions.Motion.once.with(reducedMotion: false), .once)
+
+		let motions = [PictureOptions.Motion.always, .once, .onHover, .onClick]
+
+		XCTAssertEqual(motions.map(PicturePlayback().isPlaying), [true, true, false, false])
+		XCTAssertEqual(motions.map(PicturePlayback().repeats), [true, false, true, true])
+		XCTAssertEqual(motions.map(PicturePlayback(isHovered: true, hasEnded: true).isPlaying), [true, false, true, false])
+		// A click decides for all of them.
+		XCTAssertEqual(motions.map(PicturePlayback(isStarted: true, hasEnded: true).isPlaying), [true, true, true, true])
+		XCTAssertEqual(motions.map(PicturePlayback(isStarted: false, isHovered: true).isPlaying), [false, false, false, false])
+		XCTAssertTrue(PicturePlayback(isStarted: true).repeats(.once))
 	}
 
 	// MARK: - Saving
@@ -285,7 +295,7 @@ final class PictureViewTests: ViewTestCase {
 		// It comes from somebody else.
 		XCTAssertNotNil(try url.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties)
 
-		export.copy(to: pasteboard)
+		await export.copy(to: pasteboard)
 		XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)), animation)
 		XCTAssertNotNil(pasteboard.data(forType: .png).flatMap { try? PictureFile($0) })
 	}

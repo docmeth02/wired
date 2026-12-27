@@ -12,8 +12,7 @@ struct PictureViewer: View {
 
 	@State private var image: CGImage?
 	@Environment(\.accessibilityReduceMotion) private var reducesMotion
-	/// Whether the animation moves because of a click, or `nil` as long as the setting decides.
-	@State private var isStarted: Bool?
+	@State private var playback = PicturePlayback()
 
 	/// The size of the window, which fits on the screen.
 	static func size(of dimensions: PictureDimensions, on screen: CGSize) -> CGSize {
@@ -44,16 +43,21 @@ struct PictureViewer: View {
 			.scaledToFit()
 			.overlay {
 				if shown.isAnimated {
-					AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: true, maximumSide: Self.maximumSide)
+					AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: playback.repeats(motion), maximumSide: Self.maximumSide) { playback.hasEnded = true }
 				}
 			}
 			.frame(maxWidth: Double(shown.file.shownDimensions.width), maxHeight: Double(shown.file.shownDimensions.height))
+			.onHover { playback.isHovered = $0 }
 			.accessibilityLabel("Picture \(picture.name)")
 			.accessibilityAddTraits(.isImage)
 	}
 
+	private var motion: PictureOptions.Motion {
+		settings.pictureOptions.motion.with(reducedMotion: reducesMotion)
+	}
+
 	private var isPlaying: Bool {
-		isStarted ?? (settings.pictureOptions.motion.with(reducedMotion: reducesMotion) != .onClick)
+		playback.isPlaying(motion)
 	}
 
 	private var bar: some View {
@@ -74,7 +78,7 @@ struct PictureViewer: View {
 			Spacer(minLength: 0)
 
 			if shown.isAnimated {
-				Button(isPlaying ? "Stop Animation" : "Play Animation", systemImage: isPlaying ? "pause.fill" : "play.fill") { isStarted = !isPlaying }
+				Button(isPlaying ? "Stop Animation" : "Play Animation", systemImage: isPlaying ? "pause.fill" : "play.fill") { playback.isStarted = !isPlaying }
 					.labelStyle(.iconOnly)
 					.help(isPlaying ? "Stop Animation" : "Play Animation")
 			}

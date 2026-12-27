@@ -12,10 +12,7 @@ struct PictureView: View {
 	/// Whether it has a menu of its own. In the chat, it is a part of that of the line.
 	var hasMenu = true
 
-	/// Whether an animation moves because of a click, or `nil` as long as the setting decides.
-	@State private var isStarted: Bool?
-	@State private var isHovered = false
-	@State private var hasEnded = false
+	@State private var playback = PicturePlayback()
 	@Environment(\.accessibilityReduceMotion) private var reducesMotion
 
 	private var remote: RemotePicture { session.pictures.picture(picture, of: entry) }
@@ -36,7 +33,7 @@ struct PictureView: View {
 		}
 		.buttonStyle(.plain)
 		.overlay(alignment: .bottomLeading) { playButton(for: remote) }
-		.onHover { isHovered = $0 }
+		.onHover { playback.isHovered = $0 }
 		.help(help(for: remote))
 		.contextMenu {
 			if hasMenu {
@@ -75,7 +72,7 @@ struct PictureView: View {
 				.scaledToFit()
 				.overlay {
 					if shown.isAnimated {
-						AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: motion != .once || isStarted == true) { hasEnded = true }
+						AnimatedPicture(picture: shown, isPlaying: isPlaying, repeats: playback.repeats(motion)) { playback.hasEnded = true }
 					}
 				}
 		case .loading:
@@ -141,13 +138,13 @@ struct PictureView: View {
 	}
 
 	private var isPlaying: Bool {
-		isStarted ?? (motion == .always || motion == .once && !hasEnded || motion == .onHover && isHovered)
+		playback.isPlaying(motion)
 	}
 
 	@ViewBuilder
 	private func playButton(for remote: RemotePicture) -> some View {
 		if remote.shown?.isAnimated == true, motion != .onHover {
-			Button(isPlaying ? "Stop Animation" : "Play Animation", systemImage: isPlaying ? "pause.fill" : "play.fill") { isStarted = !isPlaying }
+			Button(isPlaying ? "Stop Animation" : "Play Animation", systemImage: isPlaying ? "pause.fill" : "play.fill") { playback.isStarted = !isPlaying }
 				.labelStyle(.iconOnly)
 				.buttonStyle(.plain)
 				.font(.callout)
@@ -156,8 +153,32 @@ struct PictureView: View {
 				.help(isPlaying ? "Stop Animation" : "Play Animation")
 				.padding(6)
 				// Whatever moves by itself needs it only when the pointer is there.
-				.opacity(isPlaying && !isHovered ? 0 : 1)
+				.opacity(isPlaying && !playback.isHovered ? 0 : 1)
 		}
+	}
+}
+
+/// Whether an animated picture moves now.
+struct PicturePlayback {
+	/// What the user has clicked, or `nil` as long as the setting decides.
+	var isStarted: Bool?
+	var isHovered = false
+	/// Whether all frames were seen once.
+	var hasEnded = false
+
+	func isPlaying(_ motion: PictureOptions.Motion) -> Bool {
+		if let isStarted { return isStarted }
+
+		return switch motion {
+		case .always: true
+		case .once: !hasEnded
+		case .onHover: isHovered
+		case .onClick: false
+		}
+	}
+
+	func repeats(_ motion: PictureOptions.Motion) -> Bool {
+		motion != .once || isStarted == true
 	}
 }
 
