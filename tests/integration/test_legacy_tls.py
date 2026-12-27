@@ -161,6 +161,7 @@ class LegacyTLSTest(DaemonTestCase):
 
     def test_log_of_logins(self):
         """It names the version, and whether the account can administer the server, also through its group."""
+        client.require_openssl()
         server = self.start_server({"legacy tls": "yes"}, files={
             "groups": account_line(group_fields("Moderators", kick_users=1)),
             "users": account_line(user_fields("admin", "secret", create_accounts=1))

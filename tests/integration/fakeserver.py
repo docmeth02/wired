@@ -20,6 +20,7 @@ class FakeServer:
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(CERTIFICATE)
         if legacy:
+            client.require_openssl()
             self.context.set_ciphers("ALL:COMPLEMENTOFALL:@SECLEVEL=0")
             self.context.minimum_version = ssl.TLSVersion.TLSv1
         self.control, self.transfer = self._listen()

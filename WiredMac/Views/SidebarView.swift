@@ -105,11 +105,11 @@ struct SidebarView: View {
 	private func sessions(_ title: LocalizedStringKey, _ sessions: [Session]) -> some View {
 		if !sessions.isEmpty {
 			Section(title) {
-				ForEach(sessions) { session in
-					DisclosureGroup(isExpanded: Bindable(session).display.isExpanded) {
-						SessionPages(session: session)
+				ForEach(sessions.map(ListedSession.init)) { listed in
+					DisclosureGroup(isExpanded: listed.isExpanded) {
+						SessionPages(listed: listed)
 					} label: {
-						SessionRow(model: model, session: session, renamed: $renamed)
+						SessionRow(model: model, listed: listed, renamed: $renamed)
 							.selectionDisabled()
 					}
 				}
@@ -156,10 +156,20 @@ struct ReconnectToggle: View {
 	}
 }
 
-private extension ServerDisplay {
-	var isExpanded: Bool {
-		get { !isCollapsed }
-		set { isCollapsed = !newValue }
+/// A session in the list. SwiftUI keeps rows that are gone for a long time, on macOS 14 forever, so nothing in them may
+/// own the session with its chats: neither the views nor their actions.
+private struct ListedSession: Identifiable {
+	let id: Session.ID
+	private(set) weak var session: Session?
+
+	init(_ session: Session) {
+		id = session.id
+		self.session = session
+	}
+
+	@MainActor
+	var isExpanded: Binding<Bool> {
+		Binding(get: { session?.display.isCollapsed == false }, set: { session?.display.isCollapsed = !$0 })
 	}
 }
 
@@ -251,13 +261,19 @@ private struct NamePicker: View {
 
 private struct SessionRow: View {
 	let model: AppModel
-	@Bindable var session: Session
+	let listed: ListedSession
 	@Binding var renamed: UUID?
 
 	var body: some View {
+		if let session = listed.session {
+			row(of: session)
+		}
+	}
+
+	private func row(of session: Session) -> some View {
 		HStack {
 			Label {
-				name
+				name(of: session)
 					.fontWeight(.semibold)
 			} icon: {
 				StatusDot(status: session.isConnected ? .connected : .lost)
@@ -270,19 +286,24 @@ private struct SessionRow: View {
 					.accessibilityLabel("\(session.unreadCount) unread")
 			}
 
-			Button(title, systemImage: "eject.fill") { model.disconnect(from: session) }
+			Button(title(of: session), systemImage: "eject.fill", action: disconnect)
 				.labelStyle(.iconOnly)
 				.buttonStyle(.borderless)
-				.help(title)
+				.help(title(of: session))
 		}
 		.help(session.names.description)
-		.contextMenu {
-			Button("Server Info") { model.sheet = .serverInfo(session) }
-			NamePicker(names: session.names, selection: $session.display.name)
-			Button("Rename…") { renamed = session.id }
+		.contextMenu { menu }
+	}
+
+	@ViewBuilder
+	private var menu: some View {
+		if let session = listed.session {
+			Button("Server Info") { listed.session.map { model.sheet = .serverInfo($0) } }
+			NamePicker(names: session.names, selection: Binding(get: { listed.session?.display.name }, set: { listed.session?.display.name = $0 }))
+			Button("Rename…") { renamed = listed.id }
 
 			if model.canAddBookmark(for: session) {
-				Button("Add Bookmark") { model.addBookmark(for: session) }
+				Button("Add Bookmark") { listed.session.map(model.addBookmark) }
 			}
 
 			ReconnectToggle(settings: model.settings, bookmarkID: session.bookmarkID)
@@ -290,24 +311,31 @@ private struct SessionRow: View {
 			Divider()
 
 			if !session.isConnected {
-				Button("Connect Again") { session.reconnect() }
+				Button("Connect Again") { listed.session?.reconnect() }
 			}
 
-			Button(title) { model.disconnect(from: session) }
+			Button(title(of: session), action: disconnect)
 		}
 	}
 
+	private func disconnect() {
+		listed.session.map(model.disconnect)
+	}
+
 	@ViewBuilder
-	private var name: some View {
+	private func name(of session: Session) -> some View {
 		let text = NameText(name: session.name, distinction: model.distinction(of: session))
 
 		if renamed == session.id {
 			NameField(text: session.bookmark.flatMap { $0.name.isEmpty ? nil : $0.name } ?? session.name) { name in
 				renamed = nil
-				name.map { model.rename(session, to: $0) }
+
+				if let session = listed.session, let name {
+					model.rename(session, to: name)
+				}
 			}
 		} else if session.names.kinds.count > 1 {
-			Button { session.display.name = session.names.next } label: { text }
+			Button { listed.session.map { $0.display.name = $0.names.next } } label: { text }
 				.buttonStyle(.plain)
 				.accessibilityHint("Shows another name of the server")
 		} else {
@@ -315,15 +343,22 @@ private struct SessionRow: View {
 		}
 	}
 
-	private var title: LocalizedStringKey {
+	private func title(of session: Session) -> LocalizedStringKey {
 		session.isConnected ? "Disconnect" : "Close"
 	}
 }
 
 private struct SessionPages: View {
-	let session: Session
+	let listed: ListedSession
 
 	var body: some View {
+		if let session = listed.session {
+			rows(of: session)
+		}
+	}
+
+	@ViewBuilder
+	private func rows(of session: Session) -> some View {
 		let invitationCount = session.invitations.count
 		let unfinishedCount = session.transfers.unfinished.count
 
@@ -331,11 +366,11 @@ private struct SessionPages: View {
 			quietCount: session.publicChat.unreadCount)
 
 		ForEach(session.privateChats) { chat in
-			let names = chat.names(in: session)
+			let names = listed.session.map(chat.names) ?? ""
 
 			row(names.isEmpty ? "Private: nobody" : "Private: \(names)", "lock", .privateChat(chat.id), count: chat.unreadCount)
-				.dropDestination(for: DraggedPerson.self) { people, _ in
-					invite(people, to: chat)
+				.dropDestination(for: DraggedPerson.self) { [weak chat] people, _ in
+					chat.map { invite(people, to: $0) } ?? false
 				}
 		}
 
@@ -390,10 +425,12 @@ private struct SessionPages: View {
 		.accessibilityLabel(title)
 		.accessibilityValue(labels.count == 2 ? labels[0] + Text(", ") + labels[1] : labels.first ?? Text(verbatim: ""))
 		.accessibilityAddTraits(.isStaticText)
-		.tag(Page.session(session.id, page))
+		.tag(Page.session(listed.id, page))
 	}
 
 	private func invite(_ people: [DraggedPerson], to chat: Chat) -> Bool {
+		guard let session = listed.session else { return false }
+
 		let invited = session.publicChat.people.filter { person in
 			people.contains { $0.session == session.id && $0.user == person.id }
 		}

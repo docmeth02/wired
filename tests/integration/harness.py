@@ -407,7 +407,15 @@ class DaemonTestCase(unittest.TestCase):
         return self.connect(server).login(user, password, **options)
 
     def reload(self, daemon, **settings):
-        """Change settings, named with _ in place of spaces, and wait until the daemon begins to read them."""
+        """Change settings, named with _ in place of spaces, and wait until the daemon uses them."""
+        self.begin_reload(daemon, **settings)
+        # A daemon handles one signal after the other, so it has finished when it says that it ignores the next one.
+        count = daemon.log().count("Signal PIPE received")
+        daemon.send_signal(signal.SIGPIPE)
+        daemon.wait_log("Signal PIPE received", count + 1)
+
+    def begin_reload(self, daemon, **settings):
+        """The same, but only wait until the daemon begins to read them, for tests of what happens meanwhile."""
         daemon.settings.update({name.replace("_", " "): value for name, value in settings.items()})
         daemon.write_config()
         count = daemon.log().count("Signal HUP received")
