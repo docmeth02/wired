@@ -110,6 +110,7 @@ wi_boolean_t						wd_accounts_is_member(wd_account_t *);
 wd_account_t *						wd_accounts_read_group(wi_string_t *);
 wd_accounts_result_t				wd_accounts_find_user_with_identity(wi_string_t *, wd_account_t **);
 wd_accounts_result_t				wd_accounts_find_similar_name(wi_string_t *);
+wi_boolean_t						wd_accounts_have_similar_name(wi_dictionary_t *, wi_string_t *);
 wi_dictionary_t *					wd_accounts_identities(wd_store_type_t);
 wi_array_t *						wd_accounts_all_accounts(void);
 wd_member_t							wd_accounts_member(wd_account_t *);

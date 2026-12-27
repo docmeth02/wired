@@ -918,6 +918,7 @@ wi_string_t * wd_registration_password_of_application(wi_string_t *login) {
 static void wd_registration_delete_useless_applications(void) {
 	wi_enumerator_t			*enumerator;
 	wi_array_t				*applications;
+	wi_dictionary_t			*accounts;
 	wd_store_application_t	*application;
 	
 	applications = wd_store_applications();
@@ -927,10 +928,11 @@ static void wd_registration_delete_useless_applications(void) {
 	
 	wd_accounts_begin_reading();
 	
-	enumerator = wi_array_data_enumerator(applications);
+	accounts	= wd_accounts_identities(WD_STORE_USER);
+	enumerator	= wi_array_data_enumerator(applications);
 	
-	while((application = wi_enumerator_next_data(enumerator))) {
-		if(wd_accounts_find_similar_name(application->login) == WD_ACCOUNTS_EXISTS)
+	while(accounts && (application = wi_enumerator_next_data(enumerator))) {
+		if(wd_accounts_have_similar_name(accounts, application->login))
 			wd_store_delete_application(application->login);
 	}
 	

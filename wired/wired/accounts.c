@@ -319,23 +319,31 @@ wd_accounts_result_t wd_accounts_find_user_with_identity(wi_string_t *identity, 
 
 /* Whether there is an account whose name differs in upper and lower case at most */
 wd_accounts_result_t wd_accounts_find_similar_name(wi_string_t *name) {
-	wi_enumerator_t		*enumerator;
 	wi_dictionary_t		*users;
-	wi_string_t			*other_name;
 	
 	users = wd_accounts_lines_by_name(WD_STORE_USER, wd_settings->users);
 	
 	if(!users)
 		return WD_ACCOUNTS_FAILED;
 	
-	enumerator = wi_dictionary_key_enumerator(users);
+	return wd_accounts_have_similar_name(users, name) ? WD_ACCOUNTS_EXISTS : WD_ACCOUNTS_NOT_FOUND;
+}
+
+
+
+/* The same for accounts that were read before, by name */
+wi_boolean_t wd_accounts_have_similar_name(wi_dictionary_t *accounts, wi_string_t *name) {
+	wi_enumerator_t		*enumerator;
+	wi_string_t			*other_name;
+	
+	enumerator = wi_dictionary_key_enumerator(accounts);
 	
 	while((other_name = wi_enumerator_next_data(enumerator))) {
 		if(wi_string_case_insensitive_compare(other_name, name) == 0)
-			return WD_ACCOUNTS_EXISTS;
+			return true;
 	}
 	
-	return WD_ACCOUNTS_NOT_FOUND;
+	return false;
 }
 
 
