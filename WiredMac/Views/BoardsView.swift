@@ -154,7 +154,7 @@ private struct BoardList: View {
 			}
 		})) {
 			ForEach(boards.boards) { board in
-				BoardRow(board: board.board, unreadCount: boards.unreadCount(of: board))
+				BoardRow(boards: boards, contents: board)
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(verbatim: board.board.name))
 			}
@@ -177,10 +177,13 @@ private struct BoardList: View {
 }
 
 private struct BoardRow: View {
-	let board: Board
-	let unreadCount: Int
+	let boards: Boards
+	let contents: BoardContents
 
 	var body: some View {
+		let board = contents.board
+		let unreadCount = boards.unreadCount(of: contents)
+
 		HStack(spacing: 8) {
 			Image(systemName: board.symbol)
 				.foregroundStyle(.secondary)
@@ -336,6 +339,8 @@ private struct TopicRow: View {
 		}
 		.padding(.vertical, 7)
 		.padding(.horizontal, 6)
+		// Below the text, and not only below the numbers.
+		.alignmentGuide(.listRowSeparatorLeading) { _ in 50 }
 		.contentShape(.rect)
 		.accessibilityElement(children: .combine)
 	}

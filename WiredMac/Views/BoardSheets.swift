@@ -312,6 +312,9 @@ struct BoardEditorView: View {
 	/// What all of this means for somebody.
 	private var examination: some View {
 		HStack(spacing: 8) {
+			Text("Result for")
+				.accessibilityHidden(true)
+
 			Picker("Result for", selection: $editor.examined) {
 				Text("Nobody").tag(String?.none)
 
@@ -319,7 +322,9 @@ struct BoardEditorView: View {
 					Text(id.name.printableLine).tag(Optional(id.name))
 				}
 			}
+			.labelsHidden()
 			.fixedSize()
+			.accessibilityLabel("Result for")
 
 			if let permissions = editor.permissions {
 				PermissionsText(permissions: permissions)

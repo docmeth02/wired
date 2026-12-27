@@ -21,6 +21,9 @@ struct BoardTopicView: View {
 	@State private var previousFirst: EntryID?
 
 	var body: some View {
+		// Rows that are made later would not follow it.
+		let firstUnreadID = topic.firstUnreadID
+
 		VStack(spacing: 0) {
 			header
 			Divider()
@@ -32,7 +35,7 @@ struct BoardTopicView: View {
 						earlierReplies
 
 						ForEach(topic.replies.filter { !boards.isIgnored($0) }) { entry in
-							if entry.id == topic.firstUnreadID {
+							if entry.id == firstUnreadID {
 								UnreadLine()
 									.id(Mark.unreadLine)
 							} else {

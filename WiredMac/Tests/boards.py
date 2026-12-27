@@ -452,6 +452,7 @@ class Boards:
     HANDLERS = {b"BOARDS": list_boards, b"CREATEBOARD": create_board, b"EDITBOARD": edit_board, b"DELETEBOARD": delete_board, b"WRITE": write}
 
     def handle(self, handler, session, fields):
+        session.flush()     # everybody gets the messages in the same order
         try:
             return handler(self, session, fields)
         except Failure as failure:

@@ -185,7 +185,7 @@ class Extension:
         buffers = {client_side: b"", server_side: b""}
         for source, data in self.receive([client_side, server_side], session.wake):
             if source is session.wake:
-                session.ends.get()()
+                session.flush()
                 continue
             if not data:
                 return session.close()
@@ -315,6 +315,11 @@ class ExtendedSession:
     def call_later(self, function):
         self.ends.put(function)
         self.waker.send(b"x")
+
+    def flush(self):
+        """Sends what other threads have caused before."""
+        while not self.ends.empty():
+            self.ends.get()()
 
     def agreement(self):
         """The fields of a 210."""
