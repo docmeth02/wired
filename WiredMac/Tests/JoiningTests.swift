@@ -227,7 +227,15 @@ final class JoiningTests: ServerTestCase {
 
 	/// Servers for Wired 1.1 have no accounts for everybody.
 	func testOldServer() async throws {
-		let server = try await startServer(.wired)
+		try await checkServerWithoutAccounts(startServer(.wired))
+	}
+
+	/// Those for Wired 1.2 need not have them either, and this one doesn't yet.
+	func testServerWithoutAccounts() async throws {
+		try await checkServerWithoutAccounts(startServer(.wired, version: .extended))
+	}
+
+	private func checkServerWithoutAccounts(_ server: TestServer) async throws {
 		let model = try makeModel()
 
 		model.form.address = server.address.hostAndPort

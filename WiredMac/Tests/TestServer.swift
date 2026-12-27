@@ -197,8 +197,8 @@ class ServerTestCase: XCTestCase {
 		}
 	}
 
-	func startServer(_ kind: TestServer.Kind) async throws -> TestServer {
-		try await startServer(kind, options: [Self.serverVersion.rawValue])
+	func startServer(_ kind: TestServer.Kind, version: TestServer.Version? = nil) async throws -> TestServer {
+		try await startServer(kind, options: [(version ?? Self.serverVersion).rawValue])
 	}
 
 	/// A server for Wired 1.2 where users can create accounts, or not.

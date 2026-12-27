@@ -219,6 +219,70 @@ class StoredChatTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// The formatting is stored with the text, and changes with it. A client for Wired 1.1 gets marks and addresses.
+	func testFormatting() async throws {
+		let server = try await startServer(.wired)
+		let (alex, mira, noor) = try await logInAll(to: server)
+		let all = [alex, mira, noor]
+
+		func last(_ session: Session) -> FormattedText? {
+			session.publicChat.transcript.entries.last { $0.number != nil }?.content.text
+		}
+
+		func say(_ text: FormattedText, line: UInt = #line) async throws {
+			mira.submit(text, in: mira.publicChat)
+			try await wait(line: line) { all.allSatisfy { last($0) == text } && mira.publicChat.editing == nil }
+		}
+
+		try await server.order("wire")
+		try await wait { all.allSatisfy { $0.takesFormatting && $0.publicChat.people.count == 4 } }
+
+		// One of each kind, with letters of several bytes before them.
+		for (text, style, fallback) in [
+			("Grüße an 👨‍👩‍👧 alle", "bold:0,7 strike:2,2 italic:11,18 color:30,4:bright-red", "Grüße an"),
+			("see the manual", "quote:0,14 link:8,6:https://example.org/m?a=1#b", "> see the manual (https://example.org/m?a=1#b)"),
+			("run make", "item:0,8:4 code:4,4", "- run make"),
+			("two  words", "pre:0,10", "two"),
+		] {
+			try await say(FormattedText(received: text, style: style))
+			XCTAssertEqual(last(noor)?.attribute, style)
+			try await server.order("shows <Mira> \(fallback)")
+		}
+
+		// What is typed is no formatting.
+		try await say("*stars* _and_ `more`")
+		try await server.order("shows *stars* _and_ `more`")
+		XCTAssertEqual(last(alex)?.styles, [])
+
+		// A new text has only its own formatting, or none.
+		try await say(FormattedText(received: "first text", style: "bold:0,5"))
+		mira.publicChat.edit(try line("first text", in: mira))
+		try await say(FormattedText(received: "second text", style: "italic:0,6"))
+		mira.publicChat.edit(try line("second text", in: mira))
+		try await say("third text")
+		XCTAssertEqual(last(alex)?.styles, [])
+
+		let topic = FormattedText(received: "Friday in the harbor", style: "color:0,6:green link:14,6:http://harbor.example/")
+
+		alex.setTopic(topic, of: alex.publicChat)
+		try await wait { all.allSatisfy { $0.publicChat.topic?.text == topic } }
+		try await server.order("shows Friday in the harbor (http://harbor.example/)")
+
+		// It is the same from the stored data.
+		let texts = alex.publicChat.transcript.entries.filter { $0.number != nil }.map(\.content.text)
+
+		try await server.order("restart")
+		try await wait { all.allSatisfy { $0.connectionCount == 2 && $0.isConnected && $0.publicChat.topic?.text == topic } }
+
+		let zoe = try await logIn("Zoe", to: server)
+
+		for session in all + [zoe] {
+			try await wait { session.publicChat.transcript.entries.filter { $0.number != nil }.map(\.content.text) == texts }
+		}
+
+		XCTAssertNil(alerts.current)
+	}
+
 	/// What is too old goes without a message, and is missing at the next login.
 	func testExpiry() async throws {
 		let server = try await startServer(.wired)
