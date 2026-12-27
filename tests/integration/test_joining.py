@@ -642,7 +642,7 @@ class CodesTest(JoiningTestCase):
 
     def test_guests_share_their_codes(self):
         server = self.start(groups=account_line(group_fields("guests")), group="guests",
-                            users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1"))
+                            users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1 send-pictures=1"))
         first, second = self.member(server, "shared", ""), self.member(server, "shared", "")
         _, number = self.code(first)
         self.assertEqual({number}, set(self.codes(second)))

@@ -405,6 +405,8 @@ static wi_boolean_t wd_attachments_create_folder(wi_string_t *path) {
 		wd_storage_sync_folder(folder);
 		
 		result = wi_fs_rename_path_without_replacing(folder, path);
+		
+		wd_storage_sync_folder(wd_settings->files);
 	}
 	
 	if(!result)

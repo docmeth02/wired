@@ -699,7 +699,7 @@ class StorageTest(PicturesTestCase):
             server = self.start_pictures({"picture folder": folder})
             self.assertNotIn("pictures", self.pictures(server).extension)
             server.wait_log("is among the files that users can see")
-            self.assertFalse(os.path.exists(server.path(folder, ".wired-pictures")))
+            self.assertFalse({"pictures", ".wired-pictures"} & set(os.listdir(server.path("files"))))
 
     def test_missing_files(self):
         server = self.start_pictures()
@@ -794,15 +794,16 @@ class RacesTest(PicturesTestCase):
         self.assert_alive(server)
 
     def test_writing_while_the_board_is_closed(self):
-        """There is never a file of a picture on a board that is not public."""
+        """There is never a file of a picture on a board that is not public, and no picture is lost with its file."""
         server = self.start_pictures()
         admin, member = self.pictures(server, "admin"), self.pictures(server)
         board = self.create(admin, "Board", grants(("user", "member", 1, 1, 1)))
         numbers = [self.attach(server, member) for _ in range(8)]
 
         def write():
-            for number in numbers:
-                self.write(member, "b" + board, "x", "pictures=" + number)
+            entries = [self.write(member, "b" + board, "x", "pictures=" + number) for number in numbers]
+            for entry in entries * 3:
+                self.assertEqual(0, member.run("EDIT", entry, "").code)
 
         with concurrent.futures.ThreadPoolExecutor() as executor:
             future = executor.submit(write)
@@ -813,6 +814,8 @@ class RacesTest(PicturesTestCase):
             future.result()
         self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
         self.assertEqual([], self.attachments(server))
+        self.assertEqual(sorted(numbers, key=int), self.stored(server))
+        self.assertEqual([(8,)], self.query(server, "SELECT COUNT(*) FROM pictures WHERE NOT deleted"))
 
     def test_fetching_while_entries_are_deleted(self):
         server = self.start_pictures()
