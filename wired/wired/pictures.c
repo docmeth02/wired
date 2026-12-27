@@ -157,6 +157,7 @@ static wi_boolean_t						wd_pictures_sort_old_files(uint64_t *);
 static wi_boolean_t						wd_pictures_take_back(wd_store_picture_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_restore_attachment(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_is_waiting(uint64_t);
+static void								wd_pictures_delete_waiting_file(wd_store_picture_t *);
 static wi_boolean_t						wd_pictures_parse_file_name(const char *, uint64_t *, wi_boolean_t *);
 static wi_boolean_t						wd_pictures_move_to_old_folder(wi_string_t *);
 static wi_string_t *					wd_pictures_old_folder(void);
@@ -456,8 +457,15 @@ static wi_boolean_t wd_pictures_delete_useless(void) {
 	pool = wi_pool_init(wi_pool_alloc());
 	
 	while((pictures = wd_store_useless_pictures(number, WD_PICTURES_BATCH)) && wi_array_count(pictures) > 0) {
-		for(i = 0; i < wi_array_count(pictures); i++)
-			wd_pictures_delete_file(((wd_store_picture_t *) WI_ARRAY(pictures, i))->number);
+		for(i = 0; i < wi_array_count(pictures); i++) {
+			picture = WI_ARRAY(pictures, i);
+			
+			/* one that waits for its public file is still in the other folder */
+			if(wd_pictures_is_waiting(picture->number))
+				wd_pictures_delete_waiting_file(picture);
+			else
+				wd_pictures_delete_file(picture->number);
+		}
 		
 		/* one that comes back after the database has forgotten it would be kept */
 		wd_storage_sync_folder(wd_pictures_folder);
@@ -1052,6 +1060,23 @@ static wi_boolean_t wd_pictures_restore_attachment(wi_string_t *source, wi_strin
 static wi_boolean_t wd_pictures_is_waiting(uint64_t number) {
 	return (wd_storage_is_missing(wd_pictures_path(number)) && wd_storage_is_missing(wd_pictures_new_path(number)) &&
 			!wd_storage_is_missing(wd_pictures_old_path(number)));
+}
+
+
+
+/* A file of another size is a picture of another database with the same number. */
+static void wd_pictures_delete_waiting_file(wd_store_picture_t *picture) {
+	wi_string_t		*path = wd_pictures_old_path(picture->number), *folder = wd_pictures_old_folder();
+	struct stat		sb;
+	
+	if(!wd_pictures_claim_folder(folder, wd_pictures_folder_mark) || lstat(wi_string_cstring(path), &sb) < 0 ||
+	   !S_ISREG(sb.st_mode) || (uint64_t) sb.st_size != picture->size)
+		return;
+	
+	if(unlink(wi_string_cstring(path)) == 0)
+		wd_storage_sync_folder(folder);
+	else
+		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
 }
 
 

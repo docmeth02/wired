@@ -349,7 +349,7 @@ static wd_commands_t			wd_commands[] = {
  { "PASSWORD",
    WD_USER_LOGGED_IN,		2,	"ll",	true,		wd_cmd_password,		WD_FEATURE_ACCOUNT },
  { "PICTURE",
-   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_picture,		WD_FEATURE_PICTURES },
+   WD_USER_LOGGED_IN,		1,	"-",	false,		wd_cmd_picture,		WD_FEATURE_PICTURES },
  { "PING",
    WD_USER_CONNECTED,		0,	"",	false,		wd_cmd_ping },
  { "POST",

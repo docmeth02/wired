@@ -92,7 +92,7 @@ The database that was there before is kept as `database.old`.
 
 The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Put both back together, or people get an error in place of a picture that is missing.
 
-If you only put an older database back, the server moves the pictures that it doesn't know to `pictures.old` when it starts. It never deletes anything there, so delete this folder when you no longer need it. Do you want the newer database back after all? Stop the server, and then:
+If you only put an older database back, the server moves the pictures that it doesn't know to `pictures.old` when it starts. It never deletes these files, so delete this folder when you no longer need it. Do you want the newer database back after all? Stop the server, and then:
 
 ```sh
 mv database.old newer                           # in the data folder
