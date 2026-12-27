@@ -131,8 +131,6 @@ final class Session: Identifiable {
 	/// Whether this session is over, whatever still happens.
 	@ObservationIgnored private var isClosed = false
 	@ObservationIgnored private var loadsNewsAgain = false
-	/// How many seconds the clock of the server is ahead.
-	@ObservationIgnored private var serverTimeOffset: TimeInterval = 0
 	/// Whether the server has not answered yet whether it takes the new text of a line.
 	@ObservationIgnored private var isSavingLine = false
 	/// The profile as the settings had it when it was sent.
@@ -621,6 +619,11 @@ final class Session: Identifiable {
 		rights?.contains(.readHistory) ?? (ownPerson?.isMember == true)
 	}
 
+	/// How many seconds the clock of the server is ahead.
+	private var serverTimeOffset: TimeInterval {
+		agreement?.parameters.clockDifference ?? 0
+	}
+
 	/// Whether lines of this chat can be edited and deleted at all.
 	func hasChangeableLines(_ chat: Chat) -> Bool {
 		isConnected && chat.isPublic && agreement.map { $0.capabilities.contains(.change) && $0.parameters.historyDuration > 0 } == true
@@ -635,8 +638,7 @@ final class Session: Identifiable {
 	func canDelete(_ line: Transcript.Entry, in chat: Chat) -> Bool {
 		guard hasChangeableLines(chat), line.number != nil, !line.isPlaceholder else { return false }
 
-		// A server that doesn't tell the rights derives this one from the privilege.
-		return canEdit(line, in: chat) || rights?.contains(.moderate) ?? privileges.clearNews
+		return canEdit(line, in: chat) || rights?.contains(.moderate) == true
 	}
 
 	/// The last line that the user has said, if it can still be edited.
@@ -650,11 +652,13 @@ final class Session: Identifiable {
 
 		isSavingLine = true
 
+		let line = takesLinesInChat ? text : text.plain(isLine: true)
+
 		Task {
 			defer { isSavingLine = false }
 
 			// Otherwise the text stays in the field.
-			if await change(with: .edit(editing.number, text)), chat.editing == editing {
+			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing == editing {
 				chat.endEditing(isSaved: true)
 			}
 		}
@@ -662,13 +666,13 @@ final class Session: Identifiable {
 
 	func delete(_ line: Transcript.Entry) {
 		if let number = line.number {
-			Task { await change(with: .deleteEntry(number)) }
+			Task { await change(number, in: publicChat, with: .deleteEntry(number)) }
 		}
 	}
 
 	/// Returns whether the server has done it. The user is told about a refusal.
 	@discardableResult
-	private func change(with command: Command) async -> Bool {
+	private func change(_ number: EntryID, in chat: Chat, with command: Command) async -> Bool {
 		do {
 			try await perform([command])
 
@@ -677,6 +681,11 @@ final class Session: Identifiable {
 			// The chat already says when the connection was lost.
 			if let error = error as? ServerError {
 				show(error)
+
+				// The server doesn't tell when a line has become too old for it.
+				if error.code == .notFound {
+					chat.removeStoredLine(number)
+				}
 			}
 
 			return false
@@ -932,15 +941,11 @@ final class Session: Identifiable {
 		case .serverInfo(let info): serverInfo = info
 		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
 		case .privileges(let privileges, let rights):
-			let couldReadHistory = canReadHistory
-
 			self.rights = rights
 			self.privileges = privileges
 			updateFormatting()
 
-			if canReadHistory, !couldReadHistory {
-				archive.historyOpened()
-			}
+			archive.rightsChanged()
 
 		case .pong, .error, .commandEnded: requests.receive(message)
 		case .agreement(let agreement):
@@ -1021,7 +1026,6 @@ final class Session: Identifiable {
 		if usesEntries {
 			if let date = stamp.date {
 				line.date = date
-				serverTimeOffset = date.timeIntervalSinceNow
 			}
 
 			if chat.isPublic, let number = stamp.entryID {

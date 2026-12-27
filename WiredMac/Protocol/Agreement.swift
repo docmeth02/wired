@@ -37,6 +37,8 @@ struct Agreement: Equatable, Sendable {
 		var historyDuration: Int
 		/// The seconds in which users can change what they have said, or 0 if they can't.
 		var editDuration: Int
+		/// How many seconds the clock of the server was ahead when it said this.
+		var clockDifference: Double
 		/// The most lines of what is said at once.
 		var lineCount: Int
 		/// The most parts of a text with formatting.
@@ -54,6 +56,7 @@ struct Agreement: Equatable, Sendable {
 			store = values["store"] ?? ""
 			historyDuration = values.number("history") ?? 0
 			editDuration = values.number("edit") ?? 0
+			clockDifference = values.date("time")?.timeIntervalSinceNow ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
 		}

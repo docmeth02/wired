@@ -62,6 +62,9 @@ final class ChatArchive {
 	private var arrivals: Set<EntryID> = []
 	/// The changes since the last request, whose answer may show the state before them.
 	private var changes: [EntryID: Change] = [:]
+	/// Whether the user could read all lines before the rights have changed, or `nil` if they are not known yet.
+	private var couldReadHistory: Bool?
+
 	/// Whether the answer to the last request can't be used any more.
 	private var isAnswerObsolete = false
 	/// Whether the user has removed all lines since the last request.
@@ -114,7 +117,7 @@ final class ChatArchive {
 		lastKnown = chat.transcript.lastNumber
 		(newest, lastArrival, start, oldest) = (0, 0, nil, nil)
 		(isOpening, openingCount) = (true, 0)
-		(hasFailed, pauseEnd, hasServerMarker) = (false, nil, false)
+		(hasFailed, pauseEnd, hasServerMarker, couldReadHistory) = (false, nil, false, nil)
 		chat.disownLines()
 		parametersChanged()
 	}
@@ -147,9 +150,18 @@ final class ChatArchive {
 		load()
 	}
 
-	/// The user may read older lines from now on.
-	func historyOpened() {
-		if let oldest {
+	/// The user may be able to read older lines from now on.
+	func rightsChanged() {
+		let couldReadHistory = couldReadHistory
+
+		self.couldReadHistory = session.canReadHistory
+
+		guard couldReadHistory == false, session.canReadHistory else { return }
+
+		if work != nil {
+			// The server may have begun its answer before.
+			isAnswerObsolete = true
+		} else if let oldest {
 			start = oldest
 			load()
 		}
@@ -226,15 +238,18 @@ final class ChatArchive {
 
 		if start == nil {
 			sendMarker()
-			commands.insert(.markers, at: 0)
+
+			// Guests have no markers.
+			if !session.credentials.isGuest {
+				commands.insert(.markers, at: 0)
+			}
 		}
 
 		arrivals = []
 		changes = [:]
 		isAnswerObsolete = false
 
-		// Guests have no markers.
-		try await session.perform(commands, ignoring: .permissionDenied) { message in
+		try await session.perform(commands) { message in
 			switch message {
 			case .entry(let entry) where entry.place == .chat(Chat.publicID) && page.count < Self.pageLength:
 				if entry.id < end, entry.id > page.last?.id ?? 0 {
@@ -261,11 +276,11 @@ final class ChatArchive {
 	private func take(_ page: [StoredEntry], before end: EntryID, hasMore: Bool) {
 		let first = page.first?.id
 		let start = hasMore ? first ?? 0 : 0
-		// The server doesn't tell whether older entries are gone or only too old, or may not be read any more after another
-		// login. Whoever has seen them can keep them.
-		let confirmed = isOutdated ? start : first ?? end
+		// What is missing in the answer doesn't exist any more. But older lines can also be missing because the user may not
+		// read them after another login, and whoever has seen them can keep them.
+		let confirmed = isOutdated || session.canReadHistory ? start : first ?? end
 
-		if !page.isEmpty || isOutdated {
+		if confirmed < end {
 			chat.updateStoredLines(confirmed..<end, with: page.compactMap(current).compactMap(item), keeping: arrivals)
 		}
 
@@ -300,13 +315,18 @@ final class ChatArchive {
 		}
 	}
 
+	/// Whether all that the user has not removed after this number is there.
+	private func isKnown(after number: EntryID) -> Bool {
+		start.map { $0 <= max(number, cleared) } == true
+	}
+
 	/// Shows the first line that is unread, as soon as it is known.
 	private func open() {
 		if !hasServerMarker, marker == nil {
 			marker = session.settings.readMarkers[session.address.key].flatMap { $0.store == store ? $0.entryID : nil }
 		}
 
-		let isComplete = start.map { start in marker.map { start <= $0 } ?? true || start <= cleared } == true
+		let isComplete = isKnown(after: marker ?? .max)
 
 		guard isComplete || openingCount >= Self.maximumOpeningCount else { return }
 
@@ -374,10 +394,11 @@ final class ChatArchive {
 
 			marker = max(marker ?? 0, number)
 			sentMarker = number
-			chat.setUnreadCount(unreadCount)
 
-			if !isOpening {
-				chat.forgetUnreadLines(upTo: number)
+			if isOpening {
+				chat.setUnreadCount(unreadCount)
+			} else {
+				chat.forgetUnreadLines(upTo: number, count: isKnown(after: number) ? nil : unreadCount)
 			}
 
 		default: break

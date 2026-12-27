@@ -20,8 +20,11 @@ final class ChatArchiveTests: ServerTestCase {
 	/// What the user would have got to know.
 	private var reports: [String] = []
 
-	private nonisolated static func parameters(store: String = "A", history: Int = 604_800, edit: Int = 900) -> String {
-		"protocol=1.2 command=262144 text=65536 store=\(store) history=\(history) latest=25 edit=\(edit)"
+	/// `clock` is how many minutes the server is ahead.
+	private nonisolated static func parameters(store: String = "A", history: Int = 604_800, clock: Double = 0) -> String {
+		let time = Date.now.addingTimeInterval(clock * 60).ISO8601Format()
+
+		return "protocol=1.2 command=262144 text=65536 store=\(store) history=\(history) latest=25 edit=\(history > 0 ? 900 : 0) time=\(time)"
 	}
 
 	/// Waits until the client has sent a command.
@@ -61,7 +64,7 @@ final class ChatArchiveTests: ServerTestCase {
 		entries.map { "350 c1|\($0)" }
 	}
 
-	/// Answers a login up to the question for the stored chat, which has the tag 5.
+	/// Answers a login up to the questions for the read marker, which only members have, and for the stored chat.
 	private func answerLogin(from server: TestServer, isMember: Bool = true, parameters: String, rights: String = "read-history read-latest") async throws {
 		await next("HELLO", from: server)
 		try server.send("200 a|1.1|Scripted")
@@ -89,7 +92,7 @@ final class ChatArchiveTests: ServerTestCase {
 
 	private func connect(to server: TestServer, as login: String) async throws -> Session {
 		let settings = try sessionSettings ?? WiredMacKit.Settings(defaults: XCTUnwrap(UserDefaults(suiteName: applicationID)))
-		let credentials = Credentials(login: login, password: "")
+		let credentials = Credentials(login: login, password: login == Credentials.guest ? "" : "secret")
 
 		sessionSettings = settings
 		settings.reconnectsAutomatically = true
@@ -145,9 +148,14 @@ final class ChatArchiveTests: ServerTestCase {
 		XCTAssertEqual(reports, ["chat: Noor: new", "chat: Mira: listed"])
 		XCTAssertNil(alerts.current)
 
-		// Two that were stored, and the new ones.
-		XCTAssertEqual(chat.firstUnreadID, try line("Friday", in: session).id)
-		XCTAssertEqual(chat.unreadCount, 4)
+		// One that was stored, and the new ones. The topic is none of them.
+		XCTAssertEqual(chat.firstUnreadID, try line("fixed", in: session).id)
+		XCTAssertEqual(chat.unreadCount, 3)
+
+		// The server also counts what ignored users say.
+		try send(["341 1|Mira|mira||\(date(0))|Saturday|id=22|time=\(date(0))|member=1", "356 c1|14|3"], from: server)
+		try await wait { chat.firstUnreadID == chat.transcript.entries.first { $0.plainText == "Noor: new" }?.id }
+		XCTAssertEqual(chat.unreadCount, 2)
 
 		// Lines of the same author belong together, also those that have come now.
 		XCTAssertTrue(try line("waves", in: session).person === line("listed", in: session).person)
@@ -217,12 +225,19 @@ final class ChatArchiveTests: ServerTestCase {
 		await next("@5 ENTRIES c1|limit=200", from: server)
 		try send(["356 c1|50|1", "211 4|0"] + list([entry(100, "old")]) + ["211 5|0|more=0"], from: server)
 		try await wait { session.publicChat.unreadCount == 1 && session.publicChat.firstUnreadID != nil }
+		try server.send("341 1|Mira|mira||\(date(0))|Saturday|id=101|time=\(date(0))|member=1")
+		try await wait { session.publicChat.topic?.text == "Saturday" }
 		try send(["210 \(Self.agreement)|\(Self.parameters(store: "B"))", "300 1|8|new|id=5|time=\(date(0))"], from: server)
 		await next("@7 ENTRIES c1|limit=200", from: server)
 		try send(["356 c1|4|1", "211 6|0"] + list([entry(4, "stored"), entry(5, "new", minutes: 0)]) + ["211 7|0|more=0"], from: server)
 		try await wait { self.lines(session) == ["Mira: stored", Self.note, "Mira: new"] }
 		XCTAssertEqual(session.publicChat.unreadCount, 1)
 		XCTAssertEqual(session.publicChat.firstUnreadID, try line("new", in: session).id)
+		XCTAssertEqual(session.publicChat.topic?.text, "Saturday")
+
+		// The next one is new whatever its number is.
+		try server.send("341 1|Mira|mira||\(date(0))|Sunday|id=6|time=\(date(0))|member=1")
+		try await wait { self.lines(session).last == "Mira has set the topic “Sunday”" }
 	}
 
 	/// What is deleted before the user has seen it does not count.
@@ -327,16 +342,16 @@ final class ChatArchiveTests: ServerTestCase {
 		let session = try await logIn(to: server, isMember: false, rights: "read-latest")
 		let gap = "Some lines may be missing here"
 
-		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|516"] + list([entry(1, "one"), entry(2, "two")]) + ["211 5|0|more=0"], from: server)
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(1, "one"), entry(2, "two")]) + ["211 4|0|more=0"], from: server)
 		try await wait { self.lines(session).count == 3 }
 		XCTAssertFalse(lines(session).contains(gap))
 		XCTAssertNil(alerts.current)
 
 		try server.closeConnection()
 		try await answerLogin(from: server, isMember: false, parameters: Self.parameters(), rights: "read-latest")
-		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|516"] + list([entry(30, "thirty")]) + ["211 5|0|more=0"], from: server)
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(30, "thirty")]) + ["211 4|0|more=0"], from: server)
 		try await wait { self.lines(session).contains("Mira: thirty") }
 		XCTAssertEqual(lines(session).filter { $0.hasPrefix("Mira: ") || $0 == gap }, ["Mira: one", "Mira: two", gap, "Mira: thirty"])
 	}
@@ -346,17 +361,57 @@ final class ChatArchiveTests: ServerTestCase {
 		let server = try await startServer(.scripted)
 		let session = try await logIn(to: server, isMember: false, rights: "read-latest")
 
-		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|516"] + list([entry(30, "thirty")]) + ["211 5|0|more=0"], from: server)
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(30, "thirty")]) + ["211 4|0|more=0"], from: server)
 		try await wait { self.lines(session).count == 2 }
 		_ = openWindow(NSHostingView(rootView: Transcription(chat: session.publicChat)), width: 500, height: 400)
 
 		let privileges = Array(repeating: "0", count: 23).joined(separator: "|")
 
 		try send(["602 \(privileges)|effective=read-history read-latest"], from: server)
-		await next("@6 ENTRIES c1|before=30|limit=200", from: server)
-		try send(list([entry(1, "one")]) + ["211 6|0|more=0"], from: server)
+		await next("@5 ENTRIES c1|before=30|limit=200", from: server)
+		try send(list([entry(1, "one")]) + ["211 5|0|more=0"], from: server)
 		try await wait { self.lines(session) == ["Mira: one", "Mira: thirty", Self.note] }
+	}
+
+	/// The answer that is on its way may not have what the user can read since then.
+	func testNewRightWhileLoading() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, isMember: false, rights: "read-latest")
+		let privileges = Array(repeating: "0", count: 23).joined(separator: "|")
+
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(["602 \(privileges)|effective=read-history read-latest"] + list([entry(30, "thirty")]) + ["211 4|0|more=0"], from: server)
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(1, "one"), entry(30, "thirty")]) + ["211 5|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: one", "Mira: thirty", Self.note] }
+	}
+
+	/// What is missing in a complete answer has expired or was deleted, which makes no difference.
+	func testExpiredLines() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		func answer(_ entries: [String]) async throws {
+			await next("@5 ENTRIES c1|limit=200", from: server)
+			try send(["211 4|0"] + list(entries) + ["211 5|0|more=0"], from: server)
+		}
+
+		func reconnect() async throws {
+			try server.closeConnection()
+			try await answerLogin(from: server, parameters: Self.parameters())
+		}
+
+		func texts() -> [String] { lines(session).filter { $0.hasPrefix("Mira: ") } }
+
+		try await answer([entry(1, "one"), entry(2, "two"), entry(3, "three"), entry(4, "four")])
+		try await wait { texts().count == 4 }
+		try await reconnect()
+		try await answer([entry(2, "two"), entry(4, "four")])
+		try await wait { texts() == ["Mira: two", "Mira: four"] }
+		try await reconnect()
+		try await answer([])
+		try await wait { texts() == [] }
 	}
 
 	/// The user begins at the first unread line, if it takes some more requests to find it.
@@ -468,15 +523,15 @@ final class ChatArchiveTests: ServerTestCase {
 		let key = server.address.key
 
 		session.publicChat.isShown = true
-		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|516"] + list([entry(1, "one"), entry(2, "two")]) + ["211 5|0|more=0"], from: server)
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(1, "one"), entry(2, "two")]) + ["211 4|0|more=0"], from: server)
 		try await wait { session.settings.readMarkers[key] == ReadMarker(store: "A", entryID: 2) }
 		session.publicChat.isShown = false
 
 		try server.closeConnection()
 		try await answerLogin(from: server, isMember: false, parameters: Self.parameters())
-		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|516"] + list([entry(2, "two"), entry(3, "three"), entry(4, "four")]) + ["211 5|0|more=0"], from: server)
+		await next("@4 ENTRIES c1|limit=200", from: server)
+		try send(list([entry(2, "two"), entry(3, "three"), entry(4, "four")]) + ["211 4|0|more=0"], from: server)
 		try await wait { session.publicChat.unreadCount == 2 }
 		XCTAssertEqual(session.publicChat.firstUnreadID, try line("three", in: session).id)
 	}
@@ -548,6 +603,13 @@ final class ChatArchiveTests: ServerTestCase {
 		XCTAssertTrue(lines(session).contains("Alex: better (edited)"))
 		XCTAssertTrue(session.canEdit(try line("better", in: session), in: chat))
 
+		// A line can't be divided.
+		chat.edit(try line("better", in: session))
+		session.submit("best\nof all", in: chat)
+		await next("@8 EDIT 3|best of all", from: server)
+		try server.send("211 8|0")
+		try await wait { chat.editing == nil }
+
 		// Somebody deletes it at the same time.
 		chat.edit(try line("better", in: session))
 		try server.send("354 c1|3")
@@ -561,21 +623,60 @@ final class ChatArchiveTests: ServerTestCase {
 		let session = try await logIn(to: server, rights: "read-history read-latest moderate")
 
 		await next("@5 ENTRIES c1|limit=200", from: server)
-		try send(["211 4|0"] + list([entry(1, "bad"), entry(2, "Friday", kind: "topic"), entry(3, "", by: "", login: "", more: "|deleted=1")])
+		try send(["211 4|0"] + list([entry(1, "bad"), entry(2, "Friday", kind: "topic"), entry(3, "", by: "", login: "", more: "|deleted=1"), entry(4, "stays")])
 			+ ["211 5|0|more=0"], from: server)
-		try await wait { self.lines(session).count == 4 }
+		try await wait { self.lines(session).count == 5 }
 		XCTAssertFalse(session.canDelete(try line("deleted", in: session), in: session.publicChat))
 		XCTAssertTrue(session.canDelete(try line("Friday", in: session), in: session.publicChat))
 		XCTAssertFalse(session.canEdit(try line("bad", in: session), in: session.publicChat))
 		session.delete(try line("bad", in: session))
 		await next("@6 DELETEENTRY 1", from: server)
 		try send(["354 c1|1", "211 6|0"], from: server)
-		try await wait { self.lines(session).count == 3 }
+		try await wait { self.lines(session).count == 4 }
 
 		session.delete(try line("Friday", in: session))
 		await next("@7 DELETEENTRY 2", from: server)
 		try server.send("211 7|540")
 		try await wait { self.alerts.current != nil }
+		// It is too old for the server by now.
+		XCTAssertEqual(lines(session), ["This line was deleted", "Mira: stays", Self.note])
+		XCTAssertTrue(session.canDelete(try line("stays", in: session), in: session.publicChat))
+
+		// The privilege to clear the news doesn't count, as the server tells the rights.
+		try server.send("602 \(Array(repeating: "1", count: 23).joined(separator: "|"))|effective=read-history")
+		try await wait { session.privileges.clearNews }
+		XCTAssertFalse(session.canDelete(try line("stays", in: session), in: session.publicChat))
+	}
+
+	/// The clocks can differ by more than the time in which a line can be edited.
+	func testClocks() async throws {
+		for (clock, canBeEdited) in [(60.0, [false, true]), (-60, [true, true])] {
+			let server = try await startServer(.scripted)
+			let session = try await logIn(to: server, parameters: Self.parameters(clock: clock))
+
+			await next("@5 ENTRIES c1|limit=200", from: server)
+			// By this clock, they are from now and from the same time as that of the server.
+			try send(["211 4|0"] + list([entry(1, "here", by: "Alex", login: "alex", minutes: 0), entry(2, "there", by: "Alex", login: "alex", minutes: -clock)])
+				+ ["211 5|0|more=0"], from: server)
+			try await wait { self.lines(session).count == 3 }
+			XCTAssertEqual(try ["here", "there"].map { session.canEdit(try line($0, in: session), in: session.publicChat) }, canBeEdited)
+			session.close()
+		}
+	}
+
+	/// While the server can't store anything, the chat goes on without numbers.
+	func testFailedStore() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["211 4|0"] + list([entry(1, "one")]) + ["211 5|0|more=0"], from: server)
+		try send(["300 1|8|two|time=\(date(0))", "301 1|7|waves|time=\(date(0))", "341 1|Mira|mira||\(date(0))|Saturday|time=\(date(0))|member=1",
+			"300 1|8|three|id=2|time=\(date(0))"], from: server)
+		try await wait { self.lines(session) == ["Mira: one", Self.note, "Mira: two", "Alex waves", "Mira: three"] }
+		XCTAssertEqual(session.publicChat.topic?.text, "Saturday")
+		XCTAssertFalse(session.canEdit(try line("waves", in: session), in: session.publicChat))
+		XCTAssertNil(alerts.current)
 	}
 
 	/// A server without the capabilities may send whatever it likes about them.

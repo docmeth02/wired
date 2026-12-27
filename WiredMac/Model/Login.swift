@@ -6,6 +6,11 @@ struct Credentials: Equatable, Sendable {
 	var login: String
 	var password: String
 
+	/// Whether the server takes the user for a guest. It does so with every account without a password.
+	var isGuest: Bool {
+		login == Self.guest || password.isEmpty
+	}
+
 	/// The login that somebody means who has typed this.
 	static func name(for text: String) -> String {
 		let login = text.trimmingCharacters(in: .whitespaces)

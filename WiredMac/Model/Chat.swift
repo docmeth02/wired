@@ -248,13 +248,13 @@ final class Chat: Identifiable {
 			transcript.append(item)
 		}
 
-		guard !item.isOwn else { return }
+		guard item.canBeUnread else { return }
 
 		markAsUnread(item.number.map { number in transcript.entries.last { $0.number == number } } ?? transcript.entries.last)
 
 		if !isShown {
 			unreadCount += 1
-		} else if item.person != nil {
+		} else {
 			announcer.add(item.spokenText)
 		}
 	}
@@ -358,7 +358,7 @@ final class Chat: Identifiable {
 	private func forgetUnreadLine(_ number: EntryID) {
 		guard let firstUnreadID, let start = transcript.entries.firstIndex(where: { $0.id == firstUnreadID }) else { return }
 
-		let lines = transcript.entries[start...].filter { !$0.isOwn && !$0.isPlaceholder && ($0.number != nil || $0.person != nil) }
+		let lines = transcript.entries[start...].filter(\.canBeUnread)
 
 		guard let index = lines.firstIndex(where: { $0.number == number }) else { return }
 
@@ -388,8 +388,11 @@ final class Chat: Identifiable {
 		unreadCount = isShown ? 0 : count
 	}
 
-	/// The user has read these lines with another client.
-	func forgetUnreadLines(upTo number: EntryID) {
+	/// The user has read these lines with another client. `count` is how many the server counts after them, if not all of
+	/// them are there. It also counts those of ignored users.
+	func forgetUnreadLines(upTo number: EntryID, count: Int?) {
+		setUnreadCount(count ?? unreadLines(after: number).count)
+
 		if let id = firstUnreadID, let first = transcript.entries.first(where: { $0.id == id })?.number, first <= number {
 			firstUnreadID = unreadLines(after: number).first?.id
 		}
@@ -415,7 +418,7 @@ final class Chat: Identifiable {
 	}
 
 	private func unreadLines(after number: EntryID) -> ArraySlice<Transcript.Entry> {
-		transcript.entries.filter { entry in entry.number.map { $0 > number } == true && !entry.isOwn && !entry.isPlaceholder }[...]
+		transcript.entries.filter { entry in entry.number.map { $0 > number } == true && entry.canBeUnread }[...]
 	}
 
 	/// The number of the last line that the user sees at least a part of.

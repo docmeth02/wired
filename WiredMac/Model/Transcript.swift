@@ -20,6 +20,11 @@ struct Transcript {
 		var isEdited = false
 		/// Whether it only keeps the place of something that was deleted.
 		var isPlaceholder = false
+
+		/// Whether it is new for the user until it was read. Topics are not, as everybody gets the current one.
+		var canBeUnread: Bool {
+			!isOwn && !isPlaceholder && content.nick != nil
+		}
 	}
 
 	/// An item with its place in the text.
