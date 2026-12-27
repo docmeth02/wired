@@ -547,22 +547,25 @@ final class FormattingTests: ViewTestCase {
 		var transcript = Transcript()
 
 		transcript.append(.said(FormattedText(received: words, style: "quote:0,3"), by: "Mira"))
+		// As many characters are left out here as the picture adds.
+		transcript.append(Transcript.Item(content: .said("a\n\n\n\nb", by: "Noor"), pictures: [Picture(id: 31, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: 50, height: 50))]))
 		_ = openWindow(NSHostingView(rootView: TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)), width: 500, height: 300)
-		try await wait { controller.textView.string.hasSuffix("one\n\ntwo\n\nthree") }
+		try await wait { controller.textView.string.contains("one\n\ntwo\n\nthree") && controller.textView.string.hasSuffix("a\n\nb\n\u{FFFC}") }
 
 		let pasteboard = NSPasteboard(name: NSPasteboard.Name("WiredMacTest-\(UUID().uuidString)"))
-		let start = (controller.textView.string as NSString).range(of: "one").location
 
 		defer { pasteboard.releaseGlobally() }
 
-		controller.textView.setSelectedRange(NSRange(location: start, length: controller.textView.string.utf16.count - start))
-		pasteboard.clearContents()
-		XCTAssertTrue(controller.textView.writeSelection(to: pasteboard, types: controller.textView.writablePasteboardTypes))
-		XCTAssertEqual(pasteboard.string(forType: .string), "> " + words)
+		for (shown, copied, plain) in [("one\n\ntwo\n\nthree", words, "> " + words), ("a\n\nb\n\u{FFFC}", "a\n\n\n\nb", "a\n\n\n\nb")] {
+			controller.textView.setSelectedRange((controller.textView.string as NSString).range(of: shown))
+			pasteboard.clearContents()
+			XCTAssertTrue(controller.textView.writeSelection(to: pasteboard, types: controller.textView.writablePasteboardTypes))
+			XCTAssertEqual(pasteboard.string(forType: .string), plain)
 
-		let rich = try XCTUnwrap(pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
+			let rich = try XCTUnwrap(pasteboard.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) })
 
-		XCTAssertEqual(rich.string, words)
+			XCTAssertEqual(rich.string, copied)
+		}
 	}
 
 	/// Each color can be read on every background, also on one that the user has chosen, and differs from the others.

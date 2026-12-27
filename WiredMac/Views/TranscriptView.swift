@@ -922,7 +922,7 @@ private final class TranscriptTextView: NSTextView {
 			pasteboard.setString(text.stringWithQuotationMarks, forType: .string)
 		}
 
-		if text.length != shown.length, let data = text.rtf(from: NSRange(location: 0, length: text.length)) {
+		if text.string != shown.string, let data = text.rtf(from: NSRange(location: 0, length: text.length)) {
 			pasteboard.setData(data, forType: .rtf)
 		}
 

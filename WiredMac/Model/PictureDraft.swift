@@ -195,13 +195,11 @@ final class PictureDraft {
 			// It says which one could not be read, and nothing is sent without it.
 			guard problem == nil else { throw CancellationError() }
 
-			// The server only keeps them for some minutes until a message needs them. If it may miss something else, the time decides.
 			let start = ContinuousClock.now
-			let mayBeForgotten = items.compactMap(\.sent).contains { reference == .none || start - $0.time >= uploadLifetime }
 
 			do {
 				try await finish()
-			} catch let failure as MessageFailure where failure.isNotFound && mayBeForgotten {
+			} catch let failure as MessageFailure where failure.isNotFound && mayBeForgotten(since: start, reference) {
 				items.forEach { $0.sent = nil }
 				try await finish()
 			}
@@ -232,6 +230,12 @@ final class PictureDraft {
 
 			return .failed
 		}
+	}
+
+	/// Whether the server may have deleted pictures, because it only keeps them for some minutes until a message needs them. If the
+	/// message needs nothing else, all from before the last attempt can be gone.
+	private func mayBeForgotten(since start: ContinuousClock.Instant, _ reference: Reference) -> Bool {
+		items.compactMap(\.sent).contains { reference == .none && $0.time < start || .now - $0.time >= uploadLifetime }
 	}
 
 	/// Stops sending. The pictures stay.
