@@ -56,12 +56,10 @@
 #define WD_ATTACHMENTS_TRIES			3
 
 
-static wi_string_t *					wd_attachments_path(wi_string_t *);
 static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
-static wi_boolean_t						wd_attachments_create_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
@@ -75,6 +73,8 @@ static wi_string_t						*_Atomic wd_attachments_mark;
 
 /* one that belongs to somebody else, which is logged once */
 static wi_string_t						*wd_attachments_refused_path;
+
+static _Atomic uint64_t					wd_attachments_created_folders;
 
 
 void wd_attachments_init(void) {
@@ -142,15 +142,7 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 
 
 
-/* For a picture that is back, and has had this file */
-void wd_attachments_restore(wi_string_t *source, wi_string_t *file) {
-	if(wd_attachments_are_enabled() && wd_attachments_state(file) == WD_ATTACHMENT_DELETED)
-		wd_attachments_create_file(source, file);
-}
-
-
-
-static wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
+wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
 	wi_string_t		*folder, *path;
 	wi_uinteger_t	i;
 	wi_boolean_t	result;
@@ -217,6 +209,22 @@ wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
 	return (lstat(wi_string_cstring(wd_attachments_path(file)), &sb) < 0 && (errno == ENOENT || errno == ENOTDIR))
 		? WD_ATTACHMENT_DELETED
 		: WD_ATTACHMENT_FOUND;
+}
+
+
+
+/* Returns false if the files are not there */
+wi_boolean_t wd_attachments_get_place(wd_attachments_place_t *place) {
+	struct stat		sb;
+	
+	if(stat(wi_string_cstring(wd_settings->files), &sb) < 0)
+		return false;
+	
+	place->device			= sb.st_dev;
+	place->files			= sb.st_ino;
+	place->created_folders	= wd_attachments_created_folders;
+	
+	return true;
 }
 
 
@@ -372,7 +380,8 @@ wi_string_t * wd_attachments_file_name(uint64_t number, wi_string_t *name, wd_pi
 
 
 
-static wi_string_t * wd_attachments_path(wi_string_t *file) {
+/* On the disk */
+wi_string_t * wd_attachments_path(wi_string_t *file) {
 	return wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, file);
 }
 
@@ -431,6 +440,9 @@ static wi_boolean_t wd_attachments_create_folder(wi_string_t *path) {
 	if(result) {
 		wd_storage_sync_folder(wi_string_by_deleting_last_path_component(mark));
 		wd_storage_sync_folder(folder);
+		
+		/* before a file can be missing in it */
+		wd_attachments_created_folders++;
 		
 		result = wi_fs_rename_path_without_replacing(folder, path);
 		

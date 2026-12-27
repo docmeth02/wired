@@ -349,7 +349,7 @@ static wd_commands_t			wd_commands[] = {
  { "PASSWORD",
    WD_USER_LOGGED_IN,		2,	"ll",	true,		wd_cmd_password,		WD_FEATURE_ACCOUNT },
  { "PICTURE",
-   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_picture,		WD_FEATURE_PICTURES },
+   WD_USER_LOGGED_IN,		1,	"-",	false,		wd_cmd_picture,		WD_FEATURE_PICTURES },
  { "PING",
    WD_USER_CONNECTED,		0,	"",	false,		wd_cmd_ping },
  { "POST",
@@ -945,7 +945,12 @@ static wi_boolean_t wd_command_is_within_limit(wd_ratelimit_t limit) {
 
 /* What the user may not send, or nobody */
 static void wd_reply_refusal(uint32_t code) {
-	wd_reply(code, (code == 516) ? WI_STR("Permission Denied") : WI_STR("Content Refused"));
+	switch(code) {
+		case 500:	wd_reply(code, WI_STR("Command Failed")); break;
+		case 516:	wd_reply(code, WI_STR("Permission Denied")); break;
+		case 540:	wd_reply(code, WI_STR("Not Found")); break;
+		default:	wd_reply(code, WI_STR("Content Refused")); break;
+	}
 }
 
 
@@ -967,8 +972,7 @@ static wi_boolean_t wd_take_pictures(wi_array_t *arguments, wi_uinteger_t index,
 	if(code == 0)
 		return true;
 	
-	if(!wd_command_fail(code))
-		wd_reply_refusal((code == 540) ? 542 : code);
+	wd_reply_refusal(code);
 	
 	return false;
 }
