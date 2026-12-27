@@ -36,7 +36,7 @@ ctest --test-dir build -R '^wire$'                       # terminal client again
 ctest --test-dir build -j 6 -R '^wired-mac'              # Wired Client, one test for each class of tests
 WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
 ctest --test-dir build -R '^wired-server'                # Wired Server.app; WIRED_SERVER_IMAGES saves its images
-scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
+scripts/test-linux.sh [-a arm64|amd64] [-n name] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
 - On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
