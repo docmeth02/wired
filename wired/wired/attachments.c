@@ -56,12 +56,10 @@
 #define WD_ATTACHMENTS_TRIES			3
 
 
-static wi_string_t *					wd_attachments_path(wi_string_t *);
 static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
-static wi_boolean_t						wd_attachments_create_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
@@ -142,15 +140,7 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 
 
 
-/* For a picture that is back, and has had this file */
-void wd_attachments_restore(wi_string_t *source, wi_string_t *file) {
-	if(wd_attachments_are_enabled() && wd_attachments_state(file) == WD_ATTACHMENT_DELETED)
-		wd_attachments_create_file(source, file);
-}
-
-
-
-static wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
+wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
 	wi_string_t		*folder, *path;
 	wi_uinteger_t	i;
 	wi_boolean_t	result;
@@ -372,7 +362,8 @@ wi_string_t * wd_attachments_file_name(uint64_t number, wi_string_t *name, wd_pi
 
 
 
-static wi_string_t * wd_attachments_path(wi_string_t *file) {
+/* On the disk */
+wi_string_t * wd_attachments_path(wi_string_t *file) {
 	return wi_string_with_format(WI_STR("%@/%@"), wd_settings->files, file);
 }
 

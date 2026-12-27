@@ -75,6 +75,8 @@ class RepliesTest(RepliesTestCase):
             for command in ("SAY", "ME"):
                 with self.subTest((chat, reply)):
                     self.result(connection, code, command, chat, "text", "reply=%s" % reply)
+        member.send("SAY", 1, "text", "reply=99")
+        self.assertEqual(["Not Found"], member.wait_for(540).fields)
         # A reply is sent also to those for whom the other entry does not exist.
         number = self.answer(member, before)
         self.assertEqual(str(before), none.wait_for(300, match=lambda message: message.fields[2] == "answer"

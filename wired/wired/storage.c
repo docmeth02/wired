@@ -48,6 +48,7 @@
 
 static wi_boolean_t				wd_storage_resolve_link(wi_string_t *, char *, size_t);
 static wi_boolean_t				wd_storage_resolve_folder(wi_string_t *, char *, size_t);
+static ssize_t					wd_storage_read_block(int, char *, size_t);
 
 
 /* False for a link that leads nowhere, so that nothing gets created in its place */
@@ -347,6 +348,64 @@ static wi_boolean_t wd_storage_resolve_folder(wi_string_t *path, char *folder, s
 		*slash = '\0';
 	
 	return true;
+}
+
+
+
+/* Whether both are files with the same content. False also if this can't be found out. */
+wi_boolean_t wd_storage_files_are_equal(wi_string_t *path, wi_string_t *other_path) {
+	char			buffer[16384], other_buffer[16384];
+	struct stat		sb, other_sb;
+	ssize_t			length, other_length;
+	int				fd, other_fd;
+	wi_boolean_t	equal;
+	
+	fd			= open(wi_string_cstring(path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	other_fd	= open(wi_string_cstring(other_path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	equal		= (fd >= 0 && other_fd >= 0 && fstat(fd, &sb) == 0 && fstat(other_fd, &other_sb) == 0 &&
+				   S_ISREG(sb.st_mode) && S_ISREG(other_sb.st_mode) && sb.st_size == other_sb.st_size);
+	
+	while(equal) {
+		length			= wd_storage_read_block(fd, buffer, sizeof(buffer));
+		other_length	= wd_storage_read_block(other_fd, other_buffer, sizeof(other_buffer));
+		equal			= (length >= 0 && length == other_length && memcmp(buffer, other_buffer, length) == 0);
+		
+		if(length == 0)
+			break;
+	}
+	
+	if(fd >= 0)
+		close(fd);
+	
+	if(other_fd >= 0)
+		close(other_fd);
+	
+	return equal;
+}
+
+
+
+/* Less than the size only at the end of the file */
+static ssize_t wd_storage_read_block(int fd, char *buffer, size_t size) {
+	size_t		length = 0;
+	ssize_t		bytes;
+	
+	while(length < size) {
+		bytes = read(fd, buffer + length, size - length);
+		
+		if(bytes < 0 && errno == EINTR)
+			continue;
+		
+		if(bytes < 0)
+			return -1;
+		
+		if(bytes == 0)
+			break;
+		
+		length += bytes;
+	}
+	
+	return length;
 }
 
 
