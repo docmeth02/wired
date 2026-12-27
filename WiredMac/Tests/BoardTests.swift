@@ -1320,8 +1320,12 @@ class BoardTests: ServerTestCase {
 		try await wait { session.boards.selectedBoard?.topic(5) != nil }
 		XCTAssertNil(session.boards.failure)
 		XCTAssertEqual(asked(), ["BOARDS", "BOARDS", Self.topics, Self.topics])
+
+		let picture = session.pictures.picture(Picture(id: 31, kind: .png, size: 100, name: "Harbor.png", dimensions: PictureDimensions(width: 10, height: 10)), of: 5)
+
 		session.boards.selectTopic(5)
 		try await wait { session.boards.selectedBoard?.topics.isEmpty == true }
+		XCTAssertFalse(picture.canBeLoaded)
 		XCTAssertEqual(session.boards.selectedBoard?.selection, 5)
 		XCTAssertNil(session.boards.selectedBoard?.selectedTopic)
 

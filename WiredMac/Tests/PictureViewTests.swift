@@ -298,5 +298,15 @@ final class PictureViewTests: ViewTestCase {
 		await export.copy(to: pasteboard)
 		XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)), animation)
 		XCTAssertNotNil(pasteboard.data(forType: .png).flatMap { try? PictureFile($0) })
+
+		// Something else is copied before that is ready.
+		let copying = Task { await export.copy(to: pasteboard) }
+
+		await Task.yield()
+		pasteboard.clearContents()
+		pasteboard.setString("Words", forType: .string)
+		await copying.value
+		XCTAssertEqual(pasteboard.string(forType: .string), "Words")
+		XCTAssertNil(pasteboard.data(forType: .png))
 	}
 }

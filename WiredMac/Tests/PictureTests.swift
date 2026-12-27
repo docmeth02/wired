@@ -423,6 +423,30 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(says, ["SAY 1|Look|pictures=31"])
 		XCTAssertTrue(draft.problem?.hasPrefix("Text.png: ") == true)
 		XCTAssertEqual(chat.draft, "Look")
+
+		// One can't be read, and the other one takes some time.
+		let large = try TestPicture.photo(.png, width: 9000, height: 9000)
+
+		draft.add([.data(Data("no picture".utf8), name: "Text.png"), .data(large, name: "Large.png")], maximumCount: 2)
+		try await wait { draft.readingCount == 1 }
+		session.submit(chat.draft, in: chat)
+		await Task.yield()
+		XCTAssertFalse(draft.isSending)
+		XCTAssertNotNil(draft.problem)
+		try await wait { draft.readingCount == 0 }
+		draft.removeAll()
+
+		// The user doesn't have to wait for it to cancel.
+		draft.add([.data(large, name: "Large.png")], maximumCount: 2)
+		session.submit(chat.draft, in: chat)
+		await Task.yield()
+		XCTAssertTrue(draft.isSending)
+		draft.cancel()
+		try await wait { !draft.isSending }
+		XCTAssertEqual(draft.readingCount, 1)
+		try await wait { draft.items.count == 1 }
+		XCTAssertEqual(says.count, 1)
+		XCTAssertEqual(chat.draft, "Look")
 	}
 
 	/// The user has chosen pictures, and may not send them any more.

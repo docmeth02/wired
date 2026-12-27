@@ -638,7 +638,7 @@ final class Boards {
 		}
 
 		// The server has deleted the replies as well, without a message about each of them.
-		session.pictures.entriesDeleted(topic.replies.map(\.id), areAll: topic.hasAllReplies)
+		session.pictures.entriesDeleted([id] + topic.replies.map(\.id), areAll: topic.hasAllReplies)
 		replyPictures[id] = nil
 		board.remove(id)
 	}

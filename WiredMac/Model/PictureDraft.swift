@@ -143,6 +143,9 @@ final class PictureDraft {
 			return false
 		}
 
+		// One of them could not be read, which the user may not have seen while the others still are.
+		guard problem == nil || readingCount == 0 else { return false }
+
 		(isSending, progress, problem) = (true, 0, nil)
 
 		func finish() async throws {
@@ -154,7 +157,7 @@ final class PictureDraft {
 		}
 
 		let work = Task {
-			await reading?.value
+			try await waitUntilRead()
 
 			// It says which one could not be read, and nothing is sent without it.
 			guard problem == nil else { throw CancellationError() }
@@ -186,6 +189,20 @@ final class PictureDraft {
 
 			return false
 		}
+	}
+
+	/// The files are read to their end if this is cancelled, because the pictures stay.
+	private func waitUntilRead() async throws {
+		let (end, continuation) = AsyncStream<Never>.makeStream()
+
+		Task { [reading] in
+			await reading?.value
+			continuation.finish()
+		}
+
+		for await _ in end {}
+
+		try Task.checkCancellation()
 	}
 
 	/// Stops sending. The pictures stay.
