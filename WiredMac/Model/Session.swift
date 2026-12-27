@@ -131,7 +131,17 @@ final class Session: Identifiable {
 	private let reservedPaths: ReservedPaths
 
 	/// Everybody on the server.
-	@ObservationIgnored private var people: [UserID: Person] = [:]
+	@ObservationIgnored private var people: [UserID: Person] = [:] {
+		didSet {
+			if ownPerson !== people[userID] {
+				ownPerson = people[userID]
+			}
+		}
+	}
+
+	/// The user of this client, as the server sees it. The server sends it after the rights.
+	private(set) var ownPerson: Person?
+
 	@ObservationIgnored private var link: Link
 	/// Follows the connection, or makes a new one.
 	@ObservationIgnored private var work: Task<Void, Never>?
@@ -793,11 +803,6 @@ final class Session: Identifiable {
 	}
 
 	// MARK: - Users
-
-	/// The user of this client, as the server sees it.
-	var ownPerson: Person? {
-		people[userID]
-	}
 
 	/// Whether this is the user with this or another client. All guests have the same account.
 	private func isSameUser(_ id: UserID) -> Bool {

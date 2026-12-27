@@ -817,6 +817,34 @@ class JoiningTests: ServerTestCase {
 		XCTAssertTrue(zoe.has(.codes))
 	}
 
+	/// What the menus offer follows the session, also if the server sends the list of users last.
+	func testMenusOfNewSession() async throws {
+		@MainActor
+		final class Follower {
+			private(set) var value = false
+
+			func follow(_ condition: @escaping @MainActor () -> Bool) {
+				value = withObservationTracking(condition) {
+					Task { @MainActor in self.follow(condition) }
+				}
+			}
+		}
+
+		let server = try await startJoiningServer()
+		let model = try makeModel()
+		let canRegister = Follower(), canChangePassword = Follower()
+
+		canRegister.follow { model.sessions.first?.canRegister == true }
+		canChangePassword.follow { model.sessions.last?.canChangePassword == true }
+		model.form = AppModel.Form(address: server.address.hostAndPort)
+		model.connect()
+		try await wait { canRegister.value }
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { canChangePassword.value }
+		model.sessions.forEach(model.disconnect)
+	}
+
 	/// In a group, only its rights count.
 	func testRightsOfGroup() async throws {
 		let server = try await startJoiningServer()

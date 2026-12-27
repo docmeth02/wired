@@ -686,6 +686,7 @@ final class ViewTests: ViewTestCase {
 		try await type("", result: "")
 
 		// An input method is not disturbed by what others do.
+		try await wait { chat.transcript.entries.count == 2 }
 		field.setMarkedText("にほ", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
 		chat.note("Something happens")
 		session.publicChat.people[0].change(nil as Icon?)
