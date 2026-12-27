@@ -73,7 +73,8 @@ static const wd_ratelimit_rule_t		wd_ratelimits_rules[] = {
 	[WD_RATELIMIT_ALL_REGISTRATIONS]	= { 30,		WD_RATELIMITS_HOUR,		true },
 	[WD_RATELIMIT_PASSWORDS]			= { 3,		WD_RATELIMITS_HOUR,		false },
 	[WD_RATELIMIT_CODES]				= { 100,	WD_RATELIMITS_DAY,		false },
-	[WD_RATELIMIT_PAGES]				= { 3,		WD_RATELIMITS_HOUR,		false }
+	[WD_RATELIMIT_PAGES]				= { 3,		WD_RATELIMITS_HOUR,		false },
+	[WD_RATELIMIT_WRITES]				= { 10,		WD_RATELIMITS_MINUTE,	false }
 };
 
 static wi_mutable_dictionary_t			*wd_ratelimits_records;

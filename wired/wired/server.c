@@ -75,7 +75,7 @@ static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
 static wi_string_t *				wd_transfer_read_message(wd_input_t *, wi_string_t *);
 
-static void							wd_server_publish_message(wd_chat_t *, wd_message_t *, wi_boolean_t, uint64_t);
+static void							wd_server_publish_message(wd_chat_t *, wd_message_t *, wd_features_t, wd_features_t, uint64_t);
 static void							wd_server_write_message(wd_user_t *, wd_message_t *, wi_boolean_t);
 
 
@@ -682,7 +682,7 @@ void wd_server_unlock_publishing(void) {
 
 /* Must be called with the publishing lock held */
 void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
-	wd_server_publish_message(chat, message, false, 0);
+	wd_server_publish_message(chat, message, 0, 0, 0);
 }
 
 
@@ -690,15 +690,24 @@ void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
 /* About a change of what was said in the public chat. Only for clients that know such changes, and unless the number is 0,
    only for users who can read this entry. Must be called with the publishing lock held. */
 void wd_publish_entry_message(wd_message_t *message, uint64_t number) {
-	wd_server_publish_message(wd_public_chat, message, true, number);
+	wd_server_publish_message(wd_public_chat, message, WD_FEATURE_CHANGE, 0, number);
 }
 
 
 
-static void wd_server_publish_message(wd_chat_t *chat, wd_message_t *message, wi_boolean_t change, uint64_t number) {
+/* About a new post in the news, while a board is linked to them: whoever knows boards gets an entry instead. Must be called
+   with the publishing lock held. */
+void wd_publish_news_message(wd_message_t *message) {
+	wd_server_publish_message(wd_public_chat, message, 0, WD_FEATURE_BOARDS, 0);
+}
+
+
+
+static void wd_server_publish_message(wd_chat_t *chat, wd_message_t *message, wd_features_t needed_features, wd_features_t excluded_features, uint64_t number) {
 	wi_enumerator_t	*enumerator;
 	wi_array_t		*users;
 	wd_user_t		*user;
+	wd_features_t	features;
 	
 	users = wd_chat_users(chat);
 	
@@ -710,8 +719,10 @@ static void wd_server_publish_message(wd_chat_t *chat, wd_message_t *message, wi
 		if(wd_user_state(user) != WD_USER_LOGGED_IN)
 			continue;
 		
-		if(change && (!(wd_user_features(user) & WD_FEATURE_CHANGE) ||
-					  (number > 0 && !wd_history_user_can_read_entry(user, number))))
+		features = wd_user_features(user);
+		
+		if((features & needed_features) != needed_features || (features & excluded_features) ||
+		   (number > 0 && !wd_history_user_can_read_entry(user, number)))
 			continue;
 		
 		wd_server_write_message(user, message, false);

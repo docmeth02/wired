@@ -33,6 +33,7 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "boards.h"
 #include "chats.h"
 #include "commands.h"
 #include "connections.h"
@@ -77,6 +78,7 @@ typedef struct _wd_accounts_change	wd_accounts_change_t;
 /* what somebody can hand out: the account with the privileges of its group, and the rights that apply to its user */
 struct _wd_accounts_power {
 	wd_account_t					*account;
+	wi_string_t						*identity;
 	wd_rights_t						rights;
 };
 typedef struct _wd_accounts_power	wd_accounts_power_t;
@@ -100,9 +102,10 @@ static wi_boolean_t					wd_accounts_get_power(wd_accounts_power_t *);
 static wd_accounts_result_t			wd_accounts_check_user(const wd_accounts_power_t *, wd_account_t *, wd_rights_t, wi_string_t *);
 static wd_accounts_result_t			wd_accounts_check_group(const wd_accounts_power_t *, wd_account_t *, wd_rights_t);
 static wd_accounts_result_t			wd_accounts_check_folders_of_members(const wd_accounts_power_t *, wi_string_t *);
-static wd_accounts_result_t			wd_accounts_check_deletion_of_group(const wd_accounts_power_t *, wd_settings_t *, wi_string_t *);
+static wd_accounts_result_t			wd_accounts_check_deletion_of_group(const wd_accounts_power_t *, wd_settings_t *, wd_account_t *);
 static wi_array_t *					wd_accounts_members_of_group(wi_string_t *, wi_string_t *);
-static wd_accounts_result_t			wd_accounts_check_access(void);
+static wd_accounts_result_t			wd_accounts_check_access(const wd_accounts_power_t *, wd_member_t, const wd_member_t *);
+static wd_member_t					wd_accounts_new_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t, wd_rights_t);
 static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_group(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
@@ -200,6 +203,9 @@ static void wd_accounts_merge_group(wd_account_t *user, wd_account_t *group) {
 	
 	wi_release(user->rights);
 	user->rights = wi_retain(group->rights);
+	
+	wi_release(user->group_identity);
+	user->group_identity = wi_retain(group->identity);
 }
 
 
@@ -319,6 +325,67 @@ wd_accounts_result_t wd_accounts_find_similar_name(wi_string_t *name) {
 	}
 	
 	return WD_ACCOUNTS_NOT_FOUND;
+}
+
+
+
+/* By name, with an empty one for an account that has none. Returns NULL if the file can't be read. */
+wi_dictionary_t * wd_accounts_identities(wd_store_type_t type) {
+	wi_enumerator_t				*enumerator;
+	wi_dictionary_t				*lines;
+	wi_mutable_dictionary_t		*identities;
+	wi_string_t					*name, *identity;
+	
+	lines = wd_accounts_lines_by_name(type, (type == WD_STORE_USER) ? wd_settings->users : wd_settings->groups);
+	
+	if(!lines)
+		return NULL;
+	
+	identities	= wi_mutable_dictionary();
+	enumerator	= wi_dictionary_key_enumerator(lines);
+	
+	while((name = wi_enumerator_next_data(enumerator))) {
+		identity = wd_identity_in_line(type, wi_dictionary_data_for_key(lines, name));
+		wi_mutable_dictionary_set_data_for_key(identities, identity ? identity : WI_STR(""), name);
+	}
+	
+	return identities;
+}
+
+
+
+/* With what their groups give. Returns NULL if a file can't be read. */
+wi_array_t * wd_accounts_all_accounts(void) {
+	wi_enumerator_t			*enumerator;
+	wi_dictionary_t			*users, *groups;
+	wi_mutable_array_t		*accounts;
+	wi_string_t				*name;
+	
+	users	= wd_accounts_lines_by_name(WD_STORE_USER, wd_settings->users);
+	groups	= wd_accounts_lines_by_name(WD_STORE_GROUP, wd_settings->groups);
+	
+	if(!users || !groups)
+		return NULL;
+	
+	accounts	= wi_mutable_array();
+	enumerator	= wi_dictionary_key_enumerator(users);
+	
+	while((name = wi_enumerator_next_data(enumerator)))
+		wi_mutable_array_add_data(accounts, wd_accounts_user_and_group_with_lines(users, groups, name));
+	
+	return accounts;
+}
+
+
+
+/* What a session of the account, with what its group gives, is on boards. Must be called between
+   wd_accounts_begin_reading() and wd_accounts_end_reading(). */
+wd_member_t wd_accounts_member(wd_account_t *account) {
+	return (wd_member_t) {
+		.rights			= wd_rights_for_account(account, wd_accounts_counts_as_member(account)),
+		.identity		= account->identity,
+		.group_identity	= account->group_identity
+	};
 }
 
 
@@ -454,6 +521,7 @@ static wi_boolean_t wd_accounts_get_power(wd_accounts_power_t *power) {
 	wd_user_t	*user = wd_users_user_for_thread();
 	
 	power->account	= wd_user_account(user);
+	power->identity	= wd_user_identity(user);
 	power->rights	= wd_user_rights(user);
 	
 	return (wd_user_state(user) == WD_USER_LOGGED_IN);
@@ -693,7 +761,8 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 		wd_accounts_disconnect_users_with_account(name, account->identity);
 		
 		/* nobody can add another one now */
-		if(entries && account->identity && !wd_history_delete_entries_of_account(account->identity))
+		if(entries && account->identity &&
+		   (!wd_history_delete_entries_of_account(account->identity) || !wd_boards_delete_entries_of_account(account->identity)))
 			result = WD_ACCOUNTS_FAILED;
 	}
 	
@@ -733,7 +802,7 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 	else if(!(group = wd_accounts_find_account(WD_STORE_GROUP, settings->groups, name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	} else {
-		result = wd_accounts_check_deletion_of_group(&power, settings, name);
+		result = wd_accounts_check_deletion_of_group(&power, settings, group);
 		
 		if(result == WD_ACCOUNTS_OK && !wd_accounts_remove_group(settings, name))
 			result = WD_ACCOUNTS_FAILED;
@@ -979,6 +1048,8 @@ wi_boolean_t wd_accounts_has_admin_privileges(wd_account_t *account) {
 static wd_accounts_result_t wd_accounts_check_user(const wd_accounts_power_t *power, wd_account_t *account, wd_rights_t old_rights, wi_string_t *old_group) {
 	wi_dictionary_t		*groups;
 	wi_string_t			*line;
+	wd_account_t		*group;
+	wd_member_t			result;
 	wi_boolean_t		member, covered;
 	
 	if(power->account->elevate_privileges)
@@ -991,6 +1062,8 @@ static wd_accounts_result_t wd_accounts_check_user(const wd_accounts_power_t *po
 	   !wd_accounts_files_are_inside(account->files, power->account))
 		return WD_ACCOUNTS_DENIED;
 	
+	result = (wd_member_t) { .rights = wd_rights_for_account(account, member), .identity = account->identity };
+	
 	if(account->group && wi_string_length(account->group) > 0) {
 		groups = wd_accounts_lines_by_name(WD_STORE_GROUP, wd_settings->groups);
 		
@@ -1000,15 +1073,19 @@ static wd_accounts_result_t wd_accounts_check_user(const wd_accounts_power_t *po
 		line = wi_dictionary_data_for_key(groups, account->group);
 		
 		/* somebody else may create a group with this name later, and nobody knows what it gives then */
-		if(line)
-			covered = wd_accounts_power_covers_group(power, wd_accounts_account_with_line(WD_STORE_GROUP, line), member);
-		else
+		if(line) {
+			group					= wd_accounts_account_with_line(WD_STORE_GROUP, line);
+			covered					= wd_accounts_power_covers_group(power, group, member);
+			result.rights			= wd_rights_for_account(group, member);
+			result.group_identity	= group->identity;
+		} else {
 			covered = (wi_is_equal(account->group, old_group) && wd_accounts_has_limits_of_account(power->account, account));
+		}
 	} else {
 		covered = wd_accounts_has_limits_of_account(power->account, account);
 	}
 	
-	return covered ? wd_accounts_check_access() : WD_ACCOUNTS_DENIED;
+	return covered ? wd_accounts_check_access(power, result, NULL) : WD_ACCOUNTS_DENIED;
 }
 
 
@@ -1021,7 +1098,7 @@ static wd_accounts_result_t wd_accounts_check_group(const wd_accounts_power_t *p
 	if(!wd_accounts_withhold_rights(power, account, true, old_rights) || !wd_accounts_power_covers_group(power, account, true))
 		return WD_ACCOUNTS_DENIED;
 	
-	return wd_accounts_check_access();
+	return wd_accounts_check_access(power, wd_accounts_new_member(account), NULL);
 }
 
 
@@ -1054,15 +1131,17 @@ static wd_accounts_result_t wd_accounts_check_folders_of_members(const wd_accoun
 
 
 /* The members get the privileges and rights in their own lines back. Must be called with the lock of the users held. */
-static wd_accounts_result_t wd_accounts_check_deletion_of_group(const wd_accounts_power_t *power, wd_settings_t *settings, wi_string_t *name) {
-	wi_enumerator_t	*enumerator;
-	wi_array_t		*members;
-	wd_account_t	*account;
+static wd_accounts_result_t wd_accounts_check_deletion_of_group(const wd_accounts_power_t *power, wd_settings_t *settings, wd_account_t *group) {
+	wi_enumerator_t			*enumerator;
+	wi_array_t				*members;
+	wd_account_t			*account;
+	wd_member_t				member, old_member;
+	wd_accounts_result_t	result = WD_ACCOUNTS_OK;
 	
 	if(power->account->elevate_privileges)
 		return WD_ACCOUNTS_OK;
 	
-	members = wd_accounts_members_of_group(settings->users, name);
+	members = wd_accounts_members_of_group(settings->users, group->name);
 	
 	if(!members)
 		return WD_ACCOUNTS_FAILED;
@@ -1076,7 +1155,24 @@ static wd_accounts_result_t wd_accounts_check_deletion_of_group(const wd_account
 			return WD_ACCOUNTS_DENIED;
 	}
 	
-	return wd_accounts_check_access();
+	/* a group without members is no reason to do it while the store fails */
+	if(wi_array_count(members) == 0)
+		return wd_store_is_available() ? WD_ACCOUNTS_OK : WD_ACCOUNTS_FAILED;
+	
+	enumerator = wi_array_data_enumerator(members);
+	
+	while(result == WD_ACCOUNTS_OK && (account = wi_enumerator_next_data(enumerator))) {
+		member		= wd_accounts_member(account);
+		old_member	= (wd_member_t) {
+			.rights			= wd_rights_for_account(group, wd_accounts_counts_as_member(account)),
+			.identity		= account->identity,
+			.group_identity	= group->identity
+		};
+		
+		result = wd_accounts_check_access(power, member, &old_member);
+	}
+	
+	return result;
 }
 
 
@@ -1111,9 +1207,25 @@ static wi_array_t * wd_accounts_members_of_group(wi_string_t *path, wi_string_t 
 
 
 
-/* The last check, for all that change what somebody can do on boards. Only the store knows about them. */
-static wd_accounts_result_t wd_accounts_check_access(void) {
-	return wd_store_is_available() ? WD_ACCOUNTS_OK : WD_ACCOUNTS_FAILED;
+/* The last check, for all that change what somebody can do on boards. Only the store knows about them. What the old member,
+   if there is one, could do before is not new. */
+static wd_accounts_result_t wd_accounts_check_access(const wd_accounts_power_t *power, wd_member_t member, const wd_member_t *old_member) {
+	wd_member_t			user;
+	wi_boolean_t		covered;
+	
+	user = (wd_member_t) { .rights = power->rights, .identity = power->identity, .group_identity = power->account->group_identity };
+	
+	if(!wd_boards_compare_members(&user, &member, old_member, &covered))
+		return WD_ACCOUNTS_FAILED;
+	
+	return covered ? WD_ACCOUNTS_OK : WD_ACCOUNTS_DENIED;
+}
+
+
+
+/* Somebody in the group for whose account nothing was set */
+static wd_member_t wd_accounts_new_member(wd_account_t *group) {
+	return (wd_member_t) { .rights = wd_rights_for_account(group, true), .group_identity = group->identity };
 }
 
 
@@ -1170,7 +1282,7 @@ wd_accounts_result_t wd_accounts_check_invitation(wd_account_t *group) {
 	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE) || !wd_accounts_power_covers_new_member(&power, group))
 		return WD_ACCOUNTS_DENIED;
 	
-	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access();
+	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access(&power, wd_accounts_new_member(group), NULL);
 }
 
 
@@ -1186,12 +1298,16 @@ wd_accounts_result_t wd_accounts_check_invitation_by_account(wi_string_t *identi
 		return result;
 	
 	power.account	= *account;
+	power.identity	= power.account->identity;
 	power.rights	= wd_rights_for_account(power.account, wd_accounts_is_member(power.account));
 	
 	if(!(power.rights & WD_RIGHT_INVITE) || (group && !wd_accounts_power_covers_new_member(&power, group)))
 		return WD_ACCOUNTS_DENIED;
 	
-	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access();
+	if(!group || power.account->elevate_privileges)
+		return WD_ACCOUNTS_OK;
+	
+	return wd_accounts_check_access(&power, wd_accounts_new_member(group), NULL);
 }
 
 
@@ -1303,6 +1419,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 		wd_server_lock_publishing();
 		wd_user_begin_session(user, account, wd_accounts_is_member(account));
 		wd_history_begin_session(user);
+		wd_boards_begin_session(user);
 		wd_server_unlock_publishing();
 		
 		result = true;
@@ -1562,8 +1679,10 @@ static void wd_accounts_apply_changes(wd_accounts_change_t *changes, wi_uinteger
 		if(change->admin_changed)
 			wd_user_publish_status(change->user);
 		
-		if(change->account)
+		if(change->account) {
 			wd_accounts_sreply_privileges(change->user);
+			wd_boards_change_session(change->user);
+		}
 	}
 	
 	wd_server_unlock_publishing();
@@ -2086,4 +2205,5 @@ static void wd_account_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(account->identity);
 	wi_release(account->rights);
 	wi_release(account->additional_fields);
+	wi_release(account->group_identity);
 }

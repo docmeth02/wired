@@ -31,6 +31,7 @@
 #include <string.h>
 #include <wired/wired.h>
 
+#include "boards.h"
 #include "connections.h"
 #include "extensions.h"
 #include "history.h"
@@ -78,6 +79,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						false },
 	{ "account",	1,	WD_FEATURE_ACCOUNT,		0,						true },
 	{ "page",		1,	WD_FEATURE_PAGE,		0,						true },
+	{ "boards",		1,	WD_FEATURE_BOARDS,		WD_FEATURE_ENTRIES,		true },
 };
 
 
@@ -103,7 +105,7 @@ void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
 		version = wd_extensions_offered_version(items, wd_capabilities[i].name);
 		
 		if(version > 0 && (features & wd_capabilities[i].needed_feature) == wd_capabilities[i].needed_feature &&
-		   (!wd_capabilities[i].stored || wd_store_is_available())) {
+		   (!wd_capabilities[i].stored || (wd_store_is_available() && wd_boards_load()))) {
 			wi_mutable_string_append_format(granted, WI_STR(" %s=%u"),
 				wd_capabilities[i].name, WI_MIN(version, wd_capabilities[i].version));
 			

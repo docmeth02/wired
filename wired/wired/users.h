@@ -60,7 +60,8 @@ enum _wd_features {
 	WD_FEATURE_STYLE					= (1 << 5),
 	WD_FEATURE_RIGHTS					= (1 << 6),
 	WD_FEATURE_ACCOUNT					= (1 << 7),
-	WD_FEATURE_PAGE						= (1 << 8)
+	WD_FEATURE_PAGE						= (1 << 8),
+	WD_FEATURE_BOARDS					= (1 << 9)
 };
 typedef uint32_t						wd_features_t;
 
@@ -88,6 +89,7 @@ void									wd_user_publish_status(wd_user_t *);
 wi_boolean_t							wd_user_start_output(wd_user_t *);
 void									wd_user_finish_output(wd_user_t *);
 void									wd_user_write(wd_user_t *, wi_string_t *, wi_boolean_t);
+void									wd_user_wait_for_output(wd_user_t *);
 void									wd_user_wait_for_recipients(wd_user_t *);
 wi_boolean_t							wd_user_output_is_closed(wd_user_t *);
 
@@ -110,6 +112,8 @@ void									wd_user_set_first_entry(wd_user_t *, uint64_t);
 uint64_t								wd_user_first_entry(wd_user_t *);
 void									wd_user_set_lacks_latest_entries(wd_user_t *, wi_boolean_t);
 wi_boolean_t							wd_user_lacks_latest_entries(wd_user_t *);
+void									wd_user_set_board_access(wd_user_t *, uint64_t, uint32_t);
+uint32_t								wd_user_board_access(wd_user_t *, uint64_t);
 wi_boolean_t							wd_user_is_member(wd_user_t *);
 wi_boolean_t							wd_user_is_admin(wd_user_t *);
 wd_rights_t								wd_user_rights(wd_user_t *);

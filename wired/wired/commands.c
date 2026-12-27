@@ -35,6 +35,7 @@
 
 #include "accounts.h"
 #include "banlist.h"
+#include "boards.h"
 #include "chats.h"
 #include "commands.h"
 #include "connections.h"
@@ -100,6 +101,21 @@ typedef struct _wd_commands		wd_commands_t;
 #define WD_ARGUMENT_CHAT		'c'
 
 
+/* what has entries */
+enum _wd_conversation_type {
+	WD_CONVERSATION_CHAT,
+	WD_CONVERSATION_BOARD,
+	WD_CONVERSATION_TOPIC
+};
+typedef enum _wd_conversation_type	wd_conversation_type_t;
+
+struct _wd_conversation {
+	wd_conversation_type_t		type;
+	uint64_t					number;
+};
+typedef struct _wd_conversation	wd_conversation_t;
+
+
 struct _wd_tagged_command {
 	wi_string_t					*tag;
 	uint32_t					code;
@@ -117,9 +133,12 @@ static wi_string_t *			wd_command_split_tag(wi_string_t *, wi_string_t **);
 static wi_string_t *			wd_path_argument(wi_string_t *);
 static wi_string_t *			wd_visible_path_argument(wi_string_t *);
 static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
-static wi_boolean_t				wd_conversation_argument(wi_string_t *);
+static wi_boolean_t				wd_conversation_argument(wi_string_t *, wd_conversation_t *);
 static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
 static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
+static wi_boolean_t				wd_line_attribute(wi_array_t *, wi_uinteger_t, const char *, wi_uinteger_t, wi_string_t **);
+static wi_boolean_t				wd_flag_attribute(wi_array_t *, wi_uinteger_t, const char *, int *);
+static wi_boolean_t				wd_board_attributes(wi_array_t *, wd_boards_changes_t *);
 static wi_boolean_t				wd_rights_attribute(wi_array_t **, wi_uinteger_t, wi_string_t **);
 static wi_boolean_t				wd_number_attribute(wi_array_t *, wi_uinteger_t, const char *, uint64_t, uint64_t, uint64_t *);
 static void						wd_reply_code(uint32_t, wi_uinteger_t);
@@ -131,22 +150,26 @@ static void						wd_refuse_login(wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_ban(wi_array_t *);
 static void						wd_cmd_banner(wi_array_t *);
+static void						wd_cmd_boards(wi_array_t *);
 static void						wd_cmd_broadcast(wi_array_t *);
 static void						wd_cmd_clearnews(wi_array_t *);
 static void						wd_cmd_client(wi_array_t *);
 static void						wd_cmd_codes(wi_array_t *);
 static void						wd_cmd_comment(wi_array_t *);
+static void						wd_cmd_createboard(wi_array_t *);
 static void						wd_cmd_createcode(wi_array_t *);
 static void						wd_cmd_creategroup(wi_array_t *);
 static void						wd_cmd_createuser(wi_array_t *);
 static void						wd_cmd_decline(wi_array_t *);
 static void						wd_cmd_delete(wi_array_t *);
+static void						wd_cmd_deleteboard(wi_array_t *);
 static void						wd_cmd_deletecode(wi_array_t *);
 static void						wd_cmd_deleteentry(wi_array_t *);
 static void						wd_cmd_deletegroup(wi_array_t *);
 static void						wd_cmd_deletepage(wi_array_t *);
 static void						wd_cmd_deleteuser(wi_array_t *);
 static void						wd_cmd_edit(wi_array_t *);
+static void						wd_cmd_editboard(wi_array_t *);
 static void						wd_cmd_editgroup(wi_array_t *);
 static void						wd_cmd_edituser(wi_array_t *);
 static void						wd_cmd_entries(wi_array_t *);
@@ -190,6 +213,7 @@ static void						wd_cmd_type(wi_array_t *);
 static void						wd_cmd_user(wi_array_t *);
 static void						wd_cmd_users(wi_array_t *);
 static void						wd_cmd_who(wi_array_t *);
+static void						wd_cmd_write(wi_array_t *);
 
 static wi_boolean_t				wd_chat_text_is_accepted(wi_string_t *);
 static void						wd_chat_say(wi_array_t *, wd_store_entry_type_t);
@@ -203,6 +227,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_ban },
  { "BANNER",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_banner },
+ { "BOARDS",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_boards,		WD_FEATURE_BOARDS },
  { "BROADCAST",
    WD_USER_LOGGED_IN,		1,	"t",	true,		wd_cmd_broadcast },
  { "CLEARNEWS",
@@ -213,6 +239,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_codes,		WD_FEATURE_ACCOUNT },
  { "COMMENT",
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_comment },
+ { "CREATEBOARD",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_createboard,	WD_FEATURE_BOARDS },
  { "CREATECODE",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_createcode,	WD_FEATURE_ACCOUNT },
  { "CREATEGROUP",
@@ -223,6 +251,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_decline },
  { "DELETE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_delete },
+ { "DELETEBOARD",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deleteboard,	WD_FEATURE_BOARDS },
  { "DELETECODE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deletecode,	WD_FEATURE_ACCOUNT },
  { "DELETEENTRY",
@@ -235,6 +265,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deleteuser },
  { "EDIT",
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_edit,		WD_FEATURE_CHANGE },
+ { "EDITBOARD",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_editboard,	WD_FEATURE_BOARDS },
  { "EDITGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_editgroup },
  { "EDITUSER",
@@ -321,6 +353,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_users },
  { "WHO",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_who },
+ { "WRITE",
+   WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_write,		WD_FEATURE_BOARDS },
 };
 
 
@@ -663,15 +697,28 @@ static wi_boolean_t wd_number_argument(wi_string_t *argument, uint64_t *number) 
 
 
 
-/* Only the public chat has entries */
-static wi_boolean_t wd_conversation_argument(wi_string_t *argument) {
+/* Whether the conversation exists is found out later, except that private chats have no entries, and boards don't exist for
+   sessions that don't know them */
+static wi_boolean_t wd_conversation_argument(wi_string_t *argument, wd_conversation_t *conversation) {
 	const char		*string = wi_string_cstring(argument);
-	uint64_t		number;
+	uint32_t		code = 540;
 	
-	if(strcmp(string, WD_HISTORY_CHAT) == 0)
+	if(strcmp(string, WD_HISTORY_CHAT) == 0) {
+		conversation->type = WD_CONVERSATION_CHAT;
+		
 		return true;
+	}
 	
-	wd_command_fail((*string != '\0' && strchr("cbt", *string) && wd_text_parse_number(string + 1, INT64_MAX, &number)) ? 540 : 503);
+	if(*string == '\0' || !strchr("cbt", *string) || !wd_text_parse_number(string + 1, INT64_MAX, &conversation->number)) {
+		code = 503;
+	}
+	else if(*string != 'c' && (wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_BOARDS)) {
+		conversation->type = (*string == 'b') ? WD_CONVERSATION_BOARD : WD_CONVERSATION_TOPIC;
+		
+		return true;
+	}
+	
+	wd_command_fail(code);
 	
 	return false;
 }
@@ -705,6 +752,52 @@ static wi_string_t * wd_style_attribute(wi_array_t *arguments, wi_uinteger_t ind
 	style = wd_attribute(arguments, index, "style");
 	
 	return (style && wi_string_length(style) > 0) ? style : NULL;
+}
+
+
+
+/* NULL if there is no such attribute. Returns false after a reply with an error, like the functions below. */
+static wi_boolean_t wd_line_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, wi_uinteger_t limit, wi_string_t **line) {
+	*line = wd_attribute(arguments, index, key);
+	
+	if(!*line || (wi_string_length(*line) <= limit && wd_text_is_valid(*line, false)))
+		return true;
+	
+	wd_command_fail(542);
+	
+	return false;
+}
+
+
+
+/* The flag stays as it is if there is no such attribute */
+static wi_boolean_t wd_flag_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, int *flag) {
+	uint64_t		number = *flag;
+	
+	if(!wd_number_attribute(arguments, index, key, 0, 1, &number))
+		return false;
+	
+	*flag = number;
+	
+	return true;
+}
+
+
+
+/* All that new boards can have, too */
+static wi_boolean_t wd_board_attributes(wi_array_t *arguments, wd_boards_changes_t *changes) {
+	uint64_t		position = changes->position;
+	
+	if(!wd_line_attribute(arguments, 1, "about", WD_BOARDS_ABOUT_LIMIT, &changes->about) ||
+	   !wd_flag_attribute(arguments, 1, "closed", &changes->closed) ||
+	   !wd_flag_attribute(arguments, 1, "bulletin", &changes->bulletin) ||
+	   !wd_number_attribute(arguments, 1, "position", 0, WD_BOARDS_MAX_POSITION, &position))
+		return false;
+	
+	changes->position	= position;
+	changes->access		= wd_attribute(arguments, 1, "access");
+	
+	return true;
 }
 
 
@@ -984,6 +1077,16 @@ static void wd_cmd_banner(wi_array_t *arguments) {
 
 
 /*
+	BOARDS
+*/
+
+static void wd_cmd_boards(wi_array_t *arguments) {
+	wd_reply_code(wd_boards_reply_boards(), 0);
+}
+
+
+
+/*
 	BROADCAST <message>
 */
 
@@ -1070,6 +1173,35 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	if(path && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
 		wd_reply(500, WI_STR("Command Failed"));
+}
+
+
+
+/*
+	CREATEBOARD <name> [about=<text>] [closed=<0|1>] [access=<...>] [bulletin=<0|1>] [position=<number>]
+*/
+
+static void wd_cmd_createboard(wi_array_t *arguments) {
+	wd_boards_changes_t		changes = wd_boards_no_changes;
+	uint64_t				number;
+	uint32_t				code;
+	
+	changes.name = WI_ARRAY(arguments, 0);
+	
+	if(!wd_board_attributes(arguments, &changes))
+		return;
+	
+	code = wd_boards_create(&changes, &number);
+	
+	if(code == 0) {
+		wi_log_info(WI_STR("%@ created the board \"%@\""),
+			wd_user_identifier(wd_users_user_for_thread()),
+			changes.name);
+		
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_BOARDS, WI_STR("id=%llu"), number);
+	}
+	
+	wd_reply_code(code, 0);
 }
 
 
@@ -1219,6 +1351,27 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 
 
 /*
+	DELETEBOARD <board>
+*/
+
+static void wd_cmd_deleteboard(wi_array_t *arguments) {
+	uint64_t	number;
+	uint32_t	code;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		return;
+	
+	code = wd_boards_delete(number);
+	
+	if(code == 0)
+		wi_log_info(WI_STR("%@ deleted board %llu"), wd_user_identifier(wd_users_user_for_thread()), number);
+	
+	wd_reply_code(code, 0);
+}
+
+
+
+/*
 	DELETECODE <id>
 */
 
@@ -1245,10 +1398,10 @@ static void wd_cmd_deleteentry(wi_array_t *arguments) {
 		return;
 	
 	/* only a topic on a board has one */
-	code = tree ? 540 : wd_history_delete_entry(number);
+	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_BOARDS) || !wd_boards_delete_entry(number, tree, &code))
+		code = tree ? 540 : wd_history_delete_entry(number);
 	
-	if(code != 0)
-		wd_command_fail(code);
+	wd_reply_code(code, 0);
 }
 
 
@@ -1332,18 +1485,23 @@ static void wd_cmd_deleteuser(wi_array_t *arguments) {
 
 
 /*
-	EDIT <id> <text>
+	EDIT <id> <text> [title=<title>]
 */
 
 static void wd_cmd_edit(wi_array_t *arguments) {
-	wi_string_t		*text = WI_ARRAY(arguments, 1);
+	wi_string_t		*text = WI_ARRAY(arguments, 1), *style, *title = NULL;
 	uint64_t		number;
 	uint32_t		code;
+	wi_boolean_t	boards;
 	
-	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number))
+	boards = ((wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_BOARDS) != 0);
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number) ||
+	   (boards && !wd_line_attribute(arguments, 2, "title", WD_BOARDS_TITLE_LIMIT, &title)))
 		return;
 	
-	if(wd_text_has_lines(text)) {
+	/* without boards, this can't be right */
+	if(!boards && wd_text_has_lines(text)) {
 		wd_command_fail(542);
 		
 		return;
@@ -1352,10 +1510,39 @@ static void wd_cmd_edit(wi_array_t *arguments) {
 	if(!wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
 		return;
 	
-	code = wd_history_edit_entry(number, text, wd_style_attribute(arguments, 2));
+	style = wd_style_attribute(arguments, 2);
 	
-	if(code != 0)
-		wd_command_fail(code);
+	if(!boards || !wd_boards_edit_entry(number, text, style, title, &code))
+		code = wd_text_has_lines(text) ? 542 : wd_history_edit_entry(number, text, style);
+	
+	wd_reply_code(code, 0);
+}
+
+
+
+/*
+	EDITBOARD <board> [name=<name>] [news=<0|1>] [...]
+*/
+
+static void wd_cmd_editboard(wi_array_t *arguments) {
+	wd_boards_changes_t		changes = wd_boards_no_changes;
+	uint64_t				number;
+	uint32_t				code;
+	
+	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		return;
+	
+	changes.name = wd_attribute(arguments, 1, "name");
+	
+	if(!wd_flag_attribute(arguments, 1, "news", &changes.news) || !wd_board_attributes(arguments, &changes))
+		return;
+	
+	code = wd_boards_edit(number, &changes);
+	
+	if(code == 0)
+		wi_log_info(WI_STR("%@ changed board %llu"), wd_user_identifier(wd_users_user_for_thread()), number);
+	
+	wd_reply_code(code, 0);
 }
 
 
@@ -1429,22 +1616,26 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 
 
 /*
-	ENTRIES <conversation> [after=<id>] [before=<id>] [limit=<count>]
+	ENTRIES <conversation> [after=<id>] [before=<id>] [limit=<count>] [sort=last]
 */
 
 static void wd_cmd_entries(wi_array_t *arguments) {
-	uint64_t		after = 0, before = INT64_MAX, limit = WD_HISTORY_LIMIT;
-	uint32_t		code;
-	wi_boolean_t	more = false;
+	wd_conversation_t	conversation;
+	wi_string_t			*sort;
+	uint64_t			after = 0, before = INT64_MAX, limit = WD_HISTORY_LIMIT;
+	uint32_t			code = 0;
+	wi_boolean_t		from_start, more = false;
 	
-	if(!wd_conversation_argument(WI_ARRAY(arguments, 0)) ||
+	if(!wd_conversation_argument(WI_ARRAY(arguments, 0), &conversation) ||
 	   !wd_number_attribute(arguments, 1, "after", 0, INT64_MAX, &after) ||
 	   !wd_number_attribute(arguments, 1, "before", 0, INT64_MAX, &before) ||
 	   !wd_number_attribute(arguments, 1, "limit", 1, WD_HISTORY_MAX_LIMIT, &limit))
 		return;
 	
-	/* only topics on a board can be sorted */
-	if(wd_attribute(arguments, 1, "sort")) {
+	from_start	= (wd_attribute(arguments, 1, "after") != NULL);
+	sort		= wd_attribute(arguments, 1, "sort");
+	
+	if(sort && (conversation.type != WD_CONVERSATION_BOARD || !wi_is_equal(sort, WI_STR("last")))) {
 		wd_command_fail(542);
 		
 		return;
@@ -1453,7 +1644,19 @@ static void wd_cmd_entries(wi_array_t *arguments) {
 	if(!wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
 		return;
 	
-	code = wd_history_reply_entries(after, before, limit, (wd_attribute(arguments, 1, "after") != NULL), &more);
+	switch(conversation.type) {
+		case WD_CONVERSATION_CHAT:
+			code = wd_history_reply_entries(after, before, limit, from_start, &more);
+			break;
+		
+		case WD_CONVERSATION_BOARD:
+			code = wd_boards_reply_topics(conversation.number, (sort != NULL), after, before, limit, from_start, &more);
+			break;
+		
+		case WD_CONVERSATION_TOPIC:
+			code = wd_boards_reply_entries(conversation.number, after, before, limit, from_start, &more);
+			break;
+	}
 	
 	if(code != 0)
 		wd_command_fail(code);
@@ -1897,6 +2100,9 @@ static void wd_cmd_markers(wi_array_t *arguments) {
 		return;
 	
 	code = wd_history_reply_markers();
+	
+	if(code == 0 && (wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_BOARDS))
+		code = wd_boards_reply_markers();
 	
 	if(code != 0)
 		wd_command_fail(code);
@@ -2359,14 +2565,27 @@ static void wd_cmd_search(wi_array_t *arguments) {
 */
 
 static void wd_cmd_seen(wi_array_t *arguments) {
-	uint64_t		number;
-	uint32_t		code;
+	wd_conversation_t	conversation;
+	uint64_t			number;
+	uint32_t			code = 0;
 	
-	if(!wd_conversation_argument(WI_ARRAY(arguments, 0)) || !wd_number_argument(WI_ARRAY(arguments, 1), &number) ||
+	if(!wd_conversation_argument(WI_ARRAY(arguments, 0), &conversation) || !wd_number_argument(WI_ARRAY(arguments, 1), &number) ||
 	   !wd_command_is_within_limit(WD_RATELIMIT_MARKERS))
 		return;
 	
-	code = wd_history_set_marker(number);
+	switch(conversation.type) {
+		case WD_CONVERSATION_CHAT:
+			code = wd_history_set_marker(number);
+			break;
+		
+		case WD_CONVERSATION_BOARD:
+			code = wd_boards_set_board_marker(conversation.number, number);
+			break;
+		
+		case WD_CONVERSATION_TOPIC:
+			code = wd_boards_set_topic_marker(conversation.number, number);
+			break;
+	}
 	
 	if(code != 0)
 		wd_command_fail(code);
@@ -2563,4 +2782,43 @@ static void wd_cmd_who(wi_array_t *arguments) {
 	}
 
 	wd_chat_reply_user_list(chat);
+}
+
+
+
+/*
+	WRITE <conversation> <text> [title=<title>] [reply=<id>]
+*/
+
+static void wd_cmd_write(wi_array_t *arguments) {
+	wd_conversation_t	conversation;
+	wi_string_t			*text = WI_ARRAY(arguments, 1), *style, *title = NULL;
+	uint64_t			number, reply = 0;
+	uint32_t			code;
+	
+	if(!wd_conversation_argument(WI_ARRAY(arguments, 0), &conversation))
+		return;
+	
+	if(conversation.type == WD_CONVERSATION_CHAT) {
+		wd_command_fail(540);
+		
+		return;
+	}
+	
+	if(!wd_line_attribute(arguments, 2, "title", WD_BOARDS_TITLE_LIMIT, &title) ||
+	   !wd_number_attribute(arguments, 2, "reply", 1, INT64_MAX, &reply) ||
+	   !wd_command_is_within_limit(WD_RATELIMIT_WRITES))
+		return;
+	
+	style = wd_style_attribute(arguments, 2);
+	
+	if(conversation.type == WD_CONVERSATION_BOARD)
+		code = wd_boards_start_topic(conversation.number, text, style, (title && wi_string_length(title) > 0) ? title : NULL, &number);
+	else
+		code = wd_boards_reply(conversation.number, reply, text, style, &number);
+	
+	if(code == 0)
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_BOARDS, WI_STR("id=%llu"), number);
+	
+	wd_reply_code(code, 0);
 }

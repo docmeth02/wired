@@ -69,6 +69,7 @@ void								wd_server_lock_publishing(void);
 void								wd_server_unlock_publishing(void);
 void								wd_publish_message(wd_chat_t *, wd_message_t *);
 void								wd_publish_entry_message(wd_message_t *, uint64_t);
+void								wd_publish_news_message(wd_message_t *);
 void								wd_broadcast_message(wd_chat_t *, wd_message_t *);
 
 #endif /* WD_SERVER_H */
