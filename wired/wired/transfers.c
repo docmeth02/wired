@@ -43,6 +43,7 @@
 #include "files.h"
 #include "main.h"
 #include "messages.h"
+#include "newfiles.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -1377,6 +1378,7 @@ static uint32_t wd_transfer_finish_upload(wd_transfer_t *transfer) {
 		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 
 		wd_files_move_comment(path, transfer->path);
+		wd_newfiles_add(transfer->path);
 		
 		return 0;
 	}

@@ -38,13 +38,17 @@ void									wd_registration_schedule(void);
 void									wd_registration_apply_settings(void);
 void									wd_registration_update(void);
 
-const char *							wd_registration_mode_name(void);
+const char *							wd_registration_mode_name(wd_features_t);
 
-uint32_t								wd_registration_create_account(wd_user_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_uinteger_t *);
+uint32_t								wd_registration_create_account(wd_user_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_boolean_t *, wi_uinteger_t *);
 uint32_t								wd_registration_change_password(wd_user_t *, wi_string_t *, wi_string_t *, wi_uinteger_t *);
 
 uint32_t								wd_registration_reply_codes(wd_user_t *);
 uint32_t								wd_registration_reply_new_code(wd_user_t *, wi_string_t *, wi_string_t *, wi_uinteger_t *);
 uint32_t								wd_registration_delete_code(wd_user_t *, uint64_t);
+
+uint32_t								wd_registration_reply_applications(wd_user_t *);
+uint32_t								wd_registration_decide(wd_user_t *, wi_string_t *, wi_boolean_t);
+wi_string_t *							wd_registration_password_of_application(wi_string_t *);
 
 #endif /* WD_REGISTRATION_H */

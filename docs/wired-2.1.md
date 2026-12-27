@@ -23,6 +23,7 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 | `picture size`, `message pictures` | 10 MB, 4 | The limits for a picture, and for the number of them in a message |
 | `attachments`, `attachments folder` | `yes`, `Attachments` | **Pictures that everybody can see are also in a folder among your files**, so that people with old clients can download them |
 | `picture folder` | `pictures` | A new folder in the data folder with all pictures |
+| `connects time` | 720 hours | **Members can see who has logged in during the last 30 days**, without addresses. Switch it off with `0` |
 | `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
 | `new accounts group` | none | Nobody can create an account until you name a group |
 | `new accounts` | `invite` | Does nothing without a group |
@@ -34,7 +35,7 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 
 1. Create a group in a client, with everything that newcomers may do.
 2. Write its name into `wired.conf`, as in `new accounts group = Users`, and reload the configuration. In Wired Server you choose the group on the page "Advanced".
-3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
+3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = approval`, people without a code can apply for an account. Whoever has the right "approve-accounts" decides in the client, and until then they can only come in as a guest. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
 A code only works as long as the person who made it has everything that the group gives.
 
@@ -63,13 +64,18 @@ The server only accepts PNG, JPEG, GIF, HEIC and WebP. It checks what a file is,
 | Public chat, with nick and login | `history time`, up to `history size`. People can edit and delete their own lines for 15 minutes. Moderators can delete any line, by default these are the accounts that can clear the news |
 | Topics of the public chat | The current one until there is a new one, older ones as long as the chat |
 | Boards | Until somebody deletes them |
+| Reactions with an emoji | As long as the entry and the account exist |
+| Profiles: text, image and links | Until the member removes them |
+| Logins, with time, nick and login | `connects time`. Those of members who hide aren't stored |
+| Names of all files, with the time when they were found | Until the file is gone, 30 days longer if another program has removed it |
+| Applications for an account, with login, text, address and the hash of the password | Until somebody decides, at most 30 days |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
-| Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
+| Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
 | Pictures in the public chat and on boards | As long as their messages, up to `picture space` |
 | Pictures in private chats and private messages | 24 hours, or until the private chat ends or the server is started again |
 | The text of private chats and private messages | Never |
 
-Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
+Addresses are only stored with the current topic, with what guests say and with applications. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
 
 You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
 

@@ -107,6 +107,10 @@ Example: client downloads = 1
 Maximum number of uploads per client. 0 means no limit. The default is 1.
 .Pp
 Example: client uploads = 1
+.It Va connects time
+Number of hours for which new clients can list who has logged in, with the time, the nick and the login, but no address. Accounts need the right "read-connects" for this, which all members have unless it is set to 0, and members can hide themselves. 0 records nothing and also no longer shows when a member was last connected, and "unlimited" keeps the latest 10000 logins whatever their age is. The default is 720, which are 30 days.
+.Pp
+Example: connects time = 48
 .It Va control cipher
 An OpenSSL cipher list to use for the control connection. Its format is described in the OpenSSL
 .Xr ciphers 1
@@ -162,7 +166,7 @@ Example: ignore expression = /CVS/
 .It Va index
 Path to an index file. If it is defined,
 .Nm wired
-will generate an index of all files.
+will generate an index of all files. It also finds new files that did not come as an upload, which new clients can list. Those that are there when it runs for the first time are not new.
 .Pp
 Example: index = files.index
 .It Va index time
@@ -194,12 +198,14 @@ How users of new clients can create an account:
 .Dq invite
 with a code from a user who has the right "invite", see
 .Xr wired 8 ,
+.Dq approval
+with a code, or after somebody who has the right "approve-accounts" has approved it,
 .Dq open
 for everybody, or
 .Dq off
 for nobody. It has no effect as long as
 .Va new accounts group
-is not set. An address can create 3 accounts in an hour, and all together 30. The default is "invite".
+is not set. An address can create 3 accounts in an hour, and all together 30. One application of each address can wait, and 100 of all. Those that nobody has decided on are deleted after 30 days. The default is "invite".
 .Pp
 Example: new accounts = open
 .It Va new accounts group

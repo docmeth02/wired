@@ -36,6 +36,7 @@
 #include "boards.h"
 #include "messages.h"
 #include "news.h"
+#include "reactions.h"
 #include "rights.h"
 #include "pictures.h"
 #include "server.h"
@@ -144,7 +145,6 @@ static uint32_t							wd_boards_reply_posts(wi_array_t *, uint64_t);
 static uint32_t							wd_boards_delete_topic(wd_store_post_t *, wd_board_t *);
 static uint32_t							wd_boards_delete_post(wd_store_post_t *, wd_board_t *);
 static void								wd_boards_publish(wd_board_t *, wd_message_t *, wd_features_t);
-static void								wd_boards_publish_out_of_date(wd_board_t *);
 static wd_message_t *					wd_boards_post_message(uint32_t, wd_store_post_t *);
 static wd_message_t *					wd_boards_new_post_message(wd_store_post_t *);
 static wd_message_t *					wd_boards_removal_message(wd_store_post_t *);
@@ -942,6 +942,26 @@ static uint32_t wd_boards_find_topic(uint64_t number, wd_store_post_t **post, wd
 
 
 
+/* Whether the user of this thread can react to it. Must be called with the publishing lock held. */
+uint32_t wd_boards_check_entry(uint64_t number, uint64_t *board_number) {
+	wd_store_post_t		*post;
+	wd_board_t			*board;
+	wd_board_access_t	access;
+	uint32_t			code;
+	
+	code = wd_boards_find_post(number, &post, &board, &access);
+	
+	if(code == 0 && post->deleted)
+		code = 540;
+	
+	if(code == 0)
+		*board_number = board->attributes->number;
+	
+	return code;
+}
+
+
+
 static uint32_t wd_boards_code_for_result(wd_store_result_t result) {
 	return (result == WD_STORE_DONE) ? 0 : (result == WD_STORE_NOT_FOUND) ? 540 : 500;
 }
@@ -1630,8 +1650,12 @@ static uint32_t wd_boards_reply_posts(wi_array_t *posts, uint64_t number) {
 		
 		code = wd_boards_find_board(number, &board, &access);
 		
-		if(code == 0)
-			wd_sreply_message(user, message);
+		if(code == 0) {
+			if(wd_reactions_add_to_message(message, post->number))
+				wd_sreply_message(user, message);
+			else
+				code = 500;
+		}
 		
 		wd_server_unlock_publishing();
 	}
@@ -1787,13 +1811,13 @@ static uint32_t wd_boards_delete_post(wd_store_post_t *post, wd_board_t *board) 
 
 
 
-/* A part at a time, and announced at once for each board. Returns false if there may be some left. */
-wi_boolean_t wd_boards_delete_entries_of_account(wi_string_t *identity) {
+/* A part at a time, and announced at once for each board, which is then no longer among the others that have to be announced.
+   Returns false if there may be some left. */
+wi_boolean_t wd_boards_delete_entries_of_account(wi_string_t *identity, wi_mutable_array_t *reacted_boards) {
 	wi_mutable_array_t	*changed_boards;
 	wi_array_t			*numbers;
 	wi_number_t			*number;
 	wi_pool_t			*pool;
-	wd_board_t			*board;
 	wi_uinteger_t		i, count;
 	wi_boolean_t		result;
 	
@@ -1832,10 +1856,10 @@ wi_boolean_t wd_boards_delete_entries_of_account(wi_string_t *identity) {
 	wd_server_lock_publishing();
 	
 	for(i = 0; i < wi_array_count(changed_boards); i++) {
-		board = wd_boards_board_with_number(wi_number_int64(WI_ARRAY(changed_boards, i)));
+		number = WI_ARRAY(changed_boards, i);
 		
-		if(board)
-			wd_boards_publish_out_of_date(board);
+		wd_boards_publish_out_of_date(wi_number_int64(number), WD_FEATURE_CHANGE);
+		wi_mutable_array_remove_data(reacted_boards, number);
 	}
 	
 	wd_server_unlock_publishing();
@@ -1865,12 +1889,22 @@ static void wd_boards_publish(wd_board_t *board, wd_message_t *message, wd_featu
 
 
 
-static void wd_boards_publish_out_of_date(wd_board_t *board) {
+/* The same for a board that may be gone */
+void wd_boards_publish_entry_message(uint64_t number, wd_message_t *message, wd_features_t feature) {
+	wd_board_t		*board = wd_boards_board_with_number(number);
+	
+	if(board)
+		wd_boards_publish(board, message, feature);
+}
+
+
+
+void wd_boards_publish_out_of_date(uint64_t number, wd_features_t feature) {
 	wd_message_t	*message;
 	
 	message = wd_message_with_number(357);
-	wd_message_add_field(message, WI_STR("b%llu"), board->attributes->number);
-	wd_boards_publish(board, message, WD_FEATURE_CHANGE);
+	wd_message_add_field(message, WI_STR("b%llu"), number);
+	wd_boards_publish_entry_message(number, message, feature);
 }
 
 
@@ -2117,7 +2151,7 @@ void wd_boards_publish_news_posts(wi_array_t *posts) {
 	
 	if(wi_array_count(posts) > WD_BOARDS_MAX_ANNOUNCEMENTS) {
 		wd_boards_announce_board(board, 0);
-		wd_boards_publish_out_of_date(board);
+		wd_boards_publish_out_of_date(board->attributes->number, WD_FEATURE_CHANGE);
 		
 		return;
 	}

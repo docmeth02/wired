@@ -354,6 +354,71 @@ class ChatTest(PicturesTestCase):
         self.assertNotIn("pictures", message.attributes)
         self.wait_stored(server)
 
+    def test_answers_and_reactions(self):
+        """The place that an entry with pictures leaves for its answers has none, and nobody can get them any more."""
+        server = self.start_pictures()
+        member, other, old = self.pictures(server), self.pictures(server, "other"), self.member(server, "other")
+        first, second = self.attach(server, member), self.attach(server, member)
+        question = self.show(member, first, text="one\ntwo")
+        result = member.run("SAY", 1, "", "reply=" + question, "pictures=" + second)
+        self.assertEqual(0, result.code)
+        answer = result.attributes["id"]
+        message = other.wait_for(300, match=lambda message: "reply" in message.attributes)
+        self.assertEqual((question, second), (message.attributes["reply"], self.parse(message.attributes["pictures"])[0]["id"]))
+        self.assertEqual(0, other.run("REACT", question, "\U0001f600", 1).code)
+        self.assertEqual(0, member.run("EDIT", question, "one\n\nthree").code)
+        message = other.wait_for(353)
+        self.assertEqual(("one\n\nthree", first), (message.fields[6], self.parse(message.attributes["pictures"])[0]["id"]))
+        path = self.parse(message.attributes["pictures"])[0]["path"]
+        self.assertEqual("one\n\nthree\n[Picture] " + path, old.wait_for(353).fields[6])
+        self.assertEqual(0, member.run("DELETEENTRY", question).code)
+        for connection in (other, old):
+            message = connection.wait_for(353)
+            self.assertEqual(("", "1"), (message.fields[6], message.attributes["deleted"]))
+            self.assertNotIn("pictures", message.attributes)
+        self.assertEqual([None, second], [self.parse(entry["pictures"])[0]["id"] if "pictures" in entry else None
+                                          for entry in self.entries(other)[0]])
+        self.fetch(server, other, first, code=540)
+        self.wait_stored(server, second)
+        self.wait_attachments(server, 1)
+        self.assertEqual(0, member.run("DELETEENTRY", answer).code)
+        self.wait_stored(server)
+        self.wait_attachments(server, 0)
+
+    def test_answer_that_is_refused(self):
+        """The pictures can still be used, also without the entry that was answered."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        self.assertEqual(540, member.run("SAY", 1, "Look", "reply=99", "pictures=" + number).code)
+        self.assertEqual([], self.attachments(server))
+        self.show(member, number)
+        self.assertEqual(PNG, self.fetch(server, member, number))
+
+    def test_deletion_of_the_account(self):
+        """The pictures stay or go with the entries."""
+        server = self.start_pictures()
+        admin, member, other = self.pictures(server, "admin"), self.pictures(server), self.pictures(server, "other")
+        board = admin.run("CREATEBOARD", "board").attributes["id"]
+        numbers = [self.attach(server, member) for _ in range(3)]
+        entry = self.show(member, numbers[0])
+        self.show(member, numbers[1])
+        self.assertEqual(0, member.run("WRITE", "b" + board, "Look", "title=Look", "pictures=" + numbers[2]).code)
+        self.assertEqual(0, other.run("SAY", 1, "answer", "reply=" + entry).code)
+        kept = self.attach(server, other)
+        kept_entry = self.show(other, kept)
+        self.assertEqual(0, other.run("SAY", 1, "answer", "reply=" + kept_entry).code)
+        self.wait_attachments(server, 4)
+        self.assertEqual(0, admin.run("DELETEUSER", "member", "entries=1").code)
+        self.wait_stored(server, kept)
+        self.wait_attachments(server, 1)
+        for number in numbers:
+            self.fetch(server, other, number, code=540)
+        self.assertEqual(["", "answer", "Look", "answer"], [entry["text"] for entry in self.entries(other)[0]])
+        self.assertEqual(0, admin.run("DELETEUSER", "other").code)
+        self.assertEqual(PNG, self.fetch(server, admin, kept))
+        self.assertEqual([kept], self.stored(server))
+
     def test_older_entries(self):
         """Who may not read an entry gets the same answer as for a picture that never was."""
         server = self.start_pictures(users=rights_line(user_fields("newcomer", "secret"), "read-history=0 read-latest=0"))
@@ -574,6 +639,29 @@ class AttachmentsTest(PicturesTestCase):
         self.assertNotIn("pictures", self.entries(member)[0][0])
         self.show(member, self.attach(server, member))
         self.assertEqual(1, len(self.attachments(server)))
+
+    def test_new_files(self):
+        """Attachments are not among them, wherever the folder is and whoever asks."""
+        server = self.start_pictures(config={"index": "files.index"})
+        server.wait_log("Indexed", timeout=120)
+        since = "1970-01-02T00:00:00+00:00"
+        admin, member, confined = (self.pictures(server, name) for name in ("admin", "member", "confined"))
+        self.show(member, self.attach(server, member))
+        self.wait_attachments(server, 1)
+        admin.upload("/folder/new", b"new")
+        os.symlink(server.file("Attachments"), server.file("folder", "link"))
+
+        def new(connection):
+            result = connection.run("NEWFILES", since)
+            self.assertEqual((0, {"more": "0"}), result[:2])
+            return [message.fields[0] for message in result.messages if message.code == 420]
+
+        for _ in range(2):
+            self.assertEqual([["/folder/new"], ["/folder/new"], ["/new"]], [new(connection) for connection in (admin, member, confined)])
+            count = server.log().count("Indexed")
+            server.send_signal(signal.SIGUSR2)
+            server.wait_log("Indexed", count + 1, timeout=120)
+        self.assertEqual(self.attachments(server), sorted(path.lstrip("/") for path in member.search("Sunset") if "/link/" not in path))
 
     def test_folder_of_somebody_else(self):
         server = self.start_pictures()

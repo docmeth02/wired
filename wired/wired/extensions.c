@@ -37,6 +37,8 @@
 #include "history.h"
 #include "messages.h"
 #include "pictures.h"
+#include "profiles.h"
+#include "reactions.h"
 #include "registration.h"
 #include "server.h"
 #include "settings.h"
@@ -56,6 +58,9 @@ struct _wd_capability {
 	uint32_t							version;
 	wd_features_t						feature;
 	
+	/* what version 2 has in addition */
+	wd_features_t						second_feature;
+	
 	/* the other one that it is of no use without */
 	wd_features_t						needed_feature;
 	
@@ -74,15 +79,17 @@ static void								wd_extensions_send_parameters(wd_user_t *);
 
 /* Everything that this server has beyond Wired 1.1, with the highest version */
 static const wd_capability_t			wd_capabilities[] = {
-	{ "transfers",	1,	WD_FEATURE_TRANSFERS,	0,						false },
-	{ "entries",	1,	WD_FEATURE_ENTRIES,		0,						true },
-	{ "style",		1,	WD_FEATURE_STYLE,		WD_FEATURE_ENTRIES,		true },
-	{ "change",		1,	WD_FEATURE_CHANGE,		WD_FEATURE_ENTRIES,		true },
-	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						false },
-	{ "account",	1,	WD_FEATURE_ACCOUNT,		0,						true },
-	{ "page",		1,	WD_FEATURE_PAGE,		0,						true },
-	{ "boards",		1,	WD_FEATURE_BOARDS,		WD_FEATURE_ENTRIES,		true },
-	{ "pictures",	1,	WD_FEATURE_PICTURES,	WD_FEATURE_ENTRIES,		true },
+	{ "transfers",	1,	WD_FEATURE_TRANSFERS,	0,						0,						false },
+	{ "entries",	1,	WD_FEATURE_ENTRIES,		0,						0,						true },
+	{ "style",		1,	WD_FEATURE_STYLE,		0,						WD_FEATURE_ENTRIES,		true },
+	{ "change",		2,	WD_FEATURE_CHANGE,		WD_FEATURE_REPLIES,		WD_FEATURE_ENTRIES,		true },
+	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						0,						false },
+	{ "account",	2,	WD_FEATURE_ACCOUNT,		WD_FEATURE_APPLICATIONS,	0,						true },
+	{ "page",		1,	WD_FEATURE_PAGE,		0,						0,						true },
+	{ "boards",		1,	WD_FEATURE_BOARDS,		0,						WD_FEATURE_ENTRIES,		true },
+	{ "profile",	1,	WD_FEATURE_PROFILE,		0,						0,						true },
+	{ "files",		1,	WD_FEATURE_FILES,		0,						0,						true },
+	{ "pictures",	1,	WD_FEATURE_PICTURES,	0,						WD_FEATURE_ENTRIES,		true },
 };
 
 
@@ -114,6 +121,9 @@ void wd_extensions_negotiate(wd_user_t *user, wi_string_t *extension) {
 				wd_capabilities[i].name, WI_MIN(version, wd_capabilities[i].version));
 			
 			features |= wd_capabilities[i].feature;
+			
+			if(version >= 2)
+				features |= wd_capabilities[i].second_feature;
 		}
 	}
 	
@@ -216,11 +226,17 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 			wd_settings->pictures ? wd_settings->messagepictures : 0, wd_settings->picturesize);
 	}
 	
+	if(features & WD_FEATURE_REPLIES)
+		wi_mutable_string_append_format(parameters, WI_STR(" reactions=%u"), WD_REACTIONS_LIMIT);
+	
+	if(features & WD_FEATURE_PROFILE)
+		wi_mutable_string_append_format(parameters, WI_STR(" image-size=%u"), WD_PROFILES_IMAGE_SIZE);
+	
 	/* what is sent later must not be older */
 	wd_accounts_begin_reading();
 	
 	if(features & WD_FEATURE_ACCOUNT)
-		wi_mutable_string_append_format(parameters, WI_STR(" register=%s"), wd_registration_mode_name());
+		wi_mutable_string_append_format(parameters, WI_STR(" register=%s"), wd_registration_mode_name(features));
 	
 	message = wd_message_with_number(210);
 	wd_message_add_string(message, wd_user_extension(user));

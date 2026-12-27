@@ -32,6 +32,7 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "messages.h"
 #include "store.h"
 #include "users.h"
 
@@ -87,7 +88,10 @@ uint32_t								wd_boards_reply_topics(uint64_t, wi_boolean_t, uint64_t, uint64_
 uint32_t								wd_boards_reply_entries(uint64_t, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
 wi_boolean_t							wd_boards_edit_entry(uint64_t, wi_string_t *, wi_string_t *, wi_string_t *, uint32_t *);
 wi_boolean_t							wd_boards_delete_entry(uint64_t, wi_boolean_t, uint32_t *);
-wi_boolean_t							wd_boards_delete_entries_of_account(wi_string_t *);
+wi_boolean_t							wd_boards_delete_entries_of_account(wi_string_t *, wi_mutable_array_t *);
+uint32_t								wd_boards_check_entry(uint64_t, uint64_t *);
+void									wd_boards_publish_entry_message(uint64_t, wd_message_t *, wd_features_t);
+void									wd_boards_publish_out_of_date(uint64_t, wd_features_t);
 
 uint32_t								wd_boards_set_board_marker(uint64_t, uint64_t);
 uint32_t								wd_boards_set_topic_marker(uint64_t, uint64_t);

@@ -48,9 +48,6 @@
 /* bytes of an entry apart from its strings */
 #define WD_STORE_POST_SIZE			400
 
-/* posts that are deleted at the same time, as each can take others with it */
-#define WD_STORE_DELETE_COUNT		100
-
 /* what remains of an entry whose place is still needed */
 #define WD_STORE_CLEAR_POST \
 	"UPDATE posts SET deleted = 1, nick = '', login = '', title = NULL, text = '', style = NULL, news = NULL, member = 0, " \

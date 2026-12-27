@@ -1,0 +1,64 @@
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< admin: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 201 1\x04
++ anna
+> anna: HELLO\x04
+< anna: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> anna: NICK anna\x04
+> anna: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< anna: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> anna: USER anna\x04
+> anna: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 302 1\x1c2\x1c0\x1c0\x1c0\x1canna\x1canna\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 201 2\x04
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< guest: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< admin: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< anna: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< guest: 201 3\x04
++ old
+> old: HELLO\x04
+< old: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> old: NICK old\x04
+> old: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> old: USER guest\x04
+> old: PASS \x04
+< admin: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< anna: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< guest: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< old: 201 4\x04
+> admin: @1 LIST /\x04
+< admin: 410 /Drop Box\x1c3\x1c1\x1c{time}\x1c{time}\x04
+< admin: 410 /folder\x1c1\x1c2\x1c{time}\x1c{time}\x04
+< admin: 410 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 410 /Uploads\x1c2\x1c0\x1c{time}\x1c{time}\x04
+< admin: 411 /\x1c{free space}\x04
+< admin: 211 1\x1c0\x04
+> admin: @2 SEARCH readme\x04
+< admin: 420 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x04
+< admin: 421 Done\x04
+< admin: 211 2\x1c0\x04
+> admin: @3 STAT /readme.txt\x04
+< admin: 402 /readme.txt\x1c0\x1c13\x1c{time}\x1c{time}\x1c0235e57667779148a40dd8122e28069841b21533\x1c\x04
+< admin: 211 3\x1c0\x04
+> admin: @4 MOVE /readme.txt\x1c/moved\x04
+< admin: 211 4\x1c0\x04
+> admin: @5 GET /moved\x1c0\x04
+< admin: 400 /moved\x1c0\x1c{key}\x1ctag=5\x04
+< admin: 211 5\x1c0\x04
+> admin, transfer: TRANSFER {key}\x04
+< admin, transfer: Hello, Wired\x0a
+< admin, transfer closed
+< admin: 405 /moved\x1c0\x1c0\x1ctag=5\x04

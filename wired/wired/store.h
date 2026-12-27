@@ -142,8 +142,106 @@ struct _wd_store_entry {
 	
 	/* 0 if it was not edited */
 	int64_t								edited;
+	
+	/* the number of the entry that it answers, or 0 */
+	uint64_t							reply;
+	
+	/* only a placeholder */
+	wi_boolean_t						deleted;
 };
 typedef struct _wd_store_entry			wd_store_entry_t;
+
+/* An emoji that a member has added to an entry of the public chat or of a board */
+struct _wd_store_reaction {
+	wi_runtime_base_t					base;
+	
+	uint64_t							entry;
+	wi_string_t							*emoji;
+	wi_string_t							*identity;
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	
+	/* users who have added the same one */
+	uint64_t							count;
+};
+typedef struct _wd_store_reaction		wd_store_reaction_t;
+
+/* What a member tells about itself, with when the account was created and was last connected, as far as it is known */
+struct _wd_store_profile {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*text;
+	wi_string_t							*style;
+	wi_string_t							*image;
+	wi_string_t							*links;
+	uint64_t							since;
+	uint64_t							seen;
+	
+	/* what the member does is not told to others */
+	wi_boolean_t						hidden;
+};
+typedef struct _wd_store_profile		wd_store_profile_t;
+
+/* What is NULL or -1 stays as it is. A new text has no other style than this one. */
+struct _wd_store_profile_changes {
+	wi_string_t							*text;
+	wi_string_t							*style;
+	wi_string_t							*image;
+	wi_string_t							*links;
+	int									hidden;
+};
+typedef struct _wd_store_profile_changes	wd_store_profile_changes_t;
+
+/* A login. Only those of members have an identity, and none if it is not known. */
+struct _wd_store_connect {
+	wi_runtime_base_t					base;
+	
+	uint64_t							time;
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_boolean_t						member;
+	wi_string_t							*identity;
+};
+typedef struct _wd_store_connect		wd_store_connect_t;
+
+/* An application for an account, with the hash of the password */
+struct _wd_store_application {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*login;
+	wi_string_t							*password;
+	wi_string_t							*text;
+	wi_string_t							*ip;
+	int64_t								time;
+};
+typedef struct _wd_store_application	wd_store_application_t;
+
+enum _wd_store_file_state {
+	WD_STORE_FILE_NEW					= 0,
+	
+	/* it has moved, was written again or was missing */
+	WD_STORE_FILE_CHANGED,
+	WD_STORE_FILE_KNOWN
+};
+typedef enum _wd_store_file_state		wd_store_file_state_t;
+
+/* One in the record of the files, with the time when it was found, or 0 if it was there before */
+struct _wd_store_file {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*path;
+	uint64_t							inode;
+	uint64_t							size;
+	uint64_t							modified;
+	
+	uint64_t							number;
+	uint64_t							found;
+	
+	/* what the record knows of a file that the index has found, and its path there if that is another one */
+	wd_store_file_state_t				state;
+	wi_string_t							*old_path;
+};
+typedef struct _wd_store_file			wd_store_file_t;
 
 /* An invitation that is not used up. The code itself is known only to those who have it. */
 struct _wd_store_code {
@@ -296,14 +394,13 @@ wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *, wi_bo
 wi_array_t *							wd_store_unfinished_deletions(void);
 wi_boolean_t							wd_store_begin_deletion(wi_string_t *);
 wi_boolean_t							wd_store_finish_deletion(wi_string_t *);
-wi_boolean_t							wd_store_set_login_time(wi_string_t *);
 wd_store_result_t						wd_store_lost_account(wd_store_type_t, wi_string_t *, wi_string_t *, wi_set_t *, wd_store_account_t *, int64_t *);
 
 void									wd_store_set_history_limits(int64_t, int64_t);
 wd_store_entry_t *						wd_store_entry_with_type(wd_store_entry_type_t);
 wd_store_result_t						wd_store_add_entry(wd_store_entry_t *);
 wd_store_result_t						wd_store_edit_entry(wd_store_entry_t *);
-wd_store_result_t						wd_store_delete_entry(uint64_t, wd_store_entry_t *);
+wi_array_t *							wd_store_delete_entry(uint64_t, wd_store_entry_t *, wd_store_result_t *);
 wd_store_result_t						wd_store_delete_entries_of_account(wi_string_t *);
 wi_boolean_t							wd_store_expire_entries(void);
 
@@ -316,6 +413,40 @@ wi_boolean_t							wd_store_number_of_latest(wi_uinteger_t, uint64_t *);
 wd_store_result_t						wd_store_set_marker(wi_string_t *, wi_string_t *, uint64_t *);
 wi_boolean_t							wd_store_marker(wi_string_t *, wi_string_t *, uint64_t *);
 wi_boolean_t							wd_store_count_unread(wi_string_t *, uint64_t, uint64_t *);
+
+wd_store_reaction_t *					wd_store_reaction(void);
+wd_store_result_t						wd_store_change_reaction(wd_store_reaction_t *, wi_boolean_t, wi_uinteger_t);
+wi_array_t *							wd_store_reactions(uint64_t);
+wi_array_t *							wd_store_reaction_counts(uint64_t, wi_string_t *);
+wi_mutable_array_t *					wd_store_boards_with_reactions(wi_string_t *);
+
+wd_store_connect_t *					wd_store_connect_record(void);
+wi_boolean_t							wd_store_begin_session(wd_store_connect_t *, wi_boolean_t, uint64_t *);
+wi_boolean_t							wd_store_end_session(wi_string_t *);
+wi_array_t *							wd_store_connects(int64_t, wi_uinteger_t);
+wi_boolean_t							wd_store_expire_connects(int64_t);
+wd_store_result_t						wd_store_change_profile(wi_string_t *, const wd_store_profile_changes_t *);
+wd_store_profile_t *					wd_store_profile(wi_string_t *);
+
+wd_store_application_t *				wd_store_application(void);
+wd_store_result_t						wd_store_check_application(wi_string_t *, wi_uinteger_t, wi_uinteger_t);
+wi_boolean_t							wd_store_add_application(wd_store_application_t *, wi_string_t *);
+wd_store_application_t *				wd_store_application_for_login(wi_string_t *, wd_store_result_t *);
+wi_array_t *							wd_store_applications(void);
+wd_store_result_t						wd_store_delete_application(wi_string_t *);
+wi_boolean_t							wd_store_expire_applications(void);
+
+wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
+wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);
+wi_boolean_t							wd_store_end_files(void);
+wi_boolean_t							wd_store_find_files(wi_array_t *);
+wi_boolean_t							wd_store_change_files(wi_array_t *);
+wi_mutable_array_t *					wd_store_numbers_of_files(uint64_t, uint64_t);
+wi_boolean_t							wd_store_set_files_missing(wi_array_t *);
+wi_boolean_t							wd_store_add_file(wd_store_file_t *);
+wi_boolean_t							wd_store_move_files(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_delete_files(wi_string_t *);
+wi_array_t *							wd_store_files(uint64_t, uint64_t, wi_uinteger_t);
 
 wd_store_code_t *						wd_store_code(void);
 wd_store_result_t						wd_store_add_code(wd_store_code_t *, wi_uinteger_t);

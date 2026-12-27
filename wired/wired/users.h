@@ -62,10 +62,17 @@ enum _wd_features {
 	WD_FEATURE_ACCOUNT					= (1 << 7),
 	WD_FEATURE_PAGE						= (1 << 8),
 	WD_FEATURE_BOARDS					= (1 << 9),
-	WD_FEATURE_PICTURES					= (1 << 10),
+	
+	/* version 2 of the changes: replies in the public chat, and reactions */
+	WD_FEATURE_REPLIES					= (1 << 10),
+	
+	WD_FEATURE_PROFILE					= (1 << 11),
+	WD_FEATURE_FILES					= (1 << 12),
+	WD_FEATURE_APPLICATIONS				= (1 << 13),
+	WD_FEATURE_PICTURES					= (1 << 14),
 	
 	/* can reach all files, which depends on the account */
-	WD_FEATURE_ALL_FILES				= (1 << 11)
+	WD_FEATURE_ALL_FILES				= (1 << 15)
 };
 typedef uint32_t						wd_features_t;
 

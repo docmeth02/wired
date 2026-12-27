@@ -53,6 +53,7 @@
 #include "news.h"
 #include "pictures.h"
 #include "ratelimits.h"
+#include "profiles.h"
 #include "registration.h"
 #include "server.h"
 #include "settings.h"
@@ -260,6 +261,7 @@ int main(int argc, const char **argv) {
 	wd_boards_init();
 	wd_ratelimits_init();
 	wd_registration_init();
+	wd_profiles_init();
 	wd_users_init();
 	wd_files_init();
 	wd_news_init();
@@ -331,6 +333,7 @@ int main(int argc, const char **argv) {
 	wd_history_schedule();
 	wd_boards_schedule();
 	wd_registration_schedule();
+	wd_profiles_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();

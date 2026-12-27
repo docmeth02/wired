@@ -67,6 +67,7 @@ static wd_ratelimit_record_t *			wd_ratelimits_create_record(wi_string_t *, wi_t
 static const wd_ratelimit_rule_t		wd_ratelimits_rules[] = {
 	[WD_RATELIMIT_ENTRIES]				= { 60,		WD_RATELIMITS_MINUTE,	false },
 	[WD_RATELIMIT_CHANGES]				= { 30,		WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_REACTIONS]			= { 30,		WD_RATELIMITS_MINUTE,	false },
 	[WD_RATELIMIT_MARKERS]				= { 120,	WD_RATELIMITS_MINUTE,	false },
 	[WD_RATELIMIT_REGISTRATIONS]		= { 3,		WD_RATELIMITS_HOUR,		false },
 	[WD_RATELIMIT_ALL_REGISTRATIONS]	= { 30,		WD_RATELIMITS_HOUR,		true },
