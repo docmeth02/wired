@@ -1,12 +1,15 @@
 """Starts wired and trackerd for a test, each in its own temporary root and on its own ports."""
 
+import contextlib
 import fcntl
+import functools
 import os
 import random
 import re
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -77,6 +80,26 @@ def wait_until(condition, timeout=client.TIMEOUT, message="condition not met"):
         if time.monotonic() > deadline:
             raise AssertionError("%s within %.0f s" % (message, timeout))
         time.sleep(0.02)
+
+
+@functools.lru_cache(maxsize=None)
+def slowness():
+    """How many times slower than an ordinary computer this one is, for limits of time; 1 for all that are not.
+
+    It takes the processor time of some work in SQLite, on which other processes have little effect. Real computers
+    need 0.05 to 0.14 s for it, the latter as a background process; one that is emulated needs more than 0.7 s.
+    """
+    def work():
+        start = time.process_time()
+        with contextlib.closing(sqlite3.connect(":memory:")) as database:
+            database.execute("CREATE TABLE numbers (number INTEGER PRIMARY KEY, text TEXT)")
+            database.execute("CREATE INDEX texts ON numbers (text)")
+            database.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) "
+                             "INSERT INTO numbers SELECT i, i * 7919 % 50021 || 'text' FROM n")
+            database.execute("DELETE FROM numbers WHERE number % 2")
+        return time.process_time() - start
+
+    return max(1.0, min(work() for _ in range(3)) / 0.15)
 
 
 def reserve_ports():

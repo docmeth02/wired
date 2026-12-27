@@ -10,7 +10,7 @@ import time
 import unittest
 
 import client
-from harness import user_fields, wait_until
+from harness import slowness, user_fields, wait_until
 from test_boards import NEWS, WITHOUT_BOARDS, BoardsTestCase, grants
 
 FS, GS = "\x1c", "\x1d"
@@ -196,8 +196,8 @@ class ImportTest(NewsTestCase):
         posted = time.monotonic() - start
         self.assertEqual(8001, len(self.in_file(server)))
         print("PRINT large file: start %.2f s, post %.2f s" % (started, posted), flush=True)
-        self.assertLess(started, 15)
-        self.assertLess(posted, 5)
+        self.assertLess(started, 15 * slowness())
+        self.assertLess(posted, 5 * slowness())
 
 
 class BoardTest(NewsTestCase):
@@ -487,7 +487,8 @@ class FailureTest(NewsTestCase):
                 for connection in (editor, extra):
                     connection.run("NICK", "Same")
                 self.stop_store(server)
-                time.sleep(1 - time.time() % 1)     # Both need the same second.
+                # All need the same second, which time() of Linux reaches some milliseconds late.
+                time.sleep(1.05 - time.time() % 1)
                 self.assertEqual([0, 0, 0], [connection.run("POST", "text").code for connection in (editor, extra, editor)])
                 self.assertEqual(1, len({post.split(FS)[1] for post in self.in_file(server)[:3]}))
                 if lost:
