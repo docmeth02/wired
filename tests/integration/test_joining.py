@@ -379,9 +379,15 @@ class CrashTest(JoiningTestCase):
 
 class RaceTest(JoiningTestCase):
     def test_everything_changes(self):
-        """Reloads, a group that comes and goes, and inviters that are deleted, while others register."""
+        """Reloads, a group that comes and goes, and inviters that are deleted, while others register. An address can only
+        create a few accounts, so there are several servers."""
+        for number in range(6):
+            with self.subTest(number):
+                self.race()
+
+    def race(self):
         server = self.start(users="".join(rights_line(user_fields("inviter%d" % number, **NEWS), "invite=1") for number in range(2)))
-        end = time.monotonic() + 8
+        end = time.monotonic() + 1.5
         problems, created, used = [], [], set()
         admin, editor = self.login(server, "admin"), self.login(server, "admin")
 
@@ -413,7 +419,7 @@ class RaceTest(JoiningTestCase):
                 result = inviter.run("CREATECODE")
                 if result.code == 544:
                     return
-                code = result.messages[-1].attributes["code"]
+                code = next(message for message in result.messages if message.code == 630).attributes["code"]      # others can come between
                 login = "zoe%d" % number
                 answer = visitor.run("REGISTER", login, SECRET, "code=" + code).code
                 if answer == 0:
@@ -433,6 +439,7 @@ class RaceTest(JoiningTestCase):
         self.assertEqual([], self.query(server, "SELECT * FROM codes WHERE account IS NOT NULL"))
         self.assertEqual(server.identities(), self.known(server))
         self.assert_alive(server)
+        server.stop()
 
 
 class CodesTest(JoiningTestCase):
