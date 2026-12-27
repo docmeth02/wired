@@ -211,7 +211,7 @@ final class ImageTests: ViewTestCase {
 
 		try server.send("302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1")
 		try await wait { chat.people.count == 2 }
-		try await draw(model, name: "chat-entries", showing: "a warm blanket", "Good question")
+		try await draw(model, name: "chat-entries", showing: "on Friday!", "Good question")
 		chat.answer(try XCTUnwrap(chat.transcript.entries.first { $0.number == 7 }))
 		chat.draft = "one more thing:\nthe batteries"
 		try await draw(model, name: "chat-answering", showing: "Reply to Alex", "the batteries")

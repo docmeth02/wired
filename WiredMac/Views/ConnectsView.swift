@@ -36,9 +36,9 @@ struct ConnectsView: View {
 			}
 		}
 		.onAppear(perform: connects.load)
-		// After another connection. Whoever is idle and gets the right stays idle.
-		.onChange(of: connects.canList) {
-			if !session.isIdle {
+		// After another connection. Whoever is idle stays idle, and gets the list later.
+		.onChange(of: connects.canList && !session.isIdle) { _, isReady in
+			if isReady {
 				connects.load()
 			}
 		}

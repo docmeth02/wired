@@ -204,6 +204,7 @@ class JoiningTests: ServerTestCase {
 		// The bookmark already has the login, and explains what is missing.
 		let bookmark = try XCTUnwrap(model.settings.bookmarks.first)
 
+		XCTAssertNotEqual(bookmark.serverName, "")
 		try await wait { self.passwords.passwords[bookmark.id] == "lighthouse" }
 		model.sheet = nil
 		model.connect(to: bookmark)
