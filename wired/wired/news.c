@@ -212,6 +212,7 @@ static wi_boolean_t wd_news_create_board(void) {
 	wd_server_unlock_publishing();
 	
 	if(result == WD_STORE_DONE) {
+		wi_fs_delete_path(wd_news_authors_path());
 		wi_log_info(WI_STR("The news have a board of their own now, with %u %s"),
 			wi_array_count(posts), (wi_array_count(posts) == 1) ? "post" : "posts");
 	}
