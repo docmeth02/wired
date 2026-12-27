@@ -48,9 +48,19 @@
 #define WD_PAGES_TIME					(90 * 86400)
 
 
+static wi_boolean_t						wd_pages_user_has_right(wd_user_t *, wd_rights_t);
+
+
 /* Deletes what is too old */
 void wd_pages_update(void) {
 	wd_store_expire_pages(time(NULL) - WD_PAGES_TIME);
+}
+
+
+
+/* Whether the session still has it. What follows from that must happen before the publishing lock is released. */
+static wi_boolean_t wd_pages_user_has_right(wd_user_t *user, wd_rights_t right) {
+	return (wd_user_state(user) == WD_USER_LOGGED_IN && (wd_user_rights(user) & right));
 }
 
 
@@ -94,10 +104,16 @@ uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored,
 	
 	wd_server_lock_publishing();
 	
+	if(!wd_pages_user_has_right(user, WD_RIGHT_PAGE_SYSOP)) {
+		wd_server_unlock_publishing();
+		
+		return 516;
+	}
+	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	
 	while((receiver = wi_enumerator_next_data(enumerator))) {
-		if(receiver != user && wd_user_state(receiver) == WD_USER_LOGGED_IN && (wd_user_rights(receiver) & WD_RIGHT_ANSWER_PAGES)) {
+		if(receiver != user && wd_pages_user_has_right(receiver, WD_RIGHT_ANSWER_PAGES)) {
 			wi_mutable_array_add_data(receivers, receiver);
 			
 			if(!wd_user_is_idle(receiver))
@@ -131,17 +147,22 @@ uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored,
 
 uint32_t wd_pages_reply_pages(wd_user_t *user) {
 	wi_enumerator_t		*enumerator;
-	wi_array_t			*pages;
+	wi_array_t			*pages = NULL;
 	wd_store_page_t		*page;
 	wd_message_t		*message;
+	wi_boolean_t		has_right;
 	
-	if(!(wd_user_rights(user) & WD_RIGHT_ANSWER_PAGES))
-		return 516;
+	wd_server_lock_publishing();
 	
-	pages = wd_store_pages();
+	has_right = wd_pages_user_has_right(user, WD_RIGHT_ANSWER_PAGES);
+	
+	if(has_right)
+		pages = wd_store_pages();
+	
+	wd_server_unlock_publishing();
 	
 	if(!pages)
-		return 500;
+		return has_right ? 500 : 516;
 	
 	enumerator = wi_array_data_enumerator(pages);
 	
@@ -163,10 +184,22 @@ uint32_t wd_pages_reply_pages(wd_user_t *user) {
 
 
 uint32_t wd_pages_delete_page(wd_user_t *user, uint64_t number) {
-	if(!(wd_user_rights(user) & WD_RIGHT_ANSWER_PAGES))
+	wd_store_result_t	result = WD_STORE_FAILED;
+	wi_boolean_t		has_right;
+	
+	wd_server_lock_publishing();
+	
+	has_right = wd_pages_user_has_right(user, WD_RIGHT_ANSWER_PAGES);
+	
+	if(has_right)
+		result = wd_store_delete_page(number);
+	
+	wd_server_unlock_publishing();
+	
+	if(!has_right)
 		return 516;
 	
-	switch(wd_store_delete_page(number)) {
+	switch(result) {
 		case WD_STORE_DONE:			return 0;
 		case WD_STORE_NOT_FOUND:	return 540;
 		default:					return 500;

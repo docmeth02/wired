@@ -544,7 +544,7 @@ uint32_t wd_registration_reply_codes(wd_user_t *user) {
 	
 	wd_accounts_begin_reading();
 	
-	if(!(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
 		result = 516;
 	
 	if(result == 0) {
@@ -678,7 +678,7 @@ uint32_t wd_registration_delete_code(wd_user_t *user, uint64_t number) {
 	
 	wd_accounts_begin_reading();
 	
-	rights = wd_user_rights(user);
+	rights = (wd_user_state(user) == WD_USER_LOGGED_IN) ? wd_user_rights(user) : 0;
 	
 	if(rights & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)) {
 		code = wd_store_code_with_number(number, &result);

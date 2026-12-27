@@ -25,6 +25,12 @@ SECRET, OTHER = client.password_hash("secret"), client.password_hash("other")
 DAY = 86400
 
 
+def slow_trigger(table, condition="1"):
+    """SQL that lets the server need a second or more for deleting a row."""
+    return ("CREATE TRIGGER slow BEFORE DELETE ON %s WHEN %s BEGIN SELECT (WITH RECURSIVE n (value) AS "
+            "(SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 10000000) SELECT MAX(value) FROM n); END" % (table, condition))
+
+
 class JoiningTestCase(ExtensionsTestCase, IdentityTestCase):
     def start(self, mode="invite", group="new", users="", groups="", config=None, **options):
         """With the group "new", an account "inviter" that has all that it gives, and "manager"."""
@@ -640,6 +646,21 @@ class CodesTest(JoiningTestCase):
         self.assertEqual(1, len(self.codes(inviter)))
         self.assertNotIn("yves", server.identities("accounts/users"))
 
+    def test_account_is_deleted_meanwhile(self):
+        """A session that has ended deletes no codes of others."""
+        server = self.start(users=rights_line(user_fields("helper", **NEWS), "approve-accounts=1 invite=1"))
+        admin, helper = self.member(server, "admin"), self.member(server, "helper")
+        self.code(self.member(server, "inviter"))
+        (number, creator), = self.query(server, "SELECT number, creator FROM codes")
+        self.code(helper)
+        self.query(server, slow_trigger("codes", "OLD.creator != '%s'" % creator))
+        tag = admin.send_tagged("DELETEUSER", "helper")
+        time.sleep(0.3)
+        helper.send_tagged("DELETECODE", number)
+        self.assertEqual(0, admin.result(tag).code)
+        helper.wait_closed()
+        self.assertEqual([(number,)], self.query(server, "SELECT number FROM codes"))
+
     def test_guests_share_their_codes(self):
         server = self.start(groups=account_line(group_fields("guests")), group="guests",
                             users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1"))
@@ -796,6 +817,32 @@ class PagesTest(JoiningTestCase):
         second = self.member(server, "second")
         self.assertEqual({"stored": "1", "active": "1"}, member.run("PAGE", "text").attributes)
         self.assertEqual({first, second.wait_for(305).attributes["id"]}, set(self.pages(second)))
+
+    def test_session_ends_meanwhile(self):
+        """Nothing is deleted any more by a session after its end, although its command has begun before."""
+        server = self.start()
+        admin, sysop, second = (self.member(server, name) for name in ("admin", "sysop", "second"))
+        self.fill(server, "'x'", 2)
+        first, last = self.pages(sysop)
+        self.query(server, slow_trigger("pages"))
+        slow = second.send_tagged("DELETEPAGE", first)
+        time.sleep(0.2)
+        sysop.send_tagged("DELETEPAGE", last)
+        time.sleep(0.2)
+        self.assertEqual(0, admin.run("KICK", sysop.uid, "").code)
+        pages = self.query(server, "SELECT number FROM pages WHERE number = ?", last)
+        self.assertEqual(0, second.result(slow).code)
+        sysop.wait_closed()
+        time.sleep(1)
+        self.assertEqual(pages, self.query(server, "SELECT number FROM pages WHERE number = ?", last))
+
+    def test_withdrawn_right(self):
+        server = self.start()
+        admin, sysop = self.member(server, "admin"), self.member(server, "sysop")
+        self.fill(server, "'x'", 1)
+        number, = self.pages(sysop)
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("sysop", "secret")).code)
+        self.assertEqual((516, 516), (sysop.run("PAGES").code, sysop.run("DELETEPAGE", number).code))
 
     def test_expiration(self):
         """After 90 days, which the server looks for at the start and once a minute."""
