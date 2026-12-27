@@ -14,6 +14,8 @@ These lines of input change a wired, and "ok" is the answer to each:
   restart                     it ends and starts again
   kill                        the same, but it has no time to end
   reset                       the same as restart, but it finds no stored data any more
+  update TEXT ...             the same as reset, and an older version has left a post in the news for each word
+  add TEXT                    an older version or an editor puts a post into the news
   wire                        the terminal client, which only knows Wired 1.1, logs in as a guest and shows the chat
   type TEXT                   the terminal client gets a line
   shows TEXT                  waits until the terminal client shows the text after what it had to show before
@@ -41,8 +43,9 @@ these lines of input:
   invite, open or off         another mode for the registration
   idle NICK                   waits until this user is idle, which takes up to a minute if the server is a real one
   forget                      the limits are over
-  fill NICK BOARD N M         creates a board with N topics of this user, of which the last one has M replies
-  outdate N                   many entries of the board with this number were deleted at once
+  fill BOARD N M              creates a board with N topics of a user who is gone, of which the last one has M replies. If
+                              the server is a real one, it starts again
+  outdate N                   much on the board with this number has changed at once
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -50,6 +53,7 @@ certificate for transfers. A silent server accepts connections, but no TLS, and 
 """
 
 import base64
+import contextlib
 import hashlib
 import os
 import queue
@@ -57,6 +61,7 @@ import re
 import select
 import signal
 import socket
+import sqlite3
 import ssl
 import sys
 import tempfile
@@ -132,15 +137,26 @@ class Wired:
             self.server.send_signal(signal.SIGHUP)
             if self.extension:
                 self.extension.set_duration(int(arguments[0]))
+        elif command == "add":
+            self.write_news(arguments + [self.server.read("news")])
+            self.server.send_signal(signal.SIGHUP)
         else:
             self.server.stop(signal.SIGKILL if command == "kill" else signal.SIGTERM)
-            if command == "reset":
+            if command in ("reset", "update"):
                 for name in os.listdir(self.server.root):
                     if name.startswith("database"):
                         os.remove(self.server.path(name))
                 if self.extension:
                     self.extension.history.reset()
+            if command == "update":
+                self.write_news(arguments)
             self.server.start()
+
+    def write_news(self, posts):
+        """The latest first. What has more than one field is already in the format of the file."""
+        date = "2025-12-24T12:00:00+00:00"
+        self.server.write("news", client.text(client.GS).join(
+            post if client.text(client.FS) in post else client.text(client.FS).join(("Old", date, post)) for post in posts if post))
 
     def set_rights(self, name, *rights):
         users = self.server.read("users")
@@ -194,10 +210,10 @@ class Joining:
         if command == "idle":
             self.wait_for_idle(*arguments)
         elif command == "fill":
-            nick, name, *counts = arguments
-            self.extension.boards.fill(name, *map(int, counts), nick)
+            name, *counts = arguments
+            (self.extension.boards.fill if self.extension else self.fill)(name, *map(int, counts))
         elif command == "outdate":
-            self.extension.boards.outdate(int(*arguments))
+            (self.extension.boards.outdate if self.extension else self.outdate)(int(*arguments))
         elif command == "forget":
             if self.extension:
                 self.extension.administration.uses.clear()
@@ -208,6 +224,46 @@ class Joining:
             self.extension.send_agreements()
         else:
             self.configure("new accounts", command)
+
+    @contextlib.contextmanager
+    def member(self, login, password):
+        with self.server.connect() as connection:
+            connection.hello()
+            connection.negotiate()
+            for command in (("NICK", login), ("USER", login), ("PASS", client.password_hash(password))):
+                connection.send(*command)
+            connection.wait_for(201)
+            yield connection
+
+    @staticmethod
+    def perform(connection, *command):
+        result = connection.run(*command)
+        if result.code:
+            raise client.ProtocolError("%s: %d" % (command[0], result.code))
+        return result.attributes
+
+    def fill(self, name, topic_count, reply_count):
+        """The server only accepts a few entries in a minute, so they are written while it doesn't run. Everybody is disconnected."""
+        with self.member("admin", "secret") as admin:
+            board = int(self.perform(admin, "CREATEBOARD", name)["id"])
+        self.server.stop()
+        with contextlib.closing(sqlite3.connect(self.server.path("database"))) as database, database:
+            first = database.execute("SELECT reserved FROM store").fetchone()[0] + 1
+            last_topic, now = first + topic_count - 1, int(time.time())
+            posts = [(first + index, first + index, None, first + index, title, text) for index, (title, text) in enumerate(boards.topics(topic_count))]
+            posts += [(last_topic + index + 1, last_topic, last_topic, None, None, text) for index, text in enumerate(boards.replies(reply_count))]
+            database.executemany("INSERT INTO posts (number, board, topic, reply, last, title, text, time, nick, login, member, identity, edited, old) "
+                                 "VALUES (?, %d, ?, ?, ?, ?, ?, %d, 'Mira', 'mira', 1, 'gone', 0, 0)" % (board, now), posts)
+            database.execute("UPDATE store SET reserved = ?", (posts[-1][0],))
+        self.server.start()
+
+    def outdate(self, number):
+        """An account is deleted together with all that it has written."""
+        with self.member("admin", "secret") as admin:
+            self.perform(admin, "CREATEUSER", *harness.user_fields("leaver", "secret"))
+            with self.member("leaver", "secret") as leaver:
+                self.perform(leaver, "WRITE", "b%d" % number, "Goodbye")
+            self.perform(admin, "DELETEUSER", "leaver", "entries=1")
 
     def wait_for_idle(self, nick):
         if self.extension:
@@ -574,13 +630,14 @@ class ExtendedSession:
         if name == b"PASS":
             self.is_member = self.login != "guest" and bool(rest)
         if tag and "boards" in self.capabilities and self.is_about_boards(name, fields):
-            handler = self.boards.HANDLERS.get(name) or self.ENTRY_HANDLERS[name]
+            handler, *limit = self.boards.HANDLERS[name]
             if name == b"SEEN":
                 # The client may close the connection right after it.
                 with self.history.lock:
-                    result = self.boards.handle(handler, self, [client.text(field) for field in fields])
+                    delay = self.extension.delay(*limit, self.login)
+                    result = [541, "retry=%d" % delay] if delay else self.boards.handle(handler, self, [client.text(field) for field in fields])
                 return self.ping(lambda: self.send(b"211", tag, *result))
-            return self.ping(lambda: self.answer(tag, lambda session, fields: self.boards.handle(handler, session, fields), [], fields))
+            return self.ping(lambda: self.answer(tag, lambda session, fields: self.boards.handle(handler, session, fields), limit, fields))
         if name == b"POST" and self.boards and self.boards.news_board and self.posts_news:
             with self.history.lock:
                 self.boards.add(self, self.boards.news_board, client.text(fields[0]))
@@ -604,13 +661,12 @@ class ExtendedSession:
             is_too_long = name in (b"SAY", b"ME", b"MSG") and len(fields[1]) > 65536
             self.ping(lambda: self.end(tag, b"542" if is_too_long else b"500"))
 
-    ENTRY_HANDLERS = {b"ENTRIES": boards.Boards.list_entries, b"EDIT": boards.Boards.edit, b"DELETEENTRY": boards.Boards.delete,
-                      b"SEEN": boards.Boards.see}
-
     def is_about_boards(self, name, fields):
         if name in (b"EDIT", b"DELETEENTRY"):
             return fields[0].isdigit() and int(fields[0]) in self.boards.posts
-        return name in self.boards.HANDLERS or name in self.ENTRY_HANDLERS and fields[0][:1] in (b"b", b"t")
+        if name in (b"ENTRIES", b"SEEN"):
+            return fields[0][:1] in (b"b", b"t")
+        return name in self.boards.HANDLERS
 
     def post_news(self, text):
         """Plain sessions get the topics of the linked board from the server itself."""
@@ -730,7 +786,11 @@ class ExtendedSession:
     def change_account(self, tag, name, fields):
         kind = self.ACCOUNT_COMMANDS[name]
         if name.startswith(b"DELETE"):
-            error, apply = 0, lambda: self.delete_account(kind, fields[0])
+            error, apply = 0, lambda: self.delete_account(kind, fields[0], entries)
+            entries = "entries=1" in fields[1:]
+            if entries and "moderate" not in self.rights:
+                error = 516
+            del fields[1:]
         else:
             account = joining.Account(kind, fields)
             rights = self.options(fields[len(account.fields):]).get("rights", "") if "rights" in self.capabilities else ""
@@ -743,13 +803,13 @@ class ExtendedSession:
         self.extension.send(self.server_side, name + b" " + client.FS.join(map(client.encode, fields)) + client.EOT)
         self.ping(lambda: self.end_account(tag, apply))
 
-    def delete_account(self, kind, name):
+    def delete_account(self, kind, name, entries):
         self.administration.delete(kind, name)
         if self.boards:
             with self.history.lock:
                 for board in self.boards.boards.values():
                     board.access.pop((kind, name), None)
-                if kind == "user":
+                if entries:
                     self.boards.delete_author(self, name)
 
     def end_account(self, tag, apply):

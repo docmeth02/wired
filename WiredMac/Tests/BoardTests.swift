@@ -3,7 +3,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Boards with a server for Wired 1.2.
-final class BoardTests: ServerTestCase {
+class BoardTests: ServerTestCase {
 	private func user(_ name: String) -> AccountID {
 		AccountID(kind: .user, name: name)
 	}
@@ -148,6 +148,12 @@ final class BoardTests: ServerTestCase {
 		try await wait { guestBoats.topics.map(\.title) == ["Sails", "Ropes"] }
 		XCTAssertEqual(guestBoats.board.topicCount, 2)
 		XCTAssertEqual(other.state.replyCount, 0)
+		XCTAssertEqual(guestTopic.latestReply?.nick, "Alex")
+
+		// The same is in the list for those who come later.
+		let later = try await board("Boats", try await logInGuest("Kim", to: server))
+
+		XCTAssertEqual(later.topics.map(\.latestReply), guestBoats.topics.map(\.latestReply))
 	}
 
 	func testEditingAndDeleting() async throws {
@@ -206,6 +212,23 @@ final class BoardTests: ServerTestCase {
 		admin.boards.delete(second.replies[0])
 		try await wait { boats.topics.isEmpty && memberBoats.topics.isEmpty }
 		XCTAssertNil(alerts.failure)
+	}
+
+	/// What was typed stays if the server has got too much.
+	func testLimit() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+		let topic = try await post("Sails", in: try await createBoard("Boats", admin), admin)
+
+		for number in 2...10 {
+			try await reply(FormattedText("Reply \(number)"), to: topic, admin)
+		}
+
+		admin.boards.setDraft("One more", for: topic)
+		admin.boards.reply(to: topic)
+		try await wait { self.alerts.failure != nil && !admin.boards.isReplying }
+		XCTAssertEqual(admin.boards.replyDrafts[topic.id], "One more")
+		XCTAssertEqual(topic.replies.count, 9)
 	}
 
 	/// The server only knows the connection of a guest, and the first message about the new entry can't tell it.
@@ -639,7 +662,7 @@ final class BoardTests: ServerTestCase {
 		admin.accounts.save()
 		try await wait { member.boards.boards.count == 1 }
 		XCTAssertTrue(member.isConnected)
-		XCTAssertEqual(boats.board.access, [user("zoe"): Board.Access(canRead: false)])
+		try await wait { boats.board.access == [self.user("zoe"): Board.Access(canRead: false)] }
 		try await wait { admin.accounts.editor.map { $0 !== editor && $0.boards != nil } == true }
 		XCTAssertEqual(admin.accounts.editor?.access(to: boats.board), Board.Access(canRead: false))
 		XCTAssertNil(alerts.failure)
@@ -741,10 +764,34 @@ final class BoardTests: ServerTestCase {
 		try await open(memberTopic, member)
 		try await reply("Bye", to: memberTopic, member)
 		try await wait { topic.replies.count == 1 && boats.topics.count == 2 }
-		admin.accounts.delete([user("zoe")])
+		XCTAssertTrue(admin.accounts.canDeleteEntries(of: [user("zoe")]))
+		admin.accounts.delete([user("zoe")], withEntries: true)
 		try await wait { boats.topics.count == 1 && topic.replies.isEmpty && boats.start != nil }
 		XCTAssertEqual(boats.board.topicCount, 1)
 		XCTAssertEqual(boats.selectedTopic?.id, topic.id)
+	}
+
+	/// Without that, they stay, but nobody can change them any more.
+	func testEntriesOfDeletedAccount() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createMember(admin)
+
+		let boats = try await createBoard("Boats", admin)
+		let member = try await logInMember(to: server)
+
+		try await post("Ropes", in: try await board("Boats", member), member)
+		try await wait { boats.topics.count == 1 }
+		admin.accounts.delete([user("zoe")])
+		try await wait { !member.isConnected && !admin.accounts.isLoading && !admin.accounts.list.contains(self.user("zoe")) }
+		try await createMember(admin)
+
+		let again = try await board("Boats", try await logInMember("Zoe 2", to: server))
+
+		XCTAssertEqual(again.topics.map(\.title), ["Ropes"])
+		XCTAssertEqual(boats.topics.count, 1)
+		XCTAssertNil(alerts.failure)
 	}
 
 	/// What others do must not make an idle user active, but it is there when the user comes back.
@@ -1179,6 +1226,20 @@ final class BoardTests: ServerTestCase {
 		XCTAssertNil(topic.latestReply)
 	}
 
+	/// If the server can't delete what somebody has written, the account can be gone nevertheless, so nobody can try again.
+	func testInterruptedDeletion() async throws {
+		let (session, asked) = try await logIn(answering: [
+			"DELETEUSER zoe|entries=1": [["500 Command Failed"]], "BOARDS": [[]], "USERS": [["611 Done"]], "GROUPS": [["621 Done"]],
+		])
+
+		try await wait { session.accounts.canDeleteEntries(of: [self.user("zoe")]) && session.boards.isLoaded }
+		XCTAssertFalse(session.accounts.canDeleteEntries(of: [AccountID(kind: .group, name: "crew")]))
+		session.accounts.delete([user("zoe")], withEntries: true)
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.message, "If the account is gone nevertheless, the server deletes what it has written later by itself.")
+		try await wait { asked().contains("USERS") }
+	}
+
 	/// Boards need the capability for entries, so a server that offers only the boards gets no question for them.
 	func testBoardsWithoutEntries() async throws {
 		let (session, asked) = try await logIn(answering: ["BOARDS": [[Self.board()]]], agreement: "x1 draft=1 boards=1")
@@ -1233,10 +1294,9 @@ final class BoardTests: ServerTestCase {
 
 		try await createMember(admin)
 
+		try await server.order("fill Large 600 4000")
+
 		let member = try await logInMember(to: server)
-
-		try await server.order("fill Alex Large 600 4000")
-
 		let large = try await board("Large", member)
 
 		XCTAssertEqual(member.boards.unreadCount, 4600)
@@ -1266,4 +1326,120 @@ final class BoardTests: ServerTestCase {
 		member.boards.loadMoreReplies()
 		try await wait { topic.replies.count == 200 }
 	}
+}
+
+/// The board with the news of a real server, which clients for Wired 1.1 and older servers use as well.
+final class NewsBoardTests: ServerTestCase {
+	override class var serverVersion: TestServer.Version { .extended }
+
+	private func connect(_ nick: String = "Alex", login: String = "admin", to server: TestServer) async throws -> Session {
+		let session = try await logIn(nick, to: server, login: login)
+
+		session.settings.reconnectsAutomatically = true
+		session.boards.delay = .milliseconds(50)
+		session.shownPage = .boards
+		try await wait { session.boards.newsBoard?.start != nil }
+
+		return session
+	}
+
+	private func titles(_ session: Session) -> [String] {
+		session.boards.newsBoard?.topics.map(\.title) ?? []
+	}
+
+	private func post(_ title: String, _ text: FormattedText, in board: BoardContents, _ session: Session) async throws {
+		session.boards.setDraft(Boards.Draft(title: title, text: text), for: board)
+		try await session.boards.post(in: board)
+	}
+
+	/// Both sides see what the other one posts.
+	func testOldClient() async throws {
+		let server = try await startServer(.wired)
+		let (alex, mira) = (try await connect(to: server), try await connect("Mira", login: "guest", to: server))
+		let board = try XCTUnwrap(alex.boards.newsBoard)
+
+		XCTAssertEqual(titles(alex), [])
+		try await server.order("wire")
+		try await server.order("type /post from wire")
+		try await wait { self.titles(alex) == ["from wire"] && self.titles(mira) == ["from wire"] }
+		XCTAssertEqual(alex.boards.unreadCount, 1)
+
+		try await post("Party", "On **Friday**", in: board, alex)
+		try await wait { self.titles(mira) == ["Party", "from wire"] }
+		try await server.order("type /news")
+		try await server.order("shows Party")
+		try await server.order("shows On **Friday**")
+
+		// Replies only exist on the board.
+		alex.boards.setDraft("I will be there", for: board.topics[0])
+		alex.boards.reply(to: board.topics[0])
+		try await wait { mira.boards.newsBoard?.topics.first?.state.replyCount == 1 }
+		try await server.order("type /news -1")
+		try await server.order("shows Displayed 1 post")
+		try await server.order("hides I will be there")
+
+		alex.boards.delete(try XCTUnwrap(board.topics.last?.first))
+		try await wait { self.titles(alex) == ["Party"] && self.titles(mira) == ["Party"] }
+
+		// Clients for Wired 1.1 can't see the replies, so the topics stay when one of them clears the news.
+		try await alex.perform([.clearNews])
+		try await server.order("type /post again")
+		try await wait { self.titles(alex) == ["again", "Party"] && self.titles(mira) == ["again", "Party"] }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// An administrator who updates finds the old posts on the board. They are not new, and can be deleted.
+	func testUpdate() async throws {
+		let server = try await startServer(.wired)
+
+		try await server.order("update third second first")
+
+		let alex = try await connect(to: server)
+		let board = try XCTUnwrap(alex.boards.newsBoard)
+
+		XCTAssertEqual(alex.boards.boards.count, 1)
+		XCTAssertEqual(titles(alex), ["third", "second", "first"])
+		XCTAssertEqual([alex.boards.unreadCount, alex.boards.bulletins.count, board.board.topicCount], [0, 0, 3])
+		XCTAssertEqual(board.topics.map(\.first.nick), ["Old", "Old", "Old"])
+		XCTAssertFalse(alex.has(.news))
+
+		// An older version has run in between.
+		try await server.order("add fourth")
+		try await wait { self.titles(alex) == ["fourth", "third", "second", "first"] }
+		alex.boards.delete(board.topics[1].first)
+		try await wait { self.titles(alex) == ["fourth", "second", "first"] }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Everything is there after each kind of end. Without the database, the news come back from their file, with new numbers.
+	func testRestarts() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await connect(to: server)
+		let mira = try await connect("Mira", login: "guest", to: server)
+
+		try await post("Party", "Tonight", in: XCTUnwrap(alex.boards.newsBoard), alex)
+		try await alex.boards.save(BoardChanges(name: "Crew", isClosed: true), of: nil)
+		try await wait { alex.boards.boards.count == 2 }
+
+		let id = alex.boards.newsBoard?.topics.first?.id
+
+		for order in ["restart", "kill"] {
+			let counts = [alex, mira].map(\.connectionCount)
+
+			try await server.order(order)
+			try await wait { zip([alex, mira], counts).allSatisfy { $0.connectionCount > $1 && $0.isConnected } && self.titles(alex) == ["Party"] && self.titles(mira) == ["Party"] }
+			XCTAssertEqual(alex.boards.boards.map(\.board.name), ["News", "Crew"])
+			XCTAssertEqual(mira.boards.boards.map(\.board.name), ["News"])
+			XCTAssertEqual(alex.boards.newsBoard?.topics.first?.id, id)
+		}
+
+		try await server.order("reset")
+		try await wait { alex.isConnected && alex.boards.boards.map(\.board.name) == ["News"] && alex.boards.newsBoard?.topics.map(\.first.text.string) == ["Party\nTonight"] }
+		XCTAssertEqual(alex.boards.unreadCount, 0)
+	}
+}
+
+/// The same with the script that other tests use, so that both behave the same.
+final class SimulatedBoardTests: BoardTests {
+	override class var serverVersion: TestServer.Version { .simulated }
 }

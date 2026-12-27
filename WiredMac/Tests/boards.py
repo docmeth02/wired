@@ -2,6 +2,7 @@
 
 import re
 import time
+import types
 
 import client
 import joining
@@ -26,6 +27,15 @@ def flag(value):
     if not FLAG.fullmatch(value):
         raise Failure(542)
     return value == "1"
+
+
+def topics(count):
+    """The titles and texts of a filled board."""
+    return [("Topic %d" % (index + 1), "Text of topic %d" % (index + 1)) for index in range(count)]
+
+
+def replies(count):
+    return ["Reply %d\nwith a second line" % (index + 1) for index in range(count)]
 
 
 class Board:
@@ -202,7 +212,7 @@ class Boards:
             return max(self.marker(session, "b%d" % post.board.number), self.marker(session, "t%d" % (post.topic or post.number)))
         return sum(post.counts and not post.is_deleted and not post.is_by(session) and post.number > limit(post) for post in posts)
 
-    def fields(self, post, session, is_listed=False):
+    def fields(self, post, session, is_listed=False, is_new=False):
         text, *attributes = session.formatted(post.text, post.style)
         attributes += ["reply=%d" % post.answered] if post.answered else []
         attributes += ["edited=" + post.edited] if post.edited and not post.is_deleted else []
@@ -215,8 +225,13 @@ class Boards:
             attributes += (["title=" + post.title] if post.title else []) + self.state(post)
             if is_listed and session.is_member:
                 attributes.append("unread=%d" % self.unread(session, [post] + self.replies(post)))
+            latest = max((reply for reply in self.replies(post) if not reply.is_deleted), key=lambda reply: reply.number, default=None)
+            if is_listed and latest:
+                attributes += ["last-nick=" + latest.nick, "last-time=" + latest.time]
         elif post.is_deleted:
             attributes += self.state(self.posts[post.topic])
+        elif is_new:
+            attributes.append("board=%d" % post.board.number)
         return [post.conversation, post.number, "post", post.time, post.nick, post.login, text] + attributes
 
     def board_fields(self, board, session):
@@ -360,7 +375,7 @@ class Boards:
         post = Post(self.number(), board, session, text, style, title, topic and topic.number, answered and answered.number)
         self.posts[post.number] = post
         for reader in self.readers(board):
-            self.tell(session, reader, b"352", *self.fields(post, reader))
+            self.tell(session, reader, b"352", *self.fields(post, reader, is_new=True))
         return post
 
     def edit(self, session, fields):
@@ -437,7 +452,7 @@ class Boards:
             return [516]
         posts = [topic] + self.replies(topic) if topic else [post for post in self.posts.values() if post.board is board]
         number = min(int(fields[1]), max((post.number for post in posts), default=0))
-        if number > self.marker(session, fields[0]):
+        if number > max(self.marker(session, fields[0]), self.marker(session, "b%d" % board.number)):
             self.markers[session.login, fields[0]] = number
             for each in self.sessions:
                 if each is not session and each.is_member and each.login == session.login and "boards" in each.capabilities:
@@ -450,7 +465,10 @@ class Boards:
                 name = "b%d" % board.number
                 session.send(b"356", name, self.marker(session, name), self.unread(session, [post for post in self.posts.values() if post.board is board]))
 
-    HANDLERS = {b"BOARDS": list_boards, b"CREATEBOARD": create_board, b"EDITBOARD": edit_board, b"DELETEBOARD": delete_board, b"WRITE": write}
+    # Those with a limit have its kind and how many are allowed in a minute.
+    HANDLERS = {b"BOARDS": (list_boards,), b"CREATEBOARD": (create_board,), b"EDITBOARD": (edit_board,), b"DELETEBOARD": (delete_board,),
+                b"WRITE": (write, "posts", 10), b"ENTRIES": (list_entries, "entries", 60), b"EDIT": (edit, "changes", 30),
+                b"DELETEENTRY": (delete, "changes", 30), b"SEEN": (see, "markers", 120)}
 
     def handle(self, handler, session, fields):
         session.flush()     # everybody gets the messages in the same order
@@ -467,16 +485,15 @@ class Boards:
             for session in self.readers(self.boards[number], "change"):
                 session.send_later(b"357", "b%d" % number)
 
-    def fill(self, name, topic_count, reply_count, nick):
-        """Creates a board with many topics of a user, of which the last one has all the replies."""
+    def fill(self, name, topic_count, reply_count):
+        """Creates a board with many topics of a user who is gone, of which the last one has all the replies."""
         with self.history.lock:
-            self.fill_board(self.create(name), topic_count, reply_count, next(session for session in self.sessions if session.nick == nick))
-
-    def fill_board(self, board, topic_count, reply_count, author):
-        for index in range(topic_count):
-            topic = Post(self.number(), board, author, "Text of topic %d" % (index + 1), title="Topic %d" % (index + 1))
-            self.posts[topic.number] = topic
-        for index in range(reply_count):
-            reply = Post(self.number(), board, author, "Reply %d\nwith a second line" % (index + 1), topic=topic.number, answered=topic.number)
-            self.posts[reply.number] = reply
-        self.announce_board(None, board)
+            board, topic = self.create(name), None
+            author = types.SimpleNamespace(nick="Mira", login="mira", is_member=True)
+            for title, text in topics(topic_count):
+                topic = Post(self.number(), board, author, text, title=title)
+                self.posts[topic.number] = topic
+            for text in replies(reply_count):
+                reply = Post(self.number(), board, author, text, topic=topic.number, answered=topic.number)
+                self.posts[reply.number] = reply
+            self.announce_board(None, board)

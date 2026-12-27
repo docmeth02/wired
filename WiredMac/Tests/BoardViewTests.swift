@@ -54,10 +54,12 @@ final class BoardViewTests: ViewTestCase {
 	/// The keys open a topic where the user has stopped reading, and go back to the list.
 	func testReading() async throws {
 		let server = try await startBoardServer()
+
+		try await server.order("fill Large 5 300")
+
 		let guest = try await logIn("Mira", to: server)
 		let reader = try await logIn("Alex", to: server, login: "admin")
 
-		try await server.order("fill Mira Large 5 300")
 		reader.shownPage = .boards
 		try await wait { reader.boards.boards.count == 2 }
 		reader.boards.select(reader.boards.boards[1].id)
@@ -145,10 +147,10 @@ final class BoardViewTests: ViewTestCase {
 	/// A new reply to a topic with thousands of them doesn't block the window.
 	func testLargeTopic() async throws {
 		let server = try await startBoardServer()
+
+		try await server.order("fill Large 600 4000")
+
 		let guest = try await logIn("Mira", to: server)
-
-		try await server.order("fill Mira Large 600 4000")
-
 		let model = try makeModel(bookmarks: [])
 		let session = try await connect(model, to: server), boards = session.boards
 
