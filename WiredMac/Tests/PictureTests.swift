@@ -506,7 +506,7 @@ final class PictureTests: ServerTestCase {
 
 			commands.append(command)
 
-			return isGone ? ["540"] : []
+			return isGone && command.contains("|reply=") ? ["540"] : []
 		}
 		let chat = session.publicChat
 
@@ -533,6 +533,30 @@ final class PictureTests: ServerTestCase {
 		}
 
 		XCTAssertNil(alerts.current)
+
+		// Of a text that has to be divided, only the beginning was refused. The rest follows at once, and nothing gets between.
+		(commands, isGone) = ([], true)
+		chat.answer(try XCTUnwrap(chat.transcript.entries.last { $0.number == 7 }))
+		session.submit("one\ntwo", in: chat)
+		await Task.yield()
+		session.submit("Next", in: chat)
+		try await wait { chat.refusal != nil && commands.count == 3 }
+		XCTAssertEqual(commands, ["SAY 1|one|reply=7", "SAY 1|two", "SAY 1|Next"])
+		XCTAssertEqual(chat.draft, "one")
+		chat.draft = ""
+
+		// A message with pictures that is on its way doesn't stay in the field because of it.
+		try await add([TestPicture.photo(.png)], to: chat.pictures, of: session)
+		isGone = false
+		chat.draft = "With picture"
+		session.submit(chat.draft, in: chat)
+		await Task.yield()
+		XCTAssertTrue(chat.pictures.isSending)
+		chat.takeBack("Here", because: "")
+		try await wait { !chat.pictures.isSending }
+		await Task.yield()
+		XCTAssertEqual(chat.draft, "Here")
+		chat.draft = ""
 
 		// The text goes back to where the user has typed it, also if there is an old line in the field.
 		isGone = true

@@ -654,18 +654,17 @@ final class Session: Identifiable {
 		}
 	}
 
-	/// If the text has to be divided, only its beginning is the reply. If what it answers is gone, the draft comes back.
+	/// If the text has to be divided, only its beginning is the reply. It comes back if what it answers is gone.
 	private func send(_ text: FormattedText, in chat: Chat, answering number: EntryID?, draft: FormattedText, as command: (ChatID, FormattedText, EntryID?) -> Command) {
-		let commands = messages(in: text).enumerated().map { command(chat.chatID, $1, $0 == 0 ? number : nil) }
+		let parts = messages(in: text), commands = parts.enumerated().map { command(chat.chatID, $1, $0 == 0 ? number : nil) }
 
 		guard number != nil else { return commands.forEach { send($0) } }
 
 		Task {
 			do {
-				try await perform(Array(commands.prefix(1)))
-				commands.dropFirst().forEach { send($0) }
+				try await perform(commands)
 			} catch let error as ServerError where error.code == .notFound {
-				chat.takeBack(draft, because: Chat.AnsweredIsGone().explanation)
+				chat.takeBack(parts.count == 1 ? draft : parts[0], because: Chat.AnsweredIsGone().explanation)
 			} catch {
 				// The session itself shows that the connection is lost.
 				if !(error is LinkError) {

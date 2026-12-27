@@ -444,6 +444,16 @@ final class PictureViewTests: ViewTestCase {
 		XCTAssertEqual(motions.map(PicturePlayback(isStarted: true, hasEnded: true).isPlaying), [true, true, true, true])
 		XCTAssertEqual(motions.map(PicturePlayback(isStarted: false, isHovered: true).isPlaying), [false, false, false, false])
 		XCTAssertTrue(PicturePlayback(isStarted: true).repeats(.once))
+
+		// Without a button, the pointer starts it again.
+		for motion in motions {
+			var playback = PicturePlayback(isHovered: true)
+
+			playback.stop(motion)
+			XCTAssertFalse(playback.isPlaying(motion))
+			playback.isHovered = true
+			XCTAssertEqual(playback.isPlaying(motion), motion == .onHover)
+		}
 	}
 
 	/// Many animations at once would need the whole computer.

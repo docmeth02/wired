@@ -183,6 +183,15 @@ struct PicturePlayback {
 	func repeats(_ motion: PictureOptions.Motion) -> Bool {
 		motion != .once || isStarted == true
 	}
+
+	/// Stops until the user wants to see it again, with a click or by coming back with the pointer.
+	mutating func stop(_ motion: PictureOptions.Motion) {
+		if motion == .onHover {
+			isHovered = false
+		} else {
+			isStarted = false
+		}
+	}
 }
 
 extension Picture {
@@ -235,8 +244,7 @@ struct AnimatedPicture: NSViewRepresentable {
 
 	func updateNSView(_ view: AnimatedPictureView, context: Context) {
 		view.didEnd = { playback.hasEnded = true }
-		// Only a click starts it again.
-		view.didFallBehind = { playback.isStarted = false }
+		view.didFallBehind = { playback.stop(motion) }
 		view.repeats = playback.repeats(motion)
 		view.isPlaying = playback.isPlaying(motion)
 	}

@@ -329,10 +329,15 @@ final class Chat: Identifiable {
 
 	/// Brings back a text that the server has refused, before what was typed since then.
 	func takeBack(_ text: FormattedText, because reason: String) {
-		if editing == nil {
-			draft.restore(usable(text))
+		let text = usable(text)
+
+		if editing != nil {
+			editing?.draft.restore(text)
+		} else if pictures.isSending {
+			// What is just being sent goes away later, and has to stay the beginning until then.
+			draft = draft.isEmpty ? text : draft + "\n" + text
 		} else {
-			editing?.draft.restore(usable(text))
+			draft.restore(text)
 		}
 
 		refusal = reason
