@@ -26,9 +26,9 @@ DAY = 86400
 
 
 def slow_trigger(table, condition="1"):
-    """SQL that lets the server need a second or more for deleting a row."""
+    """SQL that lets the server take its time for deleting a row."""
     return ("CREATE TRIGGER slow BEFORE DELETE ON %s WHEN %s BEGIN SELECT (WITH RECURSIVE n (value) AS "
-            "(SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 10000000) SELECT MAX(value) FROM n); END" % (table, condition))
+            "(SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 3000000) SELECT MAX(value) FROM n); END" % (table, condition))
 
 
 class JoiningTestCase(ExtensionsTestCase, IdentityTestCase):
