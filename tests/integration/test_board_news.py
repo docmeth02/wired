@@ -487,7 +487,8 @@ class FailureTest(NewsTestCase):
                 for connection in (editor, extra):
                     connection.run("NICK", "Same")
                 self.stop_store(server)
-                time.sleep(1 - time.time() % 1)     # Both need the same second.
+                # All need the same second, which time() of Linux reaches some milliseconds late.
+                time.sleep(1.05 - time.time() % 1)
                 self.assertEqual([0, 0, 0], [connection.run("POST", "text").code for connection in (editor, extra, editor)])
                 self.assertEqual(1, len({post.split(FS)[1] for post in self.in_file(server)[:3]}))
                 if lost:
