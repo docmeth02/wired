@@ -6,7 +6,7 @@
 
 > **After the update, your server stores the public chat for 7 days.** That includes what people with old clients say, and their client doesn't tell them. So please tell them yourself, or [switch it off](#what-is-stored).
 
-The server gets message boards, a public chat that you can read back, formatted text, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Client 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
+The server gets message boards, pictures, a public chat that you can read back, formatted text, profiles, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Client 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
 
 The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x.
 
@@ -38,6 +38,19 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = approval`, people without a code can apply for an account. Whoever has the right "approve-accounts" decides in the client, and until then they can only come in as a guest. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
 A code only works as long as the person who made it has everything that the group gives.
+
+## Chat, profiles and new files
+
+This works for people with a new client:
+
+- **Several lines** can go into the chat as one message. People with an old client get them one by one.
+- **Replies:** you can answer a single line of the public chat.
+- **Reactions:** members can put an emoji on lines in the public chat and on what is written on boards.
+- **Profiles:** members can write something about themselves and add an image and links.
+- **Last Connects:** members see who has logged in and when. If you don't want to be in this list, hide yourself in your profile.
+- **New files:** the client lists what has come since your last visit. Uploads are in this list at once. Files that you put into the folder yourself appear when the server renews its search index, which it does at its start and as often as `index time` says.
+
+The rights "react", "edit-profile" and "read-connects" decide who can do this. All members have them unless you take them away.
 
 ## Boards and the news
 
