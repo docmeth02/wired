@@ -5,8 +5,6 @@ import XCTest
 
 /// Text with formatting in the field where it is written, in the chat and in messages.
 final class FormattingTests: ViewTestCase {
-	override class var usesExtendedServers: Bool { true }
-
 	/// A field in a window, whose text is that of a chat.
 	private struct FieldView: View {
 		@Bindable var chat: Chat

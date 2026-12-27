@@ -369,18 +369,18 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(model.log.text.string.contains("wired["), model.log.text.string)
 
 		// The port is only read at the start, so a change offers a restart.
-		model.config.port = String(freePort())
+		model.config.port = String(try freePort())
 		XCTAssertTrue(model.save())
 		XCTAssertEqual(prompter.questions, [.restartAfterChange])
 		XCTAssertNil(model.progress)
 		prompter.agreements = [.restartAfterChange]
-		model.config.port = String(freePort())
+		model.config.port = String(try freePort())
 		XCTAssertTrue(model.save())
 		XCTAssertEqual(model.progress, "Restarting the server…")
 		try await wait { model.progress == nil && model.status.text.contains("on port \(model.config.port)") }
 
 		// A restart that the user asks for does not ask again.
-		model.config.port = String(freePort())
+		model.config.port = String(try freePort())
 		model.restart()
 		XCTAssertEqual(prompter.questions.count, 2)
 		try await wait { model.progress == nil && model.status.text.contains("on port \(model.config.port)") }

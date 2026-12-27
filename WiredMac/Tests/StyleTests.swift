@@ -140,6 +140,21 @@ final class StyleTests: XCTestCase {
 		let style = "number:0,1 number:2,1 number:4,1:2 number:6,1:2 number:8,1 number:12,1"
 
 		XCTAssertEqual(FormattedText(received: text, style: style).lines.map(\.number), [1, 2, 1, 2, 3, 0, 1])
+
+		func numbers(_ kinds: String...) -> [Int] {
+			let style = kinds.enumerated().compactMap { index, kind in
+				kind.isEmpty ? nil : kind.split(separator: "+").map { $0.replacing("@", with: ":\(2 * index),1") }.joined(separator: " ")
+			}.joined(separator: " ")
+
+			return FormattedText(received: Array(repeating: "x", count: kinds.count).joined(separator: "\n"), style: style).lines.map(\.number)
+		}
+
+		// A bullet of the same or a lower depth ends the numbers, one of a higher depth or a quotation doesn't.
+		XCTAssertEqual(numbers("number@", "item@", "number@"), [1, 0, 1])
+		XCTAssertEqual(numbers("number@:2", "item@", "number@:2"), [1, 0, 1])
+		XCTAssertEqual(numbers("number@", "item@:2", "number@"), [1, 0, 2])
+		XCTAssertEqual(numbers("number@", "quote@+number@", "number@", "quote@", "number@"), [1, 2, 3, 0, 1])
+		XCTAssertEqual(numbers("number@:3", "number@:2", "number@:3", "number@:3", "pre@", "number@:2"), [1, 1, 1, 2, 0, 1])
 	}
 
 	/// Whatever comes, the result can be shown and sent again.

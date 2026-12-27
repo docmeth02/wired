@@ -104,8 +104,8 @@ static int WTFreePort(void) {
 	int		fd, transferfd, port;
 	
 	while(YES) {
-		/* Below the ports that the system hands out by itself */
-		port		= 20000 + arc4random_uniform(25000);
+		/* Between the ports of the integration tests and those that the system hands out by itself */
+		port		= 32000 + arc4random_uniform(13000);
 		fd			= WTListen(port);
 		transferfd	= WTListen(port + 1);
 		

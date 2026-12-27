@@ -99,6 +99,14 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("u")
 				.disabled(session?.canManageAccounts != true)
 
+			if session?.has(.codes) == true {
+				Button("Invitation Codes") { show(.codes) }
+			}
+
+			if session?.has(.pages) == true {
+				Button("Sysop Pages") { show(.pages) }
+			}
+
 			Divider()
 
 			Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
@@ -129,6 +137,11 @@ struct WiredCommands: Commands {
 			Button("Server Info") { model.sheet = session.map(AppModel.Sheet.serverInfo) }
 				.keyboardShortcut("i", modifiers: [.command, .shift])
 				.disabled(session == nil)
+
+			if let session {
+				OwnAccountActions(model: model, session: session)
+			}
+
 			ReconnectToggle(settings: model.settings, bookmarkID: session?.bookmarkID)
 			Button("Connect Again") { session?.reconnect() }
 				.keyboardShortcut("k", modifiers: [.command, .shift])

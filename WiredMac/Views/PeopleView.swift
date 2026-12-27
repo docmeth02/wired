@@ -147,7 +147,11 @@ private struct PersonRow: View {
 extension Person {
 	/// Whether the user is a member or a guest, if the server tells it.
 	var kindDescription: String? {
-		isMember.map { $0 ? String(localized: "Member") : String(localized: "Guest") }
+		isMember.map(Self.description)
+	}
+
+	static func description(isMember: Bool) -> String {
+		isMember ? String(localized: "Member") : String(localized: "Guest")
 	}
 }
 

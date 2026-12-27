@@ -6,6 +6,11 @@ struct Credentials: Equatable, Sendable {
 	var login: String
 	var password: String
 
+	/// Whether the server takes the user for a guest. It does so with every account without a password.
+	var isGuest: Bool {
+		login == Self.guest || password.isEmpty
+	}
+
 	/// The login that somebody means who has typed this.
 	static func name(for text: String) -> String {
 		let login = text.trimmingCharacters(in: .whitespaces)
@@ -49,10 +54,18 @@ struct Login: Sendable {
 	/// What the server said right after it.
 	let firstMessages: ArraySlice<ServerMessage>
 
+	/// How to get the account for a login.
+	enum Account: Equatable {
+		case existing
+		/// It is created first, with an invitation code if the server needs one.
+		case new(code: String?)
+	}
+
 	/// Connects and logs in. If the task is cancelled, the connection is closed.
 	///
-	/// The login ends with a ping. Its reply still comes, after the messages that follow the login.
-	init(to address: ServerAddress, with credentials: Credentials, as profile: Profile,
+	/// The login ends with a ping. Its reply still comes, after the messages that follow the login. For a new account, there
+	/// is another ping before it, whose reply tells that the server doesn't know Wired 1.2 if nothing else has come.
+	init(to address: ServerAddress, with credentials: Credentials, as profile: Profile, account: Account = .existing,
 		certificates: CertificateStore, timeLimit: Duration = .seconds(30)) async throws {
 		let link = try await Link.open(address, certificates: certificates)
 		let timer = Task {
@@ -67,58 +80,100 @@ struct Login: Sendable {
 		var serverInfo: ServerInfo?
 		var agreement: Agreement?
 		var lastError: ServerError?
+		var registration = account == .existing ? RegistrationStep.none : .offered
 
 		link.send(.hello)
 
-		for try await messages in link.messages {
-			for (index, message) in messages.enumerated() {
-				switch message {
-				case .serverInfo(let info):
-					if serverInfo == nil {
-						Self.send(credentials, profile, to: info, over: link)
+		do {
+			for try await messages in link.messages {
+				for (index, message) in messages.enumerated() {
+					switch message {
+					case .serverInfo(let info):
+						if serverInfo == nil {
+							Self.send(profile, to: info, over: link)
+
+							if registration == .none {
+								Self.send(credentials, over: link)
+							} else {
+								link.send(.ping)
+							}
+						}
+
+						serverInfo = info
+
+					case .agreement(let answer):
+						guard let answer else { throw LinkError.otherDraft }
+
+						agreement = answer
+
+					case .loggedIn(let userID):
+						guard let serverInfo else { break }
+
+						self.link = link
+						self.userID = userID
+						self.profile = profile
+						self.serverInfo = serverInfo
+						self.agreement = agreement
+						firstMessages = messages[(index + 1)...]
+
+						return
+
+					case .pong where registration == .offered:
+						guard case .new(let code) = account, let agreement, agreement.capabilities.contains(.account) else {
+							throw RegistrationFailure.refused(ServerError(code: .registrationClosed, text: ""))
+						}
+
+						registration = .requested
+						link.send(.register(credentials.login, PasswordHash(password: credentials.password), code: code), tag: Self.registrationTag)
+
+					case .commandEnded(Self.registrationTag, let error, _, _) where registration == .requested:
+						if let error { throw RegistrationFailure.refused(error) }
+
+						registration = .done
+						Self.send(credentials, over: link)
+
+					case .error(let error):
+						// Without the server's greeting or with a rejected password there is no login. Another error may only
+						// be about the picture or the status.
+						guard serverInfo != nil, error.code != .loginFailed, error.code != .banned else { throw error }
+
+						lastError = error
+
+					case .pong:
+						throw lastError ?? LinkError.loginNotAnswered
+
+					default:
+						break
 					}
-
-					serverInfo = info
-
-				case .agreement(let answer):
-					guard let answer else { throw LinkError.otherDraft }
-
-					agreement = answer
-
-				case .loggedIn(let userID):
-					guard let serverInfo else { break }
-
-					self.link = link
-					self.userID = userID
-					self.profile = profile
-					self.serverInfo = serverInfo
-					self.agreement = agreement
-					firstMessages = messages[(index + 1)...]
-
-					return
-
-				case .error(let error):
-					// Without the server's greeting or with a rejected password there is no login. Another error may only
-					// be about the picture or the status.
-					guard serverInfo != nil, error.code != .loginFailed, error.code != .banned else { throw error }
-
-					lastError = error
-
-				case .pong:
-					throw lastError ?? LinkError.loginNotAnswered
-
-				default:
-					break
 				}
 			}
+
+			try Task.checkCancellation()
+
+			throw LinkError.loginNotAnswered
+		} catch {
+			throw registration.explain(error)
 		}
-
-		try Task.checkCancellation()
-
-		throw LinkError.loginNotAnswered
 	}
 
-	private static func send(_ credentials: Credentials, _ profile: Profile, to server: ServerInfo, over link: Link) {
+	/// How far the server is with a new account.
+	private enum RegistrationStep {
+		case none, offered, requested, done
+
+		/// Says what has become of the account, if the server may have created it.
+		func explain(_ error: any Error) -> any Error {
+			switch self {
+			case .none, .offered: error
+			case .requested: error is RegistrationFailure || error is CancellationError ? error : RegistrationFailure.unclear
+			case .done: RegistrationFailure.notLoggedIn(reason: error.reasonOrTitle)
+			}
+		}
+	}
+
+	private static let registrationTag: Tag = 1
+
+	/// Tells who the user is and what the client can do.
+	private static func send(_ profile: Profile, to server: ServerInfo, over link: Link) {
 		link.send(.nick(profile.nick))
 
 		if server.protocolVersion >= 1.1 {
@@ -129,7 +184,10 @@ struct Login: Sendable {
 			link.send(.status(profile.status))
 		}
 
-		link.send(.client(version: clientVersion, offer: server.protocolVersion >= 1.1 ? Agreement.offer : nil))
+		link.send(.client(version: clientVersion, offer: server.offer))
+	}
+
+	private static func send(_ credentials: Credentials, over link: Link) {
 		link.send(.user(credentials.login))
 		link.send(.pass(PasswordHash(password: credentials.password)))
 		link.send(.ping)
@@ -147,5 +205,12 @@ struct Login: Sendable {
 		#endif
 
 		return "Wired Client/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); \(architecture))"
+	}
+}
+
+extension ServerInfo {
+	/// What the client can do beyond Wired 1.1, unless the server is older than that.
+	var offer: String? {
+		protocolVersion >= 1.1 ? Agreement.offer : nil
 	}
 }

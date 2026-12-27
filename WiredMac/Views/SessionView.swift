@@ -39,6 +39,10 @@ struct SessionView: View {
 				TransfersView(model: model, session: session)
 			case .accounts:
 				AccountsView(session: session, accounts: session.accounts)
+			case .codes:
+				InvitationCodesView(model: model, session: session, codes: session.codes)
+			case .pages:
+				PagesView(model: model, session: session, pages: session.pages)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {
@@ -61,6 +65,8 @@ private extension SessionPage {
 		case .search: String(localized: "Search")
 		case .transfers: String(localized: "Transfers")
 		case .accounts: String(localized: "Accounts")
+		case .codes: String(localized: "Invitation Codes")
+		case .pages: String(localized: "Sysop Pages")
 		}
 	}
 }

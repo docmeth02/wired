@@ -16,6 +16,8 @@ final class Chat: Identifiable {
 		var date = Date.now
 		/// The number under which the server has stored it.
 		var number: EntryID?
+		/// Whether the server stores this chat, but not this line.
+		var isLeftOut = false
 	}
 
 	/// A line that is being changed in the field for new ones.
@@ -232,7 +234,7 @@ final class Chat: Identifiable {
 		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return nil }
 
 		addStoredLine(Transcript.Item(content: line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick),
-			person: person, date: line.date, number: line.number, isOwn: line.isOwn))
+			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut))
 
 		return person
 	}
@@ -248,13 +250,15 @@ final class Chat: Identifiable {
 			transcript.append(item)
 		}
 
-		guard !item.isOwn else { return }
+		if item.canBeUnread {
+			markAsUnread(item.number.map { number in transcript.entries.last { $0.number == number } } ?? transcript.entries.last)
 
-		markAsUnread(item.number.map { number in transcript.entries.last { $0.number == number } } ?? transcript.entries.last)
+			if !isShown {
+				unreadCount += 1
+			}
+		}
 
-		if !isShown {
-			unreadCount += 1
-		} else if item.person != nil {
+		if isShown, item.isFromOthers {
 			announcer.add(item.spokenText)
 		}
 	}
@@ -358,7 +362,7 @@ final class Chat: Identifiable {
 	private func forgetUnreadLine(_ number: EntryID) {
 		guard let firstUnreadID, let start = transcript.entries.firstIndex(where: { $0.id == firstUnreadID }) else { return }
 
-		let lines = transcript.entries[start...].filter { !$0.isOwn && !$0.isPlaceholder && ($0.number != nil || $0.person != nil) }
+		let lines = transcript.entries[start...].filter(\.canBeUnread)
 
 		guard let index = lines.firstIndex(where: { $0.number == number }) else { return }
 
@@ -388,8 +392,11 @@ final class Chat: Identifiable {
 		unreadCount = isShown ? 0 : count
 	}
 
-	/// The user has read these lines with another client.
-	func forgetUnreadLines(upTo number: EntryID) {
+	/// The user has read these lines with another client. `count` is how many the server counts after them, if not all of
+	/// them are there. It also counts those of ignored users.
+	func forgetUnreadLines(upTo number: EntryID, count: Int?) {
+		setUnreadCount(count ?? unreadLines(after: number).count)
+
 		if let id = firstUnreadID, let first = transcript.entries.first(where: { $0.id == id })?.number, first <= number {
 			firstUnreadID = unreadLines(after: number).first?.id
 		}
@@ -415,7 +422,7 @@ final class Chat: Identifiable {
 	}
 
 	private func unreadLines(after number: EntryID) -> ArraySlice<Transcript.Entry> {
-		transcript.entries.filter { entry in entry.number.map { $0 > number } == true && !entry.isOwn && !entry.isPlaceholder }[...]
+		transcript.entries.filter { entry in entry.number.map { $0 > number } == true && entry.canBeUnread }[...]
 	}
 
 	/// The number of the last line that the user sees at least a part of.

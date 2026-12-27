@@ -369,6 +369,35 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The same with what only a server has where users can create accounts.
+	func testFocusOnJoiningServer() async throws {
+		let server = try await startJoiningServer()
+		let model = try makeModel(bookmarks: [])
+		let guest = try await logIn("Zoe", to: server)
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.codes.canList == true && guest.canPage }
+
+		let session = model.sessions[0]
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+
+		for page in [SessionPage.codes, .pages] {
+			window.makeFirstResponder(nil)
+			model.show(page, of: session)
+			try await wait { window.firstResponder is NSTableView }
+		}
+
+		for sheet in [AppModel.Sheet.newCodes(session), .password(session), .page(guest), .registration(Registration(guest: guest))] {
+			let sheetWindow = openWindow(NSHostingView(rootView: SheetView(model: model, sheet: sheet)), width: 540, height: 480)
+
+			try await wait { (sheetWindow.firstResponder as? NSTextView)?.isEditable == true }
+			sheetWindow.close()
+		}
+
+		model.close(session)
+	}
+
 	/// The same page of another server shows what that one has, and what the user does there belongs to it.
 	func testSamePageOfOtherServer() async throws {
 		let model = try makeModel(bookmarks: [])
@@ -1045,13 +1074,17 @@ final class ViewTests: ViewTestCase {
 		let style = "bold:0,4 italic:2,8 color:11,4:red color:16,5:bright-blue code:22,4 link:27,4:https://www.example.com/a quote:0,38"
 		var transcript = Transcript()
 
-		func append(_ count: Int, isPlain: Bool = false) {
+		func text(isPlain: Bool = false) -> FormattedText {
+			FormattedText(received: "Some words with a few formats and link\nand another line", style: isPlain ? "" : style)
+		}
+
+		func append(_ count: Int, _ text: FormattedText) {
 			for _ in 0..<count {
-				transcript.append(.said(FormattedText(received: "Some words with a few formats and link\nand another line", style: isPlain ? "" : style), by: "Mira"))
+				transcript.append(.said(text, by: "Mira"))
 			}
 		}
 
-		XCTAssertEqual(FormattedText(received: "Some words with a few formats and link\nand another line", style: style).styles.count, 7)
+		XCTAssertEqual(text().styles.count, 7)
 
 		func makeView() -> some View {
 			TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
@@ -1072,19 +1105,32 @@ final class ViewTests: ViewTestCase {
 			return ContinuousClock.now - start
 		}
 
-		let plain = measure { append(5000, isPlain: true) }
+		func measureAll(_ change: () -> Void) -> Duration {
+			transcript.clear()
+			_ = measure {}
 
-		transcript.clear()
-		_ = measure {}
+			return measure(change)
+		}
 
-		let formatted = measure { append(5000) }
+		/// How long it takes until lines are shown that have just been received.
+		func measureReceived(_ count: Int) -> Duration {
+			measureAll { for _ in 0..<count { append(1, text()) } }
+		}
+
+		// Each line takes as long as in a short chat.
+		let few = measureReceived(1000), many = measureReceived(8000)
+
+		// Reading the formatting is left out here, as plain text has nothing like it and a build for tests is very slow at it.
+		let plain = measureAll { append(5000, text(isPlain: true)) }
+		let formatted = measureAll { append(5000, text()) }
 		var next = Duration.zero
 
 		for _ in 0..<20 {
-			next += measure { append(1) }
+			next += measure { append(1, text()) }
 		}
 
-		print("5000 plain lines:", plain, "formatted:", formatted, "one more:", next / 20)
+		print("1000 received lines:", few, "8000:", many, "5000 plain ones:", plain, "formatted:", formatted, "one more:", next / 20)
+		XCTAssertLessThan(many, few * 16)
 		XCTAssertLessThan(formatted, plain * 12)
 		XCTAssertLessThan(next / 20, formatted / 20)
 
@@ -1229,7 +1275,7 @@ final class ViewTests: ViewTestCase {
 
 /// The stored chat in the window, as a server for Wired 1.2 sends it.
 final class ExtendedViewTests: ViewTestCase {
-	override class var usesExtendedServers: Bool { true }
+	override class var serverVersion: TestServer.Version { .extended }
 
 	private func textView(of session: Session) -> NSTextView {
 		session.publicChat.transcriptController.textView
@@ -1267,7 +1313,7 @@ final class ExtendedViewTests: ViewTestCase {
 
 		// Guests only get the latest lines.
 		XCTAssertEqual(chat.transcript.entries.filter { $0.number != nil }.count, 25)
-		XCTAssertFalse(session.canReadHistory)
+		XCTAssertNotEqual(session.historyAccess, .all)
 		XCTAssertTrue(chat.transcriptController.isAtEnd)
 		XCTAssertNil(chat.firstUnreadID)
 		model.close(session)

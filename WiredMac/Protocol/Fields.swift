@@ -75,4 +75,8 @@ extension Date {
 	init?(protocolString: String) {
 		try? self.init(protocolString, strategy: Date.ISO8601FormatStyle(timeZoneSeparator: .colon))
 	}
+
+	var protocolString: String {
+		formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .current))
+	}
 }

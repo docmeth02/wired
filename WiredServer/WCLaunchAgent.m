@@ -31,7 +31,7 @@
 #import "WCError.h"
 #import "WCSettings.h"
 
-#define WCLaunchAgentLabel			@"com.zanka.WiredServer.agent"
+#define WCLaunchAgentIdentifier		@"com.zanka.WiredServer"
 #define WCLaunchAgentRemoveTimeout	10.0
 
 @interface WCLaunchAgent(Private)
@@ -193,12 +193,17 @@
 
 #pragma mark -
 
-/* Another data folder is another server, which must not replace the job of the real one */
+/* Another data folder is another server, which must not replace the job of the real one. The same applies to a copy of the
+   application with an identifier of its own. */
 - (NSString *)label {
-	if([WCSettings hasCustomDataPath])
-		return [NSString stringWithFormat:@"%@.test.%@", WCLaunchAgentLabel, [WCDataPath() lastPathComponent]];
+	NSString	*identifier;
 	
-	return WCLaunchAgentLabel;
+	if([WCSettings hasCustomDataPath])
+		return [NSString stringWithFormat:@"%@.agent.test.%@", WCLaunchAgentIdentifier, [WCDataPath() lastPathComponent]];
+	
+	identifier = [[NSBundle mainBundle] bundleIdentifier];
+	
+	return [(identifier ? identifier : WCLaunchAgentIdentifier) stringByAppendingString:@".agent"];
 }
 
 

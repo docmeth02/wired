@@ -1,3 +1,5 @@
+import Foundation
+
 /// Something beyond Wired 1.1 that a client and a server can agree to use, by its name in the protocol.
 enum Capability: String, CaseIterable, Sendable {
 	/// What users may do is told by the names of their rights.
@@ -10,13 +12,25 @@ enum Capability: String, CaseIterable, Sendable {
 	case change
 	/// Text can have formatting. This needs the entries.
 	case style
+	/// Users can create an account with a code or without, and change their password.
+	case account
+	/// Users can page those who run the server.
+	case page
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
-		case .rights, .transfers, .entries, .change, .style: 1
+		case .rights, .transfers, .entries, .change, .style, .account, .page: 1
 		}
 	}
+}
+
+/// How somebody without an account can get one, by its name in the protocol.
+enum RegistrationMode: String, Sendable {
+	case off
+	/// An invitation code is needed.
+	case invite
+	case open
 }
 
 /// What this client and a server for Wired 1.2 have agreed on. Without it, both use Wired 1.1.
@@ -37,10 +51,13 @@ struct Agreement: Equatable, Sendable {
 		var historyDuration: Int
 		/// The seconds in which users can change what they have said, or 0 if they can't.
 		var editDuration: Int
+		/// How many seconds the clock of the server was ahead when it said this.
+		var clockDifference: Double
 		/// The most lines of what is said at once.
 		var lineCount: Int
 		/// The most parts of a text with formatting.
 		var styleCount: Int
+		var registration: RegistrationMode
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -54,8 +71,10 @@ struct Agreement: Equatable, Sendable {
 			store = values["store"] ?? ""
 			historyDuration = values.number("history") ?? 0
 			editDuration = values.number("edit") ?? 0
+			clockDifference = values.date("time")?.timeIntervalSinceNow ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
+			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}
 	}
 

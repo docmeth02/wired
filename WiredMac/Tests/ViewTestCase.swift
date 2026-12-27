@@ -3,6 +3,15 @@ import XCTest
 
 @testable import WiredMacKit
 
+/// The text of a chat as it changes.
+struct Transcription: View {
+	let chat: Chat
+
+	var body: some View {
+		TranscriptView(transcript: chat.transcript, look: ChatLook(), firstUnreadID: chat.firstUnreadID, controller: chat.transcriptController)
+	}
+}
+
 /// The views in windows that are not shown.
 class ViewTestCase: ServerTestCase {
 	func makeModel(bookmarks: [String], browser: FakeBrowser = FakeBrowser()) throws -> AppModel {

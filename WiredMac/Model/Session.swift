@@ -12,6 +12,14 @@ enum SessionPage: Hashable {
 	case search
 	case transfers
 	case accounts
+	case codes
+	/// The stored pages to the sysop.
+	case pages
+
+	/// Whether only some users have it.
+	var needsPermission: Bool {
+		[.accounts, .codes, .pages].contains(self)
+	}
 }
 
 /// A server that the user has logged in to. It stays when the connection is lost, and can connect again.
@@ -88,6 +96,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private lazy var archive = ChatArchive(session: self, chat: publicChat)
 
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -110,6 +120,8 @@ final class Session: Identifiable {
 	@ObservationIgnored var report: (EventKind, _ text: String, SessionPage) -> Void = { _, _, _ in }
 	/// Called when the user leaves files whose changed details are not saved.
 	@ObservationIgnored var askToSave: (FileDetails.Unsaved) -> Void = { _ in }
+	/// Called when the server has taken a new password.
+	@ObservationIgnored var didChangePassword: () -> Void = {}
 	/// Called when there is a new page to see, with whether the user has asked for it.
 	@ObservationIgnored var show: (SessionPage, _ isWanted: Bool) -> Void = { _, _ in }
 
@@ -131,8 +143,6 @@ final class Session: Identifiable {
 	/// Whether this session is over, whatever still happens.
 	@ObservationIgnored private var isClosed = false
 	@ObservationIgnored private var loadsNewsAgain = false
-	/// How many seconds the clock of the server is ahead.
-	@ObservationIgnored private var serverTimeOffset: TimeInterval = 0
 	/// Whether the server has not answered yet whether it takes the new text of a line.
 	@ObservationIgnored private var isSavingLine = false
 	/// The profile as the settings had it when it was sent.
@@ -211,7 +221,7 @@ final class Session: Identifiable {
 
 	/// What was sent to the user and not seen yet. The public chat is for all.
 	var unreadCount: Int {
-		messages.unreadCount + news.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
+		messages.unreadCount + news.unreadCount + pages.unreadCount + privateChats.reduce(0) { $0 + $1.unreadCount } + invitations.count { !$0.isSeen }
 	}
 
 	/// The transfers that end with the connection.
@@ -264,6 +274,7 @@ final class Session: Identifiable {
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
+		pages.connectionBegan()
 	}
 
 	private func makeRequests(for login: Login) -> any Requests {
@@ -570,7 +581,7 @@ final class Session: Identifiable {
 	/// Whether the server takes text with formatting from this user, also if the connection is lost at the moment. A server
 	/// that doesn't tell the rights lets everybody do it.
 	var takesFormatting: Bool {
-		agreement?.capabilities.contains(.style) == true && rights?.contains(.styleText) != false
+		agreement?.capabilities.contains(.style) == true && has(.styleText)
 	}
 
 	/// Whether the lines of a text in a chat stay together, and are not messages of their own.
@@ -616,9 +627,14 @@ final class Session: Identifiable {
 		agreement?.capabilities.contains(.entries) == true
 	}
 
-	/// Whether the user may read all of the stored chat. Usually members may.
-	var canReadHistory: Bool {
-		rights?.contains(.readHistory) ?? (ownPerson?.isMember == true)
+	/// What the user may read of the chat before the login. Usually members may read all of it.
+	var historyAccess: HistoryAccess {
+		has(.readHistory) ? .all : has(.readLatest) ? .latest : .none
+	}
+
+	/// How many seconds the clock of the server is ahead.
+	private var serverTimeOffset: TimeInterval {
+		agreement?.parameters.clockDifference ?? 0
 	}
 
 	/// Whether lines of this chat can be edited and deleted at all.
@@ -635,8 +651,7 @@ final class Session: Identifiable {
 	func canDelete(_ line: Transcript.Entry, in chat: Chat) -> Bool {
 		guard hasChangeableLines(chat), line.number != nil, !line.isPlaceholder else { return false }
 
-		// A server that doesn't tell the rights derives this one from the privilege.
-		return canEdit(line, in: chat) || rights?.contains(.moderate) ?? privileges.clearNews
+		return canEdit(line, in: chat) || has(.moderate)
 	}
 
 	/// The last line that the user has said, if it can still be edited.
@@ -650,11 +665,13 @@ final class Session: Identifiable {
 
 		isSavingLine = true
 
+		let line = takesLinesInChat ? text : text.plain(isLine: true)
+
 		Task {
 			defer { isSavingLine = false }
 
 			// Otherwise the text stays in the field.
-			if await change(with: .edit(editing.number, text)), chat.editing == editing {
+			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing == editing {
 				chat.endEditing(isSaved: true)
 			}
 		}
@@ -662,13 +679,13 @@ final class Session: Identifiable {
 
 	func delete(_ line: Transcript.Entry) {
 		if let number = line.number {
-			Task { await change(with: .deleteEntry(number)) }
+			Task { await change(number, in: publicChat, with: .deleteEntry(number)) }
 		}
 	}
 
 	/// Returns whether the server has done it. The user is told about a refusal.
 	@discardableResult
-	private func change(with command: Command) async -> Bool {
+	private func change(_ number: EntryID, in chat: Chat, with command: Command) async -> Bool {
 		do {
 			try await perform([command])
 
@@ -677,6 +694,11 @@ final class Session: Identifiable {
 			// The chat already says when the connection was lost.
 			if let error = error as? ServerError {
 				show(error)
+
+				// The server doesn't tell when a line has become too old for it.
+				if error.code == .notFound {
+					chat.removeStoredLine(number)
+				}
 			}
 
 			return false
@@ -685,6 +707,83 @@ final class Session: Identifiable {
 
 	func sendReadMarker(_ number: EntryID) {
 		send(.seen(.chat(Chat.publicID), number))
+	}
+
+	// MARK: - Rights
+
+	/// Whether the user may do something beyond the privileges. A server that doesn't tell the rights derives them from those.
+	func has(_ right: Right) -> Bool {
+		rights?.contains(right) ?? right.isDerived(from: privileges, isMember: isMember)
+	}
+
+	/// Whether the user has an account of their own, and doesn't share one with other guests.
+	private var isMember: Bool {
+		ownPerson?.isMember == true
+	}
+
+	/// The login as the server knows it.
+	var login: String {
+		ownPerson?.login ?? credentials.login
+	}
+
+	/// What the user can give to others.
+	var power: Power {
+		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil)
+	}
+
+	var canSeeCodes: Bool {
+		agreement?.capabilities.contains(.account) == true && (has(.invite) || has(.approveAccounts))
+	}
+
+	var canAnswerPages: Bool {
+		agreement?.capabilities.contains(.page) == true && has(.answerPages)
+	}
+
+	var canPage: Bool {
+		isConnected && agreement?.capabilities.contains(.page) == true && has(.pageSysop)
+	}
+
+	var canChangePassword: Bool {
+		isConnected && agreement?.capabilities.contains(.account) == true && isMember && has(.changePassword)
+	}
+
+	/// Whether this is a guest who can get an account.
+	var canRegister: Bool {
+		isConnected && ownPerson?.isMember == false && agreement.map { $0.registration != .off } == true
+	}
+
+	/// The time after a while by the clock of the server.
+	func serverDate(after duration: Duration) -> Date {
+		Date.now.addingTimeInterval(serverTimeOffset + duration / .seconds(1))
+	}
+
+	/// Changes the password of the user, which the next login needs.
+	func changePassword(from old: String, to new: String) async throws {
+		try await perform([.changePassword(from: PasswordHash(password: old), to: PasswordHash(password: new))])
+		credentials.password = new
+		didChangePassword()
+	}
+
+	/// Another connection has changed the password of the login.
+	func adoptPassword(_ password: String) {
+		credentials.password = password
+	}
+
+	/// Calls those who run the server. Returns whether the server has stored the page, since nobody may have read it at once.
+	func page(_ text: String) async throws -> Bool {
+		var isStored = false
+
+		try await perform([.page(text)]) { message in
+			if case .commandEnded(_, _, _, let stored?) = message {
+				isStored = stored
+			}
+		}
+
+		if isStored {
+			pages.load()
+		}
+
+		return isStored
 	}
 
 	// MARK: - Users
@@ -700,6 +799,11 @@ final class Session: Identifiable {
 		guard usesEntries, let person = people[id], let ownPerson else { return false }
 
 		return person.isMember == true && ownPerson.isMember == true && person.login == ownPerson.login
+	}
+
+	/// Somebody in the public chat who has these names.
+	func person(nick: String, login: String) -> Person? {
+		publicChat.people.first { $0.nick == nick && $0.login == login }
 	}
 
 	func isOnline(_ person: Person) -> Bool {
@@ -813,6 +917,8 @@ final class Session: Identifiable {
 		switch page {
 		case .privateChat: false
 		case .accounts: canManageAccounts
+		case .codes: canSeeCodes
+		case .pages: canAnswerPages
 		case .chat, .messages, .news, .files, .search, .transfers: true
 		}
 	}
@@ -878,17 +984,18 @@ final class Session: Identifiable {
 		send(.broadcast(text))
 	}
 
-	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now) {
-		guard let person = people[id], !settings.ignores(person) else { return }
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false) {
+		// Whoever runs the server has to know about each page.
+		guard let person = people[id], isPage || !settings.ignores(person) else { return }
 
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
 
 		settings.statistics.addReceivedMessage()
-		messages.add(text, to: conversation, isOwn: id == userID, date: date)
+		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage)
 
 		guard id != userID else { return }
 
-		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
+		report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
@@ -932,15 +1039,13 @@ final class Session: Identifiable {
 		case .serverInfo(let info): serverInfo = info
 		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
 		case .privileges(let privileges, let rights):
-			let couldReadHistory = canReadHistory
-
 			self.rights = rights
 			self.privileges = privileges
 			updateFormatting()
+			codes.rightsChanged()
+			pages.rightsChanged()
 
-			if canReadHistory, !couldReadHistory {
-				archive.historyOpened()
-			}
+			archive.rightsChanged()
 
 		case .pong, .error, .commandEnded: requests.receive(message)
 		case .agreement(let agreement):
@@ -977,7 +1082,13 @@ final class Session: Identifiable {
 				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
 			}
 
-		case .message(let id, let text, let date): receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now)
+		case .message(let id, let text, let date, let isPage):
+			receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now, isPage: isPage)
+
+			if isPage, let person = people[id] {
+				pages.receive(text.string, from: person.login)
+			}
+
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
 		case .news(let post): news.receive(post)
@@ -991,7 +1102,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}
@@ -1021,13 +1132,14 @@ final class Session: Identifiable {
 		if usesEntries {
 			if let date = stamp.date {
 				line.date = date
-				serverTimeOffset = date.timeIntervalSinceNow
 			}
 
-			if chat.isPublic, let number = stamp.entryID {
+			if let number = stamp.entryID, chat.isPublic {
 				guard archive.receive(number, isOwn: isOwn) else { return }
 
 				line.number = number
+			} else {
+				line.isLeftOut = chat.isPublic
 			}
 		}
 
@@ -1194,6 +1306,7 @@ final class Session: Identifiable {
 	private func updateShownPage() {
 		messages.isShown = shownPage == .messages
 		news.isShown = shownPage == .news
+		pages.isShown = shownPage == .pages
 		publicChat.isShown = shownPage == .chat
 
 		for chat in privateChats {

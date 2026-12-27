@@ -46,6 +46,7 @@ struct MessagesView: View {
 
 				Menu("More", systemImage: "ellipsis") {
 					ClearMessagesButton(model: model, session: session)
+					PageButton(model: model, session: session)
 				}
 				.menuIndicator(.hidden)
 				.accessibilityLabel("More")
@@ -196,17 +197,26 @@ private struct MessageBubble: View {
 	let nick: String
 
 	var body: some View {
-		LinkedText(text: message.text, backgroundColor: backgroundColor)
-			.chatText()
-			.padding(.horizontal, 14)
-			.padding(.vertical, 9)
-			.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 18))
-			.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
-			.padding(message.isOwn ? .leading : .trailing, 80)
-			.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
-			.accessibilityElement(children: .combine)
-			.accessibilityLabel(message.isOwn ? "You: \(message.text.string)" : "\(nick): \(message.text.string)")
-			.accessibilityActions { LinkActions(text: message.text) }
+		VStack(alignment: .leading, spacing: 3) {
+			if message.isPage {
+				Label("Page to the sysop", systemImage: "bell")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+
+			LinkedText(text: message.text, backgroundColor: backgroundColor)
+				.chatText()
+		}
+		.padding(.horizontal, 14)
+		.padding(.vertical, 9)
+		.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 18))
+		.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
+		.padding(message.isOwn ? .leading : .trailing, 80)
+		.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
+		.accessibilityElement(children: .combine)
+		.accessibilityLabel(message.isOwn ? "You: \(message.text.string)" : message.isPage ? "Page from \(nick): \(message.text.string)" :
+			"\(nick): \(message.text.string)")
+		.accessibilityActions { LinkActions(text: message.text) }
 	}
 
 	/// About what the bubble looks like on the page.

@@ -38,6 +38,9 @@ NEWS
 - A change of an account fails if another program keeps the files locked,
   instead of overwriting its changes
 - A reload applies to all users at once
+- Look up the names of trackers in the background, and again with each
+  registration. Without a name server they held up the start, a reload and
+  signals
 
 2.0
 - A user list that is requested right after somebody was announced in a chat no

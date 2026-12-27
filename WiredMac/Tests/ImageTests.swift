@@ -152,6 +152,8 @@ final class ImageTests: ViewTestCase {
 		defer { answers.cancel() }
 
 		model.form.address = server.address.hostAndPort
+		model.form.login = "alex"
+		model.form.password = "secret"
 		model.connect()
 		try await wait { model.sessions.first?.publicChat.firstUnreadID != nil && model.sessions.first?.canInspect == true }
 
@@ -163,6 +165,127 @@ final class ImageTests: ViewTestCase {
 		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))
 		chat.draft = "See you at the pier"
 		try await draw(model, name: "chat-editing", showing: "See you at the pier", "Editing your line")
+	}
+
+	/// What is only there on a server where users can create accounts: codes, pages, the password and rights.
+	func testJoining() async throws {
+		let server = try await startJoiningServer()
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.codes.canList == true }
+
+		let session = model.sessions[0], codes = session.codes
+
+		model.show(.codes, of: session)
+		try await wait { !codes.isLoading }
+		try await draw(model, name: "codes-none", showing: "No Invitation Codes")
+
+		let (created, error) = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe and her sister")
+
+		XCTAssertNil(error)
+		_ = await codes.create(count: 1, validFor: nil, note: "")
+		try await wait { codes.list.count == 3 && !codes.isLoading }
+		codes.selection = [created[0].id]
+		try await draw(model, name: "codes", showing: "for Zoe and her sister", InvitationCode.grouped(try XCTUnwrap(created[0].code)))
+
+		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat = 480, showing texts: String...) async throws {
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
+		}
+
+		try await drawSheet(.newCodes(session), name: "codes-new", showing: "Each code creates one account")
+		try await draw(NewCodesView(codes: codes, created: created).background(.background), name: "codes-created", size: NSSize(width: 540, height: 480),
+			showing: ["Copy the codes now"])
+		try await drawSheet(.password(session), name: "password", showing: "This changes the password of")
+
+		let guest = try await logIn("Zoe", to: server)
+
+		try await wait { guest.canPage }
+		try await drawSheet(.page(guest), name: "page-sysop", showing: "Those who run the server")
+		try await draw(PageSysopView(session: guest, isStored: true).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
+			showing: ["Your page was stored"])
+		_ = try await guest.page("The folder for uploads is full. Can you make some room?")
+		try await wait { session.messages.conversations.count == 1 }
+		session.messages.selection = session.messages.conversations[0].id
+		model.show(.messages, of: session)
+		try await draw(model, name: "page-received", showing: "The folder for uploads is full")
+		model.show(.pages, of: session)
+		try await wait { !session.pages.isLoading }
+		try await draw(model, name: "pages-none", showing: "No Pages")
+		model.close(session)
+
+		// Nobody is there for a while.
+		_ = try await guest.page("I have uploaded the photos from the lighthouse walk, but the server says that my login has expired. What should I do?\nThank you!")
+
+		let other = try await logIn("Mira", to: server)
+
+		try await wait { other.canPage }
+		_ = try await other.page("Is the server moving on Friday?")
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.pages.list.count == 2 }
+
+		let second = model.sessions[0]
+
+		second.pages.selection = [second.pages.list[0].id]
+		model.show(.pages, of: second)
+		try await draw(model, name: "pages", showing: "Is the server moving on Friday?", "lighthouse walk")
+
+		let form = Registration(guest: guest)
+
+		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends")
+		(form.login, form.password, form.repeatedPassword, form.code) = ("zoe", "lighthouse", "lighthorse", "K7QF 2MZX 4RTB 3WNA")
+		try await drawSheet(.registration(form), name: "registration-problem", showing: "The passwords are not the same")
+
+		// The rights, those of a group, and why somebody can't save an account.
+		let editing = second.accounts
+
+		try await wait { editing.canList }
+		editing.loadIfNeeded()
+		editing.go(to: .select([AccountID(kind: .group, name: "newcomers")]))
+		try await wait { editing.editor?.id.name == "newcomers" && !editing.list.isEmpty }
+		try XCTUnwrap(editing.editor).set(.invite, to: .given)
+		try XCTUnwrap(editing.editor).set(.startTopics, to: .denied)
+		model.show(.accounts, of: second)
+		try await draw(MainView(model: model), name: "rights", size: NSSize(width: 1180, height: 1500), showing: ["Create Invitation Codes", "Automatic rights"])
+		editing.save()
+		try await wait { !editing.isSaving && editing.editor?.hasChanges == false }
+		editing.go(to: .create)
+
+		let helper = try XCTUnwrap(editing.editor)
+
+		helper.id = AccountID(kind: .user, name: "helper")
+		helper.passwordChange = .new("lighthouse")
+		helper.set(\.createAccounts, to: true)
+		helper.set(\.editAccounts, to: true)
+		helper.set(.manageBoards, to: .denied)
+		editing.save()
+		try await wait { !editing.isSaving && editing.editor?.isNew == false }
+		editing.go(to: .create)
+
+		let member = try XCTUnwrap(editing.editor)
+
+		member.id = AccountID(kind: .user, name: "zoe")
+		member.group = "newcomers"
+		editing.readGroup()
+		try await wait { member.groupRights != nil }
+		try await draw(MainView(model: model), name: "rights-of-group", size: NSSize(width: 1180, height: 1500), showing: ["The group decides the rights"])
+		editing.discard(andGoTo: .select([AccountID(kind: .user, name: "admin")]))
+		try await wait { editing.editor?.id.name == "admin" }
+
+		let limited = try makeModel(bookmarks: [])
+
+		limited.form = AppModel.Form(address: server.address.hostAndPort, login: "helper", password: "lighthouse")
+		limited.connect()
+		try await wait { limited.sessions.first?.accounts.canList == true && limited.sessions.first?.has(.approveAccounts) == true }
+		limited.sessions[0].accounts.go(to: .select([AccountID(kind: .user, name: "admin")]))
+		try await wait { limited.sessions[0].accounts.obstacle == .privileges }
+		limited.show(.accounts, of: limited.sessions[0])
+		try await draw(MainView(model: limited), name: "rights-refused", size: NSSize(width: 1180, height: 1500),
+			showing: ["You can only give rights", "because it has privileges that you"])
+		limited.close(limited.sessions[0])
+		model.close(second)
 	}
 
 	/// Text with all formats, in the chat with its looks, in messages, in the topic and while it is written.
@@ -523,6 +646,15 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "accounts-new", showing: "Create", "No password")
 		accounts.go(to: .select([AccountID(kind: .user, name: "mira"), AccountID(kind: .user, name: "noor")]))
 		try await draw(model, name: "accounts-several", showing: "2 accounts selected")
+
+		// Nothing tells of what a server for Wired 1.1 doesn't have.
+		if isEnglish {
+			XCTAssertTrue(labels.contains("Privileges"))
+
+			for text in ["Rights", "Invitation Codes", "Sysop Pages"] {
+				XCTAssertFalse(labels.contains { $0.hasPrefix(text) }, text)
+			}
+		}
 
 		let person = session.publicChat.people[0]
 

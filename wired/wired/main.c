@@ -219,6 +219,9 @@ int main(int argc, const char **argv) {
 	
 	wi_release(arguments);
 	
+	/* these would end the server before it can handle them */
+	wi_thread_block_signals(SIGHUP, SIGUSR1, SIGUSR2, 0);
+	
 	/* change directory */
 	if(!wi_fs_change_directory(root_path))
 		wi_log_fatal(WI_STR("Could not change directory to %@: %m"), root_path);
