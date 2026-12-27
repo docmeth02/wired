@@ -30,6 +30,7 @@
 #import "WCAccounts.h"
 #import "WCError.h"
 #import <CommonCrypto/CommonKeyDerivation.h>
+#import "rightrules.h"
 #import <WiredFoundation/WiredFoundation.h>
 
 #define WCAccountFields				26
@@ -37,6 +38,7 @@
 /* What comes after the folder has a name, see wired/wired/identities.c */
 #define WCAccountNamedFields		27
 #define WCAccountIdentityKey		@"id="
+#define WCAccountRightsKey			@"rights="
 
 /* The format of wired/wired/passwords.c */
 #define WCPasswordPrefix			@"$pbkdf2-sha256$i="
@@ -48,8 +50,14 @@
 
 - (NSMutableArray *)_fieldsFromRecord:(NSString *)record;
 - (NSString *)_recordFromFields:(NSArray *)fields;
+- (NSString *)_field:(NSString *)key inFields:(NSArray *)fields;
 - (NSString *)_identityInFields:(NSArray *)fields;
 - (NSArray *)_fieldsWithoutIdentity;
+
+- (NSString *)_rightsInFields:(NSArray *)fields;
+- (void)_setRights:(NSString *)rights inFields:(NSMutableArray *)fields;
+- (WCRightSetting)_settingOfRight:(NSString *)right inFields:(NSArray *)fields;
+- (void)_setSetting:(WCRightSetting)setting ofRight:(NSString *)right inFields:(NSMutableArray *)fields;
 
 - (void)_setString:(NSString *)string atIndex:(NSUInteger)index;
 - (void)_setBool:(BOOL)value atIndex:(NSUInteger)index;
@@ -101,16 +109,22 @@
 
 
 
-/* The server gives one to each account. It tells apart those that had the same name one after another. */
-- (NSString *)_identityInFields:(NSArray *)fields {
+- (NSString *)_field:(NSString *)key inFields:(NSArray *)fields {
 	NSUInteger		i;
 	
 	for(i = WCAccountNamedFields; i < [fields count]; i++) {
-		if([[fields objectAtIndex:i] hasPrefix:WCAccountIdentityKey])
+		if([[fields objectAtIndex:i] hasPrefix:key])
 			return [fields objectAtIndex:i];
 	}
 	
 	return NULL;
+}
+
+
+
+/* The server gives one to each account. It tells apart those that had the same name one after another. */
+- (NSString *)_identityInFields:(NSArray *)fields {
+	return [self _field:WCAccountIdentityKey inFields:fields];
 }
 
 
@@ -128,6 +142,59 @@
 	}
 	
 	return fields;
+}
+
+
+
+#pragma mark -
+
+/* Those that are set, as "name=1" and "name=0" with spaces between */
+- (NSString *)_rightsInFields:(NSArray *)fields {
+	NSString	*field;
+	
+	field = [self _field:WCAccountRightsKey inFields:fields];
+	
+	return field ? [field substringFromIndex:[WCAccountRightsKey length]] : @"";
+}
+
+
+
+/* The field stays without a right, so that those behind it keep their place */
+- (void)_setRights:(NSString *)rights inFields:(NSMutableArray *)fields {
+	NSString		*field, *newField;
+	NSUInteger		index;
+	
+	field		= [self _field:WCAccountRightsKey inFields:fields];
+	newField	= [WCAccountRightsKey stringByAppendingString:rights];
+	
+	if(field) {
+		index = [fields indexOfObject:field inRange:NSMakeRange(WCAccountNamedFields, [fields count] - WCAccountNamedFields)];
+		[fields replaceObjectAtIndex:index withObject:newField];
+	} else {
+		while([fields count] < WCAccountNamedFields)
+			[fields addObject:@""];
+		
+		[fields addObject:newField];
+	}
+}
+
+
+
+- (WCRightSetting)_settingOfRight:(NSString *)right inFields:(NSArray *)fields {
+	return (WCRightSetting) wd_right_setting([[self _rightsInFields:fields] UTF8String], [right UTF8String]);
+}
+
+
+
+- (void)_setSetting:(WCRightSetting)setting ofRight:(NSString *)right inFields:(NSMutableArray *)fields {
+	char		*rights;
+	
+	if(setting == [self _settingOfRight:right inFields:fields])
+		return;
+	
+	rights = wd_right_settings_by_setting([[self _rightsInFields:fields] UTF8String], [right UTF8String], (wd_right_setting_t) setting);
+	[self _setRights:[NSString stringWithUTF8String:rights] inFields:fields];
+	free(rights);
 }
 
 
@@ -285,13 +352,22 @@
 
 - (NSString *)recordByApplyingChangesToRecord:(NSString *)record {
 	NSMutableArray		*fields;
+	NSString			*right;
 	NSUInteger			i;
+	WCRightSetting		setting;
 	
 	fields = [self _fieldsFromRecord:record];
 	
-	for(i = 0; i < [_savedFields count]; i++) {
+	for(i = 0; i < WCAccountFields; i++) {
 		if(![[_fields objectAtIndex:i] isEqualToString:[_savedFields objectAtIndex:i]])
 			[fields replaceObjectAtIndex:i withObject:[_fields objectAtIndex:i]];
+	}
+	
+	for(right in [[self class] rights]) {
+		setting = [self settingOfRight:right];
+		
+		if(setting != [self _settingOfRight:right inFields:_savedFields])
+			[self _setSetting:setting ofRight:right inFields:fields];
 	}
 	
 	return [self _recordFromFields:fields];
@@ -639,6 +715,60 @@
 - (BOOL)canAdministerServer {
 	return ([self createAccounts] || [self editAccounts] || [self deleteAccounts] ||
 			[self elevatePrivileges] || [self kickUsers] || [self banUsers]);
+}
+
+
+
+#pragma mark -
+
+/* All that the server knows, by their names in the file */
++ (NSArray *)rights {
+	NSMutableArray	*rights;
+	NSUInteger		i;
+	
+	rights = [NSMutableArray array];
+	
+	for(i = 0; i < WD_RIGHT_RULES_COUNT; i++)
+		[rights addObject:[NSString stringWithUTF8String:wd_right_rules[i].name]];
+	
+	return rights;
+}
+
+
+
+/* The server tells members and guests apart like this */
++ (BOOL)isMemberWithName:(NSString *)name hasPassword:(BOOL)hasPassword {
+	return (hasPassword && ![name isEqualToString:@"guest"]);
+}
+
+
+
+- (void)setSetting:(WCRightSetting)setting ofRight:(NSString *)right {
+	[self _setSetting:setting ofRight:right inFields:_fields];
+}
+
+
+
+- (WCRightSetting)settingOfRight:(NSString *)right {
+	return [self _settingOfRight:right inFields:_fields];
+}
+
+
+
+/* Whether the account has it as long as it is not set */
+- (BOOL)derivesRight:(NSString *)right isMember:(BOOL)isMember {
+	wd_right_privileges_t	privileges;
+	NSUInteger				index;
+	
+	privileges.clear_news		= [self clearNews];
+	privileges.create_accounts	= [self createAccounts];
+	privileges.edit_accounts	= [self editAccounts];
+	privileges.kick_users		= [self kickUsers];
+	privileges.ban_users		= [self banUsers];
+	
+	index = [[[self class] rights] indexOfObject:right];
+	
+	return (index != NSNotFound && wd_right_is_derived(&wd_right_rules[index], &privileges, isMember));
 }
 
 

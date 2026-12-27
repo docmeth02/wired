@@ -133,6 +133,38 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
 	}
 
+	func testNewAccounts() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+		let config = model.config
+
+		func check(_ value: String?, line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+			XCTAssertEqual(read("etc/wired.conf").split(separator: "\n").filter { $0.hasPrefix("new accounts =") }.map(String.init),
+				[value.map { "new accounts = \($0)" }].compactMap(\.self), line: line)
+		}
+
+		XCTAssertEqual(config.newAccountsGroup, "")
+		XCTAssertEqual(config.registration, .invite)
+		config.registration = .open
+		check("open")
+		config.registration = .off
+		check("off")
+		config.registration = .invite
+		check("invite")
+
+		// An older file has none, and the server turns it off for what it doesn't know.
+		try write(read("etc/wired.conf").replacingOccurrences(of: "\nnew accounts = invite", with: ""), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .invite)
+		check(nil)
+		try write(read("etc/wired.conf") + "new accounts = everybody\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .off)
+		check("everybody")
+	}
+
 	/// Also when saving failed in between.
 	func testChangesTakenBack() async throws {
 		try WCInstaller.installDefaults()

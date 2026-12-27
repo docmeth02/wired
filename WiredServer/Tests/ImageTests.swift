@@ -81,6 +81,7 @@ final class ImageTests: ServerAppTestCase {
 		config.newsLimit = "100"
 		config.allowsLegacyTLS = true
 		config.showsAddresses = true
+		config.newAccountsGroup = "members"
 		config.setBanner(NSImage(size: NSSize(width: 200, height: 32), flipped: false) { bounds in
 			NSColor.systemTeal.setFill()
 			bounds.fill()
@@ -96,13 +97,21 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "accounts-member", showing: "Mira", "members", "decides the privileges")
 		accounts.select(accounts.rows.first { $0.isGroup }?.id)
 		try await draw(model, name: "accounts-group", showing: "members")
+		accounts.draft.rights["invite"] = WCRightGiven
+		accounts.draft.rights["page-sysop"] = WCRightDenied
+		// With what the window only shows after scrolling.
+		try await draw(RightsView(accounts: accounts, hasGroup: false), name: "rights-group", size: NSSize(width: 480, height: 540),
+			showing: ["Create Invitation Codes", "Automatic: Yes"])
+		accounts.select(accounts.rows.first { $0.name == "Mira" }?.id)
+		try await draw(RightsView(accounts: accounts, hasGroup: true), name: "rights-member", size: NSSize(width: 480, height: 540),
+			showing: ["The group decides the rights", "Manage Boards"])
 		model.show(.general)
 		try await draw(model, name: "general", showing: "Harbor Lights")
 		model.show(.advanced)
 		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com", "Everybody can see the addresses of others")
 		// With what the window only shows after scrolling.
-		try await draw(AdvancedPage(config: config), name: "advanced-page", size: NSSize(width: 620, height: 1400),
-			showing: ["Store the public chat", "Size in MB"])
+		try await draw(AdvancedPage(config: config, groupNames: accounts.groupNames), name: "advanced-page", size: NSSize(width: 620, height: 1600),
+			showing: ["New Accounts", "With an invitation code", "Store the public chat", "Size in MB"])
 		model.show(.system)
 		try await draw(model, name: "system-legacy", showing: "Old Clients")
 		model.log.read()

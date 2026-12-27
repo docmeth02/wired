@@ -68,6 +68,8 @@ private struct AccountForm: View {
 				privilegesHeader
 				privileges
 				limits
+				Divider()
+				RightsView(accounts: accounts, hasGroup: hasGroup)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.textFieldStyle(.roundedBorder)

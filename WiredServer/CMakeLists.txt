@@ -4,13 +4,16 @@ option(WIRED_SERVER_TEST "Build Wired Server.app for tests" OFF)
 
 set(model WCAccounts WCCertificate WCConfig WCError WCInstaller WCLaunchAgent WCServer WCSettings WCTextFile)
 list(TRANSFORM model APPEND .m)
+# The rules for the rights of accounts are those of the server.
+set(rules ${PROJECT_SOURCE_DIR}/wired/wired/rightrules.c)
 
 if(WIRED_MAC)
 	set(CMAKE_OSX_DEPLOYMENT_TARGET ${WIRED_SWIFT_DEPLOYMENT_TARGET})
 endif()
 
-add_library(WiredServerModel STATIC ${model})
+add_library(WiredServerModel STATIC ${model} ${rules})
 target_include_directories(WiredServerModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(WiredServerModel PRIVATE ${PROJECT_SOURCE_DIR}/wired/wired)
 target_compile_options(WiredServerModel PRIVATE -fno-objc-arc -Wall)
 target_link_libraries(WiredServerModel PUBLIC WiredFoundation "-framework Security")
 

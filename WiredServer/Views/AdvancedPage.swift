@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The trackers, how files are searched and shown, the addresses of users, the stored chat, and the news.
+/// The trackers, how files are searched and shown, the addresses of users, new accounts, the stored chat, and the news.
 struct AdvancedPage: View {
 	@Bindable var config: ConfigModel
+	let groupNames: [String]
 
 	var body: some View {
 		Form {
@@ -76,6 +77,25 @@ struct AdvancedPage: View {
 				SettingsNote("Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore.")
 			}
 
+			Section("New Accounts") {
+				Picker("Group", selection: $config.newAccountsGroup) {
+					Text("None").tag("")
+
+					ForEach(groups, id: \.self) { group in
+						Text(group).tag(group)
+					}
+				}
+				.accessibilityLabel("Group")
+				Picker("Users can create an account", selection: $config.registration) {
+					Text("With an invitation code").tag(ConfigModel.Registration.invite)
+					Text("Without a code").tag(ConfigModel.Registration.open)
+					Text("Never").tag(ConfigModel.Registration.off)
+				}
+				.accessibilityLabel("Users can create an account")
+				.disabled(config.newAccountsGroup.isEmpty)
+				SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can.")
+			}
+
 			Section("Chat") {
 				SettingsToggle("Store the public chat", isOn: $config.storesChat)
 				SettingsField("Days", text: $config.chatDays)
@@ -93,5 +113,10 @@ struct AdvancedPage: View {
 		}
 		.formStyle(.grouped)
 		.disabled(!config.isRead)
+	}
+
+	/// The one that is set may be missing.
+	private var groups: [String] {
+		config.newAccountsGroup.isEmpty || groupNames.contains(config.newAccountsGroup) ? groupNames : groupNames + [config.newAccountsGroup]
 	}
 }

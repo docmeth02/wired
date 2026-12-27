@@ -109,6 +109,116 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(accounts.draft.group, "gone")
 	}
 
+	/// Rights of the user, of the group, and those that follow from the privileges.
+	func testRights() async throws {
+		let model = try await openModel()
+		let accounts = model.accounts
+
+		func right(_ id: String) throws -> Right { try XCTUnwrap(Right.all.first { $0.id == id }) }
+
+		func results() -> Set<String> { Set(Right.all.filter(accounts.hasRight).map(\.id)) }
+
+		XCTAssertEqual(Right.all.map(\.id).sorted(), (WCAccount.rights() as? [String])?.sorted(), "all that the server knows")
+
+		// Guests have less than members, and privileges give more.
+		let guest: Set = ["change-password", "page-sysop", "read-latest", "style-text", "read-boards"]
+		let member = guest.union(["read-history", "start-topics", "write-replies"])
+
+		accounts.add()
+		accounts.draft.name = "mira"
+		accounts.draft.privileges = []
+		XCTAssertEqual(results(), guest)
+		accounts.draft.password = "secret"
+		XCTAssertEqual(results(), member)
+		accounts.draft.name = "guest"
+		XCTAssertEqual(results(), guest)
+		accounts.draft.name = "mira"
+		accounts.draft.privileges = [.clearNews]
+		XCTAssertEqual(results(), member.union(["moderate"]))
+		accounts.draft.privileges = [.createAccounts]
+		XCTAssertEqual(results(), member.union(["invite", "approve-accounts"]))
+		accounts.draft.privileges = [.editAccounts]
+		XCTAssertEqual(results(), member.union(["manage-boards"]))
+		accounts.draft.privileges = [.banUsers]
+		XCTAssertEqual(results(), member.union(["answer-pages"]))
+		accounts.draft.privileges = []
+
+		// Only what is set is written, in the way of the server.
+		XCTAssertTrue(model.save())
+		XCTAssertFalse(read("users").contains("rights="))
+		XCTAssertEqual(results(), member, "with the password that is saved")
+		accounts.draft.rights["invite"] = WCRightGiven
+		accounts.draft.rights["page-sysop"] = WCRightDenied
+		XCTAssertTrue(accounts.hasRight(try right("invite")))
+		XCTAssertFalse(accounts.derives(try right("invite")))
+		XCTAssertTrue(model.save())
+
+		let line = try XCTUnwrap(read("users").split(separator: "\n").first { $0.hasPrefix("mira:") })
+
+		XCTAssertTrue(line.hasSuffix("::rights=invite=1 page-sysop=0"), "\(line)")
+		XCTAssertEqual(results(), member.subtracting(["page-sysop"]).union(["invite"]))
+
+		// The server and somebody else add to it in the meantime, and nothing of theirs is lost.
+		accounts.draft.rights["invite"] = WCRightDerived
+		accounts.draft.rights["moderate"] = WCRightGiven
+		try write(read("users").replacingOccurrences(of: "rights=invite=1 page-sysop=0",
+			with: "id=0123456789abcdef0123456789abcdef:rights=invite=1 new-right=1 page-sysop=0 read-boards=0:other=x"), to: "users")
+		prompter.agreements = [.changedByOthers(file: "users")]
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("users").contains(":id=0123456789abcdef0123456789abcdef:rights=new-right=1 page-sysop=0 read-boards=0 moderate=1:other=x"))
+		select("mira", in: model)
+		XCTAssertEqual(accounts.setting(of: try right("read-boards")), WCRightDenied)
+
+		// Those of a group count for its members, and for guests what is left of them.
+		accounts.add()
+		accounts.draft.name = "crew"
+		accounts.selectType(isGroup: true)
+		accounts.draft.privileges = [.kickUsers]
+		accounts.draft.rights["style-text"] = WCRightDenied
+		XCTAssertTrue(results().contains("read-history"))
+		accounts.add()
+		accounts.draft.name = "visitor"
+		accounts.draft.rights["moderate"] = WCRightGiven
+		accounts.selectGroup("crew")
+		XCTAssertEqual(results(), guest.subtracting(["style-text"]).union(["answer-pages"]))
+		accounts.selectGroup("")
+		XCTAssertEqual(accounts.setting(of: try right("moderate")), WCRightGiven, "its own were not lost")
+		XCTAssertTrue(accounts.hasRight(try right("style-text")))
+		accounts.delete()
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("groups").contains("\ncrew:"))
+		XCTAssertTrue(read("groups").contains(":rights=style-text=0\n"))
+	}
+
+	/// Users who create an account themselves still get the group after it was renamed, and none if it is gone.
+	func testGroupForNewAccounts() async throws {
+		let model = try await openModel()
+		let accounts = model.accounts
+
+		func setting() -> String? {
+			read("etc/wired.conf").split(separator: "\n").first { $0.hasPrefix("new accounts group = ") }.map(String.init)
+		}
+
+		accounts.add()
+		accounts.draft.name = "members"
+		accounts.selectType(isGroup: true)
+		XCTAssertEqual(model.config.newAccountsGroup, "")
+		model.config.newAccountsGroup = "members"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(setting(), "new accounts group = members")
+
+		// Without leaving the field.
+		accounts.draft.name = "friends"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(setting(), "new accounts group = friends")
+		XCTAssertTrue(read("groups").contains("\nfriends:"))
+
+		prompter.agreements = [.deleteAccount(name: "friends")]
+		accounts.delete()
+		XCTAssertTrue(model.save())
+		XCTAssertNil(setting())
+	}
+
 	func testNamesThatExist() async throws {
 		let model = try await openModel()
 		let accounts = model.accounts

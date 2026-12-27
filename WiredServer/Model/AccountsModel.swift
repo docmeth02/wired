@@ -46,6 +46,36 @@ struct Privilege: Identifiable, Sendable {
 	static let all = basic + files + users
 }
 
+/// Something that a user may do beyond the privileges, by its name in the file.
+struct Right: Identifiable, Sendable {
+	let id: String
+	let title: LocalizedStringResource
+
+	static let chat = [
+		Right(id: "read-history", title: "Read the Whole Stored Chat"),
+		Right(id: "read-latest", title: "Read the Latest Stored Chat"),
+		Right(id: "style-text", title: "Use Formatted Text"),
+		Right(id: "moderate", title: "Delete Entries of Others"),
+	]
+
+	static let boards = [
+		Right(id: "read-boards", title: "Read Boards"),
+		Right(id: "start-topics", title: "Start Topics"),
+		Right(id: "write-replies", title: "Write Replies"),
+		Right(id: "manage-boards", title: "Manage Boards"),
+	]
+
+	static let accounts = [
+		Right(id: "change-password", title: "Change Own Password"),
+		Right(id: "invite", title: "Create Invitation Codes"),
+		Right(id: "approve-accounts", title: "See and Delete All Codes"),
+		Right(id: "page-sysop", title: "Page the Sysop"),
+		Right(id: "answer-pages", title: "Receive Pages"),
+	]
+
+	static let all = chat + boards + accounts
+}
+
 /// The accounts in the users and groups files, and the one that is being edited.
 @MainActor @Observable
 final class AccountsModel {
@@ -65,6 +95,8 @@ final class AccountsModel {
 		var group = ""
 		/// Those of the group, if there is one.
 		var privileges: Set<Privilege.ID> = []
+		/// What is set, also of the group. The others follow from the privileges.
+		var rights: [Right.ID: WCRightSetting] = [:]
 		var downloadSpeed = ""
 		var uploadSpeed = ""
 	}
@@ -128,6 +160,7 @@ final class AccountsModel {
 		account = groups?.account(withName: new.group) ?? account
 
 		new.privileges = Set(Privilege.all.filter { $0.get(account) }.map(\.id))
+		new.rights = Dictionary(uniqueKeysWithValues: Right.all.map { ($0.id, account.setting(ofRight: $0.id)) })
 		new.downloadSpeed = Self.speed(account.downloadSpeed())
 		new.uploadSpeed = Self.speed(account.uploadSpeed())
 		draft = new
@@ -150,8 +183,10 @@ final class AccountsModel {
 		// The fields show the privileges of the group.
 		guard (account.group() ?? "").isEmpty else { return }
 
-		for privilege in Privilege.all {
-			privilege.set(account, draft.privileges.contains(privilege.id))
+		applyPrivileges(to: account)
+
+		for right in Right.all {
+			account.setSetting(setting(of: right), ofRight: right.id)
 		}
 
 		// The fields show rounded values.
@@ -164,6 +199,35 @@ final class AccountsModel {
 		}
 	}
 
+	private func applyPrivileges(to account: WCAccount) {
+		for privilege in Privilege.all {
+			privilege.set(account, draft.privileges.contains(privilege.id))
+		}
+	}
+
+	func setting(of right: Right) -> WCRightSetting {
+		draft.rights[right.id] ?? WCRightDerived
+	}
+
+	/// Whether the account that is being edited has the right as long as it is not set.
+	func derives(_ right: Right) -> Bool {
+		let account = WCAccount(name: "", type: WCAccountGroup)!
+
+		applyPrivileges(to: account)
+
+		return account.derivesRight(right.id, isMember: isMember)
+	}
+
+	/// What results for a user. A group shows it for its members with a password.
+	func hasRight(_ right: Right) -> Bool {
+		setting(of: right) == WCRightDerived ? derives(right) : setting(of: right) == WCRightGiven
+	}
+
+	private var isMember: Bool {
+		draft.isGroup || WCAccount.isMember(withName: draft.name,
+			hasPassword: draft.password == Self.hiddenPassword ? shown?.hasPassword() == true : !draft.password.isEmpty)
+	}
+
 	/// Also when the user has finished typing the name.
 	func applyName() {
 		guard let account = shown, draft.name != account.name() else { return }
@@ -174,6 +238,7 @@ final class AccountsModel {
 		if (isGroup ? groups : users)?.renameAccount(account, toName: draft.name) == true {
 			if isGroup {
 				users?.replaceGroup(oldName, withGroup: account.name())
+				model.config.replaceGroup(oldName, with: account.name())
 			}
 
 			draft.name = account.name()
@@ -257,6 +322,7 @@ final class AccountsModel {
 
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
+			model.config.replaceGroup(account.name(), with: "")
 		}
 
 		let row = max((accounts.firstIndex { $0 === account } ?? 0) - 1, 0)
@@ -282,6 +348,7 @@ final class AccountsModel {
 
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
+			model.config.replaceGroup(account.name(), with: "")
 		}
 
 		users?.deleteAccount(account)

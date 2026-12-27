@@ -103,6 +103,9 @@ final class ServerModel {
 	func save() -> Bool {
 		guard isLoaded else { return true }
 
+		// The configuration names a group, which may just have been renamed.
+		accounts.applyName()
+
 		let isConfigSaved = config.save()
 
 		return accounts.save() && isConfigSaved

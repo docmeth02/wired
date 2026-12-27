@@ -527,6 +527,7 @@ static void WTTestIdentities(void) {
 	[users deleteAccount:account];
 	[account setType:WCAccountGroup];
 	WTAssert([[account record] hasSuffix:@":/a:rights=invite=1:marker=x:"]);
+	WTAssert([account settingOfRight:@"invite"] == WCRightGiven && [account settingOfRight:@"moderate"] == WCRightDerived);
 	[groups addAccount:account];
 	WTAssert([users save:&error] && [groups save:&error]);
 	WTAssert(![WTRead(@"test.users") containsString:@"anna"] && [WTRead(@"test.groups") hasPrefix:@"anna:1:0:"]);

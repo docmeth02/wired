@@ -26,6 +26,11 @@ final class ConfigModel {
 		case disabled, manually, hourly, daily
 	}
 
+	/// How users create accounts themselves, with the words of the server.
+	enum Registration: String, CaseIterable {
+		case off, invite, open
+	}
+
 	/// A tracker as its address and category, which the file has as one URL.
 	struct Tracker: Identifiable {
 		let id = UUID()
@@ -76,6 +81,9 @@ final class ConfigModel {
 	var showsInvisibleFiles = false
 	var showsDotFiles = false
 	var showsAddresses = false
+	/// Without a group, nobody can create an account.
+	var newAccountsGroup = ""
+	var registration = Registration.invite
 	var storesChat = false
 	var chatDays = ""
 	var chatSize = ""
@@ -143,6 +151,13 @@ final class ConfigModel {
 		showsDotFiles = config.bool(forKey: "show dot files")
 		showsAddresses = config.bool(forKey: "show addresses")
 
+		newAccountsGroup = config.string(forKey: "new accounts group") ?? ""
+
+		let newAccounts = config.string(forKey: "new accounts") ?? ""
+
+		// The server has the same default, and turns it off for a word that it doesn't know.
+		registration = newAccounts.isEmpty ? .invite : Registration(rawValue: newAccounts) ?? .off
+
 		let history = (time: number(config, "history time") ?? Self.defaultHistory.time,
 			size: number(config, "history size") ?? Self.defaultHistory.size)
 
@@ -203,11 +218,20 @@ final class ConfigModel {
 			"show invisible files": flag(showsInvisibleFiles),
 			"show dot files": flag(showsDotFiles),
 			"show addresses": flag(showsAddresses),
+			"new accounts group": newAccountsGroup,
+			"new accounts": registration.rawValue,
 			"history time": storesChat ? product(chatDays, Self.day) : "0",
 			"history size": product(chatSize, Self.megabyte),
 			"news limit": limitsNews ? newsLimit : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]
+	}
+
+	/// A group that was renamed, or deleted if there is no other one.
+	func replaceGroup(_ group: String, with newGroup: String) {
+		if newAccountsGroup == group {
+			newAccountsGroup = newGroup
+		}
 	}
 
 	private func speed(_ config: WCConfig, _ key: String) -> String {
