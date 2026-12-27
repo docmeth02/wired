@@ -108,7 +108,7 @@ final class AccountEditor {
 	/// What is changed in the rights of the account itself. They count when it has no group.
 	private(set) var rightChanges: RightChanges = [:]
 	/// The boards with their access, or `nil` as long as the user can't see it.
-	var boards: [Board]?
+	private(set) var boards: [Board]?
 	/// What is changed for the account on single boards.
 	private(set) var boardChanges: [EntryID: Board.Access] = [:]
 	/// Speed limits in KB per second, as they are typed.
@@ -313,6 +313,12 @@ final class AccountEditor {
 	}
 
 	// MARK: - Boards
+
+	/// Takes the boards as they are now, and forgets changes that are already there or whose board is gone.
+	func setBoards(_ boards: [Board]) {
+		self.boards = boards
+		boardChanges = boardChanges.filter { id, access in boards.first { $0.id == id }.map { originalAccess(to: $0) != access } == true }
+	}
 
 	/// What a board says about the account.
 	func access(to board: Board) -> Board.Access {

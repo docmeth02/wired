@@ -644,15 +644,21 @@ final class BoardTests: ServerTestCase {
 		XCTAssertEqual(admin.accounts.editor?.access(to: boats.board), Board.Access(canRead: false))
 		XCTAssertNil(alerts.failure)
 
-		// If the server refuses it, the editor keeps everything.
+		// If the server refuses it, the editor stays, and can save the rest.
 		let second = try XCTUnwrap(admin.accounts.editor)
 
 		second.set(Board.Access(canReply: false), on: boats.board)
+		second.downloadLimit = "10"
 		try await admin.perform([.deleteBoard(boats.id)])
 		admin.accounts.save()
 		try await wait { self.alerts.failure != nil && !admin.accounts.isSaving }
 		XCTAssertTrue(admin.accounts.editor === second)
-		XCTAssertTrue(second.hasChanges)
+		try await wait { second.boards?.count == 1 }
+		XCTAssertTrue(second.boardChanges.isEmpty)
+		XCTAssertTrue(second.changesAccount)
+		admin.accounts.save()
+		try await wait { admin.accounts.editor.map { $0 !== second } == true }
+		XCTAssertEqual(admin.accounts.editor?.downloadLimit, "10")
 	}
 
 	/// The board that the user reads goes away, but what was typed stays.
@@ -854,6 +860,38 @@ final class BoardTests: ServerTestCase {
 			try await Task.sleep(for: .milliseconds(100))
 			XCTAssertEqual(boards.unreadCount, 0, command)
 		}
+	}
+
+	/// If the server doesn't take the markers for now, they are sent again, and then the numbers are asked for once more.
+	func testRefusedMarkers() async throws {
+		let server = try await startServer(.scripted)
+		var seenCount = 0
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			switch command {
+			case "SEEN t5|5":
+				seenCount += 1
+
+				return seenCount == 1 ? ["541|retry=1"] : []
+			case "BOARDS": return [Self.board(unread: seenCount > 1 ? 0 : 1)]
+			case Self.topics: return [Self.topic(unread: seenCount > 1 ? 0 : 1)]
+			default: return []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server), boards = session.boards
+
+		prepare(session)
+		try await wait { boards.selectedBoard?.topic(5) != nil }
+		boards.markAsRead(try XCTUnwrap(boards.selectedBoard?.topic(5)))
+		try await wait { seenCount == 1 }
+		boards.reload()
+		try await wait { boards.selectedBoard?.start == 0 }
+		XCTAssertEqual(boards.selectedBoard?.topic(5)?.unreadCount, 0)
+		try await wait { seenCount == 2 && boards.unreadCount == 0 }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(seenCount, 2)
 	}
 
 	/// The highest numbers that a server can send are no danger.

@@ -215,8 +215,9 @@ final class Accounts {
 		guard let editor, let session, session.boards.canManage else { return }
 
 		Task {
-			// Without them, the editor says that there can be something.
-			editor.boards = try? await session.boards.current()
+			if let boards = try? await session.boards.current() {
+				editor.setBoards(boards)
+			}
 		}
 	}
 
@@ -282,8 +283,14 @@ final class Accounts {
 				let boards = editor.boardChanges.map { Command.editBoard($0.key, BoardChanges(access: [account.id: $0.value])) }
 
 				// They come first, so that the editor still has everything if one is refused.
-				if !editor.isNew {
-					try await session?.perform(boards)
+				if !editor.isNew, !boards.isEmpty {
+					do {
+						try await session?.perform(boards)
+					} catch {
+						// Some of them may have been taken.
+						readBoards()
+						throw error
+					}
 				}
 
 				if editor.isNew || editor.changesAccount {

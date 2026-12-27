@@ -97,6 +97,8 @@ final class Boards {
 	/// What the server doesn't know yet.
 	@ObservationIgnored private var newMarkers: [Place: EntryID] = [:]
 	@ObservationIgnored private var isSendingMarkers = false
+	/// Whether the server didn't take them for now, so that its numbers are too high.
+	@ObservationIgnored private var areMarkersRefused = false
 	/// How far the user has read here since the login.
 	@ObservationIgnored private var markers: [Place: EntryID] = [:]
 	/// The topics that were read since the request, whose numbers in the answer are old.
@@ -167,7 +169,8 @@ final class Boards {
 			task?.cancel()
 		}
 
-		(work, markerWork, refreshing, step, isSendingMarkers) = (nil, nil, nil, nil, false)
+		(work, markerWork, refreshing, step) = (nil, nil, nil, nil)
+		(isSendingMarkers, areMarkersRefused) = (false, false)
 	}
 
 	// MARK: - Loading
@@ -236,8 +239,8 @@ final class Boards {
 		}
 	}
 
-	private static func pause(after error: ServerError) -> Duration {
-		.seconds(min(max(error.retryDelay ?? retryDelay, 1), maximumRetryDelay))
+	private static func pause(after error: any Error) -> Duration {
+		.seconds(min(max((error as? ServerError)?.retryDelay ?? retryDelay, 1), maximumRetryDelay))
 	}
 
 	/// What the client has asked for does not exist any more.
@@ -263,14 +266,17 @@ final class Boards {
 		var end = EntryID.max
 
 		// The numbers in the answer should not be older than what the user has read.
-		if !newMarkers.isEmpty {
+		if !newMarkers.isEmpty, !areMarkersRefused {
 			try? await sendMarkers()
 			try Task.checkCancellation()
+
+			// The user has read on meanwhile.
+			guard newMarkers.isEmpty || areMarkersRefused else { return }
 		}
 
 		self.step = step
 		arrivals = []
-		topicsRead = []
+		topicsRead = Set(newMarkers.keys.compactMap { if case .topic(let id) = $0 { id } else { nil } })
 		isAnswerObsolete = false
 
 		defer {
@@ -722,18 +728,18 @@ final class Boards {
 		sendMarkersLater()
 	}
 
-	private func sendMarkersLater() {
+	private func sendMarkersLater(after pause: Duration? = nil) {
 		guard markerWork == nil, session.isConnected else { return }
 
 		markerWork = Task {
-			var pause = delay
+			var pause = pause ?? delay
 
 			while !newMarkers.isEmpty, session.isConnected, (try? await Task.sleep(for: pause)) != nil {
 				do {
 					try await sendMarkers()
 					pause = delay
 				} catch {
-					pause = (error as? ServerError).map(Self.pause) ?? delay
+					pause = Self.pause(after: error)
 				}
 			}
 
@@ -744,7 +750,7 @@ final class Boards {
 	}
 
 	private func sendMarkers() async throws {
-		let markers = newMarkers
+		let markers = newMarkers, store = store
 
 		guard !markers.isEmpty else { return }
 
@@ -759,11 +765,20 @@ final class Boards {
 
 		do {
 			try await session.perform(markers.map { .seen($0.key, $0.value) })
+
+			if areMarkersRefused {
+				areMarkersRefused = false
+				refreshLater()
+			}
 		} catch {
-			// What doesn't exist any more needs no marker.
-			if ![.notFound, .permissionDenied].contains((error as? ServerError)?.code) {
+			// What doesn't exist any more needs no marker, and the numbers of another store mean something else.
+			if ![.notFound, .permissionDenied].contains((error as? ServerError)?.code), store == self.store {
 				newMarkers.merge(markers) { max($0, $1) }
-				sendMarkersLater()
+
+				if !Task.isCancelled {
+					areMarkersRefused = true
+					sendMarkersLater(after: Self.pause(after: error))
+				}
 			}
 
 			throw error
