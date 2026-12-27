@@ -122,6 +122,7 @@ struct ProfileDraft: Equatable {
 		var address = ""
 
 		var isEmpty: Bool { (name + address).allSatisfy(\.isWhitespace) }
+		var usedName: String { name.trimmingCharacters(in: .whitespaces) }
 	}
 
 	var text: FormattedText
@@ -141,9 +142,7 @@ struct ProfileDraft: Equatable {
 		let filled = links.filter { !$0.isEmpty }
 		let valid = filled.compactMap { link in
 			LinkAddress(typed: link.address).map { address in
-				let name = link.name.trimmingCharacters(in: .whitespaces)
-
-				return ProfileLink(name: name.isEmpty ? address.shownString : name, address: address)
+				ProfileLink(name: link.usedName.isEmpty ? address.shownString.prefix(bytes: MemberProfile.maximumNameLength) : link.usedName, address: address)
 			}
 		}
 
@@ -158,7 +157,7 @@ struct ProfileDraft: Equatable {
 			problem
 		} else if validLinks == nil {
 			String(localized: "A link needs a complete web or Wired address.")
-		} else if links.contains(where: { $0.name.utf8.count > MemberProfile.maximumNameLength }) {
+		} else if links.contains(where: { $0.usedName.utf8.count > MemberProfile.maximumNameLength }) {
 			String(localized: "The name of a link is too long.")
 		} else {
 			nil

@@ -190,6 +190,18 @@ class ProfileTests: ServerTestCase {
 		XCTAssertNotNil(draft.problem(in: admin))
 		draft.text = FormattedText(String(repeating: "ä", count: 4096))
 		XCTAssertNil(draft.problem(in: admin))
+
+		// Without a name, a long address gets one that the server takes. Spaces around a name don't count.
+		draft.links = [ProfileDraft.Link(address: "https://example.org/" + String(repeating: "ä", count: 220)),
+			ProfileDraft.Link(name: String(repeating: " ", count: 150) + String(repeating: "x", count: 200), address: "example.org")]
+		XCTAssertNil(draft.problem(in: admin))
+		try await admin.perform([.setProfile(draft.changes(from: MemberProfile(login: "admin"), onlyHidden: false))])
+
+		let links = try await admin.profile(of: "admin").links
+
+		XCTAssertEqual(links.count, 2)
+		XCTAssertTrue(links[0].name.hasPrefix("https://example.org/"))
+		XCTAssertEqual(links[1].name, String(repeating: "x", count: 200))
 	}
 
 	func testPicture() async throws {
