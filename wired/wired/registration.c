@@ -227,17 +227,18 @@ const char * wd_registration_mode_name(void) {
 /* The code is NULL if none was sent. Returns 0, or the number of the error, with the seconds until the next attempt if they
    are known. Takes some time for the hash of the password, so all other checks come first. */
 uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_string_t *token, wi_string_t *string, wi_uinteger_t *retry) {
-	wd_store_code_t		*code = NULL;
-	wd_account_t		*group, *inviter = NULL;
-	wi_string_t			*identity, *password, *ip = wd_user_ip(user);
-	uint32_t			result;
+	wd_store_code_t			*code = NULL;
+	wd_account_t			*group, *inviter = NULL;
+	wi_string_t				*identity, *password, *ip = wd_user_ip(user);
+	wd_registration_mode_t	mode;
+	uint32_t				result;
 	
 	wd_accounts_begin_reading();
-	result = (wd_registration_mode(&group) == WD_REGISTRATION_OFF) ? 544 : 0;
+	mode = wd_registration_mode(&group);
 	wd_accounts_end_reading();
 	
-	if(result != 0)
-		return result;
+	if(mode == WD_REGISTRATION_OFF)
+		return 544;
 	
 	*retry = wd_logins_refusal_for_ip(ip);
 	
@@ -260,6 +261,9 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 			
 			return result;
 		}
+	}
+	else if(mode != WD_REGISTRATION_OPEN) {
+		return 543;
 	}
 	
 	if(!wd_ratelimits_check(WD_RATELIMIT_ALL_REGISTRATIONS, user, retry) ||

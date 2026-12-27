@@ -156,9 +156,10 @@ class RegistrationTest(JoiningTestCase):
     def test_missing_code_is_no_failure(self):
         server = self.start()
         visitor = self.visitor(server)
-        self.assertEqual({543}, {self.register(server, "zoe", connection=visitor).code for _ in range(3)})
-        self.assertEqual(541, self.register(server, "zoe", connection=visitor).code)     # by the limit
+        code, _ = self.code(self.member(server, "inviter"))
+        self.assertEqual({543}, {self.register(server, "zoe", connection=visitor).code for _ in range(6)})
         self.login(server, "member", "secret")
+        self.assertEqual(0, self.register(server, "zoe", code, connection=visitor).code)
 
     def test_logins(self):
         server = self.start("open", users=account_line(user_fields("Émile")) + account_line(user_fields("Ada")))
