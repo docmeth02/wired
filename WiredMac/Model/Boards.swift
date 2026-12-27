@@ -38,6 +38,8 @@ final class Boards {
 	private static let maximumMessages = 1000
 	/// If there are more, the list of topics is loaded again.
 	private static let maximumMissingTopics = 20
+	/// How often a list can end early before the client gives up.
+	private static let maximumInterruptions = 3
 	private static let maximumBoards = 1000
 
 	private(set) var boards: [BoardContents] = []
@@ -225,14 +227,17 @@ final class Boards {
 		guard session.isConnected, session.usesBoards, work == nil, isWanted || !session.isIdle, nextStep != nil else { return }
 
 		work = Task {
+			var interruptions = 0
+
 			while !Task.isCancelled, let step = nextStep {
 				do {
 					try await perform(step)
 				} catch let error as ServerError where error.code == .tooManyRequests {
 					try? await Task.sleep(for: Self.pause(after: error))
-				} catch let error as ServerError where error.code == .notFound {
+				} catch let error as ServerError where error.code == .notFound && (step != .boards || interruptions < Self.maximumInterruptions) {
 					// The list only ends like this if the access to a board has ended meanwhile.
 					if step == .boards {
+						interruptions += 1
 						try? await Task.sleep(for: delay)
 					} else if !Task.isCancelled {
 						remove(step)
@@ -367,6 +372,12 @@ final class Boards {
 		}
 
 		arrivals.forEach { apply($0, isRepeated: true) }
+
+		// One of the list may be gone by now.
+		if step == .boards {
+			selectBoard()
+		}
+
 		unreadCounts.forEach { $0.topic.setUnreadCount($0.count) }
 		noteReading()
 	}
@@ -379,7 +390,9 @@ final class Boards {
 		boards.map(\.id).filter { !ids.contains($0) }.forEach(removeBoard)
 		list.forEach(change)
 		session.updateNewsPage()
+	}
 
+	private func selectBoard() {
 		if selectedBoard == nil, closedBoard == nil {
 			select(boards.first { $0.unreadCount > 0 }?.id ?? boards.first?.id)
 		}
@@ -596,7 +609,7 @@ final class Boards {
 				known?.count(entry, isUnread: isUnread)
 
 				if !isRepeated {
-					find(id, on: known, isBoardTold: entry.board != nil)
+					find(id, on: known)
 				}
 			}
 		}
@@ -607,13 +620,14 @@ final class Boards {
 	}
 
 	/// Loads a topic that has got a reply, so that it takes its place in the list.
-	private func find(_ id: EntryID, on board: BoardContents?, isBoardTold: Bool) {
-		if !isBoardTold {
+	private func find(_ id: EntryID, on board: BoardContents?) {
+		if board == nil {
 			// It could be on any of them.
 			refreshLater()
 		}
 
-		if board.map({ $0.start != nil }) ?? boards.contains(where: { $0.start != nil }) {
+		// A list that is on its way may be too old to have it.
+		if (board.map { [$0] } ?? boards).contains(where: { $0.start != nil || step == .topics($0.id) }) {
 			missingTopics.insert(id)
 		}
 

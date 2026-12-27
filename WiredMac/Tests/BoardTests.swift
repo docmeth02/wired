@@ -1178,6 +1178,39 @@ class BoardTests: ServerTestCase {
 		XCTAssertEqual(asked().count { $0 == "BOARDS" }, 2)
 	}
 
+	/// A server that never ends the list is not asked for ever.
+	func testListThatNeverEnds() async throws {
+		let (session, asked) = try await logIn(answering: ["BOARDS": [["540 Not Found"]]])
+
+		try await wait { session.boards.failure != nil }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(asked().count { $0 == "BOARDS" }, 4)
+	}
+
+	/// The list of topics can be older than a reply that arrives before its end.
+	func testReplyDuringTopics() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board()]],
+			Self.topics: [[Self.reply(352, 6, "Me") + "|board=2"]],
+			"ENTRIES t5|after=0|limit=1": [[Self.topic(replies: 1, last: 6, unread: 2)]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topics.map(\.id) == [5] }
+		XCTAssertEqual(session.boards.selectedBoard?.topics.first?.unreadCount, 2)
+	}
+
+	/// A board of the list that is gone at its end is not selected.
+	func testBoardRemovedDuringList() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board(), "360 3|Ships|position=2|topics=0", "362 2"]],
+		])
+
+		try await wait { session.boards.isLoaded }
+		XCTAssertEqual(session.boards.boards.map(\.id), [3])
+		XCTAssertEqual(session.boards.selection, 3)
+		XCTAssertNil(session.boards.closedBoard)
+	}
+
 	/// A new board can be missing in a list that was requested before.
 	func testBoardAnnouncedDuringList() async throws {
 		let (session, _) = try await logIn(answering: [
