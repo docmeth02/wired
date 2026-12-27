@@ -224,8 +224,12 @@ class StylesTest(StylesTestCase):
         with concurrent.futures.ThreadPoolExecutor() as pool:
             changes = pool.submit(change)
             try:
-                results = [sender.run("SAY", 1, "text %d" % index, "style=quote:0,4 quote:0,4" if index % 5 == 0 else
-                                      "style=quote:0,%d" % len("text %d" % index)).code for index in range(1, 400)]
+                results = []
+                # Until it was allowed and refused, which depends on the speed of the computer.
+                while len(results) < 400 or not {0, 516} <= set(results) and len(results) < 10000:
+                    text = "text %d" % (len(results) + 1)
+                    style = "quote:0,4 quote:0,4" if len(results) % 5 == 4 else "quote:0,%d" % len(text)
+                    results.append(sender.run("SAY", 1, text, "style=" + style).code)
             finally:
                 finished.set()
             changes.result()
