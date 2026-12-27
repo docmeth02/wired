@@ -262,17 +262,23 @@ private extension NSItemProvider {
 }
 
 extension NSPasteboard {
+	private static var pictureFiles: [ReadingOptionKey: Any] { [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]] }
+	/// The original format first, with its animation.
+	private static let pictureTypes = [.gif, .png, .jpeg, .heic, .webP, .tiff].map { (type: UTType) in PasteboardType(type.identifier) }
+
+	/// The same as whether there are `pictures`, without reading them.
+	var hasPictures: Bool {
+		canReadObject(forClasses: [NSURL.self], options: Self.pictureFiles) || string(forType: .string) == nil && availableType(from: Self.pictureTypes) != nil
+	}
+
 	/// The pictures on the pasteboard: files, or one that was copied in another application. Text comes first, as many
 	/// applications also offer a picture of it.
 	var pictures: [PictureDraft.Source] {
-		let urls = readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]]) as? [URL] ?? []
+		let urls = readObjects(forClasses: [NSURL.self], options: Self.pictureFiles) as? [URL] ?? []
 
 		guard urls.isEmpty else { return urls.map(PictureDraft.Source.file) }
 		guard string(forType: .string) == nil else { return [] }
 
-		// The original format first, with its animation.
-		let types = [.gif, .png, .jpeg, .heic, .webP, .tiff].map { (type: UTType) in PasteboardType(type.identifier) }
-
-		return availableType(from: types).flatMap(data).map { [.data($0, name: String(localized: "Picture"))] } ?? []
+		return availableType(from: Self.pictureTypes).flatMap(data).map { [.data($0, name: String(localized: "Picture"))] } ?? []
 	}
 }

@@ -159,6 +159,8 @@ final class PictureViewTests: ViewTestCase {
 			pasteboard.clearContents()
 			try prepare()
 
+			XCTAssertEqual(pasteboard.hasPictures, !pasteboard.pictures.isEmpty)
+
 			return pasteboard.pictures.count
 		}
 

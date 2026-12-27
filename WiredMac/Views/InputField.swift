@@ -457,7 +457,7 @@ final class PromptTextView: NSTextView {
 	}
 
 	override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-		if item.action == #selector(paste), isEditable, pictureTarget != nil, NSPasteboard.general.availableType(from: Self.pictureTypes) != nil { return true }
+		if item.action == #selector(paste), isEditable, pictureTarget != nil, NSPasteboard.general.hasPictures { return true }
 
 		return super.validateUserInterfaceItem(item)
 	}
@@ -475,7 +475,7 @@ final class PromptTextView: NSTextView {
 	}
 
 	private func hasPictures(_ info: any NSDraggingInfo) -> Bool {
-		isEditable && pictureTarget != nil && !info.draggingPasteboard.pictures.isEmpty
+		isEditable && pictureTarget != nil && info.draggingPasteboard.hasPictures
 	}
 
 	override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
