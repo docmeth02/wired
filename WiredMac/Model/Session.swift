@@ -125,7 +125,7 @@ final class Session: Identifiable {
 	/// Called when the user leaves files whose changed details are not saved.
 	@ObservationIgnored var askToSave: (FileDetails.Unsaved) -> Void = { _ in }
 	/// Called when the server has taken a new password.
-	@ObservationIgnored var didChangePassword: () -> Void = {}
+	@ObservationIgnored var didChangePassword: (_ login: String, _ password: String) -> Void = { _, _ in }
 	/// Called when there is a new page to see, with whether the user has asked for it.
 	@ObservationIgnored var show: (SessionPage, _ isWanted: Bool) -> Void = { _, _ in }
 
@@ -832,10 +832,10 @@ final class Session: Identifiable {
 	func changePassword(from old: String, to new: String) async throws {
 		try await perform([.changePassword(from: PasswordHash(password: old), to: PasswordHash(password: new))])
 		credentials.password = new
-		didChangePassword()
+		didChangePassword(credentials.login, new)
 	}
 
-	/// Another connection has changed the password of the login.
+	/// Somebody has changed the password of the login with this client.
 	func adoptPassword(_ password: String) {
 		credentials.password = password
 	}

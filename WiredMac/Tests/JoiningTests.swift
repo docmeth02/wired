@@ -632,7 +632,35 @@ class JoiningTests: ServerTestCase {
 
 		try await wait { guest.ownPerson?.isMember == false }
 		XCTAssertFalse(guest.canChangePassword)
-		model.disconnect(from: session)
+
+		// Another way is to edit the account, also one with which this client is logged in as somebody else.
+		model.connect(to: bookmarks[2])
+		try await wait { model.sessions.count == 2 && model.sessions[1].has(.accounts) }
+
+		let own = model.sessions[1]
+
+		for (name, password) in [("zoe", "third"), ("admin", "own")] {
+			let editor = try await edit(user(name), in: own.accounts)
+
+			editor.passwordChange = .new(password)
+			own.accounts.save()
+			try await wait { !own.accounts.isSaving }
+		}
+
+		try await wait { self.passwords.passwords[bookmarks[0].id] == "third" && self.passwords.passwords[bookmarks[2].id] == "own" }
+		XCTAssertNil(passwords.passwords[bookmarks[1].id])
+		XCTAssertEqual([session, own].map(\.credentials.password), ["third", "own"])
+
+		// An account that this client doesn't use at the moment is none of its business.
+		model.close(session)
+
+		let editor = try await edit(user("zoe"), in: own.accounts)
+
+		editor.passwordChange = .new("fourth")
+		own.accounts.save()
+		try await wait { !own.accounts.isSaving }
+		model.close(own)
+		XCTAssertEqual(passwords.passwords[bookmarks[0].id], "third")
 	}
 
 	// MARK: - Pages
