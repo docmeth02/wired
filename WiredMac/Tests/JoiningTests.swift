@@ -719,7 +719,7 @@ class JoiningTests: ServerTestCase {
 
 		try await server.order("idle Alex")
 		try await server.order("idle Helper")
-		try await wait { guest.canPage && admin.ownPerson?.isIdle == true }
+		try await wait { guest.canPage && admin.ownPerson?.isIdle == true && helper.ownPerson?.isIdle == true }
 
 		for text in ["The printer is on fire.", "Now the desk is, too."] {
 			let isStored = try await guest.page(text)

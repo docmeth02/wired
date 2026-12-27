@@ -220,8 +220,23 @@ private extension NSObject {
 }
 
 private extension String {
-	/// Whether a text is in what was read in an image, where spaces are often missing or doubled.
+	/// Whether a text is in what was read in an image, where spaces are often missing or doubled, and letters and digits that
+	/// look alike are mixed up, as in invitation codes.
 	func shows(_ text: String) -> Bool {
-		filter { !$0.isWhitespace }.contains(text.filter { !$0.isWhitespace })
+		readable.contains(text.readable)
+	}
+
+	private var readable: String {
+		String(compactMap { character in
+			switch character {
+			case "O", "Q", "D": "0"
+			case "I", "l", "|": "1"
+			case "Z": "2"
+			case "S": "5"
+			case "G": "6"
+			case "B": "8"
+			default: character.isWhitespace ? nil : character
+			}
+		})
 	}
 }
