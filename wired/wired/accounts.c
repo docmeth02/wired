@@ -465,6 +465,7 @@ static wi_boolean_t wd_accounts_write_contents(wd_store_type_t type, wi_string_t
 	if(!wd_storage_write_file(path, new_contents, 0600))
 		return false;
 	
+	wd_identities_warn_about_new(type, contents, new_contents);
 	wd_identities_store_contents(type, new_contents);
 	
 	return true;
@@ -495,6 +496,7 @@ static void wd_accounts_identify_file(wd_store_type_t type, wi_string_t *path) {
 		new_contents = wd_identities_complete_contents(type, contents);
 		
 		if(wi_is_equal(contents, new_contents) || wd_storage_write_file(path, new_contents, 0600)) {
+			wd_identities_warn_about_new(type, contents, new_contents);
 			wd_identities_store_contents(type, new_contents);
 		}
 	}

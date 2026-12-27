@@ -9,6 +9,7 @@ import unittest
 
 import client
 from harness import ALL_PRIVILEGES, account_line, group_fields, user_fields
+from test_boards import grants
 from test_history import HistoryTestCase, MEMBER, MODERATOR
 
 
@@ -295,6 +296,28 @@ class AccountsTest(MaintenanceTestCase):
         self.assertNotRegex(output, "(?m)^    (member|moderator|group:Crew)")
         self.assertRegex(output, "(?m)^    other,")
 
+    def test_what_was_denied(self):
+        """An account that was locked out of a board gets back in with a new identity, so the log tells what to do."""
+        server = self.start(admin=dict(MODERATOR, edit_accounts=1, create_accounts=1, elevate_privileges=1))
+        admin = self.member(server, "admin")
+        board = admin.run("CREATEBOARD", "Secret", grants(("user", "member", 0, 0, 0))).attributes["id"]
+        self.assertEqual(540, self.member(server).run("ENTRIES", "b" + board).code)
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("moderator", "secret", **{key: value for key, value in MODERATOR.items()
+                                                                                        if key != "password"}), "rights=page-sysop=0").code)
+        server.stop()
+        self.assertNotIn("has a new identity", server.log())
+        server.write("users", "".join(self.older(line) for line in server.read("users").splitlines(True)))
+        server.start()
+        self.assertEqual(4, server.log().count("has a new identity"))
+        self.assertIn('The user "member" has a new identity: If it is still the same one, run "wired restore-accounts member"', server.log())
+        self.assertEqual(0, self.member(server).run("ENTRIES", "b" + board).code)
+        self.command(server, "restore-accounts", "-y")
+        self.reload(server)
+        self.assertEqual(540, self.member(server).run("ENTRIES", "b" + board).code)
+        self.assertIn("rights=page-sysop=0", server.read("users"))
+        server.restart()
+        self.assertEqual(4, server.log().count("has a new identity"))
+
     def test_other_person(self):
         """An account with another password can be a new one."""
         server = self.start_and_go_back()
@@ -332,7 +355,7 @@ class AccountsTest(MaintenanceTestCase):
         self.assertEqual(0, admin.run("DELETEUSER", "member").code)
         self.assertEqual(0, admin.run("CREATEUSER", *user_fields("member", "secret")).code)
         self.assertNotIn("member", self.command(server, "restore-accounts"))
-        self.assertEqual([(None,)], self.query(server, "SELECT password FROM accounts WHERE name = 'member' AND deleted IS NOT NULL"))
+        self.assertEqual([("", "", None, None)], self.query(server, "SELECT name, fields, login, password FROM accounts WHERE deleted IS NOT NULL"))
 
     def test_old_password_format(self):
         """Nobody can tell whether it is the same, as the database doesn't have it."""
