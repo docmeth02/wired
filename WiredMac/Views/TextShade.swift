@@ -18,7 +18,10 @@ extension TextColor {
 	private func shade(on background: LinearColor) -> LinearColor {
 		let light = LinearColor(red: 1, green: 1, blue: 1), dark = LinearColor(red: 0, green: 0, blue: 0)
 		let isDark = light.contrast(to: background) > dark.contrast(to: background)
-		let contrast = min(isDark ? contrasts.onDark : contrasts.onLight, (isDark ? light : dark).contrast(to: background))
+		let room = (isDark ? light : dark).contrast(to: background)
+		// White has to differ from bright white also where there is less room, as in a dark window of macOS 14.
+		let wanted = isDark && self == .white ? min(contrasts.onDark, max(0.8 * room, 4.6)) : isDark ? contrasts.onDark : contrasts.onLight
+		let contrast = min(wanted, room)
 		let luminance = isDark ? contrast * (background.luminance + 0.05) - 0.05 : (background.luminance + 0.05) / contrast - 0.05
 
 		return hue.withLuminance(luminance)

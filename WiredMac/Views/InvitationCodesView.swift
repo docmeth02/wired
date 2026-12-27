@@ -7,7 +7,7 @@ struct InvitationCodesView: View {
 	@Bindable var codes: InvitationCodes
 
 	var body: some View {
-		List(codes.canList ? codes.list : [], selection: $codes.selection) { code in
+		List(codes.canList ? codes.list : [], selection: Binding(in: codes, \.selection, none: [])) { code in
 			CodeRow(code: code, secret: codes.secret(of: code))
 		}
 		.listStyle(.inset)

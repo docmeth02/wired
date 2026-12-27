@@ -8,7 +8,7 @@ struct TransfersView: View {
 	private var transfers: Transfers { session.transfers }
 
 	var body: some View {
-		List(selection: Bindable(transfers).selection) {
+		List(selection: Binding(in: transfers, \.selection, none: nil)) {
 			let unfinished = transfers.unfinished
 			let finished = transfers.transfers.filter { $0.state == .finished }
 

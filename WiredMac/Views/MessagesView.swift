@@ -4,7 +4,7 @@ import SwiftUI
 struct MessagesView: View {
 	let model: AppModel
 	let session: Session
-	@Bindable var messages: Messages
+	let messages: Messages
 
 	var body: some View {
 		SplitPage(settings: model.settings, pane: .conversations, edge: .leading) {
@@ -17,7 +17,7 @@ struct MessagesView: View {
 				ContentUnavailableView("Choose a Conversation", systemImage: "envelope")
 			}
 		} side: {
-			List(messages.conversations, selection: $messages.selection) { conversation in
+			List(messages.conversations, selection: Binding(in: messages, \.selection, none: nil)) { conversation in
 				ConversationRow(conversation: conversation)
 					.listRowSeparator(.hidden)
 					.typeSelectEquivalent(Text(conversation.person.nick))

@@ -315,7 +315,8 @@ final class FormattingTests: ViewTestCase {
 		func items(_ formatter: TextFormatter?) -> [NSMenuItem] {
 			let menu = NSHostingMenu(rootView: FormatMenu(formatter: formatter))
 
-			menu.update()
+			// What happens when it opens. On macOS 14, update() doesn't fill it.
+			menu.delegate?.menuNeedsUpdate?(menu)
 
 			return menu.items.filter { !$0.isSeparatorItem }
 		}
@@ -515,7 +516,8 @@ final class FormattingTests: ViewTestCase {
 					}
 				}
 
-				for background in [NSColor.textBackgroundColor, .windowBackgroundColor] {
+				// The last one is a dark window of macOS 14.
+				for background in [NSColor.textBackgroundColor, .windowBackgroundColor, NSColor(srgbRed: 0.196, green: 0.196, blue: 0.196, alpha: 1)] {
 					let shades = TextColor.allCases.compactMap { $0.shade(on: background).usingColorSpace(.sRGB)?.description }
 
 					XCTAssertEqual(Set(shades).count, TextColor.allCases.count)

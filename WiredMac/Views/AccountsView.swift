@@ -49,7 +49,9 @@ struct AccountsView: View {
 	}
 
 	private var list: some View {
-		List(selection: Binding(get: { accounts.selection }, set: { accounts.go(to: .select($0)) })) {
+		let selection = Binding(get: { [weak accounts] in accounts?.selection ?? [] }, set: { [weak accounts] in accounts?.go(to: .select($0)) })
+
+		return List(selection: selection) {
 			ForEach(accounts.list, id: \.self) { account in
 				AccountRow(name: account.name.printableLine, isGroup: account.kind == .group, icon: session.icon(of: account))
 					.listRowSeparator(.hidden)

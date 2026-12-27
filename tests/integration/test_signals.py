@@ -91,10 +91,11 @@ class SignalTest(DaemonTestCase):
         server = self.start_server()
         guests = [self.login(server) for _ in range(4)]
         for number in range(20):
-            self.reload(server, name="Name %d" % number)
+            self.begin_reload(server, name="Name %d" % number)
             for guest in guests:
                 guest.exchange("SAY", 1, "text")
                 guest.exchange("PRIVILEGES")
+        self.reload(server)
         with server.connect() as connection:
             self.assertEqual("Name 19", connection.hello().fields[2])
         self.assert_alive(server)
