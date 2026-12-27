@@ -37,7 +37,7 @@
 
 
 NSString * WCDataPath(void) {
-	NSString	*path;
+	NSString	*path, *name;
 	
 	path = [[[NSProcessInfo processInfo] environment] objectForKey:WCDataPathEnvironmentKey];
 	
@@ -46,7 +46,10 @@ NSString * WCDataPath(void) {
 	
 	path = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) objectAtIndex:0];
 	
-	return [path stringByAppendingPathComponent:@"Wired Server"];
+	/* A copy of the application with another name in its Info.plist has a server of its own */
+	name = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *) kCFBundleNameKey];
+	
+	return [path stringByAppendingPathComponent:name ? name : @"Wired Server"];
 }
 
 

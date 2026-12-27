@@ -51,7 +51,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	public func applicationDidFinishLaunching(_ notification: Notification) {
 		model.offerImport()
 		Task { await model.connectAtStart() }
-		Task { await SystemLinkHandlers().takeLinksFromOldClient() }
+
+		if Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") != nil {
+			Task { await SystemLinkHandlers().takeLinksFromOldClient() }
+		}
 	}
 
 	/// Opens the links of other applications.
