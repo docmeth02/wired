@@ -67,6 +67,7 @@ final class ChatViewTests: ViewTestCase {
 		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
 
 		mira.submit("Where is the map?", in: mira.publicChat)
+		try await wait { chat.transcript.entries.last?.plainText == "Mira: Where is the map?" }
 
 		for number in 1...40 {
 			session.submit(FormattedText("Line \(number)."), in: chat)
@@ -157,6 +158,8 @@ final class ChatViewTests: ViewTestCase {
 		// The end stays in view when something appears below the last line.
 		let last = try XCTUnwrap(line(60).number)
 
+		// Mira can get the line later.
+		try await wait { mira.canReact(to: last) }
 		mira.react(with: "👍", to: last)
 		try await wait { textView.string.hasSuffix("Line 60.\n\u{A0}👍\u{202F}1\u{A0}") && controller.isAtEnd }
 		try click("👍", in: chat, window)
@@ -189,6 +192,7 @@ final class ChatViewTests: ViewTestCase {
 
 		let place = place(of: "word300", in: textView)
 
+		try await wait { mira.canReact(to: long) }
 		mira.react(with: "🦉", to: long)
 		try await wait { textView.string.components(separatedBy: "🦉").count == 4 }
 		XCTAssertEqual(self.place(of: "word300", in: textView), place, accuracy: 1)

@@ -65,6 +65,10 @@ final class NewFiles {
 
 	/// The highest number that the page has shown.
 	private var seen: UInt64 = 0
+	/// The data of the server, which the numbers belong to.
+	@ObservationIgnored private var store: String?
+	/// Whether it is decided since when files are new.
+	@ObservationIgnored private var hasBegun = false
 
 	@ObservationIgnored private weak var session: Session?
 	@ObservationIgnored private var loading: Task<Void, Never>?
@@ -121,19 +125,36 @@ final class NewFiles {
 			return update()
 		}
 
-		let key = "\(session.login)@\(session.address.key)"
-		let isFirst = start == nil && self.lastVisit == nil
+		updateStore()
 
-		if isFirst {
+		if !hasBegun {
+			let key = "\(session.login)@\(session.address.key)"
+
+			hasBegun = true
 			self.lastVisit = lastVisit ?? session.settings.lastVisits[key]
 			period = self.lastVisit == nil ? .month : .visit
-		}
 
-		if lastVisit == nil, isFirst {
-			session.settings.lastVisits[key] = .now + session.serverTimeOffset
+			if lastVisit == nil {
+				session.settings.lastVisits[key] = .now + session.serverTimeOffset
+			}
 		}
 
 		load()
+	}
+
+	/// The server has other data while the connection goes on.
+	func storeChanged() {
+		updateStore()
+		load()
+	}
+
+	private func updateStore() {
+		let newStore = session?.agreement?.parameters.store
+
+		guard newStore != store else { return }
+
+		(store, files, start, seen) = (newStore, [], nil, 0)
+		update()
 	}
 
 	func connectionEnded() {
