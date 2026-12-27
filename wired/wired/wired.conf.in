@@ -36,6 +36,18 @@ idle time = 600
 # (default 1800)
 ban time = 1800
 
+# Number of seconds for which the public chat is stored, so that new clients
+# can show what was said before the login. Tell your users about it. 0 stores
+# nothing but the topic.
+# (default 604800, which are 7 days)
+history time = 604800
+
+# Maximum size of the stored chat in bytes. The oldest lines are deleted when
+# it is exceeded. A single user gets a tenth of it, and all guests together a
+# half. At least 1000000.
+# (default 50000000)
+history size = 50000000
+
 # Maximum number of connections across all clients. Each transfer uses one
 # as well.
 # (default 400)
@@ -209,8 +221,8 @@ news = news
 # (default "banlist")
 banlist = banlist
 
-# Path to the database with what the server knows about accounts beyond the
-# users and groups files. The server creates it, and only reads this setting
+# Path to the database with the stored chat and what the server knows about
+# accounts beyond the users and groups files. The server creates it, and only reads this setting
 # when it starts. It needs a local disk, and must not be deleted.
 # (default "database")
 database = database

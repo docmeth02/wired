@@ -110,7 +110,7 @@ the list HIGH. Suites without encryption, authentication or forward secrecy and 
 .Pp
 Example: control cipher = HIGH
 .It Va database
-Path to the database with what the server knows about accounts beyond the users and groups files, see
+Path to the database with the stored chat and what the server knows about accounts beyond the users and groups files, see
 .Xr wired 8 .
 The server creates it, and only reads this setting when it starts. It needs a local disk, and must not be deleted. The default is database.
 .Pp
@@ -134,6 +134,14 @@ Path to the groups file. Its format is described in
 .Xr wired 8 .
 .Pp
 Example: groups = groups
+.It Va history size
+Maximum size of the stored chat in bytes, at least 1000000. The oldest lines are deleted when it is exceeded. A single user gets a tenth of it, and all guests together a half; what is beyond that is sent to the others, but not stored. The default is 50000000.
+.Pp
+Example: history size = 50000000
+.It Va history time
+Number of seconds for which the public chat is stored. New clients can show with it what was said before the login, and edit and delete it. Older ones receive nothing of it, but what they say is stored as well, so tell your users. Private chats and messages are never stored. 0 stores nothing but the topic. The default is 604800, which are 7 days.
+.Pp
+Example: history time = 604800
 .It Va idle time
 Number of seconds after which to mark inactive clients as idle.
 .Pp
