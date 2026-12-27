@@ -22,7 +22,7 @@ NEWS
   or without one. Off until the new setting "new accounts group" names the group
   that they get, and changed with "new accounts"
 - Users of new clients can change their password, and send a message to all who
-  can kick or ban users. It waits for them if nobody is there
+  can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and
   set them
 - Only accounts with the privilege to get info about users see the addresses of

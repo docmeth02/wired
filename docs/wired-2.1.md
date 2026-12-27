@@ -46,7 +46,7 @@ The board of the news is special: everybody can read it, and starting a topic ne
 | Public chat, with nick and login | `history time`, up to `history size`. People can edit and delete their own lines for 15 minutes. Accounts that can clear the news can delete any line |
 | Topic of the public chat | Until there is a new one |
 | Boards | Until somebody deletes them |
-| Messages to the administrators | Until one of them deletes them, at most 50 |
+| Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
 | Private chats and private messages | Never |
 
