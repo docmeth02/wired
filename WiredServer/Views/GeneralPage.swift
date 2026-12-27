@@ -8,73 +8,77 @@ struct GeneralPage: View {
 
 	var body: some View {
 		Form {
-			Section {
-				SettingsField("Name", text: $config.name)
-				SettingsField("Description", text: $config.serverDescription)
-				SettingsField("Port", text: $config.port)
-				LabeledContent("Transfer port") {
-					Text(config.transferPort)
-						.monospacedDigit()
+			LanguageSection(language: model.language)
+
+			Group {
+				Section {
+					SettingsField("Name", text: $config.name)
+					SettingsField("Description", text: $config.serverDescription)
+					SettingsField("Port", text: $config.port)
+					LabeledContent("Transfer port") {
+						Text(config.transferPort)
+							.monospacedDigit()
+					}
+					.accessibilityElement(children: .combine)
 				}
-				.accessibilityElement(children: .combine)
-			}
 
-			Section {
-				SettingsToggle("Use Bonjour", isOn: $config.usesBonjour)
-			} footer: {
-				SettingsNote("Bonjour enabled servers automatically appear in all clients on the local network.")
-			}
+				Section {
+					SettingsToggle("Use Bonjour", isOn: $config.usesBonjour)
+				} footer: {
+					SettingsNote("Bonjour enabled servers automatically appear in all clients on the local network.")
+				}
 
-			Section {
-				LabeledContent("Banner") {
-					VStack(alignment: .trailing) {
-						ImageWell(image: config.banner) { image in
-							if let image {
-								config.setBanner(image)
-							} else {
-								config.clearBanner()
+				Section {
+					LabeledContent("Banner") {
+						VStack(alignment: .trailing) {
+							ImageWell(image: config.banner) { image in
+								if let image {
+									config.setBanner(image)
+								} else {
+									config.clearBanner()
+								}
+							}
+							.frame(width: 208, height: 40)
+
+							HStack {
+								Button("Set…", action: chooseBanner)
+									.accessibilityLabel("Set Banner…")
+								Button("Clear") { config.clearBanner() }
+									.accessibilityLabel("Clear Banner")
 							}
 						}
-						.frame(width: 208, height: 40)
-
-						HStack {
-							Button("Set…", action: chooseBanner)
-								.accessibilityLabel("Set Banner…")
-							Button("Clear") { config.clearBanner() }
-								.accessibilityLabel("Clear Banner")
-						}
 					}
+				} footer: {
+					SettingsNote("Drop any image, max size 200x32")
 				}
-			} footer: {
-				SettingsNote("Drop any image, max size 200x32")
-			}
 
-			Section("Files") {
-				PathField("Files folder", label: String(localized: "Files folder"), path: $config.files)
-				Button("Select…", action: chooseFiles)
-					.accessibilityLabel("Select Files Folder…")
-			}
+				Section("Files") {
+					PathField("Files folder", label: String(localized: "Files folder"), path: $config.files)
+					Button("Select…", action: chooseFiles)
+						.accessibilityLabel("Select Files Folder…")
+				}
 
-			Section("Certificate") {
-				certificate
-				Button("Create") { config.replaceCertificate() }
-					.accessibilityLabel("Create Certificate")
-			}
+				Section("Certificate") {
+					certificate
+					Button("Create") { config.replaceCertificate() }
+						.accessibilityLabel("Create Certificate")
+				}
 
-			Section("Download Limits") {
-				SettingsField("Downloads in total", text: $config.totalDownloads)
-				SettingsField("Downloads per client", text: $config.clientDownloads)
-				SettingsField("Total download speed in KB/s", text: $config.downloadSpeed, prompt: "No limit")
-			}
+				Section("Download Limits") {
+					SettingsField("Downloads in total", text: $config.totalDownloads)
+					SettingsField("Downloads per client", text: $config.clientDownloads)
+					SettingsField("Total download speed in KB/s", text: $config.downloadSpeed, prompt: "No limit")
+				}
 
-			Section("Upload Limits") {
-				SettingsField("Uploads in total", text: $config.totalUploads)
-				SettingsField("Uploads per client", text: $config.clientUploads)
-				SettingsField("Total upload speed in KB/s", text: $config.uploadSpeed, prompt: "No limit")
+				Section("Upload Limits") {
+					SettingsField("Uploads in total", text: $config.totalUploads)
+					SettingsField("Uploads per client", text: $config.clientUploads)
+					SettingsField("Total upload speed in KB/s", text: $config.uploadSpeed, prompt: "No limit")
+				}
 			}
+			.disabled(!config.isRead)
 		}
 		.formStyle(.grouped)
-		.disabled(!config.isRead)
 	}
 
 	@ViewBuilder

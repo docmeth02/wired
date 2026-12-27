@@ -20,6 +20,7 @@ final class ServerModel {
 	let log = LogModel()
 
 	@ObservationIgnored let prompter: any Prompter
+	@ObservationIgnored var language = AppLanguage()
 	/// Ends the application, and answers it when it waits for that.
 	@ObservationIgnored var quit: () -> Void = {}
 	@ObservationIgnored var finishQuitting: () -> Void = {}

@@ -809,7 +809,7 @@ final class ImageTests: ViewTestCase {
 		model.settings.downloadFolder = URL(filePath: "/Users/Shared/Downloads")
 
 		for (page, name, text) in [
-			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
+			(SettingsView.Page.general, "general", "Application Language"), (.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
 			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted Words"),
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
@@ -817,6 +817,11 @@ final class ImageTests: ViewTestCase {
 			model.settingsPage = page
 			try await draw(SettingsView(model: model), name: "settings-\(name)", size: NSSize(width: SettingsView.size.width, height: SettingsView.size.height), showing: [text])
 		}
+
+		model.settingsPage = .general
+		model.language.select(isEnglish ? "ja" : "en")
+		try await draw(SettingsView(model: model), name: "settings-general-changed", size: NSSize(width: SettingsView.size.width, height: SettingsView.size.height),
+			showing: ["The language changes when", "Restart Application"])
 
 		// All of the page that is longer than the window.
 		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 900),

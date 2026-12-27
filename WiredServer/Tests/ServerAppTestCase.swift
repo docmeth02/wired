@@ -94,6 +94,8 @@ class ServerAppTestCase: XCTestCase {
 	func makeModel(oldInstallationPath: String? = nil) -> ServerModel {
 		let model = ServerModel(prompter: prompter, oldInstallationPath: oldInstallationPath ?? folder.appending(path: "None").path)
 
+		// Whatever the language of the system is, the images are the same.
+		model.language = AppLanguage(applicationID: nil) { Bundle.main.preferredLocalizations }
 		models.append(model)
 
 		return model

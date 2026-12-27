@@ -4,12 +4,13 @@ import UniformTypeIdentifiers
 /// The window with the settings, which are saved at once.
 struct SettingsView: View {
 	enum Page: CaseIterable, Identifiable {
-		case profile, bookmarks, connections, chat, notifications, files, trackers
+		case general, profile, bookmarks, connections, chat, notifications, files, trackers
 
 		var id: Self { self }
 
 		var title: LocalizedStringKey {
 			switch self {
+			case .general: "General"
 			case .profile: "Profile"
 			case .bookmarks: "Bookmarks"
 			case .connections: "Connections"
@@ -22,6 +23,7 @@ struct SettingsView: View {
 
 		var symbolName: String {
 			switch self {
+			case .general: "gearshape"
 			case .profile: "person.crop.circle"
 			case .bookmarks: "bookmark"
 			case .connections: "cable.connector"
@@ -67,6 +69,7 @@ struct SettingsView: View {
 	@ViewBuilder
 	private var content: some View {
 		switch page {
+		case .general: Form { LanguageSection(language: model.language) }
 		case .profile: ProfileSettings(settings: model.settings)
 		case .bookmarks: BookmarkSettings(model: model, settings: model.settings)
 		case .connections: ConnectionSettings(settings: model.settings)

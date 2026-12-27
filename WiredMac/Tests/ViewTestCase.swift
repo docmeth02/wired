@@ -22,7 +22,12 @@ class ViewTestCase: ServerTestCase {
 			Bookmark(name: name, address: ServerAddress(host: "\(name.lowercased()).example.com"), login: "guest")
 		}
 
-		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
+		let model = AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
+
+		// Whatever the language of the system is, the images are the same.
+		model.language = AppLanguage(applicationID: nil) { Bundle.main.preferredLocalizations }
+
+		return model
 	}
 
 	/// Connects the administrator to a server with these files, whose sizes are only claimed. Folders end with a slash.

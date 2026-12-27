@@ -140,8 +140,9 @@ final class AppModel {
 	}
 
 	/// What the window with the settings shows.
-	var settingsPage = SettingsView.Page.profile
+	var settingsPage = SettingsView.Page.general
 	var settingsBookmark: Bookmark.ID?
+	@ObservationIgnored var language = AppLanguage()
 
 	/// Whether the user is looking at the window.
 	var isWindowActive = false {
