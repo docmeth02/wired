@@ -10,7 +10,7 @@ final class ChatArchive {
 	/// Something that has happened to an entry.
 	private enum Change {
 		case changed(StoredEntry)
-		case removed(EntryID)
+		case removed
 	}
 
 	private struct Author: Hashable {
@@ -29,7 +29,7 @@ final class ChatArchive {
 	/// How long the client waits after a failure before it tries again.
 	private static let pause = Duration.seconds(30)
 	private static let maximumAuthors = 1000
-	private static let maximumChanges = 10_000
+	private static let maximumChanges = 1000
 
 	private unowned let session: Session
 	private let chat: Chat
@@ -38,6 +38,8 @@ final class ChatArchive {
 	private(set) var isAvailable = false
 	/// Identifies the data that the numbers belong to.
 	private var store: String?
+	/// Whose marker this is.
+	private var login: String?
 	/// For how long the server stores the chat, as the user was told.
 	private var announcedDuration = 0
 
@@ -59,7 +61,7 @@ final class ChatArchive {
 	/// The numbers that have come since the last request, whose answer may lack them.
 	private var arrivals: Set<EntryID> = []
 	/// The changes since the last request, whose answer may show the state before them.
-	private var changes: [Change] = []
+	private var changes: [EntryID: Change] = [:]
 	/// Whether the answer to the last request can't be used any more.
 	private var isAnswerObsolete = false
 	/// Whether the user has removed all lines since the last request.
@@ -100,7 +102,14 @@ final class ChatArchive {
 			(cleared, marker) = (0, nil)
 		}
 
+		// Another user has read something else.
+		if login != session.credentials.login {
+			marker = nil
+		}
+
 		store = agreement.parameters.store
+		login = session.credentials.login
+		isAnswerCleared = false
 		sentMarker = 0
 		lastKnown = chat.transcript.lastNumber
 		(newest, lastArrival, start, oldest) = (0, 0, nil, nil)
@@ -221,9 +230,8 @@ final class ChatArchive {
 		}
 
 		arrivals = []
-		changes = []
+		changes = [:]
 		isAnswerObsolete = false
-		isAnswerCleared = false
 
 		// Guests have no markers.
 		try await session.perform(commands, ignoring: .permissionDenied) { message in
@@ -240,6 +248,7 @@ final class ChatArchive {
 
 		if isAnswerCleared {
 			cleared = max(cleared, page.last { !arrivals.contains($0.id) }?.id ?? 0)
+			isAnswerCleared = false
 		}
 
 		if isAnswerObsolete {
@@ -257,7 +266,7 @@ final class ChatArchive {
 		let confirmed = isOutdated ? start : first ?? end
 
 		if !page.isEmpty || isOutdated {
-			chat.updateStoredLines(confirmed..<end, with: page.compactMap(item), keeping: arrivals)
+			chat.updateStoredLines(confirmed..<end, with: page.compactMap(current).compactMap(item), keeping: arrivals)
 		}
 
 		self.start = start
@@ -277,11 +286,17 @@ final class ChatArchive {
 			}
 		}
 
-		changes.forEach(apply)
-		changes = []
-
 		if isOpening {
 			open()
+		}
+	}
+
+	/// The entry with what has happened to it while it was on its way, or `nil` if it is gone.
+	private func current(_ entry: StoredEntry) -> StoredEntry? {
+		switch changes[entry.id] {
+		case .changed(let newEntry): newEntry
+		case .removed: nil
+		case nil: entry
 		}
 	}
 
@@ -302,6 +317,7 @@ final class ChatArchive {
 		}
 
 		noteReading()
+		saveMarkerLater()
 	}
 
 	// MARK: - Entries
@@ -337,11 +353,14 @@ final class ChatArchive {
 
 	func receive(_ message: ServerMessage) {
 		switch message {
-		case .entryChanged(let entry): receive(.changed(entry))
-		case .entryRemoved(_, let number): receive(.removed(number))
+		case .entryChanged(let entry):
+			keep(.changed(entry), of: entry.id)
+			item(entry).map(chat.changeStoredLine)
+		case .entryRemoved(_, let number):
+			keep(.removed, of: number)
+			chat.removeStoredLine(number)
 
 		case .entriesOutdated:
-			changes = []
 			isAnswerObsolete = true
 			isOutdated = true
 			(start, oldest) = (nil, nil)
@@ -353,7 +372,7 @@ final class ChatArchive {
 			// This client may have read more, and not told it yet.
 			guard isOpening || number >= marker ?? 0 else { return }
 
-			marker = number
+			marker = max(marker ?? 0, number)
 			sentMarker = number
 			chat.setUnreadCount(unreadCount)
 
@@ -365,24 +384,16 @@ final class ChatArchive {
 		}
 	}
 
-	private func receive(_ change: Change) {
-		if work != nil {
-			changes.append(change)
+	/// Remembers a change for the answer that is on its way. The last one counts.
+	private func keep(_ change: Change, of number: EntryID) {
+		guard work != nil else { return }
 
-			// It is easier to ask again.
-			if changes.count > Self.maximumChanges {
-				changes = []
-				isAnswerObsolete = true
-			}
-		}
+		changes[number] = change
 
-		apply(change)
-	}
-
-	private func apply(_ change: Change) {
-		switch change {
-		case .changed(let entry): item(entry).map(chat.changeStoredLine)
-		case .removed(let number): chat.removeStoredLine(number)
+		// It is easier to ask again.
+		if changes.count > Self.maximumChanges {
+			changes = [:]
+			isAnswerObsolete = true
 		}
 	}
 
@@ -451,7 +462,11 @@ final class ChatArchive {
 	func clear() {
 		cleared = max(newest, lastArrival, chat.transcript.lastNumber ?? 0)
 		arrivals = []
-		isAnswerCleared = true
+
+		// The first answer has lines from before that nobody knows yet.
+		if start == nil {
+			isAnswerCleared = true
+		}
 	}
 
 	/// The user sees another part of the chat, or something new.
@@ -465,18 +480,21 @@ final class ChatArchive {
 			let number = chat.transcriptController.isAtEnd ? newest : chat.lastVisibleNumber, number > marker ?? 0 else { return }
 
 		marker = number
+		saveMarkerLater()
+	}
 
-		if markerWork == nil {
-			markerWork = Task {
-				var delay = Self.markerDelay
+	private func saveMarkerLater() {
+		guard markerWork == nil, hasNewMarker else { return }
 
-				while hasNewMarker, (try? await Task.sleep(for: delay)) != nil {
-					delay = await saveMarker()
-				}
+		markerWork = Task {
+			var delay = Self.markerDelay
 
-				if !Task.isCancelled {
-					markerWork = nil
-				}
+			while hasNewMarker, (try? await Task.sleep(for: delay)) != nil {
+				delay = await saveMarker()
+			}
+
+			if !Task.isCancelled {
+				markerWork = nil
 			}
 		}
 	}

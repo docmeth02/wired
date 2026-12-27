@@ -178,6 +178,20 @@ final class ChatArchiveTests: ServerTestCase {
 		XCTAssertEqual(lines(session), ["Mira: two, new (edited)", "This line was deleted", Self.note, "Mira: end"])
 	}
 
+	/// Changes are not collected without a limit. The client asks again instead.
+	func testManyChangesWhileLoading() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try server.send(Data((2...1002).map { "354 c1\u{1C}\($0)\u{4}" }.joined().utf8))
+		try send(["211 4|0"] + list([entry(1, "old")]) + ["211 5|0|more=0"], from: server)
+		await next("@7 ENTRIES c1|limit=200", from: server)
+		XCTAssertEqual(lines(session), [Self.note])
+		try send(["211 6|0"] + list([entry(1, "new")]) + ["211 7|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: new", Self.note] }
+	}
+
 	/// The user removes all lines while the first ones are on their way.
 	func testClearWhileLoading() async throws {
 		let server = try await startServer(.scripted)
@@ -185,7 +199,11 @@ final class ChatArchiveTests: ServerTestCase {
 
 		await next("@5 ENTRIES c1|limit=200", from: server)
 		session.submit("/clear", in: session.publicChat)
-		try send(["211 4|0", "300 1|8|new|id=3|time=\(date(0))"] + list([entry(1, "one"), entry(2, "two"), entry(3, "new")]) + ["211 5|0|more=0"], from: server)
+		// The next answer has them as well.
+		try send(["211 4|0", "211 5|541|retry=1"], from: server)
+		await next("@6 MARKERS", from: server)
+		await next("@7 ENTRIES c1|limit=200", from: server)
+		try send(["211 6|0", "300 1|8|new|id=3|time=\(date(0))"] + list([entry(1, "one"), entry(2, "two"), entry(3, "new")]) + ["211 7|0|more=0"], from: server)
 		try await wait { self.lines(session) == ["Mira: new"] }
 		try await Task.sleep(for: .milliseconds(200))
 		XCTAssertEqual(lines(session), ["Mira: new"])
@@ -201,7 +219,7 @@ final class ChatArchiveTests: ServerTestCase {
 		try await wait { session.publicChat.unreadCount == 1 && session.publicChat.firstUnreadID != nil }
 		try send(["210 \(Self.agreement)|\(Self.parameters(store: "B"))", "300 1|8|new|id=5|time=\(date(0))"], from: server)
 		await next("@7 ENTRIES c1|limit=200", from: server)
-		try send(["356 c1|4|1", "211 6|0"] + list([entry(4, "stored")]) + ["211 7|0|more=0"], from: server)
+		try send(["356 c1|4|1", "211 6|0"] + list([entry(4, "stored"), entry(5, "new", minutes: 0)]) + ["211 7|0|more=0"], from: server)
 		try await wait { self.lines(session) == ["Mira: stored", Self.note, "Mira: new"] }
 		XCTAssertEqual(session.publicChat.unreadCount, 1)
 		XCTAssertEqual(session.publicChat.firstUnreadID, try line("new", in: session).id)
@@ -223,6 +241,15 @@ final class ChatArchiveTests: ServerTestCase {
 		XCTAssertEqual(chat.firstUnreadID, try line("twelve", in: session).id)
 		try send(["353 c1|\(entry(13, "", by: "", login: "", more: "|deleted=1"))", "353 c1|\(entry(12, "changed", more: "|edited=\(date(0))"))"], from: server)
 		try await wait { self.lines(session).contains("Mira: changed (edited)") }
+		XCTAssertEqual(chat.unreadCount, 1)
+
+		// The change counts once, also if the server has listed the line before.
+		try send(["357 c1"], from: server)
+		await next("@7 ENTRIES c1|limit=200", from: server)
+		try send(["300 1|8|fourteen|id=14|time=\(date(0))"], from: server)
+		try await wait { chat.unreadCount == 2 }
+		try send(["354 c1|14"] + list([entry(12, "changed"), entry(14, "fourteen")]) + ["211 6|0", "211 7|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: changed", Self.note] }
 		XCTAssertEqual(chat.unreadCount, 1)
 
 		// Another client has read everything while this one was away.
@@ -412,12 +439,25 @@ final class ChatArchiveTests: ServerTestCase {
 		await next("@7 SEEN c1|20", from: server)
 		try send(["211 7|0"], from: server)
 
-		// The rest is told before the connection ends.
+		// The connection is lost before the server gets the next one.
 		try server.send("300 1|8|last|id=21|time=\(date(0))")
 		try await wait { self.lines(session).last == "Mira: last" }
 		session.publicChat.archive?.viewChanged()
+		try server.closeConnection()
+		try await answerLogin(from: server, parameters: Self.parameters())
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		// The server doesn't know it yet.
+		try send(["356 c1|20|1", "211 4|0"] + list([entry(21, "last")]) + ["211 5|0|more=0"], from: server)
+		await next("@6 SEEN c1|21", from: server)
+		XCTAssertEqual(session.publicChat.unreadCount, 0)
+		XCTAssertNil(session.publicChat.firstUnreadID)
+
+		// The rest is told before the user closes the connection.
+		try send(["211 6|0", "300 1|8|end|id=22|time=\(date(0))"], from: server)
+		try await wait { self.lines(session).last == "Mira: end" }
+		session.publicChat.archive?.viewChanged()
 		session.close()
-		await next("@8 SEEN c1|21", from: server)
+		await next("@7 SEEN c1|22", from: server)
 		XCTAssertNil(alerts.current)
 	}
 
