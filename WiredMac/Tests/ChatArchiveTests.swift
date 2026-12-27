@@ -676,6 +676,32 @@ final class ChatArchiveTests: ServerTestCase {
 		XCTAssertFalse(session.canDelete(try line("stays", in: session), in: session.publicChat))
 	}
 
+	/// What others delete must not make an idle user active. The entries are there when the user comes back.
+	func testIdleUser() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["211 4|0"] + list([entry(1, "gone"), entry(2, "stays")]) + ["211 5|0|more=0"], from: server)
+		try await wait { self.lines(session).count == 3 }
+		try send(["304 7|1|0|0|Alex|", "357 c1"], from: server)
+		try await wait { session.isIdle }
+		try await Task.sleep(for: .milliseconds(300))
+
+		let ping = Task { try await session.perform([.ping]) }
+
+		// Nothing was sent before.
+		let command = await server.nextCommand()
+
+		guard command == "@6 PING" else { return XCTFail(command ?? "closed") }
+
+		try send(["202 Pong", "211 6|0", "304 7|0|0|0|Alex|"], from: server)
+		try await ping.value
+		await next("@8 ENTRIES c1|limit=200", from: server)
+		try send(["211 7|0"] + list([entry(2, "stays")]) + ["211 8|0|more=0"], from: server)
+		try await wait { self.lines(session).count == 2 }
+	}
+
 	/// The clocks can differ by more than the time in which a line can be edited.
 	func testClocks() async throws {
 		for (clock, canBeEdited) in [(60.0, [false, true]), (-60, [true, true])] {
