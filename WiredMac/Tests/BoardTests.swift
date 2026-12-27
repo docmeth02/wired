@@ -560,8 +560,20 @@ final class BoardTests: ServerTestCase {
 
 		admin.boards.delete(ropes)
 		try await wait { admin.boards.boards.count == 2 && guest.boards.boards.count == 2 }
-		XCTAssertEqual(admin.boards.closedBoard, Boards.ClosedBoard(name: "Ropes", draft: ""))
+		try await wait { admin.boards.selection == boats.id }
+		XCTAssertNil(admin.boards.closedBoard)
 		XCTAssertNil(alerts.failure)
+
+		// Only one board can have the news. The new one is there nevertheless.
+		let fourth = BoardEditor(session: admin, contents: nil)
+
+		fourth.name = "More News"
+		fourth.isNews = true
+		isSaved = await fourth.save()
+		XCTAssertTrue(isSaved)
+		XCTAssertNotNil(alerts.failure)
+		XCTAssertEqual(admin.boards.selectedBoard?.board.name, "More News")
+		XCTAssertEqual(admin.boards.selectedBoard?.board.isNews, false)
 	}
 
 	/// What the client says about somebody is what the server does.

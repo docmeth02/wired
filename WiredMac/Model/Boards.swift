@@ -853,7 +853,12 @@ final class Boards {
 				select(id)
 
 				if isNews {
-					try await session.perform([.editBoard(id, BoardChanges(isNews: true))])
+					do {
+						try await session.perform([.editBoard(id, BoardChanges(isNews: true))])
+					} catch {
+						// The board exists nevertheless, and must not be created once more.
+						show(error)
+					}
 				}
 			}
 		}
@@ -863,6 +868,11 @@ final class Boards {
 		Task {
 			do {
 				try await session.perform([.deleteBoard(board.id)])
+
+				// Who deletes a board needs no note about it, unless there is a text to save.
+				if closedBoard == ClosedBoard(name: board.board.name, draft: "") {
+					select(boards.first?.id)
+				}
 			} catch {
 				show(error)
 			}
