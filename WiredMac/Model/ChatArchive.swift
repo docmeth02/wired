@@ -42,6 +42,8 @@ final class ChatArchive {
 
 	/// The number from which on everything is known, or `nil` before the first answer. It is 0 if there is nothing older.
 	private var start: EntryID?
+	/// The oldest number that the server has listed, if there was nothing older.
+	private var oldest: EntryID?
 	/// The newest entry of others.
 	private var newest: EntryID = 0
 	/// The newest entry that has come as a message.
@@ -97,7 +99,7 @@ final class ChatArchive {
 
 		store = agreement.parameters.store
 		lastKnown = chat.transcript.lastNumber
-		(newest, lastArrival, start) = (0, 0, nil)
+		(newest, lastArrival, start, oldest) = (0, 0, nil, nil)
 		(isOpening, openingCount) = (true, 0)
 		(hasFailed, pauseEnd, hasServerMarker) = (false, nil, false)
 		chat.disownLines()
@@ -123,6 +125,14 @@ final class ChatArchive {
 		}
 
 		load()
+	}
+
+	/// The user may read older lines from now on.
+	func historyOpened() {
+		if let oldest {
+			start = oldest
+			load()
+		}
 	}
 
 	func connectionEnded() {
@@ -235,6 +245,7 @@ final class ChatArchive {
 		}
 
 		self.start = start
+		oldest = start == 0 ? first ?? end : nil
 		newest = max(newest, page.last { !isOwn($0) }?.id ?? 0)
 		openingCount += page.count
 
@@ -314,7 +325,7 @@ final class ChatArchive {
 			changes = []
 			isAnswerObsolete = true
 			isOutdated = true
-			start = nil
+			(start, oldest) = (nil, nil)
 			load()
 
 		case .readMarker(_, let number, let unreadCount):

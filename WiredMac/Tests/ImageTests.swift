@@ -119,6 +119,52 @@ final class ImageTests: ViewTestCase {
 		XCTAssertTrue(labels.contains { $0.contains(texts[1]) }, "\(labels)")
 	}
 
+	/// The chat as a server for Wired 1.2 has stored it, and a line that is edited.
+	func testStoredChat() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: [])
+
+		func date(_ hours: Double) -> String {
+			Date.now.addingTimeInterval(-hours * 3600).formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon))
+		}
+
+		let entries = [
+			"3|say|\(date(50))|Mira|mira|Morning everyone, the harbor recordings are in the archive|member=1",
+			"4|say|\(date(50))|Mira|mira|I have added the ones from the lighthouse, too|member=1|edited=\(date(49))",
+			"5|say|\(date(49.9))|Okapi|guest|Thank you! Which folder?|member=0",
+			"6|me|\(date(49.8))|Alex|alex|looks for them|member=1",
+			"8|topic|\(date(26))|Mira|mira|Lighthouse walk on Friday|member=1",
+			"9|say|\(date(25.9))|Noor|noor|I will bring the good microphones and something warm to drink|member=1",
+			"10|say|\(date(25.8))||||member=0|deleted=1",
+			"11|me|\(date(25.8))|Noor|noor|packs the bag|member=1|edited=\(date(25))",
+			"14|say|\(date(0.1))|Alex|alex|See you at the peer|member=1",
+			"15|say|\(date(0.1))|Mira|mira|Is there still a place in the car?|member=1",
+		]
+		let answers = server.answer(agreement: "x1 draft=1 entries=1 change=1",
+			parameters: "protocol=1.2 command=262144 text=65536 store=A history=2592000 latest=25 edit=900") { command in
+			switch command.prefix(while: { $0 != " " }) {
+			case "MARKERS": ["356 c1|8|3"]
+			case "ENTRIES": entries.map { "350 c1|\($0)" }
+			default: []
+			}
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.firstUnreadID != nil && model.sessions.first?.canInspect == true }
+
+		let session = model.sessions[0], chat = session.publicChat
+
+		try server.send("302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1")
+		try await wait { chat.people.count == 2 }
+		try await draw(model, name: "chat-stored", showing: "Lighthouse walk on Friday", "packs the bag")
+		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))
+		chat.draft = "See you at the pier"
+		try await draw(model, name: "chat-editing", showing: "See you at the pier", "Editing your line")
+	}
+
 	/// All pages of a server, with what a scripted server says.
 	func testSession() async throws {
 		let server = try await startServer(.scripted)

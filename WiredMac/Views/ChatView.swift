@@ -19,7 +19,7 @@ struct ChatView: View {
 					EditingBar(chat: chat)
 				}
 
-				InputField(text: $chat.draft, prompt: chat.editing == nil ? prompt : String(localized: "New text of your line"), note: chat.refusal, characterLimit: ChatInput.characterLimit,
+				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal, characterLimit: ChatInput.characterLimit,
 					editedID: chat.editing?.number, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
@@ -73,6 +73,8 @@ struct ChatView: View {
 			String(localized: "The private chat has ended")
 		} else if !session.isConnected {
 			String(localized: "Not connected")
+		} else if chat.editing != nil {
+			String(localized: "New text of your line")
 		} else if chat.isPublic {
 			String(localized: "Message to everyone")
 		} else {

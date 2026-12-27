@@ -1,13 +1,22 @@
+import SwiftUI
 import XCTest
 
 @testable import WiredMacKit
+
+private struct Transcription: View {
+	let chat: Chat
+
+	var body: some View {
+		TranscriptView(transcript: chat.transcript, look: ChatLook(), firstUnreadID: chat.firstUnreadID, controller: chat.transcriptController)
+	}
+}
 
 /// The stored public chat of a server for Wired 1.2, and what can go wrong while it is loaded.
 final class ChatArchiveTests: ServerTestCase {
 	private static let agreement = "x1 draft=1 rights=1 transfers=1 entries=1 change=1"
 	private static let note = "The server stores this chat for up to 7 days"
 
-	private var sessionSettings: Settings?
+	private var sessionSettings: WiredMacKit.Settings?
 	/// What the user would have got to know.
 	private var reports: [String] = []
 
@@ -79,7 +88,7 @@ final class ChatArchiveTests: ServerTestCase {
 	}
 
 	private func connect(to server: TestServer, as login: String) async throws -> Session {
-		let settings = try sessionSettings ?? Settings(defaults: XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let settings = try sessionSettings ?? WiredMacKit.Settings(defaults: XCTUnwrap(UserDefaults(suiteName: applicationID)))
 		let credentials = Credentials(login: login, password: "")
 
 		sessionSettings = settings
@@ -109,7 +118,7 @@ final class ChatArchiveTests: ServerTestCase {
 	/// Entries and lines that arrive while they are listed, each of them only once and without notices about old ones.
 	func testHistory() async throws {
 		let server = try await startServer(.scripted)
-		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let settings = WiredMacKit.Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
 
 		sessionSettings = settings
 		settings.ignoredUsers = [IgnoredUser(nick: "Okapi", login: "guest", address: "192.0.2.1"), IgnoredUser(nick: "", login: "", address: "192.0.2.2")]
@@ -247,6 +256,24 @@ final class ChatArchiveTests: ServerTestCase {
 		try send(["211 4|516"] + list([entry(30, "thirty")]) + ["211 5|0|more=0"], from: server)
 		try await wait { self.lines(session).contains("Mira: thirty") }
 		XCTAssertEqual(lines(session).filter { $0.hasPrefix("Mira: ") || $0 == gap }, ["Mira: one", "Mira: two", gap, "Mira: thirty"])
+	}
+
+	/// A guest gets the right to read everything.
+	func testNewRight() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server, isMember: false, rights: "read-latest")
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["211 4|516"] + list([entry(30, "thirty")]) + ["211 5|0|more=0"], from: server)
+		try await wait { self.lines(session).count == 2 }
+		_ = openWindow(NSHostingView(rootView: Transcription(chat: session.publicChat)), width: 500, height: 400)
+
+		let privileges = Array(repeating: "0", count: 23).joined(separator: "|")
+
+		try send(["602 \(privileges)|effective=read-history read-latest"], from: server)
+		await next("@6 ENTRIES c1|before=30|limit=200", from: server)
+		try send(list([entry(1, "one")]) + ["211 6|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: one", "Mira: thirty", Self.note] }
 	}
 
 	/// The user begins at the first unread line, if it takes some more requests to find it.

@@ -28,9 +28,12 @@ class SessionTests: ServerTestCase {
 		XCTAssertNil(mira.icon(ofLogin: "nobody"))
 		XCTAssertTrue(alex.hasNewCertificate)
 		XCTAssertFalse(mira.hasNewCertificate)
+		// Servers for Wired 1.2 store the chat, also the topic.
+		let notes = Self.usesExtendedServers ? ["The server stores this chat for up to 7 days"] : []
+
 		XCTAssertEqual(text(alex.publicChat), [
 			"The certificate of \(server.address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(alex.security.fingerprint)",
-		] + (Self.usesExtendedServers ? ["The server stores this chat for up to 7 days"] : []) + ["Mira has joined"])
+		] + notes + ["Mira has joined"])
 
 		alex.publicChat.clear()
 		mira.submit("Hello\nworld", in: mira.publicChat)
@@ -40,7 +43,7 @@ class SessionTests: ServerTestCase {
 		mira.submit("/exec echo shell", in: mira.publicChat)
 		try await wait { self.text(alex.publicChat).last == "Miriam: shell" }
 		XCTAssertEqual(text(alex.publicChat), ["Mira: Hello", "Mira: world", "Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
-		XCTAssertEqual(text(mira.publicChat), text(alex.publicChat))
+		XCTAssertEqual(text(mira.publicChat), notes + text(alex.publicChat))
 		XCTAssertEqual(try person("Miriam", in: alex).status, "Mixing")
 
 		mira.submit("/ping", in: mira.publicChat)
@@ -64,7 +67,9 @@ class SessionTests: ServerTestCase {
 		mira.reply("ignored", to: mira.conversation(with: try person("Alex", in: mira)))
 		mira.close()
 		try await wait { self.text(alex.publicChat).last == "Miriam has left" }
-		XCTAssertEqual(text(alex.publicChat).suffix(2), ["Miriam: shell", "Miriam has left"])
+		XCTAssertEqual(text(alex.publicChat).suffix(2), [
+			Self.usesExtendedServers ? "Alex has set the topic “Friday at 20:00”" : "Miriam: shell", "Miriam has left",
+		])
 		XCTAssertEqual(alex.messages.unreadCount, 0)
 	}
 

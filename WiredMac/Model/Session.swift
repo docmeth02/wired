@@ -882,8 +882,14 @@ final class Session: Identifiable {
 		case .serverInfo(let info): serverInfo = info
 		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
 		case .privileges(let privileges, let rights):
+			let couldReadHistory = canReadHistory
+
 			self.rights = rights
 			self.privileges = privileges
+
+			if canReadHistory, !couldReadHistory {
+				archive.historyOpened()
+			}
 
 		case .pong, .error, .commandEnded: requests.receive(message)
 		case .agreement(let agreement):
