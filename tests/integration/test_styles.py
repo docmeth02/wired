@@ -8,6 +8,7 @@ import os
 import random
 import re
 import threading
+import time
 import unittest
 
 import client
@@ -224,14 +225,19 @@ class StylesTest(StylesTestCase):
         with concurrent.futures.ThreadPoolExecutor() as pool:
             changes = pool.submit(change)
             try:
-                results = [sender.run("SAY", 1, "text %d" % index, "style=quote:0,4 quote:0,4" if index % 5 == 0 else
-                                      "style=quote:0,%d" % len("text %d" % index)).code for index in range(1, 400)]
+                results = []
+                deadline = time.monotonic() + client.TIMEOUT
+                # It depends on the reloads when the right is there. Each answer has to come at least once.
+                while len(results) < 400 or (set(results) != {0, 516, 542} and time.monotonic() < deadline):
+                    text = "text %d" % (len(results) + 1)
+                    is_wrong = len(results) % 5 == 4
+                    results.append(sender.run("SAY", 1, text, "style=quote:0,4 quote:0,4" if is_wrong else
+                                              "style=quote:0,%d" % len(text)).code)
             finally:
                 finished.set()
             changes.result()
-        self.assertLessEqual(set(results), {0, 516, 542})
+        self.assertEqual({0, 516, 542}, set(results))
         accepted = ["text %d" % index for index, code in enumerate(results, 1) if code == 0]
-        self.assertTrue(accepted)
         received = [message for message in reader.sync() if message.code == 300]
         self.assertEqual([(text, "quote:0,%d" % len(text)) for text in accepted],
                          [(message.fields[2], message.attributes["style"]) for message in received])
