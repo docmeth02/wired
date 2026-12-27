@@ -1134,10 +1134,12 @@ final class Session: Identifiable {
 				line.date = date
 			}
 
-			if chat.isPublic, let number = stamp.entryID {
+			if let number = stamp.entryID, chat.isPublic {
 				guard archive.receive(number, isOwn: isOwn) else { return }
 
 				line.number = number
+			} else {
+				line.isLeftOut = chat.isPublic
 			}
 		}
 

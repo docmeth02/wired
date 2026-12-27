@@ -16,6 +16,8 @@ final class Chat: Identifiable {
 		var date = Date.now
 		/// The number under which the server has stored it.
 		var number: EntryID?
+		/// Whether the server stores this chat, but not this line.
+		var isLeftOut = false
 	}
 
 	/// A line that is being changed in the field for new ones.
@@ -232,7 +234,7 @@ final class Chat: Identifiable {
 		guard userIDs.contains(line.userID), let person = people.first(where: { $0.id == line.userID }), !isIgnored(person) else { return nil }
 
 		addStoredLine(Transcript.Item(content: line.isAction ? .action(line.text, by: person.nick) : .said(line.text, by: person.nick),
-			person: person, date: line.date, number: line.number, isOwn: line.isOwn))
+			person: person, date: line.date, number: line.number, isOwn: line.isOwn, isLeftOut: line.isLeftOut))
 
 		return person
 	}
@@ -248,13 +250,15 @@ final class Chat: Identifiable {
 			transcript.append(item)
 		}
 
-		guard item.canBeUnread else { return }
+		if item.canBeUnread {
+			markAsUnread(item.number.map { number in transcript.entries.last { $0.number == number } } ?? transcript.entries.last)
 
-		markAsUnread(item.number.map { number in transcript.entries.last { $0.number == number } } ?? transcript.entries.last)
+			if !isShown {
+				unreadCount += 1
+			}
+		}
 
-		if !isShown {
-			unreadCount += 1
-		} else {
+		if isShown, item.isFromOthers {
 			announcer.add(item.spokenText)
 		}
 	}

@@ -267,6 +267,27 @@ final class ChatArchiveTests: ServerTestCase {
 		try await wait { chat.unreadCount == 0 && chat.firstUnreadID == nil }
 	}
 
+	/// Lines that the server could not store are shown, but it doesn't count them, and nor does the client.
+	func testLinesWithoutNumber() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+		let chat = session.publicChat
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["356 c1|10|0", "211 4|0"] + list([entry(10, "ten")]) + ["211 5|0|more=0"], from: server)
+		try await wait { self.lines(session).contains("Mira: ten") }
+		try send(["300 1|8|lost|time=\(date(0))", "301 1|8|waves|time=\(date(0))"], from: server)
+		try await wait { self.lines(session).suffix(2) == ["Mira: lost", "Mira waves"] }
+		XCTAssertEqual(chat.unreadCount, 0)
+		XCTAssertNil(chat.firstUnreadID)
+
+		// The next one that is stored counts, and is the first one.
+		try send(["300 1|8|eleven|id=11|time=\(date(0))", "300 1|8|lost again|time=\(date(0))"], from: server)
+		try await wait { self.lines(session).last == "Mira: lost again" }
+		XCTAssertEqual(chat.unreadCount, 1)
+		XCTAssertEqual(chat.firstUnreadID, try line("eleven", in: session).id)
+	}
+
 	/// The server can make everything invalid that it has sent, also while an answer is on its way.
 	func testOutdatedEntries() async throws {
 		let server = try await startServer(.scripted)

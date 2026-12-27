@@ -20,10 +20,18 @@ struct Transcript {
 		var isEdited = false
 		/// Whether it only keeps the place of something that was deleted.
 		var isPlaceholder = false
+		/// Whether the server has not stored it, unlike other lines of this chat.
+		var isLeftOut = false
 
-		/// Whether it is new for the user until it was read. Topics are not, as everybody gets the current one.
-		var canBeUnread: Bool {
+		/// Whether somebody else has said it.
+		var isFromOthers: Bool {
 			!isOwn && !isPlaceholder && content.nick != nil
+		}
+
+		/// Whether it is new for the user until it was read. Topics are not, as everybody gets the current one, nor is what
+		/// the server doesn't store, as it doesn't count that either.
+		var canBeUnread: Bool {
+			isFromOthers && !isLeftOut
 		}
 	}
 
