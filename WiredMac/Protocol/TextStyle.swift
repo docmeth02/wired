@@ -35,6 +35,7 @@ struct LinkAddress: Hashable, Sendable {
 	private static let schemes = ["http", "https", "wired"]
 	/// The characters of URLs outside of the host, besides letters, digits and what is encoded with "%".
 	private static let punctuation = Set("-._~:/?#[]@!$&'()*+,;=".utf8)
+	private static let hostPunctuation = Set("-._".utf8)
 
 	let string: String
 	let url: URL
@@ -64,7 +65,7 @@ struct LinkAddress: Hashable, Sendable {
 			return string.count > 2 && string.last == "]" && string.dropFirst().dropLast().allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
 		}
 
-		return !string.isEmpty && string.utf8.allSatisfy { $0.isLetterOrDigit || Set("-._".utf8).contains($0) }
+		return !string.isEmpty && string.utf8.allSatisfy { $0.isLetterOrDigit || hostPunctuation.contains($0) }
 	}
 
 	private static func hasOnlyValidCharacters(_ string: String) -> Bool {
