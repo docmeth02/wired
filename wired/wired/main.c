@@ -297,6 +297,7 @@ int main(int argc, const char **argv) {
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
+	wd_accounts_finish_deletions();
 	
 	/* create server threads after privilege drop */
 	wd_signals_init();
@@ -537,6 +538,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_history_update();
 				wd_boards_update();
 				wd_news_update();
+				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
 				if(wd_settings->index && wd_settings->index_changed)

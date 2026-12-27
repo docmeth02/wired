@@ -16,9 +16,8 @@
 /* bytes that are read, before others get their turn */
 #define WD_STORE_READ_SIZE			1048576
 
-/* entries that are deleted at the same time, and seconds until the next ones */
+/* entries that are deleted at the same time */
 #define WD_STORE_EXPIRE_COUNT		500
-#define WD_STORE_EXPIRE_PAUSE		0.01
 
 
 /* how much of a step must be on the disk when it is done */

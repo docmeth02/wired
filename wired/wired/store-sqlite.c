@@ -43,7 +43,7 @@
 #include "store-sqlite.h"
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			5
+#define WD_STORE_VERSION			6
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -242,7 +242,10 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"PRIMARY KEY (identity, topic)"
 	") WITHOUT ROWID;"
 	"CREATE INDEX topicmarkers_by_topic ON topicmarkers (topic);"
-	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;"
+	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;",
+	
+	/* "unwanted" of an account that was deleted tells that its entries have to go as well */
+	"ALTER TABLE accounts ADD COLUMN unwanted INTEGER NOT NULL DEFAULT 0;"
 };
 
 
@@ -252,6 +255,7 @@ static wi_boolean_t					wd_store_prepare_database(void);
 static void							wd_store_close_database(void);
 static wi_boolean_t					wd_store_change_database(int64_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
+static wi_array_t *					wd_store_read_strings(const char *);
 static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
@@ -260,7 +264,6 @@ static wi_boolean_t					wd_store_insert_entry(wd_store_entry_t *);
 static wi_boolean_t					wd_store_has_room(wd_store_entry_t *, int64_t, wi_boolean_t *);
 static wi_boolean_t					wd_store_delete_excess(int *);
 static int64_t						wd_store_entry_size(wd_store_entry_t *);
-static wd_store_result_t			wd_store_delete_entries(uint64_t, wi_string_t *, wd_store_entry_t *);
 static wi_boolean_t					wd_store_clean_up(void);
 static wd_store_entry_t *			wd_store_read_entry(wd_store_result_t *, const char *, int64_t);
 static wi_mutable_array_t *			wd_store_read_entries(wi_boolean_t *, const char *, const char *, ...);
@@ -289,6 +292,9 @@ static wi_boolean_t					wd_store_is_failing;
 
 /* the types of accounts that were deleted, by identity, until the database has them */
 static wi_mutable_dictionary_t		*wd_store_deleted_accounts;
+
+/* those of them whose entries have to go as well */
+static wi_mutable_set_t				*wd_store_unwanted_accounts;
 
 /* The highest number that was assigned, and the one up to which the disk knows about them. They only get higher while the
    server runs. */
@@ -340,6 +346,7 @@ void wd_store_init(void) {
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
+	wd_store_unwanted_accounts	= wi_set_init(wi_mutable_set_alloc());
 }
 
 
@@ -682,10 +689,10 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 	while((identity = wi_enumerator_next_data(enumerator))) {
 		/* the account may be so new that the database has never seen it */
 		if(wd_store_execute(NULL,
-				"INSERT INTO accounts (type, identity, name, fields, created, deleted) VALUES (?1, ?2, '', '', ?3, ?3) "
-				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3 WHERE deleted IS NULL", "nsn",
+				"INSERT INTO accounts (type, identity, name, fields, created, deleted, unwanted) VALUES (?1, ?2, '', '', ?3, ?3, ?4) "
+				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3, unwanted = ?4 WHERE deleted IS NULL", "nsnn",
 				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
-				(int64_t) time(NULL)) != SQLITE_DONE ||
+				(int64_t) time(NULL), (int64_t) wi_set_contains_data(wd_store_unwanted_accounts, identity)) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM topicmarkers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM access WHERE identity = ?", "s", identity) != SQLITE_DONE ||
@@ -703,6 +710,7 @@ wi_boolean_t wd_store_end(wi_boolean_t success) {
 		return wd_store_fail();
 	
 	wi_mutable_dictionary_remove_all_data(wd_store_deleted_accounts);
+	wi_mutable_set_remove_all_data(wd_store_unwanted_accounts);
 	
 	if(wd_store_is_failing) {
 		wd_store_is_failing = false;
@@ -919,19 +927,37 @@ wi_boolean_t wd_store_account_is_deleted(wi_string_t *identity) {
 
 
 
-/* Its identity never counts again. If this fails, it takes effect at once all the same, and the database gets it later. */
-wi_boolean_t wd_store_delete_account(wd_store_type_t type, wi_string_t *identity) {
+/* Its identity never counts again. If this fails, it takes effect at once all the same, and the database gets it later. With
+   its entries, it is one of the unfinished deletions from then on. */
+wi_boolean_t wd_store_delete_account(wd_store_type_t type, wi_string_t *identity, wi_boolean_t entries) {
 	wi_boolean_t	result;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	wi_mutable_dictionary_set_data_for_key(wd_store_deleted_accounts, wi_number_with_int32(type), identity);
 	
+	if(entries)
+		wi_mutable_set_add_data(wd_store_unwanted_accounts, identity);
+	
 	result = wd_store_begin(WD_STORE_SAFE) && wd_store_end(true);
 	
 	wi_lock_unlock(wd_store_lock);
 	
 	return result;
+}
+
+
+
+/* The identities of accounts whose entries have to go, or NULL if it fails */
+wi_array_t * wd_store_unfinished_deletions(void) {
+	return wd_store_read_strings("SELECT identity FROM accounts WHERE unwanted");
+}
+
+
+
+/* There are no entries left */
+wi_boolean_t wd_store_finish_deletion(wi_string_t *identity) {
+	return (wd_store_change_row("UPDATE accounts SET unwanted = 0 WHERE identity = ?", "s", identity) != WD_STORE_FAILED);
 }
 
 
@@ -1168,29 +1194,39 @@ wd_store_result_t wd_store_edit_entry(wd_store_entry_t *entry) {
 
 /* If there is a topic, it takes the place of the current one in the same step */
 wd_store_result_t wd_store_delete_entry(uint64_t number, wd_store_entry_t *topic) {
-	return wd_store_delete_entries(number, NULL, topic);
-}
-
-
-
-/* The same for all that somebody has written with this account */
-wd_store_result_t wd_store_delete_entries_of_account(wi_string_t *identity, wd_store_entry_t *topic) {
-	return wd_store_delete_entries(0, identity, topic);
-}
-
-
-
-static wd_store_result_t wd_store_delete_entries(uint64_t number, wi_string_t *identity, wd_store_entry_t *topic) {
 	wd_store_result_t	result = WD_STORE_FAILED;
 	int					changes = 0;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if((!topic || wd_store_reserve_numbers(1)) && wd_store_begin(WD_STORE_SAFE)) {
-		if(wd_store_end(wd_store_execute(NULL, "DELETE FROM entries WHERE number = ? OR identity = ?", "ns",
-										 (int64_t) number, identity) == SQLITE_DONE &&
+		if(wd_store_end(wd_store_execute(NULL, "DELETE FROM entries WHERE number = ?", "n", (int64_t) number) == SQLITE_DONE &&
 						(changes = sqlite3_changes(wd_store_database)) >= 0 &&
 						(!topic || changes == 0 || wd_store_insert_entry(topic))))
+			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+		
+		wd_store_has_remains = true;
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+/* The latest ones of an account, as many as go at the same time. Nothing is found if there are none left. */
+wd_store_result_t wd_store_delete_entries_of_account(wi_string_t *identity) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	int					changes = 0;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_begin(WD_STORE_FAST)) {
+		if(wd_store_end(wd_store_execute(NULL,
+							"DELETE FROM entries WHERE number IN (SELECT number FROM entries WHERE identity = ? ORDER BY number DESC LIMIT ?)",
+							"sn", identity, (int64_t) WD_STORE_EXPIRE_COUNT) == SQLITE_DONE &&
+						(changes = sqlite3_changes(wd_store_database)) >= 0))
 			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
 		
 		wd_store_has_remains = true;
@@ -1238,7 +1274,7 @@ wi_boolean_t wd_store_expire_entries(void) {
 		
 		/* without it, this thread would often have the lock again before one that waits for it */
 		if(!finished)
-			wi_thread_sleep(WD_STORE_EXPIRE_PAUSE);
+			wi_thread_sleep(WD_STORE_PAUSE);
 	} while(!finished);
 	
 	return result;
@@ -1679,33 +1715,40 @@ wi_boolean_t wd_store_use_code(wi_string_t *identity, wi_string_t *name) {
 
 /* The identities of accounts for which codes are reserved, or NULL if it fails */
 wi_array_t * wd_store_reservations(void) {
-	wi_mutable_array_t	*identities = NULL;
+	return wd_store_read_strings("SELECT account FROM codes WHERE account IS NOT NULL");
+}
+
+
+
+/* The first column of all rows, or NULL if it fails */
+static wi_array_t * wd_store_read_strings(const char *sql) {
+	wi_mutable_array_t	*strings = NULL;
 	sqlite3_stmt		*statement;
 	int					result;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_connect()) {
-		result = sqlite3_prepare_v2(wd_store_database, "SELECT account FROM codes WHERE account IS NOT NULL", -1, &statement, NULL);
+		result = sqlite3_prepare_v2(wd_store_database, sql, -1, &statement, NULL);
 		
 		if(result == SQLITE_OK) {
-			identities = wi_mutable_array();
+			strings = wi_mutable_array();
 			
 			while((result = sqlite3_step(statement)) == SQLITE_ROW)
-				wi_mutable_array_add_data(identities, wd_store_string_in_column(statement, 0));
+				wi_mutable_array_add_data(strings, wd_store_string_in_column(statement, 0));
 			
 			sqlite3_finalize(statement);
 		}
 		
 		if(result != SQLITE_DONE) {
 			wd_store_fail();
-			identities = NULL;
+			strings = NULL;
 		}
 	}
 	
 	wi_lock_unlock(wd_store_lock);
 	
-	return identities;
+	return strings;
 }
 
 

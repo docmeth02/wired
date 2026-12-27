@@ -34,6 +34,9 @@
 /* What the server keeps apart from the files of Wired 1.1. Every operation is a single step, and fails without having
    changed anything if the store can't be used at the moment. The server goes on then, with less. */
 
+/* seconds between the parts of a long deletion, in which others get their turn */
+#define WD_STORE_PAUSE					0.01
+
 enum _wd_store_type {
 	WD_STORE_USER						= 1,
 	WD_STORE_GROUP						= 2
@@ -250,7 +253,9 @@ wi_string_t *							wd_store_last_identifier(void);
 
 wd_store_state_t						wd_store_account_state(wd_store_type_t, wi_string_t *, wi_string_t **);
 wi_boolean_t							wd_store_set_accounts(wd_store_type_t, const wd_store_account_t *, wi_uinteger_t);
-wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *);
+wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *, wi_boolean_t);
+wi_array_t *							wd_store_unfinished_deletions(void);
+wi_boolean_t							wd_store_finish_deletion(wi_string_t *);
 wi_boolean_t							wd_store_set_login_time(wi_string_t *);
 
 void									wd_store_set_history_limits(int64_t, int64_t);
@@ -258,7 +263,7 @@ wd_store_entry_t *						wd_store_entry_with_type(wd_store_entry_type_t);
 wd_store_result_t						wd_store_add_entry(wd_store_entry_t *);
 wd_store_result_t						wd_store_edit_entry(wd_store_entry_t *);
 wd_store_result_t						wd_store_delete_entry(uint64_t, wd_store_entry_t *);
-wd_store_result_t						wd_store_delete_entries_of_account(wi_string_t *, wd_store_entry_t *);
+wd_store_result_t						wd_store_delete_entries_of_account(wi_string_t *);
 wi_boolean_t							wd_store_expire_entries(void);
 
 wd_store_entry_t *						wd_store_entry(uint64_t, wd_store_result_t *);
