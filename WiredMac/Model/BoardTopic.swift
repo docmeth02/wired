@@ -135,7 +135,7 @@ final class BoardTopic: Identifiable {
 		wantsMore = false
 
 		if isOpening {
-			let unread = unreadEntries(from: 0, counts: counts)
+			let unread = unreadEntries(after: 0, counts: counts)
 
 			if start == 0 || unread.count >= unreadCount || isFull {
 				firstUnreadID = unreadCount > 0 ? unread.suffix(unreadCount).first?.id : nil
@@ -223,9 +223,9 @@ final class BoardTopic: Identifiable {
 
 	// MARK: - Reading
 
-	/// The loaded entries from a number on that can be unread.
-	private func unreadEntries(from id: EntryID, counts: (StoredEntry) -> Bool) -> [StoredEntry] {
-		(([first] + replies[position(of: id)...]).filter { $0.id >= id && counts($0) })
+	/// The loaded entries after a number that can be unread.
+	private func unreadEntries(after id: EntryID, counts: (StoredEntry) -> Bool) -> [StoredEntry] {
+		(([first] + replies[position(of: id)...]).filter { $0.id > id && counts($0) })
 	}
 
 	/// Whether the user has not read an entry, or `false` if that is not known.
@@ -236,7 +236,7 @@ final class BoardTopic: Identifiable {
 			return isFirstUnread
 		}
 
-		return start.map { $0 <= id } == true && unreadEntries(from: id, counts: counts).count <= unreadCount
+		return start.map { $0 <= id } == true && unreadEntries(after: id, counts: counts).count < unreadCount
 	}
 
 	/// Whether the topic itself is unread, and not only replies.
@@ -252,7 +252,7 @@ final class BoardTopic: Identifiable {
 
 		guard unreadCount > 0 else { return false }
 
-		let count = min(unreadEntries(from: id + 1, counts: counts).count, unreadCount)
+		let count = min(unreadEntries(after: id, counts: counts).count, unreadCount)
 
 		defer { unreadCount = count }
 

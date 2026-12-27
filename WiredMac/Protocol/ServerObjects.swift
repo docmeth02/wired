@@ -262,7 +262,7 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 		answeredEntry = attributes.entryID("reply")
 		title = (attributes["title"] ?? "").prefix(bytes: 1000).printableLine
 		topicState = TopicState(attributes)
-		unreadCount = attributes.number("unread")
+		unreadCount = attributes.count("unread")
 	}
 }
 

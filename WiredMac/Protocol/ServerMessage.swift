@@ -147,7 +147,7 @@ enum ServerMessage: Equatable, Sendable {
 		case 352: self = .entryAdded(try StoredEntry(fields))
 		case 353: self = .entryChanged(try StoredEntry(fields))
 		case 354: self = .entryRemoved(try Place(fields[0]), try fields.number(1), TopicState(fields.attributes(from: 2)))
-		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: try fields.number(2))
+		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: Int(try fields.number(2) as UInt32))
 		case 357: self = .entriesOutdated(try Place(fields[0]))
 		case 360: self = .board(try Board(fields))
 		case 361: self = .boardChanged(try Board(fields))

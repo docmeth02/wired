@@ -17,8 +17,9 @@ final class BoardEditor {
 	private(set) var access: [AccountID: Board.Access]
 	/// The accounts and groups in the list. Those for which nothing is set stay until the end.
 	private(set) var accounts: [AccountID]
-	/// Whether the access is not known yet.
 	private(set) var isLoading = false
+	/// Whether the access is what the server says now. Otherwise the changes of others could be lost.
+	private var isCurrent: Bool
 	private(set) var isSaving = false
 	private(set) var failure: String?
 
@@ -40,6 +41,7 @@ final class BoardEditor {
 		self.session = session
 		self.contents = contents
 		original = board
+		isCurrent = contents == nil
 		name = board?.name ?? ""
 		about = board?.about ?? ""
 		isBulletin = board?.isBulletin == true
@@ -68,6 +70,7 @@ final class BoardEditor {
 			original?.access = board.access
 			access = board.access ?? [:]
 			accounts = Self.sorted(access)
+			isCurrent = true
 		} catch {
 			failure = error.fullDescription
 		}
@@ -165,7 +168,7 @@ final class BoardEditor {
 	}
 
 	var canSave: Bool {
-		session.boards.canManage && !isLoading && !isSaving && hasChanges && !name.allSatisfy(\.isWhitespace)
+		session.boards.canManage && isCurrent && !isLoading && !isSaving && hasChanges && !name.allSatisfy(\.isWhitespace)
 			&& name.plainLine.utf8.count <= Self.maximumNameLength && about.plainLine.utf8.count <= Self.maximumAboutLength
 	}
 

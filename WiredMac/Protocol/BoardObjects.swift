@@ -46,10 +46,10 @@ struct Board: Equatable, Identifiable, Sendable {
 		isNews = attributes.flag("news") == true
 		canStartTopics = attributes.flag("write") == true
 		canReply = attributes.flag("answer") == true
-		position = attributes.number("position") ?? 0
-		topicCount = attributes.number("topics") ?? 0
+		position = attributes.count("position") ?? 0
+		topicCount = attributes.count("topics") ?? 0
 		lastEntry = attributes.entryID("last")
-		unreadCount = attributes.number("unread")
+		unreadCount = attributes.count("unread")
 		isClosed = attributes.flag("closed") == true
 		access = attributes["access"].map { grants in
 			Dictionary(grants.split(separator: "\u{1D}", maxSplits: Self.maximumGrants).prefix(Self.maximumGrants).compactMap(Self.grant), uniquingKeysWith: { first, _ in first })
@@ -126,7 +126,7 @@ struct TopicState: Equatable, Sendable {
 
 	/// Returns `nil` if the message says nothing about a topic.
 	init?(_ attributes: Attributes) {
-		guard let count: Int = attributes.number("replies") else { return nil }
+		guard let count = attributes.count("replies") else { return nil }
 
 		self.init(replyCount: count, lastEntry: attributes.entryID("last"))
 	}

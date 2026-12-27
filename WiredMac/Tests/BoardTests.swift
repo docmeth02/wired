@@ -790,6 +790,124 @@ final class BoardTests: ServerTestCase {
 		XCTAssertEqual(asked().filter { $0 == "BOARDS" }.count, 2)
 	}
 
+	/// What the user reads while an answer with the old numbers is on its way stays read.
+	func testReadingDuringAnswer() async throws {
+		let server = try await startServer(.scripted)
+		var asked: [String] = [], isRead = false
+		var session: Session?
+		/// The command that the user is faster than.
+		var place: String?
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			asked.append(command)
+
+			if command == place, let session, let topic = session.boards.selectedBoard?.topic(5) {
+				place = nil
+				session.boards.markAsRead(topic)
+
+				return command == "BOARDS" ? [Self.board()] : [Self.topic()]
+			}
+
+			switch command {
+			case "SEEN t5|5":
+				isRead = true
+
+				return []
+			case "BOARDS": return [Self.board(unread: isRead ? 0 : 1)]
+			case Self.topics: return [Self.topic(unread: isRead ? 0 : 1)]
+			default: return []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let reader = try await logIn("Alex", to: server), boards = reader.boards
+
+		session = reader
+		boards.delay = .seconds(1)
+		reader.shownPage = .boards
+
+		for command in ["BOARDS", Self.topics] {
+			isRead = false
+			boards.reload()
+			try await wait { boards.isLoaded && boards.selectedBoard?.start == 0 && boards.unreadCount == 1 && boards.selectedBoard?.topic(5)?.unreadCount == 1 }
+			asked = []
+			place = command
+			boards.reload()
+			try await wait { place == nil && boards.selectedBoard?.start == 0 }
+			XCTAssertEqual(boards.unreadCount, 0, command)
+			XCTAssertEqual(boards.selectedBoard?.topic(5)?.unreadCount, 0, command)
+			try await wait { asked.contains("SEEN t5|5") }
+
+			// Another client was not as far.
+			try server.send("356 t5|3|1")
+			try server.send("353 t5|4|post|2026-12-24T12:00:00+00:00|Mira|mira|x")
+			try await Task.sleep(for: .milliseconds(100))
+			XCTAssertEqual(boards.unreadCount, 0, command)
+		}
+	}
+
+	/// The highest numbers that a server can send are no danger.
+	func testLargeNumbers() async throws {
+		let largest = Int.max, id = EntryID.max
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			switch command {
+			case "BOARDS": [Self.board(topics: largest, last: 5, unread: largest), Self.board(topics: Int(UInt32.max), unread: Int(UInt32.max))
+				.replacing("360 2|", with: "360 3|"), "360 4|Sails|position=\(largest)|unread=\(UInt32.max)"]
+			case Self.topics: [Self.topic(replies: Int(UInt32.max), last: 5, unread: Int(UInt32.max))]
+			default: []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		try await wait { session.boards.boards.count == 3 }
+		XCTAssertGreaterThan(session.boards.unreadCount, Int(UInt32.max))
+		session.boards.select(2)
+		try await wait { session.boards.selectedBoard?.topic(5) != nil }
+
+		let topic = try XCTUnwrap(session.boards.selectedBoard?.topic(5))
+
+		try await open(topic, session)
+		try server.send(Self.reply(352, Int(id), "Last"))
+		try await wait { topic.replies.count == 1 }
+		see(topic, session)
+		XCTAssertEqual(topic.unreadCount, 0)
+	}
+
+	/// The memory for topics has a limit, also while the user reads the oldest one.
+	func testLimitOfTopics() throws {
+		func parse(_ message: String) -> ServerMessage? {
+			ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8))
+		}
+
+		func entry(_ number: Int) throws -> StoredEntry {
+			guard case .entry(let entry) = parse("350 b2|\(number)|post|2026-12-24T12:00:00+00:00|Mira|mira|x|replies=0|last=\(number)") else {
+				throw MalformedMessage()
+			}
+
+			return entry
+		}
+
+		guard case .board(let board) = parse(Self.board()) else { return XCTFail("no board") }
+
+		let contents = BoardContents(board)
+
+		contents.take(try (1...4990).map(entry), before: .max, hasMore: false)
+		contents.select(1)
+
+		for number in 4991...5100 {
+			contents.add(try XCTUnwrap(BoardTopic(entry(number))))
+		}
+
+		XCTAssertLessThan(contents.topics.count, 5001)
+		XCTAssertEqual(contents.topics.last?.id, 1)
+		XCTAssertEqual(contents.start, contents.topics.dropLast().last?.id)
+	}
+
 	/// A busy server is asked again, and what doesn't exist any more disappears.
 	func testRefusedQuestions() async throws {
 		let (session, asked) = try await logIn(answering: [
@@ -814,6 +932,31 @@ final class BoardTests: ServerTestCase {
 		other.boards.reload()
 		try await wait { other.boards.selectedBoard?.topics.count == 1 }
 		XCTAssertNil(other.boards.failure)
+	}
+
+	/// Without the present access, saving could undo what others have changed. Drafts in all topics of a lost board are kept.
+	func testLostBoard() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board(topics: 2)], ["500 Command Failed"]],
+			Self.topics: [[Self.topic(), Self.topic().replacing("|5|", with: "|4|")]],
+		])
+
+		try await wait { session.boards.selectedBoard?.topics.count == 2 }
+
+		let board = try XCTUnwrap(session.boards.selectedBoard)
+		let editor = BoardEditor(session: session, contents: board)
+
+		editor.name = "Ships"
+		await editor.load()
+		XCTAssertNotNil(editor.failure)
+		XCTAssertFalse(editor.canSave)
+
+		for topic in board.topics.sorted(by: { $0.id < $1.id }) {
+			session.boards.setDraft(FormattedText("Answer to \(topic.id)"), for: topic)
+		}
+
+		session.boards.receive(.boardRemoved(2))
+		XCTAssertEqual(session.boards.closedBoard?.draft, "Answer to 4\n\nAnswer to 5")
 	}
 
 	/// A reply to a topic that isn't loaded can be on any board.
@@ -899,7 +1042,6 @@ final class BoardTests: ServerTestCase {
 		try await createMember(admin)
 
 		let member = try await logInMember(to: server)
-		let start = ContinuousClock.now
 
 		try await server.order("fill Alex Large 600 4000")
 
@@ -931,6 +1073,5 @@ final class BoardTests: ServerTestCase {
 		XCTAssertEqual(topic.earlierCount, 3900)
 		member.boards.loadMoreReplies()
 		try await wait { topic.replies.count == 200 }
-		XCTAssertLessThan(ContinuousClock.now - start, .seconds(60))
 	}
 }

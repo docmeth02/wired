@@ -33,6 +33,9 @@ final class Boards {
 	private static let repliesLength = 100
 	/// How long the client waits after a refusal without a time.
 	private static let retryDelay: UInt32 = 10
+	private static let maximumRetryDelay: UInt32 = 300
+	/// More messages are not kept for later.
+	private static let maximumMessages = 1000
 	/// If there are more, the list of topics is loaded again.
 	private static let maximumMissingTopics = 20
 	private static let maximumBoards = 1000
@@ -91,7 +94,13 @@ final class Boards {
 	/// Whether the answer to the request can't be used any more.
 	@ObservationIgnored private var isAnswerObsolete = false
 
+	/// What the server doesn't know yet.
 	@ObservationIgnored private var newMarkers: [Place: EntryID] = [:]
+	@ObservationIgnored private var isSendingMarkers = false
+	/// How far the user has read here since the login.
+	@ObservationIgnored private var markers: [Place: EntryID] = [:]
+	/// The topics that were read since the request, whose numbers in the answer are old.
+	@ObservationIgnored private var topicsRead: Set<EntryID> = []
 	@ObservationIgnored private var work: Task<Void, Never>?
 	@ObservationIgnored private var markerWork: Task<Void, Never>?
 	@ObservationIgnored private var refreshing: Task<Void, Never>?
@@ -120,14 +129,16 @@ final class Boards {
 	// MARK: - Connection
 
 	func connectionBegan() {
-		connectionEnded()
+		stop()
 		isLoaded = false
 		failure = nil
 		ownEntries = []
 		missingTopics = []
+		markers = [:]
 
 		guard session.usesBoards, let agreement = session.agreement else {
 			boards = []
+			newMarkers = [:]
 
 			return
 		}
@@ -136,7 +147,7 @@ final class Boards {
 		if store != nil, store != agreement.parameters.store {
 			close(selectedBoard)
 			boards = []
-			(selection, topicDrafts, replyDrafts) = (nil, [:], [:])
+			(selection, topicDrafts, replyDrafts, newMarkers) = (nil, [:], [:], [:])
 		}
 
 		store = agreement.parameters.store
@@ -145,14 +156,18 @@ final class Boards {
 		load()
 	}
 
+	/// What was read is sent once more after the next login, as nobody knows whether it arrives.
 	func connectionEnded() {
-		sendMarkers()
+		session.sendReadMarkers(newMarkers)
+		stop()
+	}
 
+	private func stop() {
 		for task in [work, markerWork, refreshing] {
 			task?.cancel()
 		}
 
-		(work, markerWork, refreshing, step) = (nil, nil, nil, nil)
+		(work, markerWork, refreshing, step, isSendingMarkers) = (nil, nil, nil, nil, false)
 	}
 
 	// MARK: - Loading
@@ -202,7 +217,7 @@ final class Boards {
 				do {
 					try await perform(step)
 				} catch let error as ServerError where error.code == .tooManyRequests {
-					try? await Task.sleep(for: .seconds(max(error.retryDelay ?? Self.retryDelay, 1)))
+					try? await Task.sleep(for: Self.pause(after: error))
 				} catch let error as ServerError where error.code == .notFound {
 					if !Task.isCancelled {
 						remove(step)
@@ -219,6 +234,10 @@ final class Boards {
 				work = nil
 			}
 		}
+	}
+
+	private static func pause(after error: ServerError) -> Duration {
+		.seconds(min(max(error.retryDelay ?? retryDelay, 1), maximumRetryDelay))
 	}
 
 	/// What the client has asked for does not exist any more.
@@ -243,8 +262,15 @@ final class Boards {
 		var command = Command.boards
 		var end = EntryID.max
 
+		// The numbers in the answer should not be older than what the user has read.
+		if !newMarkers.isEmpty {
+			try? await sendMarkers()
+			try Task.checkCancellation()
+		}
+
 		self.step = step
 		arrivals = []
+		topicsRead = []
 		isAnswerObsolete = false
 
 		defer {
@@ -291,6 +317,9 @@ final class Boards {
 			return
 		}
 
+		// The messages in between are counted once more, but not in these.
+		let unreadCounts = topicsRead.compactMap { id in board(ofTopic: id)?.topic(id).map { (topic: $0, count: $0.unreadCount) } }
+
 		switch step {
 		case .boards: take(boards)
 		case .topics(let id):
@@ -320,6 +349,7 @@ final class Boards {
 		}
 
 		arrivals.forEach { apply($0, isRepeated: true) }
+		unreadCounts.forEach { $0.topic.setUnreadCount($0.count) }
 		noteReading()
 	}
 
@@ -351,7 +381,7 @@ final class Boards {
 	// MARK: - Messages
 
 	func receive(_ message: ServerMessage) {
-		if writingCount > 0, !session.isMember, case .entryAdded(let entry) = message, entry.nick == session.ownPerson?.nick {
+		if writingCount > 0, !session.isMember, case .entryAdded(let entry) = message, entry.nick == session.ownPerson?.nick, doubtfulEntries.count < Self.maximumMessages {
 			return doubtfulEntries.append(message)
 		}
 
@@ -376,6 +406,11 @@ final class Boards {
 			}
 
 			arrivals.append(message)
+
+			if arrivals.count > Self.maximumMessages {
+				isAnswerObsolete = true
+				arrivals = []
+			}
 		}
 
 		apply(message, isRepeated: false)
@@ -395,7 +430,13 @@ final class Boards {
 
 		case .entryAdded(let entry): add(entry, isRepeated: isRepeated)
 		case .entryChanged(let entry):
-			guard let (board, topic) = find(entry.place, entry.id) else { return }
+			guard let (board, topic) = find(entry.place, entry.id) else {
+				if entry.isDeleted, !isRepeated {
+					refreshLater()
+				}
+
+				return
+			}
 
 			if entry.isDeleted {
 				forgetUnread(entry.id, in: topic, of: board, isRepeated: isRepeated)
@@ -406,20 +447,39 @@ final class Boards {
 		case .entryRemoved(.board(let boardID), let id, _):
 			if !isRepeated {
 				board(boardID)?.topicRemoved()
+
+				// It could have been unread.
+				if board(boardID)?.topic(id) == nil {
+					refreshLater()
+				}
 			}
 
 			missingTopics.remove(id)
 			removeTopic(id, from: boardID, isRepeated: isRepeated)
 
 		case .entryRemoved(let place, let id, let state):
-			guard let (board, topic) = find(place, id) else { return }
+			guard let (board, topic) = find(place, id) else {
+				if !isRepeated {
+					refreshLater()
+				}
+
+				return
+			}
 
 			forgetUnread(id, in: topic, of: board, isRepeated: isRepeated)
 			board.update(topic) { $0.remove(id, state: state) }
 
 		case .readMarker(.board(let id), let number, let count):
+			guard number >= markers[.board(id)] ?? 0 else { return }
+
 			board(id)?.markAsRead(upTo: number, unreadCount: count)
-		case .readMarker(.topic(let id), _, let count):
+
+			// The server didn't know yet what was read here.
+			if isSendingMarkers || !newMarkers.isEmpty {
+				refreshLater()
+			}
+		case .readMarker(.topic(let id), let number, let count):
+			guard number >= markers[.topic(id)] ?? 0 else { return }
 			guard let (board, topic) = find(.topic(id), id) else { return refreshLater() }
 
 			if !isRepeated {
@@ -481,7 +541,9 @@ final class Boards {
 	private func drafts(in board: BoardContents) -> [String] {
 		let topic = topicDrafts[board.id]
 
-		return [topic?.title, topic?.text.fallback, board.selection.flatMap { replyDrafts[$0]?.fallback }].compactMap(\.self).filter { !$0.isEmpty }
+		let replies = Set(board.topics.map(\.id)).union(board.selection.map { [$0] } ?? []).sorted().map { replyDrafts[$0]?.fallback }
+
+		return ([topic?.title, topic?.text.fallback] + replies).compactMap(\.self).filter { !$0.isEmpty }
 	}
 
 	private func removeTopic(_ id: EntryID, from boardID: EntryID, isRepeated: Bool = false) {
@@ -532,6 +594,11 @@ final class Boards {
 	}
 
 	private func forgetUnread(_ id: EntryID, in topic: BoardTopic, of board: BoardContents, isRepeated: Bool) {
+		if topic.entry(id) == nil, topic.unreadCount > 0, !isRepeated {
+			missingTopics.insert(topic.id)
+			refreshLater()
+		}
+
 		guard topic.isUnread(id, counts: canBeUnread) else { return }
 
 		topic.setUnreadCount(topic.unreadCount - 1)
@@ -618,8 +685,8 @@ final class Boards {
 		guard isShown, let board = selectedBoard, let topic = board.selectedTopic, let last = topic.visibleEntries.max() else { return }
 
 		// Nobody will ever see the replies of ignored users that follow.
-		let id = topic.replies.reversed().prefix { $0.id > last }.allSatisfy(isIgnored) ? max(topic.replies.last?.id ?? last, last) : last
-
+		let isRest = topic.replies.reversed().prefix { $0.id > last }.allSatisfy { isIgnored($0) || !canBeUnread($0) }
+		let id = isRest ? max(topic.replies.last?.id ?? last, last) : last
 		let count = topic.unreadCount
 
 		if topic.see(id, counts: canBeUnread) {
@@ -643,27 +710,30 @@ final class Boards {
 
 	/// Tells the server later what was read. It only remembers that for members.
 	private func save(_ place: Place, _ id: EntryID) {
+		switch place {
+		case .topic(let topic) where step != .boards: topicsRead.insert(topic)
+		default: isAnswerObsolete = true
+		}
+
 		guard session.isMember else { return }
 
+		markers[place] = max(markers[place] ?? 0, id)
 		newMarkers[place] = max(newMarkers[place] ?? 0, id)
+		sendMarkersLater()
+	}
 
-		guard markerWork == nil else { return }
+	private func sendMarkersLater() {
+		guard markerWork == nil, session.isConnected else { return }
 
 		markerWork = Task {
 			var pause = delay
 
-			while !newMarkers.isEmpty, (try? await Task.sleep(for: pause)) != nil {
-				let markers = newMarkers
-
-				(newMarkers, pause) = ([:], delay)
-
+			while !newMarkers.isEmpty, session.isConnected, (try? await Task.sleep(for: pause)) != nil {
 				do {
-					try await session.perform(markers.map { .seen($0.key, $0.value) })
-				} catch let error as ServerError where error.code == .tooManyRequests {
-					newMarkers.merge(markers) { max($0, $1) }
-					pause = .seconds(max(error.retryDelay ?? Self.retryDelay, 1))
+					try await sendMarkers()
+					pause = delay
 				} catch {
-					// The next one counts for this one, too.
+					pause = (error as? ServerError).map(Self.pause) ?? delay
 				}
 			}
 
@@ -673,9 +743,31 @@ final class Boards {
 		}
 	}
 
-	private func sendMarkers() {
-		session.sendReadMarkers(newMarkers)
+	private func sendMarkers() async throws {
+		let markers = newMarkers
+
+		guard !markers.isEmpty else { return }
+
 		newMarkers = [:]
+		isSendingMarkers = true
+
+		defer {
+			if !Task.isCancelled {
+				isSendingMarkers = false
+			}
+		}
+
+		do {
+			try await session.perform(markers.map { .seen($0.key, $0.value) })
+		} catch {
+			// What doesn't exist any more needs no marker.
+			if ![.notFound, .permissionDenied].contains((error as? ServerError)?.code) {
+				newMarkers.merge(markers) { max($0, $1) }
+				sendMarkersLater()
+			}
+
+			throw error
+		}
 	}
 
 	// MARK: - Bulletins

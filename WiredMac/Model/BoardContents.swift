@@ -113,9 +113,9 @@ final class BoardContents: Identifiable {
 		topics.append(topic)
 		sort()
 
-		if isFull, let last = topics.last, last.id != selection {
-			topics.removeLast()
-			start = topics.last?.lastEntry
+		if isFull, let last = topics.lastIndex(where: { $0.id != selection }) {
+			topics.remove(at: last)
+			start = topics.last { $0.id != selection }?.lastEntry
 		}
 	}
 
