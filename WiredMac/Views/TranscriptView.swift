@@ -160,10 +160,17 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 
 	/// Makes a change after which the user still sees the end of the text, or still doesn't.
 	fileprivate func keepEnd(_ change: () -> Void) {
+		let isOpening = openingID != nil
+
 		isUpdating = true
 		change()
 		restorePosition()
 		isUpdating = false
+
+		// The user sees the first lines only now, for example because they came before the view had a size.
+		if isOpening {
+			updatePosition()
+		}
 	}
 
 	/// Goes to where the user has to begin, or to the end if the user was there.
@@ -358,7 +365,6 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		openingID = id
 		isAtEnd = false
 		keepEnd {}
-		updatePosition()
 	}
 
 	/// Whether the user is reading close to an entry or above it, so that what comes before it is needed soon. Without an
