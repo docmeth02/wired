@@ -9,6 +9,7 @@ struct TranscriptView: NSViewRepresentable {
 	var firstUnreadID: Transcript.Entry.ID?
 	/// What can be done with an entry, for its menu.
 	var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
+	var reactions: TranscriptReactions?
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -22,6 +23,7 @@ struct TranscriptView: NSViewRepresentable {
 		controller.openURL = openURL
 		controller.linkOpener = opener
 		controller.actions = actions
+		controller.reactions = reactions
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
 		controller.markEntry(firstUnreadID)
@@ -33,6 +35,9 @@ struct TranscriptAction {
 	var title: String
 	/// The symbol of a button beside the entry under the pointer. Only frequent actions have one.
 	var symbol: String?
+	var isOn = false
+	/// What the menu offers instead.
+	var children: [TranscriptAction] = []
 	var perform: @MainActor () -> Void
 }
 
@@ -98,6 +103,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate let scrollView = TranscriptScrollView()
 	fileprivate var openURL: OpenURLAction?
 	fileprivate weak var linkOpener: LinkOpener?
+	fileprivate var reactions: TranscriptReactions?
 	fileprivate var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 
 	/// What is less than so many screens away is nearby.
@@ -113,6 +119,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	private let didMove: () -> Void
 	private let didSelect: (Transcript.Entry.ID?) -> Void
 	private let didOpenQuote: (Transcript.Entry.ID) -> Void
+	private let reactionPopover = ReactionPopover()
 	/// The entry that the user wants to see, until it is in the text.
 	private var revealedID: Transcript.Entry.ID?
 	/// Whether the position is not that of the user, because the text is changing.
@@ -452,12 +459,59 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	/// Does what belongs to a part of the text that can be clicked. Returns whether there is something.
 	@discardableResult
 	func click(at character: Int) -> Bool {
-		guard let storage = textView.textStorage, character < storage.length, storage.attribute(.quotedLine, at: character, effectiveRange: nil) != nil,
-			let id = entryID(at: character) else { return false }
+		guard let storage = textView.textStorage, character < storage.length, let id = entryID(at: character) else { return false }
 
-		didOpenQuote(id)
+		if storage.attribute(.quotedLine, at: character, effectiveRange: nil) != nil {
+			didOpenQuote(id)
+
+			return true
+		}
+
+		var range = NSRange()
+
+		guard let reactions, let chip = storage.attribute(.reaction, at: character, effectiveRange: &range) as? ReactionChip else { return false }
+
+		if reactions.canReact(id) {
+			reactionPopover.close()
+			reactions.react(chip.emoji, id)
+		} else {
+			showReactions(to: id, at: transcriptView.frame(of: range))
+		}
 
 		return true
+	}
+
+	/// Shows who has reacted to an entry, and emoji to add. `area` is what it belongs to, instead of the whole entry.
+	func showReactions(to id: Transcript.Entry.ID, at area: NSRect? = nil, isHint: Bool = false) {
+		guard let reactions, let characters = characters(ofEntry: id), let frame = area ?? transcriptView.frame(of: characters) else { return }
+
+		if !frame.intersects(textView.visibleRect) {
+			reveal(id)
+		}
+
+		// A high entry would move the panel away from what the user sees.
+		let visible = frame.intersection(textView.visibleRect)
+
+		reactionPopover.show(at: visible, in: textView, isHint: isHint, content: { reactions.panel(id, isHint, $0) }) { [weak self] in
+			self?.pickEmoji(for: id, at: visible)
+		}
+	}
+
+	/// Lets the user choose any emoji for an entry.
+	func pickEmoji(for id: Transcript.Entry.ID, at area: NSRect? = nil) {
+		guard let area = area ?? characters(ofEntry: id).flatMap(transcriptView.frame) else { return }
+
+		EmojiCatcher.pick(in: textView, at: area) { [weak self] in self?.reactions?.react($0, id) }
+	}
+
+	fileprivate func hideHint() {
+		if reactionPopover.isHint {
+			reactionPopover.close()
+		}
+	}
+
+	fileprivate var hasOpenPanel: Bool {
+		reactionPopover.isShown && !reactionPopover.isHint
 	}
 
 	/// Lets the text view perform an action such as scrolling a page.
@@ -616,6 +670,9 @@ private final class TranscriptTextView: NSTextView {
 	// MARK: - Pointer
 
 	private let buttons = LineButtons()
+	/// The reaction under the pointer, whose names are shown after a while.
+	private var hoveredReaction: NSRange?
+	private var hintWork: Task<Void, Never>?
 	/// The entry that has the buttons.
 	private var pointedID: Transcript.Entry.ID?
 
@@ -641,7 +698,12 @@ private final class TranscriptTextView: NSTextView {
 	}
 
 	private func frame(ofEntry id: Transcript.Entry.ID) -> NSRect? {
-		guard let layoutManager, let textContainer, let characters = controller?.characters(ofEntry: id) else { return nil }
+		controller?.characters(ofEntry: id).flatMap(frame)
+	}
+
+	/// The place of a part of the text.
+	func frame(of characters: NSRange) -> NSRect? {
+		guard let layoutManager, let textContainer else { return nil }
 
 		return layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil), in: textContainer)
 			.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
@@ -649,6 +711,8 @@ private final class TranscriptTextView: NSTextView {
 
 	/// Shows the buttons for the entry at a point, or none.
 	func pointerMoved(to point: NSPoint?) {
+		hover(over: point)
+
 		guard let point else { return showButtons(for: nil) }
 
 		if buttons.superview != nil, buttons.frame.contains(point) { return }
@@ -656,6 +720,28 @@ private final class TranscriptTextView: NSTextView {
 		let id = controller?.entryID(at: characterIndexForInsertion(at: point))
 
 		showButtons(for: id.flatMap(frame).map { $0.minY <= point.y && point.y <= $0.maxY } == true ? id : nil)
+	}
+
+	private func hover(over point: NSPoint?) {
+		var range = NSRange()
+		let character = point.flatMap(character)
+		let isReaction = character.map { textStorage?.attribute(.reaction, at: $0, effectiveRange: &range) != nil } == true
+
+		guard (isReaction ? range : nil) != hoveredReaction else { return }
+
+		hoveredReaction = isReaction ? range : nil
+		hintWork?.cancel()
+		hintWork = nil
+		controller?.hideHint()
+
+		guard isReaction, let id = controller?.entryID(at: range.location) else { return }
+
+		hintWork = Task { [weak self] in
+			guard (try? await Task.sleep(for: ReactionPopover.delay)) != nil, let self, let controller, !controller.hasOpenPanel,
+				let area = frame(of: range) else { return }
+
+			controller.showReactions(to: id, at: area, isHint: true)
+		}
 	}
 
 	private func showButtons(for id: Transcript.Entry.ID?) {
@@ -706,7 +792,7 @@ private final class TranscriptTextView: NSTextView {
 		result.insertItem(.separator(), at: 0)
 
 		for action in actions.reversed() {
-			result.insertItem(ActionMenuItem(action.title, action: action.perform), at: 0)
+			result.insertItem(ActionMenuItem(action), at: 0)
 		}
 
 		return result
@@ -732,10 +818,29 @@ private final class TranscriptTextView: NSTextView {
 		return result
 	}
 
+	private func drawReactions(in rect: NSRect) {
+		guard let layoutManager, let textContainer, let textStorage else { return }
+
+		let origin = textContainerOrigin
+		let glyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+
+		textStorage.enumerateAttribute(.reaction, in: layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { value, range, _ in
+			guard let chip = value as? ReactionChip else { return }
+
+			let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+			let frame = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+			let line = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+			let baseline = origin.y + line.minY + layoutManager.location(forGlyphAt: glyphs.location).y
+
+			chip.draw(in: NSRect(x: origin.x + frame.minX, y: baseline - chip.font.ascender - 3, width: frame.width, height: chip.font.ascender - chip.font.descender + 6))
+		}
+	}
+
 	override func drawBackground(in rect: NSRect) {
 		super.drawBackground(in: rect)
 
 		drawBlocks(in: rect, color: blockColor)
+		drawReactions(in: rect)
 
 		guard let layoutManager, let textContainer, let textStorage else { return }
 
@@ -761,6 +866,39 @@ private final class TranscriptTextView: NSTextView {
 			NSColor.controlAccentColor.setFill()
 			NSRect(x: origin.x + textContainer.lineFragmentPadding, y: origin.y + line.minY + 1,
 				width: line.width - 2 * textContainer.lineFragmentPadding, height: 1).fill()
+		}
+	}
+}
+
+/// What users can do with the reactions of a chat.
+struct TranscriptReactions {
+	var canReact: (Transcript.Entry.ID) -> Bool
+	/// Gives an emoji to an entry, or takes it back.
+	var react: (String, Transcript.Entry.ID) -> Void
+	/// Makes the view for the reactions to an entry. The last argument closes it.
+	var panel: (Transcript.Entry.ID, _ isHint: Bool, @escaping (_ wantsMore: Bool) -> Void) -> AnyView
+}
+
+/// How a reaction looks behind its text.
+private final class ReactionChip: NSObject {
+	let emoji: String
+	let font: NSFont
+	private let fill: NSColor
+	private let border: NSColor?
+
+	init(emoji: String, font: NSFont, fill: NSColor, border: NSColor?) {
+		(self.emoji, self.font, self.fill, self.border) = (emoji, font, fill, border)
+	}
+
+	func draw(in area: NSRect) {
+		let path = NSBezierPath(roundedRect: area.insetBy(dx: 0.5, dy: 0.5), xRadius: area.height / 2, yRadius: area.height / 2)
+
+		fill.setFill()
+		path.fill()
+
+		if let border {
+			border.setStroke()
+			path.stroke()
 		}
 	}
 }
@@ -893,6 +1031,8 @@ private extension NSAttributedString.Key {
 	static let speaker = NSAttributedString.Key("WiredSpeaker")
 	/// Marks what an entry answers.
 	static let quotedLine = NSAttributedString.Key("WiredQuotedLine")
+	/// Has the `ReactionChip` for a part of the line with the reactions.
+	static let reaction = NSAttributedString.Key("WiredReaction")
 	/// Marks what is not a part of the words of an entry.
 	static let addition = NSAttributedString.Key("WiredAddition")
 }
@@ -1038,6 +1178,23 @@ struct TranscriptStyle {
 	}
 
 	private func content(of entry: Transcript.Entry, isContinued: Bool, hasAdditions: Bool = true) -> NSAttributedString {
+		let result = lines(of: entry, isContinued: isContinued, hasAdditions: hasAdditions)
+
+		if hasAdditions, !entry.reactions.isEmpty {
+			let line = NSMutableAttributedString(attributedString: line(for: entry.reactions))
+
+			// The end of a paragraph has its style.
+			if result.length > 0, let style = result.attribute(.paragraphStyle, at: result.length - 1, effectiveRange: nil) {
+				line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: 1))
+			}
+
+			result.append(line)
+		}
+
+		return result
+	}
+
+	private func lines(of entry: Transcript.Entry, isContinued: Bool, hasAdditions: Bool) -> NSMutableAttributedString {
 		let result = NSMutableAttributedString()
 		let quote = hasAdditions ? entry.quote.map(line(for:)) : nil
 
@@ -1092,6 +1249,47 @@ struct TranscriptStyle {
 
 			arrange(result, as: isContinued ? .continuedNote : .note)
 		}
+
+		return result
+	}
+
+	/// The emoji of the users and how many have given each, below the text.
+	private func line(for reactions: [Reaction]) -> NSAttributedString {
+		let result = NSMutableAttributedString(string: "\n", attributes: smallAttributes)
+
+		for reaction in reactions {
+			var attributes = smallAttributes
+			let accent = hasOwnColors ? color : .controlAccentColor
+
+			if result.length > 1 {
+				result.append(NSAttributedString(string: " ", attributes: attributes))
+			}
+
+			attributes[.cursor] = NSCursor.pointingHand
+			attributes[.reaction] = ReactionChip(emoji: reaction.emoji, font: smallFont,
+				fill: reaction.isOwn ? accent.withAlphaComponent(0.16) : color.withAlphaComponent(0.07), border: reaction.isOwn ? accent.withAlphaComponent(0.5) : nil)
+
+			if reaction.isOwn {
+				attributes[.foregroundColor] = accent
+			}
+
+			// Nothing in it can begin another line.
+			result.append(NSAttributedString(string: "\u{A0}\(reaction.emoji)\u{202F}\(reaction.count.formatted())\u{A0}", attributes: attributes))
+		}
+
+		result.addAttribute(.addition, value: true, range: NSRange(location: 0, length: result.length))
+
+		let style = NSMutableParagraphStyle()
+
+		if isCompact {
+			(style.firstLineHeadIndent, style.headIndent) = (12, 12)
+		} else {
+			(style.firstLineHeadIndent, style.headIndent, style.tailIndent) = (Self.textIndent, Self.textIndent, Self.maximumWidth)
+		}
+
+		style.lineSpacing = 9
+		style.paragraphSpacingBefore = 6
+		result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 1, length: result.length - 1))
 
 		return result
 	}

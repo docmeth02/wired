@@ -355,11 +355,25 @@ final class MessageTests: XCTestCase {
 		XCTAssertFalse(entry.isDeleted)
 		XCTAssertEqual(parse("353 c1|7|me|\(date)|Mira|mira|waves|member=1|edited=\(date)"), .entryChanged(entry))
 		XCTAssertEqual(parse("354 c1|7"), .entryRemoved(.chat(1), 7))
+
+		// Emoji that are none are left out, like those that come twice.
+		guard case .entry(let popular) = parse("350 c1|7|say|\(date)|Mira|mira|hi|reactions=👍🏽:2:1 lol:3 ❤️:1 👍🏽:9 ❤:4 🇩🇪:4 👨‍👩‍👧:12 👍👍:1 1️⃣:1 1:2 🎉:0 🎉:x 🇩:3 🏴󠁧󠁢󠁳󠁣󠁴󠁿:1:later x") else {
+			return XCTFail("no entry")
+		}
+
+		XCTAssertEqual(popular.reactions.map { "\($0.emoji) \($0.count) \($0.isOwn)" },
+			["👍🏽 2 true", "❤️ 1 false", "🇩🇪 4 false", "👨‍👩‍👧 12 false", "1️⃣ 1 false", "🏴󠁧󠁢󠁳󠁣󠁴󠁿 1 false"])
+
+		guard case .reactionChanged(let change) = parse("355 7|👍|1|Mira|mira|3|later=1") else { return XCTFail("no change") }
+
+		XCTAssertEqual([change.emoji, change.nick, change.login], ["👍", "Mira", "mira"])
+		XCTAssertEqual([Int(change.entryID), change.count], [7, 3])
+		XCTAssertTrue(change.isAdded)
 		XCTAssertEqual(parse("356 c1|7|3"), .readMarker(.chat(1), 7, unreadCount: 3))
 		XCTAssertEqual(parse("357 c1"), .entriesOutdated(.chat(1)))
 
 		for text in ["350 c1|7|later|\(date)|Mira|mira|x", "350 c1|0|say|\(date)|Mira|mira|x", "350 c1|7|say|x|Mira|mira|x",
-			"350 x1|7|say|\(date)|Mira|mira|x", "354 c1", "356 c1|7", "357 x", "357 "] {
+			"350 x1|7|say|\(date)|Mira|mira|x", "354 c1", "355 7|x|1|Mira|mira|1", "355 7|👍|1|Mira|mira", "355 0|👍|1|Mira|mira|1", "356 c1|7", "357 x", "357 "] {
 			XCTAssertNil(parse(text), text)
 		}
 	}

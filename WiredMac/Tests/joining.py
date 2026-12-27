@@ -20,6 +20,7 @@ RIGHTS = {
     "read-history": MEMBERS,
     "read-latest": ALWAYS,
     "style-text": ALWAYS,
+    "react": ALWAYS,
     "moderate": lambda privileges, _: privileges["clear_news"],
     "read-boards": ALWAYS,
     "start-topics": MEMBERS,

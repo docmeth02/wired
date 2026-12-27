@@ -11,7 +11,7 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					actions: Self.lineActions(model, session, chat), controller: chat.transcriptController)
+					actions: Self.lineActions(model, session, chat), reactions: Self.reactions(session, chat), controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 					.overlay(alignment: .top) { searchNote }
 				Divider()
@@ -189,6 +189,10 @@ struct ChatView: View {
 				actions.append(TranscriptAction(title: String(localized: "Reply"), symbol: "arrowshape.turn.up.left") { [weak chat] in chat?.answer(line) })
 			}
 
+			if let number = line.number {
+				actions += reactionActions(session, chat, line, number)
+			}
+
 			if let number = line.answeredNumber, line.quote?.canBeShown == true {
 				actions.append(TranscriptAction(title: String(localized: "Show Answered Line")) { chat.showStoredLine(number) })
 			}
@@ -202,6 +206,47 @@ struct ChatView: View {
 			}
 
 			return actions
+		}
+	}
+
+	private static func reactionActions(_ session: Session, _ chat: Chat, _ line: Transcript.Entry, _ number: EntryID) -> [TranscriptAction] {
+		let showPanel = { @MainActor [weak chat] in chat?.transcriptController.showReactions(to: line.id) ?? () }
+		var actions: [TranscriptAction] = []
+
+		if session.canReact(to: number) {
+			let hasRoom = session.hasRoomForReaction(to: number)
+			let common = CommonEmoji.all.compactMap { emoji -> TranscriptAction? in
+				let reaction = line.reactions.first { $0.emoji == emoji }
+
+				return hasRoom || reaction != nil ? TranscriptAction(title: emoji, isOn: reaction?.isOwn == true) { [weak session] in session?.react(with: emoji, to: number) } : nil
+			}
+			let more = TranscriptAction(title: String(localized: "More Emoji…")) { [weak chat] in chat?.transcriptController.pickEmoji(for: line.id) }
+
+			actions.append(TranscriptAction(title: String(localized: "React"), symbol: "face.smiling", children: common + (hasRoom ? [more] : []), perform: showPanel))
+		}
+
+		if session.hasReactions, !line.reactions.isEmpty {
+			actions.append(TranscriptAction(title: String(localized: "Show Reactions"), perform: showPanel))
+		}
+
+		return actions
+	}
+
+	private static func reactions(_ session: Session, _ chat: Chat) -> TranscriptReactions {
+		func number(_ id: Transcript.Entry.ID, _ chat: Chat?) -> EntryID? {
+			chat?.transcript.entries.first { $0.id == id }?.number
+		}
+
+		return TranscriptReactions { [weak session, weak chat] id in
+			number(id, chat).map { session?.canReact(to: $0) == true } == true
+		} react: { [weak session, weak chat] emoji, id in
+			if let number = number(id, chat) {
+				session?.react(with: emoji, to: number)
+			}
+		} panel: { [weak session, weak chat] id, isHint, close in
+			guard let session, let number = number(id, chat) else { return AnyView(EmptyView()) }
+
+			return AnyView(ReactionPanel(session: session, number: number, isHint: isHint, close: close))
 		}
 	}
 
@@ -303,6 +348,9 @@ struct LineCommands: View {
 				Button(line == nil ? "Reply to Last Line" : "Reply to Selected Line") { answerable.map(chat.answer) }
 					.keyboardShortcut("r", modifiers: [.command, .shift])
 					.disabled(answerable == nil)
+				Button(line == nil ? "React to Last Line…" : "React to Selected Line…") { answerable.map { chat.transcriptController.showReactions(to: $0.id) } }
+					.keyboardShortcut("a", modifiers: [.command, .shift])
+					.disabled(answerable?.number.map(session.canReact) != true)
 			}
 
 			Button("Edit Last Line") { session.lastEditableLine(in: chat).map(chat.edit) }

@@ -59,6 +59,9 @@ final class CommandTests: XCTestCase {
 			(.deleteUser("alex"), "DELETEUSER alex"),
 			(.deleteUser("alex", withEntries: true), "DELETEUSER alex|entries=1"),
 			(.deleteGroup("staff"), "DELETEGROUP staff"),
+			(.react(7, "👍", isAdded: true), "REACT 7|👍|1"),
+			(.react(7, "👍", isAdded: false), "REACT 7|👍|0"),
+			(.reactions(7), "REACTIONS 7"),
 			(.trackerCategories, "CATEGORIES"),
 			(.trackerServers, "SERVERS"),
 		]

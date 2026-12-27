@@ -69,6 +69,8 @@ final class ChatArchive {
 	private var arrivals: Set<EntryID> = []
 	/// The changes since the last request, whose answer may show the state before them.
 	private var changes: [EntryID: Change] = [:]
+	/// The reactions since the last request.
+	private var reactionChanges: [ReactionChange] = []
 	/// What the user could read before the rights have changed, or `nil` if they are not known yet.
 	private var access: HistoryAccess?
 
@@ -289,6 +291,7 @@ final class ChatArchive {
 
 		arrivals = []
 		changes = [:]
+		reactionChanges = []
 		isAnswerObsolete = false
 
 		try await session.perform(commands) { message in
@@ -358,11 +361,25 @@ final class ChatArchive {
 
 	/// The entry with what has happened to it while it was on its way, or `nil` if it is gone.
 	private func current(_ entry: StoredEntry) -> StoredEntry? {
+		var entry = entry
+
 		switch changes[entry.id] {
-		case .changed(let newEntry): newEntry
-		case .removed: nil
-		case nil: entry
+		case .changed(var newEntry):
+			newEntry.reactions = newEntry.isDeleted ? [] : entry.reactions
+			entry = newEntry
+		case .removed: return nil
+		case nil: break
 		}
+
+		for change in reactionChanges where change.entryID == entry.id {
+			entry.reactions.apply(change, isOwn: isOwn(change))
+		}
+
+		return entry
+	}
+
+	private func isOwn(_ change: ReactionChange) -> Bool {
+		session.isOwnAccount(change.login, isMember: true)
 	}
 
 	/// Whether all that the user has not removed after this number is there.
@@ -424,8 +441,18 @@ final class ChatArchive {
 	func receive(_ message: ServerMessage) {
 		switch message {
 		case .entryChanged(let entry):
+			var entry = entry
+
 			keep(.changed(entry), of: entry.id)
+			entry.reactions = entry.isDeleted ? [] : chat.reactions(to: entry.id)
 			item(entry).map(chat.changeStoredLine)
+		case .reactionChanged(let change):
+			if work != nil {
+				reactionChanges.append(change)
+				limitChanges()
+			}
+
+			chat.changeReactions(change, isOwn: isOwn(change))
 		case .entryRemoved(_, let number, _):
 			keep(.removed, of: number)
 			chat.removeStoredLine(number)
@@ -460,10 +487,13 @@ final class ChatArchive {
 		guard work != nil else { return }
 
 		changes[number] = change
+		limitChanges()
+	}
 
-		// It is easier to ask again.
-		if changes.count > Self.maximumChanges {
-			changes = [:]
+	/// It is easier to ask again than to remember too much.
+	private func limitChanges() {
+		if changes.count + reactionChanges.count > Self.maximumChanges {
+			(changes, reactionChanges) = ([:], [])
 			isAnswerObsolete = true
 		}
 	}
@@ -492,6 +522,7 @@ final class ChatArchive {
 		item.isOwn = isOwn(entry)
 		item.isEdited = entry.isEdited
 		item.answeredNumber = entry.answeredEntry
+		item.reactions = entry.reactions
 
 		return item
 	}

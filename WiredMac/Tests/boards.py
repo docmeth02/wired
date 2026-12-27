@@ -6,6 +6,7 @@ import types
 
 import client
 import joining
+from reactions import Reactions
 
 GS, RS = "\x1d", "\x1e"
 RIGHTS = ("read-boards", "start-topics", "write-replies")
@@ -88,6 +89,7 @@ class Post:
         self.text, self.style, self.title = text, style, title
         self.topic, self.answered = topic, answered
         self.time, self.edited, self.is_deleted = joining.date(), None, False
+        self.reactions = Reactions()
         self.counts = bool(session)     # whether it can be unread
 
     @property
@@ -232,6 +234,7 @@ class Boards:
             attributes += self.state(self.posts[post.topic])
         elif is_new:
             attributes.append("board=%d" % post.board.number)
+        attributes += post.reactions.summary(session) if is_listed else []
         return [post.conversation, post.number, "post", post.time, post.nick, post.login, text] + attributes
 
     def board_fields(self, board, session):
@@ -425,7 +428,7 @@ class Boards:
 
     def remove(self, session, post):
         if self.has_answers(post):
-            post.is_deleted, post.nick, post.login, post.text, post.title, post.is_member = True, "", "", "", "", None
+            post.is_deleted, post.nick, post.login, post.text, post.title, post.is_member, post.reactions = True, "", "", "", "", None, Reactions()
             return self.announce(session, post)
         del self.posts[post.number]
         self.announce_removal(session, post)
@@ -438,7 +441,7 @@ class Boards:
         for board in self.boards.values():
             posts = [post for post in self.posts.values() if post.board is board and post.login == login and post.is_member]
             for post in posts:
-                post.is_deleted, post.nick, post.login, post.text, post.title, post.is_member = True, "", "", "", "", None
+                post.is_deleted, post.nick, post.login, post.text, post.title, post.is_member, post.reactions = True, "", "", "", "", None, Reactions()
             while gone := [post for post in self.posts.values() if post.is_deleted and not self.has_answers(post)]:
                 for post in gone:
                     del self.posts[post.number]

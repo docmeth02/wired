@@ -3,7 +3,7 @@ import SwiftUI
 /// What an account may do beyond the privileges: what is set, and what follows from the privileges or the group.
 struct RightsView: View {
 	private static let groups: [(title: LocalizedStringKey, rights: [Right])] = [
-		("Chat", [.readHistory, .readLatest, .styleText, .moderate]),
+		("Chat", [.readHistory, .readLatest, .styleText, .react, .moderate]),
 		("Boards", [.readBoards, .startTopics, .writeReplies, .manageBoards]),
 		("Accounts and Sysop", [.changePassword, .invite, .approveAccounts, .pageSysop, .answerPages]),
 	]
@@ -24,7 +24,7 @@ struct RightsView: View {
 					} else {
 						Text("Automatic rights follow the privileges.")
 
-						if !Right.allCases.allSatisfy(power.canGive) {
+						if !power.knownRights.allSatisfy(power.canGive) {
 							Text("You can only give rights that you have yourself.")
 						}
 					}
@@ -44,7 +44,7 @@ struct RightsView: View {
 						.fontWeight(.semibold)
 						.accessibilityAddTraits(.isHeader)
 
-					ForEach(group.rights, id: \.self, content: row)
+					ForEach(group.rights.filter(power.knownRights.contains), id: \.self, content: row)
 				}
 			}
 		}
@@ -107,6 +107,7 @@ extension Right {
 		case .readHistory: String(localized: "Read the Whole Stored Chat")
 		case .readLatest: String(localized: "Read the Latest Stored Chat")
 		case .styleText: String(localized: "Use Formatted Text")
+		case .react: String(localized: "React with Emoji")
 		case .moderate: String(localized: "Delete Entries of Others")
 		case .readBoards: String(localized: "Read Boards")
 		case .startTopics: String(localized: "Start Topics")

@@ -98,6 +98,64 @@ class BoardTests: ServerTestCase {
 		([topic.first] + topic.replies).forEach { session.boards.setVisible(true, $0.id, in: topic) }
 	}
 
+	// MARK: - Reactions
+
+	func testReactions() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+
+		try XCTSkipUnless(admin.hasReactions, "the server doesn't know reactions yet")
+		try await createMember(admin)
+
+		let member = try await logInMember(to: server), guest = try await logInGuest(to: server)
+		let topic = try await post("Sails", in: createBoard("Boats", admin), admin)
+		let memberBoats = try await board("Boats", member), guestBoats = try await board("Boats", guest)
+		let memberTopic = try XCTUnwrap(memberBoats.topics.first), guestTopic = try XCTUnwrap(guestBoats.topics.first)
+		let sessions = [admin, member, guest]
+
+		func summaries(_ id: EntryID) -> [String] {
+			sessions.map { $0.reactions(to: id).map { "\($0.emoji)\($0.count)\($0.isOwn ? "!" : "")" }.joined(separator: " ") }
+		}
+
+		// The first entry is in the list of topics, and the replies are only loaded when somebody reads them.
+		XCTAssertEqual(sessions.map { $0.canReact(to: topic.id) }, [true, true, false])
+		member.react(with: "🎉", to: topic.id)
+		try await wait { summaries(topic.id) == ["🎉1", "🎉1!", "🎉1"] }
+		try await reply("The red ones", to: topic, admin)
+
+		let reply = topic.replies[0].id
+
+		XCTAssertFalse(member.canReact(to: reply))
+		try await open(memberTopic, member)
+		member.react(with: "👍", to: reply)
+		try await wait { summaries(reply) == ["👍1", "👍1!", ""] }
+		try await open(guestTopic, guest)
+		XCTAssertEqual(summaries(reply), ["👍1", "👍1!", "👍1"])
+		admin.react(with: "👍", to: reply)
+		try await wait { summaries(reply) == ["👍2!", "👍2!", "👍2"] }
+
+		// They are no replies, and stay when the text changes.
+		XCTAssertEqual(topic.state.replyCount, 1)
+		try await admin.boards.save(Boards.Draft(text: "The blue ones"), of: topic.replies[0])
+		try await admin.boards.save(Boards.Draft(title: "Masts", text: "Hello"), of: topic.first)
+		try await wait { guestTopic.title == "Masts" && guestTopic.replies[0].text == "The blue ones" }
+		XCTAssertEqual(summaries(reply), ["👍2!", "👍2!", "👍2"])
+		XCTAssertEqual(summaries(topic.id), ["🎉1", "🎉1!", "🎉1"])
+
+		let reactors = try await guest.reactors(of: reply)
+
+		XCTAssertEqual(reactors.map(\.nicks), [["Zoe", "Alex"]])
+		member.react(with: "👍", to: reply)
+		try await wait { summaries(reply) == ["👍1!", "👍1", "👍1"] }
+
+		// Nothing is left on a placeholder.
+		admin.boards.delete(topic.first)
+		try await wait { sessions.allSatisfy { $0.boards.entry(topic.id)?.isDeleted == true } }
+		XCTAssertEqual(summaries(topic.id), ["", "", ""])
+		XCTAssertFalse(member.canReact(to: topic.id))
+		XCTAssertNil(alerts.current)
+	}
+
 	// MARK: - Reading and writing
 
 	func testTopicsAndReplies() async throws {

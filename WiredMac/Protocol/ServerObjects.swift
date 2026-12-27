@@ -222,6 +222,101 @@ enum Place: Hashable, Sendable {
 	}
 }
 
+/// An emoji that users have given to an entry.
+struct Reaction: Hashable, Sendable {
+	/// More different ones are not shown.
+	static let maximumCount = 100
+	private static let maximumBytes = 64
+
+	var emoji: String
+	/// How many users have given it.
+	var count: Int
+	var isOwn: Bool
+
+	/// Whether a text is a single emoji, and nothing that only begins with one or looks like a word.
+	static func isValid(_ emoji: String) -> Bool {
+		let scalars = emoji.unicodeScalars
+
+		guard emoji.count == 1, emoji.utf8.count <= maximumBytes, let first = scalars.first, first.properties.isEmoji else { return false }
+		guard scalars.allSatisfy({ $0.properties.isEmoji || $0.isEmojiPart }) else { return false }
+
+		// A digit is only one on a key.
+		guard !first.isASCII || scalars.contains("\u{20E3}") else { return false }
+
+		return first.isRegionalIndicator ? scalars.count == 2 : first.properties.isEmojiPresentation || scalars.contains("\u{FE0F}")
+	}
+}
+
+private extension Unicode.Scalar {
+	var isRegionalIndicator: Bool { ("\u{1F1E6}"..."\u{1F1FF}").contains(self) }
+
+	/// Whether this can follow in an emoji: what joins two, asks for a picture, puts it on a key, or names a region.
+	var isEmojiPart: Bool {
+		["\u{200D}", "\u{FE0F}", "\u{20E3}"].contains(self) || ("\u{E0020}"..."\u{E007F}").contains(self)
+	}
+}
+
+/// Somebody has given an emoji to an entry, or taken it back.
+struct ReactionChange: Equatable, Sendable {
+	var entryID: EntryID
+	var emoji: String
+	var isAdded: Bool
+	var nick: String
+	var login: String
+	/// How many users have given it after this.
+	var count: Int
+
+	init(_ fields: Fields) throws {
+		guard let id = EntryID(fields[0]), id > 0, Reaction.isValid(fields[1]) else { throw MalformedMessage() }
+
+		entryID = id
+		emoji = fields[1]
+		isAdded = fields.flag(2)
+		nick = fields.shortLine(3)
+		login = fields.shortLine(4)
+		count = Int(try fields.number(5) as UInt32)
+	}
+}
+
+extension [Reaction] {
+	/// Reads the summary that a list of entries has. What this client can't show is left out.
+	init(summary: String) {
+		self = []
+
+		for item in summary.split(separator: " ") where count < Reaction.maximumCount {
+			let parts = item.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+
+			guard parts.count >= 2, Reaction.isValid(parts[0]), parts[1].isNumber, let number = UInt32(parts[1]), number > 0,
+				!contains(where: { $0.emoji == parts[0] }) else { continue }
+
+			append(Reaction(emoji: parts[0], count: Int(number), isOwn: parts.count > 2 && parts[2] == "1"))
+		}
+	}
+
+	/// `isOwn` tells whether the user has made the change. The server counts, because this client may not know all.
+	mutating func apply(_ change: ReactionChange, isOwn: Bool) {
+		guard let index = firstIndex(where: { $0.emoji == change.emoji }) else {
+			if change.count > 0, count < Reaction.maximumCount {
+				append(Reaction(emoji: change.emoji, count: change.count, isOwn: isOwn && change.isAdded))
+			}
+
+			return
+		}
+
+		guard change.count > 0 else {
+			remove(at: index)
+
+			return
+		}
+
+		self[index].count = change.count
+
+		if isOwn {
+			self[index].isOwn = change.isAdded
+		}
+	}
+}
+
 /// Something that the server has stored.
 struct StoredEntry: Equatable, Identifiable, Sendable {
 	enum Kind: String, Sendable {
@@ -241,6 +336,8 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 	var isDeleted: Bool
 	/// The entry that this one answers.
 	var answeredEntry: EntryID?
+	/// Only a list has them, and not the message about a change.
+	var reactions: [Reaction]
 	/// The title of a topic on a board, or an empty string.
 	var title: String
 	/// Only for a topic on a board, or when a reply was deleted.
@@ -268,6 +365,7 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 		isEdited = attributes["edited"] != nil
 		isDeleted = attributes.flag("deleted") == true
 		answeredEntry = attributes.entryID("reply")
+		reactions = isDeleted ? [] : [Reaction](summary: attributes["reactions"] ?? "")
 		title = (attributes["title"] ?? "").prefix(bytes: 1000).printableLine
 		topicState = TopicState(attributes)
 		latestReply = LatestReply(attributes)

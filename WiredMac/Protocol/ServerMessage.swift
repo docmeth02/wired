@@ -32,6 +32,8 @@ enum ServerMessage: Equatable, Sendable {
 	case entryChanged(StoredEntry)
 	/// If it was a reply on a board, this also tells what is left of the topic.
 	case entryRemoved(Place, EntryID, TopicState? = nil)
+	/// Somebody has reacted to an entry of the chat or a board, now or earlier.
+	case reactionChanged(ReactionChange)
 	/// How far the user has read, and how many entries follow.
 	case readMarker(Place, EntryID, unreadCount: Int)
 	/// What the client knows about the entries may be wrong.
@@ -147,6 +149,7 @@ enum ServerMessage: Equatable, Sendable {
 		case 352: self = .entryAdded(try StoredEntry(fields))
 		case 353: self = .entryChanged(try StoredEntry(fields))
 		case 354: self = .entryRemoved(try Place(fields[0]), try fields.number(1), TopicState(fields.attributes(from: 2)))
+		case 355: self = .reactionChanged(try ReactionChange(fields))
 		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: Int(try fields.number(2) as UInt32))
 		case 357: self = .entriesOutdated(try Place(fields[0]))
 		case 360: self = .board(try Board(fields))

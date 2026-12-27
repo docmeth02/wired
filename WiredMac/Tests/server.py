@@ -76,6 +76,7 @@ import client
 import harness
 import hostileserver
 import joining
+from reactions import Reactions
 import styles
 import wiretest
 
@@ -336,8 +337,8 @@ class Extension:
             raw.close()
 
     def agreement(self, capabilities):
-        parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 lines=%d later=1" % (
-            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES)
+        parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 lines=%d reactions=%d later=1" % (
+            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES, Reactions.LIMIT)
         if "account" in capabilities:
             parameters += " register=" + self.administration.mode
         return " ".join([self.HEADING] + ["%s=%d" % capability for capability in capabilities.items()]), parameters
@@ -444,6 +445,7 @@ class Entry:
     def __init__(self, session, kind, text, style, answered=None):
         self.session, self.kind, self.text, self.style, self.answered = session, kind, text, style, answered
         self.is_deleted = False     # whether it only keeps the place, as others have answered it
+        self.reactions = Reactions()
         self.nick, self.login, self.is_member = session.nick, session.login, session.is_member
         self.created = time.time()
         self.time, self.edited = joining.date(), None
@@ -746,7 +748,8 @@ class ExtendedSession:
         numbers = [number for number in self.history.numbers(self) if after < number < before]
         listed = numbers[:limit] if "after" in options else numbers[-limit:]
         for number in listed:
-            self.send(b"350", *self.history.entries[number].fields(number, self))
+            entry = self.history.entries[number]
+            self.send(b"350", *entry.fields(number, self), *entry.reactions.summary(self))
         return [0, "more=%d" % (len(listed) < len(numbers))]
 
     def refusal(self, number, may_moderate=False):
@@ -770,6 +773,41 @@ class ExtendedSession:
             self.announce(number, b"353", lambda session: entry.fields(number, session))
         return [error]
 
+    def reactions(self, number):
+        """The reactions to an entry of the chat or a board, and the sessions that can read it. None if there is no such entry."""
+        if self.boards and number in self.boards.posts:
+            post = self.boards.posts[number]
+            if not self.boards.access(self, post.board)[0] or post.is_deleted:
+                return None
+            return post.reactions, self.boards.readers(post.board)
+        if self.refusal(number, may_moderate=True):
+            return None
+        return self.history.entries[number].reactions, [session for session in self.extension.sessions if number >= session.bound]
+
+    def react(self, fields):
+        number, emoji, is_added = int(fields[0]), fields[1], fields[2]
+        found = self.reactions(number)
+        if not self.has_replies or not self.is_member or "react" not in self.rights:
+            return [516]
+        if not found:
+            return [540]
+        reactions, readers = found
+        error, has_changed = reactions.change(self, emoji, is_added == "1")
+        if has_changed:
+            count = len(reactions.users.get(emoji, {}))
+            for session in readers:
+                if session.has_replies:
+                    (session.send if session is self else session.send_later)(b"355", number, emoji, is_added, self.nick, self.login, count)
+        return [error]
+
+    def list_reactions(self, fields):
+        found = self.reactions(int(fields[0]))
+        if not found:
+            return [540]
+        for change in found[0].list(int(fields[0])):
+            self.send(b"355", *change)
+        return [0]
+
     def delete(self, fields):
         number = int(fields[0])
         error = self.refusal(number, may_moderate="moderate" in self.rights)
@@ -781,7 +819,7 @@ class ExtendedSession:
         entries = self.history.entries
         entry = entries[number]
         if any(each.answered == number for each in entries.values()):
-            entry.is_deleted, entry.nick, entry.login, entry.text, entry.style = True, "", "", "", ""
+            entry.is_deleted, entry.nick, entry.login, entry.text, entry.style, entry.reactions = True, "", "", "", "", Reactions()
             return self.announce(number, b"353", lambda session: entry.fields(number, session))
         del entries[number]
         self.announce(number, b"354", lambda session: ["c1", number])
@@ -815,6 +853,7 @@ class ExtendedSession:
 
     # With what is counted together, and how often this is allowed in a minute.
     HANDLERS = {b"ENTRIES": (list_entries, "entries", 60), b"EDIT": (edit, "changes", 30), b"DELETEENTRY": (delete, "changes", 30),
+                b"REACT": (react, "changes", 30), b"REACTIONS": (list_reactions,),
                 b"SEEN": (see, "markers", 120), b"MARKERS": (list_markers, "markers", 120)}
 
     # Accounts, codes and pages

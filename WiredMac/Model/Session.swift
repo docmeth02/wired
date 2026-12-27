@@ -159,6 +159,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private var hasLoadedNews = false
 	/// Whether the server has not answered yet whether it takes the new text of a line.
 	@ObservationIgnored private var isSavingLine = false
+	/// The reactions that the server has not answered yet.
+	@ObservationIgnored var openReactions: Set<ReactionTarget> = []
 	/// The profile as the settings had it when it was sent.
 	@ObservationIgnored private var sentProfile: Profile
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
@@ -794,7 +796,8 @@ final class Session: Identifiable {
 
 	/// What the user can give to others.
 	var power: Power {
-		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil)
+		Power(privileges: privileges, rights: agreement?.capabilities.contains(.rights) == true ? rights ?? [] : nil,
+			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false })
 	}
 
 	var canSeeCodes: Bool {
@@ -1176,6 +1179,21 @@ final class Session: Identifiable {
 				archive.receive(message)
 			} else if usesBoards {
 				boards.receive(message)
+			}
+
+		// It doesn't say where the entry is, but the number is the only one.
+		case .reactionChanged:
+			if usesEntries {
+				archive.receive(message)
+			}
+
+			if usesBoards {
+				boards.receive(message)
+			}
+
+			// This may also be the answer to who has reacted.
+			if case .exchange(let exchange) = requests.current?.purpose {
+				exchange.receive(message)
 			}
 
 		case .entryAdded, .boardChanged, .boardRemoved:

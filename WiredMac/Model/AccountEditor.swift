@@ -59,6 +59,8 @@ struct Power: Equatable, Sendable {
 	var privileges: Privileges
 	/// `nil` if the server doesn't know any.
 	var rights: Set<Right>?
+	/// All that the server knows.
+	var knownRights = Right.allCases
 
 	func canGive(_ right: Right) -> Bool {
 		privileges.elevatePrivileges || rights?.contains(right) == true
@@ -369,7 +371,7 @@ final class AccountEditor {
 		guard hasRights, !power.privileges.elevatePrivileges else { return nil }
 
 		let countsAsMember = isMember || hasMemberOnline
-		let rights = Right.allCases.filter { right in
+		let rights = power.knownRights.filter { right in
 			!power.canGive(right) && (gives(right, with: power) || hasMemberOnline && keeps(right))
 		}
 
@@ -381,7 +383,7 @@ final class AccountEditor {
 			.limits
 		} else if hasGroup, let groupPrivileges, let groupRights,
 			groupPrivileges.exceed(power.privileges) || groupPrivileges.exceedLimits(of: power.privileges)
-			|| Right.allCases.contains(where: { groupGives($0, groupRights, toMember: countsAsMember) && !power.canGive($0) }) {
+			|| power.knownRights.contains(where: { groupGives($0, groupRights, toMember: countsAsMember) && !power.canGive($0) }) {
 			.group
 		} else {
 			nil

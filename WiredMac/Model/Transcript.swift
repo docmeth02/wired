@@ -22,6 +22,7 @@ struct Transcript {
 		var isPlaceholder = false
 		/// Whether the server has not stored it, unlike other lines of this chat.
 		var isLeftOut = false
+		var reactions: [Reaction] = []
 		/// The number of the item that this one answers.
 		var answeredNumber: EntryID?
 		/// What is shown of that.
@@ -199,6 +200,16 @@ struct Transcript {
 		}
 	}
 
+	/// Changes the reactions to an item, if it is there.
+	mutating func changeReactions(_ change: ReactionChange, isOwn: Bool) {
+		guard contains(change.entryID), let index = entries.lastIndex(where: { $0.number == change.entryID }), !entries[index].isPlaceholder else { return }
+
+		var item = entries[index].item
+
+		item.reactions.apply(change, isOwn: isOwn)
+		self.change(at: index, to: item)
+	}
+
 	private mutating func change(at index: Int, to item: Item) {
 		let old = entries[index].item
 		var item = item
@@ -212,7 +223,7 @@ struct Transcript {
 		item.quote = old.quote
 		entries[index].item = item
 
-		if (item.content, item.isEdited, item.date, item.answeredNumber) != (old.content, old.isEdited, old.date, old.answeredNumber) {
+		if (item.content, item.isEdited, item.date, item.answeredNumber, item.reactions) != (old.content, old.isEdited, old.date, old.answeredNumber, old.reactions) {
 			entries[index].revision += 1
 			revision += 1
 			characterCount += item.plainText.utf16.count - old.plainText.utf16.count

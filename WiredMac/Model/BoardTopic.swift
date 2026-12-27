@@ -163,7 +163,7 @@ final class BoardTopic: Identifiable {
 
 	/// Takes the topic as the server has listed it.
 	func take(_ entry: StoredEntry) {
-		change(entry)
+		replace(entry)
 
 		if let count = entry.unreadCount {
 			unreadCount = count
@@ -171,6 +171,25 @@ final class BoardTopic: Identifiable {
 	}
 
 	func change(_ entry: StoredEntry) {
+		var entry = entry
+
+		entry.reactions = entry.isDeleted ? [] : self.entry(entry.id)?.reactions ?? []
+		replace(entry)
+	}
+
+	/// Changes the reactions to an entry. Returns whether it is there.
+	func changeReactions(_ change: ReactionChange, isOwn: Bool) -> Bool {
+		guard var entry = entry(change.entryID) else { return false }
+
+		if !entry.isDeleted {
+			entry.reactions.apply(change, isOwn: isOwn)
+			replace(entry)
+		}
+
+		return true
+	}
+
+	private func replace(_ entry: StoredEntry) {
 		if entry.id == id {
 			first = entry
 		} else if let index = index(of: entry.id) {

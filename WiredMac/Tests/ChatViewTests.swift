@@ -26,13 +26,8 @@ final class ChatViewTests: ViewTestCase {
 
 	/// The events come to the place of a text in the chat, without the pointer of the user.
 	private func send(_ types: [NSEvent.EventType], at text: String, in chat: Chat, _ window: NSWindow) throws {
-		let textView = chat.transcriptController.textView, manager = try XCTUnwrap(textView.layoutManager), container = try XCTUnwrap(textView.textContainer)
-		let characters = (textView.string as NSString).range(of: text, options: .backwards)
-
-		XCTAssertNotEqual(characters.location, NSNotFound, text)
-
-		let frame = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil), in: container)
-		let point = NSPoint(x: frame.minX + 3 + textView.textContainerOrigin.x, y: frame.midY + textView.textContainerOrigin.y)
+		let textView = chat.transcriptController.textView
+		let point = try point(of: text, in: textView)
 		let events = try types.map { type in
 			try XCTUnwrap(NSEvent.mouseEvent(with: type, location: textView.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
 				windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
@@ -46,6 +41,17 @@ final class ChatViewTests: ViewTestCase {
 		} else {
 			textView.trackingAreas.forEach { ($0.owner as? NSResponder)?.mouseMoved(with: events[0]) }
 		}
+	}
+
+	private func point(of text: String, in textView: NSTextView) throws -> NSPoint {
+		let manager = try XCTUnwrap(textView.layoutManager), container = try XCTUnwrap(textView.textContainer)
+		let characters = (textView.string as NSString).range(of: text, options: .backwards)
+
+		XCTAssertNotEqual(characters.location, NSNotFound, text)
+
+		let frame = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil), in: container)
+
+		return NSPoint(x: frame.minX + 3 + textView.textContainerOrigin.x, y: frame.midY + textView.textContainerOrigin.y)
 	}
 
 	private func buttons(in view: NSView) -> [NSButton] {
@@ -122,6 +128,157 @@ final class ChatViewTests: ViewTestCase {
 		try send([.mouseMoved], at: "Hello", in: old.publicChat, window)
 		XCTAssertEqual(buttons(in: old.publicChat.transcriptController.textView).count, 0)
 		mira.close()
+	}
+
+	/// Reacts with a click on a reaction, the panel and the menu, without moving what the user reads.
+	func testReactions() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, server) = try await connect(model)
+
+		try await server.order("account mira react=1")
+
+		let mira = try await logIn("Mira", to: server, login: "mira"), guest = try await logIn("Noor", to: server)
+		let chat = session.publicChat, controller = chat.transcriptController, textView = controller.textView
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		for number in 1...60 {
+			mira.submit(FormattedText("Line \(number)."), in: mira.publicChat)
+		}
+
+		// The chat has opened at the first of these lines, which are unread.
+		try await wait { textView.string.hasSuffix("Line 60.") && session.canReact && mira.canReact }
+		controller.scrollToEnd()
+		try await wait { controller.isAtEnd }
+
+		func line(_ number: Int) throws -> Transcript.Entry {
+			try XCTUnwrap(chat.transcript.entries.first { $0.content.text.string == "Line \(number)." })
+		}
+
+		// The end stays in view when something appears below the last line.
+		let last = try XCTUnwrap(line(60).number)
+
+		mira.react(with: "👍", to: last)
+		try await wait { textView.string.hasSuffix("Line 60.\n\u{A0}👍\u{202F}1\u{A0}") && controller.isAtEnd }
+		try click("👍", in: chat, window)
+		try await wait { textView.string.hasSuffix("👍\u{202F}2\u{A0}") }
+		XCTAssertEqual(try line(60).reactions, [Reaction(emoji: "👍", count: 2, isOwn: true)])
+
+		// What the user reads further up stays where it is.
+		let start = (textView.string as NSString).range(of: "Line 20.").location
+
+		textView.scrollRangeToVisible(NSRange(location: start, length: 1))
+		try await wait { !controller.isAtEnd }
+
+		let oldPlace = place(of: "Line 25.", in: textView)
+
+		mira.react(with: "🦉", to: try XCTUnwrap(line(5).number))
+		mira.react(with: "🦉", to: try XCTUnwrap(line(2).number))
+		try await wait { textView.string.components(separatedBy: "🦉").count == 3 }
+		XCTAssertEqual(place(of: "Line 25.", in: textView), oldPlace, accuracy: 1)
+
+		// The menu has the usual ones, and the button beside the line opens the panel.
+		controller.scrollToEnd()
+		try send([.mouseMoved], at: "Line 60.", in: chat, window)
+		XCTAssertEqual(buttons(in: textView).map(\.toolTip), ["Reply", "React"])
+
+		let item = try XCTUnwrap(menu(at: "Line 60.", in: chat, window)?.items.first { $0.title == "React" }?.submenu)
+
+		XCTAssertEqual(item.items.map(\.title), CommonEmoji.all + ["More Emoji…"])
+		XCTAssertEqual(item.items.map(\.state), [.on] + Array(repeating: .off, count: 6))
+		item.performActionForItem(at: 3)
+		try await wait { try! line(60).reactions.map(\.emoji) == ["👍", "🎉"] }
+
+		// The picker of the system types into a view of its own, and then the field has the focus again.
+		let field = window.firstResponder
+		let catcher = try XCTUnwrap(EmojiCatcher.catchEmoji(in: textView, at: .zero) { [last] in session.react(with: $0, to: last) })
+
+		XCTAssertTrue(window.firstResponder === catcher)
+		catcher.insertText("🐙", replacementRange: NSRange(location: NSNotFound, length: 0))
+		XCTAssertTrue(window.firstResponder === field)
+		XCTAssertNil(catcher.superview)
+		try await wait { try! line(60).reactions.map(\.emoji) == ["👍", "🎉", "🐙"] }
+
+		// A guest sees them, and can't add any.
+		XCTAssertFalse(guest.canReact)
+		try await wait { guest.reactions(to: last).count == 3 }
+		XCTAssertNil(alerts.current)
+	}
+
+	private func place(of text: String, in textView: NSTextView) -> CGFloat {
+		guard let manager = textView.layoutManager else { return 0 }
+
+		let glyph = manager.glyphIndexForCharacter(at: (textView.string as NSString).range(of: text).location)
+
+		return manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY - textView.visibleRect.minY
+	}
+
+	private func menu(at text: String, in chat: Chat, _ window: NSWindow) throws -> NSMenu? {
+		let textView = chat.transcriptController.textView
+		let point = try point(of: text, in: textView)
+
+		return textView.menu(for: try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: textView.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+			windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+	}
+
+	/// How long thousands of lines with replies and reactions take, and one more reaction among them.
+	func testManyRepliesAndReactions() throws {
+		let model = try makeModel(bookmarks: [])
+		let look = model.settings.chatLook
+		var transcript = Transcript()
+		let controller = TranscriptController()
+		let people = (0..<5).map { Person(nick: "User \($0)", login: "user\($0)", isMember: true) }
+
+		func items(_ range: Range<Int>, isPlain: Bool) -> [Transcript.Item] {
+			range.map { index in
+				let person = people[index % 5]
+				var item = Transcript.Item(content: .said("Line \(index)", by: person.nick), person: person, date: .now, number: EntryID(index + 1))
+
+				if !isPlain {
+					item.answeredNumber = index > 10 ? EntryID(index - 5) : nil
+					item.reactions = [Reaction(emoji: "👍", count: 3, isOwn: index % 2 == 0), Reaction(emoji: "🎉", count: 1, isOwn: false)]
+				}
+
+				return item
+			}
+		}
+
+		func makeView() -> TranscriptView { TranscriptView(transcript: transcript, look: look, controller: controller) }
+
+		let hostingView = NSHostingView(rootView: makeView())
+
+		_ = openWindow(hostingView, width: 700, height: 500)
+
+		func measure(_ change: () -> Void) -> Duration {
+			let start = ContinuousClock.now
+
+			change()
+			hostingView.rootView = makeView()
+			hostingView.layoutSubtreeIfNeeded()
+			hostingView.display()
+
+			return ContinuousClock.now - start
+		}
+
+		let plain = measure { transcript.insert(items(0..<4000, isPlain: true)) }
+
+		transcript.clear()
+		_ = measure {}
+
+		let rich = measure { transcript.insert(items(0..<4000, isPlain: false)) }
+		var change = Duration.zero, next = Duration.zero
+
+		for index in 0..<20 {
+			let message = try ReactionChange(Fields("\(3900 + index)\u{1C}🦉\u{1C}1\u{1C}Mira\u{1C}mira\u{1C}1"))
+
+			change += measure { transcript.changeReactions(message, isOwn: false) }
+			next += measure { items(4000 + index..<4001 + index, isPlain: false).forEach { transcript.append($0) } }
+		}
+
+		print("4000 plain lines:", plain, "with replies and reactions:", rich, "one reaction:", change / 20, "one more line:", next / 20)
+		XCTAssertEqual(controller.textView.string.components(separatedBy: "🦉").count, 21)
+		XCTAssertLessThan(rich, plain * 20)
+		XCTAssertLessThan(change / 20, rich / 10)
+		XCTAssertLessThan(next / 20, rich / 10)
 	}
 
 	/// Shift-Return begins a new line if the server keeps the lines together, and sends the text to others.

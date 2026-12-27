@@ -186,6 +186,8 @@ private struct EntryRow: View {
 	let entry: StoredEntry
 	let showEntry: (EntryID) -> Void
 
+	@State private var isReactionPanelShown = false
+
 	var body: some View {
 		HStack(alignment: .top, spacing: 14) {
 			if entry.isDeleted {
@@ -202,8 +204,31 @@ private struct EntryRow: View {
 
 					LinkedText(text: entry.text, backgroundColor: .textBackgroundColor)
 						.chatText()
+
+					if !entry.reactions.isEmpty {
+						ReactionChips(session: session, entry: entry, isPanelShown: $isReactionPanelShown)
+							.padding(.top, 4)
+					}
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
+			}
+
+			if session.canReact(to: entry.id) || isReactionPanelShown {
+				Button("React", systemImage: "face.smiling") { isReactionPanelShown = true }
+					.labelStyle(.iconOnly)
+					.buttonStyle(.borderless)
+					.foregroundStyle(.secondary)
+					.help("React")
+					.accessibilityLabel("React to the entry of \(entry.nick)")
+					.popover(isPresented: $isReactionPanelShown, arrowEdge: .bottom) {
+						ReactionPanel(session: session, number: entry.id) { wantsMore in
+							isReactionPanelShown = false
+
+							if wantsMore {
+								pickEmoji()
+							}
+						}
+					}
 			}
 
 			if hasActions {
@@ -213,6 +238,15 @@ private struct EntryRow: View {
 		.padding(.vertical, 16)
 		.contextMenu { menu }
 		.accessibilityElement(children: .contain)
+	}
+
+	/// Lets the user choose any emoji, beside the pointer.
+	private func pickEmoji() {
+		guard let window = NSApp.mainWindow, let view = window.contentView else { return }
+
+		let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+
+		EmojiCatcher.pick(in: view, at: NSRect(x: point.x, y: point.y, width: 1, height: 1)) { [session, id = entry.id] in session.react(with: $0, to: id) }
 	}
 
 	private var heading: some View {
@@ -277,6 +311,24 @@ private struct EntryRow: View {
 	private var menu: some View {
 		if canReply {
 			Button("Reply") { topic.answered = entry }
+		}
+
+		if session.canReact(to: entry.id) {
+			Menu("React") {
+				ForEach(CommonEmoji.all, id: \.self) { emoji in
+					let reaction = entry.reactions.first { $0.emoji == emoji }
+
+					Toggle(emoji, isOn: Binding(get: { reaction?.isOwn == true }, set: { [weak session, id = entry.id] _ in session?.react(with: emoji, to: id) }))
+						.disabled(reaction == nil && !session.hasRoomForReaction(to: entry.id))
+				}
+
+				Button("More Emoji…", action: pickEmoji)
+					.disabled(!session.hasRoomForReaction(to: entry.id))
+			}
+		}
+
+		if session.hasReactions, !entry.reactions.isEmpty {
+			Button("Show Reactions") { isReactionPanelShown = true }
 		}
 
 		if !entry.isDeleted {

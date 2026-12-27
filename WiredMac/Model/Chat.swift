@@ -454,6 +454,16 @@ final class Chat: Identifiable {
 		transcript.entries.first { $0.id == selectedLineID }
 	}
 
+	// MARK: - Reactions
+
+	func reactions(to number: EntryID) -> [Reaction] {
+		transcript.entries.last { $0.number == number }?.reactions ?? []
+	}
+
+	func changeReactions(_ change: ReactionChange, isOwn: Bool) {
+		transcript.changeReactions(change, isOwn: isOwn)
+	}
+
 	// MARK: - Replies
 
 	/// Lets the next line answer this one.

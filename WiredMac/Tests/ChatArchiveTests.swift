@@ -106,6 +106,21 @@ final class ChatArchiveTests: ServerTestCase {
 		session.publicChat.transcript.entries.map(\.plainText).filter { !$0.hasPrefix("The certificate") }
 	}
 
+	/// What happens to an entry while the list is on its way is in none of its lines yet, or already in all of them.
+	func testReactionsDuringRequest() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@4 MARKERS", from: server)
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["355 3|👍|1|Mira|mira|1", "355 3|🎉|1|Alex|alex|1", "353 c1|\(entry(4, "new four", more: "|edited=\(date(1))"))", "355 4|👍|0|Alex|alex|1",
+			"355 4|🦉|0|Mira|mira|0", "355 9|👍|1|Mira|mira|1"] + list([entry(3, "three", more: "|reactions=👍:1"), entry(4, "four", more: "|reactions=👍:2:1 🦉:1 😂:5")])
+			+ ["356 c1|4|0", "211 4|0", "211 5|0|more=0"], from: server)
+		try await wait { self.lines(session).contains("Mira: three") }
+		XCTAssertEqual(try line("three", in: session).reactions, [Reaction(emoji: "👍", count: 1, isOwn: false), Reaction(emoji: "🎉", count: 1, isOwn: true)])
+		XCTAssertEqual(try line("new four", in: session).reactions, [Reaction(emoji: "👍", count: 1, isOwn: false), Reaction(emoji: "😂", count: 5, isOwn: false)])
+	}
+
 	private func line(_ text: String, in session: Session) throws -> Transcript.Entry {
 		try XCTUnwrap(session.publicChat.transcript.entries.first { $0.plainText.contains(text) }, text)
 	}

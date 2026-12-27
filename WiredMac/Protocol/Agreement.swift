@@ -61,6 +61,8 @@ struct Agreement: Equatable, Sendable {
 		var lineCount: Int
 		/// The most parts of a text with formatting.
 		var styleCount: Int
+		/// How many different reactions an entry can have.
+		var reactionCount: Int
 		var registration: RegistrationMode
 
 		/// The most bytes of a message with attributes.
@@ -78,6 +80,7 @@ struct Agreement: Equatable, Sendable {
 			clockDifference = values.date("time")?.timeIntervalSinceNow ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
+			reactionCount = values.number("reactions") ?? 12
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}
 	}

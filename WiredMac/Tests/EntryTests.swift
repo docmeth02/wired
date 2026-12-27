@@ -226,6 +226,87 @@ class EntryTests: ServerTestCase {
 		}
 	}
 
+	// MARK: - Reactions
+
+	private func summary(_ session: Session, _ text: String) -> String? {
+		stored(session).last { $0.plainText.contains(text) }?.reactions.map { "\($0.emoji)\($0.count)\($0.isOwn ? "!" : "")" }.joined(separator: " ")
+	}
+
+	func testReactions() async throws {
+		let server = try await startServer(.wired)
+		let all = try await logInAll(to: server)
+		let (alex, mira, noor) = (all[0], all[1], all[2])
+		var reports: [String] = []
+
+		for session in all {
+			session.report = { kind, text, _ in reports.append("\(kind): \(text)") }
+		}
+
+		try await say("Hello", as: mira, to: all)
+		reports = []
+
+		let number = try XCTUnwrap(line("Hello", in: alex).number)
+
+		XCTAssertTrue(alex.canReact(to: number))
+		// Guests only see them.
+		XCTAssertFalse(noor.canReact(to: number))
+		XCTAssertTrue(noor.hasReactions)
+
+		alex.react(with: "👍", to: number)
+		// A second click before the answer does nothing.
+		alex.react(with: "👍", to: number)
+		try await wait { all.map { self.summary($0, "Hello") } == ["👍1!", "👍1", "👍1"] }
+		mira.react(with: "👍", to: number)
+		mira.react(with: "🦉", to: number)
+		try await wait { all.map { self.summary($0, "Hello") } == ["👍2! 🦉1", "👍2! 🦉1!", "👍2 🦉1"] }
+
+		// They stay when the text changes, and tell nobody.
+		mira.publicChat.edit(try line("Hello", in: mira))
+		mira.submit("Hello all", in: mira.publicChat)
+		try await wait { all.allSatisfy { self.stored($0).last?.content.text == "Hello all" } }
+		XCTAssertEqual(summary(noor, "Hello all"), "👍2 🦉1")
+		XCTAssertEqual(reports, [])
+
+		let reactors = try await noor.reactors(of: number)
+
+		XCTAssertEqual(reactors.map(\.emoji), ["👍", "🦉"])
+		XCTAssertEqual(reactors.map(\.nicks), [["Alex", "Mira"], ["Mira"]])
+
+		// Those who come later see them as well.
+		let zoe = try await logIn("Zoe", to: server, login: "mira")
+
+		try await wait { self.summary(zoe, "Hello all") == "👍2! 🦉1!" }
+		zoe.react(with: "👍", to: number)
+		try await wait { all.map { self.summary($0, "Hello all") } == ["👍1! 🦉1", "👍1 🦉1!", "👍1 🦉1"] }
+
+		// The server takes only some different ones.
+		for emoji in ["😀", "😁", "😂", "🤣", "😃", "😄", "😅", "😆", "😉", "😊"] {
+			alex.react(with: emoji, to: number)
+		}
+
+		try await wait { try! self.line("Hello all", in: noor).reactions.count == 12 }
+		XCTAssertFalse(alex.hasRoomForReaction(to: number))
+		alex.react(with: "🦉", to: number)
+		try await wait { try! self.line("Hello all", in: noor).reactions[1].count == 2 }
+		alex.react(with: "no", to: number)
+		XCTAssertNil(alerts.current)
+
+		// Nothing is left of them when only the place is kept.
+		try await answer("Hello all", with: "Hi", as: noor, to: all)
+		mira.delete(try line("Hello all", in: mira))
+		try await wait { self.stored(alex).first?.isPlaceholder == true }
+		XCTAssertEqual(stored(alex)[0].reactions, [])
+		XCTAssertFalse(alex.canReact(to: number))
+
+		// The right can go.
+		let answer = try XCTUnwrap(line("Hi", in: mira).number)
+
+		XCTAssertTrue(mira.canReact(to: answer))
+		try await server.order("account mira react=0")
+		try await wait { !mira.canReact(to: answer) }
+		XCTAssertNil(alerts.current)
+	}
+
 	// MARK: - Other servers
 
 	/// What is sent depends on what the server says.

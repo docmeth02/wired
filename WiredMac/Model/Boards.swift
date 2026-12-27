@@ -498,6 +498,11 @@ final class Boards {
 			missingTopics.remove(id)
 			removeTopic(id, from: boardID, isRepeated: isRepeated)
 
+		case .reactionChanged(let change):
+			let isOwn = session.isOwnAccount(change.login, isMember: true)
+
+			_ = loadedTopics.contains { $0.changeReactions(change, isOwn: isOwn) }
+
 		case .entryRemoved(let place, let id, let state):
 			guard let (board, topic) = find(place, id) else {
 				if !isRepeated {
@@ -534,6 +539,15 @@ final class Boards {
 	}
 
 	/// The topic that an entry belongs to, if it is loaded.
+	private var loadedTopics: some Sequence<BoardTopic> {
+		boards.lazy.flatMap(\.topics)
+	}
+
+	/// An entry that is loaded.
+	func entry(_ id: EntryID) -> StoredEntry? {
+		loadedTopics.lazy.compactMap { $0.entry(id) }.first
+	}
+
 	private func find(_ place: Place, _ id: EntryID) -> (BoardContents, BoardTopic)? {
 		switch place {
 		case .chat: nil

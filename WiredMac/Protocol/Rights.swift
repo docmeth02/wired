@@ -15,6 +15,8 @@ enum Right: String, CaseIterable, Sendable {
 	case readLatest = "read-latest"
 	/// Sending text with formatting.
 	case styleText = "style-text"
+	/// Adding emoji to entries. Only members can.
+	case react
 	/// Deleting the entries of others.
 	case moderate
 	case readBoards = "read-boards"
@@ -23,6 +25,14 @@ enum Right: String, CaseIterable, Sendable {
 	/// Creating, changing and deleting boards.
 	case manageBoards = "manage-boards"
 
+	/// Whether a server with this agreement knows the right.
+	func isKnown(to agreement: Agreement) -> Bool {
+		switch self {
+		case .react: agreement.has(.change, version: 2)
+		default: true
+		}
+	}
+
 	/// Whether an account has this as long as it was not set, with these privileges.
 	func isDerived(from privileges: Privileges, isMember: Bool) -> Bool {
 		switch self {
@@ -30,7 +40,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .answerPages: privileges.kickUsers || privileges.banUsers
 		case .manageBoards: privileges.editAccounts
 		case .moderate: privileges.clearNews
-		case .changePassword, .pageSysop, .readLatest, .styleText, .readBoards: true
+		case .changePassword, .pageSysop, .readLatest, .styleText, .react, .readBoards: true
 		case .readHistory, .startTopics, .writeReplies: isMember
 		}
 	}
