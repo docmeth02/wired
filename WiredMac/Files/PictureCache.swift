@@ -27,7 +27,8 @@ actor PictureCache {
 		var lastUse: Date
 	}
 
-	private static let maximumAge: TimeInterval = 30 * 24 * 60 * 60
+	/// Servers usually delete the chat after this time, without a message about each line.
+	private static let maximumAge: TimeInterval = 7 * 24 * 60 * 60
 
 	private let folder: URL
 	private let maximumSize: Int

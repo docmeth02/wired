@@ -480,7 +480,7 @@ final class PictureFileTests: XCTestCase {
 
 		XCTAssertEqual([first?.count, second?.count, last?.count], [100, nil, 100])
 
-		// One that needs much of the space, and those of the last month.
+		// One that needs much of the space, and all others after some weeks.
 		await cache.save(Data(count: 300), of: 50, in: 50, of: section())
 		XCTAssertFalse(files(folder).contains { $0.lastPathComponent == "50" })
 
