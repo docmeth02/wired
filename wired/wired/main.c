@@ -214,6 +214,10 @@ int main(int argc, const char **argv) {
 	
 	wi_release(arguments);
 	
+	/* a signal that comes before the server can handle it waits, as it would end the server otherwise */
+	if(!wd_test_config)
+		wd_block_signals();
+	
 	/* change directory */
 	if(!wi_fs_change_directory(root_path))
 		wi_log_fatal(WI_STR("Could not change directory to %@: %m"), root_path);
@@ -277,7 +281,6 @@ int main(int argc, const char **argv) {
 	
 	/* create server threads after privilege drop */
 	wd_signals_init();
-	wd_block_signals();
 	wd_users_schedule();
 	wd_transfers_schedule();
 	wd_settings_schedule_settings();

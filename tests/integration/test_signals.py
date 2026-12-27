@@ -3,6 +3,7 @@
 import os
 import signal
 import socket
+import threading
 import time
 
 import client
@@ -17,6 +18,26 @@ class SignalTest(DaemonTestCase):
         self.assertEqual(["Renamed", "Changed"], guest.wait_for(200).fields[2:4])
         with server.connect() as connection:
             self.assertEqual(["Renamed", "Changed"], connection.hello().fields[2:4])
+        self.assert_alive(server)
+
+    def test_reload_while_starting(self):
+        """Wired Server.app sends the signal as soon as the process exists."""
+        server = self.start_server({"banner": "banner.png"}, start=False)
+        os.mkfifo(server.path("banner.png"))
+
+        def answer():
+            # The server waits for the banner until the file is closed.
+            with open(server.path("banner.png"), "wb") as file:
+                os.unlink(server.path("banner.png"))
+                server.write("banner.png", b"image")
+                server.send_signal(signal.SIGHUP)
+                file.write(b"image")
+
+        thread = threading.Thread(target=answer)
+        thread.start()
+        server.start()
+        thread.join()
+        server.wait_log("Signal HUP received")
         self.assert_alive(server)
 
     def test_reload_accounts(self):
