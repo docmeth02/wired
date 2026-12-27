@@ -102,7 +102,7 @@ class Wired:
     """The server, with an Extension in front of it unless clients can use all that it knows."""
 
     def __init__(self, version):
-        self.server = harness.WiredServer()
+        self.server = harness.WiredServer({"attachments": "yes"})
         self.extension = None
         try:
             self.server.start()
