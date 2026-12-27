@@ -1313,7 +1313,7 @@ final class ExtendedViewTests: ViewTestCase {
 
 		// Guests only get the latest lines.
 		XCTAssertEqual(chat.transcript.entries.filter { $0.number != nil }.count, 25)
-		XCTAssertFalse(session.canReadHistory)
+		XCTAssertNotEqual(session.historyAccess, .all)
 		XCTAssertTrue(chat.transcriptController.isAtEnd)
 		XCTAssertNil(chat.firstUnreadID)
 		model.close(session)

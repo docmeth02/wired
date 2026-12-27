@@ -1,5 +1,10 @@
 import Foundation
 
+/// What a user may read of the public chat from before the login.
+enum HistoryAccess: Comparable {
+	case none, latest, all
+}
+
 /// The part of the public chat that a server for Wired 1.2 has stored. This loads it into the chat, keeps it true, and
 /// remembers how far the user has read.
 ///
@@ -62,8 +67,8 @@ final class ChatArchive {
 	private var arrivals: Set<EntryID> = []
 	/// The changes since the last request, whose answer may show the state before them.
 	private var changes: [EntryID: Change] = [:]
-	/// Whether the user could read all lines before the rights have changed, or `nil` if they are not known yet.
-	private var couldReadHistory: Bool?
+	/// What the user could read before the rights have changed, or `nil` if they are not known yet.
+	private var access: HistoryAccess?
 
 	/// Whether the answer to the last request can't be used any more.
 	private var isAnswerObsolete = false
@@ -117,7 +122,7 @@ final class ChatArchive {
 		lastKnown = chat.transcript.lastNumber
 		(newest, lastArrival, start, oldest) = (0, 0, nil, nil)
 		(isOpening, openingCount) = (true, 0)
-		(hasFailed, pauseEnd, hasServerMarker, couldReadHistory) = (false, nil, false, nil)
+		(hasFailed, pauseEnd, hasServerMarker, access) = (false, nil, false, nil)
 		chat.disownLines()
 		parametersChanged()
 	}
@@ -131,10 +136,10 @@ final class ChatArchive {
 			marker = nil
 
 			// The rights stay the same, so the server doesn't tell them again.
-			let couldReadHistory = couldReadHistory
+			let access = access
 
 			connectionBegan()
-			self.couldReadHistory = couldReadHistory
+			self.access = access
 
 			return
 		}
@@ -158,11 +163,11 @@ final class ChatArchive {
 
 	/// The user may be able to read older lines from now on.
 	func rightsChanged() {
-		let couldReadHistory = couldReadHistory
+		let oldAccess = access
 
-		self.couldReadHistory = session.canReadHistory
+		access = session.historyAccess
 
-		guard couldReadHistory == false, session.canReadHistory else { return }
+		guard let oldAccess, session.historyAccess > oldAccess else { return }
 
 		if work != nil {
 			// The server may have begun its answer before.
@@ -284,7 +289,7 @@ final class ChatArchive {
 		let start = hasMore ? first ?? 0 : 0
 		// What is missing in the answer doesn't exist any more. But older lines can also be missing because the user may not
 		// read them after another login, and whoever has seen them can keep them.
-		let confirmed = isOutdated || session.canReadHistory ? start : first ?? end
+		let confirmed = isOutdated || session.historyAccess == .all ? start : first ?? end
 
 		if confirmed < end {
 			chat.updateStoredLines(confirmed..<end, with: page.compactMap(current).compactMap(item), keeping: arrivals)
@@ -302,7 +307,7 @@ final class ChatArchive {
 		if let lastKnown, start <= lastKnown {
 			self.lastKnown = nil
 
-			if first.map({ $0 > lastKnown }) ?? (end > lastKnown), !session.canReadHistory {
+			if first.map({ $0 > lastKnown }) ?? (end > lastKnown), session.historyAccess != .all {
 				chat.noteGap(String(localized: "Some lines may be missing here"), after: lastKnown)
 			}
 		}

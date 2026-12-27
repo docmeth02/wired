@@ -325,9 +325,9 @@ class StoredChatTests: ServerTestCase {
 
 		show(zoe)
 		try await wait { self.stored(zoe).count == 25 }
-		XCTAssertFalse(zoe.canReadHistory)
+		XCTAssertEqual(zoe.historyAccess, .latest)
 		try await server.order("account guest read-history=1")
-		try await wait { zoe.canReadHistory && self.stored(zoe).count == 30 }
+		try await wait { zoe.historyAccess == .all && self.stored(zoe).count == 30 }
 		XCTAssertEqual(stored(zoe), stored(alex))
 
 		let target = try line("Line 7.", in: mira)
@@ -347,6 +347,21 @@ class StoredChatTests: ServerTestCase {
 		try await wait { self.alerts.current != nil }
 		XCTAssertEqual(alerts.failure?.title.contains("Permission Denied"), true)
 		XCTAssertEqual(stored(alex).count, 29)
+		alerts.dismiss()
+
+		// Without any of the rights, the chat begins with the login.
+		try await server.order("account guest read-history=0 read-latest=0")
+
+		let olga = try await logIn("Olga", to: server)
+
+		show(olga)
+		try await say("Hello Olga", as: alex, to: [olga])
+		XCTAssertEqual(olga.historyAccess, .none)
+		XCTAssertEqual(stored(olga), ["Alex: Hello Olga"])
+		try await server.order("account guest read-history=0 read-latest=1")
+		try await wait { olga.historyAccess == .latest && self.stored(olga).count > 1 }
+		XCTAssertEqual(stored(olga), stored(alex).suffix(stored(olga).count))
+		XCTAssertTrue([25, 26].contains(stored(olga).count), "\(stored(olga).count)")
 	}
 
 	/// The administrator switches the history off and on again.

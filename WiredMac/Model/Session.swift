@@ -627,9 +627,9 @@ final class Session: Identifiable {
 		agreement?.capabilities.contains(.entries) == true
 	}
 
-	/// Whether the user may read all of the stored chat. Usually members may.
-	var canReadHistory: Bool {
-		has(.readHistory)
+	/// What the user may read of the chat before the login. Usually members may read all of it.
+	var historyAccess: HistoryAccess {
+		has(.readHistory) ? .all : has(.readLatest) ? .latest : .none
 	}
 
 	/// How many seconds the clock of the server is ahead.
