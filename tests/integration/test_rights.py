@@ -22,6 +22,7 @@ DERIVED = {
     "ban_users": {"answer-pages"},
     "clear_news": {"moderate"},
 }
+# "hide-activity" follows from nothing.
 RIGHTS = EVERYBODY | MEMBERS | set().union(*DERIVED.values())
 MANAGER = dict(password="secret", create_accounts=1, edit_accounts=1, delete_accounts=1)
 
@@ -226,6 +227,31 @@ class HandingOutTest(RightsTestCase):
         # The right goes with the privilege that it is derived from.
         self.assertEqual(0, manager.run("EDITUSER", *user_fields("other", "other")).code)
         self.assertEqual(("moderate=0", "answer-pages=0"), (self.setting(server, "target"), self.setting(server, "kicker")))
+
+    def test_right_without_power(self):
+        """Who edits accounts can give and take "hide-activity" without having it, but nothing else because of it."""
+        server = self.start(
+            users=account_line(user_fields("target", "secret")) +
+            rights_line(user_fields("hidden", "secret"), "hide-activity=1") +
+            rights_line(user_fields("moderator", "secret"), "hide-activity=1 moderate=1"),
+            groups=rights_line(group_fields("hidden"), "hide-activity=1") + account_line(group_fields("group")))
+        manager = self.extended(server, "manager", "secret", extension=RIGHTS_ONLY)
+        for command, read, fields in (("EDITUSER", "READUSER", user_fields("target", "other")), ("EDITGROUP", "READGROUP", group_fields("group"))):
+            for value in "10":
+                self.assertEqual(0, manager.run(command, *fields, "rights=hide-activity=" + value).code)
+                setting, effective = self.account(manager, fields[0], read)
+                self.assertEqual(("hide-activity=" + value, value == "1"), (setting, "hide-activity" in effective))
+            self.assertEqual(516, manager.run(command, *fields, "rights=hide-activity=1 moderate=1").code)
+        self.assertEqual(0, manager.run("CREATEUSER", *user_fields("new", "secret"), "rights=hide-activity=1").code)
+        self.assertEqual("hide-activity=1", self.setting(server, "new"))
+        for session, code in self.sessions(server):
+            with self.subTest(session):
+                self.assertEqual(0, code("EDITUSER", *user_fields("hidden", "other")))
+                self.assertEqual(0, code("EDITUSER", *user_fields("target", "other", "hidden")))
+                self.assertEqual(0, code("EDITGROUP", *group_fields("hidden")))
+                self.assertEqual(516, code("EDITUSER", *user_fields("moderator", "other")))
+        self.assertEqual("hide-activity=1", self.setting(server, "hidden"))
+        self.assertEqual("hide-activity=1", self.setting(server, "hidden", "groups"))
 
     def test_group_that_gives_more(self):
         server = self.start(

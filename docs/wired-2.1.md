@@ -47,9 +47,18 @@ You can create more boards, and so can everybody with the right "manage-boards",
 
 The board of the news is special: everybody can read it, and starting a topic needs the privilege to post news. If you'd rather keep the two apart, remove its link to the news.
 
+## Last Connects
+
+Members can see in a new client who has logged in during the last 30 days, with the time, but without an address. A profile also says when a member was here last. **Both are on by default.** This is how to change it:
+
+- `connects time = 0` switches both off for everybody, and another number of hours keeps the logins for a shorter or longer time.
+- Without the right "read-connects", an account or a group can't see either of them. Guests only can if you give it to them.
+- With the right "hide-activity", an account or a group doesn't appear in the list, and its profiles don't say when somebody was here last. Nobody sees it then, not even administrators. If you take the right away, older logins and the time of the last visit show up again, but not the logins from in between. In Wired Server, this is "Hidden from Activities". While they are online, everybody sees them as before.
+- Members can also hide themselves in their profile.
+
 ## Pictures
 
-Pictures can be sent in the chat, in private messages and on boards. People with an old client get a line of text instead, such as `[Picture] /Attachments/2026-12/4712-Sunset.png`, and can download the file there.
+Pictures can be sent in the chat, in private messages and on boards. People with an old client get a line of text instead, such as `[Picture] /Attachments/2026-12/4712-Sunset.png`, and can download the file there. **This folder is on by default, and everybody who can see your files can see the pictures in it**, guests too.
 
 Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. The server creates the folder when it starts. If you already have one with this name, the log says so, and you can choose another name with `attachments folder`. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
 

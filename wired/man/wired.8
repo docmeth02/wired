@@ -367,6 +367,8 @@ can clear news
 members, which are all accounts with a password except "guest"
 .It change-password , page-sysop , read-latest , style-text , react , edit-profile , read-boards
 everybody
+.It hide-activity
+nobody
 .El
 .Pp
 With "invite", users create codes with which others can register, see
@@ -377,7 +379,7 @@ With "approve-accounts" they see and delete the codes of all, and decide on thos
 .Va connects time
 in
 .Xr wired.conf 5 .
-"answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
+Whoever has "hide-activity" is not in this list, and the profile does not say when the account was here last, for nobody, but while they are online, all see them as before. Everybody who can edit accounts can give this right. "answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
 .Pp
 The line of a group replaces the rights of its members, as it does with all other privileges.
 .Sh GOING BACK TO AN OLDER VERSION

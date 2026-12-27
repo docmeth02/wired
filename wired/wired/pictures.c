@@ -149,6 +149,8 @@ static void								wd_pictures_news_have_changed(wd_store_picture_t *, wi_boolea
 static wi_boolean_t						wd_pictures_prepare_folder(void);
 static wi_boolean_t						wd_pictures_mark_folder(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_claim_folder(wi_string_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_folder_has_mark(wi_string_t *, wi_string_t *);
+static wi_string_t *					wd_pictures_mark_path(wi_string_t *);
 static wi_string_t *					wd_pictures_parent_folder(wi_string_t *);
 static wi_boolean_t						wd_pictures_folder_is_public(wi_string_t *);
 static wi_boolean_t						wd_pictures_folder_is_empty(wi_string_t *);
@@ -158,9 +160,10 @@ static wi_boolean_t						wd_pictures_sort_old_files(uint64_t *);
 static wi_boolean_t						wd_pictures_take_back(wd_store_picture_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_restore_attachment(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_pictures_is_waiting(uint64_t);
-static void								wd_pictures_delete_waiting_file(wd_store_picture_t *);
+static wi_boolean_t						wd_pictures_delete_waiting_file(wd_store_picture_t *, wi_string_t **);
 static wi_boolean_t						wd_pictures_parse_file_name(const char *, uint64_t *, wi_boolean_t *);
 static wi_boolean_t						wd_pictures_move_to_old_folder(wi_string_t *);
+static wi_boolean_t						wd_pictures_copy_to_old_folder(wi_string_t *, wi_string_t *, int *);
 static wi_string_t *					wd_pictures_old_folder(void);
 static wi_string_t *					wd_pictures_old_path(uint64_t);
 static void								wd_pictures_check_attachment(uint64_t, wi_string_t *, wi_string_t *);
@@ -170,6 +173,8 @@ static wi_string_t *					wd_pictures_path(uint64_t);
 static wi_string_t *					wd_pictures_new_path(uint64_t);
 static int								wd_pictures_open_file(uint64_t);
 static void								wd_pictures_delete_file(uint64_t);
+static wi_boolean_t						wd_pictures_delete_files_with_error(uint64_t, wi_string_t **);
+static wi_boolean_t						wd_pictures_remove_attachment(wi_string_t *);
 
 static uint32_t							wd_pictures_reserve(wd_picture_t *, wd_transfer_t *, uint64_t);
 static wi_boolean_t						wd_pictures_user_can_transfer(wd_user_t *, wd_transfer_type_t);
@@ -206,6 +211,11 @@ static wi_string_t						*wd_pictures_folder;
 static wi_string_t						*wd_pictures_folder_mark;
 static _Atomic wi_boolean_t				wd_pictures_are_prepared;
 static wi_boolean_t						wd_pictures_folder_was_refused;
+
+/* deleted pictures that are still on the disk, as somebody or something keeps the server from deleting them; only used at
+   the start and by the thread for pictures */
+static wi_uinteger_t					wd_pictures_remaining_count;
+static int64_t							wd_pictures_remaining_size;
 
 /* where the files were checked, as nobody has deleted what was missing by then */
 static wd_attachments_place_t			wd_pictures_checked_place;
@@ -453,35 +463,55 @@ static void wd_pictures_expire_transfers(void) {
 static wi_boolean_t wd_pictures_delete_useless(void) {
 	wi_pool_t			*pool;
 	wi_array_t			*pictures;
+	wi_mutable_array_t	*deleted_pictures;
+	wi_string_t			*error, *first_error = NULL;
 	wd_store_picture_t	*picture;
 	uint64_t			number = 0;
-	wi_uinteger_t		i;
-	wi_boolean_t		news_have_changed = false, result = true;
+	int64_t				remaining_size = 0;
+	wi_uinteger_t		i, remaining_count = 0;
+	wi_boolean_t		deleted, news_have_changed = false, result = true;
 	
-	if(!wd_pictures_are_prepared)
+	/* without the folder, a file that is missing is not gone */
+	if(!wd_pictures_are_prepared || wd_storage_is_missing(wd_pictures_mark_path(wd_pictures_folder)))
 		return false;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
 	while((pictures = wd_store_useless_pictures(number, WD_PICTURES_BATCH)) && wi_array_count(pictures) > 0) {
+		deleted_pictures = wi_mutable_array();
+		
 		for(i = 0; i < wi_array_count(pictures); i++) {
-			picture = WI_ARRAY(pictures, i);
+			picture	= WI_ARRAY(pictures, i);
+			number	= picture->number;
+			error	= NULL;
 			
 			/* one that waits for its public file is still in the other folder */
-			if(wd_pictures_is_waiting(picture->number))
-				wd_pictures_delete_waiting_file(picture);
-			else
-				wd_pictures_delete_file(picture->number);
+			deleted = (wd_pictures_is_waiting(number)
+				? wd_pictures_delete_waiting_file(picture, &error)
+				: wd_pictures_delete_files_with_error(number, &error));
+			
+			/* nobody shall see the public file any more, even if the other one stays */
+			if(picture->file && !wd_attachments_remove(picture->file, &error))
+				deleted = false;
+			
+			if(deleted) {
+				wi_mutable_array_add_data(deleted_pictures, picture);
+			} else {
+				remaining_count++;
+				remaining_size += picture->size;
+				
+				if(!first_error)
+					first_error = wi_retain(error);
+			}
 		}
 		
 		/* one that comes back after the database has forgotten it would be kept */
 		wd_storage_sync_folder(wd_pictures_folder);
 		
-		for(i = 0; i < wi_array_count(pictures); i++) {
-			picture	= WI_ARRAY(pictures, i);
-			number	= picture->number;
+		for(i = 0; i < wi_array_count(deleted_pictures); i++) {
+			picture = WI_ARRAY(deleted_pictures, i);
 			
-			if((!picture->file || wd_attachments_remove(picture->file)) && wd_store_finish_picture(number))
+			if(wd_store_finish_picture(picture->number))
 				wd_pictures_news_have_changed(picture, &news_have_changed);
 			else
 				result = false;
@@ -490,9 +520,21 @@ static wi_boolean_t wd_pictures_delete_useless(void) {
 		wi_pool_drain(pool);
 	}
 	
-	if(!pictures)
+	/* this is tried every minute, which is not worth a message each time */
+	if(remaining_count > wd_pictures_remaining_count) {
+		wi_log_error(WI_STR("Could not delete %lu deleted pictures, which is tried again: %@"), remaining_count, first_error);
+		
 		result = false;
+	}
 	
+	if(pictures) {
+		wd_pictures_remaining_count	= remaining_count;
+		wd_pictures_remaining_size	= remaining_size;
+	} else {
+		result = false;
+	}
+	
+	wi_release(first_error);
 	wi_release(pool);
 	
 	if(news_have_changed)
@@ -619,7 +661,9 @@ static void wd_pictures_make_room(void) {
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
-	while((limit = wd_settings->picturespace) > 0 && wd_pictures_space(&size, limit / 2, &sender) && size > limit) {
+	/* others would not make up for those that can't be deleted */
+	while((limit = wd_settings->picturespace) > 0 && wd_pictures_space(&size, limit / 2, &sender) &&
+		  size - wd_pictures_remaining_size > limit) {
 		if(!wd_store_space_of_pictures(sender, &size, &oldest))
 			break;
 		
@@ -726,7 +770,7 @@ static wd_picture_t * wd_pictures_take_oldest(wi_string_t *sender, uint64_t numb
 /* After it was removed from the list */
 static void wd_pictures_forget(wd_picture_t *picture) {
 	if(picture->attributes->file)
-		wd_attachments_remove(picture->attributes->file);
+		wd_pictures_remove_attachment(picture->attributes->file);
 	
 	wd_pictures_delete_file(picture->attributes->number);
 }
@@ -735,7 +779,7 @@ static void wd_pictures_forget(wd_picture_t *picture) {
 
 /* If the file can't be deleted, it is found later as one without a picture */
 static wi_boolean_t wd_pictures_remove_file_of_picture(wd_store_picture_t *picture) {
-	return (wd_store_clear_file_of_picture(picture->number) && wd_attachments_remove(picture->file));
+	return (wd_store_clear_file_of_picture(picture->number) && wd_pictures_remove_attachment(picture->file));
 }
 
 
@@ -852,7 +896,7 @@ static wi_boolean_t wd_pictures_mark_folder(wi_string_t *path, wi_string_t *mark
 
 /* Creates it if necessary. Returns false if it belongs to somebody else. */
 static wi_boolean_t wd_pictures_claim_folder(wi_string_t *path, wi_string_t *mark) {
-	wi_string_t		*mark_path = wi_string_by_appending_path_component(path, WI_STR(WD_PICTURES_MARK));
+	wi_string_t		*mark_path = wd_pictures_mark_path(path);
 	
 	if(mkdir(wi_string_cstring(path), 0700) < 0 && errno != EEXIST) {
 		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
@@ -866,13 +910,25 @@ static wi_boolean_t wd_pictures_claim_folder(wi_string_t *path, wi_string_t *mar
 		return false;
 	}
 	
-	if(!wi_is_equal(wd_storage_read_file(mark_path), mark) || chmod(wi_string_cstring(path), 0700) < 0)
+	if(!wd_pictures_folder_has_mark(path, mark) || chmod(wi_string_cstring(path), 0700) < 0)
 		return false;
 	
 	wd_storage_sync_folder(path);
 	wd_storage_sync_folder(wd_pictures_parent_folder(path));
 	
 	return true;
+}
+
+
+
+static wi_boolean_t wd_pictures_folder_has_mark(wi_string_t *path, wi_string_t *mark) {
+	return wi_is_equal(wd_storage_read_file(wd_pictures_mark_path(path)), mark);
+}
+
+
+
+static wi_string_t * wd_pictures_mark_path(wi_string_t *path) {
+	return wi_string_by_appending_path_component(path, WI_STR(WD_PICTURES_MARK));
 }
 
 
@@ -1100,19 +1156,34 @@ static wi_boolean_t wd_pictures_is_waiting(uint64_t number) {
 
 
 
-/* A file of another size is a picture of another database with the same number. */
-static void wd_pictures_delete_waiting_file(wd_store_picture_t *picture) {
+/* A file of another size is a picture of another database with the same number. Returns false with what has failed if the
+   file of this one is still there. */
+static wi_boolean_t wd_pictures_delete_waiting_file(wd_store_picture_t *picture, wi_string_t **error) {
 	wi_string_t		*path = wd_pictures_old_path(picture->number), *folder = wd_pictures_old_folder();
 	struct stat		sb;
 	
-	if(!wd_pictures_claim_folder(folder, wd_pictures_folder_mark) || lstat(wi_string_cstring(path), &sb) < 0 ||
-	   !S_ISREG(sb.st_mode) || (uint64_t) sb.st_size != picture->size)
-		return;
+	if(access(wi_string_cstring(wd_pictures_mark_path(folder)), R_OK) == 0) {
+		if(!wd_pictures_folder_has_mark(folder, wd_pictures_folder_mark))
+			return true;
+		
+		if(lstat(wi_string_cstring(path), &sb) == 0) {
+			if(!S_ISREG(sb.st_mode) || (uint64_t) sb.st_size != picture->size)
+				return true;
+			
+			if(unlink(wi_string_cstring(path)) == 0) {
+				wd_storage_sync_folder(folder);
+				
+				return true;
+			}
+		}
+	}
 	
-	if(unlink(wi_string_cstring(path)) == 0)
-		wd_storage_sync_folder(folder);
-	else
-		wi_log_error(WI_STR("Could not delete %@: %s"), path, strerror(errno));
+	if(errno == ENOENT)
+		return true;
+	
+	*error = wi_string_with_format(WI_STR("%@: %s"), path, strerror(errno));
+	
+	return false;
 }
 
 
@@ -1133,6 +1204,7 @@ static wi_boolean_t wd_pictures_parse_file_name(const char *name, uint64_t *numb
 /* What can't be moved stays where it is */
 static wi_boolean_t wd_pictures_move_to_old_folder(wi_string_t *path) {
 	wi_string_t		*folder = wd_pictures_old_folder(), *new_path;
+	int				error;
 	
 	if(!wd_pictures_claim_folder(folder, wd_pictures_folder_mark)) {
 		wi_log_error(WI_STR("Could not move %@, as %@ is not the folder of this server"), path, folder);
@@ -1142,14 +1214,52 @@ static wi_boolean_t wd_pictures_move_to_old_folder(wi_string_t *path) {
 	
 	new_path = wi_string_by_appending_path_component(folder, wi_string_last_path_component(path));
 	
-	/* the files area can be on another volume */
-	if(wi_fs_rename_path_without_replacing(path, new_path) ||
-	   (wi_error_code() == EXDEV && wi_fs_copy_path(path, new_path) && unlink(wi_string_cstring(path)) == 0))
+	if(wi_fs_rename_path_without_replacing(path, new_path))
 		return true;
 	
-	wi_log_error(WI_STR("Could not move %@ to %@: %m"), path, folder);
+	error = wi_error_code();
+	
+	/* the files area can be on another volume. The copy is also there if the server crashed before it deleted the file. */
+	if((error == EXDEV && wd_pictures_copy_to_old_folder(path, new_path, &error)) || wd_storage_files_are_equal(path, new_path)) {
+		wd_storage_sync_folder(folder);
+		
+		if(unlink(wi_string_cstring(path)) == 0)
+			return true;
+		
+		error = errno;
+	}
+	
+	wi_log_error(WI_STR("Could not move %@ to %@: %s"), path, folder, strerror(error));
 	
 	return false;
+}
+
+
+
+/* It only gets its name when it is complete and on the disk */
+static wi_boolean_t wd_pictures_copy_to_old_folder(wi_string_t *path, wi_string_t *new_path, int *error) {
+	wi_string_t		*temporary;
+	
+	temporary = wi_string_by_appending_path_component(wd_pictures_old_folder(),
+		wi_string_with_format(WI_STR(".%@"), wi_string_last_path_component(new_path)));
+	
+	/* a crash can have left a part of it */
+	(void) unlink(wi_string_cstring(temporary));
+	
+	if(!wd_storage_copy_file(path, temporary, 0600)) {
+		*error = errno;
+		
+		return false;
+	}
+	
+	if(!wi_fs_rename_path_without_replacing(temporary, new_path)) {
+		*error = wi_error_code();
+		(void) unlink(wi_string_cstring(temporary));
+		
+		return false;
+	}
+	
+	return true;
 }
 
 
@@ -1255,13 +1365,42 @@ static int wd_pictures_open_file(uint64_t number) {
 
 /* In the order in which it can be renamed */
 static void wd_pictures_delete_file(uint64_t number) {
+	wi_string_t		*error = NULL;
+	
+	if(!wd_pictures_delete_files_with_error(number, &error))
+		wi_log_error(WI_STR("Could not delete %@"), error);
+}
+
+
+
+/* Returns false with what has failed if one is still there */
+static wi_boolean_t wd_pictures_delete_files_with_error(uint64_t number, wi_string_t **error) {
 	wi_string_t		*paths[] = { wd_pictures_new_path(number), wd_pictures_path(number) };
 	wi_uinteger_t	i;
+	wi_boolean_t	result = true;
 	
 	for(i = 0; i < WI_ARRAY_SIZE(paths); i++) {
-		if(unlink(wi_string_cstring(paths[i])) < 0 && errno != ENOENT)
-			wi_log_error(WI_STR("Could not delete %@: %s"), paths[i], strerror(errno));
+		if(unlink(wi_string_cstring(paths[i])) < 0 && errno != ENOENT) {
+			*error = wi_string_with_format(WI_STR("%@: %s"), paths[i], strerror(errno));
+			result = false;
+		}
 	}
+	
+	return result;
+}
+
+
+
+/* Returns false if the file may still be there */
+static wi_boolean_t wd_pictures_remove_attachment(wi_string_t *file) {
+	wi_string_t		*error = NULL;
+	
+	if(wd_attachments_remove(file, &error))
+		return true;
+	
+	wi_log_error(WI_STR("Could not delete %@"), error);
+	
+	return false;
 }
 
 
@@ -1846,7 +1985,7 @@ void wd_pictures_remove_files(wi_array_t *pictures) {
 		picture = WI_ARRAY(pictures, i);
 		
 		if(picture->file) {
-			wd_attachments_remove(picture->file);
+			wd_pictures_remove_attachment(picture->file);
 			wi_release(picture->file);
 			picture->file = NULL;
 		}

@@ -6,7 +6,7 @@ import os
 import time
 
 import client
-from harness import account_line, user_fields, wait_until
+from harness import account_line, group_fields, user_fields, wait_until
 from test_boards import GS, RS, BoardsTestCase
 from test_history import DATE
 from test_rights import rights_line
@@ -55,11 +55,25 @@ class ProfilesTestCase(BoardsTestCase):
         self.assertEqual(sorted(times, reverse=True), times)
         return [tuple(message.fields[1:]) for message in messages]
 
+    def connects_of(self, connection, *attributes):
+        """The same with accounts other than "guest" that belong to nobody."""
+        return [tuple(message.fields[1:]) for message in connection.run("CONNECTS", *attributes).messages if message.code == 370]
+
     def leave(self, server, connection):
         """Until the server has noticed it."""
         connection.close()
         with self.login(server) as other:
             wait_until(lambda: connection.uid not in other.users())
+
+    def first_message(self, server, name="guest", password="", extension=client.EXTENSION):
+        """The 201 of a new session."""
+        connection = self.connect(server)
+        connection.hello()
+        connection.negotiate(extension)
+        connection.send("NICK", name)
+        connection.send("USER", name)
+        connection.send("PASS", client.password_hash(password))
+        return connection.wait_for(201)
 
 
 class ProfilesTest(ProfilesTestCase):
@@ -175,16 +189,6 @@ class ProfilesTest(ProfilesTestCase):
         self.assertEqual({"since"}, set(self.profile(admin, "member")))
         self.assertNotIn("last", self.first_message(server, "member", "secret").attributes)
 
-    def first_message(self, server, name="guest", password="", extension=client.EXTENSION):
-        """The 201 of a new session."""
-        connection = self.connect(server)
-        connection.hello()
-        connection.negotiate(extension)
-        connection.send("NICK", name)
-        connection.send("USER", name)
-        connection.send("PASS", client.password_hash(password))
-        return connection.wait_for(201)
-
     def test_last(self):
         server = self.start_server_with()
         self.assertEqual({}, self.first_message(server, "member", "secret").attributes)
@@ -242,6 +246,71 @@ class ConnectsTest(ProfilesTestCase):
         self.assertNotIn("member", [login for _, login in self.connects(anna)], "what was hidden stays so")
         self.member(server)
         self.assertIn(("member", "member"), self.connects(anna))
+
+    def test_right_to_hide(self):
+        """Nobody sees when somebody with "hide-activity" was here, also from before, and nobody is told that it is so."""
+        hide = "hide-activity=1"
+        server = self.start_server_with(
+            users=account_line(user_fields("grouped", "secret", "quiet")) + rights_line(user_fields("shown", "secret", "open"), hide) +
+            account_line(user_fields("visitors")),
+            groups=rights_line(group_fields("quiet"), hide) + account_line(group_fields("open")))
+        admin, anna = self.extended(server, "admin", "secret"), self.member(server, "anna")
+        with self.member(server, nick="Before"), self.plain(server, "visitors", nick="Before"):
+            self.assertEqual({"Before"}, {nick for nick, login in self.connects_of(admin) if login in ("member", "visitors")})
+        names = ("member", "visitors", "grouped", "shown")
+        for name in names[:2]:
+            fields = user_fields(name, "secret" if name == "member" else "")
+            self.assertEqual(0, admin.run("EDITUSER", *fields, "rights=" + hide).code)
+        sessions = [self.extended(server, name, "" if name == "visitors" else "secret") for name in names]
+        for connection in (admin, anna, sessions[0]):
+            self.assertEqual({"shown"}, {login for _, login in self.connects_of(connection)} & set(names))
+        # They take no place of others.
+        self.assertEqual(["shown", "anna"], [login for _, login in self.connects_of(admin, "limit=2")])
+        self.assertEqual({"shown", "admin", "anna"}, {login for login, in self.query(server, "SELECT login FROM connects")} - {"member", "visitors"})
+        # All see them while they are online.
+        self.assertLessEqual(set(names), {user["login"] for user in anna.users().values()})
+        # The own switch is another thing, and only tells about itself.
+        profile = self.profile(sessions[0], "member")
+        self.assertEqual("0", profile["hidden"])
+        self.set(sessions[0], "hidden=0")
+        self.assertIn("hide-activity", sessions[0].run("PRIVILEGES").messages[-1].attributes["effective"].split())
+        for session in sessions:
+            self.leave(server, session)
+        for name, seen in (("member", False), ("grouped", False), ("shown", True)):
+            for connection in (admin, anna):
+                self.assertEqual(seen, "seen" in self.profile(connection, name), name)
+        self.assertNotIn("hidden", self.profile(admin, "member"))
+        self.assertIn("last", self.first_message(server, "member", "secret").attributes, "only for oneself")
+        # What was not recorded stays unknown.
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("member", "secret"), "rights=hide-activity=").code)
+        self.assertEqual(["Before"], [nick for nick, login in self.connects_of(admin) if login == "member"])
+        with self.member(server, nick="After") as member:
+            self.assertEqual("After", next(nick for nick, login in self.connects_of(admin) if login == "member"))
+            # Either of the two hides.
+            self.set(member, "hidden=1")
+        self.assertNotIn("member", [login for _, login in self.connects_of(admin)])
+
+    def test_right_to_hide_is_taken_away(self):
+        server = self.start_server_with(users=rights_line(user_fields("shy", "secret"), "hide-activity=1"))
+        admin = self.extended(server, "admin", "secret")
+        self.leave(server, self.member(server, "shy"))
+        for changes, seen in (("", False), ("hide-activity=0", True), ("hide-activity=1", False), ("hide-activity=", True)):
+            self.assertEqual(0, admin.run("EDITUSER", *user_fields("shy", "secret"), "rights=" + changes).code)
+            self.assertEqual(seen, "seen" in self.profile(admin, "shy"), changes)
+        self.assertNotIn("shy", [login for _, login in self.connects(admin)])
+
+    def test_accounts_can_not_be_read(self):
+        """Then it is not known who is hidden."""
+        server = self.start_server_with(users=account_line(user_fields("grouped", "secret", "quiet")),
+                                        groups=rights_line(group_fields("quiet"), "hide-activity=1"))
+        member = self.member(server)
+        for name in ("anna", "grouped"):
+            self.leave(server, self.member(server, name))
+        self.assertEqual([True, False], ["seen" in self.profile(member, name) for name in ("anna", "grouped")])
+        os.rename(server.path("groups"), server.path("saved"))
+        os.mkdir(server.path("groups"))
+        self.connects(member, code=500)
+        self.assertEqual([False, False], ["seen" in self.profile(member, name) for name in ("anna", "grouped")])
 
     def test_setting(self):
         """In hours. What is older is deleted, also when the setting changes."""
