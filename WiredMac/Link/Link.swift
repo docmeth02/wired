@@ -83,9 +83,9 @@ final class Link: Sendable {
 		close()
 	}
 
-	/// Sends commands in the order of the calls, without waiting.
-	func send(_ command: Command) {
-		writer.send(command)
+	/// Sends commands in the order of the calls, without waiting. Only servers for Wired 1.2 know tags.
+	func send(_ command: Command, tag: Tag? = nil) {
+		writer.send(command, tag: tag)
 	}
 
 	/// Closes the connection after what has already been sent.
@@ -106,11 +106,16 @@ final class Link: Sendable {
 			while let data = try socket.read() {
 				inbox.noteData()
 
-				let messages = splitter.append(data).compactMap(ServerMessage.init).filter { message in
+				let received = splitter.append(data)
+				let messages = received.compactMap(ServerMessage.init).filter { message in
 					message != .pong || writer.receivedPong()
 				}
 
-				guard inbox.add(messages) else { return }
+				for case .agreement(let agreement?) in messages {
+					splitter.maximumLength = agreement.parameters.messageLength
+				}
+
+				guard inbox.add(messages, size: received.reduce(0) { $0 + $1.count }) else { return }
 			}
 
 			inbox.close(LinkError.closedByServer)
@@ -121,15 +126,20 @@ final class Link: Sendable {
 }
 
 /// Keeps the messages until the reader takes them. When it is full, the server has to wait.
-private final class Inbox: Sendable {
+final class Inbox: Sendable {
 	private struct State {
 		var messages: [ServerMessage] = []
+		/// How many bytes they had.
+		var size = 0
 		var isClosed = false
 		/// Whether anything has arrived since the last look.
 		var hasNewData = false
+
+		var isFull: Bool { messages.count >= Inbox.capacity || size >= Inbox.maximumSize }
 	}
 
 	private static let capacity = 500
+	static let maximumSize = 64 * 1024 * 1024
 
 	/// Has an element whenever there may be messages to take.
 	let arrivals: AsyncThrowingStream<Void, any Error>
@@ -143,15 +153,16 @@ private final class Inbox: Sendable {
 	}
 
 	/// Adds messages, if necessary after waiting. Returns `false` if nobody will read them.
-	func add(_ messages: [ServerMessage]) -> Bool {
+	func add(_ messages: [ServerMessage], size: Int) -> Bool {
 		guard !messages.isEmpty else { return true }
 
 		while true {
 			let (isClosed, isFull) = state.withLock { state in
-				let isFull = state.messages.count >= Self.capacity
+				let isFull = state.isFull
 
 				if !isFull {
 					state.messages += messages
+					state.size += size
 				}
 
 				return (state.isClosed, isFull)
@@ -178,7 +189,7 @@ private final class Inbox: Sendable {
 		state.withLock { state in
 			defer { state.hasNewData = false }
 
-			return state.hasNewData || state.messages.count >= Self.capacity
+			return state.hasNewData || state.isFull
 		}
 	}
 
@@ -188,7 +199,10 @@ private final class Inbox: Sendable {
 		}
 
 		return state.withLock { state in
-			defer { state.messages = [] }
+			defer {
+				state.messages = []
+				state.size = 0
+			}
 
 			return state.messages
 		}
@@ -215,11 +229,11 @@ private final class LinkWriter: Sendable {
 		self.socket = socket
 	}
 
-	func send(_ command: Command) {
+	func send(_ command: Command, tag: Tag?) {
 		if command == .ping {
-			sendPing(isKeepAlive: false)
+			sendPing(isKeepAlive: false, tag: tag)
 		} else {
-			write(command)
+			write(command, tag: tag)
 		}
 	}
 
@@ -243,17 +257,17 @@ private final class LinkWriter: Sendable {
 		}
 	}
 
-	private func sendPing(isKeepAlive: Bool) {
+	private func sendPing(isKeepAlive: Bool, tag: Tag? = nil) {
 		// The lock keeps the order of the pings and that of their commands the same.
 		pings.withLock { pings in
 			pings.append(isKeepAlive)
-			write(.ping)
+			write(.ping, tag: tag)
 		}
 	}
 
-	private func write(_ command: Command) {
+	private func write(_ command: Command, tag: Tag?) {
 		queue.async { [socket] in
-			socket.write(command.encoded)
+			socket.write(tag.map(command.encoded(with:)) ?? command.encoded)
 		}
 	}
 }

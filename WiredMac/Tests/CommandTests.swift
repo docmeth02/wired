@@ -67,6 +67,31 @@ final class CommandTests: XCTestCase {
 		}
 	}
 
+	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
+	func testOffer() {
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 transfers=1")
+	}
+
+	/// The rules of Wired 1.2 about control characters are different for texts, lines and paths.
+	func testTaggedCommands() {
+		func encoded(_ command: Command) -> String {
+			XCTAssertEqual(command.encoded(with: 7).last, "\u{4}")
+
+			return String(command.encoded(with: 7).dropLast()).replacing("\u{1C}", with: "|")
+		}
+
+		XCTAssertEqual(encoded(.news), "@7 NEWS")
+		XCTAssertEqual(encoded(.pass(PasswordHash(password: ""))), "@7 PASS ")
+		XCTAssertEqual(encoded(.list(path: "/a\u{7}\n b")), "@7 LIST /a\u{7}\n b")
+		XCTAssertEqual(encoded(.setComment("one\r\ntwo\rthree\u{2028}four\tfive\u{2029}", path: "/a\r")), "@7 COMMENT /a\r|one\ntwo\nthree\nfour\tfive\n")
+		XCTAssertEqual(encoded(.say(1, "a\u{0}b\u{4}c\u{1C}d\u{1D}e\u{1E}f\u{7F}g\u{85}h\r\r\n\n")), "@7 SAY 1|ab c d e f g h\n\n\n")
+		XCTAssertEqual(encoded(.topic(1, "a\r\nb\tc\u{2028}d\ne")), "@7 TOPIC 1|a b c d e")
+		XCTAssertEqual(encoded(.nick("\u{1F468}\u{200D}\u{1F469} é \u{202E}")), "@7 NICK \u{1F468}\u{200D}\u{1F469} é \u{202E}")
+
+		// In Wired 1.1, only what would break the command is left out.
+		XCTAssertEqual(self.encoded(.topic(1, "a\r\nb\u{1D}")), "TOPIC 1|a\r\nb\u{1D}")
+	}
+
 	func testAccounts() {
 		var privileges = Privileges()
 

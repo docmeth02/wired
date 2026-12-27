@@ -6,6 +6,10 @@ enum ServerMessage: Equatable, Sendable {
 	case loggedIn(UserID)
 	case pong
 	case banner(Data?)
+	/// What the server agrees to beyond Wired 1.1, or `nil` if this client can't use it.
+	case agreement(Agreement?)
+	/// The end of a command with a tag, and its error if it has failed.
+	case commandEnded(Tag, ServerError?)
 
 	case chat(ChatID, from: UserID, text: String)
 	case action(ChatID, from: UserID, text: String)
@@ -37,8 +41,10 @@ enum ServerMessage: Equatable, Sendable {
 	case foundFile(RemoteFile)
 	case searchCompleted
 
-	case transferReady(path: String, offset: UInt64, hash: String)
-	case transferQueued(path: String, position: UInt32)
+	/// The tag is that of the request, if the server has agreed to tell it.
+	case transferReady(path: String, offset: UInt64, hash: String, tag: Tag? = nil)
+	case transferQueued(path: String, position: UInt32, tag: Tag? = nil)
+	case transferEnded(Tag, ServerError?)
 
 	case privileges(Privileges)
 	case userAccount(UserAccount)
@@ -78,6 +84,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 201: self = .loggedIn(try fields.number(0))
 		case 202: self = .pong
 		case 203: self = .banner(fields.image(0))
+		case 210: self = .agreement(Agreement(fields[0], parameters: fields[1]))
+		case 211: self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: fields.attributes(from: 2)))
 
 		case 300: self = .chat(try fields.number(0), from: try fields.number(1), text: fields.text(2))
 		case 301: self = .action(try fields.number(0), from: try fields.number(1), text: fields.text(2))
@@ -100,9 +108,18 @@ enum ServerMessage: Equatable, Sendable {
 		case 340: self = .userIconChanged(try fields.number(0), fields.icon(1))
 		case 341: self = .topic(try fields.number(0), Topic(fields))
 
-		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2])
-		case 401: self = .transferQueued(path: fields[0], position: try fields.number(1))
+		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2],
+			tag: fields.attributes(from: 3).number("tag"))
+		case 401: self = .transferQueued(path: fields[0], position: try fields.number(1), tag: fields.attributes(from: 2).number("tag"))
 		case 402: self = .fileInfo(try RemoteFile(fields), checksum: fields[5], comment: fields.text(6))
+		case 405:
+			let attributes = fields.attributes(from: 3)
+
+			// Every request has a tag.
+			guard let tag: Tag = attributes.number("tag") else { return nil }
+
+			self = .transferEnded(tag, ServerError(result: fields[2], attributes: attributes))
+
 		case 410: self = .file(try RemoteFile(fields))
 		case 411: self = .filesCompleted(path: fields[0], available: fields.optionalNumber(1))
 		case 420: self = .foundFile(try RemoteFile(fields))

@@ -44,6 +44,8 @@ struct Login: Sendable {
 	/// What the server knows about the user.
 	let profile: Profile
 	let serverInfo: ServerInfo
+	/// What can be used beyond Wired 1.1, if the server knows more.
+	let agreement: Agreement?
 	/// What the server said right after it.
 	let firstMessages: ArraySlice<ServerMessage>
 
@@ -63,6 +65,7 @@ struct Login: Sendable {
 		}
 
 		var serverInfo: ServerInfo?
+		var agreement: Agreement?
 		var lastError: ServerError?
 
 		link.send(.hello)
@@ -77,6 +80,11 @@ struct Login: Sendable {
 
 					serverInfo = info
 
+				case .agreement(let answer):
+					guard let answer else { throw LinkError.otherDraft }
+
+					agreement = answer
+
 				case .loggedIn(let userID):
 					guard let serverInfo else { break }
 
@@ -84,6 +92,7 @@ struct Login: Sendable {
 					self.userID = userID
 					self.profile = profile
 					self.serverInfo = serverInfo
+					self.agreement = agreement
 					firstMessages = messages[(index + 1)...]
 
 					return
@@ -120,7 +129,7 @@ struct Login: Sendable {
 			link.send(.status(profile.status))
 		}
 
-		link.send(.client(version: clientVersion))
+		link.send(.client(version: clientVersion, offer: server.protocolVersion >= 1.1 ? Agreement.offer : nil))
 		link.send(.user(credentials.login))
 		link.send(.pass(PasswordHash(password: credentials.password)))
 		link.send(.ping)

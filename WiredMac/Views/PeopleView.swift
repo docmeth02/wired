@@ -127,10 +127,27 @@ private struct PersonRow: View {
 				}
 			}
 			.lineLimit(1)
+
+			if let kind = person.kindDescription {
+				Spacer(minLength: 0)
+
+				// Apart from the nick, which could say the same.
+				Text(kind)
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.fixedSize()
+			}
 		}
 		.padding(.vertical, 3)
 		.accessibilityElement(children: .combine)
 		.accessibilityValue(person.isIdle ? Text("person.idle") : Text(verbatim: ""))
+	}
+}
+
+extension Person {
+	/// Whether the user is a member or a guest, if the server tells it.
+	var kindDescription: String? {
+		isMember.map { $0 ? String(localized: "Member") : String(localized: "Guest") }
 	}
 }
 

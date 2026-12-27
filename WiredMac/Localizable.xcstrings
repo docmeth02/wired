@@ -3829,6 +3829,35 @@
         }
       }
     },
+    "Account" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウント"
+          }
+        }
+      }
+    },
     "Account Exists" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6704,6 +6733,35 @@
         }
       }
     },
+    "Content Refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhalt abgelehnt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenu refusé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenuto Rifiutato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容が拒否されました"
+          }
+        }
+      }
+    },
     "Continue" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8966,6 +9024,35 @@
         }
       }
     },
+    "Guest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gast"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invité"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ospite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲスト"
+          }
+        }
+      }
+    },
     "Guests" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9542,6 +9629,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アドレスが正しくありません"
+          }
+        }
+      }
+    },
+    "Invalid Invitation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ungültige Einladung"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitation non valide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invito Non Valido"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待が無効です"
           }
         }
       }
@@ -10298,6 +10414,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "メインウインドウ"
+          }
+        }
+      }
+    },
+    "Member" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitglied"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membro"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メンバー"
           }
         }
       }
@@ -11723,6 +11868,35 @@
         }
       }
     },
+    "Not Found" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gefunden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introuvable"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non Trovato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "見つかりません"
+          }
+        }
+      }
+    },
     "Nothing has been sent." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12997,6 +13171,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ に再接続しています…"
+          }
+        }
+      }
+    },
+    "Registration Closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registrierung geschlossen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inscriptions fermées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registrazione Chiusa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登録は受け付けていません"
           }
         }
       }
@@ -15408,6 +15611,35 @@
         }
       }
     },
+    "The invitation code is missing, unknown, expired or has already been used." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Einladungscode fehlt, ist unbekannt, abgelaufen oder wurde bereits verwendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code d’invitation est absent, inconnu, expiré ou déjà utilisé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice di invito manca, è sconosciuto, scaduto o già stato usato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待コードがないか、不明、期限切れ、または使用済みです。"
+          }
+        }
+      }
+    },
     "The keychain did not answer in time." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15669,6 +15901,64 @@
         }
       }
     },
+    "The server could not carry out the command." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte den Befehl nicht ausführen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu exécuter la commande."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non ha potuto eseguire il comando."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバはコマンドを実行できませんでした。"
+          }
+        }
+      }
+    },
+    "The server could not start one of the uploads in its queue, but does not say which one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte einen der Uploads in seiner Warteschlange nicht starten, sagt aber nicht, welchen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu démarrer l’un des envois de sa file d’attente, mais n’indique pas lequel."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non ha potuto iniziare uno degli invii nella sua coda, ma non indica quale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは待ち行列にあるアップロードの 1 つを開始できませんでしたが、どれであるかは示していません。"
+          }
+        }
+      }
+    },
     "The server did not answer in time." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15694,6 +15984,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバが時間内に応答しませんでした。"
+          }
+        }
+      }
+    },
+    "The server did not understand the command." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat den Befehl nicht verstanden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas compris la commande."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non ha compreso il comando."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバはコマンドを理解できませんでした。"
+          }
+        }
+      }
+    },
+    "The server does not accept registrations." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt keine Registrierungen an."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’accepte pas les inscriptions."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non accetta registrazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは登録を受け付けていません。"
           }
         }
       }
@@ -15727,6 +16075,64 @@
         }
       }
     },
+    "The server received too many requests. Please try again later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat zu viele Anfragen erhalten. Bitte versuchen Sie es später erneut."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a reçu trop de requêtes. Veuillez réessayer plus tard."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server ha ricevuto troppe richieste. Riprova più tardi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが受け取った要求が多すぎます。しばらくしてからもう一度お試しください。"
+          }
+        }
+      }
+    },
+    "The server received too many requests. Please wait: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat zu viele Anfragen erhalten. Bitte warten Sie: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a reçu trop de requêtes. Veuillez patienter : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server ha ricevuto troppe richieste. Attendi: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが受け取った要求が多すぎます。お待ちください：%@"
+          }
+        }
+      }
+    },
     "The server refused the connection. Perhaps it is not running, or uses another port." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -15752,6 +16158,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバが接続を拒否しました。起動していないか、別のポートを使用している可能性があります。"
+          }
+        }
+      }
+    },
+    "The server reported an unknown error." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat einen unbekannten Fehler gemeldet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a signalé une erreur inconnue."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server ha segnalato un errore sconosciuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが不明なエラーを報告しました。"
           }
         }
       }
@@ -15810,6 +16245,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "トラッカーのサーバを読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "The text is too long, or contains something that the server doesn't accept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Text ist zu lang oder enthält etwas, das der Server nicht akzeptiert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte est trop long ou contient quelque chose que le serveur n’accepte pas."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il testo è troppo lungo o contiene qualcosa che il server non accetta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストが長すぎるか、サーバが受け付けないものが含まれています。"
+          }
+        }
+      }
+    },
+    "The time in which this could be changed has passed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Zeit, in der dies geändert werden konnte, ist abgelaufen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le délai pendant lequel ceci pouvait être modifié est dépassé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tempo in cui era possibile modificarlo è scaduto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更できる期間が過ぎました。"
           }
         }
       }
@@ -16220,6 +16713,35 @@
         }
       }
     },
+    "This server and this client use different drafts of the Wired 1.2 protocol. Please install the latest version of both." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server und dieser Client verwenden verschiedene Entwürfe des Protokolls Wired 1.2. Bitte installieren Sie die neueste Version von beiden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur et ce client utilisent des ébauches différentes du protocole Wired 1.2. Veuillez installer la dernière version des deux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo server e questo client usano bozze diverse del protocollo Wired 1.2. Installa l’ultima versione di entrambi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバとこのクライアントは、Wired 1.2 プロトコルの異なる草案を使用しています。両方の最新バージョンをインストールしてください。"
+          }
+        }
+      }
+    },
     "This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please use a Wired 2.0 client instead." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16245,6 +16767,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このサーバはお使いのクライアントとの互換性がない、より新しい Wired 2.0 プロトコルを使用しているようです。代わりに Wired 2.0 対応のクライアントを使用してください。"
+          }
+        }
+      }
+    },
+    "Too Late" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu spät"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop tard"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppo Tardi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間切れです"
+          }
+        }
+      }
+    },
+    "Too Many Requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu viele Anfragen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de requêtes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Troppe Richieste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要求が多すぎます"
           }
         }
       }
@@ -17148,6 +17728,35 @@
         }
       }
     },
+    "Waiting for Approval" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf Freigabe"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d’approbation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Attesa di Approvazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認待ち"
+          }
+        }
+      }
+    },
     "Waiting for the server…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17231,6 +17840,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "すでに転送された部分は残るので、あとで続けることができます。"
+          }
+        }
+      }
+    },
+    "What you referred to does not exist, or you have no access to it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Gewünschte existiert nicht, oder Sie haben keinen Zugriff darauf."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’élément demandé n’existe pas, ou vous n’y avez pas accès."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’elemento richiesto non esiste, oppure non hai accesso a esso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定されたものは存在しないか、アクセス権がありません。"
           }
         }
       }
@@ -17550,6 +18188,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自分：%@"
+          }
+        }
+      }
+    },
+    "Your account has not been approved yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihr Account wurde noch nicht freigegeben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre compte n’a pas encore été approuvé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo account non è ancora stato approvato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "あなたのアカウントはまだ承認されていません。"
           }
         }
       }

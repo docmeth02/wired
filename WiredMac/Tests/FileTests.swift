@@ -3,7 +3,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Browsing, changing and finding files on a real server.
-final class FileTests: ServerTestCase {
+class FileTests: ServerTestCase {
 	private func start(login: String = "admin") async throws -> (session: Session, remote: URL) {
 		let server = try await startServer(.proxied)
 		let path = await server.nextLine()

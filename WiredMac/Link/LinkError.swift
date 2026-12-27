@@ -4,6 +4,8 @@ enum LinkError: Error, Equatable {
 	/// The connection could not be made, with the reason.
 	case notConnected(String)
 	case wired2Server
+	/// The server follows another draft of Wired 1.2.
+	case otherDraft
 	case certificateMissing
 	case certificatesNotAccessible
 	case certificateChanged(CertificateChange)
@@ -28,7 +30,7 @@ extension LinkError: LocalizedError {
 		switch self {
 		case .notConnected:
 			String(localized: "Could Not Connect")
-		case .wired2Server:
+		case .wired2Server, .otherDraft:
 			String(localized: "Incompatible Server")
 		case .certificateMissing:
 			String(localized: "No Certificate")
@@ -51,6 +53,8 @@ extension LinkError: LocalizedError {
 			reason
 		case .wired2Server:
 			String(localized: "This server appears to use the newer Wired 2.0 protocol, which is incompatible with this client. Please use a Wired 2.0 client instead.")
+		case .otherDraft:
+			String(localized: "This server and this client use different drafts of the Wired 1.2 protocol. Please install the latest version of both.")
 		case .certificateMissing:
 			String(localized: "The connection was closed, because the server did not present a usable certificate.")
 		case .certificatesNotAccessible:

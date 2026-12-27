@@ -3,7 +3,8 @@ import Foundation
 /// Everything the client says to a server or tracker.
 enum Command: Equatable, Sendable {
 	case hello
-	case client(version: String)
+	/// The offer says what the client can do beyond Wired 1.1. Older servers ignore it.
+	case client(version: String, offer: String? = nil)
 	case nick(String)
 	case status(String)
 	case icon(Data)
@@ -91,11 +92,20 @@ enum Command: Equatable, Sendable {
 
 	/// The command as it is sent, with its separator.
 	var encoded: String {
+		encode { $0.string }
+	}
+
+	/// The command as a server for Wired 1.2 expects it, which answers with the tag. It refuses control characters in texts.
+	func encoded(with tag: Tag) -> String {
+		"@\(tag) " + encode { $0.plainString }
+	}
+
+	private func encode(_ string: (Argument) -> String) -> String {
 		let (name, arguments) = parts
 
 		guard !arguments.isEmpty else { return name + "\u{4}" }
 
-		return name + " " + arguments.map(Self.withoutSeparators).joined(separator: "\u{1C}") + "\u{4}"
+		return name + " " + arguments.map { Self.withoutSeparators(string($0)) }.joined(separator: "\u{1C}") + "\u{4}"
 	}
 
 	/// A separator within an argument, for example in pasted text, would begin another argument or command, and
@@ -104,63 +114,90 @@ enum Command: Equatable, Sendable {
 		String(String.UnicodeScalarView(argument.unicodeScalars.filter { !["\u{0}", "\u{4}", "\u{1C}"].contains($0) }))
 	}
 
-	private var parts: (name: String, arguments: [String]) {
+	private enum Argument: ExpressibleByStringInterpolation {
+		case line(String)
+		/// Text that may have several lines.
+		case text(String)
+		/// A path, which has to be the one that the server has sent.
+		case path(String)
+
+		init(stringLiteral value: String) {
+			self = .line(value)
+		}
+
+		var string: String {
+			switch self {
+			case .line(let string), .text(let string), .path(let string): string
+			}
+		}
+
+		/// Without what Wired 1.2 forbids.
+		var plainString: String {
+			switch self {
+			case .line(let string): string.plainLine
+			case .text(let string): string.plainText
+			case .path(let string): string
+			}
+		}
+	}
+
+	private var parts: (name: String, arguments: [Argument]) {
 		switch self {
 		case .hello: ("HELLO", [])
-		case .client(let version): ("CLIENT", [version])
-		case .nick(let nick): ("NICK", [nick])
-		case .status(let status): ("STATUS", [status])
-		case .icon(let image): ("ICON", ["0", image.base64EncodedString()])		// 0 was the number of a built-in icon
-		case .user(let login): ("USER", [login])
-		case .pass(let password): ("PASS", [password.string])
+		case .client(let version, let offer): ("CLIENT", [.line(version)] + (offer.map { [.line($0)] } ?? []))
+		case .nick(let nick): ("NICK", [.line(nick)])
+		case .status(let status): ("STATUS", [.line(status)])
+		case .icon(let image): ("ICON", ["0", .line(image.base64EncodedString())])		// 0 was the number of a built-in icon
+		case .user(let login): ("USER", [.line(login)])
+		case .pass(let password): ("PASS", [.line(password.string)])
 		case .ping: ("PING", [])
 		case .banner: ("BANNER", [])
 		case .privileges: ("PRIVILEGES", [])
 
 		case .who(let chat): ("WHO", ["\(chat)"])
-		case .say(let chat, let text): ("SAY", ["\(chat)", text])
-		case .me(let chat, let text): ("ME", ["\(chat)", text])
-		case .topic(let chat, let text): ("TOPIC", ["\(chat)", text])
+		case .say(let chat, let text): ("SAY", ["\(chat)", .text(text)])
+		case .me(let chat, let text): ("ME", ["\(chat)", .text(text)])
+		case .topic(let chat, let text): ("TOPIC", ["\(chat)", .line(text)])
 		case .privateChat: ("PRIVCHAT", [])
 		case .invite(let user, let chat): ("INVITE", ["\(user)", "\(chat)"])
 		case .join(let chat): ("JOIN", ["\(chat)"])
 		case .decline(let chat): ("DECLINE", ["\(chat)"])
 		case .leave(let chat): ("LEAVE", ["\(chat)"])
 
-		case .message(let text, let user): ("MSG", ["\(user)", text])
-		case .broadcast(let text): ("BROADCAST", [text])
+		case .message(let text, let user): ("MSG", ["\(user)", .text(text)])
+		case .broadcast(let text): ("BROADCAST", [.text(text)])
 		case .info(let user): ("INFO", ["\(user)"])
-		case .kick(let user, let reason): ("KICK", ["\(user)", reason])
-		case .ban(let user, let reason): ("BAN", ["\(user)", reason])
+		case .kick(let user, let reason): ("KICK", ["\(user)", .text(reason)])
+		case .ban(let user, let reason): ("BAN", ["\(user)", .text(reason)])
 
 		case .news: ("NEWS", [])
-		case .postNews(let text): ("POST", [text])
+		case .postNews(let text): ("POST", [.text(text)])
 		case .clearNews: ("CLEARNEWS", [])
 
-		case .list(let path): ("LIST", [path])
-		case .listRecursively(let path): ("LISTRECURSIVE", [path])
-		case .stat(let path): ("STAT", [path])
-		case .search(let query): ("SEARCH", [query])
-		case .createFolder(let path): ("FOLDER", [path])
-		case .setKind(let kind, let path): ("TYPE", [path, "\(kind.rawValue)"])
-		case .setComment(let comment, let path): ("COMMENT", [path, comment])
-		case .move(let source, let destination): ("MOVE", [source, destination])
-		case .delete(let path): ("DELETE", [path])
+		case .list(let path): ("LIST", [.path(path)])
+		case .listRecursively(let path): ("LISTRECURSIVE", [.path(path)])
+		case .stat(let path): ("STAT", [.path(path)])
+		case .search(let query): ("SEARCH", [.line(query)])
+		case .createFolder(let path): ("FOLDER", [.path(path)])
+		case .setKind(let kind, let path): ("TYPE", [.path(path), "\(kind.rawValue)"])
+		case .setComment(let comment, let path): ("COMMENT", [.path(path), .text(comment)])
+		case .move(let source, let destination): ("MOVE", [.path(source), .path(destination)])
+		case .delete(let path): ("DELETE", [.path(path)])
 
-		case .get(let path, let offset): ("GET", [path, "\(offset)"])
-		case .put(let path, let size, let checksum): ("PUT", [path, "\(size)", checksum])
-		case .transfer(let hash): ("TRANSFER", [hash])
+		case .get(let path, let offset): ("GET", [.path(path), "\(offset)"])
+		case .put(let path, let size, let checksum): ("PUT", [.path(path), "\(size)", .line(checksum)])
+		case .transfer(let hash): ("TRANSFER", [.line(hash)])
 
 		case .users: ("USERS", [])
 		case .groups: ("GROUPS", [])
-		case .readUser(let name): ("READUSER", [name])
-		case .readGroup(let name): ("READGROUP", [name])
-		case .createUser(let account): ("CREATEUSER", account.arguments)
-		case .createGroup(let account): ("CREATEGROUP", account.arguments)
-		case .editUser(let account): ("EDITUSER", account.arguments)
-		case .editGroup(let account): ("EDITGROUP", account.arguments)
-		case .deleteUser(let name): ("DELETEUSER", [name])
-		case .deleteGroup(let name): ("DELETEGROUP", [name])
+		case .readUser(let name): ("READUSER", [.line(name)])
+		case .readGroup(let name): ("READGROUP", [.line(name)])
+		case .createUser(let account): ("CREATEUSER", account.arguments.map { .line($0) })
+		case .createGroup(let account): ("CREATEGROUP", account.arguments.map { .line($0) })
+		case .editUser(let account): ("EDITUSER", account.arguments.map { .line($0) })
+		case .editGroup(let account): ("EDITGROUP", account.arguments.map { .line($0) })
+		case .deleteUser(let name): ("DELETEUSER", [.line(name)])
+		case .deleteGroup(let name): ("DELETEGROUP", [.line(name)])
 
 		case .trackerCategories: ("CATEGORIES", [])
 		case .trackerServers: ("SERVERS", [])

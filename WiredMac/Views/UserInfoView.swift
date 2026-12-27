@@ -114,8 +114,15 @@ struct UserInfoView: View {
 	private func details(_ info: UserInfo) -> some View {
 		VStack(alignment: .leading, spacing: 14) {
 			DetailGrid {
+				if let kind = person.kindDescription {
+					DetailRow("Account", kind)
+				}
+
 				DetailRow("Login", info.login)
-				DetailRow("Address", info.host.isEmpty || info.host == info.address ? info.address : "\(info.address) (\(info.host))")
+
+				if let address = info.addressDescription {
+					DetailRow("Address", address)
+				}
 
 				if let date = info.loginDate {
 					DetailRow("Online", String(localized: "\(date.elapsedTime), since \(date.relativeDescription(in: .middleOfSentence))"))
@@ -201,6 +208,18 @@ struct DetailRow: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 		}
 		.accessibilityElement(children: .combine)
+	}
+}
+
+extension UserInfo {
+	/// The address and the name of the computer, as far as the server tells them.
+	var addressDescription: String? {
+		switch (address.isEmpty, host.isEmpty || host == address) {
+		case (true, true): nil
+		case (true, false): host
+		case (false, true): address
+		case (false, false): "\(address) (\(host))"
+		}
 	}
 }
 
