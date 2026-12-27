@@ -232,14 +232,40 @@ wi_boolean_t wd_boards_load(void) {
 
 /* Must be called with the publishing lock held */
 static void wd_boards_set_all_grants(wi_array_t *grants) {
-	wi_enumerator_t			*enumerator;
+	wi_enumerator_t			*enumerator, *key_enumerator;
+	wi_mutable_set_t		*used_keys = wi_mutable_set();
 	wd_board_t				*board;
 	wd_store_grant_t		*grant;
+	wd_user_t				*user;
+	wd_member_t				member;
+	wi_string_t				*key;
+	
+	/* what the store has forgotten counts as long as somebody is logged in with it */
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wd_user_state(user) != WD_USER_LOGGED_IN)
+			continue;
+		
+		member = wd_boards_member(user);
+		
+		if(member.identity)
+			wi_mutable_set_add_data(used_keys, wd_boards_grant_key(WD_STORE_USER, member.identity));
+		
+		if(member.group_identity)
+			wi_mutable_set_add_data(used_keys, wd_boards_grant_key(WD_STORE_GROUP, member.group_identity));
+	}
 	
 	enumerator = wi_array_data_enumerator(wd_boards);
 	
-	while((board = wi_enumerator_next_data(enumerator)))
-		wi_mutable_dictionary_remove_all_data(board->grants);
+	while((board = wi_enumerator_next_data(enumerator))) {
+		key_enumerator = wi_array_data_enumerator(wi_dictionary_all_keys(board->grants));
+		
+		while((key = wi_enumerator_next_data(key_enumerator))) {
+			if(!wi_set_contains_data(used_keys, key))
+				wi_mutable_dictionary_remove_data_for_key(board->grants, key);
+		}
+	}
 	
 	enumerator = wi_array_data_enumerator(grants);
 	

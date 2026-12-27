@@ -122,7 +122,7 @@ wi_boolean_t wd_store_begin_session(wd_store_connect_t *connect, wi_boolean_t re
 		if(connect->identity) {
 			result = (wd_store_read_number(&time, "SELECT COALESCE((SELECT login FROM accounts WHERE type = 1 AND identity = ?), 0)", "s", connect->identity) &&
 					  wd_store_read_number(&hidden, "SELECT COALESCE((SELECT hidden FROM accounts WHERE type = 1 AND identity = ?), 0)", "s", connect->identity) &&
-					  wd_store_execute(NULL, "UPDATE accounts SET login = ? WHERE type = 1 AND identity = ?", "ns",
+					  wd_store_execute(NULL, "UPDATE accounts SET login = ? WHERE type = 1 AND identity = ? AND deleted IS NULL", "ns",
 									   (int64_t) connect->time, connect->identity) == SQLITE_DONE);
 		}
 		
@@ -166,7 +166,7 @@ wi_boolean_t wd_store_end_session(wi_string_t *identity) {
 	result = wd_store_begin(WD_STORE_FAST);
 	
 	if(result) {
-		result = wd_store_end(wd_store_execute(NULL, "UPDATE accounts SET logout = ? WHERE type = 1 AND identity = ?", "ns",
+		result = wd_store_end(wd_store_execute(NULL, "UPDATE accounts SET logout = ? WHERE type = 1 AND identity = ? AND deleted IS NULL", "ns",
 											   (int64_t) time(NULL), identity) == SQLITE_DONE);
 	}
 	

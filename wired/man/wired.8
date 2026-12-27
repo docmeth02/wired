@@ -373,7 +373,7 @@ and
 .Dq rights= ,
 from the lines of accounts and groups that are changed with them, and the original versions of 1.x can't read the passwords. Without
 .Dq id= ,
-an account counts as a new one when this version starts again: its users can no longer edit what they have written, have no read markers, and lose access to closed boards that was given to them. After the update to this version, do this before you start the server:
+an account counts as a new one when this version starts again: its users can no longer edit what they have written, have no read markers, and lose access to closed boards that was given to them. What they were denied is allowed again as well. The log has a warning about each of them. After the update to this version, do this before you start the server:
 .Pp
 .Dl wiredctl restore-accounts
 .Pp
