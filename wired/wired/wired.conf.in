@@ -74,7 +74,8 @@ login timeout = 30
 # (default "invite")
 new accounts = invite
 
-# If set, the news file will be truncated after this many entries.
+# If set, users and the news file only get this many entries, the latest
+# ones.
 # (no default)
 #news limit = 100
 
