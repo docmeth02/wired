@@ -177,6 +177,23 @@ Example: login timeout = 30
 Name of the server.
 .Pp
 Example: name = Wired Server
+.It Va new accounts
+How users of new clients can create an account:
+.Dq invite
+with a code from a user who has the right "invite", see
+.Xr wired 8 ,
+.Dq open
+for everybody, or
+.Dq off
+for nobody. It has no effect as long as
+.Va new accounts group
+is not set. An address can create 3 accounts in an hour, and all together 30. The default is "invite".
+.Pp
+Example: new accounts = open
+.It Va new accounts group
+The group that accounts get which users have created themselves. Its privileges and rights are those of every newcomer, so choose them with care. A code works only as long as the user who has created it has all that the group gives. There is no default; without a group that exists, nobody can register.
+.Pp
+Example: new accounts group = Users
 .It Va news
 Path to a news file.
 .Pp

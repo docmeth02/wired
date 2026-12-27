@@ -811,6 +811,18 @@ wd_rights_t wd_user_rights(wd_user_t *user) {
 
 
 
+/* What is counted for the user: the identity of a member, or the address of a guest and before the login */
+wi_string_t * wd_user_sender(wd_user_t *user) {
+	wi_string_t		*identity = NULL;
+	
+	if(wd_user_is_member(user))
+		identity = wd_user_identity(user);
+	
+	return identity ? identity : wd_connections_client_for_ip(wd_user_ip(user));
+}
+
+
+
 /* Returns 0, or the number of the error if the user may not send the text with this formatting, which can be NULL. Must be
    called with the publishing lock held. */
 uint32_t wd_user_check_style(wd_user_t *user, wi_string_t *style, wi_string_t *text) {
@@ -998,6 +1010,13 @@ wi_string_t * wd_user_identifier(wd_user_t *user) {
 	wi_recursive_lock_unlock(user->user_lock);
 	
 	return identifier;
+}
+
+
+
+/* Somebody who has registered has as much time for the login as others. Only the thread of the user reads it before that. */
+void wd_user_restart_login_time(wd_user_t *user) {
+	user->login_time = wi_time_interval();
 }
 
 

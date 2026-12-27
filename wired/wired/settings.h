@@ -65,6 +65,8 @@ struct _wd_settings {
 
 	wi_time_interval_t				idletime;
 	wi_time_interval_t				bantime;
+	wi_string_t						*newaccounts;
+	wi_string_t						*newaccountsgroup;
 	wi_uinteger_t					newslimit;
 	wi_time_interval_t				historytime;
 	wi_uinteger_t					historysize;

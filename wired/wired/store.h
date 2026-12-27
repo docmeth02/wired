@@ -104,6 +104,39 @@ struct _wd_store_entry {
 };
 typedef struct _wd_store_entry			wd_store_entry_t;
 
+/* An invitation that is not used up. The code itself is known only to those who have it. */
+struct _wd_store_code {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	wi_string_t							*hash;
+	
+	/* the identity of an account */
+	wi_string_t							*creator;
+	
+	int64_t								created;
+	int64_t								expires;
+	wi_string_t							*note;
+};
+typedef struct _wd_store_code			wd_store_code_t;
+
+/* A message to those who run the server */
+struct _wd_store_page {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	int64_t								time;
+	
+	/* an identity, or the address of a guest, only to count the pages */
+	wi_string_t							*sender;
+	
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_string_t							*text;
+	wi_boolean_t						member;
+};
+typedef struct _wd_store_page			wd_store_page_t;
+
 
 void									wd_store_init(void);
 void									wd_store_open(wi_string_t *);
@@ -135,5 +168,24 @@ wi_boolean_t							wd_store_number_of_latest(wi_uinteger_t, uint64_t *);
 wd_store_result_t						wd_store_set_marker(wi_string_t *, wi_string_t *, uint64_t *);
 wi_boolean_t							wd_store_marker(wi_string_t *, wi_string_t *, uint64_t *);
 wi_boolean_t							wd_store_count_unread(wi_string_t *, uint64_t, uint64_t *);
+
+wd_store_code_t *						wd_store_code(void);
+wd_store_result_t						wd_store_add_code(wd_store_code_t *, wi_uinteger_t);
+wi_array_t *							wd_store_codes(wi_string_t *);
+wd_store_code_t *						wd_store_code_with_number(uint64_t, wd_store_result_t *);
+wd_store_code_t *						wd_store_code_with_hash(wi_string_t *, wd_store_result_t *);
+wd_store_result_t						wd_store_delete_code(uint64_t);
+wd_store_result_t						wd_store_reserve_code(uint64_t, wi_string_t *);
+wd_store_result_t						wd_store_release_code(wi_string_t *);
+wi_boolean_t							wd_store_use_code(wi_string_t *, wi_string_t *);
+wi_array_t *							wd_store_reservations(void);
+wi_boolean_t							wd_store_expire_codes(void);
+wi_string_t *							wd_store_inviter(wi_string_t *);
+wd_store_result_t						wd_store_find_login_in_entries(wi_string_t *);
+
+wd_store_page_t *						wd_store_page(void);
+wd_store_result_t						wd_store_add_page(wd_store_page_t *, wi_uinteger_t, wi_uinteger_t);
+wi_array_t *							wd_store_pages(void);
+wd_store_result_t						wd_store_delete_page(uint64_t);
 
 #endif /* WD_STORE_H */

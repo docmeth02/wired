@@ -35,6 +35,7 @@
 #include "extensions.h"
 #include "history.h"
 #include "messages.h"
+#include "registration.h"
 #include "server.h"
 #include "store.h"
 #include "style.h"
@@ -75,6 +76,8 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "style",		1,	WD_FEATURE_STYLE,		WD_FEATURE_ENTRIES,		true },
 	{ "change",		1,	WD_FEATURE_CHANGE,		WD_FEATURE_ENTRIES,		true },
 	{ "rights",		1,	WD_FEATURE_RIGHTS,		0,						false },
+	{ "account",	1,	WD_FEATURE_ACCOUNT,		0,						true },
+	{ "page",		1,	WD_FEATURE_PAGE,		0,						true },
 };
 
 
@@ -198,16 +201,24 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 	if(features & WD_FEATURE_STYLE)
 		wi_mutable_string_append_format(parameters, WI_STR(" styles=%u"), WD_STYLE_MAX_RANGES);
 	
+	/* what is sent later must not be older */
+	wd_accounts_begin_reading();
+	
+	if(features & WD_FEATURE_ACCOUNT)
+		wi_mutable_string_append_format(parameters, WI_STR(" register=%s"), wd_registration_mode_name());
+	
 	message = wd_message_with_number(210);
 	wd_message_add_string(message, wd_user_extension(user));
 	wd_message_add_string(message, parameters);
 	
 	wd_sreply_message(user, message);
+	
+	wd_accounts_end_reading();
 }
 
 
 
-/* The configuration has changed, and with it perhaps the parameters */
+/* The configuration has changed, or the group for new accounts, and with it perhaps the parameters */
 void wd_extensions_announce_parameters(void) {
 	wi_enumerator_t		*enumerator;
 	wd_user_t			*user;

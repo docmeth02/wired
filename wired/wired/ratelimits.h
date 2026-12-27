@@ -37,7 +37,12 @@
 enum _wd_ratelimit {
 	WD_RATELIMIT_ENTRIES				= 0,
 	WD_RATELIMIT_CHANGES,
-	WD_RATELIMIT_MARKERS
+	WD_RATELIMIT_MARKERS,
+	WD_RATELIMIT_REGISTRATIONS,
+	WD_RATELIMIT_ALL_REGISTRATIONS,
+	WD_RATELIMIT_PASSWORDS,
+	WD_RATELIMIT_CODES,
+	WD_RATELIMIT_PAGES
 };
 typedef enum _wd_ratelimit				wd_ratelimit_t;
 
@@ -45,5 +50,6 @@ typedef enum _wd_ratelimit				wd_ratelimit_t;
 void									wd_ratelimits_init(void);
 
 wi_boolean_t							wd_ratelimits_count(wd_ratelimit_t, wd_user_t *, wi_uinteger_t *);
+wi_boolean_t							wd_ratelimits_check(wd_ratelimit_t, wd_user_t *, wi_uinteger_t *);
 
 #endif /* WD_RATELIMITS_H */

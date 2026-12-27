@@ -46,7 +46,9 @@
 #include "messages.h"
 #include "news.h"
 #include "passwords.h"
+#include "pages.h"
 #include "ratelimits.h"
+#include "registration.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -120,7 +122,9 @@ static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
 static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
 static wi_boolean_t				wd_rights_attribute(wi_array_t **, wi_uinteger_t, wi_string_t **);
 static wi_boolean_t				wd_number_attribute(wi_array_t *, wi_uinteger_t, const char *, uint64_t, uint64_t, uint64_t *);
+static void						wd_reply_code(uint32_t, wi_uinteger_t);
 static wi_boolean_t				wd_command_is_within_limit(wd_ratelimit_t);
+static void						wd_group_has_changed(wi_string_t *);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
 static void						wd_reply_refusal(uint32_t);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *);
@@ -130,13 +134,17 @@ static void						wd_cmd_banner(wi_array_t *);
 static void						wd_cmd_broadcast(wi_array_t *);
 static void						wd_cmd_clearnews(wi_array_t *);
 static void						wd_cmd_client(wi_array_t *);
+static void						wd_cmd_codes(wi_array_t *);
 static void						wd_cmd_comment(wi_array_t *);
+static void						wd_cmd_createcode(wi_array_t *);
 static void						wd_cmd_creategroup(wi_array_t *);
 static void						wd_cmd_createuser(wi_array_t *);
 static void						wd_cmd_decline(wi_array_t *);
 static void						wd_cmd_delete(wi_array_t *);
+static void						wd_cmd_deletecode(wi_array_t *);
 static void						wd_cmd_deleteentry(wi_array_t *);
 static void						wd_cmd_deletegroup(wi_array_t *);
+static void						wd_cmd_deletepage(wi_array_t *);
 static void						wd_cmd_deleteuser(wi_array_t *);
 static void						wd_cmd_edit(wi_array_t *);
 static void						wd_cmd_editgroup(wi_array_t *);
@@ -160,7 +168,10 @@ static void						wd_cmd_move(wi_array_t *);
 static void						wd_cmd_msg(wi_array_t *);
 static void						wd_cmd_news(wi_array_t *);
 static void						wd_cmd_nick(wi_array_t *);
+static void						wd_cmd_page(wi_array_t *);
+static void						wd_cmd_pages(wi_array_t *);
 static void						wd_cmd_pass(wi_array_t *);
+static void						wd_cmd_password(wi_array_t *);
 static void						wd_cmd_ping(wi_array_t *);
 static void						wd_cmd_post(wi_array_t *);
 static void						wd_cmd_privchat(wi_array_t *);
@@ -168,6 +179,7 @@ static void						wd_cmd_privileges(wi_array_t *);
 static void						wd_cmd_put(wi_array_t *);
 static void						wd_cmd_readgroup(wi_array_t *);
 static void						wd_cmd_readuser(wi_array_t *);
+static void						wd_cmd_register(wi_array_t *);
 static void						wd_cmd_say(wi_array_t *);
 static void						wd_cmd_search(wi_array_t *);
 static void						wd_cmd_seen(wi_array_t *);
@@ -197,8 +209,12 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_clearnews },
  { "CLIENT",
    WD_USER_SAID_HELLO,		1,	"l",	true,		wd_cmd_client },
+ { "CODES",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_codes,		WD_FEATURE_ACCOUNT },
  { "COMMENT",
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_comment },
+ { "CREATECODE",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_createcode,	WD_FEATURE_ACCOUNT },
  { "CREATEGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_creategroup },
  { "CREATEUSER",
@@ -207,10 +223,14 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_decline },
  { "DELETE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_delete },
+ { "DELETECODE",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deletecode,	WD_FEATURE_ACCOUNT },
  { "DELETEENTRY",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deleteentry,	WD_FEATURE_CHANGE },
  { "DELETEGROUP",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deletegroup },
+ { "DELETEPAGE",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_deletepage,	WD_FEATURE_PAGE },
  { "DELETEUSER",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_deleteuser },
  { "EDIT",
@@ -257,8 +277,14 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_news },
  { "NICK",
    WD_USER_SAID_HELLO,		1,	"n",	true,		wd_cmd_nick },
+ { "PAGE",
+   WD_USER_LOGGED_IN,		1,	"c",	true,		wd_cmd_page,		WD_FEATURE_PAGE },
+ { "PAGES",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_pages,		WD_FEATURE_PAGE },
  { "PASS",
    WD_USER_GAVE_USER,		1,	"l",	true,		wd_cmd_pass },
+ { "PASSWORD",
+   WD_USER_LOGGED_IN,		2,	"ll",	true,		wd_cmd_password,		WD_FEATURE_ACCOUNT },
  { "PING",
    WD_USER_CONNECTED,		0,	"",	false,		wd_cmd_ping },
  { "POST",
@@ -273,6 +299,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_readgroup },
  { "READUSER",
    WD_USER_LOGGED_IN,		1,	"n",	true,		wd_cmd_readuser },
+ { "REGISTER",
+   WD_USER_SAID_HELLO,		2,	"ll",	true,		wd_cmd_register,		WD_FEATURE_ACCOUNT },
  { "SAY",
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_say },
  { "SEARCH",
@@ -726,14 +754,26 @@ static wi_boolean_t wd_number_attribute(wi_array_t *arguments, wi_uinteger_t ind
 
 
 
+/* Of a command that only extended sessions have; 0 is no error. The seconds are 0 if they are not known. */
+static void wd_reply_code(uint32_t code, wi_uinteger_t retry) {
+	if(code == 0)
+		return;
+	
+	wd_command_fail(code);
+	
+	if(code == 541 && retry > 0)
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_EXTENDED, WI_STR("retry=%u"), retry);
+}
+
+
+
 static wi_boolean_t wd_command_is_within_limit(wd_ratelimit_t limit) {
 	wi_uinteger_t	retry;
 	
 	if(wd_ratelimits_count(limit, wd_users_user_for_thread(), &retry))
 		return true;
 	
-	wd_command_fail(541);
-	wd_message_add_attribute(wd_command_result(), WD_FEATURE_EXTENDED, WI_STR("retry=%u"), retry);
+	wd_reply_code(541, retry);
 	
 	return false;
 }
@@ -743,6 +783,14 @@ static wi_boolean_t wd_command_is_within_limit(wd_ratelimit_t limit) {
 /* What the user may not send, or nobody */
 static void wd_reply_refusal(uint32_t code) {
 	wd_reply(code, (code == 516) ? WI_STR("Permission Denied") : WI_STR("Content Refused"));
+}
+
+
+
+/* Users can only register while the group for new accounts exists */
+static void wd_group_has_changed(wi_string_t *name) {
+	if(wi_is_equal(name, wd_settings->newaccountsgroup))
+		wd_extensions_announce_parameters();
 }
 
 
@@ -995,6 +1043,16 @@ static void wd_cmd_client(wi_array_t *arguments) {
 
 
 /*
+	CODES
+*/
+
+static void wd_cmd_codes(wi_array_t *arguments) {
+	wd_reply_code(wd_registration_reply_codes(wd_users_user_for_thread()), 0);
+}
+
+
+
+/*
 	COMMENT <path> <comment>
 */
 
@@ -1012,6 +1070,21 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	if(path && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
 		wd_reply(500, WI_STR("Command Failed"));
+}
+
+
+
+/*
+	CREATECODE [expires=<date>] [note=<text>]
+*/
+
+static void wd_cmd_createcode(wi_array_t *arguments) {
+	wi_uinteger_t	retry = 0;
+	uint32_t		code;
+	
+	code = wd_registration_reply_new_code(wd_users_user_for_thread(), wd_attribute(arguments, 0, "expires"), wd_attribute(arguments, 0, "note"), &retry);
+	
+	wd_reply_code(code, retry);
 }
 
 
@@ -1043,6 +1116,8 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 		wi_log_info(WI_STR("%@ created the group \"%@\""),
 			wd_user_identifier(user),
 			account->name);
+		
+		wd_group_has_changed(account->name);
 	}
 	
 	wd_reply_accounts_result(result);
@@ -1144,6 +1219,19 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 
 
 /*
+	DELETECODE <id>
+*/
+
+static void wd_cmd_deletecode(wi_array_t *arguments) {
+	uint64_t	number;
+	
+	if(wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		wd_reply_code(wd_registration_delete_code(wd_users_user_for_thread(), number), 0);
+}
+
+
+
+/*
 	DELETEENTRY <id> [tree=<0|1>]
 */
 
@@ -1187,9 +1275,24 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 		wi_log_info(WI_STR("%@ deleted the group \"%@\""),
 			wd_user_identifier(user),
 			name);
+		
+		wd_group_has_changed(name);
 	}
 	
 	wd_reply_accounts_result(result);
+}
+
+
+
+/*
+	DELETEPAGE <id>
+*/
+
+static void wd_cmd_deletepage(wi_array_t *arguments) {
+	uint64_t	number;
+	
+	if(wd_number_argument(WI_ARRAY(arguments, 0), &number))
+		wd_reply_code(wd_pages_delete_page(wd_users_user_for_thread(), number), 0);
 }
 
 
@@ -1928,6 +2031,35 @@ static void wd_cmd_nick(wi_array_t *arguments) {
 
 
 /*
+	PAGE <message>
+*/
+
+static void wd_cmd_page(wi_array_t *arguments) {
+	wi_boolean_t	stored;
+	wi_uinteger_t	retry = 0;
+	uint32_t		code;
+	
+	code = wd_pages_send(wd_users_user_for_thread(), WI_ARRAY(arguments, 0), &stored, &retry);
+	
+	if(code != 0)
+		wd_reply_code(code, retry);
+	else
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_PAGE, WI_STR("stored=%u"), stored);
+}
+
+
+
+/*
+	PAGES
+*/
+
+static void wd_cmd_pages(wi_array_t *arguments) {
+	wd_reply_code(wd_pages_reply_pages(wd_users_user_for_thread()), 0);
+}
+
+
+
+/*
 	PASS <password>
 */
 
@@ -2019,6 +2151,21 @@ static void wd_refuse_login(wd_user_t *user, wi_string_t *reason) {
 	
 	wi_log_info(WI_STR("Login from %@ failed: %@"),
 		wd_user_identifier(user), reason);
+}
+
+
+
+/*
+	PASSWORD <old> <new>
+*/
+
+static void wd_cmd_password(wi_array_t *arguments) {
+	wi_uinteger_t	retry = 0;
+	uint32_t		code;
+	
+	code = wd_registration_change_password(wd_users_user_for_thread(), WI_ARRAY(arguments, 0), WI_ARRAY(arguments, 1), &retry);
+	
+	wd_reply_code(code, retry);
 }
 
 
@@ -2166,6 +2313,23 @@ static void wd_cmd_readuser(wi_array_t *arguments) {
 	}
 
 	wd_accounts_reply_user_account(WI_ARRAY(arguments, 0));
+}
+
+
+
+/*
+	REGISTER <login> <password> [code=<code>]
+*/
+
+static void wd_cmd_register(wi_array_t *arguments) {
+	wd_user_t		*user = wd_users_user_for_thread();
+	wi_uinteger_t	retry = 0;
+	uint32_t		code = 516;
+	
+	if(wd_user_state(user) == WD_USER_SAID_HELLO)
+		code = wd_registration_create_account(user, WI_ARRAY(arguments, 0), WI_ARRAY(arguments, 1), wd_attribute(arguments, 2, "code"), &retry);
+	
+	wd_reply_code(code, retry);
 }
 
 

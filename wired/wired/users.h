@@ -58,7 +58,9 @@ enum _wd_features {
 	WD_FEATURE_ENTRIES					= (1 << 3),
 	WD_FEATURE_CHANGE					= (1 << 4),
 	WD_FEATURE_STYLE					= (1 << 5),
-	WD_FEATURE_RIGHTS					= (1 << 6)
+	WD_FEATURE_RIGHTS					= (1 << 6),
+	WD_FEATURE_ACCOUNT					= (1 << 7),
+	WD_FEATURE_PAGE						= (1 << 8)
 };
 typedef uint32_t						wd_features_t;
 
@@ -111,6 +113,7 @@ wi_boolean_t							wd_user_lacks_latest_entries(wd_user_t *);
 wi_boolean_t							wd_user_is_member(wd_user_t *);
 wi_boolean_t							wd_user_is_admin(wd_user_t *);
 wd_rights_t								wd_user_rights(wd_user_t *);
+wi_string_t *							wd_user_sender(wd_user_t *);
 uint32_t								wd_user_check_style(wd_user_t *, wi_string_t *, wi_string_t *);
 void									wd_user_set_nick(wd_user_t *, wi_string_t *);
 wi_string_t	*							wd_user_nick(wd_user_t *);
@@ -139,6 +142,7 @@ wi_string_t *							wd_user_cipher_name(wd_user_t *);
 wi_uinteger_t							wd_user_cipher_bits(wd_user_t *);
 wd_uid_t								wd_user_uid(wd_user_t *);
 wi_string_t *							wd_user_identifier(wd_user_t *);
+void									wd_user_restart_login_time(wd_user_t *);
 wi_time_interval_t						wd_user_login_time(wd_user_t *);
 wi_string_t	*							wd_user_ip(wd_user_t *);
 wi_string_t	*							wd_user_host(wd_user_t *);

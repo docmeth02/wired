@@ -19,7 +19,7 @@ from test_identities import IdentityTestCase
 DAY = 86400
 MODERATOR = dict(password="secret", clear_news=1, set_topic=1, delete_accounts=1, create_accounts=1, edit_accounts=1)
 MEMBER = dict(password="secret")
-WITHOUT_ENTRIES = "x1 draft=1 transfers=1"
+WITHOUT_ENTRIES = "x1 draft=1 transfers=1 rights=1"
 DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
 
 

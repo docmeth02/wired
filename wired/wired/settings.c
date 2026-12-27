@@ -38,6 +38,7 @@
 #include "files.h"
 #include "history.h"
 #include "main.h"
+#include "registration.h"
 #include "server.h"
 #include "settings.h"
 #include "trackers.h"
@@ -78,6 +79,8 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "legacy tls",				WI_SETTINGS_BOOL,			&wd_new_settings.legacytls },
 	{ "login timeout",			WI_SETTINGS_TIME_INTERVAL,	&wd_new_settings.logintimeout },
 	{ "name",					WI_SETTINGS_STRING,			&wd_new_settings.name, "Wired Server" },
+	{ "new accounts",			WI_SETTINGS_STRING,			&wd_new_settings.newaccounts, "invite" },
+	{ "new accounts group",		WI_SETTINGS_STRING,			&wd_new_settings.newaccountsgroup },
 	{ "news",					WI_SETTINGS_PATH,			&wd_new_settings.news, "news" },
 	{ "news limit",				WI_SETTINGS_NUMBER,			&wd_new_settings.newslimit },
 	{ "pid",					WI_SETTINGS_PATH,			&wd_new_settings.pid, "wired.pid" },
@@ -169,6 +172,7 @@ void wd_settings_apply_settings(void) {
 	wd_server_apply_settings();
 	wd_trackers_apply_settings();
 	wd_history_apply_settings();
+	wd_registration_apply_settings();
 	wd_extensions_announce_parameters();
 }
 

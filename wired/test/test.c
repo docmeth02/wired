@@ -67,6 +67,8 @@ static void							wd_test_rights_settings(void);
 static void							wd_test_identity(void);
 static void							wd_test_accounts(void);
 static void							wd_test_store(void);
+static void							wd_test_codes(void);
+static void							wd_test_pages(void);
 static void							wd_test_store_failures(void);
 static void							wd_test_store_changes(void);
 static void							wd_test_entries(void);
@@ -130,6 +132,8 @@ int main(int argc, const char **argv) {
 	wd_test_identity();
 	wd_test_accounts();
 	wd_test_store();
+	wd_test_codes();
+	wd_test_pages();
 	wd_test_store_failures();
 	wd_test_store_changes();
 	wd_test_entries();
@@ -794,7 +798,7 @@ static void wd_test_store(void) {
 	WD_TEST(wd_test_mode(path) == 0600);
 	WD_TEST(wd_test_mode(wd_test_path("store.db-wal")) == 0600);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA journal_mode"), WI_STR("wal")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
 	
 	/* only of a user */
 	WD_TEST(wd_store_set_login_time(identity));
@@ -828,6 +832,112 @@ static void wd_test_store(void) {
 
 
 
+static wd_store_result_t wd_test_add_code(const char *hash, wi_string_t *creator, int64_t time, wi_uinteger_t limit, uint64_t *number) {
+	wd_store_code_t		*code;
+	wd_store_result_t	result;
+	
+	code			= wd_store_code();
+	code->hash		= wi_string_init_with_cstring(wi_string_alloc(), hash);
+	code->creator	= wi_retain(creator);
+	code->created	= (int64_t) wi_time_interval();
+	code->expires	= code->created + time;
+	code->note		= wi_retain(WI_STR(""));
+	
+	result	= wd_store_add_code(code, limit);
+	*number	= code->number;
+	
+	return result;
+}
+
+
+
+static void wd_test_codes(void) {
+	wi_string_t			*path = wd_test_path("codes.db"), *anna = wd_identity_random(), *berta = wd_identity_random(), *carl = wd_identity_random();
+	wd_store_account_t	accounts[] = { { anna, WI_STR("anna"), WI_STR("") }, { berta, WI_STR("berta"), WI_STR("") } };
+	wd_store_result_t	result;
+	uint64_t			first, second, third;
+	
+	wd_store_open(path);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, accounts, 2));
+	
+	WD_TEST(wd_test_add_code("one", anna, 60, 2, &first) == WD_STORE_DONE);
+	WD_TEST(wd_test_add_code("two", anna, 60, 2, &second) == WD_STORE_DONE && second > first);
+	WD_TEST(wd_test_add_code("three", anna, 60, 2, &third) == WD_STORE_NO_ROOM);
+	WD_TEST(wd_test_add_code("three", berta, 60, 2, &third) == WD_STORE_DONE);
+	WD_TEST(wi_array_count(wd_store_codes(anna)) == 2 && wi_array_count(wd_store_codes(NULL)) == 3);
+	
+	/* only one can have it, and nobody who has it sees it as a valid one */
+	WD_TEST(wd_store_code_with_hash(WI_STR("one"), &result)->number == first && result == WD_STORE_DONE);
+	WD_TEST(wd_store_reserve_code(first, carl) == WD_STORE_DONE);
+	WD_TEST(wd_store_reserve_code(first, berta) == WD_STORE_NOT_FOUND);
+	WD_TEST(!wd_store_code_with_hash(WI_STR("one"), &result) && result == WD_STORE_NOT_FOUND);
+	WD_TEST(!wd_store_code_with_number(first, &result) && wd_store_delete_code(first) == WD_STORE_NOT_FOUND);
+	WD_TEST(wi_array_count(wd_store_reservations()) == 1 && wi_is_equal(WI_ARRAY(wd_store_reservations(), 0), carl));
+	
+	WD_TEST(wd_store_release_code(carl) == WD_STORE_DONE && wd_store_release_code(carl) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_code_with_number(first, &result) != NULL && wi_array_count(wd_store_reservations()) == 0);
+	
+	/* also if the account is not known yet */
+	WD_TEST(wd_store_reserve_code(first, carl) == WD_STORE_DONE && wd_store_use_code(carl, WI_STR("carl")));
+	WD_TEST(wi_is_equal(wd_store_inviter(carl), WI_STR("anna")) && !wd_store_inviter(anna));
+	WD_TEST(wd_store_reserve_code(second, berta) == WD_STORE_DONE && wd_store_use_code(berta, WI_STR("berta")));
+	WD_TEST(wi_is_equal(wd_store_inviter(berta), WI_STR("anna")));
+	WD_TEST(wi_array_count(wd_store_codes(NULL)) == 1);
+	WD_TEST(wd_store_use_code(anna, WI_STR("anna")) && !wd_store_inviter(anna));
+	
+	/* they are gone with the account of their creator */
+	WD_TEST(wd_store_delete_account(WD_STORE_USER, berta) && wi_array_count(wd_store_codes(NULL)) == 0);
+	
+	/* numbers are never used again */
+	WD_TEST(wd_test_add_code("four", anna, 60, 1, &second) == WD_STORE_DONE && second > third);
+	wd_test_query(path, "UPDATE codes SET expires = expires - 61");
+	WD_TEST(wi_array_count(wd_store_codes(NULL)) == 0 && wd_store_reserve_code(second, carl) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_test_add_code("five", anna, 60, 1, &first) == WD_STORE_DONE);
+	WD_TEST(wd_store_expire_codes() && wi_is_equal(wd_test_query(path, "SELECT GROUP_CONCAT(hash) FROM codes"), WI_STR("five")));
+	
+	/* one that is reserved is settled first */
+	WD_TEST(wd_store_reserve_code(first, wd_identity_random()) == WD_STORE_DONE);
+	wd_test_query(path, "UPDATE codes SET expires = expires - 61");
+	WD_TEST(wd_store_expire_codes() && wi_array_count(wd_store_reservations()) == 1);
+	
+	wd_store_close();
+	WD_TEST(!wd_store_codes(NULL) && !wd_store_reservations() && wd_store_reserve_code(first, carl) == WD_STORE_FAILED);
+	WD_TEST(!wd_store_code_with_number(first, &result) && result == WD_STORE_FAILED);
+}
+
+
+
+static void wd_test_pages(void) {
+	wd_store_page_t		*page;
+	wi_uinteger_t		i;
+	
+	wd_store_open(wd_test_path("pages.db"));
+	
+	for(i = 0; i < 6; i++) {
+		page			= wd_store_page();
+		page->time		= 1000 + i;
+		page->sender	= wi_string_init_with_format(wi_string_alloc(), WI_STR("%u"), i / 3);
+		page->nick		= wi_retain(WI_STR("nick"));
+		page->login		= wi_retain(WI_STR("login"));
+		page->text		= wi_retain(WI_STR("two\nlines"));
+		page->member	= (i % 2 == 0);
+		
+		/* the third one of each, and the last one of all */
+		WD_TEST(wd_store_add_page(page, 2, 3) == ((i == 2 || i > 3) ? WD_STORE_NO_ROOM : WD_STORE_DONE));
+	}
+	
+	WD_TEST(wi_array_count(wd_store_pages()) == 3);
+	page = WI_ARRAY(wd_store_pages(), 1);
+	WD_TEST(page->number == 2 && page->time == 1001 && !page->member && wi_is_equal(page->text, WI_STR("two\nlines")));
+	WD_TEST(wd_store_delete_page(2) == WD_STORE_DONE && wd_store_delete_page(2) == WD_STORE_NOT_FOUND);
+	WD_TEST(wi_array_count(wd_store_pages()) == 2);
+	
+	wd_store_close();
+	WD_TEST(!wd_store_pages() && wd_store_delete_page(1) == WD_STORE_FAILED);
+}
+
+
+
 static void wd_test_store_failures(void) {
 	wi_string_t		*path = wd_test_path("failing.db"), *moved = wd_test_path("moved.db");
 	wi_string_t		*identity = wd_identity_random(), *name;
@@ -836,14 +946,14 @@ static void wd_test_store_failures(void) {
 	wd_store_open(path);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &(wd_store_account_t) { identity, WI_STR("name"), WI_STR("") }, 1));
 	wd_store_close();
-	wd_test_query(path, "PRAGMA user_version = 4");
+	wd_test_query(path, "PRAGMA user_version = 5");
 	wd_store_open(path);
 	WD_TEST(!wd_store_identifier());
 	WD_TEST(!wd_store_set_accounts(WD_STORE_USER, NULL, 0));
 	WD_TEST(wd_store_account_state(WD_STORE_USER, identity, &name) == WD_STORE_UNAVAILABLE);
 	wd_store_close();
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
-	wd_test_query(path, "PRAGMA user_version = 3");
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("5")));
+	wd_test_query(path, "PRAGMA user_version = 4");
 	
 	/* one that was created and deleted without the database */
 	wd_store_open(path);
@@ -966,6 +1076,14 @@ static wi_string_t * wd_test_entries_between(uint64_t after, uint64_t before, wi
 
 
 
+static void wd_test_undo_fourth_change(wi_string_t *path) {
+	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN inviter");
+	wd_test_query(path, "DROP TABLE codes");
+	wd_test_query(path, "DROP TABLE pages");
+}
+
+
+
 /* Databases of the versions before */
 static void wd_test_store_changes(void) {
 	wi_string_t			*path = wd_test_path("changes.db"), *name;
@@ -989,15 +1107,25 @@ static void wd_test_store_changes(void) {
 	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("anna"), &name) == WD_STORE_KNOWN && wi_is_equal(name, WI_STR("Anna")));
 	WD_TEST(wd_test_say("anna", "a") == 1);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA auto_vacuum"), WI_STR("2")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
 	wd_store_close();
 	
-	/* from the second to the third */
+	/* from the third to the fourth */
+	wd_test_undo_fourth_change(path);
+	wd_test_query(path, "PRAGMA user_version = 3");
+	wd_store_open(path);
+	WD_TEST(wi_array_count(wd_store_codes(NULL)) == 0 && wi_array_count(wd_store_pages()) == 0 && !wd_store_inviter(WI_STR("anna")));
+	WD_TEST(wi_array_count(wd_store_reservations()) == 0 && wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
+	wd_store_close();
+	
+	/* from the second one */
+	wd_test_undo_fourth_change(path);
 	wd_test_query(path, "ALTER TABLE entries DROP COLUMN style");
 	wd_test_query(path, "PRAGMA user_version = 2");
 	wd_store_open(path);
 	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")) && !wd_store_entry(1, &result)->style);
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("3")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("4")));
 	wd_store_close();
 }
 

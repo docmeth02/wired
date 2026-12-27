@@ -49,6 +49,7 @@
 #include "messages.h"
 #include "news.h"
 #include "ratelimits.h"
+#include "registration.h"
 #include "server.h"
 #include "settings.h"
 #include "store.h"
@@ -235,6 +236,7 @@ int main(int argc, const char **argv) {
 	wd_chats_init();
 	wd_history_init();
 	wd_ratelimits_init();
+	wd_registration_init();
 	wd_users_init();
 	wd_files_init();
 	wd_news_init();
@@ -286,6 +288,7 @@ int main(int argc, const char **argv) {
 	/* the accounts must have their identities before anybody logs in */
 	wd_store_open(wd_settings->database);
 	wd_accounts_identify();
+	wd_registration_update();
 	wd_history_update();
 	
 	/* create server threads after privilege drop */
@@ -294,6 +297,7 @@ int main(int argc, const char **argv) {
 	wd_users_schedule();
 	wd_transfers_schedule();
 	wd_history_schedule();
+	wd_registration_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();

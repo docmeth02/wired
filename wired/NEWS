@@ -30,6 +30,11 @@ NEWS
   italic, colors, links, quotations, lists and code. Other clients receive the
   text with the addresses of links, and with marks for quotations and lists.
   Accounts need the right "style-text", which all have unless it is set to 0
+- Users of new clients can create an account themselves, with an invitation code
+  or without one. Off until the new setting "new accounts group" names the group
+  that they get, and changed with "new accounts"
+- Users of new clients can change their password, and send a message to all who
+  can kick or ban users. It waits for them if nobody is there
 - A change of an account fails if another program keeps the files locked,
   instead of overwriting its changes
 - A reload applies to all users at once

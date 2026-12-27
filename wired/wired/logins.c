@@ -66,12 +66,16 @@ static void								wd_login_failures_dealloc(wi_runtime_instance_t *);
 
 static wd_login_failures_t *			wd_logins_create_failures(wi_string_t *);
 static void								wd_logins_make_room(void);
+static wi_boolean_t						wd_logins_begin_check(void);
+static void								wd_logins_end_check(void);
 
 
 static wi_mutable_dictionary_t			*wd_logins_failures;
 
 static wi_condition_lock_t				*wd_logins_checks_lock;
 static wi_uinteger_t					wd_logins_checks;
+
+static wi_condition_lock_t				*wd_logins_new_password_lock;
 
 static wi_runtime_id_t					wd_login_failures_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t				wd_login_failures_runtime_class = {
@@ -89,6 +93,7 @@ void wd_logins_init(void) {
 	
 	wd_logins_failures = wi_dictionary_init(wi_mutable_dictionary_alloc());
 	wd_logins_checks_lock = wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), WD_LOGINS_CHECKS_AVAILABLE);
+	wd_logins_new_password_lock = wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), WD_LOGINS_CHECKS_AVAILABLE);
 }
 
 
@@ -96,15 +101,25 @@ void wd_logins_init(void) {
 #pragma mark -
 
 wi_boolean_t wd_logins_ip_is_refused(wi_string_t *ip) {
+	return (wd_logins_refusal_for_ip(ip) > 0);
+}
+
+
+
+/* The seconds until the address can try again, or 0 */
+wi_uinteger_t wd_logins_refusal_for_ip(wi_string_t *ip) {
 	wd_login_failures_t	*failures;
-	wi_boolean_t		refused;
+	wi_time_interval_t	interval = 0.0;
 	
 	wi_dictionary_rdlock(wd_logins_failures);
 	failures = wi_dictionary_data_for_key(wd_logins_failures, wd_connections_client_for_ip(ip));
-	refused = (failures && failures->refused_until > wi_time_interval());
+	
+	if(failures)
+		interval = failures->refused_until - wi_time_interval();
+	
 	wi_dictionary_unlock(wd_logins_failures);
 	
-	return refused;
+	return (interval > 0.0) ? (wi_uinteger_t) interval + 1 : 0;
 }
 
 
@@ -208,15 +223,11 @@ static void wd_login_failures_dealloc(wi_runtime_instance_t *instance) {
 wi_boolean_t wd_logins_check_password(wi_string_t *password, wi_string_t *token, wi_string_t *ip) {
 	wi_boolean_t	result = false;
 	
-	if(!wi_condition_lock_lock_when_condition(wd_logins_checks_lock, WD_LOGINS_CHECKS_AVAILABLE, WD_LOGINS_CHECK_TIMEOUT)) {
+	if(!wd_logins_begin_check()) {
 		wi_log_warn(WI_STR("Could not check a password for %@: Too many others are waiting"), ip);
 		
 		return false;
 	}
-	
-	wd_logins_checks++;
-	wi_condition_lock_unlock_with_condition(wd_logins_checks_lock,
-		(wd_logins_checks < WD_LOGINS_MAX_CHECKS) ? WD_LOGINS_CHECKS_AVAILABLE : WD_LOGINS_CHECKS_BUSY);
 	
 	/* others from this address may have failed while this one waited */
 	if(!wd_logins_ip_is_refused(ip)) {
@@ -226,9 +237,66 @@ wi_boolean_t wd_logins_check_password(wi_string_t *password, wi_string_t *token,
 			wd_logins_add_failure_for_ip(ip);
 	}
 	
+	wd_logins_end_check();
+	
+	return result;
+}
+
+
+
+static wi_boolean_t wd_logins_begin_check(void) {
+	if(!wi_condition_lock_lock_when_condition(wd_logins_checks_lock, WD_LOGINS_CHECKS_AVAILABLE, WD_LOGINS_CHECK_TIMEOUT))
+		return false;
+	
+	wd_logins_checks++;
+	wi_condition_lock_unlock_with_condition(wd_logins_checks_lock,
+		(wd_logins_checks < WD_LOGINS_MAX_CHECKS) ? WD_LOGINS_CHECKS_AVAILABLE : WD_LOGINS_CHECKS_BUSY);
+	
+	return true;
+}
+
+
+
+static void wd_logins_end_check(void) {
 	wi_condition_lock_lock(wd_logins_checks_lock);
 	wd_logins_checks--;
 	wi_condition_lock_unlock_with_condition(wd_logins_checks_lock, WD_LOGINS_CHECKS_AVAILABLE);
+}
+
+
+
+#pragma mark -
+
+/* For users who register or change their password, one after the other. That way they never occupy all places, and logins
+   go on. Returns false if too many others are waiting. */
+wi_boolean_t wd_logins_begin_new_password(void) {
+	if(!wi_condition_lock_lock_when_condition(wd_logins_new_password_lock, WD_LOGINS_CHECKS_AVAILABLE, WD_LOGINS_CHECK_TIMEOUT))
+		return false;
 	
-	return result;
+	wi_condition_lock_unlock_with_condition(wd_logins_new_password_lock, WD_LOGINS_CHECKS_BUSY);
+	
+	return true;
+}
+
+
+
+/* Returns NULL if too many others are waiting. Takes some time, too. */
+wi_string_t * wd_logins_hash_new_password(wi_string_t *token) {
+	wi_string_t		*password;
+	
+	if(!wd_logins_begin_check())
+		return NULL;
+	
+	password = wd_password_with_token(token);
+	
+	wd_logins_end_check();
+	
+	return password;
+}
+
+
+
+void wd_logins_end_new_password(void) {
+	wi_condition_lock_lock(wd_logins_new_password_lock);
+	wi_condition_lock_unlock_with_condition(wd_logins_new_password_lock, WD_LOGINS_CHECKS_AVAILABLE);
 }

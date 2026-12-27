@@ -106,6 +106,7 @@ static wd_accounts_result_t			wd_accounts_check_access(void);
 static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t, wd_rights_t);
 static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_group(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
+static wi_boolean_t					wd_accounts_power_covers_new_member(const wd_accounts_power_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
@@ -267,6 +268,56 @@ static wd_account_t * wd_accounts_account_with_line(wd_store_type_t type, wi_str
 	wd_account_set_additional_fields(account, fields, wd_identities_known_fields(type));
 	
 	return wi_autorelease(account);
+}
+
+
+
+/* With what its group gives, if there is one */
+wd_accounts_result_t wd_accounts_find_user_with_identity(wi_string_t *identity, wd_account_t **account) {
+	wi_enumerator_t		*enumerator;
+	wi_dictionary_t		*users, *groups;
+	wi_string_t			*name;
+	
+	users	= wd_accounts_lines_by_name(WD_STORE_USER, wd_settings->users);
+	groups	= wd_accounts_lines_by_name(WD_STORE_GROUP, wd_settings->groups);
+	
+	if(!users || !groups)
+		return WD_ACCOUNTS_FAILED;
+	
+	enumerator = wi_dictionary_key_enumerator(users);
+	
+	while((name = wi_enumerator_next_data(enumerator))) {
+		if(wi_is_equal(wd_identity_in_line(WD_STORE_USER, wi_dictionary_data_for_key(users, name)), identity)) {
+			*account = wd_accounts_user_and_group_with_lines(users, groups, name);
+			
+			return WD_ACCOUNTS_OK;
+		}
+	}
+	
+	return WD_ACCOUNTS_NOT_FOUND;
+}
+
+
+
+/* Whether there is an account whose name differs in upper and lower case at most */
+wd_accounts_result_t wd_accounts_find_similar_name(wi_string_t *name) {
+	wi_enumerator_t		*enumerator;
+	wi_dictionary_t		*users;
+	wi_string_t			*other_name;
+	
+	users = wd_accounts_lines_by_name(WD_STORE_USER, wd_settings->users);
+	
+	if(!users)
+		return WD_ACCOUNTS_FAILED;
+	
+	enumerator = wi_dictionary_key_enumerator(users);
+	
+	while((other_name = wi_enumerator_next_data(enumerator))) {
+		if(wi_string_case_insensitive_compare(other_name, name) == 0)
+			return WD_ACCOUNTS_EXISTS;
+	}
+	
+	return WD_ACCOUNTS_NOT_FOUND;
 }
 
 
@@ -816,6 +867,69 @@ void wd_accounts_upgrade_password(wd_account_t *account, wi_string_t *token) {
 
 
 
+/* Of somebody who has registered. Must be called between wd_accounts_begin_change() and wd_accounts_end_change(), after all
+   checks. The password is a hash. */
+wi_boolean_t wd_accounts_add_member_of_group(wi_string_t *name, wi_string_t *password, wi_string_t *group, wi_string_t *identity) {
+	wd_account_t		*account;
+	wi_boolean_t		result;
+	
+	account				= wi_autorelease(wd_account_alloc());
+	account->name		= wi_retain(name);
+	account->password	= wi_retain(password);
+	account->group		= wi_retain(group);
+	account->identity	= wi_retain(identity);
+	
+	wi_lock_lock(wd_users_lock);
+	result = wd_accounts_replace_line(WD_STORE_USER, wd_settings->users, NULL, wd_account_user_line(account));
+	wi_lock_unlock(wd_users_lock);
+	
+	return result;
+}
+
+
+
+/* Of the user of this thread. The old password is the hash that was checked, and the new one is a hash as well. If the
+   account is another one meanwhile, or has another password, it is not found. */
+wd_accounts_result_t wd_accounts_change_password(wi_string_t *old_password, wi_string_t *new_password) {
+	wd_accounts_power_t		power;
+	wd_account_t			*account;
+	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+	wd_user_t				*user = wd_users_user_for_thread();
+	wi_string_t				*contents, *path = wd_settings->users;
+	int						folder;
+	
+	if(!wd_accounts_begin_change(path, &folder))
+		return WD_ACCOUNTS_FAILED;
+	
+	wi_lock_lock(wd_users_lock);
+	
+	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_CHANGE_PASSWORD) || !wd_user_is_member(user)) {
+		result = WD_ACCOUNTS_DENIED;
+	} else {
+		account = wd_accounts_find_account(WD_STORE_USER, path, power.account->name);
+		
+		if(!account || !wd_accounts_belongs_to_user(account, user) || !wi_is_equal(account->password, old_password)) {
+			result = WD_ACCOUNTS_NOT_FOUND;
+		} else {
+			contents = wd_accounts_contents_by_replacing_field(path, 1, account->name, old_password, new_password);
+			
+			if(contents && wd_accounts_write_contents(WD_STORE_USER, path, contents))
+				result = WD_ACCOUNTS_OK;
+		}
+	}
+	
+	wi_lock_unlock(wd_users_lock);
+	
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_load_accounts(power.account->name, NULL);
+	
+	wd_accounts_end_change(folder);
+	
+	return result;
+}
+
+
+
 /* The account that ships with the server has every privilege and no password */
 void wd_accounts_warn_about_empty_passwords(void) {
 	wi_enumerator_t		*enumerator;
@@ -1034,6 +1148,49 @@ static wi_boolean_t wd_accounts_power_covers_group(const wd_accounts_power_t *po
 	return (wd_accounts_power_covers_account(power, group, member) &&
 			wd_accounts_has_limits_of_account(power->account, group) &&
 			(!wd_account_has_folder(group) || wd_accounts_files_are_inside(group->files, power->account)));
+}
+
+
+
+/* The same for somebody who gets a new account in the group, which has no folder of its own */
+static wi_boolean_t wd_accounts_power_covers_new_member(const wd_accounts_power_t *power, wd_account_t *group) {
+	return (power->account->elevate_privileges ||
+			(wd_accounts_power_covers_group(power, group, true) &&
+			 wd_accounts_files_are_inside(wd_account_has_folder(group) ? group->files : NULL, power->account)));
+}
+
+
+
+/* Whether the user of this thread can let others create accounts in the group. Must be called between
+   wd_accounts_begin_reading() and wd_accounts_end_reading(). */
+wd_accounts_result_t wd_accounts_check_invitation(wd_account_t *group) {
+	wd_accounts_power_t		power;
+	
+	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE) || !wd_accounts_power_covers_new_member(&power, group))
+		return WD_ACCOUNTS_DENIED;
+	
+	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access();
+}
+
+
+
+/* The same for the account with this identity, whose user need not be there. Without a group, only the right counts. */
+wd_accounts_result_t wd_accounts_check_invitation_by_account(wi_string_t *identity, wd_account_t *group, wd_account_t **account) {
+	wd_accounts_power_t		power;
+	wd_accounts_result_t	result;
+	
+	result = wd_accounts_find_user_with_identity(identity, account);
+	
+	if(result != WD_ACCOUNTS_OK)
+		return result;
+	
+	power.account	= *account;
+	power.rights	= wd_rights_for_account(power.account, wd_accounts_is_member(power.account));
+	
+	if(!(power.rights & WD_RIGHT_INVITE) || (group && !wd_accounts_power_covers_new_member(&power, group)))
+		return WD_ACCOUNTS_DENIED;
+	
+	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access();
 }
 
 
@@ -1525,6 +1682,7 @@ void wd_accounts_reply_privileges(void) {
 void wd_accounts_reply_user_account(wi_string_t *name) {
 	wd_account_t		*account;
 	wd_message_t		*message;
+	wi_string_t			*inviter;
 	
 	account = wd_accounts_read_user(name);
 	
@@ -1565,6 +1723,11 @@ void wd_accounts_reply_user_account(wi_string_t *name) {
 			 account->set_topic);
 	
 	wd_accounts_add_rights(message, account, wd_accounts_is_member(account));
+	
+	inviter = account->identity ? wd_store_inviter(account->identity) : NULL;
+	
+	if(inviter)
+		wd_message_add_attribute(message, WD_FEATURE_ACCOUNT, WI_STR("inviter=%@"), wd_text_line(inviter, WD_TEXT_NAME_LIMIT));
 	
 	wd_reply_message(message);
 }

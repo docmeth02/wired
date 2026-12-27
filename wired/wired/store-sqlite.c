@@ -42,7 +42,7 @@
 #include "store.h"
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			3
+#define WD_STORE_VERSION			4
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -73,6 +73,8 @@
 /* free pages that the file keeps, and how many are given back at the same time */
 #define WD_STORE_FREE_PAGES			1024
 #define WD_STORE_VACUUM_PAGES		"2000"
+
+#define WD_STORE_CODE_COLUMNS		"number, hash, creator, created, expires, note"
 
 #define WD_STORE_ENTRY_COLUMNS		"number, type, time, nick, login, text, member, identity, session, address, edited, style"
 
@@ -150,7 +152,28 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"PRIMARY KEY (identity, conversation)"
 	") WITHOUT ROWID;",
 	
-	"ALTER TABLE entries ADD COLUMN style TEXT;"
+	"ALTER TABLE entries ADD COLUMN style TEXT;",
+	
+	/* the "account" of a code is the identity that a registration has reserved it for */
+	"ALTER TABLE accounts ADD COLUMN inviter TEXT;"
+	"CREATE TABLE codes ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"hash TEXT NOT NULL UNIQUE,"
+		"creator TEXT NOT NULL,"
+		"created INTEGER NOT NULL,"
+		"expires INTEGER NOT NULL,"
+		"note TEXT NOT NULL,"
+		"account TEXT UNIQUE"
+	");"
+	"CREATE TABLE pages ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"time INTEGER NOT NULL,"
+		"sender TEXT NOT NULL,"
+		"nick TEXT NOT NULL,"
+		"login TEXT NOT NULL,"
+		"text TEXT NOT NULL,"
+		"member INTEGER NOT NULL"
+	");"
 };
 
 
@@ -167,6 +190,7 @@ static wi_string_t *				wd_store_string_in_column(sqlite3_stmt *, int);
 static wi_boolean_t					wd_store_begin(wd_store_safety_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
 static wi_boolean_t					wd_store_end(wi_boolean_t);
+static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
 static wi_boolean_t					wd_store_fail(void);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
@@ -181,6 +205,12 @@ static wi_boolean_t					wd_store_clean_up(void);
 static wd_store_entry_t *			wd_store_read_entry(wd_store_result_t *, const char *, int64_t);
 static wi_mutable_array_t *			wd_store_read_entries(wi_boolean_t *, const char *, const char *, ...);
 static wi_boolean_t					wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
+
+static void							wd_store_code_dealloc(wi_runtime_instance_t *);
+static wi_array_t *					wd_store_read_codes(const char *, const char *, ...);
+static wd_store_code_t *			wd_store_read_code(wi_array_t *, wd_store_result_t *);
+
+static void							wd_store_page_dealloc(wi_runtime_instance_t *);
 
 
 static wi_lock_t					*wd_store_lock;
@@ -223,9 +253,31 @@ static wi_runtime_class_t			wd_store_entry_runtime_class = {
 	NULL
 };
 
+static wi_runtime_id_t				wd_store_code_runtime_id = WI_RUNTIME_ID_NULL;
+static wi_runtime_class_t			wd_store_code_runtime_class = {
+	"wd_store_code_t",
+	wd_store_code_dealloc,
+	NULL,
+	NULL,
+	NULL,
+	NULL
+};
+
+static wi_runtime_id_t				wd_store_page_runtime_id = WI_RUNTIME_ID_NULL;
+static wi_runtime_class_t			wd_store_page_runtime_class = {
+	"wd_store_page_t",
+	wd_store_page_dealloc,
+	NULL,
+	NULL,
+	NULL,
+	NULL
+};
+
 
 void wd_store_init(void) {
 	wd_store_entry_runtime_id	= wi_runtime_register_class(&wd_store_entry_runtime_class);
+	wd_store_code_runtime_id	= wi_runtime_register_class(&wd_store_code_runtime_class);
+	wd_store_page_runtime_id	= wi_runtime_register_class(&wd_store_page_runtime_class);
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
@@ -575,7 +627,8 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3 WHERE deleted IS NULL", "nsn",
 				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
 				(int64_t) time(NULL)) != SQLITE_DONE ||
-		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE)
+		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
+		   wd_store_execute(NULL, "DELETE FROM codes WHERE creator = ?1 OR account = ?1", "s", identity) != SQLITE_DONE)
 			return false;
 	}
 	
@@ -633,6 +686,39 @@ static wi_boolean_t wd_store_fail_with_reason(wi_string_t *reason) {
 	}
 	
 	return false;
+}
+
+
+
+/* A step of a single statement, which finds nothing if it changes no row */
+static wd_store_result_t wd_store_change_row(const char *sql, const char *types, ...) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	sqlite3_stmt		*statement;
+	va_list				ap;
+	wi_boolean_t		done;
+	int					changes;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_begin(WD_STORE_SAFE)) {
+		va_start(ap, types);
+		done = (wd_store_prepare(&statement, sql, types, ap) == SQLITE_OK);
+		va_end(ap);
+		
+		if(done) {
+			done = (sqlite3_step(statement) == SQLITE_DONE);
+			sqlite3_finalize(statement);
+		}
+		
+		changes = done ? sqlite3_changes(wd_store_database) : 0;
+		
+		if(wd_store_end(done))
+			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
 }
 
 
@@ -731,6 +817,8 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 		result = (wd_store_execute(NULL, "UPDATE accounts SET deleted = ? WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
 								   now, (int64_t) type, now - WD_STORE_MISSING_TIME) == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM markers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
+								   "") == SQLITE_DONE &&
+				  wd_store_execute(NULL, "DELETE FROM codes WHERE creator IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
 				  wd_store_execute(NULL, "CREATE TEMP TABLE present (identity TEXT PRIMARY KEY)", "") == SQLITE_DONE);
 		
@@ -1330,4 +1418,378 @@ wi_boolean_t wd_store_count_unread(wi_string_t *identity, uint64_t number, uint6
 	*count = value;
 	
 	return result;
+}
+
+
+
+#pragma mark -
+
+wd_store_code_t * wd_store_code(void) {
+	return wi_autorelease(wi_runtime_create_instance(wd_store_code_runtime_id, sizeof(wd_store_code_t)));
+}
+
+
+
+static void wd_store_code_dealloc(wi_runtime_instance_t *instance) {
+	wd_store_code_t		*code = instance;
+	
+	wi_release(code->hash);
+	wi_release(code->creator);
+	wi_release(code->note);
+}
+
+
+
+/* Gives it a number, unless its creator has as many already */
+wd_store_result_t wd_store_add_code(wd_store_code_t *code, wi_uinteger_t limit) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	int64_t				count;
+	wi_boolean_t		has_room = false, done;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_begin(WD_STORE_SAFE)) {
+		done = wd_store_read_number(&count, "SELECT COUNT(*) FROM codes WHERE creator = ? AND expires > ?", "sn",
+									code->creator, (int64_t) time(NULL));
+		has_room = (done && count < limit);
+		
+		if(has_room) {
+			done = (wd_store_execute(NULL, "INSERT INTO codes (hash, creator, created, expires, note) VALUES (?, ?, ?, ?, ?)", "ssnns",
+									 code->hash, code->creator, code->created, code->expires, code->note) == SQLITE_DONE);
+			code->number = sqlite3_last_insert_rowid(wd_store_database);
+		}
+		
+		if(wd_store_end(done))
+			result = has_room ? WD_STORE_DONE : WD_STORE_NO_ROOM;
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+/* That can be used, of an account or of all if this is NULL. Returns NULL if it fails, as the following. */
+wi_array_t * wd_store_codes(wi_string_t *creator) {
+	return wd_store_read_codes(
+		"SELECT " WD_STORE_CODE_COLUMNS " FROM codes WHERE (?1 IS NULL OR creator = ?1) AND account IS NULL AND expires > ?2 "
+		"ORDER BY number", "sn", creator, (int64_t) time(NULL));
+}
+
+
+
+wd_store_code_t * wd_store_code_with_number(uint64_t number, wd_store_result_t *result) {
+	return wd_store_read_code(wd_store_read_codes(
+		"SELECT " WD_STORE_CODE_COLUMNS " FROM codes WHERE number = ? AND account IS NULL AND expires > ?", "nn",
+		(int64_t) number, (int64_t) time(NULL)), result);
+}
+
+
+
+wd_store_code_t * wd_store_code_with_hash(wi_string_t *hash, wd_store_result_t *result) {
+	return wd_store_read_code(wd_store_read_codes(
+		"SELECT " WD_STORE_CODE_COLUMNS " FROM codes WHERE hash = ? AND account IS NULL AND expires > ?", "sn",
+		hash, (int64_t) time(NULL)), result);
+}
+
+
+
+static wd_store_code_t * wd_store_read_code(wi_array_t *codes, wd_store_result_t *result) {
+	if(!codes)
+		*result = WD_STORE_FAILED;
+	else
+		*result = (wi_array_count(codes) > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+	
+	return (*result == WD_STORE_DONE) ? WI_ARRAY(codes, 0) : NULL;
+}
+
+
+
+static wi_array_t * wd_store_read_codes(const char *sql, const char *types, ...) {
+	wi_mutable_array_t	*codes = NULL;
+	wd_store_code_t		*code;
+	sqlite3_stmt		*statement;
+	va_list				ap;
+	int					result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		va_start(ap, types);
+		result = wd_store_prepare(&statement, sql, types, ap);
+		va_end(ap);
+		
+		if(result == SQLITE_OK) {
+			codes = wi_mutable_array();
+			
+			while((result = sqlite3_step(statement)) == SQLITE_ROW) {
+				code			= wd_store_code();
+				code->number	= sqlite3_column_int64(statement, 0);
+				code->hash		= wi_retain(wd_store_string_in_column(statement, 1));
+				code->creator	= wi_retain(wd_store_string_in_column(statement, 2));
+				code->created	= sqlite3_column_int64(statement, 3);
+				code->expires	= sqlite3_column_int64(statement, 4);
+				code->note		= wi_retain(wd_store_string_in_column(statement, 5));
+				
+				wi_mutable_array_add_data(codes, code);
+			}
+			
+			sqlite3_finalize(statement);
+		}
+		
+		if(result != SQLITE_DONE) {
+			wd_store_fail();
+			codes = NULL;
+		}
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return codes;
+}
+
+
+
+wd_store_result_t wd_store_delete_code(uint64_t number) {
+	return wd_store_change_row("DELETE FROM codes WHERE number = ? AND account IS NULL", "n", (int64_t) number);
+}
+
+
+
+/* For a new account that will get this identity. From now on nobody else can use the code. */
+wd_store_result_t wd_store_reserve_code(uint64_t number, wi_string_t *identity) {
+	return wd_store_change_row("UPDATE codes SET account = ? WHERE number = ? AND account IS NULL AND expires > ?", "snn",
+								identity, (int64_t) number, (int64_t) time(NULL));
+}
+
+
+
+/* The account was not created */
+wd_store_result_t wd_store_release_code(wi_string_t *identity) {
+	return wd_store_change_row("UPDATE codes SET account = NULL WHERE account = ?", "s", identity);
+}
+
+
+
+/* The account was created. It keeps who has invited it, and the code is gone. */
+wi_boolean_t wd_store_use_code(wi_string_t *identity, wi_string_t *name) {
+	wi_boolean_t	result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	result = wd_store_begin(WD_STORE_SAFE);
+	
+	if(result) {
+		/* the store may not have seen the account yet */
+		result = wd_store_end(
+			wd_store_execute(NULL,
+				"INSERT INTO accounts (type, identity, name, fields, created, entry, inviter) "
+				"SELECT 1, ?1, ?2, '', ?3, ?4, creator FROM codes WHERE account = ?1 "
+				"ON CONFLICT (type, identity) DO UPDATE SET inviter = excluded.inviter", "ssnn",
+				identity, name, (int64_t) time(NULL), wd_store_last_number) == SQLITE_DONE &&
+			wd_store_execute(NULL, "DELETE FROM codes WHERE account = ?", "s", identity) == SQLITE_DONE);
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+/* The identities of accounts for which codes are reserved, or NULL if it fails */
+wi_array_t * wd_store_reservations(void) {
+	wi_mutable_array_t	*identities = NULL;
+	sqlite3_stmt		*statement;
+	int					result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		result = sqlite3_prepare_v2(wd_store_database, "SELECT account FROM codes WHERE account IS NOT NULL", -1, &statement, NULL);
+		
+		if(result == SQLITE_OK) {
+			identities = wi_mutable_array();
+			
+			while((result = sqlite3_step(statement)) == SQLITE_ROW)
+				wi_mutable_array_add_data(identities, wd_store_string_in_column(statement, 0));
+			
+			sqlite3_finalize(statement);
+		}
+		
+		if(result != SQLITE_DONE) {
+			wd_store_fail();
+			identities = NULL;
+		}
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return identities;
+}
+
+
+
+wi_boolean_t wd_store_expire_codes(void) {
+	int64_t			count, now = time(NULL);
+	wi_boolean_t	result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	result = (wd_store_connect() &&
+			  (wd_store_read_number(&count, "SELECT COUNT(*) FROM codes WHERE account IS NULL AND expires <= ?", "n", now) || wd_store_fail()));
+	
+	if(result && count > 0) {
+		result = (wd_store_begin(WD_STORE_FAST) &&
+				  wd_store_end(wd_store_execute(NULL, "DELETE FROM codes WHERE account IS NULL AND expires <= ?", "n", now) == SQLITE_DONE));
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+/* The last known name of the account whose code was used to create this one, or NULL */
+wi_string_t * wd_store_inviter(wi_string_t *identity) {
+	wi_string_t		*name = NULL;
+	int				result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		result = wd_store_execute(&name,
+			"SELECT NULLIF(inviter.name, '') FROM accounts JOIN accounts AS inviter "
+			"ON inviter.type = accounts.type AND inviter.identity = accounts.inviter "
+			"WHERE accounts.type = 1 AND accounts.identity = ?", "s", identity);
+		
+		if(result != SQLITE_ROW && result != SQLITE_DONE)
+			wd_store_fail();
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return name;
+}
+
+
+
+/* Whether there are entries that were written with this login, in upper or lower case */
+wd_store_result_t wd_store_find_login_in_entries(wi_string_t *login) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	int64_t				found;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		if(wd_store_read_number(&found, "SELECT EXISTS (SELECT 1 FROM entries WHERE login = ? COLLATE NOCASE)", "s", login))
+			result = found ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+		else
+			wd_store_fail();
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+#pragma mark -
+
+wd_store_page_t * wd_store_page(void) {
+	return wi_autorelease(wi_runtime_create_instance(wd_store_page_runtime_id, sizeof(wd_store_page_t)));
+}
+
+
+
+static void wd_store_page_dealloc(wi_runtime_instance_t *instance) {
+	wd_store_page_t		*page = instance;
+	
+	wi_release(page->sender);
+	wi_release(page->nick);
+	wi_release(page->login);
+	wi_release(page->text);
+}
+
+
+
+/* Unless there are as many of the sender, or of all */
+wd_store_result_t wd_store_add_page(wd_store_page_t *page, wi_uinteger_t sender_limit, wi_uinteger_t limit) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	int64_t				count, sender_count;
+	wi_boolean_t		has_room = false, done;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_begin(WD_STORE_SAFE)) {
+		done = (wd_store_read_number(&count, "SELECT COUNT(*) FROM pages", "") &&
+				wd_store_read_number(&sender_count, "SELECT COUNT(*) FROM pages WHERE sender = ?", "s", page->sender));
+		has_room = (done && count < limit && sender_count < sender_limit);
+		
+		if(has_room) {
+			done = (wd_store_execute(NULL, "INSERT INTO pages (time, sender, nick, login, text, member) VALUES (?, ?, ?, ?, ?, ?)", "nssssn",
+									 page->time, page->sender, page->nick, page->login, page->text, (int64_t) page->member) == SQLITE_DONE);
+		}
+		
+		if(wd_store_end(done))
+			result = has_room ? WD_STORE_DONE : WD_STORE_NO_ROOM;
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+/* Returns NULL if it fails */
+wi_array_t * wd_store_pages(void) {
+	wi_mutable_array_t	*pages = NULL;
+	wd_store_page_t		*page;
+	sqlite3_stmt		*statement;
+	int					result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		result = sqlite3_prepare_v2(wd_store_database, "SELECT number, time, sender, nick, login, text, member FROM pages ORDER BY number", -1,
+									&statement, NULL);
+		
+		if(result == SQLITE_OK) {
+			pages = wi_mutable_array();
+			
+			while((result = sqlite3_step(statement)) == SQLITE_ROW) {
+				page			= wd_store_page();
+				page->number	= sqlite3_column_int64(statement, 0);
+				page->time		= sqlite3_column_int64(statement, 1);
+				page->sender	= wi_retain(wd_store_string_in_column(statement, 2));
+				page->nick		= wi_retain(wd_store_string_in_column(statement, 3));
+				page->login		= wi_retain(wd_store_string_in_column(statement, 4));
+				page->text		= wi_retain(wd_store_string_in_column(statement, 5));
+				page->member	= (sqlite3_column_int(statement, 6) != 0);
+				
+				wi_mutable_array_add_data(pages, page);
+			}
+			
+			sqlite3_finalize(statement);
+		}
+		
+		if(result != SQLITE_DONE) {
+			wd_store_fail();
+			pages = NULL;
+		}
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return pages;
+}
+
+
+
+wd_store_result_t wd_store_delete_page(uint64_t number) {
+	return wd_store_change_row("DELETE FROM pages WHERE number = ?", "n", (int64_t) number);
 }

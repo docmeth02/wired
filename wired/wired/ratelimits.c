@@ -30,33 +30,50 @@
 
 #include <wired/wired.h>
 
-#include "connections.h"
 #include "ratelimits.h"
 #include "users.h"
 
-#define WD_RATELIMITS_INTERVAL				60.0
+#define WD_RATELIMITS_MINUTE				60.0
+#define WD_RATELIMITS_HOUR					3600.0
+#define WD_RATELIMITS_DAY					86400.0
 
 /* records, before those whose interval has passed are removed */
 #define WD_RATELIMITS_MAX_RECORDS			1000
 
 
+struct _wd_ratelimit_rule {
+	/* commands in an interval */
+	wi_uinteger_t						count;
+	wi_time_interval_t					interval;
+	
+	/* whether it is for all users together */
+	wi_boolean_t						shared;
+};
+typedef struct _wd_ratelimit_rule		wd_ratelimit_rule_t;
+
 struct _wd_ratelimit_record {
 	wi_runtime_base_t					base;
 	
 	wi_time_interval_t					start;
+	wi_time_interval_t					end;
 	wi_uinteger_t						count;
 };
 typedef struct _wd_ratelimit_record		wd_ratelimit_record_t;
 
 
-static wd_ratelimit_record_t *			wd_ratelimits_create_record(wi_string_t *, wi_time_interval_t);
+static wi_boolean_t						wd_ratelimits_allow(wd_ratelimit_t, wd_user_t *, wi_boolean_t, wi_uinteger_t *);
+static wd_ratelimit_record_t *			wd_ratelimits_create_record(wi_string_t *, wi_time_interval_t, wi_time_interval_t);
 
 
-/* commands in an interval */
-static const wi_uinteger_t				wd_ratelimits[] = {
-	[WD_RATELIMIT_ENTRIES]				= 60,
-	[WD_RATELIMIT_CHANGES]				= 30,
-	[WD_RATELIMIT_MARKERS]				= 120
+static const wd_ratelimit_rule_t		wd_ratelimits_rules[] = {
+	[WD_RATELIMIT_ENTRIES]				= { 60,		WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_CHANGES]				= { 30,		WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_MARKERS]				= { 120,	WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_REGISTRATIONS]		= { 3,		WD_RATELIMITS_HOUR,		false },
+	[WD_RATELIMIT_ALL_REGISTRATIONS]	= { 30,		WD_RATELIMITS_HOUR,		true },
+	[WD_RATELIMIT_PASSWORDS]			= { 3,		WD_RATELIMITS_HOUR,		false },
+	[WD_RATELIMIT_CODES]				= { 100,	WD_RATELIMITS_DAY,		false },
+	[WD_RATELIMIT_PAGES]				= { 3,		WD_RATELIMITS_HOUR,		false }
 };
 
 static wi_mutable_dictionary_t			*wd_ratelimits_records;
@@ -83,18 +100,26 @@ void wd_ratelimits_init(void) {
 /* Counts a command for the account, or for the address of a guest. Returns false if there were too many, and the seconds
    until the next one is allowed. */
 wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t *retry) {
-	wd_ratelimit_record_t	*record;
-	wi_string_t				*sender = NULL, *key;
-	wi_time_interval_t		interval;
-	wi_boolean_t			allowed;
+	return wd_ratelimits_allow(limit, user, true, retry);
+}
+
+
+
+/* The same without counting it, for a command that can still fail for another reason */
+wi_boolean_t wd_ratelimits_check(wd_ratelimit_t limit, wd_user_t *user, wi_uinteger_t *retry) {
+	return wd_ratelimits_allow(limit, user, false, retry);
+}
+
+
+
+static wi_boolean_t wd_ratelimits_allow(wd_ratelimit_t limit, wd_user_t *user, wi_boolean_t count, wi_uinteger_t *retry) {
+	const wd_ratelimit_rule_t	*rule = &wd_ratelimits_rules[limit];
+	wd_ratelimit_record_t		*record;
+	wi_string_t					*key;
+	wi_time_interval_t			interval;
+	wi_boolean_t				allowed;
 	
-	if(wd_user_is_member(user))
-		sender = wd_user_identity(user);
-	
-	if(!sender)
-		sender = wd_connections_client_for_ip(wd_user_ip(user));
-	
-	key			= wi_string_with_format(WI_STR("%u %@"), limit, sender);
+	key			= wi_string_with_format(WI_STR("%u %@"), limit, rule->shared ? WI_STR("") : wd_user_sender(user));
 	interval	= wi_time_interval();
 	
 	wi_dictionary_wrlock(wd_ratelimits_records);
@@ -102,15 +127,15 @@ wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinte
 	record = wi_dictionary_data_for_key(wd_ratelimits_records, key);
 	
 	/* also if the clock was set back */
-	if(!record || interval < record->start || interval >= record->start + WD_RATELIMITS_INTERVAL)
-		record = wd_ratelimits_create_record(key, interval);
+	if(!record || interval < record->start || interval >= record->end)
+		record = wd_ratelimits_create_record(key, interval, interval + rule->interval);
 	
-	allowed = (record->count < wd_ratelimits[limit]);
+	allowed = (record->count < rule->count);
 	
-	if(allowed)
+	if(!allowed)
+		*retry = (wi_uinteger_t) (record->end - interval) + 1;
+	else if(count)
 		record->count++;
-	else
-		*retry = (wi_uinteger_t) (record->start + WD_RATELIMITS_INTERVAL - interval) + 1;
 	
 	wi_dictionary_unlock(wd_ratelimits_records);
 	
@@ -119,7 +144,7 @@ wi_boolean_t wd_ratelimits_count(wd_ratelimit_t limit, wd_user_t *user, wi_uinte
 
 
 
-static wd_ratelimit_record_t * wd_ratelimits_create_record(wi_string_t *key, wi_time_interval_t interval) {
+static wd_ratelimit_record_t * wd_ratelimits_create_record(wi_string_t *key, wi_time_interval_t start, wi_time_interval_t end) {
 	wi_enumerator_t			*enumerator;
 	wi_string_t				*other_key;
 	wd_ratelimit_record_t	*record;
@@ -130,13 +155,14 @@ static wd_ratelimit_record_t * wd_ratelimits_create_record(wi_string_t *key, wi_
 		while((other_key = wi_enumerator_next_data(enumerator))) {
 			record = wi_dictionary_data_for_key(wd_ratelimits_records, other_key);
 			
-			if(interval >= record->start + WD_RATELIMITS_INTERVAL)
+			if(start >= record->end)
 				wi_mutable_dictionary_remove_data_for_key(wd_ratelimits_records, other_key);
 		}
 	}
 	
 	record			= wi_autorelease(wi_runtime_create_instance(wd_ratelimit_record_runtime_id, sizeof(wd_ratelimit_record_t)));
-	record->start	= interval;
+	record->start	= start;
+	record->end		= end;
 	
 	wi_mutable_dictionary_set_data_for_key(wd_ratelimits_records, record, key);
 	
