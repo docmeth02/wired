@@ -66,6 +66,8 @@ Pictures can be sent in the chat, in private messages and on boards. People with
 
 Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. The server creates the folder when it starts. If you already have one with this name, the log says so, and you can choose another name with `attachments folder`. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
 
+**Stop the server before you put an older copy of your files back**, or tidy up in this folder with another program. While the server is running, a missing file in there means that somebody has deleted the picture, and the server deletes it for good. What is missing when it starts only has no file any more, and people with a new client still see the picture.
+
 If you don't want the folder, set `attachments = no` and reload the configuration. This removes the files, and people with a new client still see the pictures. People with an old client only see their names then. If you switch it on again, only new pictures get a file.
 
 The server only accepts PNG, JPEG, GIF, HEIC and WebP. It checks what a file is, but it doesn't look at the picture. So it can't tell what a picture shows, and doesn't remove the place where it was taken, which is up to the client.
@@ -105,7 +107,7 @@ The database that was there before is kept as `database.old`.
 
 The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Put both back together, or people get an error in place of a picture that is missing.
 
-If you only put an older database back, the server moves the pictures that it doesn't know to `pictures.old` when it starts. It never deletes anything there, so delete this folder when you no longer need it. Do you want the newer database back after all? Stop the server, and then:
+If you only put an older database back, the server moves the pictures that it doesn't know to `pictures.old` when it starts. It never deletes these files, so delete this folder when you no longer need it. Do you want the newer database back after all? Stop the server, and then:
 
 ```sh
 mv database.old newer                           # in the data folder

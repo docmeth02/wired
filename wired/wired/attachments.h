@@ -44,6 +44,15 @@ enum _wd_attachment_state {
 };
 typedef enum _wd_attachment_state		wd_attachment_state_t;
 
+/* Another one than before if files can be missing that nobody has deleted: the volume was not there, or the server had to
+   create the folder again */
+struct _wd_attachments_place {
+	dev_t								device;
+	ino_t								files;
+	uint64_t							created_folders;
+};
+typedef struct _wd_attachments_place	wd_attachments_place_t;
+
 /* The number of the picture for which this file was created, the path in the files area without the "/" at its start, and the
    one on the disk */
 typedef void							wd_attachments_func_t(uint64_t, wi_string_t *, wi_string_t *);
@@ -58,6 +67,7 @@ wi_string_t *							wd_attachments_add(wi_string_t *, uint64_t, wi_string_t *, w
 wi_boolean_t							wd_attachments_create_file(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_attachments_remove(wi_string_t *);
 wd_attachment_state_t					wd_attachments_state(wi_string_t *);
+wi_boolean_t							wd_attachments_get_place(wd_attachments_place_t *);
 void									wd_attachments_enumerate(wd_attachments_func_t *);
 
 wi_boolean_t							wd_attachments_contain_path(wi_string_t *, wi_boolean_t);

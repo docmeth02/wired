@@ -305,6 +305,18 @@ class SendingTest(PicturesTestCase):
             self.assertEqual([name], [message.attributes["name"] for message in member.run("PICTURE", number).messages if message.code == 403])
         self.assertEqual(542, member.run("ATTACH", "\u202e\u200f", 1000).code)
 
+    def test_idle_time(self):
+        """Clients get pictures by themselves, also for somebody who is away."""
+        server = self.start_pictures(member=dict(password="secret", download=1, get_user_info=1))
+        member, watcher = self.pictures(server), self.pictures(server)
+        number = self.attach(server, member)
+        self.show(member, number)
+        for command, active in ((("PICTURE", number), False), (("ENTRIES", "c1"), True)):
+            before = watcher.info(member.uid)["idle_time"]
+            time.sleep(1.1)
+            self.assertEqual(0, member.run(*command).code)
+            self.assertEqual(active, before != watcher.info(member.uid)["idle_time"], command)
+
     def test_downloads_at_the_same_time(self):
         server = self.start_pictures()
         member = self.pictures(server)
@@ -1045,6 +1057,75 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         self.assertEqual([PNG, PNG], [self.fetch(server, member, one) for one in (number, second)])
         self.assertEqual(["", ""], [picture["path"] for picture in self.parse(self.entries(member)[0][-1]["pictures"])])
 
+    def test_older_files_without_the_database(self):
+        """Nobody has deleted what was missing before the server could look for it."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        numbers = [self.attach(server, member) for _ in range(2)]
+        entries = [self.show(member, number) for number in numbers]
+        server.stop()
+        shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
+        os.rename(server.path("database"), server.path("moved"))
+        os.mkdir(server.path("database"))
+        server.start()
+        os.rmdir(server.path("database"))
+        os.rename(server.path("moved"), server.path("database"))
+        # The server only tries it again after a while.
+        wait_until(lambda: "pictures" in self.pictures(server).extension)
+        member = self.pictures(server)
+        self.assertEqual(0, member.run("EDIT", entries[0], "Changed").code)
+        self.assertEqual([PNG, PNG], [self.fetch(server, member, number) for number in numbers])
+        server.wait_log("but no user has deleted it", 2)
+        self.check_without_files(server, numbers)
+
+    def test_files_that_are_away(self):
+        """The volume of the files is missing at the start, and has older ones later."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        entry = self.show(member, number)
+        server.stop()
+        shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
+        os.rename(server.file(), server.path("volume"))
+        server.start()
+        member = self.pictures(server)
+        os.rename(server.path("volume"), server.file())
+        self.assertEqual(0, member.run("EDIT", entry, "Changed").code)
+        self.assertEqual(PNG, self.fetch(server, member, number))
+        self.reload(server)
+        server.wait_log("but no user has deleted it")
+        self.check_without_files(server, [number])
+
+    def test_folder_that_was_removed(self):
+        """The server creates a new one while it runs, in which the files of the older pictures are missing."""
+        for sends in (True, False):
+            with self.subTest(sends=sends):
+                server = self.start_pictures()
+                member = self.pictures(server)
+                number = self.attach(server, member)
+                entry = self.show(member, number)
+                shutil.rmtree(server.file("Attachments"))
+                if sends:
+                    self.show(member, self.attach(server, member))
+                    self.assertEqual(1, len(self.attachments(server)))
+                    self.assertEqual(0, member.run("EDIT", entry, "Changed").code)
+                    self.assertEqual(PNG, self.fetch(server, member, number))
+                self.reload(server)
+                wait_until(lambda: self.parse(self.entries(member)[0][0]["pictures"])[0]["path"] == "")
+                self.assertEqual(PNG, self.fetch(server, member, number))
+                # From now on, a missing file is one that somebody has deleted.
+                last = self.attach(server, member)
+                self.show(member, last)
+                os.unlink(server.file("Attachments", time.strftime("%Y-%m"), last + "-Sunset.png"))
+                self.fetch(server, member, last, code=540)
+                self.assertEqual(PNG, self.fetch(server, member, number))
+
+    def check_without_files(self, server, numbers):
+        member = self.pictures(server)
+        self.assertEqual(numbers, self.stored(server))
+        self.assertEqual([PNG] * len(numbers), [self.fetch(server, member, number) for number in numbers])
+        self.assertEqual([""] * len(numbers), [self.parse(entry["pictures"])[0]["path"] for entry in self.entries(member)[0]])
+
     def test_deletion_before_the_end(self):
         """What a user has deleted is not taken for what was missing at the start."""
         server = self.start_pictures()
@@ -1057,6 +1138,32 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         server.start()
         self.assertEqual([], self.stored(server))
         self.fetch(server, self.pictures(server), number, code=540)
+
+    def test_deletion_while_it_waits(self):
+        """A deleted picture is gone even if it was still in the other folder, but nothing else there is."""
+        if os.getuid() == 0:
+            self.skipTest("root can write everywhere")
+        for surplus in (b"", b"x"):
+            with self.subTest(surplus=surplus):
+                server, number, path = self.start_with_a_picture_to_take_back()
+                folder = os.path.dirname(server.file(path))
+                os.makedirs(os.path.join(folder, "other"))
+                os.chmod(folder, 0o500)
+                self.addCleanup(lambda folder=folder: os.path.isdir(folder) and os.chmod(folder, 0o700))
+                unknown = str(int(number) + 1)
+                shutil.copy(server.path("pictures.old", number), server.path("pictures.old", unknown))
+                server.start()
+                server.wait_log("Picture %s stays in" % number)
+                with open(server.path("pictures.old", number), "ab") as file:
+                    file.write(surplus)
+                admin = self.extended(server, "admin", "secret")
+                entry = self.entries(admin)[0][-1]["id"]
+                self.assertEqual(0, admin.run("DELETEENTRY", entry).code)
+                # With another size it is a picture of another database.
+                expected = [number, unknown] if surplus else [unknown]
+                wait_until(lambda: self.kept(server) == expected, message="the picture is still there")
+                server.restart()
+                self.assertEqual(([], expected), (self.stored(server), self.kept(server)))
 
     def test_old_folder_of_somebody_else(self):
         server = self.start_pictures()
