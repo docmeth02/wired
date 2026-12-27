@@ -74,7 +74,7 @@ class EntriesTest(HistoryTestCase):
         for offer, granted, parameters in (
                 ("entries=1", "entries=1", entries), ("entries=3", "entries=1", entries),
                 ("entries=1 change=1", "entries=1 change=1", {**entries, "edit": "900"}),
-                ("change=9 entries=1", "entries=1 change=2", {**entries, "edit": "900"}), ("change=1", "", base)):
+                ("change=9 entries=1", "entries=1 change=2", {**entries, "edit": "900", "reactions": "12"}), ("change=1", "", base)):
             with self.subTest(offer):
                 connection = self.connect(server)
                 connection.hello()
@@ -519,7 +519,7 @@ class AccountsTest(HistoryTestCase):
             self.assertEqual(expected, "moderate" in rights(message))
         self.assertFalse({"react", "later-version"} & set(rights(special.run("PRIVILEGES").messages[-1])))
         for other in (self.extended(server), self.member(server, extension="x1 draft=1 entries=1")):
-            self.assertEqual("change=1" in other.extension, "effective" in other.run("PRIVILEGES").messages[-1].attributes)
+            self.assertEqual("change=" in other.extension, "effective" in other.run("PRIVILEGES").messages[-1].attributes)
         self.edit(server, "users", lambda text: text.replace("moderate=1", "moderate=0"))
         self.reload_with(server)
         self.assertNotIn("moderate", rights(special.wait_for(602)))
