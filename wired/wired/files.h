@@ -76,6 +76,7 @@ void									wd_files_move_comment(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_valid(wi_string_t *);
 wi_boolean_t							wd_files_path_is_inside(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_dropbox(wi_string_t *);
+wi_boolean_t							wd_files_path_is_hidden(wi_string_t *);
 wi_boolean_t							wd_files_name_can_be_created(wi_string_t *);
 wi_string_t *							wd_files_canonical_path(wi_string_t *);
 wi_string_t *							wd_files_real_path(wi_string_t *);

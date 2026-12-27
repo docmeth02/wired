@@ -319,7 +319,7 @@ uint32_t wd_newfiles_reply(uint64_t since, uint64_t before, wi_uinteger_t limit,
 			
 			path = wi_string_substring_from_index(file->path, length);
 			
-			if(wd_newfiles_is_hidden(path, hidden_folders))
+			if(wd_newfiles_is_hidden(path, hidden_folders) || wd_files_path_is_hidden(path))
 				continue;
 			
 			if(count == limit) {

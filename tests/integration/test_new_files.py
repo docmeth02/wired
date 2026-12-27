@@ -163,6 +163,27 @@ class NewFilesTest(NewFilesTestCase):
         self.assertEqual({"/several/one", "/several/deeper/two"}, set(self.new(uploader)))
         self.assertEqual(0, viewer.run("TYPE", "/several/secret", FOLDER).code)
         self.assertEqual({"/several/one", "/several/deeper/two", "/several/secret/four"}, set(self.new(uploader)))
+        # one that becomes a drop box and a folder again is like one that comes out of another
+        uploader.upload("/several/five", b"x")
+        numbers = lambda: {message.fields[0]: int(message.attributes["id"]) for message in self.messages(uploader)}
+        before = numbers()
+        self.assertEqual(0, viewer.run("TYPE", "/several", DROPBOX).code)
+        self.assertEqual({}, numbers())
+        self.assertEqual(0, viewer.run("TYPE", "/several", FOLDER).code)
+        self.assertEqual(set(before), set(numbers()))
+        self.assertGreater(min(numbers().values()), max(before.values()))
+
+    def test_hidden_files(self):
+        """What the settings leave out of other lists is not in this one either."""
+        server = self.start_boards(config={"ignore expression": "/secret/"}, uploader=ALL)
+        uploader = self.member(server, "uploader")
+        for folder in ("/.folder", "/folder/deeper"):
+            uploader.run("FOLDER", folder)
+        for path in ("/.dot", "/.folder/one", "/folder/secrets", "/folder/deeper/two"):
+            uploader.upload(path, b"x")
+        self.assertEqual(["/folder/deeper/two"], self.new(uploader))
+        self.restart(server, **{"show dot files": "yes"})
+        self.assertEqual(["/folder/deeper/two", "/.folder/one", "/.dot"], self.new(self.member(server, "uploader")))
 
     def test_deletion(self):
         server = self.start_indexed()

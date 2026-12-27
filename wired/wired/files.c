@@ -99,6 +99,7 @@ static void									wd_files_clear_comment(wi_string_t *);
 static wi_boolean_t							wd_files_read_comment(wi_string_t *, wi_string_t **, wi_string_t **);
 static wi_array_t *							wd_files_comments_at_path(wi_string_t *);
 static wi_boolean_t							wd_files_name_is_metadata(const char *);
+static wi_boolean_t							wd_files_name_is_hidden(const char *, const char *);
 static wi_boolean_t							wd_files_name_has_control_characters(wi_string_t *);
 
 static WI_FTS *								wd_files_fts_open(wi_string_t *, wi_boolean_t);
@@ -1438,6 +1439,8 @@ wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 	
 	if(was_dropbox && type != WD_FILE_TYPE_DROPBOX)
 		wd_files_add_new_files(path);
+	else if(!was_dropbox && type == WD_FILE_TYPE_DROPBOX)
+		wd_newfiles_delete(path);
 	
 	return true;
 }
@@ -1451,9 +1454,14 @@ void wd_files_add_new_files(wi_string_t *path) {
 	WI_FTSENT				*p;
 	wi_string_t				*realpath;
 	wi_fs_stat_t			sb;
+	wi_uinteger_t			pathlength;
 	int						error;
 	
-	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	pathlength	= wi_string_length(realpath);
+	
+	if(pathlength == 1)
+		pathlength--;
 	
 	if(!wi_fs_stat_path(realpath, &sb) || !S_ISDIR(sb.mode)) {
 		wd_newfiles_add(path);
@@ -1484,7 +1492,7 @@ void wd_files_add_new_files(wi_string_t *path) {
 						wi_fts_set(fts, p, WI_FTS_SKIP);
 				} else if(!wi_string_has_suffix(wi_string_with_cstring(p->fts_name), WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION))) {
 					wd_newfiles_add(wi_string_by_appending_path_component(path,
-						wi_string_with_cstring(p->fts_path + wi_string_length(realpath) + 1)));
+						wi_string_with_cstring(p->fts_path + pathlength + 1)));
 				}
 				break;
 			
@@ -1709,6 +1717,44 @@ wi_boolean_t wd_files_path_is_inside(wi_string_t *path, wi_string_t *folder) {
 
 
 /* File systems may ignore the case and, like HFS+, invisible characters */
+/* Whether the settings leave it, or a folder that it is in, out of all lists */
+wi_boolean_t wd_files_path_is_hidden(wi_string_t *path) {
+	wi_mutable_string_t		*realpath;
+	wi_string_t				*name;
+	wi_array_t				*array;
+	wi_uinteger_t			i, count;
+	
+	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(wd_files_real_path(WI_STR("/")))));
+	array		= wi_string_path_components(path);
+	count		= wi_array_count(array);
+	
+	for(i = 0; i < count; i++) {
+		name = WI_ARRAY(array, i);
+		
+		if(wi_is_equal(name, WI_STR("/")))
+			continue;
+		
+		wi_mutable_string_append_path_component(realpath, name);
+		
+		if(wd_files_name_is_hidden(wi_string_cstring(name), wi_string_cstring(realpath)))
+			return true;
+		
+		wi_mutable_string_resolve_aliases_in_path(realpath);
+	}
+	
+	return false;
+}
+
+
+
+static wi_boolean_t wd_files_name_is_hidden(const char *name, const char *path) {
+	return ((name[0] == '.' && !wd_settings->showdotfiles) ||
+			(wd_settings->ignoreexpression && wi_regexp_matches_cstring(wd_settings->ignoreexpression, name)) ||
+			(!wd_settings->showinvisiblefiles && wi_fs_cpath_is_invisible(path)));
+}
+
+
+
 static wi_boolean_t wd_files_name_is_metadata(const char *name) {
 	static const char		metadata[] = WD_FILES_META_PATH;
 	const unsigned char		*p = (const unsigned char *) name;
@@ -1902,26 +1948,8 @@ static wd_files_fts_action_t wd_files_fts_action(WI_FTSENT *p, int *err) {
 			break;
 	}
 
-	if(wd_files_name_is_metadata(p->fts_name))
+	if(wd_files_name_is_metadata(p->fts_name) || wd_files_name_is_hidden(p->fts_name, p->fts_path))
 		return WD_FILES_FTS_SKIP;
-
-	/* skip . files */
-	if(p->fts_name[0] == '.') {
-		if(!wd_settings->showdotfiles)
-			return WD_FILES_FTS_SKIP;
-	}
-		
-	/* skip regular expression */
-	if(wd_settings->ignoreexpression) {
-		if(wi_regexp_matches_cstring(wd_settings->ignoreexpression, p->fts_name))
-			return WD_FILES_FTS_SKIP;
-	}
-			
-	/* skip mac invisibles */
-	if(!wd_settings->showinvisiblefiles) {
-		if(wi_fs_cpath_is_invisible(p->fts_path))
-			return WD_FILES_FTS_SKIP;
-	}
 	
 	return WD_FILES_FTS_KEEP;
 }
