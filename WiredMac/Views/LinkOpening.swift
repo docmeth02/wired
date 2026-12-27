@@ -42,8 +42,14 @@ extension LinkAddress {
 
 	/// Whether a text could be taken for the address of another host.
 	func isContradicted(by text: String) -> Bool {
-		text.matches(of: /(?:[\p{L}\p{N}_\-]+\.)+\p{L}{2,}/).contains { match in
-			LinkAddress(typed: String(match.output)).map { $0.host.withoutPrefix != host.withoutPrefix } ?? true
+		// Other full stops separate the parts of a name as well.
+		let names = text.matches(of: /(?:[\p{L}\p{N}_\-]+[.\u{3002}\u{FF0E}\u{FF61}])+(?:\p{L}{2,}|\p{N}+)|:\/\/[^\s\/]+/).map(\.output)
+
+		return names.contains { name in
+			// Numbers such as 1.5 are no address, but four of them are.
+			guard name.contains(where: \.isLetter) || name.split(separator: ".").count == 4 || name.hasPrefix(":") else { return false }
+
+			return LinkAddress(typed: name.hasPrefix(":") ? "https\(name)" : String(name)).map { $0.host.withoutPrefix != host.withoutPrefix } ?? true
 		}
 	}
 
