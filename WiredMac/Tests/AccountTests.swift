@@ -142,6 +142,7 @@ class AccountTests: ServerTestCase {
 			$0.set(\.editAccounts, to: true)
 			$0.set(\.download, to: true)
 			$0.downloadLimit = "100"
+			$0.passwordChange = .new("secret")
 		}
 
 		let helper = try await logIn("Helper", to: server, login: "helper")

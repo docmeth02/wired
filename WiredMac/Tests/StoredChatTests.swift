@@ -185,6 +185,40 @@ class StoredChatTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// A client for Wired 1.1 takes part, but doesn't learn about changes, and what it says is stored as well.
+	func testOldClient() async throws {
+		let server = try await startServer(.wired)
+		let (alex, mira, noor) = try await logInAll(to: server)
+		let all = [alex, mira, noor]
+
+		try await say("before", as: mira, to: all)
+		try await server.order("wire")
+		try await wait { all.allSatisfy { $0.publicChat.people.count == 4 } }
+
+		let nick = try XCTUnwrap(alex.publicChat.people.first { !["Alex", "Mira", "Noor"].contains($0.nick) }?.nick)
+
+		try await say("a mistake", as: mira, to: all)
+		try await server.order("shows a mistake")
+		try await server.order("type hello from wire")
+		try await server.order("type /me waves")
+		try await wait(for: ["Mira: before", "Mira: a mistake", "\(nick): hello from wire", "\(nick) waves"], in: all)
+		try await edit("a mistake", to: "corrected", as: mira)
+		alex.delete(try line("hello from wire", in: alex))
+		alex.setTopic("Friday", of: alex.publicChat)
+		try await server.order("shows Friday")
+		try await wait(for: ["Mira: before", "Mira: corrected (edited)", "\(nick) waves", "Alex has set the topic “Friday”"], in: all)
+		alex.delete(try line("Friday", in: alex))
+		try await wait { all.allSatisfy { $0.publicChat.topic?.text == "" } }
+		try await say("after", as: noor, to: all)
+		try await server.order("shows after")
+
+		for text in ["before", "corrected", "Unknown"] {
+			try await server.order("hides \(text)")
+		}
+
+		XCTAssertNil(alerts.current)
+	}
+
 	/// What is too old goes without a message, and is missing at the next login.
 	func testExpiry() async throws {
 		let server = try await startServer(.wired)

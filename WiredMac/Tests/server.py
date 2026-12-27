@@ -13,6 +13,10 @@ These lines of input change a wired, and "ok" is the answer to each:
   restart                     it ends and starts again
   kill                        the same, but it has no time to end
   reset                       the same as restart, but it finds no stored data any more
+  wire                        the terminal client, which only knows Wired 1.1, logs in as a guest and shows the chat
+  type TEXT                   the terminal client gets a line
+  shows TEXT                  waits until the terminal client shows the text after what it had to show before
+  hides TEXT                  the terminal client has never shown the text
 
 A tracker registers a server for each line "category|url|name|description", and answers with "ok".
 
@@ -44,6 +48,7 @@ import signal
 import socket
 import ssl
 import sys
+import tempfile
 import threading
 import time
 
@@ -54,6 +59,7 @@ import client
 import harness
 import hostileserver
 import styles
+import wiretest
 
 
 class Output(list):
@@ -79,9 +85,33 @@ class Wired:
             self.server.dispose()
             raise
         self.port = (self.extension or self.server).port
+        self.home = None
+        self.wire = None            # the terminal client, if it was started
+
+    def dispose(self):
+        try:
+            if self.wire:
+                self.wire.dispose()
+                self.home.cleanup()
+        finally:
+            self.server.dispose()
 
     def order(self, command, arguments):
-        if command == "account":
+        text = " ".join(arguments)
+        if command == "wire":
+            self.home = tempfile.TemporaryDirectory(prefix="wire-home-")
+            self.wire = wiretest.Wire(os.environ["WIRE_BIN"], self.home.name)
+            self.wire.command('/open -l guest -p "" -P %d 127.0.0.1' % self.port)
+            self.wire.expect("Users currently online:")
+        elif command == "type":
+            self.wire.command(text)
+        elif command == "shows":
+            self.wire.expect(text)
+        elif command == "hides":
+            self.wire.sync()
+            if text in self.wire.output:
+                raise AssertionError("wire shows %r:\n%s" % (text, self.wire.output))
+        elif command == "account":
             self.set_rights(*arguments)
         elif command == "history":
             self.server.settings["history time"] = arguments[0]
@@ -120,7 +150,7 @@ def run_wired(version):
             wired.order(command, arguments)
             print("ok", flush=True)
     finally:
-        wired.server.dispose()
+        wired.dispose()
 
 
 class Extension:
@@ -409,7 +439,10 @@ class ExtendedSession:
         if is_topic_gone:
             self.history.topic = None
             self.publish(None, b"TOPIC", b"", "")
-        self.ping(lambda: self.send(b"211", tag, *result))
+            self.ping(lambda: self.send(b"211", tag, *result))
+        else:
+            # Before the answers to the next commands, which the server may have sent already.
+            self.send(b"211", tag, *result)
 
     def receive_command(self, line):
         tag = None
@@ -724,7 +757,7 @@ def run_proxied(version):
             proxy.order(command, arguments)
             print("ok", flush=True)
     finally:
-        wired.server.dispose()
+        wired.dispose()
 
 
 class HostileFiles:

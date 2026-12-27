@@ -152,6 +152,8 @@ final class ImageTests: ViewTestCase {
 		defer { answers.cancel() }
 
 		model.form.address = server.address.hostAndPort
+		model.form.login = "alex"
+		model.form.password = "secret"
 		model.connect()
 		try await wait { model.sessions.first?.publicChat.firstUnreadID != nil && model.sessions.first?.canInspect == true }
 
