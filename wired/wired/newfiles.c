@@ -125,7 +125,7 @@ void wd_newfiles_move(wi_string_t *frompath, wi_string_t *topath) {
 	if(wd_files_path_is_dropbox(topath))
 		wd_store_delete_files(wd_newfiles_path(frompath));
 	else if(wd_files_path_is_dropbox(frompath))
-		wd_newfiles_add(topath);
+		wd_files_add_new_files(topath);
 	else
 		wd_store_move_files(wd_newfiles_path(frompath), wd_newfiles_path(topath));
 	

@@ -152,6 +152,18 @@ class NewFilesTest(NewFilesTestCase):
         self.index(server)
         self.assertEqual(["/several/one", "/x"], self.new(uploader))
 
+    def test_folder_out_of_a_drop_box(self):
+        """Without an index, too. What is still in a drop box or not complete stays hidden."""
+        server = self.start_boards(uploader=ALL, viewer={**ALL, "view_dropboxes": 1})
+        uploader, viewer = self.member(server, "uploader"), self.member(server, "viewer")
+        for name in ("one", "deeper/two", "deeper/.hidden", "deeper/three.WiredTransfer", "secret/four"):
+            self.put(server, "Drop Box", "several", *name.split("/"))
+        self.assertEqual(0, viewer.run("TYPE", "/Drop Box/several/secret", DROPBOX).code)
+        self.assertEqual(0, viewer.run("MOVE", "/Drop Box/several", "/several").code)
+        self.assertEqual({"/several/one", "/several/deeper/two"}, set(self.new(uploader)))
+        self.assertEqual(0, viewer.run("TYPE", "/several/secret", FOLDER).code)
+        self.assertEqual({"/several/one", "/several/deeper/two", "/several/secret/four"}, set(self.new(uploader)))
+
     def test_deletion(self):
         server = self.start_indexed()
         uploader = self.member(server, "uploader")

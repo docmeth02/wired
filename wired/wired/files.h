@@ -67,6 +67,7 @@ void									wd_files_get_totals(wi_uinteger_t *, wi_file_offset_t *);
 
 wd_file_type_t							wd_files_type(wi_string_t *);
 wi_boolean_t							wd_files_set_type(wi_string_t *, wd_file_type_t);
+void									wd_files_add_new_files(wi_string_t *);
 
 wi_string_t *							wd_files_comment(wi_string_t *);
 wi_boolean_t							wd_files_set_comment(wi_string_t *, wi_string_t *);

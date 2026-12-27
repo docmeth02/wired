@@ -1409,10 +1409,12 @@ static wd_file_type_t wd_files_type_with_stat(wi_string_t *path, wi_fs_stat_t *s
 
 wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 	wi_string_t		*realpath, *metapath, *typepath;
+	wi_boolean_t	was_dropbox;
 	
-	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
-	metapath = wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_PATH));
-	typepath = wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_TYPE_PATH));
+	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	metapath	= wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_PATH));
+	typepath	= wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_TYPE_PATH));
+	was_dropbox	= (wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX);
 	
 	if(type != WD_FILE_TYPE_DIR) {
 		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
@@ -1434,7 +1436,73 @@ wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 		}
 	}
 	
+	if(was_dropbox && type != WD_FILE_TYPE_DROPBOX)
+		wd_files_add_new_files(path);
+	
 	return true;
+}
+
+
+
+/* A file or those in a folder, which have come out of a drop box. Those that are still in one stay hidden. */
+void wd_files_add_new_files(wi_string_t *path) {
+	wi_pool_t				*pool;
+	WI_FTS					*fts;
+	WI_FTSENT				*p;
+	wi_string_t				*realpath;
+	wi_fs_stat_t			sb;
+	int						error;
+	
+	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	if(!wi_fs_stat_path(realpath, &sb) || !S_ISDIR(sb.mode)) {
+		wd_newfiles_add(path);
+		
+		return;
+	}
+	
+	if(wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX || wd_files_path_is_dropbox(path))
+		return;
+	
+	fts = wd_files_fts_open(realpath, false);
+	
+	if(!fts) {
+		wi_log_warn(WI_STR("Could not open %@: %s"), realpath, strerror(errno));
+		
+		return;
+	}
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((p = wi_fts_read(fts))) {
+		wi_pool_drain(pool);
+		
+		switch(wd_files_fts_action(p, &error)) {
+			case WD_FILES_FTS_KEEP:
+				if(p->fts_info == WI_FTS_D) {
+					if(wd_files_type(wi_string_with_cstring(p->fts_path)) == WD_FILE_TYPE_DROPBOX)
+						wi_fts_set(fts, p, WI_FTS_SKIP);
+				} else if(!wi_string_has_suffix(wi_string_with_cstring(p->fts_name), WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION))) {
+					wd_newfiles_add(wi_string_by_appending_path_component(path,
+						wi_string_with_cstring(p->fts_path + wi_string_length(realpath) + 1)));
+				}
+				break;
+			
+			case WD_FILES_FTS_IGNORE:
+				break;
+			
+			case WD_FILES_FTS_SKIP:
+				wi_fts_set(fts, p, WI_FTS_SKIP);
+				break;
+			
+			case WD_FILES_FTS_ERROR:
+				wi_log_warn(WI_STR("Skipping %s: %s"), p->fts_path, strerror(error));
+				break;
+		}
+	}
+	
+	wi_fts_close(fts);
+	wi_release(pool);
 }
 
 
