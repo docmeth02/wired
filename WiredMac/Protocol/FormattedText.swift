@@ -333,6 +333,7 @@ extension FormattedText {
 		}
 
 		self = FormattedText(string, styles: styles + open).valid
+		self.styles = self.styles.inUsualOrder
 	}
 }
 

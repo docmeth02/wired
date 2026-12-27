@@ -1039,6 +1039,64 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(textView.string, "")
 	}
 
+	/// A chat with much formatting must not hold up the window.
+	func testManyFormattedLines() async throws {
+		let controller = TranscriptController()
+		let style = "bold:0,4 italic:2,8 color:11,4:red color:16,5:bright-blue code:22,4 link:27,4:https://www.example.com/a quote:0,38"
+		var transcript = Transcript()
+
+		func append(_ count: Int, isPlain: Bool = false) {
+			for _ in 0..<count {
+				transcript.append(.said(FormattedText(received: "Some words with a few formats and link\nand another line", style: isPlain ? "" : style), by: "Mira"))
+			}
+		}
+
+		XCTAssertEqual(FormattedText(received: "Some words with a few formats and link\nand another line", style: style).styles.count, 7)
+
+		func makeView() -> some View {
+			TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
+		}
+
+		let hostingView = NSHostingView(rootView: makeView())
+
+		_ = openWindow(hostingView, width: 700, height: 500)
+
+		func measure(_ change: () -> Void) -> Duration {
+			let start = ContinuousClock.now
+
+			change()
+			hostingView.rootView = makeView()
+			hostingView.layoutSubtreeIfNeeded()
+			hostingView.display()
+
+			return ContinuousClock.now - start
+		}
+
+		let plain = measure { append(5000, isPlain: true) }
+
+		transcript.clear()
+		_ = measure {}
+
+		let formatted = measure { append(5000) }
+		var next = Duration.zero
+
+		for _ in 0..<20 {
+			next += measure { append(1) }
+		}
+
+		print("5000 plain lines:", plain, "formatted:", formatted, "one more:", next / 20)
+		XCTAssertLessThan(formatted, plain * 12)
+		XCTAssertLessThan(next / 20, formatted / 20)
+
+		// The most that a server takes, in one text.
+		let text = String(repeating: "ab ", count: 21_000)
+		let parts = (0..<256).map { "\(["bold", "italic", "strike"][$0 % 3]):\($0 * 200),190" }.joined(separator: " ")
+		let largest = measure { transcript.append(.said(FormattedText(received: text, style: parts), by: "Mira")) }
+
+		print("largest text:", largest)
+		XCTAssertLessThan(largest, .seconds(2))
+	}
+
 	/// Older text comes above what the user reads, and lines between change, without anything that moves or is built again.
 	func testStoredTranscript() async throws {
 		let controller = TranscriptController()

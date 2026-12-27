@@ -165,6 +165,87 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "chat-editing", showing: "See you at the pier", "Editing your line")
 	}
 
+	/// Text with all formats, in the chat with its looks, in messages, in the topic and while it is written.
+	func testFormattedText() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: [])
+		let answers = server.answer(agreement: "x1 draft=1 entries=1 change=1 style=1",
+			parameters: "protocol=1.2 command=262144 text=65536 lines=100 styles=256")
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.canInspect == true && model.sessions.first?.publicChat.people.isEmpty == false }
+
+		let session = model.sessions[0], chat = session.publicChat
+
+		func text(_ parts: [(String, String?)]) -> String {
+			var string = "", styles: [String] = []
+
+			for (part, kinds) in parts {
+				let place = "\(string.utf8.count),\(part.utf8.count)"
+
+				styles += (kinds ?? "").split(separator: " ").map { kind in
+					let kind = kind.split(separator: ":", maxSplits: 1)
+
+					return "\(kind[0]):\(place)" + (kind.count > 1 ? ":\(kind[1])" : "")
+				}
+				string += part
+			}
+
+			return "\(string)|style=\(styles.joined(separator: " "))"
+		}
+
+		let colors = TextColor.allCases.flatMap { [($0.rawValue, "color:\($0.rawValue)"), (" ", nil)] }
+		let mixed = text([("Bold", "bold"), (", ", nil), ("italic", "italic"), (", ", nil), ("both", "bold italic"), (", ", nil), ("struck", "strike"),
+			(" and ", nil), ("open recordings", "code"), (" with a ", nil), ("link", "link:https://www.example.com/lighthouse"), (", ", nil),
+			("bold one", "bold link:https://www.example.com/"), (" :-)", nil)])
+		let quote = text([("The recordings are in the archive, and those who want can listen to all of them there before the walk begins.\nSee you!", "quote"),
+			("\nThanks, I found them.", nil)])
+		let list = text([("To bring:", nil), ("\n", nil), ("Microphones", "item"), ("\n", nil), ("Tea, in the big can that does not leak, and enough cups for all who come along this time", "item"),
+			("\n", nil), ("Sugar", "item:2"), ("\n", nil), ("First the pier", "number"), ("\n", nil), ("then the ", nil), ("lighthouse", "bold")])
+		let code = text([("#!/bin/sh\n\nfor file in *.wav; do\n    lame \"$file\"\ndone", "pre")])
+
+		for message in [
+			"302 1|8|0|0|0|Mira|mira|||Mixing the harbor recordings||member=1|extended=1",
+			"341 1|Mira|mira||\(Date.now.formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon)))|" + text([("Lighthouse walk", "bold"), (" on ", nil), ("Friday", "color:red")]),
+			"300 1|8|\(mixed)", "300 1|8|Nothing special here", "300 1|8|\(text(colors))", "300 1|8|\(quote)", "300 1|9|\(list)", "300 1|8|\(code)",
+			"301 1|8|" + text([("is ", nil), ("very", "bold"), (" happy", "color:green")]),
+			"305 8|\(mixed)", "305 8|\(quote)", "305 8|\(list)", "305 8|\(code)", "305 8|\(text(colors))",
+		] {
+			try server.send(message)
+		}
+
+		try await wait { session.messages.conversations.first?.messages.count == 5 }
+
+		let draft = FormattedText(received: "Bring warm clothes\nand the map\nFriday at eight", style: "bold:6,4 item:0,18 item:19,11 color:31,6:magenta code:41,5")
+
+		chat.draft = draft
+		try await draw(model, name: "formatted-chat", showing: "open recordings", "Lighthouse walk", "Friday at eight")
+		model.settings.chatAppearance.isCompact = true
+		model.settings.chatOptions = ChatOptions(showsTimes: true, showsSmileys: true,
+			highlights: [Highlight(text: "archive", color: ChatAppearance.Color(red: 1, green: 0.6, blue: 0))])
+		try await draw(model, name: "formatted-compact", showing: "open recordings")
+		model.settings.chatAppearance = ChatAppearance(fontName: "Menlo", textSize: 12,
+			textColor: ChatAppearance.Color(red: 0.6, green: 1, blue: 0.7), backgroundColor: ChatAppearance.Color(red: 0, green: 0.1, blue: 0.2))
+		try await draw(model, name: "formatted-own-colors", showing: "open recordings")
+		model.settings.chatAppearance = ChatAppearance()
+		model.settings.chatOptions = ChatOptions()
+
+		session.messages.selection = session.messages.conversations[0].id
+		session.reply(FormattedText(received: "Yes, all of it!", style: "bold:0,3 color:5,3:blue"), to: session.messages.conversations[0])
+		model.show(.messages, of: session)
+		try await draw(model, name: "formatted-messages", showing: "Yes, all of it!")
+		try await draw(SheetView(model: model, sheet: .topic(session, chat)).background(.background), name: "formatted-topic", size: NSSize(width: 500, height: 300),
+			showing: ["Lighthouse walk"])
+
+		let formatter = TextFormatter(font: .systemFont(ofSize: 15))
+
+		try await draw(LinkEditor(formatter: formatter).background(.background), name: "formatted-link", size: NSSize(width: 500, height: 300))
+		model.close(session)
+	}
+
 	/// All pages of a server, with what a scripted server says.
 	func testSession() async throws {
 		let server = try await startServer(.scripted)

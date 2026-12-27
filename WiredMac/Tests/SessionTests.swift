@@ -73,6 +73,85 @@ class SessionTests: ServerTestCase {
 		XCTAssertEqual(alex.messages.unreadCount, 0)
 	}
 
+	/// Formatting arrives where the server knows it, and as marks where it doesn't.
+	func testFormattedText() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await logIn("Alex", to: server, login: "admin")
+		let mira = try await logIn("Mira", to: server)
+		// The test server doesn't give this one the right.
+		let plain = try await logIn("Plain", to: server)
+		let isFormatted = Self.usesExtendedServers
+
+		try await wait { alex.publicChat.people.count == 3 && mira.publicChat.people.count == 3 && plain.privileges.getUserInfo == alex.privileges.getUserInfo }
+		try await wait { alex.takesFormatting == isFormatted && mira.takesFormatting == isFormatted && !plain.takesFormatting }
+		XCTAssertEqual(alex.publicChat.takesFormatting, isFormatted)
+		XCTAssertFalse(plain.publicChat.takesFormatting)
+
+		let text = FormattedText(received: "See here, Grüße", style: "bold:0,3 link:4,4:https://a.example/ color:12,3:red")
+		let expected = isFormatted ? text : "See here (https://a.example/), Grüße"
+
+		func last(_ chat: Chat) -> FormattedText? { chat.transcript.entries.last?.content.text }
+
+		alex.submit(text, in: alex.publicChat)
+		try await wait { last(mira.publicChat) == expected && last(alex.publicChat) == expected && last(plain.publicChat) == expected }
+		XCTAssertEqual(mira.publicChat.transcript.entries.last?.plainText, "Alex: See here (https://a.example/), Grüße")
+		alex.submit("/me " + text, in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex See here (https://a.example/), Grüße" }
+		XCTAssertEqual(last(mira.publicChat), expected)
+
+		// Each line is a message of its own.
+		alex.submit(FormattedText(received: "one\ntwo", style: "quote:0,7 bold:2,3"), in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex: > two" }
+		XCTAssertEqual(last(mira.publicChat), isFormatted ? FormattedText(received: "two", style: "quote:0,3 bold:0,1") : "> two")
+
+		// Without the right, the marks are sent instead.
+		plain.submit(text, in: plain.publicChat)
+		try await wait { last(mira.publicChat) == "See here (https://a.example/), Grüße" }
+
+		alex.setTopic(text, of: alex.publicChat)
+		try await wait { mira.publicChat.topic?.text == expected && plain.publicChat.topic?.text == expected }
+
+		alex.reply(FormattedText(received: "one\ntwo", style: "item:0,3 item:4,3"), to: alex.conversation(with: try person("Mira", in: alex)))
+		try await wait { mira.messages.unreadCount == 1 }
+		XCTAssertEqual(mira.messages.conversations[0].messages[0].text, isFormatted ? FormattedText(received: "one\ntwo", style: "item:0,3 item:4,3") : "- one\n- two")
+
+		alex.startPrivateChat(with: try person("Mira", in: alex))
+		try await wait { mira.invitations.count == 1 }
+		mira.accept(mira.invitations[0])
+		try await wait { alex.privateChats.first?.people.count == 2 && mira.privateChats.first?.people.count == 2 }
+		XCTAssertEqual(mira.privateChats[0].takesFormatting, isFormatted)
+		mira.submit(text, in: mira.privateChats[0])
+		try await wait { last(alex.privateChats[0]) == expected }
+
+		XCTAssertNil(alerts.current)
+
+		guard isFormatted else { return }
+
+		// An edit replaces the formatting, too.
+		alex.submit(text, in: alex.publicChat)
+		try await wait { last(mira.publicChat) == text }
+		alex.publicChat.edit(try XCTUnwrap(alex.lastEditableLine(in: alex.publicChat)))
+		XCTAssertEqual(alex.publicChat.draft, text)
+		alex.submit(FormattedText(received: "See there", style: "strike:4,5"), in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex: See there (edited)" }
+		XCTAssertEqual(last(mira.publicChat)?.attribute, "strike:4,5")
+		try await wait { alex.publicChat.editing == nil }
+
+		// The server would refuse this, so that it stays in the field.
+		let bytes = FormattedText(received: String(repeating: "a", count: 300), style: (0..<300).map { "bold:\($0),1" }.joined(separator: " "))
+
+		XCTAssertNotNil(alex.formattingProblem(of: bytes))
+		alex.publicChat.draft = bytes
+		alex.submit(bytes, in: alex.publicChat)
+		XCTAssertEqual(alex.publicChat.draft, bytes)
+
+		// Those who come later see it in what is stored.
+		let zoe = try await logIn("Zoe", to: server)
+
+		try await wait { zoe.publicChat.transcript.entries.contains { $0.content.text == FormattedText(received: "See there", style: "strike:4,5") } }
+		XCTAssertNil(alerts.current)
+	}
+
 	func testMessages() async throws {
 		let server = try await startServer(.wired)
 		let alex = try await logIn("Alex", to: server, login: "admin")

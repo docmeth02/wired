@@ -160,7 +160,7 @@ struct BlockLook: Hashable {
 
 extension NSTextView {
 	/// Draws what belongs to blocks behind the text or beside it. The marks of lists are only drawn if the text doesn't have them.
-	func drawBlocks(in rect: NSRect, withMarks: Bool = false) {
+	func drawBlocks(in rect: NSRect, color: NSColor = .labelColor, withMarks: Bool = false) {
 		guard let layoutManager, let textContainer, let textStorage else { return }
 
 		let origin = textContainerOrigin
@@ -187,12 +187,12 @@ extension NSTextView {
 				let tailIndent = style?.tailIndent ?? 0
 				let width = (tailIndent > 0 ? min(tailIndent, first.width) : first.width) - 2 * textContainer.lineFragmentPadding
 
-				NSColor.quaternarySystemFill.setFill()
+				color.withAlphaComponent(0.05).setFill()
 				NSRect(x: start, y: origin.y + top, width: max(width - (start - origin.x - textContainer.lineFragmentPadding), 0), height: end - top).fill(using: .sourceOver)
 			}
 
 			if let barIndent = look.barIndent {
-				NSColor.tertiaryLabelColor.setFill()
+				color.withAlphaComponent(0.3).setFill()
 				NSRect(x: start + barIndent, y: origin.y + top, width: 3, height: end - top).fill(using: .sourceOver)
 			}
 

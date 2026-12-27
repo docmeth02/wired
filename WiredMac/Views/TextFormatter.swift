@@ -429,8 +429,7 @@ final class TextFormatter {
 		}
 
 		let position = textView.selectedRange().location
-		let isLineEmpty = position == storage.length && (storage.length == 0 || storage.mutableString.character(at: position - 1) == 10)
-		let newLine = isLineEmpty ? changed(textView.typingAttributes[.lineStyle] as? LineStyle) :
+		let newLine = position == storage.length && storage.isLineEmpty(at: textView.selectedRange()) ? changed(textView.typingAttributes[.lineStyle] as? LineStyle) :
 			storage.attribute(.lineStyle, at: min(position, storage.length - 1), effectiveRange: nil) as? LineStyle
 		let newStyle = newLine?.pre == nil ? textView.typingAttributes[.characterStyle] as? CharacterStyle : nil
 
@@ -514,8 +513,44 @@ final class TextFormatter {
 			attributedText.addAttribute(.lineStyle, value: line, range: NSRange(location: 0, length: attributedText.length))
 		}
 
+		// The view itself would add what the characters before have.
+		replace(textView.selectedRange(), with: attributedText)
+	}
+
+	private func replace(_ range: NSRange, with text: NSAttributedString) {
+		guard let textView, let storage, textView.shouldChangeText(in: range, replacementString: text.string) else { return }
+
 		textView.breakUndoCoalescing()
-		textView.insertText(attributedText, replacementRange: textView.selectedRange())
+		storage.replaceCharacters(in: range, with: text)
+		textView.setSelectedRange(NSRange(location: range.location + text.length, length: 0))
+		textView.didChangeText()
+	}
+
+	/// Begins a new line, which is another item in a list. An empty item ends the list.
+	func insertNewline() {
+		guard let textView, let storage else { return }
+
+		let selection = textView.selectedRange()
+		var line = line
+
+		if line.item != nil {
+			if storage.isLineEmpty(at: selection) {
+				return toggle(line.isNumbered ? .numbers : .bullets)
+			}
+
+			line.item = nextBlock()
+		}
+
+		let text = NSMutableAttributedString(string: "\n", attributes: textView.typingAttributes)
+		let rest = NSRange(location: NSMaxRange(selection), length: NSMaxRange(storage.mutableString.paragraphRange(for: selection)) - NSMaxRange(selection))
+
+		// What comes after it goes to the new line.
+		text.append(storage.attributedSubstring(from: rest))
+		text.setValue(line, for: .lineStyle, in: NSRange(location: 1, length: rest.length))
+		replace(NSUnionRange(selection, rest), with: text)
+		textView.setSelectedRange(NSRange(location: selection.location + 1, length: 0))
+		textView.typingAttributes = typingAttributes(textView.typingAttributes[.characterStyle] as? CharacterStyle ?? CharacterStyle(), line)
+		updateState()
 	}
 }
 
@@ -590,6 +625,10 @@ private extension NSAttributedString {
 		enumerateAttribute(key, in: range) { value, _, _ in values.append(value as? Value) }
 
 		return values
+	}
+
+	func isLineEmpty(at selection: NSRange) -> Bool {
+		(string as NSString).substring(with: (string as NSString).paragraphRange(for: selection)).allSatisfy(\.isNewline)
 	}
 
 	func has(_ key: Key) -> Bool {

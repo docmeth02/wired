@@ -162,12 +162,7 @@ private struct InputTextField: NSViewRepresentable {
 
 			textView.breakUndoCoalescing()
 
-			if formatter.isEnabled {
-				textView.textStorage?.setAttributedString(formatter.attributedText(text))
-			} else {
-				textView.string = text.string
-			}
-
+			textView.textStorage?.setAttributedString(formatter.attributedText(text))
 			shown = text
 			textView.setSelectedRange(NSRange(location: (text.string as NSString).length, length: 0))
 			textView.typingAttributes = formatter.typingAttributes([:])
@@ -241,6 +236,15 @@ private struct InputTextField: NSViewRepresentable {
 			return isUsed
 		}
 
+		/// Without formatting, the view does it.
+		private func insertNewline() -> Bool {
+			if field.formatter.isEnabled {
+				field.formatter.insertNewline()
+			}
+
+			return field.formatter.isEnabled
+		}
+
 		private func perform(_ selector: Selector, in textView: NSTextView) -> Bool {
 			switch selector {
 			case #selector(NSResponder.insertNewline):
@@ -249,7 +253,10 @@ private struct InputTextField: NSViewRepresentable {
 				return true
 
 			case #selector(NSResponder.insertNewlineIgnoringFieldEditor):
-				return field.onKey(.sendAction)
+				return field.onKey(.sendAction) || insertNewline()
+
+			case #selector(NSResponder.insertLineBreak):
+				return insertNewline()
 
 			case #selector(NSResponder.insertTab):
 				if textView.string.isEmpty || !field.onKey(.complete) {
@@ -407,12 +414,18 @@ private final class PromptTextView: NSTextView {
 		var text: FormattedText?
 
 		switch type {
+		case .string:
+			// It becomes a part of the text around it.
+			guard let string = pasteboard.string(forType: type) else { return false }
+
+			insertText(string, replacementRange: selectedRange())
+
+			return true
 		case .wiredText:
 			text = pasteboard.data(forType: type).flatMap { try? JSONDecoder().decode(PastedText.self, from: $0) }?.formattedText
 		case .rtf:
 			text = pasteboard.data(forType: type).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) }.map { FormattedText($0) }
-		default:
-			text = pasteboard.string(forType: .string).map { FormattedText($0) }
+		default: break
 		}
 
 		guard let text else { return false }
@@ -422,11 +435,20 @@ private final class PromptTextView: NSTextView {
 		return true
 	}
 
-	override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-		guard type == .wiredText, let formatter, let selection = textStorage?.attributedSubstring(from: selectedRange()),
-			let data = try? JSONEncoder().encode(PastedText(formatter.text(of: selection))) else { return super.writeSelection(to: pasteboard, type: type) }
+	override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+		guard takesFormatting, let formatter, let selection = textStorage?.attributedSubstring(from: selectedRange()), selection.length > 0 else {
+			return super.writeSelection(to: pasteboard, types: types)
+		}
 
-		return pasteboard.setData(data, forType: type)
+		pasteboard.declareTypes([.wiredText, .rtf, .string], owner: nil)
+
+		if let data = try? JSONEncoder().encode(PastedText(formatter.text(of: selection))) {
+			pasteboard.setData(data, forType: .wiredText)
+		}
+
+		pasteboard.setData(selection.rtf(from: NSRange(location: 0, length: selection.length)), forType: .rtf)
+
+		return pasteboard.setString(selection.string, forType: .string)
 	}
 
 	// MARK: - Menu

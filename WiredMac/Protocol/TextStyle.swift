@@ -102,8 +102,8 @@ private extension UInt8 {
 
 extension TextStyle.Kind {
 	/// Those of the same slot never overlap.
-	fileprivate enum Slot {
-		case bold, italic, strike, code, color, link, quote, item, pre
+	fileprivate enum Slot: Int {
+		case quote, item, pre, bold, italic, strike, code, color, link
 	}
 
 	fileprivate var slot: Slot {
@@ -259,6 +259,15 @@ extension TextStyle {
 }
 
 extension [TextStyle] {
+	/// In an order that only depends on what the text looks like: what is about lines comes first, and what encloses it before that.
+	var inUsualOrder: Self {
+		func key(_ style: TextStyle) -> (Int, Int, Int) {
+			(style.range.lowerBound, style.kind.isBlock ? -style.range.count : 0, style.kind.slot.rawValue)
+		}
+
+		return sorted { key($0) < key($1) }
+	}
+
 	/// Sorted by their start, without those that overlap with an earlier one where that is not allowed.
 	var withoutConflicts: Self {
 		// Of each slot, only the last one can overlap with what follows.

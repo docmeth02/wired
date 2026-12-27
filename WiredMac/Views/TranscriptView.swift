@@ -235,6 +235,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		if isNewLook {
 			self.look = look
 			style.apply(to: textView)
+			transcriptView.blockColor = style.color
 		}
 
 		guard !changes.isEmpty else { return }
@@ -543,6 +544,8 @@ private final class TranscriptScrollView: NSScrollView {
 /// Draws the pictures of the users beside the text, so that they are not part of it.
 private final class TranscriptTextView: NSTextView {
 	weak var controller: TranscriptController?
+	/// For what is drawn beside quotations and behind text of fixed width.
+	var blockColor = NSColor.labelColor
 
 	/// The start of the text above which there is a line.
 	var markedCharacter: Int? {
@@ -574,10 +577,21 @@ private final class TranscriptTextView: NSTextView {
 		return result
 	}
 
+	/// Without its look, a quotation needs marks.
+	override func writeSelection(to pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+		let result = super.writeSelection(to: pasteboard, types: types)
+
+		if result, let text = textStorage?.attributedSubstring(from: selectedRange()), text.stringWithQuotationMarks != text.string {
+			pasteboard.setString(text.stringWithQuotationMarks, forType: .string)
+		}
+
+		return result
+	}
+
 	override func drawBackground(in rect: NSRect) {
 		super.drawBackground(in: rect)
 
-		drawBlocks(in: rect)
+		drawBlocks(in: rect, color: blockColor)
 
 		guard let layoutManager, let textContainer, let textStorage else { return }
 
@@ -608,6 +622,23 @@ private final class TranscriptTextView: NSTextView {
 }
 
 private extension NSAttributedString {
+	var stringWithQuotationMarks: String {
+		let result = NSMutableString(string: string)
+		var starts: [Int] = []
+
+		result.enumerateSubstrings(in: NSRange(location: 0, length: length), options: [.byParagraphs, .substringNotRequired]) { _, range, _, _ in
+			if range.location < self.length, (self.attribute(.blockLook, at: range.location, effectiveRange: nil) as? BlockLook)?.barIndent != nil {
+				starts.append(range.location)
+			}
+		}
+
+		for start in starts.reversed() {
+			result.insert("> ", at: start)
+		}
+
+		return result as String
+	}
+
 	func containsLink(in range: NSRange) -> Bool {
 		var result = false
 

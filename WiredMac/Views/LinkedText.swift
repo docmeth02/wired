@@ -81,17 +81,23 @@ private struct SectionView: View {
 		let look = section.look
 
 		HStack(alignment: .firstTextBaseline, spacing: 0) {
-			if let look, look.indent > 0 {
+			if let look, look.indent > 0, !look.isFixedWidth {
 				Text(verbatim: look.mark ?? "")
 					.foregroundStyle(.secondary)
 					.padding(.leading, max(look.markIndent, 0))
 					.frame(width: look.indent, alignment: .leading)
 			}
 
-			Text(section.text.attributedString(on: backgroundColor))
-				.font(look?.isFixedWidth == true ? .system(size: 14, design: .monospaced) : nil)
-				.padding(look?.isFixedWidth == true ? 6 : 0)
-				.background(.primary.opacity(look?.isFixedWidth == true ? 0.07 : 0), in: .rect(cornerRadius: 5))
+			let text = Text(section.text.attributedString(on: backgroundColor))
+
+			if look?.isFixedWidth == true {
+				text
+					.font(.system(size: 14, design: .monospaced))
+					.padding(6)
+					.background(.primary.opacity(0.07), in: .rect(cornerRadius: 5))
+			} else {
+				text
+			}
 		}
 		.overlay(alignment: .leading) {
 			if let barIndent = look?.barIndent {
