@@ -8,6 +8,9 @@ struct Icon: Equatable, Sendable {
 	private static let maximumBytes = 256 * 1024
 	private static let maximumPixels = 256
 	private static let decodedPixels = 64
+	// The picture in a profile is shown larger.
+	private static let maximumProfilePixels = 2048
+	private static let decodedProfilePixels = 256
 
 	// Limits for the file that the user chooses, which can be a photo.
 	private static let maximumFileBytes = 100_000_000
@@ -23,12 +26,38 @@ struct Icon: Equatable, Sendable {
 		self.image = image
 	}
 
-	/// Makes the picture of the user from any image file, small enough for all servers.
-	static func data(from url: URL) async -> Data? {
-		try? await runInThread { read(url) }
+	/// The picture of a profile, which can have more details.
+	static func ofProfile(_ data: Data) -> Icon? {
+		guard data.count <= maximumBytes else { return nil }
+
+		return CGImage.checked(data, maximumPixels: maximumProfilePixels, decodedPixels: decodedProfilePixels).map(Icon.init(image:))
 	}
 
-	private static func read(_ url: URL) -> Data? {
+	private init(image: CGImage) {
+		self.image = image
+	}
+
+	/// Makes the picture of the user from any image file, small enough for all servers.
+	static func data(from url: URL) async -> Data? {
+		try? await runInThread { read(url, pixels: decodedPixels, as: .png) }
+	}
+
+	/// Makes the picture of a profile, as large as fits.
+	static func profileData(from url: URL, maximumBytes: Int) async -> Data? {
+		try? await runInThread {
+			for pixels in [decodedProfilePixels, 192, 128, decodedPixels] {
+				for type in [UTType.png, .jpeg] {
+					guard let data = read(url, pixels: pixels, as: type) else { return nil }
+
+					if data.count <= maximumBytes { return data }
+				}
+			}
+
+			return nil
+		}
+	}
+
+	private static func read(_ url: URL, pixels: Int, as type: UTType) -> Data? {
 		let data = NSMutableData()
 
 		guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), values.isRegularFile == true,
@@ -40,9 +69,9 @@ struct Icon: Equatable, Sendable {
 			let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
 				kCGImageSourceCreateThumbnailFromImageAlways: true,
 				kCGImageSourceCreateThumbnailWithTransform: true,
-				kCGImageSourceThumbnailMaxPixelSize: decodedPixels,
+				kCGImageSourceThumbnailMaxPixelSize: pixels,
 			] as CFDictionary),
-			let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+			let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
 
 		CGImageDestinationAddImage(destination, image, nil)
 

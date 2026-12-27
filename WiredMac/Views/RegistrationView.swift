@@ -176,6 +176,10 @@ struct OwnAccountActions: View {
 			Button("Create an Account…") { session.map { model.sheet = .registration(Registration(guest: $0)) } }
 		}
 
+		if session?.hasProfiles == true, session?.isMember == true, session?.isConnected == true {
+			Button("My Profile…") { session.map { model.sheet = .profile($0, login: $0.login, nick: $0.ownPerson?.nick ?? $0.login) } }
+		}
+
 		if session?.canChangePassword == true {
 			Button("Change Password…") { session.map { model.sheet = .password($0) } }
 		}

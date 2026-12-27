@@ -334,6 +334,7 @@ private struct EntryRow: View {
 		if !entry.isDeleted {
 			Button("Copy") { copy([entry.text.string]) }
 			LinkActions(text: entry.text)
+			ProfileButton(model: model, session: session, nick: entry.nick, login: entry.login, isMember: entry.isMember)
 		}
 
 		if boards.canEdit(entry) {

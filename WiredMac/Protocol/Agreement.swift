@@ -18,13 +18,15 @@ enum Capability: String, CaseIterable, Sendable {
 	case page
 	/// There are boards with topics and replies. This needs the entries.
 	case boards
+	/// Members have a profile, and the server lists the last logins.
+	case profile
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
 		case .change: 2
-		case .rights, .transfers, .entries, .style, .account, .page, .boards: 1
+		case .rights, .transfers, .entries, .style, .account, .page, .boards, .profile: 1
 		}
 	}
 }
@@ -64,6 +66,8 @@ struct Agreement: Equatable, Sendable {
 		/// How many different reactions an entry can have.
 		var reactionCount: Int
 		var registration: RegistrationMode
+		/// The most bytes of the picture in a profile.
+		var imageSize: Int
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -81,6 +85,7 @@ struct Agreement: Equatable, Sendable {
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
 			reactionCount = values.number("reactions") ?? 12
+			imageSize = min(values.number("image-size") ?? 0, 48 * 1024)
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
 		}
 	}

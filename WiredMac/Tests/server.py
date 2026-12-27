@@ -76,6 +76,7 @@ import client
 import harness
 import hostileserver
 import joining
+import profiles
 from reactions import Reactions
 import styles
 import wiretest
@@ -197,6 +198,9 @@ class Joining:
                 self.extension = Extension(self.server.port, self.server.file(), administration=joining.Administration(self.server, mode))
                 if "boards" in options:
                     self.extension.boards = boards.Boards(self.extension)
+                if "profiles" in options:
+                    self.extension.profiles = profiles.Profiles()
+                    self.extension.administration.known_rights = {**joining.RIGHTS, **joining.PROFILE_RIGHTS}
         except BaseException:
             self.server.dispose()
             raise
@@ -213,6 +217,11 @@ class Joining:
         elif command == "fill":
             name, *counts = arguments
             (self.extension.boards.fill if self.extension else self.fill)(name, *map(int, counts))
+        elif command == "connected":
+            minutes, *user = arguments
+            self.extension.profiles.add(time.time() - int(minutes) * 60, *user, is_member=user[1] != "guest")
+        elif command == "created":
+            self.extension.profiles.since[arguments[0]] = time.time() - int(arguments[1]) * 86400
         elif command == "outdate":
             (self.extension.boards.outdate if self.extension else self.outdate)(int(*arguments))
         elif command == "forget":
@@ -306,6 +315,7 @@ class Extension:
         self.folder = folder        # with the files of the server, if they exist
         self.administration = administration    # what it knows about accounts, if it does
         self.boards = None
+        self.profiles = None
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
         self.sessions = []          # those that are logged in
@@ -341,6 +351,8 @@ class Extension:
             self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES, Reactions.LIMIT)
         if "account" in capabilities:
             parameters += " register=" + self.administration.mode
+        if "profile" in capabilities:
+            parameters += " image-size=%d" % self.profiles.IMAGE_SIZE
         return " ".join([self.HEADING] + ["%s=%d" % capability for capability in capabilities.items()]), parameters
 
     def set_duration(self, duration):
@@ -593,6 +605,8 @@ class ExtendedSession:
         with self.history.lock:
             if self in self.extension.sessions:
                 self.extension.sessions.remove(self)
+                if self.extension.profiles:
+                    self.extension.profiles.log_out(self)
         if self.publishing_count:
             self.history.publishing.release()
 
@@ -633,7 +647,8 @@ class ExtendedSession:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
                 offered = {name: int(version) for name, version in (item.split("=") for item in client.text(fields[1]).split()[1:])}
-                known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ()) + (("boards",) if self.boards else ())
+                known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ()) + (
+                    ("boards",) if self.boards else ()) + (("profile",) if self.extension.profiles else ())
                 self.capabilities = {name: min(offered[name], Extension.VERSIONS.get(name, 1)) for name in known if name in offered}
                 self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
@@ -657,6 +672,9 @@ class ExtendedSession:
         if name == b"POST" and self.boards and self.boards.news_board and self.posts_news:
             with self.history.lock:
                 self.boards.add(self, self.boards.news_board, client.text(fields[0]))
+        if tag and "profile" in self.capabilities and name in self.extension.profiles.HANDLERS:
+            method, *limit = self.extension.profiles.HANDLERS[name]
+            return self.ping(lambda: self.answer(tag, lambda session, fields: method(session.extension.profiles, session, fields), limit, fields))
         handler, *limit = self.HANDLERS.get(name) or self.administration and self.ACCOUNT_HANDLERS.get(name) or [None]
         if tag and handler:
             return self.ping(lambda: self.answer(tag, handler, limit, fields))
@@ -1028,6 +1046,9 @@ class ExtendedSession:
         if code == b"201":
             self.user_id = client.text(fields[0])
             self.begin()
+            if self.extension.profiles:
+                attributes = self.extension.profiles.log_in(self)
+                fields += attributes if "profile" in self.capabilities else []
         if code in (b"300", b"301", b"305", b"341"):
             self.add_entry(code, fields)
         if code == b"202":

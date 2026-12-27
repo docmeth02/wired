@@ -394,6 +394,10 @@ private struct SessionPages: View {
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,
 			quietLabel: Text("\(unfinishedCount) unfinished"))
 
+		if session.has(.connects) {
+			row("Last Connects", "clock.arrow.circlepath", .connects)
+		}
+
 		if session.has(.accounts) {
 			row("Accounts", "person.2", .accounts)
 		}

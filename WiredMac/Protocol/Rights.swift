@@ -15,6 +15,10 @@ enum Right: String, CaseIterable, Sendable {
 	case readLatest = "read-latest"
 	/// Sending text with formatting.
 	case styleText = "style-text"
+	/// Changing the own profile. Only members have one.
+	case editProfile = "edit-profile"
+	/// Seeing who has logged in lately.
+	case readConnects = "read-connects"
 	/// Adding emoji to entries. Only members can.
 	case react
 	/// Deleting the entries of others.
@@ -29,6 +33,7 @@ enum Right: String, CaseIterable, Sendable {
 	func isKnown(to agreement: Agreement) -> Bool {
 		switch self {
 		case .react: agreement.has(.change, version: 2)
+		case .editProfile, .readConnects: agreement.has(.profile)
 		default: true
 		}
 	}
@@ -40,8 +45,8 @@ enum Right: String, CaseIterable, Sendable {
 		case .answerPages: privileges.kickUsers || privileges.banUsers
 		case .manageBoards: privileges.editAccounts
 		case .moderate: privileges.clearNews
-		case .changePassword, .pageSysop, .readLatest, .styleText, .react, .readBoards: true
-		case .readHistory, .startTopics, .writeReplies: isMember
+		case .changePassword, .pageSysop, .readLatest, .styleText, .editProfile, .react, .readBoards: true
+		case .readHistory, .readConnects, .startTopics, .writeReplies: isMember
 		}
 	}
 }

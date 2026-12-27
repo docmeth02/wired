@@ -70,6 +70,7 @@ struct UserInfoView: View {
 			.disabled(!session.canWrite(to: person))
 		Button("Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(session.isOwn(person))
+		ProfileButton(model: model, session: session, nick: person.nick, login: person.login, isMember: person.isMember)
 	}
 
 	private var ignoreButton: some View {

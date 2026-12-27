@@ -40,6 +40,11 @@ enum Command: Equatable, Sendable {
 	case deleteEntry(EntryID, withReplies: Bool = false)
 	/// Adds an emoji to an entry, or takes it back.
 	case react(EntryID, String, isAdded: Bool)
+	/// Lists the last logins.
+	case connects(limit: Int)
+	/// Asks for the profile of a member.
+	case profile(login: String)
+	case setProfile(ProfileChanges)
 	/// Lists who has reacted to an entry.
 	case reactions(EntryID)
 	case seen(Place, EntryID)
@@ -121,7 +126,7 @@ enum Command: Equatable, Sendable {
 			.always
 
 		// A search that fails ends like any other.
-		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
+		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .changePassword, .page, .pages, .deletePage,
 			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write:
 			.failure
@@ -230,6 +235,9 @@ enum Command: Equatable, Sendable {
 		case .topicStart(let id): ("ENTRIES", [.line(Place.topic(id).string), "after=0", "limit=1"])
 		case .edit(let id, let text, let title): ("EDIT", ["\(id)", .formatted(text)] + (title.map { [.line("title=\($0)")] } ?? []))
 		case .react(let id, let emoji, let isAdded): ("REACT", ["\(id)", .line(emoji), isAdded ? "1" : "0"])
+		case .connects(let limit): ("CONNECTS", ["limit=\(limit)"])
+		case .profile(let login): ("PROFILE", [.line(login)])
+		case .setProfile(let changes): ("SETPROFILE", changes.attributes.map { .list($0) })
 		case .reactions(let id): ("REACTIONS", ["\(id)"])
 		case .deleteEntry(let id, let hasReplies): ("DELETEENTRY", ["\(id)"] + (hasReplies ? ["tree=1"] : []))
 		case .seen(let place, let id): ("SEEN", [.line(place.string), "\(id)"])

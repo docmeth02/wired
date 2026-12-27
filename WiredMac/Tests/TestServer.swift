@@ -202,13 +202,13 @@ class ServerTestCase: XCTestCase {
 	}
 
 	/// A server for Wired 1.2 where users can create accounts, or not.
-	func startJoiningServer(_ mode: RegistrationMode = .invite) async throws -> TestServer {
-		try await startServer(.joining, options: [mode.rawValue, joiningVersion.rawValue])
+	func startJoiningServer(_ mode: RegistrationMode = .invite, version: TestServer.Version? = nil, with features: String...) async throws -> TestServer {
+		try await startServer(.joining, options: [mode.rawValue, (version ?? joiningVersion).rawValue] + features)
 	}
 
 	/// The same with boards, of which one has the news.
 	func startBoardServer() async throws -> TestServer {
-		try await startServer(.joining, options: [RegistrationMode.invite.rawValue, joiningVersion.rawValue, "boards"])
+		try await startJoiningServer(with: "boards")
 	}
 
 	private var joiningVersion: TestServer.Version {

@@ -16,10 +16,12 @@ enum SessionPage: Hashable {
 	case codes
 	/// The stored pages to the sysop.
 	case pages
+	/// The last logins.
+	case connects
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .pages].contains(self)
+		[.news, .boards, .accounts, .codes, .pages, .connects].contains(self)
 	}
 }
 
@@ -100,6 +102,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var codes = InvitationCodes(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var pages = StoredPages(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -800,6 +803,39 @@ final class Session: Identifiable {
 			knownRights: Right.allCases.filter { right in agreement.map(right.isKnown) != false })
 	}
 
+	/// Whether members have a profile on this server.
+	var hasProfiles: Bool {
+		agreement?.has(.profile) == true
+	}
+
+	var canSeeConnects: Bool {
+		hasProfiles && has(.readConnects)
+	}
+
+	/// Whether the user can change more in the own profile than whether it is hidden.
+	var canEditProfile: Bool {
+		hasProfiles && isMember && has(.editProfile)
+	}
+
+	/// Whether somebody has a profile that the user can see now. Guests have none.
+	func hasProfile(isMember: Bool?) -> Bool {
+		isConnected && hasProfiles && isMember == true
+	}
+
+	func profile(of login: String) async throws -> MemberProfile {
+		var profile: MemberProfile?
+
+		try await perform([.profile(login: login)]) { message in
+			if case .profile(let answer) = message {
+				profile = answer
+			}
+		}
+
+		guard let profile else { throw ServerError(code: .notFound, text: "") }
+
+		return profile
+	}
+
 	var canSeeCodes: Bool {
 		agreement?.capabilities.contains(.account) == true && (has(.invite) || has(.approveAccounts))
 	}
@@ -998,6 +1034,7 @@ final class Session: Identifiable {
 		case .accounts: canManageAccounts
 		case .codes: canSeeCodes
 		case .pages: canAnswerPages
+		case .connects: canSeeConnects
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1157,6 +1194,7 @@ final class Session: Identifiable {
 			updateFormatting()
 			codes.rightsChanged()
 			pages.rightsChanged()
+			connects.rightsChanged()
 
 			archive.rightsChanged()
 
@@ -1237,7 +1275,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

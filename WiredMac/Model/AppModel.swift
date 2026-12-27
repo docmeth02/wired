@@ -50,6 +50,8 @@ final class AppModel {
 		case ban(Person, Session)
 		case registration(Registration)
 		case password(Session)
+		/// The profile of the member with a login.
+		case profile(Session, login: String, nick: String)
 		case page(Session)
 		case newCodes(Session)
 		case newTracker(address: String)
@@ -68,6 +70,7 @@ final class AppModel {
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
 			case .registration: "registration"
+			case .profile(let session, let login, _): "profile \(session.id) \(login)"
 			case .password(let session): "password \(session.id)"
 			case .page(let session): "page \(session.id)"
 			case .newCodes(let session): "codes \(session.id)"
@@ -256,7 +259,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .pages: nil
+		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .pages, .connects: nil
 		}
 	}
 
@@ -360,6 +363,7 @@ final class AppModel {
 		case .accounts: session.accounts.canList
 		case .codes: session.codes.canList
 		case .pages: session.pages.canList
+		case .connects: session.connects.canList
 		case .chat, .privateChat, .messages, .search, .transfers: false
 		}
 	}
@@ -378,6 +382,7 @@ final class AppModel {
 			case .accounts: session.accounts.load()
 			case .codes: session.codes.load()
 			case .pages: session.pages.load()
+			case .connects: session.connects.load()
 			case .chat, .privateChat, .messages, .search, .transfers: break
 			}
 		}

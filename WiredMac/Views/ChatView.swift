@@ -180,10 +180,16 @@ struct ChatView: View {
 	/// What the user may do with a line, for its menu. The view of the text belongs to the chat, so it must not hold the chat.
 	private static func lineActions(_ model: AppModel, _ session: Session, _ chat: Chat) -> (Transcript.Entry.ID) -> [TranscriptAction] {
 		{ [weak model, weak session, weak chat] id in
-			guard let model, let session, let chat, session.hasChangeableLines(chat),
-				let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
+			guard let model, let session, let chat, let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
 
+			let profile = line.person.flatMap { person in
+				session.hasProfile(isMember: person.isMember) ? TranscriptAction(title: String(localized: "Show Profile")) { [weak model, weak session] in
+					session.map { model?.sheet = .profile($0, login: person.login, nick: person.nick) }
+				} : nil
+			}
 			var actions: [TranscriptAction] = []
+
+			guard session.hasChangeableLines(chat) else { return [profile].compactMap(\.self) }
 
 			if session.canAnswer(line, in: chat) {
 				actions.append(TranscriptAction(title: String(localized: "Reply"), symbol: "arrowshape.turn.up.left") { [weak chat] in chat?.answer(line) })
@@ -205,7 +211,7 @@ struct ChatView: View {
 				actions.append(TranscriptAction(title: String(localized: "Delete Line…")) { model.question = .deleteLine(line, session) })
 			}
 
-			return actions
+			return actions + [profile].compactMap(\.self)
 		}
 	}
 

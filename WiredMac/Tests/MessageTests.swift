@@ -378,6 +378,42 @@ final class MessageTests: XCTestCase {
 		}
 	}
 
+	func testProfiles() throws {
+		let date = "2026-10-05T12:00:00+02:00"
+
+		guard case .connect(let connect) = parse("370 \(date)|Mira|mira|member=1|later=1") else { return XCTFail("no login") }
+
+		XCTAssertEqual(connect.date, self.date(date))
+		XCTAssertEqual([connect.nick, connect.login], ["Mira", "mira"])
+		XCTAssertEqual(connect.isMember, true)
+
+		let links = ["Page\u{1E}https://example.org/", "Bad\u{1E}javascript:x", "\u{1E}https://example.org/a", "no address", "4\u{1E}https://example.org/4", "5\u{1E}https://example.org/5"]
+
+		guard case .profile(let profile) = parse("371 mira|text=Hello|style=bold:0,5|image=AQID|links=\(links.joined(separator: "\u{1D}"))|since=\(date)|hidden=0|later=1") else {
+			return XCTFail("no profile")
+		}
+
+		XCTAssertEqual(profile.login, "mira")
+		XCTAssertEqual(profile.text, FormattedText(received: "Hello", style: "bold:0,5"))
+		XCTAssertEqual(profile.image, Data([1, 2, 3]))
+		XCTAssertEqual(profile.links.map(\.name), ["Page", "https://example.org/a", "4"])
+		XCTAssertEqual(profile.since, self.date(date))
+		XCTAssertNil(profile.seen)
+		XCTAssertEqual(profile.isHidden, false)
+
+		guard case .profile(let odd) = parse("371 mira|text=\(String(repeating: "x", count: 9000))|image=???|links=|since=x|hidden=2") else { return XCTFail("no profile") }
+
+		XCTAssertEqual(odd.text.string.count, 8192)
+		XCTAssertNil(odd.image)
+		XCTAssertEqual(odd.links, [])
+		XCTAssertNil(odd.since)
+		XCTAssertNil(odd.isHidden)
+
+		for text in ["370 x|Mira|mira", "370 ", "371 "] {
+			XCTAssertNil(parse(text), text)
+		}
+	}
+
 	func testBoardEntries() throws {
 		let date = "2026-01-02T03:04:05+00:00"
 		let fields = "b3|7|post|\(date)|Mira|mira|Hi|member=1|title=Boats|replies=2|last=12"

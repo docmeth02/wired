@@ -348,6 +348,73 @@ final class ImageTests: ViewTestCase {
 		model.close(second)
 	}
 
+	func testProfiles() async throws {
+		let server = try await startJoiningServer(version: .simulated, with: "profiles")
+		let model = try makeModel(bookmarks: [])
+
+		for order in ["connected 95 Okapi guest", "connected 1500 Quentin quentin", "connected 1600 Noor noor", "connected 4400 Mira mira", "connected 9000 Lighthouse_Keeper keeper",
+			"created admin 400"] {
+			try await server.order(order)
+		}
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.connects.canList == true }
+
+		let session = model.sessions[0], connects = session.connects
+
+		model.show(.connects, of: session)
+		try await wait { !connects.isLoading && connects.list.count == 6 }
+		connects.selection = 3
+		try await draw(model, name: "connects", showing: "Lighthouse_Keeper", "Quentin")
+		connects.searchText = "nobody"
+		try await draw(model, name: "connects-search", showing: "nobody")
+		connects.searchText = ""
+
+		let address = try XCTUnwrap(LinkAddress("https://example.org/harbor-recordings"))
+		let picture = try XCTUnwrap(NSWorkspace.shared.icon(for: .image).tiffRepresentation)
+		let file = try makeFolder("Pictures").appending(path: "a.tiff")
+
+		try picture.write(to: file)
+
+		let image = await Icon.profileData(from: file, maximumBytes: 48 * 1024)
+		let text = FormattedText(received: "I record the sounds of harbors, mostly at night.\nAsk me about:\nmicrophones\nthe walk on Friday", style: "bold:2,6 item:63,11 item:75,18")
+
+		func drawSheet(_ name: String, height: CGFloat = 520, draft: ProfileDraft? = nil, of session: Session? = nil, showing texts: String...) async throws {
+			let session = session ?? model.sessions[0]
+			let view = MemberProfileView(session: session, login: session.login, nick: session.ownPerson?.nick ?? "", draft: draft)
+
+			try await draw(view.background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
+		}
+
+		try await drawSheet("profile-empty", height: 340, showing: "You have not written anything")
+		try await session.perform([.setProfile(ProfileChanges(text: text, image: try XCTUnwrap(image), links: [ProfileLink(name: "Harbor recordings", address: address)]))])
+		try await drawSheet("profile", showing: "microphones", "Harbor recordings", "Member since")
+
+		var draft = ProfileDraft(try await session.profile(of: "admin"))
+
+		draft.links.append(ProfileDraft.Link(name: "Walks", address: "not an address"))
+		try await drawSheet("profile-editing", height: 640, draft: draft, showing: "A link needs a complete")
+
+		let accounts = session.accounts
+
+		accounts.go(to: .create)
+
+		let editor = try XCTUnwrap(accounts.editor)
+
+		editor.id = AccountID(kind: .user, name: "mira")
+		editor.passwordChange = .new("secret")
+		editor.set(.editProfile, to: .denied)
+		accounts.save()
+		try await wait { accounts.editor?.isNew == false }
+
+		let mira = try await logIn("Mira", to: server, login: "mira")
+
+		try await wait { mira.rights != nil }
+		try await drawSheet("profile-hiding", height: 300, draft: ProfileDraft(try await mira.profile(of: "mira")), of: mira, showing: "You may only change whether")
+		model.close(session)
+	}
+
 	func testBoards() async throws {
 		let server = try await startBoardServer()
 		let model = try makeModel(bookmarks: [])

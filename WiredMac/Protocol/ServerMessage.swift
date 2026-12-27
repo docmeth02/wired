@@ -32,6 +32,8 @@ enum ServerMessage: Equatable, Sendable {
 	case entryChanged(StoredEntry)
 	/// If it was a reply on a board, this also tells what is left of the topic.
 	case entryRemoved(Place, EntryID, TopicState? = nil)
+	case connect(Connect)
+	case profile(MemberProfile)
 	/// Somebody has reacted to an entry of the chat or a board, now or earlier.
 	case reactionChanged(ReactionChange)
 	/// How far the user has read, and how many entries follow.
@@ -156,6 +158,8 @@ enum ServerMessage: Equatable, Sendable {
 		case 361: self = .boardChanged(try Board(fields))
 		case 362: self = .boardRemoved(try fields.number(0))
 
+		case 370: self = .connect(try Connect(fields))
+		case 371: self = .profile(try MemberProfile(fields))
 		case 380: self = .storedPage(try StoredPage(fields))
 
 		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2],

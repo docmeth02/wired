@@ -27,6 +27,7 @@ RIGHTS = {
     "write-replies": MEMBERS,
     "manage-boards": lambda privileges, _: privileges["edit_accounts"],
 }
+PROFILE_RIGHTS = {"edit-profile": ALWAYS, "read-connects": MEMBERS}
 FLAGS = [name for name in harness.PRIVILEGES if name not in harness.LIMITS]
 NO_PASSWORDS = ("", client.password_hash(""))
 SETTING = re.compile(r"([a-z-]+)=([01]?)")
@@ -83,6 +84,7 @@ class Administration:
     def __init__(self, server, mode):
         self.server = server
         self.mode = mode
+        self.known_rights = RIGHTS
         self.lock = threading.RLock()
         self.connection = server.connect().login("admin", "secret", nick="Harbor")
         self.settings = {}      # rights that were set, by the key of the account
@@ -127,7 +129,7 @@ class Administration:
         """The rights of the account itself."""
         settings = self.settings.get(account.key, {}) if settings is None else settings
         is_member = account.is_member if is_member is None else is_member
-        return [name for name, derive in RIGHTS.items() if (settings[name] == "1" if name in settings else derive(account.privileges, is_member))]
+        return [name for name, derive in self.known_rights.items() if (settings[name] == "1" if name in settings else derive(account.privileges, is_member))]
 
     def session_account(self, session):
         """Whose privileges and rights count for the session."""

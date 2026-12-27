@@ -168,6 +168,8 @@ struct PersonActions: View {
 		Button("Start Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(!session.isConnected || session.isOwn(person))
 
+		ProfileButton(model: model, session: session, nick: person.nick, login: person.login, isMember: person.isMember)
+
 		if showsInfo {
 			Button("Get Info") { session.inspect(person) }
 				.disabled(!session.canInspect)
