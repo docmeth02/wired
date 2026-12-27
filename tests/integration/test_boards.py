@@ -435,7 +435,7 @@ class AccessTest(BoardsTestCase):
         for number in range(16):
             self.write((admin, member)[number % 2], "t" + topic, "x" * 65536)
         member.sync()
-        tags = [member.send_tagged("ENTRIES", "t" + topic) for _ in range(3)]
+        tags = [member.send_tagged("ENTRIES", "t" + topic) for _ in range(16)]
         time.sleep(0.5)
         self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
         results = [member.result(tag) for tag in tags]
@@ -863,7 +863,7 @@ class MarkersTest(BoardsTestCase):
         board = self.create(admin)
         self.assertEqual({"c1": ("0", "0"), "b1": ("0", "0"), "b" + board: ("0", "0")}, self.markers(member))
         topic = self.write(admin, "b" + board)
-        replies = [self.write(admin, "t" + topic) for _ in range(3)]
+        replies = [self.write(admin, "t" + topic) for _ in range(16)]
         own = self.write(member, "t" + topic)
         other = self.write(admin, "b" + board)
         self.assertEqual(("0", "5"), self.markers(member)["b" + board])
