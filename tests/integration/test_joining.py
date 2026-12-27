@@ -782,6 +782,7 @@ class PagesTest(JoiningTestCase):
                            "FROM (WITH RECURSIVE n (value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < 48) SELECT value FROM n)")
         sysop.close()
         self.assertEqual(541, self.member(server, "manager").run("PAGE", "text").code)
+        self.assertIn("Could not store a page from manager/manager/", server.log())
 
     def test_without_the_database(self):
         server = self.start()

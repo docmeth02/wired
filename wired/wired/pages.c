@@ -112,7 +112,12 @@ uint32_t wd_pages_send(wd_user_t *user, wi_string_t *text, wi_boolean_t *stored,
 	if(*stored || wi_array_count(receivers) > 0)
 		return 0;
 	
-	return (result == WD_STORE_NO_ROOM) ? 541 : 500;
+	if(result != WD_STORE_NO_ROOM)
+		return 500;
+	
+	wi_log_warn(WI_STR("Could not store a page from %@: Too many are waiting for an answer"), wd_user_identifier(user));
+	
+	return 541;
 }
 
 
