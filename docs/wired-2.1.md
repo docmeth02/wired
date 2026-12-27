@@ -47,7 +47,7 @@ This works for people with a new client:
 - **Replies:** you can answer a single line of the public chat.
 - **Reactions:** members can put an emoji on lines in the public chat and on what is written on boards.
 - **Profiles:** members can write something about themselves and add an image and links.
-- **Last Connects:** members see who has logged in and when. If you don't want to be in this list, hide yourself in your profile.
+- **Last Connects:** members see who has logged in and when, see [below](#last-connects).
 - **New files:** the client lists what has come since your last visit. Uploads are in this list at once. Files that you put into the folder yourself appear when the server renews its search index, which it does at its start and as often as `index time` says.
 
 The rights "react", "edit-profile" and "read-connects" decide who can do this. All members have them unless you take them away.
