@@ -246,6 +246,7 @@ static wd_account_t * wd_accounts_find_account(wd_store_type_t type, wi_string_t
 	wi_file_t		*file;
 	wi_array_t		*array;
 	wi_string_t		*string;
+	wd_account_t	*account = NULL;
 	
 	file = wi_file_for_reading(path);
 	
@@ -255,14 +256,17 @@ static wd_account_t * wd_accounts_find_account(wd_store_type_t type, wi_string_t
 		return NULL;
 	}
 	
-	while((string = wi_file_read_config_line(file))) {
+	while(!account && (string = wi_file_read_config_line(file))) {
 		array = wi_string_components_separated_by_string(string, WI_STR(":"));
 		
 		if(wi_array_count(array) > 0 && wi_is_equal(WI_ARRAY(array, 0), name))
-			return wd_accounts_account_with_line(type, string);
+			account = wd_accounts_account_with_line(type, string);
 	}
 	
-	return NULL;
+	/* the pool can keep the file for much longer */
+	wi_file_close(file);
+	
+	return account;
 }
 
 
@@ -1109,23 +1113,20 @@ wd_accounts_result_t wd_accounts_change_password(wi_string_t *old_password, wi_s
 /* The account that ships with the server has every privilege and no password */
 void wd_accounts_warn_about_empty_passwords(void) {
 	wi_enumerator_t		*enumerator;
-	wi_string_t			*contents, *line, *name;
+	wi_array_t			*accounts;
 	wd_account_t		*account;
 	
-	contents = wd_storage_read_file(wd_settings->users);
+	accounts = wd_accounts_all_accounts();
 	
-	if(!contents)
+	if(!accounts)
 		return;
 	
-	enumerator = wi_array_data_enumerator(wi_string_components_separated_by_string(contents, WI_STR("\n")));
+	enumerator = wi_array_data_enumerator(accounts);
 	
-	while((line = wi_enumerator_next_data(enumerator))) {
-		name = wd_identities_name_in_line(line);
-		account = name ? wd_accounts_read_user_and_group(name) : NULL;
-		
-		if(account && wd_password_is_empty(account->password) && wd_accounts_has_admin_privileges(account)) {
+	while((account = wi_enumerator_next_data(enumerator))) {
+		if(wd_password_is_empty(account->password) && wd_accounts_has_admin_privileges(account)) {
 			wi_log_warn(WI_STR("The account \"%@\" can administer the server and has no password: It can only log in from this computer until a password is set"),
-				name);
+				account->name);
 		}
 	}
 }
