@@ -117,6 +117,28 @@ private extension AccountID.Kind {
 	}
 }
 
+/// Who has written the latest reply to a topic.
+struct LatestReply: Equatable, Sendable {
+	var id: EntryID
+	var nick: String
+	var date: Date
+
+	/// Returns `nil` if the message says nothing about it.
+	init?(_ attributes: Attributes) {
+		guard let id = attributes.entryID("last"), let nick = attributes["last-nick"], let date = attributes.date("last-time") else { return nil }
+
+		self.init(id: id, nick: nick.prefix(bytes: 1024).printableLine, date: date)
+	}
+
+	init(_ entry: StoredEntry) {
+		self.init(id: entry.id, nick: entry.nick, date: entry.date)
+	}
+
+	private init(id: EntryID, nick: String, date: Date) {
+		(self.id, self.nick, self.date) = (id, nick, date)
+	}
+}
+
 /// How much a topic contains, apart from what was deleted.
 struct TopicState: Equatable, Sendable {
 	/// The entries without the first one.

@@ -241,6 +241,10 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 	var title: String
 	/// Only for a topic on a board, or when a reply was deleted.
 	var topicState: TopicState?
+	/// Only for a listed topic with replies.
+	var latestReply: LatestReply?
+	/// The board of a new reply.
+	var board: EntryID?
 	/// The unread entries of a topic. Only listed topics have it, and only for members.
 	var unreadCount: Int?
 
@@ -262,6 +266,8 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 		answeredEntry = attributes.entryID("reply")
 		title = (attributes["title"] ?? "").prefix(bytes: 1000).printableLine
 		topicState = TopicState(attributes)
+		latestReply = LatestReply(attributes)
+		board = attributes.entryID("board")
 		unreadCount = attributes.count("unread")
 	}
 }

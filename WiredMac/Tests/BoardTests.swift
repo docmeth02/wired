@@ -817,6 +817,16 @@ final class BoardTests: ServerTestCase {
 		"350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Who has some?|title=Sails|replies=\(replies)|last=\(last)|unread=\(unread)"
 	}
 
+	private static func parsedBoard(_ message: String) -> Board? {
+		if case .board(let board) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) { board } else { nil }
+	}
+
+	private static func parsedReply(_ id: Int, _ text: String) -> StoredEntry? {
+		let message = reply(352, id, text) + "|board=2"
+
+		return if case .entryAdded(let entry) = ServerMessage(Data(message.replacing("|", with: "\u{1C}").utf8)) { entry } else { nil }
+	}
+
 	private static func reply(_ code: Int, _ id: Int, _ text: String) -> String {
 		"\(code) t5|\(id)|post|2026-12-24T12:00:00+00:00|Mira|mira|\(text)"
 	}
@@ -1102,6 +1112,71 @@ final class BoardTests: ServerTestCase {
 		try await wait { session.boards.selectedBoard?.topics.first?.state.replyCount == 1 }
 		XCTAssertEqual(session.boards.selectedBoard?.topics.first?.unreadCount, 2)
 		try await wait { session.boards.unreadCount == 2 }
+	}
+
+	/// The board of a reply is known, so nobody has to ask for all of them. A list tells what is true at its place.
+	func testUnknownTopicOnKnownBoard() async throws {
+		let (session, asked) = try await logIn(answering: [
+			"BOARDS": [["540 Not Found"], [Self.board()]],
+			Self.topics: [[]],
+			"ENTRIES t5|after=0|limit=1": [[Self.topic(replies: 1, last: 6, unread: 2)]],
+		])
+
+		try await wait { session.boards.selectedBoard?.start == 0 }
+		session.boards.receive(.entryAdded(try XCTUnwrap(Self.parsedReply(6, "Me"))))
+		try await wait { session.boards.selectedBoard?.topics.first?.state.replyCount == 1 }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(session.boards.unreadCount, 2)
+		XCTAssertNil(session.boards.failure)
+		XCTAssertEqual(asked().count { $0 == "BOARDS" }, 2)
+	}
+
+	/// A new board can be missing in a list that was requested before.
+	func testBoardAnnouncedDuringList() async throws {
+		let (session, _) = try await logIn(answering: [
+			"BOARDS": [[Self.board()], [Self.board(), Self.board(topics: 0).replacing("360 2|Boats", with: "361 3|Ships")]],
+			Self.topics: [[]],
+		])
+
+		try await wait { session.boards.boards.count == 1 }
+		session.boards.receive(.boardChanged(try XCTUnwrap(Self.parsedBoard("360 3|Ships|position=2|topics=0"))))
+		session.boards.select(3)
+		session.boards.reload()
+		try await wait { session.boards.isLoaded && session.boards.boards.count == 2 && session.boards.selectedBoard?.start == 0 }
+		XCTAssertEqual(session.boards.selection, 3)
+		XCTAssertNil(session.boards.closedBoard)
+	}
+
+	/// The list of topics tells who has answered last, and new replies change that.
+	func testLatestReply() async throws {
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 boards=1") { command in
+			switch command {
+			case "BOARDS": [Self.board(last: 7)]
+			case Self.topics: [Self.topic(replies: 2, last: 7) + "|last-nick=Kim|last-time=2026-12-25T12:00:00+00:00"]
+			default: []
+			}
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+
+		prepare(session)
+		try await wait { session.boards.selectedBoard?.topic(5) != nil }
+
+		let topic = try XCTUnwrap(session.boards.selectedBoard?.topic(5))
+
+		XCTAssertEqual(topic.latestReply?.nick, "Kim")
+		XCTAssertEqual(topic.latestReply?.date, Date(protocolString: "2026-12-25T12:00:00+00:00"))
+		try server.send(Self.reply(352, 8, "Me") + "|board=2")
+		try await wait { topic.state.replyCount == 3 }
+		XCTAssertEqual(topic.latestReply?.nick, "Mira")
+
+		// Nobody has told who has written the one before.
+		try server.send("354 t5|8|replies=2|last=7")
+		try await wait { topic.state.replyCount == 2 }
+		XCTAssertNil(topic.latestReply)
 	}
 
 	/// Boards need the capability for entries, so a server that offers only the boards gets no question for them.

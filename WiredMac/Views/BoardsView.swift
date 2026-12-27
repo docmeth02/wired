@@ -314,6 +314,12 @@ private struct TopicRow: View {
 				Text([topic.first.nick, topic.first.date.relativeDescription(in: topic.first.nick.isEmpty ? .standalone : .middleOfSentence)].filter { !$0.isEmpty }.joinedPhrases)
 					.font(.callout)
 					.foregroundStyle(.secondary)
+
+				if let reply = topic.latestReply {
+					Text("Latest reply: \(reply.nick), \(reply.date.relativeDescription(in: .middleOfSentence))")
+						.font(.callout)
+						.foregroundStyle(.secondary)
+				}
 			}
 			.lineLimit(1)
 

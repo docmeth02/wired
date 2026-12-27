@@ -228,7 +228,10 @@ final class Boards {
 				} catch let error as ServerError where error.code == .tooManyRequests {
 					try? await Task.sleep(for: Self.pause(after: error))
 				} catch let error as ServerError where error.code == .notFound {
-					if !Task.isCancelled {
+					// The list only ends like this if the access to a board has ended meanwhile.
+					if step == .boards {
+						try? await Task.sleep(for: delay)
+					} else if !Task.isCancelled {
 						remove(step)
 					}
 				} catch {
@@ -252,7 +255,7 @@ final class Boards {
 	/// What the client has asked for does not exist any more.
 	private func remove(_ step: Step) {
 		switch step {
-		case .boards: failure = ServerError(code: .notFound, text: "").fullDescription
+		case .boards: break
 		case .topics(let id): removeBoard(id)
 		case .replies(let id, let boardID): removeTopic(id, from: boardID)
 		case .topic(let id):
@@ -366,7 +369,8 @@ final class Boards {
 	}
 
 	private func take(_ list: [Board]) {
-		let ids = Set(list.map(\.id))
+		// The list may lack a board that was announced while it was on its way.
+		let ids = Set(list.map(\.id) + arrivals.compactMap { if case .boardChanged(let board) = $0 { board.id } else { nil } })
 
 		isLoaded = true
 		boards.map(\.id).filter { !ids.contains($0) }.forEach(removeBoard)
@@ -585,23 +589,36 @@ final class Boards {
 
 				board.count(entry, isUnread: isUnread)
 				board.update(topic) { $0.add(entry, isUnread: isUnread, isSeen: isSeen) }
-			} else if !isRepeated {
-				// It could be on any board.
-				refreshLater()
+			} else {
+				let known = entry.board.flatMap { board($0) }
 
-				if boards.contains(where: { $0.start != nil }) {
-					missingTopics.insert(id)
-				}
+				known?.count(entry, isUnread: isUnread)
 
-				if missingTopics.count > Self.maximumMissingTopics {
-					missingTopics = []
-					boards.forEach { $0.invalidate() }
+				if !isRepeated {
+					find(id, on: known, isBoardTold: entry.board != nil)
 				}
 			}
 		}
 
 		if !isRepeated, isUnread, !isIgnored(entry) {
 			session.report(.news, "\(entry.nick): \(entry.title.isEmpty ? entry.text.string : entry.title)", .boards)
+		}
+	}
+
+	/// Loads a topic that has got a reply, so that it takes its place in the list.
+	private func find(_ id: EntryID, on board: BoardContents?, isBoardTold: Bool) {
+		if !isBoardTold {
+			// It could be on any of them.
+			refreshLater()
+		}
+
+		if board.map({ $0.start != nil }) ?? boards.contains(where: { $0.start != nil }) {
+			missingTopics.insert(id)
+		}
+
+		if missingTopics.count > Self.maximumMissingTopics {
+			missingTopics = []
+			boards.forEach { $0.invalidate() }
 		}
 	}
 
@@ -1037,6 +1054,15 @@ final class Boards {
 
 	/// The boards as they are now. The server doesn't tell each change of the access by itself.
 	func current() async throws -> [Board] {
+		do {
+			return try await list()
+		} catch let error as ServerError where error.code == .notFound {
+			// The access to a board has ended meanwhile.
+			return try await list()
+		}
+	}
+
+	private func list() async throws -> [Board] {
 		var list: [Board] = []
 
 		try await session.perform([.boards]) { message in

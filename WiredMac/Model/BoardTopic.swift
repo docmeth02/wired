@@ -14,6 +14,8 @@ final class BoardTopic: Identifiable {
 	/// The entry that began the topic, or its placeholder.
 	private(set) var first: StoredEntry
 	private(set) var state: TopicState
+	/// The latest reply that somebody has told about. It may have been deleted meanwhile.
+	private var knownReply: LatestReply?
 	/// What others have written and the user has not read.
 	private(set) var unreadCount: Int
 	/// Without those that are not loaded, by their numbers.
@@ -43,12 +45,20 @@ final class BoardTopic: Identifiable {
 		boardID = board
 		first = entry
 		state = entry.topicState ?? TopicState(replyCount: 0, lastEntry: entry.id)
+		knownReply = entry.latestReply
 		self.unreadCount = entry.unreadCount ?? unreadCount
 	}
 
 	/// The number that decides about its place among the topics.
 	var lastEntry: EntryID {
 		state.lastEntry ?? id
+	}
+
+	/// Who has written last, or `nil` if there are no replies or it is not known.
+	var latestReply: LatestReply? {
+		guard state.replyCount > 0, let id = state.lastEntry else { return nil }
+
+		return knownReply?.id == id ? knownReply : index(of: id).map { LatestReply(replies[$0]) }
 	}
 
 	/// The title, or the beginning of the text if it has none.
@@ -171,6 +181,10 @@ final class BoardTopic: Identifiable {
 			self.state = state
 		}
 
+		if let reply = entry.latestReply {
+			knownReply = reply
+		}
+
 		if answered?.id == entry.id {
 			answered = entry
 		}
@@ -181,6 +195,7 @@ final class BoardTopic: Identifiable {
 	func add(_ entry: StoredEntry, isUnread: Bool, isSeen: Bool) {
 		if entry.id > lastEntry {
 			state = TopicState(replyCount: state.replyCount + 1, lastEntry: entry.id)
+			knownReply = LatestReply(entry)
 
 			if isUnread {
 				unreadCount += 1
