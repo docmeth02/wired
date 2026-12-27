@@ -154,7 +154,7 @@ zeroconf = @zeroconf@
 # (default "files")
 files = files
 
-# Path to an index file. If it is defined, Wired will generate an index
+# Path to an index file. If it is defined, the server will generate an index
 # of all files.
 # (no default)
 index = files.index

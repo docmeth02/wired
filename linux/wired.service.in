@@ -1,5 +1,5 @@
 [Unit]
-Description=Wired server
+Description=Wired Classic server
 Documentation=man:wired(8) man:wired.conf(5)
 Wants=network-online.target
 After=network-online.target

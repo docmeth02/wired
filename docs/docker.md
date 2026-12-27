@@ -82,7 +82,7 @@ docker compose pull
 docker compose up -d
 ```
 
-An update keeps the volumes as they are. Do it now and then even if there is no new version of Wired: I build the images again from time to time to get the security updates of Debian.
+An update keeps the volumes as they are. Do it now and then even if there is no new version of Wired Classic: I build the images again from time to time to get the security updates of Debian.
 
 If you build from source:
 

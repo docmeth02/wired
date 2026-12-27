@@ -294,7 +294,7 @@ int main(int argc, const char **argv) {
 		wi_array_components_joined_by_string(wi_process_arguments(wi_process()), WI_STR(" ")));
 	
 	/* init server */
-	wi_log_info(WI_STR("Starting Wired version %@"), wd_version_string);
+	wi_log_info(WI_STR("Starting Wired Classic version %@"), wd_version_string);
 	wd_server_init();
 	
 	/* switch user/group */
@@ -407,13 +407,13 @@ By Axel Andersson <%s>\n", WD_BUGREPORT);
 
 static void wd_version(void) {
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
-	fprintf(stderr, "Wired %s, protocol %s, %s, CoreFoundation %.1f\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s, %s, CoreFoundation %.1f\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
 		SSLeay_version(SSLEAY_VERSION),
 		kCFCoreFoundationVersionNumber);
 #else
-	fprintf(stderr, "Wired %s, protocol %s, %s\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s, %s\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
 		SSLeay_version(SSLEAY_VERSION));

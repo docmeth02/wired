@@ -9,7 +9,7 @@ public struct MainScene: Scene {
 	}
 
 	public var body: some Scene {
-		Window("Wired", id: "main") {
+		Window("Wired Classic", id: "main") {
 			MainView(model: model)
 		}
 		.defaultSize(width: 1180, height: 760)

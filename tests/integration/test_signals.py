@@ -271,7 +271,7 @@ class CommandLineTest(DaemonTestCase):
                         self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
-        for start, name in ((self.start_server, "Wired"), (self.start_tracker, "Wired Tracker")):
+        for start, name in ((self.start_server, "Wired Classic"), (self.start_tracker, "Wired Tracker")):
             result = start(start=False).run_to_completion("-v")
             self.assertRegex(result.stderr, r"(?m)^%s %s, protocol 1\.[01]," % (name, FULL_VERSION))
 
