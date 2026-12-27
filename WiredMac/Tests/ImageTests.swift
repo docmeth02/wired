@@ -413,6 +413,14 @@ final class ImageTests: ViewTestCase {
 		try await wait { member.boards.closedBoard != nil }
 		try await draw(other, name: "boards-closed", showing: "Is Gone", "Copy My Text")
 
+		// The same while the user reads another board.
+		try await boards.save(BoardChanges(isClosed: false), of: boats)
+		try await wait { member.boards.board(boats.id) != nil }
+		member.boards.select(try XCTUnwrap(member.boards.boards.first { $0.id != boats.id }).id)
+		try await boards.save(BoardChanges(isClosed: true), of: boats)
+		try await wait { member.boards.lostDrafts.count == 1 && member.boards.selectedBoard?.start != nil }
+		try await draw(other, name: "boards-lost-draft", showing: "Is Gone", "Copy My Text")
+
 		model.show(.accounts, of: session)
 		session.accounts.go(to: .select([AccountID(kind: .user, name: "zoe")]))
 		try await wait { session.accounts.editor?.boards != nil }

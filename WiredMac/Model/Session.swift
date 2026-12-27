@@ -96,7 +96,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var transfers = Transfers(session: self, settings: settings, reservedPaths: reservedPaths, alerts: alerts)
 
 	/// The stored part of the public chat.
-	@ObservationIgnored private lazy var archive = ChatArchive(session: self, chat: publicChat)
+	@ObservationIgnored private(set) lazy var archive = ChatArchive(session: self, chat: publicChat)
 
 	@ObservationIgnored private(set) lazy var boards = Boards(session: self)
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
@@ -716,6 +716,7 @@ final class Session: Identifiable {
 
 		isSavingLine = true
 
+		let typed = chat.draft
 		let line = takesLinesInChat ? text : text.plain(isLine: true)
 
 		Task {
@@ -723,7 +724,7 @@ final class Session: Identifiable {
 
 			// Otherwise the text stays in the field.
 			if await change(editing.number, in: chat, with: .edit(editing.number, line)), chat.editing == editing {
-				chat.endEditing(isSaved: true)
+				chat.finishEditing(savedAs: line, typed: typed)
 			}
 		}
 	}

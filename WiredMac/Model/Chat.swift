@@ -464,6 +464,16 @@ final class Chat: Identifiable {
 		draft = editing.draft
 	}
 
+	/// The server has the new text of the line. `typed` is what was in the field then; if the user has changed it since, that is
+	/// not saved yet, and the editing goes on.
+	func finishEditing(savedAs text: FormattedText, typed: FormattedText) {
+		if draft == typed {
+			endEditing(isSaved: true)
+		} else if let editing {
+			self.editing = Editing(number: editing.number, text: text, draft: editing.draft)
+		}
+	}
+
 	/// A line that is gone can't be edited.
 	private func checkEditing() {
 		if let editing, transcript.entries.last(where: { $0.number == editing.number })?.isPlaceholder != false {

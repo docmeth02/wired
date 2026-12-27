@@ -292,6 +292,9 @@ struct PageDelivery: Equatable, Sendable {
 
 /// A page to the sysop, which the server keeps for all who run it until one of them deletes it.
 struct StoredPage: Equatable, Identifiable, Sendable {
+	/// Servers take much less.
+	private static let maximumLength = 10_000
+
 	var id: EntryID
 	var date: Date
 	var nick: String
@@ -306,7 +309,7 @@ struct StoredPage: Equatable, Identifiable, Sendable {
 		self.date = date
 		nick = sender.nick
 		login = sender.login
-		self.text = text
+		self.text = text.prefix(bytes: Self.maximumLength)
 		isMember = sender.isMember
 	}
 
@@ -317,7 +320,7 @@ struct StoredPage: Equatable, Identifiable, Sendable {
 		self.date = date
 		nick = fields.shortLine(2)
 		login = fields.shortLine(3)
-		text = fields.text(4)
+		text = fields[4].prefix(bytes: Self.maximumLength).printableText
 		isMember = fields.attributes(from: 5).flag("member")
 	}
 }
@@ -375,6 +378,9 @@ struct NewsPost: Equatable, Sendable {
 
 /// A file or folder. The path is exactly what the server sent, because commands have to repeat it.
 struct RemoteFile: Hashable, Sendable {
+	/// No system has longer paths.
+	private static let maximumPathLength = 4096
+
 	enum Kind: UInt32, Sendable {
 		case file, folder, uploads, dropBox
 	}
@@ -387,7 +393,7 @@ struct RemoteFile: Hashable, Sendable {
 	var modified: Date?
 
 	init(_ fields: Fields) throws {
-		guard RemotePath.isValid(fields[0]), let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
+		guard RemotePath.isValid(fields[0]), fields[0].utf8.count <= Self.maximumPathLength, let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
 
 		path = fields[0]
 		self.kind = kind
