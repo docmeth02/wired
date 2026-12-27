@@ -394,6 +394,9 @@ class DatabaseTest(IdentityTestCase):
         def newer(server):
             self.query(server, "PRAGMA user_version = 99")
 
+        def negative(server):
+            self.query(server, "PRAGMA user_version = -1")
+
         def damaged(server):
             with open(server.path("database"), "r+b") as file:
                 file.write(os.urandom(4096))
@@ -410,7 +413,7 @@ class DatabaseTest(IdentityTestCase):
             os.unlink(server.path("database"))
             self.query(server, "CREATE TABLE something (name TEXT)")
 
-        for damage in (newer, damaged, folder, without_tables, of_another_program):
+        for damage in (newer, negative, damaged, folder, without_tables, of_another_program):
             with self.subTest(damage.__name__):
                 server = self.start_server(member={})
                 server.stop()

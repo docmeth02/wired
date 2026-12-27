@@ -372,11 +372,11 @@ static wi_boolean_t wd_store_prepare_database(void) {
 	if(version > WD_STORE_VERSION)
 		return wd_store_fail_with_reason(WI_STR("The file belongs to a newer version"));
 	
-	if(version == 0) {
+	if(version <= 0) {
 		if(!wd_store_read_number(&tables, "SELECT COUNT(*) FROM sqlite_master", ""))
 			return wd_store_fail();
 		
-		if(tables > 0)
+		if(version < 0 || tables > 0)
 			return wd_store_fail_with_reason(WI_STR("The file belongs to another program"));
 		
 		if(!wd_store_change_database(version))
