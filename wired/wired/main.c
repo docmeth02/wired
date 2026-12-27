@@ -477,7 +477,6 @@ static int wd_wait_signals(void) {
 
 void wd_signal_thread(wi_runtime_instance_t *arg) {
 	wi_pool_t		*pool;
-	wi_uinteger_t	i = 0;
 	int				signal;
 
 	pool = wi_pool_init(wi_pool_alloc());
@@ -542,8 +541,8 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				break;
 		}
 		
-		if(++i % 10 == 0)
-			wi_pool_drain(pool);
+		/* the next one can be days away */
+		wi_pool_drain(pool);
 	}
 	
 	wi_release(pool);
