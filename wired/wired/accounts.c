@@ -283,6 +283,10 @@ wd_accounts_result_t wd_accounts_create_group(wd_account_t *account) {
 	wi_lock_unlock(wd_groups_lock);
 	wd_storage_unlock_folder(folder);
 	
+	/* users can have named it before */
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_reload_account_with_group(account->name);
+	
 	return result;
 }
 

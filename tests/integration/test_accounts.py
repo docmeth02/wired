@@ -87,6 +87,13 @@ class AccountTest(DaemonTestCase):
         self.assertEqual([], self.names(admin, "GROUPS"))
         self.assertEqual("", admin.request("READUSER", "member", reply=600).fields[2], "group of its members")
 
+    def test_new_group_that_a_user_has_named_before(self):
+        server = self.start_server(member={"group": "group"})
+        admin, member = self.login(server, "admin"), self.login(server, "member")
+        self.assertEqual("0", member.request("PRIVILEGES", reply=602).fields[1])
+        self.assertEqual([], admin.exchange("CREATEGROUP", *group_fields("group", broadcast=1)))
+        self.assertEqual("1", member.wait_for(602).fields[1])
+
     def test_errors(self):
         server = self.start_server(files={"groups": account_line(group_fields("group"))})
         admin = self.login(server, "admin")
