@@ -2,6 +2,11 @@ NEWS
 ====
 
 2.1
+- The server stores the public chat for 7 days, up to 50 MB. This begins with the
+  update and includes what users of old clients say, whose clients do not tell
+  them. "history time = 0" switches it off, and "history size" sets the limit.
+  With new clients, users can show what was said before, edit and delete their
+  own lines for 15 minutes, and see how far they have read
 - Message boards for new clients, with topics and replies. A board can be closed,
   and accounts and groups can get access to it. The new rights "manage-boards",
   "read-boards", "start-topics" and "write-replies" apply to all others
@@ -9,10 +14,6 @@ NEWS
   clients see and post the news as before, and changes of the file by hand or by
   an older version are taken over. The server keeps a copy of the file as it was,
   "news.original". Clearing the news leaves the topics on the board
-- Store the public chat for 7 days, up to 50 MB, for new clients: they can show
-  what was said before, edit and delete their own lines for 15 minutes, and
-  remember how far it was read. The new settings "history time" and "history
-  size" change this or switch it off
 - The topic of the public chat survives a restart
 - Formatted text for new clients in the chat, private messages and topics: bold,
   italic, colors, links, quotations, lists and code. Other clients receive the
@@ -28,9 +29,19 @@ NEWS
 - The new folder "pictures" contains them. A backup needs it as well
 - New clients can say several lines at once in a chat. Other clients receive them
   one by one
-- Users of new clients can create an account themselves, with an invitation code
-  or without one. Off until the new setting "new accounts group" names the group
-  that they get, and changed with "new accounts"
+- Users of new clients can answer a line of the public chat, and add emojis to
+  what others have written there and on boards. A line that was answered leaves
+  its place when it is deleted. The new right "react" can take the emojis away
+- Members have a profile with a text, an image and links, and new clients show
+  who has logged in and when, without addresses. Members can hide themselves. The
+  new setting "connects time" says for how long this is kept, 30 days if it is
+  not set, and the new rights "edit-profile" and "read-connects" who can do it
+- New clients can list the files that have come since a certain time, as far as
+  the user can see them. What others than the server put into the files folder is
+  only found with the setting "index"
+- Users of new clients can create an account themselves, with an invitation code,
+  without one, or after somebody has approved it. Off until the new setting "new
+  accounts group" names the group that they get, and changed with "new accounts"
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and
@@ -49,7 +60,9 @@ NEWS
 - The new commands "backup-database" and "restore-database" copy the database of
   a running server and put a copy back
 - The new command "restore-accounts" gives accounts back their identity and rights
-  after 1.4.2 or the first beta of 2.0 has dropped them
+  after 1.4.2 or the first beta of 2.0 has dropped them. The log names them
+- If a group is created that accounts have named before, their users get its
+  privileges at once
 - Accounts without the privilege to elevate privileges can hand out neither the
   new rights nor a group that does not exist. This also applies to changing the
   password of an account that has more, and to removing the folder of a group

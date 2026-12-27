@@ -163,6 +163,10 @@ struct Transcript {
 	mutating func change(_ item: Item) {
 		if let number = item.number, contains(number), let index = entries.lastIndex(where: { $0.number == number }) {
 			change(at: index, to: item)
+
+			if isOver(1) {
+				dropOldest(until: 0.9)
+			}
 		}
 	}
 

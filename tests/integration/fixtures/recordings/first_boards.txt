@@ -1,0 +1,126 @@
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< admin: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 201 1\x04
++ anna
+> anna: HELLO\x04
+< anna: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> anna: NICK anna\x04
+> anna: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< anna: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> anna: USER anna\x04
+> anna: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 302 1\x1c2\x1c0\x1c0\x1c0\x1canna\x1canna\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 201 2\x04
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< guest: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< admin: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< anna: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< guest: 201 3\x04
++ old
+> old: HELLO\x04
+< old: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> old: NICK old\x04
+> old: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> old: USER guest\x04
+> old: PASS \x04
+< admin: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< anna: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< guest: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< old: 201 4\x04
+> admin: @1 BOARDS\x04
+< admin: 360 1\x1cNews\x1cnews=1\x1cwrite=1\x1canswer=1\x1cposition=1\x1ctopics=0\x1cunread=0\x1cclosed=0\x1caccess=\x04
+< admin: 211 1\x1c0\x04
+> admin: @2 CREATEBOARD Board\x1cabout=text\x04
+< admin: 361 2\x1cBoard\x1cabout=text\x1cwrite=1\x1canswer=1\x1cposition=2\x1ctopics=0\x1cunread=0\x1cclosed=0\x1caccess=\x04
+< admin: 211 2\x1c0\x1cid=2\x04
+< anna: 361 2\x1cBoard\x1cabout=text\x1cwrite=1\x1canswer=1\x1cposition=2\x1ctopics=0\x1cunread=0\x04
+< guest: 361 2\x1cBoard\x1cabout=text\x1cposition=2\x1ctopics=0\x04
+> anna: @1 BOARDS\x04
+< anna: 360 1\x1cNews\x1cnews=1\x1canswer=1\x1cposition=1\x1ctopics=0\x1cunread=0\x04
+< anna: 360 2\x1cBoard\x1cabout=text\x1cwrite=1\x1canswer=1\x1cposition=2\x1ctopics=0\x1cunread=0\x04
+< anna: 211 1\x1c0\x04
+> anna: @2 WRITE b2\x1cFirst\x1ctitle=Topic\x1cstyle=bold:0,5\x04
+< admin: 352 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cFirst\x1cstyle=bold:0,5\x1cmember=1\x1ctitle=Topic\x1creplies=0\x1clast=1\x04
+< anna: 352 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cFirst\x1cstyle=bold:0,5\x1cmember=1\x1ctitle=Topic\x1creplies=0\x1clast=1\x04
+< anna: 211 2\x1c0\x1cid=1\x04
+< guest: 352 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cFirst\x1cstyle=bold:0,5\x1cmember=1\x1ctitle=Topic\x1creplies=0\x1clast=1\x04
+> admin: @3 WRITE t1\x1cReply\x04
+< admin: 352 t1\x1c2\x1cpost\x1c{time}\x1cadmin\x1cadmin\x1cReply\x1cmember=1\x1creply=1\x1cboard=2\x04
+< admin: 211 3\x1c0\x1cid=2\x04
+< anna: 352 t1\x1c2\x1cpost\x1c{time}\x1cadmin\x1cadmin\x1cReply\x1cmember=1\x1creply=1\x1cboard=2\x04
+< guest: 352 t1\x1c2\x1cpost\x1c{time}\x1cadmin\x1cadmin\x1cReply\x1cmember=1\x1creply=1\x1cboard=2\x04
+> anna: @3 WRITE t1\x1cReply to a reply\x1creply=2\x04
+< admin: 352 t1\x1c3\x1cpost\x1c{time}\x1canna\x1canna\x1cReply to a reply\x1cmember=1\x1creply=2\x1cboard=2\x04
+< anna: 352 t1\x1c3\x1cpost\x1c{time}\x1canna\x1canna\x1cReply to a reply\x1cmember=1\x1creply=2\x1cboard=2\x04
+< anna: 211 3\x1c0\x1cid=3\x04
+< guest: 352 t1\x1c3\x1cpost\x1c{time}\x1canna\x1canna\x1cReply to a reply\x1cmember=1\x1creply=2\x1cboard=2\x04
+> anna: @4 ENTRIES b2\x04
+< anna: 350 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cFirst\x1cstyle=bold:0,5\x1cmember=1\x1ctitle=Topic\x1creplies=2\x1clast=3\x1cunread=1\x1clast-nick=anna\x1clast-time={time}\x04
+< anna: 211 4\x1c0\x1cmore=0\x04
+> anna: @5 ENTRIES t1\x04
+< anna: 350 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cFirst\x1cstyle=bold:0,5\x1cmember=1\x1ctitle=Topic\x1creplies=2\x1clast=3\x1cunread=1\x1clast-nick=anna\x1clast-time={time}\x04
+< anna: 350 t1\x1c2\x1cpost\x1c{time}\x1cadmin\x1cadmin\x1cReply\x1cmember=1\x1creply=1\x04
+< anna: 350 t1\x1c3\x1cpost\x1c{time}\x1canna\x1canna\x1cReply to a reply\x1cmember=1\x1creply=2\x04
+< anna: 211 5\x1c0\x1cmore=0\x04
+> anna: @6 EDIT 1\x1cChanged\x1ctitle=Title\x04
+< admin: 353 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cChanged\x1cmember=1\x1ctitle=Title\x1cedited={time}\x1creplies=2\x1clast=3\x04
+< anna: 353 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cChanged\x1cmember=1\x1ctitle=Title\x1cedited={time}\x1creplies=2\x1clast=3\x04
+< anna: 211 6\x1c0\x04
+< guest: 353 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cChanged\x1cmember=1\x1ctitle=Title\x1cedited={time}\x1creplies=2\x1clast=3\x04
+> admin: @4 DELETEENTRY 2\x04
+< admin: 353 t1\x1c2\x1cpost\x1c{time}\x1c\x1c\x1c\x1creply=1\x1cdeleted=1\x1creplies=1\x1clast=3\x04
+< admin: 211 4\x1c0\x04
+< anna: 353 t1\x1c2\x1cpost\x1c{time}\x1c\x1c\x1c\x1creply=1\x1cdeleted=1\x1creplies=1\x1clast=3\x04
+< guest: 353 t1\x1c2\x1cpost\x1c{time}\x1c\x1c\x1c\x1creply=1\x1cdeleted=1\x1creplies=1\x1clast=3\x04
+> guest: @1 ENTRIES t1\x04
+< guest: 350 b2\x1c1\x1cpost\x1c{time}\x1canna\x1canna\x1cChanged\x1cmember=1\x1ctitle=Title\x1cedited={time}\x1creplies=1\x1clast=3\x1clast-nick=anna\x1clast-time={time}\x04
+< guest: 350 t1\x1c2\x1cpost\x1c{time}\x1c\x1c\x1c\x1creply=1\x1cdeleted=1\x04
+< guest: 350 t1\x1c3\x1cpost\x1c{time}\x1canna\x1canna\x1cReply to a reply\x1cmember=1\x1creply=2\x04
+< guest: 211 1\x1c0\x1cmore=0\x04
+> anna: @7 DELETEENTRY 3\x04
+< admin: 354 t1\x1c3\x1creplies=0\x1clast=1\x04
+< admin: 354 t1\x1c2\x1creplies=0\x1clast=1\x04
+< anna: 354 t1\x1c3\x1creplies=0\x1clast=1\x04
+< anna: 354 t1\x1c2\x1creplies=0\x1clast=1\x04
+< anna: 211 7\x1c0\x04
+< guest: 354 t1\x1c3\x1creplies=0\x1clast=1\x04
+< guest: 354 t1\x1c2\x1creplies=0\x1clast=1\x04
+> anna: @8 SEEN t1\x1c1\x04
+< anna: 211 8\x1c0\x04
+> anna: @9 MARKERS\x04
+< anna: 356 c1\x1c0\x1c0\x04
+< anna: 356 b1\x1c0\x1c0\x04
+< anna: 356 b2\x1c0\x1c0\x04
+< anna: 211 9\x1c0\x04
+> old: POST news\x04
+< admin: 352 b1\x1c4\x1cpost\x1c{time}\x1cold\x1cguest\x1cnews\x1cmember=0\x1creplies=0\x1clast=4\x04
+< anna: 352 b1\x1c4\x1cpost\x1c{time}\x1cold\x1cguest\x1cnews\x1cmember=0\x1creplies=0\x1clast=4\x04
+< guest: 352 b1\x1c4\x1cpost\x1c{time}\x1cold\x1cguest\x1cnews\x1cmember=0\x1creplies=0\x1clast=4\x04
+< old: 322 old\x1c{time}\x1cnews\x04
+> anna: @10 NEWS\x04
+< anna: 320 old\x1c{time}\x1cnews\x04
+< anna: 321 Done\x04
+< anna: 211 10\x1c0\x04
+> anna: @11 ENTRIES b1\x04
+< anna: 350 b1\x1c4\x1cpost\x1c{time}\x1cold\x1cguest\x1cnews\x1cmember=0\x1creplies=0\x1clast=4\x1cunread=1\x04
+< anna: 211 11\x1c0\x1cmore=0\x04
+> admin: @5 EDITBOARD 2\x1cclosed=1\x04
+< admin: 361 2\x1cBoard\x1cabout=text\x1cwrite=1\x1canswer=1\x1cposition=2\x1ctopics=1\x1clast=1\x1cunread=1\x1cclosed=1\x1caccess=\x04
+< admin: 211 5\x1c0\x04
+< anna: 362 2\x04
+< guest: 362 2\x04
+> admin: @6 DELETEBOARD 2\x04
+< admin: 362 2\x04
+< admin: 211 6\x1c0\x04

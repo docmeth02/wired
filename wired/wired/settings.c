@@ -39,6 +39,7 @@
 #include "files.h"
 #include "history.h"
 #include "main.h"
+#include "profiles.h"
 #include "registration.h"
 #include "server.h"
 #include "settings.h"
@@ -68,6 +69,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "client connections",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientconnections },
 	{ "client downloads",		WI_SETTINGS_NUMBER,			&wd_new_settings.clientdownloads, "1" },
 	{ "client uploads",			WI_SETTINGS_NUMBER,			&wd_new_settings.clientuploads, "1" },
+	{ "connects time",			WI_SETTINGS_STRING,			&wd_new_settings.connectstime, "720" },
 	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher, "HIGH" },
 	{ "database",				WI_SETTINGS_PATH,			&wd_new_settings.database, "database" },
 	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description, "Wired Server" },
@@ -212,6 +214,7 @@ void wd_settings_apply_settings(void) {
 	wd_trackers_apply_settings();
 	wd_history_apply_settings();
 	wd_registration_apply_settings();
+	wd_profiles_apply_settings();
 	wd_extensions_announce_parameters();
 }
 

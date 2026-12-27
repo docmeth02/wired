@@ -42,6 +42,10 @@ VARIABLE = {
 }
 CHAT_MESSAGES = (b"300", b"301", b"302", b"303", b"310", b"311", b"330", b"331", b"332", b"341")
 PONG = b"202 Pong"
+
+# What clients with an extension also receive, anywhere in a field.
+EXTENDED = ((r"(?!200)\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", "{time}"), (r"\bstore=\w+", "store={store}"),
+            (r"^code=[A-Z2-7]{16}$", "code={code}"))
 MAX_SHOWN = 1000        # of a command; what is received is always complete
 
 
@@ -65,6 +69,7 @@ class Recording:
         self.clients = {}
         self.chats = {}         # the random numbers of private chats and their names
         self.keys = {}          # of the latest transfer of each client
+        self.extended = set()   # names of clients
 
     @property
     def text(self):
@@ -80,11 +85,13 @@ class Recording:
         self.clients[name] = self.server.connect(context=tls_context())
         self._finish()
 
-    def login(self, name, user="guest", password="", status=None):
+    def login(self, name, user="guest", password="", status=None, extension=None):
         self.connect(name)
         self.send(name, "HELLO")
         self.send(name, "NICK", name)
-        self.send(name, "CLIENT", "Wired Client/1.5 (Mac OS X; 10.6; i386)")
+        if extension:
+            self.extended.add(name)
+        self.send(name, "CLIENT", "Wired Client/1.5 (Mac OS X; 10.6; i386)", *([extension] if extension else []))
         if status:
             self.send(name, "STATUS", status)
         self.send(name, "USER", user)
@@ -213,6 +220,8 @@ class Recording:
         for index, (pattern, replacement) in VARIABLE.get(code, {}).items():
             if index < len(shown):
                 shown[index] = re.sub(pattern, replacement, shown[index])
+        for pattern, replacement in EXTENDED if name in self.extended else ():
+            shown = [re.sub(pattern, replacement, field) for field in shown]
         if code in CHAT_MESSAGES and fields[0].isdigit():
             shown[0] = self.chats.get(int(fields[0]), shown[0])
         return printable(code + separator) + "\\x1c".join(shown)

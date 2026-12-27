@@ -353,9 +353,9 @@ can edit accounts
 can kick users or can ban users
 .It moderate
 can clear news
-.It read-history , start-topics , write-replies , send-pictures
+.It read-history , start-topics , write-replies , read-connects , send-pictures
 members, which are all accounts with a password except "guest"
-.It change-password , page-sysop , read-latest , style-text , read-boards
+.It change-password , page-sysop , read-latest , style-text , react , edit-profile , read-boards
 everybody
 .El
 .Pp
@@ -363,7 +363,11 @@ With "invite", users create codes with which others can register, see
 .Va new accounts
 in
 .Xr wired.conf 5 .
-With "approve-accounts" they see and delete the codes of all. "answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
+With "approve-accounts" they see and delete the codes of all, and decide on those who apply for an account. With "react", members add emojis to what others have written, and with "edit-profile" they tell others about themselves. "read-connects" shows who has logged in, see
+.Va connects time
+in
+.Xr wired.conf 5 .
+"answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
 .Pp
 The line of a group replaces the rights of its members, as it does with all other privileges.
 .Sh GOING BACK TO AN OLDER VERSION
@@ -375,7 +379,7 @@ and
 .Dq rights= ,
 from the lines of accounts and groups that are changed with them, and the original versions of 1.x can't read the passwords. Without
 .Dq id= ,
-an account counts as a new one when this version starts again: its users can no longer edit what they have written, have no read markers, and lose access to closed boards that was given to them. After the update to this version, do this before you start the server:
+an account counts as a new one when this version starts again: its users can no longer edit what they have written, have no read markers, and lose access to closed boards that was given to them. What they were denied is allowed again as well. The log has a warning about each of them. After the update to this version, do this before you start the server:
 .Pp
 .Dl wiredctl restore-accounts
 .Pp

@@ -523,6 +523,35 @@
         }
       }
     },
+    "Add Reactions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reaktionen hinzufügen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter des réactions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiungere Reazioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リアクションを追加"
+          }
+        }
+      }
+    },
     "Add Tracker" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -780,6 +809,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アプリケーションの言語"
+          }
+        }
+      }
+    },
+    "Approve Accounts and See All Codes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts genehmigen und alle Codes sehen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approuver les comptes et voir tous les codes"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvare gli Account e Vedere Tutti i Codici"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントを承認、すべてのコードを表示"
           }
         }
       }
@@ -2408,6 +2466,35 @@
         }
       }
     },
+    "Edit Own Profile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigenes Profil bearbeiten"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier son profil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modificare il Proprio Profilo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のプロフィールを編集"
+          }
+        }
+      }
+    },
     "Elevate Privileges" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2636,6 +2723,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "2011 年のものなど、新しい方式に対応していないクライアントのための設定です。暗号化が古く、証明書も確認されないため、通信経路の途中にいる第三者が、管理者のものを含むログイン情報を盗み、サーバを操作できるおそれがあります。新しいクライアントを使えない人がいる場合にだけ使ってください。"
+          }
+        }
+      }
+    },
+    "Forever" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unbegrenzt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indéfiniment"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per sempre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無期限"
           }
         }
       }
@@ -2955,6 +3071,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以前のバージョンのアプリケーションで動作しています。再起動するとすべてのユーザの接続が切れます。"
+          }
+        }
+      }
+    },
+    "Keep logins" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmeldungen aufbewahren"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver les connexions"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva gli accessi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログイン記録の保存期間"
           }
         }
       }
@@ -3477,6 +3622,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新しいクライアントでは、ログイン前の発言を表示できます。古いクライアントのユーザの発言も保存されるため、全員に知らせてください。"
+          }
+        }
+      }
+    },
+    "New clients show who has logged in and when, without addresses. Members can hide themselves." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Clients zeigen ohne Adressen, wer sich wann angemeldet hat. Mitglieder können sich verbergen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux clients affichent qui s’est connecté et quand, sans les adresses. Les membres peuvent se masquer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi client mostrano chi ha effettuato l’accesso e quando, senza indirizzi. I membri possono nascondersi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいクライアントでは、だれがいつログインしたかがアドレスなしで表示されます。メンバーは自分を非表示にできます。"
           }
         }
       }
@@ -4496,31 +4670,31 @@
         }
       }
     },
-    "See and Delete All Codes" : {
+    "See Who Has Logged In" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle Codes sehen und löschen"
+            "value" : "Sehen, wer sich angemeldet hat"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voir et supprimer tous les codes"
+            "value" : "Voir qui s’est connecté"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vedere ed Eliminare Tutti i Codici"
+            "value" : "Vedere Chi Ha Effettuato l’Accesso"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべてのコードを表示、削除"
+            "value" : "ログインしたユーザを表示"
           }
         }
       }
@@ -7247,6 +7421,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 上に Wired サーバが見つかりません"
+          }
+        }
+      }
+    },
+    "With an approval or a code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Genehmigung oder Code"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec une approbation ou un code"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un’approvazione o un codice"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認または招待コードが必要"
           }
         }
       }

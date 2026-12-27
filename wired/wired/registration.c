@@ -35,6 +35,7 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "connections.h"
 #include "identities.h"
 #include "logins.h"
 #include "messages.h"
@@ -66,6 +67,12 @@
 
 #define WD_REGISTRATION_NOTE_LENGTH		200
 
+/* applications that wait at the same time, of a client and of all */
+#define WD_REGISTRATION_MAX_APPLICATIONS_OF_CLIENT	1
+#define WD_REGISTRATION_MAX_APPLICATIONS			100
+
+#define WD_REGISTRATION_TEXT_LENGTH		1000
+
 /* attempts to change the password of an account that changes at the same time */
 #define WD_REGISTRATION_PASSWORD_CHECKS	3
 
@@ -73,7 +80,8 @@
 enum _wd_registration_mode {
 	WD_REGISTRATION_OFF					= 0,
 	WD_REGISTRATION_INVITE,
-	WD_REGISTRATION_OPEN
+	WD_REGISTRATION_OPEN,
+	WD_REGISTRATION_APPROVAL
 };
 typedef enum _wd_registration_mode		wd_registration_mode_t;
 
@@ -83,12 +91,18 @@ static wi_boolean_t						wd_registration_read_mode(wi_string_t *, wd_registratio
 static wd_registration_mode_t			wd_registration_mode(wd_account_t **);
 
 static uint32_t							wd_registration_find_code(wi_string_t *, wd_store_code_t **);
-static uint32_t							wd_registration_check(wi_string_t *, wd_store_code_t *, wd_account_t **);
+static uint32_t							wd_registration_check_room(wd_user_t *);
+static uint32_t							wd_registration_check(wi_string_t *, wd_store_code_t *, wi_boolean_t, wd_account_t **);
 static uint32_t							wd_registration_check_code(wd_store_code_t *, wd_account_t *, wd_account_t **);
 static uint32_t							wd_registration_check_login(wi_string_t *);
+static uint32_t							wd_registration_check_applications(wi_string_t *);
 static wi_boolean_t						wd_registration_login_is_valid(wi_string_t *);
 static uint32_t							wd_registration_store_account(wi_string_t *, wi_string_t *, wi_string_t *, wd_store_code_t *);
+static uint32_t							wd_registration_store_application(wd_user_t *, wi_string_t *, wi_string_t *, wi_string_t *);
 static void								wd_registration_settle_code(wi_string_t *);
+
+static void								wd_registration_delete_useless_applications(void);
+static wd_message_t *					wd_registration_application_message(uint32_t, wd_store_application_t *, wi_boolean_t);
 
 static wi_string_t *					wd_registration_random_code(void);
 static wi_string_t *					wd_registration_hash_of_code(wi_string_t *);
@@ -98,7 +112,8 @@ static wd_message_t *					wd_registration_code_message(wd_store_code_t *, wi_str
 static const char						*wd_registration_modes[] = {
 	[WD_REGISTRATION_OFF]				= "off",
 	[WD_REGISTRATION_INVITE]			= "invite",
-	[WD_REGISTRATION_OPEN]				= "open"
+	[WD_REGISTRATION_OPEN]				= "open",
+	[WD_REGISTRATION_APPROVAL]			= "approval"
 };
 
 static wi_timer_t						*wd_registration_timer;
@@ -125,7 +140,7 @@ void wd_registration_apply_settings(void) {
 	wd_account_t			*group;
 	
 	if(!wd_registration_read_mode(wd_settings->newaccounts, &mode))
-		wi_log_warn(WI_STR("The setting \"new accounts\" must be \"off\", \"invite\" or \"open\", users can not register"));
+		wi_log_warn(WI_STR("The setting \"new accounts\" must be \"off\", \"invite\", \"approval\" or \"open\", users can not register"));
 	
 	if(mode == WD_REGISTRATION_OFF || !name || wi_string_length(name) == 0)
 		return;
@@ -146,8 +161,8 @@ static void wd_registration_update_with_timer(wi_timer_t *timer) {
 
 
 
-/* Deletes codes that have expired, and settles those whose registration was interrupted, also by a crash. None is under
-   way meanwhile. */
+/* Deletes codes and applications that have expired, and settles codes whose registration was interrupted, also by a crash.
+   None is under way meanwhile. */
 void wd_registration_update(void) {
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*identities;
@@ -157,6 +172,9 @@ void wd_registration_update(void) {
 		return;
 	
 	wd_store_expire_codes();
+	wd_store_expire_applications();
+	wd_registration_delete_useless_applications();
+	
 	identities = wd_store_reservations();
 	
 	if(identities && wi_array_count(identities) > 0) {
@@ -213,20 +231,28 @@ static wd_registration_mode_t wd_registration_mode(wd_account_t **group) {
 
 
 
-/* As clients get it. Must be called between wd_accounts_begin_reading() and wd_accounts_end_reading(). */
-const char * wd_registration_mode_name(void) {
-	wd_account_t	*group;
+/* As clients get it: those that can't apply need a code. Must be called between wd_accounts_begin_reading() and
+   wd_accounts_end_reading(). */
+const char * wd_registration_mode_name(wd_features_t features) {
+	wd_registration_mode_t	mode;
+	wd_account_t			*group;
 	
-	return wd_registration_modes[wd_registration_mode(&group)];
+	mode = wd_registration_mode(&group);
+	
+	if(mode == WD_REGISTRATION_APPROVAL && !(features & WD_FEATURE_APPLICATIONS))
+		mode = WD_REGISTRATION_INVITE;
+	
+	return wd_registration_modes[mode];
 }
 
 
 
 #pragma mark -
 
-/* The code is NULL if none was sent. Returns 0, or the number of the error, with the seconds until the next attempt if they
-   are known. Takes some time for the hash of the password, so all other checks come first. */
-uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_string_t *token, wi_string_t *string, wi_uinteger_t *retry) {
+/* The code is NULL if none was sent. The account may have to wait until somebody approves it, who then reads the text. Returns
+   0, or the number of the error, with the seconds until the next attempt if they are known. Takes some time for the hash of
+   the password, so all other checks come first. */
+uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_string_t *token, wi_string_t *string, wi_string_t *text, wi_boolean_t *waiting, wi_uinteger_t *retry) {
 	wd_store_code_t			*code = NULL;
 	wd_account_t			*group, *inviter = NULL;
 	wi_string_t				*identity, *password, *ip = wd_user_ip(user);
@@ -237,6 +263,8 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	mode = wd_registration_mode(&group);
 	wd_accounts_end_reading();
 	
+	*waiting = (mode == WD_REGISTRATION_APPROVAL && !string && (wd_user_features(user) & WD_FEATURE_APPLICATIONS));
+	
 	if(mode == WD_REGISTRATION_OFF)
 		return 544;
 	
@@ -245,7 +273,8 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	if(*retry > 0)
 		return 541;
 	
-	if(!wd_registration_login_is_valid(login) || !wd_password_is_token(token))
+	if(!wd_registration_login_is_valid(login) || !wd_password_is_token(token) ||
+	   wi_string_length(text) > WD_REGISTRATION_TEXT_LENGTH || !wd_text_is_valid(text, true))
 		return 542;
 	
 	if(!wd_store_is_available())
@@ -262,7 +291,7 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 			return result;
 		}
 	}
-	else if(mode != WD_REGISTRATION_OPEN) {
+	else if(mode != WD_REGISTRATION_OPEN && !*waiting) {
 		return 543;
 	}
 	
@@ -271,9 +300,13 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	   !wd_ratelimits_count(WD_RATELIMIT_ALL_REGISTRATIONS, user, retry))
 		return 541;
 	
-	wd_accounts_begin_reading();
-	result = wd_registration_check(login, code, &inviter);
-	wd_accounts_end_reading();
+	result = *waiting ? wd_registration_check_room(user) : 0;
+	
+	if(result == 0) {
+		wd_accounts_begin_reading();
+		result = wd_registration_check(login, code, *waiting, &inviter);
+		wd_accounts_end_reading();
+	}
 	
 	if(result != 0)
 		return result;
@@ -304,7 +337,13 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	
 	if(result == 0) {
 		password	= wd_logins_hash_new_password(token);
-		result		= password ? wd_registration_store_account(login, password, identity, code) : 541;
+		
+		if(!password)
+			result = 541;
+		else if(*waiting)
+			result = wd_registration_store_application(user, login, password, text);
+		else
+			result = wd_registration_store_account(login, password, identity, code);
 		
 		if(code && result != 0) {
 			wd_accounts_begin_reading();
@@ -318,13 +357,33 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	if(result == 0) {
 		wd_user_restart_login_time(user);
 		
-		wi_log_info(WI_STR("%@ registered the user \"%@\"%@"),
+		wi_log_info(WI_STR("%@ %@ the user \"%@\"%@"),
 			wd_user_identifier(user),
+			*waiting ? WI_STR("applied for") : WI_STR("registered"),
 			login,
 			code ? wi_string_with_format(WI_STR(" with code %llu of \"%@\""), code->number, inviter->name) : WI_STR(""));
 	}
 	
 	return result;
+}
+
+
+
+/* So that nobody can apply for any number of accounts. Those who have waited for the hash can't be too many, as only one of
+   them is there at a time. */
+static uint32_t wd_registration_check_room(wd_user_t *user) {
+	switch(wd_store_check_application(wd_connections_client_for_ip(wd_user_ip(user)), WD_REGISTRATION_MAX_APPLICATIONS_OF_CLIENT,
+									  WD_REGISTRATION_MAX_APPLICATIONS)) {
+		case WD_STORE_DONE:
+			return 0;
+		
+		case WD_STORE_NO_ROOM:
+			wi_log_warn(WI_STR("Could not store an application from %@: Too many are waiting for a decision"), wd_user_ip(user));
+			return 541;
+		
+		default:
+			return 500;
+	}
 }
 
 
@@ -338,7 +397,7 @@ static uint32_t wd_registration_store_account(wi_string_t *login, wi_string_t *p
 	if(!wd_accounts_begin_change(wd_settings->users, &folder))
 		return 500;
 	
-	result = wd_registration_check(login, code, &inviter);
+	result = wd_registration_check(login, code, false, &inviter);
 	
 	if(result == 0) {
 		if(!wd_accounts_add_member_of_group(login, password, wd_settings->newaccountsgroup, identity))
@@ -354,9 +413,54 @@ static uint32_t wd_registration_store_account(wi_string_t *login, wi_string_t *p
 
 
 
-/* Whether the account can be created now. Must be called between wd_accounts_begin_reading() and
+/* The same, and tells all who can decide */
+static uint32_t wd_registration_store_application(wd_user_t *user, wi_string_t *login, wi_string_t *password, wi_string_t *text) {
+	wi_enumerator_t			*enumerator;
+	wd_store_application_t	*application;
+	wd_message_t			*message, *message_with_address;
+	wd_user_t				*receiver;
+	uint32_t				result;
+	
+	application				= wd_store_application();
+	application->login		= wi_retain(login);
+	application->password	= wi_retain(password);
+	application->text		= wi_retain(text);
+	application->ip			= wi_retain(wd_user_ip(user));
+	application->time		= time(NULL);
+	
+	message					= wd_registration_application_message(641, application, false);
+	message_with_address	= wd_registration_application_message(641, application, true);
+	
+	wd_accounts_begin_reading();
+	
+	result = wd_registration_check_room(user);
+	
+	if(result == 0)
+		result = wd_registration_check(login, NULL, true, NULL);
+	
+	if(result == 0 && !wd_store_add_application(application, wd_connections_client_for_ip(application->ip)))
+		result = 500;
+	
+	if(result == 0) {
+		enumerator = wi_array_data_enumerator(wd_users_all_users());
+		
+		while((receiver = wi_enumerator_next_data(enumerator))) {
+			if(wd_user_state(receiver) == WD_USER_LOGGED_IN && (wd_user_features(receiver) & WD_FEATURE_APPLICATIONS) &&
+			   (wd_user_rights(receiver) & WD_RIGHT_APPROVE_ACCOUNTS))
+				wd_sreply_message(receiver, wd_user_account(receiver)->get_user_info ? message_with_address : message);
+		}
+	}
+	
+	wd_accounts_end_reading();
+	
+	return result;
+}
+
+
+
+/* Whether the account can be created now, or somebody can apply for it. Must be called between wd_accounts_begin_reading() and
    wd_accounts_end_reading(), as the following. */
-static uint32_t wd_registration_check(wi_string_t *login, wd_store_code_t *code, wd_account_t **inviter) {
+static uint32_t wd_registration_check(wi_string_t *login, wd_store_code_t *code, wi_boolean_t waiting, wd_account_t **inviter) {
 	wd_registration_mode_t	mode;
 	wd_account_t			*group;
 	uint32_t				result;
@@ -372,11 +476,13 @@ static uint32_t wd_registration_check(wi_string_t *login, wd_store_code_t *code,
 		if(result != 0)
 			return result;
 	}
-	else if(mode != WD_REGISTRATION_OPEN) {
+	else if(mode != (waiting ? WD_REGISTRATION_APPROVAL : WD_REGISTRATION_OPEN)) {
 		return 543;
 	}
 	
-	return wd_registration_check_login(login);
+	result = wd_registration_check_login(login);
+	
+	return (result == 0) ? wd_registration_check_applications(login) : result;
 }
 
 
@@ -406,6 +512,20 @@ static uint32_t wd_registration_check_login(wi_string_t *login) {
 	
 	/* somebody who is gone must not seem to have come back */
 	switch(wd_store_find_login_in_entries(login)) {
+		case WD_STORE_NOT_FOUND:	return 0;
+		case WD_STORE_FAILED:		return 500;
+		default:					return 514;
+	}
+}
+
+
+
+static uint32_t wd_registration_check_applications(wi_string_t *login) {
+	wd_store_result_t	result;
+	
+	wd_store_application_for_login(login, &result);
+	
+	switch(result) {
 		case WD_STORE_NOT_FOUND:	return 0;
 		case WD_STORE_FAILED:		return 500;
 		default:					return 514;
@@ -544,7 +664,7 @@ uint32_t wd_registration_reply_codes(wd_user_t *user) {
 	
 	wd_accounts_begin_reading();
 	
-	if(!(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)))
 		result = 516;
 	
 	if(result == 0) {
@@ -678,7 +798,7 @@ uint32_t wd_registration_delete_code(wd_user_t *user, uint64_t number) {
 	
 	wd_accounts_begin_reading();
 	
-	rights = wd_user_rights(user);
+	rights = (wd_user_state(user) == WD_USER_LOGGED_IN) ? wd_user_rights(user) : 0;
 	
 	if(rights & (WD_RIGHT_INVITE | WD_RIGHT_APPROVE_ACCOUNTS)) {
 		code = wd_store_code_with_number(number, &result);
@@ -705,6 +825,132 @@ uint32_t wd_registration_delete_code(wd_user_t *user, uint64_t number) {
 	wi_log_info(WI_STR("%@ deleted invitation code %llu"), wd_user_identifier(user), number);
 	
 	return 0;
+}
+
+
+
+#pragma mark -
+
+/* Returns 0 or the number of the error, as the following */
+uint32_t wd_registration_reply_applications(wd_user_t *user) {
+	wi_enumerator_t			*enumerator;
+	wi_array_t				*applications;
+	wd_store_application_t	*application;
+	
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS))
+		return 516;
+	
+	applications = wd_store_applications();
+	
+	if(!applications)
+		return 500;
+	
+	enumerator = wi_array_data_enumerator(applications);
+	
+	while((application = wi_enumerator_next_data(enumerator)))
+		wd_reply_message(wd_registration_application_message(640, application, wd_user_account(user)->get_user_info));
+	
+	return 0;
+}
+
+
+
+/* The account is there before the application is gone. If the server is stopped in between, the latter goes with the next
+   update. */
+uint32_t wd_registration_decide(wd_user_t *user, wi_string_t *login, wi_boolean_t approve) {
+	wd_store_application_t	*application;
+	wd_store_result_t		stored;
+	wd_account_t			*group;
+	uint32_t				result = 0;
+	int						folder;
+	
+	if(!wd_accounts_begin_change(wd_settings->users, &folder))
+		return 500;
+	
+	if(wd_user_state(user) != WD_USER_LOGGED_IN || !(wd_user_rights(user) & WD_RIGHT_APPROVE_ACCOUNTS)) {
+		result = 516;
+	} else {
+		application = wd_store_application_for_login(login, &stored);
+		
+		if(stored == WD_STORE_FAILED)
+			result = 500;
+		else if(!application || !wi_is_equal(application->login, login))
+			result = 540;
+		else if(approve && wd_registration_mode(&group) == WD_REGISTRATION_OFF)
+			result = 544;
+		else if(approve)
+			result = wd_registration_check_login(login);
+	}
+	
+	if(result == 0 && approve && !wd_accounts_add_member_of_group(login, application->password, wd_settings->newaccountsgroup, wd_identity_random()))
+		result = 500;
+	
+	if(result == 0 && wd_store_delete_application(login) == WD_STORE_FAILED && !approve)
+		result = 500;
+	
+	wd_accounts_end_change(folder);
+	
+	if(result == 0) {
+		wi_log_info(WI_STR("%@ %@ the application for the user \"%@\""),
+			wd_user_identifier(user),
+			approve ? WI_STR("approved") : WI_STR("refused"),
+			login);
+	}
+	
+	return result;
+}
+
+
+
+/* The hash of the password that somebody has applied with, or NULL */
+wi_string_t * wd_registration_password_of_application(wi_string_t *login) {
+	wd_store_application_t	*application;
+	wd_store_result_t		result;
+	
+	application = wd_store_application_for_login(login, &result);
+	
+	return (application && wi_is_equal(application->login, login)) ? application->password : NULL;
+}
+
+
+
+/* Another program may have created an account with the same login */
+static void wd_registration_delete_useless_applications(void) {
+	wi_enumerator_t			*enumerator;
+	wi_array_t				*applications;
+	wd_store_application_t	*application;
+	
+	applications = wd_store_applications();
+	
+	if(!applications || wi_array_count(applications) == 0)
+		return;
+	
+	wd_accounts_begin_reading();
+	
+	enumerator = wi_array_data_enumerator(applications);
+	
+	while((application = wi_enumerator_next_data(enumerator))) {
+		if(wd_accounts_find_similar_name(application->login) == WD_ACCOUNTS_EXISTS)
+			wd_store_delete_application(application->login);
+	}
+	
+	wd_accounts_end_reading();
+}
+
+
+
+static wd_message_t * wd_registration_application_message(uint32_t number, wd_store_application_t *application, wi_boolean_t address) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(number);
+	wd_message_add_string(message, application->login);
+	wd_message_add_field(message, WI_STR("%@"), wi_time_interval_rfc3339_string(application->time));
+	wd_message_add_text(message, application->text);
+	
+	if(address)
+		wd_message_add_attribute(message, WD_FEATURE_APPLICATIONS, WI_STR("ip=%@"), application->ip);
+	
+	return message;
 }
 
 

@@ -62,6 +62,24 @@ wi_boolean_t wd_text_has_lines(wi_string_t *string) {
 
 
 
+/* As far as this can be told without the tables of Unicode. The colon separates it from the numbers after it. */
+wi_boolean_t wd_text_is_emoji(wi_string_t *string) {
+	const char		*p = wi_string_cstring(string);
+	wi_boolean_t	result = false;
+	
+	if(wi_string_length(string) > WD_TEXT_EMOJI_LIMIT || strpbrk(p, " :") || !wd_text_is_valid(string, false))
+		return false;
+	
+	for(; *p; p++) {
+		if((unsigned char) *p > 127)
+			result = true;
+	}
+	
+	return result;
+}
+
+
+
 /* Of a text in the form in which extended sessions send and get it, with the empty ones */
 wi_uinteger_t wd_text_count_lines(wi_string_t *string) {
 	const char		*p = wi_string_cstring(string);

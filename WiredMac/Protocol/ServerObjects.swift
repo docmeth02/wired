@@ -272,14 +272,46 @@ struct StoredEntry: Equatable, Identifiable, Sendable {
 	}
 }
 
-/// A page that nobody has answered yet, so that the server keeps it for those who run it.
+/// What has become of a page to the sysop.
+struct PageDelivery: Equatable, Sendable {
+	var isStored: Bool
+	/// Whether somebody who is not idle has received it.
+	var isActive: Bool
+
+	init(isStored: Bool, isActive: Bool) {
+		self.isStored = isStored
+		self.isActive = isActive
+	}
+
+	init?(_ attributes: Attributes) {
+		guard let isStored = attributes.flag("stored") else { return nil }
+
+		self.init(isStored: isStored, isActive: attributes.flag("active") == true)
+	}
+}
+
+/// A page to the sysop, which the server keeps for all who run it until one of them deletes it.
 struct StoredPage: Equatable, Identifiable, Sendable {
+	/// Servers take much less.
+	private static let maximumLength = 10_000
+
 	var id: EntryID
 	var date: Date
 	var nick: String
 	var login: String
 	var text: String
 	var isMember: Bool?
+
+	/// One that has just come as a message.
+	@MainActor
+	init(id: EntryID, date: Date, sender: Person, text: String) {
+		self.id = id
+		self.date = date
+		nick = sender.nick
+		login = sender.login
+		self.text = text.prefix(bytes: Self.maximumLength)
+		isMember = sender.isMember
+	}
 
 	init(_ fields: Fields) throws {
 		guard let id = EntryID(fields[0]), id > 0, let date = fields.date(1) else { throw MalformedMessage() }
@@ -288,7 +320,7 @@ struct StoredPage: Equatable, Identifiable, Sendable {
 		self.date = date
 		nick = fields.shortLine(2)
 		login = fields.shortLine(3)
-		text = fields.text(4)
+		text = fields[4].prefix(bytes: Self.maximumLength).printableText
 		isMember = fields.attributes(from: 5).flag("member")
 	}
 }
@@ -346,6 +378,9 @@ struct NewsPost: Equatable, Sendable {
 
 /// A file or folder. The path is exactly what the server sent, because commands have to repeat it.
 struct RemoteFile: Hashable, Sendable {
+	/// No system has longer paths.
+	private static let maximumPathLength = 4096
+
 	enum Kind: UInt32, Sendable {
 		case file, folder, uploads, dropBox
 	}
@@ -358,7 +393,7 @@ struct RemoteFile: Hashable, Sendable {
 	var modified: Date?
 
 	init(_ fields: Fields) throws {
-		guard RemotePath.isValid(fields[0]), let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
+		guard RemotePath.isValid(fields[0]), fields[0].utf8.count <= Self.maximumPathLength, let kind = Kind(rawValue: try fields.number(1)) else { throw MalformedMessage() }
 
 		path = fields[0]
 		self.kind = kind

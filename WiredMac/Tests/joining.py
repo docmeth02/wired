@@ -77,7 +77,7 @@ class Administration:
     PASSWORDS_PER_HOUR = PAGES_PER_HOUR = REGISTRATIONS_PER_HOUR = 3
     CODES_PER_DAY = VALID_CODES = 100
     FAILURES = 5                # wrong codes and passwords
-    PAGES_PER_SENDER, PAGES = 2, 50
+    PAGES_PER_SENDER, PAGES = 10, 200
 
     def __init__(self, server, mode):
         self.server = server
@@ -286,6 +286,7 @@ class Administration:
     def store_page(self, session, text, time):
         senders = [page["sender"] for page in self.pages.values()]
         if len(senders) >= self.PAGES or senders.count(session.login) >= self.PAGES_PER_SENDER:
-            return False
-        self.pages[self.number()] = {"sender": session.login, "fields": [time, session.nick, session.login, text, "member=%d" % session.is_member]}
-        return True
+            return None
+        number = self.number()
+        self.pages[number] = {"sender": session.login, "fields": [time, session.nick, session.login, text, "member=%d" % session.is_member]}
+        return number

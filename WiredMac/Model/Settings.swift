@@ -95,6 +95,7 @@ final class Settings {
 		static let widths = "Widths"
 		static let readMarkers = "ReadMarkers"
 		static let seenBulletins = "SeenBulletins"
+		static let seenPages = "SeenPages"
 	}
 
 	var profile: Profile {
@@ -200,6 +201,11 @@ final class Settings {
 		didSet { save(seenBulletins, for: Key.seenBulletins) }
 	}
 
+	/// The last page to the sysop that the user has seen, by the address of the server.
+	var seenPages: [String: ReadMarker] {
+		didSet { save(seenPages, for: Key.seenPages) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -235,6 +241,7 @@ final class Settings {
 		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
 		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
 		seenBulletins = Self.decode(defaults.data(forKey: Key.seenBulletins)) ?? [:]
+		seenPages = Self.decode(defaults.data(forKey: Key.seenPages)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

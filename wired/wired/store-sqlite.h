@@ -23,6 +23,9 @@
 /* entries that are deleted at the same time */
 #define WD_STORE_EXPIRE_COUNT		500
 
+/* the same for those of an account, as each can take others with it */
+#define WD_STORE_DELETE_COUNT		100
+
 
 /* how much of a step must be on the disk when it is done */
 enum _wd_store_safety {
@@ -44,6 +47,7 @@ extern wi_boolean_t					wd_store_has_remains;
 
 wi_boolean_t						wd_store_connect(void);
 int									wd_store_prepare(sqlite3_stmt **, const char *, const char *, va_list);
+int									wd_store_query(sqlite3_stmt **, const char *, const char *, ...);
 int									wd_store_execute(wi_string_t **, const char *, const char *, ...);
 wi_boolean_t						wd_store_read_number(int64_t *, const char *, const char *, ...);
 wi_string_t *						wd_store_string_in_column(sqlite3_stmt *, int);
@@ -53,9 +57,15 @@ wi_boolean_t						wd_store_fail(void);
 wi_boolean_t						wd_store_account_is_deleted(wi_string_t *);
 wi_boolean_t						wd_store_reserve_numbers(wi_uinteger_t);
 uint64_t							wd_store_next_number(void);
+wd_store_result_t					wd_store_change_row(const char *, const char *, ...);
+wi_mutable_array_t *				wd_store_read_numbers(const char *, const char *, ...);
 wi_boolean_t						wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
 
 void								wd_store_boards_init(void);
+void								wd_store_reactions_init(void);
+void								wd_store_profiles_init(void);
+void								wd_store_newfiles_init(void);
+void								wd_store_applications_init(void);
 
 extern const char					wd_store_pictures_change[];
 

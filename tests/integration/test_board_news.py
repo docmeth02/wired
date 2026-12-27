@@ -10,7 +10,7 @@ import time
 import unittest
 
 import client
-from harness import user_fields, wait_until
+from harness import slowness, user_fields, wait_until
 from test_boards import NEWS, WITHOUT_BOARDS, BoardsTestCase, grants
 
 FS, GS = "\x1c", "\x1d"
@@ -196,8 +196,8 @@ class ImportTest(NewsTestCase):
         posted = time.monotonic() - start
         self.assertEqual(8001, len(self.in_file(server)))
         print("PRINT large file: start %.2f s, post %.2f s" % (started, posted), flush=True)
-        self.assertLess(started, 15)
-        self.assertLess(posted, 5)
+        self.assertLess(started, 15 * slowness())
+        self.assertLess(posted, 5 * slowness())
 
 
 class BoardTest(NewsTestCase):
@@ -477,6 +477,27 @@ class FailureTest(NewsTestCase):
         self.assertEqual(0, self.member(server, "editor").run("EDIT", messages[0].fields[1], "edited").code)
         self.assertEqual(516, self.extended(server, "extra").run("EDIT", messages[1].fields[1], "edited").code)
         self.assertEqual(["five", "four", "edited", "two", "one"], self.texts(plain))
+
+    def test_same_posts_while_the_store_fails(self):
+        """Each has the author who wrote it. Without all of them, nobody gets one that may be somebody else's."""
+        for lost in (False, True):
+            with self.subTest(lost=lost):
+                server = self.start_news(old_post("one"), extra=dict(post_news=1, password="secret"))
+                editor, extra = self.member(server, "editor"), self.member(server, "extra")
+                for connection in (editor, extra):
+                    connection.run("NICK", "Same")
+                self.stop_store(server)
+                # All need the same second, which time() of Linux reaches some milliseconds late.
+                time.sleep(1.05 - time.time() % 1)
+                self.assertEqual([0, 0, 0], [connection.run("POST", "text").code for connection in (editor, extra, editor)])
+                self.assertEqual(1, len({post.split(FS)[1] for post in self.in_file(server)[:3]}))
+                if lost:
+                    self.change_file(server, lambda posts: posts[1:])
+                self.start_store(server)
+                self.assertEqual(["text"] * (2 if lost else 3) + ["one"], self.texts(extra))
+                topics = self.topics(extra)[1:]
+                self.assertEqual(["", ""] if lost else ["editor", "extra", "editor"], [topic["login"] for topic in topics])
+                self.assertEqual([516, 516] if lost else [516, 0, 516], [extra.run("EDIT", topic["id"], "edited").code for topic in topics])
 
     def test_clear_while_the_store_fails(self):
         server = self.start_news(old_post("one"))

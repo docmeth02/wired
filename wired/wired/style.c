@@ -324,6 +324,12 @@ static wi_boolean_t wd_style_is_color(const char *name, wi_uinteger_t length) {
 
 
 /* A name before the host could look like another host, so there is none, and all other characters are encoded */
+wi_boolean_t wd_style_address_is_valid(wi_string_t *address) {
+	return wd_style_is_address(wi_string_cstring(address), wi_string_length(address));
+}
+
+
+
 static wi_boolean_t wd_style_is_address(const char *address, wi_uinteger_t length) {
 	const char			*p = NULL, *host, *end = address + length;
 	wi_uinteger_t		i, digits;

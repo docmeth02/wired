@@ -13,8 +13,8 @@ from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
 
 RIGHTS_ONLY = "x1 draft=1 rights=1"
-EVERYBODY = {"change-password", "page-sysop", "read-latest", "style-text", "read-boards"}
-MEMBERS = {"read-history", "start-topics", "write-replies", "send-pictures"}
+EVERYBODY = {"change-password", "page-sysop", "read-latest", "style-text", "read-boards", "react", "edit-profile"}
+MEMBERS = {"read-history", "read-connects", "start-topics", "write-replies", "send-pictures"}
 DERIVED = {
     "create_accounts": {"invite", "approve-accounts"},
     "edit_accounts": {"manage-boards"},
@@ -143,11 +143,11 @@ class ProtocolTest(RightsTestCase):
         self.assertEqual("invite=1", self.setting(server, "target"))
 
     def test_unknown_ones_are_kept(self):
-        server = self.start(users=rights_line(user_fields("target"), "react=1 bad later=0"))
+        server = self.start(users=rights_line(user_fields("target"), "newer=1 bad later=0"))
         admin = self.extended(server, "admin", "secret", extension=RIGHTS_ONLY)
-        self.assertEqual("react=1 later=0", self.account(admin, "target")[0])
-        self.assertEqual(0, admin.run("EDITUSER", *user_fields("target"), "rights=react=0 later= invite=1").code)
-        self.assertEqual("react=1 bad later=0 invite=1", self.setting(server, "target"))
+        self.assertEqual("newer=1 later=0", self.account(admin, "target")[0])
+        self.assertEqual(0, admin.run("EDITUSER", *user_fields("target"), "rights=newer=0 later= invite=1").code)
+        self.assertEqual("newer=1 bad later=0 invite=1", self.setting(server, "target"))
 
     def test_changes_apply_at_once(self):
         server = self.start(users=account_line(user_fields("target", "secret", "group")),
@@ -195,12 +195,12 @@ class HandingOutTest(RightsTestCase):
         """Whoever sets the password can log in with it."""
         server = self.start(
             users=rights_line(user_fields("moderator", "secret"), "moderate=1") +
-            rights_line(user_fields("later", "secret"), "react=1") +
+            rights_line(user_fields("later", "secret"), "newer=1") +
             account_line(user_fields("kicker", "secret", kick_users=1)) +
             account_line(user_fields("grouped", "secret", "group")) +
             rights_line(user_fields("shadow", "secret", "weak"), "moderate=1") +
             rights_line(user_fields("folder", "secret"), files="") +
-            rights_line(user_fields("denied", "secret"), "react=0 moderate=0"),
+            rights_line(user_fields("denied", "secret"), "newer=0 moderate=0"),
             groups=rights_line(group_fields("group"), "moderate=1") + account_line(group_fields("weak")))
         for session, code in self.sessions(server):
             for name, group in (("moderator", ""), ("later", ""), ("grouped", "group"), ("shadow", "weak")):
@@ -231,7 +231,7 @@ class HandingOutTest(RightsTestCase):
         server = self.start(
             users=account_line(user_fields("target")),
             groups=rights_line(group_fields("right"), "moderate=1") +
-            rights_line(group_fields("later"), "react=1") +
+            rights_line(group_fields("later"), "newer=1") +
             rights_line(group_fields("derived", clear_news=1), "moderate=0") +
             account_line(group_fields("same")))
         for session, code in self.sessions(server):
@@ -332,7 +332,7 @@ class HandingOutTest(RightsTestCase):
         """The members get back what is in their own lines."""
         server = self.start(
             users="".join(rights_line(user_fields(name, "secret", name, **privileges), rights)
-                          for name, privileges, rights in (("right", {}, "moderate=1"), ("later", {}, "react=1"),
+                          for name, privileges, rights in (("right", {}, "moderate=1"), ("later", {}, "newer=1"),
                                                            ("privilege", {"kick_users": 1}, "answer-pages=0"))) +
             rights_line(user_fields("same", "secret", "same"), "invite=1"),
             groups="".join(account_line(group_fields(name)) for name in ("right", "later", "privilege", "same", "empty")))

@@ -737,11 +737,7 @@ final class AppModel {
 			}
 		}
 
-		session.didChangePassword = { [weak self, weak session] in
-			if let self, let session {
-				passwordChanged(in: session)
-			}
-		}
+		session.didChangePassword = { [weak self, address = session.address] in self?.passwordChanged(of: $0, to: $1, at: address) }
 
 		if request.savesBookmark {
 			saveBookmark(for: session)
@@ -830,15 +826,15 @@ final class AppModel {
 	}
 
 	/// All bookmarks for the login that have a password get the new one, and the other sessions use it when they connect again.
-	private func passwordChanged(in session: Session) {
-		let (address, credentials) = (session.address, session.credentials)
+	private func passwordChanged(of login: String, to password: String, at address: ServerAddress) {
+		let affected = sessions.filter { $0.address.key == address.key && $0.credentials.login == login }
 
-		for other in sessions where other !== session && other.address.key == address.key && other.credentials.login == credentials.login {
-			other.adoptPassword(credentials.password)
-		}
+		guard !affected.isEmpty else { return }
 
-		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == credentials.login {
-			save(credentials.password, for: bookmark, onlyReplacing: true)
+		affected.forEach { $0.adoptPassword(password) }
+
+		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == login {
+			save(password, for: bookmark, onlyReplacing: true)
 		}
 	}
 

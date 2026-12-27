@@ -49,13 +49,8 @@ def read_source(name):
         return file.read()
 
 
-class RecordingsTest(DaemonTestCase):
+class RecordingsTestCase(DaemonTestCase):
     settings = {"show addresses": "yes"}
-
-    def setUp(self):
-        super().setUp()
-        if RECORD and type(self) is not RecordingsTest:
-            self.skipTest("only the scenarios without other settings are recorded")
 
     @contextlib.contextmanager
     def recorded(self, config=None, files=None, **accounts):
@@ -73,7 +68,7 @@ class RecordingsTest(DaemonTestCase):
         difference = "\n".join(difflib.unified_diff(
             self.expected(name).splitlines(), recording.text.splitlines(), "recording", "received", lineterm=""))
         if difference:
-            self.fail("clients of Wired 1.1 do not receive the same as in %s\n%s" % (self.path(name), difference))
+            self.fail("old clients do not receive the same as in %s\n%s" % (self.path(name), difference))
 
     @staticmethod
     def path(name):
@@ -82,6 +77,13 @@ class RecordingsTest(DaemonTestCase):
     def expected(self, name):
         with open(self.path(name), encoding="ascii") as file:
             return file.read()
+
+
+class RecordingsTest(RecordingsTestCase):
+    def setUp(self):
+        super().setUp()
+        if RECORD and type(self) is not RecordingsTest:
+            self.skipTest("only the scenarios without other settings are recorded")
 
     # Login
 
