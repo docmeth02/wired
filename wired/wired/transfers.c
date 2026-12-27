@@ -59,6 +59,10 @@
 
 #define WD_TRANSFER_BUFFER_SIZE			8192
 
+/* seconds that the server waits in all for a picture of this size, as few can be sent at the same time. Every client has the
+   first ones, and needs 20 KB in each second then. */
+#define WD_TRANSFER_PICTURE_TIME(size)	(30.0 + (size) / 20000.0)
+
 
 static wi_boolean_t						wd_transfers_queue_is_full(wd_user_t *);
 static void								wd_transfers_queue_transfer(wd_transfer_t *);
@@ -1224,7 +1228,7 @@ static uint32_t wd_transfer_download(wd_transfer_t *transfer) {
 static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_pool_t				*pool;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
-	wi_time_interval_t		timeout, interval, speedinterval, statusinterval;
+	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, waitinterval, waited = 0.0;
 	wi_socket_state_t		state;
 	ssize_t					speedbytes, statsbytes;
 	int						bytes;
@@ -1252,6 +1256,7 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	while(wd_transfer_state(transfer) == WD_TRANSFER_RUNNING && transfer->transferred < transfer->size) {
 		/* wait to read */
 		timeout = 0.0;
+		waitinterval = wi_monotonic_time_interval();
 		
 		do {
 			state = wd_input_has_data(input) ? WI_SOCKET_READY : wi_socket_wait(transfer->socket, 0.1);
@@ -1290,6 +1295,16 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 				wi_log_error(WI_STR("Could not read upload from %@: %m"),
 					wd_user_ip(transfer->user));
 			}
+			
+			break;
+		}
+		
+		/* how long the server itself has slept because of a limit is not the fault of the client */
+		waited += wi_monotonic_time_interval() - waitinterval;
+		
+		if(transfer->picture > 0 && waited > WD_TRANSFER_PICTURE_TIME(transfer->size)) {
+			wi_log_info(WI_STR("Stopped the upload of a picture from %@, which was too slow"),
+				wd_user_ip(transfer->user));
 			
 			break;
 		}

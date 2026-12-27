@@ -256,11 +256,12 @@ class SendingTest(PicturesTestCase):
         self.assertEqual(b"", transfer.read_all())
 
     def test_limits(self):
-        server = self.start_pictures({"picture size": 100000000})
+        server = self.start_pictures({"picture size": 100000000, "picture space": 0})
         member, other = self.pictures(server), self.pictures(server, "other")
         for _ in range(4):
             self.begin(member, 1000)
-        self.assertEqual((541, {}), member.run("ATTACH", "a.png", 1000)[:2])
+        for connection in member, self.pictures(server):
+            self.assertEqual((541, {}), connection.run("ATTACH", "a.png", 1000)[:2])
         self.begin(other, 90000000)
         self.begin(other, 90000000)
         result = other.run("ATTACH", "a.png", 90000000)
@@ -269,6 +270,30 @@ class SendingTest(PicturesTestCase):
         for _ in range(5):
             result = member.run("ATTACH", "a.png", 1000)
         self.assertIn(int(member.run("ATTACH", "a.png", 1000).attributes["retry"]), range(1, 61))
+
+    def test_slow_upload(self):
+        """A client that always sends a little must not keep its place."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number, key = self.begin(member, 100000)
+        start = time.monotonic()
+        with self.transfer(server, key) as transfer, self.assertRaises(OSError):
+            for byte in PNG[:60]:
+                transfer.write(bytes([byte]))
+                time.sleep(1)
+        self.assertIn(round(time.monotonic() - start), range(34, 42))
+        self.assertEqual([number, "500"], member.wait_for(404).fields)
+        server.wait_log("which was too slow")
+
+    def test_names(self):
+        server = self.start_pictures()
+        member = self.pictures(server)
+        for sent, name in (("photo\u202egpj.exe", "photogpj.exe"), ("\u2066a\u200b\u00ad.png\u2069", "a.png"),
+                           ("\u05d0\U0001f469\u200d\U0001f4bb.png", "\u05d0\U0001f469\u200d\U0001f4bb.png")):
+            number = self.attach(server, member, name=sent)
+            self.show(member, number)
+            self.assertEqual([name], [message.attributes["name"] for message in member.run("PICTURE", number).messages if message.code == 403])
+        self.assertEqual(542, member.run("ATTACH", "\u202e\u200f", 1000).code)
 
     def test_downloads_at_the_same_time(self):
         server = self.start_pictures()
@@ -279,7 +304,9 @@ class SendingTest(PicturesTestCase):
         for _ in range(4):
             result = member.run("PICTURE", number)
             keys += [message.fields[1] for message in result.messages if message.code == 403]
-        self.fetch(server, member, number, code=541)
+        for connection in member, self.pictures(server):
+            self.fetch(server, connection, number, code=541)
+        self.fetch(server, self.pictures(server, "other"), number)
         for key in keys:
             with self.transfer(server, key) as transfer:
                 self.assertEqual(PNG, transfer.read_all())
@@ -762,11 +789,16 @@ class StorageTest(PicturesTestCase):
         self.wait_attachments(server, 1)
 
     def test_unused_pictures_have_half_of_the_space(self):
-        server = self.start_pictures({"picture space": 100000})
+        server = self.start_pictures({"picture space": 100000}, third=dict(password="secret"))
         member, other = self.pictures(server), self.pictures(server, "other")
-        self.attach(server, member, png(40000))
-        self.assertEqual(541, other.run("ATTACH", "a.png", 20000).code)
+        number = self.attach(server, member, png(40000))
+        self.assertEqual(541, self.pictures(server).run("ATTACH", "a.png", 1000).code, "of the same account")
         self.begin(other, 5000)
+        self.assertEqual(541, other.run("ATTACH", "a.png", 6000).code, "all together")
+        self.assertEqual(541, self.pictures(server, "third").run("ATTACH", "a.png", 60000).code)
+        self.show(member, number)
+        self.assertEqual(541, other.run("ATTACH", "a.png", 8000).code, "more than its share")
+        self.begin(other, 7000)
 
     def test_restart(self):
         server = self.start_pictures()
