@@ -675,6 +675,7 @@ class JoiningTests: ServerTestCase {
 
 		// The same words are news again if the server stores them later.
 		admin.close()
+		try await wait { guest.publicChat.people.count == 1 }
 		_ = try await guest.page("Please help.")
 
 		let second = try await logInAdmin(to: server)
