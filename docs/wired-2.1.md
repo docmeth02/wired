@@ -1,89 +1,90 @@
-# New in Wired Classic 2.1
+# New in 2.1
 
-**2.1 is in development and not released.** Its server speaks version 1.2 of the protocol, which extends that of Wired 1.x and keeps working with every client that connects to 2.0.
+[← Back to the README](../README.md)
 
-The server gets message boards, a stored public chat, formatted text, accounts that users create themselves, and rights with names. All of this needs a client that knows it, which will be Wired Client 2.1. Other clients work as before and notice nothing, except that they see fewer addresses.
+**2.1 isn't finished or released yet.** This page describes what its server does so far.
 
-An update takes over everything as it is, and needs no change of `wired.conf`. Without the new lines, these defaults apply to a server that exists:
+The server gets message boards, a public chat that you can read back, formatted text, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Client 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
 
-| Setting | Default | What it means for your server |
+The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x.
+
+## What changes on your server
+
+You can update without touching `wired.conf`. As long as it doesn't have the new settings, these defaults apply:
+
+| Setting | Default | What it means for you |
 |---|---|---|
-| `history time` | 7 days | **The public chat is stored**, also what users of old clients say. Tell your users, or switch it off with `0` |
-| `history size` | 50 MB | Limits the stored chat. The oldest lines go first |
-| `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** `yes` shows them to everybody, as before |
+| `history time` | 7 days | **The public chat is stored**, also what people with old clients say. Please tell your users, or switch it off with `0` |
+| `history size` | 50 MB | The limit for the stored chat. The oldest lines go first |
+| `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
 | `new accounts group` | none | Nobody can create an account until you name a group |
-| `new accounts` | `invite` | No effect without a group |
-| `database` | `database` | A new file in the data folder with the stored chat, the boards, codes and read markers, and a copy of the rights of accounts |
+| `new accounts` | `invite` | Does nothing without a group |
+| `database` | `database` | A new file in the data folder. It holds the stored chat, the boards and what else the server has to remember |
 
-`news limit` now only limits what the news show. The older posts stay on the board.
+`news limit` now only limits what the news show. Older posts stay on the board.
 
-## Letting users create accounts
+## Letting people create accounts
 
-1. Create a group in a client, with what newcomers may do.
-2. Set `new accounts group = ` and its name in `wired.conf`, and reload the configuration. In Wired Server.app, choose the group on the page "Advanced".
-3. With `new accounts = invite`, which is the default, users need a code. Whoever has the right "invite" creates codes in the client, by default everybody who can create accounts. `open` lets everybody register, `off` nobody.
+1. Create a group in a client, with everything that newcomers may do.
+2. Write its name into `wired.conf`, as in `new accounts group = Users`, and reload the configuration. In Wired Server you choose the group on the page "Advanced".
+3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
-A code only works as long as its creator has everything that the group gives.
+A code only works as long as the person who made it has everything that the group gives.
 
 ## Boards and the news
 
-With the first start, the server makes a board from the news. Users of new clients can reply there, and all others see its topics as the news and post as before. A copy of the file is kept as `news.original`.
+At the first start, the server turns the news into a board. People with a new client can reply there. All others still see the news and post as before. The old file is kept as `news.original`.
 
-Accounts with the right "manage-boards", by default those who can edit accounts, create more boards. A board can be closed, and single accounts and groups can get access to it. Users of other clients see nothing of these. The board of the news can be read by everybody, and a new topic on it needs the privilege to post news. Whoever manages boards can also remove its link to the news; then both are independent.
+You can create more boards, and so can everybody with the right "manage-boards", by default those who can edit accounts. A board can be closed, so that only the accounts and groups you choose get in. Old clients don't see these boards at all.
+
+The board of the news is special: everybody can read it, and starting a topic needs the privilege to post news. If you'd rather keep the two apart, remove its link to the news.
 
 ## What is stored
 
 | What | How long |
 |---|---|
-| Public chat, with nick and login | `history time`, at most `history size`. Users can edit and delete their own lines for 15 minutes, and accounts that can clear the news delete any |
-| Topic of the public chat | until the next one |
-| Boards | until somebody deletes them |
-| Messages to the administrators ("page the sysop") | until one of them deletes them, at most 50 |
-| Last login, identity, rights and read markers of accounts, and a check value of the password hash | as long as the account exists. If it disappears from the files without the server, 90 days longer |
-| Private chats and private messages | never |
+| Public chat, with nick and login | `history time`, up to `history size`. People can edit and delete their own lines for 15 minutes. Accounts that can clear the news can delete any line |
+| Topic of the public chat | Until there is a new one |
+| Boards | Until somebody deletes them |
+| Messages to the administrators | Until one of them deletes them, at most 50 |
+| Last login, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer |
+| Private chats and private messages | Never |
 
-Addresses are only stored with the current topic and with what guests say. A deleted text is overwritten in the database within a minute, but not in your backups. To switch the stored chat off, set `history time = 0` and reload the configuration: this also deletes what was stored, except for the topic.
+Addresses are only stored with the current topic and with what guests say. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
+
+You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
 
 ## Backup of the database
 
-`database` is an SQLite database. A plain copy of it can be damaged while the server runs. These commands do it right:
+Don't just copy the file `database` while the server is running, the copy can be damaged. Use this instead:
 
 ```sh
-wiredctl backup-database /path/to/copy          # also while the server runs
-wiredctl restore-database /path/to/copy         # only while it is stopped
+wiredctl backup-database /path/to/copy          # the server can keep running
+wiredctl restore-database /path/to/copy         # stop the server first
 ```
 
-**After you have restored the whole data folder** from a backup, run `wiredctl restore-database` once without a file before you start the server. Clients then forget what they have read after the backup was made, and don't mistake new entries for old ones.
+The database that was there before is kept as `database.old`.
 
-| Installation | How to run the commands |
+| Your server | How to run the commands |
 |---|---|
 | Linux | `sudo -u wired wiredctl …`, with a path that the user `wired` can write to, such as `/var/lib/wired/copy` |
-| Docker | `docker compose exec wired wired backup-database copy`, then `docker compose cp wired:/data/copy .` and `docker compose exec wired rm copy` |
-| Docker, server stopped | `docker compose run --rm --no-deps wired restore-database copy` |
-| Wired Server.app | `"/Applications/Wired Server.app/Contents/MacOS/wired" -d ~/"Library/Application Support/Wired Server" …` in Terminal |
+| Docker | See [Backup](docker.md#backup) |
+| Wired Server | In Terminal: `"/Applications/Wired Server.app/Contents/MacOS/wired" -d ~/"Library/Application Support/Wired Server" …` |
 
-### Backup of everything
+**Did you restore the whole data folder?** Then run `wiredctl restore-database` once without a file before you start the server. Otherwise clients could mistake new messages for ones they already know.
 
-Copy the whole data folder while the server is stopped, as before. To restore it with Docker, run this after you have unpacked the backup into the new volume, and before `docker compose up -d`:
+## Going back to an older version
 
-```sh
-docker compose run --rm --no-deps wired restore-database
-```
+That works. 1.4.2 and 2.0 can read all files of 2.1. You don't see the boards and the stored chat there, but the news are complete. When you return to 2.1, it takes over what was posted in the meantime.
 
-The copies contain password hashes and what people said, so keep them private.
-
-## Going back
-
-1.4.2 and 2.0 can use all files of 2.1. The boards and the stored chat are not visible there, but the news are complete. If you come back to 2.1, posts from the meantime are taken over.
-
-1.4.2 and the first beta of 2.0 drop the identity and the new rights of accounts and groups that are changed there. 2.1 would take these for new accounts, whose users can't edit their entries any more. So when you come back, put them back before you start the server:
+There is one catch. If you change an account or a group with 1.4.2 or the first beta of 2.0, it loses its identity and its new rights. 2.1 would then treat it as a new account, and its owner couldn't edit old messages any more. So when you return to 2.1, run this before you start the server:
 
 ```sh
 wiredctl restore-accounts
 ```
 
-It lists the accounts and asks. Those with another password are left out unless you name them, as the login may belong to somebody else now. This is possible for 90 days. The man page `wired(8)` has the details.
+It shows you the accounts and asks before it changes anything. If an account has another password now, it could belong to somebody else, so it is only put back if you name it. You have 90 days for this. The man page `wired(8)` has the details.
 
 ## SQLite
 
-The server uses the SQLite of the system, which is in the public domain. To build it on Linux you need the package `libsqlite3-dev`.
+The database is made with SQLite, which is in the public domain. The server uses the one that comes with your system.
