@@ -42,12 +42,6 @@
 #include "store.h"
 #include "store-sqlite.h"
 
-/* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			6
-
-/* milliseconds to wait for other programs that write to the database. The chat waits, too. */
-#define WD_STORE_BUSY_TIMEOUT		250
-
 /* between attempts to open the database again */
 #define WD_STORE_RETRY_INTERVAL		5.0
 
@@ -244,8 +238,10 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	"CREATE INDEX topicmarkers_by_topic ON topicmarkers (topic);"
 	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;",
 	
-	/* "unwanted" of an account that was deleted tells that its entries have to go as well */
+	/* "unwanted" of an account that was deleted tells that its entries have to go as well, and "password" changes with the
+	   password */
 	"ALTER TABLE accounts ADD COLUMN unwanted INTEGER NOT NULL DEFAULT 0;"
+	"ALTER TABLE accounts ADD COLUMN password TEXT;"
 };
 
 
@@ -256,6 +252,7 @@ static void							wd_store_close_database(void);
 static wi_boolean_t					wd_store_change_database(int64_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
 static wi_array_t *					wd_store_read_strings(const char *);
+static wd_store_result_t			wd_store_read_account(wd_store_account_t *, int64_t *, const char *, const char *, ...);
 static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
@@ -690,7 +687,7 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 		/* the account may be so new that the database has never seen it */
 		if(wd_store_execute(NULL,
 				"INSERT INTO accounts (type, identity, name, fields, created, deleted, unwanted) VALUES (?1, ?2, '', '', ?3, ?3, ?4) "
-				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3, unwanted = ?4 WHERE deleted IS NULL", "nsnn",
+				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3, unwanted = ?4, password = NULL WHERE deleted IS NULL", "nsnn",
 				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
 				(int64_t) time(NULL), (int64_t) wi_set_contains_data(wd_store_unwanted_accounts, identity)) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
@@ -883,7 +880,7 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 	result = wd_store_begin(WD_STORE_SAFE);
 	
 	if(result) {
-		result = (wd_store_execute(NULL, "UPDATE accounts SET deleted = ? WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
+		result = (wd_store_execute(NULL, "UPDATE accounts SET deleted = ?, password = NULL WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
 								   now, (int64_t) type, now - WD_STORE_MISSING_TIME) == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM markers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
@@ -899,11 +896,11 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 			result = (wd_store_execute(NULL, "INSERT OR IGNORE INTO present (identity) VALUES (?)", "s",
 									   accounts[i].identity) == SQLITE_DONE &&
 					  wd_store_execute(NULL,
-						"INSERT INTO accounts (type, identity, name, fields, created, entry) VALUES (?1, ?2, ?3, ?4, ?5, ?6) "
-						"ON CONFLICT (type, identity) DO UPDATE SET name = ?3, fields = ?4, missing = NULL "
-						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL", "nsssnn",
+						"INSERT INTO accounts (type, identity, name, fields, created, entry, password) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) "
+						"ON CONFLICT (type, identity) DO UPDATE SET name = ?3, fields = ?4, missing = NULL, password = ?7 "
+						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL OR password IS NOT ?7", "nsssnns",
 						(int64_t) type, accounts[i].identity, accounts[i].name, accounts[i].fields, now,
-						wd_store_last_number) == SQLITE_DONE);
+						wd_store_last_number, accounts[i].password) == SQLITE_DONE);
 		}
 		
 		result = wd_store_end(result &&
@@ -978,6 +975,60 @@ wi_boolean_t wd_store_set_login_time(wi_string_t *identity) {
 	wi_lock_unlock(wd_store_lock);
 	
 	return result;
+}
+
+
+
+/* The account that had this name before the one with the given identity, or before a line that has none, and that is in no
+   line now. Also returns its last login, or 0. */
+wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name, wi_string_t *identity, wd_store_account_t *account, int64_t *login) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	if(wd_store_connect()) {
+		result = wd_store_read_account(account, login,
+			"SELECT identity, name, fields, password, login FROM accounts "
+			"WHERE type = ?1 AND name = ?2 AND missing IS NOT NULL AND deleted IS NULL AND "
+				"(?3 IS NULL OR number < (SELECT number FROM accounts WHERE type = ?1 AND identity = ?3)) "
+			"ORDER BY missing DESC, number LIMIT 1", "nss", (int64_t) type, name, identity);
+		
+		if(result == WD_STORE_FAILED)
+			wd_store_fail();
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
+static wd_store_result_t wd_store_read_account(wd_store_account_t *account, int64_t *login, const char *sql, const char *types, ...) {
+	sqlite3_stmt	*statement;
+	va_list			ap;
+	int				result;
+	
+	va_start(ap, types);
+	result = wd_store_prepare(&statement, sql, types, ap);
+	va_end(ap);
+	
+	if(result != SQLITE_OK)
+		return WD_STORE_FAILED;
+	
+	result = sqlite3_step(statement);
+	
+	if(result == SQLITE_ROW) {
+		account->identity	= wd_store_string_in_column(statement, 0);
+		account->name		= wd_store_string_in_column(statement, 1);
+		account->fields		= wd_store_string_in_column(statement, 2);
+		account->password	= wd_store_string_in_column(statement, 3);
+		*login				= sqlite3_column_int64(statement, 4);
+	}
+	
+	sqlite3_finalize(statement);
+	
+	return (result == SQLITE_ROW) ? WD_STORE_DONE : (result == SQLITE_DONE) ? WD_STORE_NOT_FOUND : WD_STORE_FAILED;
 }
 
 

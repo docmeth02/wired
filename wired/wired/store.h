@@ -57,6 +57,9 @@ struct _wd_store_account {
 	
 	/* what this and later versions have added to the line, without the identity */
 	wi_string_t							*fields;
+	
+	/* tells whether two lines have the same password: empty if there is none, and NULL if it can't be told */
+	wi_string_t							*password;
 };
 typedef struct _wd_store_account		wd_store_account_t;
 
@@ -257,6 +260,7 @@ wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *, wi_bo
 wi_array_t *							wd_store_unfinished_deletions(void);
 wi_boolean_t							wd_store_finish_deletion(wi_string_t *);
 wi_boolean_t							wd_store_set_login_time(wi_string_t *);
+wd_store_result_t						wd_store_lost_account(wd_store_type_t, wi_string_t *, wi_string_t *, wd_store_account_t *, int64_t *);
 
 void									wd_store_set_history_limits(int64_t, int64_t);
 wd_store_entry_t *						wd_store_entry_with_type(wd_store_entry_type_t);
@@ -327,5 +331,10 @@ wd_store_result_t						wd_store_clear_news(void);
 wd_store_news_key_t *					wd_store_news_key(wi_string_t *);
 wi_array_t *							wd_store_news_keys(void);
 wd_store_result_t						wd_store_change_news(wi_array_t *, wi_array_t *, wi_array_t *);
+
+/* About the files. These log what goes wrong, and are for commands that run without the store. */
+wi_boolean_t							wd_store_back_up(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_restore(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_renew(wi_string_t *);
 
 #endif /* WD_STORE_H */

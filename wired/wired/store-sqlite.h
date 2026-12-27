@@ -1,7 +1,5 @@
 /* $Id$ */
 
-/* $Id$ */
-
 #ifndef WD_STORE_SQLITE_H
 #define WD_STORE_SQLITE_H 1
 
@@ -12,6 +10,12 @@
 #include "store.h"
 
 /* What the parts of the store share. All of it needs the lock. */
+
+/* of the tables, in "user_version" of the database */
+#define WD_STORE_VERSION			6
+
+/* milliseconds to wait for other programs that write to the database. The chat waits, too. */
+#define WD_STORE_BUSY_TIMEOUT		250
 
 /* bytes that are read, before others get their turn */
 #define WD_STORE_READ_SIZE			1048576
