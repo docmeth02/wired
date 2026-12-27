@@ -484,12 +484,14 @@ uint32_t wd_history_reply_markers(void) {
 	if(logged_in && wd_store_marker(identity, WI_STR(WD_HISTORY_CHAT), &number))
 		message = wd_history_marker_message(user, number);
 	
+	/* so that it is up to date where it appears among the entries */
+	if(message)
+		wd_sreply_message(user, message);
+	
 	wd_server_unlock_publishing();
 	
 	if(!message)
 		return logged_in ? 500 : 516;
-	
-	wd_reply_message(message);
 	
 	return 0;
 }

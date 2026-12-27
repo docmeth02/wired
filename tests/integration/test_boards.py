@@ -864,12 +864,14 @@ class MarkersTest(BoardsTestCase):
             tasks = [pool.submit(write, writer) for writer in writers]
             topics = lists = 0
             while not all(task.done() for task in tasks) or not lists:
-                for message in member.run("BOARDS").messages:
+                for message in member.run("BOARDS").messages + member.run("MARKERS").messages:
                     if message.code == 352:
                         topics += 1
                     elif message.code == 360 and message.fields[0] == board:
                         lists += 1
                         self.assertEqual((str(topics), str(topics)), (message.attributes["topics"], message.attributes["unread"]))
+                    elif message.code == 356 and message.fields[0] == "b" + board:
+                        self.assertEqual(str(topics), message.fields[2])
             for task in tasks:
                 task.result()
 
