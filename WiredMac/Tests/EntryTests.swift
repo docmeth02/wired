@@ -299,9 +299,14 @@ class EntryTests: ServerTestCase {
 		zoe.react(with: "👍", to: number)
 		try await wait { all.map { self.summary($0, "Hello all") } == ["👍1! 🦉1", "👍1 🦉1!", "👍1 🦉1"] }
 
-		// The server takes only some different ones.
-		for emoji in ["😀", "😁", "😂", "🤣", "😃", "😄", "😅", "😆", "😉", "😊"] {
-			alex.react(with: emoji, to: number)
+		// The server takes only some different ones, and at most four of each account.
+		for (name, emojis) in [("ben", ["😀", "😁", "😂", "🤣"]), ("ida", ["😃", "😄", "😅", "😆"]), ("kim", ["😉", "😊"])] {
+			try await server.order("account \(name) react=1")
+
+			let helper = try await logIn(name, to: server, login: name)
+
+			try await wait { helper.canReact(to: number) }
+			emojis.forEach { helper.react(with: $0, to: number) }
 		}
 
 		try await wait { try! self.line("Hello all", in: noor).reactions.count == 12 }
