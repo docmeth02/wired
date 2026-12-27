@@ -369,6 +369,35 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The same with what only a server has where users can create accounts.
+	func testFocusOnJoiningServer() async throws {
+		let server = try await startJoiningServer()
+		let model = try makeModel(bookmarks: [])
+		let guest = try await logIn("Zoe", to: server)
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.codes.canList == true && guest.canPage }
+
+		let session = model.sessions[0]
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+
+		for page in [SessionPage.codes, .pages] {
+			window.makeFirstResponder(nil)
+			model.show(page, of: session)
+			try await wait { window.firstResponder is NSTableView }
+		}
+
+		for sheet in [AppModel.Sheet.newCodes(session), .password(session), .page(guest), .registration(Registration(guest: guest))] {
+			let sheetWindow = openWindow(NSHostingView(rootView: SheetView(model: model, sheet: sheet)), width: 540, height: 480)
+
+			try await wait { (sheetWindow.firstResponder as? NSTextView)?.isEditable == true }
+			sheetWindow.close()
+		}
+
+		model.close(session)
+	}
+
 	/// The same page of another server shows what that one has, and what the user does there belongs to it.
 	func testSamePageOfOtherServer() async throws {
 		let model = try makeModel(bookmarks: [])

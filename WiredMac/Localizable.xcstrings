@@ -16155,7 +16155,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lire la fin du chat conservé"
+            "value" : "Lire la fin de la discussion conservée"
           }
         },
         "it" : {
@@ -16184,7 +16184,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lire tout le chat conservé"
+            "value" : "Lire toute la discussion conservée"
           }
         },
         "it" : {

@@ -191,6 +191,7 @@ struct NewCodesView: View {
 							.frame(minWidth: 24, alignment: .leading)
 					}
 					.accessibilityLabel("Number")
+					.accessibilityValue(Text(count, format: .number))
 				}
 				.frame(maxWidth: .infinity, alignment: .leading)
 

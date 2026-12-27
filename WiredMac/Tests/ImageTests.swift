@@ -195,7 +195,7 @@ final class ImageTests: ViewTestCase {
 		try await drawSheet(.newCodes(session), name: "codes-new", showing: "Each code creates one account")
 		try await draw(NewCodesView(codes: codes, created: created).background(.background), name: "codes-created", size: NSSize(width: 540, height: 480),
 			showing: ["Copy the codes now"])
-		try await drawSheet(.password(session), name: "password", showing: "This changes the password of “admin”")
+		try await drawSheet(.password(session), name: "password", showing: "This changes the password of")
 
 		let guest = try await logIn("Zoe", to: server)
 
@@ -203,11 +203,11 @@ final class ImageTests: ViewTestCase {
 		try await drawSheet(.page(guest), name: "page-sysop", showing: "Those who run the server")
 		try await draw(PageSysopView(session: guest, isStored: true).background(.background), name: "page-stored", size: NSSize(width: 540, height: 300),
 			showing: ["Your page was stored"])
-		_ = try await guest.page("The folder “Uploads” is full. Can you make some room?")
+		_ = try await guest.page("The folder for uploads is full. Can you make some room?")
 		try await wait { session.messages.conversations.count == 1 }
 		session.messages.selection = session.messages.conversations[0].id
 		model.show(.messages, of: session)
-		try await draw(model, name: "page-received", showing: "The folder “Uploads” is full")
+		try await draw(model, name: "page-received", showing: "The folder for uploads is full")
 		model.show(.pages, of: session)
 		try await wait { !session.pages.isLoading }
 		try await draw(model, name: "pages-none", showing: "No Pages")
@@ -232,7 +232,7 @@ final class ImageTests: ViewTestCase {
 
 		let form = Registration(guest: guest)
 
-		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on “Test Server”", "The connection as a guest ends")
+		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends")
 		(form.login, form.password, form.repeatedPassword, form.code) = ("zoe", "lighthouse", "lighthorse", "K7QF 2MZX 4RTB 3WNA")
 		try await drawSheet(.registration(form), name: "registration-problem", showing: "The passwords are not the same")
 
@@ -644,6 +644,15 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "accounts-new", showing: "Create", "No password")
 		accounts.go(to: .select([AccountID(kind: .user, name: "mira"), AccountID(kind: .user, name: "noor")]))
 		try await draw(model, name: "accounts-several", showing: "2 accounts selected")
+
+		// Nothing tells of what a server for Wired 1.1 doesn't have.
+		if isEnglish {
+			XCTAssertTrue(labels.contains("Privileges"))
+
+			for text in ["Rights", "Invitation Codes", "Sysop Pages", "Page the Sysop"] {
+				XCTAssertFalse(labels.contains { $0.hasPrefix(text) }, text)
+			}
+		}
 
 		let person = session.publicChat.people[0]
 
