@@ -93,7 +93,7 @@ class ProfilesTest(ProfilesTestCase):
         self.set(member, "text=before", "image=" + image())
         before = self.profile(member, "member")
         link = ("Name", "https://example.org")
-        for value in ("style=bold:0,1", "text=" + "x" * 8193, "text=a\x07", "text=a\rb", ("text=ab", "style=bold:0,3"), ("text=", "style=bold:0,1"),
+        for value in ("style=bold:0,1", "style=", "text=" + "x" * 8193, "text=a\x07", "text=a\rb", ("text=ab", "style=bold:0,3"), ("text=", "style=bold:0,1"),
                       "image=x", "image=" + image(b"GIF89a"), "image=" + image()[:-1], "image=" + image() + "\n", "image= " + image()[1:],
                       "image=" + image(size=IMAGE_SIZE + 1), "image=" + base64.b64encode(PNG).decode(), "image=" + image().replace("A", "=", 1),
                       links(*[link] * 6), links(("Name",)), links(("", link[1])), links(("x" * 201, link[1])), links(("Name", "ftp://example.org")),

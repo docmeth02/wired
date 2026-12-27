@@ -182,10 +182,11 @@ uint32_t wd_profiles_change(wd_store_profile_changes_t *changes) {
 	if((changes->text || changes->style || changes->image || changes->links) && !(wd_user_rights(user) & WD_RIGHT_EDIT_PROFILE))
 		return 516;
 	
+	if(changes->style && !changes->text)
+		return 542;
+	
 	if(changes->style && wi_string_length(changes->style) == 0)
 		changes->style = NULL;
-	else if(changes->style && !changes->text)
-		return 542;
 	
 	if(changes->text)
 		code = wd_user_check_style(user, changes->style, changes->text);
