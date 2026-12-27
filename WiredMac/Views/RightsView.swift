@@ -133,6 +133,7 @@ struct ObstacleText: View {
 		case .privileges: String(localized: "You can't save this account, because it has privileges that you don't have.")
 		case .rights(let rights):
 			String(localized: "You can't save this account, because it has rights that you don't have: \(rights.map(\.title).formatted(.list(type: .and)))")
+		case .limits: String(localized: "You can't save this account, because its limits are higher than yours or missing.")
 		case .group: String(localized: "You can't save this account, because the group “\(group.printableLine)” has more rights than you.")
 		}
 	}

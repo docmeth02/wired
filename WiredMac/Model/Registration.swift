@@ -228,13 +228,16 @@ final class Registration: Identifiable {
 		guard canRegister else { return }
 		guard !isLoginReserved else { return failure = RegistrationFailure.refused(ServerError(code: .accountExists, text: "")).failureReason }
 
+		// The mode can change until the server answers.
+		let sentCode = needsCode ? InvitationCode.normalized(code) : nil
+
 		isRunning = true
 		failure = nil
 		attempt = Task {
 			defer { isRunning = false }
 
 			do {
-				let login = try await Login(to: address, with: credentials, as: profile, account: .new(code: needsCode ? InvitationCode.normalized(code) : nil),
+				let login = try await Login(to: address, with: credentials, as: profile, account: .new(code: sentCode),
 					certificates: certificates)
 
 				guard !Task.isCancelled else { return login.link.close() }
@@ -246,8 +249,7 @@ final class Registration: Identifiable {
 				switch error {
 				case RegistrationFailure.notLoggedIn:
 					finish(.failure(error))
-				// The mode has changed while the user has filled in the form.
-				case RegistrationFailure.refused(let error) where error.code == .invalidInvitation && !needsCode:
+				case RegistrationFailure.refused(let error) where error.code == .invalidInvitation && sentCode == nil:
 					offeredMode = .invite
 					failure = String(localized: "The server needs an invitation code now.")
 				default:

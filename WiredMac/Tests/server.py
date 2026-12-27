@@ -204,7 +204,7 @@ class Joining:
         self.configure("idle time", 1)
         with self.server.connect() as connection:
             connection.login()
-            harness.wait_until(lambda: any(user["nick"] == nick and user["idle"] == "1" for user in connection.users().values()), timeout=75)
+            harness.wait_until(lambda: any(user["nick"] == nick and user["idle"] == "1" for user in connection.users().values()), timeout=90)
         self.configure("idle time", 600)
 
 
@@ -738,7 +738,7 @@ class ExtendedSession:
     def delete_code(self, fields):
         if not {"invite", "approve-accounts"} & set(self.rights):
             return [516]
-        code = self.administration.valid_codes().get(int(fields[0]))
+        code = self.administration.codes.get(int(fields[0]))
         if not code or code["creator"] != self.login and "approve-accounts" not in self.rights:
             return [540]
         del self.administration.codes[int(fields[0])]

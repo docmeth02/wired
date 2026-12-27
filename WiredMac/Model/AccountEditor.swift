@@ -78,6 +78,7 @@ final class AccountEditor {
 		/// The account has more than the user who edits it.
 		case privileges
 		case rights([Right])
+		case limits
 		/// Its group has more.
 		case group
 	}
@@ -328,8 +329,11 @@ final class AccountEditor {
 			.privileges
 		} else if !rights.isEmpty {
 			.rights(rights)
+		} else if !hasGroup, (result?.privileges ?? ownPrivileges).exceedLimits(of: power.privileges) {
+			.limits
 		} else if hasGroup, let groupPrivileges, let groupRights,
-			groupPrivileges.exceed(power.privileges) || Right.allCases.contains(where: { groupGives($0, groupRights, toMember: countsAsMember) && !power.canGive($0) }) {
+			groupPrivileges.exceed(power.privileges) || groupPrivileges.exceedLimits(of: power.privileges)
+			|| Right.allCases.contains(where: { groupGives($0, groupRights, toMember: countsAsMember) && !power.canGive($0) }) {
 			.group
 		} else {
 			nil

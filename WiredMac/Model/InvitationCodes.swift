@@ -60,11 +60,11 @@ final class InvitationCodes {
 		hasLoadedAll = nil
 	}
 
-	/// The user may see other codes now, or none. If not, nothing is loaded, because the command for it makes the user
-	/// active for the server.
+	/// The user may see other codes now, or none. Nothing is loaded if they are the same, or while the user is idle, because
+	/// the command for it makes the user active for the server.
 	func rightsChanged() {
 		if canList {
-			if hasLoadedAll != session?.has(.approveAccounts) {
+			if hasLoadedAll != session?.has(.approveAccounts), session?.ownPerson?.isIdle != true {
 				load()
 			}
 		} else {

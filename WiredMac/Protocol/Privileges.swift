@@ -64,6 +64,13 @@ extension Privileges {
 		Self.flags.contains { self[keyPath: $0] && !others[keyPath: $0] } || setTopic && !others.setTopic
 	}
 
+	/// Whether a limit is higher than that of the others, or missing. 0 is no limit.
+	func exceedLimits(of others: Privileges) -> Bool {
+		Self.limits.contains { limit in
+			others[keyPath: limit] > 0 && !(1...others[keyPath: limit]).contains(self[keyPath: limit])
+		}
+	}
+
 	var arguments: [String] {
 		Self.flags.map { self[keyPath: $0] ? "1" : "0" } + Self.limits.map { String(self[keyPath: $0]) } + [setTopic ? "1" : "0"]
 	}

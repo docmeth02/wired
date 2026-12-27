@@ -1196,8 +1196,9 @@ final class Session: Identifiable {
 
 		person.change(change)
 
-		// Others may have paged or deleted pages meanwhile.
+		// Others may have paged, deleted pages or changed the rights meanwhile.
 		if person.id == userID, wasIdle, !person.isIdle {
+			codes.rightsChanged()
 			pages.load()
 		}
 

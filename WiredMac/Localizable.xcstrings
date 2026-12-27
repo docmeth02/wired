@@ -23194,6 +23194,35 @@
         }
       }
     },
+    "You can't save this account, because its limits are higher than yours or missing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie können diesen Account nicht sichern, weil seine Limits höher sind als Ihre oder fehlen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne pouvez pas enregistrer ce compte, car ses limites sont supérieures aux vôtres ou absentes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non puoi salvare questo account, perché i suoi limiti sono più alti dei tuoi o mancano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "制限が自分より高いか設定されていないため、このアカウントを保存できません。"
+          }
+        }
+      }
+    },
     "You can't save this account, because the group “%@” has more rights than you." : {
       "extractionState" : "manual",
       "localizations" : {

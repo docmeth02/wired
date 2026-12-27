@@ -186,9 +186,9 @@ class Administration:
     # Registration
 
     def can_invite(self, account, rights):
-        """Whether somebody has the right and all that new accounts get."""
-        group = self.read("group", self.GROUP)
-        return "invite" in rights and (account.privileges["elevate_privileges"] or not (
+        """Whether somebody has the right and all that new accounts get, if there are any."""
+        group = self.read("group", self.GROUP) if self.mode != "off" else None
+        return "invite" in rights and (not group or account.privileges["elevate_privileges"] or not (
             self.is_more(group, True, account, rights) or group.exceeds_limits(account)))
 
     def valid_codes(self):

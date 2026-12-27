@@ -675,7 +675,7 @@ class JoiningTests: ServerTestCase {
 
 		// The same words are news again if the server stores them later.
 		admin.close()
-		try await wait { guest.publicChat.people.count == 1 }
+		try await wait { !guest.publicChat.people.contains { $0.nick == "Alex" } }
 		_ = try await guest.page("Please help.")
 
 		let second = try await logInAdmin(to: server)
@@ -713,7 +713,12 @@ class JoiningTests: ServerTestCase {
 
 		let guest = try await logIn("Zoe", to: server)
 
+		try await createAccount("helper", in: admin.accounts)
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+
 		try await server.order("idle Alex")
+		try await server.order("idle Helper")
 		try await wait { guest.canPage && admin.ownPerson?.isIdle == true }
 
 		for text in ["The printer is on fire.", "Now the desk is, too."] {
@@ -732,6 +737,18 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(admin.pages.unreadCount, 0)
 		XCTAssertEqual(admin.messages.unreadCount, 2)
 		XCTAssertEqual(kinds.filter { $0 == .page }, [.page, .page])
+
+		// Nor does getting the right.
+		let editor = try await edit(user("helper"), in: admin.accounts)
+
+		editor.set(.answerPages, to: .given)
+		admin.accounts.save()
+		try await wait { helper.has(.pages) }
+		try await helper.perform([.ping])
+		XCTAssertEqual(helper.ownPerson?.isIdle, true)
+		XCTAssertEqual(helper.pages.list, [])
+		helper.submit("Me, too", in: helper.publicChat)
+		try await wait { helper.pages.list.count == 2 }
 
 		// Too many are stored, but somebody gets this one.
 		let isStored = try await guest.page("Thank you!")
@@ -906,6 +923,43 @@ class JoiningTests: ServerTestCase {
 		} catch {
 			XCTAssertEqual((error as? ServerError)?.code, .permissionDenied)
 		}
+	}
+
+	/// The limits of an account count as well.
+	func testLimitedAdministratorWithLimit() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+
+		try await createAccount("helper", in: admin.accounts) {
+			$0.set(\.editAccounts, to: true)
+			$0.set(\.getUserInfo, to: true)
+			$0.set(\.download, to: true)
+			$0.downloadLimit = "10"
+		}
+		try await createAccount("zoe", in: admin.accounts)
+
+		let helper = try await logIn("Helper", to: server, login: "helper", password: "lighthouse")
+
+		try await wait { helper.canManageAccounts }
+
+		let editor = try await edit(user("zoe"), in: helper.accounts)
+
+		for (limit, obstacle) in [("", .limits), ("11", .limits), ("10", nil)] as [(String, AccountEditor.Obstacle?)] {
+			editor.downloadLimit = limit
+			XCTAssertEqual(helper.accounts.obstacle, obstacle)
+
+			do {
+				try await helper.perform([.editUser(try XCTUnwrap(editor.result).user, rights: [:])])
+				XCTAssertNil(obstacle)
+			} catch {
+				XCTAssertEqual((error as? ServerError)?.code, .permissionDenied)
+				XCTAssertNotNil(obstacle)
+			}
+		}
+
+		editor.group = "newcomers"
+		helper.accounts.readGroup()
+		try await wait { helper.accounts.obstacle == .group }
 	}
 
 	/// A guest has less in a group than a member, and a member who is online stays one without a password.
