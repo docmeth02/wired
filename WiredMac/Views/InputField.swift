@@ -77,6 +77,8 @@ private struct InputTextField: NSViewRepresentable {
 	let takesLines: Bool
 	let onKey: (InputField.Key) -> Bool
 
+	@Environment(\.pictureTarget) private var pictureTarget
+
 	func makeNSView(context: Context) -> NSScrollView {
 		let textView = PromptTextView(usingTextLayoutManager: false)
 		let scrollView = NSScrollView()
@@ -116,6 +118,12 @@ private struct InputTextField: NSViewRepresentable {
 		context.coordinator.updateText(of: textView)
 		textView.prompt = prompt
 		textView.takesLines = takesLines
+
+
+		if textView.pictureTarget != pictureTarget {
+			textView.pictureTarget = pictureTarget
+			textView.updateDragTypeRegistration()
+		}
 		textView.isEditable = isEnabled
 		textView.setAccessibilityLabel(prompt)
 
@@ -339,9 +347,11 @@ private extension NSTextView {
 }
 
 /// A text view that says what it is for while it is empty.
-private final class PromptTextView: NSTextView {
+final class PromptTextView: NSTextView {
 	weak var formatter: TextFormatter?
 	var takesLines = false
+	/// What takes pictures, which are never a part of the text.
+	var pictureTarget: PictureTarget?
 
 	var prompt = "" {
 		didSet {
@@ -420,9 +430,52 @@ private final class PromptTextView: NSTextView {
 
 	private var takesFormatting: Bool { formatter?.isEnabled == true }
 
-	/// Pictures and files are not taken, and pages of the web neither, because those could load something.
+	/// Pages of the web are not taken, because those could load something, and pictures and files only beside the text.
 	override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
 		takesFormatting ? [.wiredText, .rtf, .string] : super.readablePasteboardTypes
+	}
+
+	private static let pictureTypes = [.fileURL] + NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
+
+	override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+		super.acceptableDragTypes + (pictureTarget == nil ? [] : Self.pictureTypes)
+	}
+
+	/// Returns whether there were pictures.
+	private func takePictures(from pasteboard: NSPasteboard) -> Bool {
+		guard isEditable, let pictureTarget, case let pictures = pasteboard.pictures, !pictures.isEmpty else { return false }
+
+		pictureTarget.add(pictures)
+
+		return true
+	}
+
+	override func paste(_ sender: Any?) {
+		if !takePictures(from: .general) {
+			super.paste(sender)
+		}
+	}
+
+	override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+		if item.action == #selector(paste), isEditable, pictureTarget != nil, NSPasteboard.general.availableType(from: Self.pictureTypes) != nil { return true }
+
+		return super.validateUserInterfaceItem(item)
+	}
+
+	override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+		hasPictures(sender) ? .copy : super.draggingEntered(sender)
+	}
+
+	override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+		hasPictures(sender) ? .copy : super.draggingUpdated(sender)
+	}
+
+	override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+		takePictures(from: sender.draggingPasteboard) || super.performDragOperation(sender)
+	}
+
+	private func hasPictures(_ info: any NSDraggingInfo) -> Bool {
+		isEditable && pictureTarget != nil && !info.draggingPasteboard.pictures.isEmpty
 	}
 
 	override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {

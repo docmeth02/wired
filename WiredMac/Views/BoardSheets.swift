@@ -9,7 +9,8 @@ struct NewTopicView: View {
 
 	var body: some View {
 		EntryEditor(session: session, title: "New Topic", action: "Post", canSend: session.isConnected && boards.board(board.id)?.board.canStartTopics == true,
-			draft: Binding(get: { boards.topicDrafts[board.id] ?? Boards.Draft() }, set: { boards.setDraft($0, for: board) })) {
+			draft: Binding(get: { boards.topicDrafts[board.id] ?? Boards.Draft() }, set: { boards.setDraft($0, for: board) }),
+			pictures: (boards.pictures(for: board), (boards.board(board.id) ?? board).board.isPublic ? .everybody : .readers)) {
 			try await boards.post(in: board)
 		}
 	}
@@ -30,8 +31,10 @@ struct EditedEntryView: View {
 
 	var body: some View {
 		EntryEditor(session: session, title: isTopic ? "Edit Topic" : "Edit Reply", action: "Save", canSend: session.isConnected && hasChanges, replyID: isTopic ? nil : entry.id,
-			draft: $draft) {
+			draft: $draft, canBeEmpty: !entry.pictures.isEmpty) {
 			try await session.boards.save(draft, of: entry)
+
+			return true
 		}
 	}
 
@@ -54,7 +57,12 @@ private struct EntryEditor: View {
 	/// The reply that is changed. Only topics have a title.
 	var replyID: EntryID?
 	@Binding var draft: Boards.Draft
-	let send: () async throws -> Void
+	/// The pictures of a new topic. An old one keeps those that it has.
+	var pictures: (draft: PictureDraft, audience: PictureAudience)?
+	/// Whether the pictures are enough.
+	var canBeEmpty = false
+	/// Returns `false` if the pictures say what has failed.
+	let send: () async throws -> Bool
 
 	@State private var isSending = false
 	@State private var failure: String?
@@ -83,9 +91,19 @@ private struct EntryEditor: View {
 
 						return true
 					}
+					.environment(\.pictureTarget, pictureTarget)
 				}
 			}
 			.disabled(isSending)
+
+			if let pictures, session.canSendPictures {
+				if !pictures.draft.isEmpty {
+					PictureStrip(session: session, draft: pictures.draft, audience: pictures.audience, margin: 0)
+				}
+
+				PictureButton(session: session, draft: pictures.draft)
+					.labelStyle(.titleAndIcon)
+			}
 
 			ProblemText(isTooLong ? String(localized: "The text is too long.") : failure)
 		} buttons: {
@@ -100,10 +118,18 @@ private struct EntryEditor: View {
 			Button(action, action: perform)
 				.keyboardShortcut(.return, modifiers: .command)
 				.buttonStyle(.borderedProminent)
-				.disabled(isSending || !canSend || isTooLong || draft.text.string.allSatisfy(\.isWhitespace) || session.formattingProblem(of: draft.text) != nil)
+				.disabled(isSending || !canSend || isTooLong || !hasContent || session.formattingProblem(of: draft.text) != nil)
 		}
 		.interactiveDismissDisabled(isSending)
 		.onChange(of: draft) { failure = nil }
+	}
+
+	private var pictureTarget: PictureTarget? {
+		pictures.flatMap { session.canSendPictures ? PictureTarget(draft: $0.draft, maximumCount: session.maximumPictureCount) : nil }
+	}
+
+	private var hasContent: Bool {
+		!draft.text.string.allSatisfy(\.isWhitespace) || canBeEmpty || session.canSendPictures && pictures?.draft.items.isEmpty == false
 	}
 
 	private var isTooLong: Bool {
@@ -116,8 +142,9 @@ private struct EntryEditor: View {
 
 		Task {
 			do {
-				try await send()
-				dismiss()
+				if try await send() {
+					dismiss()
+				}
 			} catch {
 				failure = error.fullDescription
 			}

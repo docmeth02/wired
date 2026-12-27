@@ -1,0 +1,290 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import XCTest
+
+@testable import WiredMacKit
+
+/// Pictures in windows that are not shown.
+final class PictureViewTests: ViewTestCase {
+	private static let agreement = "x1 draft=1 entries=1 pictures=1 rights=1"
+	private static let parameters = "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=1000000"
+
+	private static let privileges = "602 \(Array(repeating: "1", count: 18).joined(separator: "|"))|0|0|0|0|1"
+
+	private func startScript() async throws -> (server: TestServer, session: Session) {
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement, parameters: Self.parameters)
+
+		addTeardownBlock { work.cancel() }
+
+		return (server, try await logIn("Alex", to: server, login: "admin"))
+	}
+
+	private func say(_ text: String, _ id: Int, pictures: [(id: Int, width: Int, height: Int)], from server: TestServer) throws {
+		let pictures = pictures.map { "\($0.id)\u{1E}png\u{1E}100\u{1E}Harbor \($0.id).png\u{1E}\u{1E}\($0.width)\u{1E}\($0.height)" }.joined(separator: "\u{1D}")
+
+		try server.send("300 1|9|\(text)|id=\(id)|time=2026-12-24T12:00:00+01:00|pictures=\(pictures)")
+	}
+
+	private func find<View: NSView>(_ type: View.Type, in view: NSView?) -> [View] {
+		view.map { view in (view as? View).map { [$0] } ?? view.subviews.flatMap { find(type, in: $0) } } ?? []
+	}
+
+	private func size(_ width: Int, _ height: Int, in availableWidth: Double = .infinity) -> CGSize {
+		PictureView.size(of: PictureDimensions(width: width, height: height), width: availableWidth)
+	}
+
+	func testSizes() {
+		XCTAssertEqual(size(100, 80), CGSize(width: 100, height: 80))
+		XCTAssertEqual(size(4000, 3000), CGSize(width: 360, height: 270))
+		XCTAssertEqual(size(3000, 4000), CGSize(width: 210, height: 280))
+		XCTAssertEqual(size(4000, 3000, in: 200), CGSize(width: 200, height: 150))
+		XCTAssertEqual(size(1, 1), CGSize(width: 44, height: 44))
+		XCTAssertEqual(size(16_000, 1), CGSize(width: 360, height: 44))
+		// What is only claimed doesn't matter.
+		XCTAssertEqual(size(0, 0).height, 100)
+		XCTAssertEqual(size(100_000, 100_000).height, 100)
+	}
+
+	/// The line has its height before a picture is there, and only those that can be seen have a view.
+	func testTranscript() async throws {
+		let (server, session) = try await startScript()
+
+		session.settings.pictureOptions.loading = .onClick
+
+		for id in 1...30 {
+			try say(id == 30 ? "" : "Line \(id)", id, pictures: [(100 + id, 600, 400), (200 + id, 50, 50)], from: server)
+		}
+
+		try await wait { session.publicChat.transcript.entries.last?.number == 30 }
+
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: session.publicChat)), width: 900, height: 700)
+
+		try await wait { self.find(NSTextView.self, in: window.contentView).contains { ($0.textStorage?.length ?? 0) > 100 } }
+
+		let textView = try XCTUnwrap(find(NSTextView.self, in: window.contentView).first { !$0.isEditable })
+
+		func shown() -> [NSView] {
+			textView.subviews.filter { $0.frame.width >= 44 && $0.frame.height >= 44 }
+		}
+
+		try await wait { shown().count >= 2 }
+
+		let height = textView.frame.height
+		let views = shown()
+
+		XCTAssertLessThan(views.count, 12)
+		XCTAssertGreaterThan(height, 30 * 240)
+		XCTAssertTrue(views.contains { $0.frame.size == CGSize(width: 360, height: 240) }, "\(views.map(\.frame))")
+		XCTAssertTrue(views.contains { $0.frame.size == CGSize(width: 50, height: 50) }, "\(views.map(\.frame))")
+		// No two are at the same place.
+		for (index, view) in views.enumerated() {
+			XCTAssertFalse(views[..<index].contains { $0.frame.intersects(view.frame) }, "\(views.map(\.frame))")
+		}
+
+		// VoiceOver finds the picture, and not its place in the text as well.
+		let elements = textView.accessibilityElements
+
+		XCTAssertEqual(elements.last?.accessibilityName, "Picture Harbor 230.png")
+		XCTAssertEqual(elements.last?.accessibilityText("accessibilityValue", .value), "Not loaded, 100 bytes · 50 × 50")
+		XCTAssertEqual(elements.count, 60)
+
+		// A picture comes, and nothing moves.
+		let line = try XCTUnwrap(session.publicChat.transcript.entries.last), picture = line.pictures[0]
+
+		session.pictures.add(picture, content: try await PictureDecoder.shared.decode(TestPicture.photo(.png, width: 600, height: 400)))
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(textView.frame.height, height)
+
+		// The first line, and with it other pictures.
+		textView.scroll(.zero)
+		try await wait { !shown().contains { views.contains($0) } && shown().count >= 2 }
+
+		// Nobody can see them any more.
+		window.contentView = NSView()
+		try await wait { shown().isEmpty }
+	}
+
+	/// A narrow window makes them smaller.
+	func testNarrowTranscript() async throws {
+		let (server, session) = try await startScript()
+
+		try say("Look", 1, pictures: [(31, 4000, 3000)], from: server)
+		try await wait { session.publicChat.transcript.entries.last?.number == 1 }
+
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: session.publicChat)), width: 420, height: 500)
+
+		try await wait { self.find(NSTextView.self, in: window.contentView).contains { !$0.isEditable && !$0.subviews.isEmpty } }
+
+		let textView = try XCTUnwrap(find(NSTextView.self, in: window.contentView).first { !$0.isEditable })
+
+		try await wait { textView.subviews.contains { $0.frame.width > 44 } }
+
+		for view in textView.subviews {
+			XCTAssertLessThanOrEqual(view.frame.maxX, textView.bounds.width)
+		}
+	}
+
+	/// What others can copy and hear of a line.
+	func testWords() async throws {
+		let (server, session) = try await startScript()
+
+		try say("Look", 1, pictures: [(31, 40, 30)], from: server)
+		try say("", 2, pictures: [(32, 40, 30)], from: server)
+		try await wait { session.publicChat.transcript.entries.last?.number == 2 }
+
+		let texts = session.publicChat.transcript.entries.suffix(2).map { Transcript.Item.text($0.content.text.string, with: $0.pictures) }
+
+		XCTAssertEqual(texts, ["Look [Picture: Harbor 31.png]", "[Picture: Harbor 32.png]"])
+	}
+
+	// MARK: - Choosing
+
+	func testPaste() async throws {
+		let (_, session) = try await startScript()
+
+		try await wait { session.canSendPictures }
+
+		let chat = session.publicChat
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: chat)), width: 900, height: 600)
+
+		try await wait { self.find(PromptTextView.self, in: window.contentView).first?.pictureTarget != nil }
+
+		let field = try XCTUnwrap(find(PromptTextView.self, in: window.contentView).first)
+		let pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		func pictures(_ prepare: () throws -> Void) throws -> Int {
+			pasteboard.clearContents()
+			try prepare()
+
+			return pasteboard.pictures.count
+		}
+
+		let photo = try TestPicture.photo(.png), folder = try makeFolder("Files")
+		let urls = [folder.appending(path: "a.png"), folder.appending(path: "b.txt"), folder.appending(path: "c.gif")]
+
+		try urls.forEach { try photo.write(to: $0) }
+
+		XCTAssertEqual(try pictures { pasteboard.setData(photo, forType: .png) }, 1)
+		XCTAssertEqual(try pictures { pasteboard.setData(photo, forType: .png); pasteboard.setString("cells", forType: .string) }, 0)
+		XCTAssertEqual(try pictures { pasteboard.setString("text", forType: .string) }, 0)
+		XCTAssertEqual(try pictures { pasteboard.writeObjects(urls as [NSURL]) }, 2)
+		XCTAssertEqual(try pictures { pasteboard.writeObjects([URL(string: "https://example.com/a.png")! as NSURL]) }, 0)
+
+		// The animation comes before the still image of it.
+		let animation = TestPicture.animation()
+
+		XCTAssertEqual(try pictures {
+			pasteboard.setData(photo, forType: .png)
+			pasteboard.setData(animation, forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+		}, 1)
+
+		guard case .data(let data, _) = try XCTUnwrap(pasteboard.pictures.first) else { return XCTFail("no data") }
+
+		XCTAssertEqual(data, animation)
+		XCTAssertTrue(field.acceptableDragTypes.contains(.fileURL))
+		field.pictureTarget?.add(pasteboard.pictures)
+		try await wait { chat.pictures.items.count == 1 }
+		XCTAssertTrue(field.string.isEmpty)
+	}
+
+	/// Without the right, there is nothing to see of it.
+	func testRight() async throws {
+		let (server, session) = try await startScript()
+
+		try server.send("\(Self.privileges)|effective=read-history")
+		try await wait { !session.canSendPictures }
+
+		let window = openWindow(NSHostingView(rootView: ChatView(model: try makeModel(bookmarks: []), session: session, chat: session.publicChat)), width: 900, height: 600)
+
+		try await wait { !self.find(PromptTextView.self, in: window.contentView).isEmpty }
+		try await Task.sleep(for: .milliseconds(200))
+
+		let field = try XCTUnwrap(find(PromptTextView.self, in: window.contentView).first)
+
+		XCTAssertFalse(session.canSendPictures)
+		XCTAssertNil(field.pictureTarget)
+		XCTAssertFalse(field.acceptableDragTypes.contains(.fileURL))
+
+		// An administrator gives it, which can be seen at once.
+		try server.send("\(Self.privileges)|effective=read-history send-pictures")
+		try await wait { session.canSendPictures && field.pictureTarget != nil }
+	}
+
+	// MARK: - Animations
+
+	private final class SeenPictureView: AnimatedPictureView {
+		var canBeSeen = true
+
+		override var isVisible: Bool { canBeSeen }
+	}
+
+	func testAnimation() async throws {
+		let file = try PictureFile(TestPicture.animation(delays: [2, 2, 2]))
+		let view = SeenPictureView(PictureFrames(file, maximumSide: 60), count: file.frameCount)
+		var endCount = 0, indexes: Set<Int> = []
+
+		view.didEnd = { endCount += 1 }
+		view.isPlaying = true
+		try await wait {
+			indexes.insert(view.index)
+
+			return indexes.count == 3
+		}
+		XCTAssertNotNil(view.layer?.contents)
+
+		// Behind another window, it stops where it is.
+		view.canBeSeen = false
+		try await Task.sleep(for: .milliseconds(100))
+
+		let index = view.index
+
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(view.index, index)
+		view.canBeSeen = true
+		try await wait { view.index != index }
+
+		view.isPlaying = false
+		try await Task.sleep(for: .milliseconds(50))
+		XCTAssertEqual(endCount, 0)
+
+		// Once, and then no more.
+		view.repeats = false
+		view.isPlaying = true
+		try await wait { endCount == 1 }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(view.index, 0)
+		XCTAssertEqual(endCount, 1)
+
+		// Without a window, nobody sees it.
+		XCTAssertFalse(AnimatedPictureView(PictureFrames(file, maximumSide: 60), count: 3).isVisible)
+	}
+
+	func testMotion() {
+		XCTAssertEqual(PictureOptions().motion, .always)
+		XCTAssertEqual([.always, .once, .onClick, .onHover].map { (motion: PictureOptions.Motion) in motion.with(reducedMotion: true) }, [.onClick, .onClick, .onClick, .onHover])
+		XCTAssertEqual(PictureOptions.Motion.once.with(reducedMotion: false), .once)
+	}
+
+	// MARK: - Saving
+
+	func testExport() async throws {
+		let animation = TestPicture.animation()
+		let export = PictureExport(file: try PictureFile(animation), name: "../Harbor\n.app")
+		let url = try makeFolder("Saved").appending(path: "Harbor.gif")
+		let pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		try export.write(to: url)
+		XCTAssertEqual(try Data(contentsOf: url), animation)
+		// It comes from somebody else.
+		XCTAssertNotNil(try url.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties)
+
+		export.copy(to: pasteboard)
+		XCTAssertEqual(pasteboard.data(forType: NSPasteboard.PasteboardType(UTType.gif.identifier)), animation)
+		XCTAssertNotNil(pasteboard.data(forType: .png).flatMap { try? PictureFile($0) })
+	}
+}

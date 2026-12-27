@@ -206,6 +206,7 @@ final class AppModel {
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
 	private let reservedPaths = ReservedPaths()
+	private let pictureCache: PictureCache?
 	let previews = Previews()
 	private var attempt: Task<Void, Never>? {
 		didSet {
@@ -238,12 +239,13 @@ final class AppModel {
 
 	/// `connectsAtStart` says that `connectAtStart()` follows.
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
-		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
+		pictureCache: PictureCache? = nil, serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
 		oldClient: (any OldClient)? = nil, connectsAtStart: Bool = false) {
 		isConnectingAtStart = connectsAtStart
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
+		self.pictureCache = pictureCache
 		localServers = LocalServers(browser: serviceBrowser)
 		self.oldClient = oldClient
 		events = EventCenter(settings: settings, presenter: eventPresenter)
@@ -751,7 +753,7 @@ final class AppModel {
 
 	private func finish(_ request: Request, with login: Login, acceptsCertificate: Bool, credentials: Credentials) {
 		let session = Session(login, acceptsCertificate: acceptsCertificate, address: request.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths)
+			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths, pictureCache: pictureCache)
 
 		session.bookmarkID = request.bookmark?.id
 		session.show = { [weak self, weak session] page, isWanted in
@@ -777,6 +779,7 @@ final class AppModel {
 		}
 
 		session.transfers.showPreview = { [previews, id = session.id] in previews.show($0, as: $1, of: id) }
+		session.pictures.show = { [previews, settings, id = session.id] in previews.show($0, $1, isPrivate: $2, settings: settings, of: id) }
 
 		if request.bookmark == nil {
 			form = Form()

@@ -10,6 +10,7 @@ struct ChatSettings: View {
 			look
 			times
 			highlights
+			pictures
 			ignoredUsers
 		}
 	}
@@ -83,6 +84,31 @@ struct ChatSettings: View {
 			}
 
 			SettingsToggle("Show smileys as pictures", isOn: $settings.chatOptions.showsSmileys)
+		}
+	}
+
+	private var pictures: some View {
+		Section {
+			Picker("Load pictures", selection: $settings.pictureOptions.loading) {
+				Text("After a Click").tag(PictureOptions.Loading.onClick)
+				Text("Up to \(PictureOptions.Loading.maximumBytes.formatted(.byteCount(style: .file)))").tag(PictureOptions.Loading.small)
+				Text("Always").tag(PictureOptions.Loading.always)
+			}
+			.accessibilityLabel("Load pictures")
+
+			Picker("Play animated pictures", selection: $settings.pictureOptions.motion) {
+				Text("Always").tag(PictureOptions.Motion.always)
+				Text("Once").tag(PictureOptions.Motion.once)
+				Text("Under the Pointer").tag(PictureOptions.Motion.onHover)
+				Text("After a Click").tag(PictureOptions.Motion.onClick)
+			}
+			.accessibilityLabel("Play animated pictures")
+
+			SettingsToggle("Remove place, time and camera from pictures that you send", isOn: $settings.pictureOptions.removesDetails)
+		} header: {
+			Text("Pictures")
+		} footer: {
+			SettingsNote("If the system reduces motion, animated pictures only play when you want it.")
 		}
 	}
 

@@ -10,6 +10,7 @@ struct TranscriptView: NSViewRepresentable {
 	/// What can be done with an entry, for its menu.
 	var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 	var reactions: TranscriptReactions?
+	var pictures: TranscriptPictures?
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
@@ -24,6 +25,7 @@ struct TranscriptView: NSViewRepresentable {
 		controller.linkOpener = opener
 		controller.actions = actions
 		controller.reactions = reactions
+		controller.pictures = pictures
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
 		controller.markEntry(firstUnreadID)
@@ -104,6 +106,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate var openURL: OpenURLAction?
 	fileprivate weak var linkOpener: LinkOpener?
 	fileprivate var reactions: TranscriptReactions?
+	fileprivate var pictures: TranscriptPictures?
 	fileprivate var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 
 	/// What is less than so many screens away is nearby.
@@ -185,6 +188,8 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		// The user sees the first lines only now, for example because they came before the view had a size.
 		if isOpening {
 			updatePosition()
+		} else {
+			transcriptView.updatePictures()
 		}
 	}
 
@@ -206,6 +211,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		guard !isUpdating, openingID == nil, !scrollView.documentVisibleRect.isEmpty else { return }
 
 		transcriptView.updateButtons()
+		transcriptView.updatePictures()
 		isAtEnd = textView.isScrolledToEnd
 
 		if isAtEnd {
@@ -774,6 +780,88 @@ private final class TranscriptTextView: NSTextView {
 		}
 	}
 
+	// MARK: - Pictures
+
+	/// The views of the pictures that can be seen, by the places that the text leaves for them.
+	private var pictureViews: [PictureCell: PictureHost] = [:]
+
+	private var isPlacingPictures = false
+	private var needsPictures = false
+
+	/// Shows the pictures in the visible part, and takes away the other ones, which then don't move any more.
+	func updatePictures() {
+		needsPictures = true
+
+		guard !isPlacingPictures else { return }
+
+		isPlacingPictures = true
+
+		// To find their places can change the height of the text, and so what is visible.
+		for _ in 0..<4 where needsPictures {
+			needsPictures = false
+			placePictures()
+		}
+
+		isPlacingPictures = false
+	}
+
+	private func placePictures() {
+		guard window != nil, let pictures = controller?.pictures, let layoutManager, let textStorage, let characters = visibleCharacters else {
+			return removePictures()
+		}
+
+		var obsolete = pictureViews
+		// Laying out one line can move the others.
+		var cells: [(cell: PictureCell, characters: NSRange)] = []
+
+		textStorage.enumerateAttribute(.picture, in: characters) { value, range, _ in
+			if let cell = value as? PictureCell {
+				cells.append((cell, range))
+			}
+		}
+
+		for (cell, characters) in cells {
+			let glyph = layoutManager.glyphIndexForCharacter(at: characters.location)
+			let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+			let location = layoutManager.location(forGlyphAt: glyph)
+			let size = layoutManager.attachmentSize(forGlyphAt: glyph)
+			let view = pictureViews[cell] ?? PictureHost(rootView: pictures.view(cell.picture, cell.entry))
+			let frame = NSRect(x: textContainerOrigin.x + line.minX + location.x, y: textContainerOrigin.y + line.minY + location.y - size.height,
+				width: size.width, height: size.height)
+
+			obsolete[cell] = nil
+
+			if view.frame != frame {
+				view.frame = frame
+			}
+
+			if view.superview == nil {
+				cell.actions = { [unowned cell] in pictures.actions(cell.picture, cell.entry) }
+				cell.spokenState = { [unowned cell] in pictures.state(cell.picture, cell.entry) }
+				view.actions = cell.actions
+				// The buttons of the line stay above it.
+				addSubview(view, positioned: .below, relativeTo: buttons.superview == nil ? nil : buttons)
+				pictureViews[cell] = view
+			}
+		}
+
+		for (cell, view) in obsolete {
+			view.removeFromSuperview()
+			pictureViews[cell] = nil
+		}
+	}
+
+	private func removePictures() {
+		pictureViews.values.forEach { $0.removeFromSuperview() }
+		pictureViews = [:]
+	}
+
+	/// Pictures that nobody sees don't move, and are not loaded.
+	override func viewDidMoveToWindow() {
+		super.viewDidMoveToWindow()
+		updatePictures()
+	}
+
 	/// The system follows the pointer until the button is released. A click that selects nothing can be for a part of the text.
 	override func mouseDown(with event: NSEvent) {
 		let start = character(at: convert(event.locationInWindow, from: nil))
@@ -787,20 +875,23 @@ private final class TranscriptTextView: NSTextView {
 
 	/// Begins with what can be done with the entry under the pointer.
 	override func menu(for event: NSEvent) -> NSMenu? {
+		menu(for: event, after: [])
+	}
+
+	/// The menu for a picture has its own actions first.
+	fileprivate func menu(for event: NSEvent, after pictureActions: [TranscriptAction]) -> NSMenu? {
 		let menu = super.menu(for: event)
 
 		guard let controller, let id = controller.entryID(at: characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))) else { return menu }
 
-		let actions = controller.actions(id)
-
-		guard !actions.isEmpty else { return menu }
-
 		let result = menu ?? NSMenu()
 
-		result.insertItem(.separator(), at: 0)
+		for actions in [controller.actions(id), pictureActions] where !actions.isEmpty {
+			result.insertItem(.separator(), at: 0)
 
-		for action in actions.reversed() {
-			result.insertItem(ActionMenuItem(action), at: 0)
+			for action in actions.reversed() {
+				result.insertItem(ActionMenuItem(action), at: 0)
+			}
 		}
 
 		return result
@@ -885,6 +976,102 @@ struct TranscriptReactions {
 	var react: (String, Transcript.Entry.ID) -> Void
 	/// Makes the view for the reactions to an entry. The last argument closes it.
 	var panel: (Transcript.Entry.ID, _ isHint: Bool, @escaping (_ wantsMore: Bool) -> Void) -> AnyView
+}
+
+/// What the chat shows for the pictures of its lines.
+struct TranscriptPictures {
+	/// Makes the view of a picture, which belongs to a stored entry or to none.
+	var view: (Picture, EntryID?) -> AnyView
+	/// The first one is that of a click.
+	var actions: (Picture, EntryID?) -> [TranscriptAction]
+	var state: (Picture, EntryID?) -> String
+}
+
+/// The place of a picture in the text, which has the right size before there is anything to see. For VoiceOver, it is the picture.
+private final class PictureCell: NSTextAttachmentCell {
+	let picture: Picture
+	let entry: EntryID?
+	/// Is known as soon as somebody could see it.
+	var actions: () -> [TranscriptAction] = { [] }
+	var spokenState: () -> String = { "" }
+	private let indent: Double
+
+	init(_ picture: Picture, entry: EntryID?, indent: Double) {
+		(self.picture, self.entry, self.indent) = (picture, entry, indent)
+		super.init()
+	}
+
+	@available(*, unavailable)
+	required init(coder: NSCoder) {
+		fatalError("init(coder:) is not supported")
+	}
+
+	override func cellFrame(for textContainer: NSTextContainer, proposedLineFragment line: NSRect, glyphPosition position: NSPoint, characterIndex: Int) -> NSRect {
+		// This is also asked where there is little room left in the line, but then the picture begins another one.
+		let width = textContainer.size.width - 2 * textContainer.lineFragmentPadding - indent
+
+		return NSRect(origin: .zero, size: PictureView.size(of: picture.dimensions, width: max(width, PictureView.minimumSide)))
+	}
+
+	override func cellSize() -> NSSize {
+		PictureView.size(of: picture.dimensions)
+	}
+
+	/// The view above the text does this.
+	override func draw(withFrame frame: NSRect, in view: NSView?) {}
+	override func draw(withFrame frame: NSRect, in view: NSView?, characterIndex: Int) {}
+	override func draw(withFrame frame: NSRect, in view: NSView?, characterIndex: Int, layoutManager: NSLayoutManager) {}
+
+	override func wantsToTrackMouse() -> Bool {
+		false
+	}
+
+	override func isAccessibilityElement() -> Bool {
+		true
+	}
+
+	override func accessibilityRole() -> NSAccessibility.Role? {
+		.image
+	}
+
+	override func accessibilityLabel() -> String? {
+		String(localized: "Picture \(picture.name)")
+	}
+
+	override func accessibilityValue() -> Any? {
+		spokenState()
+	}
+
+	override func accessibilityPerformPress() -> Bool {
+		guard let action = actions().first else { return false }
+
+		action.perform()
+
+		return true
+	}
+
+	override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+		actions().map { action in
+			NSAccessibilityCustomAction(name: action.title) {
+				action.perform()
+
+				return true
+			}
+		}
+	}
+}
+
+private final class PictureHost: NSHostingView<AnyView> {
+	var actions: () -> [TranscriptAction] = { [] }
+
+	override func menu(for event: NSEvent) -> NSMenu? {
+		(superview as? TranscriptTextView)?.menu(for: event, after: actions())
+	}
+
+	/// The text below has another pointer.
+	override func resetCursorRects() {
+		addCursorRect(bounds, cursor: .arrow)
+	}
 }
 
 /// How a reaction looks behind its text.
@@ -1041,6 +1228,8 @@ private extension NSAttributedString.Key {
 	static let quotedLine = NSAttributedString.Key("WiredQuotedLine")
 	/// Has the `ReactionChip` for a part of the line with the reactions.
 	static let reaction = NSAttributedString.Key("WiredReaction")
+	/// Has the `PictureCell` of a picture.
+	static let picture = NSAttributedString.Key("WiredPicture")
 	/// Marks what is not a part of the words of an entry.
 	static let addition = NSAttributedString.Key("WiredAddition")
 }
@@ -1188,18 +1377,77 @@ struct TranscriptStyle {
 	private func content(of entry: Transcript.Entry, isContinued: Bool, hasAdditions: Bool = true) -> NSAttributedString {
 		let result = lines(of: entry, isContinued: isContinued, hasAdditions: hasAdditions)
 
-		if hasAdditions, !entry.reactions.isEmpty {
-			let line = NSMutableAttributedString(attributedString: line(for: entry.reactions))
+		guard hasAdditions else {
+			if !entry.pictures.isEmpty {
+				let names = entry.pictures.map(\.spokenName).joined(separator: " ")
 
-			// The end of a paragraph has its style.
-			if result.length > 0, let style = result.attribute(.paragraphStyle, at: result.length - 1, effectiveRange: nil) {
-				line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: 1))
+				result.append(NSAttributedString(string: result.string.last?.isWhitespace == false ? " " + names : names, attributes: smallAttributes))
 			}
 
-			result.append(line)
+			return result
+		}
+
+		if !entry.pictures.isEmpty {
+			append(line(for: entry.pictures, of: entry.number), below: result)
+		}
+
+		if !entry.reactions.isEmpty {
+			append(line(for: entry.reactions), below: result)
 		}
 
 		return result
+	}
+
+	private func append(_ line: NSAttributedString, below text: NSMutableAttributedString) {
+		// Without words, there is nothing to end.
+		if text.length > 0, !text.string.hasSuffix("\n") {
+			var attributes = smallAttributes
+
+			attributes[.addition] = true
+			// The end of a paragraph has its style.
+			attributes[.paragraphStyle] = text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil)
+			text.append(NSAttributedString(string: "\n", attributes: attributes))
+		}
+
+		text.append(line)
+	}
+
+	/// The places of the pictures, below the text.
+	private func line(for pictures: [Picture], of entry: EntryID?) -> NSAttributedString {
+		let result = NSMutableAttributedString()
+
+		for picture in pictures {
+			let attachment = NSTextAttachment(), cell = PictureCell(picture, entry: entry, indent: additionStyle.headIndent)
+
+			if result.length > 0 {
+				result.append(NSAttributedString(string: " ", attributes: smallAttributes))
+			}
+
+			attachment.attachmentCell = cell
+			result.append(NSAttributedString(attachment: attachment))
+			result.addAttributes([.picture: cell, .font: smallFont], range: NSRange(location: result.length - 1, length: 1))
+		}
+
+		result.addAttribute(.addition, value: true, range: NSRange(location: 0, length: result.length))
+		result.addAttribute(.paragraphStyle, value: additionStyle, range: NSRange(location: 0, length: result.length))
+
+		return result
+	}
+
+	/// How the lines below the text are arranged.
+	private var additionStyle: NSMutableParagraphStyle {
+		let style = NSMutableParagraphStyle()
+
+		if isCompact {
+			(style.firstLineHeadIndent, style.headIndent) = (12, 12)
+		} else {
+			(style.firstLineHeadIndent, style.headIndent, style.tailIndent) = (Self.textIndent, Self.textIndent, Self.maximumWidth)
+		}
+
+		style.lineSpacing = 4
+		style.paragraphSpacingBefore = 6
+
+		return style
 	}
 
 	private func lines(of entry: Transcript.Entry, isContinued: Bool, hasAdditions: Bool) -> NSMutableAttributedString {
@@ -1263,13 +1511,13 @@ struct TranscriptStyle {
 
 	/// The emoji of the users and how many have given each, below the text.
 	private func line(for reactions: [Reaction]) -> NSAttributedString {
-		let result = NSMutableAttributedString(string: "\n", attributes: smallAttributes)
+		let result = NSMutableAttributedString()
 
 		for reaction in reactions {
 			var attributes = smallAttributes
 			let accent = hasOwnColors ? color : .controlAccentColor
 
-			if result.length > 1 {
+			if result.length > 0 {
 				result.append(NSAttributedString(string: " ", attributes: attributes))
 			}
 
@@ -1287,17 +1535,10 @@ struct TranscriptStyle {
 
 		result.addAttribute(.addition, value: true, range: NSRange(location: 0, length: result.length))
 
-		let style = NSMutableParagraphStyle()
-
-		if isCompact {
-			(style.firstLineHeadIndent, style.headIndent) = (12, 12)
-		} else {
-			(style.firstLineHeadIndent, style.headIndent, style.tailIndent) = (Self.textIndent, Self.textIndent, Self.maximumWidth)
-		}
+		let style = additionStyle
 
 		style.lineSpacing = 9
-		style.paragraphSpacingBefore = 6
-		result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 1, length: result.length - 1))
+		result.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: result.length))
 
 		return result
 	}

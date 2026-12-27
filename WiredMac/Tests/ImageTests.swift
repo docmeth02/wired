@@ -634,6 +634,137 @@ final class ImageTests: ViewTestCase {
 			size: NSSize(width: 520, height: 420), showing: ["Single Boards", "Can't see the board", "Crew"])
 	}
 
+	/// Pictures in all states in the chat, those of a message that is written, a message of another user, and the window of one.
+	func testPictures() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel(bookmarks: [])
+		let answers = server.answer(agreement: "x1 draft=1 entries=1 pictures=1 rights=1 boards=1",
+			parameters: "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=1000000") { command in
+			switch command {
+			case "PICTURE 34": ["540"]
+			case "PICTURE 35": ["541 retry=0"]
+			default: []
+			}
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.isLoading == false && model.sessions.first?.canSendPictures == true }
+
+		let session = model.sessions[0], chat = session.publicChat
+		var number = 0
+
+		func pictures(_ pictures: [(id: Int, kind: String, size: Int, width: Int, height: Int)]) -> String {
+			"pictures=" + pictures.map { "\($0.id)\u{1E}\($0.kind)\u{1E}\($0.size)\u{1E}Harbor \($0.id).\($0.kind)\u{1E}\u{1E}\($0.width)\u{1E}\($0.height)" }.joined(separator: "\u{1D}")
+		}
+
+		func say(_ text: String, _ items: [(id: Int, kind: String, size: Int, width: Int, height: Int)], reactions: String = "") throws {
+			number += 1
+			try server.send("300 1|8|\(text)|id=\(number)|time=\(Date.now.formatted(.iso8601))|\(pictures(items))\(reactions)")
+		}
+
+		session.settings.pictureOptions.loading = .small
+		session.settings.pictureOptions.motion = .onClick
+		try server.send("302 1|8|0|0|0|Mira|mira|||At the harbor||member=1|extended=1")
+		try server.send("302 1|10|0|0|0|Okapi|guest|||||member=0|extended=0")
+		try await wait { chat.people.count == 3 }
+
+		let photo = try await PictureDecoder.shared.decode(TestPicture.photo(width: 900, height: 600))
+		let animation = try await PictureDecoder.shared.decode(TestPicture.animation(width: 200, height: 120))
+
+		for (id, content) in [(31, photo), (32, animation), (36, photo)] {
+			let file = content.file
+
+			session.pictures.add(Picture(id: EntryID(id), kind: file.kind, size: file.data.count, name: "", dimensions: file.dimensions), content: content)
+		}
+
+		try say("The harbor this morning, and the new buoy", [(31, "jpeg", 180_000, 900, 600), (32, "gif", 24_000, 200, 120)])
+		try await wait { chat.transcript.entries.last?.number == 1 }
+		model.isWindowActive = true
+		model.show(.chat, of: session)
+		try await draw(model, name: "pictures-chat", showing: "The harbor this morning")
+		try say("", [(33, "png", 5_400_000, 3000, 2000), (34, "png", 90_000, 300, 200), (35, "png", 120_000, 240, 180), (37, "bmp", 9000, 200, 200)])
+		try say("Lighthouse", [(38, "png", 5_400_000, 60, 60)])
+		try await wait { chat.transcript.entries.last?.number == 3 }
+
+		// What is read is decoded again, so it has to be real.
+		chat.pictures.add([.data(try TestPicture.photo(width: 3000, height: 2000), name: "Boats.jpg"), .data(TestPicture.animation(), name: "Buoy.gif"), .data(Data(), name: "Letter.txt")],
+			maximumCount: 4)
+		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 2 }
+		chat.draft = "And these are from yesterday"
+		try await draw(model, name: "pictures-chat-all", showing: "was deleted", "Keep the original size", "Everybody can see", "yesterday")
+
+		// Without the note about the file that is none.
+		chat.pictures.remove(chat.pictures.items[1])
+		model.settings.chatAppearance.isCompact.toggle()
+		try await draw(model, name: "pictures-chat-compact", showing: "Mira: Lighthouse")
+
+		// Another user, whose program can't show any.
+		try server.send("305 8|Look|\(pictures([(36, "jpeg", 180_000, 900, 600), (39, "png", 3_000_000, 800, 600)]))")
+		try await wait { session.messages.conversations.count == 1 }
+		session.showConversation(with: try XCTUnwrap(chat.people.first { $0.nick == "Okapi" }))
+
+		let conversation = try XCTUnwrap(session.messages.conversations.first { $0.person.nick == "Okapi" })
+
+		conversation.pictures.add([.data(try TestPicture.photo(.png), name: "Boats.png")], maximumCount: 4)
+		try await wait { conversation.pictures.items.count == 1 }
+		model.show(.messages, of: session)
+		try await draw(model, name: "pictures-message-old", showing: "The server deletes the pictures", "Okapi")
+		session.messages.selection = session.messages.conversations.first { $0.person.nick == "Mira" }?.id
+		try await draw(model, name: "pictures-message", showing: "Look")
+
+		for (name, content, isPrivate) in [("photo", photo, true), ("animation", animation, false)] {
+			let picture = Picture(id: 1, kind: content.file.kind, size: content.file.data.count, name: "Harbor", dimensions: content.file.dimensions)
+
+			try await draw(PictureViewer(picture: picture, shown: content, isPrivate: isPrivate, settings: model.settings).background(.background), name: "pictures-window-\(name)",
+				size: PictureViewer.size(of: content.file.shownDimensions, on: CGSize(width: 1000, height: 700)), showing: ["Save"])
+		}
+	}
+
+	/// A topic of which each entry has pictures, and a new one.
+	func testPicturesOnBoards() async throws {
+		let server = try await startJoiningServer(version: .extended, with: "boards")
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.last?.boards.canManage == true && model.sessions.last?.boards.isLoaded == true && model.sessions.last?.canSendPictures == true }
+
+		let session = try XCTUnwrap(model.sessions.last), boards = session.boards
+
+		model.isWindowActive = true
+		model.show(.boards, of: session)
+		try await boards.save(BoardChanges(name: "Boats"), of: nil)
+
+		let board = try XCTUnwrap(boards.selectedBoard)
+
+		func add(_ pictures: [(Data, String)], to draft: PictureDraft) async throws {
+			draft.add(pictures.map { .data($0.0, name: $0.1) }, maximumCount: 4)
+			try await wait { draft.items.count == pictures.count }
+		}
+
+		try await wait { board.start != nil }
+		boards.setDraft(Boards.Draft(title: "", text: ""), for: board)
+		try await add([(TestPicture.photo(width: 600, height: 400), "Harbor.jpg")], to: boards.pictures(for: board))
+		try await boards.post(in: board)
+
+		let topic = try XCTUnwrap(board.selectedTopic)
+
+		try await add([(TestPicture.photo(width: 300, height: 400), "Tower.jpg"), (TestPicture.animation(), "Buoy.gif")], to: boards.pictures(for: topic))
+		boards.setDraft("Two more", for: topic)
+		boards.reply(to: topic)
+		try await wait { topic.replies.count == 1 && !boards.isReplying }
+		try await add([(TestPicture.photo(width: 300, height: 400), "Tower.jpg")], to: boards.pictures(for: topic))
+		try await draw(model, name: "pictures-topic", showing: "Two more")
+
+		boards.setDraft(Boards.Draft(title: "Sails", text: "All of them"), for: board)
+		try await add([(TestPicture.photo(width: 3000, height: 2000), "Sail.jpg")], to: boards.pictures(for: board))
+		try await draw(SheetView(model: model, sheet: .newTopic(session, board)).background(.background), name: "pictures-new-topic", size: NSSize(width: 600, height: 480),
+			showing: ["New Topic", "Keep the original"])
+	}
+
 	/// Text with all formats, in the chat with its looks, in messages, in the topic and while it is written.
 	func testFormattedText() async throws {
 		let server = try await startServer(.scripted)
@@ -1039,7 +1170,7 @@ final class ImageTests: ViewTestCase {
 			showing: ["The language changes when", "Restart Application"])
 
 		// All of the page that is longer than the window.
-		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 900),
+		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 960),
 			showing: ["Ignored Users", "Address: 192.0.2.7", "Stop Ignoring"])
 	}
 

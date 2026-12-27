@@ -37,7 +37,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
 
 		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
-			passwords: Keychain(service: identifier), eventPresenter: presenter,
+			passwords: Keychain(service: identifier), pictureCache: PictureCache(folder: PictureCache.usualFolder), eventPresenter: presenter,
 			oldClient: InstalledOldClient(), connectsAtStart: true)
 
 		super.init()

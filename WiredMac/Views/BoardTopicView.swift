@@ -84,9 +84,10 @@ struct BoardTopicView: View {
 
 			if board.board.canReply {
 				Divider()
-				ReplyField(session: session, boards: boards, topic: topic)
+				ReplyField(session: session, boards: boards, board: board, topic: topic)
 			}
 		}
+		.takesPictures(session, boards.pictures(for: topic), isOff: !board.board.canReply)
 	}
 
 	private var header: some View {
@@ -202,8 +203,15 @@ private struct EntryRow: View {
 					heading
 					context
 
-					LinkedText(text: entry.text, backgroundColor: .textBackgroundColor)
-						.chatText()
+					if !entry.text.isEmpty {
+						LinkedText(text: entry.text, backgroundColor: .textBackgroundColor)
+							.chatText()
+					}
+
+					if !entry.pictures.isEmpty {
+						PictureList(session: session, pictures: entry.pictures, entry: entry.id)
+							.padding(.top, 2)
+					}
 
 					if !entry.reactions.isEmpty {
 						ReactionChips(session: session, entry: entry, isPanelShown: $isReactionPanelShown)
@@ -272,7 +280,7 @@ private struct EntryRow: View {
 		if let id = entry.answeredEntry, id != topic.id {
 			if let answered = topic.entry(id), !answered.isDeleted, !boards.isIgnored(answered) {
 				Button { showEntry(id) } label: {
-					quote("\(answered.nick): \(answered.text.string.beginning(Self.maximumQuoteLength))")
+					quote("\(answered.nick): \(answered.words.beginning(Self.maximumQuoteLength))")
 				}
 				.buttonStyle(.plain)
 				.help("Show the entry that this one answers")
@@ -352,26 +360,29 @@ private struct EntryRow: View {
 private struct ReplyField: View {
 	let session: Session
 	let boards: Boards
+	let board: BoardContents
 	let topic: BoardTopic
 
 	var body: some View {
 		VStack(spacing: 0) {
 			if let answered = topic.answered {
 				ReplyBar(title: answered.isDeleted ? String(localized: "Reply to a deleted entry") : String(localized: "Reply to \(answered.nick)"),
-					text: answered.isDeleted ? "" : answered.text.string.beginning(200), help: "Answer the topic instead") { topic.answered = nil }
+					text: answered.isDeleted ? "" : answered.words.beginning(200), help: "Answer the topic instead") { topic.answered = nil }
 			}
 
-			InputField(text: Binding(get: { draft }, set: { boards.setDraft($0, for: topic) }), prompt: prompt, note: boards.isTooLong(draft) ? String(localized: "The text is too long.") : session.formattingProblem(of: draft),
-				takesFormatting: session.takesFormatting, editedID: topic.answered?.id) { key in
-				switch key {
-				case .send: boards.reply(to: topic)
-				case .clear where topic.answered != nil: topic.answered = nil
-				default: return false
+			PictureComposer(session: session, draft: boards.pictures(for: topic), audience: board.board.isPublic ? .everybody : .readers) {
+				InputField(text: Binding(get: { draft }, set: { boards.setDraft($0, for: topic) }), prompt: prompt, note: boards.isTooLong(draft) ? String(localized: "The text is too long.") : session.formattingProblem(of: draft),
+					takesFormatting: session.takesFormatting, editedID: topic.answered?.id) { key in
+					switch key {
+					case .send: boards.reply(to: topic)
+					case .clear where topic.answered != nil: topic.answered = nil
+					default: return false
+					}
+
+					return true
 				}
-
-				return true
+				.disabled(boards.isReplying)
 			}
-			.disabled(boards.isReplying)
 		}
 	}
 

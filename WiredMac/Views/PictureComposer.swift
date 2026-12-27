@@ -1,0 +1,278 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Who gets the pictures of a message, for what the user has to know before.
+enum PictureAudience: Equatable {
+	/// Everybody, also those who can only see the files.
+	case everybody
+	/// Those who can read an entry that is stored.
+	case readers
+	/// Some users for a short time. `missing` are the nicks of those whose programs can't show pictures.
+	case some(missing: [String])
+}
+
+/// A field for a message that can have pictures. Without the right to send them, it is only the field.
+struct PictureComposer<Field: View>: View {
+	let session: Session
+	let draft: PictureDraft
+	let audience: PictureAudience
+	/// Whether the text can't have pictures now, for example because it is an old one.
+	var isOff = false
+	@ViewBuilder let field: Field
+
+	var body: some View {
+		let isPossible = session.canSendPictures && !isOff
+
+		VStack(spacing: 0) {
+			if !draft.isEmpty, !isOff {
+				PictureStrip(session: session, draft: draft, audience: audience)
+			}
+
+			HStack(alignment: .bottom, spacing: 0) {
+				if isPossible {
+					PictureButton(session: session, draft: draft)
+						.labelStyle(.iconOnly)
+						.font(.title3)
+						.padding(.leading, 14)
+						.padding(.bottom, 15)
+				}
+
+				field
+					.environment(\.pictureTarget, isPossible && !draft.isSending ? PictureTarget(draft: draft, maximumCount: session.maximumPictureCount) : nil)
+			}
+		}
+	}
+}
+
+/// Lets the user choose pictures.
+struct PictureButton: View {
+	let session: Session
+	let draft: PictureDraft
+
+	@State private var isChoosing = false
+
+	var body: some View {
+		Button("Add Pictures…", systemImage: "photo.badge.plus") { isChoosing = true }
+			.buttonStyle(.plain)
+			.foregroundStyle(.secondary)
+			.help("Add Pictures…")
+			.disabled(draft.isSending)
+			.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+				if case .success(let urls) = result {
+					draft.add(urls.map(PictureDraft.Source.file), maximumCount: session.maximumPictureCount)
+				}
+			}
+	}
+}
+
+/// The chosen pictures above the text, how they are sent, and how far that is.
+struct PictureStrip: View {
+	private static let side = 72.0
+
+	let session: Session
+	@Bindable var draft: PictureDraft
+	let audience: PictureAudience
+	/// The space beside it.
+	var margin = 16.0
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			if !draft.items.isEmpty || draft.readingCount > 0 {
+				ScrollView(.horizontal) {
+					HStack(spacing: 8) {
+						ForEach(draft.items, content: tile)
+
+						ForEach(0..<draft.readingCount, id: \.self) { _ in
+							LoadingView()
+								.controlSize(.small)
+								.frame(width: Self.side, height: Self.side)
+								.background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
+						}
+					}
+				}
+				.scrollIndicators(.never)
+				.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+			}
+
+			if let problem = draft.problem {
+				HStack(alignment: .firstTextBaseline) {
+					Label(problem, systemImage: "exclamationmark.triangle")
+						.font(.callout)
+						.fixedSize(horizontal: false, vertical: true)
+
+					if draft.items.isEmpty {
+						Spacer(minLength: 0)
+						Button("OK", action: draft.removeAll)
+							.controlSize(.small)
+					}
+				}
+			}
+
+			if draft.isSending {
+				HStack(spacing: 10) {
+					ProgressView(value: draft.progress)
+						.accessibilityLabel("Sending the pictures")
+					Button("Cancel", action: draft.cancel)
+						.controlSize(.small)
+						.help("Stop sending. The text and the pictures stay here.")
+				}
+			} else if !draft.items.isEmpty {
+				if draft.hasChanges(maximumBytes: session.agreement?.parameters.pictureSize ?? 0) {
+					Toggle("Keep the original size and format", isOn: $draft.keepsOriginals)
+						.font(.callout)
+				}
+
+				ForEach(notes, id: \.self) { note in
+					Text(note)
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+				}
+			}
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.padding(.horizontal, margin)
+		.padding(.top, 12)
+	}
+
+	private func tile(_ item: PictureDraft.Item) -> some View {
+		Image(decorative: item.image, scale: 1)
+			.resizable()
+			.scaledToFill()
+			.frame(width: Self.side, height: Self.side)
+			.clipShape(.rect(cornerRadius: 8))
+			.overlay {
+				RoundedRectangle(cornerRadius: 8)
+					.strokeBorder(.separator)
+			}
+			.help(item.name)
+			.accessibilityElement()
+			.accessibilityLabel("Picture \(item.name)")
+			.accessibilityAddTraits(.isImage)
+			.overlay(alignment: .topTrailing) {
+				if !draft.isSending {
+					Button("Remove \(item.name)", systemImage: "xmark.circle.fill") { draft.remove(item) }
+						.labelStyle(.iconOnly)
+						.buttonStyle(.plain)
+						.symbolRenderingMode(.palette)
+						.foregroundStyle(.white, .black.opacity(0.6))
+						.padding(4)
+						.help("Remove")
+				}
+			}
+	}
+
+	/// What is not obvious, and can't be undone later.
+	private var notes: [String] {
+		let audienceNote: String? = switch audience {
+		case .everybody: String(localized: "Everybody can see the pictures, and may find them among the files of the server.")
+		case .readers: nil
+		case .some(let missing):
+			[String(localized: "The server deletes the pictures after 24 hours at the latest."),
+				missing.isEmpty ? nil : String(localized: "The programs of these people can't show pictures: \(missing.formatted(.list(type: .and)))")]
+				.compactMap(\.self).joined(separator: " ")
+		}
+
+		let hasDetails = !session.settings.pictureOptions.removesDetails
+
+		return [audienceNote, hasDetails ? String(localized: "What the pictures say about the place, the time and the camera is sent as well.") : nil].compactMap(\.self)
+	}
+}
+
+/// Where the pictures go that are pasted or dropped into a field.
+struct PictureTarget: Equatable, Sendable {
+	let draft: PictureDraft
+	let maximumCount: Int
+
+	@MainActor
+	func add(_ sources: [PictureDraft.Source]) {
+		draft.add(sources, maximumCount: maximumCount)
+	}
+
+	static func ==(a: Self, b: Self) -> Bool {
+		a.draft === b.draft && a.maximumCount == b.maximumCount
+	}
+}
+
+extension EnvironmentValues {
+	/// `nil` if a field can only have text.
+	@Entry var pictureTarget: PictureTarget?
+}
+
+extension View {
+	/// Lets the user drop pictures here for the next message.
+	func takesPictures(_ session: Session, _ draft: PictureDraft, isOff: Bool = false) -> some View {
+		modifier(PictureDrop(session: session, draft: draft, isOff: isOff))
+	}
+}
+
+private struct PictureDrop: ViewModifier {
+	let session: Session
+	let draft: PictureDraft
+	let isOff: Bool
+
+	@State private var isTargeted = false
+
+	func body(content: Content) -> some View {
+		content
+			.onDrop(of: session.canSendPictures && !isOff && !draft.isSending ? [.fileURL, .image] : [], isTargeted: $isTargeted) { providers in
+				Task {
+					var sources: [PictureDraft.Source] = []
+
+					for provider in providers {
+						if let source = await provider.pictureSource() {
+							sources.append(source)
+						}
+					}
+
+					draft.add(sources, maximumCount: session.maximumPictureCount)
+				}
+
+				return true
+			}
+			.overlay {
+				if isTargeted {
+					RoundedRectangle(cornerRadius: 10)
+						.strokeBorder(.tint, lineWidth: 3)
+						.padding(3)
+						.allowsHitTesting(false)
+				}
+			}
+	}
+}
+
+@MainActor
+private extension NSItemProvider {
+	/// A file, or a picture from another application.
+	func pictureSource() async -> PictureDraft.Source? {
+		let name = suggestedName ?? String(localized: "Picture")
+
+		if hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+			return await withCheckedContinuation { continuation in
+				_ = loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url.map(PictureDraft.Source.file)) }
+			}
+		}
+
+		guard let type = registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return nil }
+
+		return await withCheckedContinuation { continuation in
+			_ = loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data.map { .data($0, name: name) }) }
+		}
+	}
+}
+
+extension NSPasteboard {
+	/// The pictures on the pasteboard: files, or one that was copied in another application. Text comes first, as many
+	/// applications also offer a picture of it.
+	var pictures: [PictureDraft.Source] {
+		let urls = readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]]) as? [URL] ?? []
+
+		guard urls.isEmpty else { return urls.map(PictureDraft.Source.file) }
+		guard string(forType: .string) == nil else { return [] }
+
+		// The original format first, with its animation.
+		let types = [.gif, .png, .jpeg, .heic, .webP, .tiff].map { (type: UTType) in PasteboardType(type.identifier) }
+
+		return availableType(from: types).flatMap(data).map { [.data($0, name: String(localized: "Picture"))] } ?? []
+	}
+}

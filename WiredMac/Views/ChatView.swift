@@ -11,7 +11,7 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					actions: Self.lineActions(model, session, chat), reactions: Self.reactions(session, chat), controller: chat.transcriptController)
+					actions: Self.lineActions(model, session, chat), reactions: Self.reactions(session, chat), pictures: Self.pictures(session), controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 					.overlay(alignment: .top) { searchNote }
 				Divider()
@@ -22,11 +22,14 @@ struct ChatView: View {
 					ReplyBar(title: answered.quote.replyTitle, text: answered.quote.text, help: "Send the text without a relation to that line", cancel: chat.endAnswering)
 				}
 
-				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
-					takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
-					editedID: chat.editing?.number ?? shownAnswered?.number, takesLines: session.takesLinesInChat, onKey: receive)
-					.disabled(chat.hasEnded)
+				PictureComposer(session: session, draft: chat.pictures, audience: pictureAudience, isOff: takesNoPictures) {
+					InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
+						takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
+						editedID: chat.editing?.number ?? shownAnswered?.number, takesLines: session.takesLinesInChat, onKey: receive)
+						.disabled(chat.hasEnded)
+				}
 			}
+			.takesPictures(session, chat.pictures, isOff: takesNoPictures)
 		} side: {
 			if let person = session.inspectedPerson, chat.contains(person) {
 				UserInfoView(model: model, session: session, person: person)
@@ -79,6 +82,15 @@ struct ChatView: View {
 	/// The line that the next one answers, if the server takes that at the moment.
 	private var shownAnswered: Chat.Answered? {
 		session.canAnswerLines(of: chat) ? chat.answered : nil
+	}
+
+	/// An old line keeps the pictures that it has.
+	private var takesNoPictures: Bool {
+		chat.hasEnded || chat.editing != nil
+	}
+
+	private var pictureAudience: PictureAudience {
+		chat.isPublic ? .everybody : .some(missing: chat.people.filter { $0.isExtended == false }.map(\.nick))
 	}
 
 	/// If each line becomes a message of its own, every one of them would have the number 1.
@@ -253,6 +265,16 @@ struct ChatView: View {
 			guard let session, let number = number(id, chat) else { return AnyView(EmptyView()) }
 
 			return AnyView(ReactionPanel(session: session, number: number, isHint: isHint, close: close))
+		}
+	}
+
+	private static func pictures(_ session: Session) -> TranscriptPictures {
+		TranscriptPictures { [weak session] picture, entry in
+			session.map { AnyView(PictureView(session: $0, picture: picture, entry: entry, hasMenu: false)) } ?? AnyView(EmptyView())
+		} actions: { [weak session] picture, entry in
+			session.map { PictureActions(session: $0, picture: $0.pictures.picture(picture, of: entry)).all } ?? []
+		} state: { [weak session] picture, entry in
+			session?.pictures.picture(picture, of: entry).stateDescription ?? ""
 		}
 	}
 
