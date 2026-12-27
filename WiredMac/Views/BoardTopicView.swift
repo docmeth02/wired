@@ -2,10 +2,8 @@ import SwiftUI
 
 /// A topic on a board with its replies, and the field for a new one.
 struct BoardTopicView: View {
-	/// What the view can scroll to.
+	/// What the view can scroll to besides the entries, which have their numbers.
 	private enum Mark: Hashable {
-		case entry(EntryID)
-		case unreadLine
 		case end
 	}
 
@@ -15,6 +13,8 @@ struct BoardTopicView: View {
 	let board: BoardContents
 	let topic: BoardTopic
 
+	/// Whether the topic shows the place where the user goes on reading.
+	@State private var isOpened = false
 	/// Whether the user sees the end, where new replies appear.
 	@State private var isAtEnd = false
 	/// The first reply when the user has asked for earlier ones.
@@ -22,7 +22,7 @@ struct BoardTopicView: View {
 
 	var body: some View {
 		// Rows that are made later would not follow it.
-		let firstUnreadID = topic.firstUnreadID
+		let firstUnreadID = boards.firstUnreadID(in: topic)
 
 		VStack(spacing: 0) {
 			header
@@ -31,18 +31,20 @@ struct BoardTopicView: View {
 			ScrollViewReader { proxy in
 				ScrollView {
 					LazyVStack(alignment: .leading, spacing: 0) {
-						row(topic.first) { proxy.scrollTo($0, anchor: .center) }
+						row(topic.first, proxy)
+							.id(topic.id)
 						earlierReplies
 
-						ForEach(topic.replies.filter { !boards.isIgnored($0) }) { entry in
-							if entry.id == firstUnreadID {
-								UnreadLine()
-									.id(Mark.unreadLine)
-							} else {
-								Divider()
-							}
+						ForEach(boards.replies(to: topic)) { entry in
+							VStack(alignment: .leading, spacing: 0) {
+								if entry.id == firstUnreadID {
+									UnreadLine()
+								} else {
+									Divider()
+								}
 
-							row(entry) { proxy.scrollTo($0, anchor: .center) }
+								row(entry, proxy)
+							}
 						}
 
 						Color.clear
@@ -58,20 +60,24 @@ struct BoardTopicView: View {
 				.focusEffectDisabled()
 				.focusedOnOpening(!board.board.canReply)
 				.accessibilityLabel(topic.title)
+				// What has just arrived is not in the list yet, and nothing could be scrolled to it.
 				.onChange(of: topic.isOpening, initial: true) { _, isOpening in
 					if !isOpening {
-						showOpeningPlace(with: proxy)
+						Task {
+							showOpeningPlace(with: proxy)
+							isOpened = true
+						}
 					}
 				}
 				.onChange(of: topic.replies.last?.id) { _, last in
-					if !topic.isOpening, let last, isAtEnd || topic.entry(last).map(boards.isOwn) == true {
-						withAnimation { proxy.scrollTo(Mark.end, anchor: .bottom) }
+					if isOpened, let last, isAtEnd || topic.entry(last).map(boards.isOwn) == true {
+						Task { proxy.scrollTo(Mark.end, anchor: .bottom) }
 					}
 				}
 				.onChange(of: topic.replies.first?.id) {
 					if let previousFirst {
 						self.previousFirst = nil
-						proxy.scrollTo(Mark.entry(previousFirst), anchor: .top)
+						Task { proxy.scrollTo(previousFirst, anchor: .top) }
 					}
 				}
 			}
@@ -129,18 +135,17 @@ struct BoardTopicView: View {
 		}
 	}
 
-	private func row(_ entry: StoredEntry, scroll: @escaping (Mark) -> Void) -> some View {
-		EntryRow(model: model, session: session, boards: boards, board: board, topic: topic, entry: entry) { scroll(.entry($0)) }
-			.id(Mark.entry(entry.id))
+	private func row(_ entry: StoredEntry, _ proxy: ScrollViewProxy) -> some View {
+		EntryRow(model: model, session: session, boards: boards, board: board, topic: topic, entry: entry) { proxy.scrollTo($0, anchor: .center) }
 			.onAppear { boards.setVisible(true, entry.id, in: topic) }
 			.onDisappear { boards.setVisible(false, entry.id, in: topic) }
 	}
 
 	/// Begins where the user has stopped reading, or at the end if everything was read.
 	private func showOpeningPlace(with proxy: ScrollViewProxy) {
-		if let unread = topic.firstUnreadID {
+		if let unread = boards.firstUnreadID(in: topic) {
 			if unread != topic.id {
-				proxy.scrollTo(Mark.unreadLine, anchor: .top)
+				proxy.scrollTo(unread, anchor: .top)
 			}
 		} else if !topic.replies.isEmpty {
 			proxy.scrollTo(Mark.end, anchor: .bottom)

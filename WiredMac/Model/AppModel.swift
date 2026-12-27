@@ -300,7 +300,10 @@ final class AppModel {
 
 	private func updateShownPages() {
 		for session in sessions {
-			let shownPage = isWindowActive && shownSession?.session === session ? shownSession?.page : nil
+			let page = shownSession?.session === session ? shownSession?.page : nil
+			let shownPage = isWindowActive ? page : nil
+
+			session.boards.isInWindow = page == .boards
 
 			if session.shownPage != shownPage {
 				session.shownPage = shownPage

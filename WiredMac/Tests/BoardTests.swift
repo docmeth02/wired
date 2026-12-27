@@ -309,6 +309,46 @@ final class BoardTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
+	/// What ignored users write is not shown, but doesn't stay unread for ever.
+	func testIgnoredUsers() async throws {
+		let server = try await startBoardServer()
+		let admin = try await logInAdmin(to: server)
+		let everything = BoardChanges(access: [user("guest"): Board.Access(canStartTopics: true, canReply: true)])
+		let boats = try await createBoard("Boats", admin, everything)
+		let topic = try await post("Sails", in: boats, admin)
+		let mira = try await logInGuest(to: server), noor = try await logInGuest("Noor", to: server)
+
+		admin.shownPage = .chat
+		admin.settings.ignoredUsers = [IgnoredUser(nick: "Mira", login: "guest", address: "")]
+
+		for (guest, text) in [(mira, "One"), (noor, "Two"), (mira, "Three")] {
+			let board = try await board("Boats", guest)
+
+			try await wait { board.topic(topic.id) != nil }
+			try await reply(FormattedText(text), to: XCTUnwrap(board.topic(topic.id)), guest)
+		}
+
+		try await wait { topic.replies.count == 3 }
+		XCTAssertEqual(topic.unreadCount, 3)
+		XCTAssertEqual(topic.firstUnreadID, topic.replies[0].id)
+		XCTAssertEqual(admin.boards.firstUnreadID(in: topic), topic.replies[1].id)
+		XCTAssertEqual(admin.boards.replies(to: topic).map(\.text.string), ["Two"])
+
+		// The last one is not on the screen.
+		admin.shownPage = .boards
+		admin.boards.setVisible(true, topic.id, in: topic)
+		XCTAssertEqual(topic.unreadCount, 3)
+		admin.boards.setVisible(true, topic.replies[1].id, in: topic)
+		XCTAssertEqual(topic.unreadCount, 0)
+		XCTAssertEqual(boats.unreadCount, 0)
+
+		// A topic of an ignored user is neither shown nor counted.
+		try await post("Anchors", in: try await board("Boats", mira), mira)
+		try await wait { boats.topics.count == 2 }
+		XCTAssertEqual(admin.boards.topics(of: boats).map(\.id), [topic.id])
+		XCTAssertEqual(admin.boards.unreadCount, 0)
+	}
+
 	/// Boards and entries have numbers of their own.
 	func testEntryWithNumberOfBoard() async throws {
 		let server = try await startBoardServer()

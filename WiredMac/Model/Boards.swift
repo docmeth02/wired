@@ -50,13 +50,22 @@ final class Boards {
 	private(set) var topicDrafts: [EntryID: Draft] = [:]
 	private(set) var replyDrafts: [EntryID: FormattedText] = [:]
 
-	/// Whether the user sees the boards.
+	/// Whether the user sees the boards, so that entries are read.
 	@ObservationIgnored var isShown = false {
 		didSet {
 			if isShown, !oldValue {
 				failure = nil
 				load()
 				noteReading()
+			}
+		}
+	}
+
+	/// Whether the window shows the boards, also while the user is in another application.
+	@ObservationIgnored var isInWindow = false {
+		didSet {
+			if isInWindow, !oldValue {
+				load()
 			}
 		}
 	}
@@ -175,7 +184,7 @@ final class Boards {
 
 		if needsBoards { return .boards }
 
-		if isShown, let board = selectedBoard {
+		if isShown || isInWindow, let board = selectedBoard {
 			if let topic = board.selectedTopic, topic.needsReplies { return .replies(topic.id, board: board.id) }
 			if board.needsTopics { return .topics(board.id) }
 		}
@@ -447,7 +456,7 @@ final class Boards {
 		guard let board = board(id) else { return }
 
 		if selection == id {
-			if isShown || hasDraft(board) {
+			if isShown || isInWindow || hasDraft(board) {
 				close(board)
 			}
 
@@ -573,6 +582,18 @@ final class Boards {
 		board.topics.filter { !isIgnored($0.first) }
 	}
 
+	/// The replies that are not from ignored users.
+	func replies(to topic: BoardTopic) -> [StoredEntry] {
+		topic.replies.filter { !isIgnored($0) }
+	}
+
+	/// The first entry that is new for the user, and that is shown.
+	func firstUnreadID(in topic: BoardTopic) -> EntryID? {
+		guard let id = topic.firstUnreadID, id != topic.id else { return topic.firstUnreadID }
+
+		return topic.replies.first { $0.id >= id && !isIgnored($0) }?.id
+	}
+
 	func unreadCount(of board: BoardContents) -> Int {
 		let ignoredCount = board.topics.reduce(0) { $0 + (isIgnored($1.first) ? $1.unreadCount : 0) }
 
@@ -594,7 +615,10 @@ final class Boards {
 	}
 
 	private func noteReading() {
-		guard isShown, let board = selectedBoard, let topic = board.selectedTopic, let id = topic.visibleEntries.max() else { return }
+		guard isShown, let board = selectedBoard, let topic = board.selectedTopic, let last = topic.visibleEntries.max() else { return }
+
+		// Nobody will ever see the replies of ignored users that follow.
+		let id = topic.replies.reversed().prefix { $0.id > last }.allSatisfy(isIgnored) ? max(topic.replies.last?.id ?? last, last) : last
 
 		let count = topic.unreadCount
 

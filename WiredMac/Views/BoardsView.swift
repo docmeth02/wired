@@ -148,7 +148,7 @@ private struct BoardList: View {
 
 	var body: some View {
 		List(selection: Binding(get: { boards.selection }, set: { id in
-			// A board that is selected already goes back to its topics.
+			// A click below the boards changes nothing.
 			if let id {
 				boards.select(id)
 			}
