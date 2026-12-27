@@ -152,6 +152,7 @@ class EntriesTest(HistoryTestCase):
                                  [(message.fields, message.attributes) for message in messages[:-1]])
         self.assertEqual([text] * 2, self.texts(member))
         old.send("SAY", 1, "one\r\ntwo\n\nthree\x01")
+        old.sync()
         self.assertEqual((0, {}), tags.run("ME", 1, "four\nfive")[:2])
         self.assertEqual(["one", "two", "three ", "four", "five"], self.texts(member)[2:])
 
