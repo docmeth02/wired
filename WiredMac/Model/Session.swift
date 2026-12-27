@@ -88,6 +88,8 @@ final class Session: Identifiable {
 	private(set) var privateChats: [Chat] = []
 	private var allInvitations: [Invitation] = []
 	let messages = Messages()
+	/// What is typed for everybody but not sent.
+	var broadcastDraft = ""
 	let news = News()
 	@ObservationIgnored private(set) lazy var files = Files(session: self)
 	@ObservationIgnored private(set) lazy var search = FileSearch(session: self)
@@ -488,6 +490,24 @@ final class Session: Identifiable {
 		requests.send(command)
 	}
 
+	/// Sends what the user has typed. Calls `restore` if the server refuses it or can't tell any more what became of it.
+	private func send(_ command: Command, restore: @escaping () -> Void) {
+		guard hasCertainErrors else { return send(command) }
+
+		Task {
+			do {
+				try await perform([command])
+			} catch {
+				restore()
+
+				// The session itself shows that the connection is lost.
+				if !(error is LinkError) {
+					show(error)
+				}
+			}
+		}
+	}
+
 	private func send(_ commands: [Command], for purpose: Request.Purpose) {
 		if isConnected {
 			requests.send(commands, for: Request(purpose))
@@ -596,7 +616,8 @@ final class Session: Identifiable {
 	}
 
 	func setTopic(_ topic: FormattedText, of chat: Chat) {
-		send(.topic(chat.chatID, usable(topic)))
+		chat.topicDraft = nil
+		send(.topic(chat.chatID, usable(topic))) { chat.topicDraft = topic }
 	}
 
 	func canSetTopic(of chat: Chat) -> Bool {
@@ -1025,15 +1046,19 @@ final class Session: Identifiable {
 		let text = usable(text)
 		let target = self.conversation(with: person)
 
-		send(.message(text, to: person.id))
+		send(.message(text, to: person.id)) { [messages] in messages.takeBack(text, from: target) }
 		settings.statistics.addSentMessage()
 		messages.add(text, to: target, isOwn: true)
 		messages.selection = target.id
 		conversation.draft = FormattedText()
 	}
 
-	func broadcast(_ text: String) {
-		send(.broadcast(text))
+	/// Sends the draft to everybody.
+	func broadcast() {
+		let text = broadcastDraft
+
+		broadcastDraft = ""
+		send(.broadcast(text)) { [weak self] in self?.broadcastDraft.restore(text) }
 	}
 
 	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now, isPage: Bool = false, pageID: EntryID? = nil) {
@@ -1110,9 +1135,12 @@ final class Session: Identifiable {
 		send([.news], for: .news)
 	}
 
-	func post(_ text: String) {
-		send(.postNews(text))
+	/// Posts the draft in the news.
+	func postNews() {
+		let text = news.draft
+
 		news.draft = ""
+		send(.postNews(text)) { [news] in news.draft.restore(text) }
 	}
 
 	func clearNews() {

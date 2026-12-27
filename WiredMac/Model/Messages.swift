@@ -43,6 +43,12 @@ final class Conversation: Identifiable {
 		self.person = person
 	}
 
+	fileprivate func removeOwnMessage(_ text: FormattedText) {
+		if let index = messages.lastIndex(where: { $0.isOwn && $0.text == text }) {
+			characterCount -= messages.remove(at: index).text.fallback.utf16.count
+		}
+	}
+
 	fileprivate func forgetPageIDs() {
 		for index in messages.indices where messages[index].pageID != nil {
 			messages[index].pageID = nil
@@ -115,6 +121,12 @@ final class Messages {
 		}
 
 		return conversation
+	}
+
+	/// A message was not sent. It goes back to where it was typed.
+	func takeBack(_ text: FormattedText, from conversation: Conversation) {
+		conversation.removeOwnMessage(text)
+		conversation.draft.restore(text)
 	}
 
 	/// The server has other pages now.

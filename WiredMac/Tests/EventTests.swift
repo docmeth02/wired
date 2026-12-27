@@ -85,7 +85,8 @@ final class EventTests: ServerTestCase {
 		let alex = try XCTUnwrap(mira.publicChat.people.first)
 
 		mira.reply("Hi", to: mira.conversation(with: alex))
-		mira.post("Listening session")
+		mira.news.draft = "Listening session"
+		mira.postNews()
 		mira.startPrivateChat(with: alex)
 		try await wait { self.recorder.notices.count == 9 }
 		session.submit("own words", in: session.publicChat)

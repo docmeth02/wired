@@ -51,6 +51,8 @@ final class Chat: Identifiable {
 	/// The users in the order in which they came.
 	private(set) var people: [Person] = []
 	private(set) var topic: Topic?
+	/// A new topic that the server did not take.
+	var topicDraft: FormattedText?
 	private(set) var unreadCount = 0
 	/// Whether the list of users has not come yet.
 	private(set) var isLoading = true
