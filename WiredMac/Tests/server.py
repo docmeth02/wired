@@ -102,7 +102,7 @@ class Wired:
     """The server, with an Extension in front of it unless clients can use all that it knows."""
 
     def __init__(self, version):
-        self.server = harness.WiredServer({"attachments": "yes"})
+        self.server = harness.WiredServer()
         self.extension = None
         try:
             self.server.start()
@@ -140,6 +140,10 @@ class Wired:
                 raise AssertionError("wire shows %r:\n%s" % (text, self.wire.output))
         elif command == "account":
             self.set_rights(*arguments)
+        elif command == "attachments":
+            self.server.settings["attachments"] = "yes"
+            self.server.write_config()
+            self.server.send_signal(signal.SIGHUP)
         elif command == "history":
             self.server.settings["history time"] = arguments[0]
             self.server.write_config()

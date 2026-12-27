@@ -61,6 +61,10 @@ final class PictureTests: ServerTestCase {
 
 	func testChat() async throws {
 		let server = try await startServer(.wired), folder = try makeFolder("Pictures")
+
+		// Pictures of the public chat are also among the files.
+		try await server.order("attachments")
+
 		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server, pictureCache: PictureCache(folder: folder))
 		let content = try TestPicture.photo(.png), animation = TestPicture.animation()
 		let draft = admin.publicChat.pictures
