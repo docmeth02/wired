@@ -1,9 +1,13 @@
 """Wired 1.2: formatted text, and what sessions without it receive instead."""
 
+import concurrent.futures
 import importlib.util
+import itertools
 import json
 import os
 import random
+import re
+import threading
 import unittest
 
 import client
@@ -203,6 +207,36 @@ class StylesTest(StylesTestCase):
         user.wait_for(602)
         for command in commands:
             self.assertEqual(0, user.run(*command, TEXT, "style=" + STYLE).code)
+
+    def test_right_changes_while_sending(self):
+        """What was refused is received by nobody, and everything else by all, with its formatting."""
+        server = self.start(rights={"member": "style-text=0"})
+        sender, reader, plain = self.member(server), self.member(server), self.plain(server)
+        finished = threading.Event()
+
+        def change():
+            for value in itertools.cycle("10"):
+                if finished.is_set():
+                    break
+                self.edit(server, "users", lambda text: re.sub("style-text=.", "style-text=" + value, text))
+                self.reload(server)
+
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            changes = pool.submit(change)
+            try:
+                results = [sender.run("SAY", 1, "text %d" % index, "style=quote:0,4 quote:0,4" if index % 5 == 0 else
+                                      "style=quote:0,%d" % len("text %d" % index)).code for index in range(1, 400)]
+            finally:
+                finished.set()
+            changes.result()
+        self.assertLessEqual(set(results), {0, 516, 542})
+        accepted = ["text %d" % index for index, code in enumerate(results, 1) if code == 0]
+        self.assertTrue(accepted)
+        received = [message for message in reader.sync() if message.code == 300]
+        self.assertEqual([(text, "quote:0,%d" % len(text)) for text in accepted],
+                         [(message.fields[2], message.attributes["style"]) for message in received])
+        self.assertEqual(["> " + text for text in accepted],
+                         [message.fields[2] for message in plain.sync() if message.code == 300])
 
     def test_without_the_capability(self):
         """The attribute is one that the server doesn't know there, whatever it contains."""
