@@ -790,12 +790,14 @@ class LimitsTest(HistoryTestCase):
         self.query(server, "UPDATE store SET reserved = 60000")
         server.start()
         member = self.member(server)
-        self.reload(server, history_size=1000000)
-        longest = 0
+        self.begin_reload(server, history_size=1000000)
+        longest = count = 0
         while self.query(server, "SELECT size FROM sizes WHERE name = ''")[0][0] > 1000000:
             start = time.monotonic()
             self.say(member, "text")
             longest = max(longest, time.monotonic() - start)
+            count += 1
+        self.assertGreater(count, 5)
         self.assertLess(longest, 0.7)
 
     def test_settings(self):
