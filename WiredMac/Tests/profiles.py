@@ -28,7 +28,8 @@ class Profiles:
     def log_in(self, session):
         """Returns the attributes of the 201."""
         last = next((connect[0] for connect in reversed(self.connects) if connect[2] == session.login), None)
-        self.add(time.time(), session.nick, session.login, session.is_member)
+        if not session.administration.is_hidden(session.login):
+            self.add(time.time(), session.nick, session.login, session.is_member)
         return ["last=" + joining.date(last)] if session.is_member and last else []
 
     def log_out(self, session):
@@ -40,7 +41,8 @@ class Profiles:
     def list_connects(self, session, fields):
         if "read-connects" not in session.rights:
             return [516]
-        listed = [connect for connect in reversed(self.connects) if not self.is_hidden(connect[2])]
+        hidden = {login for login in {connect[2] for connect in self.connects} if self.is_hidden(login) or session.administration.is_hidden(login)}
+        listed = [connect for connect in reversed(self.connects) if connect[2] not in hidden]
         for seconds, nick, login, is_member in listed[:int(session.options(fields).get("limit", 50))]:
             session.send(b"370", joining.date(seconds), nick, login, "member=%d" % is_member)
         return [0]
@@ -56,7 +58,8 @@ class Profiles:
         if login in self.since:
             attributes.append("since=" + joining.date(self.since[login]))
         is_connected = any(each.is_member and each.login == login for each in session.extension.sessions)
-        if "read-connects" in session.rights and login in self.seen and not is_connected and not self.is_hidden(login):
+        if "read-connects" in session.rights and login in self.seen and not is_connected and not (
+                self.is_hidden(login) or session.administration.is_hidden(login)):
             attributes.append("seen=" + joining.date(self.seen[login]))
         if session.is_member and login == session.login:
             attributes.append("hidden=%d" % self.is_hidden(login))

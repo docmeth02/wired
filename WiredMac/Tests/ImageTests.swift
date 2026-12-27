@@ -414,6 +414,19 @@ final class ImageTests: ViewTestCase {
 
 		try await wait { mira.rights != nil }
 		try await drawSheet("profile-hiding", height: 300, draft: ProfileDraft(try await mira.profile(of: "mira")), of: mira, showing: "You may only change whether")
+
+		// The server can hide an account as well.
+		let right = try XCTUnwrap(accounts.editor)
+
+		right.set(.hideActivity, to: .given)
+		right.set(.editProfile, to: .derived)
+		model.show(.accounts, of: session)
+		try await draw(MainView(model: model), name: "rights-hidden", size: NSSize(width: 1180, height: 1500), showing: ["Hidden from Activities", "Not listed in Last Connects"])
+		accounts.save()
+		try await wait { mira.isHiddenByServer && mira.canEditProfile }
+		try await drawSheet("profile-hidden-by-server", height: 300, of: mira, showing: "The server doesn't list you")
+		try await drawSheet("profile-hidden-by-server-editing", height: 520, draft: ProfileDraft(try await mira.profile(of: "mira")), of: mira,
+			showing: "The server hides your account")
 		model.close(session)
 	}
 

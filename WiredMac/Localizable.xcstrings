@@ -13870,6 +13870,35 @@
         }
       }
     },
+    "Hidden from Activities" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Aktivitäten verborgen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masqué dans les activités"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nascosto nelle Attività"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクティビティに表示しない"
+          }
+        }
+      }
+    },
     "Hide Info" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17841,6 +17870,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ニュースと連携されませんでした"
+          }
+        }
+      }
+    },
+    "Not listed in Last Connects, and the profile doesn't say when the account was here last." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erscheint nicht unter „Letzte Verbindungen“, und das Profil zeigt nicht, wann der Account zuletzt da war."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N’apparaît pas dans « Dernières connexions », et le profil n’indique pas la dernière visite du compte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non compare in “Ultime Connessioni” e il profilo non indica l’ultima visita dell’account."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「最近の接続」に表示されず、プロフィールにも最後に接続していた日時が表示されません。"
           }
         }
       }
@@ -23999,6 +24057,35 @@
         }
       }
     },
+    "The server doesn't list you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server führt Sie nicht auf"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur ne vous y fait pas figurer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non ti mostra in elenco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの設定により表示されません"
+          }
+        }
+      }
+    },
     "The server has not created the other codes: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24053,6 +24140,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "突然、サーバが接続を切りました。"
+          }
+        }
+      }
+    },
+    "The server hides your account. Your own choice stays as it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server verbirgt Ihren Account. Ihre eigene Einstellung bleibt unverändert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur masque votre compte. Votre propre choix reste inchangé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server nasconde il tuo account. La tua scelta resta invariata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこのアカウントを非表示にしています。自分の設定は変わりません。"
           }
         }
       }

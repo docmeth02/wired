@@ -5,7 +5,7 @@ struct RightsView: View {
 	private static let groups: [(title: LocalizedStringKey, rights: [Right])] = [
 		("Chat", [.readHistory, .readLatest, .styleText, .sendPictures, .react, .moderate]),
 		("Boards", [.readBoards, .startTopics, .writeReplies, .manageBoards]),
-		("Accounts and Sysop", [.changePassword, .editProfile, .readConnects, .invite, .approveAccounts, .pageSysop, .answerPages]),
+		("Accounts and Sysop", [.changePassword, .editProfile, .readConnects, .hideActivity, .invite, .approveAccounts, .pageSysop, .answerPages]),
 	]
 
 	let editor: AccountEditor
@@ -53,8 +53,18 @@ struct RightsView: View {
 
 	private func row(_ right: Right) -> some View {
 		HStack(spacing: 12) {
-			Text(right.title)
-				.accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: 2) {
+				Text(right.title)
+					.accessibilityHidden(true)
+
+				if let note = right.note {
+					Text(note)
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+				}
+			}
+
 			Spacer(minLength: 0)
 
 			if editor.hasGroup {
@@ -110,6 +120,7 @@ extension Right {
 		case .sendPictures: String(localized: "Send Pictures")
 		case .editProfile: String(localized: "Change Own Profile")
 		case .readConnects: String(localized: "See Last Connects")
+		case .hideActivity: String(localized: "Hidden from Activities")
 		case .react: String(localized: "React with Emoji")
 		case .moderate: String(localized: "Delete Entries of Others")
 		case .readBoards: String(localized: "Read Boards")
@@ -117,6 +128,11 @@ extension Right {
 		case .writeReplies: String(localized: "Write Replies")
 		case .manageBoards: String(localized: "Manage Boards")
 		}
+	}
+
+	/// What the title can't say.
+	var note: String? {
+		self == .hideActivity ? String(localized: "Not listed in Last Connects, and the profile doesn't say when the account was here last.") : nil
 	}
 }
 

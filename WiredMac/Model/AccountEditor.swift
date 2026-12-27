@@ -62,8 +62,9 @@ struct Power: Equatable, Sendable {
 	/// All that the server knows.
 	var knownRights = Right.allCases
 
+	/// Nobody gains something by being hidden, so whoever can edit accounts can also give this without having it.
 	func canGive(_ right: Right) -> Bool {
-		privileges.elevatePrivileges || rights?.contains(right) == true
+		right == .hideActivity || privileges.elevatePrivileges || rights?.contains(right) == true
 	}
 }
 

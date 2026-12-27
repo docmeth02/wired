@@ -935,6 +935,11 @@ final class Session: Identifiable {
 		hasProfiles && has(.readConnects)
 	}
 
+	/// Whether the server lists the logins of the user for nobody, whatever the own profile says.
+	var isHiddenByServer: Bool {
+		hasProfiles && has(.hideActivity)
+	}
+
 	/// Whether the user can change more in the own profile than whether it is hidden.
 	var canEditProfile: Bool {
 		hasProfiles && isMember && has(.editProfile)

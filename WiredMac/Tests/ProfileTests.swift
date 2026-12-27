@@ -288,6 +288,123 @@ class ProfileTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// The right to be hidden is no power. Everybody who edits accounts can give it, and the user is told about it.
+	func testHiddenByServer() async throws {
+		let server = try await startJoiningServer(with: "profiles")
+		let admin = try await logInAdmin(to: server)
+
+		func save(in accounts: Accounts) async throws {
+			XCTAssertTrue(accounts.canSave)
+			accounts.save()
+			try await wait { !accounts.isSaving && accounts.editor?.isNew == false && accounts.editor?.hasChanges == false }
+		}
+
+		func edit(_ name: String, in accounts: Accounts) async throws -> AccountEditor {
+			let id = AccountID(kind: .user, name: name)
+
+			accounts.go(to: .select([id]))
+			try await wait { accounts.editor?.id == id && accounts.editor?.privileges != nil }
+
+			return try XCTUnwrap(accounts.editor)
+		}
+
+		func listed() async throws -> Set<String> {
+			admin.connects.load()
+			try await wait { !admin.connects.isLoading }
+
+			return Set(admin.connects.list.map(\.connect.login))
+		}
+
+		// Nobody has it as long as it is not set.
+		XCTAssertFalse(admin.isHiddenByServer)
+		XCTAssertTrue(admin.power.knownRights.contains(.hideActivity))
+		try await createMember(admin) {
+			XCTAssertFalse($0.gives(.hideActivity, with: admin.power))
+			$0.set(.invite, to: .given)
+			$0.set(.pageSysop, to: .denied)
+		}
+
+		let settings = [Right.invite: true, .pageSysop: false]
+		let mira = try await logInMember(to: server), own = try await mira.profile(of: "mira")
+		var draft = ProfileDraft(own)
+		var accounts = try await listed()
+
+		XCTAssertFalse(mira.isHiddenByServer)
+		XCTAssertTrue(accounts.contains("mira"))
+		draft.isHidden = true
+		XCTAssertEqual(draft.changes(from: own, in: mira), ProfileChanges(isHidden: true))
+
+		// This administrator doesn't have the right, and has more rights than those that are given here.
+		admin.accounts.go(to: .create)
+
+		var editor = try XCTUnwrap(admin.accounts.editor)
+
+		editor.id = AccountID(kind: .user, name: "helper")
+		editor.passwordChange = .new("secret")
+		editor.set(\.createAccounts, to: true)
+		editor.set(\.editAccounts, to: true)
+		try await save(in: admin.accounts)
+
+		let helper = try await logIn("Helper", to: server, login: "helper")
+
+		try await wait { helper.canManageAccounts && helper.has(.manageBoards) }
+		XCTAssertFalse(helper.has(.hideActivity))
+		editor = try await edit("mira", in: helper.accounts)
+		XCTAssertFalse(helper.power.canGive(.answerPages))
+		XCTAssertTrue(RightSetting.allCases.allSatisfy { editor.canChoose($0, for: .hideActivity, with: helper.power) })
+		editor.set(.hideActivity, to: .given)
+		XCTAssertNil(helper.accounts.obstacle)
+		try await save(in: helper.accounts)
+		try await wait { mira.isHiddenByServer }
+		editor = try await edit("mira", in: admin.accounts)
+		XCTAssertEqual(editor.original?.rights?.settings, settings.merging([.hideActivity: true]) { $1 })
+
+		// The own choice stays, whatever is shown.
+		accounts = try await listed()
+		XCTAssertFalse(accounts.contains("mira"))
+		XCTAssertTrue(draft.changes(from: own, in: mira).isEmpty)
+		draft.text = "Hello"
+		XCTAssertEqual(draft.changes(from: own, in: mira), ProfileChanges(text: "Hello"))
+
+		let hidden = try await mira.profile(of: "mira")
+
+		XCTAssertEqual(hidden.isHidden, false)
+
+		// Another change of the account keeps all rights, also by somebody who doesn't have them.
+		editor = try await edit("mira", in: helper.accounts)
+		editor.set(\.createAccounts, to: true)
+		XCTAssertNil(helper.accounts.obstacle)
+		try await save(in: helper.accounts)
+		editor = try await edit("mira", in: helper.accounts)
+		XCTAssertEqual(editor.original?.rights?.settings, settings.merging([.hideActivity: true]) { $1 })
+		editor.set(.hideActivity, to: .derived)
+		try await save(in: helper.accounts)
+		try await wait { !mira.isHiddenByServer }
+		editor = try await edit("mira", in: helper.accounts)
+		XCTAssertEqual(editor.original?.rights?.settings, settings)
+		accounts = try await listed()
+		XCTAssertTrue(accounts.contains("mira"))
+
+		// A group hides all of its accounts.
+		admin.accounts.go(to: .create)
+		editor = try XCTUnwrap(admin.accounts.editor)
+		editor.id = AccountID(kind: .group, name: "quiet")
+		editor.set(.hideActivity, to: .given)
+		try await save(in: admin.accounts)
+		editor = try await edit("mira", in: helper.accounts)
+		editor.group = "quiet"
+		helper.accounts.readGroup()
+		try await wait { editor.groupRights != nil }
+		XCTAssertEqual(editor.results(in: .hideActivity, with: helper.power), true)
+		XCTAssertFalse(editor.gives(.hideActivity, with: helper.power))
+		XCTAssertNil(helper.accounts.obstacle)
+		try await save(in: helper.accounts)
+		try await wait { mira.isHiddenByServer }
+		accounts = try await listed()
+		XCTAssertFalse(accounts.contains("mira"))
+		XCTAssertNil(alerts.current)
+	}
+
 	/// Nothing of this is there on other servers.
 	func testServerWithoutProfiles() async throws {
 		let server = try await startJoiningServer(version: .simulated)
@@ -295,6 +412,8 @@ class ProfileTests: ServerTestCase {
 
 		try await wait { admin.rights != nil }
 		XCTAssertFalse(admin.hasProfiles)
+		XCTAssertFalse(admin.isHiddenByServer)
+		XCTAssertFalse(admin.power.knownRights.contains(.hideActivity))
 		XCTAssertFalse(admin.canSeeConnects)
 		XCTAssertFalse(admin.canEditProfile)
 		XCTAssertFalse(admin.has(.connects))

@@ -20,6 +20,8 @@ enum Right: String, CaseIterable, Sendable {
 	case editProfile = "edit-profile"
 	/// Seeing who has logged in lately.
 	case readConnects = "read-connects"
+	/// Being in no list of who has logged in lately. This is no power, but says how the server treats the account.
+	case hideActivity = "hide-activity"
 	/// Adding emoji to entries. Only members can.
 	case react
 	/// Deleting the entries of others.
@@ -34,7 +36,7 @@ enum Right: String, CaseIterable, Sendable {
 	func isKnown(to agreement: Agreement) -> Bool {
 		switch self {
 		case .react: agreement.has(.change, version: 2)
-		case .editProfile, .readConnects: agreement.has(.profile)
+		case .editProfile, .readConnects, .hideActivity: agreement.has(.profile)
 		case .sendPictures: agreement.has(.pictures)
 		default: true
 		}
@@ -49,6 +51,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .moderate: privileges.clearNews
 		case .changePassword, .pageSysop, .readLatest, .styleText, .editProfile, .react, .readBoards: true
 		case .readHistory, .readConnects, .startTopics, .writeReplies, .sendPictures: isMember
+		case .hideActivity: false
 		}
 	}
 }

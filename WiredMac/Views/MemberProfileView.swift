@@ -42,7 +42,7 @@ struct MemberProfileView: View {
 					.disabled(isSaving)
 			} else if let profile {
 				ScrollView {
-					ProfileContent(profile: profile, nick: nick, isOwn: isOwn)
+					ProfileContent(profile: profile, nick: nick, isOwn: isOwn, isHiddenByServer: session.isHiddenByServer)
 				}
 				.scrollBounceBehavior(.basedOnSize)
 				.frame(maxHeight: 420)
@@ -63,7 +63,7 @@ struct MemberProfileView: View {
 					.buttonStyle(.borderedProminent)
 					.disabled(isSaving || !session.isConnected || draft?.problem(in: session) != nil)
 			} else {
-				if isOwn, let profile {
+				if isOwn, session.canEditProfile || !session.isHiddenByServer, let profile {
 					Button("Edit…") { draft = ProfileDraft(profile) }
 						.disabled(!session.isConnected)
 				}
@@ -171,6 +171,11 @@ struct ProfileDraft: Equatable {
 
 		changes.text = changes.text.map(session.usable)
 
+		// The own choice is not shown then.
+		if session.isHiddenByServer {
+			changes.isHidden = nil
+		}
+
 		return changes
 	}
 
@@ -204,6 +209,8 @@ private struct ProfileContent: View {
 	let profile: MemberProfile
 	let nick: String
 	let isOwn: Bool
+	/// Whether this is so for the user of this client.
+	let isHiddenByServer: Bool
 
 	@Environment(\.openURL) private var openURL
 	@Environment(LinkOpener.self) private var opener: LinkOpener?
@@ -261,7 +268,7 @@ private struct ProfileContent: View {
 					}
 
 					if isOwn, let isHidden = profile.isHidden {
-						DetailRow("Last Connects", isHidden ? String(localized: "You are not listed") : String(localized: "You are listed"))
+						DetailRow("Last Connects", isHiddenByServer ? String(localized: "The server doesn't list you") : isHidden ? String(localized: "You are not listed") : String(localized: "You are listed"))
 					}
 				}
 			}
@@ -329,12 +336,22 @@ private struct ProfileForm: View {
 					}
 				}
 			}
-		} else {
+		} else if !session.isHiddenByServer {
 			Text("You may only change whether you are listed.")
 				.foregroundStyle(.secondary)
 		}
 
-		Toggle("Don't list me in the last connects", isOn: $draft.isHidden)
+		VStack(alignment: .leading, spacing: 4) {
+			Toggle("Don't list me in the last connects", isOn: session.isHiddenByServer ? .constant(true) : $draft.isHidden)
+				.disabled(session.isHiddenByServer)
+
+			if session.isHiddenByServer {
+				Text("The server hides your account. Your own choice stays as it is.")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+		}
 	}
 
 	private func read(_ url: URL) async {
