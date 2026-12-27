@@ -1761,9 +1761,11 @@ static void wd_test_board_markers(void) {
 	WD_TEST(wd_store_count_unread_in_topic(anna, 1, &count) && count == 1);
 	WD_TEST(wd_store_count_unread_on_board(anna, 1, &count) && count == 1);
 	
-	/* not beyond the latest entry */
+	/* not beyond the latest entry, and not below the marker of the board */
 	number = INT64_MAX;
-	WD_TEST(wd_store_set_topic_marker(anna, 3, &number) == WD_STORE_DONE && number == 5);
+	WD_TEST(wd_store_set_topic_marker(anna, 3, &number) == WD_STORE_NOT_FOUND && number == 5);
+	number = INT64_MAX;
+	WD_TEST(wd_store_set_topic_marker(berta, 3, &number) == WD_STORE_DONE && number == 5);
 	number = INT64_MAX;
 	WD_TEST(wd_store_set_board_marker(anna, 1, &number) == WD_STORE_DONE && number == 6);
 	WD_TEST(wd_test_write(1, 3, 3, "carl") == 7);

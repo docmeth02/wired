@@ -426,6 +426,38 @@ class AccessTest(BoardsTestCase):
         self.reload_completely(server)
         self.assertEqual("", self.can(self.member(server, "three"), board))
 
+    def test_access_ends_during_a_long_answer(self):
+        """Whoever is slow to receive the entries gets none of them after the 362."""
+        server = self.start_boards()
+        admin, member = self.extended(server, "admin", "secret"), self.member(server)
+        board = self.create(admin)
+        topic = self.write(admin, "b" + board)
+        for number in range(16):
+            self.write((admin, member)[number % 2], "t" + topic, "x" * 65536)
+        member.sync()
+        tags = [member.send_tagged("ENTRIES", "t" + topic) for _ in range(3)]
+        time.sleep(0.5)
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        results = [member.result(tag) for tag in tags]
+        codes = [message.code for result in results for message in result.messages if message.code in (350, 362)]
+        self.assertEqual((0, 540, 362, 1), (results[0].code, results[-1].code, codes[-1], codes.count(362)))
+
+    def test_access_that_could_not_be_announced(self):
+        """The database has failed when it changed, but the user has found out."""
+        server = self.start_boards(users=rights_line(user_fields("lonely", "secret"), "read-boards=0"))
+        admin, lonely = self.extended(server, "admin", "secret"), self.member(server, "lonely")
+        board = self.create(admin)
+        os.rename(server.path("database"), server.path("moved"))
+        self.edit(server, "users", lambda text: text.replace("read-boards=0", "read-boards=1"))
+        self.reload(server)
+        lonely.wait_for(602)
+        self.assert_nothing(lonely, 361)
+        os.rename(server.path("moved"), server.path("database"))
+        time.sleep(5.1)
+        self.assertIn(board, self.boards(lonely))
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual([board], [message.fields[0] for message in self.received(lonely, 362)])
+
     def test_account_that_was_just_added(self):
         """By another program, which has not told the server yet."""
         server = self.start_boards()
@@ -835,6 +867,12 @@ class MarkersTest(BoardsTestCase):
         self.assertEqual(["t" + topic, own, "0"], second.wait_for(356).fields)
         self.assertEqual(0, member.run("SEEN", "b" + board, 9999).code)
         self.assertEqual((other, "0"), self.markers(member)["b" + board])
+        # What the marker of the board includes was read already.
+        second.sync()
+        third = self.write(admin, "b" + board)
+        self.write(admin, "t" + third)
+        self.assertEqual((0, 0), (member.run("SEEN", "b" + board, 9999).code, member.run("SEEN", "t" + third, third).code))
+        self.assertEqual(["b" + board], [message.fields[0] for message in self.received(second, 356)])
         self.assertEqual([], self.received(admin, 356))
         self.assertEqual((0, "0"), (admin.run("DELETEBOARD", board).code, self.markers(member)["b1"][1]))
         server.restart()

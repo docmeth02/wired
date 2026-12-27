@@ -647,8 +647,17 @@ uint32_t wd_boards_reply_boards(void) {
 
 static wd_message_t * wd_boards_list_message(wd_board_t *board, wd_user_t *user) {
 	wd_board_state_t	state = { .board = board };
+	wd_message_t		*message;
+	wd_board_access_t	access;
 	
-	return wd_boards_board_message(360, &state, user, wd_board_access(board, user));
+	access	= wd_board_access(board, user);
+	message	= wd_boards_board_message(360, &state, user, access);
+	
+	/* so there is a message when this is no longer so, even if the user could not be told that it is */
+	if(message)
+		wd_user_set_board_access(user, board->attributes->number, access);
+	
+	return message;
 }
 
 
@@ -1343,28 +1352,22 @@ static wi_string_t * wd_boards_identity_of_reader(void) {
 
 
 
-/* The access may be gone since the entries were read */
+/* The access can be gone since the entries were read, also while the user is slow to receive them */
 static uint32_t wd_boards_reply_posts(wi_array_t *posts, uint64_t number) {
+	wd_user_t			*user = wd_users_user_for_thread();
 	wi_enumerator_t		*enumerator;
 	wd_store_post_t		*post;
 	wd_board_t			*board;
 	wd_board_access_t	access;
 	wd_message_t		*message;
-	uint32_t			code;
+	uint32_t			code = 0;
 	
 	if(!posts)
 		return 500;
 	
-	wd_server_lock_publishing();
-	code = wd_boards_find_board(number, &board, &access);
-	wd_server_unlock_publishing();
-	
-	if(code != 0)
-		return code;
-	
 	enumerator = wi_array_data_enumerator(posts);
 	
-	while((post = wi_enumerator_next_data(enumerator))) {
+	while(code == 0 && (post = wi_enumerator_next_data(enumerator))) {
 		message = wd_boards_post_message(350, post);
 		
 		if(post->reply == 0) {
@@ -1377,10 +1380,18 @@ static uint32_t wd_boards_reply_posts(wi_array_t *posts, uint64_t number) {
 			}
 		}
 		
-		wd_reply_message(message);
+		wd_user_wait_for_output(user);
+		wd_server_lock_publishing();
+		
+		code = wd_boards_find_board(number, &board, &access);
+		
+		if(code == 0)
+			wd_sreply_message(user, message);
+		
+		wd_server_unlock_publishing();
 	}
 	
-	return 0;
+	return code;
 }
 
 

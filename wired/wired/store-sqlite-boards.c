@@ -940,10 +940,10 @@ wd_store_result_t wd_store_set_board_marker(wi_string_t *identity, uint64_t boar
 
 
 
-/* The same for a topic, whose marker is 0 before the first time */
+/* The same for a topic. What the marker of its board includes is read already. */
 wd_store_result_t wd_store_set_topic_marker(wi_string_t *identity, uint64_t topic, uint64_t *number) {
 	wd_store_result_t	result = WD_STORE_FAILED;
-	int64_t				marker = 0, latest = 0, value = 0;
+	int64_t				marker = 0, board = 0, board_marker = 0, latest = 0, value = 0;
 	wi_boolean_t		done;
 	
 	wi_lock_lock(wd_store_lock);
@@ -951,7 +951,10 @@ wd_store_result_t wd_store_set_topic_marker(wi_string_t *identity, uint64_t topi
 	if(wd_store_begin(WD_STORE_FAST)) {
 		done	= (wd_store_read_number(&latest, "SELECT MAX(number) FROM posts WHERE topic = ?", "n", (int64_t) topic) &&
 				   wd_store_read_number(&marker, "SELECT (SELECT entry FROM topicmarkers WHERE identity = ? AND topic = ?)", "sn",
-										identity, (int64_t) topic));
+										identity, (int64_t) topic) &&
+				   wd_store_read_number(&board, "SELECT (SELECT board FROM posts WHERE number = ?)", "n", (int64_t) topic) &&
+				   wd_store_read_marker(identity, wd_store_board_conversation(board), &board_marker));
+		marker	= WI_MAX(marker, board_marker);
 		value	= WI_MIN(*number, (uint64_t) latest);
 		
 		if(done && value > marker) {
