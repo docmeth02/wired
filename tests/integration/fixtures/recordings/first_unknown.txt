@@ -1,0 +1,96 @@
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< admin: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 201 1\x04
++ anna
+> anna: HELLO\x04
+< anna: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> anna: NICK anna\x04
+> anna: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< anna: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> anna: USER anna\x04
+> anna: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 302 1\x1c2\x1c0\x1c0\x1c0\x1canna\x1canna\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 201 2\x04
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< guest: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< admin: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< anna: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< guest: 201 3\x04
++ old
+> old: HELLO\x04
+< old: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> old: NICK old\x04
+> old: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> old: USER guest\x04
+> old: PASS \x04
+< admin: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< anna: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< guest: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< old: 201 4\x04
+> anna: SAY 1\x1ctext\x04
+< admin: 300 1\x1c2\x1ctext\x1cid=1\x1ctime={time}\x04
+< anna: 300 1\x1c2\x1ctext\x1cid=1\x1ctime={time}\x04
+< guest: 300 1\x1c2\x1ctext\x1cid=1\x1ctime={time}\x04
+< old: 300 1\x1c2\x1ctext\x04
+> anna: @1 REACT 1\x1c\xf0\x9f\x91\x8d\x1c1\x04
+< anna: 211 1\x1c501\x04
+> anna: REACT 1\x1c\xf0\x9f\x91\x8d\x1c1\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @2 REACTIONS 1\x04
+< anna: 211 2\x1c501\x04
+> anna: REACTIONS 1\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @3 PROFILE anna\x04
+< anna: 211 3\x1c501\x04
+> anna: PROFILE anna\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @4 SETPROFILE text=x\x04
+< anna: 211 4\x1c501\x04
+> anna: SETPROFILE text=x\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @5 CONNECTS\x04
+< anna: 211 5\x1c501\x04
+> anna: CONNECTS\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @6 NEWFILES 2026-01-01T00:00:00Z\x04
+< anna: 211 6\x1c501\x04
+> anna: NEWFILES 2026-01-01T00:00:00Z\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @7 APPLICATIONS\x04
+< anna: 211 7\x1c501\x04
+> anna: APPLICATIONS\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @8 DECIDE x\x1c1\x04
+< anna: 211 8\x1c501\x04
+> anna: DECIDE x\x1c1\x04
+< anna: 501 Command Not Recognized\x04
+> anna: @9 SAY 1\x1ctext\x1creply=1\x04
+< admin: 300 1\x1c2\x1ctext\x1cid=2\x1ctime={time}\x04
+< anna: 300 1\x1c2\x1ctext\x1cid=2\x1ctime={time}\x04
+< anna: 211 9\x1c0\x1cid=2\x04
+< guest: 300 1\x1c2\x1ctext\x1cid=2\x1ctime={time}\x04
+< old: 300 1\x1c2\x1ctext\x04
+> anna: SAY 1\x1ctext\x1creply=1\x04
+< admin: 300 1\x1c2\x1ctext\x1cid=3\x1ctime={time}\x04
+< anna: 300 1\x1c2\x1ctext\x1cid=3\x1ctime={time}\x04
+< guest: 300 1\x1c2\x1ctext\x1cid=3\x1ctime={time}\x04
+< old: 300 1\x1c2\x1ctext\x04
+> anna: @10 ENTRIES c1\x04
+< anna: 350 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1ctext\x1cmember=1\x04
+< anna: 350 c1\x1c2\x1csay\x1c{time}\x1canna\x1canna\x1ctext\x1cmember=1\x04
+< anna: 350 c1\x1c3\x1csay\x1c{time}\x1canna\x1canna\x1ctext\x1cmember=1\x04
+< anna: 211 10\x1c0\x1cmore=0\x04
+> anna: ENTRIES c1\x04
+< anna: 503 Syntax Error\x04
