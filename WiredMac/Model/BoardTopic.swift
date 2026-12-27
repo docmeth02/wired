@@ -20,6 +20,10 @@ final class BoardTopic: Identifiable {
 	private(set) var unreadCount: Int
 	/// Without those that are not loaded, by their numbers.
 	private(set) var replies: [StoredEntry] = []
+
+	/// Whether the topic has no replies that are not loaded.
+	var hasAllReplies: Bool { replies.count { !$0.isDeleted } >= state.replyCount }
+
 	/// The number from which on all replies are known, or `nil` before the first answer. It is 0 if nothing is missing. What is
 	/// before it may not be true any more.
 	private(set) var start: EntryID?

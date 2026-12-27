@@ -81,9 +81,18 @@ actor PictureDecoder {
 	static let usualSide = 720
 
 	func decode(_ data: Data) throws(PictureError) -> ShownPicture {
-		let file = try PictureFile(data)
+		try decode(try PictureFile(data))
+	}
 
-		return ShownPicture(file: file, image: try file.image(maximumSide: Self.usualSide))
+	/// Changes a picture of the user before it is sent.
+	func prepare(_ original: PictureFile, as preparation: PicturePreparation) throws -> ShownPicture {
+		try Task.checkCancellation()
+
+		return try decode(try preparation.file(from: original))
+	}
+
+	private func decode(_ file: PictureFile) throws(PictureError) -> ShownPicture {
+		ShownPicture(file: file, image: try file.image(maximumSide: Self.usualSide))
 	}
 }
 
@@ -256,11 +265,11 @@ final class Pictures {
 			return .shown(shown)
 		}
 
-		// This would end the idle time, which only the user may do.
-		guard session.isConnected, session.agreement?.has(.pictures) == true, picture.isWanted || !session.isIdle else { return .waiting }
+		guard session.isConnected, session.agreement?.has(.pictures) == true else { return .waiting }
 
 		do {
-			let data = try await content(of: picture.picture, for: session)
+			guard let data = try await content(of: picture, for: session) else { return .waiting }
+
 			let shown = try await PictureDecoder.shared.decode(data)
 
 			if let cache, let place, !Task.isCancelled {
@@ -273,10 +282,15 @@ final class Pictures {
 		}
 	}
 
-	private func content(of picture: Picture, for session: Session) async throws -> Data {
+	/// Returns `nil` if this has to wait until the user is back.
+	private func content(of remote: RemotePicture, for session: Session) async throws -> Data? {
+		let picture = remote.picture
 		var attempt = 1
 
 		while true {
+			// This would end the idle time, which only the user may do.
+			guard remote.isWanted || !session.isIdle else { return nil }
+
 			do {
 				var hash: String?
 
@@ -290,8 +304,12 @@ final class Pictures {
 
 				return try await session.transferConnection.receive(picture.size, with: TransferTicket(offset: 0, hash: hash))
 			} catch let error as ServerError where error.code == .tooManyRequests && attempt < Self.maximumAttempts {
+				let delay = max(error.retryDelay ?? Self.retryDelay, 1)
+
+				guard delay <= Self.maximumRetryDelay else { throw error }
+
 				attempt += 1
-				try await Task.sleep(for: .seconds(min(max(error.retryDelay ?? Self.retryDelay, 1), Self.maximumRetryDelay)))
+				try await Task.sleep(for: .seconds(delay))
 			}
 		}
 	}
@@ -328,6 +346,26 @@ final class Pictures {
 	func entryChanged(_ entry: EntryID, to newPictures: [Picture] = []) {
 		let ids = newPictures.map(\.id)
 
+		forgetPictures(of: entry, except: ids)
+
+		if let cache, let section {
+			Task { await cache.remove(entry, of: section, keeping: ids) }
+		}
+	}
+
+	/// The server has deleted entries together with a board or a topic. If some of them are not known here, nothing at all
+	/// stays on the disk.
+	func entriesDeleted(_ entries: [EntryID], areAll: Bool) {
+		guard !areAll else { return entries.forEach { entryChanged($0) } }
+
+		entries.forEach { forgetPictures(of: $0) }
+
+		if let cache, let section {
+			Task { await cache.removeAll(of: section) }
+		}
+	}
+
+	private func forgetPictures(of entry: EntryID, except ids: [EntryID] = []) {
 		for picture in pictures.values where picture.entry == entry && !ids.contains(picture.id) {
 			work.removeValue(forKey: picture.id)?.cancel()
 			queue.removeAll { $0 === picture }
@@ -337,10 +375,6 @@ final class Pictures {
 		}
 
 		loadNext()
-
-		if let cache, let section {
-			Task { await cache.remove(entry, of: section, keeping: ids) }
-		}
 	}
 }
 

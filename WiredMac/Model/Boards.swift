@@ -595,6 +595,7 @@ final class Boards {
 		guard let board = board(id) else { return }
 
 		close(board)
+		session.pictures.entriesDeleted(board.topics.flatMap { [$0.id] + $0.replies.map(\.id) }, areAll: false)
 
 		if selection == id {
 			selection = nil
@@ -637,7 +638,7 @@ final class Boards {
 		}
 
 		// The server has deleted the replies as well, without a message about each of them.
-		topic.replies.forEach { session.pictures.entryChanged($0.id) }
+		session.pictures.entriesDeleted(topic.replies.map(\.id), areAll: topic.hasAllReplies)
 		replyPictures[id] = nil
 		board.remove(id)
 	}
@@ -959,7 +960,7 @@ final class Boards {
 			id = try await write(.write(.board(board.id), session.usable(draft.text), title: draft.title.plainLine, pictures: pictures.map(\.id)))
 		}
 
-		if pictures.items.isEmpty {
+		if !pictures.hasPictures {
 			try await post()
 		} else if await !pictures.send(with: session, message: post) {
 			return false
@@ -986,7 +987,7 @@ final class Boards {
 	func reply(to topic: BoardTopic) {
 		let draft = replyDrafts[topic.id] ?? FormattedText(), pictures = pictures(for: topic)
 
-		guard !isReplying, session.isConnected, !draft.isEmpty || !pictures.items.isEmpty, session.formattingProblem(of: draft) == nil,
+		guard !isReplying, session.isConnected, !draft.isEmpty || pictures.hasPictures, session.formattingProblem(of: draft) == nil,
 			!isTooLong(draft) else { return }
 
 		isReplying = true
@@ -1001,7 +1002,7 @@ final class Boards {
 					try await write(.write(.topic(topic.id), session.usable(draft), answering: answered?.id, pictures: pictures.map(\.id)))
 				}
 
-				if pictures.items.isEmpty {
+				if !pictures.hasPictures {
 					try await reply()
 				} else if await !pictures.send(with: session, message: reply) {
 					return

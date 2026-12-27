@@ -575,7 +575,7 @@ final class Session: Identifiable {
 
 	/// Says what the user has typed in a chat, or does what it asks for.
 	func submit(_ text: FormattedText, in chat: Chat) {
-		guard isConnected, !chat.hasEnded, !text.isEmpty || !chat.pictures.items.isEmpty || chat.editing?.hasPictures == true, !hasTooMuchFormatting(text) else { return }
+		guard isConnected, !chat.hasEnded, !text.isEmpty || chat.pictures.hasPictures || chat.editing?.hasPictures == true, !hasTooMuchFormatting(text) else { return }
 
 		let draft = text, text = usable(text)
 
@@ -584,7 +584,7 @@ final class Session: Identifiable {
 		let input = ChatInput(text)
 
 		// Anything else can't have pictures, which stay for the next line.
-		if case .say(let words) = input, !chat.pictures.items.isEmpty {
+		if case .say(let words) = input, chat.pictures.hasPictures {
 			return say(words, with: chat.pictures, in: chat, draft: draft)
 		}
 
@@ -1180,7 +1180,7 @@ final class Session: Identifiable {
 
 		let usableText = usable(text)
 
-		guard !conversation.pictures.items.isEmpty else {
+		guard conversation.pictures.hasPictures else {
 			if !text.isEmpty {
 				let target = self.conversation(with: person)
 

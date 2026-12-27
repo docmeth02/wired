@@ -642,7 +642,7 @@ final class ImageTests: ViewTestCase {
 			parameters: "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=1000000") { command in
 			switch command {
 			case "PICTURE 34": ["540"]
-			case "PICTURE 35": ["541 retry=0"]
+			case "PICTURE 35": ["541|retry=60"]
 			default: []
 			}
 		}
@@ -1170,7 +1170,7 @@ final class ImageTests: ViewTestCase {
 			showing: ["The language changes when", "Restart Application"])
 
 		// All of the page that is longer than the window.
-		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 960),
+		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 920),
 			showing: ["Ignored Users", "Address: 192.0.2.7", "Stop Ignoring"])
 	}
 

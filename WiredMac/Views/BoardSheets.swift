@@ -129,7 +129,7 @@ private struct EntryEditor: View {
 	}
 
 	private var hasContent: Bool {
-		!draft.text.string.allSatisfy(\.isWhitespace) || canBeEmpty || session.canSendPictures && pictures?.draft.items.isEmpty == false
+		!draft.text.string.allSatisfy(\.isWhitespace) || canBeEmpty || session.canSendPictures && pictures?.draft.hasPictures == true
 	}
 
 	private var isTooLong: Bool {

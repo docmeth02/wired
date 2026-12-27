@@ -124,7 +124,8 @@ final class PictureTests: ServerTestCase {
 
 		try await add([TestPicture.photo(.png)], to: chat.pictures, of: admin)
 		admin.submit(chat.draft, in: chat)
-		try await wait { self.line(admin) != nil }
+		// The line can come before the server has confirmed it.
+		try await wait { self.line(admin) != nil && !chat.pictures.isSending }
 		XCTAssertEqual(line(admin)?.content.text.string, "")
 
 		try await add([TestPicture.photo(.png)], to: chat.pictures, of: admin)
@@ -199,7 +200,8 @@ final class PictureTests: ServerTestCase {
 
 	func testBoards() async throws {
 		let server = try await startJoiningServer(version: .extended, with: "boards")
-		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server)
+		let folder = try makeFolder("Pictures")
+		let admin = try await logIn("Alex", to: server, login: "admin"), guest = try await logIn("Mira", to: server, pictureCache: PictureCache(folder: folder))
 
 		for session in [admin, guest] {
 			session.boards.delay = .milliseconds(50)
@@ -252,6 +254,11 @@ final class PictureTests: ServerTestCase {
 		try await admin.boards.save(Boards.Draft(title: "", text: ""), of: try XCTUnwrap(topic.replies.last))
 		try await wait { guestTopic.replies.last?.text.isEmpty == true }
 		XCTAssertEqual(guestTopic.replies.last?.pictures.count, 1)
+		XCTAssertEqual(fileCount(folder), 1)
+
+		// The server says nothing about each entry of a board that is deleted.
+		admin.boards.delete(board)
+		try await wait { self.problem(picture) == .gone && self.fileCount(folder) == 0 }
 	}
 
 	// MARK: - Limits
@@ -317,7 +324,7 @@ final class PictureTests: ServerTestCase {
 
 	/// The text and the pictures stay whenever something fails.
 	func testRefusals() async throws {
-		var attachAnswers = [["516"], ["403 31|nothing", "404 31|542"], ["541 retry=1"]], sayAnswers = [["516"], []]
+		var attachAnswers = [["516"], ["403 31|nothing", "404 31|542"], ["541|retry=1"]], sayAnswers = [["516"], []]
 		var commands: [String] = []
 		let (_, session) = try await startScript { command in
 			commands.append(command)
@@ -389,6 +396,35 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(says, ["SAY 1|Look|pictures=31", "SAY 1|Look|pictures=31", "SAY 1|Look|pictures=32"])
 	}
 
+	/// The user is faster than the files.
+	func testSendingWhileReading() async throws {
+		var says: [String] = []
+		let (_, session) = try await startScript { command in
+			if command.hasPrefix("SAY") {
+				says.append(command)
+			}
+
+			return nil
+		}
+		let chat = session.publicChat, draft = chat.pictures, photo = try TestPicture.photo(.png)
+
+		try await wait { session.canSendPictures }
+
+		for (content, name) in [(photo, "Harbor.png"), (Data("no picture".utf8), "Text.png")] {
+			draft.add([.data(content, name: name)], maximumCount: 2)
+			XCTAssertEqual([draft.items.count, draft.readingCount], [0, 1])
+			chat.draft = "Look"
+			session.submit(chat.draft, in: chat)
+			await Task.yield()
+			try await wait { !draft.isSending && draft.readingCount == 0 }
+		}
+
+		// The words wait for the picture, and stay if it can't be read.
+		XCTAssertEqual(says, ["SAY 1|Look|pictures=31"])
+		XCTAssertTrue(draft.problem?.hasPrefix("Text.png: ") == true)
+		XCTAssertEqual(chat.draft, "Look")
+	}
+
 	/// The user has chosen pictures, and may not send them any more.
 	func testLostRight() async throws {
 		let (server, session) = try await startScript(), chat = session.publicChat
@@ -439,7 +475,7 @@ final class PictureTests: ServerTestCase {
 
 	/// The answers to a request for a picture.
 	func testLoading() async throws {
-		var answers = [["541 retry=1"], ["541 retry=1"], ["540"]], count = 0
+		var answers = [["541|retry=1"], ["541|retry=1"], ["540"]], count = 0
 		let (server, session) = try await startScript { command in
 			guard command.hasPrefix("PICTURE") else { return nil }
 
@@ -482,6 +518,26 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(count, 4)
 		session.pictures.load(other)
 		try await wait { count == 5 && self.problem(other) != nil }
+
+		// Nobody waits that long.
+		answers = [["541|retry=3600"]]
+		session.pictures.load(other)
+		try await wait { count == 6 && self.problem(other) == .busy }
+
+		// The user goes away before the next attempt.
+		answers = [["541|retry=1"]]
+		try server.send("300 1|9|Late|id=9|time=2026-12-24T12:00:00+01:00|pictures=" + parts(35, "png", 100, 10))
+		try await wait { self.line(session)?.number == 9 }
+
+		let late = try self.picture(session)
+
+		session.pictures.appear(late)
+		try await wait { count == 7 }
+		try server.send("304 9|1|1|0|Alex|")
+		try await wait { session.isIdle && self.isWaiting(late) }
+		XCTAssertEqual(count, 7)
+		try server.send("304 9|0|1|0|Alex|")
+		try await wait { count == 8 }
 	}
 
 	/// Pictures wait for a click if the user wants that, and nothing is loaded by itself as long as the user is away.

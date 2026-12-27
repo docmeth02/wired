@@ -22,6 +22,12 @@ final class PictureUploads {
 		let (answers, answer) = AsyncStream<ServerError?>.makeStream()
 		var ready: (id: EntryID, hash: String)?
 
+		defer {
+			if let ready {
+				waiting[ready.id] = nil
+			}
+		}
+
 		// The answer about the transfer can come before anybody waits for it.
 		try await session.perform([.attach(name: name, size: file.data.count)]) { [self] message in
 			if case .pictureReady(let id, let hash) = message, ready == nil {
@@ -31,8 +37,6 @@ final class PictureUploads {
 		}
 
 		guard let ready else { throw PictureError.noAnswer }
-
-		defer { waiting[ready.id] = nil }
 
 		begin(connection.progress)
 

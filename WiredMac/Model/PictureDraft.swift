@@ -59,6 +59,9 @@ final class PictureDraft {
 	/// How many files are being read.
 	var readingCount: Int { sources.count }
 
+	/// Whether the next message has pictures, also if they are still being read.
+	var hasPictures: Bool { !items.isEmpty || readingCount > 0 }
+
 	/// Whether there is nothing to show.
 	var isEmpty: Bool { items.isEmpty && readingCount == 0 && problem == nil }
 
@@ -132,7 +135,7 @@ final class PictureDraft {
 	/// Sends the pictures and then the message that `message` makes with them. If something fails, they stay with the reason,
 	/// and this returns `false`.
 	func send(with session: Session, message: @escaping ([Picture]) async throws -> Void) async -> Bool {
-		guard !isSending, !items.isEmpty, readingCount == 0 else { return false }
+		guard !isSending, hasPictures else { return false }
 
 		guard session.canSendPictures else {
 			problem = PictureError.notAllowed.localizedDescription
@@ -141,8 +144,6 @@ final class PictureDraft {
 		}
 
 		(isSending, progress, problem) = (true, 0, nil)
-
-		let wasSent = items.contains { $0.sent != nil }
 
 		func finish() async throws {
 			let pictures = try await upload(with: session)
@@ -153,6 +154,13 @@ final class PictureDraft {
 		}
 
 		let work = Task {
+			await reading?.value
+
+			// It says which one could not be read, and nothing is sent without it.
+			guard problem == nil else { throw CancellationError() }
+
+			let wasSent = items.contains { $0.sent != nil }
+
 			do {
 				try await finish()
 			} catch let error as ServerError where error.code == .notFound && wasSent {
@@ -203,25 +211,24 @@ final class PictureDraft {
 
 			let original = item.original
 			let connection = session.connectionCount
-			let content = try await runInThread { try preparation.file(from: original) }
+			let content = try await PictureDecoder.shared.prepare(original, as: preparation)
 
 			try Task.checkCancellation()
 
-			let shown = try await PictureDecoder.shared.decode(content.data)
 			var observation: Task<Void, Never>?
 
 			defer { observation?.cancel() }
 
-			let picture = try await session.pictureUploads.send(content, name: item.name) { count in
+			let picture = try await session.pictureUploads.send(content.file, name: item.name) { count in
 				observation = Task {
 					while (try? await Task.sleep(for: .milliseconds(100))) != nil {
-						update(min(Double(count.value) / Double(content.data.count), 1))
+						update(min(Double(count.value) / Double(content.file.data.count), 1))
 					}
 				}
 			}
 
 			// The message can come back before it is known that it was sent.
-			session.pictures.add(picture, content: shown)
+			session.pictures.add(picture, content: content)
 			item.sent = (picture, preparation, connection)
 			pictures.append(picture)
 			update(1)
