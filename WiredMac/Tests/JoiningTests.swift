@@ -139,16 +139,6 @@ class JoiningTests: ServerTestCase {
 	// MARK: - Applications
 
 	/// Applies for the account "zoe" like somebody who doesn't know the server yet.
-	private func startApprovingServer() async throws -> TestServer {
-		let server = try await startJoiningServer(.approval)
-
-		let offer = try await RegistrationOffer.request(from: server.address, certificates: certificates)
-
-		try XCTSkipUnless(offer.mode == .approval, "the server doesn't know applications yet")
-
-		return server
-	}
-
 	private func apply(_ model: AppModel, to server: TestServer, password: String = "lighthouse") async throws {
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", savesBookmark: true)
 		model.askForRegistration()
@@ -174,7 +164,7 @@ class JoiningTests: ServerTestCase {
 	}
 
 	func testApplication() async throws {
-		let server = try await startApprovingServer()
+		let server = try await startJoiningServer(.approval)
 		let admin = try await logInAdmin(to: server), other = try await logIn("Ben", to: server, login: "admin")
 		var reports: [String] = []
 
@@ -236,7 +226,7 @@ class JoiningTests: ServerTestCase {
 
 	/// The server doesn't know the login any more, which the client can explain.
 	func testDeclinedApplication() async throws {
-		let server = try await startApprovingServer()
+		let server = try await startJoiningServer(.approval)
 		let admin = try await logInAdmin(to: server), model = try makeModel()
 
 		try await apply(model, to: server)
@@ -278,7 +268,7 @@ class JoiningTests: ServerTestCase {
 
 	/// A code makes the account at once, and a wrong one is not an application.
 	func testCodeInsteadOfApplication() async throws {
-		let server = try await startApprovingServer()
+		let server = try await startJoiningServer(.approval)
 		let admin = try await logInAdmin(to: server)
 		let code = try await createCode(admin)
 		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "Harbor", mode: .approval))
@@ -297,7 +287,7 @@ class JoiningTests: ServerTestCase {
 		try await wait { logins.count == 1 }
 		logins[0].link.close()
 		XCTAssertEqual(admin.applications.list, [])
-		form.text = String(repeating: "x", count: 2001)
+		form.text = String(repeating: "x", count: 1001)
 		XCTAssertNil(form.problem)
 		form.code = ""
 		XCTAssertEqual(form.problem, .text)
@@ -305,7 +295,7 @@ class JoiningTests: ServerTestCase {
 
 	/// A guest stays on the server while the application waits.
 	func testApplicationOfGuest() async throws {
-		let server = try await startApprovingServer()
+		let server = try await startJoiningServer(.approval)
 		let model = try makeModel()
 
 		model.form = AppModel.Form(address: server.address.hostAndPort, savesBookmark: true)

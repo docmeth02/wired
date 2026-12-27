@@ -5,7 +5,7 @@ import XCTest
 
 /// Several lines, replies and reactions in the stored chat, as several users see them at the same time.
 class EntryTests: ServerTestCase {
-	override class var serverVersion: TestServer.Version { .simulated }
+	override class var serverVersion: TestServer.Version { .extended }
 
 	private func stored(_ session: Session) -> [Transcript.Entry] {
 		session.publicChat.transcript.entries.filter { $0.number != nil }
@@ -352,4 +352,9 @@ class EntryTests: ServerTestCase {
 			session.close()
 		}
 	}
+}
+
+/// The same with the script that other tests use, so that both behave the same.
+final class SimulatedEntryTests: EntryTests {
+	override class var serverVersion: TestServer.Version { .simulated }
 }

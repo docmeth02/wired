@@ -153,7 +153,7 @@ final class Registration: Identifiable {
 
 	private static let maximumLoginLength = 32
 	/// In bytes.
-	private static let maximumTextLength = 2000
+	private static let maximumTextLength = 1000
 	private static let reservedLogins = [Credentials.guest, "admin"]
 
 	let address: ServerAddress
