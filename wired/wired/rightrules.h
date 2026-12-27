@@ -50,7 +50,10 @@ enum _wd_rights {
 	WD_RIGHT_READ_BOARDS				= (1 << 9),
 	WD_RIGHT_START_TOPICS				= (1 << 10),
 	WD_RIGHT_WRITE_REPLIES				= (1 << 11),
-	WD_RIGHT_MANAGE_BOARDS				= (1 << 12)
+	WD_RIGHT_MANAGE_BOARDS				= (1 << 12),
+	WD_RIGHT_REACT						= (1 << 13),
+	WD_RIGHT_EDIT_PROFILE				= (1 << 14),
+	WD_RIGHT_READ_CONNECTS				= (1 << 15)
 };
 
 /* what gives a right that is not set */
@@ -101,7 +104,7 @@ struct _wd_right_item {
 typedef struct _wd_right_item		wd_right_item_t;
 
 
-#define WD_RIGHT_RULES_COUNT		13
+#define WD_RIGHT_RULES_COUNT		16
 
 extern const wd_right_rule_t		wd_right_rules[WD_RIGHT_RULES_COUNT];
 

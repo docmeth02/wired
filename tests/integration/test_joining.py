@@ -89,7 +89,7 @@ class RegistrationTest(JoiningTestCase):
     def test_parameter(self):
         for mode, group, expected in ((None, None, "off"), ("open", None, "off"), ("open", "", "off"), ("open", "missing", "off"),
                                       (None, "new", "invite"), ("invite", "new", "invite"), ("open", "new", "open"),
-                                      ("off", "new", "off"), ("Open", "new", "off"), ("approval", "new", "off")):
+                                      ("off", "new", "off"), ("Open", "new", "off"), ("approval", "new", "invite")):
             with self.subTest(mode=mode, group=group):
                 server = self.start(mode, group)
                 visitor = self.visitor(server)
@@ -663,7 +663,7 @@ class CodesTest(JoiningTestCase):
 
     def test_guests_share_their_codes(self):
         server = self.start(groups=account_line(group_fields("guests")), group="guests",
-                            users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1"))
+                            users=rights_line(user_fields("shared"), "invite=1 read-history=1 start-topics=1 write-replies=1 read-connects=1"))
         first, second = self.member(server, "shared", ""), self.member(server, "shared", "")
         _, number = self.code(first)
         self.assertEqual({number}, set(self.codes(second)))

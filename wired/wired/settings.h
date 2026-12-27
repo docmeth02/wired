@@ -70,6 +70,7 @@ struct _wd_settings {
 	wi_uinteger_t					newslimit;
 	wi_time_interval_t				historytime;
 	wi_uinteger_t					historysize;
+	wi_string_t						*connectstime;
 
 	wi_string_t						*files;
 	wi_string_t						*index;

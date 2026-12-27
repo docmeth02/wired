@@ -106,6 +106,7 @@ void								wd_accounts_init(void);
 
 wd_account_t *						wd_accounts_read_user_and_group(wi_string_t *);
 wd_account_t *						wd_accounts_read_user(wi_string_t *);
+wi_boolean_t						wd_accounts_is_member(wd_account_t *);
 wd_account_t *						wd_accounts_read_group(wi_string_t *);
 wd_accounts_result_t				wd_accounts_find_user_with_identity(wi_string_t *, wd_account_t **);
 wd_accounts_result_t				wd_accounts_find_similar_name(wi_string_t *);

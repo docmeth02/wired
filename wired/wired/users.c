@@ -39,6 +39,7 @@
 #include "chats.h"
 #include "identities.h"
 #include "messages.h"
+#include "profiles.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -251,6 +252,7 @@ void wd_users_add_user(wd_user_t *user) {
 
 
 void wd_users_remove_user(wd_user_t *user) {
+	wd_profiles_end_session(user);
 	wd_chats_remove_user(user);
 	wd_transfers_remove_user(user);
 	

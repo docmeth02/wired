@@ -70,11 +70,11 @@ class EntriesTest(HistoryTestCase):
         server = self.start()
         store, = self.query(server, "SELECT identifier FROM store")[0]
         base = {"protocol": "1.2", "command": "262144", "text": "65536"}
-        entries = {**base, "store": store, "history": "604800", "latest": "25"}
+        entries = {**base, "store": store, "history": "604800", "latest": "25", "lines": "100"}
         for offer, granted, parameters in (
                 ("entries=1", "entries=1", entries), ("entries=3", "entries=1", entries),
                 ("entries=1 change=1", "entries=1 change=1", {**entries, "edit": "900"}),
-                ("change=2 entries=1", "entries=1 change=1", {**entries, "edit": "900"}), ("change=1", "", base)):
+                ("change=9 entries=1", "entries=1 change=2", {**entries, "edit": "900", "reactions": "12"}), ("change=1", "", base)):
             with self.subTest(offer):
                 connection = self.connect(server)
                 connection.hello()
@@ -135,15 +135,56 @@ class EntriesTest(HistoryTestCase):
         self.assertEqual([(0,)], self.query(server, "SELECT COUNT(*) FROM entries"))
 
     def test_lines(self):
-        """They are never split for those that know entries, and always for others."""
+        """They stay together for those that know entries, and are always split for and by others."""
+        server = self.start()
+        member, old, tags = self.member(server), self.plain(server), self.extended(server, extension=WITHOUT_ENTRIES)
+        for command, code in (("SAY", 300), ("ME", 301)):
+            text = "\none\n\n  \ttwo\nthree\n"
+            result = member.run(command, 1, text)
+            own, = [message for message in result.messages if message.code == code]
+            self.assertEqual((text, result.attributes["id"]), (own.fields[2], own.attributes["id"]))
+            for other in (old, tags):
+                other.send("PING")
+                messages = []
+                while not messages or messages[-1].code != 202:
+                    messages.append(other.wait_for(code, 202))
+                self.assertEqual([(["1", str(member.uid), line], {}) for line in ("one", "  \ttwo", "three")],
+                                 [(message.fields, message.attributes) for message in messages[:-1]])
+        self.assertEqual([text] * 2, self.texts(member))
+        old.send("SAY", 1, "one\r\ntwo\n\nthree\x01")
+        old.sync()
+        self.assertEqual((0, {}), tags.run("ME", 1, "four\nfive")[:2])
+        self.assertEqual(["one", "two", "three ", "four", "five"], self.texts(member)[2:])
+
+    def test_most_lines(self):
+        """Empty ones count, and one that is longer than allowed says nothing."""
         server = self.start()
         member, old = self.member(server), self.plain(server)
-        self.assertEqual(542, member.run("SAY", 1, "one\ntwo").code)
-        self.assertEqual(542, member.run("ME", 1, "one\n").code)
-        old.send("SAY", 1, "one\r\ntwo\n\nthree\x01")
-        tags = self.extended(server, extension=WITHOUT_ENTRIES)
-        self.assertEqual((0, {}), tags.run("ME", 1, "four\nfive")[:2])
-        self.assertEqual(["one", "two", "three ", "four", "five"], self.texts(member))
+        numbers = [self.say(member, "\n" * 99 + "x", command=command) for command in ("SAY", "ME")]
+        for command in ("SAY", "ME"):
+            self.assertEqual(542, member.run(command, 1, "\n" * 100 + "x").code)
+            self.assertEqual(542, member.run(command, 1, "x" + "\n" * 100).code)
+        self.assertEqual(["x", "x"], [message.fields[2] for message in old.sync() if message.code in (300, 301)])
+        self.assertEqual(0, member.run("EDIT", numbers[0], "a\n" * 99).code)
+        self.assertEqual(542, member.run("EDIT", numbers[0], "a\n" * 100).code)
+        self.assertEqual(["a\n" * 99, "\n" * 99 + "x"], self.texts(member))
+        self.assert_nothing(old, 300, 301, 353)
+
+    def test_lines_in_a_private_chat(self):
+        server = self.start()
+        member, guest, old = self.member(server), self.extended(server), self.plain(server)
+        member.send("PRIVCHAT")
+        cid = member.wait_for(330).fields[0]
+        for user in (guest, old):
+            member.send("INVITE", user.uid, cid)
+            user.wait_for(331)
+            user.send("JOIN", cid)
+            member.wait_for(302, match=lambda message: message.fields[0] == cid)
+        self.assertEqual(0, member.run("SAY", cid, "one\n\ntwo").code)
+        self.assertEqual("one\n\ntwo", guest.wait_for(300).fields[2])
+        self.assertEqual(["one", "two"], [old.wait_for(300).fields[2] for _ in range(2)])
+        self.assertEqual(542, member.run("SAY", cid, "\n" * 100 + "x").code)
+        self.assert_nothing(guest, 300)
 
     def test_ranges(self):
         server = self.start()
@@ -172,7 +213,7 @@ class EntriesTest(HistoryTestCase):
             (542, "ENTRIES", "c1", "limit=0"), (542, "ENTRIES", "c1", "limit=201"), (542, "ENTRIES", "c1", "limit="),
             (542, "ENTRIES", "c1", "after=-1"), (542, "ENTRIES", "c1", "before=x"), (542, "ENTRIES", "c1", "sort=last"),
             (503, "EDIT", 1), (503, "EDIT", "x", "text"), (503, "EDIT", "-1", "text"), (542, "EDIT", 1, ""),
-            (542, "EDIT", 1, "a\nb"), (542, "EDIT", 1, "a\x01"), (542, "EDIT", 1, "x" * 65537), (540, "EDIT", 2, "text"),
+            (542, "EDIT", 1, "\n\n"), (542, "EDIT", 1, "\n" * 100 + "x"), (542, "EDIT", 1, "a\x01"), (542, "EDIT", 1, "x" * 65537), (540, "EDIT", 2, "text"),
             (540, "EDIT", 0, "text"), (540, "EDIT", "9" * 40, "text"),
             (503, "DELETEENTRY"), (503, "DELETEENTRY", "c1"), (540, "DELETEENTRY", 2), (540, "DELETEENTRY", 1, "tree=1"),
             (542, "DELETEENTRY", 1, "tree=2"), (503, "SEEN"), (503, "SEEN", "c1"), (503, "SEEN", "c1", "x"),
@@ -479,7 +520,7 @@ class AccountsTest(HistoryTestCase):
             self.assertEqual(expected, "moderate" in rights(message))
         self.assertFalse({"react", "later-version"} & set(rights(special.run("PRIVILEGES").messages[-1])))
         for other in (self.extended(server), self.member(server, extension="x1 draft=1 entries=1")):
-            self.assertEqual("change=1" in other.extension, "effective" in other.run("PRIVILEGES").messages[-1].attributes)
+            self.assertEqual("change=" in other.extension, "effective" in other.run("PRIVILEGES").messages[-1].attributes)
         self.edit(server, "users", lambda text: text.replace("moderate=1", "moderate=0"))
         self.reload_with(server)
         self.assertNotIn("moderate", rights(special.wait_for(602)))

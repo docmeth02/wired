@@ -19,9 +19,21 @@ NEWS
   italic, colors, links, quotations, lists and code. Other clients receive the
   text with the addresses of links, and with marks for quotations and lists.
   Accounts need the right "style-text", which all have unless it is set to 0
-- Users of new clients can create an account themselves, with an invitation code
-  or without one. Off until the new setting "new accounts group" names the group
-  that they get, and changed with "new accounts"
+- New clients can say several lines at once in a chat. Other clients receive them
+  one by one
+- Users of new clients can answer a line of the public chat, and add emojis to
+  what others have written there and on boards. A line that was answered leaves
+  its place when it is deleted. The new right "react" can take the emojis away
+- Members have a profile with a text, an image and links, and new clients show
+  who has logged in and when, without addresses. Members can hide themselves. The
+  new setting "connects time" says for how long this is kept, 30 days if it is
+  not set, and the new rights "edit-profile" and "read-connects" who can do it
+- New clients can list the files that have come since a certain time, as far as
+  the user can see them. What others than the server put into the files folder is
+  only found with the setting "index"
+- Users of new clients can create an account themselves, with an invitation code,
+  without one, or after somebody has approved it. Off until the new setting "new
+  accounts group" names the group that they get, and changed with "new accounts"
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and

@@ -75,6 +75,15 @@ struct AdvancedPage: View {
 			Section("Users") {
 				SettingsToggle("Everybody can see the addresses of others", isOn: $config.showsAddresses)
 				SettingsNote("Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore.")
+				Picker("Keep logins", selection: $config.connectsTime) {
+					Text("Never").tag(ConfigModel.ConnectsTime.off)
+
+					ForEach(connectsTimes, id: \.self) { time in
+						name(of: time).tag(time)
+					}
+				}
+				.accessibilityLabel("Keep logins")
+				SettingsNote("New clients show who has logged in and when, without addresses. Members can hide themselves.")
 			}
 
 			Section("New Accounts") {
@@ -88,6 +97,7 @@ struct AdvancedPage: View {
 				.accessibilityLabel("Group")
 				Picker("Users can create an account", selection: $config.registration) {
 					Text("With an invitation code").tag(ConfigModel.Registration.invite)
+					Text("With an approval or a code").tag(ConfigModel.Registration.approval)
 					Text("Without a code").tag(ConfigModel.Registration.open)
 					Text("Never").tag(ConfigModel.Registration.off)
 				}
@@ -113,6 +123,21 @@ struct AdvancedPage: View {
 		}
 		.formStyle(.grouped)
 		.disabled(!config.isRead)
+	}
+
+	/// Another program may have set one that is not in the list.
+	private var connectsTimes: [ConfigModel.ConnectsTime] {
+		let choices = ConfigModel.ConnectsTime.choices
+
+		return config.connectsTime == .off || choices.contains(config.connectsTime) ? choices : [config.connectsTime] + choices
+	}
+
+	private func name(of time: ConfigModel.ConnectsTime) -> Text {
+		guard case .hours(let hours) = time else { return Text("Forever") }
+
+		let units: Set<Duration.UnitsFormatStyle.Unit> = hours < 72 ? [.hours] : [.days, .hours]
+
+		return Text(Duration.seconds(hours * 3600), format: .units(allowed: units, width: .wide))
 	}
 
 	/// The one that is set may be missing.

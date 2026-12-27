@@ -43,6 +43,7 @@
 #include "main.h"
 #include "messages.h"
 #include "passwords.h"
+#include "reactions.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -93,8 +94,8 @@ static wi_boolean_t					wd_accounts_lock_file(wd_store_type_t, wi_string_t *, in
 static void							wd_accounts_unlock_file(wd_store_type_t, int);
 static wi_boolean_t					wd_accounts_write_contents(wd_store_type_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_accounts_replace_line(wd_store_type_t, wi_string_t *, wi_string_t *, wi_string_t *);
-static void							wd_accounts_forget_account(wd_store_type_t, wi_string_t *, wi_boolean_t);
-static wi_boolean_t					wd_accounts_delete_entries(wi_string_t *);
+static wi_mutable_array_t *			wd_accounts_forget_account(wd_store_type_t, wi_string_t *, wi_boolean_t);
+static wi_boolean_t					wd_accounts_delete_entries(wi_string_t *, wi_mutable_array_t *);
 static wi_boolean_t					wd_accounts_remove_group(wd_settings_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_line(wi_string_t *, wi_string_t *, wi_string_t *);
 static wi_string_t *				wd_accounts_contents_by_replacing_field(wi_string_t *, wi_uinteger_t, wi_string_t *, wi_string_t *, wi_string_t *);
@@ -122,7 +123,6 @@ static wd_account_t *				wd_accounts_user_and_group_with_lines(wi_dictionary_t *
 static void							wd_accounts_apply_changes(wd_accounts_change_t *, wi_uinteger_t);
 static void							wd_accounts_disconnect_users_with_account(wi_string_t *, wi_string_t *);
 static void							wd_accounts_disconnect_user(wd_user_t *);
-static wi_boolean_t					wd_accounts_is_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_counts_as_member(wd_account_t *);
 static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *);
 static void							wd_accounts_drop_deleted_identity(wd_account_t *);
@@ -577,6 +577,11 @@ wd_accounts_result_t wd_accounts_create_user(wd_account_t *account, wi_string_t 
 	}
 	
 	wi_lock_unlock(wd_users_lock);
+	
+	/* somebody who has applied for this login can no longer get it */
+	if(result == WD_ACCOUNTS_OK)
+		wd_store_delete_application(account->name);
+	
 	wd_accounts_end_change(folder);
 	
 	return result;
@@ -746,6 +751,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	wd_accounts_power_t		power;
 	wd_account_t			*account = NULL;
 	wd_accounts_result_t	result = WD_ACCOUNTS_FAILED;
+	wi_mutable_array_t		*reacted_boards = NULL;
 	wi_string_t				*path = wd_settings->users;
 	int						folder;
 	
@@ -775,7 +781,7 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	/* what was set for it on boards counts until its sessions have ended */
 	if(result == WD_ACCOUNTS_OK) {
 		wd_accounts_disconnect_users_with_account(name, account->identity);
-		wd_accounts_forget_account(WD_STORE_USER, account->identity, entries);
+		reacted_boards = wd_accounts_forget_account(WD_STORE_USER, account->identity, entries);
 	}
 	
 	wd_accounts_end_change(folder);
@@ -784,32 +790,45 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	if(result == WD_ACCOUNTS_OK && entries && account->identity) {
 		wi_lock_lock(wd_accounts_deletion_lock);
 		
-		if(!wd_accounts_delete_entries(account->identity))
+		if(!wd_accounts_delete_entries(account->identity, reacted_boards))
 			result = WD_ACCOUNTS_FAILED;
 		
 		wi_lock_unlock(wd_accounts_deletion_lock);
 	}
+	
+	if(reacted_boards)
+		wd_reactions_publish_out_of_date(reacted_boards);
 	
 	return result;
 }
 
 
 
-/* A line that brings it back is another account. Must be called with the lock of the accounts held. */
-static void wd_accounts_forget_account(wd_store_type_t type, wi_string_t *identity, wi_boolean_t entries) {
-	if(!identity)
-		return;
+/* A line that brings it back is another account. Returns the boards where it had reactions. Must be called with the lock of the
+   accounts held. */
+static wi_mutable_array_t * wd_accounts_forget_account(wd_store_type_t type, wi_string_t *identity, wi_boolean_t entries) {
+	wi_mutable_array_t	*reacted_boards = NULL;
 	
-	wd_store_delete_account(type, identity, entries);
-	wd_boards_forget_account(type, identity);
+	if(identity) {
+		/* nobody adds one in between */
+		wd_server_lock_publishing();
+		reacted_boards = wd_store_boards_with_reactions(identity);
+		wd_store_delete_account(type, identity, entries);
+		wd_server_unlock_publishing();
+		
+		wd_boards_forget_account(type, identity);
+	}
+	
+	return reacted_boards ? reacted_boards : wi_mutable_array();
 }
 
 
 
 /* Goes on where a failure of the store or the end of the server has interrupted it */
 void wd_accounts_finish_deletions(void) {
-	wi_array_t		*identities;
-	wi_uinteger_t	i;
+	wi_mutable_array_t	*reacted_boards = wi_mutable_array();
+	wi_array_t			*identities;
+	wi_uinteger_t		i;
 	
 	/* one that still runs is not unfinished */
 	if(!wi_lock_trylock(wd_accounts_deletion_lock))
@@ -821,24 +840,27 @@ void wd_accounts_finish_deletions(void) {
 	identities = wd_store_unfinished_deletions();
 	
 	for(i = 0; identities && i < wi_array_count(identities); i++)
-		wd_accounts_forget_account(WD_STORE_USER, WI_ARRAY(identities, i), true);
+		wi_mutable_array_add_data(reacted_boards, wd_accounts_forget_account(WD_STORE_USER, WI_ARRAY(identities, i), true));
 	
 	wd_accounts_end_reading();
 	
-	for(i = 0; identities && i < wi_array_count(identities); i++)
-		wd_accounts_delete_entries(WI_ARRAY(identities, i));
+	for(i = 0; identities && i < wi_array_count(identities); i++) {
+		wd_accounts_delete_entries(WI_ARRAY(identities, i), WI_ARRAY(reacted_boards, i));
+		wd_reactions_publish_out_of_date(WI_ARRAY(reacted_boards, i));
+	}
 	
 	wi_lock_unlock(wd_accounts_deletion_lock);
 }
 
 
 
-/* Must be called with the deletion lock, and no other one */
-static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity) {
+/* What is announced with it is no longer among the boards where only reactions were deleted. Must be called with the deletion
+   lock, and no other one. */
+static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity, wi_mutable_array_t *reacted_boards) {
 	wi_boolean_t	chat, boards;
 	
-	chat	= wd_history_delete_entries_of_account(identity);
-	boards	= wd_boards_delete_entries_of_account(identity);
+	chat	= wd_history_delete_entries_of_account(identity, reacted_boards);
+	boards	= wd_boards_delete_entries_of_account(identity, reacted_boards);
 	
 	if(chat && boards)
 		wd_store_finish_deletion(identity);
@@ -1510,7 +1532,7 @@ wi_boolean_t wd_accounts_set_account_for_login(wd_account_t *checked_account) {
 
 
 /* Accounts without a password are shared by people who don't know each other */
-static wi_boolean_t wd_accounts_is_member(wd_account_t *account) {
+wi_boolean_t wd_accounts_is_member(wd_account_t *account) {
 	return (!wd_password_is_empty(account->password) && !wi_is_equal(account->name, WI_STR("guest")));
 }
 

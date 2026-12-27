@@ -47,6 +47,9 @@
 #define WD_HISTORY_LIMIT				50
 #define WD_HISTORY_MAX_LIMIT			200
 
+/* the most lines of an entry, and of a message in a private chat */
+#define WD_HISTORY_LINES				100
+
 
 void									wd_history_init(void);
 void									wd_history_schedule(void);
@@ -60,12 +63,15 @@ void									wd_history_begin_session(wd_user_t *);
 void									wd_history_change_session(wd_user_t *, wd_rights_t);
 wi_boolean_t							wd_history_user_can_read_entry(wd_user_t *, uint64_t);
 
+uint32_t								wd_history_check_entry(uint64_t);
+uint32_t								wd_history_check_reply(uint64_t);
 wd_store_entry_t *						wd_history_entry(wd_store_entry_type_t, wi_string_t *, wi_string_t *);
 
 uint32_t								wd_history_reply_entries(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
 uint32_t								wd_history_edit_entry(uint64_t, wi_string_t *, wi_string_t *);
 uint32_t								wd_history_delete_entry(uint64_t);
-wi_boolean_t							wd_history_delete_entries_of_account(wi_string_t *);
+wi_boolean_t							wd_history_delete_entries_of_account(wi_string_t *, wi_mutable_array_t *);
+void									wd_history_publish_out_of_date(wd_features_t);
 uint32_t								wd_history_set_marker(uint64_t);
 uint32_t								wd_history_reply_markers(void);
 
