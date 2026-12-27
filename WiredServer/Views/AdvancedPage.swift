@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The trackers, how files are searched and shown, the addresses of users, and the news.
+/// The trackers, how files are searched and shown, the addresses of users, the stored chat, and the news.
 struct AdvancedPage: View {
 	@Bindable var config: ConfigModel
 
@@ -74,6 +74,15 @@ struct AdvancedPage: View {
 			Section("Users") {
 				SettingsToggle("Everybody can see the addresses of others", isOn: $config.showsAddresses)
 				SettingsNote("Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore.")
+			}
+
+			Section("Chat") {
+				SettingsToggle("Store the public chat", isOn: $config.storesChat)
+				SettingsField("Days", text: $config.chatDays)
+					.disabled(!config.storesChat)
+				SettingsField("Size in MB", text: $config.chatSize)
+					.disabled(!config.storesChat)
+				SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
 			}
 
 			Section("News") {

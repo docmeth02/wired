@@ -100,6 +100,9 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "general", showing: "Harbor Lights")
 		model.show(.advanced)
 		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com", "Everybody can see the addresses of others")
+		// With what the window only shows after scrolling.
+		try await draw(AdvancedPage(config: config), name: "advanced-page", size: NSSize(width: 620, height: 1400),
+			showing: ["Store the public chat", "Size in MB"])
 		model.show(.system)
 		try await draw(model, name: "system-legacy", showing: "Old Clients")
 		model.log.read()

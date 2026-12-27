@@ -70,13 +70,14 @@ final class ModelTests: ServerAppTestCase {
 	func testSettingsAreOnlyWrittenWhenTheyChange() async throws {
 		try WCInstaller.installDefaults()
 		// Values that the pages cannot show exactly.
-		try write(read("etc/wired.conf") + "bandwidth = 1234\ntotal download speed = 1500\nnews limit = 0\nindex time = 7\n"
+		try write(read("etc/wired.conf") + "bandwidth = 1234\ntotal download speed = 1500\nnews limit = 0\nindex time = 7\nhistory time = 5400\n"
 			+ "tracker = wiredtracker://a.example.com:3000/Music\ntracker = nonsense\n", to: "etc/wired.conf")
 
 		let model = try await openModel()
 		let config = model.config
 		let file = read("etc/wired.conf")
 
+		XCTAssertEqual([config.chatDays, config.chatSize], ["1", "50"])
 		XCTAssertNil(config.bandwidth)
 		XCTAssertEqual(config.downloadSpeed, "1")
 		XCTAssertEqual(config.trackers.map(\.host).suffix(2), ["a.example.com:3000", "nonsense"])
@@ -100,6 +101,36 @@ final class ModelTests: ServerAppTestCase {
 
 		XCTAssertTrue(read("etc/wired.conf").contains("\nbandwidth = 1234\n"))
 		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal download speed = 1500\n"))
+	}
+
+	func testStoredChat() async throws {
+		let model = try await openModel()
+		let config = model.config
+
+		func check(_ time: String?, _ size: String?, line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+
+			let lines = read("etc/wired.conf").split(separator: "\n").filter { $0.hasPrefix("history ") }
+
+			XCTAssertEqual(Set(lines.map(String.init)), Set([time.map { "history time = \($0)" }, size.map { "history size = \($0)" }].compactMap(\.self)),
+				line: line)
+		}
+
+		XCTAssertTrue(config.storesChat)
+		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
+		config.chatDays = "30"
+		config.chatSize = "200"
+		check("2592000", "200000000")
+		config.storesChat = false
+		check("0", "200000000")
+		XCTAssertEqual(config.chatDays, "7")
+		config.storesChat = true
+		check("604800", "200000000")
+		// The defaults of the server.
+		config.chatDays = ""
+		config.chatSize = "none"
+		check(nil, nil)
+		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
 	}
 
 	/// Also when saving failed in between.

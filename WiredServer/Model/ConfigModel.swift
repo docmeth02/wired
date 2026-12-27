@@ -8,6 +8,9 @@ import WiredServerModel
 final class ConfigModel {
 	private static let bannerPrefix = "banner-"
 	private static let indexFile = "files.index"
+	/// Those of the server: seconds and bytes.
+	private static let defaultHistory = (time: 7 * day, size: 50 * megabyte)
+	private static let day = 86400, megabyte = 1_000_000
 
 	/// What the server takes a second.
 	static let bandwidths: [(name: LocalizedStringResource, value: Int)] = [
@@ -73,6 +76,9 @@ final class ConfigModel {
 	var showsInvisibleFiles = false
 	var showsDotFiles = false
 	var showsAddresses = false
+	var storesChat = false
+	var chatDays = ""
+	var chatSize = ""
 	var limitsNews = false
 	var newsLimit = ""
 	var allowsLegacyTLS = false
@@ -136,6 +142,13 @@ final class ConfigModel {
 		showsInvisibleFiles = config.bool(forKey: "show invisible files")
 		showsDotFiles = config.bool(forKey: "show dot files")
 		showsAddresses = config.bool(forKey: "show addresses")
+
+		let history = (time: number(config, "history time") ?? Self.defaultHistory.time,
+			size: number(config, "history size") ?? Self.defaultHistory.size)
+
+		storesChat = history.time > 0
+		chatDays = String(max((storesChat ? history.time : Self.defaultHistory.time) / Self.day, 1))
+		chatSize = String(max(history.size / Self.megabyte, 1))
 		limitsNews = config.int(forKey: "news limit") > 0
 		newsLimit = config.string(forKey: "news limit")
 		allowsLegacyTLS = config.bool(forKey: "legacy tls")
@@ -164,6 +177,13 @@ final class ConfigModel {
 			return kilobytes > 0 ? String(kilobytes &* 1024) : ""
 		}
 
+		/// Without a number, the server takes its default.
+		func product(_ count: String, _ unit: Int) -> String {
+			let count = min((count as NSString).integerValue, 1_000_000)
+
+			return count > 0 ? String(count * unit) : ""
+		}
+
 		return [
 			"name": name,
 			"port": port,
@@ -183,6 +203,8 @@ final class ConfigModel {
 			"show invisible files": flag(showsInvisibleFiles),
 			"show dot files": flag(showsDotFiles),
 			"show addresses": flag(showsAddresses),
+			"history time": storesChat ? product(chatDays, Self.day) : "0",
+			"history size": product(chatSize, Self.megabyte),
 			"news limit": limitsNews ? newsLimit : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]
@@ -192,6 +214,12 @@ final class ConfigModel {
 		let speed = config.int(forKey: key)
 
 		return speed > 0 ? String(max(speed / 1024, 1)) : ""
+	}
+
+	private func number(_ config: WCConfig, _ key: String) -> Int? {
+		let value = config.string(forKey: key) ?? ""
+
+		return value.isEmpty ? nil : (value as NSString).integerValue
 	}
 
 	private func schedule(of config: WCConfig) -> IndexSchedule {
