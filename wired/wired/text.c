@@ -62,10 +62,6 @@ wi_boolean_t wd_text_has_lines(wi_string_t *string) {
 
 
 
-/* As far as this can be told without the tables of Unicode. The colon separates it from the numbers after it. */
-
-
-
 /* Of a text in the form in which extended sessions send and get it, with the empty ones */
 wi_uinteger_t wd_text_count_lines(wi_string_t *string) {
 	const char		*p = wi_string_cstring(string);

@@ -141,6 +141,14 @@ in the place of the database. The server has to be stopped. The database that wa
 .Pa database.old ,
 which can be deleted. Everything in the database becomes as it was at the time of the backup, so that topics, replies and chat that were deleted since are there again.
 .Pp
+Pictures that this database does not know are not lost, see
+.Pa pictures.old/
+in
+.Sx FILES .
+To go back to the database that was there, stop the server, rename
+.Pa database.old ,
+and restore it like a copy. When the server starts, it gets the pictures back.
+.Pp
 Without
 .Ar file ,
 only do this for the database that is there. This is needed once after all files of the server were restored from a backup: clients recognize a database by a random value in it, and keep read markers and entries for it. The new value lets them forget what was written after the backup.
@@ -258,9 +266,11 @@ made a board from them, once. It is no longer used, and can be deleted.
 .It Pa news.authors
 Who has posted the news while the database could not be used. It disappears when they are on the board.
 .It Pa pictures/
-The pictures that users have sent. Their files have numbers, and only the database knows what they are, so a backup needs both. A file that the database does not know is deleted when the server starts. If the folder belongs to another database,
+The pictures that users have sent. Their files have numbers, and only the database knows what they are, so a backup needs both. A name that ends with ".new" is that of a picture that is in no stored message, and is deleted when the server starts. If the folder belongs to another database,
 .Nm wired
 does not touch it, logs this, and nobody can send pictures.
+.It Pa pictures.old/
+Pictures that the database did not know when the server started, because a newer database was replaced by an older copy. The server gets them back from there when a database knows them. It never deletes anything in this folder and logs at each start that there is something, so delete it when you no longer need the other database. Its size does not count for "picture space".
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8

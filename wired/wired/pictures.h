@@ -47,6 +47,7 @@ void									wd_pictures_start(void);
 void									wd_pictures_schedule(void);
 void									wd_pictures_clean_up(void);
 void									wd_pictures_files_have_changed(void);
+void									wd_pictures_files_were_deleted(void);
 wi_boolean_t							wd_pictures_are_available(void);
 
 uint32_t								wd_pictures_attach(wi_string_t *, uint64_t, wi_uinteger_t *);

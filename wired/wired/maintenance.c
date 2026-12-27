@@ -154,7 +154,9 @@ static int wd_maintenance_restore_database(wi_array_t *arguments, wi_string_t *f
 		return 1;
 	}
 	
-	printf("The database is ready. Clients will forget what they know about the one before.\n");
+	printf("The database is ready. Clients will forget what they know about the one before.\n"
+		   "Pictures that it doesn't know are not deleted: The server moves them to %s.old when it starts, and gets them\n"
+		   "back from there for a database that knows them.\n", wi_string_cstring(wd_settings->picturefolder));
 	
 	return 0;
 }

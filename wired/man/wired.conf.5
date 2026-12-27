@@ -64,7 +64,7 @@ Whether pictures in the public chat, and on boards that everybody can read, are 
 .Pp
 Example: attachments = yes
 .It Va attachments folder
-Name of the folder for them, directly in the one of the files. The server creates it, and only the server can put something into it. If there is one with this name that somebody else has created, the server logs this and does not use it. The default is "Attachments".
+Name of the folder for them, directly in the one of the files. The server creates it when it starts or is reloaded, and only the server can put something into it. If there is one with this name already that it has not created, the server logs this and does not use it: rename one of them. The default is "Attachments".
 .Pp
 Example: attachments folder = Attachments
 .It Va ban time
@@ -222,7 +222,9 @@ If set, users and the news file only get this many entries, the latest ones. The
 .Pp
 Example: news limit = 100
 .It Va picture folder
-Path to a folder with the pictures. The server creates it, and only the user of the server can read it. It belongs to the database, and nothing else can be in there. A change applies when the server is started again. The default is "pictures".
+Path to a folder with the pictures. The server creates it, and only the user of the server can read it. It belongs to the database, and nothing else can be in there. Beside it, a folder with ".old" after the same name can appear, see
+.Xr wired 8 .
+A change applies when the server is started again. The default is "pictures".
 .Pp
 Example: picture folder = pictures
 .It Va picture size

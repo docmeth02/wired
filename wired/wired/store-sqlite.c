@@ -1263,6 +1263,26 @@ wi_boolean_t wd_store_reserve_numbers(wi_uinteger_t count) {
 
 
 
+/* If files have higher numbers than the database knows, as this is an older copy of it */
+wi_boolean_t wd_store_skip_numbers(uint64_t number) {
+	wi_boolean_t	result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	result = wd_store_connect();
+	
+	if(result && (int64_t) number > wd_store_last_number) {
+		wd_store_last_number	= number;
+		result					= wd_store_reserve_numbers(1);
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
+}
+
+
+
 /* After it was reserved. It is used up also if the step fails. */
 uint64_t wd_store_next_number(void) {
 	return ++wd_store_last_number;

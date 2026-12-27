@@ -1556,7 +1556,7 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 	
 	if(wd_files_delete_path(path)) {
 		if(has_attachments)
-			wd_pictures_files_have_changed();
+			wd_pictures_files_were_deleted();
 		
 		wi_log_info(WI_STR("%@ deleted \"%@\""),
 			wd_user_identifier(user),
