@@ -458,6 +458,20 @@ class AccessTest(BoardsTestCase):
         self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
         self.assertEqual([board], [message.fields[0] for message in self.received(lonely, 362)])
 
+    def test_deleted_group_comes_back(self):
+        """Another program restores its line, and the server has not read it yet when a member logs in."""
+        server = self.start_boards(account_line(user_fields("crew", "secret", "Crew")), account_line(group_fields("Crew")))
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Board", "closed=1", grants(("group", "Crew", 1, 1, 1)))
+        self.assertEqual("rta", self.can(self.member(server, "crew"), board))
+        before = server.read("users"), server.read("groups")
+        self.assertEqual(0, admin.run("DELETEGROUP", "Crew").code)
+        self.edit(server, "users", lambda _: before[0])
+        self.edit(server, "groups", lambda _: before[1])
+        self.assertEqual("", self.can(self.member(server, "crew"), board))
+        self.reload_completely(server)
+        self.assertEqual(("", ""), (self.can(self.member(server, "crew"), board), self.boards(admin)[board]["access"]))
+
     def test_account_that_was_just_added(self):
         """By another program, which has not told the server yet."""
         server = self.start_boards()

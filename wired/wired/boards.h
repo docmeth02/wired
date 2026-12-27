@@ -65,6 +65,7 @@ extern const wd_boards_changes_t		wd_boards_no_changes;
 void									wd_boards_init(void);
 void									wd_boards_schedule(void);
 wi_boolean_t							wd_boards_load(void);
+void									wd_boards_forget_account(wd_store_type_t, wi_string_t *);
 void									wd_boards_update(void);
 
 void									wd_boards_begin_session(wd_user_t *);

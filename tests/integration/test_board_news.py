@@ -487,6 +487,71 @@ class FailureTest(NewsTestCase):
         self.start_store(server)
         self.assertEqual((["two"], ["one", "two"]), (self.texts(editor), self.topic_texts(editor)))
 
+    def test_limit_while_the_store_fails(self):
+        """What the limit leaves out was not removed by anybody."""
+        server = self.start_news(config={"news limit": 2})
+        editor = self.member(server, "editor")
+        numbers = [self.write(editor, "b" + NEWS, text) for text in "abc"]
+        self.stop_store(server)
+        self.assertEqual((0, ["d", "c"]), (editor.run("POST", "d").code, self.texts(editor)))
+        self.start_store(server)
+        self.assertEqual((["d", "c"], 2), (self.texts(editor), len(self.in_file(server))))
+        self.assertEqual(0, editor.run("DELETEENTRY", numbers[2]).code)
+        self.assertEqual(["d", "b"], self.texts(editor))
+        self.reload(server, news_limit=9)
+        wait_until(lambda: self.texts(editor) == ["d", "b", "a"])
+
+    def test_limit_and_clear_while_the_store_fails(self):
+        server = self.start_news(config={"news limit": 2})
+        editor = self.member(server, "editor")
+        for text in "abcd":
+            self.write(editor, "b" + NEWS, text)
+        self.stop_store(server)
+        self.assertEqual((0, 0), (editor.run("CLEARNEWS").code, editor.run("POST", "e").code))
+        self.start_store(server)
+        self.assertEqual((["e"], list("abcde")), (self.texts(editor), self.topic_texts(editor)))
+        # This is over then.
+        self.write(editor, "b" + NEWS, "f")
+        self.change_file(server, lambda posts: posts[:1])
+        self.assertEqual(["f"], self.texts(editor))
+        self.assertFalse(os.path.exists(server.path("news.authors")))
+
+    def test_missing_file_while_the_store_fails(self):
+        server = self.start_news(old_post("one"))
+        editor = self.member(server, "editor")
+        self.stop_store(server)
+        os.unlink(server.path("news"))
+        self.assertEqual((0, 0, ["three", "two"]), (editor.run("POST", "two").code, editor.run("POST", "three").code, self.texts(editor)))
+        self.start_store(server)
+        self.assertEqual(["three", "two", "one"], self.texts(editor))
+        self.assertEqual([("one", ""), ("two", "editor"), ("three", "editor")], [(topic["text"], topic["login"]) for topic in self.topics(editor)])
+        self.assertEqual(3, len(self.in_file(server)))
+
+    def test_file_that_was_unreadable(self):
+        """It is the same as before, and is written again."""
+        server = self.start_news(old_post("one"))
+        editor = self.member(server, "editor")
+        os.rename(server.path("news"), server.path("saved"))
+        os.mkdir(server.path("news"))
+        self.assertEqual(["one"], self.texts(editor))
+        os.rmdir(server.path("news"))
+        os.rename(server.path("saved"), server.path("news"))
+        self.assertEqual(0, editor.run("POST", "two").code)
+        self.assertEqual(2, len(self.in_file(server)))
+
+    def test_link_stays_if_a_change_can_not_be_taken_over(self):
+        server = self.start_news(old_post("one"))
+        server.stop()
+        self.query(server, "CREATE TRIGGER full BEFORE INSERT ON posts WHEN length(NEW.text) > 1000 BEGIN SELECT RAISE(ABORT, 'full'); END")
+        server.start()
+        admin = self.extended(server, "admin", "secret")
+        self.change_file(server, lambda posts: [old_post("x" * 2000)] + posts)
+        self.assertEqual(500, admin.run("EDITBOARD", NEWS, "news=0").code)
+        self.query(server, "DROP TRIGGER full")
+        time.sleep(5.1)
+        self.assertEqual(0, admin.run("EDITBOARD", NEWS, "news=0").code)
+        self.assertEqual(["one", "x" * 2000], self.topic_texts(admin))
+
     def test_store_fails_at_the_first_start(self):
         """The board is made later, and those who posted in the meantime are known."""
         server = self.start_news(old_post("one"), start=False)
@@ -686,6 +751,24 @@ class CrashTest(NewsTestCase):
 
 
 class RacesTest(NewsTestCase):
+    def test_reading_while_the_link_changes(self):
+        """The news are complete, wherever they come from."""
+        server = self.start_news(*(old_post(str(number)) for number in range(300)))
+        admin, plain = self.extended(server, "admin", "secret"), self.login(server)
+
+        def link(board=NEWS):
+            for _ in range(12):
+                self.assertEqual(0, admin.run("EDITBOARD", board, "news=0").code)
+                self.assertEqual(0, admin.run("DELETEBOARD", board).code)
+                board = self.create(admin)
+                self.assertEqual(0, admin.run("EDITBOARD", board, "news=1").code)
+
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            task = pool.submit(link)
+            while not task.done():
+                self.assertEqual([str(number) for number in range(300)], self.texts(plain))
+            task.result()
+
     def test_everything_at_once(self):
         """Posts from both sides, changes of the file and of the link. All that was confirmed is in the list and in the file."""
         accounts = {"writer%d" % number: dict(password="secret", post_news=1) for number in range(3)}

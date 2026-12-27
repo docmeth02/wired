@@ -55,6 +55,10 @@
 #define WD_NEWS_ORIGINAL_SUFFIX			".original"
 #define WD_NEWS_AUTHORS_SUFFIX			".authors"
 
+/* lines there about the file itself: it was cleared, or it was missing, so that what it lacks was not removed by anybody */
+#define WD_NEWS_AUTHORS_CLEARED			"cleared"
+#define WD_NEWS_AUTHORS_MISSING			"missing"
+
 /* attempts to write the file while others go on changing the news */
 #define WD_NEWS_MAX_ATTEMPTS			5
 
@@ -85,18 +89,19 @@ static wi_boolean_t						wd_news_prepare(void);
 static wi_boolean_t						wd_news_create_board(void);
 
 static wi_array_t *						wd_news_strings(wi_string_t *);
-static wi_boolean_t						wd_news_reply_from_board(void);
+static wi_boolean_t						wd_news_reply_from_board(wi_uinteger_t *);
 static void								wd_news_reply_result(uint32_t);
 static uint32_t							wd_news_post(wd_store_post_t *, wi_string_t *);
 static uint32_t							wd_news_post_to_board(wd_store_post_t *);
-static wi_boolean_t						wd_news_post_to_file(wi_string_t *);
+static wi_boolean_t						wd_news_post_to_file(wi_string_t *, wi_uinteger_t);
+static wi_boolean_t						wd_news_clear_file(void);
 static uint32_t							wd_news_clear_board(void);
 
 static wi_boolean_t						wd_news_check_file(void);
 static wi_boolean_t						wd_news_take_over(wi_array_t *);
 static wi_boolean_t						wd_news_add_older_numbers(wi_mutable_array_t *);
 static wi_boolean_t						wd_news_write(void);
-static wi_boolean_t						wd_news_write_strings(wi_string_t *, wi_mutable_dictionary_t *);
+static wi_boolean_t						wd_news_write_strings(wi_string_t *, wi_mutable_dictionary_t *, wi_boolean_t *);
 static wi_boolean_t						wd_news_strings_on_board(wi_string_t **, wi_mutable_dictionary_t **);
 static wi_boolean_t						wd_news_load_keys(void);
 static wi_boolean_t						wd_news_save_keys(wi_array_t *, wi_array_t *, wi_array_t *);
@@ -127,9 +132,10 @@ static wi_mutable_dictionary_t			*wd_news_keys;
 static wd_news_signature_t				wd_news_signature;
 static wi_boolean_t						wd_news_file_is_unreadable;
 
-/* what a board gets if it is linked now, for the thread that does so */
+/* what a board gets if it is linked now, or whether its link can be removed, for the thread that does so */
 static wi_mutable_array_t				*wd_news_link_posts;
 static wi_mutable_array_t				*wd_news_link_keys;
+static wi_boolean_t						wd_news_link_file_is_complete;
 
 /* counts the changes of the news on the board, and tells up to which the file has them */
 static _Atomic uint64_t					wd_news_changes = 1;
@@ -225,25 +231,37 @@ static wi_boolean_t wd_news_create_board(void) {
 #pragma mark -
 
 void wd_news_reply_news(void) {
-	wi_enumerator_t		*enumerator;
 	wi_array_t			*strings;
-	wi_string_t			*string;
+	wi_uinteger_t		i, count, sent = 0, limit = 0;
 	wi_boolean_t		linked;
 	
 	wi_lock_lock(wd_news_lock);
 	linked = (wd_news_source() == WD_NEWS_BOARD && wd_news_check_file());
+	
+	if(linked)
+		wd_news_write();
+	
 	wi_lock_unlock(wd_news_lock);
 	
-	if(!linked || !wd_news_reply_from_board()) {
+	if(!linked || !wd_news_reply_from_board(&sent)) {
 		wi_lock_lock(wd_news_lock);
+		
+		/* it can have more as long as the store fails */
+		if(wd_news_source() != WD_NEWS_FILE)
+			limit = wd_settings->newslimit;
+		
 		strings = wd_news_strings(wd_settings->news);
+		
 		wi_lock_unlock(wd_news_lock);
 		
 		if(strings) {
-			enumerator = wi_array_data_enumerator(strings);
+			count = wi_array_count(strings);
 			
-			while((string = wi_enumerator_next_data(enumerator)))
-				wd_reply(320, WI_STR("%@"), string);
+			if(limit > 0)
+				count = WI_MIN(count, limit);
+			
+			for(i = sent; i < count; i++)
+				wd_reply(320, WI_STR("%@"), WI_ARRAY(strings, i));
 		} else {
 			wd_command_fail(500);
 		}
@@ -282,15 +300,20 @@ static wi_array_t * wd_news_strings(wi_string_t *path) {
 
 
 
-/* Must be called without the lock, as it waits for the user. Returns false if nothing was sent because the store fails. */
-static wi_boolean_t wd_news_reply_from_board(void) {
+/* Must be called without the lock, as it waits for the user. Returns false if the file has to be used after so many posts,
+   because the store fails or the link was removed. */
+static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent) {
 	wi_pool_t			*pool;
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*posts;
 	wd_store_post_t		*post;
 	wi_uinteger_t		count = 0, limit = wd_settings->newslimit;
-	uint64_t			before = INT64_MAX;
-	wi_boolean_t		more = true;
+	uint64_t			board, before = INT64_MAX;
+	wi_boolean_t		more = true, complete = true;
+	
+	wd_server_lock_publishing();
+	board = wd_boards_news_board();
+	wd_server_unlock_publishing();
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
@@ -298,8 +321,7 @@ static wi_boolean_t wd_news_reply_from_board(void) {
 		posts = wd_store_news(before, (limit > 0) ? limit - count : INT32_MAX, &more);
 		
 		if(!posts) {
-			if(count > 0)
-				wd_command_fail(500);
+			complete = false;
 			
 			break;
 		}
@@ -317,7 +339,16 @@ static wi_boolean_t wd_news_reply_from_board(void) {
 	
 	wi_release(pool);
 	
-	return (count > 0 || !more);
+	wd_server_lock_publishing();
+	
+	if(board != wd_boards_news_board())
+		complete = false;
+	
+	wd_server_unlock_publishing();
+	
+	*sent = count;
+	
+	return complete;
 }
 
 
@@ -363,7 +394,9 @@ static uint32_t wd_news_post(wd_store_post_t *post, wi_string_t *string) {
 			return code;
 	}
 	
-	if((source != WD_NEWS_FILE && !wd_news_add_author(string)) || !wd_news_post_to_file(string))
+	/* without the limit, as nobody could tell later whether something was removed */
+	if(source == WD_NEWS_FILE ? !wd_news_post_to_file(string, wd_settings->newslimit)
+							  : (!wd_news_add_author(string) || !wd_news_post_to_file(string, 0)))
 		return 500;
 	
 	message = wd_message_with_number(322);
@@ -421,13 +454,13 @@ static void wd_news_reply_result(uint32_t code) {
 
 
 /* As the servers for Wired 1.1 do */
-static wi_boolean_t wd_news_post_to_file(wi_string_t *string) {
-	wd_settings_t			*settings = wd_settings;
+static wi_boolean_t wd_news_post_to_file(wi_string_t *string, wi_uinteger_t limit) {
+	wi_string_t				*path = wd_settings->news;
 	wi_mutable_array_t		*strings;
 	wi_array_t				*old_strings;
 	wi_uinteger_t			count;
 	
-	old_strings = wd_news_strings(settings->news);
+	old_strings = wd_news_strings(path);
 	
 	if(!old_strings)
 		return false;
@@ -438,31 +471,52 @@ static wi_boolean_t wd_news_post_to_file(wi_string_t *string) {
 	
 	count = wi_array_count(strings);
 	
-	if(settings->newslimit > 0 && count > settings->newslimit)
-		wi_mutable_array_remove_data_in_range(strings, wi_make_range(settings->newslimit, count - settings->newslimit));
+	if(limit > 0 && count > limit)
+		wi_mutable_array_remove_data_in_range(strings, wi_make_range(limit, count - limit));
 	
-	return wd_storage_write_file(settings->news, wi_array_components_joined_by_string(strings, WI_STR(WD_NEWS_SEPARATOR)), 0644);
+	return wd_storage_write_file(path, wi_array_components_joined_by_string(strings, WI_STR(WD_NEWS_SEPARATOR)), 0644);
 }
 
 
 
 /* Topics on a board stay there */
 void wd_news_clear_news(void) {
-	uint32_t		code = 500;
+	wd_news_source_t	source;
+	uint32_t			code = 500;
 	
 	wi_lock_lock(wd_news_lock);
 	
-	if(wd_news_source() == WD_NEWS_BOARD && wd_news_check_file())
+	source = wd_news_source();
+	
+	if(source == WD_NEWS_BOARD && wd_news_check_file())
 		code = wd_news_clear_board();
 	
 	if(code == 0)
 		wd_news_write();
-	else if(code == 500 && wd_storage_write_file(wd_settings->news, WI_STR(""), 0644))
+	else if(code == 500 && (source == WD_NEWS_FILE ? wd_storage_write_file(wd_settings->news, WI_STR(""), 0644) : wd_news_clear_file()))
 		code = 0;
 	
 	wi_lock_unlock(wd_news_lock);
 	
 	wd_news_reply_result(code);
+}
+
+
+
+/* While the store fails, and with a note, as there can be other posts before it works again */
+static wi_boolean_t wd_news_clear_file(void) {
+	wi_string_t		*path = wd_news_authors_path();
+	
+	if(!wd_storage_write_file(path, WI_STR(WD_NEWS_AUTHORS_CLEARED "\n"), 0600))
+		return false;
+	
+	if(!wd_storage_write_file(wd_settings->news, WI_STR(""), 0644)) {
+		wi_fs_delete_path(path);
+		
+		return false;
+	}
+	
+	return true;
 }
 
 
@@ -538,7 +592,7 @@ void wd_news_prepare_link(void) {
 			break;
 		
 		case WD_NEWS_BOARD:
-			wd_news_write();
+			wd_news_link_file_is_complete = wd_news_write();
 			break;
 	}
 }
@@ -546,11 +600,19 @@ void wd_news_prepare_link(void) {
 
 
 void wd_news_end_link(void) {
+	wi_boolean_t	linked;
+	
+	linked = (wd_news_link_posts && wd_news_source() == WD_NEWS_BOARD);
+	
 	wi_release(wd_news_keys);
 	
 	wd_news_keys		= NULL;
 	wd_news_link_posts	= NULL;
 	wd_news_link_keys	= NULL;
+	
+	/* the board has them now */
+	if(linked)
+		wi_fs_delete_path(wd_news_authors_path());
 	
 	wd_news_have_changed();
 	
@@ -577,7 +639,7 @@ wi_boolean_t wd_news_get_posts_for_link(wi_array_t **posts, wi_array_t **keys) {
 
 /* The same: whether the news can go on with the file alone */
 wi_boolean_t wd_news_file_is_complete(void) {
-	return (wd_news_written_changes == wd_news_changes);
+	return (wd_news_link_file_is_complete && wd_news_written_changes == wd_news_changes);
 }
 
 
@@ -594,6 +656,9 @@ static wi_boolean_t wd_news_check_file(void) {
 	if(!wd_news_get_signature(path, &signature)) {
 		wd_news_file_is_unreadable = false;
 		
+		/* what they have written is gone with it */
+		wi_fs_delete_path(wd_news_authors_path());
+		
 		if(wd_news_signature.known) {
 			wd_news_signature.known = false;
 			wd_news_have_changed();
@@ -602,8 +667,11 @@ static wi_boolean_t wd_news_check_file(void) {
 		return true;
 	}
 	
-	if(wd_news_signature_is_equal(&signature, &wd_news_signature))
+	if(wd_news_signature_is_equal(&signature, &wd_news_signature)) {
+		wd_news_file_is_unreadable = false;
+		
 		return true;
+	}
 	
 	strings = wd_news_strings(path);
 	
@@ -635,10 +703,12 @@ static wi_boolean_t wd_news_take_over(wi_array_t *strings) {
 	wd_store_post_t			*post;
 	wi_number_t				*number;
 	wi_uinteger_t			i;
+	wi_boolean_t			cleared;
 	int64_t					now = time(NULL);
 	
 	keys			= wd_news_keys_for_strings(strings);
 	authors			= wd_news_authors();
+	cleared			= (wi_array_count(strings) == 0 || (authors && wi_dictionary_contains_key(authors, WI_STR(WD_NEWS_AUTHORS_CLEARED))));
 	posts			= wi_mutable_array();
 	changed_keys	= wi_mutable_array();
 	missing			= wi_mutable_array();
@@ -691,12 +761,13 @@ static wi_boolean_t wd_news_take_over(wi_array_t *strings) {
 			wi_mutable_array_add_data(missing, number);
 	}
 	
-	if(wi_array_count(changed_keys) == 0)
-		return true;
-	
-	/* the news were cleared, also those that the file did not have because of the limit */
-	if(wi_array_count(strings) == 0 && wi_array_count(missing) > 0 && !wd_news_add_older_numbers(missing))
+	/* also those that the file did not have because of the limit */
+	if(cleared && wi_array_count(missing) > 0 && !wd_news_add_older_numbers(missing))
 		return false;
+	
+	/* somebody has posted into a new file */
+	if(!cleared && authors && wi_dictionary_contains_key(authors, WI_STR(WD_NEWS_AUTHORS_MISSING)))
+		wi_mutable_array_remove_all_data(missing);
 	
 	if(!wd_news_save_keys(posts, changed_keys, missing))
 		return false;
@@ -754,6 +825,7 @@ static wi_boolean_t wd_news_write(void) {
 	wi_string_t					*contents;
 	uint64_t					changes;
 	wi_uinteger_t				i;
+	wi_boolean_t				outdated;
 	
 	for(i = 0; i < WD_NEWS_MAX_ATTEMPTS; i++) {
 		if(!wd_news_check_file() || wd_news_file_is_unreadable)
@@ -764,10 +836,13 @@ static wi_boolean_t wd_news_write(void) {
 		if(changes == wd_news_written_changes)
 			return true;
 		
-		if(!wd_news_load_keys() || !wd_news_strings_on_board(&contents, &numbers) || !wd_news_write_strings(contents, numbers))
+		if(!wd_news_load_keys() || !wd_news_strings_on_board(&contents, &numbers))
 			return false;
 		
-		wd_news_written_changes = changes;
+		if(wd_news_write_strings(contents, numbers, &outdated))
+			wd_news_written_changes = changes;
+		else if(!outdated)
+			return false;
 	}
 	
 	return true;
@@ -776,16 +851,17 @@ static wi_boolean_t wd_news_write(void) {
 
 
 /* The store knows what is going to be written before it is. So after a crash, neither the old nor the new file is taken for one
-   that somebody else has changed. */
-static wi_boolean_t wd_news_write_strings(wi_string_t *contents, wi_mutable_dictionary_t *numbers) {
+   that somebody else has changed. If somebody just does so, they are outdated. */
+static wi_boolean_t wd_news_write_strings(wi_string_t *contents, wi_mutable_dictionary_t *numbers, wi_boolean_t *outdated) {
 	wi_enumerator_t			*enumerator;
 	wi_mutable_array_t		*keys;
 	wi_string_t				*string, *temporary, *path = wd_settings->news;
 	wd_store_news_key_t		*key, *noted_key;
-	wd_news_signature_t		signature;
+	wd_news_signature_t		signature, present_signature;
 	wi_number_t				*number;
 	wi_boolean_t			same = true;
 	
+	*outdated	= false;
 	keys		= wi_mutable_array();
 	enumerator	= wi_dictionary_data_enumerator(wd_news_keys);
 	
@@ -821,7 +897,20 @@ static wi_boolean_t wd_news_write_strings(wi_string_t *contents, wi_mutable_dict
 	
 	temporary = wd_storage_prepare_file(path, wi_string_cstring(contents), wi_string_length(contents), 0644);
 	
-	if(!temporary || !wd_news_get_signature(temporary, &signature) || !wd_storage_commit_file(path, temporary))
+	if(!temporary)
+		return false;
+	
+	wd_news_get_signature(path, &present_signature);
+	
+	if(present_signature.known != wd_news_signature.known ||
+	   (present_signature.known && !wd_news_signature_is_equal(&present_signature, &wd_news_signature))) {
+		wd_storage_discard_file(temporary);
+		*outdated = true;
+		
+		return false;
+	}
+	
+	if(!wd_news_get_signature(temporary, &signature) || !wd_storage_commit_file(path, temporary))
 		return false;
 	
 	wd_news_signature	= signature;
@@ -1137,7 +1226,9 @@ static wi_boolean_t wd_news_add_author(wi_string_t *string) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wi_string_t			*path = wd_news_authors_path(), *contents = WI_STR("");
 	
-	if(!wd_storage_is_missing(path))
+	if(wd_storage_is_missing(wd_settings->news))
+		contents = WI_STR(WD_NEWS_AUTHORS_MISSING "\n");
+	else if(!wd_storage_is_missing(path))
 		contents = wd_storage_read_file(path);
 	
 	return (contents && wd_storage_write_file(path, wi_string_with_format(WI_STR("%@%@%c%u%c%#@%c%#@\n"),
@@ -1172,7 +1263,7 @@ static wi_dictionary_t * wd_news_authors(void) {
 	while((line = wi_enumerator_next_data(enumerator))) {
 		fields = wi_string_components_separated_by_string(line, WI_STR(WD_FIELD_SEPARATOR_STR));
 		
-		if(wi_array_count(fields) == 4)
+		if(wi_array_count(fields) == 4 || wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_CLEARED)) || wi_is_equal(line, WI_STR(WD_NEWS_AUTHORS_MISSING)))
 			wi_mutable_dictionary_set_data_for_key(authors, fields, WI_ARRAY(fields, 0));
 	}
 	

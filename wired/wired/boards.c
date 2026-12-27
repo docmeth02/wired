@@ -101,6 +101,7 @@ static wd_board_t *						wd_boards_board_with_number(uint64_t);
 static wi_integer_t						wd_boards_compare_boards(wi_runtime_instance_t *, wi_runtime_instance_t *);
 static wi_string_t *					wd_boards_grant_key(wd_store_type_t, wi_string_t *);
 static void								wd_boards_set_grants(wd_board_t *, wi_array_t *);
+static void								wd_boards_set_all_grants(wi_array_t *);
 static wd_board_access_t				wd_board_access_for_member(wd_board_t *, const wd_member_t *);
 static wi_boolean_t						wd_board_allows(wd_store_value_t, wd_store_value_t, wi_boolean_t);
 static wd_store_grant_t *				wd_board_grant(wd_board_t *, wd_store_type_t, wi_string_t *);
@@ -199,8 +200,6 @@ wi_boolean_t wd_boards_load(void) {
 	wi_enumerator_t			*enumerator;
 	wi_array_t				*boards, *grants;
 	wd_store_board_t		*attributes;
-	wd_store_grant_t		*grant;
-	wd_board_t				*board;
 	wi_boolean_t			result;
 	
 	wd_server_lock_publishing();
@@ -216,14 +215,7 @@ wi_boolean_t wd_boards_load(void) {
 				wi_mutable_array_add_data(wd_boards, wd_boards_board_with_attributes(attributes));
 			
 			wi_mutable_array_sort(wd_boards, wd_boards_compare_boards);
-			enumerator = wi_array_data_enumerator(grants);
-			
-			while((grant = wi_enumerator_next_data(enumerator))) {
-				board = wd_boards_board_with_number(grant->board);
-				
-				if(board)
-					wd_boards_set_grants(board, wi_array_with_data(grant, NULL));
-			}
+			wd_boards_set_all_grants(grants);
 			
 			wd_boards_are_loaded = true;
 		}
@@ -237,15 +229,65 @@ wi_boolean_t wd_boards_load(void) {
 
 
 
-/* Deletes what is left of boards, and tells sessions what they could not be told while the store failed */
+/* Must be called with the publishing lock held */
+static void wd_boards_set_all_grants(wi_array_t *grants) {
+	wi_enumerator_t			*enumerator;
+	wd_board_t				*board;
+	wd_store_grant_t		*grant;
+	
+	enumerator = wi_array_data_enumerator(wd_boards);
+	
+	while((board = wi_enumerator_next_data(enumerator)))
+		wi_mutable_dictionary_remove_all_data(board->grants);
+	
+	enumerator = wi_array_data_enumerator(grants);
+	
+	while((grant = wi_enumerator_next_data(enumerator))) {
+		board = wd_boards_board_with_number(grant->board);
+		
+		if(board)
+			wd_boards_set_grants(board, wi_array_with_data(grant, NULL));
+	}
+}
+
+
+
+/* What was set for an account or a group that was deleted never counts again, also if its line comes back */
+void wd_boards_forget_account(wd_store_type_t type, wi_string_t *identity) {
+	wi_enumerator_t		*enumerator;
+	wd_board_t			*board;
+	
+	wd_server_lock_publishing();
+	
+	enumerator = wi_array_data_enumerator(wd_boards);
+	
+	while((board = wi_enumerator_next_data(enumerator)))
+		wi_mutable_dictionary_remove_data_for_key(board->grants, wd_boards_grant_key(type, identity));
+	
+	wd_server_unlock_publishing();
+}
+
+
+
+/* Deletes what is left of boards, and tells sessions what they could not be told while the store failed. The store may have
+   forgotten accounts that were missing for a long time. */
 void wd_boards_update(void) {
 	wi_enumerator_t		*enumerator;
+	wi_array_t			*grants;
 	wd_user_t			*user;
 	
 	if(!wd_boards_load())
 		return;
 	
 	wd_store_delete_remains_of_boards();
+	
+	wd_server_lock_publishing();
+	grants = wd_store_grants(0);
+	
+	if(grants)
+		wd_boards_set_all_grants(grants);
+	
+	wd_server_unlock_publishing();
 	
 	enumerator = wi_array_data_enumerator(wd_users_all_users());
 	

@@ -749,8 +749,10 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	}
 	else if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL)) {
 		/* a line that brings it back is another account */
-		if(account->identity)
+		if(account->identity) {
 			wd_store_delete_account(WD_STORE_USER, account->identity);
+			wd_boards_forget_account(WD_STORE_USER, account->identity);
+		}
 		
 		result = WD_ACCOUNTS_OK;
 	}
@@ -761,9 +763,13 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 		wd_accounts_disconnect_users_with_account(name, account->identity);
 		
 		/* nobody can add another one now */
-		if(entries && account->identity &&
-		   (!wd_history_delete_entries_of_account(account->identity) || !wd_boards_delete_entries_of_account(account->identity)))
-			result = WD_ACCOUNTS_FAILED;
+		if(entries && account->identity) {
+			if(!wd_history_delete_entries_of_account(account->identity))
+				result = WD_ACCOUNTS_FAILED;
+			
+			if(!wd_boards_delete_entries_of_account(account->identity))
+				result = WD_ACCOUNTS_FAILED;
+		}
 	}
 	
 	wd_accounts_end_change(folder);
@@ -807,8 +813,10 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 		if(result == WD_ACCOUNTS_OK && !wd_accounts_remove_group(settings, name))
 			result = WD_ACCOUNTS_FAILED;
 		
-		if(result == WD_ACCOUNTS_OK && group->identity)
+		if(result == WD_ACCOUNTS_OK && group->identity) {
 			wd_store_delete_account(WD_STORE_GROUP, group->identity);
+			wd_boards_forget_account(WD_STORE_GROUP, group->identity);
+		}
 	}
 	
 	wi_lock_unlock(wd_groups_lock);
