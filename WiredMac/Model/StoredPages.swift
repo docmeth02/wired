@@ -62,11 +62,18 @@ final class StoredPages {
 
 		guard store != self.store else { return false }
 
+		forget()
 		seen = []
-		list = []
 		self.store = store
 
 		return true
+	}
+
+	/// The answer to a request that is on its way is not wanted any more either.
+	private func forget() {
+		loading?.cancel()
+		(isLoaded, isLoading, arrivals) = (false, false, [])
+		(list, selection, deletion) = ([], [], nil)
 	}
 
 	/// The user may have got the right to answer pages, or lost it. Whoever is idle stays that way: the list is loaded later.
@@ -76,11 +83,7 @@ final class StoredPages {
 				load()
 			}
 		} else {
-			isLoaded = false
-			loading?.cancel()
-			isLoading = false
-			list = []
-			selection = []
+			forget()
 		}
 	}
 

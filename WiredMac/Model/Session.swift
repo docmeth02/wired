@@ -315,7 +315,7 @@ final class Session: Identifiable {
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
-		codes.connectionBegan()
+		codes.connectionBegan(store: agreement?.parameters.store)
 		applications.connectionBegan()
 		newFiles.connectionBegan(lastVisit: login.lastVisit)
 
@@ -1502,7 +1502,7 @@ final class Session: Identifiable {
 		// All numbers mean something else now.
 		if hasOtherData {
 			boards.connectionBegan()
-			codes.connectionBegan()
+			codes.connectionBegan(store: agreement?.parameters.store)
 			codes.rightsChanged()
 			newFiles.storeChanged()
 			updatePageStore()

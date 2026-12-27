@@ -26,6 +26,8 @@ final class InvitationCodes {
 	@ObservationIgnored private var loading: Task<Void, Never>?
 	/// Whether the list was loaded with the codes of everybody, or `nil` if it was not loaded.
 	@ObservationIgnored private var hasLoadedAll: Bool?
+	/// The data of the server, which the numbers belong to.
+	@ObservationIgnored private var store: String?
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -56,8 +58,22 @@ final class InvitationCodes {
 		secrets[code.id]
 	}
 
-	func connectionBegan() {
+	func connectionBegan(store: String?) {
 		hasLoadedAll = nil
+
+		// The numbers mean something else now.
+		if store != self.store {
+			forget()
+			secrets = [:]
+			self.store = store
+		}
+	}
+
+	/// The answer to a request that is on its way is not wanted any more either.
+	private func forget() {
+		loading?.cancel()
+		(hasLoadedAll, isLoading) = (nil, false)
+		(list, selection, deletion) = ([], [], nil)
 	}
 
 	/// The user may see other codes now, or none. Nothing is loaded if they are the same, or while the user is idle, because
@@ -68,11 +84,7 @@ final class InvitationCodes {
 				load()
 			}
 		} else {
-			hasLoadedAll = nil
-			loading?.cancel()
-			isLoading = false
-			list = []
-			selection = []
+			forget()
 		}
 	}
 

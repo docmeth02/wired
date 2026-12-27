@@ -150,4 +150,53 @@ final class RequestCountTests: ViewTestCase {
 		XCTAssertEqual(newFiles.period, .month)
 		XCTAssertNil(newFiles.lastVisit)
 	}
+
+	/// The server gets other data while it lists the old one. The list for an idle user stays empty until that one is back.
+	func testOtherDataInBetween() async throws {
+		let times = "2026-12-24T12:00:00+01:00"
+		var isChanging = false, number = 900
+		let (server, session, count) = try await logIn { command in
+			let change = isChanging && ["PAGES", "CODES"].contains(command) ? ["210 \(Self.agreement)|\(Self.parameters(store: command))"] : []
+
+			return switch command {
+			case "PAGES": change + ["380 \(number)|\(times)|Zoe|zoe|Hello"]
+			case "CODES": change + ["630 \(number)|alex|\(times)|2099-01-01T12:00:00+01:00"]
+			default: []
+			}
+		}
+		let pages = session.pages, codes = session.codes
+
+		try await wait { pages.list.map(\.id) == [900] && codes.list.map(\.id) == [900] }
+		pages.isShown = true
+		pages.selection = [900]
+		codes.selection = [900]
+		pages.deletion = pages.list
+		codes.deletion = codes.list
+		try server.send(Self.idle)
+		try await wait { session.isIdle }
+		isChanging = true
+
+		for (command, load) in [("PAGES", pages.load), ("CODES", codes.load)] {
+			let old = count(command)
+
+			load()
+			try await wait { count(command) == old + 1 }
+			try await session.perform([.ping])
+			XCTAssertEqual([pages.list.count, codes.list.count], [0, 0])
+			XCTAssertFalse(pages.isLoading || codes.isLoading)
+		}
+
+		XCTAssertTrue(pages.selection.isEmpty && codes.selection.isEmpty)
+		XCTAssertTrue(pages.deletion == nil && codes.deletion == nil)
+
+		let old = [count("PAGES"), count("CODES")]
+
+		(isChanging, number) = (false, 3)
+		pages.isShown = false
+		try server.send(Self.active)
+		try await wait { pages.list.map(\.id) == [3] && codes.list.map(\.id) == [3] }
+		XCTAssertEqual([count("PAGES"), count("CODES")], old.map { $0 + 1 })
+		// The number of the old page doesn't count.
+		XCTAssertEqual(pages.unreadCount, 1)
+	}
 }
