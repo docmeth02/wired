@@ -935,8 +935,8 @@ static wi_boolean_t wd_chat_text_is_accepted(wi_string_t *text) {
 
 
 
-/* For "SAY" and "ME": a message for each line that is not empty. Sessions that know entries, as all with formatting do, get
-   an error for several lines. All others have always sent them. */
+/* For "SAY" and "ME": what a session that knows entries sends stays together, as only such ones can have formatting. For all
+   others, each line that is not empty is a message of its own. */
 static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_chat_t		*chat;
@@ -955,8 +955,11 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	if(!wd_chat_text_is_accepted(text))
 		return;
 	
-	if((wd_user_features(user) & WD_FEATURE_ENTRIES) && wd_text_has_lines(text)) {
-		wd_reply(542, WI_STR("Content Refused"));
+	if(wd_user_features(user) & WD_FEATURE_ENTRIES) {
+		if(wd_text_count_lines(text) > WD_HISTORY_LINES)
+			wd_reply(542, WI_STR("Content Refused"));
+		else
+			wd_chat_publish_text(chat, type, text, wd_style_attribute(arguments, 2));
 		
 		return;
 	}
@@ -966,7 +969,7 @@ static void wd_chat_say(wi_array_t *arguments, wd_store_entry_type_t type) {
 	
 	for(i = 0; i < count; i++) {
 		if(wi_string_length(WI_ARRAY(lines, i)) > 0)
-			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), wd_style_attribute(arguments, 2));
+			wd_chat_publish_text(chat, type, WI_ARRAY(lines, i), NULL);
 	}
 }
 
@@ -984,7 +987,7 @@ static void wd_chat_publish_text(wd_chat_t *chat, wd_store_entry_type_t type, wi
 	message = wd_message_with_number((type == WD_STORE_SAY) ? 300 : 301);
 	wd_message_add_field(message, WI_STR("%u"), wd_chat_cid(chat));
 	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
-	wd_message_add_text(message, text);
+	wd_message_add_lines(message, text);
 	wd_message_add_style(message, style);
 	
 	wd_server_lock_publishing();
@@ -1500,20 +1503,13 @@ static void wd_cmd_edit(wi_array_t *arguments) {
 	   (boards && !wd_line_attribute(arguments, 2, "title", WD_BOARDS_TITLE_LIMIT, &title)))
 		return;
 	
-	/* without boards, this can't be right */
-	if(!boards && wd_text_has_lines(text)) {
-		wd_command_fail(542);
-		
-		return;
-	}
-	
 	if(!wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
 		return;
 	
 	style = wd_style_attribute(arguments, 2);
 	
 	if(!boards || !wd_boards_edit_entry(number, text, style, title, &code))
-		code = wd_text_has_lines(text) ? 542 : wd_history_edit_entry(number, text, style);
+		code = (wd_text_count_lines(text) > WD_HISTORY_LINES) ? 542 : wd_history_edit_entry(number, text, style);
 	
 	wd_reply_code(code, 0);
 }

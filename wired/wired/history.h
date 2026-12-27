@@ -47,6 +47,9 @@
 #define WD_HISTORY_LIMIT				50
 #define WD_HISTORY_MAX_LIMIT			200
 
+/* the most lines of an entry, and of a message in a private chat */
+#define WD_HISTORY_LINES				100
+
 
 void									wd_history_init(void);
 void									wd_history_schedule(void);

@@ -200,6 +200,9 @@ static void wd_extensions_send_parameters(wd_user_t *user) {
 			wd_history_edit_time(), wi_time_interval_rfc3339_string(wi_time_interval()));
 	}
 	
+	if(features & WD_FEATURE_ENTRIES)
+		wi_mutable_string_append_format(parameters, WI_STR(" lines=%u"), WD_HISTORY_LINES);
+	
 	if(features & WD_FEATURE_STYLE)
 		wi_mutable_string_append_format(parameters, WI_STR(" styles=%u"), WD_STYLE_MAX_RANGES);
 	

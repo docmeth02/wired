@@ -249,6 +249,9 @@ static void wd_test_text(void) {
 	}
 	
 	WD_TEST(wd_text_is_valid(WI_STR("a\n\tb"), true));
+	WD_TEST(wd_text_count_lines(WI_STR("")) == 1);
+	WD_TEST(wd_text_count_lines(WI_STR("a")) == 1);
+	WD_TEST(wd_text_count_lines(WI_STR("\na\n\nb\n")) == 5);
 	WD_TEST(!wd_text_is_valid(WI_STR("a\nb"), false));
 	WD_TEST(!wd_text_is_valid(WI_STR("a\tb"), false));
 }
