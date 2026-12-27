@@ -33,6 +33,7 @@
 #include <sqlite3.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <wired/wired.h>
 
 #include "identities.h"
@@ -51,8 +52,10 @@ static wi_string_t *				wd_store_copy_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_store_write_copy(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_store_renew_file(wi_string_t *);
 static wi_boolean_t					wd_store_replace_file(wi_string_t *, wi_string_t *, wi_string_t *);
+static wi_boolean_t					wd_store_keep_file(wi_string_t *, wi_string_t *);
 
 static wi_boolean_t					wd_store_open_file(wi_string_t *);
+static wi_boolean_t					wd_store_connect_to_file(wi_string_t *);
 static wi_boolean_t					wd_store_claim_file(wi_string_t *);
 static void							wd_store_close_file(void);
 static wi_boolean_t					wd_store_file_fails(wi_string_t *);
@@ -90,13 +93,6 @@ wi_boolean_t wd_store_restore(wi_string_t *path, wi_string_t *copy) {
 	
 	path		= wd_store_real_path(path);
 	old_path	= wi_string_by_appending_string(path, WI_STR(".old"));
-	
-	if(!wd_storage_is_missing(path) && !wd_storage_is_missing(old_path)) {
-		wi_log_error(WI_STR("There is already a file %@, which has to be moved or deleted first"), old_path);
-		
-		return false;
-	}
-	
 	temporary	= wd_store_copy_file(copy, path);
 	result		= (temporary && wd_store_renew_file(temporary) && wd_store_replace_file(path, temporary, old_path));
 	
@@ -110,18 +106,6 @@ wi_boolean_t wd_store_restore(wi_string_t *path, wi_string_t *copy) {
 
 /* The same for a database that is already in its place */
 wi_boolean_t wd_store_renew(wi_string_t *path) {
-	if(wd_storage_is_missing(path)) {
-		wi_log_error(WI_STR("There is no file %@"), path);
-		
-		return false;
-	}
-	
-	if(!wd_store_claim_file(path))
-		return false;
-	
-	/* the next one needs a connection of its own */
-	wd_store_close_file();
-	
 	return wd_store_renew_file(path);
 }
 
@@ -201,7 +185,7 @@ static wi_boolean_t wd_store_write_copy(wi_string_t *path, wi_string_t *copy) {
 static wi_boolean_t wd_store_renew_file(wi_string_t *path) {
 	wi_boolean_t	result;
 	
-	result = (wd_store_open_file(path) &&
+	result = (wd_store_open_file(path) && wd_store_claim_file(path) &&
 			  (wd_store_execute(NULL, "UPDATE store SET identifier = ?", "s", wd_identity_random()) == SQLITE_DONE || wd_store_file_fails(path)));
 	wd_store_close_file();
 	
@@ -210,10 +194,9 @@ static wi_boolean_t wd_store_renew_file(wi_string_t *path) {
 
 
 
-/* A log that is still beside the old database has to go with it: it would damage the new one. The old one stays claimed until
-   the new one is there. */
+/* The old one stays claimed until the new one is there, and there is always one of them */
 static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_path, wi_string_t *old_path) {
-	static const char	*suffixes[] = { "-wal", "-journal", "-shm", "" };
+	static const char	*suffixes[] = { "-wal", "-journal", "-shm" };
 	wi_string_t			*file;
 	wi_uinteger_t		i;
 	wi_boolean_t		existed[WI_ARRAY_SIZE(suffixes)], result = true;
@@ -222,9 +205,12 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	for(i = 0; i < WI_ARRAY_SIZE(suffixes); i++)
 		existed[i] = !wd_storage_is_missing(wi_string_with_format(WI_STR("%@%s"), path, suffixes[i]));
 	
-	if(!wd_storage_is_missing(path))
-		result = wd_store_claim_file(path);
+	if(!wd_storage_is_missing(path)) {
+		result = ((wd_store_connect_to_file(path) || wd_store_file_fails(path)) && wd_store_claim_file(path) &&
+				  wd_store_keep_file(path, old_path));
+	}
 	
+	/* a log that could not be read is still there, and would damage the new one */
 	for(i = 0; result && i < WI_ARRAY_SIZE(suffixes); i++) {
 		file = wi_string_with_format(WI_STR("%@%s"), path, suffixes[i]);
 		
@@ -240,13 +226,29 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 
 
 
+/* The file has both names until a new one takes its place. Never replaces what another attempt has kept. */
+static wi_boolean_t wd_store_keep_file(wi_string_t *path, wi_string_t *old_path) {
+	if(link(wi_string_cstring(path), wi_string_cstring(old_path)) == 0)
+		return true;
+	
+	if(errno == EEXIST || !wd_storage_is_missing(old_path)) {
+		wi_log_error(WI_STR("There is already a file %@, which has to be moved or deleted first"), old_path);
+		
+		return false;
+	}
+	
+	/* not every volume has links */
+	return wd_store_move_file(path, old_path);
+}
+
+
+
 #pragma mark -
 
 /* Only a database of this version or an older one. Its tables stay as they are. */
 static wi_boolean_t wd_store_open_file(wi_string_t *path) {
 	wi_string_t		*identifier;
 	int64_t			version;
-	int				persistent = 0;
 	
 	/* SQLite does not tell this from other errors */
 	if(wd_storage_is_missing(path)) {
@@ -255,15 +257,7 @@ static wi_boolean_t wd_store_open_file(wi_string_t *path) {
 		return false;
 	}
 	
-	if(sqlite3_open_v2(wi_string_cstring(path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
-		return wd_store_file_fails(path);
-	
-	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
-	
-	/* that of macOS leaves the log and its index there otherwise */
-	sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_PERSIST_WAL, &persistent);
-	
-	if(!wd_store_read_number(&version, "PRAGMA user_version", ""))
+	if(!wd_store_connect_to_file(path) || !wd_store_read_number(&version, "PRAGMA user_version", ""))
 		return wd_store_file_fails(path);
 	
 	if(version > WD_STORE_VERSION) {
@@ -283,23 +277,29 @@ static wi_boolean_t wd_store_open_file(wi_string_t *path) {
 
 
 
-/* Nobody else can use it until it is closed. Every server that has opened it keeps a lock, and a log until the last one
-   closes it. One that is so damaged that no server could open it is nobody's. */
+static wi_boolean_t wd_store_connect_to_file(wi_string_t *path) {
+	int		persistent = 0;
+	
+	if(sqlite3_open_v2(wi_string_cstring(path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK)
+		return false;
+	
+	sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
+	
+	/* that of macOS leaves the log and its index there otherwise */
+	sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_PERSIST_WAL, &persistent);
+	
+	return true;
+}
+
+
+
+/* Nobody else can use the open file until it is closed. Every server that has opened it keeps a lock. One that is so damaged
+   that no server could open it is nobody's. */
 static wi_boolean_t wd_store_claim_file(wi_string_t *path) {
-	int		result;
-	
-	result = sqlite3_open_v2(wi_string_cstring(path), &wd_store_database, SQLITE_OPEN_READWRITE, NULL);
-	
-	if(result == SQLITE_OK) {
-		sqlite3_busy_timeout(wd_store_database, WD_STORE_BUSY_TIMEOUT);
-		result = sqlite3_exec(wd_store_database, WD_STORE_CLAIM, NULL, NULL, NULL);
-	}
-	
-	if((result & 0xff) != SQLITE_BUSY)
+	if((sqlite3_exec(wd_store_database, WD_STORE_CLAIM, NULL, NULL, NULL) & 0xff) != SQLITE_BUSY)
 		return true;
 	
 	wi_log_error(WI_STR("The database %@ is in use: The server has to be stopped first"), path);
-	wd_store_close_file();
 	
 	return false;
 }

@@ -1455,17 +1455,24 @@ static void wd_test_deletions(void) {
 static void wd_test_lost_accounts(void) {
 	wi_string_t			*path = wd_test_path("lost.db"), *line, *plain, *first = WI_STR("first"), *second = WI_STR("second");
 	wd_store_account_t	account;
+	wi_mutable_set_t	*others = wi_mutable_set();
 	int64_t				login;
 	
 	wd_store_open(path);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { first, WI_STR("anna"), WI_STR("rights=invite=1:later=2"), WI_STR("p") } }, 1));
 	WD_TEST(wd_store_set_login_time(first));
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	
+	/* before and after the server has noticed that it is missing, but not if another line has it */
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_DONE);
+	WD_TEST(wi_is_equal(account.identity, first));
+	wi_mutable_set_add_data(others, first);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
+	wi_mutable_set_remove_data(others, first);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { second, WI_STR("anna"), WI_STR("") } }, 1));
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), second, &account, &login) == WD_STORE_DONE);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), second, others, &account, &login) == WD_STORE_DONE);
 	WD_TEST(wi_is_equal(account.identity, first) && wi_is_equal(account.password, WI_STR("p")) && login > 0);
-	WD_TEST(wd_store_lost_account(WD_STORE_GROUP, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("berta"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_lost_account(WD_STORE_GROUP, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("berta"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
 	
 	/* what the line has is newer */
 	plain = WI_STR("anna:x::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1:");
@@ -1476,11 +1483,12 @@ static void wd_test_lost_accounts(void) {
 	
 	/* never the other way round, and none that was deleted */
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { first, WI_STR("anna"), WI_STR("") } }, 1));
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), first, &account, &login) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), first, others, &account, &login) == WD_STORE_NOT_FOUND);
 	WD_TEST(wd_store_delete_account(WD_STORE_USER, second, false));
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_NOT_FOUND);
+	wi_mutable_set_add_data(others, first);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_NOT_FOUND);
 	wd_store_close();
-	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, &account, &login) == WD_STORE_FAILED);
+	WD_TEST(wd_store_lost_account(WD_STORE_USER, WI_STR("anna"), NULL, others, &account, &login) == WD_STORE_FAILED);
 	
 	WD_TEST(wi_is_equal(wd_identity_password_in_line(WD_STORE_USER, WI_STR("anna::")), WI_STR("")));
 	WD_TEST(!wd_identity_password_in_line(WD_STORE_USER, WI_STR("anna:da39a3ee5e6b4b0d3255bfef95601890afd80700:")));

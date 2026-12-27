@@ -281,7 +281,8 @@ static wi_boolean_t wd_maintenance_plan_accounts(wd_maintenance_plan_t *plan, wi
 
 /* Returns the new contents, or NULL if it fails */
 static wi_string_t * wd_maintenance_plan_file(wd_maintenance_plan_t *plan, wd_store_type_t type, wi_string_t *path, wi_boolean_t all) {
-	wi_mutable_array_t		*lines, *identities;
+	wi_mutable_array_t		*lines;
+	wi_mutable_set_t		*identities;
 	wi_mutable_string_t		*description;
 	wi_string_t				*contents, *line, *name, *full_name;
 	wd_store_account_t		account;
@@ -295,11 +296,15 @@ static wi_string_t * wd_maintenance_plan_file(wd_maintenance_plan_t *plan, wd_st
 	if(!contents)
 		return NULL;
 	
-	/* so that it knows which ones are in no line any more, as at the start of the server */
-	wd_identities_store_contents(type, contents);
-	
 	lines		= wi_autorelease(wi_mutable_copy(wi_string_components_separated_by_string(contents, WI_STR("\n"))));
-	identities	= wi_mutable_array();
+	identities	= wi_mutable_set();
+	
+	for(i = 0; i < wi_array_count(lines); i++) {
+		line = WI_ARRAY(lines, i);
+		
+		if(wd_identities_name_in_line(line) && wd_identity_in_line(type, line))
+			wi_mutable_set_add_data(identities, wd_identity_in_line(type, line));
+	}
 	
 	for(i = 0; i < wi_array_count(lines); i++) {
 		line	= WI_ARRAY(lines, i);
@@ -308,16 +313,16 @@ static wi_string_t * wd_maintenance_plan_file(wd_maintenance_plan_t *plan, wd_st
 		if(!name)
 			continue;
 		
-		result = wd_store_lost_account(type, name, wd_identity_in_line(type, line), &account, &login);
+		result = wd_store_lost_account(type, name, wd_identity_in_line(type, line), identities, &account, &login);
 		
 		if(result == WD_STORE_FAILED)
 			return NULL;
 		
-		/* the second line with the same name is ignored anyway */
-		if(result == WD_STORE_NOT_FOUND || wi_array_contains_data(identities, account.identity))
+		if(result == WD_STORE_NOT_FOUND)
 			continue;
 		
-		wi_mutable_array_add_data(identities, account.identity);
+		/* a second line with the same name must not get it as well */
+		wi_mutable_set_add_data(identities, account.identity);
 		
 		full_name	= (type == WD_STORE_GROUP) ? wi_string_with_format(WI_STR("%s%@"), WD_MAINTENANCE_GROUP_PREFIX, name) : name;
 		is_same		= (type == WD_STORE_GROUP ||
@@ -349,19 +354,10 @@ static wi_string_t * wd_maintenance_plan_file(wd_maintenance_plan_t *plan, wd_st
 
 
 
-/* Must be called with the folders locked */
+/* The server tells the store about it when it reads the files. Must be called with the folders locked. */
 static wi_boolean_t wd_maintenance_save_accounts(wd_maintenance_plan_t *plan) {
-	if(!wd_storage_write_file(wd_settings->users, plan->users, 0600))
-		return false;
-	
-	wd_identities_store_contents(WD_STORE_USER, plan->users);
-	
-	if(!wd_storage_write_file(wd_settings->groups, plan->groups, 0600))
-		return false;
-	
-	wd_identities_store_contents(WD_STORE_GROUP, plan->groups);
-	
-	return true;
+	return (wd_storage_write_file(wd_settings->users, plan->users, 0600) &&
+			wd_storage_write_file(wd_settings->groups, plan->groups, 0600));
 }
 
 

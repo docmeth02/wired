@@ -252,7 +252,6 @@ static void							wd_store_close_database(void);
 static wi_boolean_t					wd_store_change_database(int64_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
 static wi_array_t *					wd_store_read_strings(const char *);
-static wd_store_result_t			wd_store_read_account(wd_store_account_t *, int64_t *, const char *, const char *, ...);
 static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
@@ -979,56 +978,58 @@ wi_boolean_t wd_store_set_login_time(wi_string_t *identity) {
 
 
 
-/* The account that had this name before the one with the given identity, or before a line that has none, and that is in no
-   line now. Also returns its last login, or 0. */
-wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name, wi_string_t *identity, wd_store_account_t *account, int64_t *login) {
+/* The latest account that had this name before the one with the given identity, or before a line that has none. It is none of
+   the others, whose identities are in the lines that there are now. Also returns its last login, or 0. */
+wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name, wi_string_t *identity, wi_set_t *others, wd_store_account_t *account, int64_t *login) {
+	sqlite3_stmt		*statement = NULL;
 	wd_store_result_t	result = WD_STORE_FAILED;
+	int					status = SQLITE_ERROR;
 	
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_connect()) {
-		result = wd_store_read_account(account, login,
+		status = sqlite3_prepare_v2(wd_store_database,
 			"SELECT identity, name, fields, password, login FROM accounts "
-			"WHERE type = ?1 AND name = ?2 AND missing IS NOT NULL AND deleted IS NULL AND "
-				"(?3 IS NULL OR number < (SELECT number FROM accounts WHERE type = ?1 AND identity = ?3)) "
-			"ORDER BY missing DESC, number LIMIT 1", "nss", (int64_t) type, name, identity);
+			"WHERE type = ?1 AND name = ?2 AND deleted IS NULL AND "
+				"number < COALESCE((SELECT number FROM accounts WHERE type = ?1 AND identity = ?3), 9223372036854775807) "
+			"ORDER BY missing IS NOT NULL, missing DESC, number", -1, &statement, NULL);
 		
-		if(result == WD_STORE_FAILED)
+		if(status == SQLITE_OK) {
+			sqlite3_bind_int64(statement, 1, type);
+			sqlite3_bind_text(statement, 2, wi_string_cstring(name), -1, SQLITE_TRANSIENT);
+			
+			if(identity)
+				sqlite3_bind_text(statement, 3, wi_string_cstring(identity), -1, SQLITE_TRANSIENT);
+			
+			do {
+				status = sqlite3_step(statement);
+				
+				if(status == SQLITE_ROW)
+					account->identity = wd_store_string_in_column(statement, 0);
+			} while(status == SQLITE_ROW && wi_set_contains_data(others, account->identity));
+		}
+		
+		if(status == SQLITE_ROW) {
+			account->name		= wd_store_string_in_column(statement, 1);
+			account->fields		= wd_store_string_in_column(statement, 2);
+			account->password	= wd_store_string_in_column(statement, 3);
+			*login				= sqlite3_column_int64(statement, 4);
+			
+			result = WD_STORE_DONE;
+		}
+		else if(status == SQLITE_DONE) {
+			result = WD_STORE_NOT_FOUND;
+		}
+		else {
 			wd_store_fail();
+		}
+		
+		sqlite3_finalize(statement);
 	}
 	
 	wi_lock_unlock(wd_store_lock);
 	
 	return result;
-}
-
-
-
-static wd_store_result_t wd_store_read_account(wd_store_account_t *account, int64_t *login, const char *sql, const char *types, ...) {
-	sqlite3_stmt	*statement;
-	va_list			ap;
-	int				result;
-	
-	va_start(ap, types);
-	result = wd_store_prepare(&statement, sql, types, ap);
-	va_end(ap);
-	
-	if(result != SQLITE_OK)
-		return WD_STORE_FAILED;
-	
-	result = sqlite3_step(statement);
-	
-	if(result == SQLITE_ROW) {
-		account->identity	= wd_store_string_in_column(statement, 0);
-		account->name		= wd_store_string_in_column(statement, 1);
-		account->fields		= wd_store_string_in_column(statement, 2);
-		account->password	= wd_store_string_in_column(statement, 3);
-		*login				= sqlite3_column_int64(statement, 4);
-	}
-	
-	sqlite3_finalize(statement);
-	
-	return (result == SQLITE_ROW) ? WD_STORE_DONE : (result == SQLITE_DONE) ? WD_STORE_NOT_FOUND : WD_STORE_FAILED;
 }
 
 

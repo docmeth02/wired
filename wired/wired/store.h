@@ -260,7 +260,7 @@ wi_boolean_t							wd_store_delete_account(wd_store_type_t, wi_string_t *, wi_bo
 wi_array_t *							wd_store_unfinished_deletions(void);
 wi_boolean_t							wd_store_finish_deletion(wi_string_t *);
 wi_boolean_t							wd_store_set_login_time(wi_string_t *);
-wd_store_result_t						wd_store_lost_account(wd_store_type_t, wi_string_t *, wi_string_t *, wd_store_account_t *, int64_t *);
+wd_store_result_t						wd_store_lost_account(wd_store_type_t, wi_string_t *, wi_string_t *, wi_set_t *, wd_store_account_t *, int64_t *);
 
 void									wd_store_set_history_limits(int64_t, int64_t);
 wd_store_entry_t *						wd_store_entry_with_type(wd_store_entry_type_t);

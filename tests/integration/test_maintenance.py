@@ -106,6 +106,17 @@ class DatabaseTest(MaintenanceTestCase):
         self.assertIn("database.old", self.command(server, "restore-database", "copy", code=1))
         self.assertEqual([("changed",)], self.query(server, "SELECT text FROM entries"))
 
+    def test_failed_replacement(self):
+        """There is a database in any case, and the copy is not left beside it."""
+        server = self.start()
+        self.say(self.member(server), "one")
+        self.command(server, "backup-database", "copy")
+        server.stop()
+        os.mkdir(server.path("database.old"))
+        self.assertIn("database.old", self.command(server, "restore-database", "copy", code=1))
+        self.assertEqual(["copy", "database", "database.old"], self.files(server))
+        self.assertEqual([("one",)], self.query(server, "SELECT text FROM entries"))
+
     def test_new_value_only(self):
         server = self.start()
         member = self.member(server)
@@ -299,6 +310,18 @@ class AccountsTest(MaintenanceTestCase):
         self.assertIn("rights=invite=1 page-sysop=0", self.line(server, "member"))
         self.assertNotIn(":id=", self.line(server, "other"))
         self.assertIn("nothing", self.command(server, "restore-accounts", "-y", "member", code=1))
+
+    def test_nothing_is_changed_before_the_answer(self):
+        """Also not in the database, if a line was copied with its identity: the original keeps it."""
+        server = self.start_and_go_back()
+        server.write("users", self.before[0] + self.before[0].splitlines()[-2].replace("other:", "copy:") + "\n")
+        self.assertIn("\ncopy:", server.read("users"))
+        rows = self.query(server, "SELECT * FROM accounts")
+        self.assertNotIn("copy", self.command(server, "restore-accounts"))
+        self.assertEqual(rows, self.query(server, "SELECT * FROM accounts"))
+        before = self.identities_and_rights(self.before)[0]
+        server.start()
+        self.assertEqual(before, self.identities_and_rights([server.read("users")])[0][:-1])
 
     def test_deleted_account(self):
         """One that was deleted here never comes back, whoever gets its name."""
