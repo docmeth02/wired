@@ -143,7 +143,7 @@ extension XCTestCase {
 
 		func walk(_ element: NSObject, path parentPath: String) {
 			let role = element.accessibilityText("accessibilityRole", .role).map(NSAccessibility.Role.init)
-			let label = element.accessibilityText("accessibilityLabel", .description) ?? element.accessibilityText("accessibilityTitle", .title)
+			let label = element.accessibilityName
 			let path = "\(parentPath)/\(role?.rawValue ?? "?")\(label.map { " “\($0)”" } ?? "")"
 
 			count += 1
@@ -192,7 +192,7 @@ private extension NSBitmapImageRep {
 }
 
 /// Elements of SwiftUI only have the methods for this, and rows of lists only the older attributes.
-private extension NSObject {
+extension NSObject {
 	private func accessibilityObject(_ name: String, _ attribute: NSAccessibility.Attribute) -> Any? {
 		let selector = Selector((name))
 
@@ -211,6 +211,11 @@ private extension NSObject {
 		let object = accessibilityObject(name, attribute)
 
 		return object as? String ?? (object as? NSAttributedString)?.string
+	}
+
+	/// What VoiceOver calls the element.
+	var accessibilityName: String? {
+		accessibilityText("accessibilityLabel", .description) ?? accessibilityText("accessibilityTitle", .title)
 	}
 
 	/// The elements in this one that VoiceOver sees.

@@ -189,6 +189,11 @@ private struct AccountForm: View {
 							Divider()
 							RightsView(editor: editor, power: session.power)
 						}
+
+						if let boards = editor.boards, !boards.isEmpty {
+							Divider()
+							AccountBoardsView(editor: editor, boards: boards, power: session.power)
+						}
 					} else if editor.isGroupUnavailable {
 						HStack {
 							Text("The privileges of the group could not be loaded.")

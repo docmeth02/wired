@@ -289,6 +289,139 @@ final class ImageTests: ViewTestCase {
 		model.close(second)
 	}
 
+	func testBoards() async throws {
+		let server = try await startBoardServer()
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.last?.boards.canManage == true && model.sessions.last?.boards.isLoaded == true }
+
+		let session = try XCTUnwrap(model.sessions.last)
+		let boards = session.boards
+
+		func createBoard(_ name: String, _ changes: BoardChanges = BoardChanges()) async throws -> BoardContents {
+			var changes = changes
+
+			changes.name = name
+			try await boards.save(changes, of: nil)
+
+			return try XCTUnwrap(boards.selectedBoard)
+		}
+
+		func post(_ title: String, _ text: FormattedText, in board: BoardContents, _ session: Session) async throws -> BoardTopic {
+			session.shownPage = .boards
+			session.boards.select(board.id)
+			try await wait { session.boards.selectedBoard?.start != nil }
+
+			let board = try XCTUnwrap(session.boards.selectedBoard)
+
+			session.boards.setDraft(Boards.Draft(title: title, text: text), for: board)
+			try await session.boards.post(in: board)
+
+			return try XCTUnwrap(board.selectedTopic)
+		}
+
+		func reply(_ text: FormattedText, to id: EntryID, answering answered: EntryID? = nil, _ session: Session) async throws {
+			try await wait { session.boards.selectedBoard?.topic(id) != nil }
+
+			let topic = try XCTUnwrap(session.boards.selectedBoard?.topic(id))
+
+			session.boards.open(topic)
+			try await wait { topic.start != nil && !topic.isOpening }
+			topic.answered = answered.flatMap(topic.entry)
+			session.boards.setDraft(text, for: topic)
+			session.boards.reply(to: topic)
+			try await wait { !session.boards.isReplying && session.boards.replyDrafts[id] == nil }
+		}
+
+		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat, showing texts: String...) async throws {
+			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 600, height: height), showing: texts)
+		}
+
+		model.isWindowActive = true
+		model.show(.boards, of: session)
+
+		let everything = Board.Access(canStartTopics: true, canReply: true)
+		let rules = try await createBoard("Announcements", BoardChanges(about: "What everybody on this server should know", isBulletin: true))
+		let boats = try await createBoard("Lighthouse Walk", BoardChanges(about: "Plans, pictures and stories of our walks along the coast. Everybody can join, also those who walk slowly.",
+			access: [AccountID(kind: .user, name: "guest"): everything]))
+
+		try await wait { boats.start != nil }
+		try await draw(model, name: "boards-empty", showing: "No Topics", "Lighthouse Walk")
+		_ = try await createBoard("Crew", BoardChanges(isClosed: true, access: [AccountID(kind: .group, name: "newcomers"): Board.Access(canRead: true, canReply: false)]))
+
+		let mira = try await logIn("Mira", to: server)
+		_ = try await post("", FormattedText(received: "Who has a map of the north coast?\nThe one in the harbor is gone.", style: "bold:10,3"), in: boats, session)
+		let plan = try await post("Next walk on Saturday", FormattedText(received: "We meet at ten at the harbor.\nBring something to drink, and look at https://example.com/coast for the way.", style: "bold:11,3"), in: boats, session)
+
+		_ = try await post("Welcome to the new boards", "Please write about one thing in each topic, and be kind to each other.", in: rules, session)
+		try await wait { mira.boards.boards.count == 3 }
+		mira.shownPage = .boards
+		mira.boards.select(boats.id)
+		try await reply("I'll be there, with cake.", to: plan.id, mira)
+		boards.select(boats.id)
+		boards.selectTopic(plan.id)
+		try await wait { plan.start != nil && plan.replies.count == 1 }
+		try await reply("What kind of cake? I am asking for a friend.", to: plan.id, answering: plan.replies[0].id, session)
+		boards.selectTopic(nil)
+		try await reply("Apple.", to: plan.id, answering: plan.replies.last?.id, mira)
+		try await reply("Can we start at eleven? The first bus is late on Saturdays, and I have to bring the dog as well.", to: plan.id, mira)
+		try await wait { plan.unreadCount == 3 }
+		XCTAssertEqual(boats.unreadCount, 3)
+		try await draw(model, name: "boards-topics", showing: "Next walk on Saturday", "Who has a", "Lighthouse Walk", "Announcements", "Plans, pictures")
+
+		// The window that was drawn is not active.
+		model.isWindowActive = true
+		boards.selectTopic(plan.id)
+		try await wait { plan.start != nil && !plan.isOpening && plan.replies.count == 4 }
+		plan.answered = plan.replies[3]
+		boards.setDraft("Eleven is fine", for: plan)
+		try await draw(model, name: "boards-topic", showing: "We meet at ten", "there, with cake.", "What kind of cake?", "Reply to Mira")
+
+		try await drawSheet(.newTopic(session, boats), name: "boards-new-topic", height: 380, showing: "New Topic", "Can be left empty")
+		try await drawSheet(.editedEntry(session, plan.first), name: "boards-edit", height: 380, showing: "Edit Topic", "Next walk on Saturday")
+		try await drawSheet(.board(session, nil), name: "boards-new-board", height: 620, showing: "Description", "Bulletin")
+
+		let crew = try XCTUnwrap(boards.boards.last)
+
+		session.accounts.load()
+		try await wait { !session.accounts.isLoading }
+		try await drawSheet(.board(session, crew), name: "boards-edit-board", height: 700, showing: "Edit Board", "newcomers", "Access", "Result for")
+
+		// What a new user sees at first.
+		try await session.perform([.createUser(UserAccount(name: "zoe", password: PasswordHash(password: "lighthouse"), group: "", privileges: Privileges()), rights: [:])])
+
+		let other = try makeModel(bookmarks: [])
+
+		other.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", password: "lighthouse")
+		other.connect()
+		try await wait { other.sessions.last?.boards.bulletins.count == 1 }
+		try await draw(other, name: "boards-bulletin", showing: "Welcome to the new boards")
+
+		let member = try XCTUnwrap(other.sessions.last)
+
+		other.isWindowActive = true
+		other.show(.boards, of: member)
+		member.boards.select(boats.id)
+		try await wait { member.boards.selectedBoard?.topics.count == 2 }
+		member.boards.selectTopic(plan.id)
+		try await wait { member.boards.selectedBoard?.selectedTopic.map { $0.start != nil && !$0.isOpening } == true }
+		member.boards.setDraft("I'll bring a map", for: plan)
+		try await boards.save(BoardChanges(isClosed: true, access: [AccountID(kind: .user, name: "zoe"): Board.Access(canRead: false)]), of: boats)
+		try await wait { member.boards.closedBoard != nil }
+		try await draw(other, name: "boards-closed", showing: "Is Gone", "Copy My Text")
+
+		model.show(.accounts, of: session)
+		session.accounts.go(to: .select([AccountID(kind: .user, name: "zoe")]))
+		try await wait { session.accounts.editor?.boards != nil }
+
+		let editor = try XCTUnwrap(session.accounts.editor)
+
+		try await draw(AccountBoardsView(editor: editor, boards: editor.boards ?? [], power: session.power).padding(20).background(.background), name: "boards-account",
+			size: NSSize(width: 520, height: 420), showing: ["Single Boards", "Can't see the board", "Crew"])
+	}
+
 	/// Text with all formats, in the chat with its looks, in messages, in the topic and while it is written.
 	func testFormattedText() async throws {
 		let server = try await startServer(.scripted)

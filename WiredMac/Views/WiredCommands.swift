@@ -82,9 +82,18 @@ struct WiredCommands: Commands {
 			Button("Messages") { show(.messages) }
 				.keyboardShortcut("e")
 				.disabled(session == nil)
-			Button("News") { show(.news) }
-				.keyboardShortcut("n")
-				.disabled(session == nil)
+
+			if session?.usesBoards == true {
+				Button("Boards") { show(.boards) }
+					.keyboardShortcut("n")
+			}
+
+			if session?.hasNews != false {
+				Button("News") { show(.news) }
+					.keyboardShortcut(session?.usesBoards == true ? nil : KeyboardShortcut("n"))
+					.disabled(session == nil)
+			}
+
 			Button("Files") { show(.files) }
 				.keyboardShortcut("f", modifiers: [.command, .option])
 				.disabled(session == nil)
@@ -109,9 +118,18 @@ struct WiredCommands: Commands {
 
 			Divider()
 
-			Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
-				.keyboardShortcut("p")
-				.disabled(!isConnected || session?.privileges.postNews != true)
+			if let session, session.usesBoards {
+				Button("New Topic…") { model.sheet = session.boards.selectedBoard.map { .newTopic(session, $0) } }
+					.keyboardShortcut("p")
+					.disabled(!isConnected || model.shownSession?.page != .boards || session.boards.selectedBoard?.board.canStartTopics != true)
+			}
+
+			if session?.hasNews != false {
+				Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
+					.keyboardShortcut(session?.usesBoards == true ? nil : KeyboardShortcut("p"))
+					.disabled(!isConnected || session?.privileges.postNews != true)
+			}
+
 			Button("Broadcast…") { model.sheet = session.map(AppModel.Sheet.broadcast) }
 				.keyboardShortcut("b", modifiers: [.command, .shift])
 				.disabled(!isConnected || session?.privileges.broadcast != true)
@@ -121,7 +139,10 @@ struct WiredCommands: Commands {
 			}
 			.disabled(session?.accounts.canCreate != true)
 			ClearMessagesButton(model: model, session: session)
-			ClearNewsButton(model: model, session: session)
+
+			if session?.hasNews != false {
+				ClearNewsButton(model: model, session: session)
+			}
 
 			Divider()
 

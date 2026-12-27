@@ -61,6 +61,10 @@ private struct Questions: ViewModifier {
 					Button("Clear", role: .destructive) { session.messages.clear() }
 				case .clearNews(let session):
 					Button("Clear", role: .destructive) { session.clearNews() }
+				case .deleteEntry(let entry, let replyCount, let session):
+					Button("Delete", role: .destructive) { session.boards.delete(entry, withReplies: replyCount != nil) }
+				case .deleteBoard(let board, let session):
+					Button("Delete Board", role: .destructive) { session.boards.delete(board) }
 				case .delete(let files, let session):
 					Button("Delete", role: .destructive) { session.files.delete(files) }
 				case .deleteLine(let line, let session):
@@ -96,6 +100,9 @@ private struct Questions: ViewModifier {
 
 		case .remove(let removal): return removal.message
 		case .clearMessages, .clearNews, .delete: return String(localized: "This cannot be undone.")
+		case .deleteBoard(let board, _): return String(localized: "All \(board.board.topicCount) topics on it and all replies are lost for everybody. This cannot be undone.")
+		case .deleteEntry(_, let replyCount?, _): return String(localized: "\(replyCount) replies are deleted, too. This cannot be undone.")
+		case .deleteEntry: return String(localized: "This cannot be undone.")
 		case .deleteLine: return String(localized: "Whoever has already received it may still see it.")
 		case .saveDetails: return String(localized: "Your changes will be lost if you don't save them.")
 		case .removeTransfer: return String(localized: "What was already transferred stays, so that you can continue later.")
@@ -109,6 +116,10 @@ private struct Questions: ViewModifier {
 		case .clearNews: String(localized: "Are you sure you want to clear the news?")
 		case .delete(let files, _) where files.count == 1: String(localized: "Are you sure you want to delete “\(files[0].name)”?")
 		case .delete(let files, _): String(localized: "Are you sure you want to delete \(files.count) items?")
+		case .deleteBoard(let board, _): String(localized: "Are you sure you want to delete the board “\(board.board.name)”?")
+		case .deleteEntry(_, .some, _): String(localized: "Are you sure you want to delete the whole topic?")
+		case .deleteEntry(let entry, _, let session) where session.boards.isOwn(entry): String(localized: "Are you sure you want to delete your entry?")
+		case .deleteEntry(let entry, _, _): String(localized: "Are you sure you want to delete the entry of \(entry.nick)?")
 		case .deleteLine(let line, _) where line.isOwn: String(localized: "Are you sure you want to delete your line?")
 		case .deleteLine(let line, _):
 			line.content.nick.map { String(localized: "Are you sure you want to delete the line of \($0)?") } ??

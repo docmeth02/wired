@@ -1,7 +1,7 @@
 """Runs a server for the Swift tests until its standard input ends.
 
   server.py wired | proxied | trackerd | scripted | hostile | impostor | silent [extended | simulated]
-  server.py joining (invite | open | off) (extended | simulated)
+  server.py joining (invite | open | off) (extended | simulated) [boards]
 
 The first line of output is the port. A scripted server says nothing by itself: a line of input is a
 base64 encoded reply, and an empty one closes the connection. Every command that it receives is a
@@ -35,11 +35,14 @@ Wired 1.2. With "simulated", an Extension in front of it does this, which also k
 front of a hostile server there is always one.
 
 A joining server is wired for Wired 1.2, where the group for new accounts is "newcomers". The simulated one is told about
-rights, new accounts and pages by joining.py. "ok" is the answer to each of these lines of input:
+rights, new accounts and pages by joining.py, and has the boards of boards.py if wanted. "ok" is the answer to each of
+these lines of input:
 
   invite, open or off         another mode for the registration
   idle NICK                   waits until this user is idle, which takes up to a minute if the server is a real one
   forget                      the limits are over
+  fill NICK BOARD N M         creates a board with N topics of this user, of which the last one has M replies
+  outdate N                   many entries of the board with this number were deleted at once
 
 A hostile server answers everything by itself, see HostileFiles, and an impostor does the same with another
 certificate for transfers. A silent server accepts connections, but no TLS, and prints
@@ -63,6 +66,7 @@ import time
 REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [os.path.join(REPOSITORY, "tests", folder) for folder in ("integration", "wire")]
 
+import boards
 import client
 import harness
 import hostileserver
@@ -163,9 +167,9 @@ def run_wired(version):
 
 
 class Joining:
-    """A server whose users can create accounts."""
+    """A server whose users can create accounts, and have boards if wanted."""
 
-    def __init__(self, mode, version):
+    def __init__(self, mode, version, *options):
         newcomers = harness.group_fields(joining.Administration.GROUP, get_user_info=1, download=1)
         self.server = harness.WiredServer({"new accounts": mode, "new accounts group": joining.Administration.GROUP},
                                           groups=harness.account_line(newcomers))
@@ -174,6 +178,8 @@ class Joining:
             self.server.start()
             if version == "simulated":
                 self.extension = Extension(self.server.port, self.server.file(), administration=joining.Administration(self.server, mode))
+                if "boards" in options:
+                    self.extension.boards = boards.Boards(self.extension)
         except BaseException:
             self.server.dispose()
             raise
@@ -187,6 +193,11 @@ class Joining:
     def order(self, command, arguments):
         if command == "idle":
             self.wait_for_idle(*arguments)
+        elif command == "fill":
+            nick, name, *counts = arguments
+            self.extension.boards.fill(name, *map(int, counts), nick)
+        elif command == "outdate":
+            self.extension.boards.outdate(int(*arguments))
         elif command == "forget":
             if self.extension:
                 self.extension.administration.uses.clear()
@@ -208,8 +219,8 @@ class Joining:
         self.configure("idle time", 600)
 
 
-def run_joining(mode, version):
-    server = Joining(mode, version)
+def run_joining(*arguments):
+    server = Joining(*arguments)
     try:
         print(server.port, flush=True)
         for line in sys.stdin:
@@ -236,6 +247,7 @@ class Extension:
         self.agrees = agrees
         self.folder = folder        # with the files of the server, if they exist
         self.administration = administration    # what it knows about accounts, if it does
+        self.boards = None
         self.claims = {}            # what the transfers are about, by hash
         self.history = History()
         self.sessions = []          # those that are logged in
@@ -341,7 +353,7 @@ class Extension:
         buffers = {client_side: b"", server_side: b""}
         for source, data in self.receive([client_side, server_side], session.wake):
             if source is session.wake:
-                session.ends.get()()
+                session.flush()
                 continue
             if not data:
                 return session.close()
@@ -464,6 +476,10 @@ class ExtendedSession:
         self.client_side, self.server_side = client_side, server_side
         self.is_extended = False
         self.administration = extension.administration
+        self.boards = extension.boards
+        self.group = ""
+        self.posts_news = False
+        self.views = None           # what it knows about boards, after the first 602
         self.ends = queue.Queue()   # functions that other threads want to be called
         self.wake, self.waker = socket.socketpair()
         # For each ping what its command was: a function that is called at its end, or None if the ping is one of the client.
@@ -492,6 +508,11 @@ class ExtendedSession:
     def call_later(self, function):
         self.ends.put(function)
         self.waker.send(b"x")
+
+    def flush(self):
+        """Sends what other threads have caused before."""
+        while not self.ends.empty():
+            self.ends.get()()
 
     def end_transfer(self, tag, path, is_upload, code):
         self.send_later(b"405", path, int(is_upload), code, "tag=%s" % tag)
@@ -540,7 +561,7 @@ class ExtendedSession:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
                 offered = client.text(fields[1]).split()
-                known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ())
+                known = Extension.CAPABILITIES + (("rights", "account", "page") if self.administration else ()) + (("boards",) if self.boards else ())
                 self.capabilities = [name for name in known if name + "=1" in offered]
                 self.send(b"210", *self.extension.agreement(self.capabilities))
             line = name + b" " + fields[0]
@@ -552,6 +573,17 @@ class ExtendedSession:
             self.login = client.text(fields[0])
         if name == b"PASS":
             self.is_member = self.login != "guest" and bool(rest)
+        if tag and "boards" in self.capabilities and self.is_about_boards(name, fields):
+            handler = self.boards.HANDLERS.get(name) or self.ENTRY_HANDLERS[name]
+            if name == b"SEEN":
+                # The client may close the connection right after it.
+                with self.history.lock:
+                    result = self.boards.handle(handler, self, [client.text(field) for field in fields])
+                return self.ping(lambda: self.send(b"211", tag, *result))
+            return self.ping(lambda: self.answer(tag, lambda session, fields: self.boards.handle(handler, session, fields), [], fields))
+        if name == b"POST" and self.boards and self.boards.news_board and self.posts_news:
+            with self.history.lock:
+                self.boards.add(self, self.boards.news_board, client.text(fields[0]))
         handler, *limit = self.HANDLERS.get(name) or self.administration and self.ACCOUNT_HANDLERS.get(name) or [None]
         if tag and handler:
             return self.ping(lambda: self.answer(tag, handler, limit, fields))
@@ -571,6 +603,18 @@ class ExtendedSession:
         if tag:
             is_too_long = name in (b"SAY", b"ME", b"MSG") and len(fields[1]) > 65536
             self.ping(lambda: self.end(tag, b"542" if is_too_long else b"500"))
+
+    ENTRY_HANDLERS = {b"ENTRIES": boards.Boards.list_entries, b"EDIT": boards.Boards.edit, b"DELETEENTRY": boards.Boards.delete,
+                      b"SEEN": boards.Boards.see}
+
+    def is_about_boards(self, name, fields):
+        if name in (b"EDIT", b"DELETEENTRY"):
+            return fields[0].isdigit() and int(fields[0]) in self.boards.posts
+        return name in self.boards.HANDLERS or name in self.ENTRY_HANDLERS and fields[0][:1] in (b"b", b"t")
+
+    def post_news(self, text):
+        """Plain sessions get the topics of the linked board from the server itself."""
+        self.extension.send(self.server_side, b"POST " + client.encode(text) + client.EOT)
 
     def style_error(self, text, style):
         """Why a text can't have the formatting."""
@@ -670,6 +714,8 @@ class ExtendedSession:
         if not self.is_member:
             return [516]
         self.send(b"356", *self.history.marker(self))
+        if "boards" in self.capabilities:
+            self.boards.list_markers(self)
         return [0]
 
     # With what is counted together, and how often this is allowed in a minute.
@@ -684,7 +730,7 @@ class ExtendedSession:
     def change_account(self, tag, name, fields):
         kind = self.ACCOUNT_COMMANDS[name]
         if name.startswith(b"DELETE"):
-            error, apply = 0, lambda: self.administration.delete(kind, fields[0])
+            error, apply = 0, lambda: self.delete_account(kind, fields[0])
         else:
             account = joining.Account(kind, fields)
             rights = self.options(fields[len(account.fields):]).get("rights", "") if "rights" in self.capabilities else ""
@@ -697,6 +743,15 @@ class ExtendedSession:
         self.extension.send(self.server_side, name + b" " + client.FS.join(map(client.encode, fields)) + client.EOT)
         self.ping(lambda: self.end_account(tag, apply))
 
+    def delete_account(self, kind, name):
+        self.administration.delete(kind, name)
+        if self.boards:
+            with self.history.lock:
+                for board in self.boards.boards.values():
+                    board.access.pop((kind, name), None)
+                if kind == "user":
+                    self.boards.delete_author(self, name)
+
     def end_account(self, tag, apply):
         if self.error == b"0":
             apply()
@@ -708,6 +763,14 @@ class ExtendedSession:
         """The server sends a 602, which gets the rights on its way."""
         if self.is_extended and self.administration.rights(self) != self.rights:
             self.extension.send(self.server_side, b"PRIVILEGES" + client.EOT)
+        elif self.boards:
+            self.update_boards()
+
+    def update_boards(self):
+        account = self.administration.read("user", self.login)
+        with self.history.lock:
+            self.group = account.group if account else ""
+            self.boards.update(self, self)
 
     def register(self, fields):
         if self.login or "account" not in self.capabilities:
@@ -832,6 +895,10 @@ class ExtendedSession:
         if code == b"202":
             end = self.expected.pop(0)
             return end() if end else self.send(code, *fields)
+        if code == b"602":
+            self.posts_news = fields[harness.PRIVILEGES.index("post_news")] == b"1"
+        if code == b"322" and "boards" in self.capabilities and self.boards.news_board:
+            return None         # it is a topic
         if not self.is_extended:
             return self.send(code, *fields)
         path = client.text(fields[0])
@@ -862,6 +929,8 @@ class ExtendedSession:
                 self.extension.claims[fields[2]] = (self, tag, path, is_upload)
             fields.append("tag=%s" % tag)
         self.send(code, *fields)
+        if code == b"602" and self.boards:
+            self.update_boards()
 
 
 class Proxy:

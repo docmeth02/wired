@@ -58,7 +58,7 @@ final class StoredPages {
 	/// The user may have got the right to answer pages, or lost it. Whoever is idle stays that way: the list is loaded later.
 	func rightsChanged() {
 		if canList {
-			if !isLoaded, session?.ownPerson?.isIdle != true {
+			if !isLoaded, session?.isIdle != true {
 				load()
 			}
 		} else {

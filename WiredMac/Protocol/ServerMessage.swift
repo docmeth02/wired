@@ -9,8 +9,8 @@ enum ServerMessage: Equatable, Sendable {
 	/// What the server agrees to beyond Wired 1.1, or `nil` if this client can't use it.
 	case agreement(Agreement?)
 	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent, and
-	/// a page to the sysop is stored or not.
-	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil)
+	/// a page to the sysop is stored or not. The number is that of what was created.
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false, isStored: Bool? = nil, created: EntryID? = nil)
 
 	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
@@ -26,13 +26,21 @@ enum ServerMessage: Equatable, Sendable {
 	case topic(ChatID, Topic)
 
 	case entry(StoredEntry)
+	/// A new entry on a board.
+	case entryAdded(StoredEntry)
 	/// An entry with its new state, after it was edited or replaced by a placeholder.
 	case entryChanged(StoredEntry)
-	case entryRemoved(Place, EntryID)
+	/// If it was a reply on a board, this also tells what is left of the topic.
+	case entryRemoved(Place, EntryID, TopicState? = nil)
 	/// How far the user has read, and how many entries follow.
 	case readMarker(Place, EntryID, unreadCount: Int)
 	/// What the client knows about the entries may be wrong.
 	case entriesOutdated(Place)
+	case board(Board)
+	/// The board is new for this user, or has changed.
+	case boardChanged(Board)
+	/// The board was deleted, or this user can't read it any more.
+	case boardRemoved(EntryID)
 
 	/// It can be a page to those who run the server.
 	case message(from: UserID, text: FormattedText, date: Date? = nil, isPage: Bool = false)
@@ -103,7 +111,7 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true,
-				isStored: attributes.flag("stored"))
+				isStored: attributes.flag("stored"), created: attributes.entryID())
 
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
@@ -136,10 +144,14 @@ enum ServerMessage: Equatable, Sendable {
 		case 341: self = .topic(try fields.number(0), Topic(fields))
 
 		case 350: self = .entry(try StoredEntry(fields))
+		case 352: self = .entryAdded(try StoredEntry(fields))
 		case 353: self = .entryChanged(try StoredEntry(fields))
-		case 354: self = .entryRemoved(try Place(fields[0]), try fields.number(1))
-		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: try fields.number(2))
+		case 354: self = .entryRemoved(try Place(fields[0]), try fields.number(1), TopicState(fields.attributes(from: 2)))
+		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: Int(try fields.number(2) as UInt32))
 		case 357: self = .entriesOutdated(try Place(fields[0]))
+		case 360: self = .board(try Board(fields))
+		case 361: self = .boardChanged(try Board(fields))
+		case 362: self = .boardRemoved(try fields.number(0))
 
 		case 380: self = .storedPage(try StoredPage(fields))
 

@@ -64,7 +64,7 @@ final class InvitationCodes {
 	/// the command for it makes the user active for the server.
 	func rightsChanged() {
 		if canList {
-			if hasLoadedAll != session?.has(.approveAccounts), session?.ownPerson?.isIdle != true {
+			if hasLoadedAll != session?.has(.approveAccounts), session?.isIdle != true {
 				load()
 			}
 		} else {

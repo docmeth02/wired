@@ -108,6 +108,10 @@ final class AccountEditor {
 	private(set) var ownPrivileges: Privileges
 	/// What is changed in the rights of the account itself. They count when it has no group.
 	private(set) var rightChanges: RightChanges = [:]
+	/// The boards with their access, or `nil` as long as the user can't see it.
+	private(set) var boards: [Board]?
+	/// What is changed for the account on single boards.
+	private(set) var boardChanges: [EntryID: Board.Access] = [:]
 	/// Speed limits in KB per second, as they are typed.
 	var downloadLimit: String
 	var uploadLimit: String
@@ -191,6 +195,11 @@ final class AccountEditor {
 	}
 
 	var hasChanges: Bool {
+		changesAccount || !boardChanges.isEmpty
+	}
+
+	/// Whether something was changed besides the access to boards.
+	var changesAccount: Bool {
 		result != initial || !rightChanges.isEmpty
 	}
 
@@ -308,6 +317,45 @@ final class AccountEditor {
 		case .derived: power.canGive(right) || !derives(right) || !hadRight(right)
 		}
 	}
+
+	// MARK: - Boards
+
+	/// Takes the boards as they are now, and forgets changes that are already there or whose board is gone.
+	func setBoards(_ boards: [Board]) {
+		self.boards = boards
+		boardChanges = boardChanges.filter { id, access in boards.first { $0.id == id }.map { originalAccess(to: $0) != access } == true }
+	}
+
+	/// What a board says about the account.
+	func access(to board: Board) -> Board.Access {
+		boardChanges[board.id] ?? originalAccess(to: board)
+	}
+
+	private func originalAccess(to board: Board) -> Board.Access {
+		original.flatMap { board.access?[$0.id] } ?? Board.Access()
+	}
+
+	func set(_ access: Board.Access, on board: Board) {
+		boardChanges[board.id] = access == originalAccess(to: board) ? nil : access
+	}
+
+	/// What the user of the account can do on a board with the changes, or `nil` until the group is known.
+	func permissions(on board: Board, with power: Power) -> BoardPermissions? {
+		var values = board.access ?? [:]
+
+		values[id] = access(to: board)
+
+		return permissions(access: values, isClosed: board.isClosed, isNews: board.isNews, with: power)
+	}
+
+	func permissions(access: [AccountID: Board.Access], isClosed: Bool, isNews: Bool, with power: Power) -> BoardPermissions? {
+		guard let privileges, !hasGroup || groupRights != nil else { return nil }
+
+		return BoardPermissions(access: access, isClosed: isClosed, isNews: isNews, accounts: [id] + (hasGroup ? [AccountID(kind: .group, name: group)] : []),
+			has: { results(in: $0, with: power) == true }, postsNews: privileges.postNews)
+	}
+
+	// MARK: - Obstacles
 
 	/// Whether a member had a right that is not set, and still has it.
 	private func keeps(_ right: Right) -> Bool {

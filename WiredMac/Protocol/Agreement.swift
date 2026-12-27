@@ -16,11 +16,13 @@ enum Capability: String, CaseIterable, Sendable {
 	case account
 	/// Users can page those who run the server.
 	case page
+	/// There are boards with topics and replies. This needs the entries.
+	case boards
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
-		case .rights, .transfers, .entries, .change, .style, .account, .page: 1
+		case .rights, .transfers, .entries, .change, .style, .account, .page, .boards: 1
 		}
 	}
 }
@@ -101,7 +103,7 @@ struct Agreement: Equatable, Sendable {
 		})
 
 		if !capabilities.contains(.entries) {
-			capabilities.remove(.style)
+			capabilities.subtract([.style, .boards])
 		}
 
 		self.capabilities = capabilities

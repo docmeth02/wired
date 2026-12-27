@@ -40,6 +40,10 @@ final class AppModel {
 		case serverInfo(Session)
 		case topic(Session, Chat)
 		case newsPost(Session)
+		case newTopic(Session, BoardContents)
+		case editedEntry(Session, StoredEntry)
+		/// A board to change, or a new one.
+		case board(Session, BoardContents?)
 		case broadcast(Session)
 		case newFolder(Session, folder: String)
 		case kick(Person, Session)
@@ -56,6 +60,9 @@ final class AppModel {
 			case .serverInfo(let session): "info \(session.id)"
 			case .topic(let session, let chat): "topic \(session.id) \(chat.chatID)"
 			case .newsPost(let session): "news \(session.id)"
+			case .newTopic(let session, let board): "new topic \(session.id) \(board.id)"
+			case .editedEntry(let session, let entry): "entry \(session.id) \(entry.id)"
+			case .board(let session, let board): "board \(session.id) \(board?.id ?? 0)"
 			case .broadcast(let session): "broadcast \(session.id)"
 			case .newFolder(let session, _): "folder \(session.id)"
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
@@ -90,6 +97,9 @@ final class AppModel {
 		case disconnect(Session)
 		case clearMessages(Session)
 		case clearNews(Session)
+		/// An entry of a board, or a whole topic if all replies are deleted as well.
+		case deleteEntry(StoredEntry, replyCount: Int?, Session)
+		case deleteBoard(BoardContents, Session)
 		case delete([RemoteFile], Session)
 		case deleteLine(Transcript.Entry, Session)
 		case saveDetails(FileDetails.Unsaved, Session)
@@ -245,7 +255,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .files, .search, .transfers, .accounts, .codes, .pages: nil
+		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .pages: nil
 		}
 	}
 
@@ -290,7 +300,10 @@ final class AppModel {
 
 	private func updateShownPages() {
 		for session in sessions {
-			let shownPage = isWindowActive && shownSession?.session === session ? shownSession?.page : nil
+			let page = shownSession?.session === session ? shownSession?.page : nil
+			let shownPage = isWindowActive ? page : nil
+
+			session.boards.isInWindow = page == .boards
 
 			if session.shownPage != shownPage {
 				session.shownPage = shownPage
@@ -321,7 +334,7 @@ final class AppModel {
 		let next = sessions[(index + (forward ? 1 : sessions.count - 1)) % sessions.count]
 
 		if next !== session {
-			show(next.has(page) ? page : .chat, of: next)
+			show(next.has(page) ? page : [.news, .boards].contains(page) ? next.newsPage : .chat, of: next)
 		}
 	}
 
@@ -342,7 +355,7 @@ final class AppModel {
 		guard let (session, page) = shownSession, session.isConnected else { return false }
 
 		return switch page {
-		case .files, .news: true
+		case .files, .news, .boards: true
 		case .accounts: session.accounts.canList
 		case .codes: session.codes.canList
 		case .pages: session.pages.canList
@@ -360,6 +373,7 @@ final class AppModel {
 			switch page {
 			case .files: session.files.reload()
 			case .news: session.loadNews()
+			case .boards: session.boards.reload()
 			case .accounts: session.accounts.load()
 			case .codes: session.codes.load()
 			case .pages: session.pages.load()

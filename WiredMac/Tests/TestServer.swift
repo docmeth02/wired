@@ -101,7 +101,7 @@ final class TestServer {
 	///
 	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
 	/// replies as the result. "#" in a reply stands for the tag.
-	func answer(agreement: String? = nil, parameters: String = "protocol=1.2 command=262144 text=65536",
+	func answer(agreement: String? = nil, parameters: @autoclosure @escaping () -> String = "protocol=1.2 command=262144 text=65536",
 		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
 			while let line = await nextCommand() {
@@ -112,7 +112,7 @@ final class TestServer {
 
 				let usual: [String] = switch command.prefix(while: { $0 != " " }) {
 				case "HELLO": ["200 Wired/1.4|1.1|Harbor||"]
-				case "CLIENT": agreement.map { ["210 \($0)|\(parameters)"] } ?? []
+				case "CLIENT": agreement.map { ["210 \($0)|\(parameters())"] } ?? []
 				case "PASS": ["201 9"]
 				case "PING": ["202 Pong"]
 				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]
@@ -128,7 +128,7 @@ final class TestServer {
 				let error = usual.first { $0.hasPrefix("5") }
 
 				try usual.filter { !$0.hasPrefix("5") }.map { $0.replacing("#", with: tag) }.forEach(send)
-				try send("211 \(tag)|\(error?.prefix(3) ?? "0")")
+				try send("211 \(tag)|\(error?.prefix { $0 != " " } ?? "0")")
 			}
 		}
 	}
@@ -204,6 +204,11 @@ class ServerTestCase: XCTestCase {
 	/// A server for Wired 1.2 where users can create accounts, or not.
 	func startJoiningServer(_ mode: RegistrationMode = .invite) async throws -> TestServer {
 		try await startServer(.joining, options: [mode.rawValue, (Self.serverVersion == .simulated ? TestServer.Version.simulated : .extended).rawValue])
+	}
+
+	/// The same with boards, of which one has the news.
+	func startBoardServer() async throws -> TestServer {
+		try await startServer(.joining, options: [RegistrationMode.invite.rawValue, TestServer.Version.simulated.rawValue, "boards"])
 	}
 
 	private func startServer(_ kind: TestServer.Kind, options: [String]) async throws -> TestServer {

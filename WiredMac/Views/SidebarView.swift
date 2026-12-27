@@ -340,7 +340,15 @@ private struct SessionPages: View {
 		}
 
 		row("Messages", "envelope", .messages, count: session.messages.unreadCount)
-		row("News", "newspaper", .news, count: session.news.unreadCount)
+
+		if session.usesBoards {
+			row("Boards", "text.bubble", .boards, count: session.boards.unreadCount)
+		}
+
+		if session.hasNews {
+			row("News", "newspaper", .news, count: session.news.unreadCount)
+		}
+
 		row("Files", "folder", .files)
 		row("Search", "magnifyingglass", .search)
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,

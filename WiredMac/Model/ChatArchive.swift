@@ -158,6 +158,11 @@ final class ChatArchive {
 			}
 		}
 
+		load(isWanted: false)
+	}
+
+	/// The user is not idle any more, and gets what has waited for that.
+	func userReturned() {
 		load()
 	}
 
@@ -174,7 +179,7 @@ final class ChatArchive {
 			isAnswerObsolete = true
 		} else if let oldest {
 			start = oldest
-			load()
+			load(isWanted: false)
 		}
 	}
 
@@ -189,9 +194,9 @@ final class ChatArchive {
 
 	// MARK: - Loading
 
-	/// Loads what is missing where the user is reading.
-	private func load() {
-		guard isAvailable, work == nil, needsMore else { return }
+	/// Loads what is missing where the user is reading. What the user has not asked for waits while the user is idle.
+	private func load(isWanted: Bool = true) {
+		guard isAvailable, work == nil, isWanted || !session.isIdle, needsMore else { return }
 
 		work = Task {
 			while !Task.isCancelled, needsMore {
@@ -262,11 +267,11 @@ final class ChatArchive {
 
 		try await session.perform(commands) { message in
 			switch message {
-			case .entry(let entry) where entry.place == .chat(Chat.publicID) && page.count < Self.pageLength:
+			case .entry(let entry) where entry.place == .chat(Chat.publicID) && entry.kind != .post && page.count < Self.pageLength:
 				if entry.id < end, entry.id > page.last?.id ?? 0 {
 					page.append(entry)
 				}
-			case .commandEnded(_, _, hasMore: true, _): hasMore = true
+			case .commandEnded(_, _, hasMore: true, _, _): hasMore = true
 			default: break
 			}
 		}
@@ -374,7 +379,7 @@ final class ChatArchive {
 		// Those who join get the last topic, which is not new.
 		guard let number = topic.entryID, !chat.isLoading else { return }
 
-		let isOwn = isOwn(login: topic.login, isMember: topic.isMember)
+		let isOwn = session.isOwnAccount(topic.login, isMember: topic.isMember)
 
 		guard receive(number, isOwn: isOwn) else { return }
 
@@ -387,7 +392,7 @@ final class ChatArchive {
 		case .entryChanged(let entry):
 			keep(.changed(entry), of: entry.id)
 			item(entry).map(chat.changeStoredLine)
-		case .entryRemoved(_, let number):
+		case .entryRemoved(_, let number, _):
 			keep(.removed, of: number)
 			chat.removeStoredLine(number)
 
@@ -395,7 +400,7 @@ final class ChatArchive {
 			isAnswerObsolete = true
 			isOutdated = true
 			(start, oldest) = (nil, nil)
-			load()
+			load(isWanted: false)
 
 		case .readMarker(_, let number, let unreadCount):
 			hasServerMarker = true
@@ -446,6 +451,7 @@ final class ChatArchive {
 		case .said: item.content = .said(entry.text, by: entry.nick)
 		case .action: item.content = .action(entry.text, by: entry.nick)
 		case .topic: item.content = .event(Self.note(about: entry.text, by: entry.nick))
+		case .post: return nil
 		}
 
 		item.person = entry.kind == .topic ? nil : author(of: entry)
@@ -461,12 +467,7 @@ final class ChatArchive {
 	}
 
 	private func isOwn(_ entry: StoredEntry) -> Bool {
-		isOwn(login: entry.login, isMember: entry.isMember)
-	}
-
-	/// Whether the account of the user has written something. All guests have the same one.
-	private func isOwn(login: String, isMember: Bool?) -> Bool {
-		isMember == true && session.ownPerson.map { $0.isMember == true && $0.login == login } == true
+		session.isOwnAccount(entry.login, isMember: entry.isMember)
 	}
 
 	private func author(of entry: StoredEntry) -> Person {

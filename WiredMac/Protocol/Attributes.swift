@@ -22,6 +22,11 @@ struct Attributes {
 		}
 	}
 
+	/// A number of entries or a place in a list, small enough to calculate with.
+	func count(_ key: String) -> Int? {
+		(number(key) as UInt32?).map(Int.init)
+	}
+
 	func number<Number: FixedWidthInteger>(_ key: String) -> Number? {
 		values[key].flatMap { $0.isNumber ? Number($0) : nil }
 	}
