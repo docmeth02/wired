@@ -2439,7 +2439,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 		
 		/* only who knows the password learns that nobody has decided yet */
 		if(!account) {
-			wd_command_fail(545);
+			wd_reply(545, WI_STR("Waiting For Approval"));
 			wi_log_info(WI_STR("Login from %@ failed: The account is not approved yet"), wd_user_identifier(user));
 			
 			return;
