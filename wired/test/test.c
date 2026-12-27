@@ -990,7 +990,7 @@ static void wd_test_store_failures(void) {
 	WD_TEST(rename(wi_string_cstring(moved), wi_string_cstring(path)) == 0);
 	wi_thread_sleep(5.1);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0));
-	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT name FROM accounts WHERE deleted IS NOT NULL"), WI_STR("name")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT identity FROM accounts WHERE deleted IS NOT NULL"), identity));
 	wd_store_close();
 	
 	/* damaged */
@@ -1418,6 +1418,7 @@ static void wd_test_topics(void) {
 static void wd_test_deletions(void) {
 	wi_string_t			*path = wd_test_path("deletions.db"), *anna = WI_STR("anna"), *berta = WI_STR("berta");
 	wi_uinteger_t		i, parts = 0;
+	const wd_store_account_t dora = { WI_STR("dora"), WI_STR("Dora"), WI_STR("rights=invite=1"), WI_STR("p") };
 	
 	wd_store_set_history_limits(3600, 100000000);
 	wd_store_open(path);
@@ -1446,6 +1447,18 @@ static void wd_test_deletions(void) {
 	wd_store_open(path);
 	WD_TEST(wd_store_set_login_time(berta));
 	WD_TEST(wi_array_count(wd_store_unfinished_deletions()) == 1 && wi_is_equal(WI_ARRAY(wd_store_unfinished_deletions(), 0), WI_STR("carl")));
+	WD_TEST(wd_store_finish_deletion(WI_STR("carl")));
+	
+	/* a note only counts once the account is missing, and never again after it was found */
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &dora, 1));
+	WD_TEST(wd_store_begin_deletion(dora.identity) && wi_array_count(wd_store_unfinished_deletions()) == 0);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0) && wi_array_count(wd_store_unfinished_deletions()) == 1);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &dora, 1) && wi_array_count(wd_store_unfinished_deletions()) == 0);
+	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0) && wi_array_count(wd_store_unfinished_deletions()) == 0);
+	
+	/* only the identity stays */
+	WD_TEST(wd_store_set_login_time(dora.identity) && wd_store_delete_account(WD_STORE_USER, dora.identity, false));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT name || fields || (login IS NULL) || (password IS NULL) FROM accounts WHERE identity = 'dora'"), WI_STR("11")));
 	wd_store_close();
 }
 

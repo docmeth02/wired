@@ -73,6 +73,9 @@
 
 
 
+/* only the identity stays of an account that was deleted, so that it is never taken for that of another one */
+#define WD_STORE_NOTHING_OF_ACCOUNT		"name = '', fields = '', login = NULL, password = NULL"
+
 /* from each version to the next one */
 static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	"CREATE TABLE store (identifier TEXT NOT NULL);"
@@ -238,7 +241,7 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	"CREATE INDEX topicmarkers_by_topic ON topicmarkers (topic);"
 	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;",
 	
-	/* "unwanted" of an account that was deleted tells that its entries have to go as well, and "password" changes with the
+	/* "unwanted" of an account that is deleted or missing tells that its entries have to go as well, and "password" changes with the
 	   password */
 	"ALTER TABLE accounts ADD COLUMN unwanted INTEGER NOT NULL DEFAULT 0;"
 	"ALTER TABLE accounts ADD COLUMN password TEXT;"
@@ -686,7 +689,8 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 		/* the account may be so new that the database has never seen it */
 		if(wd_store_execute(NULL,
 				"INSERT INTO accounts (type, identity, name, fields, created, deleted, unwanted) VALUES (?1, ?2, '', '', ?3, ?3, ?4) "
-				"ON CONFLICT (type, identity) DO UPDATE SET deleted = ?3, unwanted = ?4, password = NULL WHERE deleted IS NULL", "nsnn",
+				"ON CONFLICT (type, identity) DO UPDATE SET " WD_STORE_NOTHING_OF_ACCOUNT ", deleted = ?3, unwanted = ?4 "
+				"WHERE deleted IS NULL", "nsnn",
 				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
 				(int64_t) time(NULL), (int64_t) wi_set_contains_data(wd_store_unwanted_accounts, identity)) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
@@ -879,7 +883,8 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 	result = wd_store_begin(WD_STORE_SAFE);
 	
 	if(result) {
-		result = (wd_store_execute(NULL, "UPDATE accounts SET deleted = ?, password = NULL WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
+		result = (wd_store_execute(NULL, "UPDATE accounts SET " WD_STORE_NOTHING_OF_ACCOUNT ", deleted = ? "
+								   "WHERE type = ? AND deleted IS NULL AND missing <= ?", "nnn",
 								   now, (int64_t) type, now - WD_STORE_MISSING_TIME) == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM markers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
@@ -896,8 +901,9 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 									   accounts[i].identity) == SQLITE_DONE &&
 					  wd_store_execute(NULL,
 						"INSERT INTO accounts (type, identity, name, fields, created, entry, password) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) "
-						"ON CONFLICT (type, identity) DO UPDATE SET name = ?3, fields = ?4, missing = NULL, password = ?7 "
-						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL OR password IS NOT ?7", "nsssnns",
+						"ON CONFLICT (type, identity) DO UPDATE SET name = ?3, fields = ?4, missing = NULL, password = ?7, "
+							"unwanted = unwanted AND deleted IS NOT NULL "
+						"WHERE name != ?3 OR fields != ?4 OR missing IS NOT NULL OR password IS NOT ?7 OR unwanted", "nsssnns",
 						(int64_t) type, accounts[i].identity, accounts[i].name, accounts[i].fields, now,
 						wd_store_last_number, accounts[i].password) == SQLITE_DONE);
 		}
@@ -944,14 +950,38 @@ wi_boolean_t wd_store_delete_account(wd_store_type_t type, wi_string_t *identity
 
 
 
-/* The identities of accounts whose entries have to go, or NULL if it fails */
-wi_array_t * wd_store_unfinished_deletions(void) {
-	return wd_store_read_strings("SELECT identity FROM accounts WHERE unwanted");
+/* A note that the user is going to be deleted with its entries, before it disappears from the file. It counts as soon as the
+   user is missing there, and not at all if the file is found with it. */
+wi_boolean_t wd_store_begin_deletion(wi_string_t *identity) {
+	wi_boolean_t	result;
+	
+	wi_lock_lock(wd_store_lock);
+	
+	result = wd_store_begin(WD_STORE_SAFE);
+	
+	/* the account may be so new that the database has never seen it */
+	if(result) {
+		result = wd_store_end(wd_store_execute(NULL,
+			"INSERT INTO accounts (type, identity, name, fields, created, unwanted) VALUES (?, ?, '', '', ?, 1) "
+			"ON CONFLICT (type, identity) DO UPDATE SET unwanted = 1", "nsn",
+			(int64_t) WD_STORE_USER, identity, (int64_t) time(NULL)) == SQLITE_DONE);
+	}
+	
+	wi_lock_unlock(wd_store_lock);
+	
+	return result;
 }
 
 
 
-/* There are no entries left */
+/* The identities of accounts that are gone and whose entries have to go, or NULL if it fails */
+wi_array_t * wd_store_unfinished_deletions(void) {
+	return wd_store_read_strings("SELECT identity FROM accounts WHERE unwanted AND (deleted IS NOT NULL OR missing IS NOT NULL)");
+}
+
+
+
+/* There are no entries left, or the user was not deleted */
 wi_boolean_t wd_store_finish_deletion(wi_string_t *identity) {
 	return (wd_store_change_row("UPDATE accounts SET unwanted = 0 WHERE identity = ?", "s", identity) != WD_STORE_FAILED);
 }
@@ -991,7 +1021,7 @@ wd_store_result_t wd_store_lost_account(wd_store_type_t type, wi_string_t *name,
 	if(wd_store_connect()) {
 		status = sqlite3_prepare_v2(wd_store_database,
 			"SELECT identity, name, fields, password, login FROM accounts "
-			"WHERE type = ?1 AND name = ?2 AND deleted IS NULL AND "
+			"WHERE type = ?1 AND name = ?2 AND deleted IS NULL AND NOT unwanted AND "
 				"(?3 IS NULL OR number < (SELECT number FROM accounts WHERE type = ?1 AND identity = ?3)) "
 			"ORDER BY missing IS NOT NULL, missing DESC, number", -1, &statement, NULL);
 		

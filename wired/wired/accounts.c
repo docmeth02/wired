@@ -458,12 +458,14 @@ void wd_accounts_end_reading(void) {
 /* Gives an identity to each account that has none. Must be called with the lock of the file held, as all that changes
    it. */
 static wi_boolean_t wd_accounts_write_contents(wd_store_type_t type, wi_string_t *path, wi_string_t *contents) {
-	contents = wd_identities_complete_contents(type, contents);
+	wi_string_t		*new_contents;
 	
-	if(!wd_storage_write_file(path, contents, 0600))
+	new_contents = wd_identities_complete_contents(type, contents);
+	
+	if(!wd_storage_write_file(path, new_contents, 0600))
 		return false;
 	
-	wd_identities_store_contents(type, contents);
+	wd_identities_store_contents(type, new_contents);
 	
 	return true;
 }
@@ -492,8 +494,9 @@ static void wd_accounts_identify_file(wd_store_type_t type, wi_string_t *path) {
 	if(contents) {
 		new_contents = wd_identities_complete_contents(type, contents);
 		
-		if(wi_is_equal(contents, new_contents) || wd_storage_write_file(path, new_contents, 0600))
+		if(wi_is_equal(contents, new_contents) || wd_storage_write_file(path, new_contents, 0600)) {
 			wd_identities_store_contents(type, new_contents);
+		}
 	}
 	
 	wd_accounts_unlock_file(type, folder);
@@ -758,8 +761,11 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	else if(!(account = wd_accounts_find_account(WD_STORE_USER, path, name))) {
 		result = WD_ACCOUNTS_NOT_FOUND;
 	}
-	else if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL)) {
-		result = WD_ACCOUNTS_OK;
+	else if(!entries || !account->identity || wd_store_begin_deletion(account->identity)) {
+		if(wd_accounts_replace_line(WD_STORE_USER, path, name, NULL))
+			result = WD_ACCOUNTS_OK;
+		else if(entries && account->identity)
+			wd_store_finish_deletion(account->identity);
 	}
 	
 	wi_lock_unlock(wd_users_lock);
@@ -807,7 +813,15 @@ void wd_accounts_finish_deletions(void) {
 	if(!wi_lock_trylock(wd_accounts_deletion_lock))
 		return;
 	
+	/* after a crash, the database may only know that the account is missing */
+	wd_accounts_begin_reading();
+	
 	identities = wd_store_unfinished_deletions();
+	
+	for(i = 0; identities && i < wi_array_count(identities); i++)
+		wd_accounts_forget_account(WD_STORE_USER, WI_ARRAY(identities, i), true);
+	
+	wd_accounts_end_reading();
 	
 	for(i = 0; identities && i < wi_array_count(identities); i++)
 		wd_accounts_delete_entries(WI_ARRAY(identities, i));

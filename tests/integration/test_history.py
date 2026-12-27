@@ -625,6 +625,45 @@ class UnfinishedDeletionTest(HistoryTestCase):
         self.assertNotIn("member", topic)
         self.assertEqual(["", "kept", "older"], sorted(self.texts(self.member(server, "manager"))))
 
+    def test_after_a_crash_before_it_has_begun(self):
+        """The file has the account no more, but the database could not be told."""
+        server = self.start(manager=MODERATOR)
+        manager, member = self.member(server, "manager"), self.member(server)
+        self.say(member, "one")
+        self.say(manager, "kept")
+        self.query(server, "CREATE TRIGGER failure BEFORE UPDATE OF missing, deleted ON accounts BEGIN SELECT RAISE(ROLLBACK, 'disk is gone'); END")
+        manager.run("DELETEUSER", "member", "entries=1")
+        member.wait_closed()
+        server.process.kill()
+        server.process.wait()
+        self.repair(server)
+        self.assertGreater(self.count(server, "entries"), 0)
+        server.start()
+        self.assertEqual([0, 0], [self.count(server, "entries"), self.count(server, "accounts", "unwanted")])
+        self.assertEqual([(1,)], self.query(server, "SELECT COUNT(*) FROM accounts WHERE deleted IS NOT NULL"))
+        self.assertEqual(["kept"], self.texts(self.member(server, "manager")))
+
+    def test_account_that_can_not_be_deleted(self):
+        """It stays with its entries, also if it is missing later."""
+        if os.getuid() == 0:
+            self.skipTest("root can write everywhere")
+        server = self.start(manager=MODERATOR)
+        server.stop()
+        os.mkdir(server.path("folder"))
+        os.rename(server.path("users"), server.path("folder/users"))
+        server.settings["users"] = "folder/users"
+        server.write_config()
+        server.start()
+        manager, member = self.member(server, "manager"), self.member(server)
+        self.say(member, "one")
+        self.addCleanup(os.chmod, server.path("folder"), 0o700)
+        os.chmod(server.path("folder"), 0o500)
+        self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
+        os.chmod(server.path("folder"), 0o700)
+        self.assertEqual(0, self.count(server, "accounts", "unwanted"))
+        self.say(member, "two")
+        self.assertEqual(["one", "two"], self.texts(member))
+
     def test_others_go_on(self):
         """A deletion of very many entries is announced once, and nobody has to wait for all of it."""
         server = self.start(other=MEMBER)
