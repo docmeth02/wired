@@ -144,6 +144,10 @@ final class AccountsModel {
 		speed > 0 ? String(max(speed / 1024, 1)) : ""
 	}
 
+	private static func bytes(_ kilobytes: String) -> Int32 {
+		min(max((kilobytes as NSString).intValue, 0), .max / 1024) * 1024
+	}
+
 	private func applyShownAccount() {
 		guard let account = shown else { return }
 
@@ -159,11 +163,11 @@ final class AccountsModel {
 
 		// The fields show rounded values.
 		if draft.downloadSpeed != Self.speed(account.downloadSpeed()) {
-			account.setDownloadSpeed((draft.downloadSpeed as NSString).intValue &* 1024)
+			account.setDownloadSpeed(Self.bytes(draft.downloadSpeed))
 		}
 
 		if draft.uploadSpeed != Self.speed(account.uploadSpeed()) {
-			account.setUploadSpeed((draft.uploadSpeed as NSString).intValue &* 1024)
+			account.setUploadSpeed(Self.bytes(draft.uploadSpeed))
 		}
 	}
 

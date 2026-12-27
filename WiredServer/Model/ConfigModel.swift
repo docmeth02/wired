@@ -8,6 +8,10 @@ import WiredServerModel
 final class ConfigModel {
 	private static let bannerPrefix = "banner-"
 	private static let indexFile = "files.index"
+	/// The settings that are a number, and the highest one that the server can read.
+	private static let numbers = ["total downloads", "client downloads", "total download speed", "total uploads", "client uploads",
+		"total upload speed", "news limit"]
+	private static let highestNumber = Int(UInt32.max)
 
 	/// What the server takes a second.
 	static let bandwidths: [(name: LocalizedStringResource, value: Int)] = [
@@ -116,12 +120,6 @@ final class ConfigModel {
 		serverDescription = config.string(forKey: "description")
 		usesBonjour = config.bool(forKey: "zeroconf")
 		banner = config.string(forKey: "banner").isEmpty ? nil : NSImage(contentsOfFile: config.path(forKey: "banner"))
-		totalDownloads = config.string(forKey: "total downloads")
-		clientDownloads = config.string(forKey: "client downloads")
-		downloadSpeed = speed(config, "total download speed")
-		totalUploads = config.string(forKey: "total uploads")
-		clientUploads = config.string(forKey: "client uploads")
-		uploadSpeed = speed(config, "total upload speed")
 		files = config.path(forKey: "files")
 		registersWithTrackers = config.bool(forKey: "register")
 		url = config.string(forKey: "url")
@@ -135,7 +133,7 @@ final class ConfigModel {
 		showsInvisibleFiles = config.bool(forKey: "show invisible files")
 		showsDotFiles = config.bool(forKey: "show dot files")
 		limitsNews = config.int(forKey: "news limit") > 0
-		newsLimit = config.string(forKey: "news limit")
+		showNumbers(config)
 		allowsLegacyTLS = config.bool(forKey: "legacy tls")
 
 		startsAtLogin = WCServer.shared().startsAtLogin()
@@ -148,18 +146,55 @@ final class ConfigModel {
 
 		shownValues = values
 		originalValues = [:]
+
+		// One that the server can't read counts as changed, so it is replaced.
+		for key in Self.numbers {
+			let number: String = config.string(forKey: key)
+
+			if !Self.canServerRead(number) {
+				shownValues[key] = number
+			}
+		}
+
 		isRead = true
 		updateCertificate()
 	}
 
-	/// What the pages show for each setting that is a single value.
+	/// An empty one is 0, and hexadecimal ones are possible.
+	private static func canServerRead(_ number: String) -> Bool {
+		number.withCString { string in
+			var end: UnsafeMutablePointer<CChar>?
+			let value = strtoul(string, &end, 0)
+
+			return !number.hasPrefix("-") && end?.pointee == 0 && value <= highestNumber
+		}
+	}
+
+	/// As they are in the file, which can be others than those that were typed.
+	private func showNumbers(_ config: WCConfig) {
+		totalDownloads = config.string(forKey: "total downloads")
+		clientDownloads = config.string(forKey: "client downloads")
+		downloadSpeed = speed(config, "total download speed")
+		totalUploads = config.string(forKey: "total uploads")
+		clientUploads = config.string(forKey: "client uploads")
+		uploadSpeed = speed(config, "total upload speed")
+		newsLimit = config.string(forKey: "news limit")
+	}
+
+	/// What the pages show for each setting that is a single value. The server would not start with a number that it can't read.
 	private var values: [String: String] {
 		func flag(_ value: Bool) -> String { value ? "yes" : "no" }
 
 		func bytes(_ kilobytes: String) -> String {
-			let kilobytes = (kilobytes as NSString).intValue
+			// More could not be shown.
+			let kilobytes = min((kilobytes as NSString).integerValue, Int(Int32.max) / 1024)
 
-			return kilobytes > 0 ? String(kilobytes &* 1024) : ""
+			return kilobytes > 0 ? String(kilobytes * 1024) : ""
+		}
+
+		/// 0 has a meaning here. Without a number, the server takes its default.
+		func number(_ count: String) -> String {
+			Int(count.trimmingCharacters(in: .whitespaces)).map { String(min(max($0, 0), Self.highestNumber)) } ?? ""
 		}
 
 		return [
@@ -167,11 +202,11 @@ final class ConfigModel {
 			"port": port,
 			"description": serverDescription,
 			"zeroconf": flag(usesBonjour),
-			"total downloads": totalDownloads,
-			"client downloads": clientDownloads,
+			"total downloads": number(totalDownloads),
+			"client downloads": number(clientDownloads),
 			"total download speed": bytes(downloadSpeed),
-			"total uploads": totalUploads,
-			"client uploads": clientUploads,
+			"total uploads": number(totalUploads),
+			"client uploads": number(clientUploads),
 			"total upload speed": bytes(uploadSpeed),
 			"files": files,
 			"register": flag(registersWithTrackers),
@@ -180,7 +215,7 @@ final class ConfigModel {
 			"search method": searchesIndex ? "index" : "live",
 			"show invisible files": flag(showsInvisibleFiles),
 			"show dot files": flag(showsDotFiles),
-			"news limit": limitsNews ? newsLimit : "",
+			"news limit": limitsNews ? number(newsLimit) : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]
 	}
@@ -283,6 +318,8 @@ final class ConfigModel {
 			}
 
 			model.didSaveFiles()
+		} else {
+			showNumbers(config)
 		}
 
 		if needsRestart, WCServer.shared().isRunning() {

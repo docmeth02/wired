@@ -125,6 +125,61 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual(changed.filter { !$0.contains("zeroconf") }, [])
 	}
 
+	/// The server would not start with a number that it can't read.
+	func testNumbersOfTheServer() async throws {
+		let model = try await openModel()
+		let config = model.config
+
+		for value in ["99999999999999999999", "3000000", "5000000000", "-5", "many", "0"] {
+			(config.totalDownloads, config.clientDownloads, config.downloadSpeed) = (value, value, value)
+			(config.totalUploads, config.clientUploads, config.uploadSpeed) = (value, value, value)
+			(config.limitsNews, config.newsLimit) = (true, value)
+			XCTAssertTrue(model.save())
+			XCTAssertEqual(try check(), "", value)
+		}
+
+		// The same as before changes nothing, but the page must not say something else.
+		config.totalDownloads = "-5"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(config.totalDownloads, "0")
+
+		// What an earlier version has saved.
+		try write(read("etc/wired.conf").split(separator: "\n").filter { !$0.hasPrefix("total ") }.joined(separator: "\n")
+			+ "\ntotal downloads = 5000000000\ntotal uploads = many\ntotal upload speed = -2147483648\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertNotEqual(try check(), "")
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(try check(), "")
+		XCTAssertEqual([config.totalDownloads, config.totalUploads, config.uploadSpeed], ["4294967295", "10", ""])
+		config.uploadSpeed = "3000000"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(config.uploadSpeed, "2097151")
+
+		// One that only looks unusual stays.
+		try write(read("etc/wired.conf").replacingOccurrences(of: "total downloads = 4294967295", with: "total downloads = 0x10"), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal downloads = 0x10\n"))
+		XCTAssertTrue(prompter.errors.isEmpty)
+	}
+
+	/// What the server says about the configuration.
+	private func check() throws -> String {
+		let process = Process(), pipe = Pipe()
+
+		process.executableURL = URL(filePath: WCServer.shared().executablePath())
+		process.arguments = ["-t", "-D", "-d", path(""), "-f", path("etc/wired.conf")]
+		process.standardError = pipe
+		process.standardOutput = pipe
+		try process.run()
+
+		let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+
+		process.waitUntilExit()
+
+		return process.terminationStatus == 0 ? "" : output
+	}
+
 	func testSettings() async throws {
 		let model = try await openModel()
 		let config = model.config
