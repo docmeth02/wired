@@ -835,7 +835,7 @@ wd_store_state_t wd_store_account_state(wd_store_type_t type, wi_string_t *ident
 	
 	wi_lock_lock(wd_store_lock);
 	
-	if(wi_dictionary_contains_key(wd_store_deleted_accounts, identity)) {
+	if(wd_store_account_is_deleted(identity)) {
 		state = WD_STORE_DELETED;
 	}
 	else if(wd_store_connect()) {
@@ -908,6 +908,13 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 	wi_lock_unlock(wd_store_lock);
 	
 	return result;
+}
+
+
+
+/* Also if the database doesn't know it yet */
+wi_boolean_t wd_store_account_is_deleted(wi_string_t *identity) {
+	return wi_dictionary_contains_key(wd_store_deleted_accounts, identity);
 }
 
 

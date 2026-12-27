@@ -47,6 +47,7 @@ wi_string_t *						wd_store_string_in_column(sqlite3_stmt *, int);
 wi_boolean_t						wd_store_begin(wd_store_safety_t);
 wi_boolean_t						wd_store_end(wi_boolean_t);
 wi_boolean_t						wd_store_fail(void);
+wi_boolean_t						wd_store_account_is_deleted(wi_string_t *);
 wi_boolean_t						wd_store_reserve_numbers(wi_uinteger_t);
 uint64_t							wd_store_next_number(void);
 wi_boolean_t						wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);

@@ -241,7 +241,8 @@ wi_array_t * wd_store_grants(uint64_t number) {
 			grant->replies	= sqlite3_column_int(statement, 5);
 			grant->name		= wi_retain(wd_store_string_in_column(statement, 6));
 			
-			wi_mutable_array_add_data(grants, grant);
+			if(!wd_store_account_is_deleted(grant->identity))
+				wi_mutable_array_add_data(grants, grant);
 		}
 		
 		if(result != SQLITE_OK || sqlite3_finalize(statement) != SQLITE_OK) {

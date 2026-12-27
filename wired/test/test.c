@@ -1562,7 +1562,12 @@ static void wd_test_boards(void) {
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, (const wd_store_account_t []) { { WI_STR("anna"), WI_STR("Zoe"), WI_STR("") } }, 1));
 	WD_TEST(wi_is_equal(((wd_store_grant_t *) wi_array_last_data(wd_store_grants(2)))->name, WI_STR("Zoe")));
 	
-	/* for too long, or deleted */
+	/* for too long, or deleted, also if the database can only be read then */
+	wd_test_query(path, "CREATE TRIGGER failure BEFORE UPDATE OF deleted ON accounts BEGIN SELECT RAISE(ABORT, 'failure'); END");
+	WD_TEST(!wd_store_delete_account(WD_STORE_GROUP, WI_STR("crew")));
+	wi_thread_sleep(5.1);
+	WD_TEST(wi_array_count(wd_store_grants(0)) == 1);
+	wd_test_query(path, "DROP TRIGGER failure");
 	WD_TEST(wd_store_delete_account(WD_STORE_GROUP, WI_STR("crew")));
 	WD_TEST(wi_array_count(wd_store_grants(0)) == 1);
 	wd_test_query(path, "UPDATE accounts SET missing = 1 WHERE identity = 'anna'");

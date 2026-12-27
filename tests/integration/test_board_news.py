@@ -516,6 +516,19 @@ class FailureTest(NewsTestCase):
         self.assertEqual(["f"], self.texts(editor))
         self.assertFalse(os.path.exists(server.path("news.authors")))
 
+    def test_clear_and_missing_file_while_the_store_fails(self):
+        for posts in [], ["two"]:
+            with self.subTest(posts=posts):
+                server = self.start_news(old_post("one"))
+                editor = self.member(server, "editor")
+                self.stop_store(server)
+                self.assertEqual(0, editor.run("CLEARNEWS").code)
+                os.unlink(server.path("news"))
+                for text in posts:
+                    self.assertEqual(0, editor.run("POST", text).code)
+                self.start_store(server)
+                self.assertEqual((posts, ["one"] + posts), (self.texts(editor), self.topic_texts(editor)))
+
     def test_missing_file_while_the_store_fails(self):
         server = self.start_news(old_post("one"))
         editor = self.member(server, "editor")

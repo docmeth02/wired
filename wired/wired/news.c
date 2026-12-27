@@ -89,7 +89,7 @@ static wi_boolean_t						wd_news_prepare(void);
 static wi_boolean_t						wd_news_create_board(void);
 
 static wi_array_t *						wd_news_strings(wi_string_t *);
-static wi_boolean_t						wd_news_reply_from_board(wi_uinteger_t *);
+static wi_boolean_t						wd_news_reply_from_board(wi_uinteger_t *, wi_string_t **);
 static void								wd_news_reply_result(uint32_t);
 static uint32_t							wd_news_post(wd_store_post_t *, wi_string_t *);
 static uint32_t							wd_news_post_to_board(wd_store_post_t *);
@@ -117,6 +117,7 @@ static wi_boolean_t						wd_news_get_posts(wi_mutable_array_t **, wi_mutable_arr
 static wi_string_t *					wd_news_authors_path(void);
 static wi_boolean_t						wd_news_add_author(wi_string_t *);
 static wi_dictionary_t *				wd_news_authors(void);
+static wi_boolean_t						wd_news_are_cleared(void);
 static void								wd_news_set_author(wd_store_post_t *, wi_dictionary_t *, wi_string_t *);
 
 
@@ -232,7 +233,8 @@ static wi_boolean_t wd_news_create_board(void) {
 
 void wd_news_reply_news(void) {
 	wi_array_t			*strings;
-	wi_uinteger_t		i, count, sent = 0, limit = 0;
+	wi_string_t			*last = NULL;
+	wi_uinteger_t		i = 0, count, sent = 0, limit = 0;
 	wi_boolean_t		linked;
 	
 	wi_lock_lock(wd_news_lock);
@@ -243,7 +245,7 @@ void wd_news_reply_news(void) {
 	
 	wi_lock_unlock(wd_news_lock);
 	
-	if(!linked || !wd_news_reply_from_board(&sent)) {
+	if(!linked || !wd_news_reply_from_board(&sent, &last)) {
 		wi_lock_lock(wd_news_lock);
 		
 		/* it can have more as long as the store fails */
@@ -257,10 +259,13 @@ void wd_news_reply_news(void) {
 		if(strings) {
 			count = wi_array_count(strings);
 			
-			if(limit > 0)
-				count = WI_MIN(count, limit);
+			/* others may have been posted since */
+			if(last) {
+				i = wi_array_index_of_data(strings, last);
+				i = (i == WI_NOT_FOUND) ? count : i + 1;
+			}
 			
-			for(i = sent; i < count; i++)
+			for(; i < count && (limit == 0 || sent < limit); i++, sent++)
 				wd_reply(320, WI_STR("%@"), WI_ARRAY(strings, i));
 		} else {
 			wd_command_fail(500);
@@ -300,12 +305,13 @@ static wi_array_t * wd_news_strings(wi_string_t *path) {
 
 
 
-/* Must be called without the lock, as it waits for the user. Returns false if the file has to be used after so many posts,
+/* Must be called without the lock, as it waits for the user. Returns false if the file has to be used after the last post,
    because the store fails or the link was removed. */
-static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent) {
+static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent, wi_string_t **last) {
 	wi_pool_t			*pool;
 	wi_enumerator_t		*enumerator;
 	wi_array_t			*posts;
+	wi_string_t			*string = NULL;
 	wd_store_post_t		*post;
 	wi_uinteger_t		count = 0, limit = wd_settings->newslimit;
 	uint64_t			board, before = INT64_MAX;
@@ -329,7 +335,10 @@ static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent) {
 		enumerator = wi_array_data_enumerator(posts);
 		
 		while((post = wi_enumerator_next_data(enumerator))) {
-			wd_reply(320, WI_STR("%@"), wd_news_string_with_post(post));
+			wi_release(string);
+			string = wi_retain(wd_news_string_with_post(post));
+			
+			wd_reply(320, WI_STR("%@"), string);
 			before = post->number;
 			count++;
 		}
@@ -341,12 +350,13 @@ static wi_boolean_t wd_news_reply_from_board(wi_uinteger_t *sent) {
 	
 	wd_server_lock_publishing();
 	
-	if(board != wd_boards_news_board())
+	if(board == 0 || board != wd_boards_news_board())
 		complete = false;
 	
 	wd_server_unlock_publishing();
 	
 	*sent = count;
+	*last = wi_autorelease(string);
 	
 	return complete;
 }
@@ -505,13 +515,21 @@ void wd_news_clear_news(void) {
 
 /* While the store fails, and with a note, as there can be other posts before it works again */
 static wi_boolean_t wd_news_clear_file(void) {
-	wi_string_t		*path = wd_news_authors_path();
+	wi_string_t		*path = wd_news_authors_path(), *contents = NULL;
+	
+	if(!wd_storage_is_missing(path)) {
+		contents = wd_storage_read_file(path);
+		
+		if(!contents)
+			return false;
+	}
 	
 	if(!wd_storage_write_file(path, WI_STR(WD_NEWS_AUTHORS_CLEARED "\n"), 0600))
 		return false;
 	
 	if(!wd_storage_write_file(wd_settings->news, WI_STR(""), 0644)) {
-		wi_fs_delete_path(path);
+		if(!contents || !wd_storage_write_file(path, contents, 0600))
+			wi_fs_delete_path(path);
 		
 		return false;
 	}
@@ -655,6 +673,10 @@ static wi_boolean_t wd_news_check_file(void) {
 	
 	if(!wd_news_get_signature(path, &signature)) {
 		wd_news_file_is_unreadable = false;
+		
+		/* they were cleared before it was gone */
+		if(wd_news_are_cleared() && (!wd_news_load_keys() || !wd_news_take_over(wi_array())))
+			return false;
 		
 		/* what they have written is gone with it */
 		wi_fs_delete_path(wd_news_authors_path());
@@ -1227,7 +1249,7 @@ static wi_boolean_t wd_news_add_author(wi_string_t *string) {
 	wi_string_t			*path = wd_news_authors_path(), *contents = WI_STR("");
 	
 	if(wd_storage_is_missing(wd_settings->news))
-		contents = WI_STR(WD_NEWS_AUTHORS_MISSING "\n");
+		contents = wd_news_are_cleared() ? WI_STR(WD_NEWS_AUTHORS_CLEARED "\n") : WI_STR(WD_NEWS_AUTHORS_MISSING "\n");
 	else if(!wd_storage_is_missing(path))
 		contents = wd_storage_read_file(path);
 	
@@ -1268,6 +1290,15 @@ static wi_dictionary_t * wd_news_authors(void) {
 	}
 	
 	return authors;
+}
+
+
+
+/* While the store failed */
+static wi_boolean_t wd_news_are_cleared(void) {
+	wi_dictionary_t		*authors = wd_news_authors();
+	
+	return (authors && wi_dictionary_contains_key(authors, WI_STR(WD_NEWS_AUTHORS_CLEARED)));
 }
 
 

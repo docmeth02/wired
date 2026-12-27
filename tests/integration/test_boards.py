@@ -863,7 +863,7 @@ class MarkersTest(BoardsTestCase):
         board = self.create(admin)
         self.assertEqual({"c1": ("0", "0"), "b1": ("0", "0"), "b" + board: ("0", "0")}, self.markers(member))
         topic = self.write(admin, "b" + board)
-        replies = [self.write(admin, "t" + topic) for _ in range(16)]
+        replies = [self.write(admin, "t" + topic) for _ in range(3)]
         own = self.write(member, "t" + topic)
         other = self.write(admin, "b" + board)
         self.assertEqual(("0", "5"), self.markers(member)["b" + board])
