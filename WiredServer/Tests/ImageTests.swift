@@ -102,10 +102,10 @@ final class ImageTests: ServerAppTestCase {
 		accounts.draft.rights["invite"] = WCRightGiven
 		accounts.draft.rights["page-sysop"] = WCRightDenied
 		// With what the window only shows after scrolling.
-		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-group-page", size: NSSize(width: 720, height: 1150),
-			showing: ["Create Invitation Codes", "Automatic: Yes"])
+		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-group-page", size: NSSize(width: 720, height: 1220),
+			showing: ["Create Invitation Codes", "Automatic: Yes", "Hidden from Activities", "Not listed in Last Connects"])
 		accounts.select(accounts.rows.first { $0.name == "Mira" }?.id)
-		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-member-page", size: NSSize(width: 720, height: 1150),
+		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-member-page", size: NSSize(width: 720, height: 1220),
 			showing: ["The group decides the rights", "Manage Boards"])
 		model.show(.general)
 		try await draw(model, name: "general", showing: "Harbor Lights")

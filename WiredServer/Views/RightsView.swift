@@ -49,8 +49,18 @@ struct RightsView: View {
 
 	private func row(_ right: Right) -> some View {
 		HStack(spacing: 12) {
-			Text(right.title)
-				.accessibilityHidden(true)
+			VStack(alignment: .leading, spacing: 2) {
+				Text(right.title)
+					.accessibilityHidden(true)
+
+				if let note = right.note {
+					Text(note)
+						.font(.callout)
+						.foregroundStyle(.secondary)
+						.fixedSize(horizontal: false, vertical: true)
+				}
+			}
+
 			Spacer(minLength: 0)
 
 			if hasGroup {
