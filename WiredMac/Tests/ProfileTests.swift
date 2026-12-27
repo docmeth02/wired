@@ -143,6 +143,26 @@ class ProfileTests: ServerTestCase {
 		XCTAssertFalse(guest.canSeeConnects)
 	}
 
+	/// A text that was written with formatting can still be sent after the right to use it is gone.
+	func testWithoutFormatting() async throws {
+		let server = try await startJoiningServer(with: "profiles")
+		let admin = try await logInAdmin(to: server)
+
+		try await createMember(admin) { $0.set(.styleText, to: .denied) }
+
+		let mira = try await logInMember(to: server), own = try await mira.profile(of: "mira")
+		var draft = ProfileDraft(own)
+
+		XCTAssertFalse(mira.takesFormatting)
+		draft.text = FormattedText(received: "I record harbors.", style: "bold:2,6")
+		XCTAssertEqual(draft.changes(from: own, in: mira), ProfileChanges(text: "I record harbors."))
+		try await mira.perform([.setProfile(draft.changes(from: own, in: mira))])
+
+		let changed = try await mira.profile(of: "mira")
+
+		XCTAssertEqual(changed.text, "I record harbors.")
+	}
+
 	/// Members without the right can still hide themselves.
 	func testWithoutRight() async throws {
 		let server = try await startJoiningServer(with: "profiles")

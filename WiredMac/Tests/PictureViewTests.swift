@@ -203,6 +203,34 @@ final class PictureViewTests: ViewTestCase {
 		XCTAssertEqual(session.pictures.picture(other, of: nil).dimensions, other.dimensions)
 	}
 
+	/// If the right is taken away while a topic is written, the user can still see the pictures and take them away.
+	func testRightForTopic() async throws {
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement + " boards=1", parameters: Self.parameters) { command in
+			command == "BOARDS" ? ["360 2|Boats|position=1|topics=0|unread=0|write=1|answer=1"] : []
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin"), boards = session.boards
+
+		session.shownPage = .boards
+		try await wait { boards.isLoaded && session.canSendPictures }
+
+		let board = try XCTUnwrap(boards.board(2)), draft = boards.pictures(for: board)
+
+		draft.add([.data(try TestPicture.photo(.png), name: "Harbor.png")], maximumCount: 1)
+		try await wait { draft.items.count == 1 }
+		try server.send("\(Self.privileges)|effective=read-history")
+		try await wait { !session.canSendPictures }
+
+		let isSent = try await boards.post(in: board)
+
+		XCTAssertFalse(isSent)
+		_ = try await drawImages(of: SheetView(model: try makeModel(bookmarks: []), sheet: .newTopic(session, board)).background(.background), name: "topic-without-right",
+			size: NSSize(width: 600, height: 480), into: nil, showing: ["New Topic", "does not allow this picture"])
+	}
+
 	/// A narrow window makes them smaller.
 	func testNarrowTranscript() async throws {
 		let (server, session) = try await startScript()

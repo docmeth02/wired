@@ -639,8 +639,12 @@ final class Boards {
 
 	/// Whether something was typed or chosen here and not sent, also for what is gone.
 	var hasDrafts: Bool {
-		!topicDrafts.isEmpty || !replyDrafts.isEmpty || !lostDrafts.isEmpty || closedBoard.map { !$0.draft.isEmpty || !$0.pictures.isEmpty } == true
-			|| [topicPictures, replyPictures].contains { $0.values.contains(where: \.hasPictures) }
+		!topicDrafts.isEmpty || !replyDrafts.isEmpty || !lostDrafts.isEmpty || closedBoard?.draft.isEmpty == false || hasUnsentPictures
+	}
+
+	var hasUnsentPictures: Bool {
+		([closedBoard?.pictures ?? []] + lostDrafts.map(\.pictures) + [Array(topicPictures.values), Array(replyPictures.values)])
+			.contains { $0.contains(where: \.hasPictures) }
 	}
 
 	private func drafts(in board: BoardContents) -> [String] {

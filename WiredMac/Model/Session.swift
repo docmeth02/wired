@@ -511,11 +511,15 @@ final class Session: Identifiable {
 		accounts.hasChanges || files.details.hasChanges || search.details.hasChanges
 	}
 
+	/// Whether the user has chosen pictures that were not sent yet, or not completely.
+	var hasUnsentPictures: Bool {
+		([publicChat] + privateChats).contains(where: \.pictures.hasPictures) || messages.conversations.contains(where: \.pictures.hasPictures) || boards.hasUnsentPictures
+	}
+
 	/// Whether the user has typed or chosen something and not sent it.
 	var hasDrafts: Bool {
-		([publicChat] + privateChats).contains { !$0.draft.isEmpty || $0.topicDraft != nil || $0.editing != nil || $0.pictures.hasPictures }
-			|| messages.conversations.contains { !$0.draft.isEmpty || $0.pictures.hasPictures }
-			|| boards.hasDrafts || !news.draft.isEmpty || !broadcastDraft.isEmpty
+		hasUnsentPictures || ([publicChat] + privateChats).contains { !$0.draft.isEmpty || $0.topicDraft != nil || $0.editing != nil }
+			|| messages.conversations.contains { !$0.draft.isEmpty } || boards.hasDrafts || !news.draft.isEmpty || !broadcastDraft.isEmpty
 	}
 
 	// MARK: - Commands

@@ -98,13 +98,51 @@ private struct ApplicationRow: View {
 				}
 				.lineLimit(1)
 
-				Text(application.text.isEmpty ? String(localized: "No text") : application.text)
-					.foregroundStyle(application.text.isEmpty ? .secondary : .primary)
-					.fixedSize(horizontal: false, vertical: true)
+				if application.text.isEmpty {
+					Text("No text")
+						.foregroundStyle(.secondary)
+				} else {
+					LongText(application.text)
+				}
 			}
 		}
 		.padding(.vertical, 6)
 		.accessibilityElement(children: .combine)
+	}
+}
+
+/// The beginning of a text that a stranger has written, and the rest if the user wants to read it.
+private struct LongText: View {
+	private static let lineLimit = 5
+
+	let text: String
+
+	@State private var shownHeight: CGFloat = 0
+	@State private var fullHeight: CGFloat = 0
+	@State private var isExpanded = false
+
+	init(_ text: String) {
+		self.text = text
+	}
+
+	var body: some View {
+		Text(text)
+			.lineLimit(isExpanded ? nil : Self.lineLimit)
+			.fixedSize(horizontal: false, vertical: true)
+			.onGeometryChange(for: CGFloat.self, of: \.size.height) { shownHeight = $0 }
+			.background(alignment: .top) {
+				Text(text)
+					.fixedSize(horizontal: false, vertical: true)
+					.onGeometryChange(for: CGFloat.self, of: \.size.height) { fullHeight = $0 }
+					.hidden()
+					.accessibilityHidden(true)
+			}
+
+		if isExpanded || fullHeight > shownHeight + 1 {
+			Button(isExpanded ? "Show Less" : "Show All") { isExpanded.toggle() }
+				.buttonStyle(.link)
+				.font(.callout)
+		}
 	}
 }
 

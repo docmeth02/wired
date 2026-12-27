@@ -55,8 +55,8 @@ private struct Questions: ViewModifier {
 			.alert(title, isPresented: isPresented, presenting: model.question) { question in
 				switch question {
 				case .disconnect(let session):
-					// The Return key must not lose what isn't saved.
-					Button("Disconnect", role: session.hasUnsavedChanges ? .destructive : nil) { model.close(session) }
+					// The Return key must not lose what isn't saved or sent.
+					Button("Disconnect", role: session.hasUnsavedChanges || session.hasUnsentPictures ? .destructive : nil) { model.close(session) }
 				case .clearMessages(let session):
 					Button("Clear", role: .destructive) { session.messages.clear() }
 				case .clearNews(let session):
@@ -96,7 +96,7 @@ private struct Questions: ViewModifier {
 				String(localized: "The chat, the messages and the changes that are not saved will be lost.") :
 				String(localized: "The chat and the messages will be lost.")
 
-			return [loss, AppDelegate.transferWarning(session.runningTransferCount)].compactMap { $0 }.joined(separator: " ")
+			return [loss, AppDelegate.pictureWarning(session.hasUnsentPictures), AppDelegate.transferWarning(session.runningTransferCount)].compactMap { $0 }.joined(separator: " ")
 
 		case .remove(let removal): return removal.message
 		case .clearMessages, .clearNews, .delete: return String(localized: "This cannot be undone.")
