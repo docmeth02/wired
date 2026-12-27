@@ -69,7 +69,9 @@ struct Right: Identifiable, Sendable {
 	static let accounts = [
 		Right(id: "change-password", title: "Change Own Password"),
 		Right(id: "invite", title: "Create Invitation Codes"),
-		Right(id: "approve-accounts", title: "See and Delete All Codes"),
+		Right(id: "approve-accounts", title: "Approve Accounts and See All Codes"),
+		Right(id: "edit-profile", title: "Edit Own Profile"),
+		Right(id: "read-connects", title: "See Who Has Logged In"),
 		Right(id: "page-sysop", title: "Page the Sysop"),
 		Right(id: "answer-pages", title: "Receive Pages"),
 	]
