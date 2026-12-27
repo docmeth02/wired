@@ -158,10 +158,7 @@ final class Boards {
 
 		// The numbers mean something else now. The same boards may be there again.
 		if store != nil, store != agreement.parameters.store {
-			if let board = selectedBoard, hasDraft(board) {
-				close(board)
-			}
-
+			closeAll()
 			boards = []
 			(selection, topicDrafts, replyDrafts, newMarkers) = (nil, [:], [:], [:])
 		}
@@ -573,6 +570,18 @@ final class Boards {
 		closedBoard = ClosedBoard(name: board.board.name, draft: drafts(in: board).joined(separator: "\n\n"))
 	}
 
+	/// The same for all boards with drafts. A reply can also be for a topic that isn't loaded.
+	private func closeAll() {
+		let closed = boards.filter(hasDraft)
+		let known = Set(closed.flatMap(topicIDs(of:)))
+		let others = replyDrafts.filter { !known.contains($0.key) }.sorted { $0.key < $1.key }.map(\.value.fallback)
+
+		if !closed.isEmpty || !others.isEmpty {
+			closedBoard = ClosedBoard(name: (closed.isEmpty ? boards : closed).map(\.board.name).formatted(.list(type: .and)),
+				draft: (closed.flatMap(drafts(in:)) + others).joined(separator: "\n\n"))
+		}
+	}
+
 	private func hasDraft(_ board: BoardContents) -> Bool {
 		!drafts(in: board).isEmpty
 	}
@@ -580,9 +589,13 @@ final class Boards {
 	private func drafts(in board: BoardContents) -> [String] {
 		let topic = topicDrafts[board.id]
 
-		let replies = Set(board.topics.map(\.id)).union(board.selection.map { [$0] } ?? []).sorted().map { replyDrafts[$0]?.fallback }
+		let replies = topicIDs(of: board).sorted().map { replyDrafts[$0]?.fallback }
 
 		return ([topic?.title, topic?.text.fallback] + replies).compactMap(\.self).filter { !$0.isEmpty }
+	}
+
+	private func topicIDs(of board: BoardContents) -> Set<EntryID> {
+		Set(board.topics.map(\.id)).union(board.selection.map { [$0] } ?? [])
 	}
 
 	private func removeTopic(_ id: EntryID, from boardID: EntryID, isRepeated: Bool = false) {

@@ -1391,6 +1391,22 @@ class BoardTests: ServerTestCase {
 			XCTAssertEqual(session.boards.selectedBoard?.selection, isKept ? 5 : nil)
 			XCTAssertEqual(session.boards.closedBoard?.draft, isKept ? nil : "I do")
 		}
+
+		// Also what was typed on boards that are not shown.
+		let boats = try XCTUnwrap(session.boards.boards.first)
+
+		session.boards.select(boats.id)
+		try await wait { boats.topic(5) != nil }
+		session.boards.setDraft("I do", for: try XCTUnwrap(boats.topic(5)))
+		session.boards.setDraft(Boards.Draft(title: "Rope", text: "Who?"), for: boats)
+		session.shownPage = .chat
+		session.boards.select(nil)
+		store = "C"
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { session.isConnected && session.boards.closedBoard != nil }
+		XCTAssertEqual(session.boards.closedBoard, Boards.ClosedBoard(name: "Boats", draft: "Rope\n\nWho?\n\nI do"))
 	}
 
 	// MARK: - Size
