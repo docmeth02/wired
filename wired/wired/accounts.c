@@ -609,6 +609,11 @@ wd_accounts_result_t wd_accounts_create_group(wd_account_t *account, wi_string_t
 	}
 	
 	wi_lock_unlock(wd_groups_lock);
+	
+	/* users can have named it before */
+	if(result == WD_ACCOUNTS_OK)
+		wd_accounts_load_accounts(NULL, account->name);
+	
 	wd_accounts_end_change(folder);
 	
 	return result;
