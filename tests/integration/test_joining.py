@@ -35,6 +35,15 @@ class JoiningTestCase(ExtensionsTestCase, IdentityTestCase):
             rights_line(user_fields("inviter", **NEWS), "invite=1") + account_line(user_fields("member", "secret")) + users,
             "groups": account_line(group_fields("new", post_news=1)) + groups}, **options)
 
+    def start_with_folder(self):
+        server = self.start(start=False)
+        os.mkdir(server.path("accounts"))
+        os.rename(server.path("users"), server.path("accounts/users"))
+        server.settings["users"] = "accounts/users"
+        server.write_config()
+        server.start()
+        return server
+
     def member(self, server, name="member", password="secret", extension=ACCOUNT):
         return self.extended(server, name, password, extension=extension)
 
@@ -271,15 +280,6 @@ class RegistrationTest(JoiningTestCase):
 
 class CrashTest(JoiningTestCase):
     """The account exists and the code is used, or neither is the case, wherever the server ends."""
-
-    def start_with_folder(self):
-        server = self.start(start=False)
-        os.mkdir(server.path("accounts"))
-        os.rename(server.path("users"), server.path("accounts/users"))
-        server.settings["users"] = "accounts/users"
-        server.write_config()
-        server.start()
-        return server
 
     def kill(self, server):
         server.process.kill()
@@ -587,6 +587,27 @@ class CodesTest(JoiningTestCase):
             os.close(folder)
         self.assertEqual(543, visitor.result(tag).code)
         self.assertNotIn("zoe", server.identities("accounts/users"))
+
+    def test_wrong_codes_while_another_registration_waits(self):
+        """What is sent at the same time does not get around the limit for wrong ones."""
+        server = self.start_with_folder()
+        inviter = self.member(server, "inviter")
+        codes = [self.code(inviter)[0] for _ in range(2)]
+        visitors = [self.visitor(server) for _ in codes]
+        folder = os.open(server.path("accounts"), os.O_RDONLY)
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX)
+            tags = []
+            for visitor, name, code in zip(visitors, ("zoe", "yves"), codes):
+                tags.append(visitor.send_tagged("REGISTER", name, SECRET, "code=" + code))
+                time.sleep(0.5)
+            guesser = self.visitor(server)
+            self.assertEqual([543] * 5, [self.register(server, "xaver", "wrong%d" % number, connection=guesser).code for number in range(5)])
+        finally:
+            os.close(folder)
+        self.assertEqual([0, 541], [visitor.result(tag).code for visitor, tag in zip(visitors, tags)])
+        self.assertEqual(1, len(self.codes(inviter)))
+        self.assertNotIn("yves", server.identities("accounts/users"))
 
     def test_guests_share_their_codes(self):
         server = self.start(groups=account_line(group_fields("guests")), group="guests",

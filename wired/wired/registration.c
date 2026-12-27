@@ -281,6 +281,15 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 	if(!wd_logins_begin_new_password())
 		return 541;
 	
+	/* others from this address may have failed while this one waited */
+	*retry = wd_logins_refusal_for_ip(ip);
+	
+	if(*retry > 0) {
+		wd_logins_end_new_password();
+		
+		return 541;
+	}
+	
 	/* The account gets an identity that nobody else can have, and the code is reserved for it. So it is always known
 	   whether the code was used, also if the server crashes somewhere in between. */
 	identity = wd_identity_random();
