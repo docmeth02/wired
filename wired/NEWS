@@ -18,6 +18,8 @@ NEWS
   italic, colors, links, quotations, lists and code. Other clients receive the
   text with the addresses of links, and with marks for quotations and lists.
   Accounts need the right "style-text", which all have unless it is set to 0
+- New clients can say several lines at once in a chat. Other clients receive them
+  one by one
 - Users of new clients can create an account themselves, with an invitation code
   or without one. Off until the new setting "new accounts group" names the group
   that they get, and changed with "new accounts"

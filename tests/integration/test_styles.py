@@ -132,6 +132,21 @@ class StylesTest(StylesTestCase):
             for message in self.entry_messages(receiver)[::2]:
                 self.assert_text(message, formatted)
 
+    def test_lines(self):
+        """The positions are those of the whole text, also where each line comes alone."""
+        server = self.start()
+        sender, receivers = self.member(server), self.sessions(server)
+        text, style = "see\nquoted\n\nthe manual\n\nend", "quote:4,7 link:16,6:https://example.org/m"
+        self.assertEqual(0, sender.run("SAY", 1, text, "style=" + style).code)
+        lines = ["see", "> quoted", "> ", "the manual (https://example.org/m)", "end"]
+        for index, (receiver, formatted) in enumerate(receivers):
+            with self.subTest(index):
+                if index < 2:
+                    self.assert_text(receiver.wait_for(300), formatted, text, style, "\n".join(lines[:4] + ["", "end"]))
+                else:
+                    self.assertEqual(lines, [receiver.wait_for(300).fields[2] for _ in lines])
+                self.assert_nothing(receiver, 300)
+
     def test_private_chat(self):
         server = self.start()
         sender, receivers = self.member(server), self.sessions(server)
