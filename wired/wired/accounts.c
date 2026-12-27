@@ -148,6 +148,9 @@ static wi_lock_t					*wd_groups_lock;
    changes accounts holds it from its first check until all users have the new ones, so what was checked stays true. */
 static wi_lock_t					*wd_accounts_lock;
 
+/* only one thread deletes entries of accounts */
+static wi_lock_t					*wd_accounts_deletion_lock;
+
 static wi_runtime_id_t				wd_account_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_account_runtime_class = {
 	"wd_account_t",
@@ -165,6 +168,7 @@ void wd_accounts_init(void) {
 	wd_users_lock = wi_lock_init(wi_lock_alloc());
 	wd_groups_lock = wi_lock_init(wi_lock_alloc());
 	wd_accounts_lock = wi_lock_init(wi_lock_alloc());
+	wd_accounts_deletion_lock = wi_lock_init(wi_lock_alloc());
 }
 
 
@@ -766,8 +770,14 @@ wd_accounts_result_t wd_accounts_delete_user(wi_string_t *name, wi_boolean_t ent
 	wd_accounts_end_change(folder);
 	
 	/* nobody can add another one now, and others need not wait for it */
-	if(result == WD_ACCOUNTS_OK && entries && account->identity && !wd_accounts_delete_entries(account->identity))
-		result = WD_ACCOUNTS_FAILED;
+	if(result == WD_ACCOUNTS_OK && entries && account->identity) {
+		wi_lock_lock(wd_accounts_deletion_lock);
+		
+		if(!wd_accounts_delete_entries(account->identity))
+			result = WD_ACCOUNTS_FAILED;
+		
+		wi_lock_unlock(wd_accounts_deletion_lock);
+	}
 	
 	return result;
 }
@@ -779,14 +789,21 @@ void wd_accounts_finish_deletions(void) {
 	wi_array_t		*identities;
 	wi_uinteger_t	i;
 	
+	/* one that still runs is not unfinished */
+	if(!wi_lock_trylock(wd_accounts_deletion_lock))
+		return;
+	
 	identities = wd_store_unfinished_deletions();
 	
 	for(i = 0; identities && i < wi_array_count(identities); i++)
 		wd_accounts_delete_entries(WI_ARRAY(identities, i));
+	
+	wi_lock_unlock(wd_accounts_deletion_lock);
 }
 
 
 
+/* Must be called with the deletion lock, and no other one */
 static wi_boolean_t wd_accounts_delete_entries(wi_string_t *identity) {
 	wi_boolean_t	chat, boards;
 	

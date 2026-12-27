@@ -263,7 +263,7 @@ An update takes over everything as it is, and needs no change of `wired.conf`. W
 | `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** `yes` shows them to everybody, as before |
 | `new accounts group` | none | Nobody can create an account until you name a group |
 | `new accounts` | `invite` | No effect without a group |
-| `database` | `database` | A new file in the data folder, for all of the above except passwords and rights |
+| `database` | `database` | A new file in the data folder with the stored chat, the boards, codes and read markers, and a copy of the rights of accounts |
 
 `news limit` now only limits what the news show. The older posts stay on the board.
 
@@ -289,10 +289,10 @@ Accounts with the right "manage-boards", by default those who can edit accounts,
 | Topic of the public chat | until the next one |
 | Boards | until somebody deletes them |
 | Messages to the administrators ("page the sysop") | until one of them deletes them, at most 50 |
-| Last login, identity and read markers of accounts | as long as the account exists. If it disappears from the files without the server, 90 days longer |
+| Last login, identity, rights and read markers of accounts, and a check value of the password hash | as long as the account exists. If it disappears from the files without the server, 90 days longer |
 | Private chats and private messages | never |
 
-The stored chat contains no addresses. A deleted text is overwritten in the database within a minute, but not in your backups. To switch the stored chat off, set `history time = 0` and reload the configuration: this also deletes what was stored, except for the topic.
+Addresses are only stored with the current topic and with what guests say. A deleted text is overwritten in the database within a minute, but not in your backups. To switch the stored chat off, set `history time = 0` and reload the configuration: this also deletes what was stored, except for the topic.
 
 ### Backup of the database
 

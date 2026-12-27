@@ -624,14 +624,15 @@ class UnfinishedDeletionTest(HistoryTestCase):
         server = self.start(other=MEMBER)
         identity = server.identities()["member"]
         server.stop()
-        self.query(server, "WITH RECURSIVE numbers (number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 5200) "
+        self.query(server, "WITH RECURSIVE numbers (number) AS (SELECT 1 UNION ALL SELECT number + 1 FROM numbers WHERE number < 20000) "
                            "INSERT INTO entries (number, type, time, size, member, identity, nick, login, text) "
                            "SELECT number, 1, strftime('%s', 'now'), 300, 1, ?, 'member', 'member', 'text' FROM numbers", identity)
-        self.query(server, "UPDATE store SET reserved = 6000")
+        self.query(server, "UPDATE store SET reserved = 20000")
         server.start()
         moderator, other, guest = self.member(server, "moderator"), self.member(server, "other"), self.extended(server)
         tag = moderator.send_tagged("DELETEUSER", "member", "entries=1")
         wait_until(lambda: self.count(server, "accounts", "unwanted") == 1)
+        self.reload(server)     # This looks for unfinished deletions, and must leave this one alone.
         during = 0
         while self.count(server, "entries") > 0:
             self.say(other, "text")
