@@ -24585,7 +24585,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das kann nicht rückgängig gemacht werden. Was im Chat und in Foren geschrieben wurde, bleibt erhalten, wenn du es nicht ebenfalls löschst."
+            "value" : "Das kann nicht rückgängig gemacht werden. Was im Chat und in Foren geschrieben wurde, bleibt erhalten, wenn Sie es nicht ebenfalls löschen."
           }
         },
         "fr" : {
@@ -27723,7 +27723,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "auch du"
+            "value" : "auch von Ihnen"
           }
         },
         "fr" : {
