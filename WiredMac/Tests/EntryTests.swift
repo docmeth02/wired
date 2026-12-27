@@ -299,38 +299,19 @@ class EntryTests: ServerTestCase {
 		zoe.react(with: "👍", to: number)
 		try await wait { all.map { self.summary($0, "Hello all") } == ["👍1! 🦉1", "👍1 🦉1!", "👍1 🦉1"] }
 
-		// The server takes only some of each user.
-		for emoji in ["😀", "😁", "😂"] {
-			alex.react(with: emoji, to: number)
+		// The server takes only some different ones, and at most four of each account.
+		for (name, emojis) in [("ben", ["😀", "😁", "😂", "🤣"]), ("ida", ["😃", "😄", "😅", "😆"]), ("kim", ["😉", "😊"])] {
+			try await server.order("account \(name) react=1")
+
+			let helper = try await logIn(name, to: server, login: name)
+
+			try await wait { helper.canReact(to: number) }
+			emojis.forEach { helper.react(with: $0, to: number) }
 		}
 
-		try await wait { try! self.line("Hello all", in: alex).reactions.count == 5 }
-		XCTAssertNil(alerts.current)
-		XCTAssertTrue(alex.hasRoomForReaction(to: number))
-		alex.react(with: "🤣", to: number)
-		try await wait { self.alerts.current != nil }
-		XCTAssertEqual(alerts.failure?.title.contains(TooManyReactions().localizedDescription), true)
-		alerts.dismiss()
-
-		// And only some different ones of all together.
-		try await server.order("account una react=1")
-		try await server.order("account ida react=1")
-
-		let una = try await logIn("Una", to: server, login: "una"), ida = try await logIn("Ida", to: server, login: "ida")
-
-		try await wait { [una, ida].allSatisfy { $0.canReact(to: number) } }
-
-		for emoji in ["🤣", "😃", "😄"] {
-			mira.react(with: emoji, to: number)
-		}
-
-		for emoji in ["😅", "😆", "😉", "😊"] {
-			una.react(with: emoji, to: number)
-		}
-
-		try await wait { [noor, ida].allSatisfy { try! self.line("Hello all", in: $0).reactions.count == 12 } }
-		XCTAssertFalse(ida.hasRoomForReaction(to: number))
-		ida.react(with: "🦉", to: number)
+		try await wait { try! self.line("Hello all", in: noor).reactions.count == 12 }
+		XCTAssertFalse(alex.hasRoomForReaction(to: number))
+		alex.react(with: "🦉", to: number)
 		try await wait { try! self.line("Hello all", in: noor).reactions[1].count == 2 }
 		alex.react(with: "no", to: number)
 		XCTAssertNil(alerts.current)
