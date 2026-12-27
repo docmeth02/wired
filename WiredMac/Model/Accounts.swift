@@ -61,8 +61,13 @@ final class Accounts {
 	var mayDelete: Bool { privileges?.deleteAccounts == true }
 	var canDelete: Bool { mayDelete && !selection.isEmpty }
 
+	/// Why the server would refuse the account in the editor.
+	var obstacle: AccountEditor.Obstacle? {
+		session.flatMap { editor?.obstacle(with: $0.power) }
+	}
+
 	var canSave: Bool {
-		guard let editor, !isSaving, editor.isValid, editor.hasChanges else { return false }
+		guard let editor, !isSaving, editor.isValid, editor.hasChanges, obstacle == nil else { return false }
 
 		return editor.isNew ? canCreate : canList
 	}
@@ -155,7 +160,7 @@ final class Accounts {
 
 		case .create:
 			selection = []
-			editor = privileges.map(AccountEditor.init(createdWith:))
+			editor = session.flatMap { $0.isConnected ? AccountEditor(createdWith: $0.power) : nil }
 		}
 	}
 
@@ -212,7 +217,7 @@ final class Accounts {
 				let group = try await load(id)
 
 				if editor.group == id.name {
-					editor.groupPrivileges = group.privileges
+					editor.setGroup(group)
 				}
 			} catch {
 				if !Task.isCancelled {
@@ -252,14 +257,14 @@ final class Accounts {
 			defer { isSaving = false }
 
 			do {
-				if let original = editor.original, !overwriting {
+				if !editor.isNew, !overwriting {
 					let current = try await load(account.id)
 
-					guard current == original else { return question = .conflict(current) }
+					guard editor.isOriginal(current) else { return question = .conflict(current) }
 				}
 
 				do {
-					try await session?.perform([Self.command(for: account, isNew: editor.isNew)])
+					try await session?.perform([Self.command(for: account, rights: editor.rightChanges, isNew: editor.isNew)])
 				} catch let error as ServerError where error.code == .commandFailed {
 					// The server may have meant an upload in its queue.
 					guard let current = try? await load(account.id), editor.isSaved(as: current) else { throw error }
@@ -276,12 +281,12 @@ final class Accounts {
 		}
 	}
 
-	private static func command(for account: Account, isNew: Bool) -> Command {
+	private static func command(for account: Account, rights: RightChanges, isNew: Bool) -> Command {
 		switch (account.id.kind, isNew) {
-		case (.user, true): .createUser(account.user)
-		case (.user, false): .editUser(account.user)
-		case (.group, true): .createGroup(account.asGroup)
-		case (.group, false): .editGroup(account.asGroup)
+		case (.user, true): .createUser(account.user, rights: rights)
+		case (.user, false): .editUser(account.user, rights: rights)
+		case (.group, true): .createGroup(account.asGroup, rights: rights)
+		case (.group, false): .editGroup(account.asGroup, rights: rights)
 		}
 	}
 

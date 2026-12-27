@@ -59,27 +59,13 @@ extension Privileges {
 		setTopic = fields.flag(index)
 	}
 
+	/// Whether something is allowed here that the others don't allow. The limits don't count.
+	func exceed(_ others: Privileges) -> Bool {
+		Self.flags.contains { self[keyPath: $0] && !others[keyPath: $0] } || setTopic && !others.setTopic
+	}
+
 	var arguments: [String] {
 		Self.flags.map { self[keyPath: $0] ? "1" : "0" } + Self.limits.map { String(self[keyPath: $0]) } + [setTopic ? "1" : "0"]
-	}
-}
-
-/// Something that a user may do beyond the privileges of Wired 1.1, by its name in the protocol.
-enum Right: String, Sendable {
-	/// Reading all of the stored public chat.
-	case readHistory = "read-history"
-	/// Deleting the entries of others.
-	case moderate
-	/// Sending text with formatting.
-	case styleText = "style-text"
-}
-
-extension Set<Right> {
-	/// Reads the rights that result from the settings of an account. Returns `nil` if the server doesn't tell them.
-	init?(_ attributes: Attributes) {
-		guard let names = attributes["effective"] else { return nil }
-
-		self.init(names.split(separator: " ").compactMap { Right(rawValue: String($0)) })
 	}
 }
 
@@ -108,9 +94,14 @@ struct UserAccount: Equatable, Sendable {
 	var group: String
 	/// The privileges of the user without a group.
 	var privileges: Privileges
+	/// The rights of the user without a group, if the server tells them.
+	var rights: AccountRights?
+	/// The login of the user whose invitation code was used to create the account.
+	var inviter: String?
 }
 
 struct GroupAccount: Equatable, Sendable {
 	var name: String
 	var privileges: Privileges
+	var rights: AccountRights?
 }

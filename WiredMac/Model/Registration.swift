@@ -1,0 +1,264 @@
+import Foundation
+import Observation
+
+/// Why there is no session with a new account.
+enum RegistrationFailure: Error, Equatable {
+	/// The server has created none.
+	case refused(ServerError)
+	/// The connection was lost before the server has answered.
+	case unclear
+	/// The account exists, but the login has failed.
+	case notLoggedIn(reason: String)
+}
+
+extension RegistrationFailure: LocalizedError {
+	var errorDescription: String? { String(localized: "Account Not Created") }
+
+	var failureReason: String? {
+		switch self {
+		case .refused(let error):
+			switch error.code {
+			case .accountExists: String(localized: "This login is already taken or reserved. Please choose another one.")
+			case .invalidInvitation: String(localized: "The invitation code is unknown, was already used, or has expired.")
+			case .contentRefused: String(localized: "The server does not accept this login or password.")
+			default: error.reasonOrTitle
+			}
+		case .unclear:
+			String(localized: "The connection was lost before the server answered. If the account was created, you can already log in with it.")
+		case .notLoggedIn(let reason):
+			String(localized: "The account was created, but you are not logged in: \(reason)")
+		}
+	}
+}
+
+/// What a server says about new accounts to somebody who has not logged in.
+struct RegistrationOffer: Equatable, Sendable {
+	var serverName: String
+	var mode: RegistrationMode
+
+	/// Asks the server and disconnects, because it doesn't wait until somebody has filled in a form.
+	static func request(from address: ServerAddress, certificates: CertificateStore, timeLimit: Duration = .seconds(30)) async throws -> RegistrationOffer {
+		let link = try await Link.open(address, certificates: certificates)
+		let timer = Task {
+			try await Task.sleep(for: timeLimit)
+			link.close()
+		}
+
+		defer {
+			timer.cancel()
+			link.close()
+		}
+
+		var offer = RegistrationOffer(serverName: "", mode: .off)
+
+		link.send(.hello)
+
+		for try await messages in link.messages {
+			for message in messages {
+				switch message {
+				case .serverInfo(let info):
+					offer.serverName = info.name
+					link.send(.client(version: Login.clientVersion, offer: info.offer))
+					link.send(.ping)
+
+				case .agreement(let agreement):
+					guard let agreement else { throw LinkError.otherDraft }
+
+					offer.mode = agreement.registration
+
+				case .error(let error):
+					throw error
+
+				case .pong:
+					return offer
+
+				default:
+					break
+				}
+			}
+		}
+
+		try Task.checkCancellation()
+
+		throw LinkError.closedByServer
+	}
+}
+
+extension Agreement {
+	/// How somebody can get an account on the server.
+	var registration: RegistrationMode {
+		capabilities.contains(.account) ? parameters.registration : .off
+	}
+}
+
+/// What is wrong with a new password. The server can't tell, since it never gets the password itself.
+enum PasswordProblem: Equatable {
+	case tooShort, sameAsLogin, sameAsBefore, notRepeated
+
+	static let minimumLength = 8
+
+	init?(of password: String, repeated: String, login: String, old: String? = nil) {
+		if password.count < Self.minimumLength {
+			self = .tooShort
+		} else if password.lowercased() == login.lowercased() {
+			self = .sameAsLogin
+		} else if password == old {
+			self = .sameAsBefore
+		} else if password != repeated {
+			self = .notRepeated
+		} else {
+			return nil
+		}
+	}
+
+	var description: String {
+		switch self {
+		case .tooShort: String(localized: "The password needs at least \(Self.minimumLength) characters.")
+		case .sameAsLogin: String(localized: "The password must not be the login.")
+		case .sameAsBefore: String(localized: "The new password is the same as the old one.")
+		case .notRepeated: String(localized: "The passwords are not the same.")
+		}
+	}
+
+	/// Why the server has not changed a password.
+	static func explain(_ error: any Error) -> String {
+		switch error {
+		case let error as ServerError where error.code == .loginFailed: String(localized: "The old password is wrong.")
+		case let error as ServerError where error.code == .contentRefused: String(localized: "The server does not accept the new password.")
+		case is LinkError: String(localized: "The connection was lost before the server answered. If it refuses the old password the next time, try the new one.")
+		default: error.reasonOrTitle
+		}
+	}
+}
+
+/// A new account on a server, as far as the user has filled in the form.
+@MainActor @Observable
+final class Registration: Identifiable {
+	/// What the user can fill in wrongly.
+	enum Problem: Equatable {
+		case login, code
+		case password(PasswordProblem)
+
+		var description: String {
+			switch self {
+			case .login: String(localized: "A login has up to 32 letters without accents, digits, dots, hyphens and underscores.")
+			case .code: String(localized: "An invitation code has 16 letters and digits.")
+			case .password(let problem): problem.description
+			}
+		}
+	}
+
+	private static let maximumLoginLength = 32
+	private static let reservedLogins = [Credentials.guest, "admin"]
+
+	let address: ServerAddress
+	let serverName: String
+	/// The guest who wants an account.
+	let guest: Session?
+	private let offeredMode: RegistrationMode
+
+	var login = ""
+	var password = ""
+	var repeatedPassword = ""
+	var code = ""
+	/// Whether the new login is saved in a bookmark, which is that of the guest if there is one.
+	var savesBookmark = true
+
+	private(set) var isRunning = false
+	/// Why the last attempt has failed.
+	private(set) var failure: String?
+
+	@ObservationIgnored private var attempt: Task<Void, Never>?
+
+	init(address: ServerAddress, offer: RegistrationOffer, login: String = "", savesBookmark: Bool = true) {
+		self.address = address
+		serverName = offer.serverName.isEmpty ? address.displayName : offer.serverName
+		offeredMode = offer.mode
+		guest = nil
+		self.login = login
+		self.savesBookmark = savesBookmark
+	}
+
+	init(guest: Session) {
+		address = guest.address
+		serverName = guest.name
+		offeredMode = guest.agreement?.registration ?? .off
+		self.guest = guest
+	}
+
+	/// This can change while a guest is connected.
+	var mode: RegistrationMode {
+		guest.flatMap { $0.isConnected ? $0.agreement?.registration : nil } ?? offeredMode
+	}
+
+	var needsCode: Bool {
+		mode != .open
+	}
+
+	/// What is wrong with the fields that are not empty.
+	var problem: Problem? {
+		if !login.isEmpty, !isLoginValid {
+			.login
+		} else if !password.isEmpty, let problem = PasswordProblem(of: password, repeated: repeatedPassword, login: login),
+			problem != .notRepeated || !repeatedPassword.isEmpty {
+			.password(problem)
+		} else if needsCode, !code.isEmpty, InvitationCode.normalized(code) == nil {
+			.code
+		} else {
+			nil
+		}
+	}
+
+	private var isLoginValid: Bool {
+		login.utf8.count <= Self.maximumLoginLength && login.unicodeScalars.allSatisfy { scalar in
+			scalar.isASCII && (scalar.properties.isAlphabetic || scalar.properties.numericType != nil || "._-".unicodeScalars.contains(scalar))
+		}
+	}
+
+	/// The server refuses these, whether they exist or not.
+	private var isLoginReserved: Bool {
+		Self.reservedLogins.contains(login.lowercased())
+	}
+
+	var canRegister: Bool {
+		!isRunning && mode != .off && !login.isEmpty && !password.isEmpty && !repeatedPassword.isEmpty && (!needsCode || !code.isEmpty) && problem == nil
+	}
+
+	/// Creates the account and logs in with it. Calls `finish` with the login, or with the error if the account exists without one.
+	func start(as profile: Profile, certificates: CertificateStore, finish: @escaping @MainActor (Result<Login, any Error>) -> Void) {
+		guard canRegister else { return }
+		guard !isLoginReserved else { return failure = RegistrationFailure.refused(ServerError(code: .accountExists, text: "")).failureReason }
+
+		isRunning = true
+		failure = nil
+		attempt = Task {
+			defer { isRunning = false }
+
+			do {
+				let login = try await Login(to: address, with: credentials, as: profile, account: .new(code: needsCode ? InvitationCode.normalized(code) : nil),
+					certificates: certificates)
+
+				guard !Task.isCancelled else { return login.link.close() }
+
+				finish(.success(login))
+			} catch {
+				guard !Task.isCancelled else { return }
+
+				if case RegistrationFailure.notLoggedIn = error {
+					finish(.failure(error))
+				} else {
+					failure = error.reasonOrTitle
+				}
+			}
+		}
+	}
+
+	var credentials: Credentials {
+		Credentials(login: login, password: password)
+	}
+
+	/// Gives up an attempt. The server may already have created the account.
+	func cancel() {
+		attempt?.cancel()
+	}
+}

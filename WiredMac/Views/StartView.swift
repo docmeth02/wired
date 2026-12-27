@@ -89,6 +89,11 @@ private struct ConnectForm: View {
 				}
 			}
 			.controlSize(.large)
+
+			Button("Create an Account…", action: model.askForRegistration)
+				.buttonStyle(.link)
+				.help("Ask the server whether you can create an account on it")
+				.disabled(model.isConnecting || model.form.address.isEmpty)
 		}
 	}
 

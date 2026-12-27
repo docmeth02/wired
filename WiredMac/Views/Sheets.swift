@@ -21,6 +21,10 @@ struct SheetView: View {
 		case .newFolder(let session, let folder): NewFolderView(session: session, folder: folder)
 		case .kick(let person, let session): RemoveView(session: session, person: person, isBan: false)
 		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
+		case .registration(let registration): RegistrationView(model: model, registration: registration)
+		case .password(let session): ChangePasswordView(session: session)
+		case .page(let session): PageSysopView(session: session)
+		case .newCodes(let session): NewCodesView(codes: session.codes)
 		case .importSettings(let old): ImportView(model: model, old: old)
 		case .newTracker(let address): NewTrackerView(model: model, address: address)
 		}

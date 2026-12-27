@@ -81,7 +81,7 @@ struct SidebarView: View {
 	private var row: Row? {
 		guard let (session, page) = model.shownSession else { return Row(page: model.page, isConnected: false) }
 
-		let isListed = !session.display.isCollapsed && (page != .accounts || session.canManageAccounts)
+		let isListed = !session.display.isCollapsed && (!page.needsPermission || session.has(page))
 
 		return !isListed ? nil : Row(page: model.page, isConnected: session.isConnected)
 	}
@@ -286,6 +286,7 @@ private struct SessionRow: View {
 			}
 
 			ReconnectToggle(settings: model.settings, bookmarkID: session.bookmarkID)
+			OwnAccountActions(model: model, session: session)
 			Divider()
 
 			if !session.isConnected {
@@ -345,8 +346,16 @@ private struct SessionPages: View {
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,
 			quietLabel: Text("\(unfinishedCount) unfinished"))
 
-		if session.canManageAccounts {
+		if session.has(.accounts) {
 			row("Accounts", "person.2", .accounts)
+		}
+
+		if session.has(.codes) {
+			row("Invitation Codes", "ticket", .codes)
+		}
+
+		if session.has(.pages) {
+			row("Sysop Pages", "bell", .pages, count: session.pages.unreadCount)
 		}
 	}
 

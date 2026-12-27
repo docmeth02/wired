@@ -240,7 +240,7 @@ final class ChatArchive {
 				if entry.id < end, entry.id > page.last?.id ?? 0 {
 					page.append(entry)
 				}
-			case .commandEnded(_, _, hasMore: true): hasMore = true
+			case .commandEnded(_, _, hasMore: true, _): hasMore = true
 			default: break
 			}
 		}

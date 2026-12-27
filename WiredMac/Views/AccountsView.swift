@@ -184,6 +184,11 @@ private struct AccountForm: View {
 					if editor.privileges != nil {
 						privileges
 						limits
+
+						if editor.hasRights {
+							Divider()
+							RightsView(editor: editor, power: session.power)
+						}
 					} else if editor.isGroupUnavailable {
 						HStack {
 							Text("The privileges of the group could not be loaded.")
@@ -266,11 +271,17 @@ private struct AccountForm: View {
 					.truncationMode(.middle)
 					.help(editor.id.name.printableLine)
 					.accessibilityAddTraits(.isHeader)
-				Text(editor.id.kind == .user ? "User" : "Group")
+				Text(kindDescription)
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
 		}
+	}
+
+	private var kindDescription: String {
+		let kind = editor.id.kind == .user ? String(localized: "User") : String(localized: "Group")
+
+		return editor.original?.inviter.map { [kind, String(localized: "invited by \($0)")].joinedPhrases } ?? kind
 	}
 
 	/// The group of the account may be missing in the list.
@@ -327,6 +338,10 @@ private struct AccountForm: View {
 
 	private var buttons: some View {
 		HStack {
+			if let obstacle = accounts.obstacle {
+				ObstacleText(obstacle: obstacle, group: editor.group)
+			}
+
 			Spacer()
 
 			if accounts.isSaving {

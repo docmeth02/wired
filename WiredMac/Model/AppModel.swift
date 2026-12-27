@@ -44,6 +44,10 @@ final class AppModel {
 		case newFolder(Session, folder: String)
 		case kick(Person, Session)
 		case ban(Person, Session)
+		case registration(Registration)
+		case password(Session)
+		case page(Session)
+		case newCodes(Session)
 		case newTracker(address: String)
 		case importSettings(OldSettings)
 
@@ -56,6 +60,10 @@ final class AppModel {
 			case .newFolder(let session, _): "folder \(session.id)"
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
+			case .registration: "registration"
+			case .password(let session): "password \(session.id)"
+			case .page(let session): "page \(session.id)"
+			case .newCodes(let session): "codes \(session.id)"
 			case .newTracker: "tracker"
 			case .importSettings: "import"
 			}
@@ -237,7 +245,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .files, .search, .transfers, .accounts: nil
+		case .messages, .news, .files, .search, .transfers, .accounts, .codes, .pages: nil
 		}
 	}
 
@@ -333,7 +341,13 @@ final class AppModel {
 
 		guard let (session, page) = shownSession, session.isConnected else { return false }
 
-		return page == .files || page == .news || page == .accounts && session.accounts.canList
+		return switch page {
+		case .files, .news: true
+		case .accounts: session.accounts.canList
+		case .codes: session.codes.canList
+		case .pages: session.pages.canList
+		case .chat, .privateChat, .messages, .search, .transfers: false
+		}
 	}
 
 	/// Loads what is shown again.
@@ -347,6 +361,8 @@ final class AppModel {
 			case .files: session.files.reload()
 			case .news: session.loadNews()
 			case .accounts: session.accounts.load()
+			case .codes: session.codes.load()
+			case .pages: session.pages.load()
 			case .chat, .privateChat, .messages, .search, .transfers: break
 			}
 		}
@@ -356,17 +372,116 @@ final class AppModel {
 
 	/// Connects to the server in the form.
 	func connect() {
-		guard let address = ServerAddress(form.address) else {
-			alerts.show(.failure(AlertQueue.Failure(
-				title: String(localized: "Invalid Address"),
-				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))))
-
-			return
-		}
+		guard let address = checkedAddress() else { return }
 
 		start(Request(address: address,
 			credentials: Credentials(login: Credentials.name(for: form.login), password: form.password),
 			savesBookmark: form.savesBookmark))
+	}
+
+	/// The address in the form. If it is none, the user is told.
+	private func checkedAddress() -> ServerAddress? {
+		let address = ServerAddress(form.address)
+
+		if address == nil {
+			alerts.show(.failure(AlertQueue.Failure(
+				title: String(localized: "Invalid Address"),
+				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))))
+		}
+
+		return address
+	}
+
+	/// Asks the server in the form whether users can create accounts, and shows what is needed for one.
+	func askForRegistration() {
+		if let address = checkedAddress() {
+			askForRegistration(at: address, accepting: nil)
+		}
+	}
+
+	private func askForRegistration(at address: ServerAddress, accepting change: CertificateChange?) {
+		guard !isConnecting else { return }
+
+		attempt = Task { [self] in
+			do {
+				if let change {
+					try await certificates.accept(change)
+				}
+
+				let offer = try await RegistrationOffer.request(from: address, certificates: certificates)
+
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+
+				guard offer.mode != .off else {
+					return alerts.show(.failure(AlertQueue.Failure(title: String(localized: "No New Accounts"),
+						message: String(localized: "This server doesn't let users create accounts themselves. Please ask its administrator for one."))))
+				}
+
+				sheet = .registration(Registration(address: address, offer: offer, login: form.login, savesBookmark: form.savesBookmark))
+			} catch {
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+
+				if case LinkError.certificateChanged(let change) = error {
+					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
+						self?.askForRegistration(at: address, accepting: change)
+					}))
+				} else {
+					alerts.show(error)
+				}
+			}
+		}
+	}
+
+	/// Creates the account and logs in with it.
+	func register(_ registration: Registration) {
+		registration.start(as: settings.profile(for: registration.guest?.bookmarkID), certificates: certificates) { [weak self] result in
+			self?.finish(registration, with: result)
+		}
+	}
+
+	private func finish(_ registration: Registration, with result: Result<Login, any Error>) {
+		var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
+
+		// The bookmark of the guest is for the new login from now on. It may be for another server by now.
+		if bookmark?.address.key == registration.address.key {
+			bookmark?.login = registration.login
+			bookmark.map { settings.bookmarks[like: $0] = $0 }
+		} else {
+			bookmark = nil
+		}
+
+		sheet = nil
+
+		switch result {
+		case .success(let login):
+			if let guest = registration.guest {
+				if guest.hasUnsavedChanges || guest.runningTransferCount > 0 {
+					if bookmark != nil {
+						guest.bookmarkID = nil
+					}
+				} else {
+					close(guest)
+				}
+			}
+
+			finish(Request(address: registration.address, credentials: registration.credentials, bookmark: bookmark,
+				savesBookmark: registration.savesBookmark && bookmark == nil), with: login, acceptsCertificate: false, credentials: registration.credentials)
+
+		case .failure(let error):
+			// The account exists, so that connecting is all that is left to do.
+			if let bookmark {
+				save(registration.password, for: bookmark)
+			}
+
+			form = Form(address: registration.address.displayName, login: registration.login, password: registration.password,
+				savesBookmark: registration.savesBookmark && bookmark == nil)
+			show(.start)
+			alerts.show(error)
+		}
 	}
 
 	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
@@ -611,6 +726,12 @@ final class AppModel {
 			}
 		}
 
+		session.didChangePassword = { [weak self, weak session] in
+			if let self, let session {
+				passwordChanged(in: session)
+			}
+		}
+
 		if request.savesBookmark {
 			saveBookmark(for: session)
 		}
@@ -695,6 +816,19 @@ final class AppModel {
 		settings.bookmarks.append(bookmark)
 		save(session.credentials.password, for: bookmark)
 		session.bookmarkID = bookmark.id
+	}
+
+	/// All bookmarks for the login that have a password get the new one, and the other sessions use it when they connect again.
+	private func passwordChanged(in session: Session) {
+		let (address, credentials) = (session.address, session.credentials)
+
+		for other in sessions where other !== session && other.address.key == address.key && other.credentials.login == credentials.login {
+			other.adoptPassword(credentials.password)
+		}
+
+		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == credentials.login {
+			save(credentials.password, for: bookmark, onlyReplacing: true)
+		}
 	}
 
 	/// The user may have changed the bookmark meanwhile, so that it is for another server.
@@ -963,8 +1097,9 @@ final class AppModel {
 		}
 	}
 
-	/// An empty password removes the old one. A bookmark that was removed gets none any more.
-	func save(_ password: String, for bookmark: Bookmark) {
+	/// An empty password removes the old one. A bookmark that was removed gets none any more, and with `onlyReplacing` neither
+	/// does one without a password.
+	func save(_ password: String, for bookmark: Bookmark, onlyReplacing: Bool = false) {
 		guard password.isEmpty || settings.bookmarks.contains(where: { $0.id == bookmark.id }) else { return }
 
 		refusedLogins[bookmark.id] = nil
@@ -973,7 +1108,11 @@ final class AppModel {
 			await passwordChange?.value
 
 			do {
-				try await passwords.setPassword(password, for: bookmark)
+				let isWanted = if onlyReplacing { try await !passwords.password(for: bookmark).isEmpty } else { true }
+
+				if isWanted {
+					try await passwords.setPassword(password, for: bookmark)
+				}
 			} catch {
 				if isFinishing {
 					finishingError = error
