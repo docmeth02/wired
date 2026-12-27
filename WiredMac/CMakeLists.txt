@@ -51,5 +51,5 @@ if(BUILD_TESTING)
 		"TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py" "WIRED_MAC_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_MAC_TEXTS=${texts}")
 
 	# These measure how long something takes.
-	set_tests_properties(wired-mac-ViewTests PROPERTIES RUN_SERIAL TRUE)
+	set_tests_properties(wired-mac-ViewTests wired-mac-BoardViewTests PROPERTIES RUN_SERIAL TRUE)
 endif()

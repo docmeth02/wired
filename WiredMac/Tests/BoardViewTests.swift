@@ -140,6 +140,70 @@ final class BoardViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// A new reply to a topic with thousands of them doesn't block the window.
+	func testLargeTopic() async throws {
+		let server = try await startBoardServer()
+		let guest = try await logIn("Mira", to: server)
+
+		try await server.order("fill Mira Large 600 4000")
+
+		let model = try makeModel(bookmarks: [])
+		let session = try await connect(model, to: server), boards = session.boards
+
+		try await wait { boards.boards.count == 2 }
+		boards.select(boards.boards[1].id)
+		model.show(.boards, of: session)
+
+		let window = openWindow(model)
+		let board = try XCTUnwrap(boards.selectedBoard)
+
+		try await wait { board.topics.count == 50 }
+
+		while board.canLoadMore {
+			boards.loadMoreTopics()
+			try await wait { !board.wantsMore }
+		}
+
+		XCTAssertEqual(board.topics.count, 600)
+		boards.selectTopic(board.topics[0].id)
+
+		let topic = try XCTUnwrap(board.selectedTopic)
+
+		try await wait { topic.replies.count == 4000 && !topic.isOpening && topic.visibleEntries.contains(topic.id) }
+		try await boards.save(BoardChanges(access: [AccountID(kind: .user, name: "guest"): Board.Access(canReply: true)]), of: board)
+		guest.shownPage = .boards
+		try await wait { guest.boards.board(board.id)?.board.canReply == true }
+		guest.boards.select(board.id)
+		try await wait { guest.boards.selectedBoard?.topic(topic.id) != nil }
+
+		let guestTopic = try XCTUnwrap(guest.boards.selectedBoard?.topic(topic.id))
+		let monitor = Task {
+			var longest = Duration.zero, last = ContinuousClock.now
+
+			while (try? await Task.sleep(for: .milliseconds(5))) != nil {
+				longest = max(longest, ContinuousClock.now - last)
+				last = .now
+			}
+
+			return longest
+		}
+
+		for number in 1...10 {
+			guest.boards.setDraft(FormattedText("New \(number)"), for: guestTopic)
+			guest.boards.reply(to: guestTopic)
+			try await wait { topic.state.replyCount == 4000 + number && !guest.boards.isReplying }
+		}
+
+		window.displayIfNeeded()
+		monitor.cancel()
+
+		let longest = await monitor.value
+
+		XCTAssertLessThan(longest, .milliseconds(500))
+		XCTAssertLessThan(topic.visibleEntries.count, 60)
+		model.close(session)
+	}
+
 	/// The first field of each sheet has the keys.
 	func testFocus() async throws {
 		let server = try await startBoardServer()
