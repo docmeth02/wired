@@ -344,6 +344,10 @@ class AnimatedPictureView: NSView {
 		}
 
 		guard !Self.moving.contains(self) else { return true }
+
+		// A frame can stay for a long time, and nobody else would get the place of a hidden view until then.
+		Self.moving.allObjects.filter { !$0.isVisible }.forEach(Self.moving.remove)
+
 		guard Self.moving.allObjects.count < Self.maximumMovingCount else { return false }
 
 		Self.moving.add(self)

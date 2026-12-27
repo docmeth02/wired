@@ -196,6 +196,39 @@ final class PictureTests: ServerTestCase {
 		XCTAssertNil(admin.pictures.picture(Picture(id: id, kind: .png, size: 1, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown)
 	}
 
+	/// Messages stay when the server has other data, but not what their numbers mean.
+	func testNewStoreWithMessages() async throws {
+		var store = "a"
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: Self.agreement, parameters: Self.parameters.replacing("store=a", with: "store=\(store)")) { _ in [] }
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Mira", to: server)
+
+		session.settings.pictureOptions.loading = .onClick
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8|Look|pictures=31\u{1E}png\u{1E}900\u{1E}Harbor\u{1E}\u{1E}10\u{1E}10")
+		try await wait { session.messages.conversations.first?.messages.count == 1 }
+
+		let picture = try XCTUnwrap(session.messages.conversations[0].messages[0].pictures.first)
+		let remote = session.pictures.picture(picture, of: nil)
+
+		XCTAssertTrue(isWaiting(remote))
+		store = "b"
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { session.isConnected }
+		XCTAssertEqual(problem(remote), .gone)
+		XCTAssertEqual(problem(session.pictures.picture(picture, of: nil)), .gone)
+
+		// The new one with this number.
+		let new = Picture(id: 31, kind: .png, size: 800, name: "Boat", dimensions: picture.dimensions)
+
+		XCTAssertTrue(isWaiting(session.pictures.picture(new, of: nil)))
+	}
+
 	// MARK: - Boards
 
 	func testBoards() async throws {
@@ -486,13 +519,13 @@ final class PictureTests: ServerTestCase {
 
 	/// What was chosen for something that is gone while the user is somewhere else, or looks at it.
 	func testLostDrafts() async throws {
-		var store = "a"
+		var store = "a", isOarsDeleted = false
 		let server = try await startServer(.scripted)
 		let work = server.answer(agreement: Self.agreement + " boards=1", parameters: Self.parameters.replacing("store=a", with: "store=\(store)")) { command in
 			switch command {
 			case "BOARDS": ["360 2|Boats|position=1|topics=2|unread=0|last=6|write=1|answer=1", "360 3|Party|position=2|topics=0|unread=0|write=1|answer=1"]
 			case _ where command.hasPrefix("ENTRIES b2"):
-				["350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Sails|title=Sails|replies=0|last=5", "350 b2|6|post|2026-12-24T12:00:00+00:00|Mira|mira|Oars|title=Oars|replies=0|last=6"]
+				["350 b2|5|post|2026-12-24T12:00:00+00:00|Mira|mira|Sails|title=Sails|replies=0|last=5", "350 b2|6|post|2026-12-24T12:00:00+00:00|Mira|mira|Oars|title=Oars|replies=0|last=6"].filter { !isOarsDeleted || !$0.contains("Oars") }
 			default: []
 			}
 		}
@@ -582,6 +615,44 @@ final class PictureTests: ServerTestCase {
 		try await wait { lost() == ["Boats: , 1"] }
 		boards.dismiss(boards.lostDrafts[0])
 		XCTAssertFalse(session.hasDrafts)
+
+		// First the topic and then its board. Only the board can come back.
+		func openTopic(_ id: EntryID) async throws -> BoardTopic {
+			boards.select(2)
+			try await wait { boards.board(2)?.topic(id) != nil }
+
+			let topic = try XCTUnwrap(boards.board(2)?.topic(id))
+
+			boards.open(topic)
+			boards.setDraft("Tar", for: topic)
+
+			return topic
+		}
+
+		try server.send("361 2|Boats|position=1|topics=2|unread=0|last=6|write=1|answer=1")
+		try await wait { boards.board(2) != nil }
+		_ = try await openTopic(5)
+		try server.send("354 b2|5")
+		try server.send("362 2")
+		try await wait { boards.board(2) == nil }
+		XCTAssertEqual(lost(), ["Sails: Tar, 0"])
+		XCTAssertEqual(boards.closedBoard?.draft, "")
+		boards.dismiss(boards.lostDrafts[0])
+		boards.select(3)
+		XCTAssertFalse(session.hasDrafts)
+
+		// A topic that was deleted while there was no connection.
+		try server.send("361 2|Boats|position=1|topics=2|unread=0|last=6|write=1|answer=1")
+		try await wait { boards.board(2) != nil }
+		try await add([photo], to: boards.pictures(for: openTopic(6)), of: session)
+		boards.selectTopic(nil)
+		isOarsDeleted = true
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		XCTAssertEqual(lost(), [])
+		session.reconnect()
+		try await wait { session.isConnected && !lost().isEmpty }
+		XCTAssertEqual(lost(), ["Oars: Tar, 1"])
 	}
 
 	/// The user has chosen pictures, and may not send them any more.
@@ -602,7 +673,8 @@ final class PictureTests: ServerTestCase {
 		let server = try await startServer(.proxied)
 		_ = await server.nextLine()
 		let admin = try await logIn("Alex", to: server, login: "admin"), chat = admin.publicChat
-		let photo = try TestPicture.photo(.png, width: 900, height: 700, isNoise: true)
+		// More than fits into the buffers of the system, which would count as sent.
+		let photo = try TestPicture.photo(.png, width: 1600, height: 1200, isNoise: true)
 
 		try await add([photo], to: chat.pictures, of: admin)
 		admin.settings.reconnectsAutomatically = true
@@ -775,11 +847,21 @@ final class PictureTests: ServerTestCase {
 		XCTAssertFalse(isWaiting(late))
 		try await wait { self.problem(late) != nil }
 
-		// The user wants to see more than there is room for.
+		// One that nobody sees doesn't push out others.
 		pictures.appear(visible)
 
-		let last = add(4)
+		let unseen = add(4)
 
+		XCTAssertTrue(isWaiting(unseen))
+		XCTAssertEqual([visible, other].count { $0.shown != nil }, 2)
+
+		// The user looks at more than there is room for.
+		pictures.maximumCost = 1_000_000
+
+		let last = add(5)
+
+		pictures.maximumCost = 300_000
+		pictures.appear(last)
 		XCTAssertNotNil(last.shown)
 		XCTAssertEqual([visible, other].count { $0.shown != nil }, 1)
 	}

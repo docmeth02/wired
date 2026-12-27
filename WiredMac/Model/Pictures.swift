@@ -121,6 +121,8 @@ final class Pictures {
 	private var section: PictureCache.Section?
 	private var store: String?
 	private var pictures: [EntryID: RemotePicture] = [:]
+	/// Those of messages that are older than the data of the server. Their numbers mean something else now.
+	private var outdated: Set<Picture> = []
 	/// Those in the memory, the ones that were seen last at the end.
 	private var shown: [EntryID] = []
 	private var queue: [RemotePicture] = []
@@ -164,7 +166,11 @@ final class Pictures {
 
 	/// The numbers mean something else now.
 	private func forgetAll() {
+		let chats = [session.publicChat] + session.privateChats
+
+		outdated.formUnion(session.messages.conversations.flatMap(\.messages).flatMap(\.pictures) + chats.flatMap(\.transcript.entries).flatMap(\.pictures))
 		connectionEnded()
+		pictures.values.forEach { $0.state = .failed(.gone) }
 		(pictures, shown) = ([:], [])
 	}
 
@@ -172,6 +178,14 @@ final class Pictures {
 
 	/// The picture of an entry, or of a message that is not stored.
 	func picture(_ picture: Picture, of entry: EntryID?) -> RemotePicture {
+		guard !outdated.contains(picture) else {
+			let gone = RemotePicture(picture, entry: entry)
+
+			gone.state = .failed(.gone)
+
+			return gone
+		}
+
 		if let known = pictures[picture.id] {
 			// The same number is always the same file. What was checked before can't become something else.
 			(known.picture.name, known.picture.path, known.entry) = (picture.name, picture.path, entry)
@@ -204,15 +218,16 @@ final class Pictures {
 	func disappear(_ picture: RemotePicture) {
 		picture.viewCount -= 1
 
-		if picture.viewCount == 0, let index = queue.firstIndex(where: { $0 === picture }) {
+		guard picture.viewCount == 0 else { return }
+
+		if let index = queue.firstIndex(where: { $0 === picture }) {
 			queue.remove(at: index)
 			picture.state = .waiting
+			loadNext()
 		}
 
 		// Others may have waited for its place in the memory.
-		if picture.viewCount == 0 {
-			update()
-		}
+		update()
 	}
 
 	/// The user wants to see it, or to try it again.
@@ -257,6 +272,8 @@ final class Pictures {
 	// MARK: - Loading
 
 	private func start(_ picture: RemotePicture) {
+		// It may have been forgotten because there were many others.
+		pictures[picture.id] = picture
 		picture.state = .loading
 		queue.append(picture)
 		loadNext()
@@ -358,16 +375,18 @@ final class Pictures {
 
 		var cost = shown.reduce(0) { $0 + (pictures[$1]?.shown?.cost ?? 0) }
 
-		// Those that can be seen only go if that is not enough, and then wait for another click.
-		for canBeSeen in [false, true] {
-			for id in shown where cost > maximumCost {
-				guard let other = pictures[id], other !== picture, (other.viewCount > 0) == canBeSeen else { continue }
+		// Those that can be seen only go for another one that can be seen, and then wait for another click.
+		let others = shown.filter { $0 != picture.id }
+		let hidden = others.filter { pictures[$0]?.viewCount == 0 }
+		let next = picture.viewCount == 0 ? [picture.id] : others.filter { !hidden.contains($0) }
 
-				cost -= other.shown?.cost ?? 0
-				other.state = .waiting
-				other.isWanted = other.isWanted && !canBeSeen
-				shown.removeAll { $0 == id }
-			}
+		for id in hidden + next where cost > maximumCost {
+			guard let other = pictures[id] else { continue }
+
+			cost -= other.shown?.cost ?? 0
+			other.state = .waiting
+			other.isWanted = other.isWanted && other.viewCount == 0
+			shown.removeAll { $0 == id }
 		}
 	}
 
