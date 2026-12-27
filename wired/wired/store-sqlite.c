@@ -290,6 +290,20 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	");"
 	"CREATE INDEX connects_by_time ON connects (time);"
 	
+	"ALTER TABLE store ADD COLUMN files TEXT;"
+	"ALTER TABLE store ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0;"
+	"CREATE TABLE files ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"path TEXT NOT NULL UNIQUE,"
+		"inode INTEGER NOT NULL,"
+		"size INTEGER NOT NULL,"
+		"modified INTEGER NOT NULL,"
+		"found INTEGER,"
+		"missing INTEGER"
+	");"
+	"CREATE INDEX files_by_inode ON files (inode);"
+	"CREATE INDEX files_by_time ON files (found, number) WHERE found IS NOT NULL;"
+	
 	"CREATE TRIGGER account_deleted AFTER UPDATE OF deleted ON accounts WHEN NEW.deleted IS NOT NULL BEGIN "
 		"DELETE FROM reactions WHERE identity = NEW.identity;"
 		"DELETE FROM profiles WHERE identity = NEW.identity;"
@@ -305,7 +319,6 @@ static void							wd_store_close_database(void);
 static wi_boolean_t					wd_store_change_database(int64_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
 static wi_array_t *					wd_store_read_strings(const char *);
-static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
 static void							wd_store_entry_dealloc(wi_runtime_instance_t *);
@@ -395,6 +408,7 @@ void wd_store_init(void) {
 	wd_store_boards_init();
 	wd_store_reactions_init();
 	wd_store_profiles_init();
+	wd_store_newfiles_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
@@ -851,7 +865,7 @@ static wi_boolean_t wd_store_fail_with_reason(wi_string_t *reason) {
 
 
 /* A step of a single statement, which finds nothing if it changes no row */
-static wd_store_result_t wd_store_change_row(const char *sql, const char *types, ...) {
+wd_store_result_t wd_store_change_row(const char *sql, const char *types, ...) {
 	wd_store_result_t	result = WD_STORE_FAILED;
 	sqlite3_stmt		*statement;
 	va_list				ap;

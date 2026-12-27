@@ -169,6 +169,33 @@ struct _wd_store_connect {
 };
 typedef struct _wd_store_connect		wd_store_connect_t;
 
+enum _wd_store_file_state {
+	WD_STORE_FILE_NEW					= 0,
+	
+	/* it has moved, was written again or was missing */
+	WD_STORE_FILE_CHANGED,
+	WD_STORE_FILE_KNOWN
+};
+typedef enum _wd_store_file_state		wd_store_file_state_t;
+
+/* One in the record of the files, with the time when it was found, or 0 if it was there before */
+struct _wd_store_file {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*path;
+	uint64_t							inode;
+	uint64_t							size;
+	uint64_t							modified;
+	
+	uint64_t							number;
+	uint64_t							found;
+	
+	/* what the record knows of a file that the index has found, and its path there if that is another one */
+	wd_store_file_state_t				state;
+	wi_string_t							*old_path;
+};
+typedef struct _wd_store_file			wd_store_file_t;
+
 /* An invitation that is not used up. The code itself is known only to those who have it. */
 struct _wd_store_code {
 	wi_runtime_base_t					base;
@@ -352,6 +379,18 @@ wi_array_t *							wd_store_connects(int64_t, wi_uinteger_t);
 wi_boolean_t							wd_store_expire_connects(int64_t);
 wd_store_result_t						wd_store_change_profile(wi_string_t *, const wd_store_profile_changes_t *);
 wd_store_profile_t *					wd_store_profile(wi_string_t *);
+
+wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
+wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);
+wi_boolean_t							wd_store_end_files(void);
+wi_boolean_t							wd_store_find_files(wi_array_t *);
+wi_boolean_t							wd_store_change_files(wi_array_t *);
+wi_mutable_array_t *					wd_store_numbers_of_files(uint64_t, uint64_t);
+wi_boolean_t							wd_store_set_files_missing(wi_array_t *);
+wi_boolean_t							wd_store_add_file(wd_store_file_t *);
+wi_boolean_t							wd_store_move_files(wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_delete_files(wi_string_t *);
+wi_array_t *							wd_store_files(uint64_t, uint64_t, wi_uinteger_t);
 
 wd_store_code_t *						wd_store_code(void);
 wd_store_result_t						wd_store_add_code(wd_store_code_t *, wi_uinteger_t);

@@ -45,6 +45,7 @@
 #include "logins.h"
 #include "main.h"
 #include "messages.h"
+#include "newfiles.h"
 #include "news.h"
 #include "passwords.h"
 #include "pages.h"
@@ -192,6 +193,7 @@ static void						wd_cmd_markers(wi_array_t *);
 static void						wd_cmd_me(wi_array_t *);
 static void						wd_cmd_move(wi_array_t *);
 static void						wd_cmd_msg(wi_array_t *);
+static void						wd_cmd_newfiles(wi_array_t *);
 static void						wd_cmd_news(wi_array_t *);
 static void						wd_cmd_nick(wi_array_t *);
 static void						wd_cmd_page(wi_array_t *);
@@ -314,6 +316,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_move },
  { "MSG",
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_msg },
+ { "NEWFILES",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_newfiles,		WD_FEATURE_FILES },
  { "NEWS",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_news },
  { "NICK",
@@ -2248,6 +2252,38 @@ static void wd_cmd_msg(wi_array_t *arguments) {
 	
 	if(code != 0)
 		wd_reply_refusal(code);
+}
+
+
+
+/*
+	NEWFILES <since>
+*/
+
+static void wd_cmd_newfiles(wi_array_t *arguments) {
+	wi_date_t		*since;
+	uint64_t		before = INT64_MAX, limit = 200;
+	uint32_t		code;
+	wi_boolean_t	more;
+	
+	since = wi_date_with_rfc3339_string(WI_ARRAY(arguments, 0));
+	
+	if(!since) {
+		wd_command_fail(503);
+		
+		return;
+	}
+	
+	if(!wd_number_attribute(arguments, 1, "before", 0, INT64_MAX, &before) ||
+	   !wd_number_attribute(arguments, 1, "limit", 1, WD_NEWFILES_MAX_LIMIT, &limit) || !wd_command_is_within_limit(WD_RATELIMIT_ENTRIES))
+		return;
+	
+	code = wd_newfiles_reply(wi_date_time_interval(since) < 0.0 ? 0 : wi_date_time_interval(since), before, limit, &more);
+	
+	if(code == 0)
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_FILES, WI_STR("more=%u"), more);
+	
+	wd_reply_code(code, 0);
 }
 
 

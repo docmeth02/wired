@@ -62,6 +62,7 @@ wi_boolean_t							wd_files_move_path(wi_string_t *, wi_string_t *);
 void									wd_files_search(wi_string_t *);
 
 void									wd_files_index(wi_boolean_t);
+wi_uinteger_t							wd_files_prefix_length(wi_string_t *, wi_string_t *);
 void									wd_files_get_totals(wi_uinteger_t *, wi_file_offset_t *);
 
 wd_file_type_t							wd_files_type(wi_string_t *);

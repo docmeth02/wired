@@ -86,6 +86,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "page",		1,	WD_FEATURE_PAGE,		0,						0,						true },
 	{ "boards",		1,	WD_FEATURE_BOARDS,		0,						WD_FEATURE_ENTRIES,		true },
 	{ "profile",	1,	WD_FEATURE_PROFILE,		0,						0,						true },
+	{ "files",		1,	WD_FEATURE_FILES,		0,						0,						true },
 };
 
 

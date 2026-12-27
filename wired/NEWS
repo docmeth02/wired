@@ -28,6 +28,9 @@ NEWS
   who has logged in and when, without addresses. Members can hide themselves. The
   new setting "connects time" says for how long this is kept, 30 days if it is
   not set, and the new rights "edit-profile" and "read-connects" who can do it
+- New clients can list the files that have come since a certain time, as far as
+  the user can see them. What others than the server put into the files folder is
+  only found with the setting "index"
 - Users of new clients can create an account themselves, with an invitation code
   or without one. Off until the new setting "new accounts group" names the group
   that they get, and changed with "new accounts"

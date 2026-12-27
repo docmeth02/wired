@@ -57,11 +57,13 @@ wi_boolean_t						wd_store_fail(void);
 wi_boolean_t						wd_store_account_is_deleted(wi_string_t *);
 wi_boolean_t						wd_store_reserve_numbers(wi_uinteger_t);
 uint64_t							wd_store_next_number(void);
+wd_store_result_t					wd_store_change_row(const char *, const char *, ...);
 wi_mutable_array_t *				wd_store_read_numbers(const char *, const char *, ...);
 wi_boolean_t						wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
 
 void								wd_store_boards_init(void);
 void								wd_store_reactions_init(void);
 void								wd_store_profiles_init(void);
+void								wd_store_newfiles_init(void);
 
 #endif /* WD_STORE_SQLITE_H */

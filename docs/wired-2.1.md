@@ -52,6 +52,7 @@ The board of the news is special: everybody can read it, and starting a topic ne
 | Reactions with an emoji | As long as the entry and the account exist |
 | Profiles: text, image and links | Until the member removes them |
 | Logins, with time, nick and login | `connects time`. Those of members who hide aren't stored |
+| Names of all files, with the time when they were found | Until the file is gone, 30 days longer if another program has removed it |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
 | Private chats and private messages | Never |

@@ -158,7 +158,7 @@ Example: ignore expression = /CVS/
 .It Va index
 Path to an index file. If it is defined,
 .Nm wired
-will generate an index of all files.
+will generate an index of all files. It also finds new files that did not come as an upload, which new clients can list. Those that are there when it runs for the first time are not new.
 .Pp
 Example: index = files.index
 .It Va index time

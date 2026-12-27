@@ -66,7 +66,8 @@ enum _wd_features {
 	/* version 2 of the changes: replies in the public chat, and reactions */
 	WD_FEATURE_REPLIES					= (1 << 10),
 	
-	WD_FEATURE_PROFILE					= (1 << 11)
+	WD_FEATURE_PROFILE					= (1 << 11),
+	WD_FEATURE_FILES					= (1 << 12)
 };
 typedef uint32_t						wd_features_t;
 

@@ -84,6 +84,7 @@ static void							wd_test_replies(void);
 static void							wd_test_reactions(void);
 static void							wd_test_connects_and_sessions(void);
 static void							wd_test_profiles(void);
+static void							wd_test_new_files(void);
 static void							wd_test_entry_limits(void);
 static void							wd_test_topics(void);
 static void							wd_test_deletions(void);
@@ -113,6 +114,8 @@ static int64_t						wd_test_login_at(wi_string_t *, const char *, int64_t);
 static wi_string_t *				wd_test_connects(int64_t);
 static wd_store_result_t			wd_test_change_profile(wi_string_t *, const char *, const char *, const char *, int);
 static wi_string_t *				wd_test_profile(wi_string_t *);
+static wi_string_t *				wd_test_find_file(const char *, uint64_t, uint64_t, wi_boolean_t);
+static wi_string_t *				wd_test_files(uint64_t, uint64_t, wi_uinteger_t);
 static wd_store_result_t			wd_test_react(uint64_t, const char *, wi_string_t *, wi_boolean_t);
 static wi_string_t *				wd_test_reactions_of_entry(uint64_t, wi_string_t *);
 static wi_string_t *				wd_test_entries_between(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t);
@@ -178,6 +181,7 @@ int main(int argc, const char **argv) {
 	wd_test_reactions();
 	wd_test_connects_and_sessions();
 	wd_test_profiles();
+	wd_test_new_files();
 	wd_test_entry_limits();
 	wd_test_topics();
 	wd_test_deletions();
@@ -1208,6 +1212,9 @@ static void wd_test_undo_seventh_change(wi_string_t *path) {
 	wd_test_query(path, "DROP TABLE reactions");
 	wd_test_query(path, "DROP TABLE profiles");
 	wd_test_query(path, "DROP TABLE connects");
+	wd_test_query(path, "DROP TABLE files");
+	wd_test_query(path, "ALTER TABLE store DROP COLUMN files");
+	wd_test_query(path, "ALTER TABLE store DROP COLUMN indexed");
 	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN since");
 	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN logout");
 	wd_test_query(path, "ALTER TABLE accounts DROP COLUMN hidden");
@@ -1753,6 +1760,115 @@ static void wd_test_profiles(void) {
 	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT group_concat(identity) FROM profiles"), anna));
 	wd_store_close();
 	WD_TEST(wi_is_equal(wd_test_profile(anna), WI_STR("failed")) && wd_test_change_profile(anna, "a", NULL, NULL, -1) == WD_STORE_FAILED);
+}
+
+
+
+/* What the index does with a file, whose old path is still there or not. Returns the number and the state before. */
+static wi_string_t * wd_test_find_file(const char *path, uint64_t inode, uint64_t modified, wi_boolean_t exists) {
+	wd_store_file_t			*file = wd_store_file(wi_string_with_cstring(path), inode, 10, modified);
+	wi_array_t				*files = wi_array_with_data(file, (void *) NULL);
+	wd_store_file_state_t	state;
+	
+	if(!wd_store_find_files(files))
+		return WI_STR("failed");
+	
+	state = file->state;
+	
+	if(file->old_path && exists)
+		file->state = WD_STORE_FILE_KNOWN;
+	
+	if(!wd_store_change_files(files))
+		return WI_STR("failed");
+	
+	return wi_string_with_format(WI_STR("%llu %s%@"), file->number,
+		(state == WD_STORE_FILE_NEW) ? "new" : (state == WD_STORE_FILE_CHANGED) ? "changed" : "known", file->old_path ? file->old_path : WI_STR(""));
+}
+
+
+
+static wi_string_t * wd_test_files(uint64_t since, uint64_t before, wi_uinteger_t limit) {
+	wi_mutable_string_t		*string = wi_mutable_string();
+	wi_array_t				*files = wd_store_files(since, before, limit);
+	wd_store_file_t			*file;
+	wi_uinteger_t			i;
+	
+	if(!files)
+		return WI_STR("failed");
+	
+	for(i = 0; i < wi_array_count(files); i++) {
+		file = WI_ARRAY(files, i);
+		wi_mutable_string_append_format(string, WI_STR("%s%llu:%@"), i > 0 ? " " : "", file->number, file->path);
+	}
+	
+	return string;
+}
+
+
+
+static void wd_test_new_files(void) {
+	wi_string_t			*path = wd_test_path("newfiles.db"), *folder = WI_STR("/files");
+	wi_array_t			*numbers;
+	wd_store_file_t		*file;
+	uint64_t			last, now = time(NULL);
+	
+	wd_store_open(path);
+	WD_TEST(wd_store_begin_files(folder, &last) && last == 0);
+	
+	/* what the index finds first was there before, but not an upload */
+	WD_TEST(wi_is_equal(wd_test_find_file("/a", 1, 100, false), WI_STR("1 new")) && wd_store_add_file(wd_store_file(WI_STR("/up"), 2, 10, 100)));
+	WD_TEST(wi_is_equal(wd_test_find_file("/up", 2, 100, false), WI_STR("2 known")) && wi_is_equal(wd_test_find_file("/f/b", 3, 100, false), WI_STR("3 new")));
+	WD_TEST(wi_is_equal(wd_test_find_file("/f0", 4, 100, false), WI_STR("4 new")) && wd_store_end_files());
+	WD_TEST(wi_is_equal(wd_test_files(0, 100, 10), WI_STR("2:/up")));
+	WD_TEST(wi_is_equal(wd_test_find_file("/n%_'Ã", 5, 100, false), WI_STR("5 new")) && wi_is_equal(wd_test_files(now, 100, 10), WI_STR("5:/n%_'Ã 2:/up")));
+	WD_TEST(wi_is_equal(wd_test_files(now + 60, 100, 10), WI_STR("")) && wi_is_equal(wd_test_files(0, 5, 10), WI_STR("2:/up")) &&
+			wi_is_equal(wd_test_files(0, 100, 1), WI_STR("5:/n%_'Ã")));
+	
+	/* written again, moved, there twice, and another one with the same number of the file system */
+	WD_TEST(wi_is_equal(wd_test_find_file("/up", 6, 200, false), WI_STR("2 changed")) && wi_is_equal(wd_test_find_file("/up", 6, 200, false), WI_STR("2 known")));
+	WD_TEST(wi_is_equal(wd_test_find_file("/moved", 6, 200, false), WI_STR("2 changed/up")) && wi_is_equal(wd_test_find_file("/moved", 6, 200, false), WI_STR("2 known")));
+	WD_TEST(wi_is_equal(wd_test_find_file("/link", 6, 200, true), WI_STR("2 changed/moved")) && wi_is_equal(wd_test_find_file("/moved", 6, 200, false), WI_STR("2 known")));
+	WD_TEST(wi_is_equal(wd_test_find_file("/other", 6, 300, false), WI_STR("6 new")));
+	
+	/* an upload that the index has found first, and one that takes the place of another file */
+	WD_TEST(wd_store_add_file(wd_store_file(WI_STR("/other"), 6, 10, 300)) && wi_is_equal(wd_test_files(0, 7, 1), WI_STR("6:/other")));
+	WD_TEST(wd_store_add_file(wd_store_file(WI_STR("/other"), 7, 10, 300)) && wi_is_equal(wd_test_files(0, 100, 1), WI_STR("7:/other")));
+	
+	/* folders and nothing with a similar name */
+	WD_TEST(wd_store_move_files(WI_STR("/f"), WI_STR("/gÃ")) && wi_is_equal(wd_test_query(path, "SELECT group_concat(path) FROM (SELECT path FROM files WHERE number IN (3, 4) ORDER BY number)"),
+																				 WI_STR("/gÃ/b,/f0")));
+	WD_TEST(wd_store_move_files(WI_STR("/gÃ"), WI_STR("/f/x")) && wd_store_move_files(WI_STR("/moved"), WI_STR("/other")));
+	WD_TEST(wi_is_equal(wd_test_files(0, 100, 10), WI_STR("5:/n%_'Ã 2:/other")));
+	WD_TEST(wd_store_delete_files(WI_STR("/f")) && wi_is_equal(wd_test_query(path, "SELECT group_concat(number) FROM (SELECT number FROM files ORDER BY number)"), WI_STR("1,2,4,5")));
+	
+	/* one that is missing keeps its number if the same one comes back */
+	numbers = wd_store_numbers_of_files(1, 4);
+	WD_TEST(wi_array_count(numbers) == 2 && wi_number_int64(WI_ARRAY(numbers, 0)) == 2 && wi_number_int64(WI_ARRAY(numbers, 1)) == 4);
+	WD_TEST(wd_store_set_files_missing(numbers) && wi_is_equal(wd_test_files(0, 100, 10), WI_STR("5:/n%_'Ã")));
+	WD_TEST(wi_array_count(wd_store_numbers_of_files(1, 4)) == 0);
+	WD_TEST(wi_is_equal(wd_test_find_file("/other", 60, 200, false), WI_STR("2 changed")) && wi_is_equal(wd_test_find_file("/f0", 40, 200, false), WI_STR("8 new")));
+	WD_TEST(wi_is_equal(wd_test_files(0, 100, 10), WI_STR("8:/f0 5:/n%_'Ã 2:/other")));
+	WD_TEST(wd_store_set_files_missing(wd_store_numbers_of_files(7, 8)) && wd_store_end_files() &&
+			wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM files"), WI_STR("4")));
+	wd_test_query(path, "UPDATE files SET missing = missing - 31 * 86400 WHERE missing IS NOT NULL");
+	WD_TEST(wd_store_end_files() && wi_is_equal(wd_test_query(path, "SELECT group_concat(number) FROM (SELECT number FROM files ORDER BY number)"), WI_STR("1,2,5")));
+	
+	/* a clock that was wrong does not change the order */
+	wd_test_query(path, "UPDATE files SET found = found + 1000 WHERE number = 5");
+	WD_TEST(wi_is_equal(wd_test_find_file("/later", 8, 100, false), WI_STR("9 new")) && wi_is_equal(wd_test_files(now + 900, 100, 10), WI_STR("9:/later 5:/n%_'Ã")));
+	
+	/* another folder has other files */
+	WD_TEST(wd_store_begin_files(folder, &last) && last == 9);
+	wd_test_query(path, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2500) "
+						"INSERT INTO files (path, inode, size, modified) SELECT '/n/' || i, i, 1, 1 FROM n");
+	WD_TEST(wd_store_begin_files(WI_STR("/others"), &last) && last == 0 && wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM files"), WI_STR("0")));
+	WD_TEST(wd_store_end_files() && wd_store_begin_files(WI_STR("/others"), NULL));
+	WD_TEST(wd_store_begin_files(folder, NULL) && wi_is_equal(wd_test_query(path, "SELECT indexed FROM store"), WI_STR("0")));
+	wd_store_close();
+	
+	file = wd_store_file(WI_STR("/a"), 1, 1, 1);
+	WD_TEST(!wd_store_begin_files(folder, &last) && !wd_store_add_file(file) && !wd_store_find_files(wi_array_with_data(file, (void *) NULL)) &&
+			!wd_store_files(0, 1, 1) && !wd_store_numbers_of_files(0, 1) && !wd_store_end_files() && !wd_store_move_files(folder, folder));
 }
 
 
