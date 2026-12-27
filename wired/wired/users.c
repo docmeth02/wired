@@ -43,6 +43,7 @@
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
+#include "style.h"
 #include "transfers.h"
 #include "users.h"
 
@@ -806,6 +807,20 @@ wi_boolean_t wd_user_is_admin(wd_user_t *user) {
 /* See rights.h */
 wd_rights_t wd_user_rights(wd_user_t *user) {
 	WD_USER_RETURN_VALUE(user, user->rights);
+}
+
+
+
+/* Returns 0, or the number of the error if the user may not send the text with this formatting, which can be NULL. Must be
+   called with the publishing lock held. */
+uint32_t wd_user_check_style(wd_user_t *user, wi_string_t *style, wi_string_t *text) {
+	if(!style)
+		return 0;
+	
+	if(!(wd_user_rights(user) & WD_RIGHT_STYLE_TEXT))
+		return 516;
+	
+	return wd_style_is_valid(style, text) ? 0 : 542;
 }
 
 
