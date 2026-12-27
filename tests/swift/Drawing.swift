@@ -185,7 +185,7 @@ extension XCTestCase {
 
 private extension NSBitmapImageRep {
 	/// The height of the parts of a tall image, and how much they overlap.
-	private static let partHeight = 1600
+	private static let partHeight = 1200
 	private static let partOverlap = 200
 
 	/// The text that can be read in the image, in one line. A tall image is read as a whole and in parts, as macOS 14 finds
