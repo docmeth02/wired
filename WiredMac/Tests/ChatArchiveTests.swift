@@ -135,6 +135,7 @@ final class ChatArchiveTests: ServerTestCase {
 			entry(11, "Friday", kind: "topic"), entry(12, "ignored", by: "Okapi", login: "guest"), entry(13, "mine", by: "Al", login: "alex"),
 			entry(14, "fixed", by: "Noor", login: "guest", more: "|edited=\(date(1))"), entry(15, "", by: "", login: "", more: "|deleted=1"),
 			"1|post|\(date(1))|Mira|mira|not in a chat", entry(14, "again"), "0|say|\(date(1))|Mira|mira|x", "x|say|\(date(1))|Mira|mira|x", "16|say||Mira|mira|x",
+			entry(21, "listed", minutes: 0),
 		]) + ["350 b1|\(entry(17, "x"))", "211 5|0|more=0"], from: server)
 		// The server can have listed a line before it was sent. It is new nevertheless.
 		try send(["300 1|8|listed|id=21|time=\(date(0))", "300 1|8|listed|id=21|time=\(date(0))"], from: server)
@@ -175,6 +176,61 @@ final class ChatArchiveTests: ServerTestCase {
 			"300 1|8|end|id=5|time=\(date(0))"], from: server)
 		try await wait { self.lines(session).last == "Mira: end" }
 		XCTAssertEqual(lines(session), ["Mira: two, new (edited)", "This line was deleted", Self.note, "Mira: end"])
+	}
+
+	/// The user removes all lines while the first ones are on their way.
+	func testClearWhileLoading() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		session.submit("/clear", in: session.publicChat)
+		try send(["211 4|0", "300 1|8|new|id=3|time=\(date(0))"] + list([entry(1, "one"), entry(2, "two"), entry(3, "new")]) + ["211 5|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: new"] }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(lines(session), ["Mira: new"])
+	}
+
+	/// The numbers can begin again without another login.
+	func testOtherStore() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["356 c1|50|1", "211 4|0"] + list([entry(100, "old")]) + ["211 5|0|more=0"], from: server)
+		try await wait { session.publicChat.unreadCount == 1 && session.publicChat.firstUnreadID != nil }
+		try send(["210 \(Self.agreement)|\(Self.parameters(store: "B"))", "300 1|8|new|id=5|time=\(date(0))"], from: server)
+		await next("@7 ENTRIES c1|limit=200", from: server)
+		try send(["356 c1|4|1", "211 6|0"] + list([entry(4, "stored")]) + ["211 7|0|more=0"], from: server)
+		try await wait { self.lines(session) == ["Mira: stored", Self.note, "Mira: new"] }
+		XCTAssertEqual(session.publicChat.unreadCount, 1)
+		XCTAssertEqual(session.publicChat.firstUnreadID, try line("new", in: session).id)
+	}
+
+	/// What is deleted before the user has seen it does not count.
+	func testDeletedUnreadLines() async throws {
+		let server = try await startServer(.scripted)
+		let session = try await logIn(to: server)
+		let chat = session.publicChat
+
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["356 c1|10|3", "211 4|0"] + list([entry(10, "ten"), entry(11, "eleven"), entry(12, "twelve"), entry(13, "thirteen")])
+			+ ["211 5|0|more=0"], from: server)
+		try await wait { chat.unreadCount == 3 && chat.firstUnreadID != nil }
+		try send(["354 c1|11", "354 c1|10", "354 c1|99"], from: server)
+		try await wait { !self.lines(session).contains("Mira: ten") }
+		XCTAssertEqual(chat.unreadCount, 2)
+		XCTAssertEqual(chat.firstUnreadID, try line("twelve", in: session).id)
+		try send(["353 c1|\(entry(13, "", by: "", login: "", more: "|deleted=1"))", "353 c1|\(entry(12, "changed", more: "|edited=\(date(0))"))"], from: server)
+		try await wait { self.lines(session).contains("Mira: changed (edited)") }
+		XCTAssertEqual(chat.unreadCount, 1)
+
+		// Another client has read everything while this one was away.
+		try server.closeConnection()
+		try await answerLogin(from: server, parameters: Self.parameters())
+		await next("@5 ENTRIES c1|limit=200", from: server)
+		try send(["356 c1|13|0", "211 4|0"] + list([entry(12, "changed")]) + ["211 5|0|more=0"], from: server)
+		try await wait { chat.unreadCount == 0 && chat.firstUnreadID == nil }
 	}
 
 	/// The server can make everything invalid that it has sent, also while an answer is on its way.
@@ -351,14 +407,17 @@ final class ChatArchiveTests: ServerTestCase {
 		}
 
 		await next("@6 SEEN c1|20", from: server)
-		try send(["211 6|541|retry=5"], from: server)
+		// The server wants it later.
+		try send(["211 6|541|retry=1"], from: server)
+		await next("@7 SEEN c1|20", from: server)
+		try send(["211 7|0"], from: server)
 
 		// The rest is told before the connection ends.
 		try server.send("300 1|8|last|id=21|time=\(date(0))")
 		try await wait { self.lines(session).last == "Mira: last" }
 		session.publicChat.archive?.viewChanged()
 		session.close()
-		await next("@7 SEEN c1|21", from: server)
+		await next("@8 SEEN c1|21", from: server)
 		XCTAssertNil(alerts.current)
 	}
 
@@ -420,6 +479,13 @@ final class ChatArchiveTests: ServerTestCase {
 		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))
 		XCTAssertEqual(chat.draft, "mine")
 		chat.draft = "mine, changed"
+		// The same again.
+		chat.edit(try line("mine", in: session))
+		XCTAssertEqual(chat.draft, "mine")
+
+		var history = chat.history
+
+		XCTAssertEqual(history.previous(current: ""), "mine, changed")
 		chat.endEditing()
 		XCTAssertEqual(chat.draft, "unfinished")
 		XCTAssertNil(chat.editing)

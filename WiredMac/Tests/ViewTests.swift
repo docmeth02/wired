@@ -1363,4 +1363,23 @@ final class ExtendedViewTests: ViewTestCase {
 		XCTAssertNil(alerts.current)
 		model.close(session)
 	}
+
+	/// The view of the text belongs to the chat and must not keep it.
+	func testClosedSessionIsReleased() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel(bookmarks: [])
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 1 }
+
+		weak let chat = model.sessions[0].publicChat
+		weak let session = model.sessions[0]
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		try await wait { chat?.transcriptController.textView.string.isEmpty == false }
+		model.close(model.sessions[0])
+		window.contentView = nil
+		try await wait { session == nil && chat == nil }
+	}
 }

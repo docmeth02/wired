@@ -11,7 +11,7 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					actions: lineActions, controller: chat.transcriptController)
+					actions: Self.lineActions(model, session, chat), controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 				Divider()
 
@@ -146,21 +146,24 @@ struct ChatView: View {
 		}
 	}
 
-	/// What the user may do with a line, for its menu.
-	private func lineActions(_ id: Transcript.Entry.ID) -> [TranscriptAction] {
-		guard session.hasChangeableLines(chat), let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
+	/// What the user may do with a line, for its menu. The view of the text belongs to the chat, so it must not hold the chat.
+	private static func lineActions(_ model: AppModel, _ session: Session, _ chat: Chat) -> (Transcript.Entry.ID) -> [TranscriptAction] {
+		{ [weak model, weak session, weak chat] id in
+			guard let model, let session, let chat, session.hasChangeableLines(chat),
+				let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
 
-		var actions: [TranscriptAction] = []
+			var actions: [TranscriptAction] = []
 
-		if session.canEdit(line, in: chat) {
-			actions.append(TranscriptAction(title: String(localized: "Edit Line")) { chat.edit(line) })
+			if session.canEdit(line, in: chat) {
+				actions.append(TranscriptAction(title: String(localized: "Edit Line")) { chat.edit(line) })
+			}
+
+			if session.canDelete(line, in: chat) {
+				actions.append(TranscriptAction(title: String(localized: "Delete Line…")) { model.question = .deleteLine(line, session) })
+			}
+
+			return actions
 		}
-
-		if session.canDelete(line, in: chat) {
-			actions.append(TranscriptAction(title: String(localized: "Delete Line…")) { model.question = .deleteLine(line, session) })
-		}
-
-		return actions
 	}
 
 	private func receive(_ key: InputField.Key) -> Bool {

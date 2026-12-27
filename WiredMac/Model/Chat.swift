@@ -231,9 +231,10 @@ final class Chat: Identifiable {
 	/// Adds a new line, unless the server has already listed it.
 	func addStoredLine(_ item: Transcript.Item) {
 		if let number = item.number, let lastNumber = transcript.lastNumber, number <= lastNumber {
-			if !transcript.contains(number) {
-				transcript.insert([item])
-			}
+			// What was already listed was counted then.
+			guard !transcript.contains(number) else { return }
+
+			transcript.insert([item])
 		} else {
 			transcript.append(item)
 		}
@@ -306,13 +307,49 @@ final class Chat: Identifiable {
 	}
 
 	func changeStoredLine(_ item: Transcript.Item) {
+		if item.isPlaceholder, let number = item.number {
+			forgetUnreadLine(number)
+		}
+
 		transcript.change(item)
 		checkEditing()
 	}
 
-	func removeStoredLines(where isObsolete: (EntryID) -> Bool) {
-		transcript.remove(where: isObsolete)
+	func removeStoredLine(_ number: EntryID) {
+		guard transcript.contains(number) else { return }
+
+		forgetUnreadLine(number)
+		transcript.remove { $0 == number }
 		checkEditing()
+	}
+
+	/// The server has other data now.
+	func removeAllStoredLines() {
+		transcript.remove { _ in true }
+		(firstUnreadID, newLineCount) = (nil, 0)
+		setUnreadCount(0)
+		checkEditing()
+	}
+
+	/// A line that is deleted is not unread any more.
+	private func forgetUnreadLine(_ number: EntryID) {
+		guard let firstUnreadID, let start = transcript.entries.firstIndex(where: { $0.id == firstUnreadID }) else { return }
+
+		let lines = transcript.entries[start...].filter { !$0.isOwn && !$0.isPlaceholder && ($0.number != nil || $0.person != nil) }
+
+		guard let index = lines.firstIndex(where: { $0.number == number }) else { return }
+
+		if lines.count - index <= unreadCount {
+			unreadCount -= 1
+		}
+
+		if lines.count - index <= newLineCount {
+			newLineCount -= 1
+		}
+
+		if index == 0 {
+			self.firstUnreadID = lines.dropFirst().first?.id
+		}
 	}
 
 	func noteGap(_ text: String, after number: EntryID) {
@@ -341,6 +378,7 @@ final class Chat: Identifiable {
 
 		if isComplete {
 			setUnreadCount(lines.count)
+			firstUnreadID = lines.first?.id
 		}
 
 		guard let first = lines.first else { return }
@@ -374,8 +412,9 @@ final class Chat: Identifiable {
 	func edit(_ line: Transcript.Entry) {
 		guard let number = line.number else { return }
 
+		endEditing()
+
 		let text = line.content.text
-		let draft = editing?.draft ?? draft
 
 		editing = Editing(number: number, text: text, draft: draft)
 		self.draft = text

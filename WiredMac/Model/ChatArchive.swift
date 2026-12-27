@@ -29,6 +29,7 @@ final class ChatArchive {
 	/// How long the client waits after a failure before it tries again.
 	private static let pause = Duration.seconds(30)
 	private static let maximumAuthors = 1000
+	private static let maximumChanges = 10_000
 
 	private unowned let session: Session
 	private let chat: Chat
@@ -61,6 +62,8 @@ final class ChatArchive {
 	private var changes: [Change] = []
 	/// Whether the answer to the last request can't be used any more.
 	private var isAnswerObsolete = false
+	/// Whether the user has removed all lines since the last request.
+	private var isAnswerCleared = false
 
 	/// Whether the place where the user has stopped reading is not found yet.
 	private var isOpening = false
@@ -93,11 +96,12 @@ final class ChatArchive {
 		guard let agreement = session.agreement, agreement.capabilities.contains(.entries) else { return }
 
 		if let store, store != agreement.parameters.store {
-			chat.removeStoredLines { _ in true }
-			(cleared, newest, marker) = (0, 0, nil)
+			chat.removeAllStoredLines()
+			(cleared, marker) = (0, nil)
 		}
 
 		store = agreement.parameters.store
+		sentMarker = 0
 		lastKnown = chat.transcript.lastNumber
 		(newest, lastArrival, start, oldest) = (0, 0, nil, nil)
 		(isOpening, openingCount) = (true, 0)
@@ -109,6 +113,13 @@ final class ChatArchive {
 	/// The server stores the chat for another time, or not any more.
 	func parametersChanged() {
 		guard let agreement = session.agreement, agreement.capabilities.contains(.entries) else { return }
+
+		guard agreement.parameters.store == store else {
+			// The markers of the old data mean nothing now.
+			marker = nil
+
+			return connectionBegan()
+		}
 
 		let duration = agreement.parameters.historyDuration
 
@@ -155,7 +166,7 @@ final class ChatArchive {
 				do {
 					try await loadPage()
 				} catch let error as ServerError where error.code == .tooManyRequests {
-					try? await Task.sleep(for: .seconds(error.retryDelay ?? Self.retryDelay))
+					try? await Task.sleep(for: .seconds(max(error.retryDelay ?? Self.retryDelay, 1)))
 				} catch {
 					// The end of the connection is no failure of its own.
 					if !Task.isCancelled, let error = error as? ServerError {
@@ -212,6 +223,7 @@ final class ChatArchive {
 		arrivals = []
 		changes = []
 		isAnswerObsolete = false
+		isAnswerCleared = false
 
 		// Guests have no markers.
 		try await session.perform(commands, ignoring: .permissionDenied) { message in
@@ -225,6 +237,10 @@ final class ChatArchive {
 			}
 		}
 		try Task.checkCancellation()
+
+		if isAnswerCleared {
+			cleared = max(cleared, page.last { !arrivals.contains($0.id) }?.id ?? 0)
+		}
 
 		if isAnswerObsolete {
 			start = nil
@@ -295,7 +311,10 @@ final class ChatArchive {
 		guard number > lastArrival else { return false }
 
 		lastArrival = number
-		arrivals.insert(number)
+
+		if work != nil {
+			arrivals.insert(number)
+		}
 
 		if !isOwn {
 			newest = max(newest, number)
@@ -349,6 +368,12 @@ final class ChatArchive {
 	private func receive(_ change: Change) {
 		if work != nil {
 			changes.append(change)
+
+			// It is easier to ask again.
+			if changes.count > Self.maximumChanges {
+				changes = []
+				isAnswerObsolete = true
+			}
 		}
 
 		apply(change)
@@ -357,7 +382,7 @@ final class ChatArchive {
 	private func apply(_ change: Change) {
 		switch change {
 		case .changed(let entry): item(entry).map(chat.changeStoredLine)
-		case .removed(let number): chat.removeStoredLines { $0 == number }
+		case .removed(let number): chat.removeStoredLine(number)
 		}
 	}
 
@@ -425,6 +450,8 @@ final class ChatArchive {
 	/// The user has removed all lines, so they must not come back.
 	func clear() {
 		cleared = max(newest, lastArrival, chat.transcript.lastNumber ?? 0)
+		arrivals = []
+		isAnswerCleared = true
 	}
 
 	/// The user sees another part of the chat, or something new.
@@ -441,24 +468,59 @@ final class ChatArchive {
 
 		if markerWork == nil {
 			markerWork = Task {
-				if (try? await Task.sleep(for: Self.markerDelay)) != nil {
+				var delay = Self.markerDelay
+
+				while hasNewMarker, (try? await Task.sleep(for: delay)) != nil {
+					delay = await saveMarker()
+				}
+
+				if !Task.isCancelled {
 					markerWork = nil
-					sendMarker()
 				}
 			}
 		}
 	}
 
-	/// Remembers how far the user has read, also for the next time.
+	private var hasNewMarker: Bool {
+		isAvailable && marker ?? 0 > sentMarker
+	}
+
+	/// Remembers how far the user has read, also for the next time. Returns how long to wait before the next one.
+	private func saveMarker() async -> Duration {
+		guard let marker = takeMarker() else { return Self.markerDelay }
+
+		do {
+			try await session.perform([.seen(.chat(Chat.publicID), marker)])
+		} catch let error as ServerError where error.code == .tooManyRequests {
+			if !Task.isCancelled, sentMarker == marker {
+				sentMarker = 0
+			}
+
+			return .seconds(max(error.retryDelay ?? Self.retryDelay, 1))
+		} catch {
+			// The next one counts for this one, too.
+		}
+
+		return Self.markerDelay
+	}
+
+	/// Does the same without waiting for the answer.
 	private func sendMarker() {
-		guard isAvailable, !isOpening, let marker, marker > sentMarker, let store else { return }
+		if !isOpening, let marker = takeMarker() {
+			session.sendReadMarker(marker)
+		}
+	}
+
+	/// The marker for the server, if there is a new one. Those of guests are saved here.
+	private func takeMarker() -> EntryID? {
+		guard hasNewMarker, let marker, let store else { return nil }
 
 		sentMarker = marker
 
-		if hasServerMarker {
-			session.sendReadMarker(marker)
-		} else {
-			session.settings.readMarkers[session.address.key] = ReadMarker(store: store, entryID: marker)
-		}
+		guard !hasServerMarker else { return marker }
+
+		session.settings.readMarkers[session.address.key] = ReadMarker(store: store, entryID: marker)
+
+		return nil
 	}
 }
