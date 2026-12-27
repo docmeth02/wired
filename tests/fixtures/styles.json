@@ -117,6 +117,9 @@
 		{"name": "link with half an encoded character", "text": "a", "style": "link:0,1:https://example.org/%C", "accepted": false, "applied": ""},
 		{"name": "link with a backslash", "text": "a", "style": "link:0,1:https://example.org\\@evil.example/", "accepted": false, "applied": ""},
 		{"name": "link with a quotation mark", "text": "a", "style": "link:0,1:https://example.org/\"", "accepted": false, "applied": ""},
-		{"name": "link with a port that is no number", "text": "a", "style": "link:0,1:http://example.org:x/", "accepted": false, "applied": ""}
+		{"name": "link with a port that is no number", "text": "a", "style": "link:0,1:http://example.org:x/", "accepted": false, "applied": ""},
+		{"name": "link with a port that is too high", "text": "a", "style": "link:0,1:http://example.org:99999/", "accepted": true, "applied": "link:0,1:http://example.org:99999/", "fallback": "a (http://example.org:99999/)"},
+		{"name": "link with a port of six digits", "text": "a", "style": "link:0,1:http://example.org:000080/", "accepted": false, "applied": ""},
+		{"name": "link with an empty port", "text": "a", "style": "link:0,1:http://example.org:/", "accepted": true, "applied": "link:0,1:http://example.org:/", "fallback": "a (http://example.org:/)"}
 	]
 }
