@@ -2,13 +2,13 @@ import Foundation
 
 /// What can be typed in a chat.
 enum ChatInput: Equatable {
-	case say(String)
-	case action(String)
+	case say(FormattedText)
+	case action(FormattedText)
 	case execute(String)
 	case nick(String)
 	case status(String)
 	case clear
-	case topic(String)
+	case topic(FormattedText)
 	case broadcast(String)
 	case ping
 	case statistics
@@ -20,25 +20,27 @@ enum ChatInput: Equatable {
 	private static let commands = ["/me", "/exec", "/nick", "/status", "/clear", "/topic", "/broadcast", "/ping", "/stats"]
 
 	/// Text that begins with a slash is only said if it has two of them, the first of which is left out.
-	init(_ text: String) {
+	init(_ input: FormattedText) {
+		let text = input.string
 		let parts = text.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
 		let argument = parts.count > 1 ? String(parts[1]) : ""
+		let formattedArgument = input.dropFirst(bytes: text.utf8.count - argument.utf8.count)
 
 		switch parts.first {
-		case "/me" where !argument.isEmpty: self = .action(argument)
+		case "/me" where !argument.isEmpty: self = .action(formattedArgument)
 		case "/exec" where !argument.isEmpty: self = .execute(argument)
 		case "/nick" where !argument.isEmpty, "/n" where !argument.isEmpty: self = .nick(argument)
 		case "/status", "/s": self = .status(argument)
 		case "/clear": self = .clear
-		case "/topic": self = .topic(argument)
+		case "/topic": self = .topic(formattedArgument)
 		case "/broadcast" where !argument.isEmpty: self = .broadcast(argument)
 		case "/ping": self = .ping
 		case "/stats": self = .statistics
 		case "/me", "/exec", "/nick", "/n", "/broadcast": self = .invalid(reason: String(localized: "This command needs some text."))
-		case _ where text.hasPrefix("//"): self = .say(String(text.dropFirst()))
+		case _ where text.hasPrefix("//"): self = .say(input.dropFirst(bytes: 1))
 		case let name? where name.hasPrefix("/") && name.count > 1:
 			self = .invalid(reason: String(localized: "Unknown command. Type // to say something that begins with a slash."))
-		default: self = .say(text)
+		default: self = .say(input)
 		}
 	}
 

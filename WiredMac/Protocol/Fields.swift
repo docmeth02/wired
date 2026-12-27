@@ -30,6 +30,11 @@ struct Fields {
 		self[index].printableText
 	}
 
+	/// Text with the formatting that the attributes have for it.
+	func formattedText(_ index: Int, _ attributes: Attributes, isLine: Bool = false) -> FormattedText {
+		FormattedText(received: self[index], style: attributes["style"], isLine: isLine)
+	}
+
 	/// What follows the fields that are defined by their position.
 	func attributes(from index: Int) -> Attributes {
 		Attributes(values.dropFirst(index))
@@ -50,7 +55,7 @@ struct Fields {
 	}
 
 	func date(_ index: Int) -> Date? {
-		try? Date(self[index], strategy: Date.ISO8601FormatStyle(timeZoneSeparator: .colon))
+		Date(protocolString: self[index])
 	}
 
 	/// The data of an image, which has not been checked.
@@ -63,5 +68,11 @@ struct Fields {
 	/// The picture of a user, if it can be used.
 	func icon(_ index: Int) -> Icon? {
 		image(index).flatMap(Icon.init)
+	}
+}
+
+extension Date {
+	init?(protocolString: String) {
+		try? self.init(protocolString, strategy: Date.ISO8601FormatStyle(timeZoneSeparator: .colon))
 	}
 }

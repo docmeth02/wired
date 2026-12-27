@@ -8,11 +8,11 @@ enum ServerMessage: Equatable, Sendable {
 	case banner(Data?)
 	/// What the server agrees to beyond Wired 1.1, or `nil` if this client can't use it.
 	case agreement(Agreement?)
-	/// The end of a command with a tag, and its error if it has failed.
-	case commandEnded(Tag, ServerError?)
+	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent.
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false)
 
-	case chat(ChatID, from: UserID, text: String)
-	case action(ChatID, from: UserID, text: String)
+	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
+	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case userJoined(ChatID, User)
 	case userLeft(ChatID, UserID)
 	case userChanged(UserChange)
@@ -24,7 +24,16 @@ enum ServerMessage: Equatable, Sendable {
 	case userInfo(UserInfo)
 	case topic(ChatID, Topic)
 
-	case message(from: UserID, text: String)
+	case entry(StoredEntry)
+	/// An entry with its new state, after it was edited or replaced by a placeholder.
+	case entryChanged(StoredEntry)
+	case entryRemoved(Place, EntryID)
+	/// How far the user has read, and how many entries follow.
+	case readMarker(Place, EntryID, unreadCount: Int)
+	/// What the client knows about the entries may be wrong.
+	case entriesOutdated(Place)
+
+	case message(from: UserID, text: FormattedText, date: Date? = nil)
 	case broadcast(from: UserID, text: String)
 
 	case privateChatCreated(ChatID)
@@ -46,7 +55,8 @@ enum ServerMessage: Equatable, Sendable {
 	case transferQueued(path: String, position: UInt32, tag: Tag? = nil)
 	case transferEnded(Tag, ServerError?)
 
-	case privileges(Privileges)
+	/// The rights are missing if the server doesn't tell them.
+	case privileges(Privileges, Set<Right>? = nil)
 	case userAccount(UserAccount)
 	case groupAccount(GroupAccount)
 	case userAccountName(String)
@@ -85,14 +95,25 @@ enum ServerMessage: Equatable, Sendable {
 		case 202: self = .pong
 		case 203: self = .banner(fields.image(0))
 		case 210: self = .agreement(Agreement(fields[0], parameters: fields[1]))
-		case 211: self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: fields.attributes(from: 2)))
+		case 211:
+			let attributes = fields.attributes(from: 2)
 
-		case 300: self = .chat(try fields.number(0), from: try fields.number(1), text: fields.text(2))
-		case 301: self = .action(try fields.number(0), from: try fields.number(1), text: fields.text(2))
+			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true)
+
+		case 300, 301:
+			let attributes = fields.attributes(from: 3)
+			let (chat, user, text) = (try fields.number(0) as ChatID, try fields.number(1) as UserID, fields.formattedText(2, attributes))
+
+			self = code == 300 ? .chat(chat, from: user, text: text, stamp: Stamp(attributes)) : .action(chat, from: user, text: text, stamp: Stamp(attributes))
+
 		case 302: self = .userJoined(try fields.number(0), try User(fields))
 		case 303: self = .userLeft(try fields.number(0), try fields.number(1))
 		case 304: self = .userChanged(try UserChange(fields))
-		case 305: self = .message(from: try fields.number(0), text: fields.text(1))
+		case 305:
+			let attributes = fields.attributes(from: 2)
+
+			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"))
+
 		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 308: self = .userInfo(try UserInfo(fields))
@@ -107,6 +128,12 @@ enum ServerMessage: Equatable, Sendable {
 		case 332: self = .privateChatDeclined(try fields.number(0), by: try fields.number(1))
 		case 340: self = .userIconChanged(try fields.number(0), fields.icon(1))
 		case 341: self = .topic(try fields.number(0), Topic(fields))
+
+		case 350: self = .entry(try StoredEntry(fields))
+		case 353: self = .entryChanged(try StoredEntry(fields))
+		case 354: self = .entryRemoved(try Place(fields[0]), try fields.number(1))
+		case 356: self = .readMarker(try Place(fields[0]), try fields.number(1), unreadCount: try fields.number(2))
+		case 357: self = .entriesOutdated(try Place(fields[0]))
 
 		case 400: self = .transferReady(path: fields[0], offset: try fields.number(1), hash: fields[2],
 			tag: fields.attributes(from: 3).number("tag"))
@@ -130,7 +157,7 @@ enum ServerMessage: Equatable, Sendable {
 		case 600: self = .userAccount(UserAccount(name: fields[0], password: PasswordHash(received: fields[1]), group: fields[2],
 			privileges: try Privileges(fields, from: 3)))
 		case 601: self = .groupAccount(GroupAccount(name: fields[0], privileges: try Privileges(fields, from: 1)))
-		case 602: self = .privileges(try Privileges(fields))
+		case 602: self = .privileges(try Privileges(fields), Set<Right>(fields.attributes(from: Privileges.fieldCount)))
 		case 610: self = .userAccountName(fields[0])
 		case 611: self = .userAccountsCompleted
 		case 620: self = .groupAccountName(fields[0])

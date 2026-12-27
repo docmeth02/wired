@@ -91,7 +91,8 @@ final class TestServer {
 	///
 	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
 	/// replies as the result. "#" in a reply stands for the tag.
-	func answer(agreement: String? = nil, with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
+	func answer(agreement: String? = nil, parameters: String = "protocol=1.2 command=262144 text=65536",
+		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
 			while let line = await nextCommand() {
 				let parts = line.hasPrefix("@") ? line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init) : []
@@ -101,7 +102,7 @@ final class TestServer {
 
 				let usual: [String] = switch command.prefix(while: { $0 != " " }) {
 				case "HELLO": ["200 Wired/1.4|1.1|Harbor||"]
-				case "CLIENT": agreement.map { ["210 \($0)|protocol=1.2 command=262144 text=65536"] } ?? []
+				case "CLIENT": agreement.map { ["210 \($0)|\(parameters)"] } ?? []
 				case "PASS": ["201 9"]
 				case "PING": ["202 Pong"]
 				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]

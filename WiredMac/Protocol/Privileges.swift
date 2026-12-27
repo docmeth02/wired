@@ -40,6 +40,8 @@ extension Privileges {
 	]
 	private static let limits: [any Limit] = [\.downloadSpeedLimit, \.uploadSpeedLimit, \.downloadLimit, \.uploadLimit]
 
+	static let fieldCount = flags.count + limits.count + 1
+
 	init(_ fields: Fields, from start: Int = 0) throws {
 		var index = start
 
@@ -59,6 +61,25 @@ extension Privileges {
 
 	var arguments: [String] {
 		Self.flags.map { self[keyPath: $0] ? "1" : "0" } + Self.limits.map { String(self[keyPath: $0]) } + [setTopic ? "1" : "0"]
+	}
+}
+
+/// Something that a user may do beyond the privileges of Wired 1.1, by its name in the protocol.
+enum Right: String, Sendable {
+	/// Reading all of the stored public chat.
+	case readHistory = "read-history"
+	/// Deleting the entries of others.
+	case moderate
+	/// Sending text with formatting.
+	case styleText = "style-text"
+}
+
+extension Set<Right> {
+	/// Reads the rights that result from the settings of an account. Returns `nil` if the server doesn't tell them.
+	init?(_ attributes: Attributes) {
+		guard let names = attributes["effective"] else { return nil }
+
+		self.init(names.split(separator: " ").compactMap { Right(rawValue: String($0)) })
 	}
 }
 

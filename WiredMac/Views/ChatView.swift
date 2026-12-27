@@ -11,10 +11,17 @@ struct ChatView: View {
 		SplitPage(settings: model.settings, pane: .people) {
 			VStack(spacing: 0) {
 				TranscriptView(transcript: chat.transcript, look: model.settings.chatLook, firstUnreadID: chat.firstUnreadID,
-					controller: chat.transcriptController)
+					actions: Self.lineActions(model, session, chat), controller: chat.transcriptController)
 					.overlay(alignment: .bottom) { newLinesButton }
 				Divider()
-				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal, characterLimit: ChatInput.characterLimit, onKey: receive)
+
+				if chat.editing != nil {
+					EditingBar(chat: chat)
+				}
+
+				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
+					takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
+					editedID: chat.editing?.number, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
 		} side: {
@@ -49,14 +56,19 @@ struct ChatView: View {
 		}
 	}
 
+	/// If each line becomes a message of its own, every one of them would have the number 1.
+	private var lineFormats: Set<LineFormat> {
+		Set(LineFormat.allCases).subtracting(session.takesLinesInChat ? [] : [.numbers])
+	}
+
 	private var subtitle: String {
 		let topic = chat.topic.flatMap { $0.text.isEmpty ? nil : $0 }
 
 		if chat.isPublic {
-			return topic.map { String(localized: "\($0.text) · set by \($0.nick)") } ?? ""
+			return topic.map { String(localized: "\($0.text.string) · set by \($0.nick)") } ?? ""
 		} else {
 			let names = chat.names(in: session)
-			let topic = topic?.text ?? String(localized: "no topic")
+			let topic = topic?.text.string ?? String(localized: "no topic")
 
 			return names.isEmpty ? String(localized: "With nobody · \(topic)") : String(localized: "With \(names) · \(topic)")
 		}
@@ -67,6 +79,8 @@ struct ChatView: View {
 			String(localized: "The private chat has ended")
 		} else if !session.isConnected {
 			String(localized: "Not connected")
+		} else if chat.editing != nil {
+			String(localized: "New text of your line")
 		} else if chat.isPublic {
 			String(localized: "Message to everyone")
 		} else {
@@ -138,39 +152,108 @@ struct ChatView: View {
 		}
 	}
 
+	/// What the user may do with a line, for its menu. The view of the text belongs to the chat, so it must not hold the chat.
+	private static func lineActions(_ model: AppModel, _ session: Session, _ chat: Chat) -> (Transcript.Entry.ID) -> [TranscriptAction] {
+		{ [weak model, weak session, weak chat] id in
+			guard let model, let session, let chat, session.hasChangeableLines(chat),
+				let line = chat.transcript.entries.first(where: { $0.id == id }) else { return [] }
+
+			var actions: [TranscriptAction] = []
+
+			if session.canEdit(line, in: chat) {
+				actions.append(TranscriptAction(title: String(localized: "Edit Line")) { chat.edit(line) })
+			}
+
+			if session.canDelete(line, in: chat) {
+				actions.append(TranscriptAction(title: String(localized: "Delete Line…")) { model.question = .deleteLine(line, session) })
+			}
+
+			return actions
+		}
+	}
+
 	private func receive(_ key: InputField.Key) -> Bool {
+		if chat.editing != nil {
+			switch key {
+			case .send, .sendAction: session.submit(chat.draft, in: chat)
+			case .clear: chat.endEditing()
+			case .complete, .previous, .next: return false
+			case .scroll(let action): chat.transcriptController.perform(action)
+			}
+
+			return true
+		}
+
 		switch key {
 		case .send:
 			session.submit(chat.draft, in: chat)
 
 		case .sendAction:
 			if !chat.draft.isEmpty {
-				session.submit("/me \(chat.draft)", in: chat)
+				session.submit("/me " + chat.draft, in: chat)
 			}
 
 		case .clear:
 			chat.clearDraft()
 
 		case .complete:
-			guard let completion = ChatInput.completion(of: chat.draft, nicks: chat.people.map(\.nick)) else { return false }
+			guard let completion = ChatInput.completion(of: chat.draft.string, nicks: chat.people.map(\.nick)) else { return false }
 
-			chat.draft = completion
+			chat.draft = FormattedText(completion)
 
 		case .previous:
-			guard let text = chat.history.previous(current: chat.draft) else { return false }
-
-			chat.draft = text
+			return chat.showHistory(isForward: false)
 
 		case .next:
-			guard let text = chat.history.next() else { return false }
-
-			chat.draft = text
+			return chat.showHistory(isForward: true)
 
 		case .scroll(let action):
 			chat.transcriptController.perform(action)
 		}
 
 		return true
+	}
+}
+
+/// Says that the field has a line that was already sent.
+private struct EditingBar: View {
+	let chat: Chat
+
+	var body: some View {
+		HStack {
+			Label("Editing your line", systemImage: "pencil")
+				.foregroundStyle(.secondary)
+
+			Spacer()
+
+			Button("Cancel") { chat.endEditing() }
+				.buttonStyle(.link)
+				.help("Keep the line as it is")
+		}
+		.font(.callout)
+		.padding(.horizontal, 20)
+		.padding(.top, 10)
+	}
+}
+
+/// The commands for lines of a chat that the server lets users change.
+struct LineCommands: View {
+	let model: AppModel
+	let session: Session
+	let chat: Chat
+
+	var body: some View {
+		let line = chat.selectedLine
+
+		Section {
+			Button("Edit Last Line") { session.lastEditableLine(in: chat).map(chat.edit) }
+				.keyboardShortcut("e", modifiers: [.command, .shift])
+				.disabled(session.lastEditableLine(in: chat) == nil)
+			Button("Edit Selected Line") { line.map(chat.edit) }
+				.disabled(line.map { session.canEdit($0, in: chat) } != true)
+			Button("Delete Selected Line…") { model.question = line.map { .deleteLine($0, session) } }
+				.disabled(line.map { session.canDelete($0, in: chat) } != true)
+		}
 	}
 }
 

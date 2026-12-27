@@ -65,6 +65,8 @@ final class Session: Identifiable {
 	private(set) var security: LinkSecurity
 	/// Whether the certificate is trusted since this login.
 	private(set) var hasNewCertificate: Bool
+	/// What the user may do beyond the privileges, if the server tells it.
+	private(set) var rights: Set<Right>?
 	private(set) var privileges = Privileges() {
 		didSet {
 			if !privileges.getUserInfo {
@@ -81,6 +83,9 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var files = Files(session: self)
 	@ObservationIgnored private(set) lazy var search = FileSearch(session: self)
 	@ObservationIgnored private(set) lazy var transfers = Transfers(session: self, settings: settings, reservedPaths: reservedPaths, alerts: alerts)
+
+	/// The stored part of the public chat.
+	@ObservationIgnored private lazy var archive = ChatArchive(session: self, chat: publicChat)
 
 	@ObservationIgnored private(set) lazy var accounts = Accounts(session: self, alerts: alerts)
 
@@ -126,6 +131,10 @@ final class Session: Identifiable {
 	/// Whether this session is over, whatever still happens.
 	@ObservationIgnored private var isClosed = false
 	@ObservationIgnored private var loadsNewsAgain = false
+	/// How many seconds the clock of the server is ahead.
+	@ObservationIgnored private var serverTimeOffset: TimeInterval = 0
+	/// Whether the server has not answered yet whether it takes the new text of a line.
+	@ObservationIgnored private var isSavingLine = false
 	/// The profile as the settings had it when it was sent.
 	@ObservationIgnored private var sentProfile: Profile
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
@@ -147,6 +156,7 @@ final class Session: Identifiable {
 		hasNewCertificate = acceptsCertificate || login.link.isNewServer
 		sentProfile = login.profile
 		publicChat = Chat(Chat.publicID) { [settings] in settings.ignores($0) }
+		publicChat.archive = archive
 		begin(login, acceptsCertificate: acceptsCertificate)
 	}
 
@@ -232,6 +242,7 @@ final class Session: Identifiable {
 			publicChat.note(String(localized: "The certificate of \(address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(security.fingerprint)"))
 		}
 
+		updateFormatting()
 		publicChat.setTopic(nil)
 		send(.privileges)
 		send([.who(Chat.publicID)], for: .publicUsers)
@@ -249,6 +260,7 @@ final class Session: Identifiable {
 			}
 		}
 
+		archive.connectionBegan()
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
@@ -269,6 +281,7 @@ final class Session: Identifiable {
 			lossReason = error.reasonOrTitle
 		}
 
+		archive.connectionEnded()
 		status = .lost
 		link.close()
 		settings.statistics.connectionEnded()
@@ -411,6 +424,7 @@ final class Session: Identifiable {
 	/// Ends the connection for good.
 	func close() {
 		if isConnected {
+			archive.connectionEnded()
 			settings.statistics.connectionEnded()
 		}
 
@@ -479,8 +493,12 @@ final class Session: Identifiable {
 	}
 
 	/// Says what the user has typed in a chat, or does what it asks for.
-	func submit(_ text: String, in chat: Chat) {
-		guard isConnected, !chat.hasEnded, !text.isEmpty else { return }
+	func submit(_ text: FormattedText, in chat: Chat) {
+		guard isConnected, !chat.hasEnded, !text.isEmpty, !hasTooMuchFormatting(text) else { return }
+
+		let text = usable(text)
+
+		guard chat.editing == nil else { return saveEditedLine(text, in: chat) }
 
 		let input = ChatInput(text)
 
@@ -492,7 +510,7 @@ final class Session: Identifiable {
 
 		switch input {
 		case .say(let text): say(text, in: chat)
-		case .action(let text): send(.me(chat.chatID, text))
+		case .action(let text): messages(in: text).forEach { send(.me(chat.chatID, $0)) }
 		case .execute(let command): execute(command, in: chat)
 		case .nick(let nick): send(.nick(nick))
 		case .status(let status): send(.status(status))
@@ -500,14 +518,24 @@ final class Session: Identifiable {
 		case .topic(let topic): send(.topic(chat.chatID, topic))
 		case .broadcast(let text): send(.broadcast(text))
 		case .ping: send([.ping], for: .measurement(.now, chat))
-		case .statistics: say(settings.statistics.text(), in: chat)
+		case .statistics: say(FormattedText(settings.statistics.text()), in: chat)
 		case .invalid: break
 		}
 	}
 
-	private func say(_ text: String, in chat: Chat) {
-		send(.say(chat.chatID, text))
-		settings.statistics.addChat(text)
+	private func say(_ text: FormattedText, in chat: Chat) {
+		messages(in: text).forEach { send(.say(chat.chatID, $0)) }
+		settings.statistics.addChat(text.string)
+	}
+
+	/// The parts of a text that the server takes as one message each. In Wired 1.1, it divides the lines itself.
+	private func messages(in text: FormattedText) -> [FormattedText] {
+		guard usesEntries, let agreement else { return [text] }
+
+		let text = text.plain()
+		let lines = text.lines.map(\.range)
+
+		return lines.count <= agreement.parameters.lineCount ? [text] : lines.filter { !$0.isEmpty }.map { text[$0] }
 	}
 
 	private func execute(_ command: String, in chat: Chat) {
@@ -516,7 +544,7 @@ final class Session: Identifiable {
 				let output = try await ShellCommand.output(of: command)
 
 				if !output.isEmpty, !chat.hasEnded {
-					say(String(output.prefix(ChatInput.characterLimit)), in: chat)
+					say(FormattedText(String(output.prefix(ChatInput.characterLimit))), in: chat)
 				}
 			} catch {
 				chat.note(error.localizedDescription)
@@ -529,15 +557,150 @@ final class Session: Identifiable {
 		privileges.alterFiles && serverInfo.protocolVersion >= 1.1
 	}
 
-	func setTopic(_ topic: String, of chat: Chat) {
-		send(.topic(chat.chatID, topic))
+	func setTopic(_ topic: FormattedText, of chat: Chat) {
+		send(.topic(chat.chatID, usable(topic)))
 	}
 
 	func canSetTopic(of chat: Chat) -> Bool {
 		isConnected && !chat.hasEnded && (!chat.isPublic || privileges.setTopic)
 	}
 
+	// MARK: - Formatting
+
+	/// Whether the server takes text with formatting from this user, also if the connection is lost at the moment. A server
+	/// that doesn't tell the rights lets everybody do it.
+	var takesFormatting: Bool {
+		agreement?.capabilities.contains(.style) == true && rights?.contains(.styleText) != false
+	}
+
+	/// Whether the lines of a text in a chat stay together, and are not messages of their own.
+	var takesLinesInChat: Bool {
+		(agreement?.parameters.lineCount ?? 1) > 1
+	}
+
+	private func usable(_ text: FormattedText) -> FormattedText {
+		takesFormatting ? text : text.withoutFormatting
+	}
+
+	/// What the user has to know if the server would refuse a text because of its formatting.
+	func formattingProblem(of text: FormattedText) -> String? {
+		takesFormatting && hasTooMuchFormatting(text) ? String(localized: "This text has too much formatting to send it.") : nil
+	}
+
+	private func hasTooMuchFormatting(_ text: FormattedText) -> Bool {
+		guard let agreement, !text.styles.isEmpty else { return false }
+
+		let text = text.plain()
+
+		return text.styles.count > agreement.parameters.styleCount || TextStyle.isTooLong(text.attribute)
+			|| text.fallback.utf8.count > agreement.parameters.textLength
+	}
+
+	/// What was typed before must not have formatting that the server doesn't take, for example after it was replaced by an older one.
+	private func updateFormatting() {
+		for chat in [publicChat] + privateChats where chat.takesFormatting != takesFormatting {
+			chat.takesFormatting = takesFormatting
+		}
+
+		if !takesFormatting {
+			for conversation in messages.conversations where !conversation.draft.styles.isEmpty {
+				conversation.draft = conversation.draft.withoutFormatting
+			}
+		}
+	}
+
+	// MARK: - Stored chat
+
+	/// Whether the server numbers what it stores, and tells when it was said.
+	private var usesEntries: Bool {
+		agreement?.capabilities.contains(.entries) == true
+	}
+
+	/// Whether the user may read all of the stored chat. Usually members may.
+	var canReadHistory: Bool {
+		rights?.contains(.readHistory) ?? (ownPerson?.isMember == true)
+	}
+
+	/// Whether lines of this chat can be edited and deleted at all.
+	func hasChangeableLines(_ chat: Chat) -> Bool {
+		isConnected && chat.isPublic && agreement.map { $0.capabilities.contains(.change) && $0.parameters.historyDuration > 0 } == true
+	}
+
+	func canEdit(_ line: Transcript.Entry, in chat: Chat) -> Bool {
+		guard hasChangeableLines(chat), line.number != nil, line.isOwn, line.content.nick != nil, let agreement else { return false }
+
+		return Date.now.addingTimeInterval(serverTimeOffset).timeIntervalSince(line.date) < Double(agreement.parameters.editDuration)
+	}
+
+	func canDelete(_ line: Transcript.Entry, in chat: Chat) -> Bool {
+		guard hasChangeableLines(chat), line.number != nil, !line.isPlaceholder else { return false }
+
+		// A server that doesn't tell the rights derives this one from the privilege.
+		return canEdit(line, in: chat) || rights?.contains(.moderate) ?? privileges.clearNews
+	}
+
+	/// The last line that the user has said, if it can still be edited.
+	func lastEditableLine(in chat: Chat) -> Transcript.Entry? {
+		chat.transcript.entries.last { $0.isOwn && $0.content.nick != nil }.flatMap { canEdit($0, in: chat) ? $0 : nil }
+	}
+
+	private func saveEditedLine(_ text: FormattedText, in chat: Chat) {
+		guard let editing = chat.editing, !isSavingLine else { return }
+		guard text != editing.text else { return chat.endEditing() }
+
+		isSavingLine = true
+
+		Task {
+			defer { isSavingLine = false }
+
+			// Otherwise the text stays in the field.
+			if await change(with: .edit(editing.number, text)), chat.editing == editing {
+				chat.endEditing(isSaved: true)
+			}
+		}
+	}
+
+	func delete(_ line: Transcript.Entry) {
+		if let number = line.number {
+			Task { await change(with: .deleteEntry(number)) }
+		}
+	}
+
+	/// Returns whether the server has done it. The user is told about a refusal.
+	@discardableResult
+	private func change(with command: Command) async -> Bool {
+		do {
+			try await perform([command])
+
+			return true
+		} catch {
+			// The chat already says when the connection was lost.
+			if let error = error as? ServerError {
+				show(error)
+			}
+
+			return false
+		}
+	}
+
+	func sendReadMarker(_ number: EntryID) {
+		send(.seen(.chat(Chat.publicID), number))
+	}
+
 	// MARK: - Users
+
+	/// The user of this client, as the server sees it.
+	var ownPerson: Person? {
+		people[userID]
+	}
+
+	/// Whether this is the user with this or another client. All guests have the same account.
+	private func isSameUser(_ id: UserID) -> Bool {
+		guard id != userID else { return true }
+		guard usesEntries, let person = people[id], let ownPerson else { return false }
+
+		return person.isMember == true && ownPerson.isMember == true && person.login == ownPerson.login
+	}
 
 	func isOnline(_ person: Person) -> Bool {
 		people[person.id] === person
@@ -662,6 +825,7 @@ final class Session: Identifiable {
 	private func openPrivateChat(_ id: ChatID) -> Chat {
 		let chat = Chat(id) { [settings] in settings.ignores($0) }
 
+		chat.takesFormatting = takesFormatting
 		privateChats.append(chat)
 		show(.privateChat(chat.id), true)
 
@@ -697,33 +861,34 @@ final class Session: Identifiable {
 	}
 
 	/// Sends a private message. The answer to a broadcast is one, too.
-	func reply(_ text: String, to conversation: Conversation) {
-		guard isConnected, !text.isEmpty, let person = recipient(of: conversation) else { return }
+	func reply(_ text: FormattedText, to conversation: Conversation) {
+		guard isConnected, !text.isEmpty, !hasTooMuchFormatting(text), let person = recipient(of: conversation) else { return }
 
+		let text = usable(text)
 		let target = self.conversation(with: person)
 
 		send(.message(text, to: person.id))
 		settings.statistics.addSentMessage()
 		messages.add(text, to: target, isOwn: true)
 		messages.selection = target.id
-		conversation.draft = ""
+		conversation.draft = FormattedText()
 	}
 
 	func broadcast(_ text: String) {
 		send(.broadcast(text))
 	}
 
-	private func receive(_ text: String, from id: UserID, kind: Conversation.Kind) {
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now) {
 		guard let person = people[id], !settings.ignores(person) else { return }
 
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
 
 		settings.statistics.addReceivedMessage()
-		messages.add(text, to: conversation, isOwn: id == userID)
+		messages.add(text, to: conversation, isOwn: id == userID, date: date)
 
 		guard id != userID else { return }
 
-		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text)", .messages)
+		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
@@ -766,15 +931,36 @@ final class Session: Identifiable {
 		switch message {
 		case .serverInfo(let info): serverInfo = info
 		case .banner(let data): banner = data.flatMap { CGImage.checked($0, maximumPixels: 1024, decodedPixels: 1024) }
-		case .privileges(let privileges): self.privileges = privileges
+		case .privileges(let privileges, let rights):
+			let couldReadHistory = canReadHistory
+
+			self.rights = rights
+			self.privileges = privileges
+			updateFormatting()
+
+			if canReadHistory, !couldReadHistory {
+				archive.historyOpened()
+			}
+
 		case .pong, .error, .commandEnded: requests.receive(message)
 		case .agreement(let agreement):
 			requests.receive(message)
 			receive(agreement)
 
-		case .chat(let chatID, let id, let text): receive(text, isAction: false, from: id, in: chatID)
-		case .action(let chatID, let id, let text): receive(text, isAction: true, from: id, in: chatID)
-		case .topic(let chatID, let topic): chat(chatID)?.setTopic(topic)
+		case .chat(let chatID, let id, let text, let stamp): receive(text, isAction: false, from: id, in: chatID, stamp: stamp)
+		case .action(let chatID, let id, let text, let stamp): receive(text, isAction: true, from: id, in: chatID, stamp: stamp)
+		case .topic(let chatID, let topic):
+			chat(chatID)?.setTopic(topic)
+
+			if usesEntries, chatID == Chat.publicID {
+				archive.receive(topic)
+			}
+
+		case .entryChanged, .entryRemoved, .readMarker, .entriesOutdated:
+			if usesEntries, message.place == .chat(Chat.publicID) {
+				archive.receive(message)
+			}
+
 		case .user(let chatID, let user), .userJoined(let chatID, let user): add(user, to: chatID)
 		case .usersCompleted(let chatID): chat(chatID)?.finishLoading()
 		case .userLeft(let chatID, let id): remove(id, from: chatID)
@@ -791,8 +977,8 @@ final class Session: Identifiable {
 				chat(chatID)?.note(String(localized: "\(person.nick) has declined invitation"))
 			}
 
-		case .message(let id, let text): receive(text, from: id, kind: .messages)
-		case .broadcast(let id, let text): receive(text, from: id, kind: .broadcasts)
+		case .message(let id, let text, let date): receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now)
+		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
@@ -804,7 +990,7 @@ final class Session: Identifiable {
 			news.add(post)
 			report(.news, "\(post.nick): \(post.text)", .news)
 
-		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .userAccount, .groupAccount,
+		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .userAccount, .groupAccount,
 			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
@@ -822,17 +1008,34 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func receive(_ text: String, isAction: Bool, from id: UserID, in chatID: ChatID) {
+	private func receive(_ text: FormattedText, isAction: Bool, from id: UserID, in chatID: ChatID, stamp: Stamp) {
 		if id != userID {
-			settings.statistics.addChat(text)
+			settings.statistics.addChat(text.string)
 		}
 
-		guard let chat = chat(chatID),
-			let person = chat.receive(Chat.Line(userID: id, text: text, isAction: isAction, isOwn: id == userID)), id != userID else { return }
+		guard let chat = chat(chatID) else { return }
 
-		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text).isEmpty }
+		let isOwn = isSameUser(id)
+		var line = Chat.Line(userID: id, text: text, isAction: isAction, isOwn: isOwn)
 
-		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
+		if usesEntries {
+			if let date = stamp.date {
+				line.date = date
+				serverTimeOffset = date.timeIntervalSinceNow
+			}
+
+			if chat.isPublic, let number = stamp.entryID {
+				guard archive.receive(number, isOwn: isOwn) else { return }
+
+				line.number = number
+			}
+		}
+
+		guard let person = chat.receive(line), !isOwn else { return }
+
+		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text.string).isEmpty }
+
+		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text.string)" : "\(person.nick): \(text.string)", page(of: chat))
 	}
 
 	/// The configuration of the server has changed. What was agreed on when the connection began stays.
@@ -842,6 +1045,7 @@ final class Session: Identifiable {
 		guard let newAgreement else { return lose(LinkError.otherDraft) }
 
 		agreement?.parameters = newAgreement.parameters
+		archive.parametersChanged()
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.
@@ -1013,6 +1217,9 @@ extension Session: RequestHandler {
 		case .userInfo where error.code == .clientNotFound:
 			// The user may have left just before the question about them.
 			break
+		case .command(.seen):
+			// The next marker counts for this one, too.
+			break
 		case .join where error.code == .notFound, .command(.leave) where error.code == .notFound, .command(.decline) where error.code == .notFound:
 			// The chat is over, which is shown if the user wanted to join it.
 			break
@@ -1073,9 +1280,27 @@ extension Session: RequestHandler {
 	}
 }
 
+private extension ServerMessage {
+	/// What a message about stored entries belongs to.
+	var place: Place? {
+		switch self {
+		case .entryChanged(let entry): entry.place
+		case .entryRemoved(let place, _), .readMarker(let place, _, _), .entriesOutdated(let place): place
+		default: nil
+		}
+	}
+}
+
 extension Settings {
 	func ignores(_ person: Person) -> Bool {
 		ignoredUsers.contains { $0.fits(person) }
+	}
+
+	/// The same for the author of a stored entry, whose address nobody knows.
+	func ignores(nick: String, login: String) -> Bool {
+		ignoredUsers.contains { user in
+			(!user.nick.isEmpty || !user.login.isEmpty) && [(user.nick, nick), (user.login, login)].allSatisfy { $0.isEmpty || $0 == $1 }
+		}
 	}
 
 	func ignore(_ person: Person) {

@@ -269,6 +269,44 @@ final class MessageTests: XCTestCase {
 		}
 	}
 
+	/// What a server for Wired 1.2 adds to messages, and what it sends about stored entries.
+	func testEntries() throws {
+		let date = "2026-01-02T03:04:05+00:00"
+		let stamp = Stamp(entryID: 7, date: Date(protocolString: date))
+
+		XCTAssertNotNil(stamp.date)
+		XCTAssertEqual(parse("300 1|9|hi|id=7|time=\(date)|later=1"), .chat(1, from: 9, text: "hi", stamp: stamp))
+		XCTAssertEqual(parse("301 1|9|waves|id=7|time=\(date)"), .action(1, from: 9, text: "waves", stamp: stamp))
+		XCTAssertEqual(parse("300 1|9|hi|id=0|time=x"), .chat(1, from: 9, text: "hi"))
+		XCTAssertEqual(parse("305 9|hi|time=\(date)"), .message(from: 9, text: "hi", date: stamp.date))
+		XCTAssertEqual(parse("211 7|0|more=1"), .commandEnded(7, nil, hasMore: true))
+
+		let privileges = Array(repeating: "0", count: 23).joined(separator: "|")
+
+		XCTAssertEqual(parse("602 \(privileges)|effective=later read-history"), .privileges(Privileges(), [.readHistory]))
+		XCTAssertEqual(parse("602 \(privileges)"), .privileges(Privileges()))
+
+		guard case .entry(let entry) = parse("350 c1|7|me|\(date)|Mira|mira|waves|member=1|edited=\(date)|later=1") else { return XCTFail("no entry") }
+
+		XCTAssertEqual(entry.place, .chat(1))
+		XCTAssertEqual(entry.id, 7)
+		XCTAssertEqual(entry.kind, .action)
+		XCTAssertEqual(entry.date, stamp.date)
+		XCTAssertEqual([entry.nick, entry.login, entry.text.string], ["Mira", "mira", "waves"])
+		XCTAssertEqual(entry.isMember, true)
+		XCTAssertTrue(entry.isEdited)
+		XCTAssertFalse(entry.isDeleted)
+		XCTAssertEqual(parse("353 c1|7|me|\(date)|Mira|mira|waves|member=1|edited=\(date)"), .entryChanged(entry))
+		XCTAssertEqual(parse("354 c1|7"), .entryRemoved(.chat(1), 7))
+		XCTAssertEqual(parse("356 c1|7|3"), .readMarker(.chat(1), 7, unreadCount: 3))
+		XCTAssertEqual(parse("357 c1"), .entriesOutdated(.chat(1)))
+
+		for text in ["350 c1|7|post|\(date)|Mira|mira|x", "350 c1|0|say|\(date)|Mira|mira|x", "350 c1|7|say|x|Mira|mira|x",
+			"350 b1|7|say|\(date)|Mira|mira|x", "354 c1", "356 c1|7", "357 x", "357 "] {
+			XCTAssertNil(parse(text), text)
+		}
+	}
+
 	func testResults() {
 		XCTAssertEqual(parse("211 7|0"), .commandEnded(7, nil))
 		XCTAssertEqual(parse("211 7|0|id=5|later"), .commandEnded(7, nil))
@@ -307,9 +345,9 @@ final class MessageTests: XCTestCase {
 	}
 
 	func testAgreement() throws {
-		let agreement = try XCTUnwrap(Agreement("x1 draft=1 rights=1 transfers=1", parameters: "protocol=1.3 text=100000 command=300000 later=1 lone text=5"))
+		let agreement = try XCTUnwrap(Agreement("x1 draft=1 rights=1 boards=1 transfers=1", parameters: "protocol=1.3 text=100000 command=300000 later=1 lone text=5"))
 
-		XCTAssertEqual(agreement.capabilities, [.transfers])
+		XCTAssertEqual(agreement.capabilities, [.rights, .transfers])
 		XCTAssertEqual(agreement.parameters.protocolVersion, "1.3")
 		XCTAssertEqual(agreement.parameters.commandLength, 300_000)
 		XCTAssertEqual(agreement.parameters.textLength, 100_000)

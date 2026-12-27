@@ -6,6 +6,13 @@ struct SheetView: View {
 	let sheet: AppModel.Sheet
 
 	var body: some View {
+		content
+			.modifier(LinkOpening())
+			.environment(model.formatting)
+	}
+
+	@ViewBuilder
+	private var content: some View {
 		switch sheet {
 		case .serverInfo(let session): ServerInfoView(session: session)
 		case .topic(let session, let chat): TopicView(session: session, chat: chat)
@@ -25,7 +32,7 @@ private struct TopicView: View {
 	let session: Session
 	let chat: Chat
 
-	@State private var text: String
+	@State private var text: FormattedText
 	@Environment(\.dismiss) private var dismiss
 
 	init(session: Session, chat: Chat) {
@@ -37,10 +44,22 @@ private struct TopicView: View {
 	var body: some View {
 		SheetFrame("Topic", width: .text) {
 			if session.canSetTopic(of: chat) {
-				TextField("Topic", text: $text, axis: .vertical)
-					.accessibilityLabel("Topic")
-					.lineLimit(1...5)
-					.focusedOnOpening()
+				if session.takesFormatting {
+					InputField(text: $text, prompt: String(localized: "Topic"), note: session.formattingProblem(of: text), takesFormatting: true,
+						lineFormats: [], insets: EdgeInsets()) { key in
+						// The buttons of the sheet do this.
+						guard case .send = key else { return false }
+
+						setTopic()
+
+						return true
+					}
+				} else {
+					TextField("Topic", text: Binding(get: { text.string }, set: { text = FormattedText($0) }), axis: .vertical)
+						.accessibilityLabel("Topic")
+						.lineLimit(1...5)
+						.focusedOnOpening()
+				}
 			} else {
 				LinkedText(text: chat.topic?.text ?? "")
 			}
@@ -54,16 +73,20 @@ private struct TopicView: View {
 			if session.canSetTopic(of: chat) {
 				Button("Cancel", role: .cancel) { dismiss() }
 					.keyboardShortcut(.cancelAction)
-				Button("Set Topic") {
-					session.setTopic(text, of: chat)
-					dismiss()
-				}
-				.keyboardShortcut(.defaultAction)
+				Button("Set Topic", action: setTopic)
+					.keyboardShortcut(.defaultAction)
 			} else {
 				Button("Done") { dismiss() }
 					.keyboardShortcut(.defaultAction)
 			}
 		}
+	}
+
+	private func setTopic() {
+		guard session.formattingProblem(of: text) == nil else { return }
+
+		session.setTopic(text, of: chat)
+		dismiss()
 	}
 }
 

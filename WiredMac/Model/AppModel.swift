@@ -83,6 +83,7 @@ final class AppModel {
 		case clearMessages(Session)
 		case clearNews(Session)
 		case delete([RemoteFile], Session)
+		case deleteLine(Transcript.Entry, Session)
 		case saveDetails(FileDetails.Unsaved, Session)
 		case removeTransfer(Transfer, Session)
 	}
@@ -147,6 +148,9 @@ final class AppModel {
 			}
 		}
 	}
+
+	/// The field whose text the menu can format.
+	let formatting = FormattingFocus()
 
 	let localServers: LocalServers
 	let settings: Settings

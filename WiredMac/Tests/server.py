@@ -42,6 +42,7 @@ sys.path[:0] = [os.path.join(REPOSITORY, "tests", folder) for folder in ("integr
 import client
 import harness
 import hostileserver
+import styles
 
 
 class Output(list):
@@ -76,12 +77,13 @@ def port_for_version(server, is_extended):
 class Extension:
     """Speaks Wired 1.2 with clients that offer it, for a server that only knows Wired 1.1. Or it hides what clients offer.
 
-    It has the framework "x1" with the capability "transfers". After each command with a tag it sends a ping of its own to
-    the server, whose reply is the end of the command.
+    It has the framework "x1" with some capabilities. After each command with a tag it sends a ping of its own to the
+    server, whose reply is the end of the command.
     """
 
     HEADING = "x1 draft=1"
-    PARAMETERS = "protocol=1.2 command=262144 text=65536 later=1"
+    CAPABILITIES = ("rights", "transfers", "entries", "change", "style")
+    PARAMETERS = "protocol=1.2 command=262144 text=65536 store=Test1 history=604800 latest=25 edit=900 styles=256 later=1"
 
     def __init__(self, target, folder=None, agrees=True):
         self.port, self.lock = harness.reserve_ports()
@@ -89,6 +91,7 @@ class Extension:
         self.agrees = agrees
         self.folder = folder        # with the files of the server, if they exist
         self.claims = {}            # what the transfers are about, by hash
+        self.history = History()
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(harness.CERTIFICATE)
         for offset, serve in ((0, self.control), (1, self.transfer)):
@@ -148,7 +151,7 @@ class Extension:
                 self.send(client_side, session.ends.get())
                 continue
             if not data:
-                return
+                return session.close()
             *lines, buffers[source] = (buffers[source] + data).split(client.EOT)
             for line in lines:
                 (session.receive_command if source is client_side else session.receive_message)(line)
@@ -175,15 +178,89 @@ class Extension:
         client_side.unwrap()
 
 
+class Entry:
+    def __init__(self, session, kind, text, style):
+        self.session, self.kind, self.text, self.style = session, kind, text, style
+        self.nick, self.login, self.is_member = session.nick, session.login, session.is_member
+        self.created = time.time()
+        self.time, self.edited = date(), None
+
+    def is_by(self, session):
+        return self.login == session.login if session.is_member else self.session is session
+
+    def fields(self, number, session):
+        """The entry as the session gets it."""
+        text, *attributes = session.formatted(self.text, self.style)
+        return ["c1", number, self.kind, self.time, self.nick, self.login, text, "member=%d" % self.is_member] + (
+            ["edited=" + self.edited] if self.edited else []) + attributes
+
+
+class History:
+    """The stored public chat. The server gets the number of an entry behind its text, and sends it back to everybody."""
+
+    MARK = b"\x02"
+
+    def __init__(self):
+        self.lock = threading.RLock()           # for everything here
+        self.publishing = threading.Lock()      # held while a session says something, so that all get it in the same order
+        self.last = 0
+        self.pending = {}                       # what the server has not accepted yet
+        self.entries = {}
+        self.formats = []                       # of messages and private chats, which are not stored
+        self.markers = {}                       # by login
+        self.sessions = []
+        self.topic = None                       # the number of the current one
+
+    def add(self, entry):
+        with self.lock:
+            self.last += 1
+            self.pending[self.last] = entry
+            return self.last
+
+    def accept(self, number):
+        with self.lock:
+            if number in self.pending:
+                self.entries[number] = self.pending.pop(number)
+                if self.entries[number].kind == "topic":
+                    self.topic = number
+
+    def add_format(self, style):
+        """Returns what is put behind a text on its way through the server."""
+        with self.lock:
+            self.formats.append(style)
+            return self.MARK + b"f%d" % (len(self.formats) - 1)
+
+    def numbers(self, session):
+        return [number for number in sorted(self.entries) if number >= session.bound]
+
+    def marker(self, session):
+        marker = self.markers.get(session.login, 0)
+        unread = [number for number in self.numbers(session) if number > marker and not self.entries[number].is_by(session)]
+        return ["c1", marker, len(unread)]
+
+
+def date():
+    zone = time.strftime("%z")
+    return time.strftime("%Y-%m-%dT%H:%M:%S") + zone[:3] + ":" + zone[3:]
+
+
 class ExtendedSession:
     def __init__(self, extension, client_side, server_side):
         self.extension = extension
+        self.history = extension.history
+        self.capabilities = ()
+        self.nick = self.login = ""
+        self.is_member = False
+        self.bound = 0              # the first entry that can be seen
+        self.publishing_count = 0   # how many of its commands with entries are not over
         self.client_side, self.server_side = client_side, server_side
         self.is_extended = False
         self.ends = queue.Queue()   # messages about transfers from their threads
         self.wake, self.waker = socket.socketpair()
-        self.expected = []          # for each ping the tag and usual error of its command, or None if it is one of the client
+        # For each ping what its command was: a function that is called at its end, or None if the ping is one of the client.
+        self.expected = []
         self.error = b"0"           # of the current command
+        self.rights = []
         self.transfers = {}         # tag and direction of the latest request, by path
         self.queued = {}            # tags by path
 
@@ -194,9 +271,40 @@ class ExtendedSession:
     def send(self, code, *fields):
         self.extension.send(self.client_side, self.message(code, *fields))
 
-    def end_transfer(self, tag, path, is_upload, code):
-        self.ends.put(self.message(b"405", path, int(is_upload), code, "tag=%s" % tag))
+    def send_later(self, code, *fields):
+        """Sends a message that is caused by another thread."""
+        self.ends.put(self.message(code, *fields))
         self.waker.send(b"x")
+
+    def end_transfer(self, tag, path, is_upload, code):
+        self.send_later(b"405", path, int(is_upload), code, "tag=%s" % tag)
+
+    def close(self):
+        with self.history.lock:
+            if self in self.history.sessions:
+                self.history.sessions.remove(self)
+        if self.publishing_count:
+            self.history.publishing.release()
+
+    def ping(self, end):
+        self.expected.append(end)
+        self.extension.send(self.server_side, b"PING" + client.EOT)
+
+    def end(self, tag, usual_error=b"500", number=None):
+        """Ends a command that the server has carried out. Many of its errors only say that it has failed."""
+        error, self.error = self.error, b"0"
+        attributes = ["id=%d" % number] if number in self.history.entries and "entries" in self.capabilities else []
+        self.send(b"211", tag, usual_error if error == b"500" else error, *attributes)
+
+    def answer(self, tag, handler, fields):
+        with self.history.lock:
+            topic = self.history.topic
+            code, *attributes = handler([client.text(field) for field in fields])
+            is_topic_gone = topic and topic not in self.history.entries
+        if is_topic_gone:
+            self.history.topic = None
+            self.publish(None, b"TOPIC", b"", "")
+        self.send(b"211", tag, code, *attributes)
 
     def receive_command(self, line):
         tag = None
@@ -207,38 +315,186 @@ class ExtendedSession:
         if name == b"CLIENT" and len(fields) > 1:
             if self.extension.agrees and client.text(fields[1]).startswith(Extension.HEADING + " "):
                 self.is_extended = True
-                self.send(b"210", Extension.HEADING + " transfers=1", Extension.PARAMETERS)
+                offered = client.text(fields[1]).split()
+                self.capabilities = [name for name in Extension.CAPABILITIES if name + "=1" in offered]
+                self.send(b"210", " ".join([Extension.HEADING] + [name + "=1" for name in self.capabilities]), Extension.PARAMETERS)
             line = name + b" " + fields[0]
         if tag and name in (b"GET", b"PUT"):
             self.transfers[client.text(fields[0])] = (client.text(tag), name == b"PUT")
+        if name == b"NICK":
+            self.nick = client.text(fields[0])
+        if name == b"USER":
+            self.login = client.text(fields[0])
+            self.is_member = self.login != "guest"
+        handler = self.HANDLERS.get(name)
+        if tag and handler:
+            return self.ping(lambda: self.answer(tag, handler.__get__(self), fields))
+        if name in (b"SAY", b"ME", b"TOPIC", b"MSG"):
+            style = client.text(self.options(fields[2:]).get(b"style", b"")) if tag and "style" in self.capabilities else ""
+            error = self.style_error(fields[1], style)
+            if error:
+                return self.ping(lambda: self.send(b"211", tag, error))
+            if fields[0] == b"1" and name != b"MSG":
+                return self.publish(tag, name, fields[1], style)
+            line = name + b" " + fields[0] + client.FS + fields[1] + (self.history.add_format(style) if style else b"")
         if name == b"PING":
             self.expected.append(None)
+        self.extension.send(self.server_side, line + client.EOT)
         if tag:
             is_too_long = name in (b"SAY", b"ME", b"MSG") and len(fields[1]) > 65536
-            self.expected.append((tag, b"542" if is_too_long else b"500"))
-            line += client.EOT + b"PING"
-        self.extension.send(self.server_side, line + client.EOT)
+            self.ping(lambda: self.end(tag, b"542" if is_too_long else b"500"))
+
+    def style_error(self, text, style):
+        """Why a text can't have the formatting."""
+        if not style:
+            return 0
+        return 516 if "style-text" not in self.rights else 0 if styles.is_valid(text, style) else 542
+
+    def formatted(self, text, style):
+        """The text and its formatting as this session gets it."""
+        if not style:
+            return [text]
+        return [text, "style=" + style] if "style" in self.capabilities else [client.text(styles.fallback(text.encode(), style))]
+
+    def publish(self, tag, name, text, style):
+        lines = [text] if name == b"TOPIC" else [line for line in text.split(b"\n") if line]
+        if len(text) > 65536 or tag and "entries" in self.capabilities and lines != [text]:
+            return self.ping(lambda: self.send(b"211", tag, 542) if tag else self.send(b"500", "Command Failed"))
+        if not self.publishing_count:
+            self.history.publishing.acquire()
+        self.publishing_count += 1
+        kind = {b"SAY": "say", b"ME": "me", b"TOPIC": "topic"}[name]
+        for line in lines:
+            number = self.history.add(Entry(self, kind, client.text(line), style))
+            self.extension.send(self.server_side, name + b" 1" + client.FS + line + History.MARK + b"%d" % number + client.EOT)
+        self.ping(lambda: self.end_publishing(tag, number if lines else None))
+
+    def end_publishing(self, tag, number):
+        self.publishing_count -= 1
+        if not self.publishing_count:
+            self.history.publishing.release()
+        if tag:
+            self.end(tag, number=number)
+
+    @staticmethod
+    def options(fields):
+        return dict(field.split(separator, 1) for field in fields for separator in ["=" if isinstance(field, str) else b"="] if separator in field)
+
+    def list_entries(self, fields):
+        options = self.options(fields[1:])
+        if fields[0] != "c1":
+            return [540]
+        after, before, limit = int(options.get("after", 0)), int(options.get("before", 2 ** 63)), int(options.get("limit", 50))
+        numbers = [number for number in self.history.numbers(self) if after < number < before]
+        listed = numbers[:limit] if "after" in options else numbers[-limit:]
+        for number in listed:
+            self.send(b"350", *self.history.entries[number].fields(number, self))
+        return [0, "more=%d" % (len(listed) < len(numbers))]
+
+    def refusal(self, number, may_moderate=False):
+        """Why the entry can't be changed."""
+        entry = self.history.entries.get(number)
+        if not entry or number < self.bound:
+            return 540
+        if may_moderate:
+            return 0
+        if not entry.is_by(self) or entry.kind == "topic":
+            return 516
+        return 546 if time.time() - entry.created >= 900 else 0
+
+    def edit(self, fields):
+        number, text = int(fields[0]), fields[1]
+        style = self.options(fields[2:]).get("style", "") if "style" in self.capabilities else ""
+        error = self.refusal(number) or (542 if not text or "\n" in text else 0) or self.style_error(text.encode(), style)
+        if not error:
+            entry = self.history.entries[number]
+            entry.text, entry.style, entry.edited = text, style, date()
+            self.announce(number, b"353", lambda session: entry.fields(number, session))
+        return [error]
+
+    def delete(self, fields):
+        number = int(fields[0])
+        error = self.refusal(number, may_moderate="moderate" in self.rights)
+        if not error:
+            del self.history.entries[number]
+            self.announce(number, b"354", lambda session: ["c1", number])
+        return [error]
+
+    def announce(self, number, code, fields):
+        for session in self.history.sessions:
+            if "change" in session.capabilities and number >= session.bound:
+                (self.send if session is self else session.send_later)(code, *fields(session))
+
+    def see(self, fields):
+        if not self.is_member:
+            return [516]
+        number = min(int(fields[1]), max(self.history.entries, default=0))
+        if number > self.history.markers.get(self.login, 0):
+            self.history.markers[self.login] = number
+            for session in self.history.sessions:
+                if session is not self and session.login == self.login and "entries" in session.capabilities:
+                    session.send_later(b"356", *self.history.marker(session))
+        return [0]
+
+    def list_markers(self, fields):
+        if not self.is_member:
+            return [516]
+        self.send(b"356", *self.history.marker(self))
+        return [0]
+
+    HANDLERS = {b"ENTRIES": list_entries, b"EDIT": edit, b"DELETEENTRY": delete, b"SEEN": see, b"MARKERS": list_markers}
+
+    def begin(self):
+        """The login has succeeded. Guests only see the latest entries."""
+        with self.history.lock:
+            numbers = sorted(self.history.entries)
+            self.bound = 0 if self.is_member or len(numbers) < 25 else numbers[-25]
+            self.history.sessions.append(self)
+
+    def add_entry(self, code, fields):
+        """Takes the number out of a message with text, which gets it as an attribute."""
+        text, mark, number = fields[-1].partition(History.MARK)
+        fields[-1] = text
+        entry = None
+        style = ""
+        if number.startswith(b"f"):
+            style = self.history.formats[int(number[1:])]
+        elif mark:
+            self.history.accept(int(number))
+            entry = self.history.entries.get(int(number))
+            style = entry.style if entry else ""
+        fields[-1:] = self.formatted(client.text(text), style)
+        if "entries" in self.capabilities:
+            if entry:
+                fields += ["id=%s" % client.text(number), "time=" + entry.time] + (["member=%d" % entry.is_member] if code == b"341" else [])
+            elif code != b"341":
+                fields.append("time=" + date())
 
     def receive_message(self, line):
         code, _, rest = line.partition(b" ")
         fields = rest.split(client.FS)
+        if code == b"201":
+            self.begin()
+        if code in (b"300", b"301", b"305", b"341"):
+            self.add_entry(code, fields)
+        if code == b"202":
+            end = self.expected.pop(0)
+            return end() if end else self.send(code, *fields)
         if not self.is_extended:
             return self.send(code, *fields)
         path = client.text(fields[0])
-        if code == b"202":
-            command = self.expected.pop(0)
-            if command:
-                tag, _ = command
-                error, self.error = self.error, b"0"
-                return self.send(b"211", tag, error)
-        elif code.startswith(b"5"):
+        if code.startswith(b"5"):
             if self.expected and self.expected[0]:
                 if self.error == b"0":
-                    self.error = self.expected[0][1] if code == b"500" else code
+                    self.error = code
                 return
             if code == b"500" and len(self.queued) == 1:
                 path, tag = self.queued.popitem()
                 return self.send(b"405", path, int(self.transfers[path][1]), code, "tag=%s" % tag)
+        elif code == b"602" and "rights" in self.capabilities:
+            self.rights = ["read-latest"] + ["read-history"] * self.is_member + ["moderate"] * (fields[3] == b"1") + (
+                ["style-text"] * (self.nick != "Plain"))
+            fields.append("effective=" + " ".join(self.rights))
         elif code in (b"302", b"310"):
             fields += ["member=%d" % (fields[6] != b"guest"), "extended=1", "later"]
         elif code in (b"400", b"401") and path in self.transfers:

@@ -11,7 +11,7 @@ final class Conversation: Identifiable {
 	struct Message: Identifiable {
 		let id: Int
 		let date: Date
-		let text: String
+		let text: FormattedText
 		let isOwn: Bool
 		/// Whether there was a longer pause before it, so that the time is shown again.
 		let isAfterPause: Bool
@@ -30,7 +30,7 @@ final class Conversation: Identifiable {
 	fileprivate(set) var unreadCount = 0
 
 	/// What is typed but not sent.
-	var draft = ""
+	var draft = FormattedText()
 
 	@ObservationIgnored private var characterCount = 0
 
@@ -39,16 +39,16 @@ final class Conversation: Identifiable {
 		self.person = person
 	}
 
-	fileprivate func add(_ text: String, isOwn: Bool) {
+	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date) {
 		let last = messages.last
-		let isAfterPause = last.map { Date.now.timeIntervalSince($0.date) > Self.pause } ?? true
+		let isAfterPause = last.map { date.timeIntervalSince($0.date) > Self.pause } ?? true
 
-		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: .now, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
+		messages.append(Message(id: last.map { $0.id + 1 } ?? 0, date: date, text: text, isOwn: isOwn, isAfterPause: isAfterPause,
 			isContinuation: !isAfterPause && last?.isOwn == isOwn))
-		characterCount += text.utf16.count
+		characterCount += text.fallback.utf16.count
 
 		while messages.count > Self.maximumMessages || characterCount > Self.maximumCharacters, messages.count > 1 {
-			characterCount -= messages.removeFirst().text.utf16.count
+			characterCount -= messages.removeFirst().text.fallback.utf16.count
 		}
 	}
 }
@@ -105,12 +105,12 @@ final class Messages {
 		return conversation
 	}
 
-	func add(_ text: String, to conversation: Conversation, isOwn: Bool) {
-		conversation.add(text, isOwn: isOwn)
+	func add(_ text: FormattedText, to conversation: Conversation, isOwn: Bool, date: Date = .now) {
+		conversation.add(text, isOwn: isOwn, date: date)
 
 		if !isOwn {
 			if isShown, selection == conversation.id {
-				announcer.add("\(conversation.person.nick): \(text)")
+				announcer.add("\(conversation.person.nick): \(text.string)")
 			} else {
 				conversation.unreadCount += 1
 			}

@@ -31,7 +31,7 @@ final class ModelTests: XCTestCase {
 		]
 
 		for (text, input) in inputs {
-			XCTAssertEqual(ChatInput(text), input, text)
+			XCTAssertEqual(ChatInput(FormattedText(text)), input, text)
 		}
 	}
 
@@ -173,6 +173,52 @@ final class ModelTests: XCTestCase {
 		XCTAssertEqual(news.items.count, 200)
 	}
 
+	/// The numbers give the order of what the server has stored, and the time that of the rest.
+	func testStoredItems() {
+		let noon = Date(timeIntervalSince1970: 1_800_000_000)
+		var transcript = Transcript()
+
+		func item(_ number: Int?, _ minutes: Double, _ text: String? = nil) -> Transcript.Item {
+			Transcript.Item(content: .event(FormattedText(text ?? number.map(String.init) ?? "-")), date: noon.addingTimeInterval(minutes * 60), number: number.map(EntryID.init))
+		}
+
+		var texts: String { transcript.entries.map(\.plainText).joined(separator: " ") }
+
+		transcript.append(item(nil, 10, "a"))
+		transcript.append(item(10, 11))
+		transcript.append(item(nil, 20, "b"))
+		transcript.append(item(20, 21))
+
+		let revision = transcript.revision
+
+		transcript.append(item(nil, 30, "c"))
+		XCTAssertEqual(transcript.revision, revision)
+		transcript.insert([item(5, 9), item(6, 10.5), item(15, 19), item(16, 20.5), item(21, 29), item(22, 31)])
+		XCTAssertEqual(texts, "5 a 6 10 15 b 16 20 21 c 22")
+		XCTAssertGreaterThan(transcript.revision, revision)
+		XCTAssertEqual(Set(transcript.entries.map(\.id)).count, 11)
+		XCTAssertEqual([transcript.firstNumber, transcript.lastNumber], [5, 22])
+
+		// What the server has listed counts within its range, except for what has come meanwhile.
+		transcript.update(10..<22, with: [item(10, 11, "ten"), item(17, 20.7)], keeping: [20])
+		XCTAssertEqual(texts, "5 a 6 ten b 17 20 c 22")
+		transcript.change(item(99, 1))
+		transcript.remove { $0 == 5 || $0 == 99 }
+		transcript.insertEvent("gap", after: 6)
+		XCTAssertEqual(texts, "a 6 gap ten b 17 20 c 22")
+		XCTAssertFalse(transcript.contains(5))
+		XCTAssertTrue(transcript.contains(17))
+
+		// Older ones only fit in as long as there is room.
+		transcript.clear()
+		(1001...10_000).forEach { transcript.append(item($0, Double($0))) }
+		XCTAssertFalse(transcript.isFull)
+		transcript.insert((1...2000).map { item($0, Double($0)) }.filter { !transcript.contains($0.number ?? 0) })
+		XCTAssertEqual(transcript.entries.count, 10_000)
+		XCTAssertEqual(transcript.firstNumber, 1)
+		XCTAssertTrue(transcript.isFull)
+	}
+
 	/// The colors of the file are for a white background, whatever the chat looks like.
 	func testRichText() throws {
 		var transcript = Transcript()
@@ -222,7 +268,7 @@ final class ModelTests: XCTestCase {
 		var transcript = Transcript()
 
 		for _ in 0..<30 {
-			transcript.append(.event(String(repeating: "x", count: 100_000)))
+			transcript.append(.event(FormattedText(String(repeating: "x", count: 100_000))))
 		}
 
 		XCTAssertLessThanOrEqual(transcript.plainText.count, 2_100_000)

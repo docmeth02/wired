@@ -610,7 +610,7 @@ final class ViewTests: ViewTestCase {
 				field.doCommand(by: action)
 			}
 
-			try await wait(line: line) { field.string == result && chat.draft == result }
+			try await wait(line: line) { field.string == result && chat.draft.string == result }
 		}
 
 		try await type("al", #selector(NSResponder.insertTab), result: "Alex: ")
@@ -626,7 +626,7 @@ final class ViewTests: ViewTestCase {
 
 		// Up and down first move through the lines.
 		chat.draft = "one\ntwo"
-		try await wait { field.string == chat.draft }
+		try await wait { field.string == chat.draft.string }
 		try await type("", #selector(NSResponder.moveUp), result: "one\ntwo")
 		// What was removed with Escape can be brought back.
 		try await type("", #selector(NSResponder.moveUp), result: String(repeating: "x", count: 4096))
@@ -641,8 +641,8 @@ final class ViewTests: ViewTestCase {
 		try await type("", #selector(NSResponder.cancelOperation), result: "")
 
 		// A text that is too long is cut where it is pasted.
-		chat.draft = String(repeating: "x", count: 4090) + "end"
-		try await wait { field.string == chat.draft }
+		chat.draft = FormattedText(String(repeating: "x", count: 4090) + "end")
+		try await wait { field.string == chat.draft.string }
 		field.setSelectedRange(NSRange(location: 2, length: 1))
 		try await type("abcdefgh", result: "xxabcd" + String(repeating: "x", count: 4087) + "end")
 		XCTAssertEqual(field.selectedRange(), NSRange(location: 6, length: 0))
@@ -722,7 +722,7 @@ final class ViewTests: ViewTestCase {
 		let textView = chat.transcriptController.textView
 
 		func say(_ text: String) async throws {
-			mira.submit(text, in: mira.publicChat)
+			mira.submit(FormattedText(text), in: mira.publicChat)
 			try await wait { textView.string.contains(text) }
 		}
 
@@ -1037,5 +1037,407 @@ final class ViewTests: ViewTestCase {
 
 		_ = try await measure { transcript.clear() }
 		XCTAssertEqual(textView.string, "")
+	}
+
+	/// A chat with much formatting must not hold up the window.
+	func testManyFormattedLines() async throws {
+		let controller = TranscriptController()
+		let style = "bold:0,4 italic:2,8 color:11,4:red color:16,5:bright-blue code:22,4 link:27,4:https://www.example.com/a quote:0,38"
+		var transcript = Transcript()
+
+		func append(_ count: Int, isPlain: Bool = false) {
+			for _ in 0..<count {
+				transcript.append(.said(FormattedText(received: "Some words with a few formats and link\nand another line", style: isPlain ? "" : style), by: "Mira"))
+			}
+		}
+
+		XCTAssertEqual(FormattedText(received: "Some words with a few formats and link\nand another line", style: style).styles.count, 7)
+
+		func makeView() -> some View {
+			TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
+		}
+
+		let hostingView = NSHostingView(rootView: makeView())
+
+		_ = openWindow(hostingView, width: 700, height: 500)
+
+		func measure(_ change: () -> Void) -> Duration {
+			let start = ContinuousClock.now
+
+			change()
+			hostingView.rootView = makeView()
+			hostingView.layoutSubtreeIfNeeded()
+			hostingView.display()
+
+			return ContinuousClock.now - start
+		}
+
+		let plain = measure { append(5000, isPlain: true) }
+
+		transcript.clear()
+		_ = measure {}
+
+		let formatted = measure { append(5000) }
+		var next = Duration.zero
+
+		for _ in 0..<20 {
+			next += measure { append(1) }
+		}
+
+		print("5000 plain lines:", plain, "formatted:", formatted, "one more:", next / 20)
+		XCTAssertLessThan(formatted, plain * 12)
+		XCTAssertLessThan(next / 20, formatted / 20)
+
+		// The most that a server takes, in one text.
+		let text = String(repeating: "ab ", count: 21_000)
+		let parts = (0..<256).map { "\(["bold", "italic", "strike"][$0 % 3]):\($0 * 200),190" }.joined(separator: " ")
+		let largest = measure { transcript.append(.said(FormattedText(received: text, style: parts), by: "Mira")) }
+
+		print("largest text:", largest)
+		XCTAssertLessThan(largest, .seconds(2))
+	}
+
+	/// Older text comes above what the user reads, and lines between change, without anything that moves or is built again.
+	func testStoredTranscript() async throws {
+		let controller = TranscriptController()
+		var transcript = Transcript()
+
+		func item(_ number: Int, _ text: String? = nil) -> Transcript.Item {
+			var item = Transcript.Item(content: .said(FormattedText(text ?? "Message \(number) with some words, see http://www.example.com/\(number) for more"), by: "Mira"),
+				date: Date(timeIntervalSinceNow: Double(number - 20_000)))
+
+			item.number = EntryID(number)
+
+			return item
+		}
+
+		let hostingView = NSHostingView(rootView: TranscriptView(transcript: transcript, look: ChatLook(), controller: controller))
+		let textView = controller.textView
+
+		_ = openWindow(hostingView, width: 700, height: 500)
+
+		func measure(_ change: () -> Void) -> Duration {
+			let start = ContinuousClock.now
+
+			change()
+			hostingView.rootView = TranscriptView(transcript: transcript, look: ChatLook(), controller: controller)
+			hostingView.layoutSubtreeIfNeeded()
+			hostingView.display()
+
+			return ContinuousClock.now - start
+		}
+
+		func range(of number: Int) -> NSRange {
+			(textView.string as NSString).range(of: "Message \(number) ")
+		}
+
+		/// How far a line is below the top.
+		func offset(of number: Int) throws -> Double {
+			let layoutManager = try XCTUnwrap(textView.layoutManager)
+			let glyph = layoutManager.glyphIndexForCharacter(at: range(of: number).location)
+
+			return layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY - textView.visibleRect.minY
+		}
+
+		func isVisible(_ number: Int) -> Bool {
+			textView.visibleCharacters.map { NSLocationInRange(range(of: number).location, $0) } == true
+		}
+
+		/// Makes a change that doesn't move a line that the user sees.
+		func measure(keeping number: Int, _ line: UInt = #line, _ change: () -> Void) throws -> Duration {
+			XCTAssertTrue(isVisible(number), "\(number)", line: line)
+
+			let before = try offset(of: number)
+			let duration = measure(change)
+
+			XCTAssertEqual(try offset(of: number), before, accuracy: 1, line: line)
+			XCTAssertTrue(isVisible(number), "\(number)", line: line)
+
+			return duration
+		}
+
+		// The user begins in the middle, a little below the top.
+		let all = measure { transcript.insert((9001...9200).map { item($0) }) }
+
+		controller.open(at: try XCTUnwrap(transcript.entries.first { $0.number == 9100 }).id)
+		_ = measure {}
+
+		XCTAssertTrue(isVisible(9100))
+		XCTAssertTrue(isVisible(9099))
+		XCTAssertFalse(isVisible(9090))
+		XCTAssertFalse(controller.isAtEnd)
+
+		// Older text, up to thousands of lines, while the user stays.
+		var pages = Duration.zero
+
+		for page in (25..<45).reversed() {
+			pages += try measure(keeping: 9100) { transcript.insert((page * 200 + 1...page * 200 + 200).map { item($0) }) }
+		}
+
+		XCTAssertEqual(transcript.entries.count, 4200)
+		XCTAssertEqual(textView.string.matches(of: #/Message \d+ /#).count, 4200)
+		textView.scrollRangeToVisible(NSRange(location: 0, length: 1))
+		_ = measure {}
+		XCTAssertTrue(controller.isReading(near: transcript.entries.first?.id))
+		// The separator before the first line goes, but not the line.
+		_ = try measure(keeping: 5003) { transcript.insert((4801...5000).map { item($0) }) }
+
+		// Changes far away and above the visible part.
+		textView.scrollRangeToVisible(range(of: 7000))
+		_ = measure {}
+
+		textView.setSelectedRange(range(of: 8000))
+
+		var changes = Duration.zero
+
+		for number in 4900..<4920 {
+			changes += try measure(keeping: 7000) {
+				var changed = item(number, "Another text,\nwhich has more\nlines")
+
+				changed.isEdited = true
+				transcript.change(changed)
+				transcript.remove { $0 == EntryID(number + 100) }
+				transcript.append(item(number + 6000))
+			}
+		}
+
+		XCTAssertTrue(textView.string.contains("lines (edited)\n"))
+		XCTAssertEqual((textView.string as NSString).substring(with: textView.selectedRange()), "Message 8000 ")
+
+		// The text is the same as if it was built at once.
+		var other = Transcript()
+		let otherController = TranscriptController()
+
+		transcript.entries.forEach { other.append($0.item) }
+
+		let otherView = NSHostingView(rootView: TranscriptView(transcript: other, look: ChatLook(), controller: otherController))
+
+		let start = ContinuousClock.now
+
+		_ = openWindow(otherView, width: 700, height: 500)
+		otherView.layoutSubtreeIfNeeded()
+		otherView.display()
+
+		let complete = ContinuousClock.now - start
+
+		XCTAssertEqual(textView.string, otherController.textView.string)
+		print("200 messages:", all, "older page:", pages / 20, "change:", changes / 20, "4400 messages:", complete)
+		XCTAssertLessThan(changes / 20, complete / 3)
+		XCTAssertLessThan(pages / 20, complete)
+	}
+}
+
+/// The stored chat in the window, as a server for Wired 1.2 sends it.
+final class ExtendedViewTests: ViewTestCase {
+	override class var usesExtendedServers: Bool { true }
+
+	private func textView(of session: Session) -> NSTextView {
+		session.publicChat.transcriptController.textView
+	}
+
+	/// The user begins at the first unread line and scrolls up to the oldest one, while others go on.
+	func testHistory() async throws {
+		let server = try await startServer(.wired)
+		let writer = try await logIn("Mira", to: server, login: "admin")
+
+		for number in 1...600 {
+			writer.submit("Line \(number).", in: writer.publicChat)
+		}
+
+		try await wait { writer.publicChat.transcript.entries.last?.plainText == "Mira: Line 600." }
+
+		let reader = try await logIn("Alex", to: server, login: "admin")
+
+		// The same account, whose lines are never unread.
+		try await wait { reader.publicChat.transcript.entries.contains { $0.plainText == "Mira: Line 401." } }
+		XCTAssertEqual(reader.publicChat.unreadCount, 0)
+		reader.close()
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.isEmpty == false }
+
+		let session = model.sessions[0], chat = session.publicChat, textView = textView(of: session)
+
+		_ = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+		model.isWindowActive = true
+		try await wait { textView.string.contains("Line 600.") && textView.visibleRect.height > 100 }
+
+		// Guests only get the latest lines.
+		XCTAssertEqual(chat.transcript.entries.filter { $0.number != nil }.count, 25)
+		XCTAssertFalse(session.canReadHistory)
+		XCTAssertTrue(chat.transcriptController.isAtEnd)
+		XCTAssertNil(chat.firstUnreadID)
+		model.close(session)
+		writer.close()
+	}
+
+	func testScrolling() async throws {
+		let server = try await startServer(.wired)
+		let guest = try await logIn("Mira", to: server)
+
+		for number in 1...600 {
+			guest.submit("Line \(number).", in: guest.publicChat)
+		}
+
+		try await wait { guest.publicChat.transcript.entries.last?.plainText == "Mira: Line 600." }
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 2 }
+
+		let session = model.sessions[0], chat = session.publicChat, textView = textView(of: session)
+
+		_ = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		// Everything is unread, so the user begins at the first line, which is some answers away.
+		try await wait { chat.firstUnreadID != nil && !chat.transcriptController.isAtEnd && textView.visibleRect.height > 100 }
+		model.isWindowActive = true
+		XCTAssertEqual(chat.transcript.entries.first { $0.id == chat.firstUnreadID }?.plainText, "Mira: Line 1.")
+		try await wait { textView.visibleCharacters.map { NSLocationInRange((textView.string as NSString).range(of: "Line 1.").location, $0) } == true }
+		XCTAssertGreaterThan(chat.newLineCount, 0)
+
+		// Lines come meanwhile, and the user goes on.
+		guest.submit("Line 601.", in: guest.publicChat)
+		try await wait { textView.string.contains("Line 601.") }
+		XCTAssertFalse(chat.transcriptController.isAtEnd)
+		chat.transcriptController.scrollToEnd()
+		try await wait { chat.transcriptController.isAtEnd && chat.newLineCount == 0 }
+
+		// The server knows after a while that all was read.
+		try await Task.sleep(for: .seconds(4))
+		model.close(session)
+
+		let again = try await logIn("Alex", to: server, login: "admin")
+
+		try await wait { again.publicChat.transcript.entries.contains { $0.plainText == "Mira: Line 402." } }
+		XCTAssertEqual(again.publicChat.unreadCount, 0)
+		XCTAssertNil(again.publicChat.firstUnreadID)
+		XCTAssertFalse(again.publicChat.transcript.entries.contains { $0.plainText == "Mira: Line 401." })
+
+		// Older lines come when they are needed, each of them once.
+		let other = try makeModel(bookmarks: [])
+
+		other.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		other.connect()
+		try await wait { other.sessions.first?.publicChat.transcript.entries.contains { $0.plainText == "Mira: Line 402." } == true }
+
+		let otherSession = other.sessions[0], otherText = self.textView(of: otherSession)
+
+		_ = openWindow(NSHostingView(rootView: MainView(model: other)), width: 900, height: 500)
+		try await wait { otherText.visibleRect.height > 100 && otherText.string.contains("Line 601.") }
+		XCTAssertFalse(otherText.string.contains("Line 1."))
+
+		for _ in 0..<200 where !otherText.string.contains("Line 1.") {
+			otherSession.publicChat.transcriptController.perform(#selector(NSResponder.scrollPageUp))
+			try await Task.sleep(for: .milliseconds(50))
+		}
+
+		let lines = otherText.string.matches(of: #/Line (\d+)\./#).compactMap { Int($0.1) }
+
+		XCTAssertEqual(lines, Array(1...601))
+		other.close(otherSession)
+	}
+
+	/// The keys, menus and the field while a line is changed.
+	func testEditing() async throws {
+		let server = try await startServer(.wired)
+		let guest = try await logIn("Mira", to: server)
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 2 && model.sessions.first?.privileges.clearNews == true }
+
+		let session = model.sessions[0], chat = session.publicChat, textView = textView(of: session)
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		try await wait { (window.firstResponder as? NSTextView)?.isEditable == true }
+
+		let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+
+		session.submit("Helo", in: chat)
+		guest.submit("Bad words", in: guest.publicChat)
+		try await wait { textView.string.contains("Helo") && textView.string.contains("Bad words") }
+
+		func menu(at text: String) throws -> NSMenu {
+			let layoutManager = try XCTUnwrap(textView.layoutManager)
+			let glyphs = layoutManager.glyphRange(forCharacterRange: (textView.string as NSString).range(of: text), actualCharacterRange: nil)
+			let frame = layoutManager.boundingRect(forGlyphRange: glyphs, in: try XCTUnwrap(textView.textContainer))
+			let point = NSPoint(x: frame.midX + textView.textContainerOrigin.x, y: frame.midY + textView.textContainerOrigin.y)
+			let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: textView.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+				windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+
+			return try XCTUnwrap(textView.menu(for: event))
+		}
+
+		func titles(_ text: String) throws -> [String] {
+			try menu(at: text).items.map(\.title).filter { $0.hasPrefix("Edit Line") || $0.hasPrefix("Delete Line") }
+		}
+
+		XCTAssertEqual(try titles("Helo"), ["Edit Line", "Delete Line…"])
+		XCTAssertEqual(try titles("Bad words"), ["Delete Line…"])
+
+		field.insertText("unfinished", replacementRange: field.selectedRange())
+		try await wait { chat.draft == "unfinished" }
+		window.makeFirstResponder(textView)
+		try menu(at: "Helo").performActionForItem(at: 0)
+		try await wait { field.string == "Helo" && window.firstResponder === field }
+
+		// The keys for what was typed before do nothing now.
+		field.doCommand(by: #selector(NSResponder.moveUp))
+		XCTAssertEqual(chat.draft, "Helo")
+		field.doCommand(by: #selector(NSResponder.cancelOperation))
+		try await wait { field.string == "unfinished" && chat.editing == nil }
+		// The view gets to know a change with the next frame.
+		try await Task.sleep(for: .milliseconds(100))
+
+		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))
+		try await wait { field.string == "Helo" }
+		field.insertText("Hello", replacementRange: NSRange(location: 0, length: 4))
+		try await wait { chat.draft == "Hello" }
+		field.doCommand(by: #selector(NSResponder.insertNewline))
+		try await wait { field.string == "unfinished" && textView.string.contains("Hello (edited)") }
+
+		// Others see it as well, and those with an older client nothing of it.
+		try await wait { guest.publicChat.transcript.entries.contains { $0.plainText == "Alex: Hello (edited)" } }
+
+		// The menus of the menu bar work with the selection.
+		textView.setSelectedRange((textView.string as NSString).range(of: "words"))
+		XCTAssertEqual(chat.selectedLine?.plainText, "Mira: Bad words")
+		XCTAssertNil(model.question)
+		try menu(at: "Bad words").performActionForItem(at: 0)
+
+		guard case .deleteLine(let line, _) = model.question else { return XCTFail("no question") }
+
+		model.question = nil
+		session.delete(line)
+		try await wait { !textView.string.contains("Bad words") && !guest.publicChat.transcript.entries.contains { $0.plainText.contains("Bad words") } }
+		XCTAssertNil(chat.selectedLine)
+		XCTAssertNil(alerts.current)
+		model.close(session)
+	}
+
+	/// The view of the text belongs to the chat and must not keep it.
+	func testClosedSessionIsReleased() async throws {
+		let server = try await startServer(.wired)
+		let model = try makeModel(bookmarks: [])
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.publicChat.people.count == 1 }
+
+		weak let chat = model.sessions[0].publicChat
+		weak let session = model.sessions[0]
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		try await wait { chat?.transcriptController.textView.string.isEmpty == false }
+		model.close(model.sessions[0])
+		window.contentView = nil
+		try await wait { session == nil && chat == nil }
 	}
 }

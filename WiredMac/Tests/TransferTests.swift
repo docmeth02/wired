@@ -906,7 +906,7 @@ class TransferTests: ServerTestCase {
 		try await wait { second.state == .queuedByServer(position: 1) }
 
 		do {
-			try await session.perform([.say(Chat.publicID, String(repeating: "x", count: 100_000))])
+			try await session.perform([.say(Chat.publicID, FormattedText(String(repeating: "x", count: 100_000)))])
 			XCTFail("no error")
 		} catch {
 			XCTAssertEqual((error as? ServerError)?.code, Self.usesExtendedServers ? .contentRefused : .commandFailed)

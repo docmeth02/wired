@@ -58,6 +58,13 @@ struct IgnoredUser: Codable, Equatable, Sendable {
 	}
 }
 
+/// How far a guest has read the stored chat of a server, which only remembers it for members.
+struct ReadMarker: Codable, Equatable, Sendable {
+	/// The data of the server that the number belongs to.
+	var store: String
+	var entryID: EntryID
+}
+
 enum FilesStyle: String {
 	case list, columns
 }
@@ -86,6 +93,7 @@ final class Settings {
 		static let removesFinishedTransfers = "RemovesFinishedTransfers"
 		static let statistics = "Statistics"
 		static let widths = "Widths"
+		static let readMarkers = "ReadMarkers"
 	}
 
 	var profile: Profile {
@@ -181,6 +189,11 @@ final class Settings {
 		didSet { save(widths, for: Key.widths) }
 	}
 
+	/// By the address of the server.
+	var readMarkers: [String: ReadMarker] {
+		didSet { save(readMarkers, for: Key.readMarkers) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -214,6 +227,7 @@ final class Settings {
 		queuesTransfers = defaults.bool(forKey: Key.queuesTransfers)
 		removesFinishedTransfers = defaults.bool(forKey: Key.removesFinishedTransfers)
 		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
+		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []
