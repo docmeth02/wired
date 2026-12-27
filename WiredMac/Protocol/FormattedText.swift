@@ -35,6 +35,15 @@ struct FormattedText: Equatable, Sendable, ExpressibleByStringInterpolation {
 
 	var isEmpty: Bool { string.isEmpty }
 
+	/// The text without empty lines at the start and the end.
+	var withoutEmptyEnds: Self {
+		let lines = lineRanges.drop(while: \.isEmpty)
+
+		guard let first = lines.first, let last = lines.last(where: { !$0.isEmpty }) else { return Self() }
+
+		return self[first.lowerBound..<last.upperBound]
+	}
+
 	static func + (first: Self, second: Self) -> Self {
 		let offset = first.string.utf8.count
 

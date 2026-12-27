@@ -562,14 +562,18 @@ final class Session: Identifiable {
 		settings.statistics.addChat(text.string)
 	}
 
-	/// The parts of a text that the server takes as one message each. In Wired 1.1, it divides the lines itself.
+	/// The parts of a text that the server takes as one message each, without empty lines around them. In Wired 1.1, it
+	/// divides the lines itself.
 	private func messages(in text: FormattedText) -> [FormattedText] {
 		guard usesEntries, let agreement else { return [text] }
 
 		let text = text.plain()
 		let lines = text.lines.map(\.range)
+		let count = agreement.parameters.lineCount
 
-		return lines.count <= agreement.parameters.lineCount ? [text] : lines.filter { !$0.isEmpty }.map { text[$0] }
+		return stride(from: 0, to: lines.count, by: count)
+			.map { text[lines[$0].lowerBound..<lines[min($0 + count, lines.count) - 1].upperBound].withoutEmptyEnds }
+			.filter { !$0.isEmpty }
 	}
 
 	private func execute(_ command: String, in chat: Chat) {
@@ -609,7 +613,7 @@ final class Session: Identifiable {
 
 	/// Whether the lines of a text in a chat stay together, and are not messages of their own.
 	var takesLinesInChat: Bool {
-		(agreement?.parameters.lineCount ?? 1) > 1
+		usesEntries && (agreement?.parameters.lineCount ?? 1) > 1
 	}
 
 	/// The text as the server takes it from this user.
@@ -691,7 +695,7 @@ final class Session: Identifiable {
 
 		isSavingLine = true
 
-		let line = takesLinesInChat ? text : text.plain(isLine: true)
+		let line = takesLinesInChat ? text.withoutEmptyEnds : text.plain(isLine: true)
 
 		Task {
 			defer { isSavingLine = false }

@@ -28,6 +28,8 @@ struct InputField: View {
 	var heights = 36.0...150.0
 	/// Whether the Return key sends the text. Otherwise it begins a new line.
 	var sendsWithReturn = true
+	/// Whether Shift-Return begins a new line, because the server keeps the lines together.
+	var takesLines = false
 	/// Returns whether the key was used.
 	let onKey: (Key) -> Bool
 
@@ -38,7 +40,8 @@ struct InputField: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 5) {
 			InputTextField(text: $text, prompt: prompt, characterLimit: characterLimit, takesFormatting: takesFormatting, lineFormats: lineFormats, isEnabled: isEnabled,
-				editedID: editedID, formatter: formatter, formattingFocus: formattingFocus, heights: heights, sendsWithReturn: sendsWithReturn, onKey: onKey)
+				editedID: editedID, formatter: formatter, formattingFocus: formattingFocus, heights: heights, sendsWithReturn: sendsWithReturn, takesLines: takesLines,
+				onKey: onKey)
 				.background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 8))
 				.overlay {
 					RoundedRectangle(cornerRadius: 8)
@@ -71,6 +74,7 @@ private struct InputTextField: NSViewRepresentable {
 	let formattingFocus: FormattingFocus?
 	let heights: ClosedRange<Double>
 	let sendsWithReturn: Bool
+	let takesLines: Bool
 	let onKey: (InputField.Key) -> Bool
 
 	func makeNSView(context: Context) -> NSScrollView {
@@ -111,6 +115,7 @@ private struct InputTextField: NSViewRepresentable {
 		context.coordinator.updateFormatting(of: textView)
 		context.coordinator.updateText(of: textView)
 		textView.prompt = prompt
+		textView.takesLines = takesLines
 		textView.isEditable = isEnabled
 		textView.setAccessibilityLabel(prompt)
 
@@ -336,6 +341,7 @@ private extension NSTextView {
 /// A text view that says what it is for while it is empty.
 private final class PromptTextView: NSTextView {
 	weak var formatter: TextFormatter?
+	var takesLines = false
 
 	var prompt = "" {
 		didSet {
@@ -357,6 +363,15 @@ private final class PromptTextView: NSTextView {
 			style.lineBreakMode = .byTruncatingTail
 			NSAttributedString(string: prompt, attributes: [.font: font, .foregroundColor: NSColor.placeholderTextColor, .paragraphStyle: style])
 				.draw(in: area)
+		}
+	}
+
+	/// The system makes no difference between Return with and without Shift.
+	override func keyDown(with event: NSEvent) {
+		if takesLines, !hasMarkedText(), event.isShiftReturn {
+			doCommand(by: #selector(insertLineBreak))
+		} else {
+			super.keyDown(with: event)
 		}
 	}
 
@@ -476,6 +491,13 @@ private final class PromptTextView: NSTextView {
 	}
 
 	private static let fontActions = [#selector(NSFontManager.orderFrontFontPanel), #selector(NSTextView.changeLayoutOrientation)]
+}
+
+private extension NSEvent {
+	var isShiftReturn: Bool {
+		charactersIgnoringModifiers.map { ["\r", "\u{3}"].contains($0) } == true
+			&& modifierFlags.intersection([.shift, .control, .option, .command]) == .shift
+	}
 }
 
 extension NSPasteboard.PasteboardType {

@@ -1006,7 +1006,17 @@ struct TranscriptStyle {
 			}
 		}
 
-		text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+		let firstLine = text.mutableString.paragraphRange(for: NSRange(location: 0, length: 0))
+
+		text.addAttribute(.paragraphStyle, value: style, range: firstLine)
+
+		// The other lines of the same text belong to the first one.
+		if firstLine.length < text.length {
+			style.firstLineHeadIndent = style.headIndent
+			style.paragraphSpacingBefore = min(style.paragraphSpacingBefore, 3)
+			text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: firstLine.length, length: text.length - firstLine.length))
+		}
+
 		arrangeBlocks(in: text)
 	}
 }

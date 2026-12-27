@@ -42,7 +42,7 @@ class SessionTests: ServerTestCase {
 		mira.submit("/status Mixing", in: mira.publicChat)
 		mira.submit("/exec echo shell", in: mira.publicChat)
 		try await wait { [alex, mira].allSatisfy { self.text($0.publicChat).last == "Miriam: shell" } }
-		XCTAssertEqual(text(alex.publicChat), ["Mira: Hello", "Mira: world", "Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
+		XCTAssertEqual(text(alex.publicChat), (mira.takesLinesInChat ? ["Mira: Hello\nworld"] : ["Mira: Hello", "Mira: world"]) + ["Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
 		XCTAssertEqual(text(mira.publicChat), notes + text(alex.publicChat))
 		XCTAssertEqual(try person("Miriam", in: alex).status, "Mixing")
 
@@ -102,10 +102,13 @@ class SessionTests: ServerTestCase {
 		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex See here (https://a.example/), Grüße" }
 		XCTAssertEqual(last(mira.publicChat), expected)
 
-		// Each line is a message of its own.
-		alex.submit(FormattedText(received: "one\ntwo", style: "quote:0,7 bold:2,3"), in: alex.publicChat)
-		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex: > two" }
-		XCTAssertEqual(last(mira.publicChat), isFormatted ? FormattedText(received: "two", style: "quote:0,3 bold:0,1") : "> two")
+		// Each line is a message of its own, unless the server keeps them together.
+		let lines = FormattedText(received: "one\ntwo", style: "quote:0,7 bold:2,3")
+		let isWhole = alex.takesLinesInChat
+
+		alex.submit(lines, in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == (isWhole ? "Alex: > one\n> two" : "Alex: > two") }
+		XCTAssertEqual(last(mira.publicChat), isWhole ? lines : isFormatted ? FormattedText(received: "two", style: "quote:0,3 bold:0,1") : "> two")
 
 		// Without the right, the marks are sent instead.
 		plain.submit(text, in: plain.publicChat)

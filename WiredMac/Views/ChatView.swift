@@ -21,7 +21,7 @@ struct ChatView: View {
 
 				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
 					takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
-					editedID: chat.editing?.number, onKey: receive)
+					editedID: chat.editing?.number, takesLines: session.takesLinesInChat, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
 		} side: {

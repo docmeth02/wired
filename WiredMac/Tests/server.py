@@ -335,8 +335,8 @@ class Extension:
             raw.close()
 
     def agreement(self, capabilities):
-        parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 later=1" % (
-            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date())
+        parameters = "protocol=1.2 command=262144 text=65536 store=%s history=%d latest=25 edit=%d time=%s styles=256 lines=%d later=1" % (
+            self.history.store, self.history.duration, History.EDIT_TIME if self.history.duration else 0, joining.date(), History.LINES)
         if "account" in capabilities:
             parameters += " register=" + self.administration.mode
         return " ".join([self.HEADING] + [name + "=1" for name in capabilities]), parameters
@@ -460,7 +460,9 @@ class History:
     """The stored public chat. The server gets the number of an entry behind its text, and sends it back to everybody."""
 
     MARK = "\ue002".encode()    # a character that nobody uses, but which the server can store in a topic
+    LINE_END = "\ue003".encode()    # the same for the end of a line, where the server would divide the text
     EDIT_TIME = 900
+    LINES = 100
 
     def __init__(self):
         self.lock = threading.RLock()           # for everything here
@@ -653,7 +655,10 @@ class ExtendedSession:
                 return self.ping(lambda: self.send(b"211", tag, error))
             if fields[0] == b"1" and name != b"MSG":
                 return self.publish(tag, name, fields[1], style)
-            line = name + b" " + fields[0] + client.FS + fields[1] + (self.history.add_format(style) if style else b"")
+            text = fields[1] if name == b"MSG" or not (tag and "entries" in self.capabilities) else fields[1].replace(b"\n", History.LINE_END)
+            if self.has_too_many_lines(fields[1]) and name != b"MSG":
+                return self.ping(lambda: self.send(b"211", tag, 542))
+            line = name + b" " + fields[0] + client.FS + text + (self.history.add_format(style) if style else b"")
         if name == b"PING":
             self.expected.append(None)
         self.extension.send(self.server_side, line + client.EOT)
@@ -684,9 +689,13 @@ class ExtendedSession:
             return [text]
         return [text, "style=" + style] if "style" in self.capabilities else [client.text(styles.fallback(text.encode(), style))]
 
+    def has_too_many_lines(self, text):
+        return "entries" in self.capabilities and text.count(b"\n") >= History.LINES
+
     def publish(self, tag, name, text, style):
-        lines = [text] if name == b"TOPIC" else [line for line in text.split(b"\n") if line]
-        if len(text) > 65536 or tag and "entries" in self.capabilities and lines != [text]:
+        is_whole = name == b"TOPIC" or tag and "entries" in self.capabilities
+        lines = [text] if is_whole else [line for line in text.split(b"\n") if line]
+        if len(text) > 65536 or tag and name != b"TOPIC" and (not text or self.has_too_many_lines(text)):
             return self.ping(lambda: self.send(b"211", tag, 542) if tag else self.send(b"500", "Command Failed"))
         if not self.publishing_count:
             self.history.publishing.acquire()
@@ -694,7 +703,7 @@ class ExtendedSession:
         kind = {b"SAY": "say", b"ME": "me", b"TOPIC": "topic"}[name]
         for line in lines:
             number = self.history.add(Entry(self, kind, client.text(line), style))
-            self.extension.send(self.server_side, name + b" 1" + client.FS + line + History.MARK + b"%d" % number + client.EOT)
+            self.extension.send(self.server_side, name + b" 1" + client.FS + line.replace(b"\n", History.LINE_END) + History.MARK + b"%d" % number + client.EOT)
         self.ping(lambda: self.end_publishing(tag, number if lines else None))
 
     def end_publishing(self, tag, number):
@@ -735,7 +744,7 @@ class ExtendedSession:
     def edit(self, fields):
         number, text = int(fields[0]), fields[1]
         style = self.options(fields[2:]).get("style", "") if "style" in self.capabilities else ""
-        error = (542 if not text or "\n" in text else 0) or self.refusal(number) or self.style_error(text.encode(), style)
+        error = (542 if not text or self.has_too_many_lines(text.encode()) else 0) or self.refusal(number) or self.style_error(text.encode(), style)
         if not error:
             entry = self.history.entries[number]
             entry.text, entry.style, entry.edited = text, style, joining.date()
@@ -937,7 +946,7 @@ class ExtendedSession:
             self.history.accept(int(number))
             entry = self.history.entries.get(int(number))
             style = entry.style if entry else ""
-        fields[-1:] = self.formatted(client.text(text), style)
+        fields[-1:] = self.formatted(client.text(text.replace(History.LINE_END, b"\n")), style)
         if "entries" in self.capabilities:
             if entry:
                 fields += ["id=%s" % client.text(number), "time=" + entry.time] + (["member=%d" % entry.is_member] if code == b"341" else [])
@@ -959,6 +968,10 @@ class ExtendedSession:
             self.posts_news = fields[harness.PRIVILEGES.index("post_news")] == b"1"
         if code == b"322" and "boards" in self.capabilities and self.boards.news_board:
             return None         # it is a topic
+        if code in (b"300", b"301") and "entries" not in self.capabilities:
+            for text in filter(None, fields[2].split("\n")):
+                self.send(code, *fields[:2], text, *fields[3:])
+            return None
         if not self.is_extended:
             return self.send(code, *fields)
         path = client.text(fields[0])

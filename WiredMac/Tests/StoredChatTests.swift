@@ -83,7 +83,10 @@ class StoredChatTests: ServerTestCase {
 		try await edit("three", to: "third,\nand last", as: noor)
 		mira.delete(try line("two", in: mira))
 		alex.delete(try line("waves", in: alex))
-		try await wait(for: ["Alex: first (edited)", "Noor: third, and last (edited)"], in: all)
+
+		let last = "Noor: third,\(noor.takesLinesInChat ? "\n" : " ")and last (edited)"
+
+		try await wait(for: ["Alex: first (edited)", last], in: all)
 
 		// The topic is an entry as well. Without its entry, the chat has none.
 		alex.setTopic("Friday", of: alex.publicChat)
@@ -92,7 +95,7 @@ class StoredChatTests: ServerTestCase {
 		alex.delete(try line("Friday", in: alex))
 		try await wait { all.allSatisfy { $0.publicChat.topic?.text == "" } }
 
-		let lines = ["Alex: first (edited)", "Noor: third, and last (edited)", "Alex has removed the topic"]
+		let lines = ["Alex: first (edited)", last, "Alex has removed the topic"]
 
 		try await wait(for: lines, in: all)
 		XCTAssertEqual(alex.publicChat.unreadCount, 1)
