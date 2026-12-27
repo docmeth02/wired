@@ -163,6 +163,7 @@ static wi_boolean_t						wd_pictures_is_waiting(uint64_t);
 static wi_boolean_t						wd_pictures_delete_waiting_file(wd_store_picture_t *, wi_string_t **);
 static wi_boolean_t						wd_pictures_parse_file_name(const char *, uint64_t *, wi_boolean_t *);
 static wi_boolean_t						wd_pictures_move_to_old_folder(wi_string_t *);
+static wi_boolean_t						wd_pictures_copy_to_old_folder(wi_string_t *, wi_string_t *, int *);
 static wi_string_t *					wd_pictures_old_folder(void);
 static wi_string_t *					wd_pictures_old_path(uint64_t);
 static void								wd_pictures_check_attachment(uint64_t, wi_string_t *, wi_string_t *);
@@ -1203,6 +1204,7 @@ static wi_boolean_t wd_pictures_parse_file_name(const char *name, uint64_t *numb
 /* What can't be moved stays where it is */
 static wi_boolean_t wd_pictures_move_to_old_folder(wi_string_t *path) {
 	wi_string_t		*folder = wd_pictures_old_folder(), *new_path;
+	int				error;
 	
 	if(!wd_pictures_claim_folder(folder, wd_pictures_folder_mark)) {
 		wi_log_error(WI_STR("Could not move %@, as %@ is not the folder of this server"), path, folder);
@@ -1212,14 +1214,52 @@ static wi_boolean_t wd_pictures_move_to_old_folder(wi_string_t *path) {
 	
 	new_path = wi_string_by_appending_path_component(folder, wi_string_last_path_component(path));
 	
-	/* the files area can be on another volume */
-	if(wi_fs_rename_path_without_replacing(path, new_path) ||
-	   (wi_error_code() == EXDEV && wi_fs_copy_path(path, new_path) && unlink(wi_string_cstring(path)) == 0))
+	if(wi_fs_rename_path_without_replacing(path, new_path))
 		return true;
 	
-	wi_log_error(WI_STR("Could not move %@ to %@: %m"), path, folder);
+	error = wi_error_code();
+	
+	/* the files area can be on another volume. The copy is also there if the server crashed before it deleted the file. */
+	if((error == EXDEV && wd_pictures_copy_to_old_folder(path, new_path, &error)) || wd_storage_files_are_equal(path, new_path)) {
+		wd_storage_sync_folder(folder);
+		
+		if(unlink(wi_string_cstring(path)) == 0)
+			return true;
+		
+		error = errno;
+	}
+	
+	wi_log_error(WI_STR("Could not move %@ to %@: %s"), path, folder, strerror(error));
 	
 	return false;
+}
+
+
+
+/* It only gets its name when it is complete and on the disk */
+static wi_boolean_t wd_pictures_copy_to_old_folder(wi_string_t *path, wi_string_t *new_path, int *error) {
+	wi_string_t		*temporary;
+	
+	temporary = wi_string_by_appending_path_component(wd_pictures_old_folder(),
+		wi_string_with_format(WI_STR(".%@"), wi_string_last_path_component(new_path)));
+	
+	/* a crash can have left a part of it */
+	(void) unlink(wi_string_cstring(temporary));
+	
+	if(!wd_storage_copy_file(path, temporary, 0600)) {
+		*error = errno;
+		
+		return false;
+	}
+	
+	if(!wi_fs_rename_path_without_replacing(temporary, new_path)) {
+		*error = wi_error_code();
+		(void) unlink(wi_string_cstring(temporary));
+		
+		return false;
+	}
+	
+	return true;
 }
 
 

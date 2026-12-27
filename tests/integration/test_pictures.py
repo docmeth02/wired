@@ -5,6 +5,9 @@ import os
 import shutil
 import signal
 import stat
+import subprocess
+import sys
+import tempfile
 import time
 import unittest
 
@@ -1262,6 +1265,61 @@ class DiskTest(PicturesTestCase):
         os.chflags(path, 0)
         self.reload(server)
         self.wait_stored(server, *numbers[2:])
+
+    def volume(self):
+        """A folder on another volume, with room for about a megabyte."""
+        if sys.platform != "darwin":
+            if not os.path.isdir("/dev/shm") or os.stat("/dev/shm").st_dev == os.stat(tempfile.gettempdir()).st_dev:
+                self.skipTest("there is no other volume")
+            folder = tempfile.mkdtemp(dir="/dev/shm")
+            self.addCleanup(shutil.rmtree, folder)
+            return folder
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        image, mount = os.path.join(folder, "volume.dmg"), os.path.join(folder, "volume")
+        os.mkdir(mount)
+        for command in (("create", "-size", "2m", "-fs", "HFS+", "-volname", "Wired Test", image),
+                        ("attach", image, "-nobrowse", "-mountpoint", mount)):
+            subprocess.run(("hdiutil", *command), check=True, capture_output=True)
+        self.addCleanup(subprocess.run, ("hdiutil", "detach", "-force", mount), check=True, capture_output=True)
+        return mount
+
+    def test_unknown_file_on_another_volume(self):
+        """It is copied completely before it is deleted, or stays. A crash in between leaves nothing for ever."""
+        folder = self.volume()
+        server = self.start_pictures()
+        member = self.pictures(server)
+        self.show(member, self.attach(server, member))
+        month = os.path.dirname(server.file(self.attachments(server)[0]))
+        contents = {"900-small.png": png(300000), "901-large.png": png(5000000)}
+        for name, data in contents.items():
+            with open(os.path.join(month, name), "wb") as file:
+                file.write(data)
+        server.stop()
+        server.settings["picture folder"] = os.path.join(folder, "pictures")
+        server.write_config()
+        server.start()
+        old = os.path.join(folder, "pictures.old")
+        with open(os.path.join(old, "900-small.png"), "rb") as file:
+            self.assertEqual(contents["900-small.png"], file.read())
+        self.assertFalse(os.path.exists(os.path.join(month, "900-small.png")))
+        if sys.platform == "darwin":
+            server.wait_log("901-large.png to ")
+            self.assertEqual(5000000, os.path.getsize(os.path.join(month, "901-large.png")))
+            self.assertFalse(os.path.exists(os.path.join(old, "901-large.png")))
+        server.stop()
+        for path in (os.path.join(month, "902-copied.png"), os.path.join(old, "902-copied.png"), os.path.join(month, "903-half.png")):
+            with open(path, "wb") as file:
+                file.write(PNG)
+        with open(os.path.join(old, ".903-half.png"), "wb") as file:
+            file.write(PNG[:50])
+        server.start()
+        for name in ("902-copied.png", "903-half.png"):
+            self.assertFalse(os.path.exists(os.path.join(month, name)))
+            with open(os.path.join(old, name), "rb") as file:
+                self.assertEqual(PNG, file.read())
+        self.assertFalse(os.path.exists(os.path.join(old, ".903-half.png")))
+        server.stop()
 
 
 class RacesTest(PicturesTestCase):

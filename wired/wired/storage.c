@@ -352,6 +352,54 @@ static wi_boolean_t wd_storage_resolve_folder(wi_string_t *path, char *folder, s
 
 
 
+/* On the disk when it returns, except for its name in the folder. Never replaces a file; if it fails, there is none, and errno
+   is set. */
+wi_boolean_t wd_storage_copy_file(wi_string_t *source, wi_string_t *path, mode_t mode) {
+	char			buffer[65536];
+	struct stat		sb, copy_sb;
+	ssize_t			length = -1;
+	int				in, out, error;
+	
+	in	= open(wi_string_cstring(source), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	out	= (in >= 0) ? open(wi_string_cstring(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode) : -1;
+	
+	if(out >= 0) {
+		while((length = read(in, buffer, sizeof(buffer))) > 0) {
+			if(!wd_storage_write_descriptor(out, buffer, length)) {
+				length = -1;
+				
+				break;
+			}
+		}
+		
+		if(length == 0 && (fsync(out) < 0 || fstat(in, &sb) < 0 || fstat(out, &copy_sb) < 0)) {
+			length = -1;
+		}
+		else if(length == 0 && sb.st_size != copy_sb.st_size) {
+			length = -1;
+			errno = EIO;
+		}
+	}
+	
+	error = errno;
+	
+	if(in >= 0)
+		close(in);
+	
+	if(out >= 0) {
+		close(out);
+		
+		if(length < 0)
+			unlink(wi_string_cstring(path));
+	}
+	
+	errno = error;
+	
+	return (length == 0);
+}
+
+
+
 /* Whether both are files with the same content. False also if this can't be found out. */
 wi_boolean_t wd_storage_files_are_equal(wi_string_t *path, wi_string_t *other_path) {
 	char			buffer[16384], other_buffer[16384];

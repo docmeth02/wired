@@ -70,6 +70,7 @@ static void							wd_test_line(void);
 static void							wd_test_styles(const char *);
 static void							wd_test_style_limits(void);
 static void							wd_test_random_styles(void);
+static void							wd_test_copy(void);
 static void							wd_test_lock(void);
 static void							wd_test_set_clock(void);
 static void							wd_test_rights(void);
@@ -174,6 +175,7 @@ int main(int argc, const char **argv) {
 	wd_test_styles(argv[1]);
 	wd_test_style_limits();
 	wd_test_random_styles();
+	wd_test_copy();
 	wd_test_lock();
 	wd_test_set_clock();
 	wd_test_rights();
@@ -549,6 +551,31 @@ static void wd_test_random_styles(void) {
 	
 	WD_TEST(accepted > 5000);
 	wi_release(pool);
+}
+
+
+
+/* The copy is complete or not there, and nothing is replaced */
+static void wd_test_copy(void) {
+	wi_string_t		*source = wd_test_path("source"), *path = wd_test_path("copy"), *link = wd_test_path("link");
+	struct stat		sb;
+	
+	WD_TEST(wd_storage_write_file(source, WI_STR("content"), 0644));
+	WD_TEST(wd_storage_copy_file(source, path, 0600));
+	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
+	WD_TEST(stat(wi_string_cstring(path), &sb) == 0 && (sb.st_mode & 0777) == 0600);
+	
+	WD_TEST(wd_storage_write_file(source, WI_STR("other"), 0644));
+	WD_TEST(!wd_storage_copy_file(source, path, 0600) && errno == EEXIST);
+	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
+	
+	WD_TEST(unlink(wi_string_cstring(path)) == 0);
+	WD_TEST(!wd_storage_copy_file(wi_string_by_deleting_last_path_component(source), path, 0600) && errno == EISDIR);
+	WD_TEST(wd_storage_is_missing(path));
+	WD_TEST(!wd_storage_copy_file(wd_test_path("missing"), path, 0600) && errno == ENOENT);
+	WD_TEST(symlink(wi_string_cstring(source), wi_string_cstring(link)) == 0);
+	WD_TEST(!wd_storage_copy_file(link, path, 0600) && errno == ELOOP);
+	WD_TEST(wd_storage_is_missing(path));
 }
 
 
