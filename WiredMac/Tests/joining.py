@@ -1,5 +1,6 @@
 """What a server for Wired 1.2 knows about rights, invitation codes, new accounts and pages, for an Extension in server.py."""
 
+import datetime
 import re
 import secrets
 import threading
@@ -224,7 +225,7 @@ class Administration:
             return None, 541
         note = options.get("note", "")
         try:
-            expires = time.mktime(time.strptime(options["expires"][:19], "%Y-%m-%dT%H:%M:%S")) if "expires" in options else time.time() + WEEK
+            expires = datetime.datetime.fromisoformat(options["expires"]).timestamp() if "expires" in options else time.time() + WEEK
         except ValueError:
             return None, 542
         if len(client.encode(note)) > 200 or expires <= time.time():

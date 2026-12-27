@@ -307,6 +307,58 @@ final class JoiningTests: ServerTestCase {
 		XCTAssertEqual(form.failure, RegistrationFailure.unclear.failureReason)
 	}
 
+	/// Nothing is created after the user has given up.
+	func testCancelledRegistration() async throws {
+		let server = try await startServer(.scripted)
+		let form = Registration(address: server.address, offer: RegistrationOffer(serverName: "", mode: .open))
+		var commands: [String] = []
+
+		fill(form, login: "zoe")
+		form.start(as: Profile(nick: "Zoe", status: ""), certificates: certificates) { _ in XCTFail("registered") }
+
+		let reading = Task {
+			while let command = await server.nextCommand() {
+				commands.append(command)
+			}
+		}
+
+		defer { reading.cancel() }
+
+		try await wait { commands.last == "HELLO" }
+		try server.send("200 Wired/2.1|1.1|Harbor||")
+		try await wait { commands.last == "PING" }
+		form.cancel()
+		try server.send("210 x1 draft=1 account=1|protocol=1.2 command=262144 text=65536 register=open")
+		try server.send("202 Pong")
+		try await wait { !form.isRunning }
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(commands.last, "PING")
+		XCTAssertNil(form.failure)
+	}
+
+	/// The guest keeps the bookmark until the new login works.
+	func testBookmarkAfterFailedLogin() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let answers = server.answer(agreement: "x1 draft=1 account=1", parameters: "protocol=1.2 command=262144 text=65536 register=open")
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "guest")
+
+		model.settings.bookmarks = [bookmark]
+		model.connect(to: bookmark)
+		try await wait { model.sessions.count == 1 && model.sessions[0].ownPerson != nil }
+
+		let form = Registration(guest: model.sessions[0])
+
+		fill(form, login: "zoe")
+		answers.cancel()
+		// This server only takes one connection.
+		model.finish(form, with: .failure(RegistrationFailure.notLoggedIn(reason: "")))
+		XCTAssertEqual(model.settings.bookmarks.map(\.login), ["guest"])
+		XCTAssertEqual(model.form.login, "zoe")
+		XCTAssertTrue(model.form.savesBookmark)
+		model.close(model.sessions[0])
+	}
+
 	func testForm() {
 		let form = Registration(address: ServerAddress(host: "harbor.example.com"), offer: RegistrationOffer(serverName: "", mode: .invite))
 
@@ -394,6 +446,40 @@ final class JoiningTests: ServerTestCase {
 		admin.accounts.save()
 		try await wait { !helper.has(.codes) }
 		XCTAssertEqual(helper.codes.list, [])
+
+		// They come back with the right.
+		try await wait { !admin.accounts.isSaving && admin.accounts.editor?.hasChanges == false }
+		try await edit(user("helper"), in: admin.accounts).set(.invite, to: .given)
+		admin.accounts.save()
+		try await wait { helper.codes.list.count == 1 }
+	}
+
+	/// The dates are those of the clock of the server.
+	func testExpiryByClockOfServer() async throws {
+		let server = try await startServer(.scripted)
+		let model = try makeModel()
+		let time = Date.now.addingTimeInterval(-10 * 24 * 3600)
+		var expires: String?
+		let answers = server.answer(agreement: "x1 draft=1 account=1 rights=1",
+			parameters: "protocol=1.2 command=262144 text=65536 register=invite time=\(time.protocolString)") { command in
+			if command.hasPrefix("CREATECODE") {
+				expires = command.split(separator: "expires=").last.map(String.init)
+			}
+
+			return []
+		}
+
+		defer { answers.cancel() }
+
+		model.form.address = server.address.hostAndPort
+		model.connect()
+		try await wait { model.sessions.first?.privileges.createAccounts == true }
+		_ = await model.sessions[0].codes.create(count: 1, validFor: .seconds(24 * 3600), note: "")
+
+		let date = try Date(try XCTUnwrap(expires), strategy: .iso8601)
+
+		XCTAssertEqual(date.timeIntervalSince(time), 24 * 3600, accuracy: 30)
+		model.close(model.sessions[0])
 	}
 
 	// MARK: - Password
@@ -489,14 +575,24 @@ final class JoiningTests: ServerTestCase {
 		XCTAssertEqual(reports, ["page messages: Zoe: Please help."])
 		XCTAssertEqual(admin.pages.list.count, 1)
 
+		// The same words are news again if the server stores them later.
+		admin.close()
+		_ = try await guest.page("Please help.")
+
+		let second = try await logInAdmin(to: server)
+
+		try await wait { second.pages.list.count == 2 }
+		XCTAssertEqual(second.pages.unreadCount, 2)
+		try await usePages(of: second, guest: guest)
+	}
+
+	private func usePages(of admin: Session, guest: Session) async throws {
 		admin.shownPage = .pages
 		XCTAssertEqual(admin.pages.unreadCount, 0)
 		admin.pages.delete(admin.pages.list)
 		try await wait { admin.pages.list.isEmpty }
 
 		// Three in an hour are enough.
-		_ = try await guest.page("Once more.")
-
 		do {
 			_ = try await guest.page("And again.")
 			XCTFail("too many pages")

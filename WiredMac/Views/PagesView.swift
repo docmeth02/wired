@@ -216,7 +216,7 @@ struct PageSysopView: View {
 			do {
 				isStored = try await session.page(text)
 			} catch {
-				failure = error.reasonOrTitle
+				failure = StoredPages.explain(error)
 			}
 
 			isRunning = false

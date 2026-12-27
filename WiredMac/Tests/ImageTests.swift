@@ -649,7 +649,7 @@ final class ImageTests: ViewTestCase {
 		if isEnglish {
 			XCTAssertTrue(labels.contains("Privileges"))
 
-			for text in ["Rights", "Invitation Codes", "Sysop Pages", "Page the Sysop"] {
+			for text in ["Rights", "Invitation Codes", "Sysop Pages"] {
 				XCTAssertFalse(labels.contains { $0.hasPrefix(text) }, text)
 			}
 		}

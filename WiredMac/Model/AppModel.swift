@@ -443,21 +443,21 @@ final class AppModel {
 		}
 	}
 
-	private func finish(_ registration: Registration, with result: Result<Login, any Error>) {
-		var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
-
-		// The bookmark of the guest is for the new login from now on. It may be for another server by now.
-		if bookmark?.address.key == registration.address.key {
-			bookmark?.login = registration.login
-			bookmark.map { settings.bookmarks[like: $0] = $0 }
-		} else {
-			bookmark = nil
-		}
-
+	func finish(_ registration: Registration, with result: Result<Login, any Error>) {
 		sheet = nil
 
 		switch result {
 		case .success(let login):
+			var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
+
+			// The bookmark of the guest is for the new login from now on. It may be for another server by now.
+			if bookmark?.address.key == registration.address.key {
+				bookmark?.login = registration.login
+				bookmark.map { settings.bookmarks[like: $0] = $0 }
+			} else {
+				bookmark = nil
+			}
+
 			if let guest = registration.guest {
 				if guest.hasUnsavedChanges || guest.runningTransferCount > 0 {
 					if bookmark != nil {
@@ -473,12 +473,8 @@ final class AppModel {
 
 		case .failure(let error):
 			// The account exists, so that connecting is all that is left to do.
-			if let bookmark {
-				save(registration.password, for: bookmark)
-			}
-
 			form = Form(address: registration.address.displayName, login: registration.login, password: registration.password,
-				savesBookmark: registration.savesBookmark && bookmark == nil)
+				savesBookmark: registration.savesBookmark)
 			show(.start)
 			alerts.show(error)
 		}

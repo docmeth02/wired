@@ -252,9 +252,7 @@ struct NewCodesView: View {
 			let (codes, error) = await codes.create(count: count, validFor: validity.duration, note: note)
 
 			created = codes
-			failure = error.map { error in
-				codes.isEmpty ? InvitationCodes.explain(error) : String(localized: "The server has not created the other codes: \(InvitationCodes.explain(error))")
-			}
+			failure = error.map { InvitationCodes.explain($0, isPartial: !codes.isEmpty) }
 		}
 	}
 }

@@ -89,8 +89,10 @@ final class StoredPages {
 
 			do {
 				try await session?.perform([.pages]) { message in
-					if case .storedPage(let page) = message, pages.count < Self.maximumPages {
+					if case .storedPage(let page) = message {
+						// The latest come last.
 						pages.append(page)
+						pages.removeFirst(max(pages.count - Self.maximumPages, 0))
 					}
 				}
 
@@ -117,6 +119,9 @@ final class StoredPages {
 				seen.insert(page.id)
 			}
 		}
+
+		// The server has not stored the others.
+		received = []
 
 		let new = pages.filter { !known.contains($0.id) && !seen.contains($0.id) }
 
@@ -149,6 +154,11 @@ final class StoredPages {
 
 			load()
 		}
+	}
+
+	/// Why a page was not sent.
+	static func explain(_ error: any Error) -> String {
+		error is LinkError ? String(localized: "The connection was lost before the server answered. Your page may have been sent.") : error.reasonOrTitle
 	}
 
 	private func show(_ error: any Error) {

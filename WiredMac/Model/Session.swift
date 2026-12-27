@@ -67,7 +67,13 @@ final class Session: Identifiable {
 		didSet { rememberServerName() }
 	}
 	/// What can be used beyond Wired 1.1. Without it, everything is as in that version.
-	private(set) var agreement: Agreement?
+	private(set) var agreement: Agreement? {
+		didSet {
+			if let time = agreement?.parameters.time {
+				serverTimeOffset = time.timeIntervalSinceNow
+			}
+		}
+	}
 	/// The picture of the server, after `loadBanner()`.
 	private(set) var banner: CGImage?
 	private(set) var security: LinkSecurity
@@ -276,7 +282,6 @@ final class Session: Identifiable {
 		files.connectionBegan()
 		transfers.connectionBegan()
 		accounts.connectionBegan()
-		codes.connectionBegan()
 		pages.connectionBegan()
 	}
 

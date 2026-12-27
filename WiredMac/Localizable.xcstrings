@@ -19248,6 +19248,64 @@
         }
       }
     },
+    "The connection was lost before the server answered. It may have created a code that nobody knows." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung brach ab, bevor der Server geantwortet hat. Vielleicht hat er einen Code erstellt, den niemand kennt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été perdue avant la réponse du serveur. Il a peut-être créé un code que personne ne connaît."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connessione si è interrotta prima della risposta del server. Potrebbe aver creato un codice che nessuno conosce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが応答する前に接続が切れました。誰も知らないコードが作成された可能性があります。"
+          }
+        }
+      }
+    },
+    "The connection was lost before the server answered. Your page may have been sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung brach ab, bevor der Server geantwortet hat. Vielleicht wurde Ihr Ruf gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion a été perdue avant la réponse du serveur. Votre appel a peut-être été envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connessione si è interrotta prima della risposta del server. La tua chiamata potrebbe essere stata inviata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが応答する前に接続が切れました。呼び出しは送信された可能性があります。"
+          }
+        }
+      }
+    },
     "The details of the user could not be loaded." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -112,7 +112,7 @@ final class Messages {
 
 		if !isOwn {
 			if isShown, selection == conversation.id {
-				announcer.add("\(conversation.person.nick): \(text.string)")
+				announcer.add(isPage ? String(localized: "Page from \(conversation.person.nick): \(text.string)") : "\(conversation.person.nick): \(text.string)")
 			} else {
 				conversation.unreadCount += 1
 			}

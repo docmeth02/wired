@@ -1,3 +1,5 @@
+import Foundation
+
 /// Something beyond Wired 1.1 that a client and a server can agree to use, by its name in the protocol.
 enum Capability: String, CaseIterable, Sendable {
 	/// What users may do is told by the names of their rights.
@@ -54,6 +56,8 @@ struct Agreement: Equatable, Sendable {
 		/// The most parts of a text with formatting.
 		var styleCount: Int
 		var registration: RegistrationMode
+		/// The clock of the server when it sent this.
+		var time: Date?
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -70,6 +74,7 @@ struct Agreement: Equatable, Sendable {
 			lineCount = max(values.number("lines") ?? 1, 1)
 			styleCount = values.number("styles") ?? 256
 			registration = values["register"].flatMap { RegistrationMode(rawValue: $0) } ?? .off
+			time = values.date("time")
 		}
 	}
 

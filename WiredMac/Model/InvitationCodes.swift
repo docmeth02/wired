@@ -23,7 +23,6 @@ final class InvitationCodes {
 
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
-	@ObservationIgnored private var isLoaded = false
 	@ObservationIgnored private var loading: Task<Void, Never>?
 
 	init(session: Session, alerts: AlertQueue) {
@@ -55,18 +54,11 @@ final class InvitationCodes {
 		secrets[code.id]
 	}
 
-	func connectionBegan() {
-		isLoaded = false
-	}
-
 	/// The user may see other codes now, or none.
 	func rightsChanged() {
 		if canList {
-			if isLoaded {
-				load()
-			}
+			load()
 		} else {
-			isLoaded = false
 			loading?.cancel()
 			isLoading = false
 			list = []
@@ -74,17 +66,10 @@ final class InvitationCodes {
 		}
 	}
 
-	func loadIfNeeded() {
-		if !isLoaded {
-			load()
-		}
-	}
-
 	/// Loads the list. Another call begins anew.
 	func load() {
 		guard canList else { return }
 
-		isLoaded = true
 		isLoading = true
 		loading?.cancel()
 		loading = Task {
@@ -92,8 +77,10 @@ final class InvitationCodes {
 
 			do {
 				try await session?.perform([.codes]) { message in
-					if case .invitationCode(let code) = message, codes.count < Self.maximumCodes {
+					if case .invitationCode(let code) = message {
+						// The latest come last.
 						codes.append(code)
+						codes.removeFirst(max(codes.count - Self.maximumCodes, 0))
 					}
 				}
 
@@ -104,7 +91,6 @@ final class InvitationCodes {
 			} catch {
 				guard !Task.isCancelled else { return }
 
-				isLoaded = false
 				show(error)
 			}
 
@@ -115,7 +101,7 @@ final class InvitationCodes {
 	/// Creates codes one after the other until the server refuses one. Returns those that it has created, and why it has
 	/// not created the others.
 	func create(count: Int, validFor duration: Duration?, note: String) async -> (codes: [InvitationCode], error: (any Error)?) {
-		guard canCreate, !isCreating else { return ([], nil) }
+		guard !isCreating else { return ([], nil) }
 
 		isCreating = true
 
@@ -158,13 +144,19 @@ final class InvitationCodes {
 		}
 	}
 
-	/// Why the server has refused to create a code.
-	static func explain(_ error: any Error) -> String {
-		switch (error as? ServerError)?.code {
+	/// Why the server has not created a code, although it has created some of them if `isPartial`.
+	static func explain(_ error: any Error, isPartial: Bool = false) -> String {
+		if error is LinkError {
+			return String(localized: "The connection was lost before the server answered. It may have created a code that nobody knows.")
+		}
+
+		let reason = switch (error as? ServerError)?.code {
 		case .tooManyRequests: String(localized: "You have too many valid codes, or have created too many of them today.")
 		case .contentRefused: String(localized: "The server does not accept the note or how long the code is valid.")
 		default: error.reasonOrTitle
 		}
+
+		return isPartial ? String(localized: "The server has not created the other codes: \(reason)") : reason
 	}
 
 	private func show(_ error: any Error) {
