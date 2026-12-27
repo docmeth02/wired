@@ -89,8 +89,8 @@ final class AlertQueue {
 			count += other.resourceForkCount
 		}
 
-		let message = count == 1 ? String(localized: "“\(name)” has a resource fork, which Wired can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely.") :
-			String(localized: "\(count) files have resource forks, which Wired can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely.")
+		let message = count == 1 ? String(localized: "“\(name)” has a resource fork, which Wired Classic can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely.") :
+			String(localized: "\(count) files have resource forks, which Wired Classic can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely.")
 		let failure = Failure(title: String(localized: "Files Are Not Sent Completely"), message: message, resourceForkCount: count)
 
 		if let index {

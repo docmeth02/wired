@@ -595,7 +595,7 @@ final class ModelTests: ServerAppTestCase {
 		model.startOrStop()
 		XCTAssertEqual(model.progress, "Stopping the server…")
 		try await wait { model.progress == nil && !model.status.isRunning }
-		XCTAssertEqual(model.status.text, "Wired is not running")
+		XCTAssertEqual(model.status.text, "Wired Classic is not running")
 		try await start(model)
 
 		// The server outlives the application.

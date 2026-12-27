@@ -382,7 +382,7 @@ final class AccountsTests: ServerAppTestCase {
 		let model = try await openModel()
 
 		XCTAssertEqual(prompter.passwordRequests, ["admin"], "asked at the start")
-		XCTAssertEqual(model.status.text, "Wired needs an administrator password before it can start")
+		XCTAssertEqual(model.status.text, "Wired Classic needs an administrator password before it can start")
 		model.startOrStop()
 		XCTAssertEqual(prompter.passwordRequests.count, 2)
 		XCTAssertNil(model.progress)
