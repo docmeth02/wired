@@ -214,7 +214,7 @@ final class Registration: Identifiable {
 		} else if !password.isEmpty, let problem = PasswordProblem(of: password, repeated: repeatedPassword, login: login),
 			problem != .notRepeated || !repeatedPassword.isEmpty {
 			.password(problem)
-		} else if mode == .approval, text.utf8.count > Self.maximumTextLength {
+		} else if needsApproval, text.utf8.count > Self.maximumTextLength {
 			.text
 		} else if mode != .open, !code.allSatisfy(\.isWhitespace), InvitationCode.normalized(code) == nil {
 			.code

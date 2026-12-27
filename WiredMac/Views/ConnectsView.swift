@@ -36,6 +36,12 @@ struct ConnectsView: View {
 			}
 		}
 		.onAppear(perform: connects.load)
+		// After another connection. Whoever is idle and gets the right stays idle.
+		.onChange(of: connects.canList) {
+			if !session.isIdle {
+				connects.load()
+			}
+		}
 	}
 
 	private func showProfile(of connect: Connect) {

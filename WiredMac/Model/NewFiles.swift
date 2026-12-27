@@ -90,7 +90,20 @@ final class NewFiles {
 	}
 
 	var shownFiles: [NewFile] {
-		newFiles(since: period == .visit ? lastVisit : .now - Self.month)
+		newFiles(since: periodStart)
+	}
+
+	private var periodStart: Date? {
+		period == .visit ? lastVisit : monthStart
+	}
+
+	private var monthStart: Date {
+		.now + (session?.serverTimeOffset ?? 0) - Self.month
+	}
+
+	/// Whether all files of the period are known, also if there are none.
+	var isLoaded: Bool {
+		start.map { $0 <= periodStart ?? .distantPast } == true
 	}
 
 	private func newFiles(since date: Date?) -> [NewFile] {
@@ -101,7 +114,14 @@ final class NewFiles {
 
 	/// The first connection decides since when files are new. A connection that was only interrupted is the same visit.
 	func connectionBegan(lastVisit: Date?) {
-		guard let session, canList else { return }
+		guard let session else { return }
+
+		// The server can be another one than before.
+		guard canList else {
+			(files, start, seen) = ([], nil, 0)
+
+			return update()
+		}
 
 		let key = "\(session.login)@\(session.address.key)"
 		let isFirst = start == nil && self.lastVisit == nil
@@ -127,8 +147,7 @@ final class NewFiles {
 	func load() {
 		guard canList else { return }
 
-		let month = Date.now - Self.month
-		let start = period == .visit ? lastVisit ?? month : min(lastVisit ?? month, month)
+		let start = min(lastVisit ?? monthStart, period == .visit ? .distantFuture : monthStart)
 
 		isLoading = true
 		loading?.cancel()
@@ -177,7 +196,7 @@ final class NewFiles {
 
 	/// The page is shown with all that is there.
 	func see() {
-		if start != nil {
+		if canList, start != nil {
 			seen = max(seen, files.first?.number ?? 0)
 		}
 	}

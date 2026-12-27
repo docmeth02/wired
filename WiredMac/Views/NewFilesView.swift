@@ -51,7 +51,7 @@ struct NewFilesView: View {
 			Button("Reload", systemImage: "arrow.clockwise") { newFiles.load() }
 				.help("Load the list again")
 				.disabled(!newFiles.canList)
-			Button("Show in Folder") { showInFolder(newFiles.selection) }
+			Button("Show in Folder", systemImage: "folder") { showInFolder(newFiles.selection) }
 				.help("Show the selected file in the folder that contains it")
 				.disabled(!session.isConnected || newFiles.selection.count != 1)
 			Button("Download", systemImage: "arrow.down.to.line") { actions.download(files) }
@@ -119,6 +119,8 @@ struct NewFilesView: View {
 		if newFiles.canList, newFiles.rows.isEmpty {
 			if newFiles.isLoading {
 				LoadingView()
+			} else if !newFiles.isLoaded {
+				ContentUnavailableView("The New Files Are Not Known", systemImage: "sparkles", description: Text("The server has not listed them."))
 			} else if newFiles.period == .visit, let date = newFiles.lastVisit {
 				ContentUnavailableView("Nothing New", systemImage: "sparkles",
 					description: Text("There are no new files since your last visit \(date.relativeDescription(in: .middleOfSentence))."))

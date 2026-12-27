@@ -3271,13 +3271,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nuovo file"
+                  "value" : "%lld nuovo documento"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nuovi file"
+                  "value" : "%lld nuovi documenti"
                 }
               }
             }
@@ -9248,7 +9248,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scegli da quando elencare i file"
+            "value" : "Scegli da quando elencare i documenti"
           }
         },
         "ja" : {
@@ -27648,7 +27648,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nascondi File"
+            "value" : "Nascondi Documenti"
           }
         },
         "ja" : {
@@ -28083,7 +28083,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nuovi File"
+            "value" : "Nuovi Documenti"
           }
         },
         "ja" : {
@@ -29018,7 +29018,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra File"
+            "value" : "Mostra Documenti"
           }
         },
         "ja" : {
@@ -29163,7 +29163,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra i nuovi file di questo server"
+            "value" : "Mostra i nuovi documenti di questo server"
           }
         },
         "ja" : {
@@ -29221,7 +29221,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostra il file selezionato nella sua cartella"
+            "value" : "Mostra il documento selezionato nella sua cartella"
           }
         },
         "ja" : {
@@ -29383,6 +29383,64 @@
         }
       }
     },
+    "The New Files Are Not Known" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die neuen Dateien sind nicht bekannt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux fichiers ne sont pas connus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi documenti non sono noti"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいファイルを確認できません"
+          }
+        }
+      }
+    },
+    "The server has not listed them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat sie nicht aufgelistet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur ne les a pas indiqués."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non li ha elencati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバから一覧が送られませんでした。"
+          }
+        }
+      }
+    },
     "There are no new files from the last 30 days." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29401,7 +29459,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun nuovo file negli ultimi 30 giorni."
+            "value" : "Nessun nuovo documento negli ultimi 30 giorni."
           }
         },
         "ja" : {
@@ -29430,7 +29488,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nessun nuovo file dalla tua ultima visita (%@)."
+            "value" : "Nessun nuovo documento dalla tua ultima visita (%@)."
           }
         },
         "ja" : {

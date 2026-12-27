@@ -496,11 +496,8 @@ final class AppModel {
 			let applicant = Applicant(address: registration.address, login: registration.login, isNew: true, isGuest: registration.guest?.isConnected == true)
 
 			// A guest keeps the bookmark, which still works.
-			if registration.savesBookmark, !settings.bookmarks.contains(where: { $0.address.key == registration.address.key && $0.login == registration.login }) {
-				let bookmark = Bookmark(name: "", address: registration.address, login: registration.login)
-
-				settings.bookmarks.append(bookmark)
-				save(registration.password, for: bookmark)
+			if registration.savesBookmark {
+				saveBookmark(for: applicant, password: registration.password)
 			}
 
 			settings.applications[applicant.key] = .now
@@ -537,6 +534,18 @@ final class AppModel {
 			show(.start)
 			alerts.show(error)
 		}
+	}
+
+	/// The password is right, although it can't be used yet. After an earlier application there can already be a bookmark.
+	private func saveBookmark(for applicant: Applicant, password: String) {
+		let bookmark = settings.bookmarks.first { $0.address.key == applicant.address.key && $0.login == applicant.login } ??
+			Bookmark(name: "", address: applicant.address, login: applicant.login)
+
+		if !settings.bookmarks.contains(where: { $0.id == bookmark.id }) {
+			settings.bookmarks.append(bookmark)
+		}
+
+		save(password, for: bookmark)
 	}
 
 	/// Comes in without the account that nobody has approved yet.
@@ -702,6 +711,12 @@ final class AppModel {
 						self?.start(request, accepting: change)
 					}))
 				} else if error.isWaitingForApproval {
+					if let bookmark = request.bookmark, request.credentials != nil {
+						save(credentials.password, for: bookmark)
+					} else if request.savesBookmark {
+						saveBookmark(for: applicant, password: credentials.password)
+					}
+
 					settings.applications[applicant.key] = .now
 					sheet = .waiting(applicant)
 				} else if error.isRefusedLogin, let bookmark = request.bookmark {
