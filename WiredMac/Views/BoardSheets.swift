@@ -228,6 +228,7 @@ struct BoardEditorView: View {
 			Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
 				GridRow {
 					Text("Account or Group")
+						.lineLimit(1)
 						.frame(maxWidth: .infinity, alignment: .leading)
 					Text("Read")
 					Text("Topics")
@@ -419,10 +420,10 @@ struct AccountBoardsView: View {
 						}
 					}
 
-					HStack(spacing: 14) {
-						setting("Read", \.canRead, on: board)
-						setting("Topics", \.canStartTopics, on: board)
-						setting("Replies", \.canReply, on: board)
+					// In a small window they are below each other.
+					ViewThatFits(in: .horizontal) {
+						HStack(spacing: 14) { settings(on: board) }
+						VStack(alignment: .leading, spacing: 4) { settings(on: board) }
 					}
 				}
 				.padding(.vertical, 3)
@@ -431,11 +432,19 @@ struct AccountBoardsView: View {
 		.frame(maxWidth: 480, alignment: .leading)
 	}
 
+	@ViewBuilder
+	private func settings(on board: Board) -> some View {
+		setting("Read", \.canRead, on: board)
+		setting("Topics", \.canStartTopics, on: board)
+		setting("Replies", \.canReply, on: board)
+	}
+
 	private func setting(_ title: LocalizedStringKey, _ value: WritableKeyPath<Board.Access, Bool?>, on board: Board) -> some View {
-		HStack(spacing: 6) {
+		VStack(alignment: .leading, spacing: 2) {
 			Text(title)
 				.font(.callout)
 				.foregroundStyle(.secondary)
+				.fixedSize()
 				.accessibilityHidden(true)
 			SettingMenu(title: title, name: board.name, setting: Binding(get: { RightSetting(editor.access(to: board)[keyPath: value]) }, set: { setting in
 				var access = editor.access(to: board)
