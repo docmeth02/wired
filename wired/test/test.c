@@ -1623,6 +1623,7 @@ static void wd_test_reactions(void) {
 	WD_TEST(wd_store_delete_account(WD_STORE_USER, anna, false));
 	WD_TEST(wi_is_equal(wd_test_reactions_of_entry(2, NULL), WI_STR("a1 a=berta,1 ")) && wi_array_count(wd_store_reactions(5)) == 0);
 	WD_TEST(wd_test_react(2, "a", anna, true) == WD_STORE_NOT_FOUND);
+	WD_TEST(wd_test_react(4, "a", berta, true) == WD_STORE_NOT_FOUND && wd_test_react(99, "a", berta, true) == WD_STORE_NOT_FOUND);
 	wd_test_query(path, "UPDATE accounts SET missing = 1 WHERE identity = 'berta'");
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0) && wi_array_count(wd_store_reactions(2)) == 0);
 	wd_store_close();

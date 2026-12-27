@@ -118,12 +118,13 @@ static wi_boolean_t wd_store_add_reaction(wd_store_reaction_t *reaction, wi_uint
 		return true;
 	}
 	
-	/* the account may have been deleted since it was looked at */
+	/* the account and the entry may have been deleted since they were looked at */
 	if(wd_store_execute(NULL,
 			"INSERT OR IGNORE INTO reactions (number, entry, emoji, position, identity, nick, login) "
 			"SELECT n.number, ?1, ?2, COALESCE((SELECT position FROM reactions WHERE entry = ?1 AND emoji = ?2 LIMIT 1), n.number), ?3, ?4, ?5 "
 			"FROM (SELECT COALESCE(MAX(number), 0) + 1 AS number FROM reactions) n "
-			"WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE type = 1 AND identity = ?3 AND deleted IS NOT NULL)", "nssss",
+			"WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE type = 1 AND identity = ?3 AND deleted IS NOT NULL) AND "
+			"(EXISTS (SELECT 1 FROM entries WHERE number = ?1 AND NOT deleted) OR EXISTS (SELECT 1 FROM posts WHERE number = ?1 AND NOT deleted))", "nssss",
 			(int64_t) reaction->entry, reaction->emoji, reaction->identity, reaction->nick, reaction->login) != SQLITE_DONE)
 		return false;
 	
