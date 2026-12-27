@@ -60,7 +60,7 @@ Without this setting, the server accepts connections with IPv4 and IPv6. An IPv6
 .Pp
 Example: address = 127.0.0.1, address = 2001:db8::1, address = localhost, address = eth0
 .It Va attachments
-Whether pictures in the public chat, and on boards that everybody can read, are in a folder among the files as well. Users of old clients can download them there; without it they only see the name of a picture. Everybody who can see the files can see them, too, and whoever can delete files can delete a picture for all. If this is changed to no, the files are removed, and the pictures stay for new clients. If it is changed to yes, only new pictures get a file. The default is yes.
+Whether pictures in the public chat, and on boards that everybody can read, are in a folder among the files as well. Users of old clients can download them there; without it they only see the name of a picture. Everybody who can see the files can see them, too, and whoever can delete files can delete a picture for all. This is also true for a file that another program removes while the server is running, so stop the server before you replace the files with an older copy. If this is changed to no, the files are removed, and the pictures stay for new clients. If it is changed to yes, only new pictures get a file. The default is yes.
 .Pp
 Example: attachments = yes
 .It Va attachments folder
