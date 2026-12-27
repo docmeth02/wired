@@ -1057,6 +1057,75 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         self.assertEqual([PNG, PNG], [self.fetch(server, member, one) for one in (number, second)])
         self.assertEqual(["", ""], [picture["path"] for picture in self.parse(self.entries(member)[0][-1]["pictures"])])
 
+    def test_older_files_without_the_database(self):
+        """Nobody has deleted what was missing before the server could look for it."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        numbers = [self.attach(server, member) for _ in range(2)]
+        entries = [self.show(member, number) for number in numbers]
+        server.stop()
+        shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
+        os.rename(server.path("database"), server.path("moved"))
+        os.mkdir(server.path("database"))
+        server.start()
+        os.rmdir(server.path("database"))
+        os.rename(server.path("moved"), server.path("database"))
+        # The server only tries it again after a while.
+        wait_until(lambda: "pictures" in self.pictures(server).extension)
+        member = self.pictures(server)
+        self.assertEqual(0, member.run("EDIT", entries[0], "Changed").code)
+        self.assertEqual([PNG, PNG], [self.fetch(server, member, number) for number in numbers])
+        server.wait_log("but no user has deleted it", 2)
+        self.check_without_files(server, numbers)
+
+    def test_files_that_are_away(self):
+        """The volume of the files is missing at the start, and has older ones later."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number = self.attach(server, member)
+        entry = self.show(member, number)
+        server.stop()
+        shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
+        os.rename(server.file(), server.path("volume"))
+        server.start()
+        member = self.pictures(server)
+        os.rename(server.path("volume"), server.file())
+        self.assertEqual(0, member.run("EDIT", entry, "Changed").code)
+        self.assertEqual(PNG, self.fetch(server, member, number))
+        self.reload(server)
+        server.wait_log("but no user has deleted it")
+        self.check_without_files(server, [number])
+
+    def test_folder_that_was_removed(self):
+        """The server creates a new one while it runs, in which the files of the older pictures are missing."""
+        for sends in (True, False):
+            with self.subTest(sends=sends):
+                server = self.start_pictures()
+                member = self.pictures(server)
+                number = self.attach(server, member)
+                entry = self.show(member, number)
+                shutil.rmtree(server.file("Attachments"))
+                if sends:
+                    self.show(member, self.attach(server, member))
+                    self.assertEqual(1, len(self.attachments(server)))
+                    self.assertEqual(0, member.run("EDIT", entry, "Changed").code)
+                    self.assertEqual(PNG, self.fetch(server, member, number))
+                self.reload(server)
+                wait_until(lambda: self.parse(self.entries(member)[0][0]["pictures"])[0]["path"] == "")
+                self.assertEqual(PNG, self.fetch(server, member, number))
+                # From now on, a missing file is one that somebody has deleted.
+                last = self.attach(server, member)
+                self.show(member, last)
+                os.unlink(server.file("Attachments", time.strftime("%Y-%m"), last + "-Sunset.png"))
+                self.fetch(server, member, last, code=540)
+                self.assertEqual(PNG, self.fetch(server, member, number))
+
+    def check_without_files(self, server, numbers):
+        member = self.pictures(server)
+        self.assertEqual(numbers, self.stored(server))
+        self.assertEqual([PNG] * len(numbers), [self.fetch(server, member, number) for number in numbers])
+        self.assertEqual([""] * len(numbers), [self.parse(entry["pictures"])[0]["path"] for entry in self.entries(member)[0]])
+
     def test_deletion_before_the_end(self):
         """What a user has deleted is not taken for what was missing at the start."""
         server = self.start_pictures()
