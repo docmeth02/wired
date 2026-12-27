@@ -1569,6 +1569,44 @@ final class ExtendedViewTests: ViewTestCase {
 		XCTAssertNotNil(window.contentView)
 	}
 
+	/// The same with the pages for profiles, new files and applications.
+	func testClosedSessionsWithNewPagesAreReleased() async throws {
+		struct Closed {
+			weak var session: Session?
+			weak var newFiles: NewFiles?
+			weak var connects: Connects?
+			weak var applications: Applications?
+		}
+
+		let server = try await startJoiningServer(.approval, version: .simulated, with: "profiles", "files")
+		let model = try makeModel(bookmarks: [])
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+		var closed: [Closed] = []
+
+		try await server.order("file 60 5 /a.txt")
+
+		for number in 0..<4 {
+			model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+			model.connect()
+			try await wait { model.sessions.first?.applications.canList == true && model.sessions.first?.newFiles.isLoaded == true }
+
+			let session = model.sessions[0]
+
+			closed.append(Closed(session: session, newFiles: session.newFiles, connects: session.connects, applications: session.applications))
+
+			for page in [SessionPage.newFiles, .connects, .applications].dropLast(number) {
+				model.show(page, of: session)
+				try await Task.sleep(for: .milliseconds(100))
+			}
+
+			model.close(session)
+			try await wait { model.sessions.isEmpty }
+		}
+
+		try await wait { closed.allSatisfy { $0.session == nil && $0.newFiles == nil && $0.connects == nil && $0.applications == nil } }
+		XCTAssertNotNil(window.contentView)
+	}
+
 	/// The view of the text belongs to the chat and must not keep it.
 	func testClosedSessionIsReleased() async throws {
 		let server = try await startServer(.wired)

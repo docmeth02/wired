@@ -1533,6 +1533,7 @@ final class Session: Identifiable {
 			updateNewsPage()
 			codes.rightsChanged()
 			pages.load()
+			applications.load()
 		}
 
 		if person.nick != oldNick {

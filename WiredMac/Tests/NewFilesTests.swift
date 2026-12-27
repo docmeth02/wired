@@ -99,6 +99,27 @@ class NewFilesTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// What is not known is not called empty, and without a connection nothing is seen.
+	func testUnknownFiles() async throws {
+		let server = try await startJoiningServer(with: "profiles", "files")
+
+		try await server.order("connected 120 Alex admin")
+		try await server.order("file 60 5 /a.txt")
+
+		let admin = try await logIn("Alex", to: server, login: "admin")
+		let newFiles = admin.newFiles
+
+		try await wait { !newFiles.isLoading }
+		XCTAssertTrue(newFiles.isLoaded)
+		newFiles.period = .month
+		XCTAssertFalse(newFiles.isLoaded)
+		admin.close()
+		try await wait { !newFiles.isLoading }
+		XCTAssertFalse(newFiles.isLoaded)
+		newFiles.see()
+		XCTAssertEqual(newFiles.unseenCount, 1)
+	}
+
 	/// Guests have no last visit for the server, so the client remembers it. At the first one, nothing is called new.
 	func testGuest() async throws {
 		let server = try await startJoiningServer(with: "files")

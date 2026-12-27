@@ -53,10 +53,10 @@ class JoiningTests: ServerTestCase {
 		return try XCTUnwrap(accounts.editor)
 	}
 
-	private func fill(_ registration: Registration, login: String, code: String = "") {
+	private func fill(_ registration: Registration, login: String, code: String = "", password: String = "lighthouse") {
 		registration.login = login
-		registration.password = "lighthouse"
-		registration.repeatedPassword = "lighthouse"
+		registration.password = password
+		registration.repeatedPassword = password
 		registration.code = code
 	}
 
@@ -149,13 +149,13 @@ class JoiningTests: ServerTestCase {
 		return server
 	}
 
-	private func apply(_ model: AppModel, to server: TestServer) async throws {
+	private func apply(_ model: AppModel, to server: TestServer, password: String = "lighthouse") async throws {
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", savesBookmark: true)
 		model.askForRegistration()
 
 		let form = try await registration(model)
 
-		fill(form, login: "zoe")
+		fill(form, login: "zoe", password: password)
 		form.text = "I am a friend of Mira.\n"
 		XCTAssertTrue(form.needsApproval)
 		XCTAssertFalse(form.needsCode)
@@ -251,10 +251,28 @@ class JoiningTests: ServerTestCase {
 		try await wait { !model.isConnecting }
 		XCTAssertEqual(model.refusal(of: bookmark), DeclinedApplication().failureReason)
 
-		// Another application is possible.
-		try await apply(model, to: server)
+		// Another application is possible, and the bookmark gets its password.
+		try await apply(model, to: server, password: "foghorn at night")
 		XCTAssertTrue(try applicant(model).isNew)
 		XCTAssertEqual(model.settings.bookmarks.count, 1)
+		try await wait { self.passwords.passwords[bookmark.id] == "foghorn at night" }
+
+		// So does one with a wrong password, and whoever has none gets one.
+		try await passwords.setPassword("wrong", for: bookmark)
+		model.sheet = nil
+		model.connect(to: bookmark, password: "foghorn at night")
+		try await wait { self.passwords.passwords[bookmark.id] == "foghorn at night" }
+		model.settings.bookmarks = []
+		model.sheet = nil
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "zoe", password: "foghorn at night", savesBookmark: true)
+		model.connect()
+		try await wait { !model.isConnecting }
+		XCTAssertFalse(try applicant(model).isNew)
+
+		let new = try XCTUnwrap(model.settings.bookmarks.first)
+
+		XCTAssertEqual(new.login, "zoe")
+		try await wait { self.passwords.passwords[new.id] == "foghorn at night" }
 	}
 
 	/// A code makes the account at once, and a wrong one is not an application.
@@ -279,6 +297,8 @@ class JoiningTests: ServerTestCase {
 		logins[0].link.close()
 		XCTAssertEqual(admin.applications.list, [])
 		form.text = String(repeating: "x", count: 2001)
+		XCTAssertNil(form.problem)
+		form.code = ""
 		XCTAssertEqual(form.problem, .text)
 	}
 
