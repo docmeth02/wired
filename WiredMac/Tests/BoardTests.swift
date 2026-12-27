@@ -499,8 +499,8 @@ class BoardTests: ServerTestCase {
 		do {
 			try await admin.boards.save(BoardChanges(isNews: true), of: news)
 			XCTFail("linked")
-		} catch let error as ServerError {
-			XCTAssertEqual(error.code, .permissionDenied)
+		} catch {
+			XCTAssertTrue(error is NewsRefusal, "\(error)")
 		}
 
 		let count = admin.news.items.count
@@ -594,7 +594,7 @@ class BoardTests: ServerTestCase {
 		fourth.isNews = true
 		isSaved = await fourth.save()
 		XCTAssertTrue(isSaved)
-		XCTAssertNotNil(alerts.failure)
+		XCTAssertTrue(try XCTUnwrap(alerts.failure).message.contains("Only one board can have the news"))
 		XCTAssertEqual(admin.boards.selectedBoard?.board.name, "More News")
 		XCTAssertEqual(admin.boards.selectedBoard?.board.isNews, false)
 	}

@@ -1247,7 +1247,7 @@ final class Session: Identifiable {
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.
-	func show(_ error: ServerError) {
+	func show(_ error: any Error) {
 		if alerts.current == nil {
 			alerts.show(error, of: name)
 		} else {

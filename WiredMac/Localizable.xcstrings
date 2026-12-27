@@ -16704,6 +16704,35 @@
         }
       }
     },
+    "Not linked with the news" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht mit den Neuigkeiten verknüpft"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de lien avec les nouvelles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non collegata alle notizie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ニュースと連携されませんでした"
+          }
+        }
+      }
+    },
     "Not Set" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17106,6 +17135,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ログイン時間"
+          }
+        }
+      }
+    },
+    "Only one board can have the news. A board with topics can only get them if there are no news and everybody could read it before. A new board can take over the news." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur ein Forum kann die Neuigkeiten haben. Ein Forum mit Themen kann sie nur bekommen, wenn es keine Neuigkeiten gibt und alle es schon vorher lesen konnten. Ein neues Forum kann die Neuigkeiten übernehmen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un seul forum peut avoir les nouvelles. Un forum avec des sujets ne peut les recevoir que s’il n’y a aucune nouvelle et si tous pouvaient déjà le lire. Un nouveau forum peut reprendre les nouvelles."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo una bacheca può avere le notizie. Una bacheca con argomenti può riceverle solo se non ci sono notizie e se tutti potevano già leggerla. Una nuova bacheca può rilevare le notizie."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ニュースと連携できる掲示板は1つだけです。トピックのある掲示板は、ニュースが空で、以前から全員が閲覧できた場合にのみ連携できます。新しい掲示板ならニュースを引き継げます。"
           }
         }
       }

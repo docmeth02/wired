@@ -1,6 +1,15 @@
 import Foundation
 import Observation
 
+/// The server has not linked a board with the news.
+struct NewsRefusal: LocalizedError {
+	var errorDescription: String? { String(localized: "Not linked with the news") }
+
+	var failureReason: String? {
+		String(localized: "Only one board can have the news. A board with topics can only get them if there are no news and everybody could read it before. A new board can take over the news.")
+	}
+}
+
 /// The boards of a server, where users begin topics and answer them. This loads what the user looks at, and keeps it true.
 @MainActor @Observable
 final class Boards {
@@ -990,7 +999,7 @@ final class Boards {
 	/// Creates a board and shows it, or changes one.
 	func save(_ changes: BoardChanges, of board: BoardContents?) async throws {
 		if let board {
-			try await session.perform([.editBoard(board.id, changes)])
+			try await edit(board.id, changes)
 		} else {
 			var changes = changes
 			let name = changes.name ?? ""
@@ -1005,13 +1014,21 @@ final class Boards {
 
 				if isNews {
 					do {
-						try await session.perform([.editBoard(id, BoardChanges(isNews: true))])
+						try await edit(id, BoardChanges(isNews: true))
 					} catch {
 						// The board exists nevertheless, and must not be created once more.
 						show(error)
 					}
 				}
 			}
+		}
+	}
+
+	private func edit(_ id: Board.ID, _ changes: BoardChanges) async throws {
+		do {
+			try await session.perform([.editBoard(id, changes)])
+		} catch let error as ServerError where error.code == .permissionDenied && changes.isNews == true {
+			throw NewsRefusal()
 		}
 	}
 
@@ -1092,7 +1109,7 @@ final class Boards {
 
 	private func show(_ error: any Error) {
 		// The page itself shows that the connection is lost.
-		if let error = error as? ServerError {
+		if error is ServerError || error is NewsRefusal {
 			session.show(error)
 		}
 	}
