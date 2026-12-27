@@ -168,15 +168,16 @@ struct ProblemText: View {
 /// What users can do about their own account and with the sysop, for menus. A server for Wired 1.1 has none of it.
 struct OwnAccountActions: View {
 	let model: AppModel
-	let session: Session
+	/// See `ListedSession`.
+	private(set) weak var session: Session?
 
 	var body: some View {
-		if session.canRegister {
-			Button("Create an Account…") { model.sheet = .registration(Registration(guest: session)) }
+		if session?.canRegister == true {
+			Button("Create an Account…") { session.map { model.sheet = .registration(Registration(guest: $0)) } }
 		}
 
-		if session.canChangePassword {
-			Button("Change Password…") { model.sheet = .password(session) }
+		if session?.canChangePassword == true {
+			Button("Change Password…") { session.map { model.sheet = .password($0) } }
 		}
 
 		PageButton(model: model, session: session)

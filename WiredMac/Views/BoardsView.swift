@@ -147,12 +147,14 @@ private struct BoardList: View {
 	let boards: Boards
 
 	var body: some View {
-		List(selection: Binding(get: { boards.selection }, set: { id in
+		let selection = Binding(get: { [weak boards] in boards?.selection }, set: { [weak boards] id in
 			// A click below the boards changes nothing.
 			if let id {
-				boards.select(id)
+				boards?.select(id)
 			}
-		})) {
+		})
+
+		List(selection: selection) {
 			ForEach(boards.boards) { board in
 				BoardRow(boards: boards, contents: board)
 					.listRowSeparator(.hidden)
@@ -245,7 +247,7 @@ private struct TopicList: View {
 				Divider()
 			}
 
-			List(selection: Binding(get: { highlighted }, set: highlight)) {
+			List(selection: Self.selection($highlighted, in: boards)) {
 				ForEach(topics) { topic in
 					TopicRow(session: session, topic: topic)
 						.typeSelectEquivalent(Text(verbatim: topic.title))
@@ -289,12 +291,14 @@ private struct TopicList: View {
 	}
 
 	/// A click opens a topic, but the arrow keys only move through the list.
-	private func highlight(_ id: BoardTopic.ID?) {
-		highlighted = id
+	private static func selection(_ highlighted: Binding<BoardTopic.ID?>, in boards: Boards) -> Binding<BoardTopic.ID?> {
+		Binding(get: { highlighted.wrappedValue }, set: { [weak boards] id in
+			highlighted.wrappedValue = id
 
-		if id != nil, NSApp.currentEvent.map({ [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.modifierFlags.isDisjoint(with: [.control, .command]) }) == true {
-			boards.selectTopic(id)
-		}
+			if id != nil, NSApp.currentEvent.map({ [.leftMouseDown, .leftMouseUp].contains($0.type) && $0.modifierFlags.isDisjoint(with: [.control, .command]) }) == true {
+				boards?.selectTopic(id)
+			}
+		})
 	}
 }
 

@@ -7,7 +7,7 @@ struct PagesView: View {
 	@Bindable var pages: StoredPages
 
 	var body: some View {
-		List(pages.canList ? pages.list : [], selection: $pages.selection) { page in
+		List(pages.canList ? pages.list : [], selection: Binding(in: pages, \.selection, none: [])) { page in
 			PageRow(page: page, isUnread: pages.isUnread(page))
 				.typeSelectEquivalent(Text(verbatim: page.nick))
 		}
@@ -227,11 +227,12 @@ struct PageSysopView: View {
 /// Opens the sheet for a page, if the server has pages.
 struct PageButton: View {
 	let model: AppModel
-	let session: Session
+	/// See `ListedSession`.
+	private(set) weak var session: Session?
 
 	var body: some View {
-		if session.canPage {
-			Button("Page the Sysop…") { model.sheet = .page(session) }
+		if session?.canPage == true {
+			Button("Page the Sysop…") { session.map { model.sheet = .page($0) } }
 		}
 	}
 }

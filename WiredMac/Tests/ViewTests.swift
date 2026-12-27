@@ -1531,6 +1531,44 @@ final class ExtendedViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The same as in `ViewTests`, with the pages that only a server for Wired 1.2 has.
+	func testClosedExtendedSessionsAreReleased() async throws {
+		struct Closed {
+			weak var session: Session?
+			weak var chat: Chat?
+			weak var boards: Boards?
+			weak var codes: InvitationCodes?
+			weak var pages: StoredPages?
+		}
+
+		let server = try await startBoardServer()
+		let model = try makeModel(bookmarks: [])
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 1100, height: 700)
+		var closed: [Closed] = []
+
+		for number in 0..<4 {
+			model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+			model.connect()
+			try await wait { model.sessions.first?.codes.canList == true && model.sessions.first?.boards.boards.isEmpty == false }
+
+			let session = model.sessions[0]
+
+			closed.append(Closed(session: session, chat: session.publicChat, boards: session.boards, codes: session.codes, pages: session.pages))
+
+			// The last one is closed with another page than the first one.
+			for page in [SessionPage.chat, .codes, .pages, .boards].dropLast(number) {
+				model.show(page, of: session)
+				try await Task.sleep(for: .milliseconds(100))
+			}
+
+			model.close(session)
+			try await wait { model.sessions.isEmpty }
+		}
+
+		try await wait { closed.allSatisfy { $0.session == nil && $0.chat == nil && $0.boards == nil && $0.codes == nil && $0.pages == nil } }
+		XCTAssertNotNil(window.contentView)
+	}
+
 	/// The view of the text belongs to the chat and must not keep it.
 	func testClosedSessionIsReleased() async throws {
 		let server = try await startServer(.wired)
