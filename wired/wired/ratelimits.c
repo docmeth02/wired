@@ -54,7 +54,6 @@ typedef struct _wd_ratelimit_rule		wd_ratelimit_rule_t;
 struct _wd_ratelimit_record {
 	wi_runtime_base_t					base;
 	
-	wi_time_interval_t					start;
 	wi_time_interval_t					end;
 	wi_uinteger_t						count;
 };
@@ -121,14 +120,13 @@ static wi_boolean_t wd_ratelimits_allow(wd_ratelimit_t limit, wd_user_t *user, w
 	wi_boolean_t				allowed;
 	
 	key			= wi_string_with_format(WI_STR("%u %@"), limit, rule->shared ? WI_STR("") : wd_user_sender(user));
-	interval	= wi_time_interval();
+	interval	= wi_monotonic_time_interval();
 	
 	wi_dictionary_wrlock(wd_ratelimits_records);
 	
 	record = wi_dictionary_data_for_key(wd_ratelimits_records, key);
 	
-	/* also if the clock was set back */
-	if(!record || interval < record->start || interval >= record->end)
+	if(!record || interval >= record->end)
 		record = wd_ratelimits_create_record(key, interval, interval + rule->interval);
 	
 	allowed = (record->count < rule->count);
@@ -162,7 +160,6 @@ static wd_ratelimit_record_t * wd_ratelimits_create_record(wi_string_t *key, wi_
 	}
 	
 	record			= wi_autorelease(wi_runtime_create_instance(wd_ratelimit_record_runtime_id, sizeof(wd_ratelimit_record_t)));
-	record->start	= start;
 	record->end		= end;
 	
 	wi_mutable_dictionary_set_data_for_key(wd_ratelimits_records, record, key);

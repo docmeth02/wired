@@ -30,23 +30,30 @@
 
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "connections.h"
 #include "identities.h"
+#include "logins.h"
 #include "protocol.h"
+#include "ratelimits.h"
 #include "rights.h"
 #include "storage.h"
 #include "store.h"
 #include "style.h"
 #include "text.h"
+#include "users.h"
 
 #define WD_TEST(expression)			wd_test((expression), #expression, __LINE__)
 
@@ -62,6 +69,7 @@ static void							wd_test_styles(const char *);
 static void							wd_test_style_limits(void);
 static void							wd_test_random_styles(void);
 static void							wd_test_lock(void);
+static void							wd_test_set_clock(void);
 static void							wd_test_rights(void);
 static void							wd_test_rights_settings(void);
 static void							wd_test_identity(void);
@@ -105,6 +113,9 @@ static char							wd_test_folder[] = "/tmp/wired-tests.XXXXXX";
 /* takes the place of the function of the system; 0 for a lock that is available */
 static int							wd_test_lock_error;
 
+/* how far the clock is ahead */
+static time_t						wd_test_clock_offset;
+
 
 /* Tests of the parts of wired that need no server. The argument is the file with examples of formatted text. */
 int main(int argc, const char **argv) {
@@ -136,6 +147,7 @@ int main(int argc, const char **argv) {
 	wd_test_style_limits();
 	wd_test_random_styles();
 	wd_test_lock();
+	wd_test_set_clock();
 	wd_test_rights();
 	wd_test_rights_settings();
 	wd_test_identity();
@@ -284,6 +296,32 @@ int flock(int fd, int operation) {
 	errno = wd_test_lock_error;
 	
 	return (wd_test_lock_error == 0) ? 0 : -1;
+}
+
+
+
+int gettimeofday(struct timeval *tv, void *tz) {
+	struct timespec	ts;
+	
+	clock_gettime(CLOCK_REALTIME, &ts);
+	
+	tv->tv_sec = ts.tv_sec + wd_test_clock_offset;
+	tv->tv_usec = (suseconds_t) (ts.tv_nsec / 1000);
+	
+	return 0;
+}
+
+
+
+/* The limits only need these of all that belongs to users and connections */
+wi_string_t * wd_connections_client_for_ip(wi_string_t *ip) {
+	return ip;
+}
+
+
+
+wi_string_t * wd_user_sender(wd_user_t *user) {
+	return WI_STR("sender");
 }
 
 
@@ -464,6 +502,34 @@ static void wd_test_lock(void) {
 	wd_test_lock_error = 0;
 	
 	WD_TEST(!wd_storage_lock_folder(wd_test_path("missing/users"), &folder) && folder == -1);
+}
+
+
+
+/* Nobody waits longer or shorter because somebody has set the clock */
+static void wd_test_set_clock(void) {
+	static const int	offsets[] = { 0, -86400, 86400 };
+	wi_string_t			*ip = WI_STR("192.0.2.1");
+	wi_uinteger_t		i, retry = 0;
+	
+	wd_logins_init();
+	wd_ratelimits_init();
+	
+	for(i = 0; i < 5; i++)
+		wd_logins_add_failure_for_ip(ip);
+	
+	for(i = 0; i < 3; i++)
+		WD_TEST(wd_ratelimits_count(WD_RATELIMIT_PASSWORDS, NULL, &retry));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
+		wd_test_clock_offset = offsets[i];
+		
+		WD_TEST(fabs(wi_time_interval() - time(NULL) - offsets[i]) < 60.0);
+		WD_TEST(wd_logins_refusal_for_ip(ip) == 5);
+		WD_TEST(!wd_ratelimits_count(WD_RATELIMIT_PASSWORDS, NULL, &retry) && retry == 3600);
+	}
+	
+	wd_test_clock_offset = 0;
 }
 
 

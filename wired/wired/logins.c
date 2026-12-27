@@ -115,7 +115,7 @@ wi_uinteger_t wd_logins_refusal_for_ip(wi_string_t *ip) {
 	failures = wi_dictionary_data_for_key(wd_logins_failures, wd_connections_client_for_ip(ip));
 	
 	if(failures)
-		interval = failures->refused_until - wi_time_interval();
+		interval = failures->refused_until - wi_monotonic_time_interval();
 	
 	wi_dictionary_unlock(wd_logins_failures);
 	
@@ -132,7 +132,7 @@ void wd_logins_add_failure_for_ip(wi_string_t *ip) {
 	wi_uinteger_t		i, free_failures;
 	
 	client = wd_connections_client_for_ip(ip);
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	wi_dictionary_wrlock(wd_logins_failures);
 	
@@ -192,7 +192,7 @@ static void wd_logins_make_room(void) {
 	wi_time_interval_t	interval;
 	wi_boolean_t		refused, oldest_refused = false;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	enumerator = wi_array_data_enumerator(wi_dictionary_all_values(wd_logins_failures));
 	
 	while((failures = wi_enumerator_next_data(enumerator))) {
