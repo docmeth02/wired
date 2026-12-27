@@ -27,8 +27,10 @@ enum Smileys {
 		}
 	}
 
-	/// Replaces the smileys that stand by themselves, so that addresses and code stay as they are.
-	static func replace(in text: String) -> String {
-		text.split(separator: " ", omittingEmptySubsequences: false).map { pictures[$0.lowercased()] ?? String($0) }.joined(separator: " ")
+	/// The smileys that stand by themselves, so that addresses and code stay as they are, and their pictures.
+	static func all(in text: String) -> [(range: Range<String.Index>, picture: String)] {
+		text.split(separator: " ").compactMap { word in
+			pictures[word.lowercased()].map { (word.startIndex..<word.endIndex, $0) }
+		}
 	}
 }

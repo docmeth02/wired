@@ -69,7 +69,7 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=1 style=1")
 	}
 
 	/// The rules of Wired 1.2 about control characters are different for texts, lines and paths.

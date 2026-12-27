@@ -254,8 +254,8 @@ final class EventTests: ServerTestCase {
 	}
 
 	func testSmileysAndHighlights() {
-		XCTAssertEqual(Smileys.replace(in: "Hi :-) http://a.example:/x :D  8)"), "Hi 🙂 http://a.example:/x 😄  😎")
-		XCTAssertEqual(Smileys.replace(in: "f(8):)"), "f(8):)")
+		XCTAssertEqual(Smileys.all(in: "Hi :-) http://a.example:/x :D  8)").map(\.picture), ["🙂", "😄", "😎"])
+		XCTAssertEqual(Smileys.all(in: "f(8):)").count, 0)
 
 		let highlight = Highlight(text: "É", color: ChatAppearance.Color(red: 1, green: 0, blue: 0))
 		let text = "Café é e"

@@ -31,7 +31,7 @@ final class ModelTests: XCTestCase {
 		]
 
 		for (text, input) in inputs {
-			XCTAssertEqual(ChatInput(text), input, text)
+			XCTAssertEqual(ChatInput(FormattedText(text)), input, text)
 		}
 	}
 
@@ -179,7 +179,7 @@ final class ModelTests: XCTestCase {
 		var transcript = Transcript()
 
 		func item(_ number: Int?, _ minutes: Double, _ text: String? = nil) -> Transcript.Item {
-			Transcript.Item(content: .event(text ?? number.map(String.init) ?? "-"), date: noon.addingTimeInterval(minutes * 60), number: number.map(EntryID.init))
+			Transcript.Item(content: .event(FormattedText(text ?? number.map(String.init) ?? "-")), date: noon.addingTimeInterval(minutes * 60), number: number.map(EntryID.init))
 		}
 
 		var texts: String { transcript.entries.map(\.plainText).joined(separator: " ") }
@@ -268,7 +268,7 @@ final class ModelTests: XCTestCase {
 		var transcript = Transcript()
 
 		for _ in 0..<30 {
-			transcript.append(.event(String(repeating: "x", count: 100_000)))
+			transcript.append(.event(FormattedText(String(repeating: "x", count: 100_000))))
 		}
 
 		XCTAssertLessThanOrEqual(transcript.plainText.count, 2_100_000)

@@ -149,6 +149,9 @@ final class AppModel {
 		}
 	}
 
+	/// The field whose text the menu can format.
+	let formatting = FormattingFocus()
+
 	let localServers: LocalServers
 	let settings: Settings
 	let alerts = AlertQueue()

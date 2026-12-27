@@ -404,7 +404,7 @@ final class ChatArchive {
 		var item = Transcript.Item(content: .event(""), date: entry.date, number: entry.id)
 
 		guard !entry.isDeleted else {
-			item.content = .event(String(localized: "This line was deleted"))
+			item.content = .event(FormattedText(String(localized: "This line was deleted")))
 			item.isPlaceholder = true
 
 			return item
@@ -423,8 +423,9 @@ final class ChatArchive {
 		return item
 	}
 
-	private static func note(about topic: String, by nick: String) -> String {
-		topic.isEmpty ? String(localized: "\(nick) has removed the topic") : String(localized: "\(nick) has set the topic “\(topic)”")
+	private static func note(about topic: FormattedText, by nick: String) -> FormattedText {
+		topic.isEmpty ? FormattedText(String(localized: "\(nick) has removed the topic")) :
+			FormattedText(sentence: String(localized: "\("\u{1}") has set the topic “\("\u{2}")”"), FormattedText(nick), topic)
 	}
 
 	private func isOwn(_ entry: StoredEntry) -> Bool {

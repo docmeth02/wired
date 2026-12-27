@@ -610,7 +610,7 @@ final class ViewTests: ViewTestCase {
 				field.doCommand(by: action)
 			}
 
-			try await wait(line: line) { field.string == result && chat.draft == result }
+			try await wait(line: line) { field.string == result && chat.draft.string == result }
 		}
 
 		try await type("al", #selector(NSResponder.insertTab), result: "Alex: ")
@@ -626,7 +626,7 @@ final class ViewTests: ViewTestCase {
 
 		// Up and down first move through the lines.
 		chat.draft = "one\ntwo"
-		try await wait { field.string == chat.draft }
+		try await wait { field.string == chat.draft.string }
 		try await type("", #selector(NSResponder.moveUp), result: "one\ntwo")
 		// What was removed with Escape can be brought back.
 		try await type("", #selector(NSResponder.moveUp), result: String(repeating: "x", count: 4096))
@@ -641,8 +641,8 @@ final class ViewTests: ViewTestCase {
 		try await type("", #selector(NSResponder.cancelOperation), result: "")
 
 		// A text that is too long is cut where it is pasted.
-		chat.draft = String(repeating: "x", count: 4090) + "end"
-		try await wait { field.string == chat.draft }
+		chat.draft = FormattedText(String(repeating: "x", count: 4090) + "end")
+		try await wait { field.string == chat.draft.string }
 		field.setSelectedRange(NSRange(location: 2, length: 1))
 		try await type("abcdefgh", result: "xxabcd" + String(repeating: "x", count: 4087) + "end")
 		XCTAssertEqual(field.selectedRange(), NSRange(location: 6, length: 0))
@@ -722,7 +722,7 @@ final class ViewTests: ViewTestCase {
 		let textView = chat.transcriptController.textView
 
 		func say(_ text: String) async throws {
-			mira.submit(text, in: mira.publicChat)
+			mira.submit(FormattedText(text), in: mira.publicChat)
 			try await wait { textView.string.contains(text) }
 		}
 
@@ -1045,7 +1045,7 @@ final class ViewTests: ViewTestCase {
 		var transcript = Transcript()
 
 		func item(_ number: Int, _ text: String? = nil) -> Transcript.Item {
-			var item = Transcript.Item(content: .said(text ?? "Message \(number) with some words, see http://www.example.com/\(number) for more", by: "Mira"),
+			var item = Transcript.Item(content: .said(FormattedText(text ?? "Message \(number) with some words, see http://www.example.com/\(number) for more"), by: "Mira"),
 				date: Date(timeIntervalSinceNow: Double(number - 20_000)))
 
 			item.number = EntryID(number)

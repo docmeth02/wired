@@ -19,7 +19,8 @@ struct ChatView: View {
 					EditingBar(chat: chat)
 				}
 
-				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal, characterLimit: ChatInput.characterLimit,
+				InputField(text: $chat.draft, prompt: prompt, note: chat.refusal ?? session.formattingProblem(of: chat.draft),
+					takesFormatting: chat.takesFormatting, lineFormats: lineFormats, characterLimit: ChatInput.characterLimit,
 					editedID: chat.editing?.number, onKey: receive)
 					.disabled(chat.hasEnded)
 			}
@@ -55,14 +56,19 @@ struct ChatView: View {
 		}
 	}
 
+	/// If each line becomes a message of its own, every one of them would have the number 1.
+	private var lineFormats: Set<LineFormat> {
+		Set(LineFormat.allCases).subtracting(session.takesLinesInChat ? [] : [.numbers])
+	}
+
 	private var subtitle: String {
 		let topic = chat.topic.flatMap { $0.text.isEmpty ? nil : $0 }
 
 		if chat.isPublic {
-			return topic.map { String(localized: "\($0.text) · set by \($0.nick)") } ?? ""
+			return topic.map { String(localized: "\($0.text.string) · set by \($0.nick)") } ?? ""
 		} else {
 			let names = chat.names(in: session)
-			let topic = topic?.text ?? String(localized: "no topic")
+			let topic = topic?.text.string ?? String(localized: "no topic")
 
 			return names.isEmpty ? String(localized: "With nobody · \(topic)") : String(localized: "With \(names) · \(topic)")
 		}
@@ -184,26 +190,22 @@ struct ChatView: View {
 
 		case .sendAction:
 			if !chat.draft.isEmpty {
-				session.submit("/me \(chat.draft)", in: chat)
+				session.submit("/me " + chat.draft, in: chat)
 			}
 
 		case .clear:
 			chat.clearDraft()
 
 		case .complete:
-			guard let completion = ChatInput.completion(of: chat.draft, nicks: chat.people.map(\.nick)) else { return false }
+			guard let completion = ChatInput.completion(of: chat.draft.string, nicks: chat.people.map(\.nick)) else { return false }
 
-			chat.draft = completion
+			chat.draft = FormattedText(completion)
 
 		case .previous:
-			guard let text = chat.history.previous(current: chat.draft) else { return false }
-
-			chat.draft = text
+			return chat.showHistory(isForward: false)
 
 		case .next:
-			guard let text = chat.history.next() else { return false }
-
-			chat.draft = text
+			return chat.showHistory(isForward: true)
 
 		case .scroll(let action):
 			chat.transcriptController.perform(action)

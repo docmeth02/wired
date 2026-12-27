@@ -8,11 +8,13 @@ enum Capability: String, CaseIterable, Sendable {
 	case entries
 	/// Entries can be edited and deleted.
 	case change
+	/// Text can have formatting. This needs the entries.
+	case style
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
-		case .rights, .transfers, .entries, .change: 1
+		case .rights, .transfers, .entries, .change, .style: 1
 		}
 	}
 }
@@ -37,6 +39,8 @@ struct Agreement: Equatable, Sendable {
 		var editDuration: Int
 		/// The most lines of what is said at once.
 		var lineCount: Int
+		/// The most parts of a text with formatting.
+		var styleCount: Int
 
 		/// The most bytes of a message with attributes.
 		var messageLength: Int { textLength + 64 * 1024 }
@@ -51,6 +55,7 @@ struct Agreement: Equatable, Sendable {
 			historyDuration = values.number("history") ?? 0
 			editDuration = values.number("edit") ?? 0
 			lineCount = max(values.number("lines") ?? 1, 1)
+			styleCount = values.number("styles") ?? 256
 		}
 	}
 
@@ -72,9 +77,15 @@ struct Agreement: Equatable, Sendable {
 
 		let versions = Attributes(rest, isValid: \.isNumber)
 
-		capabilities = Set(Capability.allCases.filter { capability in
+		var capabilities = Set(Capability.allCases.filter { capability in
 			versions.number(capability.rawValue).map { (1...capability.version).contains($0) } ?? false
 		})
+
+		if !capabilities.contains(.entries) {
+			capabilities.remove(.style)
+		}
+
+		self.capabilities = capabilities
 		self.parameters = Parameters(parameters)
 	}
 }

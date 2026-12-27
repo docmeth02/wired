@@ -12,6 +12,7 @@ struct TranscriptView: NSViewRepresentable {
 	let controller: TranscriptController
 
 	@Environment(\.openURL) private var openURL
+	@Environment(LinkOpener.self) private var opener: LinkOpener?
 
 	func makeNSView(context: Context) -> TranscriptContainer {
 		TranscriptContainer()
@@ -19,6 +20,7 @@ struct TranscriptView: NSViewRepresentable {
 
 	func updateNSView(_ container: TranscriptContainer, context: Context) {
 		controller.openURL = openURL
+		controller.linkOpener = opener
 		controller.actions = actions
 		container.show(controller.scrollView)
 		controller.show(transcript, with: look)
@@ -93,6 +95,7 @@ final class TranscriptContainer: NSView {
 final class TranscriptController: NSObject, NSTextViewDelegate {
 	fileprivate let scrollView = TranscriptScrollView()
 	fileprivate var openURL: OpenURLAction?
+	fileprivate weak var linkOpener: LinkOpener?
 	fileprivate var actions: (Transcript.Entry.ID) -> [TranscriptAction] = { _ in [] }
 
 	/// What is less than so many screens away is nearby.
@@ -387,7 +390,14 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 	}
 
 	func textView(_ textView: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
-		if let url = link as? URL {
+		var range = NSRange()
+
+		if let storage = textView.textStorage, let address = storage.attribute(.linkAddress, at: index, longestEffectiveRange: &range,
+			in: NSRange(location: 0, length: storage.length)) as? LinkAddress {
+			if let openURL {
+				linkOpener?.open(address, text: storage.mutableString.substring(with: range), with: openURL)
+			}
+		} else if let url = link as? URL {
 			openURL?(url)
 		}
 
@@ -567,6 +577,8 @@ private final class TranscriptTextView: NSTextView {
 	override func drawBackground(in rect: NSRect) {
 		super.drawBackground(in: rect)
 
+		drawBlocks(in: rect)
+
 		guard let layoutManager, let textContainer, let textStorage else { return }
 
 		let origin = textContainerOrigin
@@ -595,6 +607,21 @@ private final class TranscriptTextView: NSTextView {
 	}
 }
 
+private extension NSAttributedString {
+	func containsLink(in range: NSRange) -> Bool {
+		var result = false
+
+		enumerateAttribute(.link, in: range) { value, _, stop in
+			if value != nil {
+				result = true
+				stop.pointee = true
+			}
+		}
+
+		return result
+	}
+}
+
 private extension NSAttributedString.Key {
 	/// Marks the line beside which the picture of a user is drawn.
 	static let speaker = NSAttributedString.Key("WiredSpeaker")
@@ -620,6 +647,10 @@ struct TranscriptStyle {
 	private let isCompact: Bool
 	private let options: ChatOptions
 	private let font: NSFont
+	/// The looks of what is said, of actions and of notes.
+	private let textLook: TextLook
+	private let actionLook: TextLook
+	private let noteLook: TextLook
 	private let nickFont: NSFont
 	private let smallFont: NSFont
 	private let digestFont: NSFont
@@ -651,6 +682,13 @@ struct TranscriptStyle {
 		hasOwnColors = color != nil
 		backgroundColor = (appearance.backgroundColor ?? appearance.textColor?.opposite).map(NSColor.init) ?? .textBackgroundColor
 		linkColor = color ?? .linkColor
+
+		let codeColor = color?.withAlphaComponent(0.1) ?? .quaternarySystemFill
+
+		let looks = [(font, self.color), (NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), secondaryColor), (smallFont, secondaryColor)]
+			.map { [backgroundColor] in TextLook(font: $0, color: $1, backgroundColor: backgroundColor, codeColor: codeColor) }
+
+		(textLook, actionLook, noteLook) = (looks[0], looks[1], looks[2])
 	}
 
 	func apply(to textView: NSTextView) {
@@ -736,13 +774,13 @@ struct TranscriptStyle {
 
 		switch entry.content {
 		case .said(let text, let nick) where isCompact:
-			result.append(NSAttributedString(string: "\(nick): ", attributes: nickAttributes(nick, of: entry.person)))
-			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			result.append(NSAttributedString(string: "\(nick):\(separator(before: text))", attributes: nickAttributes(nick, of: entry.person)))
+			result.append(words(text, textLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 
 		case .said(let text, _) where isContinued:
-			result.append(linked(text, [.font: font, .foregroundColor: color]))
+			result.append(words(text, textLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .continuedText)
 
@@ -754,7 +792,7 @@ struct TranscriptStyle {
 			result.append(NSAttributedString(string: "  \(entry.date.timeDescription)\n", attributes: smallAttributes))
 			arrange(result, as: .text)
 
-			let words = NSMutableAttributedString(attributedString: linked(text, [.font: font, .foregroundColor: color]))
+			let words = words(text, textLook)
 
 			words.append(editedMark(of: entry))
 			arrange(words, as: .continuedText)
@@ -762,14 +800,14 @@ struct TranscriptStyle {
 
 		case .action(let text, let nick):
 			result.append(NSAttributedString(string: nick, attributes: nickAttributes(nick, of: entry.person)))
-			result.append(linked(" \(text)", [
-				.font: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), .foregroundColor: secondaryColor,
-			]))
+			result.append(NSAttributedString(string: separator(before: text), attributes: actionLook.plainAttributes))
+			result.append(words(text, actionLook))
 			result.append(editedMark(of: entry))
 			arrange(result, as: .text)
 
 		case .event(let text):
-			result.append(NSAttributedString(string: text, attributes: smallAttributes))
+			result.append(NSAttributedString(string: text.string, attributes: smallAttributes))
+			format(result, like: text, noteLook)
 
 			for match in result.string.matches(of: Self.digest) {
 				result.addAttribute(.font, value: digestFont, range: NSRange(match.range, in: result.string))
@@ -796,22 +834,106 @@ struct TranscriptStyle {
 		NSAttributedString(string: entry.isEdited ? " \(Transcript.Item.editedMark)" : "", attributes: smallAttributes)
 	}
 
-	/// The text of a user with links, highlights and perhaps smileys.
-	private func linked(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
-		let text = options.showsSmileys ? Smileys.replace(in: text) : text
-		let result = NSMutableAttributedString(string: text, attributes: attributes)
+	/// A quotation or list doesn't begin beside the nick.
+	private func separator(before text: FormattedText) -> String {
+		text.hasBlocks && text.lines[0].isPlain == false ? "\n" : " "
+	}
 
-		for link in TextLink.all(in: text) {
-			result.addAttribute(.link, value: link.url, range: NSRange(link.range, in: text))
+	/// The text of a user with its formatting, links, highlights and perhaps smileys.
+	private func words(_ text: FormattedText, _ look: TextLook) -> NSMutableAttributedString {
+		let result = NSMutableAttributedString(string: text.string, attributes: look.plainAttributes)
+
+		format(result, like: text, look)
+		markBlocks(in: result, like: text, look)
+
+		if options.showsSmileys {
+			let code = text.styles.filter { [.code, .pre].contains($0.kind) }.map { text.characters($0.range) }
+
+			for (range, picture) in Smileys.all(in: text.string).reversed() where !code.contains(where: { $0.overlaps(range) }) {
+				result.replaceCharacters(in: NSRange(range, in: text.string), with: picture)
+			}
+		}
+
+		let string = result.string
+
+		for link in TextLink.all(in: string) {
+			let range = NSRange(link.range, in: string)
+
+			// An address in the text must not take the place of the one that a formatted link really has.
+			if !result.containsLink(in: range) {
+				result.addAttribute(.link, value: link.url, range: range)
+			}
 		}
 
 		for highlight in options.highlights {
-			for range in highlight.ranges(in: text) {
-				result.addAttribute(.foregroundColor, value: NSColor(highlight.color), range: NSRange(range, in: text))
+			for range in highlight.ranges(in: string) {
+				result.addAttribute(.foregroundColor, value: NSColor(highlight.color), range: NSRange(range, in: string))
 			}
 		}
 
 		return result
+	}
+
+	private func format(_ result: NSMutableAttributedString, like text: FormattedText, _ look: TextLook) {
+		for (range, style) in text.formattedParts {
+			var attributes = look.attributes(for: style)
+
+			if let link = style.link {
+				attributes[.link] = link.url
+				attributes[.linkAddress] = link
+				attributes[.toolTip] = link.string
+			}
+
+			result.addAttributes(attributes, range: NSRange(text.characters(range), in: text.string))
+		}
+	}
+
+	private func markBlocks(in result: NSMutableAttributedString, like text: FormattedText, _ look: TextLook) {
+		guard text.hasBlocks else { return }
+
+		for line in text.lines {
+			guard let block = BlockLook(line) else { continue }
+
+			// An empty line only has its end.
+			let end = min(line.range.upperBound + 1, text.string.utf8.count)
+			let range = NSRange(text.characters(line.range.lowerBound..<end), in: text.string)
+
+			result.addAttribute(.blockLook, value: block, range: range)
+
+			if block.isFixedWidth {
+				result.addAttribute(.font, value: look.codeFont, range: range)
+			}
+		}
+	}
+
+	/// Indents the lines of quotations and lists, and gives the items their marks.
+	private func arrangeBlocks(in text: NSMutableAttributedString) {
+		var blocks: [(BlockLook, NSRange)] = []
+
+		text.enumerateAttribute(.blockLook, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+			if let block = value as? BlockLook {
+				blocks.append((block, range))
+			}
+		}
+
+		for (block, range) in blocks.reversed() {
+			let line = text.mutableString.paragraphRange(for: range)
+
+			if let style = text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle {
+				text.addAttribute(.paragraphStyle, value: block.arrange(style), range: line)
+			}
+
+			if let mark = block.mark {
+				var attributes = text.attributes(at: range.location, effectiveRange: nil)
+
+				for key in [NSAttributedString.Key.link, .linkAddress, .toolTip, .backgroundColor, .strikethroughStyle] {
+					attributes[key] = nil
+				}
+
+				attributes.merge(textLook.plainAttributes) { $1 }
+				text.insert(NSAttributedString(string: "\(mark)\t", attributes: attributes), at: range.location)
+			}
+		}
 	}
 
 	/// Indents the lines and gives them room.
@@ -848,18 +970,14 @@ struct TranscriptStyle {
 		}
 
 		text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+		arrangeBlocks(in: text)
 	}
 }
 
 private extension ChatAppearance.Color {
 	/// Black or white, whichever has more contrast to this color.
 	var opposite: Self {
-		func light(_ value: Double) -> Double {
-			value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-		}
-
-		let luminance = 0.2126 * light(red) + 0.7152 * light(green) + 0.0722 * light(blue)
-		let value = luminance > 0.179 ? 0.0 : 1.0
+		let value = LinearColor(NSColor(self)).luminance > 0.179 ? 0.0 : 1.0
 
 		return Self(red: value, green: value, blue: value)
 	}

@@ -4,9 +4,9 @@ import Foundation
 struct Transcript {
 	struct Item {
 		enum Content: Equatable {
-			case said(String, by: String)
-			case action(String, by: String)
-			case event(String)
+			case said(FormattedText, by: String)
+			case action(FormattedText, by: String)
+			case event(FormattedText)
 		}
 
 		var content: Content
@@ -123,7 +123,7 @@ struct Transcript {
 	}
 
 	/// Adds something that happened after an entry with this number and before the next one.
-	mutating func insertEvent(_ text: String, after number: EntryID) {
+	mutating func insertEvent(_ text: FormattedText, after number: EntryID) {
 		let index = entries.firstIndex { $0.number.map { $0 > number } == true } ?? entries.endIndex
 		let date = index < entries.endIndex ? entries[index].date : .now
 
@@ -248,7 +248,7 @@ extension Transcript.Item.Content {
 	}
 
 	/// The words without the nick.
-	var text: String {
+	var text: FormattedText {
 		switch self {
 		case .said(let text, _), .action(let text, _), .event(let text): text
 		}
@@ -259,13 +259,23 @@ extension Transcript.Item {
 	/// What follows the text of an entry that was edited.
 	static var editedMark: String { String(localized: "(edited)") }
 
+	/// The text for those who can't see its formatting, for example in a file.
 	var plainText: String {
+		line(content.text.fallback)
+	}
+
+	/// The text as it is read out, without addresses that nobody can follow by ear.
+	var spokenText: String {
+		line(content.text.string)
+	}
+
+	private func line(_ text: String) -> String {
 		let mark = isEdited ? " \(Self.editedMark)" : ""
 
 		return switch content {
-		case .said(let text, let nick): "\(nick): \(text)\(mark)"
-		case .action(let text, let nick): "\(nick) \(text)\(mark)"
-		case .event(let text): text
+		case .said(_, let nick): "\(nick): \(text)\(mark)"
+		case .action(_, let nick): "\(nick) \(text)\(mark)"
+		case .event: text
 		}
 	}
 }

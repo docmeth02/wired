@@ -292,7 +292,7 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(entry.id, 7)
 		XCTAssertEqual(entry.kind, .action)
 		XCTAssertEqual(entry.date, stamp.date)
-		XCTAssertEqual([entry.nick, entry.login, entry.text], ["Mira", "mira", "waves"])
+		XCTAssertEqual([entry.nick, entry.login, entry.text.string], ["Mira", "mira", "waves"])
 		XCTAssertEqual(entry.isMember, true)
 		XCTAssertTrue(entry.isEdited)
 		XCTAssertFalse(entry.isDeleted)

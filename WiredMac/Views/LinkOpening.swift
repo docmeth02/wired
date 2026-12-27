@@ -1,0 +1,89 @@
+import SwiftUI
+
+/// Opens links, but first asks if their text doesn't say where they lead.
+@MainActor @Observable
+final class LinkOpener {
+	struct Question {
+		let address: LinkAddress
+		let text: String
+
+		var message: String {
+			let text = text.printableLine
+			let address = address.shownString
+
+			return self.address.isContradicted(by: text) ?
+				String(localized: "“\(text)” looks like another address, but the link leads to:\n\n\(address)") :
+				String(localized: "“\(text)” leads to:\n\n\(address)")
+		}
+	}
+
+	var question: Question?
+
+	/// Opens a link with this text.
+	func open(_ address: LinkAddress, text: String, with openURL: OpenURLAction) {
+		if address.isShown(by: text) {
+			openURL(address.url)
+		} else {
+			question = Question(address: address, text: text)
+		}
+	}
+}
+
+extension LinkAddress {
+	/// How much of an address is shown. The host always fits.
+	private static let shownLength = 500
+
+	/// Whether the text of a link is an address at the same host, so that it says where the link leads.
+	func isShown(by text: String) -> Bool {
+		guard let shown = LinkAddress(typed: text) else { return false }
+
+		return shown.host == host && (shown.url.scheme == url.scheme || !text.contains("://"))
+	}
+
+	/// Whether a text could be taken for the address of another host.
+	func isContradicted(by text: String) -> Bool {
+		text.matches(of: /(?:[\p{L}\p{N}_\-]+\.)+\p{L}{2,}/).contains { match in
+			LinkAddress(typed: String(match.output)).map { $0.host.withoutPrefix != host.withoutPrefix } ?? true
+		}
+	}
+
+	var shownString: String {
+		string.count > Self.shownLength ? "\(string.prefix(Self.shownLength))…" : string
+	}
+}
+
+private extension String {
+	/// The same site usually has both names.
+	var withoutPrefix: Substring {
+		hasPrefix("www.") ? dropFirst(4) : self[...]
+	}
+}
+
+/// Shows the question for the links in a view.
+struct LinkOpening: ViewModifier {
+	@State private var opener = LinkOpener()
+	@Environment(\.openURL) private var openURL
+
+	func body(content: Content) -> some View {
+		content
+			.environment(opener)
+			.alert("Do you want to open this link?", isPresented: isPresented, presenting: opener.question) { question in
+				let isContradicted = question.address.isContradicted(by: question.text)
+
+				// The Return key must not open something that looks like another address.
+				Button("Open Link", role: isContradicted ? .destructive : nil) { openURL(question.address.url) }
+					.keyboardShortcut(isContradicted ? nil : .defaultAction)
+				Button("Cancel", role: .cancel) {}
+			} message: { question in
+				Text(question.message)
+			}
+	}
+
+	private var isPresented: Binding<Bool> {
+		Binding(get: { opener.question != nil }, set: { newValue in
+			if !newValue {
+				opener.question = nil
+			}
+		})
+	}
+}

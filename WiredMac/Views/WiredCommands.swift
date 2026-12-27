@@ -71,6 +71,10 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("0")
 		}
 
+		CommandMenu("Format") {
+			FormatMenu(formatter: model.formatting.formatter)
+		}
+
 		CommandMenu("Server") {
 			Button("Chat") { show(.chat) }
 				.keyboardShortcut("t")
@@ -150,7 +154,8 @@ struct WiredCommands: Commands {
 
 		CommandMenu("Chat") {
 			Button("Get Info") { session?.inspect(model.shownChat?.selectedPerson) }
-			.keyboardShortcut(showsFiles ? nil : KeyboardShortcut("i"))
+			// While the user writes, this key makes the text italic.
+			.keyboardShortcut(showsFiles || model.formatting.formatter != nil ? nil : KeyboardShortcut("i"))
 			.disabled(model.shownChat?.selectedPerson == nil || session?.canInspect != true)
 			Button("Topic…") {
 				if let session, let chat = model.shownChat {

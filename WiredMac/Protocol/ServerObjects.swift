@@ -143,7 +143,7 @@ struct Topic: Equatable, Sendable {
 	var nick: String
 	var login: String
 	var date: Date?
-	var text: String
+	var text: FormattedText
 	/// The number under which it is stored in the public chat.
 	var entryID: EntryID?
 	/// Whether its author has an account of their own, if the server tells it.
@@ -154,10 +154,10 @@ struct Topic: Equatable, Sendable {
 		nick = fields.line(1)
 		login = fields.shortLine(2)
 		date = fields.date(4)
-		text = fields.line(5)
 
 		let attributes = fields.attributes(from: 6)
 
+		text = fields.formattedText(5, attributes, isLine: true)
 		entryID = attributes.entryID
 		isMember = attributes.flag("member")
 	}
@@ -214,7 +214,7 @@ struct StoredEntry: Equatable, Sendable {
 	var date: Date
 	var nick: String
 	var login: String
-	var text: String
+	var text: FormattedText
 	var isMember: Bool?
 	var isEdited: Bool
 	/// Whether this only keeps the place of an entry that was deleted, since others have answered it.
@@ -231,7 +231,7 @@ struct StoredEntry: Equatable, Sendable {
 		self.date = date
 		nick = fields.shortLine(4)
 		login = fields.shortLine(5)
-		text = kind == .topic ? fields.line(6) : fields.text(6)
+		text = fields.formattedText(6, attributes, isLine: kind == .topic)
 		isMember = attributes.flag("member")
 		isEdited = attributes["edited"] != nil
 		isDeleted = attributes.flag("deleted") == true

@@ -11,8 +11,8 @@ enum ServerMessage: Equatable, Sendable {
 	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent.
 	case commandEnded(Tag, ServerError?, hasMore: Bool = false)
 
-	case chat(ChatID, from: UserID, text: String, stamp: Stamp = Stamp())
-	case action(ChatID, from: UserID, text: String, stamp: Stamp = Stamp())
+	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
+	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
 	case userJoined(ChatID, User)
 	case userLeft(ChatID, UserID)
 	case userChanged(UserChange)
@@ -33,7 +33,7 @@ enum ServerMessage: Equatable, Sendable {
 	/// What the client knows about the entries may be wrong.
 	case entriesOutdated(Place)
 
-	case message(from: UserID, text: String, date: Date? = nil)
+	case message(from: UserID, text: FormattedText, date: Date? = nil)
 	case broadcast(from: UserID, text: String)
 
 	case privateChatCreated(ChatID)
@@ -100,14 +100,20 @@ enum ServerMessage: Equatable, Sendable {
 
 			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true)
 
-		case 300: self = .chat(try fields.number(0), from: try fields.number(1), text: fields.text(2),
-			stamp: Stamp(fields.attributes(from: 3)))
-		case 301: self = .action(try fields.number(0), from: try fields.number(1), text: fields.text(2),
-			stamp: Stamp(fields.attributes(from: 3)))
+		case 300, 301:
+			let attributes = fields.attributes(from: 3)
+			let (chat, user, text) = (try fields.number(0) as ChatID, try fields.number(1) as UserID, fields.formattedText(2, attributes))
+
+			self = code == 300 ? .chat(chat, from: user, text: text, stamp: Stamp(attributes)) : .action(chat, from: user, text: text, stamp: Stamp(attributes))
+
 		case 302: self = .userJoined(try fields.number(0), try User(fields))
 		case 303: self = .userLeft(try fields.number(0), try fields.number(1))
 		case 304: self = .userChanged(try UserChange(fields))
-		case 305: self = .message(from: try fields.number(0), text: fields.text(1), date: fields.attributes(from: 2).date("time"))
+		case 305:
+			let attributes = fields.attributes(from: 2)
+
+			self = .message(from: try fields.number(0), text: fields.formattedText(1, attributes), date: attributes.date("time"))
+
 		case 306: self = .userKicked(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 307: self = .userBanned(try fields.number(0), by: try fields.number(1), reason: fields.line(2))
 		case 308: self = .userInfo(try UserInfo(fields))

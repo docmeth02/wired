@@ -30,6 +30,11 @@ struct Fields {
 		self[index].printableText
 	}
 
+	/// Text with the formatting that the attributes have for it.
+	func formattedText(_ index: Int, _ attributes: Attributes, isLine: Bool = false) -> FormattedText {
+		FormattedText(received: self[index], style: attributes["style"], isLine: isLine)
+	}
+
 	/// What follows the fields that are defined by their position.
 	func attributes(from index: Int) -> Attributes {
 		Attributes(values.dropFirst(index))

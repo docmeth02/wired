@@ -242,6 +242,7 @@ final class Session: Identifiable {
 			publicChat.note(String(localized: "The certificate of \(address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(security.fingerprint)"))
 		}
 
+		updateFormatting()
 		publicChat.setTopic(nil)
 		send(.privileges)
 		send([.who(Chat.publicID)], for: .publicUsers)
@@ -492,8 +493,11 @@ final class Session: Identifiable {
 	}
 
 	/// Says what the user has typed in a chat, or does what it asks for.
-	func submit(_ text: String, in chat: Chat) {
-		guard isConnected, !chat.hasEnded, !text.isEmpty else { return }
+	func submit(_ text: FormattedText, in chat: Chat) {
+		guard isConnected, !chat.hasEnded, !text.isEmpty, !hasTooMuchFormatting(text) else { return }
+
+		let text = usable(text)
+
 		guard chat.editing == nil else { return saveEditedLine(text, in: chat) }
 
 		let input = ChatInput(text)
@@ -514,24 +518,24 @@ final class Session: Identifiable {
 		case .topic(let topic): send(.topic(chat.chatID, topic))
 		case .broadcast(let text): send(.broadcast(text))
 		case .ping: send([.ping], for: .measurement(.now, chat))
-		case .statistics: say(settings.statistics.text(), in: chat)
+		case .statistics: say(FormattedText(settings.statistics.text()), in: chat)
 		case .invalid: break
 		}
 	}
 
-	private func say(_ text: String, in chat: Chat) {
+	private func say(_ text: FormattedText, in chat: Chat) {
 		messages(in: text).forEach { send(.say(chat.chatID, $0)) }
-		settings.statistics.addChat(text)
+		settings.statistics.addChat(text.string)
 	}
 
 	/// The parts of a text that the server takes as one message each. In Wired 1.1, it divides the lines itself.
-	private func messages(in text: String) -> [String] {
+	private func messages(in text: FormattedText) -> [FormattedText] {
 		guard usesEntries, let agreement else { return [text] }
 
-		let text = text.plainText
-		let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+		let text = text.plain()
+		let lines = text.lines.map(\.range)
 
-		return lines.count <= agreement.parameters.lineCount ? [text] : lines.filter { !$0.isEmpty }.map(String.init)
+		return lines.count <= agreement.parameters.lineCount ? [text] : lines.filter { !$0.isEmpty }.map { text[$0] }
 	}
 
 	private func execute(_ command: String, in chat: Chat) {
@@ -540,7 +544,7 @@ final class Session: Identifiable {
 				let output = try await ShellCommand.output(of: command)
 
 				if !output.isEmpty, !chat.hasEnded {
-					say(String(output.prefix(ChatInput.characterLimit)), in: chat)
+					say(FormattedText(String(output.prefix(ChatInput.characterLimit))), in: chat)
 				}
 			} catch {
 				chat.note(error.localizedDescription)
@@ -553,12 +557,56 @@ final class Session: Identifiable {
 		privileges.alterFiles && serverInfo.protocolVersion >= 1.1
 	}
 
-	func setTopic(_ topic: String, of chat: Chat) {
-		send(.topic(chat.chatID, topic))
+	func setTopic(_ topic: FormattedText, of chat: Chat) {
+		send(.topic(chat.chatID, usable(topic)))
 	}
 
 	func canSetTopic(of chat: Chat) -> Bool {
 		isConnected && !chat.hasEnded && (!chat.isPublic || privileges.setTopic)
+	}
+
+	// MARK: - Formatting
+
+	/// Whether the server takes text with formatting from this user, also if the connection is lost at the moment. A server
+	/// that doesn't tell the rights lets everybody do it.
+	var takesFormatting: Bool {
+		agreement?.capabilities.contains(.style) == true && rights?.contains(.styleText) != false
+	}
+
+	/// Whether the lines of a text in a chat stay together, and are not messages of their own.
+	var takesLinesInChat: Bool {
+		(agreement?.parameters.lineCount ?? 1) > 1
+	}
+
+	private func usable(_ text: FormattedText) -> FormattedText {
+		takesFormatting ? text : text.withoutFormatting
+	}
+
+	/// What the user has to know if the server would refuse a text because of its formatting.
+	func formattingProblem(of text: FormattedText) -> String? {
+		takesFormatting && hasTooMuchFormatting(text) ? String(localized: "This text has too much formatting to send it.") : nil
+	}
+
+	private func hasTooMuchFormatting(_ text: FormattedText) -> Bool {
+		guard let agreement, !text.styles.isEmpty else { return false }
+
+		let text = text.plain()
+
+		return text.styles.count > agreement.parameters.styleCount || TextStyle.isTooLong(text.attribute)
+			|| text.fallback.utf8.count > agreement.parameters.textLength
+	}
+
+	/// What was typed before must not have formatting that the server doesn't take, for example after it was replaced by an older one.
+	private func updateFormatting() {
+		for chat in [publicChat] + privateChats where chat.takesFormatting != takesFormatting {
+			chat.takesFormatting = takesFormatting
+		}
+
+		if !takesFormatting {
+			for conversation in messages.conversations where !conversation.draft.styles.isEmpty {
+				conversation.draft = conversation.draft.withoutFormatting
+			}
+		}
 	}
 
 	// MARK: - Stored chat
@@ -596,7 +644,7 @@ final class Session: Identifiable {
 		chat.transcript.entries.last { $0.isOwn && $0.content.nick != nil }.flatMap { canEdit($0, in: chat) ? $0 : nil }
 	}
 
-	private func saveEditedLine(_ text: String, in chat: Chat) {
+	private func saveEditedLine(_ text: FormattedText, in chat: Chat) {
 		guard let editing = chat.editing, !isSavingLine else { return }
 		guard text != editing.text else { return chat.endEditing() }
 
@@ -777,6 +825,7 @@ final class Session: Identifiable {
 	private func openPrivateChat(_ id: ChatID) -> Chat {
 		let chat = Chat(id) { [settings] in settings.ignores($0) }
 
+		chat.takesFormatting = takesFormatting
 		privateChats.append(chat)
 		show(.privateChat(chat.id), true)
 
@@ -812,23 +861,24 @@ final class Session: Identifiable {
 	}
 
 	/// Sends a private message. The answer to a broadcast is one, too.
-	func reply(_ text: String, to conversation: Conversation) {
-		guard isConnected, !text.isEmpty, let person = recipient(of: conversation) else { return }
+	func reply(_ text: FormattedText, to conversation: Conversation) {
+		guard isConnected, !text.isEmpty, !hasTooMuchFormatting(text), let person = recipient(of: conversation) else { return }
 
+		let text = usable(text)
 		let target = self.conversation(with: person)
 
 		send(.message(text, to: person.id))
 		settings.statistics.addSentMessage()
 		messages.add(text, to: target, isOwn: true)
 		messages.selection = target.id
-		conversation.draft = ""
+		conversation.draft = FormattedText()
 	}
 
 	func broadcast(_ text: String) {
 		send(.broadcast(text))
 	}
 
-	private func receive(_ text: String, from id: UserID, kind: Conversation.Kind, date: Date = .now) {
+	private func receive(_ text: FormattedText, from id: UserID, kind: Conversation.Kind, date: Date = .now) {
 		guard let person = people[id], !settings.ignores(person) else { return }
 
 		let conversation = messages.conversation(with: person, kind: kind, isOnline: isOnline)
@@ -838,7 +888,7 @@ final class Session: Identifiable {
 
 		guard id != userID else { return }
 
-		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text)", .messages)
+		report(kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", .messages)
 
 		if settings.opensMessages {
 			messages.selection = conversation.id
@@ -886,6 +936,7 @@ final class Session: Identifiable {
 
 			self.rights = rights
 			self.privileges = privileges
+			updateFormatting()
 
 			if canReadHistory, !couldReadHistory {
 				archive.historyOpened()
@@ -927,7 +978,7 @@ final class Session: Identifiable {
 			}
 
 		case .message(let id, let text, let date): receive(text, from: id, kind: .messages, date: usesEntries ? date ?? .now : .now)
-		case .broadcast(let id, let text): receive(text, from: id, kind: .broadcasts)
+		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
@@ -957,9 +1008,9 @@ final class Session: Identifiable {
 		}
 	}
 
-	private func receive(_ text: String, isAction: Bool, from id: UserID, in chatID: ChatID, stamp: Stamp) {
+	private func receive(_ text: FormattedText, isAction: Bool, from id: UserID, in chatID: ChatID, stamp: Stamp) {
 		if id != userID {
-			settings.statistics.addChat(text)
+			settings.statistics.addChat(text.string)
 		}
 
 		guard let chat = chat(chatID) else { return }
@@ -982,9 +1033,9 @@ final class Session: Identifiable {
 
 		guard let person = chat.receive(line), !isOwn else { return }
 
-		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text).isEmpty }
+		let isHighlighted = settings.chatOptions.highlights.contains { !$0.ranges(in: text.string).isEmpty }
 
-		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text)" : "\(person.nick): \(text)", page(of: chat))
+		report(isHighlighted ? .highlight : chat.isPublic ? .chat : .privateChat, isAction ? "\(person.nick) \(text.string)" : "\(person.nick): \(text.string)", page(of: chat))
 	}
 
 	/// The configuration of the server has changed. What was agreed on when the connection began stays.

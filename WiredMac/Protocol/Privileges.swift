@@ -70,6 +70,8 @@ enum Right: String, Sendable {
 	case readHistory = "read-history"
 	/// Deleting the entries of others.
 	case moderate
+	/// Sending text with formatting.
+	case styleText = "style-text"
 }
 
 extension Set<Right> {

@@ -9,7 +9,7 @@ final class Chat: Identifiable {
 	/// What was said by a user, who may not be known yet.
 	struct Line {
 		var userID: UserID
-		var text: String
+		var text: FormattedText
 		var isAction = false
 		/// Whether the user of this client has said it.
 		var isOwn = false
@@ -22,9 +22,9 @@ final class Chat: Identifiable {
 	struct Editing: Equatable {
 		let number: EntryID
 		/// The text before.
-		let text: String
+		let text: FormattedText
 		/// What was in the field.
-		fileprivate let draft: String
+		fileprivate let draft: FormattedText
 	}
 
 	/// What was said before the list of users is complete.
@@ -36,7 +36,7 @@ final class Chat: Identifiable {
 		private var characterCount = 0
 
 		mutating func append(_ line: Line) {
-			characterCount += line.text.utf16.count
+			characterCount += line.text.fallback.utf16.count
 
 			if lines.count < Self.maximumLines, characterCount <= Self.maximumCharacters {
 				lines.append(line)
@@ -58,10 +58,19 @@ final class Chat: Identifiable {
 	private var formerNames: String?
 
 	/// What is typed but not sent.
-	var draft = "" {
+	var draft = FormattedText() {
 		didSet {
 			if draft != oldValue {
 				refusal = nil
+			}
+		}
+	}
+
+	/// Whether the server takes text with formatting here. Otherwise the draft can't have any.
+	var takesFormatting = false {
+		didSet {
+			if !takesFormatting {
+				draft = usable(draft)
 			}
 		}
 	}
@@ -246,7 +255,7 @@ final class Chat: Identifiable {
 		if !isShown {
 			unreadCount += 1
 		} else if item.person != nil {
-			announcer.add(item.plainText)
+			announcer.add(item.spokenText)
 		}
 	}
 
@@ -263,15 +272,15 @@ final class Chat: Identifiable {
 	}
 
 	/// Takes the draft to send it. Whoever answers has read the chat.
-	func send(_ text: String) {
+	func send(_ text: FormattedText) {
 		history.append(text)
-		draft = ""
+		draft = FormattedText()
 		firstUnreadID = nil
 		transcriptController.scrollToEnd()
 	}
 
 	/// Leaves a text in the field that can't be sent.
-	func refuse(_ text: String, because reason: String) {
+	func refuse(_ text: FormattedText, because reason: String) {
 		draft = text
 		refusal = reason
 		announcer.add(reason)
@@ -280,12 +289,26 @@ final class Chat: Identifiable {
 	/// Empties the field. The text can be brought back like one that was sent.
 	func clearDraft() {
 		history.keep(draft)
-		draft = ""
+		draft = FormattedText()
+	}
+
+	/// Shows what was typed before or after that. Returns whether there is something.
+	func showHistory(isForward: Bool) -> Bool {
+		guard let text = isForward ? history.next() : history.previous(current: draft) else { return false }
+
+		draft = usable(text)
+
+		return true
+	}
+
+	/// The text without formatting if the server doesn't take it, but then with the addresses of its links.
+	private func usable(_ text: FormattedText) -> FormattedText {
+		takesFormatting ? text : text.withoutFormatting
 	}
 
 	/// Adds something that happened.
 	func note(_ text: String) {
-		transcript.append(.event(text))
+		transcript.append(.event(FormattedText(text)))
 	}
 
 	func setTopic(_ topic: Topic?) {
@@ -353,7 +376,7 @@ final class Chat: Identifiable {
 	}
 
 	func noteGap(_ text: String, after number: EntryID) {
-		transcript.insertEvent(text, after: number)
+		transcript.insertEvent(FormattedText(text), after: number)
 	}
 
 	func disownLines() {
@@ -414,7 +437,7 @@ final class Chat: Identifiable {
 
 		endEditing()
 
-		let text = line.content.text
+		let text = usable(line.content.text)
 
 		editing = Editing(number: number, text: text, draft: draft)
 		self.draft = text

@@ -10,21 +10,26 @@ extension String {
 	}
 
 	private func replacingControls(except allowed: Set<Unicode.Scalar>) -> String {
+		String(replacing: scalarsWithoutControls(except: allowed), in: self)
+	}
+
+	/// For each scalar the one that takes its place, or `nil` if there is nothing to replace.
+	fileprivate func scalarsWithoutControls(except allowed: Set<Unicode.Scalar>) -> [Unicode.Scalar?]? {
 		func isReplaced(_ scalar: Unicode.Scalar) -> Bool {
 			scalar.isDeceptive && !allowed.contains(scalar)
 		}
 
-		guard unicodeScalars.contains(where: isReplaced) else { return self }
+		guard unicodeScalars.contains(where: isReplaced) else { return nil }
 
 		let scalars = Array(unicodeScalars)
-		var result = String.UnicodeScalarView()
+		var result: [Unicode.Scalar?] = []
 		var index = 0
 
 		while index < scalars.count {
 			let flagLength = Self.lengthOfFlag(at: index, in: scalars)
 
 			if flagLength > 0 {
-				result.append(contentsOf: scalars[index..<index + flagLength])
+				result += scalars[index..<index + flagLength].map(Optional.some)
 				index += flagLength
 			} else {
 				result.append(isReplaced(scalars[index]) ? "\u{FFFD}" : scalars[index])
@@ -32,7 +37,11 @@ extension String {
 			}
 		}
 
-		return String(result)
+		return result
+	}
+
+	private init(replacing scalars: [Unicode.Scalar?]?, in string: String) {
+		self = scalars.map { String(String.UnicodeScalarView($0.compactMap(\.self))) } ?? string
 	}
 
 	/// The flags of regions such as Scotland are a black flag, the code of the region in tag characters and an end tag.
@@ -62,22 +71,26 @@ extension String {
 	}
 
 	private func replacingForbidden(except allowed: Set<Unicode.Scalar>) -> String {
+		String(replacing: scalarsWithoutForbidden(except: allowed), in: self)
+	}
+
+	/// For each scalar the one that takes its place, or nothing if it is left out.
+	fileprivate func scalarsWithoutForbidden(except allowed: Set<Unicode.Scalar>) -> [Unicode.Scalar?] {
 		let lineEnds: Set<Unicode.Scalar> = ["\r", "\u{2028}", "\u{2029}"]
-		var result = String.UnicodeScalarView()
 		var last: Unicode.Scalar?
 
-		for scalar in unicodeScalars where scalar != "\0" {
+		return unicodeScalars.map { scalar in
+			guard scalar != "\0" else { return nil }
+
 			defer { last = scalar }
 
 			// CR and LF are one line end.
-			guard scalar != "\n" || last != "\r" else { continue }
+			guard scalar != "\n" || last != "\r" else { return nil }
 
 			let scalar = lineEnds.contains(scalar) ? "\n" : scalar
 
-			result.append(scalar.properties.generalCategory == .control && !allowed.contains(scalar) ? " " : scalar)
+			return scalar.properties.generalCategory == .control && !allowed.contains(scalar) ? " " : scalar
 		}
-
-		return String(result)
 	}
 
 	/// A single character can have any length, so counting characters is no limit.
@@ -86,6 +99,34 @@ extension String {
 
 		// This leaves out a part of a scalar.
 		return String(unicodeScalars[..<end])
+	}
+}
+
+extension FormattedText {
+	/// Text from a server, without characters that could fake something else. `style` counts the bytes of the text as it was received.
+	init(received text: String, style: String?, isLine: Bool = false) {
+		let styles = style.map { TextStyle.all(in: $0, for: text) } ?? []
+
+		// Everything else is as for text without formatting.
+		guard !styles.isEmpty else {
+			self.init(isLine ? text.printableLine : text.printableText)
+			return
+		}
+
+		self.init(text, styles: styles)
+
+		if let scalars = text.scalarsWithoutControls(except: isLine ? [] : ["\t", "\n", "\r"]) {
+			self = replacing(scalars)
+		}
+
+		self = coveringWholeCharacters
+	}
+
+	/// Text as Wired 1.2 allows it, see `String.plainText` and `String.plainLine`. What can't be sent is left out of the formatting.
+	func plain(isLine: Bool = false) -> FormattedText {
+		guard !styles.isEmpty else { return FormattedText(isLine ? string.plainLine : string.plainText) }
+
+		return replacing(string.scalarsWithoutForbidden(except: isLine ? [] : ["\t", "\n"])).valid
 	}
 }
 

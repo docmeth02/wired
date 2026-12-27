@@ -88,7 +88,7 @@ private struct ConversationRow: View {
 					if conversation.kind == .broadcasts {
 						Text("Broadcast to everyone")
 					} else {
-						Text(conversation.messages.last?.text ?? "")
+						Text(conversation.messages.last?.text.string ?? "")
 					}
 				}
 				.font(.callout)
@@ -163,7 +163,8 @@ private struct ConversationView: View {
 
 			Divider()
 
-			InputField(text: $conversation.draft, prompt: prompt, note: hasLeft && !conversation.draft.isEmpty ? prompt : nil) { key in
+			InputField(text: $conversation.draft, prompt: prompt,
+				note: hasLeft && !conversation.draft.isEmpty ? prompt : session.formattingProblem(of: conversation.draft), takesFormatting: session.takesFormatting) { key in
 				guard case .send = key else { return false }
 
 				session.reply(conversation.draft, to: conversation)
@@ -195,7 +196,7 @@ private struct MessageBubble: View {
 	let nick: String
 
 	var body: some View {
-		LinkedText(text: message.text)
+		LinkedText(text: message.text, backgroundColor: backgroundColor)
 			.chatText()
 			.padding(.horizontal, 14)
 			.padding(.vertical, 9)
@@ -204,7 +205,22 @@ private struct MessageBubble: View {
 			.padding(message.isOwn ? .leading : .trailing, 80)
 			.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
 			.accessibilityElement(children: .combine)
-			.accessibilityLabel(message.isOwn ? "You: \(message.text)" : "\(nick): \(message.text)")
+			.accessibilityLabel(message.isOwn ? "You: \(message.text.string)" : "\(nick): \(message.text.string)")
 			.accessibilityActions { LinkActions(text: message.text) }
+	}
+
+	/// About what the bubble looks like on the page.
+	private var backgroundColor: NSColor {
+		let isOwn = message.isOwn
+
+		return NSColor(name: nil) { appearance in
+			var color = NSColor.textBackgroundColor
+
+			appearance.performAsCurrentDrawingAppearance {
+				color = color.blended(withFraction: isOwn ? 0.2 : 0.1, of: isOwn ? .controlAccentColor : .labelColor) ?? color
+			}
+
+			return color
+		}
 	}
 }

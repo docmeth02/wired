@@ -15,9 +15,9 @@ enum Command: Equatable, Sendable {
 	case privileges
 
 	case who(ChatID)
-	case say(ChatID, String)
-	case me(ChatID, String)
-	case topic(ChatID, String)
+	case say(ChatID, FormattedText)
+	case me(ChatID, FormattedText)
+	case topic(ChatID, FormattedText)
 	case privateChat
 	case invite(UserID, to: ChatID)
 	case join(ChatID)
@@ -26,12 +26,12 @@ enum Command: Equatable, Sendable {
 
 	/// Lists stored entries, the last ones before the number.
 	case entries(Place, before: EntryID?, limit: Int)
-	case edit(EntryID, String)
+	case edit(EntryID, FormattedText)
 	case deleteEntry(EntryID)
 	case seen(Place, EntryID)
 	case markers
 
-	case message(String, to: UserID)
+	case message(FormattedText, to: UserID)
 	case broadcast(String)
 	case info(UserID)
 	case kick(UserID, reason: String)
@@ -103,16 +103,20 @@ enum Command: Equatable, Sendable {
 	}
 
 	/// The command as a server for Wired 1.2 expects it, which answers with the tag. It refuses control characters in texts.
+	///
+	/// The formatting comes as an attribute. Who sends it has to know that the server takes it.
 	func encoded(with tag: Tag) -> String {
-		"@\(tag) " + encode { $0.plainString }
+		let style = parts.arguments.lazy.compactMap(\.style).first.map { ["style=\($0)"] } ?? []
+
+		return "@\(tag) " + encode(style) { $0.plainString }
 	}
 
-	private func encode(_ string: (Argument) -> String) -> String {
+	private func encode(_ attributes: [String] = [], _ string: (Argument) -> String) -> String {
 		let (name, arguments) = parts
 
 		guard !arguments.isEmpty else { return name + "\u{4}" }
 
-		return name + " " + arguments.map { Self.withoutSeparators(string($0)) }.joined(separator: "\u{1C}") + "\u{4}"
+		return name + " " + (arguments.map { Self.withoutSeparators(string($0)) } + attributes).joined(separator: "\u{1C}") + "\u{4}"
 	}
 
 	/// A separator within an argument, for example in pasted text, would begin another argument or command, and
@@ -125,6 +129,7 @@ enum Command: Equatable, Sendable {
 		case line(String)
 		/// Text that may have several lines.
 		case text(String)
+		case formatted(FormattedText, isLine: Bool = false)
 		/// A path, which has to be the one that the server has sent.
 		case path(String)
 
@@ -135,6 +140,7 @@ enum Command: Equatable, Sendable {
 		var string: String {
 			switch self {
 			case .line(let string), .text(let string), .path(let string): string
+			case .formatted(let text, _): text.string
 			}
 		}
 
@@ -143,8 +149,16 @@ enum Command: Equatable, Sendable {
 			switch self {
 			case .line(let string): string.plainLine
 			case .text(let string): string.plainText
+			case .formatted(let text, let isLine): text.plain(isLine: isLine).string
 			case .path(let string): string
 			}
+		}
+
+		/// The formatting for the plain string, or `nil` if there is none.
+		var style: String? {
+			guard case .formatted(let text, let isLine) = self, case let style = text.plain(isLine: isLine).attribute, !style.isEmpty else { return nil }
+
+			return style
 		}
 	}
 
@@ -162,9 +176,9 @@ enum Command: Equatable, Sendable {
 		case .privileges: ("PRIVILEGES", [])
 
 		case .who(let chat): ("WHO", ["\(chat)"])
-		case .say(let chat, let text): ("SAY", ["\(chat)", .text(text)])
-		case .me(let chat, let text): ("ME", ["\(chat)", .text(text)])
-		case .topic(let chat, let text): ("TOPIC", ["\(chat)", .line(text)])
+		case .say(let chat, let text): ("SAY", ["\(chat)", .formatted(text)])
+		case .me(let chat, let text): ("ME", ["\(chat)", .formatted(text)])
+		case .topic(let chat, let text): ("TOPIC", ["\(chat)", .formatted(text, isLine: true)])
 		case .privateChat: ("PRIVCHAT", [])
 		case .invite(let user, let chat): ("INVITE", ["\(user)", "\(chat)"])
 		case .join(let chat): ("JOIN", ["\(chat)"])
@@ -173,12 +187,12 @@ enum Command: Equatable, Sendable {
 
 		case .entries(let place, let id, let limit):
 			("ENTRIES", [.line(place.string)] + (id.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"])
-		case .edit(let id, let text): ("EDIT", ["\(id)", .text(text)])
+		case .edit(let id, let text): ("EDIT", ["\(id)", .formatted(text)])
 		case .deleteEntry(let id): ("DELETEENTRY", ["\(id)"])
 		case .seen(let place, let id): ("SEEN", [.line(place.string), "\(id)"])
 		case .markers: ("MARKERS", [])
 
-		case .message(let text, let user): ("MSG", ["\(user)", .text(text)])
+		case .message(let text, let user): ("MSG", ["\(user)", .formatted(text)])
 		case .broadcast(let text): ("BROADCAST", [.text(text)])
 		case .info(let user): ("INFO", ["\(user)"])
 		case .kick(let user, let reason): ("KICK", ["\(user)", .text(reason)])
