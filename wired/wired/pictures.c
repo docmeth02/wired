@@ -158,6 +158,7 @@ static wi_boolean_t						wd_pictures_parse_file_name(const char *, uint64_t *, w
 static wi_boolean_t						wd_pictures_move_to_old_folder(wi_string_t *);
 static wi_string_t *					wd_pictures_old_folder(void);
 static void								wd_pictures_check_attachment(uint64_t, wi_string_t *, wi_string_t *);
+static wi_boolean_t						wd_pictures_has_copy(uint64_t, wi_string_t *);
 static wi_boolean_t						wd_pictures_free_space(uint64_t *);
 static wi_string_t *					wd_pictures_path(uint64_t);
 static wi_string_t *					wd_pictures_new_path(uint64_t);
@@ -975,6 +976,9 @@ static wi_boolean_t wd_pictures_sort_old_files(uint64_t *highest) {
 		   (uint64_t) sb.st_size == picture->size && wi_fs_rename_path_without_replacing(path, wd_pictures_path(number))) {
 			returned++;
 			left--;
+			
+			if(picture->file)
+				wd_attachments_restore(wd_pictures_path(number), picture->file);
 		}
 		
 		wi_pool_drain(pool);
@@ -1037,8 +1041,8 @@ static wi_string_t * wd_pictures_old_folder(void) {
 
 
 
-/* A crash can leave one there, and so can a picture that lost its file while the volume was missing. If there is no other copy,
-   it can be one of another database, or somebody else has put it there. */
+/* A crash can leave one there, and so can a picture that lost its file while the volume was missing. If it is no copy of the
+   picture, it can be one that only another database knows, or somebody else has put it there. */
 static void wd_pictures_check_attachment(uint64_t number, wi_string_t *file, wi_string_t *path) {
 	wd_store_picture_t	*picture;
 	wd_store_result_t	result;
@@ -1057,14 +1061,33 @@ static void wd_pictures_check_attachment(uint64_t number, wi_string_t *file, wi_
 	if(result == WD_STORE_FAILED || (picture && wi_is_equal(picture->file, file)))
 		return;
 	
-	if(picture || !wd_storage_is_missing(wd_pictures_path(number)) || !wd_storage_is_missing(wd_pictures_new_path(number)) ||
-	   !wd_storage_is_missing(wi_string_with_format(WI_STR("%@/%llu"), wd_pictures_old_folder(), number))) {
+	if(wd_pictures_has_copy(number, path) || (picture && picture->deleted)) {
 		if(unlink(wi_string_cstring(path)) == 0)
 			wi_log_info(WI_STR("Deleted %@, which belongs to no picture"), path);
 	}
 	else if(wd_pictures_move_to_old_folder(path)) {
 		wi_log_warn(WI_STR("Moved %@, which belongs to no picture, to %@"), path, wd_pictures_old_folder());
 	}
+}
+
+
+
+static wi_boolean_t wd_pictures_has_copy(uint64_t number, wi_string_t *path) {
+	wi_string_t		*paths[] = {
+		wd_pictures_path(number), wd_pictures_new_path(number), wi_string_with_format(WI_STR("%@/%llu"), wd_pictures_old_folder(), number)
+	};
+	struct stat		sb, copy_sb;
+	wi_uinteger_t	i;
+	
+	if(lstat(wi_string_cstring(path), &sb) < 0)
+		return false;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(paths); i++) {
+		if(lstat(wi_string_cstring(paths[i]), &copy_sb) == 0 && copy_sb.st_size == sb.st_size)
+			return true;
+	}
+	
+	return false;
 }
 
 

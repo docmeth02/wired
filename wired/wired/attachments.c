@@ -61,6 +61,7 @@ static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
+static wi_boolean_t						wd_attachments_create_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
 static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
@@ -115,11 +116,10 @@ void wd_attachments_prepare(void) {
 
 /* Returns the path in the files area, or NULL if there is no file */
 wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string_t *name, wd_picture_type_t type) {
-	wi_string_t		*folder, *file, *path;
+	wi_string_t		*file;
 	struct tm		tm;
 	time_t			now = time(NULL);
 	char			month[16];
-	wi_uinteger_t	i;
 	wi_boolean_t	result;
 	
 	if(!wd_attachments_are_enabled())
@@ -135,14 +135,33 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	localtime_r(&now, &tm);
 	strftime(month, sizeof(month), "%Y-%m", &tm);
 	
-	folder	= wi_string_with_format(WI_STR("%@/%s"), wd_settings->attachmentsfolder, month);
-	file	= wi_string_with_format(WI_STR("%@/%@"), folder, wd_attachments_file_name(number, name, type));
+	file = wi_string_with_format(WI_STR("%@/%s/%@"), wd_settings->attachmentsfolder, month, wd_attachments_file_name(number, name, type));
+	
+	return wd_attachments_create_file(source, file) ? file : NULL;
+}
+
+
+
+/* For a picture that is back, and has had this file */
+void wd_attachments_restore(wi_string_t *source, wi_string_t *file) {
+	if(wd_attachments_are_enabled() && wd_attachments_state(file) == WD_ATTACHMENT_DELETED)
+		wd_attachments_create_file(source, file);
+}
+
+
+
+static wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
+	wi_string_t		*folder, *path;
+	wi_uinteger_t	i;
+	wi_boolean_t	result;
+	
+	folder	= wd_attachments_path(wi_string_by_deleting_last_path_component(file));
 	path	= wd_attachments_path(file);
 	
 	/* somebody may delete the last file of the month in between, and the folder with it */
 	for(i = 0, result = false; i < WD_ATTACHMENTS_TRIES && !result; i++) {
-		if(mkdir(wi_string_cstring(wd_attachments_path(folder)), 0777) == 0)
-			wd_storage_sync_folder(wd_attachments_path(wd_settings->attachmentsfolder));
+		if(mkdir(wi_string_cstring(folder), 0777) == 0)
+			wd_storage_sync_folder(wi_string_by_deleting_last_path_component(folder));
 		else if(errno != EEXIST)
 			break;
 		
@@ -156,13 +175,13 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	if(!result) {
 		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
 		
-		return NULL;
+		return false;
 	}
 	
 	/* a missing file would look like one that somebody has deleted */
-	wd_storage_sync_folder(wd_attachments_path(folder));
+	wd_storage_sync_folder(folder);
 	
-	return file;
+	return true;
 }
 
 

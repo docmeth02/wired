@@ -55,6 +55,7 @@ void									wd_attachments_set_mark(wi_string_t *);
 wi_boolean_t							wd_attachments_are_enabled(void);
 void									wd_attachments_prepare(void);
 wi_string_t *							wd_attachments_add(wi_string_t *, uint64_t, wi_string_t *, wd_picture_type_t);
+void									wd_attachments_restore(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_attachments_remove(wi_string_t *);
 wd_attachment_state_t					wd_attachments_state(wi_string_t *);
 void									wd_attachments_enumerate(wd_attachments_func_t *);

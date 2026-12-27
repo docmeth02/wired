@@ -764,7 +764,9 @@ class StorageTest(PicturesTestCase):
         server = self.start_pictures()
         member = self.pictures(server)
         number = self.attach(server, member)
-        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number))))
+        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number + ".new"))))
+        self.show(member, number)
+        self.assertEqual([number], [name for name in os.listdir(server.path("pictures")) if name != MARK])
         self.assertNotIn("pictures", " ".join(member.list("/")[0]))
 
     def test_oldest_go_first(self):
@@ -809,13 +811,15 @@ class StorageTest(PicturesTestCase):
     def test_files_without_a_picture(self):
         server = self.start_pictures()
         member = self.pictures(server)
-        self.show(member, self.attach(server, member))
+        number = self.attach(server, member)
+        self.show(member, number)
         self.wait_attachments(server, 1)
         # As if the volume had been missing while the picture was deleted.
         server.write("files/Attachments/2020-01/99999-x.png", "x")
+        server.write("files/Attachments/2020-01/%s-notes.txt" % number, "x")
         self.reload(server, picture_space=0)
         self.wait_attachments(server, 1)
-        self.assertEqual(["99999-x.png"], self.kept(server))
+        self.assertEqual([number + "-notes.txt", "99999-x.png"], self.kept(server))
 
     def test_unused_pictures_have_half_of_the_space(self):
         server = self.start_pictures({"picture space": 100000}, third=dict(password="secret"))
@@ -957,6 +961,7 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         self.assertEqual(([first, later], [interim]), (self.stored(server), self.kept(server)))
         member = self.pictures(server)
         self.assertEqual((PNG, png(5000)), (self.fetch(server, member, first), self.fetch(server, member, later)))
+        self.assertEqual([later + "-Later.png", first + "-Sunset.png"], [os.path.basename(path) for path in reversed(self.attachments(server))])
         server.restart()
         self.assertEqual([interim], self.kept(server))
         server.wait_log("has 1 files that the database doesn't know")
