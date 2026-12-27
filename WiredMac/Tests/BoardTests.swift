@@ -1585,8 +1585,9 @@ class BoardTests: ServerTestCase {
 		try await wait { !session.isConnected }
 		session.reconnect()
 		try await wait { session.isConnected && !session.boards.lostDrafts.isEmpty }
-		XCTAssertEqual(session.boards.lostDrafts.map { [$0.name, $0.text] }, [["Boats", "Rope\n\nWho?\n\nI do"]])
-		XCTAssertNil(session.boards.lostDrafts[0].board)
+		// The first one was on the page that the user has left.
+		XCTAssertEqual(session.boards.lostDrafts.map { [$0.name, $0.text] }, [["Boats", "I do"], ["Boats", "Rope\n\nWho?\n\nI do"]])
+		XCTAssertEqual(session.boards.lostDrafts.map(\.board), [nil, nil])
 	}
 
 	// MARK: - Size

@@ -26,7 +26,7 @@ struct PictureComposer<Field: View>: View {
 		let isPossible = session.canSendPictures && !isOff && !hasEnded
 
 		VStack(spacing: 0) {
-			if !draft.isEmpty, !isOff {
+			if !draft.isEmpty, !isOff || hasEnded {
 				PictureStrip(session: session, draft: draft, audience: audience, hasEnded: hasEnded)
 			}
 
@@ -195,6 +195,7 @@ struct CopyPicturesButton: View {
 		if !pictures.isEmpty {
 			Button("Copy My Pictures") { NSPasteboard.general.copy(pictures) }
 				.help("Copies the pictures that you have chosen there and not sent")
+				.disabled(drafts.contains { $0.readingCount > 0 })
 		}
 	}
 }

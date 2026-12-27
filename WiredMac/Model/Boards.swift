@@ -67,6 +67,8 @@ final class Boards {
 	private(set) var boards: [BoardContents] = []
 	private(set) var selection: BoardContents.ID?
 	private(set) var closedBoard: ClosedBoard?
+	/// Its number, as long as it can come back.
+	@ObservationIgnored private var closedID: EntryID?
 	/// Whether the list has come since the connection began.
 	private(set) var isLoaded = false
 	/// Why something could not be loaded.
@@ -182,6 +184,7 @@ final class Boards {
 			boards.filter { !drafts(in: $0).isEmpty || !pictures(in: $0).isEmpty }.forEach(close)
 			lostDrafts = lostDrafts.map { LostDraft(name: $0.name, text: $0.text, pictures: $0.pictures) }
 			boards = []
+			closedID = nil
 			(selection, topicDrafts, replyDrafts, replyPlaces, newMarkers) = (nil, [:], [:], [:], [:])
 			(topicPictures, replyPictures) = ([:], [:])
 		}
@@ -614,7 +617,7 @@ final class Boards {
 		let hasDrafts = !text.isEmpty || !pictures.isEmpty
 
 		if board.id == selection, isShown || isInWindow || hasDrafts {
-			closedBoard = ClosedBoard(name: board.board.name, draft: text, pictures: pictures)
+			(closedBoard, closedID) = (ClosedBoard(name: board.board.name, draft: text, pictures: pictures), board.id)
 		} else if hasDrafts {
 			lostDrafts.append(LostDraft(name: board.board.name, text: text, pictures: pictures, board: board.id))
 		}
@@ -642,6 +645,14 @@ final class Boards {
 	/// The user doesn't need it any more.
 	func dismiss(_ draft: LostDraft) {
 		lostDrafts.removeAll { $0.id == draft.id }
+
+		// Otherwise it would be there again with the board.
+		if let id = draft.board {
+			let topics = replyPlaces.filter { $0.value.board == id }.keys
+
+			(topicDrafts[id], topicPictures[id]) = (nil, nil)
+			topics.forEach { (replyDrafts[$0], replyPictures[$0], replyPlaces[$0]) = (nil, nil, nil) }
+		}
 	}
 
 	private func removeTopic(_ id: EntryID, from boardID: EntryID, isRepeated: Bool = false) {
@@ -660,10 +671,24 @@ final class Boards {
 
 	/// The page itself says it if the topic is shown.
 	private func keepDraft(ofTopic id: EntryID, on boardID: EntryID) {
+		if boardID != selection || id != selectedBoard?.selection {
+			moveDraft(ofTopic: id)
+		}
+	}
+
+	/// The user leaves the page of something that is gone, which has shown what was typed there.
+	private func leaveGonePage() {
+		if let closedBoard, !closedBoard.draft.isEmpty || !closedBoard.pictures.isEmpty, closedID.flatMap({ board($0) }) == nil {
+			lostDrafts.append(LostDraft(name: closedBoard.name, text: closedBoard.draft, pictures: closedBoard.pictures, board: closedID))
+		} else if let board = selectedBoard, let id = board.selection, board.selectedTopic == nil {
+			moveDraft(ofTopic: id)
+		}
+	}
+
+	private func moveDraft(ofTopic id: EntryID) {
 		let pictures = [replyPictures[id]].compactMap(\.self).filter(\.hasPictures)
 
-		guard replyDrafts[id] != nil || !pictures.isEmpty, let place = replyPlaces[id],
-			boardID != selection || id != selectedBoard?.selection else { return }
+		guard replyDrafts[id] != nil || !pictures.isEmpty, let place = replyPlaces[id] else { return }
 
 		lostDrafts.append(LostDraft(name: place.title, text: replyDrafts[id]?.fallback ?? "", pictures: pictures))
 		(replyDrafts[id], replyPictures[id], replyPlaces[id]) = (nil, nil, nil)
@@ -741,12 +766,17 @@ final class Boards {
 	func select(_ id: BoardContents.ID?) {
 		guard id != selection || closedBoard != nil else { return }
 
-		closedBoard = nil
+		leaveGonePage()
+		(closedBoard, closedID) = (nil, nil)
 		selection = id
 		load()
 	}
 
 	func selectTopic(_ id: BoardTopic.ID?) {
+		if id != selectedBoard?.selection {
+			leaveGonePage()
+		}
+
 		selectedBoard?.select(id)
 		load()
 	}

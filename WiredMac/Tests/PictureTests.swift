@@ -550,7 +550,37 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(lost(), ["Sails: , 2"])
 		boards.dismiss(boards.lostDrafts[0])
 		XCTAssertTrue(session.hasDrafts)
+
+		// To leave the page is not to give up what it has shown.
 		boards.select(3)
+		XCTAssertNil(boards.closedBoard)
+		XCTAssertEqual(lost(), ["Boats: , 2"])
+		boards.dismiss(boards.lostDrafts[0])
+		XCTAssertFalse(session.hasDrafts)
+
+		// The same for a topic that the user looks at.
+		try await wait { boards.board(2) != nil }
+		boards.select(2)
+		try await wait { boards.board(2)?.topic(5) != nil }
+
+		let topic = try XCTUnwrap(boards.board(2)?.topic(5))
+
+		boards.open(topic)
+		boards.setDraft("Wood", for: topic)
+		try await add([photo], to: boards.pictures(for: topic), of: session)
+		try server.send("354 b2|5")
+		try await wait { boards.board(2)?.topic(5) == nil }
+		XCTAssertEqual(lost(), [])
+		boards.selectTopic(nil)
+		XCTAssertEqual(lost(), ["Sails: Wood, 1"])
+		boards.dismiss(boards.lostDrafts[0])
+
+		// What was given up doesn't come back with the board.
+		try await add([photo], to: boards.pictures(for: try XCTUnwrap(boards.board(2))), of: session)
+		boards.select(3)
+		try server.send("362 2")
+		try await wait { lost() == ["Boats: , 1"] }
+		boards.dismiss(boards.lostDrafts[0])
 		XCTAssertFalse(session.hasDrafts)
 	}
 
