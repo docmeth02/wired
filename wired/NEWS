@@ -26,7 +26,8 @@ NEWS
   Private pictures are deleted after 24 hours. The new settings "pictures",
   "picture size", "picture space", "message pictures", "attachments" and
   "attachments folder" change this or switch it off
-- The new folder "pictures" contains them. A backup needs it as well
+- The new folder "pictures" contains them. A backup needs it as well. Pictures
+  that an older copy of the database does not know are moved to "pictures.old"
 - New clients can say several lines at once in a chat. Other clients receive them
   one by one
 - Users of new clients can answer a line of the public chat, and add emojis to

@@ -158,7 +158,7 @@ docker compose cp wired:/data/copy wired-database
 docker compose exec wired rm copy
 ```
 
-The pictures are not in it. The backup of the whole volume above has both.
+The pictures are not in it. The backup of the whole volume above has both. If you put an older database back, the server moves pictures that it doesn't know to [`pictures.old`](wired-2.1.md#backup-of-the-database).
 
 And to put it back:
 

@@ -95,7 +95,7 @@ static wi_boolean_t					_wi_settings_set_port(wi_settings_t *, wi_uinteger_t, wi
 static wi_boolean_t					_wi_settings_set_regexp(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 static wi_boolean_t					_wi_settings_set_time_interval(wi_settings_t *, wi_uinteger_t, wi_string_t *, wi_string_t *);
 
-static wi_boolean_t					_wi_settings_parse_number(wi_string_t *, wi_uinteger_t *);
+static wi_boolean_t					_wi_settings_parse_number(wi_string_t *, wi_uinteger_t, wi_uinteger_t *);
 
 static void							_wi_settings_set_defaults(wi_settings_t *);
 static void							_wi_settings_discard(wi_settings_t *);
@@ -279,6 +279,7 @@ static wi_boolean_t _wi_settings_set_value(wi_settings_t *settings, wi_string_t 
 	
 	switch(settings->spec[index].type) {
 		case WI_SETTINGS_NUMBER:
+		case WI_SETTINGS_SIZE:
 			result = _wi_settings_set_number(settings, index, name, value);
 			break;
 
@@ -370,7 +371,7 @@ wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index,
 	        wi_string_case_insensitive_compare(value, WI_STR("false")) == 0) {
 		settings->values[index].boolean = false;
 	}
-	else if(_wi_settings_parse_number(value, &number)) {
+	else if(_wi_settings_parse_number(value, UINT32_MAX, &number)) {
 		settings->values[index].boolean = (number > 0);
 	}
 	else {
@@ -385,7 +386,9 @@ wi_boolean_t _wi_settings_set_bool(wi_settings_t *settings, wi_uinteger_t index,
 
 
 wi_boolean_t _wi_settings_set_number(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
-	return _wi_settings_parse_number(value, &settings->values[index].number);
+	wi_uinteger_t	limit = (settings->spec[index].type == WI_SETTINGS_SIZE) ? INT64_MAX : UINT32_MAX;
+	
+	return _wi_settings_parse_number(value, limit, &settings->values[index].number);
 }
 
 
@@ -536,7 +539,7 @@ wi_boolean_t _wi_settings_set_time_interval(wi_settings_t *settings, wi_uinteger
 
 /* like a missing setting, an empty value is 0 */
 
-static wi_boolean_t _wi_settings_parse_number(wi_string_t *value, wi_uinteger_t *number) {
+static wi_boolean_t _wi_settings_parse_number(wi_string_t *value, wi_uinteger_t limit, wi_uinteger_t *number) {
 	const char		*cstring;
 	char			*end;
 	unsigned long	ul;
@@ -545,7 +548,7 @@ static wi_boolean_t _wi_settings_parse_number(wi_string_t *value, wi_uinteger_t 
 	errno	= 0;
 	ul		= strtoul(cstring, &end, 0);
 	
-	if(*end != '\0' || errno == ERANGE || ul > UINT32_MAX || cstring[0] == '-') {
+	if(*end != '\0' || errno == ERANGE || ul > limit || cstring[0] == '-') {
 		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDNUMBER);
 		
 		return false;
@@ -612,6 +615,7 @@ static void _wi_settings_apply(wi_settings_t *settings) {
 		
 		switch(settings->spec[i].type) {
 			case WI_SETTINGS_NUMBER:
+			case WI_SETTINGS_SIZE:
 			case WI_SETTINGS_PORT:
 				*(wi_uinteger_t *) setting = settings->values[i].number;
 				break;

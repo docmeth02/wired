@@ -2,12 +2,14 @@
 
 import concurrent.futures
 import os
+import shutil
 import signal
 import time
 
 import client
 from harness import account_line, user_fields, wait_until
 from test_boards import ADMIN, NEWS, BoardsTestCase, grants
+from test_maintenance import MaintenanceTestCase
 from test_rights import rights_line
 
 GS, RS = "\x1d", "\x1e"
@@ -40,7 +42,7 @@ class PicturesTestCase(BoardsTestCase):
                     "member": dict(password="secret", download=1, post_news=1), "other": dict(password="secret", download=1),
                     "guest": dict(download=1), **accounts}
         confined = account_line(user_fields("confined", "secret", files="/folder", download=1))
-        return self.start_boards(users=confined + users, config=config, **accounts)
+        return self.start_boards(users=confined + users, config={"attachments": "yes", **(config or {})}, **accounts)
 
     def pictures(self, server, name="member", password="secret"):
         """A session that knows pictures."""
@@ -98,7 +100,11 @@ class PicturesTestCase(BoardsTestCase):
 
     def stored(self, server):
         """The numbers of all pictures that are on the disk."""
-        return sorted((name for name in os.listdir(server.path("pictures")) if name != MARK), key=int)
+        return sorted((name.removesuffix(".new") for name in os.listdir(server.path("pictures")) if name != MARK), key=int)
+
+    def kept(self, server):
+        """The files that no picture has."""
+        return sorted(name for name in os.listdir(server.path("pictures.old")) if name != MARK)
 
     def attachments(self, server, folder="Attachments"):
         return sorted(os.path.relpath(os.path.join(path, name), server.file())
@@ -613,6 +619,23 @@ class BoardPicturesTest(PicturesTestCase):
 
 
 class AttachmentsTest(PicturesTestCase):
+    def test_folder_is_there_from_the_start(self):
+        """Nobody else can take its name before the first picture."""
+        server = self.start_pictures({"attachments": "no"}, uploader=dict(password="secret", upload=1, upload_anywhere=1, create_folders=1))
+        self.assertNotIn("Attachments", os.listdir(server.file()))
+        self.reload(server, attachments="yes")
+        wait_until(lambda: os.path.isdir(server.file("Attachments")))
+        uploader = self.extended(server, "uploader", "secret")
+        self.assertEqual([516], uploader.codes("PUT", "/Attachments/x", 1, "0" * 40))
+        server = self.start_pictures()
+        self.assertIn("Attachments", os.listdir(server.file()))
+        server.stop()
+        os.rename(server.file("Attachments"), server.file("Other"))
+        os.mkdir(server.file("Attachments"))
+        server.start()
+        server.wait_log("was not created by this server")
+        self.assertEqual([], os.listdir(server.file("Attachments")))
+
     def test_names(self):
         server = self.start_pictures()
         member = self.pictures(server)
@@ -692,15 +715,17 @@ class AttachmentsTest(PicturesTestCase):
 
     def test_folder_of_somebody_else(self):
         server = self.start_pictures()
-        os.mkdir(server.file("Attachments"))
+        server.stop()
+        shutil.rmtree(server.file("Attachments"))
         server.write("files/Attachments/1-mine.png", "mine")
+        server.start()
         member, plain = self.pictures(server), self.plain(server)
         number = self.attach(server, member)
         self.show(member, number)
         self.assertEqual("", self.parse(member.wait_for(300).attributes["pictures"])[0]["path"])
         self.assertEqual(["Look", "[Picture] Sunset.png"], [plain.wait_for(300).fields[2] for _ in range(2)])
         self.assertEqual(PNG, self.fetch(server, member, number))
-        server.wait_log("that is not the one of this server")
+        server.wait_log("was not created by this server")
         self.reload(server, attachments_folder="Shared Pictures")
         self.show(member, self.attach(server, member))
         self.assertEqual(1, len(self.attachments(server, "Shared Pictures")))
@@ -732,11 +757,16 @@ class AttachmentsTest(PicturesTestCase):
 
 
 class StorageTest(PicturesTestCase):
+    def test_large_space(self):
+        server = self.start_pictures({"picture space": 5000000000000, "history size": 5000000000000})
+        self.attach(server, self.pictures(server))
     def test_folder(self):
         server = self.start_pictures()
         member = self.pictures(server)
         number = self.attach(server, member)
-        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number))))
+        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number + ".new"))))
+        self.show(member, number)
+        self.assertEqual([number], [name for name in os.listdir(server.path("pictures")) if name != MARK])
         self.assertNotIn("pictures", " ".join(member.list("/")[0]))
 
     def test_oldest_go_first(self):
@@ -781,12 +811,15 @@ class StorageTest(PicturesTestCase):
     def test_files_without_a_picture(self):
         server = self.start_pictures()
         member = self.pictures(server)
-        self.show(member, self.attach(server, member))
+        number = self.attach(server, member)
+        self.show(member, number)
         self.wait_attachments(server, 1)
         # As if the volume had been missing while the picture was deleted.
         server.write("files/Attachments/2020-01/99999-x.png", "x")
+        server.write("files/Attachments/2020-01/%s-notes.txt" % number, "x")
         self.reload(server, picture_space=0)
         self.wait_attachments(server, 1)
+        self.assertEqual([number + "-notes.txt", "99999-x.png"], self.kept(server))
 
     def test_unused_pictures_have_half_of_the_space(self):
         server = self.start_pictures({"picture space": 100000}, third=dict(password="secret"))
@@ -805,11 +838,13 @@ class StorageTest(PicturesTestCase):
         member = self.pictures(server)
         number, unused = self.attach(server, member), self.attach(server, member)
         self.show(member, number)
-        for name in ("pictures/99999", "files/Attachments/2020-01/99999-x.png", "files/Attachments/2020-01/mine.txt"):
+        for name in ("pictures/99998.new", "files/Attachments/2020-01/99998-x.png", "files/Attachments/2020-01/mine.txt"):
             server.write(name, "x")
-        self.assertEqual([number, unused, "99999"], self.stored(server))
+        self.assertEqual([number, unused, "99998"], self.stored(server))
+        self.assertTrue(os.path.exists(server.path("pictures", unused + ".new")), "nobody has used it")
         server.restart()
         self.assertEqual([number], self.stored(server))
+        self.assertFalse(os.path.exists(server.path("pictures.old")))
         self.assertEqual(["Attachments/2020-01/mine.txt", "Attachments/%s/%s-Sunset.png" % (time.strftime("%Y-%m"), number)],
                          self.attachments(server))
         self.assertEqual(PNG, self.fetch(server, self.pictures(server), number))
@@ -890,6 +925,81 @@ class StorageTest(PicturesTestCase):
             self.assertEqual([str(row[0]) for row in rows], self.stored(server))
             self.assertEqual(sorted(row[1] for row in rows if row[1]), self.attachments(server))
             self.assertTrue(all(os.path.getsize(server.path("pictures", number)) == len(PNG) for number in self.stored(server)))
+
+
+class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
+    def test_older_database(self):
+        """No picture is lost if an older copy of the database is used for a while."""
+        server = self.start_pictures()
+        member, admin = self.pictures(server), self.extended(server, "admin", "secret")
+        first, deleted = self.attach(server, member), self.attach(server, member)
+        self.show(member, first)
+        entry = self.show(member, deleted)
+        self.command(server, "backup-database", "copy")
+        later = self.attach(server, member, png(5000), "Later.png")
+        self.show(member, later)
+        self.assertEqual(0, admin.run("DELETEENTRY", entry).code)
+        self.wait_stored(server, first, later)
+        self.wait_attachments(server, 2)
+        server.stop()
+        self.assertIn("pictures.old", self.command(server, "restore-database", "copy"))
+        server.start()
+        server.wait_log("Moved 1 pictures that the database doesn't know")
+        self.assertEqual(([first], [later]), (self.stored(server), self.kept(server)))
+        self.assertEqual(0o700, os.stat(server.path("pictures.old")).st_mode & 0o777)
+        self.assertEqual(1, len(self.attachments(server)))
+        member = self.pictures(server)
+        self.assertEqual(PNG, self.fetch(server, member, first))
+        interim = self.attach(server, member, png(5000), "Interim.png")
+        self.assertGreater(int(interim), int(later), "a number of the other database")
+        self.show(member, interim)
+        server.stop()
+        os.rename(server.path("database.old"), server.path("newer"))
+        self.command(server, "restore-database", "newer")
+        server.start()
+        server.wait_log("Got 1 pictures that the database knows back")
+        self.assertEqual(([first, later], [interim]), (self.stored(server), self.kept(server)))
+        member = self.pictures(server)
+        self.assertEqual((PNG, png(5000)), (self.fetch(server, member, first), self.fetch(server, member, later)))
+        self.assertEqual([later + "-Later.png", first + "-Sunset.png"], [os.path.basename(path) for path in reversed(self.attachments(server))])
+        server.restart()
+        self.assertEqual([interim], self.kept(server))
+        server.wait_log("has 1 files that the database doesn't know")
+
+    def test_older_files(self):
+        """Pictures stay if their public files are missing when the server starts."""
+        server = self.start_pictures()
+        member = self.pictures(server)
+        number, second = self.attach(server, member), self.attach(server, member)
+        self.show(member, number, second)
+        shutil.rmtree(server.file("Attachments", time.strftime("%Y-%m")))
+        server.restart()
+        member = self.pictures(server)
+        self.assertEqual([PNG, PNG], [self.fetch(server, member, one) for one in (number, second)])
+        self.assertEqual(["", ""], [picture["path"] for picture in self.parse(self.entries(member)[0][-1]["pictures"])])
+
+    def test_deletion_before_the_end(self):
+        """What a user has deleted is not taken for what was missing at the start."""
+        server = self.start_pictures()
+        member, admin = self.pictures(server), self.extended(server, "admin", "secret")
+        number = self.attach(server, member)
+        self.show(member, number)
+        admin.send("DELETE", "/" + self.attachments(server)[0])
+        admin.sync()
+        server.stop(signal.SIGKILL)
+        server.start()
+        self.assertEqual([], self.stored(server))
+        self.fetch(server, self.pictures(server), number, code=540)
+
+    def test_old_folder_of_somebody_else(self):
+        server = self.start_pictures()
+        server.stop()
+        server.write("pictures.old/mine", "x")
+        server.write("pictures/99999", "x")
+        server.start()
+        server.wait_log("is not the folder of this server")
+        self.assertEqual((["99999"], ["mine"]), (self.stored(server), self.kept(server)))
+        self.assertGreater(int(self.attach(server, self.pictures(server))), 99999)
 
 
 class RacesTest(PicturesTestCase):

@@ -219,6 +219,81 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertNil(setting())
 	}
 
+	/// Members must not lose their group because only a part of a change was saved.
+	func testChangedGroupIsSavedAsAWhole() async throws {
+		let model = try await openModel()
+		let accounts = model.accounts
+		let files = ["users", "groups", "etc/wired.conf"]
+
+		accounts.add()
+		accounts.draft.name = "crew"
+		accounts.selectType(isGroup: true)
+		model.config.newAccountsGroup = "crew"
+		XCTAssertTrue(model.save())
+		accounts.add()
+		accounts.draft.name = "mira"
+		accounts.selectGroup("crew")
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("users").contains("\nmira::crew:"))
+
+		func change(_ file: String, _ action: () throws -> Void) throws {
+			select("crew", in: model, isGroup: true)
+			try action()
+			try write(read(file) + (file == "etc/wired.conf" ? "# theirs\n" : "theirs:::1\n"), to: file)
+
+			let contents = files.map(read)
+
+			prompter.agreements = [.deleteAccount(name: "crew")]
+			XCTAssertTrue(model.save(), "discarded")
+			XCTAssertEqual(files.map(read), contents)
+			XCTAssertEqual(model.config.newAccountsGroup, "crew")
+			try write(read(file).replacingOccurrences(of: "# theirs\n", with: "").replacingOccurrences(of: "theirs:::1\n", with: ""), to: file)
+			model.reload()
+		}
+
+		for file in files {
+			try change(file) { accounts.draft.name = "friends" }
+			try change(file) {
+				prompter.agreements = [.deleteAccount(name: "crew")]
+				accounts.delete()
+			}
+			try change(file) { accounts.selectType(isGroup: false) }
+		}
+
+		// Nor if one of them can't be written.
+		select("crew", in: model, isGroup: true)
+		accounts.draft.name = "friends"
+
+		let before = files.map(read)
+
+		chmod(path("etc"), 0o500)
+		XCTAssertFalse(model.save())
+		XCTAssertEqual(files.map(read), before)
+		XCTAssertEqual(prompter.errors.count, 1)
+		chmod(path("etc"), 0o700)
+		accounts.draft.name = "crew"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(files.map(read), before)
+
+		// Nor if the user does not enter a password that is needed.
+		select("crew", in: model, isGroup: true)
+		accounts.draft.name = "friends"
+		select("mira", in: model)
+		accounts.selectGroup("")
+		accounts.draft.privileges = [.elevatePrivileges, .createAccounts, .editAccounts]
+
+		let contents = files.map(read)
+
+		if !model.save() {
+			XCTAssertEqual(files.map(read), contents)
+			prompter.passwords = ["secret", "secret"]
+			XCTAssertTrue(model.save())
+		}
+
+		XCTAssertTrue(read("groups").contains("\nfriends:"))
+		XCTAssertTrue(read("etc/wired.conf").contains("\nnew accounts group = friends\n"))
+	}
+
 	func testNamesThatExist() async throws {
 		let model = try await openModel()
 		let accounts = model.accounts

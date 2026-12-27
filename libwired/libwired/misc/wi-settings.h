@@ -43,7 +43,10 @@ enum _wi_settings_type {
 	WI_SETTINGS_GROUP,
 	WI_SETTINGS_PORT,
 	WI_SETTINGS_REGEXP,
-	WI_SETTINGS_TIME_INTERVAL
+	WI_SETTINGS_TIME_INTERVAL,
+	
+	/* a number that can have more than 32 bits */
+	WI_SETTINGS_SIZE
 };
 typedef enum _wi_settings_type		wi_settings_type_t;
 

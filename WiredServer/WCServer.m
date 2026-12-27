@@ -326,15 +326,8 @@
 	
 	port = [config intForKey:@"port"];
 	
-	if(port < 1 || port > 65534) {
-		if(error) {
-			*error = WCErrorWithDescription(
-				NSLocalizedString(@"The port number is not valid", @"Start error"),
-				NSLocalizedString(@"Enter a port between 1 and 65534 in the settings.", @"Start error description"));
-		}
-		
+	if(![self checkPort:port error:error])
 		return NO;
-	}
 	
 	if([self _isPortInUse:port] || [self _isPortInUse:port + 1]) {
 		if(error) {
@@ -493,6 +486,21 @@
 												 error:NULL] autorelease];
 	
 	return [[users administratorWithoutPasswordInGroups:groups] name];
+}
+
+
+
+- (BOOL)checkPort:(int)port error:(NSError **)error {
+	if(port >= 1 && port <= 65534)
+		return YES;
+	
+	if(error) {
+		*error = WCErrorWithDescription(
+			NSLocalizedString(@"The port number is not valid", @"Start error"),
+			NSLocalizedString(@"Enter a port between 1 and 65534 in the settings.", @"Start error description"));
+	}
+	
+	return NO;
 }
 
 

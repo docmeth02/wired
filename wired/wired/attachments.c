@@ -61,8 +61,9 @@ static wi_boolean_t						wd_attachments_prepare_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_create_folder(wi_string_t *);
 static wi_boolean_t						wd_attachments_folder_is_own(wi_string_t *);
 static wi_string_t *					wd_attachments_folder_of_file(wi_string_t *);
+static wi_boolean_t						wd_attachments_create_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t						wd_attachments_copy_file(wi_string_t *, wi_string_t *);
-static void								wd_attachments_remove_unknown_in_folder(wi_string_t *, wd_attachments_is_known_func_t *);
+static void								wd_attachments_enumerate_folder(wi_string_t *, wd_attachments_func_t *);
 static wi_boolean_t						wd_attachments_find_folder(const char *);
 
 
@@ -100,15 +101,25 @@ wi_boolean_t wd_attachments_are_enabled(void) {
 
 
 
+/* The folder has to be there before the first picture, or somebody else could take the name */
+void wd_attachments_prepare(void) {
+	if(wd_attachments_are_enabled()) {
+		wi_lock_lock(wd_attachments_lock);
+		wd_attachments_prepare_folder(wd_attachments_path(wd_settings->attachmentsfolder));
+		wi_lock_unlock(wd_attachments_lock);
+	}
+}
+
+
+
 #pragma mark -
 
 /* Returns the path in the files area, or NULL if there is no file */
 wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string_t *name, wd_picture_type_t type) {
-	wi_string_t		*folder, *file, *path;
+	wi_string_t		*file;
 	struct tm		tm;
 	time_t			now = time(NULL);
 	char			month[16];
-	wi_uinteger_t	i;
 	wi_boolean_t	result;
 	
 	if(!wd_attachments_are_enabled())
@@ -124,14 +135,33 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	localtime_r(&now, &tm);
 	strftime(month, sizeof(month), "%Y-%m", &tm);
 	
-	folder	= wi_string_with_format(WI_STR("%@/%s"), wd_settings->attachmentsfolder, month);
-	file	= wi_string_with_format(WI_STR("%@/%@"), folder, wd_attachments_file_name(number, name, type));
+	file = wi_string_with_format(WI_STR("%@/%s/%@"), wd_settings->attachmentsfolder, month, wd_attachments_file_name(number, name, type));
+	
+	return wd_attachments_create_file(source, file) ? file : NULL;
+}
+
+
+
+/* For a picture that is back, and has had this file */
+void wd_attachments_restore(wi_string_t *source, wi_string_t *file) {
+	if(wd_attachments_are_enabled() && wd_attachments_state(file) == WD_ATTACHMENT_DELETED)
+		wd_attachments_create_file(source, file);
+}
+
+
+
+static wi_boolean_t wd_attachments_create_file(wi_string_t *source, wi_string_t *file) {
+	wi_string_t		*folder, *path;
+	wi_uinteger_t	i;
+	wi_boolean_t	result;
+	
+	folder	= wd_attachments_path(wi_string_by_deleting_last_path_component(file));
 	path	= wd_attachments_path(file);
 	
 	/* somebody may delete the last file of the month in between, and the folder with it */
 	for(i = 0, result = false; i < WD_ATTACHMENTS_TRIES && !result; i++) {
-		if(mkdir(wi_string_cstring(wd_attachments_path(folder)), 0777) == 0)
-			wd_storage_sync_folder(wd_attachments_path(wd_settings->attachmentsfolder));
+		if(mkdir(wi_string_cstring(folder), 0777) == 0)
+			wd_storage_sync_folder(wi_string_by_deleting_last_path_component(folder));
 		else if(errno != EEXIST)
 			break;
 		
@@ -145,13 +175,13 @@ wi_string_t * wd_attachments_add(wi_string_t *source, uint64_t number, wi_string
 	if(!result) {
 		wi_log_error(WI_STR("Could not create %@: %s"), path, strerror(errno));
 		
-		return NULL;
+		return false;
 	}
 	
 	/* a missing file would look like one that somebody has deleted */
-	wd_storage_sync_folder(wd_attachments_path(folder));
+	wd_storage_sync_folder(folder);
 	
-	return file;
+	return true;
 }
 
 
@@ -191,9 +221,8 @@ wd_attachment_state_t wd_attachments_state(wi_string_t *file) {
 
 
 
-/* What a crash has left there, or pictures that lost their file while the volume was missing. Files that somebody else has
-   put there stay. */
-void wd_attachments_remove_unknown(wd_attachments_is_known_func_t *function) {
+/* Only those that have the name of one. The function can remove the file. */
+void wd_attachments_enumerate(wd_attachments_func_t *function) {
 	wi_string_t		*path = wd_attachments_path(wd_settings->attachmentsfolder);
 	DIR				*directory;
 	struct dirent	*entry;
@@ -204,7 +233,7 @@ void wd_attachments_remove_unknown(wd_attachments_is_known_func_t *function) {
 	
 	while((entry = readdir(directory))) {
 		if(sscanf(entry->d_name, "%4d-%2d%n", &year, &month, &length) == 2 && length == 7 && entry->d_name[length] == '\0') {
-			wd_attachments_remove_unknown_in_folder(
+			wd_attachments_enumerate_folder(
 				wi_string_with_format(WI_STR("%@/%s"), wd_settings->attachmentsfolder, entry->d_name), function);
 		}
 	}
@@ -214,7 +243,7 @@ void wd_attachments_remove_unknown(wd_attachments_is_known_func_t *function) {
 
 
 
-static void wd_attachments_remove_unknown_in_folder(wi_string_t *folder, wd_attachments_is_known_func_t *function) {
+static void wd_attachments_enumerate_folder(wi_string_t *folder, wd_attachments_func_t *function) {
 	wi_pool_t		*pool;
 	wi_string_t		*path = wd_attachments_path(folder), *file;
 	DIR				*directory;
@@ -238,8 +267,7 @@ static void wd_attachments_remove_unknown_in_folder(wi_string_t *folder, wd_atta
 		
 		file = wi_string_with_format(WI_STR("%@/%s"), folder, entry->d_name);
 		
-		if(!function(number, file) && unlink(wi_string_cstring(wd_attachments_path(file))) == 0)
-			wi_log_info(WI_STR("Deleted %@, which belongs to no picture"), wd_attachments_path(file));
+		function(number, file, wd_attachments_path(file));
 		
 		wi_pool_drain(pool);
 	}
@@ -380,7 +408,7 @@ static wi_boolean_t wd_attachments_prepare_folder(wi_string_t *path) {
 		wi_release(wd_attachments_refused_path);
 		wd_attachments_refused_path = wi_retain(path);
 		
-		wi_log_error(WI_STR("There is a folder %@ that is not the one of this server: Pictures will not be among the files, "
+		wi_log_error(WI_STR("%@ exists already and was not created by this server: Pictures will not be among the files, "
 							"unless \"attachments folder\" in the config is another name"), path);
 	}
 	

@@ -504,6 +504,7 @@ wd_store_result_t						wd_store_change_news(wi_array_t *, wi_array_t *, wi_array
 wd_store_picture_t *					wd_store_new_picture(void);
 wi_string_t *							wd_store_mark_of_pictures(void);
 wi_boolean_t							wd_store_take_number(uint64_t *);
+wi_boolean_t							wd_store_skip_numbers(uint64_t);
 wd_store_picture_t *					wd_store_picture(uint64_t, wd_store_result_t *);
 wi_array_t *							wd_store_pictures_with_file(uint64_t, wi_uinteger_t);
 wi_array_t *							wd_store_useless_pictures(uint64_t, wi_uinteger_t);

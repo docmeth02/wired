@@ -51,7 +51,7 @@ The board of the news is special: everybody can read it, and starting a topic ne
 
 Pictures can be sent in the chat, in private messages and on boards. People with an old client get a line of text instead, such as `[Picture] /Attachments/2026-12/4712-Sunset.png`, and can download the file there.
 
-Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
+Only public pictures are in this folder: those in the public chat, and on boards that everybody can read. When you close a board, its pictures disappear from there. The server creates the folder when it starts. If you already have one with this name, the log says so, and you can choose another name with `attachments folder`. Nobody can upload or change something in the folder. People who can delete files can delete a picture there, and then it is gone for everybody.
 
 If you don't want the folder, set `attachments = no` and reload the configuration. This removes the files, and people with a new client still see the pictures. People with an old client only see their names then. If you switch it on again, only new pictures get a file.
 
@@ -90,7 +90,16 @@ wiredctl restore-database /path/to/copy         # stop the server first
 
 The database that was there before is kept as `database.old`.
 
-The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Always put both back together: the server deletes pictures that the database doesn't know when it starts, and the other way round, people get an error in place of a picture.
+The pictures are not in the database but in the folder `pictures`. Copy it after the database, with any program and while the server is running. Put both back together, or people get an error in place of a picture that is missing.
+
+If you only put an older database back, the server moves the pictures that it doesn't know to `pictures.old` when it starts. It never deletes anything there, so delete this folder when you no longer need it. Do you want the newer database back after all? Stop the server, and then:
+
+```sh
+mv database.old newer                           # in the data folder
+wiredctl restore-database newer
+```
+
+When the server starts again, it takes the pictures back from `pictures.old`.
 
 | Your server | How to run the commands |
 |---|---|

@@ -107,16 +107,21 @@ final class ServerModel {
 		// The configuration names a group, which may just have been renamed.
 		accounts.applyName()
 
+		if accounts.changesOtherFiles, !accounts.save() { return false }
+
 		let isConfigSaved = config.save()
 
 		return accounts.save() && isConfigSaved
 	}
 
-	/// Saves files that other programs may have changed, after asking about those.
-	func save(_ files: [WCTextFile]) -> Bool {
-		let files = files.filter { file in
+	/// Saves files that other programs may have changed, after asking about those. If they are one change, none is saved
+	/// without the others.
+	func save(_ files: [WCTextFile], isOneChange: Bool = false) -> Bool {
+		func mayChange(_ file: WCTextFile) -> Bool {
 			!file.isChangedByOthers() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
 		}
+
+		let files = isOneChange ? (files.allSatisfy(mayChange) ? files : []) : files.filter(mayChange)
 
 		return attempt { try WCTextFile.saveFiles(files) }
 	}

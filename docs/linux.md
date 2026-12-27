@@ -80,7 +80,7 @@ From 2.1 on there is a [database](wired-2.1.md#backup-of-the-database) as well. 
 sudo -u wired wiredctl backup-database /var/lib/wired/copy
 ```
 
-The pictures are in the folder `pictures`, which you can copy after that.
+The pictures are in the folder `pictures`, which you can copy after that. You may also find a folder [`pictures.old`](wired-2.1.md#backup-of-the-database), which you don't need to copy.
 
 If you restore the whole folder, run `sudo -u wired wiredctl restore-database` once before you start the server.
 
