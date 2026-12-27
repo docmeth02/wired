@@ -1509,6 +1509,8 @@ class BoardTests: ServerTestCase {
 		}
 
 		// Also what was typed on boards that are not shown.
+		try await wait { !session.boards.boards.isEmpty }
+
 		let boats = try XCTUnwrap(session.boards.boards.first)
 
 		session.boards.select(boats.id)
