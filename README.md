@@ -252,7 +252,7 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 
 ## New in 2.1
 
-**2.1 is in development and not released.** This is what the sources on its branch do.
+**Wired Classic 2.1 is in development and not released.** Its server speaks version 1.2 of the protocol, which extends that of Wired 1.x and keeps working with every client that connects to 2.0.
 
 The server gets message boards, a stored public chat, formatted text, accounts that users create themselves, and rights with names. All of this needs a client that knows it, which will be Wired Client 2.1. Other clients work as before and notice nothing, except that they see fewer addresses.
 
