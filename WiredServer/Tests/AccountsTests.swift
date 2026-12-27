@@ -122,7 +122,7 @@ final class AccountsTests: ServerAppTestCase {
 
 		// Guests have less than members, and privileges give more.
 		let guest: Set = ["change-password", "page-sysop", "read-latest", "style-text", "read-boards"]
-		let member = guest.union(["read-history", "start-topics", "write-replies"])
+		let member = guest.union(["read-history", "start-topics", "write-replies", "send-pictures"])
 
 		accounts.add()
 		accounts.draft.name = "mira"

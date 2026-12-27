@@ -10,6 +10,7 @@ final class ConfigModel {
 	private static let indexFile = "files.index"
 	/// Those of the server: seconds and bytes.
 	private static let defaultHistory = (time: 7 * day, size: 50 * megabyte)
+	private static let defaultPictures = (size: 10 * megabyte, count: 4, space: 1000 * megabyte)
 	private static let day = 86400, megabyte = 1_000_000
 
 	/// What the server takes a second.
@@ -87,6 +88,13 @@ final class ConfigModel {
 	var storesChat = false
 	var chatDays = ""
 	var chatSize = ""
+	var allowsPictures = false
+	var pictureSize = ""
+	var messagePictures = ""
+	var limitsPictures = false
+	var pictureSpace = ""
+	/// Those that everybody can see are files as well.
+	var addsPicturesToFiles = false
 	var limitsNews = false
 	var newsLimit = ""
 	var allowsLegacyTLS = false
@@ -161,6 +169,17 @@ final class ConfigModel {
 		storesChat = history.time > 0
 		chatDays = String(max((storesChat ? history.time : Self.defaultHistory.time) / Self.day, 1))
 		chatSize = String(max(history.size / Self.megabyte, 1))
+
+		// Old files don't have these, for which the server takes its defaults.
+		let space = number(config, "picture space") ?? Self.defaultPictures.space
+		let size = number(config, "picture size") ?? 0, count = number(config, "message pictures") ?? 0
+
+		allowsPictures = flag(config, "pictures")
+		pictureSize = String(max((size > 0 ? size : Self.defaultPictures.size) / Self.megabyte, 1))
+		messagePictures = String(count > 0 ? count : Self.defaultPictures.count)
+		limitsPictures = space > 0
+		pictureSpace = String(max((limitsPictures ? space : Self.defaultPictures.space) / Self.megabyte, 1))
+		addsPicturesToFiles = flag(config, "attachments")
 		limitsNews = config.int(forKey: "news limit") > 0
 		newsLimit = config.string(forKey: "news limit")
 		allowsLegacyTLS = config.bool(forKey: "legacy tls")
@@ -219,6 +238,11 @@ final class ConfigModel {
 			"new accounts": registration.rawValue,
 			"history time": storesChat ? product(chatDays, Self.day) : "0",
 			"history size": product(chatSize, Self.megabyte),
+			"pictures": flag(allowsPictures),
+			"picture size": product(pictureSize, Self.megabyte),
+			"message pictures": product(messagePictures, 1),
+			"picture space": limitsPictures ? product(pictureSpace, Self.megabyte) : "0",
+			"attachments": flag(addsPicturesToFiles),
 			"news limit": limitsNews ? newsLimit : "",
 			"legacy tls": flag(allowsLegacyTLS),
 		]
@@ -241,6 +265,11 @@ final class ConfigModel {
 		let value = config.string(forKey: key) ?? ""
 
 		return value.isEmpty ? nil : (value as NSString).integerValue
+	}
+
+	/// One that is on unless the file says something else.
+	private func flag(_ config: WCConfig, _ key: String) -> Bool {
+		(config.string(forKey: key) ?? "").isEmpty || config.bool(forKey: key)
 	}
 
 	private func schedule(of config: WCConfig) -> IndexSchedule {
