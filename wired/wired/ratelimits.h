@@ -42,7 +42,8 @@ enum _wd_ratelimit {
 	WD_RATELIMIT_ALL_REGISTRATIONS,
 	WD_RATELIMIT_PASSWORDS,
 	WD_RATELIMIT_CODES,
-	WD_RATELIMIT_PAGES
+	WD_RATELIMIT_PAGES,
+	WD_RATELIMIT_WRITES
 };
 typedef enum _wd_ratelimit				wd_ratelimit_t;
 

@@ -70,11 +70,15 @@ wi_string_t * wd_text_lines(wi_string_t *string) {
 
 
 
-/* The same in a single line, with a space for each line end and tab. What is longer than the limit is cut off at the end
-   of a character. */
+/* The same in a single line, with a space for each line end and tab */
 wi_string_t * wd_text_line(wi_string_t *string, wi_uinteger_t limit) {
-	string = wd_text_clean(string, false);
-	
+	return wd_text_by_cutting(wd_text_clean(string, false), limit);
+}
+
+
+
+/* What is longer than the limit is cut off at the end of a character. Returns the same string if it is not. */
+wi_string_t * wd_text_by_cutting(wi_string_t *string, wi_uinteger_t limit) {
 	if(wi_string_length(string) <= limit)
 		return string;
 	

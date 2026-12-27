@@ -137,6 +137,108 @@ struct _wd_store_page {
 };
 typedef struct _wd_store_page			wd_store_page_t;
 
+struct _wd_store_board {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	wi_string_t							*name;
+	wi_string_t							*about;
+	wi_boolean_t						closed;
+	wi_boolean_t						bulletin;
+	
+	/* whether it is linked to the news */
+	wi_boolean_t						news;
+	
+	uint64_t							position;
+};
+typedef struct _wd_store_board			wd_store_board_t;
+
+enum _wd_store_value {
+	WD_STORE_UNSET						= -1,
+	WD_STORE_DENIED						= 0,
+	WD_STORE_ALLOWED					= 1
+};
+typedef enum _wd_store_value			wd_store_value_t;
+
+/* What was set for an account or a group on a board */
+struct _wd_store_grant {
+	wi_runtime_base_t					base;
+	
+	uint64_t							board;
+	wd_store_type_t						type;
+	wi_string_t							*identity;
+	
+	/* NULL if the account or group is missing at the moment */
+	wi_string_t							*name;
+	
+	wd_store_value_t					read;
+	wd_store_value_t					topics;
+	wd_store_value_t					replies;
+};
+typedef struct _wd_store_grant			wd_store_grant_t;
+
+/* An entry on a board. Without an identity and a session, nobody knows who has written it. */
+struct _wd_store_post {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	uint64_t							board;
+	
+	/* the number of the first entry of its topic, also in this one itself */
+	uint64_t							topic;
+	
+	/* 0 for the first entry */
+	uint64_t							reply;
+	
+	int64_t								time;
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_string_t							*text;
+	wi_string_t							*style;
+	wi_string_t							*title;
+	wi_boolean_t						member;
+	wi_string_t							*identity;
+	wi_string_t							*session;
+	int64_t								edited;
+	
+	/* only a placeholder */
+	wi_boolean_t						deleted;
+	
+	/* was there before it became an entry, and so is never unread */
+	wi_boolean_t						old;
+	
+	/* the form in which the news have it, or NULL if it is made from the rest */
+	wi_string_t							*news;
+	
+	/* of the topic: the replies, the latest entry or 0, and who has written it. Entries that are not the first one only have
+	   them after a deletion. */
+	uint64_t							replies;
+	uint64_t							last;
+	wi_string_t							*last_nick;
+	int64_t								last_time;
+	
+	/* of the topic, for the account that it was read for */
+	uint64_t							unread;
+	
+	/* there is nothing left of it after a deletion */
+	wi_boolean_t						removed;
+};
+typedef struct _wd_store_post			wd_store_post_t;
+
+/* A post in the file of the news. The numbers are those of the entries that it stands for in the file that was written
+   last, and in the one that was going to be written after it. They are 0 if it is not there. */
+struct _wd_store_news_key {
+	wi_runtime_base_t					base;
+	
+	wi_string_t							*key;
+	uint64_t							written;
+	uint64_t							noted;
+	
+	/* gets its number in the same step, or NULL */
+	wd_store_post_t						*post;
+};
+typedef struct _wd_store_news_key		wd_store_news_key_t;
+
 
 void									wd_store_init(void);
 void									wd_store_open(wi_string_t *);
@@ -187,5 +289,38 @@ wd_store_page_t *						wd_store_page(void);
 wd_store_result_t						wd_store_add_page(wd_store_page_t *, wi_uinteger_t, wi_uinteger_t);
 wi_array_t *							wd_store_pages(void);
 wd_store_result_t						wd_store_delete_page(uint64_t);
+
+wd_store_board_t *						wd_store_board(void);
+wd_store_grant_t *						wd_store_grant(wd_store_type_t, wi_string_t *);
+wi_array_t *							wd_store_boards(void);
+wi_array_t *							wd_store_grants(uint64_t);
+wd_store_result_t						wd_store_add_board(wd_store_board_t *, wi_array_t *, wi_array_t *, wi_array_t *);
+wd_store_result_t						wd_store_change_board(wd_store_board_t *, wi_array_t *, wi_array_t *, wi_array_t *);
+wd_store_result_t						wd_store_delete_board(uint64_t);
+wi_boolean_t							wd_store_delete_remains_of_boards(void);
+wi_boolean_t							wd_store_board_counts(uint64_t, uint64_t *, uint64_t *);
+
+wd_store_post_t *						wd_store_new_post(uint64_t);
+wd_store_result_t						wd_store_add_post(wd_store_post_t *);
+wd_store_post_t *						wd_store_post(uint64_t, wd_store_result_t *);
+wd_store_result_t						wd_store_edit_post(wd_store_post_t *);
+wi_array_t *							wd_store_delete_post(uint64_t, wd_store_result_t *);
+wd_store_result_t						wd_store_delete_topic(uint64_t);
+wi_array_t *							wd_store_delete_posts_of_account(wi_string_t *);
+wi_array_t *							wd_store_topics(uint64_t, wi_string_t *, wi_boolean_t, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
+wi_array_t *							wd_store_posts_of_topic(uint64_t, wi_string_t *, uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_boolean_t *);
+
+wd_store_result_t						wd_store_set_board_marker(wi_string_t *, uint64_t, uint64_t *);
+wd_store_result_t						wd_store_set_topic_marker(wi_string_t *, uint64_t, uint64_t *);
+wi_boolean_t							wd_store_board_marker(wi_string_t *, uint64_t, uint64_t *);
+wi_boolean_t							wd_store_count_unread_on_board(wi_string_t *, uint64_t, uint64_t *);
+wi_boolean_t							wd_store_count_unread_in_topic(wi_string_t *, uint64_t, uint64_t *);
+
+wi_boolean_t							wd_store_news_were_linked(wi_boolean_t *);
+wi_array_t *							wd_store_news(uint64_t, wi_uinteger_t, wi_boolean_t *);
+wd_store_result_t						wd_store_clear_news(void);
+wd_store_news_key_t *					wd_store_news_key(wi_string_t *);
+wi_array_t *							wd_store_news_keys(void);
+wd_store_result_t						wd_store_change_news(wi_array_t *, wi_array_t *, wi_array_t *);
 
 #endif /* WD_STORE_H */

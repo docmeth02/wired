@@ -29,10 +29,25 @@
 #ifndef WD_NEWS_H
 #define WD_NEWS_H 1
 
-void						wd_news_init(void);
+#include <wired/wired.h>
 
-void						wd_news_reply_news(void);
-void						wd_news_post_news(wi_string_t *);
-void						wd_news_clear_news(void);
+#include "store.h"
+
+void							wd_news_init(void);
+void							wd_news_update(void);
+
+void							wd_news_reply_news(void);
+void							wd_news_post_news(wi_string_t *);
+void							wd_news_clear_news(void);
+
+void							wd_news_publish_post(wd_store_post_t *);
+void							wd_news_have_changed(void);
+void							wd_news_write_file(void);
+
+void							wd_news_begin_link(void);
+void							wd_news_prepare_link(void);
+void							wd_news_end_link(void);
+wi_boolean_t					wd_news_get_posts_for_link(wi_array_t **, wi_array_t **);
+wi_boolean_t					wd_news_file_is_complete(void);
 
 #endif /* WD_NEWS_H */

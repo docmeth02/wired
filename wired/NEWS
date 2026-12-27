@@ -35,6 +35,16 @@ NEWS
   that they get, and changed with "new accounts"
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It waits for them if nobody is there
+- Message boards for new clients, with topics and replies. A board can be closed,
+  and accounts and groups can get access to it. The new rights "manage-boards",
+  "read-boards", "start-topics" and "write-replies" apply to all others
+- The news become a board of their own, on which new clients can reply. Other
+  clients see and post the news as before, and changes of the file by hand or by
+  an older version are taken over. The server keeps a copy of the file as it was,
+  "news.original". Clearing the news leaves the topics on the board
+- Accounts without the privilege to elevate privileges can not give others more
+  access to a board than they have. If the database can't be used, they can not
+  change accounts at all
 - A change of an account fails if another program keeps the files locked,
   instead of overwriting its changes
 - A reload applies to all users at once

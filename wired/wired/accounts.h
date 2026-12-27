@@ -32,6 +32,8 @@
 
 #include <wired/wired.h>
 
+#include "store.h"
+
 /* the fields of a command for an account */
 #define WD_ACCOUNT_USER_FIELDS		26
 #define WD_ACCOUNT_GROUP_FIELDS		24
@@ -75,8 +77,19 @@ struct _wd_account {
 	wi_string_t						*identity;
 	wi_string_t						*rights;
 	wi_string_t						*additional_fields;
+	
+	/* of the group whose privileges are in this account, or NULL if there is none */
+	wi_string_t						*group_identity;
 };
 typedef struct _wd_account			wd_account_t;
+
+/* What decides about the access to boards. The identities can be NULL. */
+struct _wd_member {
+	wd_rights_t						rights;
+	wi_string_t						*identity;
+	wi_string_t						*group_identity;
+};
+typedef struct _wd_member			wd_member_t;
 
 enum _wd_accounts_result {
 	WD_ACCOUNTS_OK					= 0,
@@ -96,6 +109,9 @@ wd_account_t *						wd_accounts_read_user(wi_string_t *);
 wd_account_t *						wd_accounts_read_group(wi_string_t *);
 wd_accounts_result_t				wd_accounts_find_user_with_identity(wi_string_t *, wd_account_t **);
 wd_accounts_result_t				wd_accounts_find_similar_name(wi_string_t *);
+wi_dictionary_t *					wd_accounts_identities(wd_store_type_t);
+wi_array_t *						wd_accounts_all_accounts(void);
+wd_member_t							wd_accounts_member(wd_account_t *);
 
 wi_boolean_t						wd_accounts_begin_change(wi_string_t *, int *);
 void								wd_accounts_end_change(int);

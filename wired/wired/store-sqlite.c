@@ -40,9 +40,10 @@
 
 #include "identities.h"
 #include "store.h"
+#include "store-sqlite.h"
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			4
+#define WD_STORE_VERSION			5
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -65,11 +66,6 @@
 #define WD_STORE_ALL				""
 #define WD_STORE_GUESTS				"guests"
 
-/* entries that are deleted, and bytes that are read, before others get their turn */
-#define WD_STORE_EXPIRE_COUNT		500
-#define WD_STORE_EXPIRE_PAUSE		0.01
-#define WD_STORE_READ_SIZE			1048576
-
 /* free pages that the file keeps, and how many are given back at the same time */
 #define WD_STORE_FREE_PAGES			1024
 #define WD_STORE_VACUUM_PAGES		"2000"
@@ -81,16 +77,6 @@
 /* the current topic, which stays whatever its age is */
 #define WD_STORE_TOPIC_NUMBER		"(SELECT MAX(number) FROM entries WHERE type = 3)"
 
-
-/* how much of a step must be on the disk when it is done */
-enum _wd_store_safety {
-	/* everything, also if the computer loses its power right after it */
-	WD_STORE_SAFE,
-	
-	/* the last steps may be missing then, but not after a crash of the server */
-	WD_STORE_FAST
-};
-typedef enum _wd_store_safety		wd_store_safety_t;
 
 
 /* from each version to the next one */
@@ -173,29 +159,103 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"login TEXT NOT NULL,"
 		"text TEXT NOT NULL,"
 		"member INTEGER NOT NULL"
+	");",
+	
+	/* "news" of the store tells that the news have had their board once. A board is there as "deleted" until its entries are
+	   gone. The news file is known by the keys of its posts, with the numbers in the file that was written last, and in the
+	   one that was noted before it is written. */
+	"ALTER TABLE store ADD COLUMN news INTEGER NOT NULL DEFAULT 0;"
+	"CREATE TABLE boards ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"name TEXT NOT NULL,"
+		"about TEXT NOT NULL,"
+		"closed INTEGER NOT NULL,"
+		"bulletin INTEGER NOT NULL,"
+		"news INTEGER NOT NULL,"
+		"position INTEGER NOT NULL,"
+		"topics INTEGER NOT NULL DEFAULT 0,"
+		"deleted INTEGER NOT NULL DEFAULT 0"
 	");"
+	"CREATE UNIQUE INDEX boards_news ON boards (news) WHERE news;"
+	"CREATE TABLE access ("
+		"board INTEGER NOT NULL,"
+		"type INTEGER NOT NULL,"
+		"identity TEXT NOT NULL,"
+		"read INTEGER NOT NULL,"
+		"topics INTEGER NOT NULL,"
+		"replies INTEGER NOT NULL,"
+		"PRIMARY KEY (board, type, identity)"
+	") WITHOUT ROWID;"
+	"CREATE TABLE posts ("
+		"number INTEGER PRIMARY KEY,"
+		"board INTEGER NOT NULL,"
+		"topic INTEGER NOT NULL,"
+		"reply INTEGER,"
+		"time INTEGER NOT NULL,"
+		"member INTEGER NOT NULL,"
+		"identity TEXT,"
+		"session TEXT,"
+		"edited INTEGER NOT NULL,"
+		"deleted INTEGER NOT NULL DEFAULT 0,"
+		"old INTEGER NOT NULL,"
+		"listed INTEGER NOT NULL DEFAULT 1,"
+		"replies INTEGER NOT NULL DEFAULT 0,"
+		"last INTEGER,"
+		"nick TEXT NOT NULL,"
+		"login TEXT NOT NULL,"
+		"title TEXT,"
+		"text TEXT NOT NULL,"
+		"style TEXT,"
+		"news TEXT"
+	");"
+	"CREATE INDEX posts_by_board ON posts (board, number, deleted, old, member, identity);"
+	"CREATE INDEX posts_by_topic ON posts (topic, number, deleted, old, member, identity);"
+	"CREATE INDEX posts_topics ON posts (board, number) WHERE reply IS NULL;"
+	"CREATE INDEX posts_topics_by_last ON posts (board, last) WHERE reply IS NULL;"
+	"CREATE INDEX posts_news ON posts (board, number) WHERE reply IS NULL AND listed AND NOT deleted;"
+	"CREATE INDEX posts_by_reply ON posts (reply) WHERE reply IS NOT NULL;"
+	"CREATE INDEX posts_by_identity ON posts (identity) WHERE identity IS NOT NULL;"
+	"CREATE INDEX posts_deleted ON posts (number) WHERE deleted;"
+	"CREATE TRIGGER topic_added AFTER INSERT ON posts WHEN NEW.reply IS NULL BEGIN "
+		"UPDATE boards SET topics = topics + 1 WHERE number = NEW.board;"
+	"END;"
+	"CREATE TRIGGER topic_deleted AFTER DELETE ON posts WHEN OLD.reply IS NULL BEGIN "
+		"UPDATE boards SET topics = topics - 1 WHERE number = OLD.board;"
+		"DELETE FROM topicmarkers WHERE topic = OLD.number;"
+	"END;"
+	"CREATE TRIGGER reply_added AFTER INSERT ON posts WHEN NEW.reply IS NOT NULL BEGIN "
+		"UPDATE posts SET replies = replies + 1, last = NEW.number WHERE number = NEW.topic;"
+	"END;"
+	"CREATE TRIGGER post_cleared AFTER UPDATE OF deleted ON posts WHEN NEW.deleted AND NOT OLD.deleted BEGIN "
+		"UPDATE posts SET replies = replies - (NEW.reply IS NOT NULL), "
+			"last = (SELECT number FROM posts WHERE topic = NEW.topic AND NOT deleted ORDER BY number DESC LIMIT 1) WHERE number = NEW.topic;"
+	"END;"
+	"CREATE TRIGGER reply_deleted AFTER DELETE ON posts WHEN OLD.reply IS NOT NULL AND NOT OLD.deleted BEGIN "
+		"UPDATE posts SET replies = replies - 1, "
+			"last = (SELECT number FROM posts WHERE topic = OLD.topic AND NOT deleted ORDER BY number DESC LIMIT 1) WHERE number = OLD.topic;"
+	"END;"
+	"CREATE TABLE topicmarkers ("
+		"identity TEXT NOT NULL,"
+		"topic INTEGER NOT NULL,"
+		"board INTEGER NOT NULL,"
+		"entry INTEGER NOT NULL,"
+		"PRIMARY KEY (identity, topic)"
+	") WITHOUT ROWID;"
+	"CREATE INDEX topicmarkers_by_topic ON topicmarkers (topic);"
+	"CREATE TABLE newsfile (key TEXT PRIMARY KEY, written INTEGER NOT NULL, noted INTEGER NOT NULL) WITHOUT ROWID;"
 };
 
 
-static wi_boolean_t					wd_store_connect(void);
 static wi_boolean_t					wd_store_open_database(wi_boolean_t);
 static wi_boolean_t					wd_store_create_file(void);
 static wi_boolean_t					wd_store_prepare_database(void);
 static void							wd_store_close_database(void);
 static wi_boolean_t					wd_store_change_database(int64_t);
-static int							wd_store_prepare(sqlite3_stmt **, const char *, const char *, va_list);
-static int							wd_store_execute(wi_string_t **, const char *, const char *, ...);
-static wi_boolean_t					wd_store_read_number(int64_t *, const char *, const char *, ...);
-static wi_string_t *				wd_store_string_in_column(sqlite3_stmt *, int);
-static wi_boolean_t					wd_store_begin(wd_store_safety_t);
 static wi_boolean_t					wd_store_delete_accounts(void);
-static wi_boolean_t					wd_store_end(wi_boolean_t);
 static wd_store_result_t			wd_store_change_row(const char *, const char *, ...);
-static wi_boolean_t					wd_store_fail(void);
 static wi_boolean_t					wd_store_fail_with_reason(wi_string_t *);
 
 static void							wd_store_entry_dealloc(wi_runtime_instance_t *);
-static wi_boolean_t					wd_store_reserve_number(void);
 static wi_boolean_t					wd_store_insert_entry(wd_store_entry_t *);
 static wi_boolean_t					wd_store_has_room(wd_store_entry_t *, int64_t, wi_boolean_t *);
 static wi_boolean_t					wd_store_delete_excess(int *);
@@ -204,7 +264,6 @@ static wd_store_result_t			wd_store_delete_entries(uint64_t, wi_string_t *, wd_s
 static wi_boolean_t					wd_store_clean_up(void);
 static wd_store_entry_t *			wd_store_read_entry(wd_store_result_t *, const char *, int64_t);
 static wi_mutable_array_t *			wd_store_read_entries(wi_boolean_t *, const char *, const char *, ...);
-static wi_boolean_t					wd_store_read_marker(wi_string_t *, wi_string_t *, int64_t *);
 
 static void							wd_store_code_dealloc(wi_runtime_instance_t *);
 static wi_array_t *					wd_store_read_codes(const char *, const char *, ...);
@@ -213,8 +272,8 @@ static wd_store_code_t *			wd_store_read_code(wi_array_t *, wd_store_result_t *)
 static void							wd_store_page_dealloc(wi_runtime_instance_t *);
 
 
-static wi_lock_t					*wd_store_lock;
-static sqlite3						*wd_store_database;
+wi_lock_t							*wd_store_lock;
+sqlite3								*wd_store_database;
 static wi_string_t					*wd_store_path;
 static wi_string_t					*wd_store_current_identifier;
 static wi_time_interval_t			wd_store_attempt_time;
@@ -240,8 +299,7 @@ static int64_t						wd_store_reserved_number;
 static int64_t						wd_store_history_time;
 static int64_t						wd_store_history_size;
 
-/* the log beside the database may still have what was deleted or replaced */
-static wi_boolean_t					wd_store_has_remains;
+wi_boolean_t						wd_store_has_remains;
 
 static wi_runtime_id_t				wd_store_entry_runtime_id = WI_RUNTIME_ID_NULL;
 static wi_runtime_class_t			wd_store_entry_runtime_class = {
@@ -278,6 +336,7 @@ void wd_store_init(void) {
 	wd_store_entry_runtime_id	= wi_runtime_register_class(&wd_store_entry_runtime_class);
 	wd_store_code_runtime_id	= wi_runtime_register_class(&wd_store_code_runtime_class);
 	wd_store_page_runtime_id	= wi_runtime_register_class(&wd_store_page_runtime_class);
+	wd_store_boards_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
 	wd_store_deleted_accounts	= wi_dictionary_init(wi_mutable_dictionary_alloc());
@@ -338,7 +397,7 @@ void wd_store_close(void) {
 #pragma mark -
 
 /* Must be called with the lock held, as all of the following. Returns false if the database can't be used now. */
-static wi_boolean_t wd_store_connect(void) {
+wi_boolean_t wd_store_connect(void) {
 	wi_time_interval_t	interval;
 	int					moved = 0;
 	
@@ -514,7 +573,7 @@ static void wd_store_close_database(void) {
 #pragma mark -
 
 /* The types of the values are "s" for a string, which can be NULL, and "n" for a number of 64 bits */
-static int wd_store_prepare(sqlite3_stmt **statement, const char *sql, const char *types, va_list ap) {
+int wd_store_prepare(sqlite3_stmt **statement, const char *sql, const char *types, va_list ap) {
 	wi_string_t		*value;
 	int				i, result;
 	
@@ -540,7 +599,7 @@ static int wd_store_prepare(sqlite3_stmt **statement, const char *sql, const cha
 
 
 /* Runs a statement up to its first row, whose first column becomes the result */
-static int wd_store_execute(wi_string_t **string, const char *sql, const char *types, ...) {
+int wd_store_execute(wi_string_t **string, const char *sql, const char *types, ...) {
 	sqlite3_stmt	*statement;
 	va_list			ap;
 	int				result;
@@ -568,7 +627,7 @@ static int wd_store_execute(wi_string_t **string, const char *sql, const char *t
 
 
 /* The number in the only row, or 0 if this is NULL. Returns false if there is an error or no row. */
-static wi_boolean_t wd_store_read_number(int64_t *number, const char *sql, const char *types, ...) {
+wi_boolean_t wd_store_read_number(int64_t *number, const char *sql, const char *types, ...) {
 	sqlite3_stmt	*statement;
 	va_list			ap;
 	int				result;
@@ -590,7 +649,7 @@ static wi_boolean_t wd_store_read_number(int64_t *number, const char *sql, const
 
 
 
-static wi_string_t * wd_store_string_in_column(sqlite3_stmt *statement, int column) {
+wi_string_t * wd_store_string_in_column(sqlite3_stmt *statement, int column) {
 	if(sqlite3_column_type(statement, column) == SQLITE_NULL)
 		return NULL;
 	
@@ -599,7 +658,7 @@ static wi_string_t * wd_store_string_in_column(sqlite3_stmt *statement, int colu
 
 
 
-static wi_boolean_t wd_store_begin(wd_store_safety_t safety) {
+wi_boolean_t wd_store_begin(wd_store_safety_t safety) {
 	if(!wd_store_connect())
 		return false;
 	
@@ -628,6 +687,8 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 				(int64_t) wi_number_int32(wi_dictionary_data_for_key(wd_store_deleted_accounts, identity)), identity,
 				(int64_t) time(NULL)) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM markers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
+		   wd_store_execute(NULL, "DELETE FROM topicmarkers WHERE identity = ?", "s", identity) != SQLITE_DONE ||
+		   wd_store_execute(NULL, "DELETE FROM access WHERE identity = ?", "s", identity) != SQLITE_DONE ||
 		   wd_store_execute(NULL, "DELETE FROM codes WHERE creator = ?1 OR account = ?1", "s", identity) != SQLITE_DONE)
 			return false;
 	}
@@ -637,7 +698,7 @@ static wi_boolean_t wd_store_delete_accounts(void) {
 
 
 
-static wi_boolean_t wd_store_end(wi_boolean_t success) {
+wi_boolean_t wd_store_end(wi_boolean_t success) {
 	if(!success || wd_store_execute(NULL, "COMMIT", "") != SQLITE_DONE)
 		return wd_store_fail();
 	
@@ -655,7 +716,7 @@ static wi_boolean_t wd_store_end(wi_boolean_t success) {
 
 
 /* Undoes the step that has just failed. Always returns false. */
-static wi_boolean_t wd_store_fail(void) {
+wi_boolean_t wd_store_fail(void) {
 	int		error;
 	
 	error = sqlite3_errcode(wd_store_database) & 0xff;
@@ -774,7 +835,7 @@ wd_store_state_t wd_store_account_state(wd_store_type_t type, wi_string_t *ident
 	
 	wi_lock_lock(wd_store_lock);
 	
-	if(wi_dictionary_contains_key(wd_store_deleted_accounts, identity)) {
+	if(wd_store_account_is_deleted(identity)) {
 		state = WD_STORE_DELETED;
 	}
 	else if(wd_store_connect()) {
@@ -818,6 +879,10 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 								   now, (int64_t) type, now - WD_STORE_MISSING_TIME) == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM markers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
+				  wd_store_execute(NULL, "DELETE FROM topicmarkers WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
+								   "") == SQLITE_DONE &&
+				  wd_store_execute(NULL, "DELETE FROM access WHERE identity IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
+								   "") == SQLITE_DONE &&
 				  wd_store_execute(NULL, "DELETE FROM codes WHERE creator IN (SELECT identity FROM accounts WHERE deleted IS NOT NULL)",
 								   "") == SQLITE_DONE &&
 				  wd_store_execute(NULL, "CREATE TEMP TABLE present (identity TEXT PRIMARY KEY)", "") == SQLITE_DONE);
@@ -843,6 +908,13 @@ wi_boolean_t wd_store_set_accounts(wd_store_type_t type, const wd_store_account_
 	wi_lock_unlock(wd_store_lock);
 	
 	return result;
+}
+
+
+
+/* Also if the database doesn't know it yet */
+wi_boolean_t wd_store_account_is_deleted(wi_string_t *identity) {
+	return wi_dictionary_contains_key(wd_store_deleted_accounts, identity);
 }
 
 
@@ -932,9 +1004,9 @@ wd_store_result_t wd_store_add_entry(wd_store_entry_t *entry) {
 	
 	wi_lock_lock(wd_store_lock);
 	
-	if(wd_store_reserve_number()) {
+	if(wd_store_reserve_numbers(1)) {
 		if(wd_store_history_time == 0 && entry->type != WD_STORE_TOPIC) {
-			entry->number	= ++wd_store_last_number;
+			entry->number	= wd_store_next_number();
 			result			= WD_STORE_DONE;
 		}
 		else if(wd_store_begin(WD_STORE_FAST)) {
@@ -955,16 +1027,16 @@ wd_store_result_t wd_store_add_entry(wd_store_entry_t *entry) {
 
 /* No number is used before the disk knows that it can be. So the entries themselves need not wait for the disk, and yet no
    number is used twice, whatever happens to the computer. */
-static wi_boolean_t wd_store_reserve_number(void) {
+wi_boolean_t wd_store_reserve_numbers(wi_uinteger_t count) {
 	int64_t		number;
 	
 	if(!wd_store_connect())
 		return false;
 	
-	if(wd_store_last_number < wd_store_reserved_number)
+	if(wd_store_last_number + (int64_t) count <= wd_store_reserved_number)
 		return true;
 	
-	number = wd_store_last_number + WD_STORE_NUMBERS;
+	number = wd_store_last_number + WI_MAX((int64_t) count, WD_STORE_NUMBERS);
 	
 	if(!wd_store_begin(WD_STORE_SAFE) ||
 	   !wd_store_end(wd_store_execute(NULL, "UPDATE store SET reserved = ?", "n", number) == SQLITE_DONE))
@@ -977,9 +1049,16 @@ static wi_boolean_t wd_store_reserve_number(void) {
 
 
 
-/* Must be called within a step, after a number was reserved. The number is used up also if the step fails. */
+/* After it was reserved. It is used up also if the step fails. */
+uint64_t wd_store_next_number(void) {
+	return ++wd_store_last_number;
+}
+
+
+
+/* Must be called within a step, after a number was reserved */
 static wi_boolean_t wd_store_insert_entry(wd_store_entry_t *entry) {
-	entry->number = ++wd_store_last_number;
+	entry->number = wd_store_next_number();
 	
 	/* only the current topic is still sent with its address */
 	if(entry->type == WD_STORE_TOPIC) {
@@ -1107,7 +1186,7 @@ static wd_store_result_t wd_store_delete_entries(uint64_t number, wi_string_t *i
 	
 	wi_lock_lock(wd_store_lock);
 	
-	if((!topic || wd_store_reserve_number()) && wd_store_begin(WD_STORE_SAFE)) {
+	if((!topic || wd_store_reserve_numbers(1)) && wd_store_begin(WD_STORE_SAFE)) {
 		if(wd_store_end(wd_store_execute(NULL, "DELETE FROM entries WHERE number = ? OR identity = ?", "ns",
 										 (int64_t) number, identity) == SQLITE_DONE &&
 						(changes = sqlite3_changes(wd_store_database)) >= 0 &&
@@ -1394,7 +1473,7 @@ wi_boolean_t wd_store_marker(wi_string_t *identity, wi_string_t *conversation, u
 
 
 /* One that was never set stands where the account began */
-static wi_boolean_t wd_store_read_marker(wi_string_t *identity, wi_string_t *conversation, int64_t *number) {
+wi_boolean_t wd_store_read_marker(wi_string_t *identity, wi_string_t *conversation, int64_t *number) {
 	return wd_store_read_number(number,
 		"SELECT COALESCE((SELECT entry FROM markers WHERE identity = ?1 AND conversation = ?2), "
 		"(SELECT entry FROM accounts WHERE type = 1 AND identity = ?1))", "ss", identity, conversation);
@@ -1684,7 +1763,8 @@ wd_store_result_t wd_store_find_login_in_entries(wi_string_t *login) {
 	wi_lock_lock(wd_store_lock);
 	
 	if(wd_store_connect()) {
-		if(wd_store_read_number(&found, "SELECT EXISTS (SELECT 1 FROM entries WHERE login = ? COLLATE NOCASE)", "s", login))
+		if(wd_store_read_number(&found, "SELECT EXISTS (SELECT 1 FROM entries WHERE login = ?1 COLLATE NOCASE) OR "
+				"EXISTS (SELECT 1 FROM posts WHERE login = ?1 COLLATE NOCASE)", "s", login))
 			result = found ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
 		else
 			wd_store_fail();

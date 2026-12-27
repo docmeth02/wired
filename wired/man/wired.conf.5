@@ -110,7 +110,7 @@ the list HIGH. Suites without encryption, authentication or forward secrecy and 
 .Pp
 Example: control cipher = HIGH
 .It Va database
-Path to the database with the stored chat and what the server knows about accounts beyond the users and groups files, see
+Path to the database with the message boards, the stored chat and what the server knows about accounts beyond the users and groups files, see
 .Xr wired 8 .
 The server creates it, and only reads this setting when it starts. It needs a local disk, and must not be deleted. The default is database.
 .Pp
@@ -195,11 +195,12 @@ The group that accounts get which users have created themselves. Its privileges 
 .Pp
 Example: new accounts group = Users
 .It Va news
-Path to a news file.
+Path to a news file, see
+.Xr wired 8 .
 .Pp
 Example: news = news
 .It Va news limit
-If set, the news file will be truncated after this many entries.
+If set, users and the news file only get this many entries, the latest ones. The others stay on the board that is linked to the news.
 .Pp
 Example: news limit = 100
 .It Va pid

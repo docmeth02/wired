@@ -42,7 +42,7 @@ class TagsTest(ExtensionsTestCase):
                      "@\u0661 PING"):
             with self.subTest(text):
                 self.assertEqual([503], connection.codes(text))
-        for text in ("@7 ", "@7  PING", "@7 @8 PING", "@7 TRANSFER", "@7 BOARDS"):
+        for text in ("@7 ", "@7  PING", "@7 @8 PING", "@7 TRANSFER", "@7 LATERCOMMAND"):
             with self.subTest(text):
                 connection.send(text)
                 self.assertEqual(["7", "501"], connection.wait_for(211).fields)
@@ -121,6 +121,7 @@ class TagsTest(ExtensionsTestCase):
     def test_unreadable_files_of_the_server(self):
         server = self.start_server()
         admin = self.extended(server, "admin", "secret")
+        self.assertEqual(0, admin.run("EDITBOARD", 1, "news=0").code)
         for name, command in (("news", "NEWS"), ("groups", "GROUPS")):
             with self.subTest(command):
                 os.unlink(server.path(name))

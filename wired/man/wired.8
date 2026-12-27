@@ -130,7 +130,7 @@ and
 .Pa database-shm
 beside it while
 .Nm wired
-runs. It contains the public chat of the last days, see
+runs. It contains the message boards with all topics and replies, the public chat of the last days, see
 .Xr wired.conf 5 ,
 and the identities of all accounts and when they were last used. An account that is missing in the
 .Pa users
@@ -191,6 +191,16 @@ A public news file for the server. This file is a series of the following fields
 .Dl content
 .Pp
 Each such record of fields is separated by an ASCII group separator character.
+.Pp
+As long as a message board is linked to the news, which is so unless an administrator removes the link,
+.Nm wired
+writes this file from the topics on the board. It can still be changed: what is new in it becomes a topic, and what is missing is no longer listed as news, but stays on the board. This happens when somebody asks for the news or changes them, and otherwise within a minute or at a reload. An empty file clears the news, and one that is missing is written again.
+.It Pa news.original
+The news as they were before
+.Nm wired
+made a board from them, once. It is no longer used, and can be deleted.
+.It Pa news.authors
+Who has posted the news while the database could not be used. It disappears when they are on the board.
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8

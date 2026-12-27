@@ -424,7 +424,7 @@ class HardeningTest(DaemonTestCase):
                 os.symlink(target or server.path("elsewhere/news"), server.path("link"))
                 server.start()
                 admin = self.login(server, "admin")
-                admin.request("POST", "Hello", reply=322)
+                self.assertEqual([322], [reply.code for reply in admin.exchange("POST", "Hello")])
                 self.assertTrue(os.path.islink(server.path("link")))
                 self.assertIn("Hello", server.read("elsewhere/news"))
 

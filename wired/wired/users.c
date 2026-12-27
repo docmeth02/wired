@@ -136,6 +136,9 @@ struct _wd_user {
 	wi_string_t							*session;
 	uint64_t							first_entry;
 	wi_boolean_t						lacks_latest_entries;
+	
+	/* what this user was told about the boards, by number */
+	wi_mutable_dictionary_t				*board_access;
 
 	wi_string_t							*nick;
 	wi_string_t							*login;
@@ -381,6 +384,7 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
 	user->session			= wi_retain(wd_identity_random());
+	user->board_access		= wi_dictionary_init(wi_mutable_dictionary_alloc());
 	
 	user->cipher_name		= wi_retain(wi_socket_cipher_name(socket));
 	user->cipher_bits		= wi_socket_cipher_bits(socket);
@@ -409,6 +413,7 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(user->account);
 	wi_release(user->identity);
 	wi_release(user->session);
+	wi_release(user->board_access);
 	
 	wi_release(user->nick);
 	wi_release(user->login);
@@ -513,13 +518,10 @@ void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
 	wd_user_t		*sender;
 	wi_boolean_t	slow;
 	
-	wi_condition_lock_lock(user->output_lock);
+	if(wait)
+		wd_user_wait_for_output(user);
 	
-	while(wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_REPLY_LIMIT) {
-		wi_condition_lock_unlock(user->output_lock);
-		wi_thread_sleep(0.01);
-		wi_condition_lock_lock(user->output_lock);
-	}
+	wi_condition_lock_lock(user->output_lock);
 	
 	slow = (!wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_SLOW_LIMIT);
 	
@@ -547,6 +549,21 @@ void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
 		if(sender && sender != user)
 			sender->recipient_is_slow = true;
 	}
+}
+
+
+
+/* Until enough was read to go on with an answer. Must be called without locks by the thread of the user. */
+void wd_user_wait_for_output(wd_user_t *user) {
+	wi_condition_lock_lock(user->output_lock);
+	
+	while(!user->output_closed && user->output_size > WD_USER_OUTPUT_REPLY_LIMIT) {
+		wi_condition_lock_unlock(user->output_lock);
+		wi_thread_sleep(0.01);
+		wi_condition_lock_lock(user->output_lock);
+	}
+	
+	wi_condition_lock_unlock(user->output_lock);
 }
 
 
@@ -787,6 +804,26 @@ void wd_user_set_lacks_latest_entries(wd_user_t *user, wi_boolean_t lacks_latest
 
 wi_boolean_t wd_user_lacks_latest_entries(wd_user_t *user) {
 	WD_USER_RETURN_VALUE(user, user->lacks_latest_entries);
+}
+
+
+
+/* See boards.c, whose lock this needs. 0 if the user can't read the board, or was not told. */
+void wd_user_set_board_access(wd_user_t *user, uint64_t board, uint32_t access) {
+	if(access)
+		wi_mutable_dictionary_set_data_for_key(user->board_access, wi_number_with_int64(access), wi_number_with_int64(board));
+	else
+		wi_mutable_dictionary_remove_data_for_key(user->board_access, wi_number_with_int64(board));
+}
+
+
+
+uint32_t wd_user_board_access(wd_user_t *user, uint64_t board) {
+	wi_number_t		*access;
+	
+	access = wi_dictionary_data_for_key(user->board_access, wi_number_with_int64(board));
+	
+	return access ? wi_number_int64(access) : 0;
 }
 
 

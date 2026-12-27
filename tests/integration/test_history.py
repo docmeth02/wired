@@ -168,7 +168,7 @@ class EntriesTest(HistoryTestCase):
         self.say(member, "text")
         self.assert_codes(member, (
             (503, "ENTRIES"), (503, "ENTRIES", ""), (503, "ENTRIES", "1"), (503, "ENTRIES", "c"), (503, "ENTRIES", "c1x"),
-            (503, "ENTRIES", "m1"), (540, "ENTRIES", "c2"), (540, "ENTRIES", "b1"), (540, "ENTRIES", "t1"),
+            (503, "ENTRIES", "m1"), (540, "ENTRIES", "c2"), (540, "ENTRIES", "b7"), (540, "ENTRIES", "t1"),
             (542, "ENTRIES", "c1", "limit=0"), (542, "ENTRIES", "c1", "limit=201"), (542, "ENTRIES", "c1", "limit="),
             (542, "ENTRIES", "c1", "after=-1"), (542, "ENTRIES", "c1", "before=x"), (542, "ENTRIES", "c1", "sort=last"),
             (503, "EDIT", 1), (503, "EDIT", "x", "text"), (503, "EDIT", "-1", "text"), (542, "EDIT", 1, ""),
@@ -176,7 +176,7 @@ class EntriesTest(HistoryTestCase):
             (540, "EDIT", 0, "text"), (540, "EDIT", "9" * 40, "text"),
             (503, "DELETEENTRY"), (503, "DELETEENTRY", "c1"), (540, "DELETEENTRY", 2), (540, "DELETEENTRY", 1, "tree=1"),
             (542, "DELETEENTRY", 1, "tree=2"), (503, "SEEN"), (503, "SEEN", "c1"), (503, "SEEN", "c1", "x"),
-            (503, "SEEN", 1, 1), (540, "SEEN", "c7", 1), (540, "SEEN", "b1", 1)))
+            (503, "SEEN", 1, 1), (540, "SEEN", "c7", 1), (540, "SEEN", "b7", 1)))
         self.assertEqual(["text"], self.texts(member))
 
     def test_without_capability_or_tag(self):
@@ -297,7 +297,7 @@ class VisibilityTest(HistoryTestCase):
         self.assertEqual(0, author.run("DELETEENTRY", before).code)
         self.assertEqual("changed after", none.wait_for(353).fields[6])
         self.assert_nothing(none, 353, 354)
-        self.assertEqual("1", none.run("MARKERS").messages[-1].fields[2])
+        self.assertEqual(["1"], [message.fields[2] for message in none.run("MARKERS").messages if message.fields[0] == "c1"])
         self.assertEqual(0, none.run("DELETEENTRY", after).code)
 
     def test_topic_is_always_sent(self):
@@ -569,9 +569,8 @@ class MarkersTest(HistoryTestCase):
     def marker(self, connection):
         result = connection.run("MARKERS")
         self.assertEqual((0, {}), result[:2])
-        message, = [message for message in result.messages if message.code == 356]
+        message, = [message for message in result.messages if message.code == 356 and message.fields[0] == "c1"]
         connection.pending += [message for message in result.messages if message.code != 356]
-        self.assertEqual("c1", message.fields[0])
         return tuple(map(int, message.fields[1:]))
 
     def test_markers(self):
@@ -662,7 +661,7 @@ class LimitsTest(HistoryTestCase):
         moderator.run("TOPIC", 1, "topic")
         self.assertEqual(([], "0"), self.entries(member))
         self.assert_codes(moderator, ((540, "EDIT", 1, "x"), (540, "DELETEENTRY", 1), (540, "DELETEENTRY", 2)))
-        self.assertEqual(["c1", "0", "0"], member.run("MARKERS").messages[-1].fields)
+        self.assertIn(["c1", "0", "0"], [message.fields for message in member.run("MARKERS").messages])
         self.assertEqual([("topic",)], self.query(server, "SELECT text FROM entries"))
         server.restart()
         member = self.member(server)
