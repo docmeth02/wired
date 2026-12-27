@@ -296,7 +296,10 @@ final class Session: Identifiable {
 		transfers.connectionBegan()
 		accounts.connectionBegan()
 		codes.connectionBegan()
-		pages.connectionBegan(store: agreement?.parameters.store)
+
+		if pages.connectionBegan(store: agreement?.parameters.store) {
+			messages.forgetPageIDs()
+		}
 	}
 
 	private func makeRequests(for login: Login) -> any Requests {
@@ -1043,15 +1046,15 @@ final class Session: Identifiable {
 
 		let pageID = canAnswerPages ? pageID : nil
 
-		if let pageID {
-			pages.receive(StoredPage(id: pageID, date: date, sender: person, text: text.string))
-		}
+		let isNew = pageID.map { pages.receive(StoredPage(id: $0, date: date, sender: person, text: text.string)) } ?? true
 
 		messages.add(text, to: conversation, isOwn: id == userID, date: date, isPage: isPage, pageID: pageID)
 
 		guard id != userID else { return }
 
-		report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", pageID == nil ? .messages : .pages)
+		if isNew {
+			report(isPage ? .page : kind == .messages ? .message : .broadcast, "\(person.nick): \(text.string)", pageID == nil ? .messages : .pages)
+		}
 
 		if settings.opensMessages {
 			messages.selection = conversation.id

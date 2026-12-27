@@ -56,15 +56,17 @@ final class StoredPages {
 		session.flatMap { $0.settings.seenPages[$0.address.key] }.flatMap { $0.store == store ? $0.entryID : nil } ?? 0
 	}
 
-	/// The numbers begin anew if the server has lost its data.
-	func connectionBegan(store: String?) {
+	/// Returns whether the server has other data than before, so that the numbers mean something else.
+	func connectionBegan(store: String?) -> Bool {
 		isLoaded = false
 
-		if store != self.store {
-			seen = []
-			list = []
-			self.store = store
-		}
+		guard store != self.store else { return false }
+
+		seen = []
+		list = []
+		self.store = store
+
+		return true
 	}
 
 	/// The user may have got the right to answer pages, or lost it. Whoever is idle stays that way: the list is loaded later.
@@ -82,14 +84,18 @@ final class StoredPages {
 		}
 	}
 
-	/// A page has come as a message, which also tells the user about it.
-	func receive(_ page: StoredPage) {
+	/// A page has come as a message. Returns whether it is new, as the list can have it already.
+	func receive(_ page: StoredPage) -> Bool {
+		let isNew = !list.contains { $0.id == page.id }
+
 		if isLoading {
 			arrivals.append(page)
 		}
 
 		add([page])
 		markAsSeen()
+
+		return isNew
 	}
 
 	private func add(_ pages: [StoredPage]) {
@@ -120,15 +126,15 @@ final class StoredPages {
 
 				guard !Task.isCancelled else { return }
 
+				isLoading = false
 				take(pages.sorted { $0.id > $1.id })
 			} catch {
 				guard !Task.isCancelled else { return }
 
+				isLoading = false
 				isLoaded = false
 				show(error)
 			}
-
-			isLoading = false
 		}
 	}
 
@@ -145,6 +151,7 @@ final class StoredPages {
 		}
 
 		markAsSeen()
+		saveLastSeen()
 	}
 
 	private func markAsSeen() {
@@ -158,10 +165,14 @@ final class StoredPages {
 		guard unreadCount > 0 else { return }
 
 		seen.formUnion(ids)
+		saveLastSeen()
+	}
 
-		if unreadCount == 0, let session, let store, let last = list.first?.id {
-			session.settings.seenPages[session.address.key] = ReadMarker(store: store, entryID: last)
-		}
+	/// Only when the list is complete, since this is also about all pages before the last one.
+	private func saveLastSeen() {
+		guard isLoaded, !isLoading, unreadCount == 0, let session, let store, let last = list.first?.id, last > lastSeen else { return }
+
+		session.settings.seenPages[session.address.key] = ReadMarker(store: store, entryID: last)
 	}
 
 	func delete(_ pages: [StoredPage]) {

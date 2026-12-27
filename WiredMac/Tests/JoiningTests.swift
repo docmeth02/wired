@@ -741,6 +741,52 @@ class JoiningTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
+	/// Pages that arrive before the list, are in it already, or have the number of another one from before the server has lost its data.
+	func testPagesBesideList() async throws {
+		let server = try await startServer(.scripted)
+		let old = "380 4|2026-12-24T12:00:00+00:00|Zoe|guest|old|member=0", new = "380 5|2026-12-24T12:00:01+00:00|Zoe|guest|new|member=0"
+		let live = "305 8|new|time=2026-12-24T12:00:01+00:00|page=1|id=5"
+		var store = "A", lists = [[], [live, old, new], ["380 5|2026-12-25T12:00:00+00:00|Mira|guest|other|member=0"]]
+		let work = server.answer(agreement: "x1 draft=1 entries=1 change=1 page=1", parameters: "protocol=1.2 command=262144 text=65536 store=\(store)") { command in
+			command == "PAGES" ? lists.removeFirst() : []
+		}
+
+		defer { work.cancel() }
+
+		let session = try await logIn("Alex", to: server)
+		var reports: [String] = []
+
+		try await wait { session.has(.pages) && !session.pages.isLoading }
+		session.report = { kind, text, _ in reports.append("\(kind): \(text)") }
+		try server.send("302 1|8|0|0|0|Zoe|guest|127.0.0.1|||")
+		try server.send("305 8|Hello")
+		try await wait { session.messages.conversations.count == 1 }
+		session.messages.selection = session.messages.conversations[0].id
+		session.shownPage = .messages
+		reports = []
+
+		// Reading the new one doesn't say anything about the old one, which is not known yet.
+		session.pages.load()
+		try await wait { session.pages.list.map(\.id) == [5, 4] && !session.pages.isLoading }
+		XCTAssertEqual(session.pages.list.map(session.pages.isUnread), [false, true])
+		XCTAssertEqual(reports, ["page: Zoe: new", "page: Zoe: old"])
+
+		// The message of a page that is in the list.
+		try server.send(live)
+		try await session.perform([.ping])
+		XCTAssertEqual(session.pages.list.count, 2)
+		XCTAssertEqual(reports.count, 2)
+
+		store = "B"
+		session.shownPage = .chat
+		try server.closeConnection()
+		try await wait { !session.isConnected }
+		session.reconnect()
+		try await wait { session.pages.list.map(\.text) == ["other"] }
+		session.shownPage = .messages
+		XCTAssertEqual(session.pages.unreadCount, 1)
+	}
+
 	/// Whoever is idle gets a page at once and only hears about it once. Getting it doesn't make anybody active.
 	func testPageForIdleUser() async throws {
 		let server = try await startJoiningServer()

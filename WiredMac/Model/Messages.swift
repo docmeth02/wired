@@ -16,7 +16,7 @@ final class Conversation: Identifiable {
 		/// Whether this calls the user as one of those who run the server.
 		let isPage: Bool
 		/// The number under which the server has stored it for all who run it.
-		let pageID: EntryID?
+		fileprivate(set) var pageID: EntryID?
 		/// Whether there was a longer pause before it, so that the time is shown again.
 		let isAfterPause: Bool
 		/// Whether it belongs to the message before, because the same user went on writing.
@@ -41,6 +41,12 @@ final class Conversation: Identifiable {
 	fileprivate init(kind: Kind, person: Person) {
 		self.kind = kind
 		self.person = person
+	}
+
+	fileprivate func forgetPageIDs() {
+		for index in messages.indices where messages[index].pageID != nil {
+			messages[index].pageID = nil
+		}
 	}
 
 	fileprivate func add(_ text: FormattedText, isOwn: Bool, date: Date, isPage: Bool, pageID: EntryID?) {
@@ -109,6 +115,11 @@ final class Messages {
 		}
 
 		return conversation
+	}
+
+	/// The server has other pages now.
+	func forgetPageIDs() {
+		conversations.forEach { $0.forgetPageIDs() }
 	}
 
 	/// A page with a number is not counted here, but with the other pages.
