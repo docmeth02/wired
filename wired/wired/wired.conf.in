@@ -234,9 +234,10 @@ news = news
 # (default "banlist")
 banlist = banlist
 
-# Path to the database with the stored chat and what the server knows about
-# accounts beyond the users and groups files. The server creates it, and only reads this setting
-# when it starts. It needs a local disk, and must not be deleted.
+# Path to the database with the boards, the stored chat and what the server
+# knows about accounts beyond the users and groups files. The server creates
+# it, and only reads this setting when it starts. It needs a local disk, and
+# must not be deleted. See "backup-database" in wired(8) for copying it.
 # (default "database")
 database = database
 

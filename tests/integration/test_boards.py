@@ -5,6 +5,7 @@ import itertools
 import os
 import re
 import signal
+import threading
 import time
 import unittest
 
@@ -239,6 +240,73 @@ class BoardsTest(BoardsTestCase):
         self.assertEqual((501, 501), (member.run("EDIT", topic, "x").code, member.run("DELETEENTRY", topic).code))
 
 
+class DeletedAccountTest(BoardsTestCase):
+    """What was set for an account or a group on a board counts as long as somebody is logged in with it."""
+
+    def boards_during(self, server, command):
+        """The boards that "eve" gets while the admin runs a command, before and after which there are more requests."""
+        sessions = [self.extended(server, "eve", "secret") for _ in range(4)]
+        done = threading.Event()
+
+        def request(session):
+            try:
+                while not done.wait(0.002):
+                    session.send_tagged("BOARDS")
+            except OSError:
+                pass    # The server has ended the session.
+
+        with concurrent.futures.ThreadPoolExecutor(len(sessions)) as executor:
+            futures = [executor.submit(request, session) for session in sessions]
+            time.sleep(0.02)
+            self.assertEqual(0, command().code)
+            done.set()
+            for future in futures:
+                future.result()
+        return {message.fields[0] for session in sessions for message in (session.sync() if self.stays else session.wait_closed())
+                if message.code in (360, 361)}
+
+    def test_account(self):
+        self.stays = False
+        server = self.start_boards(groups=account_line(group_fields("Crew")))
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Secret", "closed=1", grants(("group", "Crew", 1, 1, 1)))
+        for _ in range(8):
+            self.assertEqual(0, admin.run("CREATEUSER", *user_fields("eve", "secret", "Crew")).code)
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "eve", 0, 0, 0))).code)
+            self.assertEqual({NEWS}, self.boards_during(server, lambda: admin.run("DELETEUSER", "eve")))
+
+    def test_group(self):
+        self.stays = True
+        server = self.start_boards()
+        admin = self.extended(server, "admin", "secret")
+        board = self.create(admin, "Secret")
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("eve", "secret"), "rights=read-boards=0").code)
+        for _ in range(8):
+            self.assertEqual(0, admin.run("CREATEGROUP", *group_fields("Denied"), "rights=read-boards=1").code)
+            self.assertEqual(0, admin.run("EDITBOARD", board, grants(("group", "Denied", 0, 0, 0))).code)
+            self.assertEqual(0, admin.run("EDITUSER", *user_fields("eve", "secret", "Denied")).code)
+            self.assertEqual({NEWS}, self.boards_during(server, lambda: admin.run("DELETEGROUP", "Denied")))
+
+    def test_account_that_is_missing_for_a_long_time(self):
+        """The database forgets it, but it still has a session if nobody has told the server to read the file again."""
+        server = self.start_boards(account_line(user_fields("eve", "secret")))
+        admin, eve = self.extended(server, "admin", "secret"), self.extended(server, "eve", "secret")
+        board = self.create(admin, "Secret", grants(("user", "eve", 0, 0, 0)))
+        self.edit(server, "users", lambda text: re.sub(r"eve:.*\n", "", text))
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("one")).code)
+        self.query(server, "UPDATE accounts SET missing = 1 WHERE name = 'eve'")
+        self.assertEqual(0, admin.run("CREATEUSER", *user_fields("two")).code)
+        self.assertEqual([(0,)], self.query(server, "SELECT COUNT(*) FROM access"))
+        # Sessions stay as they are if the file can't be read.
+        os.rename(server.path("users"), server.path("saved"))
+        self.reload(server)
+        os.rename(server.path("saved"), server.path("users"))
+        self.assertEqual({}, self.boards(eve))
+        self.assertEqual({board}, set(self.boards(admin)))
+        self.reload(server)
+        eve.wait_closed()
+
+
 class AccessTest(BoardsTestCase):
     def test_order_of_the_rules(self):
         """All combinations of the right, a closed board, and the values for group and account."""
@@ -388,6 +456,16 @@ class AccessTest(BoardsTestCase):
         self.reload(server)
         other.wait_for(602)
         self.assertEqual([opened], other.wait_for(362).fields)
+
+    def test_new_group_that_an_account_has_named_before(self):
+        server = self.start_boards(rights_line(user_fields("early", "secret", "Crew"), "read-boards=0"))
+        admin, early = self.extended(server, "admin", "secret"), self.member(server, "early")
+        board = self.create(admin)
+        self.assertEqual([], self.received(early, 361))
+        self.assertEqual(0, admin.run("CREATEGROUP", *group_fields("Crew", download=1)).code)
+        messages = self.received(early, 602, 361)
+        self.assertEqual([602, 361], [message.code for message in messages])
+        self.assertEqual(("1", board), (messages[0].fields[4], messages[1].fields[0]))
 
     def test_deleted_and_missing_accounts(self):
         """Values belong to the identity: a new account has none, a renamed one keeps them, and one that is gone can come back."""

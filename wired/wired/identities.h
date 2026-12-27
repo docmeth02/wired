@@ -41,10 +41,13 @@ wi_string_t *							wd_identity_random(void);
 wi_string_t *							wd_identity_in_line(wd_store_type_t, wi_string_t *);
 wi_string_t *							wd_identity_from_field(wi_string_t *);
 wi_string_t *							wd_identity_field(wi_string_t *);
+wi_string_t *							wd_identity_password_in_line(wd_store_type_t, wi_string_t *);
+wi_string_t *							wd_identity_restore_line(wd_store_type_t, wi_string_t *, const wd_store_account_t *);
 
 wi_string_t *							wd_identities_name_in_line(wi_string_t *);
 wi_uinteger_t							wd_identities_known_fields(wd_store_type_t);
 wi_string_t *							wd_identities_complete_contents(wd_store_type_t, wi_string_t *);
+void									wd_identities_warn_about_new(wd_store_type_t, wi_string_t *, wi_string_t *);
 void									wd_identities_store_contents(wd_store_type_t, wi_string_t *);
 
 #endif /* WD_IDENTITIES_H */

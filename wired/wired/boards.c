@@ -191,6 +191,7 @@ void wd_boards_schedule(void) {
 static void wd_boards_update_with_timer(wi_timer_t *timer) {
 	wd_boards_update();
 	wd_news_update();
+	wd_accounts_finish_deletions();
 }
 
 
@@ -231,14 +232,40 @@ wi_boolean_t wd_boards_load(void) {
 
 /* Must be called with the publishing lock held */
 static void wd_boards_set_all_grants(wi_array_t *grants) {
-	wi_enumerator_t			*enumerator;
+	wi_enumerator_t			*enumerator, *key_enumerator;
+	wi_mutable_set_t		*used_keys = wi_mutable_set();
 	wd_board_t				*board;
 	wd_store_grant_t		*grant;
+	wd_user_t				*user;
+	wd_member_t				member;
+	wi_string_t				*key;
+	
+	/* what the store has forgotten counts as long as somebody is logged in with it */
+	enumerator = wi_array_data_enumerator(wd_users_all_users());
+	
+	while((user = wi_enumerator_next_data(enumerator))) {
+		if(wd_user_state(user) != WD_USER_LOGGED_IN)
+			continue;
+		
+		member = wd_boards_member(user);
+		
+		if(member.identity)
+			wi_mutable_set_add_data(used_keys, wd_boards_grant_key(WD_STORE_USER, member.identity));
+		
+		if(member.group_identity)
+			wi_mutable_set_add_data(used_keys, wd_boards_grant_key(WD_STORE_GROUP, member.group_identity));
+	}
 	
 	enumerator = wi_array_data_enumerator(wd_boards);
 	
-	while((board = wi_enumerator_next_data(enumerator)))
-		wi_mutable_dictionary_remove_all_data(board->grants);
+	while((board = wi_enumerator_next_data(enumerator))) {
+		key_enumerator = wi_array_data_enumerator(wi_dictionary_all_keys(board->grants));
+		
+		while((key = wi_enumerator_next_data(key_enumerator))) {
+			if(!wi_set_contains_data(used_keys, key))
+				wi_mutable_dictionary_remove_data_for_key(board->grants, key);
+		}
+	}
 	
 	enumerator = wi_array_data_enumerator(grants);
 	
@@ -1573,41 +1600,62 @@ static uint32_t wd_boards_delete_post(wd_store_post_t *post, wd_board_t *board) 
 
 
 
-/* Announced at once for each board. Returns false if the store fails. */
+/* A part at a time, and announced at once for each board. Returns false if there may be some left. */
 wi_boolean_t wd_boards_delete_entries_of_account(wi_string_t *identity) {
-	wi_enumerator_t		*enumerator;
+	wi_mutable_array_t	*changed_boards;
 	wi_array_t			*numbers;
 	wi_number_t			*number;
+	wi_pool_t			*pool;
 	wd_board_t			*board;
-	wi_boolean_t		news = false;
+	wi_uinteger_t		i, count;
+	wi_boolean_t		result;
+	
+	changed_boards	= wi_mutable_array();
+	pool			= wi_pool_init(wi_pool_alloc());
+	
+	do {
+		wd_server_lock_publishing();
+		
+		numbers	= wd_store_delete_posts_of_account(identity);
+		result	= (numbers != NULL);
+		count	= result ? wi_array_count(numbers) : 0;
+		
+		for(i = 0; i < count; i++) {
+			number = WI_ARRAY(numbers, i);
+			
+			if(!wi_array_contains_data(changed_boards, number))
+				wi_mutable_array_add_data(changed_boards, number);
+			
+			if((uint64_t) wi_number_int64(number) == wd_boards_news_board())
+				wd_news_have_changed();
+		}
+		
+		wd_server_unlock_publishing();
+		
+		wi_pool_drain(pool);
+		
+		if(count > 0)
+			wi_thread_sleep(WD_STORE_PAUSE);
+	} while(count > 0);
+	
+	wi_release(pool);
+	
+	wi_mutable_array_sort(changed_boards, wi_number_compare);
 	
 	wd_server_lock_publishing();
 	
-	numbers = wd_store_delete_posts_of_account(identity);
-	
-	if(numbers) {
-		enumerator = wi_array_data_enumerator(numbers);
+	for(i = 0; i < wi_array_count(changed_boards); i++) {
+		board = wd_boards_board_with_number(wi_number_int64(WI_ARRAY(changed_boards, i)));
 		
-		while((number = wi_enumerator_next_data(enumerator))) {
-			board = wd_boards_board_with_number(wi_number_int64(number));
-			
-			if(board) {
-				wd_boards_publish_out_of_date(board);
-				
-				if(board->attributes->news) {
-					wd_news_have_changed();
-					news = true;
-				}
-			}
-		}
+		if(board)
+			wd_boards_publish_out_of_date(board);
 	}
 	
 	wd_server_unlock_publishing();
 	
-	if(news)
-		wd_news_write_file();
+	wd_news_write_file();
 	
-	return (numbers != NULL);
+	return result;
 }
 
 

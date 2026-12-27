@@ -103,6 +103,16 @@ WIRED_VERSION=beta
 
 Make a backup before you go back to an older version.
 
+From 2.1 back to 1.4.2 or 2.0-beta1, the boards and the stored chat are not visible, but nothing is lost. Accounts that you change there lose what 2.1 knows about them, also what you had denied them. When you return to 2.1, put it back before the server starts:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps wired restore-accounts
+docker compose up -d
+```
+
+[Going back to an older version](wired-2.1.md#going-back-to-an-older-version) has the details.
+
 ## Logs
 
 `docker compose logs -f` shows them. They are rotated, so they don't fill your disk.
@@ -124,6 +134,30 @@ docker compose down -v
 docker compose create
 docker compose run --rm --no-deps -T --entrypoint tar wired xzf - -C /data < wired-backup.tar.gz
 docker compose up -d
+```
+
+From 2.1 on, run this before the last command, so that clients notice that the [database](wired-2.1.md#backup-of-the-database) is an older one:
+
+```sh
+docker compose run --rm --no-deps wired restore-database
+```
+
+To back up only the database, the server can keep running:
+
+```sh
+docker compose exec wired wired backup-database copy
+docker compose cp wired:/data/copy wired-database
+docker compose exec wired rm copy
+```
+
+And to put it back:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; cat > /data/copy' < wired-database
+docker compose run --rm --no-deps wired restore-database copy
+docker compose start wired
+docker compose exec wired rm copy database.old
 ```
 
 The tracker has its own certificate in the volume `trackerd`; the same commands with `trackerd` for `wired` save it.

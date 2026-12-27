@@ -33,6 +33,7 @@
 #include <wired/wired.h>
 
 #include "identities.h"
+#include "passwords.h"
 #include "store.h"
 
 #define WD_IDENTITY_KEY					"id="
@@ -165,6 +166,56 @@ static wi_string_t * wd_identity_other_fields(wd_store_type_t type, wi_string_t 
 
 
 
+/* The same for lines with the same password, but only if nobody could guess it with the result: so NULL for one in the old
+   format. Empty if there is no password. */
+wi_string_t * wd_identity_password_in_line(wd_store_type_t type, wi_string_t *line) {
+	wi_array_t		*fields;
+	wi_string_t		*password;
+	
+	fields		= wi_string_components_separated_by_string(line, WI_STR(":"));
+	password	= (type == WD_STORE_USER && wi_array_count(fields) > 1) ? WI_ARRAY(fields, 1) : NULL;
+	
+	if(wd_password_is_empty(password))
+		return WI_STR("");
+	
+	return wd_password_is_hashed(password) ? wi_string_sha1(password) : NULL;
+}
+
+
+
+/* The line with the identity of a lost account, and with those of its fields that the line does not have */
+wi_string_t * wd_identity_restore_line(wd_store_type_t type, wi_string_t *line, const wd_store_account_t *account) {
+	wi_mutable_array_t	*new_fields;
+	wi_array_t			*fields;
+	wi_string_t			*field, *key;
+	wi_uinteger_t		i, j, count;
+	
+	line		= wd_identity_line(type, line, account->identity);
+	new_fields	= wi_autorelease(wi_mutable_copy(wi_string_components_separated_by_string(line, WI_STR(":"))));
+	fields		= wi_string_components_separated_by_string(account->fields, WI_STR(":"));
+	count		= wi_array_count(new_fields);
+	
+	for(i = 0; i < wi_array_count(fields); i++) {
+		field	= WI_ARRAY(fields, i);
+		key		= wi_string_with_format(WI_STR("%@="), WI_ARRAY(wi_string_components_separated_by_string(field, WI_STR("=")), 0));
+		
+		if(wi_string_length(field) == 0)
+			continue;
+		
+		for(j = wd_identities_known_fields(type); j < count; j++) {
+			if(wi_string_has_prefix(WI_ARRAY(new_fields, j), key))
+				break;
+		}
+		
+		if(j == count)
+			wi_mutable_array_add_data(new_fields, field);
+	}
+	
+	return wi_array_components_joined_by_string(new_fields, WI_STR(":"));
+}
+
+
+
 #pragma mark -
 
 /* Returns NULL if the line is no account */
@@ -261,6 +312,46 @@ static wi_dictionary_t * wd_identities_owners(wd_store_type_t type, wi_array_t *
 
 
 /* Tells the store what the file contains now. It also keeps a copy of the fields that older versions drop. */
+/* What was set for an account on boards, and what it was denied, does not count for a new identity. An older version drops the
+   identity of accounts that it changes. Must be called before the store gets the completed contents. */
+void wd_identities_warn_about_new(wd_store_type_t type, wi_string_t *contents, wi_string_t *completed_contents) {
+	wi_array_t				*lines, *completed_lines;
+	wi_mutable_set_t		*identities;
+	wi_string_t				*identity, *name;
+	wd_store_account_t		account;
+	int64_t					login;
+	wi_uinteger_t			i;
+	
+	if(wi_is_equal(contents, completed_contents))
+		return;
+	
+	lines			= wi_string_components_separated_by_string(contents, WI_STR("\n"));
+	completed_lines	= wi_string_components_separated_by_string(completed_contents, WI_STR("\n"));
+	identities		= wi_mutable_set();
+	
+	for(i = 0; i < wi_array_count(completed_lines); i++) {
+		identity = wd_identity_in_line(type, WI_ARRAY(completed_lines, i));
+		
+		if(identity)
+			wi_mutable_set_add_data(identities, identity);
+	}
+	
+	for(i = 0; i < wi_array_count(completed_lines); i++) {
+		if(wi_is_equal(WI_ARRAY(lines, i), WI_ARRAY(completed_lines, i)))
+			continue;
+		
+		name = wd_identities_name_in_line(WI_ARRAY(completed_lines, i));
+		
+		if(wd_store_lost_account(type, name, NULL, identities, &account, &login) == WD_STORE_DONE) {
+			wi_log_warn(WI_STR("The %s \"%@\" has a new identity: If it is still the same one, run \"wired restore-accounts %s%@\" to put back "
+							   "the old one, with its rights and its access to boards"),
+				(type == WD_STORE_USER) ? "user" : "group", name, (type == WD_STORE_USER) ? "" : "group:", name);
+		}
+	}
+}
+
+
+
 void wd_identities_store_contents(wd_store_type_t type, wi_string_t *contents) {
 	wi_array_t				*lines;
 	wi_string_t				*line, *name, *identity;
@@ -279,6 +370,7 @@ void wd_identities_store_contents(wd_store_type_t type, wi_string_t *contents) {
 			accounts[count].identity	= identity;
 			accounts[count].name		= name;
 			accounts[count].fields		= wd_identity_other_fields(type, line);
+			accounts[count].password	= wd_identity_password_in_line(type, line);
 			count++;
 		}
 	}
