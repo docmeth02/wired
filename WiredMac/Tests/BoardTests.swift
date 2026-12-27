@@ -141,11 +141,13 @@ class BoardTests: ServerTestCase {
 		XCTAssertEqual(summaries(reply), ["👍2!", "👍2!", "👍2"])
 		XCTAssertEqual(summaries(topic.id), ["🎉1", "🎉1!", "🎉1"])
 
-		let reactors = try await guest.reactors(of: reply)
+		let list = ReactorList()
 
-		XCTAssertEqual(reactors.map(\.nicks), [["Zoe", "Alex"]])
+		try await list.load(reply, from: guest)
+		XCTAssertEqual(list.reactors?.map(\.nicks), [["Zoe", "Alex"]])
 		member.react(with: "👍", to: reply)
 		try await wait { summaries(reply) == ["👍1!", "👍1", "👍1"] }
+		XCTAssertEqual(list.reactors?.map(\.nicks), [["Alex"]])
 
 		// Nothing is left on a placeholder.
 		admin.boards.delete(topic.first)

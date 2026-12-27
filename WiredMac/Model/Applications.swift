@@ -18,6 +18,8 @@ final class Applications {
 	private let alerts: AlertQueue
 	@ObservationIgnored private var isLoaded = false
 	@ObservationIgnored private var loading: Task<Void, Never>?
+	/// What has come while the list was on its way, which may lack it.
+	@ObservationIgnored private var arrivals: [AccountApplication] = []
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -55,6 +57,7 @@ final class Applications {
 
 		isLoaded = true
 		isLoading = true
+		arrivals = []
 		loading?.cancel()
 		loading = Task {
 			var applications: [AccountApplication] = []
@@ -69,6 +72,7 @@ final class Applications {
 				guard !Task.isCancelled else { return }
 
 				list = applications
+				arrivals.forEach(add)
 				selection.formIntersection(list.map(\.id))
 			} catch {
 				guard !Task.isCancelled else { return }
@@ -85,17 +89,19 @@ final class Applications {
 	func receive(_ application: AccountApplication) {
 		guard session?.canDecideApplications == true else { return }
 
+		if isLoading, arrivals.count < Self.maximumCount {
+			arrivals.append(application)
+		}
+
+		add(application)
+		session?.report(.page, String(localized: "\(application.login) wants an account."), .applications)
+	}
+
+	private func add(_ application: AccountApplication) {
 		list.removeAll { $0.id == application.id }
 
 		if list.count < Self.maximumCount {
 			list.append(application)
-		}
-
-		session?.report(.page, String(localized: "\(application.login) wants an account."), .applications)
-
-		// The answer that is on its way may not have it.
-		if isLoading {
-			load()
 		}
 	}
 

@@ -171,6 +171,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private var isSavingLine = false
 	/// The reactions that the server has not answered yet.
 	@ObservationIgnored var openReactions: Set<ReactionTarget> = []
+	/// Those that a view shows.
+	@ObservationIgnored let reactorLists = NSHashTable<ReactorList>.weakObjects()
 	/// The profile as the settings had it when it was sent.
 	@ObservationIgnored private var sentProfile: Profile
 	@ObservationIgnored private let reconnectDelay: ClosedRange<Double>
@@ -311,6 +313,10 @@ final class Session: Identifiable {
 		applications.connectionBegan()
 		newFiles.connectionBegan(lastVisit: login.lastVisit)
 
+		updatePageStore()
+	}
+
+	private func updatePageStore() {
 		if pages.connectionBegan(store: agreement?.parameters.store) {
 			messages.forgetPageIDs()
 		}
@@ -1281,7 +1287,7 @@ final class Session: Identifiable {
 			}
 
 		// It doesn't say where the entry is, but the number is the only one.
-		case .reactionChanged:
+		case .reactionChanged(let change):
 			if usesEntries {
 				archive.receive(message)
 			}
@@ -1290,10 +1296,7 @@ final class Session: Identifiable {
 				boards.receive(message)
 			}
 
-			// This may also be the answer to who has reacted.
-			if case .exchange(let exchange) = requests.current?.purpose {
-				exchange.receive(message)
-			}
+			reactorLists.allObjects.forEach { $0.receive(change) }
 
 		case .entryAdded, .boardChanged, .boardRemoved:
 			if usesBoards {
@@ -1390,8 +1393,20 @@ final class Session: Identifiable {
 
 		guard let newAgreement else { return lose(LinkError.otherDraft) }
 
+		let hasOtherData = newAgreement.parameters.store != agreement?.parameters.store
+
 		agreement?.parameters = newAgreement.parameters
 		archive.parametersChanged()
+
+		// All numbers mean something else now.
+		if hasOtherData {
+			boards.connectionBegan()
+			codes.connectionBegan()
+			codes.rightsChanged()
+			newFiles.storeChanged()
+			updatePageStore()
+			pages.rightsChanged()
+		}
 	}
 
 	/// A server may send many errors at once. Only the first one interrupts the user.
@@ -1430,8 +1445,15 @@ final class Session: Identifiable {
 			boards.userReturned()
 			updateNewsPage()
 			codes.rightsChanged()
-			pages.load()
-			applications.load()
+
+			// The command that has ended the idle time can be one for the list itself.
+			if !pages.isLoading {
+				pages.load()
+			}
+
+			if !applications.isLoading {
+				applications.load()
+			}
 		}
 
 		if person.nick != oldNick {

@@ -286,10 +286,11 @@ class EntryTests: ServerTestCase {
 		XCTAssertEqual(summary(noor, "Hello all"), "👍2 🦉1")
 		XCTAssertEqual(reports, [])
 
-		let reactors = try await noor.reactors(of: number)
+		let list = ReactorList()
 
-		XCTAssertEqual(reactors.map(\.emoji), ["👍", "🦉"])
-		XCTAssertEqual(reactors.map(\.nicks), [["Alex", "Mira"], ["Mira"]])
+		try await list.load(number, from: noor)
+		XCTAssertEqual(list.reactors?.map(\.emoji), ["👍", "🦉"])
+		XCTAssertEqual(list.reactors?.map(\.nicks), [["Alex", "Mira"], ["Mira"]])
 
 		// Those who come later see them as well.
 		let zoe = try await logIn("Zoe", to: server, login: "mira")

@@ -26,7 +26,7 @@ struct ReactionPanel: View {
 	/// Closes the panel, and opens the picker of the system if the user wants another emoji.
 	let close: (_ wantsMore: Bool) -> Void
 
-	@State private var reactors: [Reactors]?
+	@State private var list = ReactorList()
 	@State private var problem: String?
 
 	var body: some View {
@@ -66,7 +66,7 @@ struct ReactionPanel: View {
 		.padding(12)
 		.frame(minWidth: 150, maxWidth: 290, alignment: .leading)
 		.fixedSize(horizontal: true, vertical: true)
-		.task(id: reactions) { await load(reactions) }
+		.task(id: session.hasReactions) { await load() }
 	}
 
 	private func button(_ emoji: String, _ reaction: Reaction?) -> some View {
@@ -104,18 +104,18 @@ struct ReactionPanel: View {
 
 	/// The names as soon as they are known, and before that how many there are.
 	private func description(of reaction: Reaction) -> String {
-		let nicks = reactors?.first { $0.emoji == reaction.emoji }?.nicks ?? []
+		let nicks = list.reactors?.first { $0.emoji == reaction.emoji }?.nicks ?? []
 		let others = reaction.count - nicks.count
 
 		return nicks.isEmpty ? String(localized: "\(reaction.count) users") :
 			(nicks + (others > 0 ? [String(localized: "\(others) more")] : [])).formatted(.list(type: .and))
 	}
 
-	private func load(_ reactions: [Reaction]) async {
-		guard !reactions.isEmpty, session.hasReactions else { return }
+	private func load() async {
+		guard session.hasReactions else { return }
 
 		do {
-			reactors = try await session.reactors(of: number)
+			try await list.load(number, from: session)
 			problem = nil
 		} catch let error as ServerError {
 			problem = error.fullDescription
