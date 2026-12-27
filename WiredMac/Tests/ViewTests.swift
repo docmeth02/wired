@@ -135,11 +135,24 @@ final class ViewTests: ViewTestCase {
 		func click(row: Int) throws {
 			let table = try XCTUnwrap(table(in: window.contentView))
 			let rect = table.convert(table.rect(ofRow: row), to: nil)
+			let location = NSPoint(x: rect.minX + 80, y: rect.midY)
+			let events = try [NSEvent.EventType.leftMouseDown, .leftMouseUp].map { type in
+				try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+					windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+			}
 
-			for type in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
-				NSApp.postEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: rect.minX + 80, y: rect.midY), modifierFlags: [],
-					timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-					pressure: 1)), atStart: true)
+			// On macOS 14, a window that is not active keeps a click from what SwiftUI draws in it, also outside of lists.
+			guard #available(macOS 15, *) else {
+				let view = try XCTUnwrap(window.contentView?.hitTest(location))
+
+				view.mouseDown(with: events[0])
+				view.mouseUp(with: events[1])
+
+				return
+			}
+
+			for event in events.reversed() {
+				NSApp.postEvent(event, atStart: true)
 			}
 
 			while let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: nil, inMode: .default, dequeue: true) {
@@ -322,13 +335,14 @@ final class ViewTests: ViewTestCase {
 
 		let window = openWindow(NSHostingView(rootView: NewFolderView(session: session, folder: session.files.folder)), width: 420, height: 240)
 
-		try await wait { window.defaultButtonCell != nil || window.firstResponder is NSTextView }
+		try await wait { window.firstResponder is NSTextView }
 		session.files.open("/second")
 
 		let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
 			context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
 
-		XCTAssertTrue(window.performKeyEquivalent(with: event))
+		// The button gets the Return key a moment later.
+		try await wait { window.performKeyEquivalent(with: event) }
 		try await wait { remote.appending(path: "first/Untitled").kind == .folder }
 		XCTAssertNil(remote.appending(path: "second/Untitled").kind)
 	}
@@ -870,18 +884,18 @@ final class ViewTests: ViewTestCase {
 			table(in: window.contentView)?.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(column.rawValue))
 		}
 
-		func checkRoom(line: UInt = #line) throws {
-			let list = try XCTUnwrap(table(in: window.contentView))
+		/// The columns are fitted a moment after a change.
+		func checkRoom(line: UInt = #line) async throws {
+			let list = try XCTUnwrap(table(in: window.contentView)), scrollView = try XCTUnwrap(list.enclosingScrollView)
 
-			XCTAssertEqual(list.frame.width, try XCTUnwrap(list.enclosingScrollView).contentSize.width, accuracy: 1, line: line)
+			try await wait(line: line) { abs(list.frame.width - scrollView.contentSize.width) <= 1 }
 		}
 
 		try await wait { column(.kind)?.width == CGFloat(FileOrder.Column.kind.usualWidth) }
-		try checkRoom()
+		try await checkRoom()
 		column(.kind)?.width = 190
 		XCTAssertEqual(model.settings.widths["files.kind"], 190)
-		try await Task.sleep(for: .milliseconds(100))
-		try checkRoom()
+		try await checkRoom()
 
 		// The divider beside the names changes the next column.
 		column(.name)?.width += 20
@@ -892,7 +906,7 @@ final class ViewTests: ViewTestCase {
 		window.setContentSize(NSSize(width: 860, height: 480))
 		try await wait { column(.kind)?.isHidden == true }
 		XCTAssertEqual(column(.size)?.isHidden, false)
-		try checkRoom()
+		try await checkRoom()
 		window.setContentSize(NSSize(width: 1300, height: 600))
 		try await wait { column(.kind)?.isHidden == false && column(.kind)?.width == 170 }
 		model.close(session)
