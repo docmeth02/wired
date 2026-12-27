@@ -42,7 +42,7 @@ class TrackerHardeningTest(DaemonTestCase):
             for data in (b"x", self.datagram("0" * 40, 1, 1, 1, 1, 1), self.datagram(key, 1, 1, 1, 1, 1),
                          rsa_encrypt(b"HELLO\x04"), rsa_encrypt(b"SERVERS\x04")):
                 sender.sendto(data, ("127.0.0.1", tracker.port))
-            with self.assertRaises(TimeoutError):
+            with self.assertRaises(socket.timeout):
                 sender.recv(100)
         self.assert_tracker_alive(tracker)
 

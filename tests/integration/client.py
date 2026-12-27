@@ -9,7 +9,9 @@ import hashlib
 import socket
 import ssl
 import struct
+import sys
 import time
+import unittest
 
 EOT = b"\x04"
 FS = b"\x1c"
@@ -89,6 +91,12 @@ def file_checksum(data):
     return hashlib.sha1(data[:CHECKSUM_SIZE]).hexdigest()
 
 
+def require_openssl():
+    """For tests of what the ssl module of Python can only do with OpenSSL: TLS 1.3, and to offer weak ciphers."""
+    if "LibreSSL" in ssl.OPENSSL_VERSION:
+        raise unittest.SkipTest("needs a Python with OpenSSL, but %s has %s" % (sys.executable, ssl.OPENSSL_VERSION))
+
+
 def tls_context():
     """TLS 1.2 or later. Servers use self-signed certificates, so nothing is verified."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -160,7 +168,7 @@ class Connection:
             self.socket.settimeout(remaining)
             try:
                 data = self.socket.recv(65536)
-            except TimeoutError:
+            except socket.timeout:      # not a TimeoutError before Python 3.10
                 continue
             except (ConnectionError, ssl.SSLError) as error:
                 raise ConnectionClosed(str(error)) from error
@@ -339,7 +347,7 @@ class TransferConnection(Connection):
             try:
                 data = self.socket.recv(int(min(length, 65536)))
             except (ConnectionError, ssl.SSLError) as error:
-                if isinstance(error, TimeoutError):
+                if isinstance(error, socket.timeout):
                     raise
                 break
             if not data:

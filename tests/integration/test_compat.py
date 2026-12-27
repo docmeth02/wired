@@ -15,6 +15,7 @@ DEFAULT_TRACKER_DATA = os.path.join(REPOSITORY, "trackerd", "run")
 
 def weak_context(ciphers, version):
     """A client that offers only this. @SECLEVEL=0 switches off the restrictions of its own OpenSSL."""
+    client.require_openssl()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -63,6 +64,8 @@ class CompatibilityTest(DaemonTestCase):
     def assert_modern_tls_accepted(self, connect):
         for version in (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3):
             with self.subTest(version.name):
+                if version > ssl.TLSVersion.TLSv1_2:
+                    client.require_openssl()
                 context = client.tls_context()
                 context.minimum_version = context.maximum_version = version
                 with connect(context=context) as connection:
