@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-The server, the tracker and the terminal client run on Linux too. I develop and test on Debian 13. OpenSSL and the other libraries come from your distribution, so its security updates cover Wired as well.
+The server, the tracker and the terminal client run on Linux too. I develop and test on Debian 13. OpenSSL and the other libraries come from your distribution, so its security updates cover Wired Classic as well.
 
 If you just want a running server, [Docker](docker.md) is the easier way.
 
