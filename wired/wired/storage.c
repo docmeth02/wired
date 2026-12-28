@@ -267,7 +267,7 @@ wi_boolean_t wd_storage_lock_folder(wi_string_t *path, int *descriptor) {
 	if(fd < 0)
 		goto error;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	while(flock(fd, LOCK_EX | LOCK_NB) < 0) {
 		if(errno == ENOTSUP || errno == EOPNOTSUPP || errno == ENOSYS || errno == ENOLCK || errno == EINVAL) {
@@ -276,7 +276,7 @@ wi_boolean_t wd_storage_lock_folder(wi_string_t *path, int *descriptor) {
 			return true;
 		}
 		
-		if((errno != EWOULDBLOCK && errno != EINTR) || wi_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
+		if((errno != EWOULDBLOCK && errno != EINTR) || wi_monotonic_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
 			goto error;
 		
 		wi_thread_sleep(0.01);

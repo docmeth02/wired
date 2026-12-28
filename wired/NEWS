@@ -102,6 +102,8 @@ NEWS
 - A reload applies to all users at once
 - Replace what is not valid UTF-8 in commands, names of files and stored data,
   as it made the original client discard the messages of others
+- Give everybody the intended time to log in and to send a command, also if the
+  clock of the computer is set meanwhile
 
 2.0
 - A user list that is requested right after somebody was announced in a chat no

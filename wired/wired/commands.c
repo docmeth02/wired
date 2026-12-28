@@ -431,7 +431,7 @@ void wd_command_loop_for_user(wd_user_t *user) {
 	input = wi_retain(wd_input_with_socket(wd_user_socket(user)));
 
 	while((state = wd_user_state(user)) <= WD_USER_LOGGED_IN) {
-		if(state < WD_USER_LOGGED_IN && wi_time_interval() - wd_user_login_time(user) > wd_settings->logintimeout) {
+		if(state < WD_USER_LOGGED_IN && wd_user_login_duration(user) > wd_settings->logintimeout) {
 			wi_log_info(WI_STR("Disconnecting %@: Login timed out"), wd_user_ip(user));
 			
 			break;

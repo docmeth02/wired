@@ -557,10 +557,10 @@ static wi_string_t * wd_transfer_read_message(wd_input_t *input, wi_string_t *ip
 	wi_string_t			*string = NULL;
 	wi_time_interval_t	deadline;
 	
-	deadline = wi_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
+	deadline = wi_monotonic_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
 	
 	while(!string) {
-		if(wi_time_interval() > deadline) {
+		if(wi_monotonic_time_interval() > deadline) {
 			wi_log_warn(WI_STR("Could not read from %@: Timed out"), ip);
 			
 			return NULL;

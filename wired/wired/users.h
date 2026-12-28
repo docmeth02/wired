@@ -162,6 +162,7 @@ wi_uinteger_t							wd_user_cipher_bits(wd_user_t *);
 wd_uid_t								wd_user_uid(wd_user_t *);
 wi_string_t *							wd_user_identifier(wd_user_t *);
 void									wd_user_restart_login_time(wd_user_t *);
+wi_time_interval_t						wd_user_login_duration(wd_user_t *);
 wi_time_interval_t						wd_user_login_time(wd_user_t *);
 wi_string_t	*							wd_user_ip(wd_user_t *);
 wi_string_t	*							wd_user_host(wd_user_t *);
