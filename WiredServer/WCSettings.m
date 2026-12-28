@@ -36,8 +36,22 @@
 #define WCLogFileLines				@"LogFileLines"
 
 
+/* A copy of the application with an identifier of its own has a server of its own. Its name says nothing: the application
+   and the test builds had other names when they made these folders. */
+NSString * WCDataFolderName(NSString *identifier) {
+	if(!identifier || [identifier isEqualToString:@"com.zanka.WiredServer"])
+		return @"Wired Server";
+	
+	if([identifier isEqualToString:@"com.zanka.test.WiredServer"])
+		return @"Wired Server Test";
+	
+	return identifier;
+}
+
+
+
 NSString * WCDataPath(void) {
-	NSString	*path, *name;
+	NSString	*path;
 	
 	path = [[[NSProcessInfo processInfo] environment] objectForKey:WCDataPathEnvironmentKey];
 	
@@ -46,10 +60,7 @@ NSString * WCDataPath(void) {
 	
 	path = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) objectAtIndex:0];
 	
-	/* A copy of the application with another name in its Info.plist has a server of its own */
-	name = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *) kCFBundleNameKey];
-	
-	return [path stringByAppendingPathComponent:name ? name : @"Wired Server"];
+	return [path stringByAppendingPathComponent:WCDataFolderName([[NSBundle mainBundle] bundleIdentifier])];
 }
 
 

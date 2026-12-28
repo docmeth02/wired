@@ -958,6 +958,69 @@ static void WTTestUpdate(void) {
 
 
 
+/* Where an application with this name and identifier has its data and its job for the next login. It only says so. */
+static NSArray * WTSavedPaths(NSString *name, NSString *identifier) {
+	NSFileManager		*manager;
+	NSMutableDictionary	*environment;
+	NSDictionary		*info;
+	NSString			*path, *folder, *output;
+	NSTask				*task;
+	NSPipe				*pipe;
+	
+	manager	= [NSFileManager defaultManager];
+	path	= [[WCDataPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+		[name stringByAppendingPathExtension:@"app"]];
+	folder	= [path stringByAppendingPathComponent:@"Contents/MacOS"];
+	
+	[manager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:NULL error:NULL];
+	WTAssert([manager copyItemAtPath:[[NSBundle mainBundle] executablePath] toPath:[folder stringByAppendingPathComponent:name] error:NULL]);
+	info = [NSDictionary dictionaryWithObjectsAndKeys:
+		name,			@"CFBundleName",
+		name,			@"CFBundleExecutable",
+		identifier,		@"CFBundleIdentifier",
+		@"APPL",		@"CFBundlePackageType",
+		NULL];
+	WTAssert([info writeToFile:[path stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES]);
+	
+	environment = [[[[NSProcessInfo processInfo] environment] mutableCopy] autorelease];
+	[environment removeObjectForKey:WCDataPathEnvironmentKey];
+	
+	pipe = [NSPipe pipe];
+	task = [[[NSTask alloc] init] autorelease];
+	[task setExecutableURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]]];
+	[task setArguments:[NSArray arrayWithObject:@"--paths"]];
+	[task setEnvironment:environment];
+	[task setStandardOutput:pipe];
+	WTAssert([task launchAndReturnError:NULL]);
+	
+	output = [[[NSString alloc] initWithData:[[pipe fileHandleForReading] readDataToEndOfFile] encoding:NSUTF8StringEncoding] autorelease];
+	[task waitUntilExit];
+	[manager removeItemAtPath:path error:NULL];
+	
+	return [output componentsSeparatedByString:@"\n"];
+}
+
+
+
+/* The application used to be called "Wired Server". An update must find what it has saved, whatever its name is. */
+static void WTTestSavedPaths(void) {
+	NSArray		*paths;
+	NSString	*name;
+	
+	WTAssert([WCDataFolderName(NULL) isEqualToString:@"Wired Server"]);
+	WTAssert([WCDataFolderName(@"com.zanka.WiredServer") isEqualToString:@"Wired Server"]);
+	WTAssert([WCDataFolderName(@"com.zanka.test.WiredServer") isEqualToString:@"Wired Server Test"]);
+	
+	/* Another copy must not get the server of the application, not even with its name */
+	for(name in [NSArray arrayWithObjects:@"Wired Server", @"Wired Classic Server", @"Another Name", NULL]) {
+		paths = WTSavedPaths(name, @"org.example.server");
+		WTAssert([[paths objectAtIndex:0] hasSuffix:@"/Library/Application Support/org.example.server"]);
+		WTAssert([paths count] > 1 && [[paths objectAtIndex:1] hasSuffix:@"/Library/LaunchAgents/org.example.server.agent.plist"]);
+	}
+}
+
+
+
 /*
  * The checks run in a copy of this program, because they replace the server next to it: several tests
  * can then run at once, and nothing stays behind if one of them crashes.
@@ -989,9 +1052,16 @@ static int WTRunCopy(void) {
 
 int main(int argc, const char *argv[]) {
 	@autoreleasepool {
+		if(argc > 1 && strcmp(argv[1], "--paths") == 0) {
+			printf("%s\n%s\n", [WCDataPath() UTF8String], [[[WCLaunchAgent launchAgent] loginPath] UTF8String]);
+			
+			return 0;
+		}
+		
 		if(argc < 2 || strcmp(argv[1], "--run") != 0 || ![WCSettings hasCustomDataPath])
 			return WTRunCopy();
 		
+		WTTestSavedPaths();
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
