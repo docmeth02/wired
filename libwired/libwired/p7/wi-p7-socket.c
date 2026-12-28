@@ -53,6 +53,7 @@ int wi_p7_socket_dummy = 0;
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <string.h>
 #include <errno.h>
 
