@@ -14,6 +14,8 @@ NEWS
 - Members of a group that is created later get its privileges at once
 - Take as long to refuse an administrator without a password as an unknown user
 - A timer that is set again just when it is due no longer loses its new time
+- Refuse logins after failed ones for as long as intended, also if the clock of
+  the computer is set meanwhile
 
 1.4.2
 - The version is now the same as that of the other Wired programs

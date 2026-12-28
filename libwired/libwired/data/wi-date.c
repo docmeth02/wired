@@ -95,6 +95,17 @@ wi_time_interval_t wi_time_interval(void) {
 
 
 
+/* Seconds since some time in the past. For measuring: unlike the time, it stays right when the clock is set. */
+wi_time_interval_t wi_monotonic_time_interval(void) {
+	struct timespec	ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	
+	return (wi_time_interval_t) ts.tv_sec + (wi_time_interval_t) ts.tv_nsec / 1000000000.0;
+}
+
+
+
 static time_t _wi_time_interval_seconds(wi_time_interval_t interval) {
 	/* more than any calendar covers, but still in the range of time_t */
 	return (fabs(interval) < 1e15) ? (time_t) interval : 0;

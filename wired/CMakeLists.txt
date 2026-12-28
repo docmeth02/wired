@@ -30,6 +30,15 @@ target_compile_definitions(wired PRIVATE HAVE_CONFIG_H WD_ROOT="${WIRED_ROOT}")
 target_compile_options(wired PRIVATE -Wall -Wno-unknown-pragmas)
 target_link_libraries(wired PRIVATE libwired ${UNISTRING_LIBRARY})
 
+if(BUILD_TESTING)
+	add_executable(wired-tests test/test.c wired/logins.c wired/passwords.c)
+	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
+	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)
+	target_compile_options(wired-tests PRIVATE -Wall -Wno-unknown-pragmas)
+	target_link_libraries(wired-tests PRIVATE libwired)
+	add_test(NAME wired-parts COMMAND wired-tests)
+endif()
+
 set(wireddir "${WIRED_ROOT}")
 
 if(HAVE_DNSSERVICEREGISTER)
