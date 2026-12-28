@@ -116,6 +116,7 @@ final class ImageTests: ServerAppTestCase {
 
 		alerts.append(AlertPrompter.refusal(of: "guest"))
 		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
+		alerts.append(OtherCopy(url: URL(filePath: "/Applications/Wired Server.app")).alert(reason: AlertPrompter.reasonAgainstCopy))
 		alerts.append(password.alert)
 
 		// Without the window behind them, they can only be drawn light.

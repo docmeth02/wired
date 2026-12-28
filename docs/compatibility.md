@@ -27,15 +27,15 @@ There are also command line programs for macOS and Linux. The first three betas 
 
 ### From Wired Client in the first betas
 
-Quit Wired Client, put Wired Classic into the Applications folder and move Wired Client to the Trash. Settings, bookmarks and passwords are the same ones. As long as both are there, macOS may open `wired://` links with the old one. Don't run both at the same time, because each could overwrite the settings of the other.
+Quit Wired Client, put Wired Classic into the Applications folder and move Wired Client to the Trash. Settings, bookmarks and passwords are the same ones. As long as both are there, macOS may open `wired://` links with the old one. Don't run both at the same time, because each could overwrite the settings of the other. Wired Classic tells you once if it finds the old one.
 
 ### From Wired Server
 
 1. Quit Wired Server. The server itself keeps running.
-2. Put Wired Classic Server into the Applications folder and move Wired Server to the Trash.
+2. Put Wired Classic Server into the Applications folder and move Wired Server to the Trash. Opened anywhere else, for example in the folder with your downloads, it may only ask you to move it, and leaves the running server alone.
 3. **Open Wired Classic Server once, right away.** It takes over the server with its settings, accounts and files, tells you so if the server starts when you log in, and asks whether to restart it. Until then, such a server would look for the old app at the next login and not start.
 
-This works with version 1.4 and with the first betas of 2.0. If you open the old app again later, it takes the server back. Then delete it and open Wired Classic Server once more.
+This works with version 1.4 and with the first betas of 2.0. If the old app is still in the Applications folder, Wired Classic Server tells you so once and can show it in the Finder. When opened again, the old app takes the server back. Then delete it and open Wired Classic Server once more.
 
 ## What works together
 
