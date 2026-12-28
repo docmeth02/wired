@@ -246,7 +246,7 @@ final class AccountsTests: ServerAppTestCase {
 
 		// Those that the user sees.
 		select("Members", in: model, isGroup: true)
-		XCTAssertEqual(accounts.draft.privileges, [.getUserInfo, .postNews, .download, .upload])
+		XCTAssertEqual(accounts.draft.privileges, [.postNews, .download, .upload])
 		XCTAssertEqual(Right.all.filter(accounts.hasRight).map(\.id).filter { ["invite", "moderate", "answer-pages", "manage-boards"].contains($0) }, [])
 		select("Moderators", in: model, isGroup: true)
 		XCTAssertEqual(accounts.draft.privileges, [.getUserInfo, .postNews, .download, .upload, .setTopic, .kickUsers, .banUsers])

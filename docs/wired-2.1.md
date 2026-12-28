@@ -37,8 +37,8 @@ On a new server, this works right away: whoever can create accounts can make inv
 
 | Group | What it may do |
 |---|---|
-| Members | See the info about users with their addresses, download, upload into upload folders and drop boxes, post news, and all that comes with an account with a password: boards, pictures, the stored chat and Last Connects |
-| Moderators | The same, and also set the topic, kick and ban users, delete what others have written, and receive messages to the sysop. Nobody can kick or ban accounts that are protected from it, such as `admin` |
+| Members | Download, upload into upload folders and drop boxes, post news, and all that comes with an account with a password: boards, pictures, the stored chat and Last Connects |
+| Moderators | The same, and also see the info about users with their addresses, set the topic, kick and ban users, delete what others have written, and receive messages to the sysop. Nobody can kick or ban accounts that are protected from it, such as `admin` |
 
 They are ordinary groups. Change them, or delete them if you don't need them.
 

@@ -34,5 +34,5 @@
 # "Members" is the group for new accounts, see "new accounts group" in
 # wired.conf.
 
-Members:1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
+Members:0:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
 Moderators:1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:1:1:0:0:0:0:0:1::rights=moderate=1

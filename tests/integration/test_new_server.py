@@ -13,8 +13,8 @@ from test_joining import JoiningTestCase
 from test_rights import EVERYBODY, MEMBERS
 
 GROUP_SETTING = "new accounts group = Members"
-MEMBER = {"get_user_info", "post_news", "download", "upload"}
-MODERATOR = MEMBER | {"kick_users", "ban_users", "set_topic"}
+MEMBER = {"post_news", "download", "upload"}
+MODERATOR = MEMBER | {"get_user_info", "kick_users", "ban_users", "set_topic"}
 
 
 class NewServerTestCase(JoiningTestCase):
@@ -53,8 +53,8 @@ class NewServerTest(NewServerTestCase):
         self.assertEqual("Members", self.group(server, "zoe"))
         zoe = self.member(server, "zoe")
         self.assertEqual((MEMBER, EVERYBODY | MEMBERS), self.effective(zoe))
-        for command in (("CREATECODE",), ("CODES",), ("TOPIC", 1, "text"), ("KICK", admin.uid, ""), ("BAN", admin.uid, ""),
-                        ("DELETE", "/readme.txt"), ("FOLDER", "/new"), ("USERS",), ("PAGES",)):
+        for command in (("INFO", admin.uid), ("CREATECODE",), ("CODES",), ("TOPIC", 1, "text"), ("KICK", admin.uid, ""),
+                        ("BAN", admin.uid, ""), ("DELETE", "/readme.txt"), ("FOLDER", "/new"), ("USERS",), ("PAGES",)):
             with self.subTest(command):
                 self.assertEqual(516, zoe.run(*command).code)
 
@@ -73,6 +73,7 @@ class NewServerTest(NewServerTestCase):
             with self.subTest(command):
                 self.assertEqual(515, moderator.run(command, admin.uid, "").code)
         self.assertEqual(0, moderator.run("TOPIC", 1, "text").code)
+        self.assertEqual(0, moderator.run("INFO", member.uid).code)
         self.assertEqual(0, member.run("PAGE", "Help").code)
         self.assertEqual([True], ["Help" in message.fields for message in moderator.run("PAGES").messages if message.code == 380])
         self.assertEqual(0, moderator.run("KICK", other.uid, "").code)
