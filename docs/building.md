@@ -15,6 +15,8 @@ Wired Client and Wired Server need Xcode 27, macOS 14 and CMake 3.29 or later. I
 
 Your build runs on the kind of Mac you made it on, Apple Silicon or Intel. To support an older macOS than your own, you need the OpenSSL of a [release](releases.md).
 
+The build is optimized and has debugging symbols. Add `-DCMAKE_BUILD_TYPE=Debug` if you want to step through the code.
+
 Prefer an Xcode project? `cmake -G Xcode -S . -B build-xcode` makes you one.
 
 ## Testing on Linux

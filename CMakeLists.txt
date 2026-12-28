@@ -9,13 +9,20 @@ if(APPLE)
 	enable_language(OBJC)
 endif()
 
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-	set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
-endif()
-
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(WIRED_SANITIZE_THREAD "Build with ThreadSanitizer, which can't be combined with the others" OFF)
 option(WIRED_MAC "Build Wired Client and Wired Server.app, which are written in Swift" ON)
+
+# Without optimization, the server is many times slower.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+	if(WIRED_SANITIZE OR WIRED_SANITIZE_THREAD)
+		set(type Debug)
+	else()
+		set(type RelWithDebInfo)
+	endif()
+
+	set(CMAKE_BUILD_TYPE ${type} CACHE STRING "Build type" FORCE)
+endif()
 
 # Defaults of Linux; those that follow are for macOS.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -51,8 +58,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		add_compile_options(-Wno-maybe-uninitialized -Wno-unused-result)
 	endif()
 
-	add_compile_options("$<$<CONFIG:Release>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3;-fstack-protector-strong;-fstack-clash-protection>")
-	add_link_options($<$<CONFIG:Release>:LINKER:-z,relro,-z,now>)
+	add_compile_options("$<$<CONFIG:Release,RelWithDebInfo>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3;-fstack-protector-strong;-fstack-clash-protection>")
+	add_link_options($<$<CONFIG:Release,RelWithDebInfo>:LINKER:-z,relro,-z,now>)
 endif()
 
 if(WIRED_SANITIZE AND WIRED_SANITIZE_THREAD)
