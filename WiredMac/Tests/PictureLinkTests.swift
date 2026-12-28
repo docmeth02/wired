@@ -346,7 +346,7 @@ final class PictureLinkTests: ServerTestCase {
 
 	/// Nothing in the network of the user is asked, also not if somebody else says so.
 	func testLocalAddresses() async throws {
-		for host in ["192.168.1.1:8443", "127.0.0.1", "127.1", "0177.0.0.1", "[::1]", "[fe80::1%25en0]", "nas.lan", "nas%2Elan", "printer", "harbor.local", "１２７.0.0.1"] {
+		for host in ["192.168.1.1:8443", "127.0.0.1", "127.1", "0177.0.0.1", "[::1]", "[fe80::1%25en0]", "nas.lan", "nas%2Elan", "printer", "harbor.local", "１２７.0.0.1", "127.0.0%E3%80%821", "%EF%BC%91%EF%BC%92%EF%BC%97.0.0.1", "nas.harbor%E3%80%82lan"] {
 			let local = "https://\(host)/1.gif"
 
 			XCTAssertNil(PictureLink(html: "<img src=\"\(local)\">"), host)

@@ -77,7 +77,7 @@ extension ServerAddress {
 
 	/// Whether it only leads to the server on this computer or in this network, so that it is of no use for others.
 	var isLocal: Bool {
-		let host = host.lowercased().prefix { $0 != "%" }.trimmingCharacters(in: ["."])
+		let host = encoded.host.lowercased().prefix { $0 != "%" }.trimmingCharacters(in: ["."])
 
 		if let address = IPv6Address(host) {
 			return address.asIPv4.map(Self.isLocal) ?? (address.isLoopback || address.isAny || address.isLinkLocal || address.isUniqueLocal)

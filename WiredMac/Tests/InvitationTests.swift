@@ -38,7 +38,7 @@ final class InvitationTests: XCTestCase {
 
 	/// An address that others can't use is not in the text, and neither is a link with it.
 	func testLocalAddresses() throws {
-		for address in ["localhost", "LOCALHOST:2010", "harbor", "harbor.local", "harbor.local.", "nas.lan", "nas.home.arpa", "127.0.0.1", "127.1.2.3:2010", "127.1", "0177.0.0.1", "0x7f.0.0.1", "2130706433", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.1",
+		for address in ["localhost", "LOCALHOST:2010", "harbor", "harbor.local", "harbor.local.", "nas.lan", "nas.home.arpa", "127.0.0.1", "127.1.2.3:2010", "127.1", "0177.0.0.1", "0x7f.0.0.1", "2130706433", "127.0.0。1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.1",
 			"192.168.1.20", "169.254.1.1", "100.100.1.1", "::1", "::", "fe80::1", "fe80::1%en0", "fd12::1", "[fc00::1]:2010", "::ffff:192.168.1.20"] {
 			let address = try XCTUnwrap(ServerAddress(address.contains("%") ? "[\(address.replacing("%", with: "%25"))]" : address), address)
 
