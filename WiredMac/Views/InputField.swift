@@ -61,6 +61,25 @@ struct InputField: View {
 	}
 }
 
+/// A field for several lines without formatting in a sheet, which Escape closes.
+struct PlainInputField: View {
+	@Binding var text: String
+	let prompt: String
+	let height: Double
+	let cancel: () -> Void
+
+	var body: some View {
+		InputField(text: Binding(get: { FormattedText(text) }, set: { text = $0.string }), prompt: prompt, insets: EdgeInsets(), heights: height...height,
+			sendsWithReturn: false) { key in
+			guard case .clear = key else { return false }
+
+			cancel()
+
+			return true
+		}
+	}
+}
+
 private struct InputTextField: NSViewRepresentable {
 	static let font = NSFont.systemFont(ofSize: 15)
 	private static let inset = NSSize(width: 9, height: 9)
@@ -80,6 +99,7 @@ private struct InputTextField: NSViewRepresentable {
 	let onKey: (InputField.Key) -> Bool
 
 	@Environment(\.pictureTarget) private var pictureTarget
+	@Environment(\.replacesEmojiNames) private var replacesEmojiNames
 
 	func makeNSView(context: Context) -> NSScrollView {
 		let textView = PromptTextView(usingTextLayoutManager: false)
@@ -124,6 +144,7 @@ private struct InputTextField: NSViewRepresentable {
 		context.coordinator.updateText(of: textView)
 		textView.prompt = prompt
 		textView.takesLines = takesLines
+		textView.emojiTyping.isOn = replacesEmojiNames
 
 		if textView.pictureTarget != pictureTarget {
 			textView.pictureTarget = pictureTarget
@@ -234,7 +255,7 @@ private struct InputTextField: NSViewRepresentable {
 			NSSound.beep()
 
 			if room > 0 {
-				textView.insertText(String(replacementString.prefix(room)), replacementRange: range)
+				(textView as? PromptTextView)?.insertPart(String(replacementString.prefix(room)), at: range)
 			}
 
 			return false
@@ -368,6 +389,8 @@ final class PromptTextView: NSTextView {
 	/// What takes pictures, which are never a part of the text.
 	var pictureTarget: PictureTarget?
 
+	private(set) lazy var emojiTyping = EmojiTyping(self)
+
 	var prompt = "" {
 		didSet {
 			if prompt != oldValue {
@@ -402,6 +425,36 @@ final class PromptTextView: NSTextView {
 		}
 	}
 
+	override func insertText(_ string: Any, replacementRange: NSRange) {
+		emojiTyping.type(string) { super.insertText(string, replacementRange: replacementRange) }
+	}
+
+	/// Inserts what was not typed, or not completely.
+	fileprivate func insertPart(_ text: String, at range: NSRange) {
+		super.insertText(text, replacementRange: range)
+	}
+
+	override func didChangeText() {
+		super.didChangeText()
+		emojiTyping.textChanged()
+	}
+
+	override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+		super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+		emojiTyping.update()
+	}
+
+	override func doCommand(by selector: Selector) {
+		if !emojiTyping.use(selector) {
+			super.doCommand(by: selector)
+		}
+	}
+
+	override func viewWillStartLiveResize() {
+		super.viewWillStartLiveResize()
+		emojiTyping.close()
+	}
+
 	/// Takes the focus, so that the user can type at once.
 	override func viewDidMoveToWindow() {
 		super.viewDidMoveToWindow()
@@ -419,7 +472,7 @@ final class PromptTextView: NSTextView {
 			center.addObserver(self, selector: #selector(updateFocus), name: NSWindow.didBecomeKeyNotification, object: window)
 			center.addObserver(self, selector: #selector(loseFocus), name: NSWindow.didResignKeyNotification, object: window)
 		} else {
-			formatter?.loseFocus()
+			loseFocus()
 		}
 	}
 
@@ -429,6 +482,7 @@ final class PromptTextView: NSTextView {
 
 	@objc private func loseFocus() {
 		formatter?.loseFocus()
+		emojiTyping.close()
 	}
 
 	override func becomeFirstResponder() -> Bool {
@@ -438,7 +492,7 @@ final class PromptTextView: NSTextView {
 	}
 
 	override func resignFirstResponder() -> Bool {
-		defer { formatter?.loseFocus() }
+		defer { loseFocus() }
 
 		return super.resignFirstResponder()
 	}
@@ -509,7 +563,7 @@ final class PromptTextView: NSTextView {
 			// It becomes a part of the text around it.
 			guard let string = pasteboard.string(forType: type) else { return false }
 
-			insertText(string, replacementRange: selectedRange())
+			insertPart(string, at: selectedRange())
 
 			return true
 		case .wiredText:

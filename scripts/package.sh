@@ -112,6 +112,7 @@ joined_app() {	# name folder bundle
 	done
 
 	app "$1" "$joined"
+	find "$source/$2" -maxdepth 1 -name '*-LICENSE.txt' -exec cp {} "$stage/$1-$version/Licenses/" \;
 	rm -r "$stage/joined"
 }
 

@@ -171,16 +171,12 @@ struct PageSysopView: View {
 					.foregroundStyle(.secondary)
 					.fixedSize(horizontal: false, vertical: true)
 
-				TextEditor(text: $text)
-					.font(.system(size: 14))
-					.focusedOnOpening()
-					.accessibilityLabel("Message")
-					.frame(height: 120)
-					.overlay {
-						RoundedRectangle(cornerRadius: 8)
-							.strokeBorder(.separator)
+				PlainInputField(text: $text, prompt: String(localized: "Message"), height: 120) {
+					if !isRunning {
+						dismiss()
 					}
-					.disabled(isRunning)
+				}
+				.disabled(isRunning)
 
 				ProblemText(isTooLong ? String(localized: "The text is too long.") : failure)
 			}
