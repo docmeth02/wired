@@ -263,7 +263,6 @@ final class ServerConfiguration {
 	func saveAnyway() {
 		guard canSave else { return }
 
-		let (sentEntries, sentBanner) = (entries, bannerChange)
 		var values: [String: String] = [:]
 
 		for (key, entry) in entries {
@@ -284,13 +283,8 @@ final class ServerConfiguration {
 			do {
 				try await session?.perform([.setSettings(values)]) { _ in }
 
-				for (key, entry) in sentEntries where entries[key] == entry {
-					forget(key)
-				}
-
-				if bannerChange == sentBanner {
-					bannerChange = .unchanged
-				}
+				// Nothing can be edited meanwhile.
+				revert()
 			} catch {
 				show(error, sent: values)
 			}

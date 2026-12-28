@@ -128,25 +128,26 @@ extension ServerSetting.Format {
 private extension String {
 	/// A number as the servers write it.
 	var serverNumber: Decimal? {
-		!isEmpty && utf8.count <= 20 && allSatisfy { ("0"..."9").contains($0) } ? Decimal(string: self) : nil
+		isNumber && utf8.count <= 20 ? Decimal(string: self) : nil
 	}
 }
 
 private extension Decimal {
+	private static let format = FormatStyle.number.grouping(.never).precision(.fractionLength(0...3)).locale(Locale(identifier: "en_US_POSIX"))
+	private static var separator: String { Locale.current.decimalSeparator ?? "." }
+
 	/// Without anything between the thousands, which is hard to edit.
 	var fieldText: String {
-		formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
+		formatted(Self.format).replacing(".", with: Self.separator)
 	}
 
-	/// Takes a decimal point or comma, whatever the language is.
+	/// What separates thousands is refused, as it could be meant as a decimal separator.
 	init?(fieldText: String) {
-		let text = fieldText.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
-		let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+		let parts = fieldText.trimmingCharacters(in: .whitespaces).components(separatedBy: Self.separator)
 
-		guard parts.count <= 2, text.utf8.count <= 20, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { ("0"..."9").contains($0) } }),
-			let number = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) else { return nil }
+		guard parts.count <= 2, fieldText.utf8.count <= 20, parts.allSatisfy(\.isNumber) else { return nil }
 
-		self = number
+		self.init(string: parts.joined(separator: "."), locale: Locale(identifier: "en_US_POSIX"))
 	}
 }
 

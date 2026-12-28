@@ -188,7 +188,7 @@ struct ServerSettingsView: View {
 				field("Group", .newAccountsGroup, prompt: "None")
 			}
 
-			picker("Users can create an account", .newAccounts, choices: Self.registrations) { mode in
+			picker("Users can create an account", .newAccounts, choices: Self.registrations, isUsed: hasNewAccountsGroup) { mode in
 				switch mode {
 				case "invite": String(localized: "With an invitation code")
 				case "approval": String(localized: "With an approval or a code")
@@ -197,20 +197,20 @@ struct ServerSettingsView: View {
 				default: mode.printableLine
 				}
 			}
-			.disabled(configuration.setting(.newAccountsGroup) != nil && configuration.text(.newAccountsGroup).isEmpty)
 			SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can.")
 		}
+	}
+
+	private var hasNewAccountsGroup: Bool {
+		configuration.setting(.newAccountsGroup) == nil || !configuration.text(.newAccountsGroup).isEmpty
 	}
 
 	private var chat: some View {
 		section("Chat", [.historyTime, .historySize]) {
 			toggle("Store the public chat", .historyTime)
 
-			Group {
-				field("Days", .historyTime)
-				field("Size in MB", .historySize)
-			}
-			.disabled(!configuration.isOn(.historyTime))
+			field("Days", .historyTime, isUsed: configuration.isOn(.historyTime))
+			field("Size in MB", .historySize, isUsed: configuration.isOn(.historyTime))
 
 			SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
 		}
@@ -220,15 +220,11 @@ struct ServerSettingsView: View {
 		section("Pictures", [.pictures, .pictureSize, .messagePictures, .pictureSpace, .attachments]) {
 			toggle("Users of new clients can send pictures", .pictures)
 
-			Group {
-				field("Size of a picture in MB", .pictureSize)
-				field("Pictures in a message", .messagePictures)
-				toggle("Limit the size of all pictures", .pictureSpace)
-				field("Size of all pictures in MB", .pictureSpace)
-					.disabled(!configuration.isOn(.pictureSpace))
-			}
-			.disabled(!configuration.isOn(.pictures))
-
+			field("Size of a picture in MB", .pictureSize, isUsed: configuration.isOn(.pictures))
+			field("Pictures in a message", .messagePictures, isUsed: configuration.isOn(.pictures))
+			toggle("Limit the size of all pictures", .pictureSpace)
+				.disabled(!configuration.isOn(.pictures))
+			field("Size of all pictures in MB", .pictureSpace, isUsed: configuration.isOn(.pictures) && configuration.isOn(.pictureSpace))
 			SettingsNote("When they need more space, the oldest pictures are deleted. The messages stay.")
 			toggle("Put public pictures into the files folder", .attachments)
 			SettingsNote("Users of older clients can download them there. Everybody who can see the files can see these pictures.")
@@ -238,8 +234,7 @@ struct ServerSettingsView: View {
 	private var news: some View {
 		section("News", [.newsLimit]) {
 			toggle("Limit the number of entries", .newsLimit)
-			field("Entries", .newsLimit)
-				.disabled(!configuration.isOn(.newsLimit))
+			field("Entries", .newsLimit, isUsed: configuration.isOn(.newsLimit))
 		}
 	}
 
@@ -277,10 +272,12 @@ struct ServerSettingsView: View {
 		}
 	}
 
+	/// Without a use at the moment, only the text can't be edited, but what is said about it can still be used.
 	@ViewBuilder
-	private func field(_ title: LocalizedStringKey, _ key: Key, prompt: LocalizedStringKey? = nil) -> some View {
+	private func field(_ title: LocalizedStringKey, _ key: Key, prompt: LocalizedStringKey? = nil, isUsed: Bool = true) -> some View {
 		if configuration.setting(key) != nil {
 			SettingsField(title, text: Binding(get: { configuration.text(key) }, set: { configuration.setText($0, for: key) }), prompt: prompt)
+				.disabled(!isUsed)
 				.modifier(Remarks(configuration: configuration, key: key))
 		}
 	}
@@ -301,7 +298,7 @@ struct ServerSettingsView: View {
 
 	/// Shows the value of the server and that of the user as well if they are none of the usual ones.
 	@ViewBuilder
-	private func picker(_ title: LocalizedStringKey, _ key: Key, choices: [String], name: @escaping (String) -> String) -> some View {
+	private func picker(_ title: LocalizedStringKey, _ key: Key, choices: [String], isUsed: Bool = true, name: @escaping (String) -> String) -> some View {
 		if let setting = configuration.setting(key) {
 			let text = configuration.text(key)
 			let others = Set([setting.value, text]).subtracting(choices).sorted()
@@ -312,6 +309,7 @@ struct ServerSettingsView: View {
 				}
 			}
 			.accessibilityLabel(title)
+			.disabled(!isUsed)
 			.modifier(Remarks(configuration: configuration, key: key))
 		}
 	}

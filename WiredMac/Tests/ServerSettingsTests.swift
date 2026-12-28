@@ -120,7 +120,7 @@ final class ServerSettingsTests: ServerTestCase {
 		configuration.setText("Quay", for: .name)
 		configuration.setText("20", for: .totalUploads)
 		configuration.setText("", for: .totalDownloads)
-		configuration.setText("1,5", for: .historyTime)
+		configuration.setText(1.5.formatted(), for: .historyTime)
 		configuration.setOn(true, for: .newsLimit)
 		configuration.setText("7", for: .idleTime)
 		configuration.setText("10", for: .idleTime)
@@ -233,7 +233,9 @@ final class ServerSettingsTests: ServerTestCase {
 		let configuration = try await load()
 		let wrong: [(ServerSetting.Key, String)] = [
 			(.idleTime, ""), (.idleTime, "0"), (.banTime, "43201"), (.messagePictures, "17"), (.messagePictures, "1.5"), (.pictureSize, "101"),
-			(.pictureSpace, "0"), (.historyTime, "a week"), (.totalUploads, "-1"), (.totalUploads, "4294967296"), (.uploadSpeed, "0.5"),
+			(.pictureSpace, "0"), (.historyTime, "a week"), (.totalUploads, "-1"), (.totalUploads, "4294967296"), (.uploadSpeed, 0.5.formatted()),
+			// Nobody knows whether this is a thousand.
+			(.newsLimit, 1000.formatted(.number.grouping(.automatic))), (.historySize, "1 000"),
 			(.name, String(repeating: "ä", count: 101)),
 		]
 
