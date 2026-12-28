@@ -259,6 +259,10 @@ static wi_array_t * _wi_host_addresses_for_interface_string(wi_string_t *string)
 
 	return wi_autorelease(array);
 #else
+	/* there is no way to find out what the interfaces are called, the error of the lookup stays */
+	if(string)
+		return NULL;
+	
 	return wi_array_with_data(
 		wi_address_wildcard_for_family(WI_ADDRESS_IPV6),
 		wi_address_wildcard_for_family(WI_ADDRESS_IPV4),

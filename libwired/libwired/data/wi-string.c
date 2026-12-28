@@ -1455,19 +1455,20 @@ int32_t wi_string_int32(wi_string_t *string) {
 
 
 uint32_t wi_string_uint32(wi_string_t *string) {
-	unsigned long	ul;
-	char			*ep;
+	unsigned long long	ull;
+	char				*ep;
 	
+	/* a negative number has to be too large, also where long has only 32 bits */
 	errno = 0;
-	ul = strtoul(string->string, &ep, 0);
+	ull = strtoull(string->string, &ep, 0);
 	
 	if(string->string == ep || *ep != '\0' || errno == ERANGE)
 		return 0;
 	
-	if(ul > UINT32_MAX)
+	if(ull > UINT32_MAX)
 		return 0;
 	
-	return (uint32_t) ul;
+	return (uint32_t) ull;
 }
 
 
