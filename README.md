@@ -35,7 +35,9 @@ Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps ru
 
 **Do you have macOS 12 or 13? Then stay with 1.4.x and don't replace your apps with the new ones.** The new Wired Classic has the same name as the original, but it needs macOS 14 and doesn't open on anything older.
 
-Coming from an older version or a beta? See [Updating](docs/compatibility.md#updating-the-mac-apps).
+**Do you run a server with Wired Server?** Then open Wired Classic Server once, right after you have replaced the old app. Until you do, the server won't start when you log in.
+
+See [Updating the Mac apps](docs/compatibility.md#updating-the-mac-apps) before you replace them.
 
 The Mac apps are notarized. If macOS still complains about a brand-new release, allow it in System Settings, Privacy & Security.
 

@@ -42,4 +42,4 @@ jobs:
           [[ $TAG == *-* ]] && options+=(--prerelease)
           gh release create "$TAG" "$RUNNER_TEMP"/dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Wired Classic ${TAG#v}" ${options[@]+"${options[@]}"} \
-            --notes "For Apple Silicon and Intel. Wired Classic and Wired Classic Server need macOS 14, the command line programs macOS 12. With macOS 12 or 13, stay with version 1.4 and don't replace your apps. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security."
+            --notes "For Apple Silicon and Intel. Wired Classic and Wired Classic Server need macOS 14, the command line programs macOS 12. With macOS 12 or 13, stay with version 1.4 and don't replace your apps. If you run a server with Wired Server, open Wired Classic Server once right after replacing it, or the server won't start at the next login. The programs are signed ad hoc and not notarized, so macOS asks before it opens them for the first time: allow them in System Settings, Privacy & Security."

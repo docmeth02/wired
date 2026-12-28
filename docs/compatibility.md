@@ -33,7 +33,7 @@ Quit Wired Client, put Wired Classic into the Applications folder and move Wired
 
 1. Quit Wired Server. The server itself keeps running.
 2. Put Wired Classic Server into the Applications folder and move Wired Server to the Trash.
-3. **Open Wired Classic Server once, right away.** It takes over the server with its settings, accounts and files, and asks whether to restart it. Until then, a server that starts when you log in would look for the old app and not start.
+3. **Open Wired Classic Server once, right away.** It takes over the server with its settings, accounts and files, tells you so if the server starts when you log in, and asks whether to restart it. Until then, such a server would look for the old app at the next login and not start.
 
 This works with version 1.4 and with the first betas of 2.0. If you open the old app again later, it takes the server back. Then delete it and open Wired Classic Server once more.
 
