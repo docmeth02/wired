@@ -32719,6 +32719,122 @@
           }
         }
       }
+    },
+    "The address has letters that can look like those of another one. Make sure that it is the right server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Adresse enthält Buchstaben, die denen einer anderen gleichen können. Vergewissern Sie sich, dass es der richtige Server ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse contient des lettres qui peuvent ressembler à celles d’une autre. Vérifiez qu’il s’agit du bon serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’indirizzo contiene lettere che possono sembrare quelle di un altro. Verifica che sia il server giusto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスには、ほかのアドレスの文字と見分けにくい文字が含まれています。正しいサーバであることを確認してください。"
+          }
+        }
+      }
+    },
+    "The link has no valid invitation code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link enthält keinen gültigen Einladungscode."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien ne contient pas de code d’invitation valable."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link non contiene un codice di invito valido."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンクに有効な招待コードがありません。"
+          }
+        }
+      }
+    },
+    "The animation was not sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Animation wurde nicht gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’animation n’a pas été envoyée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’animazione non è stata inviata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーションは送信されませんでした。"
+          }
+        }
+      }
+    },
+    "The message has only the still picture, because no animation could be loaded that looks like it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht enthält nur das Standbild, weil keine Animation geladen werden konnte, die ihm gleicht."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message ne contient que l’image fixe, car aucune animation qui lui ressemble n’a pu être chargée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio contiene solo l’immagine fissa, perché non è stato possibile caricare un’animazione che le somigli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静止画と一致するアニメーションを読み込めなかったため、メッセージには静止画だけが含まれています。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

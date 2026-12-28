@@ -164,7 +164,7 @@ private struct Alerts: ViewModifier {
 				Button("OK", role: .cancel) {}
 				Button("Create Another Account…") { question.create() }
 			} message: { question in
-				Text("You have the account “\(question.login)” on “\(question.serverName)”. The invitation is only necessary for another one.")
+				Text(question.message)
 			}
 	}
 
@@ -181,14 +181,14 @@ private struct Alerts: ViewModifier {
 	private var certificateTitle: String {
 		guard let change = alerts.certificateQuestion?.change else { return "" }
 
-		return String(localized: "The certificate of \(change.address.displayName) has changed")
+		return String(localized: "The certificate of \(change.address.fullName) has changed")
 	}
 
 	private func certificateMessage(for question: AlertQueue.CertificateQuestion) -> String {
 		let change = question.change
 		let nothingSent = question.isTracker ? String(localized: "Nothing has been sent.") : String(localized: "Your password has not been sent.")
 
-		return String(localized: """
+		let message = String(localized: """
 			Someone may be intercepting the connection, or the server has a new certificate. \(nothingSent) \
 			Only accept the new certificate if the server's administrator confirms its fingerprint.
 
@@ -198,5 +198,7 @@ private struct Alerts: ViewModifier {
 			New SHA-256 fingerprint:
 			\(change.newFingerprint.inTwoLines)
 			""")
+
+		return [message, change.address.ambiguityWarning].compactMap(\.self).joined(separator: "\n\n")
 	}
 }

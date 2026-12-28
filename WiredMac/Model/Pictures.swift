@@ -100,6 +100,15 @@ actor PictureDecoder {
 		try decode(try PictureFile(data))
 	}
 
+	/// Decodes an animation that begins with this picture. Anything else is not what the user has seen.
+	func decode(_ data: Data, asAnimationOf still: ShownPicture) throws(PictureError) -> ShownPicture {
+		let content = try decode(data)
+
+		guard content.isAnimated, content.file.shownDimensions.hasProportions(of: still.file.shownDimensions), content.image.resembles(still.image) else { throw .unreadable }
+
+		return content
+	}
+
 	/// Changes a picture of the user before it is sent.
 	func prepare(_ original: PictureFile, as preparation: PicturePreparation) throws -> ShownPicture {
 		try Task.checkCancellation()

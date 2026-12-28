@@ -16,8 +16,11 @@ struct RegistrationView: View {
 				.fixedSize(horizontal: false, vertical: true)
 
 			// A server can have any name.
-			Text("Address: \(registration.address.displayName.printableLine)")
+			Text("Address: \(registration.address.fullName)")
 				.textSelection(.enabled)
+				.fixedSize(horizontal: false, vertical: true)
+
+			ProblemText(registration.address.ambiguityWarning)
 
 			if registration.mode == .open, !registration.code.isEmpty {
 				Text("Everybody can create an account on this server now, also without the invitation code.")
@@ -54,7 +57,7 @@ struct RegistrationView: View {
 			}
 			.disabled(registration.isRunning)
 
-			ProblemText(registration.mode == .off ? String(localized: "The server does not accept registrations.") : registration.problem?.description ?? registration.failure)
+			ProblemText(registration.mode == .off ? String(localized: "The server does not accept registrations.") : registration.problem?.description ?? registration.failure ?? registration.linkProblem)
 		} buttons: {
 			if registration.isRunning {
 				ProgressView()

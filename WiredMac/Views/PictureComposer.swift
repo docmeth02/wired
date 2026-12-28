@@ -85,12 +85,12 @@ struct PictureStrip: View {
 					HStack(spacing: 8) {
 						ForEach(draft.items, content: tile)
 
-						ForEach(Array(draft.sources.enumerated()), id: \.offset) { index, source in
+						ForEach(draft.sources) { source in
 							LoadingView()
 								.controlSize(.small)
 								.frame(width: Self.side, height: Self.side)
 								.background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
-								.overlay(alignment: .topTrailing) { removeButton(source.name) { draft.removeSource(at: index) } }
+								.overlay(alignment: .topTrailing) { removeButton(source.name) { draft.remove(source.id) } }
 						}
 					}
 				}
@@ -156,7 +156,7 @@ struct PictureStrip: View {
 			.accessibilityElement()
 			.accessibilityLabel("Picture \(item.name)")
 			.accessibilityAddTraits(.isImage)
-			.overlay(alignment: .topTrailing) { removeButton(item.name) { draft.remove(item) } }
+			.overlay(alignment: .topTrailing) { removeButton(item.name) { draft.remove(item.id) } }
 	}
 
 	@ViewBuilder

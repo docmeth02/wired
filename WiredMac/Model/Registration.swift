@@ -172,6 +172,8 @@ final class Registration: Identifiable {
 	var savesBookmark = true
 
 	private(set) var isRunning = false
+	/// Whether the link of an invitation had something else in the place of the code.
+	private var hasUnusableLink = false
 	/// Why the last attempt has failed.
 	private(set) var failure: String?
 
@@ -183,8 +185,8 @@ final class Registration: Identifiable {
 		offeredMode = offer.mode
 		guest = nil
 		self.login = login
-		self.code = Self.shown(code)
 		self.savesBookmark = savesBookmark
+		use(code)
 	}
 
 	init(guest: Session, code: String = "") {
@@ -192,12 +194,18 @@ final class Registration: Identifiable {
 		serverName = guest.name
 		offeredMode = guest.agreement?.registration ?? .off
 		self.guest = guest
-		self.code = Self.shown(code)
+		use(code)
 	}
 
-	/// A code from a link as people read it, or what it has instead of one.
-	private static func shown(_ code: String) -> String {
-		InvitationCode.normalized(code).map(InvitationCode.grouped) ?? code
+	/// Fills in a code from a link as people read it. Anybody can write a link, so nothing else gets into the field.
+	private func use(_ code: String) {
+		self.code = InvitationCode.normalized(code).map(InvitationCode.grouped) ?? ""
+		hasUnusableLink = self.code.isEmpty && !code.isEmpty
+	}
+
+	/// Why there is no code in the field.
+	var linkProblem: String? {
+		hasUnusableLink && mode != .open && code.isEmpty ? String(localized: "The link has no valid invitation code.") : nil
 	}
 
 	/// This can change while a guest is connected.

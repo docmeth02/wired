@@ -7,18 +7,19 @@ import Observation
 final class PictureDraft {
 	@MainActor
 	final class Item: Identifiable {
-		nonisolated let id = UUID()
+		nonisolated let id: UUID
 		let name: String
 		let original: PictureFile
 		/// Decoded for the preview.
 		let image: CGImage
-		/// Whether the original of the still picture could not be loaded.
+		/// Whether no original of the still picture could be loaded that looks like it.
 		let lacksAnimation: Bool
 		/// What the server has, and since which connection. If only the message fails, it can be used for the next one.
 		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int, time: ContinuousClock.Instant)?
 
-		fileprivate init(name: String, content: ShownPicture, lacksAnimation: Bool) {
-			self.name = name
+		fileprivate init(_ source: UnreadSource, content: ShownPicture, lacksAnimation: Bool) {
+			id = source.id
+			name = source.name
 			self.lacksAnimation = lacksAnimation
 			original = content.file
 			image = content.image
@@ -47,6 +48,20 @@ final class PictureDraft {
 		}
 	}
 
+	/// What becomes an `Item` with the same identity as soon as it is read.
+	struct UnreadSource: Identifiable {
+		let id = UUID()
+		fileprivate let source: Source
+
+		var name: String { source.name }
+	}
+
+	/// The user has sent the message before it was known that there is only the still picture.
+	struct AnimationNotSent: LocalizedError {
+		var errorDescription: String? { String(localized: "The animation was not sent.") }
+		var failureReason: String? { String(localized: "The message has only the still picture, because no animation could be loaded that looks like it.") }
+	}
+
 	/// What the server may not find besides the pictures.
 	enum Reference {
 		case none
@@ -70,7 +85,7 @@ final class PictureDraft {
 
 	private(set) var items: [Item] = []
 	/// What is still being read, one after the other.
-	private(set) var sources: [Source] = []
+	private(set) var sources: [UnreadSource] = []
 	/// Whether the pictures keep their size and format.
 	var keepsOriginals = false
 	private(set) var isSending = false
@@ -118,7 +133,7 @@ final class PictureDraft {
 			problem = String(localized: "A message can have at most \(maximumCount) pictures.")
 		}
 
-		self.sources += sources.prefix(free)
+		self.sources += sources.prefix(free).map(UnreadSource.init)
 
 		if reading == nil, !self.sources.isEmpty {
 			reading = Task { await read() }
@@ -149,42 +164,39 @@ final class PictureDraft {
 		reading = nil
 	}
 
-	private func item(from source: Source) async throws -> Item {
-		var lacksAnimation = false
-
-		if case .still(_, let name, let original) = source {
-			// Whatever is wrong with it, there still is the picture.
-			if let data = try? await original.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration),
-				let content = try? await PictureDecoder.shared.decode(data), content.isAnimated {
-				return Item(name: name, content: content, lacksAnimation: false)
-			}
-
-			try Task.checkCancellation()
-			lacksAnimation = true
-		}
-
+	private func item(from unread: UnreadSource) async throws -> Item {
+		let source = unread.source
 		let file = try await runInThread { try source.file() }
+		let content = try await PictureDecoder.shared.decode(file.data)
 
-		return Item(name: source.name, content: try await PictureDecoder.shared.decode(file.data), lacksAnimation: lacksAnimation)
-	}
+		guard case .still(_, _, let original) = source else { return Item(unread, content: content, lacksAnimation: false) }
 
-	/// Takes back a picture that is still being read, which can take some time if it comes from the web.
-	func removeSource(at index: Int) {
-		guard !isSending, sources.indices.contains(index) else { return }
-
-		sources.remove(at: index)
-
-		if index == 0 {
-			reading?.cancel()
-			reading = sources.isEmpty ? nil : Task { await read() }
+		// Whatever is wrong with it, there still is the picture.
+		if let data = try? await original.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration),
+			let animation = try? await PictureDecoder.shared.decode(data, asAnimationOf: content) {
+			return Item(unread, content: animation, lacksAnimation: false)
 		}
+
+		try Task.checkCancellation()
+
+		return Item(unread, content: content, lacksAnimation: true)
 	}
 
-	func remove(_ item: Item) {
+	/// Takes back a picture, also one that is still being read, which can take some time if it comes from the web.
+	func remove(_ id: Item.ID) {
 		guard !isSending else { return }
 
-		items.removeAll { $0 === item }
-		problem = nil
+		if let index = sources.firstIndex(where: { $0.id == id }) {
+			sources.remove(at: index)
+
+			if index == 0 {
+				reading?.cancel()
+				reading = sources.isEmpty ? nil : Task { await read() }
+			}
+		} else if let index = items.firstIndex(where: { $0.id == id }) {
+			items.remove(at: index)
+			problem = nil
+		}
 	}
 
 	func removeAll() {
@@ -225,6 +237,7 @@ final class PictureDraft {
 			}.value
 		}
 
+		let seen = Set(items.map(\.id))
 		let work = Task {
 			// The files are read to their end if this is cancelled, because the pictures stay.
 			try await reading?.waitUntilCancelled()
@@ -248,6 +261,11 @@ final class PictureDraft {
 
 		do {
 			try await work.value
+
+			if items.contains(where: { $0.lacksAnimation && !seen.contains($0.id) }) {
+				session.show(AnimationNotSent())
+			}
+
 			(items, keepsOriginals) = ([], false)
 
 			return .sent

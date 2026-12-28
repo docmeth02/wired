@@ -355,7 +355,7 @@ final class PictureTests: ServerTestCase {
 		try await add([photo, photo, photo], to: draft, of: session)
 		XCTAssertEqual(draft.items.count, 2)
 		XCTAssertNotNil(draft.problem)
-		draft.remove(draft.items[0])
+		draft.remove(draft.items[0].id)
 		XCTAssertEqual(draft.items.count, 1)
 		XCTAssertNil(draft.problem)
 

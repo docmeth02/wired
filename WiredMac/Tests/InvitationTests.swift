@@ -38,7 +38,7 @@ final class InvitationTests: XCTestCase {
 
 	/// An address that others can't use is not in the text, and neither is a link with it.
 	func testLocalAddresses() throws {
-		for address in ["localhost", "LOCALHOST:2010", "harbor", "harbor.local", "harbor.local.", "nas.lan", "nas.home.arpa", "127.0.0.1", "127.1.2.3:2010", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.1",
+		for address in ["localhost", "LOCALHOST:2010", "harbor", "harbor.local", "harbor.local.", "nas.lan", "nas.home.arpa", "127.0.0.1", "127.1.2.3:2010", "127.1", "0177.0.0.1", "0x7f.0.0.1", "2130706433", "127.0.0。1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.1",
 			"192.168.1.20", "169.254.1.1", "100.100.1.1", "::1", "::", "fe80::1", "fe80::1%en0", "fd12::1", "[fc00::1]:2010", "::ffff:192.168.1.20"] {
 			let address = try XCTUnwrap(ServerAddress(address.contains("%") ? "[\(address.replacing("%", with: "%25"))]" : address), address)
 
@@ -72,11 +72,11 @@ final class InvitationTests: XCTestCase {
 		}
 
 		// The host must not become another one when the link is written again.
-		for host in ["harbor%252Eevil.example.com", "harbor%E3%80%82evil.example.com", "harbor%E2%91%A0.example.com", "harbor%3A2010", "harbor.example.com%40evil.example.com", "harbor.example.com%2Fevil", "harbor.example.com%3Fa", "harbor.example.com%23a", "harbor%5Cevil.example.com", "harbor%20evil.example.com", "harbor%0Aevil.example.com"] {
+		for host in ["harbor%252Eevil.example.com", "harbor%E3%80%82evil.example.com", "harbor。evil.example.com", "harbor%E2%91%A0.example.com", "harbor①.example.com", "harbor%EF%BC%8Eevil.example.com", "%EF%BC%91.example.com", "harbor%E2%80%8B.example.com", "[harbor%40evil]", "sam@harbor%40evil.example.com", "harbor%3A2010", "harbor.example.com%40evil.example.com", "harbor.example.com%2Fevil", "harbor.example.com%3Fa", "harbor.example.com%23a", "harbor%5Cevil.example.com", "harbor%20evil.example.com", "harbor%0Aevil.example.com"] {
 			XCTAssertNil(Invitation("wired://\(host)/?invite=\(code)"), host)
 		}
 
-		for (host, written) in [("[2001:db8::1]", "2001:db8::1"), ("HARBOR.example.com", "HARBOR.example.com"), ("xn--mwe-sna.example.com", nil), ("m%C3%B6we.example.com", nil)] {
+		for (host, written) in [("[2001:db8::1]", "2001:db8::1"), ("HARBOR.example.com", "HARBOR.example.com"), ("xn--mwe-sna.example.com", nil), ("m%C3%B6we.example.com", nil), ("möwe.example.com", nil), ("mo%CC%88we.example.com", nil), ("xn--hrbor-4ve.example.com", nil), ("[fe80::1%25en0]", "fe80::1%en0"), ("sam@harbor_1.example.com", "harbor_1.example.com")] {
 			let invitation = try XCTUnwrap(Invitation("wired://\(host)/?invite=\(code)"), host)
 
 			XCTAssertEqual(Invitation(invitation.link), invitation)

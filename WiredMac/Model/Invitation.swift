@@ -1,9 +1,10 @@
 import Foundation
+import Network
 
 /// An invitation code and the server that it is for, as somebody sends them to somebody else.
 struct Invitation: Equatable, Sendable {
 	private static let queryName = "invite"
-	/// What is longer is no code. The user only has to see that.
+	/// What is longer is no code.
 	private static let maximumLength = 40
 	/// The first version that can create accounts.
 	private static let minimumVersion = "2.1"
@@ -20,18 +21,41 @@ struct Invitation: Equatable, Sendable {
 
 	/// Reads a link such as "wired://harbor.example.com/?invite=…". Everything else in it is ignored, also a login.
 	init?(_ link: String) {
-		let link = link.trimmingCharacters(in: .whitespacesAndNewlines)
+		let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+		let link = text.contains("://") ? text : "\(ServerAddress.Service.server.rawValue)://\(text)"
 
-		guard var components = URLComponents(string: link.contains("://") ? link : "\(ServerAddress.Service.server.rawValue)://\(link)"),
+		guard Self.hasClearHost(link), var components = URLComponents(string: link),
 			let code = components.queryItems?.first(where: { $0.name == Self.queryName })?.value?.prefix(Self.maximumLength), !code.allSatisfy(\.isWhitespace) else { return nil }
 
 		(components.user, components.password) = (nil, nil)
 
-		// An encoded host such as "harbor%40evil.example.com" would be another one as soon as somebody writes and reads it again.
+		// The host must stay the same when somebody writes and reads it again.
 		guard let address = components.string.flatMap({ ServerAddress($0) }), ServerAddress(address.url)?.key == address.key,
 			ServerAddress(address.displayName)?.key == address.key else { return nil }
 
 		self.init(address: address, code: String(code).printableLine)
+	}
+
+	/// Whether the host is only made of letters, digits, hyphens and underscores between full stops, or a number. Others, such as
+	/// "harbor%40evil.example.com" or "harbor①.example.com", are another host in some versions of the system. So this reads the link itself.
+	private static func hasClearHost(_ link: String) -> Bool {
+		guard let start = link.range(of: "://")?.upperBound else { return false }
+
+		let authority = link[start...].prefix { !"/?#".contains($0) }
+		let host = authority.split(separator: "@", omittingEmptySubsequences: false).last ?? ""
+
+		if host.first == "[" {
+			return IPv6Address(String(host.dropFirst().prefix { !"]%".contains($0) })) != nil
+		}
+
+		guard let name = host.prefix(while: { $0 != ":" }).removingPercentEncoding else { return false }
+
+		return name.precomposedStringWithCompatibilityMapping == name && name.unicodeScalars.allSatisfy { scalar in
+			switch scalar.properties.generalCategory {
+			case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .nonspacingMark, .spacingMark, .decimalNumber: true
+			default: ".-_".unicodeScalars.contains(scalar)
+			}
+		}
 	}
 
 	var link: String {
