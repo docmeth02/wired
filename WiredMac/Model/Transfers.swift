@@ -739,13 +739,14 @@ final class Transfers {
 				switch arrival {
 				case .complete:
 					return transfer.finishItem()
-				case .nothing:
-					transfer.hasSentItem = false
+				case .nothing where transfer.sentConnectionCount == session?.connectionCount:
+					// The next attempt sends it again, unless the server has received it late.
+					transfer.sentConnectionCount = nil
 
 					throw LinkError.closedByServer
 				case .gone:
 					return transfer.finishItem(isConfirmed: false)
-				case .partial, .hidden:
+				case .partial, .nothing, .hidden:
 					break
 				}
 			}
@@ -764,6 +765,11 @@ final class Transfers {
 				continue
 			}
 
+			// What was still on its way got lost with the old connection.
+			if arrival != .partial, transfer.sentConnectionCount != session?.connectionCount {
+				transfer.hasSentItem = false
+			}
+
 			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
 
 			// Never send all of it twice. Without a failure, somebody has already taken the file away.
@@ -777,6 +783,9 @@ final class Transfers {
 
 			try file.seek(to: ticket.offset)
 			begin(transfer, size: info.size, offset: ticket.offset, progress: connection.progress)
+			// Now it is certain that not all of it had arrived.
+			transfer.hasSentItem = false
+			transfer.sentConnectionCount = session?.connectionCount
 			try await connection.send(info.size - ticket.offset, with: ticket, from: file)
 			measure(transfer)
 			transfer.hasSentItem = true
