@@ -3,11 +3,56 @@
 import os
 import signal
 import socket
+import ssl
+import struct
 import threading
 import time
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, FULL_VERSION, PRIVILEGES, account_line, user_fields, wait_until
+
+
+class ResetTest(DaemonTestCase):
+    """Clients that are gone before the server has answered them. Without any login, they ended the server on macOS."""
+
+    def reset_connections(self, port, count=100):
+        hello = ssl.MemoryBIO()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        with self.assertRaises(ssl.SSLWantReadError):
+            context.wrap_bio(ssl.MemoryBIO(), hello).do_handshake()
+        hello = hello.read()
+
+        def run():
+            for _ in range(count):
+                try:
+                    with socket.create_connection(("127.0.0.1", port)) as connection:
+                        connection.sendall(hello)
+                        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                except OSError:
+                    # The server may refuse one; whether it still runs is checked at the end.
+                    pass
+
+        threads = [threading.Thread(target=run) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    def test_server(self):
+        server = self.start_server()
+        # From then on, macOS has threads of its own in the server.
+        self.login(server).list("/")
+        for port in (server.port, server.port + 1):
+            self.reset_connections(port)
+        self.assertIsNone(server.process.poll())
+        self.assertNotIn("Signal PIPE", server.log())
+
+    def test_tracker(self):
+        tracker = self.start_tracker()
+        self.reset_connections(tracker.port)
+        self.assertIsNone(tracker.process.poll())
+        self.assertNotIn("Signal PIPE", tracker.log())
 
 
 class SignalTest(DaemonTestCase):

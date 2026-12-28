@@ -16,6 +16,8 @@ NEWS
 - A timer that is set again just when it is due no longer loses its new time
 - Refuse logins after failed ones for as long as intended, also if the clock of
   the computer is set meanwhile
+- Clients that close the connection before the server has answered can no longer
+  end it on macOS. They needed no login for that
 
 1.4.2
 - The version is now the same as that of the other Wired programs
