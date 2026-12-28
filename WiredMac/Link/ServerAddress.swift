@@ -111,8 +111,8 @@ extension ServerAddress {
 	/// Whether the name could be taken for another one.
 	var isAmbiguous: Bool { encoded != self }
 
-	static var ambiguityWarning: String {
-		String(localized: "The address has letters that can look like those of another one. Make sure that it is the right server.")
+	var ambiguityWarning: String? {
+		isAmbiguous ? String(localized: "The address has letters that can look like those of another one. Make sure that it is the right server.") : nil
 	}
 
 	/// The address where the user decides something, with both forms of a name that could be taken for another one.

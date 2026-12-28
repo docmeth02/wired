@@ -3,7 +3,7 @@ import CoreGraphics
 extension PictureDimensions {
 	/// Whether the other picture can be this one in another size, with both sides rounded.
 	func hasProportions(of other: PictureDimensions) -> Bool {
-		abs(width * other.height - height * other.width) <= width + height
+		abs(width * other.height - height * other.width) < max(width, height)
 	}
 }
 
@@ -17,14 +17,21 @@ extension CGImage {
 	/// Whether both show the same, also if a program has converted one of them.
 	func resembles(_ other: CGImage) -> Bool {
 		// What is transparent in one of them can have been filled in the other: with white by programs, or with black by the system, where
-		// the first frame of an animation is smaller than the whole.
-		[1, 0].contains { brightness in
-			guard let fields = fields(on: brightness), let others = other.fields(on: brightness) else { return false }
+		// the first frame of an animation is smaller than the whole. Then something must be seen there, which black on black is not.
+		let matches = [1, 0].compactMap { brightness -> (isSame: Bool, isEmpty: Bool)? in
+			guard let fields = fields(on: brightness), let others = other.fields(on: brightness) else { return nil }
 
-			let differences = zip(fields, others).map { field, other in zip(field, other).map { abs(Int($0) - Int($1)) }.reduce(0, +) / field.count }
+			let differences = zip(fields, others).map(Self.difference)
 
-			return differences.reduce(0, +) <= Self.maximumMeanDifference * differences.count && differences.allSatisfy { $0 <= Self.maximumDifference }
+			return (differences.reduce(0, +) <= Self.maximumMeanDifference * differences.count && differences.allSatisfy { $0 <= Self.maximumDifference },
+				fields.allSatisfy { Self.difference($0, fields[0]) <= Self.maximumDifference })
 		}
+
+		return !matches.isEmpty && matches.allSatisfy(\.isSame) || matches.contains { $0.isSame && !$0.isEmpty }
+	}
+
+	private static func difference(_ field: [UInt8], _ other: [UInt8]) -> Int {
+		zip(field, other).map { abs(Int($0) - Int($1)) }.reduce(0, +) / field.count
 	}
 
 	/// The colours of a small version, on a grey with this brightness.

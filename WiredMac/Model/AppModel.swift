@@ -485,7 +485,7 @@ final class AppModel {
 		}
 	}
 
-	/// An invitation only stays in the form until the server has answered, so that the user can try it again.
+	/// An invitation only stays in the form until the server has said who can create accounts, so that the user can try it again before that.
 	private func removeCode(for address: ServerAddress) {
 		if Invitation(form.address)?.address.key == address.key {
 			form.address = address.encoded.displayName

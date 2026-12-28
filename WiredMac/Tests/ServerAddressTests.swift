@@ -36,7 +36,7 @@ final class ServerAddressTests: XCTestCase {
 		for text in ["hаrbor.example.com", "wired://xn--hrbor-4ve.example.com/"] {
 			let address = try XCTUnwrap(ServerAddress(text))
 
-			XCTAssertTrue(address.isAmbiguous)
+			XCTAssertTrue(address.ambiguityWarning?.hasPrefix("The address has letters") == true)
 			XCTAssertEqual(address.encoded, ServerAddress(host: "xn--hrbor-4ve.example.com"))
 			XCTAssertEqual(address.fullName, "hаrbor.example.com (xn--hrbor-4ve.example.com)")
 			XCTAssertEqual(ServerAddress(address.encoded.displayName), address)
@@ -47,7 +47,7 @@ final class ServerAddressTests: XCTestCase {
 		for text in ["harbor.example.com:2010", "2001:db8::1", "192.0.2.1"] {
 			let address = try XCTUnwrap(ServerAddress(text))
 
-			XCTAssertFalse(address.isAmbiguous)
+			XCTAssertNil(address.ambiguityWarning)
 			XCTAssertEqual(address.fullName, text)
 		}
 	}

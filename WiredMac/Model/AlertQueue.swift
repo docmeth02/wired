@@ -34,7 +34,7 @@ final class AlertQueue {
 			[
 				String(localized: "You have the account “\(login)” on “\(serverName)”. The invitation is only necessary for another one."),
 				String(localized: "Address: \(address.fullName)"),
-				address.isAmbiguous ? ServerAddress.ambiguityWarning : nil,
+				address.ambiguityWarning,
 			].compactMap(\.self).joined(separator: "\n\n")
 		}
 	}

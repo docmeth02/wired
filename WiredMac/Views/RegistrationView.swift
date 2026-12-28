@@ -20,9 +20,7 @@ struct RegistrationView: View {
 				.textSelection(.enabled)
 				.fixedSize(horizontal: false, vertical: true)
 
-			if registration.address.isAmbiguous {
-				ProblemText(ServerAddress.ambiguityWarning)
-			}
+			ProblemText(registration.address.ambiguityWarning)
 
 			if registration.mode == .open, !registration.code.isEmpty {
 				Text("Everybody can create an account on this server now, also without the invitation code.")

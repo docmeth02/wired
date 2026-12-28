@@ -188,7 +188,7 @@ private struct Alerts: ViewModifier {
 		let change = question.change
 		let nothingSent = question.isTracker ? String(localized: "Nothing has been sent.") : String(localized: "Your password has not been sent.")
 
-		return String(localized: """
+		let message = String(localized: """
 			Someone may be intercepting the connection, or the server has a new certificate. \(nothingSent) \
 			Only accept the new certificate if the server's administrator confirms its fingerprint.
 
@@ -198,5 +198,7 @@ private struct Alerts: ViewModifier {
 			New SHA-256 fingerprint:
 			\(change.newFingerprint.inTwoLines)
 			""")
+
+		return [message, change.address.ambiguityWarning].compactMap(\.self).joined(separator: "\n\n")
 	}
 }

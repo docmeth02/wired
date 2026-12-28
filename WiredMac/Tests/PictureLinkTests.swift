@@ -318,6 +318,30 @@ final class PictureLinkTests: ServerTestCase {
 		let draft = try await paste()
 
 		XCTAssertEqual(draft.originals.map(\.data), [animation])
+
+		// A black drawing without a background, which can't be seen on black.
+		let context = try XCTUnwrap(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+			bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+
+		context.fill(CGRect(x: 20, y: 10, width: 20, height: 20))
+		still = try XCTUnwrap(context.makeImage()?.file(as: .png))
+		try answer(with: StandIn.Answer(content: animation.replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([0, 0, 0, 0, 0, 255]))))
+		assertStill(try await paste(), "black")
+	}
+
+	func testProportions() {
+		let size = PictureDimensions(width: 300, height: 201)
+
+		for (width, height) in [(300, 201), (600, 402), (150, 100), (150, 101), (100, 67), (3, 2)] {
+			XCTAssertTrue(size.hasProportions(of: PictureDimensions(width: width, height: height)), "\(width)")
+		}
+
+		for (width, height) in [(201, 300), (300, 203), (300, 100), (150, 98)] {
+			XCTAssertFalse(size.hasProportions(of: PictureDimensions(width: width, height: height)), "\(width)")
+		}
+
+		XCTAssertFalse(PictureDimensions(width: 8, height: 8).hasProportions(of: PictureDimensions(width: 8, height: 10)))
+		XCTAssertTrue(PictureDimensions(width: 1, height: 1).hasProportions(of: PictureDimensions(width: 2, height: 2)))
 	}
 
 	/// Nothing in the network of the user is asked, also not if somebody else says so.
