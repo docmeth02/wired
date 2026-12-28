@@ -227,7 +227,7 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 
 ```sh
 scripts/build-dependencies.sh deps                   # OpenSSL for Apple Silicon, Intel and macOS 12
-scripts/package.sh 1.4.2 deps build-release dist     # build, test and zip
+scripts/package.sh 1.4.3 deps build-release dist     # build, test and zip
 ```
 
 The programs run on Apple Silicon and Intel. With Rosetta installed, the tests run for both. The products are signed ad hoc and not notarized.

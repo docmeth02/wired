@@ -1,6 +1,12 @@
 NEWS
 ====
 
+1.4.3
+- Clients that close the connection before the server has answered can no longer
+  end it on macOS. They needed no login for that
+- Use much less memory and fewer open files with many accounts, at the start and
+  when the settings are read again
+
 1.4.2
 - The version is now the same as that of the other Wired programs
 - New setting "legacy tls": lets the original clients connect, which only know
