@@ -128,7 +128,7 @@ private struct EntryEditor: View {
 	}
 
 	private var pictureTarget: PictureTarget? {
-		pictures.flatMap { session.canSendPictures ? PictureTarget(draft: $0.draft, maximumCount: session.maximumPictureCount) : nil }
+		pictures.flatMap { session.canSendPictures ? PictureTarget(session: session, draft: $0.draft) : nil }
 	}
 
 	private var hasContent: Bool {

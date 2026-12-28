@@ -1281,6 +1281,11 @@ final class Session: Identifiable {
 		agreement?.has(.pictures) == true ? agreement?.parameters.pictureCount ?? 0 : 0
 	}
 
+	/// The most bytes in a picture.
+	var maximumPictureBytes: Int {
+		min(agreement?.parameters.pictureSize ?? 0, PictureFile.maximumBytes)
+	}
+
 	/// A new connection for a transfer to or from this server.
 	var transferConnection: TransferConnection {
 		TransferConnection(address: ServerAddress(host: address.host, port: address.port + 1), fingerprint: security.fingerprint)

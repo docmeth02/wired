@@ -12,11 +12,14 @@ final class PictureDraft {
 		let original: PictureFile
 		/// Decoded for the preview.
 		let image: CGImage
+		/// Whether the original of the still picture could not be loaded.
+		let lacksAnimation: Bool
 		/// What the server has, and since which connection. If only the message fails, it can be used for the next one.
 		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int, time: ContinuousClock.Instant)?
 
-		fileprivate init(name: String, content: ShownPicture) {
+		fileprivate init(name: String, content: ShownPicture, lacksAnimation: Bool) {
 			self.name = name
+			self.lacksAnimation = lacksAnimation
 			original = content.file
 			image = content.image
 		}
@@ -26,18 +29,20 @@ final class PictureDraft {
 	enum Source: Sendable {
 		case file(URL)
 		case data(Data, name: String)
+		/// A still picture of what may be an animation.
+		case still(Data, name: String, original: PictureLink)
 
-		fileprivate var name: String {
+		var name: String {
 			switch self {
 			case .file(let url): url.lastPathComponent
-			case .data(_, let name): name
+			case .data(_, let name), .still(_, let name, _): name
 			}
 		}
 
 		fileprivate func file() throws -> PictureFile {
 			switch self {
 			case .file(let url): try PictureFile(contentsOf: url)
-			case .data(let data, _): try PictureFile(converting: data)
+			case .data(let data, _), .still(let data, _, _): try PictureFile(converting: data)
 			}
 		}
 	}
@@ -65,7 +70,7 @@ final class PictureDraft {
 
 	private(set) var items: [Item] = []
 	/// What is still being read, one after the other.
-	private var sources: [Source] = []
+	private(set) var sources: [Source] = []
 	/// Whether the pictures keep their size and format.
 	var keepsOriginals = false
 	private(set) var isSending = false
@@ -76,6 +81,9 @@ final class PictureDraft {
 
 	/// After this time, the server may have forgotten pictures that no message has used, which happens after ten minutes.
 	@ObservationIgnored var uploadLifetime = Duration.seconds(9 * 60)
+	/// How the originals of still pictures are loaded.
+	@ObservationIgnored var linkConfiguration = PictureLink.configuration
+	@ObservationIgnored private var maximumLinkedBytes = PictureFile.maximumBytes
 	@ObservationIgnored private var work: Task<Void, any Error>?
 	@ObservationIgnored private var reading: Task<Void, Never>?
 
@@ -98,11 +106,11 @@ final class PictureDraft {
 
 	// MARK: - Choosing
 
-	/// Reads the pictures, of which a message can only have a number.
-	func add(_ sources: [Source], maximumCount: Int) {
+	/// Reads the pictures, of which a message can only have a number. An animation with more than `maximumBytes` is not loaded from the web.
+	func add(_ sources: [Source], maximumCount: Int, maximumBytes: Int = PictureFile.maximumBytes) {
 		guard !isSending else { return }
 
-		problem = nil
+		(problem, maximumLinkedBytes) = (nil, maximumBytes)
 
 		let free = max(maximumCount - items.count - readingCount, 0)
 
@@ -119,12 +127,10 @@ final class PictureDraft {
 
 	private func read() async {
 		while let source = sources.first {
-			let result: Result<ShownPicture, any Error>
+			let result: Result<Item, any Error>
 
 			do {
-				let file = try await runInThread { try source.file() }
-
-				result = .success(try await PictureDecoder.shared.decode(file.data))
+				result = .success(try await item(from: source))
 			} catch {
 				result = .failure(error)
 			}
@@ -133,7 +139,7 @@ final class PictureDraft {
 			guard !Task.isCancelled else { return }
 
 			switch result {
-			case .success(let content): items.append(Item(name: source.name, content: content))
+			case .success(let item): items.append(item)
 			case .failure(let error): problem = "\(source.name.printableLine): \(PictureError(error).localizedDescription)"
 			}
 
@@ -141,6 +147,37 @@ final class PictureDraft {
 		}
 
 		reading = nil
+	}
+
+	private func item(from source: Source) async throws -> Item {
+		var lacksAnimation = false
+
+		if case .still(_, let name, let original) = source {
+			// Whatever is wrong with it, there still is the picture.
+			if let data = try? await original.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration),
+				let content = try? await PictureDecoder.shared.decode(data), content.isAnimated {
+				return Item(name: name, content: content, lacksAnimation: false)
+			}
+
+			try Task.checkCancellation()
+			lacksAnimation = true
+		}
+
+		let file = try await runInThread { try source.file() }
+
+		return Item(name: source.name, content: try await PictureDecoder.shared.decode(file.data), lacksAnimation: lacksAnimation)
+	}
+
+	/// Takes back a picture that is still being read, which can take some time if it comes from the web.
+	func removeSource(at index: Int) {
+		guard !isSending, sources.indices.contains(index) else { return }
+
+		sources.remove(at: index)
+
+		if index == 0 {
+			reading?.cancel()
+			reading = sources.isEmpty ? nil : Task { await read() }
+		}
 	}
 
 	func remove(_ item: Item) {
@@ -245,7 +282,7 @@ final class PictureDraft {
 
 	private func upload(with session: Session) async throws -> [Picture] {
 		let preparation = PicturePreparation(keepsOriginal: keepsOriginals, removesDetails: session.settings.pictureOptions.removesDetails,
-			maximumBytes: min(session.agreement?.parameters.pictureSize ?? 0, PictureFile.maximumBytes))
+			maximumBytes: session.maximumPictureBytes)
 		var pictures: [Picture] = []
 
 		for (index, item) in items.enumerated() {

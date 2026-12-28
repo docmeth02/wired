@@ -724,6 +724,15 @@ final class ImageTests: ViewTestCase {
 
 		// Without the note about the file that is none.
 		chat.pictures.remove(chat.pictures.items[1])
+
+		// Nobody answers at this address.
+		let link = try XCTUnwrap(PictureLink(html: "<img src=\"https://pictures.invalid/buoy.gif\">"))
+
+		chat.pictures.linkConfiguration.protocolClasses = [StandIn.self]
+		chat.pictures.add([.still(try TestPicture.photo(.png), name: "Buoy.png", original: link)], maximumCount: 4)
+		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 2 }
+		try await draw(model, name: "pictures-chat-still", showing: "Only the still picture is used")
+		chat.pictures.remove(chat.pictures.items[1])
 		model.settings.chatAppearance.isCompact.toggle()
 		try await draw(model, name: "pictures-chat-compact", showing: "Mira: Lighthouse")
 

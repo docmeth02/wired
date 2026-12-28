@@ -18338,6 +18338,35 @@
         }
       }
     },
+    "Only the still picture is used, because no animation could be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur das Standbild wird verwendet, weil keine Animation geladen werden konnte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule l’image fixe est utilisée, car aucune animation n’a pu être chargée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viene usata solo l’immagine fissa, perché non è stato possibile caricare un’animazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーションを読み込めなかったため、静止画だけを使用します。"
+          }
+        }
+      }
+    },
     "Only those who are allowed below can use this board." : {
       "extractionState" : "manual",
       "localizations" : {
