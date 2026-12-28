@@ -1,6 +1,9 @@
 NEWS
 ====
 
+2.0
+- Show the dates of a server in another time zone correctly
+
 1.4.2
 - The version is now the same as that of the other Wired programs
 - Try the next address of a server after a quarter of a second, so that one that does not answer is no obstacle

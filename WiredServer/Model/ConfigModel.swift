@@ -200,13 +200,25 @@ final class ConfigModel {
 
 		// One that the server can't read counts as changed, so it is replaced.
 		for (key, highest) in Self.numbers {
-			if let number = Double(config.string(forKey: key) ?? ""), number < 0 || number > Double(highest) {
-				shownValues[key] = config.string(forKey: key)
+			let number: String = config.string(forKey: key)
+
+			if !Self.canServerRead(number, highest: highest) {
+				shownValues[key] = number
 			}
 		}
 
 		isRead = true
 		updateCertificate()
+	}
+
+	/// An empty one is 0, and hexadecimal ones are possible.
+	private static func canServerRead(_ number: String, highest: Int) -> Bool {
+		number.withCString { string in
+			var end: UnsafeMutablePointer<CChar>?
+			let value = strtoul(string, &end, 0)
+
+			return !number.hasPrefix("-") && end?.pointee == 0 && value <= highest
+		}
 	}
 
 	/// As the server takes them, which can be others than those that were typed.
@@ -237,7 +249,8 @@ final class ConfigModel {
 		func flag(_ value: Bool) -> String { value ? "yes" : "no" }
 
 		func bytes(_ kilobytes: String) -> String {
-			product(kilobytes, 1024, maximum: Self.highestNumber / 1024)
+			// More could not be shown.
+			product(kilobytes, 1024, maximum: Int(Int32.max) / 1024)
 		}
 
 		/// Without a number, the server takes its default.

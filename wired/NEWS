@@ -44,6 +44,9 @@ NEWS
 - Users of new clients can create an account themselves, with an invitation code,
   without one, or after somebody has approved it. Off until the new setting "new
   accounts group" names the group that they get, and changed with "new accounts"
+- New servers start with the groups "Members" and "Moderators", and with accounts
+  for users who have an invitation code, which administrators can create at once.
+  An update adds neither groups nor these settings
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and
@@ -63,8 +66,6 @@ NEWS
   a running server and put a copy back
 - The new command "restore-accounts" gives accounts back their identity and rights
   after 1.4.2 or the first beta of 2.0 has dropped them. The log names them
-- If a group is created that accounts have named before, their users get its
-  privileges at once
 - Accounts without the privilege to elevate privileges can hand out neither the
   new rights nor a group that does not exist. This also applies to changing the
   password of an account that has more, and to removing the folder of a group
@@ -87,6 +88,13 @@ NEWS
 - Look up trackers in the background, so that a reload without a name server
   holds up nothing
 - Read the transfers in the info about a user safely while they change
+- Use much less memory and fewer open files with many accounts, at the start and
+  when the settings are read again
+- Members of a group that is created later get its privileges at once
+- Take as long to refuse an administrator without a password as an unknown user
+- A timer that is set again just when it is due no longer loses its new time
+- Refuse logins after failed ones for as long as intended, also if the clock of
+  the computer is set meanwhile
 
 1.4.2
 - The version is now the same as that of the other Wired programs

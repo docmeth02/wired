@@ -42,7 +42,8 @@
 - (NSError *)_saveErrorWithReason:(NSString *)reason;
 - (NSArray *)_linesFromData:(NSData *)data error:(NSError **)error;
 - (NSData *)_dataByApplyingChanges:(NSError **)error;
-- (BOOL)_writeData:(NSData *)data error:(NSError **)error;
+- (NSString *)_writeTemporaryData:(NSData *)data error:(NSError **)error;
+- (BOOL)_replaceWithFile:(NSString *)path error:(NSError **)error;
 
 @end
 

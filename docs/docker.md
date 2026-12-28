@@ -15,6 +15,8 @@ docker compose logs wired | grep password
 
 The first start creates the configuration, a certificate and the account `admin` with a random password, which is printed to the log only that once. Write it down, log in and change it in the client. Guests can chat, read the news and download, nothing else.
 
+From 2.1 on, a new server also has the groups [Members and Moderators](wired-2.1.md#letting-people-create-accounts). As `admin` you can create invitation codes at once, and whoever uses one becomes a member. Without a code, nobody can create an account.
+
 **Keep the name of the folder.** Compose names the volumes with your data after it, `wired_wired` and `wired_trackerd` in a folder `wired`. In a folder with another name it would start with new, empty volumes. If you have to rename the folder, put `COMPOSE_PROJECT_NAME=` with the old name into a file `.env` next to `compose.yaml`.
 
 The server and the tracker use the network of the host. Open these ports in the firewall:
@@ -46,6 +48,18 @@ docker compose kill -s HUP wired
 ```
 
 HUP reloads the config; a changed port needs `docker compose restart`. The settings of the tracker are in `/data/etc/trackerd.conf` of the service `trackerd`.
+
+## Invitation codes on an older server
+
+An update to 2.1 doesn't change your groups or your config, so nobody can create an account or a code at first. This adds the group "Members" of a new server, unless you already have a group with that name, and uses it for new accounts:
+
+```sh
+docker compose exec wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups'
+docker compose exec wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf
+docker compose kill -s HUP wired
+```
+
+For moderators, do the same with "Moderators" in the first command, and put people into the group in a client. To use a group of your own for new accounts, skip the first command and write its name into the second.
 
 ## Files
 

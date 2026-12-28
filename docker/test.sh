@@ -120,6 +120,10 @@ wired grep -q '^admin:\$pbkdf2-sha256\$i=600000\$' users || fail "the password i
 step "logins, guest rights, chat, transfers"
 client first
 
+step "groups and invitation codes of a new server"
+[ "$(wired grep -c "^[^#]" groups)" = 2 ] || fail "not the groups of a new server"
+client invitation
+
 step "registration with the tracker"
 client tracker
 
@@ -219,5 +223,32 @@ healthy wired
 client again
 [ -z "$(passwords)" ] || fail "a new container printed a password"
 [ "$(client name)" = "Renamed Server" ] || fail "the config was changed"
+
+step "an existing server gets no groups and no registration"
+wired sed -i '/^new accounts group = /d' etc/wired.conf
+wired sed -i '/^[^#]/d' groups
+files() {
+	wired sha256sum etc/wired.conf groups users
+}
+before=$(files)
+compose restart wired
+healthy wired
+client no_registration
+[ "$(files)" = "$before" ] || fail "a file was changed"
+wired rm groups etc/wired.conf
+compose restart wired
+healthy wired
+client no_registration
+wired grep "^[^#]" groups && fail "a missing file was created with groups"
+
+step "invitation codes on an older server, as in docs/docker.md"
+# The old line can be the last one.
+wired sed -i '$!b; s/.*/#new accounts group = Users/' etc/wired.conf
+wired sh -c 'printf "# no line break" >> groups'
+wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups'
+wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf
+compose kill -s HUP wired
+sleep 1
+client invitation
 
 echo "All tests passed."

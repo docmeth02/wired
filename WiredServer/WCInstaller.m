@@ -28,6 +28,7 @@
 
 
 #import "WCInstaller.h"
+#import "WCAccounts.h"
 #import "WCCertificate.h"
 #import "WCConfig.h"
 #import "WCSettings.h"
@@ -43,6 +44,7 @@
 + (BOOL)_copyItemAtPath:(NSString *)path toName:(NSString *)name error:(NSError **)error;
 + (BOOL)_protectItem:(NSString *)name error:(NSError **)error;
 + (BOOL)_copyDefaults:(NSError **)error;
++ (BOOL)_createEmptyGroups:(NSError **)error;
 + (WCConfig *)_configFromPath:(NSString *)path error:(NSError **)error;
 + (BOOL)_importFilesOfConfig:(WCConfig *)config fromPath:(NSString *)path error:(NSError **)error;
 + (BOOL)_importFromPath:(NSString *)path error:(NSError **)error;
@@ -126,6 +128,30 @@
 	}
 	
 	return YES;
+}
+
+
+
+/* An existing server only gets the groups that it has */
++ (BOOL)_createEmptyGroups:(NSError **)error {
+	WCAccounts	*groups;
+	WCAccount	*group;
+	NSString	*path;
+	
+	path = [[self _newPath] stringByAppendingPathComponent:@"groups"];
+	
+	if([[NSFileManager defaultManager] fileExistsAtPath:path])
+		return YES;
+	
+	if(![self _copyItemAtPath:[[self _defaultsPath] stringByAppendingPathComponent:@"groups"] toName:@"groups" error:error])
+		return NO;
+	
+	groups = [[[WCAccounts alloc] initWithContentsOfFile:path type:WCAccountGroup error:error] autorelease];
+	
+	for(group in [NSArray arrayWithArray:[groups accounts]])
+		[groups deleteAccount:group];
+	
+	return [groups save:error];
 }
 
 
@@ -274,6 +300,14 @@
 
 #pragma mark -
 
++ (WCAccounts *)defaultGroups:(NSError **)error {
+	return [[[WCAccounts alloc] initWithContentsOfFile:[[self _defaultsPath] stringByAppendingPathComponent:@"groups"]
+												  type:WCAccountGroup
+												 error:error] autorelease];
+}
+
+
+
 + (BOOL)installDefaults:(NSError **)error {
 	WCConfig	*config;
 	
@@ -296,7 +330,7 @@
 	if(![self _createFolders:error])
 		return NO;
 	
-	if([self _importFromPath:path error:error] && [self _copyDefaults:error] && [self _finish:error])
+	if([self _importFromPath:path error:error] && [self _createEmptyGroups:error] && [self _copyDefaults:error] && [self _finish:error])
 		return YES;
 	
 	[[NSFileManager defaultManager] removeItemAtPath:[self _newPath] error:NULL];

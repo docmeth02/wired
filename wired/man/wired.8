@@ -247,6 +247,12 @@ A newline separated list of group accounts. Each line consists of the following 
 After these come fields with a name, the same as in the
 .Pa users
 file.
+.Pp
+A new server has two groups. "Members" can post news, download and upload, and is the group for new accounts, see
+.Va new accounts group
+in
+.Xr wired.conf 5 .
+"Moderators" can do the same, and also get user info with the addresses, set the chat topic, kick and ban users, and has the right "moderate". They are not added to a server that has accounts already.
 .It Pa news
 A public news file for the server. This file is a series of the following fields, separated by an ASCII file separator character:
 .Pp

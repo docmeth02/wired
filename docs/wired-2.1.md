@@ -25,7 +25,7 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 | `picture folder` | `pictures` | A new folder in the data folder with all pictures |
 | `connects time` | 720 hours | **Members can see who has logged in during the last 30 days**, without addresses. Switch it off with `0` |
 | `show addresses` | `no` | **Only accounts that can get info about users see the addresses of others.** With `yes` everybody does, as before |
-| `new accounts group` | none | Nobody can create an account until you name a group |
+| `new accounts group` | none | Nobody can create an account until you name a group. Only new servers have one from the start |
 | `new accounts` | `invite` | Does nothing without a group |
 | `database` | `database` | A new file in the data folder. It holds the stored chat, the boards and what else the server has to remember |
 
@@ -33,8 +33,19 @@ You can update without touching `wired.conf`. As long as it doesn't have the new
 
 ## Letting people create accounts
 
-1. Create a group in a client, with everything that newcomers may do.
-2. Write its name into `wired.conf`, as in `new accounts group = Users`, and reload the configuration. In Wired Server you choose the group on the page "Advanced".
+On a new server, this works right away: whoever can create accounts can make invitation codes, and newcomers get the group "Members".
+
+| Group | What it may do |
+|---|---|
+| Members | Download, upload into upload folders and drop boxes, post news, and all that comes with an account with a password: boards, pictures, the stored chat and Last Connects |
+| Moderators | The same, and also see the info about users with their addresses, set the topic, kick and ban users, delete what others have written, and receive messages to the sysop. Nobody can kick or ban accounts that are protected from it, such as `admin` |
+
+They are ordinary groups. Change them, or delete them if you don't need them.
+
+An update never adds groups or lets people register. This is how you do it on a server from before 2.1:
+
+1. In Wired Server, open the page "Advanced" and click Create “Members” Group under New Accounts, or choose a group of your own. With Docker, see [here](docker.md#invitation-codes-on-an-older-server). Otherwise create a group in a client, with everything that newcomers may do.
+2. Without Wired Server, write its name into `wired.conf`, as in `new accounts group = Members`, and reload the configuration.
 3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = approval`, people without a code can apply for an account. Whoever has the right "approve-accounts" decides in the client, and until then they can only come in as a guest. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
 A code only works as long as the person who made it has everything that the group gives.

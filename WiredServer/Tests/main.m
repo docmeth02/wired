@@ -554,7 +554,7 @@ static void WTTestLock(void) {
 	WCAccounts	*users, *groups;
 	WCAccount	*account;
 	NSDate		*date;
-	NSArray		*files;
+	NSArray		*files, *names;
 	NSString	*path;
 	NSError		*error = NULL;
 	int			fd;
@@ -646,6 +646,20 @@ static void WTTestLock(void) {
 	WTAssert(![WCTextFile saveFiles:files error:&error]);
 	WTAssert([[error localizedDescription] containsString:@"crew"]);
 	WTAssert([WTRead(@"test.users") isEqualToString:path] && [WTRead(@"test.groups") isEqualToString:@"staff:0\ncrew:1\n"]);
+	
+	/* The same if one of the files can't be written, and no temporary file is left */
+	WTWrite(@"staff:0\n", @"linked/groups");
+	groups = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"linked/groups") type:WCAccountGroup error:&error] autorelease];
+	WTAssert([groups renameAccount:[groups accountWithName:@"staff"] toName:@"crew"]);
+	files = [NSArray arrayWithObjects:users, groups, NULL];
+	names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL];
+	chmod([WCExpandWiredPath(@"linked") fileSystemRepresentation], 0500);
+	WTAssert(![WCTextFile saveFiles:files error:&error]);
+	WTAssert([users isChanged] && [groups isChanged] && [WTRead(@"test.users") isEqualToString:path]);
+	WTAssert([[[NSFileManager defaultManager] contentsOfDirectoryAtPath:WCDataPath() error:NULL] isEqualToArray:names]);
+	chmod([WCExpandWiredPath(@"linked") fileSystemRepresentation], 0700);
+	WTAssert([WCTextFile saveFiles:files error:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"anna::crew:0"] && [WTRead(@"linked/groups") hasPrefix:@"crew:0"]);
 }
 
 
@@ -669,6 +683,7 @@ static void WTTestInstaller(void) {
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:&error] autorelease];
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
+	WTAssert([[config stringForKey:@"new accounts group"] isEqualToString:@"Members"] && [WTRead(@"groups") containsString:@"\nMembers:"]);
 	
 	/* Import what was just created as if it were an old installation */
 	root	= [[WCDataPath() copy] autorelease];
@@ -691,7 +706,9 @@ static void WTTestInstaller(void) {
 	[config setString:outside forKey:@"news"];
 	[config setString:@"/var/run/wired.pid" forKey:@"pid"];
 	[config setString:[oldPath stringByAppendingPathComponent:@"database"] forKey:@"database"];
+	[config setString:NULL forKey:@"new accounts group"];
 	WTAssert([config save:&error]);
+	WTAssert([manager removeItemAtPath:[oldPath stringByAppendingPathComponent:@"groups"] error:&error]);
 	before = [manager subpathsOfDirectoryAtPath:oldPath error:NULL];
 	
 	/* A failed import leaves nothing that a new start could adopt */
@@ -712,6 +729,10 @@ static void WTTestInstaller(void) {
 	WTAssert([WTRead(@"files/photo") isEqualToString:@"photo"]);
 	WTAssert([WTRead(@"users") isEqualToString:@"old::staff:1\n"] && WTMode(@"users") == 0600);
 	WTAssert([WTRead(@"news") isEqualToString:@"old news"]);
+	
+	/* It has no groups, and gets none */
+	WTAssert([WTRead(@"groups") hasPrefix:@"# groups\n"] && [WTRead(@"groups") rangeOfString:@"\n[^#\n]" options:NSRegularExpressionSearch].location == NSNotFound);
+	WTAssert(WTMode(@"groups") == 0600);
 	WTAssert([[NSString stringWithContentsOfFile:outside encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"old news"]);
 	WTAssert([[NSString stringWithContentsOfFile:[oldPath stringByAppendingString:@" 2/users"] encoding:NSUTF8StringEncoding error:NULL]
 		isEqualToString:@"mine"]);
