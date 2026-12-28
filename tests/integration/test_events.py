@@ -420,6 +420,24 @@ class ListTest(EventsTestCase):
         self.assertEqual({"default": "720", "fixed": "1"}, settings["events-time"].attributes)
         self.assertEqual("0", settings["events-time"].fields[1])
 
+    def test_update_of_a_database_without_them(self):
+        """As the version before has left it, with everything else."""
+        server = self.start()
+        self.assertEqual(0, self.full(server).run("SAY", 1, "before").code)
+        server.stop()
+        version, = self.query(server, "PRAGMA user_version")[0]
+        for statement in ("DROP TABLE events", "DROP TABLE bans", "PRAGMA user_version = 8"):
+            self.query(server, statement)
+        server.start()
+        admin = self.full(server)
+        self.assertEqual([(version,)], self.query(server, "PRAGMA user_version"))
+        self.assertEqual([], admin.codes("FOLDER", "/x"))
+        self.assertEqual(["folder-created"], self.names(admin))
+        self.assertEqual(0, admin.run("BANS").code)
+        self.assertIn("before", repr(admin.run("ENTRIES", "c1").messages))
+        self.assertEqual({"events_by_time", "events_by_sender", "events_from_outside"},
+                         {name for name, in self.query(server, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'events%'")})
+
     def test_survives_a_crash(self):
         server = self.start()
         self.assertEqual([], self.login(server, "admin", "secret").codes("FOLDER", "/x"))
