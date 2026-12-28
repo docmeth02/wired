@@ -236,7 +236,7 @@ wi_string_t * wd_storage_resolved_path(wi_string_t *path) {
 
 
 /* Write protection counts for root as well. A file on another volume than its folder is mounted there, as in a container,
-   and nothing can take its place. */
+   and nothing can take its place. The new file would belong to this user, so one of somebody else stays as it is. */
 wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
 	struct stat		sb, folder_sb;
 	char			target[MAXPATHLEN], folder[MAXPATHLEN];
@@ -244,7 +244,7 @@ wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
 	return (wd_storage_resolve_link(path, target, sizeof(target)) && wd_storage_resolve_folder(path, folder, sizeof(folder)) &&
 			stat(target, &sb) == 0 && stat(folder, &folder_sb) == 0 &&
 			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && (folder_sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) &&
-			sb.st_dev == folder_sb.st_dev &&
+			sb.st_dev == folder_sb.st_dev && (sb.st_uid == geteuid() || geteuid() == 0) &&
 			faccessat(AT_FDCWD, target, W_OK, AT_EACCESS) == 0 && faccessat(AT_FDCWD, folder, W_OK, AT_EACCESS) == 0);
 }
 

@@ -60,7 +60,7 @@ and
 .Va total uploads .
 The server then changes their lines in this file, keeps all others and the comments, and stores the previous version next to it with the extension
 .Pa .previous .
-It does not change the file after somebody has edited it until it has read it again. To prevent such changes altogether, take away the write permission of the file.
+It does not change the file after somebody has edited it until it has read it again. The file has to belong to the user of the server, who also needs write permission for its folder. To prevent such changes altogether, take away the write permission of the file.
 .Pp
 The possible keywords and their meanings are as follows:
 .Bl -tag -width

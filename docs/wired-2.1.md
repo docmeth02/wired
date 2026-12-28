@@ -91,6 +91,7 @@ With a client that knows it, you can change the most important settings of your 
 - The server changes the lines in `wired.conf`. Everything else in the file stays, with your comments. The version before is next to it as `wired.conf.previous`.
 - Have you edited the file yourself? Then nobody can change settings from a client until you have reloaded the configuration, so nothing unfinished takes effect.
 - Ports, folders, the certificate, trackers and everything that protects the server can only be changed in the file.
+- The file has to belong to the user that the server runs as, as it does after an ordinary installation. Otherwise clients can only show the settings.
 - You don't want this at all? Take away the write permission of `wired.conf`, or set the right to 0.
 
 ## Who is online, and bans
