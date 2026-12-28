@@ -73,7 +73,7 @@ struct SettingsView: View {
 		case .profile: ProfileSettings(settings: model.settings, edits: model.unfinishedEdits)
 		case .bookmarks: BookmarkSettings(model: model, settings: model.settings)
 		case .connections: ConnectionSettings(settings: model.settings)
-		case .chat: ChatSettings(settings: model.settings)
+		case .chat: ChatSettings(settings: model.settings, edits: model.unfinishedEdits)
 		case .notifications: EventSettings(settings: model.settings)
 		case .files: FileSettings(settings: model.settings)
 		case .trackers: TrackerSettings(model: model, settings: model.settings)
@@ -107,8 +107,8 @@ private struct ProfileSettings: View {
 			}
 
 			Section {
-				ProfileField(title: "Nick", value: $settings.profile.nick, prompt: NSUserName(), edits: edits)
-				ProfileField(title: "Status", value: $settings.profile.status, prompt: "", edits: edits)
+				DeferredField(title: "Nick", value: $settings.profile.nick, prompt: Text(verbatim: NSUserName()), edits: edits)
+				DeferredField(title: "Status", value: $settings.profile.status, prompt: Text(verbatim: ""), edits: edits)
 			} footer: {
 				SettingsNote("Everyone on the server sees these. A bookmark can have its own nick and status.")
 			}
