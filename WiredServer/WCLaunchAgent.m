@@ -269,6 +269,22 @@
 
 
 
+/* The application with another name whose server starts at login, such as "Wired Server" before this one was renamed */
+- (NSString *)otherApplicationName {
+	NSString	*path, *name;
+	
+	path = [[[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] objectForKey:@"ProgramArguments"] firstObject];
+	path = [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+	name = [path lastPathComponent];
+	
+	if(![[name pathExtension] isEqualToString:@"app"] || [name isEqualToString:[[[NSBundle mainBundle] bundlePath] lastPathComponent]])
+		return NULL;
+	
+	return [name stringByDeletingPathExtension];
+}
+
+
+
 - (BOOL)update:(NSError **)error {
 	return (![self isOutdated] || [self setStartsAtLogin:YES error:error]);
 }

@@ -2553,6 +2553,35 @@
         }
       }
     },
+    "It starts the server when you log in from now on. The settings, accounts and files stay the same. If “%@” is still on this Mac, move it to the Trash: when opened, it would take the server back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ab jetzt startet es den Server, wenn Sie sich anmelden. Einstellungen, Accounts und Dateien bleiben dieselben. Falls „%@“ noch auf diesem Mac ist, legen Sie es in den Papierkorb: Beim Öffnen würde es den Server wieder übernehmen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est désormais cette application qui démarre le serveur à l’ouverture de votre session. Les réglages, les comptes et les fichiers restent les mêmes. Si « %@ » est encore sur ce Mac, placez-la dans la corbeille : si vous l’ouvriez, elle reprendrait le serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D’ora in poi è questa applicazione ad avviare il server quando accedi. Impostazioni, account e documenti restano gli stessi. Se “%@” è ancora su questo Mac, spostala nel Cestino: se la aprissi, si riprenderebbe il server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今後は、ログイン時にこのアプリケーションがサーバを起動します。設定、アカウント、ファイルはそのままです。“%@”がまだこの Mac にある場合は、ゴミ箱に入れてください。開くと、サーバがそちらに戻ってしまいます。"
+          }
+        }
+      }
+    },
     "It still runs from the previous version of the application. A restart disconnects all users." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5652,6 +5681,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wired Classic Server"
+          }
+        }
+      }
+    },
+    "Wired Classic Server has taken over the server of “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server hat den Server von „%@“ übernommen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server a repris le serveur de « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server ha preso in carico il server di “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server が“%@”のサーバを引き継ぎました"
           }
         }
       }
