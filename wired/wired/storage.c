@@ -243,7 +243,8 @@ wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
 	
 	return (wd_storage_resolve_link(path, target, sizeof(target)) && wd_storage_resolve_folder(path, folder, sizeof(folder)) &&
 			stat(target, &sb) == 0 && stat(folder, &folder_sb) == 0 &&
-			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && sb.st_dev == folder_sb.st_dev &&
+			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && (folder_sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) &&
+			sb.st_dev == folder_sb.st_dev &&
 			faccessat(AT_FDCWD, target, W_OK, AT_EACCESS) == 0 && faccessat(AT_FDCWD, folder, W_OK, AT_EACCESS) == 0);
 }
 

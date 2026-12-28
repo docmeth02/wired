@@ -73,7 +73,7 @@ static uint32_t						wd_remotesettings_write(wi_string_t *, wi_mutable_dictionar
 static uint32_t						wd_remotesettings_replace_file(wi_string_t *, wi_string_t *, wi_dictionary_t *);
 static wi_boolean_t					wd_remotesettings_are_as_requested(const wd_settings_t *, wi_dictionary_t *);
 static uint32_t						wd_remotesettings_check_new_accounts(const wd_settings_t *, wi_dictionary_t *);
-static wi_string_t *				wd_remotesettings_write_banner(wi_string_t *, wi_string_t *);
+static wi_string_t *				wd_remotesettings_write_banner(wi_string_t *, wi_string_t *, wi_string_t *);
 static void							wd_remotesettings_delete_banner(wi_string_t *, wi_string_t *);
 
 static void							wd_remotesettings_announce(const wd_settings_t *, const wd_settings_t *);
@@ -358,7 +358,7 @@ static uint32_t wd_remotesettings_write(wi_string_t *path, wi_mutable_dictionary
 	
 	if(strcmp(state, "writable") == 0) {
 		if(banner && wi_string_length(banner) > 0) {
-			new_banner = wd_remotesettings_write_banner(path, banner);
+			new_banner = wd_remotesettings_write_banner(path, banner, old_banner);
 			
 			if(new_banner)
 				wi_mutable_dictionary_set_data_for_key(changes, new_banner, WI_STR("banner"));
@@ -419,8 +419,7 @@ static uint32_t wd_remotesettings_replace_file(wi_string_t *path, wi_string_t *c
 	if(!new_values || !wd_settings_new_values_are_equal_except(wi_dictionary_all_keys(changes)) ||
 	   !wd_remotesettings_are_as_requested(new_values, changes)) {
 		wi_log_error(WI_STR("Not changing %@, as it would be read in another way"), path);
-	}
-	else if(wd_storage_write_file(wi_string_with_format(WI_STR("%@.previous"), path), wd_settings_contents(), sb.st_mode & 0777)) {
+	} else {
 		/* from here on, the rights and the group stay as they are checked */
 		wd_accounts_begin_reading();
 		
@@ -428,7 +427,9 @@ static uint32_t wd_remotesettings_replace_file(wi_string_t *path, wi_string_t *c
 		
 		/* an editor doesn't lock the folder */
 		if(code == 0) {
-			if(!wi_is_equal(wd_storage_read_file(path), wd_settings_contents()) || !wd_storage_commit_file(path, temporary))
+			if(!wi_is_equal(wd_storage_read_file(path), wd_settings_contents()) ||
+			   !wd_storage_write_file(wi_string_with_format(WI_STR("%@.previous"), path), wd_settings_contents(), sb.st_mode & 0777) ||
+			   !wd_storage_commit_file(path, temporary))
 				code = 500;
 			else
 				wd_settings_use_new_values(contents);
@@ -526,8 +527,9 @@ static uint32_t wd_remotesettings_check_new_accounts(const wd_settings_t *values
 
 #pragma mark -
 
-/* The server only loads a banner again if it has another name. Returns the new path, or NULL. */
-static wi_string_t * wd_remotesettings_write_banner(wi_string_t *config_path, wi_string_t *banner) {
+/* The server only loads a banner again if it has another name than the old one, whose file can be missing. Returns the new
+   path, or NULL. */
+static wi_string_t * wd_remotesettings_write_banner(wi_string_t *config_path, wi_string_t *banner, wi_string_t *old_path) {
 	wi_string_t		*folder, *path;
 	wi_data_t		*data;
 	wi_uinteger_t	i;
@@ -539,7 +541,7 @@ static wi_string_t * wd_remotesettings_write_banner(wi_string_t *config_path, wi
 		path = wi_string_by_appending_path_component(folder, wi_string_with_format(WI_STR("%s%u%s"),
 			WD_REMOTESETTINGS_BANNER_NAME, i, WD_REMOTESETTINGS_BANNER_SUFFIX));
 		
-		if(wd_storage_is_missing(path))
+		if(wd_storage_is_missing(path) && !wi_is_equal(path, old_path))
 			return wd_storage_write_bytes(path, wi_data_bytes(data), wi_data_length(data), 0644) ? path : NULL;
 	}
 	
