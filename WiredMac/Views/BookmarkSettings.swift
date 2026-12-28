@@ -98,14 +98,19 @@ struct BookmarkSettings: View {
 private extension View {
 	/// Calls `action` when the user is done with a field: with the Return key, in another field, page or window.
 	/// `edits` also calls it when the application ends.
-	func onEditingEnd(isFocused: Bool, in edits: UnfinishedEdits, perform action: @escaping () -> Void) -> some View {
-		modifier(EditingEnd(isFocused: isFocused, edits: edits, action: action))
+	///
+	/// With `saveEarly`, the user is not done in another window, but only when this one closes. `edits` calls `saveEarly`
+	/// then, after which the user can go on typing.
+	func onEditingEnd(isFocused: Bool, in edits: UnfinishedEdits, saveEarly: (() -> Void)? = nil,
+		perform action: @escaping () -> Void) -> some View {
+		modifier(EditingEnd(isFocused: isFocused, edits: edits, saveEarly: saveEarly, action: action))
 	}
 }
 
 private struct EditingEnd: ViewModifier {
 	let isFocused: Bool
 	let edits: UnfinishedEdits
+	let saveEarly: (() -> Void)?
 	let action: () -> Void
 
 	@State private var id = UUID()
@@ -118,13 +123,49 @@ private struct EditingEnd: ViewModifier {
 				if !isFocused { action() }
 			}
 			.onChange(of: windowState) {
-				if windowState == .inactive { action() }
+				if windowState == .inactive, saveEarly == nil { action() }
 			}
-			.onAppear { edits.add(id, save: action) }
+			.background {
+				if saveEarly != nil {
+					ClosingObserver(action: action)
+				}
+			}
+			.onAppear { edits.add(id, save: saveEarly ?? action) }
 			.onDisappear {
 				edits.remove(id)
 				action()
 			}
+	}
+}
+
+/// Calls `action` when the window closes that it is in.
+private struct ClosingObserver: NSViewRepresentable {
+	let action: () -> Void
+
+	func makeNSView(context: Context) -> ObserverView {
+		ObserverView()
+	}
+
+	func updateNSView(_ view: ObserverView, context: Context) {
+		view.action = action
+	}
+
+	final class ObserverView: NSView {
+		var action: () -> Void = {}
+
+		override func viewDidMoveToWindow() {
+			super.viewDidMoveToWindow()
+			NotificationCenter.default.removeObserver(self)
+
+			if let window {
+				NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification,
+					object: window)
+			}
+		}
+
+		@objc private func windowWillClose(_ notification: Notification) {
+			action()
+		}
 	}
 }
 
@@ -133,6 +174,8 @@ private struct BookmarkForm: View {
 	@Binding var bookmark: Bookmark
 
 	@State private var passwordChange = AccountEditor.PasswordChange.unchanged
+	/// What was saved of it while the user was perhaps still typing.
+	@State private var savedChange: AccountEditor.PasswordChange?
 	/// The bookmark with the server and login for which the password was typed.
 	@State private var changedBookmark: Bookmark?
 	@State private var hasPassword = false
@@ -150,10 +193,10 @@ private struct BookmarkForm: View {
 					PasswordField(change: Binding(get: { passwordChange }, set: { change in
 						passwordChange = change
 						changedBookmark = bookmark
-					}), isSet: hasPassword)
+					}), isSet: hasPassword && passwordChange != savedChange)
 						.labelsHidden()
 						.focused($isEditingPassword)
-						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, perform: savePassword)
+						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, saveEarly: savePassword, perform: finishPassword)
 				}
 			}
 
@@ -170,7 +213,7 @@ private struct BookmarkForm: View {
 		.task(id: bookmark.passwordOwner) { await checkPassword() }
 		.onChange(of: passwordChange) {
 			if passwordChange == .removed {
-				savePassword()
+				finishPassword()
 			}
 		}
 	}
@@ -185,7 +228,17 @@ private struct BookmarkForm: View {
 	}
 
 	/// The keychain gets a password when it is complete.
+	private func finishPassword() {
+		savePassword()
+		passwordChange = .unchanged
+		savedChange = nil
+	}
+
+	/// The text stays in the field, so that it is saved as a whole if the user goes on typing.
 	private func savePassword() {
+		// Another one may have been saved since then, after the server has refused this one.
+		guard passwordChange != savedChange else { return }
+
 		let changedBookmark = changedBookmark ?? bookmark
 		let isCurrent = changedBookmark.passwordOwner == bookmark.passwordOwner
 
@@ -200,7 +253,7 @@ private struct BookmarkForm: View {
 			hasPassword = isCurrent
 		}
 
-		passwordChange = .unchanged
+		savedChange = passwordChange
 	}
 }
 
