@@ -55,11 +55,15 @@ enum _wd_rights {
 	WD_RIGHT_EDIT_PROFILE				= (1 << 14),
 	WD_RIGHT_READ_CONNECTS				= (1 << 15),
 	WD_RIGHT_SEND_PICTURES				= (1 << 16),
-	WD_RIGHT_HIDE_ACTIVITY				= (1 << 17)
+	WD_RIGHT_HIDE_ACTIVITY				= (1 << 17),
+	WD_RIGHT_CHANGE_SETTINGS			= (1 << 18)
 };
 
 /* Nobody can do more with these, so whoever edits accounts can give them without having them */
 #define WD_RIGHTS_WITHOUT_POWER		WD_RIGHT_HIDE_ACTIVITY
+
+/* Guests never have these, even if they are set */
+#define WD_RIGHTS_OF_MEMBERS		WD_RIGHT_CHANGE_SETTINGS
 
 /* what gives a right that is not set */
 enum _wd_right_source {
@@ -69,7 +73,10 @@ enum _wd_right_source {
 	WD_RIGHT_FROM_CLEAR_NEWS,
 	WD_RIGHT_FROM_CREATE_ACCOUNTS,
 	WD_RIGHT_FROM_EDIT_ACCOUNTS,
-	WD_RIGHT_FROM_KICK_OR_BAN_USERS
+	WD_RIGHT_FROM_KICK_OR_BAN_USERS,
+	
+	/* both of these privileges together */
+	WD_RIGHT_FROM_EDIT_ACCOUNTS_AND_ELEVATE_PRIVILEGES
 };
 typedef enum _wd_right_source		wd_right_source_t;
 
@@ -84,6 +91,7 @@ struct _wd_right_privileges {
 	bool							clear_news;
 	bool							create_accounts;
 	bool							edit_accounts;
+	bool							elevate_privileges;
 	bool							kick_users;
 	bool							ban_users;
 };
@@ -110,7 +118,7 @@ struct _wd_right_item {
 typedef struct _wd_right_item		wd_right_item_t;
 
 
-#define WD_RIGHT_RULES_COUNT		18
+#define WD_RIGHT_RULES_COUNT		19
 
 extern const wd_right_rule_t		wd_right_rules[WD_RIGHT_RULES_COUNT];
 

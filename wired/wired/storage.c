@@ -225,6 +225,29 @@ void wd_storage_sync_folder(wi_string_t *path) {
 }
 
 
+
+/* Where links lead to, or NULL */
+wi_string_t * wd_storage_resolved_path(wi_string_t *path) {
+	char		target[MAXPATHLEN];
+	
+	return wd_storage_resolve_link(path, target, sizeof(target)) ? wi_string_with_cstring(target) : NULL;
+}
+
+
+
+/* Write protection counts for root as well. A file on another volume than its folder is mounted there, as in a container,
+   and nothing can take its place. */
+wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
+	struct stat		sb, folder_sb;
+	char			target[MAXPATHLEN], folder[MAXPATHLEN];
+	
+	return (wd_storage_resolve_link(path, target, sizeof(target)) && wd_storage_resolve_folder(path, folder, sizeof(folder)) &&
+			stat(target, &sb) == 0 && stat(folder, &folder_sb) == 0 &&
+			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && sb.st_dev == folder_sb.st_dev &&
+			faccessat(AT_FDCWD, target, W_OK, AT_EACCESS) == 0 && faccessat(AT_FDCWD, folder, W_OK, AT_EACCESS) == 0);
+}
+
+
 /* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
    descriptor, so a thread must not lock a folder twice. Returns false if the lock isn't available: then nothing in the
    folder may be changed. Where the file system has no locks, the descriptor is -1. */

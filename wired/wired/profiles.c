@@ -64,7 +64,6 @@ static int64_t							wd_profiles_first_connect_time(void);
 static wi_string_t *						wd_profiles_hidden_accounts(void);
 static wi_boolean_t						wd_profiles_account_is_hidden(wd_account_t *);
 
-static wi_boolean_t						wd_profiles_image_is_valid(wi_string_t *);
 static wi_boolean_t						wd_profiles_links_are_valid(wi_string_t *);
 static wi_boolean_t						wd_profiles_is_connected(wi_string_t *);
 
@@ -125,6 +124,18 @@ static wi_boolean_t wd_profiles_read_connects_time(wi_string_t *string, int64_t 
 	*time = hours * 3600;
 	
 	return true;
+}
+
+
+
+/* The setting as clients get it, or NULL if it is malformed */
+wi_string_t * wd_profiles_well_formed_connects_time(wi_string_t *string) {
+	int64_t		time;
+	
+	if(!wd_profiles_read_connects_time(string, &time))
+		return NULL;
+	
+	return (time < 0) ? WI_STR(WD_PROFILES_UNLIMITED) : wi_string_with_format(WI_STR("%lld"), time / 3600);
 }
 
 
@@ -197,7 +208,7 @@ uint32_t wd_profiles_change(wd_store_profile_changes_t *changes) {
 		return code;
 	
 	if((changes->text && (wi_string_length(changes->text) > WD_PROFILES_TEXT_LENGTH || !wd_text_is_valid(changes->text, true))) ||
-	   (changes->image && !wd_profiles_image_is_valid(changes->image)) ||
+	   (changes->image && !wd_profiles_image_is_valid(changes->image, true)) ||
 	   (changes->links && !wd_profiles_links_are_valid(changes->links)))
 		return 542;
 	
@@ -209,8 +220,8 @@ uint32_t wd_profiles_change(wd_store_profile_changes_t *changes) {
 
 
 
-/* In Base64 with its padding. Only what the format is can be seen at the first bytes. */
-static wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image) {
+/* In Base64 with its padding. Only what the format is can be seen at the first bytes: PNG or, if allowed, JPEG. */
+wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image, wi_boolean_t jpeg) {
 	const char			*string = wi_string_cstring(image);
 	unsigned char		bytes[12];
 	size_t				length = wi_string_length(image), characters;
@@ -227,7 +238,7 @@ static wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image) {
 	if(EVP_DecodeBlock(bytes, (const unsigned char *) string, 16) != sizeof(bytes))
 		return false;
 	
-	return (memcmp(bytes, "\x89PNG\r\n\x1A\n", 8) == 0 || memcmp(bytes, "\xFF\xD8\xFF", 3) == 0);
+	return (memcmp(bytes, "\x89PNG\r\n\x1A\n", 8) == 0 || (jpeg && memcmp(bytes, "\xFF\xD8\xFF", 3) == 0));
 }
 
 

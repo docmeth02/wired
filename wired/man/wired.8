@@ -363,6 +363,8 @@ can edit accounts
 can kick users or can ban users
 .It moderate
 can clear news
+.It change-settings
+can edit accounts and can elevate privileges, but never guests
 .It read-history , start-topics , write-replies , read-connects , send-pictures
 members, which are all accounts with a password except "guest"
 .It change-password , page-sysop , read-latest , style-text , react , edit-profile , read-boards
@@ -380,6 +382,10 @@ With "approve-accounts" they see and delete the codes of all, and decide on thos
 in
 .Xr wired.conf 5 .
 Whoever has "hide-activity" is not in this list, and the profile does not say when the account was here last, for nobody, but while they are online, all see them as before. Everybody who can edit accounts can give this right. "answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
+.Pp
+With "change-settings", users of new clients change some of the settings in
+.Xr wired.conf 5 .
+Whoever has this right can also delete the stored chat and pictures by lowering their limits.
 .Pp
 The line of a group replaces the rights of its members, as it does with all other privileges.
 .Sh GOING BACK TO AN OLDER VERSION

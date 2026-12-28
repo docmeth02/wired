@@ -247,6 +247,15 @@ const char * wd_registration_mode_name(wd_features_t features) {
 
 
 
+/* Of the setting "new accounts" */
+wi_boolean_t wd_registration_mode_is_valid(wi_string_t *string) {
+	wd_registration_mode_t	mode;
+	
+	return wd_registration_read_mode(string, &mode);
+}
+
+
+
 #pragma mark -
 
 /* The code is NULL if none was sent. The account may have to wait until somebody approves it, who then reads the text. Returns

@@ -51,6 +51,13 @@ NEWS
 - Only accounts with the privilege to get info about users see the addresses of
   others in the user list and with a topic. The new setting "show addresses"
   shows them to everybody again
+- New clients can show the settings of the server and change 23 of them, without
+  access to the computer. This needs the new right "change-settings", which
+  members have who can edit accounts and elevate privileges. The server changes
+  the lines in wired.conf, keeps everything else in there, and stores the version
+  before as "wired.conf.previous". Ports, folders, the certificate and trackers
+  can only be changed in the file. Without write permission for the file, nobody
+  can change anything
 - Extensions of the protocol for new clients: commands with a tag that end with
   a result, and a message at the end of each transfer. Other clients receive the
   same as before

@@ -110,6 +110,7 @@ struct _wd_settings {
 
 	wi_string_t						*controlcipher;
 	wi_string_t						*transfercipher;
+	wi_boolean_t					ciphers_changed;
 	wi_boolean_t					legacytls;
 	wi_boolean_t					legacytls_changed;
 	wi_boolean_t					showaddresses;
@@ -130,6 +131,20 @@ void								wd_settings_init(void);
 wi_boolean_t						wd_settings_read_config(void);
 void								wd_settings_apply_settings(void);
 void								wd_settings_schedule_settings(void);
+void								wd_settings_apply_change(void);
+
+void								wd_settings_begin_changing(void);
+void								wd_settings_end_changing(void);
+
+const wd_settings_t *				wd_settings_defaults(void);
+const wd_settings_t *				wd_settings_values(void);
+wi_string_t *						wd_settings_contents(void);
+
+const wd_settings_t *				wd_settings_read_new_values(wi_string_t *);
+wi_boolean_t						wd_settings_new_values_are_equal_except(wi_array_t *);
+wi_boolean_t						wd_settings_new_value_is_default(wi_string_t *);
+void								wd_settings_use_new_values(wi_string_t *);
+void								wd_settings_discard_new_values(void);
 
 
 extern wd_settings_t				*_Atomic wd_settings;

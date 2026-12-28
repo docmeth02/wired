@@ -114,6 +114,7 @@ static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *,
 static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_group(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_new_member(const wd_accounts_power_t *, wd_account_t *);
+static wd_accounts_result_t			wd_accounts_check_new_member(const wd_accounts_power_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
@@ -1394,10 +1395,29 @@ static wi_boolean_t wd_accounts_power_covers_new_member(const wd_accounts_power_
 wd_accounts_result_t wd_accounts_check_invitation(wd_account_t *group) {
 	wd_accounts_power_t		power;
 	
-	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE) || !wd_accounts_power_covers_new_member(&power, group))
+	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE))
 		return WD_ACCOUNTS_DENIED;
 	
-	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access(&power, wd_accounts_new_member(group), NULL);
+	return wd_accounts_check_new_member(&power, group);
+}
+
+
+
+/* Whether the user can let others register in the group. Must be called between wd_accounts_begin_reading() and
+   wd_accounts_end_reading(). */
+wd_accounts_result_t wd_accounts_check_group_for_registration(wd_account_t *group) {
+	wd_accounts_power_t		power;
+	
+	return wd_accounts_get_power(&power) ? wd_accounts_check_new_member(&power, group) : WD_ACCOUNTS_DENIED;
+}
+
+
+
+static wd_accounts_result_t wd_accounts_check_new_member(const wd_accounts_power_t *power, wd_account_t *group) {
+	if(!wd_accounts_power_covers_new_member(power, group))
+		return WD_ACCOUNTS_DENIED;
+	
+	return power->account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access(power, wd_accounts_new_member(group), NULL);
 }
 
 

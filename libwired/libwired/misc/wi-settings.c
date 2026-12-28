@@ -172,24 +172,30 @@ static void _wi_settings_dealloc(wi_runtime_instance_t *instance) {
 */
 
 wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
+	wi_log_info(WI_STR("Reading %@"), wi_settings_config_path);
+	
+	return wi_settings_read_file_at_path(settings, wi_settings_config_path);
+}
+
+
+
+wi_boolean_t wi_settings_read_file_at_path(wi_settings_t *settings, wi_string_t *path) {
 	wi_file_t		*file;
 	wi_string_t		*string;
 	char			byte;
 	wi_boolean_t	result = true;
 	
-	file = wi_file_for_reading(wi_settings_config_path);
+	file = wi_file_for_reading(path);
 	
 	if(!file) {
-		wi_log_error(WI_STR("Could not open %@: %s"),
-			wi_settings_config_path, strerror(errno));
+		wi_log_error(WI_STR("Could not open %@: %s"), path, strerror(errno));
 		
 		return false;
 	}
 	
-	wi_log_info(WI_STR("Reading %@"), wi_settings_config_path);
 	_wi_settings_set_defaults(settings);
 	
-	settings->file		= wi_settings_config_path;
+	settings->file		= path;
 	settings->line		= 0;
 	
 	while((string = wi_file_read_line(file))) {
@@ -210,7 +216,7 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 	
 	/* the last line also ends the loop if the file could not be read any further */
 	if(wi_file_read_buffer(file, &byte, sizeof(byte)) < 0) {
-		wi_log_error(WI_STR("Could not read %@: %m"), wi_settings_config_path);
+		wi_log_error(WI_STR("Could not read %@: %m"), path);
 		
 		result = false;
 	}
@@ -221,6 +227,17 @@ wi_boolean_t wi_settings_read_file(wi_settings_t *settings) {
 		_wi_settings_discard(settings);
 
 	return result;
+}
+
+
+
+/*
+	As if there was an empty file.
+*/
+
+void wi_settings_read_defaults(wi_settings_t *settings) {
+	_wi_settings_set_defaults(settings);
+	_wi_settings_apply(settings);
 }
 
 

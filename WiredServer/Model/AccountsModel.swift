@@ -79,6 +79,7 @@ struct Right: Identifiable, Sendable {
 			note: "Not listed in Last Connects, and the profile doesn't say when the account was here last."),
 		Right(id: "page-sysop", title: "Page the Sysop"),
 		Right(id: "answer-pages", title: "Receive Pages"),
+		Right(id: "change-settings", title: "Change Server Settings"),
 	]
 
 	static let all = chat + boards + accounts
