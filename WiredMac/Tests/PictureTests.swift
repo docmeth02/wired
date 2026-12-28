@@ -216,6 +216,9 @@ final class PictureTests: ServerTestCase {
 		let id = try picture(admin).id
 		// Another application of the same user has nothing yet.
 		let other = try await logIn("Zoe", to: server, login: "admin", pictureCache: PictureCache(folder: folder))
+
+		try await wait { self.line(other) != nil }
+
 		let remote = try picture(other)
 
 		other.pictures.appear(remote)
