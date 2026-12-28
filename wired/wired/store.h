@@ -121,6 +121,9 @@ struct _wd_store_ban {
 	int64_t								time;
 	int64_t								end;
 	
+	/* what ends it while the server runs, by wi_monotonic_time_interval() */
+	wi_time_interval_t					monotonic_end;
+	
 	/* who was banned, and by whom */
 	wi_string_t							*user;
 	wi_string_t							*user_nick;
@@ -135,9 +138,12 @@ struct _wd_store_ban {
 };
 typedef struct _wd_store_ban			wd_store_ban_t;
 
-/* the most that is kept, and of an account, or of an address without one */
-#define WD_STORE_MAX_EVENTS				50000
-#define WD_STORE_MAX_EVENTS_OF_SENDER	5000
+/* the most that is kept: what anybody can cause without an account of a member has a part of its own */
+#define WD_STORE_MAX_EVENTS				40000
+#define WD_STORE_MAX_OUTSIDE_EVENTS		10000
+
+/* No account and no address has more of its part than one of so many */
+#define WD_STORE_EVENT_SHARES			10
 
 /* What somebody did. Which fields have a value depends on what it was, see events.c. */
 struct _wd_store_event {
@@ -511,7 +517,7 @@ wd_store_ban_t *						wd_store_ban(void);
 wi_array_t *							wd_store_bans(void);
 wi_boolean_t							wd_store_add_ban(wd_store_ban_t *);
 wd_store_result_t						wd_store_delete_ban(wi_string_t *);
-wi_boolean_t							wd_store_expire_bans(void);
+wd_store_result_t						wd_store_delete_bans(void);
 
 wd_store_event_t *						wd_store_event(void);
 wi_array_t *							wd_store_events(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_string_t *, wi_string_t *);

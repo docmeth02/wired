@@ -71,7 +71,7 @@ static uint32_t						wd_remotesettings_read_changes(wi_array_t *, wi_mutable_dic
 static uint32_t						wd_remotesetting_check(const wd_remotesetting_t *, wi_string_t *, wi_string_t **);
 
 static uint32_t						wd_remotesettings_write(wi_string_t *, wi_mutable_dictionary_t *, wi_string_t *);
-static uint32_t						wd_remotesettings_replace_file(wi_string_t *, wi_string_t *, wi_dictionary_t *);
+static uint32_t						wd_remotesettings_replace_file(wi_string_t *, wi_string_t *, wi_dictionary_t *, wi_boolean_t *);
 static wi_boolean_t					wd_remotesettings_are_as_requested(const wd_settings_t *, wi_dictionary_t *);
 static uint32_t						wd_remotesettings_check_new_accounts(const wd_settings_t *, wi_dictionary_t *);
 static wi_string_t *				wd_remotesettings_write_banner(wi_string_t *, wi_string_t *, wi_string_t *);
@@ -348,6 +348,7 @@ static uint32_t wd_remotesettings_write(wi_string_t *path, wi_mutable_dictionary
 	const char			*state;
 	uint32_t			code = 500;
 	int					folder;
+	wi_boolean_t		is_file_problem = true;
 	
 	if(!path || !wd_storage_lock_folder(path, &folder)) {
 		wd_message_add_attribute(wd_command_result(), WD_FEATURE_SETTINGS, WI_STR("file=unwritable"));
@@ -375,7 +376,7 @@ static uint32_t wd_remotesettings_write(wi_string_t *path, wi_mutable_dictionary
 				contents	= wd_configfile_by_setting(contents, name, (wi_string_length(value) > 0) ? value : NULL);
 			}
 			
-			code = wi_is_equal(contents, old_contents) ? 0 : wd_remotesettings_replace_file(path, contents, changes);
+			code = wi_is_equal(contents, old_contents) ? 0 : wd_remotesettings_replace_file(path, contents, changes, &is_file_problem);
 		}
 		
 		/* somebody can have changed it meanwhile */
@@ -387,7 +388,7 @@ static uint32_t wd_remotesettings_write(wi_string_t *path, wi_mutable_dictionary
 		}
 	}
 	
-	if(code == 500)
+	if(code == 500 && is_file_problem)
 		wd_message_add_attribute(wd_command_result(), WD_FEATURE_SETTINGS, WI_STR("file=%s"), state);
 	
 	if(code != 0)
@@ -402,7 +403,8 @@ static uint32_t wd_remotesettings_write(wi_string_t *path, wi_mutable_dictionary
 
 
 
-static uint32_t wd_remotesettings_replace_file(wi_string_t *path, wi_string_t *contents, wi_dictionary_t *changes) {
+/* If it fails with a 500, the last argument says whether the file is the reason */
+static uint32_t wd_remotesettings_replace_file(wi_string_t *path, wi_string_t *contents, wi_dictionary_t *changes, wi_boolean_t *is_file_problem) {
 	const wd_settings_t		*new_values;
 	wi_string_t				*temporary;
 	struct stat				sb;
@@ -422,11 +424,13 @@ static uint32_t wd_remotesettings_replace_file(wi_string_t *path, wi_string_t *c
 	if(!new_values || !wd_settings_new_values_are_equal_except(wi_dictionary_all_keys(changes)) ||
 	   !wd_remotesettings_are_as_requested(new_values, changes)) {
 		wi_log_error(WI_STR("Not changing %@, as it would be read in another way"), path);
+		*is_file_problem = false;
 	} else {
 		/* from here on, the rights and the group stay as they are checked */
 		wd_accounts_begin_reading();
 		
 		code = wd_remotesettings_user_may_change() ? wd_remotesettings_check_new_accounts(new_values, changes) : 516;
+		*is_file_problem = (code == 0);
 		
 		/* an editor doesn't lock the folder */
 		if(code == 0) {
@@ -490,7 +494,8 @@ static wi_boolean_t wd_remotesettings_are_as_requested(const wd_settings_t *valu
 
 
 
-/* Nobody can let others register and get more than they have themselves. What was set before stays allowed. */
+/* Nobody can let others register and get more than they have themselves. A new group counts while nobody can register as
+   well, as somebody with more rights can allow it later without looking at the group. What was set before stays allowed. */
 static uint32_t wd_remotesettings_check_new_accounts(const wd_settings_t *values, wi_dictionary_t *changes) {
 	const wd_remotesetting_t	*setting = NULL;
 	wd_account_t				*group;
@@ -498,6 +503,7 @@ static uint32_t wd_remotesettings_check_new_accounts(const wd_settings_t *values
 	wi_string_t					*name;
 	wi_uinteger_t				i;
 	uint32_t					code = 0;
+	wi_boolean_t				is_new_group;
 	
 	for(i = 0; i < WI_ARRAY_SIZE(wd_remotesettings); i++) {
 		if((wd_remotesettings[i].type == WD_REMOTESETTING_NEW_ACCOUNTS || wd_remotesettings[i].type == WD_REMOTESETTING_GROUP) &&
@@ -505,7 +511,8 @@ static uint32_t wd_remotesettings_check_new_accounts(const wd_settings_t *values
 			setting = &wd_remotesettings[i];
 	}
 	
-	name = values->newaccountsgroup;
+	name			= values->newaccountsgroup;
+	is_new_group	= !wi_is_equal(name, wd_settings_values()->newaccountsgroup);
 	
 	if(!setting || !name || wi_string_length(name) == 0)
 		return 0;
@@ -514,7 +521,7 @@ static uint32_t wd_remotesettings_check_new_accounts(const wd_settings_t *values
 	
 	if(!group)
 		code = (setting->type == WD_REMOTESETTING_GROUP) ? 540 : 0;
-	else if(!wi_is_equal(values->newaccounts, WI_STR("off")))
+	else if(is_new_group || !wi_is_equal(values->newaccounts, WI_STR("off")))
 		result = wd_accounts_check_group_for_registration(group);
 	
 	if(result != WD_ACCOUNTS_OK)

@@ -60,7 +60,7 @@ and
 .Va total uploads .
 The server then changes their lines in this file, keeps all others and the comments, and stores the previous version next to it with the extension
 .Pa .previous .
-It does not change the file after somebody has edited it until it has read it again. To prevent such changes altogether, take away the write permission of the file.
+It does not change the file after somebody has edited it until it has read it again. The file has to belong to the user of the server, who also needs write permission for its folder. To prevent such changes altogether, take away the write permission of the file.
 .Pp
 The possible keywords and their meanings are as follows:
 .Bl -tag -width
@@ -142,7 +142,7 @@ A short description of the server.
 .Pp
 Example: description = My Wired Server
 .It Va events time
-Number of hours for which new clients can list what somebody did to the server or to others: failed logins, kicks, bans, and changes to accounts, boards, files and settings, with the time and the account. Logins, logouts and downloads are not recorded. Accounts need the right "read-events" to see the list. 0 records nothing and deletes what is there, and "unlimited" keeps the latest 50000 events, however old they are. The server never keeps more than these, and at most 5000 of one account or address. The default is 720, which is 30 days.
+Number of hours for which new clients can list what somebody did to the server or to others: failed logins, kicks, bans, and changes to accounts, boards, files and settings, with the time and the account. Logins, logouts and downloads are not recorded. Accounts need the right "read-events" to see the list. 0 records nothing and deletes what is there, and "unlimited" keeps them however old they are. There are never more than the latest 40000 of members, and 10000 of guests and of those without an account, such as failed logins. No account and no address has more than a tenth of these. Somebody who causes very many events can therefore push out one of their own. The log of the server has them all. The default is 720, which is 30 days.
 .Pp
 Example: events time = 168
 .It Va files

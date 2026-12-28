@@ -50,6 +50,9 @@
 static void								wd_banlist_update_with_timer(wi_timer_t *);
 static wi_boolean_t						wd_banlist_load(void);
 static void								wd_banlist_store(wd_store_ban_t *);
+static void								wd_banlist_begin_ban(wd_store_ban_t *);
+static wi_boolean_t						wd_banlist_ban_has_ended(wd_store_ban_t *);
+static int64_t							wd_banlist_end_of_ban(wd_store_ban_t *);
 static wd_store_ban_t *					wd_banlist_ban_with_number(uint64_t);
 static void								wd_banlist_remove_expired_bans(void);
 static wi_array_t *						wd_banlist_bans(void);
@@ -64,7 +67,7 @@ static wi_mutable_dictionary_t			*wd_banlist_bans_by_client;
 static wi_lock_t						*wd_banlist_lock;
 
 /* whether those of the store are in here */
-static wi_boolean_t						wd_banlist_is_loaded;
+static _Atomic wi_boolean_t				wd_banlist_is_loaded;
 
 static uint64_t							wd_banlist_last_number;
 static wi_timer_t						*wd_banlist_timer;
@@ -93,7 +96,8 @@ static void wd_banlist_update_with_timer(wi_timer_t *timer) {
 
 
 
-/* At the start, before anybody can connect, and then regularly: the store can work later, or again */
+/* At the start, before anybody can connect, and then regularly: the store can work later, or again. Until it does, everybody
+   who connects causes another attempt, as nobody knows who is banned. */
 void wd_banlist_update(void) {
 	wi_enumerator_t		*enumerator;
 	wd_store_ban_t		*ban;
@@ -102,7 +106,6 @@ void wd_banlist_update(void) {
 	
 	if(wd_banlist_load()) {
 		wd_banlist_remove_expired_bans();
-		wd_store_expire_bans();
 		
 		enumerator = wi_array_data_enumerator(wd_banlist_bans());
 		
@@ -136,6 +139,7 @@ static wi_boolean_t wd_banlist_load(void) {
 	wi_dictionary_wrlock(wd_banlist_bans_by_client);
 	
 	while((ban = wi_enumerator_next_data(enumerator))) {
+		wd_banlist_begin_ban(ban);
 		ban->is_stored = ban->has_row = true;
 		newer_ban = wi_dictionary_data_for_key(wd_banlist_bans_by_client, ban->client);
 		
@@ -163,6 +167,27 @@ static void wd_banlist_store(wd_store_ban_t *ban) {
 
 
 
+/* From here on, its time runs with a clock that nobody can set. If the other one was set back since, the ban does not get longer
+   than it was. */
+static void wd_banlist_begin_ban(wd_store_ban_t *ban) {
+	ban->monotonic_end = wi_monotonic_time_interval() + WI_MIN(ban->end - wi_time_interval(), (wi_time_interval_t) (ban->end - ban->time));
+}
+
+
+
+static wi_boolean_t wd_banlist_ban_has_ended(wd_store_ban_t *ban) {
+	return (ban->monotonic_end <= wi_monotonic_time_interval());
+}
+
+
+
+/* As the clock is set now. Rounded, as both clocks are not read at exactly the same time. */
+static int64_t wd_banlist_end_of_ban(wd_store_ban_t *ban) {
+	return (int64_t) (wi_time_interval() + ban->monotonic_end - wi_monotonic_time_interval() + 0.5);
+}
+
+
+
 #pragma mark -
 
 wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
@@ -170,10 +195,13 @@ wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
 	wi_string_t			*string;
 	wd_store_ban_t		*ban;
 	wi_boolean_t		banned = false;
-
+	
+	if(!wd_banlist_is_loaded)
+		wd_banlist_update();
+	
 	wi_dictionary_rdlock(wd_banlist_bans_by_client);
 	ban = wi_dictionary_data_for_key(wd_banlist_bans_by_client, wd_connections_client_for_ip(ip));
-	banned = (ban && ban->end > wi_time_interval());
+	banned = (ban && !wd_banlist_ban_has_ended(ban));
 	wi_dictionary_unlock(wd_banlist_bans_by_client);
 	
 	if(banned)
@@ -204,12 +232,8 @@ void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *re
 	wd_store_event_t		*event;
 	wi_time_interval_t		interval;
 	
-	interval		= wi_time_interval();
-	
 	ban				= wd_store_ban();
 	ban->client		= wi_retain(wd_connections_client_for_ip(wd_user_ip(other_user)));
-	ban->time		= interval;
-	ban->end		= interval + WI_MIN(wd_settings->bantime, UINT32_MAX);
 	ban->user		= wi_retain(wd_text_line(wd_user_login(other_user), WD_TEXT_NAME_LIMIT));
 	ban->user_nick	= wi_retain(wd_text_line(wd_user_nick(other_user), WD_TEXT_NAME_LIMIT));
 	ban->is_member	= wd_user_is_member(other_user);
@@ -219,11 +243,17 @@ void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *re
 	
 	wi_lock_lock(wd_banlist_lock);
 	
+	/* only now, as waiting for the store can take a while */
+	interval		= wi_time_interval();
+	ban->time		= interval;
+	ban->end		= interval + WI_MIN(wd_settings->bantime, UINT32_MAX);
+	
 	/* never the same again, also after a restart */
 	wd_banlist_last_number	= WI_MAX(wd_banlist_last_number + 1, (uint64_t) (interval * 1000.0));
 	ban->number				= wd_banlist_last_number;
 	
 	wd_banlist_remove_expired_bans();
+	wd_banlist_begin_ban(ban);
 	
 	wi_dictionary_wrlock(wd_banlist_bans_by_client);
 	
@@ -256,6 +286,7 @@ uint32_t wd_banlist_reply(void) {
 	wd_store_ban_t		*ban;
 	wd_message_t		*message;
 	wi_array_t			*bans;
+	int64_t				end;
 	
 	if(!account->ban_users)
 		return 516;
@@ -268,10 +299,11 @@ uint32_t wd_banlist_reply(void) {
 	enumerator = wi_array_data_enumerator(bans);
 	
 	while((ban = wi_enumerator_next_data(enumerator))) {
-		message = wd_message_with_number(662);
+		end		= wd_banlist_end_of_ban(ban);
+		message	= wd_message_with_number(662);
 		wd_message_add_field(message, WI_STR("%llu"), ban->number);
-		wd_message_add_string(message, wi_time_interval_rfc3339_string(ban->time));
-		wd_message_add_string(message, wi_time_interval_rfc3339_string(ban->end));
+		wd_message_add_string(message, wi_time_interval_rfc3339_string(end - (ban->end - ban->time)));
+		wd_message_add_string(message, wi_time_interval_rfc3339_string(end));
 		wd_message_add_attribute(message, WD_FEATURE_MONITOR, WI_STR("user=%@"), ban->user);
 		wd_message_add_attribute(message, WD_FEATURE_MONITOR, WI_STR("user-nick=%@"), ban->user_nick);
 		wd_message_add_attribute(message, WD_FEATURE_MONITOR, WI_STR("member=%u"), ban->is_member);
@@ -352,11 +384,20 @@ static wd_store_ban_t * wd_banlist_ban_with_number(uint64_t number) {
 
 
 
-/* Sorted by their numbers */
+/* Those that have not ended, sorted by their numbers */
 static wi_array_t * wd_banlist_bans(void) {
+	wi_enumerator_t		*enumerator;
 	wi_mutable_array_t	*bans;
+	wd_store_ban_t		*ban;
 	
-	bans = wi_autorelease(wi_mutable_copy(wi_dictionary_all_values(wd_banlist_bans_by_client)));
+	bans		= wi_mutable_array();
+	enumerator	= wi_array_data_enumerator(wi_dictionary_all_values(wd_banlist_bans_by_client));
+	
+	while((ban = wi_enumerator_next_data(enumerator))) {
+		if(!wd_banlist_ban_has_ended(ban))
+			wi_mutable_array_add_data(bans, ban);
+	}
+	
 	wi_mutable_array_sort(bans, wd_banlist_compare_bans);
 	
 	return bans;
@@ -372,20 +413,18 @@ static wi_integer_t wd_banlist_compare_bans(wi_runtime_instance_t *instance1, wi
 
 
 
+/* One that is stored stays until it can be deleted there */
 static void wd_banlist_remove_expired_bans(void) {
 	wi_enumerator_t		*enumerator;
 	wd_store_ban_t		*ban;
-	wi_time_interval_t	interval;
 	
-	interval	= wi_time_interval();
-	enumerator	= wi_array_data_enumerator(wd_banlist_bans());
-	
-	wi_dictionary_wrlock(wd_banlist_bans_by_client);
+	enumerator = wi_array_data_enumerator(wi_dictionary_all_values(wd_banlist_bans_by_client));
 	
 	while((ban = wi_enumerator_next_data(enumerator))) {
-		if(ban->end <= interval)
+		if(wd_banlist_ban_has_ended(ban) && (!ban->has_row || wd_store_delete_ban(ban->client) != WD_STORE_FAILED)) {
+			wi_dictionary_wrlock(wd_banlist_bans_by_client);
 			wi_mutable_dictionary_remove_data_for_key(wd_banlist_bans_by_client, ban->client);
+			wi_dictionary_unlock(wd_banlist_bans_by_client);
+		}
 	}
-	
-	wi_dictionary_unlock(wd_banlist_bans_by_client);
 }

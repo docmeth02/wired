@@ -160,6 +160,8 @@ static void						wd_group_has_changed(wi_string_t *);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
 static void						wd_reply_refusal(uint32_t);
 static void						wd_refuse_login(wd_user_t *, wi_string_t *, wi_string_t *);
+static wi_boolean_t				wd_refuse_banned_user(wd_user_t *);
+static void						wd_kick_user(wd_user_t *, wd_user_t *, wi_string_t *);
 
 static void						wd_cmd_applications(wi_array_t *);
 static void						wd_cmd_attach(wi_array_t *);
@@ -1219,10 +1221,48 @@ static void wd_cmd_attach(wi_array_t *arguments) {
 	BAN <uid> <reason>
 */
 
+/* Everybody sees the same as after a "KICK" */
+static void wd_kick_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *reason) {
+	wd_store_event_t	*event;
+	
+	wd_broadcast(wd_public_chat, 306, WI_STR("%u%c%u%c%#@"),
+				 wd_user_uid(other_user),	WD_FIELD_SEPARATOR,
+				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
+				 reason);
+	
+	event = wd_events_event("user-kicked", user);
+	wd_events_set_user(event, wd_user_login(other_user), wd_user_nick(other_user));
+	wd_events_set_ip(event, wd_user_ip(other_user));
+	wd_events_set_text(event, reason);
+	wd_events_add(event);
+	
+	wd_user_set_state(other_user, WD_USER_DISCONNECTED);
+}
+
+
+
+/* At the login as well, since a ban can be newer than the connection. Returns whether the user was refused. */
+static wi_boolean_t wd_refuse_banned_user(wd_user_t *user) {
+	wi_string_t		*ip = wd_user_ip(user);
+	
+	if(!wd_banlist_ip_is_banned(ip))
+		return false;
+	
+	wd_reply(511, WI_STR("Banned"));
+	wi_log_info(WI_STR("Connection from %@ denied, host is banned"), ip);
+	
+	wd_user_set_state(user, WD_USER_DISCONNECTED);
+	
+	return true;
+}
+
+
+
 static void wd_cmd_ban(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_user_t		*other_user;
 	wd_uid_t		uid;
+	wi_boolean_t	is_own_client;
 	
 	if(!wd_user_account(user)->ban_users) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -1245,6 +1285,21 @@ static void wd_cmd_ban(wi_array_t *arguments) {
 		return;
 	}
 
+	/* all can have the same address behind a proxy, and nobody could connect any more to lift the ban */
+	is_own_client = wi_is_equal(wd_connections_client_for_ip(wd_user_ip(other_user)), wd_connections_client_for_ip(wd_user_ip(user)));
+	
+	if(wd_command_result())
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_MONITOR, WI_STR("banned=%u"), !is_own_client);
+	
+	if(is_own_client) {
+		wi_log_info(WI_STR("%@ kicked %@, who can't be banned because both have the same address"),
+			wd_user_identifier(user), wd_user_identifier(other_user));
+		
+		wd_kick_user(user, other_user, WI_ARRAY(arguments, 1));
+		
+		return;
+	}
+	
 	wd_broadcast(wd_public_chat, 307, WI_STR("%u%c%u%c%#@"),
 				 wd_user_uid(other_user),	WD_FIELD_SEPARATOR,
 				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
@@ -2085,7 +2140,6 @@ static void wd_cmd_groups(wi_array_t *arguments) {
 
 static void wd_cmd_hello(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*ip;
 
 	if(wd_user_state(user) != WD_USER_CONNECTED) {
 		wd_command_fail(516);
@@ -2093,17 +2147,8 @@ static void wd_cmd_hello(wi_array_t *arguments) {
 		return;
 	}
 	
-	ip = wd_user_ip(user);
-
-	if(wd_banlist_ip_is_banned(ip)) {
-		wd_reply(511, WI_STR("Banned"));
-		wi_log_info(WI_STR("Connection from %@ denied, host is banned"),
-			ip);
-
-		wd_user_set_state(user, WD_USER_DISCONNECTED);
-		
+	if(wd_refuse_banned_user(user))
 		return;
-	}
 	
 	wd_server_send_server_info(false);
 	
@@ -2316,7 +2361,6 @@ static void wd_cmd_join(wi_array_t *arguments) {
 static void wd_cmd_kick(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_user_t		*other_user;
-	wd_store_event_t	*event;
 	wd_uid_t		uid;
 
 	if(!wd_user_account(user)->kick_users) {
@@ -2340,22 +2384,11 @@ static void wd_cmd_kick(wi_array_t *arguments) {
 		return;
 	}
 
-	wd_broadcast(wd_public_chat, 306, WI_STR("%u%c%u%c%#@"),
-				 wd_user_uid(other_user),	WD_FIELD_SEPARATOR,
-				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
-				 WI_ARRAY(arguments, 1));
-
 	wi_log_info(WI_STR("%@ kicked %@"),
 		wd_user_identifier(user),
 		wd_user_identifier(other_user));
 
-	event = wd_events_event("user-kicked", user);
-	wd_events_set_user(event, wd_user_login(other_user), wd_user_nick(other_user));
-	wd_events_set_ip(event, wd_user_ip(other_user));
-	wd_events_set_text(event, WI_ARRAY(arguments, 1));
-	wd_events_add(event);
-
-	wd_user_set_state(other_user, WD_USER_DISCONNECTED);
+	wd_kick_user(user, other_user, WI_ARRAY(arguments, 1));
 }
 
 
@@ -2681,6 +2714,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	wd_message_t	*message;
 	uint64_t		last;
 	wi_uinteger_t	count = 0;
+	wi_boolean_t	is_right;
 
 	if(wd_user_state(user) != WD_USER_GAVE_USER) {
 		wd_command_fail(516);
@@ -2706,7 +2740,13 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 		if(!account && (wd_user_features(user) & WD_FEATURE_APPLICATIONS))
 			hash = wd_registration_password_of_application(wd_user_login(user));
 		
-		if(!wd_logins_check_password(hash, password, ip)) {
+		is_right = wd_logins_check_password(hash, password, ip);
+		
+		/* whoever is banned meanwhile does not learn whether it was right */
+		if(wd_refuse_banned_user(user))
+			return;
+		
+		if(!is_right) {
 			wd_refuse_login(user, account ? account->name : NULL, account ? WI_STR("Wrong password") : WI_STR("No such account"));
 			
 			return;
@@ -3027,6 +3067,9 @@ static void wd_cmd_register(wi_array_t *arguments) {
 		text = wd_command_attribute(arguments, 2, "text");
 	
 	if(wd_user_state(user) == WD_USER_SAID_HELLO) {
+		if(wd_refuse_banned_user(user))
+			return;
+		
 		code = wd_registration_create_account(user, WI_ARRAY(arguments, 0), WI_ARRAY(arguments, 1), wd_command_attribute(arguments, 2, "code"),
 											  text ? text : WI_STR(""), &waiting, &retry);
 	}

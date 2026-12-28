@@ -798,6 +798,15 @@ class AttachmentsTest(PicturesTestCase):
         self.assertEqual(["", "", "/" + self.attachments(server)[0]],
                          [self.parse(entry["pictures"])[0]["path"] for entry in self.entries(member)[0]])
 
+    def test_setting_changed_by_a_client(self):
+        """The files go at once here as well."""
+        server = self.start_pictures()
+        member, admin = self.pictures(server), self.extended(server, "admin", "secret")
+        self.show(member, self.attach(server, member))
+        self.wait_attachments(server, 1)
+        self.assertEqual(0, admin.run("SETSETTINGS", "attachments=0").code)
+        self.wait_attachments(server, 0)
+
 
 class StorageTest(PicturesTestCase):
     def test_large_space(self):

@@ -29,6 +29,7 @@
 
 #include "config.h"
 
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 #include <wired/wired.h>
@@ -87,11 +88,12 @@ typedef struct _wd_event_texts				wd_event_texts_t;
 static void									wd_events_update_with_timer(wi_timer_t *);
 
 static void									wd_events_set(wi_string_t **, wi_string_t *);
+static void									wd_events_store(wd_store_event_t *, int64_t);
 
 static const wd_event_kind_t *				wd_events_kind(wi_string_t *);
 static wi_string_t *						wd_events_kinds_in_group(wi_string_t *);
 static wi_boolean_t							wd_event_can_match(wd_store_event_t *, wi_string_t *);
-static wd_message_t *						wd_event_message(wd_store_event_t *, wd_user_t *, wi_string_t *);
+static wd_message_t *						wd_event_message(wd_store_event_t *, wd_user_t *, wi_string_t *, wi_string_t *);
 static void									wd_event_add_text(wd_event_texts_t *, const char *, wi_string_t *);
 static wi_boolean_t							wd_events_user_can_read_board(wd_user_t *, uint64_t);
 static wi_string_t *						wd_events_visible_path(wd_user_t *, wi_string_t *, wi_boolean_t);
@@ -130,6 +132,9 @@ static const wd_event_kind_t				wd_event_kinds[] = {
 static _Atomic int64_t						wd_events_time;
 
 static wi_timer_t							*wd_events_timer;
+
+/* those that could not be stored since the last one that could */
+static _Atomic wi_uinteger_t				wd_events_missing;
 
 
 void wd_events_init(void) {
@@ -270,10 +275,27 @@ void wd_events_set_paths(wd_store_event_t *event, wd_user_t *user, wi_string_t *
 
 
 
-/* Nothing depends on whether this works: what has happened is in the log of the server in any case */
 void wd_events_add(wd_store_event_t *event) {
 	if(wd_events_time != 0)
-		wd_store_add_event(event, 0);
+		wd_events_store(event, 0);
+}
+
+
+
+/* Nothing depends on whether this works, but the log says so once */
+static void wd_events_store(wd_store_event_t *event, int64_t interval) {
+	wi_uinteger_t	missing;
+	
+	if(wd_store_add_event(event, interval)) {
+		missing = atomic_exchange(&wd_events_missing, 0);
+		
+		if(missing > 0)
+			wi_log_warn(WI_STR("Events are recorded again, %lu could not be"), missing);
+	}
+	else if(atomic_fetch_add(&wd_events_missing, 1) == 0) {
+		wi_log_error(WI_STR("Could not record the event \"%@\": This and the following ones are missing until the database works again"),
+			event->event);
+	}
 }
 
 
@@ -295,7 +317,7 @@ void wd_events_add_failed_login(wi_string_t *ip, wi_string_t *login) {
 	if(login)
 		wd_events_set_user(event, login, NULL);
 	
-	wd_store_add_event(event, WD_EVENTS_LOGIN_INTERVAL);
+	wd_events_store(event, WD_EVENTS_LOGIN_INTERVAL);
 }
 
 
@@ -442,7 +464,7 @@ uint32_t wd_events_reply(uint64_t after, uint64_t before, wi_uinteger_t limit, w
 			if(search && !wd_event_can_match(event, search))
 				continue;
 			
-			message = wd_event_message(event, user, search);
+			message = wd_event_message(event, user, login, search);
 			
 			if(message)
 				wi_mutable_array_add_data(messages, message);
@@ -518,15 +540,32 @@ static wi_boolean_t wd_event_can_match(wd_store_event_t *event, wi_string_t *sea
 
 
 
-/* With what the user can see otherwise as well. Returns NULL if none of these texts matches the search. */
-static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user, wi_string_t *search) {
+/* With what the user can see otherwise as well. Returns NULL if it doesn't concern the login then, or none of these texts
+   matches the search. */
+static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user, wi_string_t *login, wi_string_t *search) {
 	wd_account_t				*account = wd_user_account(user);
 	const wd_event_kind_t		*kind = wd_events_kind(event->event);
 	wd_event_texts_t			texts;
 	wd_message_t				*message;
-	wi_boolean_t				can_read_board;
+	wi_string_t					*path = NULL, *target = NULL;
+	wi_boolean_t				can_read_board, is_hidden;
 	
 	if(!kind)
+		return NULL;
+	
+	if(event->path)
+		path = wd_events_visible_path(user, event->path, (event->dropboxes & WD_EVENTS_PATH) != 0);
+	
+	if(event->target)
+		target = wd_events_visible_path(user, event->target, (event->dropboxes & WD_EVENTS_TARGET) != 0);
+	
+	/* asked only once, because it can change at any time */
+	can_read_board	= (event->board > 0 && wd_events_user_can_read_board(user, event->board));
+	
+	/* then nothing else is told about it either */
+	is_hidden		= ((event->path && !path) || (event->board > 0 && !can_read_board));
+	
+	if(login && !wi_is_equal(event->login, login) && (is_hidden || !wi_is_equal(event->user, login)))
 		return NULL;
 	
 	message = wd_message_with_number(670);
@@ -544,14 +583,13 @@ static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user,
 		wd_message_add_attribute(message, WD_FEATURE_EVENTS, WI_STR("member=%u"), event->is_member);
 	}
 	
-	wd_event_add_text(&texts, "user", event->user);
-	wd_event_add_text(&texts, "user-nick", event->user_nick);
+	if(!is_hidden) {
+		wd_event_add_text(&texts, "user", event->user);
+		wd_event_add_text(&texts, "user-nick", event->user_nick);
+	}
 	
 	if(account->get_user_info)
 		wd_event_add_text(&texts, "ip", event->ip);
-	
-	/* asked only once, because it can change at any time */
-	can_read_board = (event->board > 0 && wd_events_user_can_read_board(user, event->board));
 	
 	if(kind->subject && (strcmp(kind->subject, "name") != 0 || can_read_board))
 		wd_event_add_text(&texts, kind->subject, event->subject);
@@ -565,20 +603,17 @@ static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user,
 		wd_event_add_text(&texts, kind->text, event->text);
 	
 	/* of an invitation code, there can be none */
-	if(kind->amount && (event->amount > 0 || strcmp(kind->amount, "code") != 0))
+	if(kind->amount && !is_hidden && (event->amount > 0 || strcmp(kind->amount, "code") != 0))
 		wd_message_add_attribute(message, WD_FEATURE_EVENTS, WI_STR("%s=%llu"), kind->amount, event->amount);
 	
-	if(kind->flag)
+	if(kind->flag && !is_hidden)
 		wd_message_add_attribute(message, WD_FEATURE_EVENTS, WI_STR("%s=%u"), kind->flag, event->flag);
 	
 	if(kind->last)
 		wd_message_add_attribute(message, WD_FEATURE_EVENTS, WI_STR("%s=%@"), kind->last, wi_time_interval_rfc3339_string(event->last));
 	
-	if(event->path)
-		wd_event_add_text(&texts, "path", wd_events_visible_path(user, event->path, (event->dropboxes & WD_EVENTS_PATH) != 0));
-	
-	if(event->target)
-		wd_event_add_text(&texts, "to", wd_events_visible_path(user, event->target, (event->dropboxes & WD_EVENTS_TARGET) != 0));
+	wd_event_add_text(&texts, "path", path);
+	wd_event_add_text(&texts, "to", target);
 	
 	if(wd_user_rights(user) & WD_RIGHT_CHANGE_SETTINGS) {
 		wd_event_add_text(&texts, "old", event->old_value);

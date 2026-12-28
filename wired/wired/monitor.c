@@ -27,7 +27,9 @@ uint32_t wd_monitor_reply(void) {
 	wd_user_t				*user;
 	wd_transfer_t			*transfer;
 	wd_message_t			*message;
+	wi_string_t				*folder;
 	wi_uinteger_t			i;
+	wi_boolean_t			is_dropbox = false;
 	
 	if(!account->get_user_info)
 		return 516;
@@ -57,11 +59,21 @@ uint32_t wd_monitor_reply(void) {
 			continue;
 		
 		wd_reply_message(wd_monitor_user_message(user));
+		folder = NULL;
 		
 		for(i = 0; i < wi_array_count(transfers); i++) {
 			transfer = WI_ARRAY(transfers, i);
 			
-			if(transfer->user == user && (account->view_dropboxes || !wd_files_path_of_user_is_dropbox(user, transfer->path)))
+			if(transfer->user != user)
+				continue;
+			
+			/* this takes some time, so it is asked only once for files of a folder that follow each other, as they usually do */
+			if(!account->view_dropboxes && !wi_is_equal(folder, wi_string_by_deleting_last_path_component(transfer->path))) {
+				folder		= wi_string_by_deleting_last_path_component(transfer->path);
+				is_dropbox	= wd_files_path_of_user_is_dropbox(user, transfer->path);
+			}
+			
+			if(!is_dropbox)
 				wd_reply_message(WI_ARRAY(messages, i));
 		}
 	}

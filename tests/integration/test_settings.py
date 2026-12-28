@@ -259,12 +259,12 @@ class SettingsTest(SettingsTestCase):
         result = connection.run("SETSETTINGS", "name=Other", "new-accounts=open", "new-accounts-group=Members", "history-time=60")
         self.assertEqual(0, result.code)
         self.assertEqual({200, 210, 651}, {message.code for message in result.messages})
-        # The index that is ready causes one as well.
+        # The index that is ready causes one as well, also before the change.
         plain.wait_for(200, match=lambda message: message.fields[2] == "Other")
         parameters = watcher.wait_for(210).fields[1].split(" ")
         self.assertIn("register=open", parameters)
         self.assertIn("history=60", parameters)
-        self.assertEqual([], [message for message in plain.sync() if message.code != 302])
+        self.assertEqual([], [message for message in plain.sync() if message.code != 302 and message.fields[2:3] != ["Test Server"]])
 
     def test_limits_of_transfers(self):
         server = self.start({"client downloads": 1})
@@ -373,8 +373,17 @@ class NewAccountsTest(SettingsTestCase):
         self.assertEqual(0, self.change(connection, "new-accounts=open", "new-accounts-group=Uploaders", "ban-time=70")[0])
         self.assert_refused(connection, 516, "new-accounts=invite", setting="new-accounts")
         self.assertEqual(0, self.change(connection, "new-accounts-group=Members")[0])
+        self.assert_refused(connection, 516, "new-accounts=off", "new-accounts-group=Uploaders", setting="new-accounts-group")
+
+    def test_group_while_nobody_can_register(self):
+        """Somebody else can change that later without looking at the group."""
+        groups = account_line(group_fields("Members")) + account_line(group_fields("Uploaders", upload_anywhere=1))
+        server = self.start({"new accounts": "off", "new accounts group": "Members"}, groups=groups)
+        connection = self.session(server, "manager")
         self.assert_refused(connection, 516, "new-accounts-group=Uploaders", setting="new-accounts-group")
-        self.assertEqual(0, self.change(connection, "new-accounts=off", "new-accounts-group=Uploaders")[0])
+        self.assertEqual(0, self.change(self.session(server), "new-accounts-group=Uploaders")[0])
+        self.assertEqual(0, self.change(connection, "new-accounts=off", "ban-time=80")[0])
+        self.assert_refused(connection, 516, "new-accounts=open", setting="new-accounts")
 
 
 class FileTest(SettingsTestCase):
@@ -431,6 +440,14 @@ class FileTest(SettingsTestCase):
         self.settings(connection)
         self.assertEqual("writable", self.state)
         self.assertEqual(0, self.change(connection, "idle-time=700")[0])
+
+    def test_other_reasons(self):
+        """If the server can't read the accounts, nobody is told that something is wrong with the file."""
+        server = self.start({"new accounts": "open", "new accounts group": "Members"}, groups=account_line(group_fields("Members")))
+        connection = self.session(server, "manager")
+        os.rename(server.path("database"), server.path("away"))
+        self.assertEqual((500, {}), self.change(connection, "new-accounts=invite")[:2])
+        self.assertEqual("open", self.values(connection)["new-accounts"])
 
     def test_folder_is_locked(self):
         """Like Wired Server.app does while it writes."""

@@ -47,7 +47,7 @@ static void								wd_store_event_dealloc(wi_runtime_instance_t *);
 
 static wi_array_t *						wd_store_read_events(const char *, const char *, ...);
 static wi_boolean_t						wd_store_insert_event(wd_store_event_t *);
-static wi_boolean_t						wd_store_make_room_for_events(wi_string_t *);
+static wi_boolean_t						wd_store_make_room_for_events(wd_store_event_t *);
 
 
 static wi_runtime_id_t					wd_store_event_runtime_id = WI_RUNTIME_ID_NULL;
@@ -195,7 +195,7 @@ wi_boolean_t wd_store_add_event(wd_store_event_t *event, int64_t interval) {
 			result = (wd_store_execute(NULL, "UPDATE events SET amount = amount + 1, last = ?, user = IFNULL(?, user) WHERE number = ?", "nsn",
 				event->time, event->user, number) == SQLITE_DONE);
 		} else {
-			result = (result && wd_store_insert_event(event) && wd_store_make_room_for_events(event->sender));
+			result = (result && wd_store_insert_event(event) && wd_store_make_room_for_events(event));
 		}
 		
 		result = wd_store_end(result);
@@ -211,7 +211,7 @@ wi_boolean_t wd_store_add_event(wd_store_event_t *event, int64_t interval) {
 static wi_boolean_t wd_store_insert_event(wd_store_event_t *event) {
 	return (wd_store_execute(NULL,
 		"INSERT INTO events (time, event, sender, nick, login, member, user, user_nick, ip, subject, board, path, target, dropbox, old, new, text, "
-		"amount, flag, last, shortened) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nssssnssssnssnsssnnnn",
+		"amount, flag, last, shortened) VALUES (?, ?, ?, ?, ?, CASE WHEN ?3 IS NULL THEN NULL ELSE ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", "nssssnssssnssnsssnnnn",
 		event->time, event->event, event->sender, event->nick, event->login, (int64_t) event->is_member, event->user, event->user_nick, event->ip,
 		event->subject, (int64_t) event->board, event->path, event->target, (int64_t) event->dropboxes, event->old_value, event->new_value, event->text,
 		(int64_t) event->amount, (int64_t) event->flag, event->last, (int64_t) event->shortened) == SQLITE_DONE);
@@ -219,33 +219,41 @@ static wi_boolean_t wd_store_insert_event(wd_store_event_t *event) {
 
 
 
-/* Whoever causes many events only pushes the own ones out, and of these the kind that there is most of. So nobody can hide what
-   was done behind other things. */
-static wi_boolean_t wd_store_make_room_for_events(wi_string_t *sender) {
-	int64_t			count = 0;
-	wi_boolean_t	result = true;
+/* Whoever causes many events pushes the own ones out first, and of these the kind that there is most of. Nothing that is done
+   without an account of a member can push out what members did. */
+static wi_boolean_t wd_store_make_room_for_events(wd_store_event_t *event) {
+	int64_t			count = 0, outside_count = 0, max;
+	wi_boolean_t	is_outside, result = true;
 	
-	if(sender) {
-		result = wd_store_read_number(&count, "SELECT COUNT(*) FROM events WHERE sender = ?", "s", sender);
+	is_outside	= (event->sender && !event->is_member);
+	max			= is_outside ? WD_STORE_MAX_OUTSIDE_EVENTS : WD_STORE_MAX_EVENTS;
+	
+	if(event->sender) {
+		result = wd_store_read_number(&count, "SELECT COUNT(*) FROM events WHERE sender = ?", "s", event->sender);
 		
-		if(result && count > WD_STORE_MAX_EVENTS_OF_SENDER) {
+		if(result && count > max / WD_STORE_EVENT_SHARES) {
 			result = (wd_store_execute(NULL,
 				"DELETE FROM events WHERE number = (SELECT MIN(number) FROM events WHERE sender = ?1 AND event = "
-				"(SELECT event FROM events WHERE sender = ?1 GROUP BY event ORDER BY COUNT(*) DESC, event LIMIT 1))", "s", sender) == SQLITE_DONE);
+				"(SELECT event FROM events WHERE sender = ?1 GROUP BY event ORDER BY COUNT(*) DESC, event LIMIT 1))", "s",
+				event->sender) == SQLITE_DONE);
 			wd_store_has_remains = true;
 		}
 	}
 	
-	/* counting all is only necessary if the numbers say that there could be too many */
 	if(result)
-		result = wd_store_read_number(&count, "SELECT MAX(number) - MIN(number) + 1 FROM events", "");
+		result = wd_store_read_number(&outside_count, "SELECT COUNT(*) FROM events WHERE member = 0", "");
 	
-	if(result && count > WD_STORE_MAX_EVENTS)
+	/* faster than counting the others */
+	if(result && !is_outside)
 		result = wd_store_read_number(&count, "SELECT COUNT(*) FROM events", "");
 	
-	if(result && count > WD_STORE_MAX_EVENTS) {
-		result = (wd_store_execute(NULL, "DELETE FROM events WHERE number IN (SELECT number FROM events ORDER BY number LIMIT ?)", "n",
-			count - WD_STORE_MAX_EVENTS) == SQLITE_DONE);
+	count = is_outside ? outside_count : count - outside_count;
+	
+	if(result && count > max) {
+		result = (wd_store_execute(NULL, is_outside ?
+			"DELETE FROM events WHERE number IN (SELECT number FROM events WHERE member = 0 ORDER BY number LIMIT ?)" :
+			"DELETE FROM events WHERE number IN (SELECT number FROM events WHERE member IS NOT 0 ORDER BY number LIMIT ?)",
+			"n", count - max) == SQLITE_DONE);
 		wd_store_has_remains = true;
 	}
 	

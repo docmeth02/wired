@@ -172,9 +172,20 @@ docker compose exec wired rm copy database.old
 
 The tracker has its own certificate in the volume `trackerd`; the same commands with `trackerd` for `wired` save it.
 
+## Locked out by a ban
+
+A temporary ban applies to everybody with the same address, also to you. If you can't log in any more to lift it:
+
+```sh
+docker compose exec wired wired lift-bans
+docker compose restart wired
+```
+
+This lifts all temporary bans. What is in the file `banlist` stays.
+
 ## Bridge networking
 
-`compose.yaml` shows how to publish ports instead of using the network of the host. Depending on the Docker setup (rootless, Docker Desktop) the server then sees one address for all clients, so that bans and limits on logins and connections hit everyone. The same happens to all clients with IPv6 as long as the network of the project has none, which is the default; `networks: {default: {enable_ipv6: true}}` in `compose.yaml`, without `network_mode: bridge`, changes that. The server also can't list itself in its own tracker: set `register = no`, or name another tracker.
+`compose.yaml` shows how to publish ports instead of using the network of the host. Depending on the Docker setup (rootless, Docker Desktop) the server then sees one address for all clients, so that limits on logins and connections, and what is in `banlist`, hit everyone. Users who ban somebody with the same address as their own only disconnect them, so nobody locks everybody out by this. The same happens to all clients with IPv6 as long as the network of the project has none, which is the default; `networks: {default: {enable_ipv6: true}}` in `compose.yaml`, without `network_mode: bridge`, changes that. The server also can't list itself in its own tracker: set `register = no`, or name another tracker.
 
 **Docker opens published ports in the firewall of the host by itself**, past rules of `ufw` and the like. Publish only what everybody may reach, or bind a port to one address, as in `"127.0.0.1:2000:2000"`.
 
