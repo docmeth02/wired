@@ -100,7 +100,7 @@ final class TestServer {
 	/// Lets a scripted server answer all commands, those of the login like any server.
 	///
 	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
-	/// replies as the result. "#" in a reply stands for the tag.
+	/// replies as the result, or a 211 without its tag. "#" in a reply stands for the tag.
 	func answer(agreement: String? = nil, parameters: @autoclosure @escaping () -> String = "protocol=1.2 command=262144 text=65536",
 		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
@@ -126,9 +126,10 @@ final class TestServer {
 				}
 
 				let error = usual.first { $0.hasPrefix("5") }
+				let end = usual.first { $0.hasPrefix("211 ") }?.dropFirst(4) ?? error?.prefix { $0 != " " } ?? "0"
 
-				try usual.filter { !$0.hasPrefix("5") }.map { $0.replacing("#", with: tag) }.forEach(send)
-				try send("211 \(tag)|\(error?.prefix { $0 != " " } ?? "0")")
+				try usual.filter { !$0.hasPrefix("5") && !$0.hasPrefix("211 ") }.map { $0.replacing("#", with: tag) }.forEach(send)
+				try send("211 \(tag)|\(end)")
 			}
 		}
 	}
@@ -188,7 +189,7 @@ class ServerTestCase: XCTestCase {
 
 		while !condition() {
 			if ContinuousClock.now > deadline {
-				XCTFail("timeout", file: file, line: line)
+				XCTFail("timeout" + (alerts.current.map { ", and an alert: \($0)" } ?? ""), file: file, line: line)
 
 				throw CancellationError()
 			}
@@ -199,6 +200,11 @@ class ServerTestCase: XCTestCase {
 
 	func startServer(_ kind: TestServer.Kind, version: TestServer.Version? = nil) async throws -> TestServer {
 		try await startServer(kind, options: [(version ?? Self.serverVersion).rawValue])
+	}
+
+	/// The real one, which also listens on "::1".
+	func startServerWithTwoAddresses() async throws -> TestServer {
+		try await startServer(.wired, options: [TestServer.Version.extended.rawValue, "both"])
 	}
 
 	/// A server for Wired 1.2 where users can create accounts, or not.
@@ -231,7 +237,7 @@ class ServerTestCase: XCTestCase {
 	}
 
 	/// Logs in a user with preferences of their own, which stay the same for a nick. All accounts but that of guests have a password.
-	func logIn(_ nick: String, to server: TestServer, login: String = Credentials.guest, password: String? = nil,
+	func logIn(_ nick: String, to server: TestServer, at host: String? = nil, login: String = Credentials.guest, password: String? = nil,
 		image: Data? = nil, pictureCache: PictureCache? = nil) async throws -> Session {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
 		let settings = Settings(defaults: defaults)
@@ -239,9 +245,15 @@ class ServerTestCase: XCTestCase {
 		self.settings[nick] = settings
 		settings.profile = Profile(nick: nick, status: "", image: image)
 
+		var address = server.address
+
+		if let host {
+			address.host = host
+		}
+
 		let credentials = Credentials(login: login, password: password ?? (login == Credentials.guest ? "" : "secret"))
-		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
-		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+		let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
+		let session = Session(login, address: address, credentials: credentials, settings: settings,
 			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), pictureCache: pictureCache, reconnectDelay: 0.1...0.2)
 
 		addTeardownBlock { @MainActor in

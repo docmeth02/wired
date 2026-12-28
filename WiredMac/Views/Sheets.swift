@@ -118,6 +118,12 @@ private struct RemoveView: View {
 				.foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
 
+			if isBan {
+				Text("The ban is for the address, so it also hits everybody else who has the same one, for example in an office.")
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+
 			TextField("Message", text: $message, prompt: Text("Message"))
 				.accessibilityLabel("Message")
 				.focusedOnOpening()

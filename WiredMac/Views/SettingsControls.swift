@@ -18,6 +18,24 @@ struct SettingsToggle: View {
 	}
 }
 
+/// A text setting in a form.
+struct SettingsField: View {
+	private let title: LocalizedStringKey
+	@Binding private var text: String
+	private let prompt: LocalizedStringKey?
+
+	init(_ title: LocalizedStringKey, text: Binding<String>, prompt: LocalizedStringKey? = nil) {
+		self.title = title
+		_text = text
+		self.prompt = prompt
+	}
+
+	var body: some View {
+		TextField(title, text: $text, prompt: prompt.map { Text($0) } ?? Text(verbatim: ""))
+			.accessibilityLabel(title)
+	}
+}
+
 /// Explains a setting.
 struct SettingsNote: View {
 	private let text: LocalizedStringKey

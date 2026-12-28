@@ -316,16 +316,16 @@ final class ModelTests: ServerAppTestCase {
 		}
 
 		XCTAssertEqual(config.connectsTime, .hours(720))
-		XCTAssertTrue(ConfigModel.ConnectsTime.choices.contains(config.connectsTime))
+		XCTAssertTrue(ConfigModel.KeptTime.choices.contains(config.connectsTime))
 
-		for (time, value) in [(ConfigModel.ConnectsTime.unlimited, "unlimited"), (.off, "0"), (.hours(48), "48")] {
+		for (time, value) in [(ConfigModel.KeptTime.unlimited, "unlimited"), (.off, "0"), (.hours(48), "48")] {
 			config.connectsTime = time
 			check(value)
 			XCTAssertEqual(config.connectsTime, time)
 		}
 
 		// What another program has written stays until the user changes it.
-		for (value, time) in [("5", ConfigModel.ConnectsTime.hours(5)), ("soon", .off), ("-1", .off), ("+5", .off), ("", .off),
+		for (value, time) in [("5", ConfigModel.KeptTime.hours(5)), ("soon", .off), ("-1", .off), ("+5", .off), ("", .off),
 			("3000000000000000", .hours(1_000_000)), ("99999999999999999999", .hours(1_000_000)), ("unlimited", .unlimited)] {
 			try write(read("etc/wired.conf").replacing(/connects time = .*/, with: "connects time = \(value)"), to: "etc/wired.conf")
 			model.reload()
@@ -337,6 +337,21 @@ final class ModelTests: ServerAppTestCase {
 		model.reload()
 		XCTAssertEqual(config.connectsTime, .hours(720))
 		check(nil)
+	}
+
+	func testKeptEvents() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+
+		XCTAssertEqual(model.config.eventsTime, .hours(720))
+		model.config.eventsTime = .off
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\nevents time = 0\n"))
+		XCTAssertTrue(read("etc/wired.conf").contains("\nconnects time = 720\n"))
+		try write(read("etc/wired.conf").replacing("\nevents time = 0\n", with: "\n"), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(model.config.eventsTime, .hours(720))
 	}
 
 	func testNewAccounts() async throws {

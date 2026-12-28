@@ -32,6 +32,9 @@
 
 #include <wired/wired.h>
 
+#include "accounts.h"
+#include "users.h"
+
 #define WD_FILES_MAX_LEVEL				20
 
 #define WD_FILES_CHECKSUM_SIZE			1048576
@@ -76,6 +79,8 @@ void									wd_files_move_comment(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_valid(wi_string_t *);
 wi_boolean_t							wd_files_path_is_inside(wi_string_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_dropbox(wi_string_t *);
+wi_boolean_t							wd_files_path_of_user_is_dropbox(wd_user_t *, wi_string_t *);
+wi_string_t *							wd_files_server_path(wd_account_t *, wi_string_t *);
 wi_boolean_t							wd_files_path_is_hidden(wi_string_t *);
 wi_boolean_t							wd_files_name_can_be_created(wi_string_t *);
 wi_string_t *							wd_files_canonical_path(wi_string_t *);

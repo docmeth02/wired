@@ -35,6 +35,7 @@
 
 #include <sys/param.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <signal.h>
 #include <syslog.h>
 #include <openssl/ssl.h>
@@ -44,6 +45,7 @@
 #include "banlist.h"
 #include "boards.h"
 #include "connections.h"
+#include "events.h"
 #include "extensions.h"
 #include "files.h"
 #include "history.h"
@@ -56,6 +58,7 @@
 #include "ratelimits.h"
 #include "profiles.h"
 #include "registration.h"
+#include "remotesettings.h"
 #include "server.h"
 #include "settings.h"
 #include "store.h"
@@ -76,6 +79,7 @@ static void						wd_signals_init(void);
 static void						wd_block_signals(void);
 static int						wd_wait_signals(void);
 static void						wd_signal_thread(wi_runtime_instance_t *);
+static void						wd_signal_pipe(int);
 static void						wd_signal_crash(int);
 
 
@@ -92,6 +96,7 @@ _Atomic wi_uinteger_t					wd_current_uploads, wd_total_uploads;
 _Atomic wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
 
 static wi_boolean_t				wd_status_stopped;
+static pthread_t				wd_main_thread;
 
 
 int main(int argc, const char **argv) {
@@ -267,6 +272,7 @@ int main(int argc, const char **argv) {
 	wd_files_init();
 	wd_news_init();
 	wd_banlist_init();
+	wd_events_init();
 	wd_trackers_init();
 	wd_transfers_init();
 	wd_pictures_init();
@@ -319,6 +325,8 @@ int main(int argc, const char **argv) {
 	wd_store_open(wd_settings->database);
 	wd_accounts_identify();
 	wd_registration_update();
+	wd_banlist_update();
+	wd_events_update();
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
@@ -326,8 +334,8 @@ int main(int argc, const char **argv) {
 	wd_accounts_finish_deletions();
 	
 	/* create server threads after privilege drop */
-	wd_signals_init();
 	wd_block_signals();
+	wd_signals_init();
 	wd_users_schedule();
 	wd_transfers_schedule();
 	wd_pictures_schedule();
@@ -335,6 +343,8 @@ int main(int argc, const char **argv) {
 	wd_boards_schedule();
 	wd_registration_schedule();
 	wd_profiles_schedule();
+	wd_banlist_schedule();
+	wd_events_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();
@@ -524,6 +534,9 @@ static void wd_signals_init(void) {
 	signal(SIGFPE, wd_signal_crash);
 	signal(SIGBUS, wd_signal_crash);
 	signal(SIGSEGV, wd_signal_crash);
+	
+	wd_main_thread = pthread_self();
+	signal(SIGPIPE, wd_signal_pipe);
 }
 
 
@@ -543,6 +556,7 @@ static int wd_wait_signals(void) {
 void wd_signal_thread(wi_runtime_instance_t *arg) {
 	wi_pool_t		*pool;
 	int				signal;
+	wi_boolean_t	index_changed;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -557,24 +571,22 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 
-				if(!wd_settings_read_config()) {
+				if(!wd_remotesettings_reload(&index_changed)) {
 					wi_log_error(WI_STR("Keeping the previous settings"));
 					break;
 				}
 				
-				wd_settings_apply_settings();
-				wd_settings_schedule_settings();
-				
 				wd_accounts_reload_accounts_for_all_users();
 				wd_accounts_warn_about_empty_passwords();
 				wd_history_update();
+				wd_events_update();
 				wd_boards_update();
 				wd_news_update();
 				wd_pictures_files_have_changed();
 				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
-				if(wd_settings->index && wd_settings->index_changed)
+				if(wd_settings->index && index_changed)
 					wd_files_index(true);
 				
 				/* the list of trackers is a new one */
@@ -616,6 +628,14 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 	}
 	
 	wi_release(pool);
+}
+
+
+
+/* On macOS, threads that the system creates for its libraries don't block this one, and it would end the server there. The main
+   thread, which waits for it, blocks it. */
+static void wd_signal_pipe(int sigraised) {
+	pthread_kill(wd_main_thread, sigraised);
 }
 
 

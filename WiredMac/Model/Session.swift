@@ -21,10 +21,14 @@ enum SessionPage: Hashable {
 	/// The last logins.
 	case connects
 	case newFiles
+	/// The settings of the server.
+	case serverSettings
+	case monitor
+	case eventLog
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor, .eventLog].contains(self)
 	}
 }
 
@@ -114,6 +118,10 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var pictures = Pictures(session: self, cache: pictureCache)
 	@ObservationIgnored private(set) lazy var pictureUploads = PictureUploads(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
+
+	@ObservationIgnored private(set) lazy var configuration = ServerConfiguration(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var monitor = Monitor(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var eventLog = EventLog(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -1029,7 +1037,7 @@ final class Session: Identifiable {
 		var delivery = PageDelivery(isStored: false, isActive: false)
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let reported?, _, _) = message {
+			if case .commandEnded(_, _, _, let reported?, _, _, _) = message {
 				delivery = reported
 			}
 		}
@@ -1062,6 +1070,10 @@ final class Session: Identifiable {
 		publicChat.people.first { $0.nick == nick && $0.login == login }
 	}
 
+	func person(_ id: UserID) -> Person? {
+		people[id]
+	}
+
 	func isOnline(_ person: Person) -> Bool {
 		people[person.id] === person
 	}
@@ -1083,6 +1095,19 @@ final class Session: Identifiable {
 		isConnected && privileges.getUserInfo
 	}
 
+	var hasMonitor: Bool {
+		agreement?.has(.monitor) == true
+	}
+
+	/// Whether the user can see the settings of the server, and change most of them.
+	var canChangeSettings: Bool {
+		agreement?.has(.settings) == true && isMember && has(.changeSettings)
+	}
+
+	var canReadEvents: Bool {
+		agreement?.has(.events) == true && isMember && has(.readEvents)
+	}
+
 	func canKick(_ person: Person) -> Bool {
 		isConnected && privileges.kickUsers && isOnline(person) && !isOwn(person)
 	}
@@ -1098,7 +1123,29 @@ final class Session: Identifiable {
 
 	/// Disconnects a user, whose address is not let in for a while.
 	func ban(_ person: Person, reason: String) {
-		remove(person, with: .ban(person.id, reason: reason))
+		guard hasMonitor, isOnline(person) else { return remove(person, with: .ban(person.id, reason: reason)) }
+
+		Task {
+			var isBanned: Bool?
+
+			do {
+				try await perform([.ban(person.id, reason: reason)]) { message in
+					if case .commandEnded(_, nil, _, _, _, _, let summary) = message { isBanned = summary?.isBanned }
+				}
+
+				if isBanned == false {
+					let title = String(localized: "Nobody Was Banned")
+
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "\(name): \(title)"),
+						message: String(localized: "“\(person.nick)” was disconnected, but not banned. You have the same address, so a ban would have locked you out as well."))))
+				}
+			} catch {
+				// The session itself shows that the connection is lost.
+				if !(error is LinkError) {
+					show(error)
+				}
+			}
+		}
 	}
 
 	private func remove(_ person: Person, with command: Command) {
@@ -1179,6 +1226,9 @@ final class Session: Identifiable {
 		case .pages: canAnswerPages
 		case .connects: canSeeConnects
 		case .newFiles: hasNewFiles
+		case .serverSettings: canChangeSettings
+		case .monitor: !monitor.parts.isEmpty
+		case .eventLog: canReadEvents
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1404,6 +1454,9 @@ final class Session: Identifiable {
 			pages.rightsChanged()
 			applications.rightsChanged()
 			connects.rightsChanged()
+			configuration.rightsChanged()
+			monitor.rightsChanged()
+			eventLog.rightsChanged()
 
 			archive.rightsChanged()
 
@@ -1474,6 +1527,7 @@ final class Session: Identifiable {
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
 		case .applicationAdded(let application): applications.receive(application)
+		case .settingChanged(let setting): configuration.receive(setting)
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
@@ -1486,7 +1540,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting, .activity, .userTransfer, .ban, .event:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

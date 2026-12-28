@@ -12,7 +12,7 @@
 /* What the parts of the store share. All of it needs the lock. */
 
 /* of the tables, in "user_version" of the database */
-#define WD_STORE_VERSION			8
+#define WD_STORE_VERSION			9
 
 /* milliseconds to wait for other programs that write to the database. The chat waits, too. */
 #define WD_STORE_BUSY_TIMEOUT		250
@@ -66,6 +66,8 @@ void								wd_store_reactions_init(void);
 void								wd_store_profiles_init(void);
 void								wd_store_newfiles_init(void);
 void								wd_store_applications_init(void);
+void								wd_store_bans_init(void);
+void								wd_store_events_init(void);
 
 extern const char					wd_store_pictures_change[];
 

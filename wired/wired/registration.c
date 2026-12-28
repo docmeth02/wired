@@ -36,6 +36,7 @@
 
 #include "accounts.h"
 #include "connections.h"
+#include "events.h"
 #include "identities.h"
 #include "logins.h"
 #include "messages.h"
@@ -247,6 +248,15 @@ const char * wd_registration_mode_name(wd_features_t features) {
 
 
 
+/* Of the setting "new accounts" */
+wi_boolean_t wd_registration_mode_is_valid(wi_string_t *string) {
+	wd_registration_mode_t	mode;
+	
+	return wd_registration_read_mode(string, &mode);
+}
+
+
+
 #pragma mark -
 
 /* The code is NULL if none was sent. The account may have to wait until somebody approves it, who then reads the text. Returns
@@ -362,6 +372,9 @@ uint32_t wd_registration_create_account(wd_user_t *user, wi_string_t *login, wi_
 			*waiting ? WI_STR("applied for") : WI_STR("registered"),
 			login,
 			code ? wi_string_with_format(WI_STR(" with code %llu of \"%@\""), code->number, inviter->name) : WI_STR(""));
+		
+		if(!*waiting)
+			wd_events_add_registration(wd_user_ip(user), login, code ? code->number : 0);
 	}
 	
 	return result;
@@ -784,6 +797,7 @@ uint32_t wd_registration_reply_new_code(wd_user_t *user, wi_string_t *expires, w
 		wd_reply_message(message);
 		
 		wi_log_info(WI_STR("%@ created invitation code %llu"), wd_user_identifier(user), code->number);
+		wd_events_add_with_code("code-created", code->number);
 	}
 	
 	return result;
@@ -823,6 +837,7 @@ uint32_t wd_registration_delete_code(wd_user_t *user, uint64_t number) {
 		return 540;
 	
 	wi_log_info(WI_STR("%@ deleted invitation code %llu"), wd_user_identifier(user), number);
+	wd_events_add_with_code("code-deleted", number);
 	
 	return 0;
 }
@@ -895,6 +910,8 @@ uint32_t wd_registration_decide(wd_user_t *user, wi_string_t *login, wi_boolean_
 			wd_user_identifier(user),
 			approve ? WI_STR("approved") : WI_STR("refused"),
 			login);
+		
+		wd_events_add_with_user(approve ? "application-approved" : "application-refused", login);
 	}
 	
 	return result;

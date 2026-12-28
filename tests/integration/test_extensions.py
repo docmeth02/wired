@@ -20,7 +20,7 @@ FORBIDDEN = ("\x01", "\r", "\x1b", "\x1d", "\x1e", "\x7f", "\x80", "\x85", "\x9f
 class ExtensionsTestCase(DaemonTestCase):
     def extended(self, server, user="guest", password="", extension=client.EXTENSION, **options):
         """An extended session, whose commands only have the tags that the test gives them."""
-        connection = self.connect(server)
+        connection = self.connect(server, **options.get("ends", {}))
         connection.hello()
         self.assertTrue(connection.negotiate(extension))
         connection.send("NICK", options.get("nick", user))
@@ -30,8 +30,8 @@ class ExtensionsTestCase(DaemonTestCase):
         connection.request("PING", reply=202)       # the server joins the public chat after the 201
         return connection
 
-    def plain(self, server, user="guest", password="", nick=None):
-        connection = self.connect(server)
+    def plain(self, server, user="guest", password="", nick=None, ends={}):
+        connection = self.connect(server, **ends)
         connection.hello()
         for command in (("NICK", nick or user), ("CLIENT", "Test/1.0 (Test; 1.0; none)"), ("USER", user),
                         ("PASS", client.password_hash(password))):

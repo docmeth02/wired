@@ -72,7 +72,11 @@ enum _wd_features {
 	WD_FEATURE_PICTURES					= (1 << 14),
 	
 	/* can reach all files, which depends on the account */
-	WD_FEATURE_ALL_FILES				= (1 << 15)
+	WD_FEATURE_ALL_FILES				= (1 << 15),
+	
+	WD_FEATURE_SETTINGS					= (1 << 16),
+	WD_FEATURE_MONITOR					= (1 << 17),
+	WD_FEATURE_EVENTS					= (1 << 18)
 };
 typedef uint32_t						wd_features_t;
 

@@ -109,6 +109,83 @@ struct _wd_store_picture {
 };
 typedef struct _wd_store_picture		wd_store_picture_t;
 
+/* A ban that ends by itself */
+struct _wd_store_ban {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	
+	/* what the address counts as, see wd_connections_client_for_ip() */
+	wi_string_t							*client;
+	
+	int64_t								time;
+	int64_t								end;
+	
+	/* what ends it while the server runs, by wi_monotonic_time_interval() */
+	wi_time_interval_t					monotonic_end;
+	
+	/* who was banned, and by whom */
+	wi_string_t							*user;
+	wi_string_t							*user_nick;
+	wi_boolean_t						is_member;
+	wi_string_t							*login;
+	wi_string_t							*nick;
+	wi_string_t							*reason;
+	
+	/* whether it is stored, and whether anything is stored for the client: that can also be an older one */
+	wi_boolean_t						is_stored;
+	wi_boolean_t						has_row;
+};
+typedef struct _wd_store_ban			wd_store_ban_t;
+
+/* the most that is kept: what anybody can cause without an account of a member has a part of its own */
+#define WD_STORE_MAX_EVENTS				40000
+#define WD_STORE_MAX_OUTSIDE_EVENTS		10000
+
+/* No account and no address has more of its part than one of so many */
+#define WD_STORE_EVENT_SHARES			10
+
+/* What somebody did. Which fields have a value depends on what it was, see events.c. */
+struct _wd_store_event {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	int64_t								time;
+	wi_string_t							*event;
+	
+	/* an identity, or an address as in a ban, or NULL if nobody did it. Only to count them. */
+	wi_string_t							*sender;
+	
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_boolean_t						is_member;
+	
+	/* to whom */
+	wi_string_t							*user;
+	wi_string_t							*user_nick;
+	wi_string_t							*ip;
+	
+	wi_string_t							*subject;
+	uint64_t							board;
+	
+	/* below the folder of all files, and which of the two were in a drop box */
+	wi_string_t							*path;
+	wi_string_t							*target;
+	uint32_t							dropboxes;
+	
+	wi_string_t							*old_value;
+	wi_string_t							*new_value;
+	
+	/* which of the two are only the beginning */
+	uint32_t							shortened;
+	
+	wi_string_t							*text;
+	uint64_t							amount;
+	wi_boolean_t						flag;
+	int64_t								last;
+};
+typedef struct _wd_store_event			wd_store_event_t;
+
 /* A line of the public chat, or a topic of it */
 struct _wd_store_entry {
 	wi_runtime_base_t					base;
@@ -435,6 +512,17 @@ wd_store_application_t *				wd_store_application_for_login(wi_string_t *, wd_sto
 wi_array_t *							wd_store_applications(void);
 wd_store_result_t						wd_store_delete_application(wi_string_t *);
 wi_boolean_t							wd_store_expire_applications(void);
+
+wd_store_ban_t *						wd_store_ban(void);
+wi_array_t *							wd_store_bans(void);
+wi_boolean_t							wd_store_add_ban(wd_store_ban_t *);
+wd_store_result_t						wd_store_delete_ban(wi_string_t *);
+wd_store_result_t						wd_store_delete_bans(void);
+
+wd_store_event_t *						wd_store_event(void);
+wi_array_t *							wd_store_events(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_add_event(wd_store_event_t *, int64_t);
+wi_boolean_t							wd_store_expire_events(int64_t);
 
 wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
 wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);

@@ -12,7 +12,8 @@ enum ServerMessage: Equatable, Sendable {
 	case agreement(Agreement?)
 	/// The end of a command with a tag, and its error if it has failed. A list of entries can have more than were sent, and
 	/// a page to the sysop is stored or not. The number is that of what was created.
-	case commandEnded(Tag, ServerError?, hasMore: Bool = false, delivery: PageDelivery? = nil, created: EntryID? = nil, isWaiting: Bool = false)
+	case commandEnded(Tag, ServerError?, hasMore: Bool = false, delivery: PageDelivery? = nil, created: EntryID? = nil, isWaiting: Bool = false,
+		summary: AnswerSummary? = nil)
 
 	case chat(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp(), pictures: [Picture] = [])
 	case action(ChatID, from: UserID, text: FormattedText, stamp: Stamp = Stamp())
@@ -88,6 +89,13 @@ enum ServerMessage: Equatable, Sendable {
 	case groupAccountName(String)
 	case groupAccountsCompleted
 	case invitationCode(InvitationCode)
+	case setting(ServerSetting)
+	/// Somebody has changed a setting of the server.
+	case settingChanged(ServerSetting)
+	case activity(UserActivity)
+	case userTransfer(UserTransfer)
+	case ban(Ban)
+	case event(ServerEvent)
 
 	case trackerCategory(String)
 	case trackerCategoriesCompleted
@@ -124,7 +132,8 @@ enum ServerMessage: Equatable, Sendable {
 			let attributes = fields.attributes(from: 2)
 
 			self = .commandEnded(try fields.number(0), ServerError(result: fields[1], attributes: attributes), hasMore: attributes.flag("more") == true,
-				delivery: PageDelivery(attributes), created: attributes.entryID(), isWaiting: attributes.flag("waiting") == true)
+				delivery: PageDelivery(attributes), created: attributes.entryID(), isWaiting: attributes.flag("waiting") == true,
+				summary: AnswerSummary(attributes))
 
 		case 300, 301:
 			let attributes = fields.attributes(from: 3)
@@ -217,6 +226,12 @@ enum ServerMessage: Equatable, Sendable {
 		case 620: self = .groupAccountName(fields[0])
 		case 621: self = .groupAccountsCompleted
 		case 630: self = .invitationCode(try InvitationCode(fields))
+		case 650: self = .setting(try ServerSetting(fields))
+		case 651: self = .settingChanged(try ServerSetting(fields))
+		case 660: self = .activity(try UserActivity(fields))
+		case 661: self = .userTransfer(try UserTransfer(fields))
+		case 662: self = .ban(try Ban(fields))
+		case 670: self = .event(try ServerEvent(fields))
 
 		case 710: self = .trackerCategory(fields.line(0))
 		case 711: self = .trackerCategoriesCompleted

@@ -27,8 +27,10 @@ extension Date {
 	}
 
 	/// The time since this date, such as "1:03" or "2 days, 4 hr".
-	var elapsedTime: String {
-		let elapsed = Duration.seconds(max(0, Date.now.timeIntervalSince(self).rounded()))
+	var elapsedTime: String { elapsedTime(at: .now) }
+
+	func elapsedTime(at date: Date) -> String {
+		let elapsed = Duration.seconds(max(0, date.timeIntervalSince(self).rounded()))
 
 		if elapsed < .seconds(3600) {
 			return elapsed.formatted(.time(pattern: .minuteSecond))

@@ -75,15 +75,10 @@ struct AdvancedPage: View {
 			Section("Users") {
 				SettingsToggle("Everybody can see the addresses of others", isOn: $config.showsAddresses)
 				SettingsNote("Otherwise only accounts with the privilege to get info about users see IP addresses and host names. Clients from 2011 need them to recognize users that they ignore.")
-				Picker("Keep logins", selection: $config.connectsTime) {
-					Text("Never").tag(ConfigModel.ConnectsTime.off)
-
-					ForEach(connectsTimes, id: \.self) { time in
-						name(of: time).tag(time)
-					}
-				}
-				.accessibilityLabel("Keep logins")
+				KeptTimePicker(title: "Keep logins", time: $config.connectsTime)
 				SettingsNote("New clients show who has logged in and when, without addresses. Members can hide themselves.")
+				KeptTimePicker(title: "Keep events", time: $config.eventsTime)
+				SettingsNote("New clients show the administrators what somebody did to the server or to others, for example failed logins, bans, changed accounts and deleted files. Logins and downloads are not part of it.")
 			}
 
 			Section("New Accounts") {
@@ -118,15 +113,7 @@ struct AdvancedPage: View {
 				SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group.")
 			}
 
-			Section("Chat") {
-				SettingsToggle("Store the public chat", isOn: $config.storesChat)
-				SettingsField("Days", text: $config.chatDays)
-					.disabled(!config.storesChat)
-				SettingsField("Size in MB", text: $config.chatSize)
-					.disabled(!config.storesChat)
-				SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
-			}
-
+			ChatSection(config: config)
 			PicturesSection(config: config)
 
 			Section("News") {
@@ -139,21 +126,6 @@ struct AdvancedPage: View {
 		.disabled(!config.isRead)
 	}
 
-	/// Another program may have set one that is not in the list.
-	private var connectsTimes: [ConfigModel.ConnectsTime] {
-		let choices = ConfigModel.ConnectsTime.choices
-
-		return config.connectsTime == .off || choices.contains(config.connectsTime) ? choices : [config.connectsTime] + choices
-	}
-
-	private func name(of time: ConfigModel.ConnectsTime) -> Text {
-		guard case .hours(let hours) = time else { return Text("Forever") }
-
-		let units: Set<Duration.UnitsFormatStyle.Unit> = hours < 72 ? [.hours] : [.days, .hours]
-
-		return Text(Duration.seconds(hours * 3600), format: .units(allowed: units, width: .wide))
-	}
-
 	private var hasNewAccountsGroup: Bool {
 		accounts.groupNames.contains(config.newAccountsGroup)
 	}
@@ -161,6 +133,54 @@ struct AdvancedPage: View {
 	/// The one that is set may be missing.
 	private var groups: [String] {
 		config.newAccountsGroup.isEmpty || hasNewAccountsGroup ? accounts.groupNames : accounts.groupNames + [config.newAccountsGroup]
+	}
+}
+
+/// For how long the server keeps something.
+struct KeptTimePicker: View {
+	let title: LocalizedStringKey
+	@Binding var time: ConfigModel.KeptTime
+
+	var body: some View {
+		Picker(title, selection: $time) {
+			Text("Never").tag(ConfigModel.KeptTime.off)
+
+			ForEach(choices, id: \.self) { choice in
+				name(of: choice).tag(choice)
+			}
+		}
+		.accessibilityLabel(title)
+	}
+
+	/// Another program may have set one that is not in the list.
+	private var choices: [ConfigModel.KeptTime] {
+		let choices = ConfigModel.KeptTime.choices
+
+		return time == .off || choices.contains(time) ? choices : [time] + choices
+	}
+
+	private func name(of time: ConfigModel.KeptTime) -> Text {
+		guard case .hours(let hours) = time else { return Text("Forever") }
+
+		let units: Set<Duration.UnitsFormatStyle.Unit> = hours < 72 ? [.hours] : [.days, .hours]
+
+		return Text(Duration.seconds(hours * 3600), format: .units(allowed: units, width: .wide))
+	}
+}
+
+/// Whether the server stores the public chat, and how much of it.
+struct ChatSection: View {
+	@Bindable var config: ConfigModel
+
+	var body: some View {
+		Section("Chat") {
+			SettingsToggle("Store the public chat", isOn: $config.storesChat)
+			SettingsField("Days", text: $config.chatDays)
+				.disabled(!config.storesChat)
+			SettingsField("Size in MB", text: $config.chatSize)
+				.disabled(!config.storesChat)
+			SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
+		}
 	}
 }
 

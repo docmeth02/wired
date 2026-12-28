@@ -154,7 +154,7 @@ void wi_test_settings_invalid(void) {
 		"regexp = a", "regexp = /(/", "regexp = /a/q"
 	};
 	wi_settings_t		*settings;
-	wi_string_t			*log;
+	wi_string_t			*log, *path;
 	wi_uinteger_t		i;
 	
 	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
@@ -186,6 +186,19 @@ void wi_test_settings_invalid(void) {
 	}
 	
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
+	
+	/* from another file, and without one */
+	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("name = c\nregister = yes\n"), path), "%m");
+	WI_TEST_ASSERT_TRUE(wi_settings_read_file_at_path(settings, path), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("c"), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+	
+	wi_settings_read_defaults(settings);
+	WI_TEST_ASSERT_FALSE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read_with_settings(WI_STR("name = a\n"), settings);
 	
 	/* a folder can be opened, but not read */
 	wi_settings_config_path = WI_STR("/tmp");

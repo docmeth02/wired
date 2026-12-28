@@ -84,6 +84,14 @@ attachments folder = Attachments
 # (default 720)
 connects time = 720
 
+# Number of hours for which new clients can list what somebody did to the server
+# or to others, such as failed logins, kicks, bans, changed accounts and deleted
+# files. Logins and downloads are not part of it. 0 records nothing, and
+# "unlimited" keeps them however old they are. There are never more than 40000
+# of members, and 10000 of guests and of those without an account.
+# (default 720)
+events time = 720
+
 # Maximum number of connections across all clients. Each transfer uses one
 # as well.
 # (default 400)

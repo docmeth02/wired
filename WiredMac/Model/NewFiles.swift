@@ -201,7 +201,7 @@ final class NewFiles {
 			try await session?.perform([.newFiles(since: start, before: last, limit: Self.pageLength)]) { message in
 				switch message {
 				case .newFile(let file) where file.number < files.last?.number ?? .max && files.count < Self.maximumCount: files.append(file)
-				case .commandEnded(_, _, hasMore: true, _, _, _): hasMore = true
+				case .commandEnded(_, _, hasMore: true, _, _, _, _): hasMore = true
 				default: break
 				}
 			}

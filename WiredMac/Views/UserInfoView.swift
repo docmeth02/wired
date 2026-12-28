@@ -133,7 +133,7 @@ struct UserInfoView: View {
 					DetailRow("person.idle", date.elapsedTime)
 				}
 
-				DetailRow("Version", info.clientDescription)
+				DetailRow("Version", info.clientVersion.clientDescription)
 				DetailRow("Cipher", info.cipherBits.map { String(localized: "\(info.cipher), \(String($0)) bits") } ?? info.cipher)
 			}
 
@@ -226,10 +226,10 @@ extension UserInfo {
 	}
 }
 
-private extension UserInfo {
+extension String {
 	/// "Wired Client 1.4 on macOS 27.0 (arm64)" for "Wired Client/1.4 (macOS; 27.0; arm64) (…)".
 	var clientDescription: String {
-		guard let match = clientVersion.firstMatch(of: /^([^\/]+)\/(\S+) \(([^;)]+); ([^;)]+); ([^)]+)\)/) else { return clientVersion }
+		guard let match = firstMatch(of: /^([^\/]+)\/(\S+) \(([^;)]+); ([^;)]+); ([^)]+)\)/) else { return self }
 
 		return String(localized: "\(String(match.1)) \(String(match.2)) on \(String(match.3)) \(String(match.4)) (\(String(match.5)))")
 	}

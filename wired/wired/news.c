@@ -36,6 +36,7 @@
 #include <wired/wired.h>
 
 #include "boards.h"
+#include "events.h"
 #include "commands.h"
 #include "messages.h"
 #include "news.h"
@@ -512,6 +513,9 @@ void wd_news_clear_news(void) {
 		code = 0;
 	
 	wi_lock_unlock(wd_news_lock);
+	
+	if(code == 0)
+		wd_events_add(wd_events_event("news-cleared", wd_users_user_for_thread()));
 	
 	wd_news_reply_result(code);
 }

@@ -375,6 +375,147 @@ final class ImageTests: ViewTestCase {
 		model.close(second)
 	}
 
+	func testMonitor() async throws {
+		let script = ScriptedMonitor()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedMonitor.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.monitor.canLoad == true }
+		try ScriptedMonitor.people.forEach(server.send)
+
+		let session = model.sessions[0], monitor = session.monitor
+
+		try await wait { session.publicChat.people.count == 3 }
+		model.show(.monitor, of: session)
+		monitor.isShown = true
+		try await wait { monitor.rows.count == 3 }
+		monitor.selection = 10
+		try await draw(model, name: "monitor", showing: "Harbor at night.aiff", "Waiting for the client", "Guest of Honor")
+		monitor.part = .bans
+		monitor.isShown = true
+		try await wait { monitor.bans.count == 2 }
+		monitor.selectedBan = 4
+		try await draw(model, name: "monitor-bans", showing: "Flooding the chat", "Permanent bans")
+		monitor.isShown = true
+		monitor.refresher.failureDelays = [.seconds(600)]
+		script.refusals = ["500"]
+		monitor.load()
+		try await wait { monitor.refresher.hasFailed }
+		model.alerts.dismiss()
+		try await draw(model, name: "monitor-outdated", showing: "Not current", "Barnacle")
+		script.bans = []
+		monitor.isShown = true
+		monitor.load()
+		try await wait { monitor.bans.isEmpty }
+		try await draw(model, name: "monitor-no-bans", showing: "Nobody", "Permanent bans")
+		model.close(session)
+	}
+
+	func testEventLog() async throws {
+		let script = ScriptedEvents()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedEvents.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		script.addAll()
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.eventLog.canLoad == true }
+
+		let session = model.sessions[0], log = session.eventLog
+
+		model.show(.eventLog, of: session)
+		log.isShown = true
+		try await wait { log.isLoaded }
+		try await draw(MainView(model: model), name: "events", size: NSSize(width: 1180, height: 900), showing: ["12 failed logins", "Account registered", "tide-turned", "30 days"])
+		log.selection = 26
+		try await draw(model, name: "events-setting", showing: "Old value", "Restore the Old Value")
+		log.selection = 2
+		try await draw(model, name: "events-kick", showing: "Flooding the chat", "Concerned login")
+		log.selection = nil
+		log.isShown = true
+		log.filter.search = "nothing"
+		try await wait { log.isLoaded && log.events.isEmpty }
+		try await draw(model, name: "events-none", showing: "No Matching Events")
+		script.switchOff()
+		log.isShown = true
+		log.filter = EventFilter()
+		try await wait { log.isLoaded && log.keptTime == 0 }
+		try await draw(model, name: "events-off", showing: "Switched Off")
+		model.close(session)
+	}
+
+	func testServerSettings() async throws {
+		let script = ScriptedSettings()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedSettings.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.configuration.canLoad == true }
+
+		let session = model.sessions[0], configuration = session.configuration
+
+		model.show(.serverSettings, of: session)
+		configuration.load()
+		try await wait { !configuration.settings.isEmpty && !configuration.isLoading }
+		try await draw(MainView(model: model), name: "server-settings", size: NSSize(width: 900, height: 1160),
+			showing: ["Downloads per client", "Keep logins", "Without a group"])
+
+		// No screen is high enough for all of them.
+		script.settings = ScriptedSettings.usual.filter { !$0.hasPrefix("total") && !$0.hasPrefix("client") }
+		configuration.load()
+		try await wait { configuration.setting(.totalDownloads) == nil }
+		configuration.setText("Quay", for: .name)
+		configuration.setText("0", for: .idleTime)
+		try server.send(script.set("name", to: "Harbor Radio"))
+		try await wait { configuration.changedByOthers == [.name] }
+		script.refusal = "540|setting=new-accounts-group"
+		configuration.setText("10", for: .idleTime)
+		configuration.setText("Nobody", for: .newAccountsGroup)
+		configuration.save()
+		try await wait { configuration.problem(.newAccountsGroup) != nil }
+		configuration.setText("0", for: .idleTime)
+		try await draw(MainView(model: model), name: "server-settings-problems", size: NSSize(width: 900, height: 1160),
+			showing: ["Somebody else has changed", "Enter a number from", "no such group"])
+
+		for file in ["unwritable", "changed"] {
+			script.end = "0|file=\(file)"
+			configuration.load()
+			try await wait { configuration.file?.rawValue == file }
+			try await draw(model, name: "server-settings-\(file)", showing: "wired.conf", "Check Again")
+		}
+
+		// The second half.
+		configuration.revert()
+		script.settings = ScriptedSettings.usual.filter { !["name", "description", "banner", "index"].contains($0.prefix { $0 != "|" && $0 != "-" }) && !$0.hasPrefix("total") && !$0.hasPrefix("client") }
+		script.end = "0|file=writable"
+		configuration.load()
+		try await wait { configuration.file == .writable }
+		configuration.setOn(true, for: .newsLimit)
+		XCTAssertTrue(configuration.canSave)
+		try await draw(MainView(model: model), name: "server-settings-rest", size: NSSize(width: 900, height: 1160), showing: ["Limit the number of entries"])
+		script.settings = script.settings.filter { $0.hasSuffix("fixed=1") }
+		configuration.load()
+		try await wait { configuration.setting(.pictures) == nil }
+		try await draw(model, name: "server-settings-fixed", showing: "Only on the Server", "quiet-hours")
+
+		model.close(session)
+	}
+
 	func testProfiles() async throws {
 		let server = try await startJoiningServer(version: .simulated, with: "profiles")
 		let model = try makeModel(bookmarks: [])
@@ -1220,8 +1361,8 @@ final class ImageTests: ViewTestCase {
 
 		try await draw(SheetView(model: model, sheet: .kick(person, session)).background(.background), name: "kick", size: NSSize(width: 460, height: 220),
 			showing: ["Kick", "Message"])
-		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
-			showing: ["can't come back"])
+		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 270),
+			showing: ["can't come back", "for example in an office"])
 		model.close(session)
 	}
 

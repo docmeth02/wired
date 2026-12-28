@@ -405,3 +405,36 @@ class AccountsTest(MaintenanceTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BansTest(MaintenanceTestCase):
+    """For somebody who has no other way in."""
+
+    def is_banned(self, server):
+        with server.connect() as connection:
+            return connection.request("HELLO", reply=(200, 511)).code == 511
+
+    def test_lift_all(self):
+        server = self.start_server(self.BOTH_ADDRESSES)
+        for running in (True, False):
+            with self.subTest(running=running):
+                admin, victim = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server)
+                admin.send("BAN", victim.uid, "")
+                victim.wait_closed()
+                if not running:
+                    server.stop()
+                self.assertIn("were lifted", self.command(server, "lift-bans"))
+                if running:
+                    self.assertTrue(self.is_banned(server), "the server has read it already")
+                    server.stop()
+                server.start()
+                self.assertFalse(self.is_banned(server))
+                self.assertEqual("There are no temporary bans.", self.command(server, "lift-bans"))
+
+    def test_failures(self):
+        server = self.start()
+        self.assertIn("Usage", self.command(server, "lift-bans", "guest", code=2))
+        server.stop()
+        os.remove(server.path("database"))
+        self.assertIn("There is no database", self.command(server, "lift-bans", code=1))
+        self.assertFalse(os.path.exists(server.path("database")))

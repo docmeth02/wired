@@ -143,7 +143,7 @@ struct Login: Sendable {
 						registration = .requested
 						link.send(.register(credentials.login, PasswordHash(password: credentials.password), code: code, text: text), tag: Self.registrationTag)
 
-					case .commandEnded(Self.registrationTag, let error, _, _, _, let isWaiting) where registration == .requested:
+					case .commandEnded(Self.registrationTag, let error, _, _, _, let isWaiting, _) where registration == .requested:
 						if let error { throw RegistrationFailure.refused(error) }
 						if isWaiting { throw RegistrationFailure.waiting }
 

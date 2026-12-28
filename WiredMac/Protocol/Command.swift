@@ -117,6 +117,18 @@ enum Command: Equatable, Sendable {
 	case createCode(expires: Date?, note: String)
 	case deleteCode(EntryID)
 
+	/// Lists the settings of the server.
+	case settings
+	/// Changes some of them by their names, all or none. An empty value stands for the default.
+	case setSettings([String: String])
+	/// Lists who is online, with their transfers. The user stays idle.
+	case monitor
+	/// Lists the bans that have not ended.
+	case bans
+	case liftBan(EntryID)
+	/// Lists events, the latest ones without `after`.
+	case events(EventFilter, after: EntryID?, before: EntryID?, limit: Int)
+
 	case trackerCategories
 	case trackerServers
 
@@ -139,7 +151,7 @@ enum Command: Equatable, Sendable {
 		// A search that fails ends like any other.
 		case .search, .privateChat, .join, .say, .me, .entries, .topicStart, .edit, .deleteEntry, .react, .reactions, .newFiles, .connects, .profile, .setProfile, .seen, .markers, .message, .postNews, .clearNews, .createFolder, .setKind, .setComment, .move, .delete,
 			.createUser, .createGroup, .editUser, .editGroup, .deleteUser, .deleteGroup, .register, .applications, .decide, .changePassword, .page, .pages, .deletePage,
-			.codes, .createCode, .deleteCode, .boards, .createBoard, .editBoard, .deleteBoard, .write, .attach, .picture:
+			.codes, .createCode, .deleteCode, .settings, .setSettings, .monitor, .bans, .liftBan, .events, .boards, .createBoard, .editBoard, .deleteBoard, .write, .attach, .picture:
 			.failure
 
 		case .hello, .client, .nick, .status, .icon, .user, .pass, .ping, .banner, .privileges, .who, .topic, .invite, .decline, .leave,
@@ -313,6 +325,15 @@ enum Command: Equatable, Sendable {
 		case .createCode(let date, let note):
 			("CREATECODE", (date.map { [.line("expires=\($0.protocolString)")] } ?? []) + (note.isEmpty ? [] : [.line("note=\(note)")]))
 		case .deleteCode(let id): ("DELETECODE", ["\(id)"])
+		case .settings: ("SETTINGS", [])
+		case .monitor: ("MONITOR", [])
+		case .bans: ("BANS", [])
+		case .liftBan(let id): ("LIFTBAN", ["\(id)"])
+		case .events(let filter, let after, let before, let limit):
+			("EVENTS", (after.map { ["after=\($0)"] } ?? []) + (before.map { ["before=\($0)"] } ?? []) + ["limit=\(limit)"]
+				+ (filter.group.map { ["group=\($0.rawValue)"] } ?? []) + (filter.login.isEmpty ? [] : [.line("login=\(filter.login)")])
+				+ (filter.search.isEmpty ? [] : [.line("search=\(filter.search)")]))
+		case .setSettings(let values): ("SETSETTINGS", values.sorted { $0.key < $1.key }.map { .line("\($0.key)=\($0.value)") })
 
 		case .trackerCategories: ("CATEGORIES", [])
 		case .trackerServers: ("SERVERS", [])

@@ -1043,7 +1043,7 @@ class FailureTest(HistoryTestCase):
             self.assert_codes(session, ((500, "ENTRIES", "c1"), (500, "EDIT", 1, "x"), (500, "DELETEENTRY", 1),
                                         (500, "SEEN", "c1", 1), (500, "MARKERS")))
         new = self.member(server, extension=client.EXTENSION)
-        self.assertEqual((WITHOUT_ENTRIES, {"protocol", "command", "text"}), (new.extension, set(new.parameters)))
+        self.assertEqual((WITHOUT_ENTRIES + " settings=1 monitor=1", {"protocol", "command", "text"}), (new.extension, set(new.parameters)))
         self.assertEqual(501, new.run("ENTRIES", "c1").code)
 
     def test_while_running(self):

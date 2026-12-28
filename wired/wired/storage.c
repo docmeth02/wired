@@ -168,8 +168,8 @@ wi_string_t * wd_storage_prepare_file(wi_string_t *path, const void *bytes, size
 		return NULL;
 	}
 	
-	/* only root can keep a different owner */
-	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && geteuid() == 0)
+	/* only root can keep a different owner, but others their groups: whoever changed the file as a member still can */
+	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && fchown(fd, -1, sb.st_gid) < 0 && geteuid() == 0)
 		wi_log_warn(WI_STR("Could not keep the owner of %@: %s"), path, strerror(errno));
 	
 	result = (wd_storage_write_descriptor(fd, bytes, length) &&
@@ -222,6 +222,30 @@ void wd_storage_sync_folder(wi_string_t *path) {
 		(void) fsync(fd);
 		close(fd);
 	}
+}
+
+
+
+/* Where links lead to, or NULL */
+wi_string_t * wd_storage_resolved_path(wi_string_t *path) {
+	char		target[MAXPATHLEN];
+	
+	return wd_storage_resolve_link(path, target, sizeof(target)) ? wi_string_with_cstring(target) : NULL;
+}
+
+
+
+/* Write protection counts for root as well. A file on another volume than its folder is mounted there, as in a container,
+   and nothing can take its place. The new file would belong to this user, so one of somebody else stays as it is. */
+wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
+	struct stat		sb, folder_sb;
+	char			target[MAXPATHLEN], folder[MAXPATHLEN];
+	
+	return (wd_storage_resolve_link(path, target, sizeof(target)) && wd_storage_resolve_folder(path, folder, sizeof(folder)) &&
+			stat(target, &sb) == 0 && stat(folder, &folder_sb) == 0 &&
+			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && (folder_sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) &&
+			sb.st_dev == folder_sb.st_dev && (sb.st_uid == geteuid() || geteuid() == 0) &&
+			faccessat(AT_FDCWD, target, W_OK, AT_EACCESS) == 0 && faccessat(AT_FDCWD, folder, W_OK, AT_EACCESS) == 0);
 }
 
 

@@ -62,6 +62,8 @@ static int								wd_maintenance_back_up(wi_array_t *, wi_string_t *);
 static int								wd_maintenance_restore_database(wi_array_t *, wi_string_t *);
 static int								wd_maintenance_restore_accounts(wi_array_t *);
 static int								wd_maintenance_restore_accounts_with_names(wi_array_t *, wi_boolean_t);
+static int								wd_maintenance_lift_bans(wi_array_t *);
+static wi_boolean_t						wd_maintenance_open_store(void);
 static int								wd_maintenance_usage(void);
 
 static wi_boolean_t						wd_maintenance_lock_accounts(int *, int *);
@@ -91,6 +93,8 @@ int wd_maintenance_run(int argc, const char **argv, wi_string_t *folder) {
 		return wd_maintenance_restore_database(arguments, folder);
 	else if(strcmp(argv[0], "restore-accounts") == 0)
 		return wd_maintenance_restore_accounts(arguments);
+	else if(strcmp(argv[0], "lift-bans") == 0)
+		return wd_maintenance_lift_bans(arguments);
 	
 	return wd_maintenance_usage();
 }
@@ -106,7 +110,8 @@ Commands:\n\
     restore-database [file]         put a copy in its place, or go on with the one\n\
                                     that was restored there\n\
     restore-accounts [-y] [name...] give accounts back what an older version has\n\
-                                    dropped; -y does not ask\n");
+                                    dropped; -y does not ask\n\
+    lift-bans                       end all temporary bans\n");
 	
 	return 2;
 }
@@ -176,23 +181,55 @@ static int wd_maintenance_restore_accounts(wi_array_t *names) {
 	if(confirmed)
 		names = wi_array_subarray_with_range(names, wi_make_range(1, wi_array_count(names) - 1));
 	
+	if(wd_maintenance_open_store())
+		status = wd_maintenance_restore_accounts_with_names(names, confirmed);
+	
+	wd_store_close();
+	
+	return status;
+}
+
+
+
+/* As the user of the server, for wd_store_close() afterwards */
+static wi_boolean_t wd_maintenance_open_store(void) {
 	wi_switch_user(wd_settings->user, wd_settings->group);
 	
 	/* a new one would know nothing */
 	if(wd_storage_is_missing(wd_settings->database)) {
 		wi_log_error(WI_STR("There is no database %@"), wd_settings->database);
 		
-		return 1;
+		return false;
 	}
 	
 	wd_store_open(wd_settings->database);
 	
-	if(wd_store_is_available())
-		status = wd_maintenance_restore_accounts_with_names(names, confirmed);
+	return wd_store_is_available();
+}
+
+
+
+/* For somebody who can't log in any more to lift one. The server only reads them when it starts. */
+static int wd_maintenance_lift_bans(wi_array_t *arguments) {
+	wd_store_result_t	result = WD_STORE_FAILED;
+	
+	if(wi_array_count(arguments) > 0)
+		return wd_maintenance_usage();
+	
+	if(wd_maintenance_open_store())
+		result = wd_store_delete_bans();
 	
 	wd_store_close();
 	
-	return status;
+	if(result == WD_STORE_FAILED)
+		return 1;
+	
+	if(result == WD_STORE_NOT_FOUND)
+		printf("There are no temporary bans.\n");
+	else
+		printf("All temporary bans were lifted. If the server is running, start it again (\"wiredctl restart\").\n");
+	
+	return 0;
 }
 
 

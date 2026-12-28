@@ -122,14 +122,15 @@ void								wd_accounts_end_reading(void);
 
 wd_accounts_result_t				wd_accounts_create_user(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_create_group(wd_account_t *, wi_string_t *);
-wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *);
-wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *);
+wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *, wi_string_t **);
+wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *, wi_string_t **);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *, wi_boolean_t);
 void								wd_accounts_finish_deletions(void);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);
 wi_boolean_t						wd_accounts_add_member_of_group(wi_string_t *, wi_string_t *, wi_string_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_change_password(wi_string_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_check_invitation(wd_account_t *);
+wd_accounts_result_t				wd_accounts_check_group_for_registration(wd_account_t *);
 wd_accounts_result_t				wd_accounts_check_invitation_by_account(wi_string_t *, wd_account_t *, wd_account_t **);
 void								wd_accounts_identify(void);
 void								wd_accounts_identify_for_login(wd_account_t *);

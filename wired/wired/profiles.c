@@ -51,20 +51,16 @@
 #define WD_PROFILES_IMAGE_CHARACTERS	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 /* in the setting */
-#define WD_PROFILES_UNLIMITED			"unlimited"
-#define WD_PROFILES_MAX_HOURS			1000000
 
 /* between deletions of old logins */
 #define WD_PROFILES_TIMER_INTERVAL		60.0
 
 
 static void								wd_profiles_update_with_timer(wi_timer_t *);
-static wi_boolean_t						wd_profiles_read_connects_time(wi_string_t *, int64_t *);
 static int64_t							wd_profiles_first_connect_time(void);
 static wi_string_t *						wd_profiles_hidden_accounts(void);
 static wi_boolean_t						wd_profiles_account_is_hidden(wd_account_t *);
 
-static wi_boolean_t						wd_profiles_image_is_valid(wi_string_t *);
 static wi_boolean_t						wd_profiles_links_are_valid(wi_string_t *);
 static wi_boolean_t						wd_profiles_is_connected(wi_string_t *);
 
@@ -90,8 +86,8 @@ void wd_profiles_schedule(void) {
 void wd_profiles_apply_settings(void) {
 	int64_t			time;
 	
-	if(!wd_profiles_read_connects_time(wd_settings->connectstime, &time))
-		wi_log_warn(WI_STR("The setting \"connects time\" must be a number of hours or \"" WD_PROFILES_UNLIMITED "\", logins are not recorded"));
+	if(!wd_text_parse_hours(wd_settings->connectstime, &time))
+		wi_log_warn(WI_STR("The setting \"connects time\" must be a number of hours or \"" WD_TEXT_UNLIMITED "\", logins are not recorded"));
 	
 	wd_store_expire_connects(wd_profiles_first_connect_time());
 }
@@ -106,34 +102,11 @@ static void wd_profiles_update_with_timer(wi_timer_t *timer) {
 
 #pragma mark -
 
-/* In seconds, or -1 without a limit. Another value stands for the safest one. */
-static wi_boolean_t wd_profiles_read_connects_time(wi_string_t *string, int64_t *time) {
-	uint64_t		hours;
-	
-	if(wi_is_equal(string, WI_STR(WD_PROFILES_UNLIMITED))) {
-		*time = -1;
-		
-		return true;
-	}
-	
-	if(!wd_text_parse_number(wi_string_cstring(string), WD_PROFILES_MAX_HOURS, &hours)) {
-		*time = 0;
-		
-		return false;
-	}
-	
-	*time = hours * 3600;
-	
-	return true;
-}
-
-
-
 /* Logins before are neither kept nor listed */
 static int64_t wd_profiles_first_connect_time(void) {
 	int64_t			interval;
 	
-	wd_profiles_read_connects_time(wd_settings->connectstime, &interval);
+	wd_text_parse_hours(wd_settings->connectstime, &interval);
 	
 	if(interval == 0)
 		return INT64_MAX;
@@ -197,7 +170,7 @@ uint32_t wd_profiles_change(wd_store_profile_changes_t *changes) {
 		return code;
 	
 	if((changes->text && (wi_string_length(changes->text) > WD_PROFILES_TEXT_LENGTH || !wd_text_is_valid(changes->text, true))) ||
-	   (changes->image && !wd_profiles_image_is_valid(changes->image)) ||
+	   (changes->image && !wd_profiles_image_is_valid(changes->image, true)) ||
 	   (changes->links && !wd_profiles_links_are_valid(changes->links)))
 		return 542;
 	
@@ -209,8 +182,8 @@ uint32_t wd_profiles_change(wd_store_profile_changes_t *changes) {
 
 
 
-/* In Base64 with its padding. Only what the format is can be seen at the first bytes. */
-static wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image) {
+/* In Base64 with its padding. Only what the format is can be seen at the first bytes: PNG or, if allowed, JPEG. */
+wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image, wi_boolean_t jpeg) {
 	const char			*string = wi_string_cstring(image);
 	unsigned char		bytes[12];
 	size_t				length = wi_string_length(image), characters;
@@ -227,7 +200,7 @@ static wi_boolean_t wd_profiles_image_is_valid(wi_string_t *image) {
 	if(EVP_DecodeBlock(bytes, (const unsigned char *) string, 16) != sizeof(bytes))
 		return false;
 	
-	return (memcmp(bytes, "\x89PNG\r\n\x1A\n", 8) == 0 || memcmp(bytes, "\xFF\xD8\xFF", 3) == 0);
+	return (memcmp(bytes, "\x89PNG\r\n\x1A\n", 8) == 0 || (jpeg && memcmp(bytes, "\xFF\xD8\xFF", 3) == 0));
 }
 
 

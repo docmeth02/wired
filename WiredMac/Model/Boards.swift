@@ -352,7 +352,7 @@ final class Boards {
 				switch message {
 				case .board(let board) where boards.count < Self.maximumBoards: boards.append(board)
 				case .entry(let entry) where entry.kind == .post && page.count < 200: page.append(entry)
-				case .commandEnded(_, _, hasMore: true, _, _, _): hasMore = true
+				case .commandEnded(_, _, hasMore: true, _, _, _, _): hasMore = true
 				default: break
 				}
 			}
@@ -1116,7 +1116,7 @@ final class Boards {
 		var id: EntryID?
 
 		try await session.perform([command]) { message in
-			if case .commandEnded(_, _, _, _, let created?, _) = message {
+			if case .commandEnded(_, _, _, _, let created?, _, _) = message {
 				id = created
 			}
 		}

@@ -46,6 +46,7 @@
 
 #include "accounts.h"
 #include "commands.h"
+#include "events.h"
 #include "files.h"
 #include "main.h"
 #include "newfiles.h"
@@ -78,6 +79,7 @@ static wi_file_offset_t						wd_files_count_path(wi_string_t *, wi_boolean_t);
 
 static wi_boolean_t							wd_files_links_allow_move(wi_string_t *, wi_string_t *);
 static wi_boolean_t							wd_files_link_leaves_folder(const char *, wi_uinteger_t);
+static wi_boolean_t							wd_files_path_in_folder_is_dropbox(wi_string_t *, wi_string_t *);
 static void									wd_files_move_thread(wi_runtime_instance_t *);
 
 static void									wd_files_search_index(wi_string_t *);
@@ -577,6 +579,7 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	if(result) {
 		wd_files_move_comment(frompath, topath);
 		wd_newfiles_move(frompath, topath);
+		wd_events_add_with_paths("file-moved", frompath, topath);
 	} else {
 		if(wi_error_code() == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
@@ -687,6 +690,7 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 		if(wi_fs_delete_path(realfrompath)) {
 			wd_files_move_comment(frompath, topath);
 			wd_newfiles_move(frompath, topath);
+			wd_events_add_with_paths("file-moved", frompath, topath);
 		} else {
 			wi_log_warn(WI_STR("Could not delete %@: %m"), realfrompath);
 		}
@@ -1798,12 +1802,25 @@ static wi_boolean_t wd_files_name_has_control_characters(wi_string_t *name) {
 
 
 wi_boolean_t wd_files_path_is_dropbox(wi_string_t *path) {
+	return wd_files_path_in_folder_is_dropbox(wd_files_real_path(WI_STR("/")), path);
+}
+
+
+
+/* The same for a path that another user sees, whose account can have another folder */
+wi_boolean_t wd_files_path_of_user_is_dropbox(wd_user_t *user, wi_string_t *path) {
+	return wd_files_path_in_folder_is_dropbox(wd_settings->files, wd_files_server_path(wd_user_account(user), path));
+}
+
+
+
+static wi_boolean_t wd_files_path_in_folder_is_dropbox(wi_string_t *folder, wi_string_t *path) {
 	wi_mutable_string_t		*realpath;
 	wi_string_t				*dirpath;
 	wi_array_t				*array;
 	wi_uinteger_t			i, count;
 	
-	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(wd_files_real_path(WI_STR("/")))));
+	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(folder)));
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	array		= wi_string_path_components(dirpath);
 	count		= wi_array_count(array);
@@ -1817,6 +1834,16 @@ wi_boolean_t wd_files_path_is_dropbox(wi_string_t *path) {
 	}
 	
 	return false;
+}
+
+
+
+/* What is a path for a user with this account, as a path in the folder of all files */
+wi_string_t * wd_files_server_path(wd_account_t *account, wi_string_t *path) {
+	if(!account || !account->files)
+		return wi_string_by_normalizing_path(path);
+	
+	return wi_string_by_normalizing_path(wi_string_with_format(WI_STR("/%@/%@"), account->files, path));
 }
 
 

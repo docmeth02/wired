@@ -114,6 +114,7 @@ static wi_boolean_t					wd_accounts_withhold_rights(const wd_accounts_power_t *,
 static wi_boolean_t					wd_accounts_power_covers_account(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_group(const wd_accounts_power_t *, wd_account_t *, wi_boolean_t);
 static wi_boolean_t					wd_accounts_power_covers_new_member(const wd_accounts_power_t *, wd_account_t *);
+static wd_accounts_result_t			wd_accounts_check_new_member(const wd_accounts_power_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_privileges_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_has_limits_of_account(wd_account_t *, wd_account_t *);
 static wi_boolean_t					wd_accounts_limit_is_inside(wi_uinteger_t, wi_uinteger_t);
@@ -129,6 +130,9 @@ static wi_boolean_t					wd_accounts_belongs_to_user(wd_account_t *, wd_user_t *)
 static void							wd_accounts_drop_deleted_identity(wd_account_t *);
 static void							wd_accounts_sreply_privileges(wd_user_t *);
 static void							wd_accounts_add_rights(wd_message_t *, wd_account_t *, wi_boolean_t);
+static wi_boolean_t					wd_accounts_have_same_privileges(const wd_account_t *, const wd_account_t *);
+static wi_boolean_t					wd_accounts_have_same_string(wi_string_t *, wi_string_t *);
+static wi_string_t *				wd_accounts_differences(const wd_account_t *, const wd_account_t *, wi_boolean_t);
 static void							wd_accounts_copy_attributes(wd_account_t *, wd_account_t *);
 
 static wi_boolean_t					wd_account_is_valid(wd_account_t *);
@@ -646,9 +650,10 @@ wd_accounts_result_t wd_accounts_create_group(wd_account_t *account, wi_string_t
 
 
 
-wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *changes) {
+/* Also returns what is different now, separated as in a message, as nobody else knows how it was before. The same for groups. */
+wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *changes, wi_string_t **differences) {
 	wd_accounts_power_t		power;
-	wd_account_t			*existing_account;
+	wd_account_t			*existing_account, old_account;
 	wd_accounts_result_t	result;
 	wd_rights_t				old_rights;
 	wi_string_t				*old_group, *path = wd_settings->users;
@@ -682,6 +687,11 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *c
 				? existing_account->password
 				: wd_password_with_token(existing_account->password));
 		
+		old_account			= *existing_account;
+		old_account.group	= wi_autorelease(wi_retain(existing_account->group));
+		old_account.files	= wi_autorelease(wi_retain(existing_account->files));
+		old_account.rights	= wi_autorelease(wi_retain(existing_account->rights));
+		
 		wd_accounts_copy_attributes(account, existing_account);
 		
 		if(changes)
@@ -689,6 +699,9 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *c
 		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
 		result = wd_accounts_check_user(&power, existing_account, old_rights, old_group);
+		
+		/* which may have taken away more rights */
+		*differences = wd_accounts_differences(&old_account, existing_account, !keep_password);
 		
 		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_USER, path, account->name, wd_account_user_line(existing_account)))
 			result = WD_ACCOUNTS_FAILED;
@@ -706,9 +719,9 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *c
 
 
 
-wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *changes) {
+wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *changes, wi_string_t **differences) {
 	wd_accounts_power_t		power;
-	wd_account_t			*existing_account;
+	wd_account_t			*existing_account, old_account;
 	wd_accounts_result_t	result;
 	wd_rights_t				old_rights;
 	wi_string_t				*path = wd_settings->groups;
@@ -733,6 +746,11 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *
 		old_rights	= wd_rights_for_account(existing_account, true);
 		had_files	= wd_account_has_folder(existing_account);
 		
+		old_account			= *existing_account;
+		old_account.group	= wi_autorelease(wi_retain(existing_account->group));
+		old_account.files	= wi_autorelease(wi_retain(existing_account->files));
+		old_account.rights	= wi_autorelease(wi_retain(existing_account->rights));
+		
 		wd_accounts_copy_attributes(account, existing_account);
 		
 		if(changes)
@@ -740,6 +758,8 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *
 		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
 		result = wd_accounts_check_group(&power, existing_account, old_rights);
+		
+		*differences = wd_accounts_differences(&old_account, existing_account, false);
 		
 		if(result == WD_ACCOUNTS_OK && had_files && !wd_account_has_folder(existing_account))
 			result = wd_accounts_check_folders_of_members(&power, existing_account->name);
@@ -1394,10 +1414,29 @@ static wi_boolean_t wd_accounts_power_covers_new_member(const wd_accounts_power_
 wd_accounts_result_t wd_accounts_check_invitation(wd_account_t *group) {
 	wd_accounts_power_t		power;
 	
-	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE) || !wd_accounts_power_covers_new_member(&power, group))
+	if(!wd_accounts_get_power(&power) || !(power.rights & WD_RIGHT_INVITE))
 		return WD_ACCOUNTS_DENIED;
 	
-	return power.account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access(&power, wd_accounts_new_member(group), NULL);
+	return wd_accounts_check_new_member(&power, group);
+}
+
+
+
+/* Whether the user can let others register in the group. Must be called between wd_accounts_begin_reading() and
+   wd_accounts_end_reading(). */
+wd_accounts_result_t wd_accounts_check_group_for_registration(wd_account_t *group) {
+	wd_accounts_power_t		power;
+	
+	return wd_accounts_get_power(&power) ? wd_accounts_check_new_member(&power, group) : WD_ACCOUNTS_DENIED;
+}
+
+
+
+static wd_accounts_result_t wd_accounts_check_new_member(const wd_accounts_power_t *power, wd_account_t *group) {
+	if(!wd_accounts_power_covers_new_member(power, group))
+		return WD_ACCOUNTS_DENIED;
+	
+	return power->account->elevate_privileges ? WD_ACCOUNTS_OK : wd_accounts_check_access(power, wd_accounts_new_member(group), NULL);
 }
 
 
@@ -1880,6 +1919,66 @@ static void wd_accounts_sreply_privileges(wd_user_t *user) {
 	wd_message_add_attribute(message, WD_FEATURE_RIGHTS | WD_FEATURE_CHANGE, WI_STR("effective=%@"), wd_rights_names(wd_user_rights(user)));
 	
 	wd_sreply_message(user, message);
+}
+
+
+
+static wi_boolean_t wd_accounts_have_same_privileges(const wd_account_t *account, const wd_account_t *other_account) {
+	return (account->get_user_info == other_account->get_user_info &&
+			account->broadcast == other_account->broadcast &&
+			account->post_news == other_account->post_news &&
+			account->clear_news == other_account->clear_news &&
+			account->download == other_account->download &&
+			account->upload == other_account->upload &&
+			account->upload_anywhere == other_account->upload_anywhere &&
+			account->create_folders == other_account->create_folders &&
+			account->alter_files == other_account->alter_files &&
+			account->delete_files == other_account->delete_files &&
+			account->view_dropboxes == other_account->view_dropboxes &&
+			account->create_accounts == other_account->create_accounts &&
+			account->edit_accounts == other_account->edit_accounts &&
+			account->delete_accounts == other_account->delete_accounts &&
+			account->elevate_privileges == other_account->elevate_privileges &&
+			account->kick_users == other_account->kick_users &&
+			account->ban_users == other_account->ban_users &&
+			account->cannot_be_kicked == other_account->cannot_be_kicked &&
+			account->set_topic == other_account->set_topic);
+}
+
+
+
+static wi_string_t * wd_accounts_differences(const wd_account_t *old_account, const wd_account_t *account, wi_boolean_t is_password_different) {
+	wi_mutable_array_t	*differences;
+	
+	differences = wi_mutable_array();
+	
+	if(is_password_different)
+		wi_mutable_array_add_data(differences, WI_STR("password"));
+	
+	if(!wd_accounts_have_same_string(old_account->group, account->group))
+		wi_mutable_array_add_data(differences, WI_STR("group"));
+	
+	if(!wd_accounts_have_same_privileges(old_account, account))
+		wi_mutable_array_add_data(differences, WI_STR("privileges"));
+	
+	if(!wd_accounts_have_same_string(old_account->rights, account->rights))
+		wi_mutable_array_add_data(differences, WI_STR("rights"));
+	
+	if(old_account->download_speed != account->download_speed || old_account->upload_speed != account->upload_speed ||
+	   old_account->download_limit != account->download_limit || old_account->upload_limit != account->upload_limit)
+		wi_mutable_array_add_data(differences, WI_STR("limits"));
+	
+	if(!wd_accounts_have_same_string(old_account->files, account->files))
+		wi_mutable_array_add_data(differences, WI_STR("folder"));
+	
+	return wi_array_components_joined_by_string(differences, WI_STR(WD_GROUP_SEPARATOR_STR));
+}
+
+
+
+/* None is the same as an empty one */
+static wi_boolean_t wd_accounts_have_same_string(wi_string_t *string, wi_string_t *other_string) {
+	return wi_is_equal(string ? string : WI_STR(""), other_string ? other_string : WI_STR(""));
 }
 
 

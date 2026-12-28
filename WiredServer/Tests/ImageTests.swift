@@ -113,7 +113,7 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com", "Everybody can see the addresses of others")
 		// With what the window only shows after scrolling.
 		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-page", size: NSSize(width: 620, height: 1600),
-			showing: ["New Accounts", "With an invitation code", "Store the public chat", "Size in MB"])
+			showing: ["New Accounts", "With an invitation code", "Keep events", "Store the public chat"])
 		config.newAccountsGroup = ""
 		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-no-group", size: NSSize(width: 620, height: 1600),
 			showing: ["Without a group, nobody can create", "Members"])
@@ -121,6 +121,9 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-missing-group", size: NSSize(width: 620, height: 1600),
 			showing: ["Without it, nobody can create", "Members"])
 		config.newAccountsGroup = "members"
+		// The window can not be higher than the screen.
+		try await draw(Form { ChatSection(config: config) }.formStyle(.grouped), name: "advanced-chat", size: NSSize(width: 620, height: 280),
+			showing: ["Store the public chat", "Days", "Size in MB"])
 		try await draw(Form { PicturesSection(config: config) }.formStyle(.grouped), name: "advanced-pictures", size: NSSize(width: 620, height: 480),
 			showing: ["Users of new clients can send pictures", "Size of all pictures in MB", "Put public pictures into the files folder"])
 		model.show(.system)
