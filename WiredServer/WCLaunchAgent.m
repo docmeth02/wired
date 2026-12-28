@@ -274,15 +274,19 @@
 
 
 
-/* The application with another name whose server starts at login, such as "Wired Server" before this one was renamed */
-- (NSString *)otherApplicationName {
+/* The name of the application whose server starts at login, if it is one from before this application was renamed */
+- (NSString *)oldApplicationName {
 	NSString	*path, *name;
 	
 	path = [[[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] objectForKey:@"ProgramArguments"] firstObject];
 	path = [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
 	name = [path lastPathComponent];
 	
-	if(![[name pathExtension] isEqualToString:@"app"] || [name isEqualToString:[[[NSBundle mainBundle] bundlePath] lastPathComponent]])
+	if(![name hasPrefix:@"Wired Server"] || ![[name pathExtension] isEqualToString:@"app"])
+		return NULL;
+	
+	/* The user may have given this one the old name */
+	if([name isEqualToString:[[[NSBundle mainBundle] bundlePath] lastPathComponent]])
 		return NULL;
 	
 	return [name stringByDeletingPathExtension];

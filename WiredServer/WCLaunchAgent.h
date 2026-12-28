@@ -45,7 +45,7 @@
 - (BOOL)startsAtLogin;
 - (BOOL)setStartsAtLogin:(BOOL)value error:(NSError **)error;
 - (BOOL)isOutdated;
-- (NSString *)otherApplicationName;
+- (NSString *)oldApplicationName;
 - (BOOL)update:(NSError **)error;
 
 - (BOOL)isRunning;

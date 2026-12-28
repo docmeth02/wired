@@ -670,28 +670,34 @@ final class ModelTests: ServerAppTestCase {
 	}
 
 	/// The application was called "Wired Server", and its server may start at login.
-	func testTakeoverFromAnotherApplication() async throws {
+	func testTakeoverFromTheOldApplication() async throws {
 		let agent = WCLaunchAgent.shared()!
 		let first = try await openModel()
 
 		prompter.passwords = ["secret"]
 		first.config.setStartsAtLogin(true)
-		XCTAssertNil(agent.otherApplicationName())
+		XCTAssertNil(agent.oldApplicationName())
 
 		let job = try String(contentsOfFile: agent.loginPath(), encoding: .utf8)
 		let program = try XCTUnwrap(WCServer.shared().executablePath())
 
 		try job.replacing(program, with: "/Applications/Wired Server.app/Contents/MacOS/wired")
 			.write(toFile: agent.loginPath(), atomically: true, encoding: .utf8)
-		XCTAssertEqual(agent.otherApplicationName(), "Wired Server")
+		XCTAssertEqual(agent.oldApplicationName(), "Wired Server")
 		_ = try await openModel()
 		XCTAssertEqual(prompter.takeovers, ["Wired Server"])
 		XCTAssertFalse(agent.isOutdated())
 		_ = try await openModel()
 		XCTAssertEqual(prompter.takeovers, ["Wired Server"], "it is only said once")
 
+		try job.replacing(program, with: "/Applications/Wired Classic Server 2.app/Contents/MacOS/wired")
+			.write(toFile: agent.loginPath(), atomically: true, encoding: .utf8)
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers.count, 1, "the application has only been moved or renamed by the user")
+		XCTAssertFalse(agent.isOutdated())
+
 		first.config.setStartsAtLogin(false)
-		XCTAssertNil(agent.otherApplicationName())
+		XCTAssertNil(agent.oldApplicationName())
 		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
 	}
 
