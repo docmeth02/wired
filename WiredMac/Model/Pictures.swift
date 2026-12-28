@@ -104,7 +104,7 @@ actor PictureDecoder {
 	func decode(_ data: Data, asAnimationOf still: ShownPicture) throws(PictureError) -> ShownPicture {
 		let content = try decode(data)
 
-		guard content.isAnimated, content.file.shownDimensions.hasProportions(of: still.file.shownDimensions), content.image.resembles(still.image) else { throw .unreadable }
+		guard content.isAnimated, content.file.shownDimensions.hasProportions(of: still.file.shownDimensions), content.file.begins(with: still.image, decodedAs: content.image) else { throw .unreadable }
 
 		return content
 	}

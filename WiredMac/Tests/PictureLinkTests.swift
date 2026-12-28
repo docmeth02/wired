@@ -399,6 +399,32 @@ final class PictureLinkTests: ServerTestCase {
 		XCTAssertEqual(provider.types.withLock { $0 }, [])
 	}
 
+	/// What Chrome 159 has copied, also while it showed another frame, and drawn in other colours.
+	func testChromium() async throws {
+		let names = ["transparent", "interlaced", "local-palette", "part", "dark-part"]
+
+		for (name, copy) in names.map({ ($0, $0) }) + [("interlaced", "interlaced-p3")] {
+			let animation = try TestPicture.fixture("chromium/\(name).gif")
+
+			still = try TestPicture.fixture("chromium/\(copy).png")
+			try answer(with: StandIn.Answer(content: animation))
+
+			let draft = try await paste(Browser.chromium.html())
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation], copy)
+		}
+
+		// None of them is another one, except for the two with the same picture.
+		for name in names {
+			still = try TestPicture.fixture("chromium/\(name).png")
+
+			for other in names where other != name && Set([name, other]) != ["interlaced", "local-palette"] {
+				try answer(with: StandIn.Answer(content: try TestPicture.fixture("chromium/\(other).gif")))
+				assertStill(try await paste(), "\(name), \(other)")
+			}
+		}
+	}
+
 	func testAnimation() async throws {
 		try answer(with: StandIn.Answer(headers: ["Content-Type": "text/plain", "Set-Cookie": "id=1; Path=/"], content: animation))
 

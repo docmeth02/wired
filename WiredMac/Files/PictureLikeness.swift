@@ -7,6 +7,47 @@ extension PictureDimensions {
 	}
 }
 
+extension PictureFile {
+	/// Whether this animation begins with the picture. `image` is its first frame, as the system decodes it.
+	func begins(with still: CGImage, decodedAs image: CGImage) -> Bool {
+		(firstFrame.flatMap(image.showing) ?? image).resembles(still)
+	}
+
+	/// The part of an animation that its first frame has, from 0 to 1, or `nil` if that is everything. Browsers leave the rest
+	/// transparent, but the system makes it black.
+	private var firstFrame: CGRect? {
+		data.withUnsafeBytes { bytes in
+			func number(at position: Int) -> Int { Int(bytes[position]) | Int(bytes[position + 1]) << 8 }
+
+			guard kind == .gif, bytes.count > 13 else { return nil }
+
+			let whole = CGRect(x: 0, y: 0, width: 1, height: 1), width = Double(dimensions.width), height = Double(dimensions.height)
+			// After the header and the colours for all frames.
+			var position = 13 + (bytes[10] & 0x80 == 0 ? 0 : 6 << (bytes[10] & 7))
+
+			while position + 9 <= bytes.count {
+				switch bytes[position] {
+				case 0x21:
+					position += 2
+
+					while position < bytes.count, bytes[position] > 0 { position += Int(bytes[position]) + 1 }
+
+					position += 1
+				case 0x2C:
+					let frame = CGRect(x: Double(number(at: position + 1)) / width, y: Double(number(at: position + 3)) / height,
+						width: Double(number(at: position + 5)) / width, height: Double(number(at: position + 7)) / height)
+
+					return frame.contains(whole) ? nil : frame
+				default:
+					return nil
+				}
+			}
+
+			return nil
+		}
+	}
+}
+
 extension CGImage {
 	/// How many fields each side has when images are compared.
 	private static let likenessSide = 16
@@ -16,8 +57,7 @@ extension CGImage {
 
 	/// Whether both show the same, also if a program has converted one of them.
 	func resembles(_ other: CGImage) -> Bool {
-		// What is transparent in one of them can have been filled in the other: with white by programs, or with black by the system, where
-		// the first frame of an animation is smaller than the whole. Then something must be seen there, which black on black is not.
+		// Programs can have filled what is transparent, with white or black. Then something must be seen there, which black on black is not.
 		let matches = [1, 0].compactMap { brightness -> (isSame: Bool, isEmpty: Bool)? in
 			guard let fields = fields(on: brightness), let others = other.fields(on: brightness) else { return nil }
 
@@ -28,6 +68,18 @@ extension CGImage {
 		}
 
 		return !matches.isEmpty && matches.allSatisfy(\.isSame) || matches.contains { $0.isSame && !$0.isEmpty }
+	}
+
+	/// Only this part of the image, from 0 to 1 and from the top, with nothing around.
+	fileprivate func showing(_ part: CGRect) -> CGImage? {
+		guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+			space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+
+		context.scaleBy(x: CGFloat(width), y: CGFloat(height))
+		context.clip(to: CGRect(x: part.minX, y: 1 - part.maxY, width: part.width, height: part.height))
+		context.draw(self, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+
+		return context.makeImage()
 	}
 
 	private static func difference(_ field: [UInt8], _ other: [UInt8]) -> Int {
