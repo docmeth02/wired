@@ -200,6 +200,27 @@ class EventsTest(EventsTestCase):
         self.reload(server, ignore_expression="/^readme/")
         self.assertEqual([], self.events(admin, "search=/readme"))
 
+    def test_details_of_what_is_hidden(self):
+        """Who can't see the place or the board does not learn what was there either, or whose it was."""
+        server = self.start(files={"files/box/.wired/type": "3"}, users=account_line(user_fields("member", "secret", upload=1)))
+        admin, reader = self.full(server), self.session(server)
+        self.login(server, "member", "secret").upload("/box/x.bin", b"12345")
+        wait_until(lambda: self.count(server) == 1)
+        board = admin.run("CREATEBOARD", "Plans").attributes["id"]
+        topic = self.full(server, "member").run("WRITE", "b" + board, "x", "title=x").attributes["id"]
+        self.assertEqual(0, admin.run("DELETEENTRY", topic).code)
+        deleted = ("entry-deleted", {"user": "member", "user-nick": "member", "board": board, "name": "Plans"})
+        self.assertEqual([("file-uploaded", {}), ("board-created", {"board": board, "name": "Plans"}), deleted], self.events(reader))
+        self.assertEqual(["file-uploaded", "entry-deleted"], self.names(reader, "login=member"))
+        self.assertEqual(0, admin.run("EDITBOARD", board, "closed=1").code)
+        self.assertEqual([("file-uploaded", {})] + [(name, {}) for name in ("board-created", "entry-deleted", "board-changed")],
+                         self.events(reader))
+        # Neither does a search tell it. Who has uploaded something is visible.
+        self.assertEqual(["file-uploaded"], self.names(reader, "login=member"))
+        self.assertEqual(["file-uploaded"], self.names(reader, "search=member"))
+        self.assertEqual(["file-uploaded", "entry-deleted"], self.names(admin, "login=member"))
+        self.assertEqual(deleted, self.events(admin)[2])
+
     def test_a_drop_box_that_was_opened(self):
         """What was in there at that time stays hidden."""
         server = self.start(files={"files/box/.wired/type": "3", "files/box/x": b"x", "files/box/y": b"x"})
@@ -412,6 +433,64 @@ class ListTest(EventsTestCase):
         reader, admin = self.session(server), self.login(server, "admin", "secret")
         self.query(server, "ALTER TABLE events RENAME TO moved")
         self.assertEqual([], admin.codes("FOLDER", "/x"))
+        self.assertEqual([], admin.codes("FOLDER", "/y"))
         self.assertTrue(os.path.isdir(server.file("x")))
         self.assertEqual(500, reader.run("EVENTS").code)
         self.assert_alive(server)
+        # The log says once that they are missing, and how many when it works again.
+        self.query(server, "ALTER TABLE moved RENAME TO events")
+        time.sleep(5.5)         # until the server opens the database again
+        self.assertEqual([], admin.codes("FOLDER", "/z"))
+        self.assertEqual([], admin.codes("FOLDER", "/last"))
+        self.assertEqual(1, server.log().count("Could not record the event"), server.log_tail())
+        self.assertEqual(1, server.log().count("Events are recorded again, 2 could not be"), server.log_tail())
+        self.assertEqual(["/z", "/last"], [attributes["path"] for _, attributes in self.events(reader)])
+
+
+class RoomTest(EventsTestCase):
+    MEMBERS, OUTSIDE = 40000, 10000
+
+    def fill(self, server, count, member, sender="'sender ' || x", event="'user-created'"):
+        self.query(server, "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?) "
+                           "INSERT INTO events (time, event, sender, member) SELECT ?, %s, %s, ? FROM n" % (event, sender),
+                   count, int(time.time()), member)
+
+    def counts(self, server):
+        """Of members, from outside, and without anybody who did it."""
+        return self.query(server, "SELECT SUM(member IS 1), SUM(member IS 0), SUM(member IS NULL) FROM events")[0]
+
+    def fail_to_log_in(self, server):
+        with server.connect() as connection:
+            connection.hello()
+            connection.send("NICK", "x")
+            connection.send("USER", "nobody")
+            connection.request("PASS", client.password_hash("x"), reply=510)
+
+    def test_nobody_outside_can_push_out_what_members_did(self):
+        server = self.start(users=account_line(user_fields("visitor", create_folders=1)))
+        self.fill(server, self.MEMBERS - 1, 1)
+        self.add(server, 1)
+        self.fill(server, self.OUTSIDE, 0)
+        self.assertEqual((self.MEMBERS - 1, self.OUTSIDE, 1), self.counts(server))
+        for cause in (lambda: self.fail_to_log_in(server), lambda: self.login(server, "visitor").codes("FOLDER", "/x")):
+            cause()
+            self.assertEqual((self.MEMBERS - 1, self.OUTSIDE, 1), self.counts(server))
+        self.assertEqual([(self.MEMBERS + 3,)], self.query(server, "SELECT MIN(number) FROM events WHERE member = 0"))
+        # The other way round neither.
+        self.assertEqual([], self.login(server, "admin", "secret").codes("FOLDER", "/y"))
+        self.assertEqual((self.MEMBERS - 1, self.OUTSIDE, 1), self.counts(server))
+        self.assertEqual([(2,)], self.query(server, "SELECT MIN(number) FROM events"))
+
+    def test_share_of_a_sender(self):
+        """A tenth. What there is most of goes first."""
+        for member, name, share in ((1, "admin", self.MEMBERS // 10), (0, "visitor", self.OUTSIDE // 10)):
+            with self.subTest(name):
+                server = self.start(users=account_line(user_fields("visitor", create_folders=1)))
+                sender = "'%s'" % (server.identities()["admin"] if member else ADDRESS)
+                self.fill(server, 3, member, sender, "'file-deleted'")
+                self.fill(server, share - 3, member, sender, "'folder-created'")
+                self.fill(server, 5, member)
+                self.assertEqual([], self.login(server, name, "secret" if member else "").codes("FOLDER", "/x"))
+                self.assertEqual([("file-deleted", 3), ("folder-created", share - 3), ("user-created", 5)],
+                                 self.query(server, "SELECT event, COUNT(*) FROM events GROUP BY event ORDER BY event"))
+                self.assertEqual([(5,)], self.query(server, "SELECT MIN(number) FROM events WHERE event = 'folder-created'"))

@@ -337,8 +337,9 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"reason TEXT NOT NULL"
 	");"
 	
-	/* "sender" is an identity or a client, and "dropbox" what a path was in at that time. Which of the others have a value depends on
-	   the event, see events.c. */
+	/* "sender" is an identity or a client, and "dropbox" what a path was in at that time. "member" is 0 for failed logins,
+	   registrations and what guests do, and NULL for what was changed in the config file. Which of the others have a value depends
+	   on the event, see events.c. */
 	"CREATE TABLE events ("
 		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
 		"time INTEGER NOT NULL,"
@@ -365,6 +366,7 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 	");"
 	"CREATE INDEX events_by_time ON events (time);"
 	"CREATE INDEX events_by_sender ON events (sender, event);"
+	"CREATE INDEX events_from_outside ON events (number) WHERE member = 0;"
 };
 
 

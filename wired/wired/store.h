@@ -135,9 +135,12 @@ struct _wd_store_ban {
 };
 typedef struct _wd_store_ban			wd_store_ban_t;
 
-/* the most that is kept, and of an account, or of an address without one */
-#define WD_STORE_MAX_EVENTS				50000
-#define WD_STORE_MAX_EVENTS_OF_SENDER	5000
+/* the most that is kept: what anybody can cause without an account of a member has a part of its own */
+#define WD_STORE_MAX_EVENTS				40000
+#define WD_STORE_MAX_OUTSIDE_EVENTS		10000
+
+/* No account and no address has more of its part than one of so many */
+#define WD_STORE_EVENT_SHARES			10
 
 /* What somebody did. Which fields have a value depends on what it was, see events.c. */
 struct _wd_store_event {

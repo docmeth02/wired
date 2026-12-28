@@ -106,7 +106,8 @@ With a client that knows it, administrators can see what somebody did to the ser
 
 - You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Server, this is "Read the Event Log". Guests only can if you give it to them.
 - Nobody sees more there than elsewhere. Addresses need the privilege to get info about users, and files in a drop box the privilege to open it.
-- `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Server, so nobody can cover their tracks from a client.
+- `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Server, so nobody can switch it off from a client.
+- The number of events is limited. Somebody without an account can't push out what members did. A member who does the same thing thousands of times can push out own events, but this flood is visible, and the log of the server has everything.
 - What you change in the files `users` and `groups` yourself, or with Wired Server, isn't in the list. Changed settings are, without a name.
 
 ## What is stored
@@ -122,7 +123,7 @@ With a client that knows it, administrators can see what somebody did to the ser
 | Names of all files, with the time when they were found | Until the file is gone, 30 days longer if another program has removed it |
 | Applications for an account, with login, text, address and the hash of the password | Until somebody decides, at most 30 days |
 | Temporary bans, with the address, both logins and nicks, and the reason | Until they end or somebody lifts them |
-| What somebody did to the server or to others, with both logins and nicks, the names of files, boards and settings, and old and new values of settings | `events time`, at most 50000 events |
+| What somebody did to the server or to others, with both logins and nicks, the names of files, boards and settings, and old and new values of settings | `events time`, at most 40000 events of members, and 10000 of guests and people without an account |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
 | Pictures in the public chat and on boards | As long as their messages, up to `picture space` |
