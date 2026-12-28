@@ -1,23 +1,5 @@
 import SwiftUI
 
-/// A text setting in a form.
-struct SettingsField: View {
-	private let title: LocalizedStringKey
-	@Binding private var text: String
-	private let prompt: LocalizedStringKey?
-
-	init(_ title: LocalizedStringKey, text: Binding<String>, prompt: LocalizedStringKey? = nil) {
-		self.title = title
-		_text = text
-		self.prompt = prompt
-	}
-
-	var body: some View {
-		TextField(title, text: $text, prompt: prompt.map { Text($0) } ?? Text(verbatim: ""))
-			.accessibilityLabel(title)
-	}
-}
-
 /// A path in a form, which is shortened in the middle while it is not edited. The whole one is its tooltip and what
 /// VoiceOver reads.
 struct PathField: View {
@@ -88,45 +70,6 @@ private struct PathTextField: NSViewRepresentable {
 
 	func sizeThatFits(_ proposal: ProposedViewSize, nsView field: NSTextField, context: Context) -> CGSize? {
 		CGSize(width: proposal.width ?? field.intrinsicContentSize.width, height: field.intrinsicContentSize.height)
-	}
-}
-
-/// Takes an image that is dropped or pasted on it, and removes it with the Delete key.
-struct ImageWell: NSViewRepresentable {
-	let image: NSImage?
-	let change: (NSImage?) -> Void
-
-	@MainActor
-	final class Coordinator: NSObject {
-		var change: (NSImage?) -> Void = { _ in }
-
-		@objc func imageChanged(_ view: NSImageView) {
-			change(view.image)
-		}
-	}
-
-	func makeCoordinator() -> Coordinator {
-		Coordinator()
-	}
-
-	func makeNSView(context: Context) -> NSImageView {
-		let view = NSImageView()
-
-		view.isEditable = true
-		view.imageFrameStyle = .grayBezel
-		view.imageScaling = .scaleProportionallyDown
-		view.target = context.coordinator
-		view.action = #selector(Coordinator.imageChanged)
-		// VoiceOver sees the cell, not the view.
-		view.cell?.setAccessibilityLabel(String(localized: "Banner"))
-		view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-		return view
-	}
-
-	func updateNSView(_ view: NSImageView, context: Context) {
-		context.coordinator.change = change
-		view.image = image
 	}
 }
 

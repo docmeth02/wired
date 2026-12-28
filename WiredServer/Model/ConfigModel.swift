@@ -451,23 +451,8 @@ final class ConfigModel {
 
 	// MARK: - Banner
 
-	/// The size in which clients show a banner; smaller images stay as they are.
-	private static func scaled(_ image: NSImage) -> NSImage {
-		let size = NSSize(width: 200, height: 32)
-		let scale = min(size.width / image.size.width, size.height / image.size.height)
-
-		guard scale < 1, let representation = image.representations.first else { return image }
-
-		let scaled = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-
-		return NSImage(size: size, flipped: false) { _ in
-			representation.draw(in: NSRect(x: (size.width - scaled.width) / 2, y: (size.height - scaled.height) / 2,
-				width: scaled.width, height: scaled.height))
-		}
-	}
-
 	func setBanner(_ image: NSImage) {
-		let image = Self.scaled(image)
+		let image = image.scaledToBanner
 		let data = image.tiffRepresentation.flatMap(NSBitmapImageRep.init)?.representation(using: .png, properties: [:])
 		// The server loads the banner again only when its name changes.
 		let name = String(format: "%@%.0f.png", Self.bannerPrefix, Date.timeIntervalSinceReferenceDate * 1000)
