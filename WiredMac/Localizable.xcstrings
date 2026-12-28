@@ -32777,6 +32777,64 @@
           }
         }
       }
+    },
+    "The animation was not sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Animation wurde nicht gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’animation n’a pas été envoyée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’animazione non è stata inviata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーションは送信されませんでした。"
+          }
+        }
+      }
+    },
+    "The message has only the still picture, because no animation could be loaded that looks like it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Nachricht enthält nur das Standbild, weil keine Animation geladen werden konnte, die ihm gleicht."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le message ne contient que l’image fixe, car aucune animation qui lui ressemble n’a pu être chargée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il messaggio contiene solo l’immagine fissa, perché non è stato possibile caricare un’animazione che le somigli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静止画と一致するアニメーションを読み込めなかったため、メッセージには静止画だけが含まれています。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

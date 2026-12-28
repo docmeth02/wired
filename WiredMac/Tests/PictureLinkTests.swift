@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import os
 import UniformTypeIdentifiers
 import XCTest
@@ -85,8 +86,22 @@ final class PictureLinkTests: ServerTestCase {
 
 	override func setUp() async throws {
 		try await super.setUp()
-		still = try TestPicture.photo(.png)
+		still = try Self.firstFrame(of: animation)
 		StandIn.state.withLock { $0 = StandIn.State() }
+	}
+
+	/// What a browser copies of an animation, as another kind of file or in another size.
+	private static func firstFrame(of animation: Data, as type: UTType = .png, scale: Double = 1, space: CFString = CGColorSpace.sRGB, background: CGColor = .clear) throws -> Data {
+		let image = try PictureFile(animation).image(maximumSide: 720), width = Int(Double(image.width) * scale), height = Int(Double(image.height) * scale)
+		let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: space)),
+			bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)), area = CGRect(x: 0, y: 0, width: width, height: height)
+
+		context.setFillColor(background)
+		context.fill(area)
+		context.interpolationQuality = .high
+		context.draw(image, in: area)
+
+		return try XCTUnwrap(context.makeImage()?.file(as: type, quality: 0.8))
 	}
 
 	private func answer(_ address: String = address, with answer: StandIn.Answer) throws {
@@ -198,6 +213,125 @@ final class PictureLinkTests: ServerTestCase {
 		XCTAssertNil(configuration.urlCredentialStorage)
 		XCTAssertNil(configuration.urlCache)
 		XCTAssertLessThanOrEqual(configuration.timeoutIntervalForResource, 30)
+	}
+
+	/// The headers that really go out, and not only what the configuration says.
+	func testHeaders() async throws {
+		let listener = try NWListener(using: .tcp), texts = AsyncStream.makeStream(of: String.self), states = AsyncStream.makeStream(of: NWListener.State.self)
+
+		listener.stateUpdateHandler = { states.continuation.yield($0) }
+		listener.newConnectionHandler = { connection in
+			connection.start(queue: .global())
+			connection.receive(minimumIncompleteLength: 1, maximumLength: 10_000) { data, _, _, _ in
+				texts.continuation.yield(String(decoding: data ?? Data(), as: UTF8.self))
+				connection.send(content: Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8), completion: .idempotent)
+			}
+		}
+		listener.start(queue: .global())
+
+		defer { listener.cancel() }
+
+		for await state in states.stream where state == .ready { break }
+
+		let port = try XCTUnwrap(listener.port).rawValue
+
+		_ = try await URLSession(configuration: PictureLink.configuration).data(from: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/buoy.gif")))
+
+		for await text in texts.stream {
+			let lines = Set(text.split(separator: "\r\n").dropFirst().map { $0.lowercased() })
+
+			XCTAssertEqual(lines, ["host: 127.0.0.1:\(port)", "user-agent: mozilla/5.0", "accept-language: *", "accept: image/gif", "accept-encoding: gzip, deflate", "connection: keep-alive"])
+
+			break
+		}
+	}
+
+	/// Browsers and the system change formats, colours and sizes, but the picture stays the same.
+	func testConvertedPictures() async throws {
+		let data = NSMutableData(), destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 2, nil))
+
+		CGImageDestinationAddImage(destination, try TestPicture.image(width: 300, height: 200, isTransparent: true), nil)
+		CGImageDestinationAddImage(destination, try TestPicture.image(width: 300, height: 200, isNoise: true), nil)
+		XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+		let noise = NSMutableData(), other = try XCTUnwrap(CGImageDestinationCreateWithData(noise, UTType.gif.identifier as CFString, 2, nil))
+
+		CGImageDestinationAddImage(other, try TestPicture.image(width: 301, height: 199, isNoise: true), nil)
+		CGImageDestinationAddImage(other, try TestPicture.image(width: 301, height: 199), nil)
+		XCTAssertTrue(CGImageDestinationFinalize(other))
+
+		for (name, animation) in [("plain", animation), ("transparent", data as Data), ("noise", noise as Data)] {
+			try answer(with: StandIn.Answer(content: animation))
+
+			for (conversion, still) in [
+				("PNG", try Self.firstFrame(of: animation)),
+				("TIFF", try Self.firstFrame(of: animation, as: .tiff)),
+				("JPEG on white", try Self.firstFrame(of: animation, as: .jpeg, background: .white)),
+				("on black", try Self.firstFrame(of: animation, background: .black)),
+				("Display P3", try Self.firstFrame(of: animation, space: CGColorSpace.displayP3)),
+				("twice as large", try Self.firstFrame(of: animation, scale: 2)),
+				("a third", try Self.firstFrame(of: animation, scale: 1 / 3)),
+			] {
+				self.still = still
+
+				let draft = try await paste()
+
+				XCTAssertEqual(draft.originals.map(\.data), [animation], "\(name), \(conversion)")
+				XCTAssertEqual(draft.items.map(\.lacksAnimation), [false], "\(name), \(conversion)")
+			}
+		}
+
+		// Browsers leave the space around a small first frame transparent.
+		let small = TestPicture.animation(first: (20, 10, 20, 20))
+		let context = try XCTUnwrap(CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+			bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+
+		context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+		context.fill(CGRect(x: 20, y: 10, width: 20, height: 20))
+		still = try XCTUnwrap(context.makeImage()?.file(as: .png))
+		try answer(with: StandIn.Answer(content: small))
+
+		let draft = try await paste()
+
+		XCTAssertEqual(draft.originals.map(\.data), [small])
+	}
+
+	/// What the user has not seen is not used, such as a placeholder.
+	func testOtherPictures() async throws {
+		try answer(with: StandIn.Answer(content: animation))
+
+		let original = still
+
+		for (name, other) in [
+			("another picture", try TestPicture.photo(.png, width: 60, height: 40)),
+			("a transparent one", try TestPicture.photo(.png, width: 60, height: 40, isTransparent: true)),
+			("noise", try TestPicture.photo(.png, width: 60, height: 40, isNoise: true)),
+			("a later frame", try Self.firstFrame(of: TestPicture.animation(delays: [10, 10]).replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([0, 0, 255, 255, 0, 0])))),
+			("other proportions", try Self.firstFrame(of: TestPicture.animation(width: 60, height: 50))),
+		] {
+			still = other
+			assertStill(try await paste(), name)
+		}
+
+		still = original
+
+		let draft = try await paste()
+
+		XCTAssertEqual(draft.originals.map(\.data), [animation])
+	}
+
+	/// Nothing in the network of the user is asked, also not if somebody else says so.
+	func testLocalAddresses() async throws {
+		for host in ["192.168.1.1:8443", "127.0.0.1", "127.1", "0177.0.0.1", "[::1]", "[fe80::1%25en0]", "nas.lan", "nas%2Elan", "printer", "harbor.local", "１２７.0.0.1"] {
+			let local = "https://\(host)/1.gif"
+
+			XCTAssertNil(PictureLink(html: "<img src=\"\(local)\">"), host)
+			StandIn.state.withLock { $0 = StandIn.State() }
+			try answer(local, with: StandIn.Answer(content: animation))
+			try answer(with: StandIn.Answer(status: 302, location: try XCTUnwrap(URL(string: local))))
+			assertStill(try await paste(), host)
+			XCTAssertEqual(requests.compactMap(\.url?.absoluteString), [Self.address], host)
+		}
 	}
 
 	func testFailures() async throws {
@@ -358,7 +492,7 @@ final class PictureLinkTests: ServerTestCase {
 
 		copy(to: pasteboard)
 
-		for (index, remove) in [draft.removeAll, { draft.removeSource(at: 0) }].enumerated() {
+		for (index, remove) in [draft.removeAll, { draft.remove(draft.sources[0].id) }].enumerated() {
 			draft.add(pasteboard.pictures, maximumCount: 4)
 			try await wait { self.requests.count == index + 1 }
 			XCTAssertEqual(draft.readingCount, 1)
@@ -371,12 +505,21 @@ final class PictureLinkTests: ServerTestCase {
 		// The others are still read, and one of them can go without a change for the first.
 		draft.add(pasteboard.pictures + [.data(animation, name: "Gone.gif"), .data(animation, name: "Buoy.gif")], maximumCount: 4)
 		try await wait { self.requests.count == 3 }
-		draft.removeSource(at: 1)
+		draft.remove(draft.sources[1].id)
 		XCTAssertEqual(draft.sources.map(\.name), ["Picture", "Buoy.gif"])
-		draft.removeSource(at: 0)
+
+		let last = draft.sources[1].id
+
+		draft.remove(draft.sources[0].id)
 		try await wait { draft.readingCount == 0 }
 		XCTAssertEqual(draft.items.map(\.name), ["Buoy.gif"])
 		XCTAssertEqual(requests.count, 3)
+
+		// It has just been read when the user clicks. Then it goes, and not the one that has its place now.
+		draft.add([.data(animation, name: "Lamp.gif")], maximumCount: 4)
+		draft.remove(last)
+		XCTAssertEqual(draft.items.count, 0)
+		XCTAssertEqual(draft.sources.map(\.name), ["Lamp.gif"])
 	}
 
 	/// The message waits for the original, and goes with the still picture if there is none.
@@ -396,10 +539,21 @@ final class PictureLinkTests: ServerTestCase {
 			await Task.yield()
 			XCTAssertTrue(draft.isSending)
 			// It is too late to take it back.
-			draft.removeSource(at: 0)
+			draft.remove(draft.sources[0].id)
 			XCTAssertEqual(draft.readingCount, 1)
 			try await wait { says.withLock { $0.count } == index + 1 && draft.isEmpty && !draft.isSending }
 			XCTAssertEqual(session.pictures.picture(Picture(id: 31, kind: .gif, size: 0, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown?.file.kind.rawValue, kind)
+			// The user has not seen the note about it.
+			XCTAssertEqual(alerts.failure?.message, kind == "png" ? PictureDraft.AnimationNotSent().failureReason : nil)
 		}
+
+		// This time, the note was there before.
+		alerts.dismiss()
+		PictureTarget(session: session, draft: draft).add(pasteboard.pictures)
+		try await wait { draft.items.count == 1 }
+		assertStill(draft)
+		session.submit("Look", in: chat)
+		try await wait { says.withLock { $0.count } == 3 && draft.isEmpty && !draft.isSending }
+		XCTAssertNil(alerts.current)
 	}
 }

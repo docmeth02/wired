@@ -57,7 +57,8 @@ enum TestPicture {
 	}
 
 	/// An animation of one or more colours, with these delays in hundredths of a second.
-	static func animation(width: Int = 60, height: Int = 40, delays: [UInt8] = [10, 20, 30]) -> Data {
+	/// The first frame can be only a part of it, with nothing around.
+	static func animation(width: Int = 60, height: Int = 40, delays: [UInt8] = [10, 20, 30], first: (x: Int, y: Int, width: Int, height: Int)? = nil) -> Data {
 		func word(_ value: Int) -> [UInt8] { [UInt8(value & 255), UInt8(value >> 8)] }
 
 		var data = Data("GIF89a".utf8)
@@ -66,7 +67,11 @@ enum TestPicture {
 		data += Data([0x21, 0xFF, 11]) + Data("NETSCAPE2.0".utf8) + [3, 1, 0, 0, 0]
 
 		for (index, delay) in delays.enumerated() {
-			data += [0x21, 0xF9, 4, 0, delay, 0, 0, 0, 0x2C] + word(0) + word(0) + word(width) + word(height) + [0, 2]
+			let whole = (x: 0, y: 0, width: width, height: height), area = index == 0 ? first ?? whole : whole
+
+			data += [0x21, 0xF9, 4, 0, delay, 0, 0, 0, 0x2C]
+			data += [area.x, area.y, area.width, area.height].flatMap(word)
+			data += [0, 2]
 
 			// A code that clears the table comes before each pixel, so that all codes have three bits.
 			var bits = 0, count = 0, bytes: [UInt8] = []
@@ -81,7 +86,7 @@ enum TestPicture {
 				}
 			}
 
-			for _ in 0..<width * height {
+			for _ in 0..<area.width * area.height {
 				add(4)
 				add(index % 4)
 			}

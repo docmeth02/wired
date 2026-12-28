@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Where the original of a still picture on the pasteboard is. Browsers only copy one frame of an animation, with the HTML for it.
 struct PictureLink: Equatable, Sendable {
@@ -19,10 +20,11 @@ struct PictureLink: Equatable, Sendable {
 		self.address = address
 	}
 
-	/// The web server gets to know nothing but the address of the user, and nothing is kept.
+	/// The web server gets to know the address of the user, but neither the program nor the languages, and nothing is kept.
 	static var configuration: URLSessionConfiguration {
 		let configuration = URLSessionConfiguration.ephemeral
 
+		configuration.httpAdditionalHeaders = ["User-Agent": "Mozilla/5.0", "Accept-Language": "*", "Accept": UTType.gif.preferredMIMEType ?? "*/*"]
 		configuration.httpCookieStorage = nil
 		configuration.httpShouldSetCookies = false
 		configuration.urlCredentialStorage = nil
@@ -70,8 +72,11 @@ struct PictureLink: Equatable, Sendable {
 }
 
 private extension URL {
-	/// Whether it is encrypted, and has no name or password.
+	/// Whether it is encrypted, has no name or password, and does not lead into the network of the user. A name can still
+	/// belong to an address there, which only gets the request if it has a valid certificate for that name.
 	var isSafe: Bool {
-		scheme?.lowercased() == "https" && host()?.isEmpty == false && user() == nil && password() == nil
+		guard scheme?.lowercased() == "https", user() == nil, password() == nil, let host = host(percentEncoded: false), !host.isEmpty else { return false }
+
+		return !ServerAddress(host: host).isLocal
 	}
 }

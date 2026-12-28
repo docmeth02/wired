@@ -310,6 +310,12 @@ final class ImageTests: ViewTestCase {
 		(form.login, form.password, form.repeatedPassword, form.code) = ("zoe", "lighthouse", "lighthorse", "K7QF 2MZX 4RTB 3WNA")
 		try await drawSheet(.registration(form), name: "registration-problem", showing: "The passwords are not the same")
 
+		// A name that looks like another one, so long that it needs several lines, from a link without a code.
+		let imitation = ServerAddress(host: "hаrbor." + String(repeating: "lighthouse-and-buoy.", count: 6) + "example.com", port: 2010)
+
+		try await drawSheet(.registration(Registration(address: imitation, offer: RegistrationOffer(serverName: "Harbor", mode: .invite), code: "hello")), name: "registration-ambiguous", height: 560,
+			showing: "can look like those of another one", "xn--", "example.com:2010)", "no valid invitation code")
+
 		// The rights, those of a group, and why somebody can't save an account.
 		let editing = second.accounts
 
@@ -734,7 +740,7 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "pictures-chat-all", showing: "was deleted", "Keep the original size", "Everybody can see", "yesterday")
 
 		// Without the note about the file that is none.
-		chat.pictures.remove(chat.pictures.items[1])
+		chat.pictures.remove(chat.pictures.items[1].id)
 
 		// Nobody answers at this address.
 		let link = try XCTUnwrap(PictureLink(html: "<img src=\"https://pictures.invalid/buoy.gif\">"))
@@ -743,7 +749,7 @@ final class ImageTests: ViewTestCase {
 		chat.pictures.add([.still(try TestPicture.photo(.png), name: "Buoy.png", original: link)], maximumCount: 4)
 		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 2 }
 		try await draw(model, name: "pictures-chat-still", showing: "Only the still picture is used")
-		chat.pictures.remove(chat.pictures.items[1])
+		chat.pictures.remove(chat.pictures.items[1].id)
 		model.settings.chatAppearance.isCompact.toggle()
 		try await draw(model, name: "pictures-chat-compact", showing: "Mira: Lighthouse")
 
