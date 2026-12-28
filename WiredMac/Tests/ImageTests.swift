@@ -380,7 +380,7 @@ final class ImageTests: ViewTestCase {
 		monitor.isShown = true
 		monitor.load()
 		try await wait { monitor.bans.isEmpty }
-		try await draw(model, name: "monitor-no-bans", showing: "Nobody Is Banned")
+		try await draw(model, name: "monitor-no-bans", showing: "Nobody", "Permanent bans")
 		model.close(session)
 	}
 

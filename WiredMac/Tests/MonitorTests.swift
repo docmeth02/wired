@@ -230,6 +230,53 @@ final class ServerMonitorTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// One that runs, one whose client doesn't connect, and one that has to wait for them.
+	func testTransfers() async throws {
+		let server = try await startServer(.proxied, version: .extended)
+		let path = await server.nextLine()
+		let folder = URL(filePath: try XCTUnwrap(path), directoryHint: .isDirectory)
+		let session = try await logIn("Alex", to: server, login: "admin"), monitor = session.monitor
+		var account: UserAccount?
+
+		session.settings.downloadFolder = try makeFolder("Downloads")
+
+		for name in ["one", "two", "three"] {
+			try Data(count: 3_000_000).write(to: folder.appending(path: name))
+		}
+
+		try await session.perform([.readUser("admin")]) { message in
+			if case .userAccount(let user) = message { account = user }
+		}
+
+		account?.privileges.downloadLimit = 2
+		try await session.perform([.editUser(try XCTUnwrap(account))])
+		try await server.order("hold 500000")
+		session.transfers.download(try file("/one"))
+		try await wait { session.transfers.transfers[0].state == .running && session.transfers.transfers[0].transferred > 0 }
+		try await session.perform([.get(path: "/two", offset: 0)])
+		try await session.perform([.get(path: "/three", offset: 0)])
+
+		monitor.isShown = true
+		try await wait { monitor.rows.first?.transfers.count == 3 }
+
+		let transfers = Dictionary(uniqueKeysWithValues: monitor.rows[0].transfers.map { ($0.path, $0) })
+
+		guard case .running(let transferred, _) = transfers["/one"]?.state else { return XCTFail("\(transfers)") }
+
+		XCTAssertGreaterThan(transferred, 0)
+		XCTAssertLessThanOrEqual(transferred, 3_000_000)
+		XCTAssertEqual(transfers["/two"]?.state, .waiting)
+		XCTAssertEqual(transfers["/three"]?.state, .queued(1))
+		XCTAssertTrue(transfers.values.allSatisfy { $0.size == 3_000_000 && !$0.isUpload })
+
+		// Those that have ended are not listed any more.
+		try await server.order("release")
+		try await wait { session.transfers.transfers[0].state == .finished }
+		try await wait { !monitor.rows[0].transfers.contains { $0.path == "/one" } }
+		XCTAssertGreaterThanOrEqual(try XCTUnwrap(monitor.totals?.sent), 3_000_000)
+		XCTAssertNil(alerts.current)
+	}
+
 	/// Everybody comes from this address here, so nobody can log in until the ban is lifted.
 	func testBans() async throws {
 		let server = try await startServer(.wired, version: .extended)
