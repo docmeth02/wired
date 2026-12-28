@@ -300,6 +300,14 @@
 
 #pragma mark -
 
++ (WCAccounts *)defaultGroups:(NSError **)error {
+	return [[[WCAccounts alloc] initWithContentsOfFile:[[self _defaultsPath] stringByAppendingPathComponent:@"groups"]
+												  type:WCAccountGroup
+												 error:error] autorelease];
+}
+
+
+
 + (BOOL)installDefaults:(NSError **)error {
 	WCConfig	*config;
 	

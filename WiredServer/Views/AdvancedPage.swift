@@ -3,7 +3,7 @@ import SwiftUI
 /// The trackers, how files are searched and shown, the addresses of users, new accounts, the stored chat, pictures, and the news.
 struct AdvancedPage: View {
 	@Bindable var config: ConfigModel
-	let groupNames: [String]
+	let accounts: AccountsModel
 
 	var body: some View {
 		Form {
@@ -95,6 +95,18 @@ struct AdvancedPage: View {
 					}
 				}
 				.accessibilityLabel("Group")
+
+				if !hasNewAccountsGroup {
+					if config.newAccountsGroup.isEmpty {
+						SettingsNote("Without a group, nobody can create an account or an invitation code.")
+					} else {
+						SettingsNote("The group “\(config.newAccountsGroup)” doesn't exist. Without it, nobody can create an account or an invitation code.")
+					}
+
+					Button(accounts.groupNames.contains(AccountsModel.membersGroup) ? "Use “\(AccountsModel.membersGroup)” Group"
+						: "Create “\(AccountsModel.membersGroup)” Group") { accounts.useMembersGroup() }
+				}
+
 				Picker("Users can create an account", selection: $config.registration) {
 					Text("With an invitation code").tag(ConfigModel.Registration.invite)
 					Text("With an approval or a code").tag(ConfigModel.Registration.approval)
@@ -102,8 +114,8 @@ struct AdvancedPage: View {
 					Text("Never").tag(ConfigModel.Registration.off)
 				}
 				.accessibilityLabel("Users can create an account")
-				.disabled(config.newAccountsGroup.isEmpty)
-				SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can.")
+				.disabled(!hasNewAccountsGroup)
+				SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group.")
 			}
 
 			Section("Chat") {
@@ -142,9 +154,13 @@ struct AdvancedPage: View {
 		return Text(Duration.seconds(hours * 3600), format: .units(allowed: units, width: .wide))
 	}
 
+	private var hasNewAccountsGroup: Bool {
+		accounts.groupNames.contains(config.newAccountsGroup)
+	}
+
 	/// The one that is set may be missing.
 	private var groups: [String] {
-		config.newAccountsGroup.isEmpty || groupNames.contains(config.newAccountsGroup) ? groupNames : groupNames + [config.newAccountsGroup]
+		config.newAccountsGroup.isEmpty || hasNewAccountsGroup ? accounts.groupNames : accounts.groupNames + [config.newAccountsGroup]
 	}
 }
 

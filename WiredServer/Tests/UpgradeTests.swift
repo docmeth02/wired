@@ -4,8 +4,20 @@ import XCTest
 
 @testable import WiredServerKit
 
-/// A data folder as version 1.4.2 has left it, which `Data/1.4.2` holds but for the certificate and its key.
+/// Data folders of older versions, without the certificate and its key: `Data/1.4.2` as one that was in use, and
+/// `Data/2.0-beta2` as after the first start.
 final class UpgradeTests: ServerAppTestCase {
+	private func sources() throws -> String {
+		try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_SERVER_SOURCES"], "run this with ctest") + "/Tests/Data"
+	}
+
+	/// The application reads the settings when it starts, after this.
+	private func useData(_ version: String) throws {
+		try? FileManager.default.removeItem(atPath: path(""))
+		try FileManager.default.copyItem(atPath: sources() + "/" + version, toPath: path(""))
+		WCSettings.shared().reload()
+	}
+
 	private func contents() throws -> [String: Data] {
 		var contents: [String: Data] = [:]
 
@@ -23,11 +35,7 @@ final class UpgradeTests: ServerAppTestCase {
 	}
 
 	func testChangingOneSettingKeepsEverythingElse() async throws {
-		let sources = try XCTUnwrap(ProcessInfo.processInfo.environment["WIRED_SERVER_SOURCES"], "run this with ctest")
-
-		try FileManager.default.copyItem(atPath: sources + "/Tests/Data/1.4.2", toPath: path(""))
-		// The application reads the settings when it starts, after this.
-		WCSettings.shared().reload()
+		try useData("1.4.2")
 
 		let openssl = try Process.run(URL(filePath: "/usr/bin/openssl"), arguments: ["req", "-x509", "-newkey", "rsa:2048", "-nodes",
 			"-days", "30", "-subj", "/CN=harbor.example.com", "-keyout", path("etc/certificate.pem"), "-out", path("etc/certificate.pem")])
@@ -72,5 +80,40 @@ final class UpgradeTests: ServerAppTestCase {
 		XCTAssertEqual(try contents(), expected)
 		XCTAssertTrue(prompter.questions.isEmpty && prompter.passwordRequests.isEmpty && prompter.errors.isEmpty,
 			"\(prompter.questions) \(prompter.passwordRequests) \(prompter.errors)")
+	}
+
+	/// Only new servers have groups and let users create accounts. Others get them if somebody wants that.
+	func testUpdateAddsNoGroups() async throws {
+		for version in try FileManager.default.contentsOfDirectory(atPath: sources()) where !version.hasPrefix(".") {
+			try useData(version)
+			prompter.passwords = []
+
+			let before = try contents()
+			let model = makeModel()
+
+			model.open()
+			XCTAssertTrue(model.isLoaded, version)
+
+			for page in ServerModel.Page.allCases {
+				model.show(page)
+			}
+
+			XCTAssertTrue(model.save(), version)
+			XCTAssertEqual(try contents(), before, version)
+			XCTAssertEqual(model.config.newAccountsGroup, "", version)
+			XCTAssertFalse(model.accounts.groupNames.contains("Members"), version)
+
+			prompter.passwords = ["secret"]
+			model.accounts.useMembersGroup()
+			XCTAssertTrue(model.accounts.groupNames.contains("Members"), version)
+			XCTAssertEqual(model.config.newAccountsGroup, "Members", version)
+			XCTAssertTrue(read("etc/wired.conf").contains("\nnew accounts group = Members\n"), version)
+
+			let after = try contents()
+
+			XCTAssertEqual(Set(after.keys), Set(before.keys), version)
+			XCTAssertTrue(try XCTUnwrap(after["groups"]).starts(with: XCTUnwrap(before["groups"])), version)
+			XCTAssertTrue(prompter.errors.isEmpty, "\(version): \(prompter.errors)")
+		}
 	}
 }

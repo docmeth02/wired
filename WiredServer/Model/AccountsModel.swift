@@ -109,6 +109,9 @@ final class AccountsModel {
 		var uploadSpeed = ""
 	}
 
+	/// The group for new accounts on a new server.
+	static let membersGroup = "Members"
+
 	/// Cannot be typed.
 	static let hiddenPassword = String(repeating: "\u{F8F0}", count: 8)
 
@@ -123,8 +126,8 @@ final class AccountsModel {
 	@ObservationIgnored private var users: WCAccounts?
 	@ObservationIgnored private var groups: WCAccounts?
 	@ObservationIgnored private var accounts: [WCAccount] = []
-	/// Whether a group got another name or is gone, which users and the configuration refer to, or an account moves to the
-	/// other file. This is saved as a whole or not at all, or members would lose their group.
+	/// Whether a group is new, got another name or is gone, which users and the configuration refer to, or an account moves to
+	/// the other file. This is saved as a whole or not at all, or members would lose their group.
 	@ObservationIgnored private(set) var changesOtherFiles = false
 
 	var selection: ObjectIdentifier? {
@@ -384,6 +387,32 @@ final class AccountsModel {
 
 		updateRows()
 		select(account)
+	}
+
+	/// Lets users create accounts with what members of a new server may do. If there is already a group with this name, it
+	/// stays as it is.
+	func useMembersGroup() {
+		applyShownAccount()
+
+		// The user is told if the file can't be read.
+		guard let groups = groups ?? read("groups", type: WCAccountGroup) else { return }
+
+		self.groups = groups
+		updateRows()
+
+		if groups.account(withName: Self.membersGroup) == nil {
+			var defaults: WCAccounts?
+
+			guard model.attempt({ defaults = try WCInstaller.defaultGroups() }),
+				let record = defaults?.account(withName: Self.membersGroup)?.record() else { return }
+
+			groups.addAccount(WCAccount(record: record, type: WCAccountGroup))
+			updateRows()
+			changesOtherFiles = true
+		}
+
+		model.config.newAccountsGroup = Self.membersGroup
+		model.save()
 	}
 
 	func selectGroup(_ group: String) {

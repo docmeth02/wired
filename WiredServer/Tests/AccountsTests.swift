@@ -223,6 +223,93 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertNil(setting())
 	}
 
+	/// What the button on the page creates is what a new server has.
+	func testMembersGroup() async throws {
+		let model = try await openModel()
+		let (accounts, config) = (model.accounts, model.config)
+
+		func lines(_ name: String) -> [String] {
+			read("groups").split(separator: "\n").filter { $0.hasPrefix(name + ":") }.map(String.init)
+		}
+
+		func hasSetting(_ group: String) -> Bool {
+			read("etc/wired.conf").contains("\nnew accounts group = \(group)\n")
+		}
+
+		let new = lines("Members"), moderators = lines("Moderators")
+
+		XCTAssertEqual(new.count, 1)
+		XCTAssertEqual(moderators.count, 1)
+		XCTAssertEqual(accounts.groupNames, ["Members", "Moderators"])
+		XCTAssertEqual(config.newAccountsGroup, "Members")
+		XCTAssertEqual(config.registration, .invite)
+
+		// Those that the user sees.
+		select("Members", in: model, isGroup: true)
+		XCTAssertEqual(accounts.draft.privileges, [.getUserInfo, .postNews, .download, .upload])
+		XCTAssertEqual(Right.all.filter(accounts.hasRight).map(\.id).filter { ["invite", "moderate", "answer-pages", "manage-boards"].contains($0) }, [])
+		select("Moderators", in: model, isGroup: true)
+		XCTAssertEqual(accounts.draft.privileges, [.getUserInfo, .postNews, .download, .upload, .setTopic, .kickUsers, .banUsers])
+		XCTAssertEqual(accounts.draft.rights.filter { $0.value != WCRightDerived }, ["moderate": WCRightGiven])
+		XCTAssertTrue(accounts.hasRight(try XCTUnwrap(Right.all.first { $0.id == "answer-pages" })))
+
+		// None, and one that somebody else has deleted.
+		for isMissing in [false, true] {
+			select("Members", in: model, isGroup: true)
+			prompter.agreements = [.deleteAccount(name: "Members")]
+			accounts.delete()
+			config.newAccountsGroup = isMissing ? "gone" : ""
+			XCTAssertTrue(model.save())
+			XCTAssertEqual(lines("Members"), [])
+
+			// All or nothing.
+			let before = ["groups", "etc/wired.conf"].map(read), errors = prompter.errors.count
+
+			chmod(path("etc"), 0o500)
+			accounts.useMembersGroup()
+			chmod(path("etc"), 0o700)
+			XCTAssertEqual(prompter.errors.count, errors + 1)
+			XCTAssertEqual(["groups", "etc/wired.conf"].map(read), before)
+
+			accounts.useMembersGroup()
+			XCTAssertEqual(lines("Members"), new)
+			XCTAssertTrue(hasSetting("Members"))
+			XCTAssertEqual(prompter.errors.count, errors + 1)
+		}
+
+		// One that is there already is only selected.
+		select("Members", in: model, isGroup: true)
+		accounts.draft.privileges = [.download]
+		config.newAccountsGroup = ""
+		XCTAssertTrue(model.save())
+
+		let changed = read("groups")
+
+		XCTAssertNotEqual(lines("Members"), new)
+		accounts.useMembersGroup()
+		XCTAssertEqual(read("groups"), changed)
+		XCTAssertTrue(hasSetting("Members"))
+		XCTAssertEqual(lines("Moderators"), moderators)
+	}
+
+	func testMembersGroupOfUnreadableFile() async throws {
+		try WCInstaller.installDefaults()
+		chmod(path("groups"), 0)
+
+		let model = try await openModel()
+
+		XCTAssertEqual(model.accounts.groupNames, [])
+		XCTAssertEqual(prompter.errors.count, 1)
+		model.accounts.useMembersGroup()
+		XCTAssertEqual(prompter.errors.count, 2)
+		XCTAssertEqual(model.accounts.groupNames, [])
+
+		chmod(path("groups"), 0o600)
+		model.accounts.useMembersGroup()
+		XCTAssertEqual(prompter.errors.count, 2)
+		XCTAssertEqual(model.accounts.groupNames, ["Members", "Moderators"])
+	}
+
 	/// Members must not lose their group because only a part of a change was saved.
 	func testChangedGroupIsSavedAsAWhole() async throws {
 		let model = try await openModel()

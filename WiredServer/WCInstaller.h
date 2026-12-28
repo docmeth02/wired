@@ -33,10 +33,14 @@
 
 /* Creates the data folder of the server. The configuration file is written last: without it nothing is installed. */
 
+@class WCAccounts;
+
 @interface WCInstaller : NSObject
 
 + (BOOL)isInstalled;
 + (BOOL)hasInstallationAtPath:(NSString *)path;
+
++ (WCAccounts *)defaultGroups:(NSError **)error;
 
 + (BOOL)installDefaults:(NSError **)error;
 + (BOOL)importInstallationAtPath:(NSString *)path error:(NSError **)error;

@@ -1683,6 +1683,35 @@
         }
       }
     },
+    "Create “%@” Group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppe „%@“ erstellen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer le groupe « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea il Gruppo “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ“%@”を作成"
+          }
+        }
+      }
+    },
     "Creating the server folder…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5888,6 +5917,35 @@
         }
       }
     },
+    "The group “%@” doesn't exist. Without it, nobody can create an account or an invitation code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Gruppe „%@“ gibt es nicht. Ohne sie kann niemand einen Account oder einen Einladungscode erstellen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe « %@ » n’existe pas. Sans lui, personne ne peut créer de compte ni de code d’invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il gruppo “%@” non esiste. Senza di esso nessuno può creare un account o un codice di invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ“%@”は存在しません。このグループがない場合、誰もアカウントや招待コードを作成できません。"
+          }
+        }
+      }
+    },
     "The language changes when the application starts again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6903,6 +6961,35 @@
         }
       }
     },
+    "Use “%@” Group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppe „%@“ verwenden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser le groupe « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa il Gruppo “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ“%@”を使用"
+          }
+        }
+      }
+    },
     "User" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7048,31 +7135,31 @@
         }
       }
     },
-    "Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can." : {
+    "Users of new clients can create an account, which gets the privileges and rights of this group." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Benutzer neuer Clients können einen Account erstellen, der die Rechte dieser Gruppe erhält. Ohne Gruppe kann es niemand."
+            "value" : "Benutzer neuer Clients können einen Account erstellen, der die Rechte dieser Gruppe erhält."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les utilisateurs de clients récents peuvent créer un compte, qui reçoit les droits de ce groupe. Sans groupe, personne ne le peut."
+            "value" : "Les utilisateurs de clients récents peuvent créer un compte, qui reçoit les droits de ce groupe."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gli utenti dei client nuovi possono creare un account, che riceve i privilegi e i diritti di questo gruppo. Senza un gruppo non può farlo nessuno."
+            "value" : "Gli utenti dei client nuovi possono creare un account, che riceve i privilegi e i diritti di questo gruppo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新しいクライアントのユーザはアカウントを作成でき、このグループの特権と権利が与えられます。グループがない場合は誰も作成できません。"
+            "value" : "新しいクライアントのユーザはアカウントを作成でき、このグループの特権と権利が与えられます。"
           }
         }
       }
@@ -7334,6 +7421,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "コードなしで可能"
+          }
+        }
+      }
+    },
+    "Without a group, nobody can create an account or an invitation code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne Gruppe kann niemand einen Account oder einen Einladungscode erstellen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans groupe, personne ne peut créer de compte ni de code d’invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senza un gruppo nessuno può creare un account o un codice di invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループがない場合、誰もアカウントや招待コードを作成できません。"
           }
         }
       }
