@@ -25,9 +25,9 @@ final class StandIn: URLProtocol, @unchecked Sendable {
 
 	/// Lets everybody in who doesn't break off.
 	private final class Sender: NSObject, URLAuthenticationChallengeSender {
-		let letIn: () -> Void
+		let letIn: @Sendable () -> Void
 
-		init(letIn: @escaping () -> Void) {
+		init(letIn: @escaping @Sendable () -> Void) {
 			self.letIn = letIn
 		}
 
