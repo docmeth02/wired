@@ -563,7 +563,7 @@ final class ChatViewTests: ViewTestCase {
 				return (index, manager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y))
 			}
 			let places = areas.filter { string.character(at: $0.character) == 0xFFFC }.map(\.area)
-			var firstPicture = 0
+			var firstPicture = 0, size: NSSize?
 
 			XCTAssertEqual(places.count, items.reduce(0) { $0 + $1.pictures.count })
 
@@ -585,6 +585,10 @@ final class ChatViewTests: ViewTestCase {
 
 				let frame = try XCTUnwrap(walk.buttons.first?.superview?.superview.map { textView.convert($0.bounds, from: $0) }, title)
 
+				// Also when they are shown for the first time.
+				XCTAssertEqual(frame.size, size ?? frame.size, title)
+				XCTAssertGreaterThan(frame.width, 2 * 26, title)
+				size = frame.size
 				XCTAssertLessThanOrEqual(frame.maxX, usualEnd + 0.5, title)
 
 				if item.pictures.isEmpty {

@@ -1242,7 +1242,8 @@ private final class LineButtons: NSBox {
 	private let stack = NSStackView()
 
 	init() {
-		super.init(frame: .zero)
+		// Without room for its margins, the box finds a size that is too small.
+		super.init(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
 
 		boxType = .custom
 		cornerRadius = 7
