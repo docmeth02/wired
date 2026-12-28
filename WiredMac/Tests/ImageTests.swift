@@ -165,6 +165,9 @@ final class ImageTests: ViewTestCase {
 		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))
 		chat.draft = "See you at the pier"
 		try await draw(model, name: "chat-editing", showing: "See you at the pier", "Editing your line")
+		chat.endEditing()
+		chat.refuseEditing()
+		try await draw(model, name: "chat-too-old", showing: "can't be edited any more")
 	}
 
 	/// Lines with what the second version of `change` brings: several lines in one message and replies.

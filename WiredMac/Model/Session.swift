@@ -855,6 +855,14 @@ final class Session: Identifiable {
 		chat.transcript.entries.last { $0.isOwn && $0.content.nick != nil }.flatMap { canEdit($0, in: chat) ? $0 : nil }
 	}
 
+	/// Whether the time for editing the last line of the user is over.
+	func isLastLineTooOld(in chat: Chat) -> Bool {
+		guard hasChangeableLines(chat), let agreement, agreement.parameters.editDuration > 0,
+			let line = chat.transcript.entries.last(where: { $0.isOwn && $0.content.nick != nil }) else { return false }
+
+		return line.number != nil && !canEdit(line, in: chat)
+	}
+
 	/// The next line of the user before or after the one that is being edited, if it can be edited as well.
 	func nextEditableLine(in chat: Chat, isForward: Bool) -> Transcript.Entry? {
 		let lines = chat.transcript.entries

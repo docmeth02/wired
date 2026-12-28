@@ -27,9 +27,11 @@ struct InputHistory {
 		position < entries.count ? entries[position] : nil
 	}
 
+	var hasPrevious: Bool { position > 0 }
+
 	/// The entry before the one that is shown, or `nil` at the start.
 	mutating func previous(current: FormattedText) -> FormattedText? {
-		guard position > 0 else { return nil }
+		guard hasPrevious else { return nil }
 
 		if position == entries.count {
 			draft = current

@@ -315,9 +315,13 @@ struct ChatView: View {
 			chat.draft = FormattedText(completion)
 
 		case .previous where chat.draft.isEmpty:
-			guard let line = session.lastEditableLine(in: chat) else { return chat.showHistory(isForward: false) }
-
-			chat.edit(line)
+			if let line = session.lastEditableLine(in: chat) {
+				chat.edit(line)
+			} else if session.isLastLineTooOld(in: chat) {
+				chat.refuseEditing()
+			} else {
+				return chat.showHistory(isForward: false)
+			}
 
 		case .previous:
 			return chat.showHistory(isForward: false)
