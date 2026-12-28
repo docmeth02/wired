@@ -207,7 +207,8 @@ class SignalTest(DaemonTestCase):
                 daemon.write_config()
                 daemon.start()
                 paths = [daemon.path(daemon.name + suffix) for suffix in (".pid", ".status")]
-                self.assertEqual([True, True], [os.path.exists(path) for path in paths])
+                # The second one is written right after the first one, for which start() waits.
+                wait_until(lambda: all(map(os.path.exists, paths)))
                 self.assertEqual(0, daemon.stop())
                 self.assertEqual([False, False], [os.path.exists(path) for path in paths])
 

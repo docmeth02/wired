@@ -276,7 +276,7 @@ class BansTest(MonitorTestCase):
 
     def test_hostile_texts(self):
         server = self.start_server()
-        admin, plain = self.session(server), self.login(server, "admin", "secret")
+        admin, plain = self.session(server), self.plain(server, "admin", "secret")
         victims = [self.login(server) for _ in range(3)]
         for victim, reason in zip(victims, ("x" * 60000, b"\xff\xfe';--", "a\x1dip=1\x1e\x01")):
             plain.send("BAN", victim.uid, reason)

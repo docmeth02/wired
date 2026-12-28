@@ -259,7 +259,8 @@ class SettingsTest(SettingsTestCase):
         result = connection.run("SETSETTINGS", "name=Other", "new-accounts=open", "new-accounts-group=Members", "history-time=60")
         self.assertEqual(0, result.code)
         self.assertEqual({200, 210, 651}, {message.code for message in result.messages})
-        self.assertEqual("Other", plain.wait_for(200).fields[2])
+        # The index that is ready causes one as well.
+        plain.wait_for(200, match=lambda message: message.fields[2] == "Other")
         parameters = watcher.wait_for(210).fields[1].split(" ")
         self.assertIn("register=open", parameters)
         self.assertIn("history=60", parameters)

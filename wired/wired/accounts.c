@@ -697,10 +697,11 @@ wd_accounts_result_t wd_accounts_edit_user(wd_account_t *account, wi_string_t *c
 		if(changes)
 			wd_account_set_rights(existing_account, wd_rights_settings_by_changing(existing_account->rights, changes));
 		
-		*differences = wd_accounts_differences(&old_account, existing_account, !keep_password);
-		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
 		result = wd_accounts_check_user(&power, existing_account, old_rights, old_group);
+		
+		/* which may have taken away more rights */
+		*differences = wd_accounts_differences(&old_account, existing_account, !keep_password);
 		
 		if(result == WD_ACCOUNTS_OK && !wd_accounts_replace_line(WD_STORE_USER, path, account->name, wd_account_user_line(existing_account)))
 			result = WD_ACCOUNTS_FAILED;
@@ -755,10 +756,10 @@ wd_accounts_result_t wd_accounts_edit_group(wd_account_t *account, wi_string_t *
 		if(changes)
 			wd_account_set_rights(existing_account, wd_rights_settings_by_changing(existing_account->rights, changes));
 		
-		*differences = wd_accounts_differences(&old_account, existing_account, false);
-		
 		/* fields that weren't sent keep their stored value, so it is the merged account that counts */
 		result = wd_accounts_check_group(&power, existing_account, old_rights);
+		
+		*differences = wd_accounts_differences(&old_account, existing_account, false);
 		
 		if(result == WD_ACCOUNTS_OK && had_files && !wd_account_has_folder(existing_account))
 			result = wd_accounts_check_folders_of_members(&power, existing_account->name);

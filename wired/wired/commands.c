@@ -2776,6 +2776,8 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 /* The client can't tell the reasons apart */
 /* The login is NULL if there is no such account */
 static void wd_refuse_login(wd_user_t *user, wi_string_t *login, wi_string_t *reason) {
+	/* whoever knows about it finds it */
+	wd_events_add_failed_login(wd_user_ip(user), login);
 	wd_reply(510, WI_STR("Login Failed"));
 	
 	if(wd_logins_ip_is_refused(wd_user_ip(user))) {
@@ -2785,8 +2787,6 @@ static void wd_refuse_login(wd_user_t *user, wi_string_t *login, wi_string_t *re
 	
 	wi_log_info(WI_STR("Login from %@ failed: %@"),
 		wd_user_identifier(user), reason);
-	
-	wd_events_add_failed_login(wd_user_ip(user), login);
 }
 
 
