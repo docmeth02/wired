@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import XCTest
 @testable import WiredMacKit
 
@@ -73,6 +73,15 @@ final class ServerSettingsTests: ServerTestCase {
 		return session.configuration
 	}
 
+	private func banner(_ color: NSColor, size: NSSize = NSSize(width: 200, height: 32)) -> NSImage {
+		NSImage(size: size, flipped: false) { bounds in
+			color.setFill()
+			bounds.fill()
+
+			return true
+		}
+	}
+
 	private func save(_ configuration: ServerConfiguration) async throws {
 		configuration.save()
 
@@ -145,6 +154,92 @@ final class ServerSettingsTests: ServerTestCase {
 		try await save(configuration)
 		XCTAssertEqual(configuration.text(.pictureSize), 2.5.formatted())
 		XCTAssertFalse(configuration.hasChanges)
+	}
+
+	/// The page doesn't show what the server has in place of the banner that was chosen.
+	func testBannerOfOthers() async throws {
+		let configuration = try await load()
+
+		try server.send("651 banner|")
+		try server.send(script.set("name", to: "Quay"))
+		try await wait { configuration.text(.name) == "Quay" }
+		XCTAssertTrue(configuration.changedByOthers.isEmpty)
+		configuration.setBanner(banner(.red))
+		try server.send("651 banner|")
+		try await wait { configuration.changedByOthers == [.banner] }
+		XCTAssertTrue(configuration.hasChanges)
+		configuration.revert(.banner)
+		XCTAssertFalse(configuration.hasChanges)
+		XCTAssertTrue(configuration.changedByOthers.isEmpty)
+
+		// This user's own is no change of somebody else.
+		configuration.setBanner(banner(.blue))
+		try await save(configuration)
+		XCTAssertTrue(configuration.changedByOthers.isEmpty)
+		XCTAssertFalse(configuration.hasChanges)
+	}
+
+	/// Once the server has read its file, the page can be used again. It asks only once for all that has changed.
+	func testFileIsReadAgain() async throws {
+		script.end = "0|file=changed"
+
+		let configuration = try await load()
+
+		XCTAssertTrue(configuration.isLocked)
+
+		let count = script.asked.count
+
+		script.end = "0|file=writable"
+
+		for name in ["name", "description"] {
+			try server.send(script.set(name, to: "Quay"))
+		}
+
+		try await wait { !configuration.isLocked }
+		XCTAssertEqual(script.asked.count, count + 1)
+		XCTAssertEqual(configuration.text(.name), "Quay")
+		try server.send(script.set("name", to: "Harbor"))
+		try await Task.sleep(for: .milliseconds(600))
+		XCTAssertEqual(script.asked.count, count + 1)
+	}
+
+	/// The escape key only leaves a field.
+	func testEscapeKey() async throws {
+		let session = try await logIn(), configuration = session.configuration
+		let window = openWindow(NSHostingView(rootView: ServerSettingsView(session: session, configuration: configuration)), width: 700, height: 600)
+
+		try await wait { !configuration.settings.isEmpty && !configuration.isLoading }
+		configuration.setText("Quay", for: .name)
+		configuration.setText("7", for: .idleTime)
+		try await Task.sleep(for: .milliseconds(200))
+
+		let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+			context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53))
+
+		XCTAssertFalse(window.performKeyEquivalent(with: event))
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(configuration.text(.name), "Quay")
+		XCTAssertEqual(configuration.text(.idleTime), "7")
+	}
+
+	/// A value from the event log is not entered at another time, and a lost right is no surprise.
+	func testLoadingFails() async throws {
+		let configuration = try await load()
+
+		script.end = "500"
+		configuration.restore("2592000", for: .historyTime)
+		try await wait { configuration.hasFailed }
+		XCTAssertNotNil(alerts.current)
+		alerts.dismiss()
+		script.end = "0|file=writable"
+		configuration.load()
+		try await wait { !configuration.isLoading }
+		XCTAssertFalse(configuration.hasFailed)
+		XCTAssertFalse(configuration.hasChanges)
+		script.end = "516"
+		configuration.load()
+		try await wait { configuration.hasFailed }
+		XCTAssertNil(alerts.current)
 	}
 
 	func testChangesOfOthers() async throws {
@@ -282,14 +377,8 @@ final class ServerSettingsTests: ServerTestCase {
 
 	func testBanner() async throws {
 		let configuration = try await load()
-		let image = NSImage(size: NSSize(width: 2000, height: 100), flipped: false) { bounds in
-			NSColor.systemTeal.setFill()
-			bounds.fill()
 
-			return true
-		}
-
-		configuration.setBanner(image)
+		configuration.setBanner(banner(.systemTeal, size: NSSize(width: 2000, height: 100)))
 
 		guard case .new(let data) = configuration.bannerChange else { return XCTFail() }
 

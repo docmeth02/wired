@@ -22056,6 +22056,35 @@
         }
       }
     },
+    "Other Settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere Einstellungen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autres réglages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altre impostazioni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その他の設定"
+          }
+        }
+      }
+    },
     "Overwrite" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30275,6 +30304,35 @@
         }
       }
     },
+    "This version of Wired Client can't change these settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Version von Wired Client kann diese Einstellungen nicht ändern."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette version de Wired Client ne peut pas modifier ces réglages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa versione di Wired Client non può modificare queste impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このバージョンのWired Clientでは、これらの設定を変更できません。"
+          }
+        }
+      }
+    },
     "Those who run the server get this message, or see it as soon as they are there." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33142,6 +33200,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "有効なコードが多すぎます。不要なコードを削除してください。"
+          }
+        }
+      }
+    },
+    "You may not change the settings of this server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie dürfen die Einstellungen dieses Servers nicht ändern."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n’avez pas le droit de modifier les réglages de ce serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non puoi modificare le impostazioni di questo server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバの設定を変更する権限がありません。"
           }
         }
       }

@@ -18,7 +18,7 @@ struct ServerSettingsView: View {
 				if configuration.isLoading {
 					LoadingView()
 				} else {
-					Text(session.isConnected ? "The server has sent no settings." : "Nothing is shown while you are not connected.")
+					Text(missing)
 						.foregroundStyle(.secondary)
 				}
 			} else {
@@ -45,6 +45,18 @@ struct ServerSettingsView: View {
 			Button("Cancel", role: .cancel) {}
 		} message: { consequences in
 			Text(verbatim: consequences.joined(separator: "\n"))
+		}
+	}
+
+	private var missing: LocalizedStringKey {
+		if !session.isConnected {
+			"Nothing is shown while you are not connected."
+		} else if !session.canChangeSettings {
+			"You may not change the settings of this server."
+		} else if configuration.hasFailed {
+			"This could not be loaded."
+		} else {
+			"The server has sent no settings."
 		}
 	}
 
@@ -105,8 +117,8 @@ struct ServerSettingsView: View {
 					.controlSize(.small)
 			}
 
+			// The escape key does something else in a field, so it must not discard everything.
 			Button("Cancel", role: .cancel, action: configuration.revert)
-				.keyboardShortcut(.cancelAction)
 				.help("Discard your changes")
 				.disabled(configuration.isSaving || !configuration.hasChanges)
 			Button("Save", action: configuration.save)
@@ -223,11 +235,18 @@ struct ServerSettingsView: View {
 
 	@ViewBuilder
 	private var others: some View {
-		if !configuration.others.isEmpty {
-			Section("Only on the Server") {
-				SettingsNote("These settings can only be changed in the file wired.conf or in Wired Server. A wrong value could lock out everybody, show something that is hidden, or weaken the encryption.")
+		others("Only on the Server", configuration.others.filter(\.isFixed),
+			note: "These settings can only be changed in the file wired.conf or in Wired Server. A wrong value could lock out everybody, show something that is hidden, or weaken the encryption.")
+		others("Other Settings", configuration.others.filter { !$0.isFixed }, note: "This version of Wired Client can't change these settings.")
+	}
 
-				ForEach(configuration.others, id: \.name) { setting in
+	@ViewBuilder
+	private func others(_ title: LocalizedStringKey, _ settings: [ServerSetting], note: LocalizedStringKey) -> some View {
+		if !settings.isEmpty {
+			Section(title) {
+				SettingsNote(note)
+
+				ForEach(settings, id: \.name) { setting in
 					LabeledContent {
 						Text(verbatim: setting.valueDescription)
 							.multilineTextAlignment(.trailing)

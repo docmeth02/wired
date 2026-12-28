@@ -19,12 +19,15 @@ final class ServerConfiguration {
 	}
 
 	/// More than any server has.
+	private static let checkDelay = Duration.milliseconds(300)
 	private static let maximumCount = 200
 	private static let maximumBannerBytes = 49152
 
 	private(set) var settings: [ServerSetting] = []
 	private(set) var file: ConfigurationFile?
 	private(set) var isLoading = false
+	/// Whether the last attempt to load them has failed.
+	private(set) var hasFailed = false
 	private(set) var isSaving = false
 	/// Only what differs from the server.
 	private(set) var entries: [Key: Entry] = [:]
@@ -39,6 +42,8 @@ final class ServerConfiguration {
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
 	@ObservationIgnored private var loading: Task<Void, Never>?
+	/// Looks whether the server has read its file.
+	@ObservationIgnored private var checking: Task<Void, Never>?
 	/// What was listed so far, while the list is being loaded.
 	@ObservationIgnored private var loaded: [ServerSetting] = []
 	/// A value from the event log that the user wants to have again, as soon as the settings are loaded.
@@ -80,7 +85,8 @@ final class ServerConfiguration {
 		guard session?.canChangeSettings != true else { return }
 
 		loading?.cancel()
-		(isLoading, settings, file, question, restored) = (false, [], nil, nil, nil)
+		checking?.cancel()
+		(isLoading, hasFailed, settings, file, question, restored) = (false, false, [], nil, nil, nil)
 		revert()
 	}
 
@@ -107,11 +113,15 @@ final class ServerConfiguration {
 				settings = loaded
 				dropUnneededEntries()
 				enterRestoredValue()
+				hasFailed = false
 			} catch {
 				guard !Task.isCancelled else { return }
 
-				// The page itself shows that the connection is lost.
-				if !(error is LinkError) {
+				(hasFailed, restored) = (true, nil)
+
+				// The page itself shows that the connection is lost, or the right: after another connection, the server
+				// only tells later that it is gone.
+				if !(error is LinkError), (error as? ServerError)?.code != .permissionDenied {
 					alerts.show(error, of: session?.name)
 				}
 			}
@@ -126,7 +136,13 @@ final class ServerConfiguration {
 
 		if setting.key == .banner {
 			session?.loadBanner()
+
+			if bannerChange != .unchanged, !savedKeys.contains(.banner) {
+				changedByOthers.insert(.banner)
+			}
 		}
+
+		checkFile()
 
 		if isLoading {
 			Self.put(setting, into: &loaded)
@@ -137,6 +153,16 @@ final class ServerConfiguration {
 			noteChange(setting)
 			Self.put(setting, into: &settings)
 			dropUnneededEntries()
+		}
+	}
+
+	/// Values of other settings can follow at once. Whoever has read them can also write them.
+	private func checkFile() {
+		checking?.cancel()
+		checking = Task {
+			if (try? await Task.sleep(for: Self.checkDelay)) != nil, isLocked {
+				load()
+			}
 		}
 	}
 
@@ -164,6 +190,10 @@ final class ServerConfiguration {
 		entries[key] = nil
 		refusals[key] = nil
 		changedByOthers.remove(key)
+
+		if key == .banner {
+			bannerChange = .unchanged
+		}
 	}
 
 	// MARK: - Editing
@@ -214,8 +244,12 @@ final class ServerConfiguration {
 	}
 
 	func removeBanner() {
-		bannerChange = session?.banner == nil ? .unchanged : .removed
-		refusals[.banner] = nil
+		if session?.banner == nil {
+			forget(.banner)
+		} else {
+			bannerChange = .removed
+			refusals[.banner] = nil
+		}
 	}
 
 	/// Enters a value that a setting had before. The user still has to save it.
@@ -293,7 +327,7 @@ final class ServerConfiguration {
 		}
 
 		refusals = [:]
-		savedKeys = Set(entries.keys)
+		savedKeys = Set(values.keys.compactMap(Key.init))
 		isSaving = true
 
 		Task {
