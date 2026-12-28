@@ -752,7 +752,14 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(model.page, .bookmark(bookmark.id))
 		try await createAnother("alex")
 
-		model.settings.bookmarks = []
+		// Somebody who waits for an account has none yet.
+		model.settings.applications = ["alex@\(server.address.key)": .now]
+		model.open(link)
+		XCTAssertNil(model.alerts.accountQuestion)
+		_ = try await registration(model)
+		model.sheet = nil
+
+		(model.settings.bookmarks, model.settings.applications) = ([], [:])
 		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
 		model.connect()
 		try await wait { model.sessions.first?.ownPerson != nil }

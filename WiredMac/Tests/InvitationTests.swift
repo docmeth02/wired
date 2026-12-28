@@ -65,11 +65,28 @@ final class InvitationTests: XCTestCase {
 			XCTAssertEqual(Invitation(link), Invitation(address: address, code: code), link)
 		}
 
-		for link in ["", "harbor.example.com", "wired://harbor.example.com:2010/", "wired://harbor.example.com:2010/?invite", "wired://harbor.example.com:2010/?invite=", "wired://harbor.example.com:2010/?invite=&invite=\(code)",
+		for link in ["", "harbor.example.com", "wired://harbor.example.com:2010/", "wired://harbor.example.com:2010/?invite", "wired://harbor.example.com:2010/?invite=", "wired://harbor.example.com:2010/?invite=%20", "wired://harbor.example.com:2010/?invite=&invite=\(code)",
 			"wired://harbor.example.com:2010/?Invite=\(code)", "wired://harbor.example.com:99999/?invite=\(code)", "wired:///?invite=\(code)", "https://harbor.example.com:2010/?invite=\(code)",
 			"wiredtracker://harbor.example.com:2010/?invite=\(code)"] {
 			XCTAssertNil(Invitation(link), link)
 		}
+
+		// The host must not become another one when the link is written again.
+		for host in ["harbor%252Eevil.example.com", "harbor%E3%80%82evil.example.com", "harbor%E2%91%A0.example.com", "harbor%3A2010", "harbor.example.com%40evil.example.com", "harbor.example.com%2Fevil", "harbor.example.com%3Fa", "harbor.example.com%23a", "harbor%5Cevil.example.com", "harbor%20evil.example.com", "harbor%0Aevil.example.com"] {
+			XCTAssertNil(Invitation("wired://\(host)/?invite=\(code)"), host)
+		}
+
+		for (host, written) in [("[2001:db8::1]", "2001:db8::1"), ("HARBOR.example.com", "HARBOR.example.com"), ("xn--mwe-sna.example.com", nil), ("m%C3%B6we.example.com", nil)] {
+			let invitation = try XCTUnwrap(Invitation("wired://\(host)/?invite=\(code)"), host)
+
+			XCTAssertEqual(Invitation(invitation.link), invitation)
+			written.map { XCTAssertEqual(invitation.address.host, $0) }
+		}
+
+		// A name with other letters, as the user has typed it.
+		let own = Invitation(address: try XCTUnwrap(ServerAddress("möwe.example.com")), code: code)
+
+		XCTAssertEqual(Invitation(own.link)?.address.key, own.address.key)
 
 		// What is no code only gets to the form, in one short line.
 		XCTAssertEqual(Invitation("wired://harbor.example.com/?invite=a%0Ab")?.code.contains("\n"), false)

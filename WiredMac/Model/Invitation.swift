@@ -22,11 +22,13 @@ struct Invitation: Equatable, Sendable {
 		let link = link.trimmingCharacters(in: .whitespacesAndNewlines)
 
 		guard var components = URLComponents(string: link.contains("://") ? link : "\(ServerAddress.Service.server.rawValue)://\(link)"),
-			let code = components.queryItems?.first(where: { $0.name == Self.queryName })?.value?.prefix(Self.maximumLength), !code.isEmpty else { return nil }
+			let code = components.queryItems?.first(where: { $0.name == Self.queryName })?.value?.prefix(Self.maximumLength), !code.allSatisfy(\.isWhitespace) else { return nil }
 
 		(components.user, components.password) = (nil, nil)
 
-		guard let address = components.string.flatMap({ ServerAddress($0) }) else { return nil }
+		// An encoded host such as "harbor%40evil.example.com" would be another one as soon as somebody writes and reads it again.
+		guard let address = components.string.flatMap({ ServerAddress($0) }), ServerAddress(address.url)?.key == address.key,
+			ServerAddress(address.displayName)?.key == address.key else { return nil }
 
 		self.init(address: address, code: String(code).printableLine)
 	}

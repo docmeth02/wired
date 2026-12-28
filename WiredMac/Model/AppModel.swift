@@ -450,7 +450,7 @@ final class AppModel {
 		}
 	}
 
-	/// Shows the form for the account that somebody is invited to. Whoever already has one is asked first.
+	/// Shows the form for the account that somebody is invited to. Whoever already has one is asked first, but not who still waits for it.
 	private func open(_ invitation: Invitation) {
 		let key = invitation.address.key
 		let owner: (login: String, name: String)?
@@ -458,7 +458,9 @@ final class AppModel {
 		if let session = sessions.first(where: { $0.address.key == key && $0.login.lowercased() != Credentials.guest }) {
 			owner = (session.login, session.name)
 			show(.chat, of: session)
-		} else if let bookmark = settings.bookmarks.first(where: { $0.address.key == key && $0.loginOrGuest.lowercased() != Credentials.guest }) {
+		} else if let bookmark = settings.bookmarks.first(where: {
+			$0.address.key == key && $0.loginOrGuest.lowercased() != Credentials.guest && settings.applications[Applicant.key(login: $0.login, address: $0.address)] == nil
+		}) {
 			owner = (bookmark.loginOrGuest, bookmark.label)
 			show(.bookmark(bookmark.id))
 		} else {
