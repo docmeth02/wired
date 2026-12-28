@@ -66,7 +66,7 @@ class SignalTest(DaemonTestCase):
         self.assert_alive(server)
 
     def test_reload_while_starting(self):
-        """Wired Server.app sends the signal as soon as the process exists."""
+        """Wired Classic Server.app sends the signal as soon as the process exists."""
         server = self.start_server({"banner": "banner.png"}, start=False)
         os.mkfifo(server.path("banner.png"))
 

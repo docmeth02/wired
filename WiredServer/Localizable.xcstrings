@@ -2872,31 +2872,31 @@
         }
       }
     },
-    "Move Wired Server to the Applications folder" : {
+    "Move Wired Classic Server to the Applications folder" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bewegen Sie Wired Server in den Ordner „Programme“"
+            "value" : "Bewegen Sie Wired Classic Server in den Ordner „Programme“"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Placez Wired Server dans le dossier Applications"
+            "value" : "Placez Wired Classic Server dans le dossier Applications"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sposta Wired Server nella cartella Applicazioni"
+            "value" : "Sposta Wired Classic Server nella cartella Applicazioni"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server をアプリケーションフォルダに移動してください"
+            "value" : "Wired Classic Server をアプリケーションフォルダに移動してください"
           }
         }
       }
@@ -5627,60 +5627,60 @@
         }
       }
     },
-    "Wired Server" : {
+    "Wired Classic Server" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         }
       }
     },
-    "Wired Server may not run in the background" : {
+    "Wired Classic Server may not run in the background" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server darf nicht im Hintergrund laufen"
+            "value" : "Wired Classic Server darf nicht im Hintergrund laufen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server n’est pas autorisé à fonctionner en arrière-plan"
+            "value" : "Wired Classic Server n’est pas autorisé à fonctionner en arrière-plan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server non può essere eseguito in background"
+            "value" : "Wired Classic Server non può essere eseguito in background"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server のバックグラウンド実行が許可されていません"
+            "value" : "Wired Classic Server のバックグラウンド実行が許可されていません"
           }
         }
       }

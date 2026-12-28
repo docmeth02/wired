@@ -11,7 +11,7 @@ endif()
 
 option(WIRED_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(WIRED_SANITIZE_THREAD "Build with ThreadSanitizer, which can't be combined with the others" OFF)
-option(WIRED_MAC "Build Wired Client and Wired Server.app, which are written in Swift" ON)
+option(WIRED_MAC "Build Wired Classic and Wired Classic Server.app, which are written in Swift" ON)
 
 # Without optimization, the server is many times slower.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

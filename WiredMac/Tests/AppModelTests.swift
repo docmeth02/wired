@@ -548,7 +548,7 @@ final class AppModelTests: ServerTestCase {
 		let client = await server.nextCommand()
 		let user = await server.nextCommand()
 
-		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Client/"), true)
+		XCTAssertEqual(client?.hasPrefix("CLIENT Wired Classic/"), true)
 		XCTAssertEqual(user, "USER guest")
 	}
 

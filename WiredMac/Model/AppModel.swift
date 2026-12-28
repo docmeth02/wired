@@ -880,7 +880,7 @@ final class AppModel {
 
 	// MARK: - Import
 
-	/// Asks once about the settings of Wired Classic, if there are any.
+	/// Asks once about the settings of the original Wired Classic, if there are any.
 	func offerImport() {
 		guard !settings.offeredImport else { return }
 
@@ -896,7 +896,7 @@ final class AppModel {
 			sheet = .importSettings(old)
 		} else {
 			alerts.show(.failure(AlertQueue.Failure(title: String(localized: "Nothing to Import"),
-				message: String(localized: "There are no settings of Wired Classic on this Mac."))))
+				message: String(localized: "There are no settings of the original Wired Classic (up to 1.4.x) on this Mac."))))
 		}
 	}
 
