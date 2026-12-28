@@ -42,6 +42,9 @@
 - (NSString *)label;
 - (NSString *)loginPath;
 
+- (BOOL)checkLocationOfApplication:(NSString *)path error:(NSError **)error;
+- (BOOL)canStart:(NSError **)error;
+
 - (BOOL)startsAtLogin;
 - (BOOL)setStartsAtLogin:(BOOL)value error:(NSError **)error;
 - (BOOL)isOutdated;
@@ -50,6 +53,7 @@
 
 - (BOOL)isRunning;
 - (BOOL)start:(NSError **)error;
+- (BOOL)startProgram:(NSString *)program error:(NSError **)error;
 - (BOOL)remove:(NSError **)error;
 - (NSError *)launchError;
 

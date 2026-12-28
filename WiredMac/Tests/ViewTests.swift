@@ -566,6 +566,11 @@ final class ViewTests: ViewTestCase {
 		XCTAssertEqual(AppDelegate.quitAlert(losesChanges: false).buttons.map(\.keyEquivalent), ["\r", "\u{1B}"])
 		XCTAssertEqual(AppDelegate.quitAlert(losesChanges: true).buttons.map(\.keyEquivalent), ["", "\u{1B}"])
 
+		let hint = OtherCopy(url: URL(filePath: "/Applications/Wired Client.app")).alert(reason: AppDelegate.reasonAgainstCopy)
+
+		XCTAssertTrue(hint.messageText.contains("Wired Client"))
+		XCTAssertEqual(hint.buttons.map(\.title), [String(localized: "OK"), String(localized: "Show in Finder")])
+
 		let change = CertificateChange(address: ServerAddress(host: "example.com"), knownFingerprint: "1", newFingerprint: "2")
 
 		model.alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { isAccepted = true }))
