@@ -47,6 +47,9 @@ NEWS
 - New servers start with the groups "Members" and "Moderators", and with accounts
   for users who have an invitation code, which administrators can create at once.
   An update adds neither groups nor these settings
+- On new servers, "guest" can only download. It could get info about users with
+  their addresses, upload files and post news before, unless the server was
+  installed with Docker. An update does not change the account
 - Users of new clients can change their password, and send a message to all who
   can kick or ban users. It is kept until one of them removes it, at most 90 days
 - Rights with names in the lines of accounts and groups. New clients can show and

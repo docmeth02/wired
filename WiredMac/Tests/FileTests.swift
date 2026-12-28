@@ -298,6 +298,54 @@ class FileTests: ServerTestCase {
 		XCTAssertFalse(files.canUpload(to: .uploads))
 	}
 
+	/// On a new server, guests can only chat, read and download.
+	func testGuestOfNewServer() async throws {
+		let server = try await startServer(.proxied)
+		let path = await server.nextLine()
+		let remote = URL(filePath: try XCTUnwrap(path), directoryHint: .isDirectory)
+
+		try await server.order("new-guest")
+
+		let session = try await logIn("Alex", to: server)
+		let files = session.files
+		let model = AppModel(settings: session.settings, certificates: certificates, passwords: TestPasswords())
+		let actions = FileActions(model: model, session: session)
+
+		try await wait { session.privileges.download && !session.news.isLoading }
+		XCTAssertFalse(session.privileges.postNews)
+		XCTAssertFalse(session.canInspect)
+		XCTAssertFalse(session.canSendPictures)
+		XCTAssertFalse(session.boards.boards.contains { $0.board.canStartTopics })
+
+		session.submit("hello", in: session.publicChat)
+		try await wait { session.publicChat.transcript.entries.last?.plainText == "Alex: hello" }
+
+		let source = try makeFolder("Source").appending(path: "dropped.txt")
+		let pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		try Data("dropped".utf8).write(to: source)
+		pasteboard.writeObjects([source as NSURL])
+
+		for (folder, kind) in [("/", RemoteFile.Kind.folder), ("/Uploads", .uploads), ("/Drop Box", .dropBox)] {
+			files.open(folder)
+			try await wait { !files.listing.isLoading }
+			XCTAssertEqual(files.kind(of: folder), kind)
+			XCTAssertFalse(actions.canUpload, folder)
+			XCTAssertFalse(actions.canCreateFolder, folder)
+			XCTAssertEqual(actions.menu(for: [], isSearch: false).joined().filter(\.isEnabled).count, 1, "only Reload in \(folder)")
+			XCTAssertEqual(actions.dropOperation(for: pasteboard, to: folder, kind: kind), [], folder)
+		}
+
+		session.settings.downloadFolder = try makeFolder("Downloads")
+		session.transfers.download(try file("/readme.txt", size: 13))
+		try await wait { session.transfers.transfers.first?.isActive == false }
+		XCTAssertEqual(session.transfers.transfers.first?.state, .finished)
+		XCTAssertEqual(try Data(contentsOf: XCTUnwrap(session.transfers.transfers.first?.url)), try Data(contentsOf: remote.appending(path: "readme.txt")))
+		XCTAssertNil(alerts.failure)
+	}
+
 	/// Files from the Finder, and those that are moved on the server.
 	func testDrops() async throws {
 		let (session, remote) = try await start()

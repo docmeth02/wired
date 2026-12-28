@@ -30,7 +30,7 @@
 #    upload limit
 #    can set chat topic
 # 
-# "guest" is the default user.
+# "guest" is the default user, who has no password and can only download.
 
 admin:::1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:0:0:0:0:1
-guest:::1:0:1:0:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
+guest:::0:0:0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0
