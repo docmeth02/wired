@@ -935,7 +935,7 @@ class JoiningTests: ServerTestCase {
 		XCTAssertTrue(helper.codes.canDelete(helper.codes.list))
 
 		try await server.order("off")
-		try await wait { !codes.canCreate }
+		try await wait { !codes.canCreate && !helper.codes.canCreate }
 		XCTAssertTrue(codes.canList)
 		XCTAssertEqual([codes.obstacle, helper.codes.obstacle], [.registrationIsOff, .registrationIsOff])
 
