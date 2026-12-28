@@ -1477,15 +1477,15 @@ static void wd_test_bans(void) {
 	WD_TEST(wd_store_add_ban(wd_test_ban(6, "10.0.0.2", now - 1)));
 	wd_store_close();
 	
-	/* those that have ended are not read, and then deleted */
+	/* also those that have ended, the server deletes them */
 	wd_store_open(path);
 	bans = wd_store_bans();
-	WD_TEST(wi_array_count(bans) == 2);
-	ban = WI_ARRAY(bans, 1);
+	WD_TEST(wi_array_count(bans) == 3 && ((wd_store_ban_t *) WI_ARRAY(bans, 1))->end == now - 1);
+	WD_TEST(wd_store_delete_ban(WI_STR("10.0.0.2")) == WD_STORE_DONE);
+	ban = WI_ARRAY(bans, 2);
 	WD_TEST(ban->number == 5000000000ULL && wi_is_equal(ban->client, WI_STR("10.0.0.1")) && ban->end == now + 100 && ban->is_member);
 	WD_TEST(wi_is_equal(ban->user, WI_STR("guest")) && wi_is_equal(ban->user_nick, WI_STR("Zo\303\253")));
 	WD_TEST(wi_is_equal(ban->login, WI_STR("admin")) && wi_is_equal(ban->nick, WI_STR("'")) && wi_string_length(ban->reason) == 0);
-	WD_TEST(wd_store_expire_bans() && wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM bans"), WI_STR("2")));
 	
 	/* one for each client */
 	WD_TEST(wd_store_add_ban(wd_test_ban(7, "10.0.0.1", now + 5)));
@@ -1493,9 +1493,13 @@ static void wd_test_bans(void) {
 	WD_TEST(wi_array_count(bans) == 2 && ((wd_store_ban_t *) WI_ARRAY(bans, 1))->number == 7);
 	WD_TEST(wd_store_delete_ban(WI_STR("10.0.0.1")) == WD_STORE_DONE);
 	WD_TEST(wd_store_delete_ban(WI_STR("10.0.0.1")) == WD_STORE_NOT_FOUND);
+	
+	/* all of them */
+	WD_TEST(wd_store_add_ban(wd_test_ban(8, "10.0.0.1", now + 5)));
+	WD_TEST(wd_store_delete_bans() == WD_STORE_DONE && wi_array_count(wd_store_bans()) == 0);
 	wd_store_close();
 	
-	WD_TEST(!wd_store_bans() && !wd_store_add_ban(ban) && !wd_store_expire_bans());
+	WD_TEST(!wd_store_bans() && !wd_store_add_ban(ban) && wd_store_delete_bans() == WD_STORE_FAILED);
 }
 
 
@@ -1605,7 +1609,7 @@ static void wd_test_events(void) {
 	WD_TEST(wd_store_add_event(wd_test_event("rare", "flood", 4000), 0));
 	pool = wi_pool_init(wi_pool_alloc());
 	
-	for(i = 0; i < WD_STORE_MAX_EVENTS_OF_SENDER + 10; i++) {
+	for(i = 0; i < WD_STORE_MAX_OUTSIDE_EVENTS / WD_STORE_EVENT_SHARES + 10; i++) {
 		if(!wd_store_add_event(wd_test_event("often", "flood", 4000), 0))
 			break;
 		
@@ -1613,20 +1617,36 @@ static void wd_test_events(void) {
 	}
 	
 	wi_release(pool);
-	WD_TEST(i == WD_STORE_MAX_EVENTS_OF_SENDER + 10);
-	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE sender = 'flood'"), WI_STR("5000")));
+	WD_TEST(i == WD_STORE_MAX_OUTSIDE_EVENTS / WD_STORE_EVENT_SHARES + 10);
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE sender = 'flood'"), WI_STR("1000")));
 	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','other'", NULL), WI_STR("failed:1 failed:1 other:1 other:1 rare:1")));
 	
-	/* the oldest of all go if there are too many */
-	wd_test_query(path, "WITH RECURSIVE numbers(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM numbers WHERE i < 49000) "
+	/* a member has a larger share */
+	wd_test_query(path, "WITH RECURSIVE numbers(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM numbers WHERE i < 4000) "
+						"INSERT INTO events (time, event, sender, member) SELECT 5000, 'filler', 'busy', 1 FROM numbers");
+	event = wd_test_event("filler", "busy", 5000);
+	event->is_member = true;
+	WD_TEST(wd_store_add_event(event, 0));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE sender = 'busy'"), WI_STR("4000")));
+	
+	/* the oldest go if there are too many, but not those that were caused without an account of a member */
+	wd_test_query(path, "WITH RECURSIVE numbers(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM numbers WHERE i < 45000) "
 						"INSERT INTO events (time, event) SELECT 5000, 'filler' FROM numbers");
 	WD_TEST(wd_store_add_event(wd_test_event("last", NULL, 6000), 0));
-	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events"), WI_STR("50000")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE member IS NOT 0"), WI_STR("40000")));
 	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 1, false, NULL, NULL), WI_STR("last:1")));
-	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','other'", NULL), WI_STR("")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','other'", NULL), WI_STR("failed:1 failed:1 rare:1")));
+	
+	/* and those push out none of the others */
+	wd_test_query(path, "WITH RECURSIVE numbers(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM numbers WHERE i < 9500) "
+						"INSERT INTO events (time, event, sender, member) SELECT 5000, 'filler', 'sender' || i, 0 FROM numbers");
+	WD_TEST(wd_store_add_event(wd_test_event("outside", "10.0.0.3", 6000), 0));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE member = 0"), WI_STR("10000")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE member IS NOT 0"), WI_STR("40000")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','last','outside'", NULL), WI_STR("last:1 outside:1")));
 	
 	/* in several steps */
-	WD_TEST(wd_store_expire_events(6000) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("last:1")));
+	WD_TEST(wd_store_expire_events(6000) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("last:1 outside:1")));
 	WD_TEST(wd_store_expire_events(INT64_MAX) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("")));
 	
 	/* a number is never used again, clients ask for those after one */
