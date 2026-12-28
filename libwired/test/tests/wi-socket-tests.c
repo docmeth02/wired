@@ -52,6 +52,7 @@
 #endif
 
 WI_TEST_EXPORT void						wi_test_host_connect_addresses(void);
+WI_TEST_EXPORT void						wi_test_host_unknown(void);
 WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
 WI_TEST_EXPORT void						wi_test_socket_errors(void);
@@ -175,6 +176,13 @@ void wi_test_host_connect_addresses(void) {
 	
 	for(i = 1; i < 8; i++)
 		WI_TEST_ASSERT_TRUE(wi_address_family(WI_ARRAY(addresses, i)) != wi_address_family(WI_ARRAY(addresses, i - 1)), "");
+}
+
+
+
+/* a name that does not exist must not become the addresses of this computer */
+void wi_test_host_unknown(void) {
+	WI_TEST_ASSERT_NULL(wi_host_addresses(wi_host_with_string(WI_STR("unknown.invalid"))), "");
 }
 
 
