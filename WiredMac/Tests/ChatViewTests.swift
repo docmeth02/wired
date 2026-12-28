@@ -787,7 +787,7 @@ final class ChatViewTests: ViewTestCase {
 		check("two\nlines", isEditing: true)
 		field.insertText("!", replacementRange: field.selectedRange())
 		try press("\r", 36, in: window)
-		try await wait { chat.editing == nil && count("Alex: two\nlines! (edited)") == 1 }
+		try await wait { chat.editing == nil && field.string.isEmpty && count("Alex: two\nlines! (edited)") == 1 }
 		check("", isEditing: false)
 		XCTAssertEqual(chat.pictures.items.count, 1)
 		chat.pictures.removeAll()

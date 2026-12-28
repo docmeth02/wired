@@ -241,6 +241,11 @@ extension NSObject {
 		accessibilityText("accessibilityLabel", .description) ?? accessibilityText("accessibilityTitle", .title)
 	}
 
+	/// All that VoiceOver can say about the element and those in it, which are also the texts that it shows.
+	var accessibilityTexts: [String] {
+		[accessibilityName, accessibilityText("accessibilityValue", .value)].compactMap { $0 } + accessibilityElements.flatMap(\.accessibilityTexts)
+	}
+
 	/// The elements in this one that VoiceOver sees.
 	var accessibilityElements: [NSObject] {
 		NSAccessibility.unignoredChildren(from: accessibilityObject("accessibilityChildren", .children) as? [Any] ?? []) as? [NSObject] ?? []
