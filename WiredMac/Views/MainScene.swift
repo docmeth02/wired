@@ -78,7 +78,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 			guard Self.quitAlert(losesChanges: losesChanges, losesPictures: model.sessions.contains(where: \.hasUnsentPictures), transferCount: model.runningTransferCount).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
 		}
 
-		model.unfinishedEdits.save()
+		model.finishEditing()
 
 		guard model.isSavingPasswords else { return .terminateNow }
 

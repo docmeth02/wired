@@ -136,6 +136,8 @@ final class Session: Identifiable {
 		didSet { updateShownPage() }
 	}
 
+	/// Called when the user connects again, who may still be typing in the settings.
+	@ObservationIgnored var finishEdits: () -> Void = {}
 	/// The login and password that the bookmark has now, if there is one.
 	@ObservationIgnored var savedCredentials: () async throws -> Credentials? = { nil }
 	/// Called when the server has accepted the login after a reconnect.
@@ -400,6 +402,7 @@ final class Session: Identifiable {
 
 	/// Connects again after the connection was lost, if necessary with another password.
 	func reconnect(with credentials: Credentials? = nil) {
+		finishEdits()
 		reconnect(with: credentials, accepting: nil)
 	}
 
@@ -436,6 +439,8 @@ final class Session: Identifiable {
 
 			try Task.checkCancellation()
 			begin(login, acceptsCertificate: change != nil)
+			// The user may have changed the profile during the login.
+			sendProfile()
 			publicChat.note(String(localized: "Reconnected to \(name)"))
 			report(.connected, String(localized: "Connected to \(name)"), .chat)
 			didReconnect()
