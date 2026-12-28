@@ -19359,6 +19359,35 @@
         }
       }
     },
+    "New accounts would have more rights than you, so you can't choose this." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Accounts hätten mehr Rechte als Sie, deshalb können Sie das nicht wählen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux comptes auraient plus de droits que vous ; vous ne pouvez donc pas choisir cela."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi account avrebbero più diritti di te, quindi non puoi scegliere questo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいアカウントの権利が自分より多くなるため、これは選択できません。"
+          }
+        }
+      }
+    },
     "New accounts would have more rights than you, so you can't create codes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21066,6 +21095,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "現在は誰もいない可能性があります。サーバの運営者が戻りしだい、呼び出しを確認します。"
+          }
+        }
+      }
+    },
+    "Nobody Was Banned" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niemand wurde verbannt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne n’a été banni"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuno è stato esiliato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入室禁止は設定されませんでした"
           }
         }
       }
@@ -27170,6 +27228,35 @@
         }
       }
     },
+    "The ban is for the address, so it also hits everybody else who has the same one, for example in an office." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbannung gilt für die Adresse und trifft daher auch alle anderen mit derselben Adresse, zum Beispiel in einem Büro."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le bannissement porte sur l’adresse. Il touche donc aussi tous ceux qui ont la même, par exemple dans un bureau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’esilio vale per l’indirizzo, quindi colpisce anche tutti gli altri che hanno lo stesso, per esempio in un ufficio."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入室禁止はアドレスに対して行われるため、オフィスなど、同じアドレスを使うほかの全員にも適用されます。"
+          }
+        }
+      }
+    },
     "The board was deleted, or you may not read it any more." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28589,6 +28676,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバはコマンドを実行できませんでした。"
+          }
+        }
+      }
+    },
+    "The server could not change the settings. Its log says why." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte die Einstellungen nicht ändern. Der Grund steht in seinem Protokoll."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu modifier les réglages. Son journal en donne la raison."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non ha potuto modificare le impostazioni. Il motivo è nel suo registro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは設定を変更できませんでした。理由はサーバのログに記録されています。"
           }
         }
       }
@@ -36322,6 +36438,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”は転送中に変更されました。"
+          }
+        }
+      }
+    },
+    "“%@” was disconnected, but not banned. You have the same address, so a ban would have locked you out as well." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde getrennt, aber nicht verbannt. Sie haben dieselbe Adresse, eine Verbannung hätte also auch Sie ausgesperrt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été déconnecté, mais pas banni. Vous avez la même adresse, donc un bannissement vous aurait également bloqué."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” è stato disconnesso, ma non esiliato. Hai lo stesso indirizzo, quindi un esilio avrebbe bloccato anche te."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”の接続を切りましたが、入室禁止にはしませんでした。あなたも同じアドレスを使っているため、入室禁止にするとあなたも入室できなくなります。"
           }
         }
       }

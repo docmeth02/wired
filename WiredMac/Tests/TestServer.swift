@@ -202,6 +202,11 @@ class ServerTestCase: XCTestCase {
 		try await startServer(kind, options: [(version ?? Self.serverVersion).rawValue])
 	}
 
+	/// The real one, which also listens on "::1".
+	func startServerWithTwoAddresses() async throws -> TestServer {
+		try await startServer(.wired, options: [TestServer.Version.extended.rawValue, "both"])
+	}
+
 	/// A server for Wired 1.2 where users can create accounts, or not.
 	func startJoiningServer(_ mode: RegistrationMode = .invite, version: TestServer.Version? = nil, with features: String...) async throws -> TestServer {
 		try await startServer(.joining, options: [mode.rawValue, (version ?? joiningVersion).rawValue] + features)
@@ -232,7 +237,7 @@ class ServerTestCase: XCTestCase {
 	}
 
 	/// Logs in a user with preferences of their own, which stay the same for a nick. All accounts but that of guests have a password.
-	func logIn(_ nick: String, to server: TestServer, login: String = Credentials.guest, password: String? = nil,
+	func logIn(_ nick: String, to server: TestServer, at host: String? = nil, login: String = Credentials.guest, password: String? = nil,
 		image: Data? = nil, pictureCache: PictureCache? = nil) async throws -> Session {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
 		let settings = Settings(defaults: defaults)
@@ -240,9 +245,15 @@ class ServerTestCase: XCTestCase {
 		self.settings[nick] = settings
 		settings.profile = Profile(nick: nick, status: "", image: image)
 
+		var address = server.address
+
+		if let host {
+			address.host = host
+		}
+
 		let credentials = Credentials(login: login, password: password ?? (login == Credentials.guest ? "" : "secret"))
-		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
-		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
+		let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
+		let session = Session(login, address: address, credentials: credentials, settings: settings,
 			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), pictureCache: pictureCache, reconnectDelay: 0.1...0.2)
 
 		addTeardownBlock { @MainActor in

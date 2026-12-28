@@ -222,6 +222,28 @@ final class ServerSettingsTests: ServerTestCase {
 		XCTAssertEqual(configuration.text(.idleTime), "7")
 	}
 
+	/// The file is only blamed if it is the reason.
+	func testFailures() async throws {
+		let configuration = try await load()
+
+		script.refusal = "500"
+		configuration.setText("Quay", for: .name)
+		try await save(configuration)
+		XCTAssertFalse(configuration.isLocked)
+		XCTAssertEqual(alerts.failure?.message, "The server could not change the settings. Its log says why.")
+		alerts.dismiss()
+		script.refusal = "516|setting=new-accounts-group"
+		configuration.setText("Sysops", for: .newAccountsGroup)
+		try await save(configuration)
+		XCTAssertEqual(configuration.problem(.newAccountsGroup), "New accounts would have more rights than you, so you can't choose this.")
+		XCTAssertNil(alerts.current)
+		script.refusal = "500|file=unwritable"
+		configuration.setText("Harbors", for: .newAccountsGroup)
+		try await save(configuration)
+		XCTAssertTrue(configuration.isLocked)
+		XCTAssertNil(alerts.current)
+	}
+
 	/// A value from the event log is not entered at another time, and a lost right is no surprise.
 	func testLoadingFails() async throws {
 		let configuration = try await load()

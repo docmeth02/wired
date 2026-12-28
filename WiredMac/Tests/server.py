@@ -103,8 +103,8 @@ class Output(list):
 class Wired:
     """The server, with an Extension in front of it unless clients can use all that it knows."""
 
-    def __init__(self, version):
-        self.server = harness.WiredServer()
+    def __init__(self, version, config=None):
+        self.server = harness.WiredServer(config)
         self.extension = None
         try:
             self.server.start()
@@ -190,8 +190,8 @@ class Wired:
             self.extension.set_rights(name, dict(right.split("=") for right in rights))
 
 
-def run_wired(version):
-    wired = Wired(version)
+def run_wired(version, addresses="one"):
+    wired = Wired(version, {"address": ["127.0.0.1", "::1"]} if addresses == "both" else None)
     try:
         print(wired.port, flush=True)
         for line in sys.stdin:
@@ -1448,7 +1448,7 @@ def wait_for_closing(listener):
 version = sys.argv[2] if len(sys.argv) > 2 else "plain"
 
 {
-    "wired": lambda: run_wired(version),
+    "wired": lambda: run_wired(version, *sys.argv[3:]),
     "joining": lambda: run_joining(*sys.argv[2:]),
     "trackerd": run_tracker,
     "proxied": lambda: run_proxied(version),

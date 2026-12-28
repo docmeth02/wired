@@ -11,6 +11,8 @@ final class ScriptedMonitor {
 	var users: [String]
 	var bans: [String]
 	var end = "0"
+	/// Whether the server says that it has banned somebody.
+	var banned: Int?
 	/// The errors for the next commands.
 	var refusals: [String] = []
 
@@ -37,7 +39,7 @@ final class ScriptedMonitor {
 	func answer(_ command: String) -> [String] {
 		let name = command.prefix { $0 != " " }
 
-		guard ["MONITOR", "BANS", "LIFTBAN"].contains(name) else { return [] }
+		guard ["MONITOR", "BANS", "BAN", "LIFTBAN"].contains(name) else { return [] }
 
 		asked.append(command)
 
@@ -46,6 +48,7 @@ final class ScriptedMonitor {
 		switch name {
 		case "MONITOR": return users + ["211 \(end)"]
 		case "BANS": return bans
+		case "BAN": return ["211 0" + (banned.map { "|banned=\($0)" } ?? "")]
 		default:
 			let count = bans.count
 
@@ -254,6 +257,31 @@ final class MonitorTests: ServerTestCase {
 		XCTAssertEqual(monitor.bans.map(\.id), [7])
 	}
 
+	/// The user learns that somebody with the same address was only disconnected, if the server says so.
+	func testBanOfOwnAddress() async throws {
+		let session = try await logIn()
+		let mira = try XCTUnwrap(session.publicChat.people.first { $0.nick == "Mira" })
+
+		for banned in [nil, 1] {
+			script.banned = banned
+			session.ban(mira, reason: "Flooding the chat")
+			try await wait { self.script.asked.count == (banned == nil ? 1 : 2) }
+			try await Task.sleep(for: .milliseconds(200))
+			XCTAssertNil(alerts.current)
+		}
+
+		XCTAssertEqual(script.asked.last, "BAN 10|Flooding the chat")
+		script.banned = 0
+		session.ban(mira, reason: "")
+		try await wait { self.alerts.failure != nil }
+		XCTAssertEqual(alerts.failure?.title, "Harbor: Nobody Was Banned")
+		XCTAssertEqual(alerts.failure?.message.contains("Mira"), true)
+		alerts.dismiss()
+		script.refusals = ["515"]
+		session.ban(mira, reason: "")
+		try await wait { self.alerts.failure?.title == "Harbor: Cannot Be Disconnected" }
+	}
+
 	/// The page and its parts come and go with the privileges.
 	func testPrivileges() async throws {
 		let session = try await logIn(), monitor = session.monitor
@@ -378,10 +406,10 @@ final class ServerMonitorTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
-	/// Everybody comes from this address here, so nobody can log in until the ban is lifted.
+	/// The one who bans comes from another address, as nobody can ban their own.
 	func testBans() async throws {
-		let server = try await startServer(.wired, version: .extended)
-		let session = try await logIn("Alex", to: server, login: "admin"), monitor = session.monitor
+		let server = try await startServerWithTwoAddresses()
+		let session = try await logIn("Alex", to: server, at: "::1", login: "admin"), monitor = session.monitor
 		let guest = try await logIn("Barnacle", to: server)
 
 		try await wait { session.publicChat.people.count == 2 }
@@ -408,5 +436,6 @@ final class ServerMonitorTests: ServerTestCase {
 		monitor.lift(ban)
 		try await wait { monitor.bans.isEmpty }
 		_ = try await logIn("Barnacle", to: server)
+		XCTAssertNil(alerts.current)
 	}
 }

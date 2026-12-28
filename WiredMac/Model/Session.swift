@@ -1123,7 +1123,29 @@ final class Session: Identifiable {
 
 	/// Disconnects a user, whose address is not let in for a while.
 	func ban(_ person: Person, reason: String) {
-		remove(person, with: .ban(person.id, reason: reason))
+		guard hasMonitor, isOnline(person) else { return remove(person, with: .ban(person.id, reason: reason)) }
+
+		Task {
+			var isBanned: Bool?
+
+			do {
+				try await perform([.ban(person.id, reason: reason)]) { message in
+					if case .commandEnded(_, nil, _, _, _, _, let summary) = message { isBanned = summary?.isBanned }
+				}
+
+				if isBanned == false {
+					let title = String(localized: "Nobody Was Banned")
+
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "\(name): \(title)"),
+						message: String(localized: "“\(person.nick)” was disconnected, but not banned. You have the same address, so a ban would have locked you out as well."))))
+				}
+			} catch {
+				// The session itself shows that the connection is lost.
+				if !(error is LinkError) {
+					show(error)
+				}
+			}
+		}
 	}
 
 	private func remove(_ person: Person, with command: Command) {

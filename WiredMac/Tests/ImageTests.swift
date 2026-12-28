@@ -1326,8 +1326,8 @@ final class ImageTests: ViewTestCase {
 
 		try await draw(SheetView(model: model, sheet: .kick(person, session)).background(.background), name: "kick", size: NSSize(width: 460, height: 220),
 			showing: ["Kick", "Message"])
-		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 220),
-			showing: ["can't come back"])
+		try await draw(SheetView(model: model, sheet: .ban(person, session)).background(.background), name: "ban", size: NSSize(width: 460, height: 270),
+			showing: ["can't come back", "for example in an office"])
 		model.close(session)
 	}
 

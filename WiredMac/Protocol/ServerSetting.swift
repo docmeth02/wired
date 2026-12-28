@@ -75,12 +75,15 @@ struct AnswerSummary: Equatable, Sendable {
 	var totals: ServerTotals?
 	/// For how many seconds events are kept, 0 for none.
 	var keptTime: UInt32?
+	/// Whether a ban was stored. The server only disconnects users with the same address as the one who bans them.
+	var isBanned: Bool?
 
 	init?(_ attributes: Attributes) {
 		file = attributes["file"].flatMap(ConfigurationFile.init)
 		totals = ServerTotals(attributes)
 		keptTime = attributes.number("kept")
+		isBanned = attributes.flag("banned")
 
-		guard file != nil || totals != nil || keptTime != nil else { return nil }
+		guard file != nil || totals != nil || keptTime != nil || isBanned != nil else { return nil }
 	}
 }

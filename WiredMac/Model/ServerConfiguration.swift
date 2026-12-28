@@ -160,7 +160,7 @@ final class ServerConfiguration {
 	private func checkFile() {
 		checking?.cancel()
 		checking = Task {
-			if (try? await Task.sleep(for: Self.checkDelay)) != nil, isLocked {
+			if (try? await Task.sleep(for: Self.checkDelay)) != nil, !Task.isCancelled, isLocked {
 				load()
 			}
 		}
@@ -345,6 +345,23 @@ final class ServerConfiguration {
 		}
 	}
 
+	private static func reason(of error: ServerError, for key: Key) -> String? {
+		switch error.code {
+		case .notFound: String(localized: "The server has no such group.")
+		case .permissionDenied where key == .newAccountsGroup || key == .newAccounts:
+			String(localized: "New accounts would have more rights than you, so you can't choose this.")
+		case .permissionDenied: String(localized: "This can't be changed from here.")
+		case .contentRefused: String(localized: "The server doesn't accept this value.")
+		case .commandFailed: failure
+		default: error.failureReason
+		}
+	}
+
+	/// If the file is not the reason.
+	private static var failure: String {
+		String(localized: "The server could not change the settings. Its log says why.")
+	}
+
 	private func show(_ error: any Error, sent: [String: String]) {
 		if let file = (error as? ServerError)?.file {
 			self.file = file
@@ -354,12 +371,11 @@ final class ServerConfiguration {
 		}
 
 		if let error = error as? ServerError, let name = error.setting, sent[name] != nil, let key = Key(rawValue: name) {
-			refusals[key] = switch error.code {
-			case .notFound: String(localized: "The server has no such group.")
-			case .permissionDenied: String(localized: "This can't be changed from here.")
-			case .contentRefused: String(localized: "The server doesn't accept this value.")
-			default: error.failureReason
-			}
+			refusals[key] = Self.reason(of: error, for: key)
+		} else if let error = error as? ServerError, error.code == .commandFailed, let session {
+			let title = error.localizedDescription
+
+			alerts.show(.failure(AlertQueue.Failure(title: String(localized: "\(session.name): \(title)"), message: Self.failure)))
 		} else if !(error is LinkError) {
 			alerts.show(error, of: session?.name)
 		}
