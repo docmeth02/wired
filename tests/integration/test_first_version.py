@@ -26,7 +26,8 @@ class FirstVersionTest(RecordingsTestCase):
         text = text.replace(" styles=", " lines=100 styles=")
         text = re.sub(r"(?<=effective=)[^\\]*style-text( moderate)?", r"\g<0> react edit-profile", text)
         text = re.sub(r"(read-history .* edit-profile)", r"\1 read-connects", text)
-        return re.sub(r"write-replies( manage-boards)?", r"\g<0> send-pictures", text)
+        text = re.sub(r"write-replies( manage-boards)?", r"\g<0> send-pictures", text)
+        return text.replace("manage-boards send-pictures", "manage-boards send-pictures change-settings")
 
     def scenario(self, config=None, **options):
         users = "".join(account_line(user_fields(name, "secret", group)) for name, group in (("anna", ""), ("ben", "friends")))

@@ -320,6 +320,7 @@ int main(int argc, const char **argv) {
 	wd_store_open(wd_settings->database);
 	wd_accounts_identify();
 	wd_registration_update();
+	wd_banlist_update();
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
@@ -336,6 +337,7 @@ int main(int argc, const char **argv) {
 	wd_boards_schedule();
 	wd_registration_schedule();
 	wd_profiles_schedule();
+	wd_banlist_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();

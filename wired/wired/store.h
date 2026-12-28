@@ -109,6 +109,32 @@ struct _wd_store_picture {
 };
 typedef struct _wd_store_picture		wd_store_picture_t;
 
+/* A ban that ends by itself */
+struct _wd_store_ban {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	
+	/* what the address counts as, see wd_connections_client_for_ip() */
+	wi_string_t							*client;
+	
+	int64_t								time;
+	int64_t								end;
+	
+	/* who was banned, and by whom */
+	wi_string_t							*user;
+	wi_string_t							*user_nick;
+	wi_boolean_t						is_member;
+	wi_string_t							*login;
+	wi_string_t							*nick;
+	wi_string_t							*reason;
+	
+	/* whether it is stored, and whether anything is stored for the client: that can also be an older one */
+	wi_boolean_t						is_stored;
+	wi_boolean_t						has_row;
+};
+typedef struct _wd_store_ban			wd_store_ban_t;
+
 /* A line of the public chat, or a topic of it */
 struct _wd_store_entry {
 	wi_runtime_base_t					base;
@@ -435,6 +461,12 @@ wd_store_application_t *				wd_store_application_for_login(wi_string_t *, wd_sto
 wi_array_t *							wd_store_applications(void);
 wd_store_result_t						wd_store_delete_application(wi_string_t *);
 wi_boolean_t							wd_store_expire_applications(void);
+
+wd_store_ban_t *						wd_store_ban(void);
+wi_array_t *							wd_store_bans(void);
+wi_boolean_t							wd_store_add_ban(wd_store_ban_t *);
+wd_store_result_t						wd_store_delete_ban(wi_string_t *);
+wi_boolean_t							wd_store_expire_bans(void);
 
 wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
 wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);

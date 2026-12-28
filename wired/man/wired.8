@@ -186,7 +186,7 @@ A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0
 .Pp
 An IPv6 address without a prefix length only bans this one address. A device usually has a /64 network and can change its address there at any time, so ban the network. A link-local address can have the interface that it is valid for, as in fe80::1%en0; without one it is banned on all of them.
 .Pp
-The temporary bans of administrators are not in this file. They apply to an IPv4 address, or to the /64 network of an IPv6 address.
+The temporary bans of administrators are in the database, not in this file, and survive a restart. Users of new clients who can ban users can see and lift them. They apply to an IPv4 address, or to the /64 network of an IPv6 address.
 .It Pa database
 An SQLite database, with the files
 .Pa database-wal

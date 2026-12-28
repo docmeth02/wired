@@ -92,6 +92,13 @@ With a client that knows it, you can change the most important settings of your 
 - Ports, folders, the certificate, trackers and everything that protects the server can only be changed in the file.
 - You don't want this at all? Take away the write permission of `wired.conf`, or set the right to 0.
 
+## Who is online, and bans
+
+- Users who can see information about others get a page with everybody who is online and all transfers, also those that wait. Without the privilege for drop boxes, the transfers in them are left out.
+- **Temporary bans now survive a restart of the server.** Until 2.0, a restart ended them.
+- Everybody who can ban users can see these bans, who was banned, by whom and until when, and lift them.
+- The addresses in the file `banlist` are banned for ever, as before. They are not in the list and can only be changed in the file.
+
 ## What is stored
 
 | What | How long |
@@ -104,13 +111,14 @@ With a client that knows it, you can change the most important settings of your 
 | Logins, with time, nick and login | `connects time`. Those of members who hide aren't stored |
 | Names of all files, with the time when they were found | Until the file is gone, 30 days longer if another program has removed it |
 | Applications for an account, with login, text, address and the hash of the password | Until somebody decides, at most 30 days |
+| Temporary bans, with the address, both logins and nicks, and the reason | Until they end or somebody lifts them |
 | Messages to the administrators | Until one of them removes them, at most 90 days. Those who are online also get them as a message |
 | Last login and logout, identity, rights and read markers of an account, and a check value of its password hash | As long as the account exists. If it disappears from the files without the server, 90 days longer. After that, only the random identity stays |
 | Pictures in the public chat and on boards | As long as their messages, up to `picture space` |
 | Pictures in private chats and private messages | 24 hours, or until the private chat ends or the server is started again |
 | The text of private chats and private messages | Never |
 
-Addresses are only stored with the current topic, with what guests say and with applications. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
+Addresses are only stored with the current topic, with what guests say, with applications and with bans. When something is deleted, the server overwrites it in the database within a minute. It is still in your backups, though.
 
 You don't want to store the chat? Set `history time = 0` and reload the configuration. This also deletes what is there, except for the topic.
 

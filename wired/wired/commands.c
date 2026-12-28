@@ -46,6 +46,7 @@
 #include "logins.h"
 #include "main.h"
 #include "messages.h"
+#include "monitor.h"
 #include "newfiles.h"
 #include "news.h"
 #include "pictures.h"
@@ -163,6 +164,7 @@ static void						wd_cmd_applications(wi_array_t *);
 static void						wd_cmd_attach(wi_array_t *);
 static void						wd_cmd_ban(wi_array_t *);
 static void						wd_cmd_banner(wi_array_t *);
+static void						wd_cmd_bans(wi_array_t *);
 static void						wd_cmd_boards(wi_array_t *);
 static void						wd_cmd_broadcast(wi_array_t *);
 static void						wd_cmd_clearnews(wi_array_t *);
@@ -198,10 +200,12 @@ static void						wd_cmd_invite(wi_array_t *);
 static void						wd_cmd_join(wi_array_t *);
 static void						wd_cmd_kick(wi_array_t *);
 static void						wd_cmd_leave(wi_array_t *);
+static void						wd_cmd_liftban(wi_array_t *);
 static void						wd_cmd_list(wi_array_t *);
 static void						wd_cmd_listrecursive(wi_array_t *);
 static void						wd_cmd_markers(wi_array_t *);
 static void						wd_cmd_me(wi_array_t *);
+static void						wd_cmd_monitor(wi_array_t *);
 static void						wd_cmd_move(wi_array_t *);
 static void						wd_cmd_msg(wi_array_t *);
 static void						wd_cmd_newfiles(wi_array_t *);
@@ -254,6 +258,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_ban },
  { "BANNER",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_banner },
+ { "BANS",
+   WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_bans,		WD_FEATURE_MONITOR },
  { "BOARDS",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_boards,		WD_FEATURE_BOARDS },
  { "BROADCAST",
@@ -324,6 +330,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"-t",	true,		wd_cmd_kick },
  { "LEAVE",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_leave },
+ { "LIFTBAN",
+   WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_liftban,		WD_FEATURE_MONITOR },
  { "LIST",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_list },
  { "LISTRECURSIVE",
@@ -332,6 +340,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_markers,		WD_FEATURE_ENTRIES },
  { "ME",
    WD_USER_LOGGED_IN,		2,	"-c",	true,		wd_cmd_me },
+ { "MONITOR",
+   WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_monitor,		WD_FEATURE_MONITOR },
  { "MOVE",
    WD_USER_LOGGED_IN,		2,	"--",	true,		wd_cmd_move },
  { "MSG",
@@ -1240,7 +1250,7 @@ static void wd_cmd_ban(wi_array_t *arguments) {
 		wd_user_identifier(user),
 		wd_user_identifier(other_user));
 
-	wd_banlist_add_temporary_ban_for_ip(wd_user_ip(other_user));
+	wd_banlist_ban_user(user, other_user, WI_ARRAY(arguments, 1));
 
 	wd_user_set_state(other_user, WD_USER_DISCONNECTED);
 }
@@ -1255,6 +1265,17 @@ static void wd_cmd_banner(wi_array_t *arguments) {
 	wd_reply(203, WI_STR("%#@"), wd_server_banner());
 }
 
+
+
+
+/*
+	BANS
+*/
+
+static void wd_cmd_bans(wi_array_t *arguments) {
+	if(wd_command_is_within_limit(WD_RATELIMIT_ADMINISTRATION))
+		wd_reply_code(wd_banlist_reply(), 0);
+}
 
 
 
@@ -2091,7 +2112,7 @@ static void wd_cmd_info(wi_array_t *arguments) {
 	while((transfer = wi_enumerator_next_data(enumerator))) {
 		if(transfer->user == other_user && wd_transfer_state(transfer) == WD_TRANSFER_RUNNING) {
 			if(!account->view_dropboxes) {
-				if(wd_files_path_is_dropbox(transfer->path))
+				if(wd_files_path_of_user_is_dropbox(other_user, transfer->path))
 					continue;
 			}
 			
@@ -2285,6 +2306,19 @@ static void wd_cmd_leave(wi_array_t *arguments) {
 
 
 /*
+	LIFTBAN <id>
+*/
+
+static void wd_cmd_liftban(wi_array_t *arguments) {
+	uint64_t		number;
+	
+	if(wd_number_argument(WI_ARRAY(arguments, 0), &number) && wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
+		wd_reply_code(wd_banlist_lift_ban(number), 0);
+}
+
+
+
+/*
 	LIST <path>
 */
 
@@ -2341,6 +2375,17 @@ static void wd_cmd_markers(wi_array_t *arguments) {
 
 static void wd_cmd_me(wi_array_t *arguments) {
 	wd_chat_say(arguments, WD_STORE_ME);
+}
+
+
+
+/*
+	MONITOR
+*/
+
+static void wd_cmd_monitor(wi_array_t *arguments) {
+	if(wd_command_is_within_limit(WD_RATELIMIT_ADMINISTRATION))
+		wd_reply_code(wd_monitor_reply(), 0);
 }
 
 

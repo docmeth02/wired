@@ -327,6 +327,15 @@ class BannerTest(SettingsTestCase):
         # Not one of the server.
         self.assertTrue(os.path.exists(server.path("own.png")))
 
+    def test_banner_whose_file_is_missing(self):
+        server = self.start()
+        connection = self.session(server)
+        banner = base64.b64encode(PNG).decode()
+        self.change(connection, "banner=" + banner)
+        os.remove(server.path(*self.banners(server)))
+        self.assertEqual((0, {}, {"banner": ""}), self.change(connection, "banner=" + banner))
+        self.assertEqual(banner, self.banner(connection))
+
     def test_refused_banner_is_not_kept(self):
         server = self.start()
         connection = self.session(server, "manager")
