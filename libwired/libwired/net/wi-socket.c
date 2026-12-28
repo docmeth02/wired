@@ -681,6 +681,11 @@ wi_socket_t * wi_socket_init_with_address(wi_socket_t *_socket, wi_address_t *ad
 		return NULL;
 	}
 	
+#ifdef SO_NOSIGPIPE
+	/* the sockets of clients inherit it, for which it can't be set any more if they have closed the connection already */
+	_wi_socket_set_option_int(_socket, SOL_SOCKET, SO_NOSIGPIPE, 1);
+#endif
+	
 	/* a server can use its port again while old connections are in TIME_WAIT, which UDP does not have; without
 	   SO_REUSEPORT, a second server can't share the port */
 	if(_socket->type == WI_SOCKET_TCP && !_wi_socket_set_option_int(_socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
