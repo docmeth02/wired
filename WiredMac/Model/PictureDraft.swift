@@ -9,20 +9,23 @@ final class PictureDraft {
 	final class Item: Identifiable {
 		nonisolated let id: UUID
 		let name: String
-		let original: PictureFile
-		/// Decoded for the preview.
-		let image: CGImage
+		/// The original, decoded for the preview.
+		let content: ShownPicture
+		/// Where the animation comes from that has replaced a still picture.
+		let animationHost: String?
 		/// Whether there should be an original of the still picture, but none was found that looks like it.
 		let lacksAnimation: Bool
 		/// What the server has, and since which connection. If only the message fails, it can be used for the next one.
 		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int, time: ContinuousClock.Instant)?
 
-		fileprivate init(_ source: UnreadSource, content: ShownPicture, lacksAnimation: Bool) {
+		var original: PictureFile { content.file }
+
+		fileprivate init(_ source: UnreadSource, content: ShownPicture, animationHost: String? = nil, lacksAnimation: Bool = false) {
 			id = source.id
 			name = source.name
+			self.content = content
+			self.animationHost = animationHost
 			self.lacksAnimation = lacksAnimation
-			original = content.file
-			image = content.image
 		}
 	}
 
@@ -176,26 +179,26 @@ final class PictureDraft {
 		let file = try await runInThread { try source.file() }
 		let content = try await PictureDecoder.shared.decode(file.data)
 
-		guard case .still(_, _, let originals) = source else { return Item(unread, content: content, lacksAnimation: false) }
+		guard case .still(_, _, let originals) = source else { return Item(unread, content: content) }
 
 		var lacksAnimation = false
 
 		// Whatever is wrong with them, there still is the picture.
 		for original in originals {
-			var data: Data?
+			let found: (data: Data, host: String?)?
 
 			switch original {
 			case .archive(let archive):
-				data = try? await runInThread { WebArchive.animation(in: archive)?.data }
+				found = try? await runInThread { WebArchive.animation(in: archive).map { ($0.file.data, $0.host) } }
 
 				// Pages have pictures of all kinds.
-				guard data != nil else { continue }
+				guard found != nil else { continue }
 			case .link(let link):
-				data = try? await link.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration)
+				found = try? await link.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration)
 			}
 
-			if let data, data.count <= maximumLinkedBytes, let animation = try? await PictureDecoder.shared.decode(data, asAnimationOf: content) {
-				return Item(unread, content: animation, lacksAnimation: false)
+			if let found, found.data.count <= maximumLinkedBytes, let animation = try? await PictureDecoder.shared.decode(found.data, asAnimationOf: content) {
+				return Item(unread, content: animation, animationHost: found.host)
 			}
 
 			lacksAnimation = true

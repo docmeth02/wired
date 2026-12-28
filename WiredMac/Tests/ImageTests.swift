@@ -900,6 +900,20 @@ final class ImageTests: ViewTestCase {
 		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 2 }
 		try await draw(model, name: "pictures-chat-still", showing: "Only the still picture is used")
 		chat.pictures.remove(chat.pictures.items[1].id)
+
+		// Two that have replaced a still picture, one of them from a host with a long name, and one that was an animation before.
+		for address in ["https://pictures.example/buoy.gif", "https://media.pictures.harbor.example/buoy.gif"] {
+			let link = try XCTUnwrap(PictureLink(html: "<img src=\"\(address)\">"))
+
+			StandIn.state.withLock { $0.answers[link.address] = StandIn.Answer(content: animation.file.data) }
+			chat.pictures.add([.still(try XCTUnwrap(animation.image.file(as: .png)), name: "Buoy.png", originals: [.link(link)])], maximumCount: 4)
+		}
+
+		chat.pictures.add([.data(animation.file.data, name: "Buoy.gif")], maximumCount: 4)
+		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 4 }
+		XCTAssertEqual(chat.pictures.items.map(\.animationHost), [nil, "pictures.example", "media.pictures.harbor.example", nil])
+		try await draw(model, name: "pictures-chat-animations", showing: "Everybody can see")
+		(1...3).forEach { _ in chat.pictures.remove(chat.pictures.items[1].id) }
 		model.settings.chatAppearance.isCompact.toggle()
 		try await draw(model, name: "pictures-chat-compact", showing: "Mira: Lighthouse")
 
