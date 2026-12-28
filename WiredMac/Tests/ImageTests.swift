@@ -376,6 +376,13 @@ final class ImageTests: ViewTestCase {
 		try await wait { monitor.bans.count == 2 }
 		monitor.selectedBan = 4
 		try await draw(model, name: "monitor-bans", showing: "Flooding the chat", "Permanent bans")
+		monitor.isShown = true
+		monitor.refresher.failureDelays = [.seconds(600)]
+		script.refusals = ["500"]
+		monitor.load()
+		try await wait { monitor.refresher.hasFailed }
+		model.alerts.dismiss()
+		try await draw(model, name: "monitor-outdated", showing: "Not current", "Barnacle")
 		script.bans = []
 		monitor.isShown = true
 		monitor.load()

@@ -16660,6 +16660,35 @@
         }
       }
     },
+    "In the file wired.conf" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Datei wired.conf"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le fichier wired.conf"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nel file wired.conf"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wired.confファイル内"
+          }
+        }
+      }
+    },
     "In the queue" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21182,6 +21211,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接続していません"
+          }
+        }
+      }
+    },
+    "Not current. Last answer of the server: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht aktuell. Letzte Antwort des Servers: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas à jour. Dernière réponse du serveur : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non aggiornato. Ultima risposta del server: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新の情報ではありません。サーバの最後の応答：%@"
           }
         }
       }
@@ -29720,6 +29778,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このコマンドにはテキストが必要です。"
+          }
+        }
+      }
+    },
+    "This could not be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das konnte nicht geladen werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger ces informations."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile caricare queste informazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めませんでした。"
           }
         }
       }

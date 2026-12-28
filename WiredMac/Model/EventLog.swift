@@ -4,6 +4,8 @@ import Observation
 /// What somebody did to a server or to others, the latest first. Older events are loaded when the user gets to them.
 @MainActor @Observable
 final class EventLog {
+	private typealias Page = (events: [ServerEvent], hasMore: Bool, keptTime: UInt32?)
+
 	/// The server allows 120 requests a minute for all sessions of an account together.
 	private static let interval = Duration.seconds(5)
 	private static let pageSize = 50, maximumPageSize = 200
@@ -27,7 +29,6 @@ final class EventLog {
 		didSet {
 			guard filter.trimmed != oldValue.trimmed else { return }
 
-			isLoaded = false
 			load(after: filter.group == oldValue.group ? Self.typingDelay : .zero)
 		}
 	}
@@ -48,7 +49,11 @@ final class EventLog {
 
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
-	@ObservationIgnored private let refresher = Refresher()
+	let refresher = Refresher()
+	/// What the events that are there were filtered with.
+	@ObservationIgnored private var loadedFilter = EventFilter()
+	/// Whether older ones are only loaded when the user asks for them.
+	@ObservationIgnored private var hasFailedWithOlder = false
 	@ObservationIgnored private var loadingOlder: Task<Void, Never>?
 
 	init(session: Session, alerts: AlertQueue) {
@@ -68,6 +73,7 @@ final class EventLog {
 	func rightsChanged() {
 		if session?.canReadEvents != true {
 			(events, hasMore, keptTime, selection, filter) = ([], false, nil, nil, EventFilter())
+			refresher.reset()
 		}
 
 		load()
@@ -77,6 +83,7 @@ final class EventLog {
 	func load(after delay: Duration = .zero) {
 		loadingOlder?.cancel()
 		(isLoaded, isLoadingOlder) = (false, false)
+		refresher.forgetFailures()
 		refresh(after: delay)
 	}
 
@@ -86,11 +93,17 @@ final class EventLog {
 		guard canLoad, isShown else { return isLoading = false }
 
 		isLoading = !isLoaded
-		refresher.start(after: delay) { [weak self] in await self?.loadOnce() }
+		refresher.start(after: delay) { [weak self] error in
+			guard let self else { return }
+
+			alerts.show(error, of: session?.name)
+		} _: { [weak self] in
+			try await self?.loadOnce()
+		}
 	}
 
 	/// Returns when to do it again, or `nil` if it makes no sense any more.
-	private func loadOnce() async -> Duration? {
+	private func loadOnce() async throws -> Duration? {
 		guard let session, canLoad else { return nil }
 
 		do {
@@ -102,14 +115,16 @@ final class EventLog {
 
 			return Task.isCancelled ? nil : Self.interval
 		} catch {
-			if let delay = Refresher.delay(after: error) { return delay }
+			if !Task.isCancelled {
+				isLoading = false
 
-			guard !Task.isCancelled else { return nil }
+				// They are not what the user looks for now.
+				if loadedFilter != filter.trimmed {
+					(events, hasMore, selection) = ([], false, nil)
+				}
+			}
 
-			isLoading = false
-			show(error)
-
-			return nil
+			throw error
 		}
 	}
 
@@ -119,7 +134,7 @@ final class EventLog {
 		guard !Task.isCancelled else { return }
 
 		loadingOlder?.cancel()
-		isLoadingOlder = false
+		(isLoadingOlder, hasFailedWithOlder, loadedFilter) = (false, false, filter.trimmed)
 		events = page.events.reversed()
 		(hasMore, keptTime) = (page.hasMore, page.keptTime)
 		(isLoaded, isLoading) = (true, false)
@@ -164,7 +179,7 @@ final class EventLog {
 
 	/// Called when the user gets to one of the last events that are there.
 	func reached(_ event: ServerEvent) {
-		if events.suffix(10).contains(where: { $0.id == event.id }) {
+		if !hasFailedWithOlder, events.suffix(10).contains(where: { $0.id == event.id }) {
 			loadOlder()
 		}
 	}
@@ -175,25 +190,42 @@ final class EventLog {
 		isLoadingOlder = true
 		loadingOlder = Task {
 			do {
-				let page = try await list(of: session, before: oldest, limit: Self.pageSize)
+				let page = try await olderPage(of: session, before: oldest)
 
 				guard !Task.isCancelled else { return }
 
 				events += page.events.reversed().filter { $0.id < oldest }
 				hasMore = page.hasMore && !page.events.isEmpty
+				hasFailedWithOlder = false
 			} catch {
 				guard !Task.isCancelled else { return }
 
-				show(error)
+				hasFailedWithOlder = true
+
+				// The page itself shows that the connection is lost.
+				if !(error is LinkError) {
+					alerts.show(error, of: session.name)
+				}
 			}
 
 			isLoadingOlder = false
 		}
 	}
 
+	private func olderPage(of session: Session, before oldest: EntryID) async throws -> Page {
+		while true {
+			do {
+				return try await list(of: session, before: oldest, limit: Self.pageSize)
+			} catch {
+				guard let delay = Refresher.delay(after: error) else { throw error }
+
+				try await Task.sleep(for: delay)
+			}
+		}
+	}
+
 	/// The events are sorted by their number, the oldest first.
-	private func list(of session: Session, after: EntryID? = nil, before: EntryID? = nil, limit: Int) async throws
-		-> (events: [ServerEvent], hasMore: Bool, keptTime: UInt32?) {
+	private func list(of session: Session, after: EntryID? = nil, before: EntryID? = nil, limit: Int) async throws -> Page {
 		var events: [ServerEvent] = [], hasMore = false, keptTime: UInt32?
 
 		try await session.perform([.events(filter.trimmed, after: after, before: before, limit: limit)]) { message in
@@ -205,12 +237,5 @@ final class EventLog {
 		}
 
 		return (events, hasMore, keptTime)
-	}
-
-	private func show(_ error: any Error) {
-		// The page itself shows that the connection is lost.
-		if !(error is LinkError) {
-			alerts.show(error, of: session?.name)
-		}
 	}
 }

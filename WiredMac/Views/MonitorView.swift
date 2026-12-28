@@ -7,21 +7,25 @@ struct MonitorView: View {
 	@Bindable var monitor: Monitor
 
 	var body: some View {
-		Group {
-			switch monitor.part {
-			case .users:
-				SplitPage(settings: model.settings, pane: .people, isShown: session.inspectedPerson != nil) {
-					users
-				} side: {
-					if let person = session.inspectedPerson {
-						UserInfoView(model: model, session: session, person: person)
+		VStack(spacing: 0) {
+			OutdatedNote(refresher: monitor.refresher)
+
+			Group {
+				switch monitor.part {
+				case .users:
+					SplitPage(settings: model.settings, pane: .people, isShown: session.inspectedPerson != nil) {
+						users
+					} side: {
+						if let person = session.inspectedPerson {
+							UserInfoView(model: model, session: session, person: person)
+						}
 					}
+				case .bans: bans
 				}
-			case .bans: bans
 			}
+			.frame(maxWidth: .infinity, maxHeight: .infinity)
+			.overlay { placeholder }
 		}
-		.frame(maxWidth: .infinity, maxHeight: .infinity)
-		.overlay { placeholder }
 		.background(Color(nsColor: .textBackgroundColor))
 		.navigationSubtitle(summary)
 		.toolbar {

@@ -39,7 +39,7 @@ final class Monitor {
 	@ObservationIgnored var isShown = false {
 		didSet {
 			if isShown, !oldValue {
-				load()
+				refresh()
 			} else if !isShown {
 				stop()
 			}
@@ -48,7 +48,7 @@ final class Monitor {
 
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
-	@ObservationIgnored private let refresher = Refresher()
+	let refresher = Refresher()
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -69,7 +69,8 @@ final class Monitor {
 
 			wantedPart = newValue
 			date = nil
-			load()
+			refresher.reset()
+			refresh()
 		}
 	}
 
@@ -89,17 +90,32 @@ final class Monitor {
 			(bans, selectedBan, question) = ([], nil, nil)
 		}
 
+		if parts.isEmpty {
+			refresher.reset()
+		}
+
 		load()
 	}
 
 	/// Loads what the page shows, at once and then again as long as somebody can see it.
 	func load() {
+		refresher.forgetFailures()
+		refresh()
+	}
+
+	private func refresh() {
 		stop()
 
 		guard canLoad, isShown else { return }
 
 		isLoading = true
-		refresher.start { [weak self] in await self?.loadOnce() }
+		refresher.start { [weak self] error in
+			guard let self else { return }
+
+			alerts.show(error, of: session?.name)
+		} _: { [weak self] in
+			try await self?.loadOnce()
+		}
 	}
 
 	private func stop() {
@@ -108,7 +124,7 @@ final class Monitor {
 	}
 
 	/// Returns when to do it again, or `nil` if it makes no sense any more.
-	private func loadOnce() async -> Duration? {
+	private func loadOnce() async throws -> Duration? {
 		guard let session, canLoad else { return nil }
 
 		let part = part
@@ -126,28 +142,22 @@ final class Monitor {
 
 			return Self.intervals[part]
 		} catch {
-			if let delay = Refresher.delay(after: error) { return delay }
-
-			guard !Task.isCancelled else { return nil }
-
-			isLoading = false
-
-			// The page itself shows that the connection is lost.
-			if !(error is LinkError) {
-				alerts.show(error, of: session.name)
+			if !Task.isCancelled {
+				isLoading = false
 			}
 
-			return nil
+			throw error
 		}
 	}
 
 	private func loadUsers(of session: Session) async throws {
-		var activities: [UserActivity] = [], transfers: [UserID: [UserTransfer]] = [:], totals: ServerTotals?
+		var activities: [UserID: UserActivity] = [:], transfers: [UserID: [UserTransfer]] = [:], totals: ServerTotals?
 
 		try await session.perform([.monitor]) { message in
 			switch message {
-			case .activity(let activity) where session.person(activity.id) != nil: activities.append(activity)
-			case .userTransfer(let transfer) where transfers[transfer.user, default: []].count < Self.maximumTransfersOfUser:
+			// The others have just come or gone, and the server says next who they are.
+			case .activity(let activity) where session.person(activity.id) != nil: activities[activity.id] = activity
+			case .userTransfer(let transfer) where session.person(transfer.user) != nil && transfers[transfer.user, default: []].count < Self.maximumTransfersOfUser:
 				transfers[transfer.user, default: []].append(transfer)
 			case .commandEnded(_, nil, _, _, _, _, let summary): totals = summary?.totals
 			default: break
@@ -157,14 +167,17 @@ final class Monitor {
 		guard !Task.isCancelled else { return }
 
 		self.totals = totals
-		// The others have just come or gone, and the server says next who they are.
-		rows = Dictionary(activities.map { ($0.id, $0) }, uniquingKeysWith: { $1 }).values.compactMap { activity in
+		rows = activities.values.compactMap { activity in
 			session.person(activity.id).map { Row(person: $0, activity: activity, transfers: transfers[activity.id] ?? []) }
 		}
 		.sorted {
 			let order = $0.person.nick.localizedStandardCompare($1.person.nick)
 
 			return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+		}
+
+		if !rows.contains(where: { $0.id == selection }) {
+			selection = nil
 		}
 	}
 
@@ -181,6 +194,10 @@ final class Monitor {
 
 		// The latest one first.
 		self.bans = bans.reversed()
+
+		if !bans.contains(where: { $0.id == selectedBan }) {
+			selectedBan = nil
+		}
 	}
 
 	/// How long a ban still lasts.

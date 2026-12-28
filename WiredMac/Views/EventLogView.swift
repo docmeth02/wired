@@ -9,6 +9,7 @@ struct EventLogView: View {
 	var body: some View {
 		SplitPage(settings: model.settings, pane: .people, isShown: log.selected != nil) {
 			VStack(spacing: 0) {
+				OutdatedNote(refresher: log.refresher)
 				filters
 				Divider()
 				table
@@ -167,6 +168,7 @@ private struct EventCell: View {
 		Text(verbatim: text ?? "")
 			.italic(!isLogin)
 			.foregroundStyle(isLogin ? .primary : .secondary)
+			.accessibilityLabel(isLogin ? Text(verbatim: text ?? "") : Text("In the file wired.conf"))
 			.truncationMode(.middle)
 			.help(text ?? "")
 	}

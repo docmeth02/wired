@@ -189,7 +189,7 @@ class ServerTestCase: XCTestCase {
 
 		while !condition() {
 			if ContinuousClock.now > deadline {
-				XCTFail("timeout", file: file, line: line)
+				XCTFail("timeout" + (alerts.current.map { ", and an alert: \($0)" } ?? ""), file: file, line: line)
 
 				throw CancellationError()
 			}

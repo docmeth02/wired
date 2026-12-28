@@ -126,13 +126,101 @@ final class MonitorTests: ServerTestCase {
 		XCTAssertNil(monitor.date)
 		try await wait { monitor.date != nil }
 		XCTAssertNil(alerts.current)
+	}
 
-		// Another error is said once, and only the user tries again.
-		script.refusals = ["500", "500"]
-		monitor.load()
+	/// The page goes on after errors, of which only the first in a row is told, and says that it is not current.
+	func testErrors() async throws {
+		let session = try await logIn(), monitor = session.monitor, refresher = monitor.refresher
+
+		refresher.failureDelays = [.milliseconds(300), .milliseconds(600)]
+		script.refusals = ["500", "500", "500"]
+		monitor.isShown = true
 		try await wait { self.alerts.current != nil }
-		try await Task.sleep(for: .seconds(4))
-		XCTAssertEqual(script.refusals, ["500"])
+		alerts.dismiss()
+		XCTAssertTrue(refresher.hasFailed)
+		XCTAssertNil(refresher.lastSuccess)
+		XCTAssertFalse(monitor.isLoading)
+		try await wait { monitor.rows.count == 3 }
+		XCTAssertEqual(script.asked.count, 4)
+		XCTAssertFalse(refresher.hasFailed)
+		XCTAssertNotNil(refresher.lastSuccess)
+		XCTAssertNil(alerts.current)
+
+		// The next one is the first again. What was there stays.
+		script.refusals = ["500"]
+		try await wait { refresher.hasFailed }
+		XCTAssertNotNil(alerts.current)
+		XCTAssertEqual(monitor.rows.count, 3)
+		alerts.dismiss()
+		try await wait { !refresher.hasFailed }
+
+		// Being asked to wait is no reason for an alert, but the page stands still.
+		script.refusals = ["541|retry=1"]
+		try await wait { refresher.hasFailed }
+		try await wait { !refresher.hasFailed }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Asking again doesn't help until the rights change.
+	func testMissingPermission() async throws {
+		let session = try await logIn(), monitor = session.monitor
+
+		monitor.refresher.failureDelays = [.milliseconds(50)]
+		script.refusals = ["516", "516"]
+		monitor.isShown = true
+		try await wait { self.alerts.current != nil }
+		try await Task.sleep(for: .milliseconds(500))
+		XCTAssertEqual(script.asked.count, 1)
+		alerts.dismiss()
+
+		// Nothing is left of it.
+		try setPrivileges(Array(repeating: "0", count: 18).joined(separator: "|"))
+		try await wait { !session.has(.monitor) }
+		XCTAssertFalse(monitor.refresher.hasFailed)
+		script.refusals = []
+		try setPrivileges(Array(repeating: "1", count: 18).joined(separator: "|"))
+		try await wait { monitor.rows.count == 3 }
+	}
+
+	/// Those that have gone can't be selected any more.
+	func testSelection() async throws {
+		let session = try await logIn(), monitor = session.monitor
+
+		monitor.isShown = true
+		try await wait { monitor.rows.count == 3 }
+		monitor.selection = 10
+		monitor.load()
+		try await wait { !monitor.isLoading }
+		XCTAssertEqual(monitor.selection, 10)
+		script.users.removeAll { $0.contains(" 10|") }
+		monitor.load()
+		try await wait { monitor.rows.count == 2 }
+		XCTAssertNil(monitor.selection)
+
+		monitor.part = .bans
+		try await wait { monitor.bans.count == 2 }
+		monitor.selectedBan = 4
+		script.bans.removeFirst()
+		monitor.load()
+		try await wait { monitor.bans.count == 1 }
+		XCTAssertNil(monitor.selectedBan)
+		monitor.selectedBan = 7
+		monitor.load()
+		try await wait { !monitor.isLoading }
+		XCTAssertEqual(monitor.selectedBan, 7)
+	}
+
+	/// An answer can't have more than there are users, and only a part of the transfers of each.
+	func testLongAnswers() async throws {
+		let session = try await logIn(), monitor = session.monitor
+		let transfer = script.users[1]
+
+		script.users += Array(repeating: script.users[0], count: 500) + Array(repeating: transfer, count: 500)
+			+ (1000..<1500).map { transfer.replacing("661 9|", with: "661 \($0)|") }
+		monitor.isShown = true
+		try await wait { monitor.date != nil }
+		XCTAssertEqual(monitor.rows.count, 3)
+		XCTAssertEqual(monitor.rows[0].transfers.count, 100)
 	}
 
 	func testBans() async throws {
@@ -230,7 +318,9 @@ final class ServerMonitorTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
-	/// One that runs, one whose client doesn't connect, and one that has to wait for them.
+	/// One that runs, one whose client doesn't connect, and some that have to wait for them. After ten seconds, the server
+	/// gives up the one that doesn't connect and the next takes its place, so there are enough for a slow computer. A
+	/// download ends for the server when the rest is in the buffers of the system, so it is larger than they can get.
 	func testTransfers() async throws {
 		let server = try await startServer(.proxied, version: .extended)
 		let path = await server.nextLine()
@@ -240,8 +330,16 @@ final class ServerMonitorTests: ServerTestCase {
 
 		session.settings.downloadFolder = try makeFolder("Downloads")
 
-		for name in ["one", "two", "three"] {
-			try Data(count: 3_000_000).write(to: folder.appending(path: name))
+		let others = (1...8).map { "/\($0)" }
+
+		let size: UInt64 = 200_000_000
+
+		for name in ["/one"] + others {
+			let file = folder.appending(path: name)
+
+			// They take no space on the disk.
+			try Data().write(to: file)
+			try FileHandle(forWritingTo: file).truncate(atOffset: size)
 		}
 
 		try await session.perform([.readUser("admin")]) { message in
@@ -253,27 +351,30 @@ final class ServerMonitorTests: ServerTestCase {
 		try await server.order("hold 500000")
 		session.transfers.download(try file("/one"))
 		try await wait { session.transfers.transfers[0].state == .running && session.transfers.transfers[0].transferred > 0 }
-		try await session.perform([.get(path: "/two", offset: 0)])
-		try await session.perform([.get(path: "/three", offset: 0)])
+
+		for path in others {
+			try await session.perform([.get(path: path, offset: 0)])
+		}
 
 		monitor.isShown = true
-		try await wait { monitor.rows.first?.transfers.count == 3 }
+		// The server gives them their places a moment later.
+		try await wait { monitor.rows.first?.transfers.contains { $0.state == .queued(1) } == true }
 
-		let transfers = Dictionary(uniqueKeysWithValues: monitor.rows[0].transfers.map { ($0.path, $0) })
+		let transfers = monitor.rows[0].transfers
 
-		guard case .running(let transferred, _) = transfers["/one"]?.state else { return XCTFail("\(transfers)") }
+		guard case .running(let transferred, _) = transfers.first(where: { $0.path == "/one" })?.state else { return XCTFail("\(transfers)") }
 
 		XCTAssertGreaterThan(transferred, 0)
-		XCTAssertLessThanOrEqual(transferred, 3_000_000)
-		XCTAssertEqual(transfers["/two"]?.state, .waiting)
-		XCTAssertEqual(transfers["/three"]?.state, .queued(1))
-		XCTAssertTrue(transfers.values.allSatisfy { $0.size == 3_000_000 && !$0.isUpload })
+		XCTAssertLessThan(transferred, size)
+		XCTAssertEqual(transfers.filter { $0.path != "/one" }.map(\.state), [.waiting] + (1..<transfers.count - 1).map { .queued($0) })
+		XCTAssertEqual(transfers.filter { $0.path != "/one" }.map(\.path), Array(others.suffix(transfers.count - 1)))
+		XCTAssertTrue(transfers.allSatisfy { $0.size == size && !$0.isUpload })
 
 		// Those that have ended are not listed any more.
 		try await server.order("release")
 		try await wait { session.transfers.transfers[0].state == .finished }
 		try await wait { !monitor.rows[0].transfers.contains { $0.path == "/one" } }
-		XCTAssertGreaterThanOrEqual(try XCTUnwrap(monitor.totals?.sent), 3_000_000)
+		XCTAssertGreaterThanOrEqual(try XCTUnwrap(monitor.totals?.sent), size)
 		XCTAssertNil(alerts.current)
 	}
 

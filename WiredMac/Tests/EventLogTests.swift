@@ -283,6 +283,61 @@ final class EventLogTests: ServerTestCase {
 		try await wait { log.isLoaded }
 	}
 
+	/// New events appear again after an error, without the user.
+	func testGoingOnAfterErrors() async throws {
+		script.addAll()
+
+		let (_, log) = try await logIn()
+
+		log.refresher.failureDelays = [.milliseconds(100)]
+		try await show(log)
+		log.selection = 5
+		script.refusals = ["500", "500"]
+		script.add("moderation", "news-cleared|login=alex")
+		try await wait { log.refresher.hasFailed }
+		XCTAssertEqual(log.events.count, 28)
+		try await wait { log.events.count == 29 }
+		XCTAssertFalse(log.refresher.hasFailed)
+		XCTAssertEqual(log.selection, 5)
+		XCTAssertNotNil(alerts.current)
+		alerts.dismiss()
+		XCTAssertNil(alerts.current)
+
+		// Those of another group are not what the user looks for.
+		script.refusals = ["500"]
+		log.refresher.failureDelays = [.seconds(2)]
+		log.filter.group = .boards
+		try await wait { log.refresher.hasFailed }
+		XCTAssertTrue(log.events.isEmpty)
+		try await wait { log.isLoaded }
+		XCTAssertEqual(log.events.count, 3)
+	}
+
+	/// The user asks for older ones by scrolling, which must not repeat an error with each line.
+	func testErrorsWithOlderEvents() async throws {
+		for number in 1...120 {
+			script.add("files", "file-deleted|nick=Mira|login=mira|path=/\(number)", minutes: Double(1000 - number))
+		}
+
+		let (_, log) = try await logIn()
+
+		try await show(log)
+		script.refusals = ["541|retry=1"]
+		log.reached(log.events[49])
+		try await wait { log.events.count == 100 }
+		XCTAssertNil(alerts.current)
+
+		script.refusals = ["500"]
+		log.reached(log.events[99])
+		try await wait { self.alerts.current != nil }
+		alerts.dismiss()
+		log.reached(log.events[98])
+		XCTAssertFalse(log.isLoadingOlder)
+		log.loadOlder()
+		try await wait { log.events.count == 120 }
+		XCTAssertNil(alerts.current)
+	}
+
 	func testSwitchedOff() async throws {
 		script.switchOff()
 
@@ -430,6 +485,7 @@ final class ServerEventLogTests: ServerTestCase {
 		await fail()
 		try await wait { log.events.first?.number(.count) == 2 }
 		XCTAssertEqual(log.events.count, 1)
+		XCTAssertNil(alerts.current)
 	}
 
 	func testPaging() async throws {
@@ -444,8 +500,10 @@ final class ServerEventLogTests: ServerTestCase {
 		XCTAssertEqual(log.events.count, 50)
 
 		while log.hasMore {
+			let count = log.events.count
+
 			log.reached(try XCTUnwrap(log.events.last))
-			try await wait { !log.isLoadingOlder }
+			try await wait { log.events.count > count }
 		}
 
 		XCTAssertEqual(log.events.map { $0[.path] }, (1...120).reversed().map { "/\($0)" })
@@ -499,5 +557,6 @@ final class ServerEventLogTests: ServerTestCase {
 		XCTAssertFalse(last.isShortened(.new))
 		XCTAssertNil(last.replacedSetting)
 		XCTAssertTrue(log.events[1].isShortened(.new))
+		XCTAssertNil(alerts.current)
 	}
 }
