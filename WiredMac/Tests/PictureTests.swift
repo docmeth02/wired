@@ -292,7 +292,7 @@ final class PictureTests: ServerTestCase {
 		XCTAssertTrue(admin.boards.pictures(for: board).isEmpty)
 		XCTAssertEqual(topic.first.pictures.count, 1)
 		// The list has something to show.
-		XCTAssertTrue(topic.title.contains("Picture.png"), topic.title)
+		XCTAssertEqual(topic.title, "[Picture]")
 
 		try await add([TestPicture.animation()], to: admin.boards.pictures(for: topic), of: admin)
 		admin.boards.setDraft("And this", for: topic)
