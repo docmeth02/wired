@@ -35,6 +35,8 @@ sudo systemctl enable --now trackerd
 
 Don't worry about running `wired-setup` twice, it never changes files that exist. There is no `guest` account at first, because it lets anyone in without a password. If you want guests, create an account with that name in a client.
 
+A new server has the groups [Members and Moderators](wired-2.1.md#letting-people-create-accounts), and `admin` can create invitation codes for new members at once.
+
 The programs log to the journal (`journalctl -u wired`), and `systemctl reload wired` reads the configuration again. Use `systemctl` to start and stop them; the other commands of `wiredctl` and `trackerdctl` work too, such as `sudo -u wired wiredctl status`. Always run them as the user of the service. The server can't read a certificate that root created, for example.
 
 The services can only write to their data folder. If `files` is in another place, allow it with `sudo systemctl edit wired`:
