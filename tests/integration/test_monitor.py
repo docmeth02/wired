@@ -111,16 +111,17 @@ class MonitorTest(MonitorTestCase):
     def test_drop_boxes(self):
         """Also for a user with a folder of its own, and for one who looks and has another."""
         server = self.start_server({"client downloads": 0}, files={"files/home/box/.wired/type": "3", "files/home/box/x": bytes(9),
-                                                                   "files/home/x": bytes(9), "files/other/box/x": bytes(9)},
+                                                                   "files/home/x": bytes(9), "files/home/box/y": bytes(9),
+                                                                   "files/home/y": bytes(9), "files/other/box/x": bytes(9)},
                                    home=dict(ALL_PRIVILEGES, files="home"), viewer={"get_user_info": 1},
                                    other={"get_user_info": 1, "files": "other"})
         home, admin = self.login(server, "home"), self.session(server)
-        for path in ("/box/x", "/x"):
+        for path in ("/box/x", "/box/y", "/x", "/y"):
             home.request("GET", path, 0, reply=400)
-        self.assertEqual({"/box/x", "/x"}, set(self.transfers(admin, home)))
+        self.assertEqual({"/box/x", "/box/y", "/x", "/y"}, set(self.transfers(admin, home)))
         for name in ("viewer", "other"):
             with self.subTest(name):
-                self.assertEqual({"/x"}, set(self.transfers(self.session(server, name), home)))
+                self.assertEqual({"/x", "/y"}, set(self.transfers(self.session(server, name), home)))
 
     def test_privilege(self):
         server = self.start_server(nobody={"get_user_info": 0}, viewer={"get_user_info": 1})
