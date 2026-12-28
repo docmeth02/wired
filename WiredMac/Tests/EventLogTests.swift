@@ -368,3 +368,136 @@ final class EventLogTests: ServerTestCase {
 		XCTAssertFalse(configuration.hasChanges)
 	}
 }
+
+/// The same with the server itself.
+final class ServerEventLogTests: ServerTestCase {
+	private func show(_ log: EventLog, of group: ServerEvent.Group? = nil) async throws {
+		log.filter.group = group
+		log.isShown = true
+		try await wait { log.isLoaded }
+	}
+
+	func testEvents() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), log = session.eventLog
+		let guest = try await logIn("Barnacle", to: server)
+
+		XCTAssertTrue(session.has(.eventLog))
+		XCTAssertFalse(guest.has(.eventLog))
+		try await wait { session.publicChat.people.count == 2 }
+
+		let person = try XCTUnwrap(session.publicChat.people.first { $0.nick == "Barnacle" })
+
+		session.kick(person, reason: "Flooding the chat")
+		try await wait { !guest.isConnected }
+		try await session.perform([.createFolder(path: "/Harbor"), .setComment("At night", path: "/Harbor"), .move(from: "/Harbor", to: "/Quay"),
+			.delete(path: "/Quay"), .clearNews, .createBoard("Lighthouses", BoardChanges())])
+		try await show(log)
+		XCTAssertEqual(log.events.reversed().map(\.kind), [.userKicked, .folderCreated, .fileChanged, .fileMoved, .fileDeleted, .newsCleared, .boardCreated])
+		XCTAssertNotNil(log.keptTime)
+
+		let events = Array(log.events.reversed())
+
+		XCTAssertTrue(events.allSatisfy { $0.actor == "admin" && $0[.nick] == "Alex" && $0.flag(.member) == true && abs($0.date.timeIntervalSinceNow) < 60 })
+		XCTAssertEqual([events[0][.user], events[0][.userNick], events[0][.reason], events[0][.ip]], ["guest", "Barnacle", "Flooding the chat", "127.0.0.1"])
+		XCTAssertEqual([events[3][.path], events[3][.to]], ["/Harbor", "/Quay"])
+		XCTAssertEqual(events[6].concerns, "Lighthouses")
+
+		log.filter = EventFilter(group: .files, search: "QUAY")
+		try await wait { log.isLoaded }
+		XCTAssertEqual(log.events.map(\.kind), [.fileDeleted, .fileMoved])
+		log.filter = EventFilter(login: "guest")
+		try await wait { log.isLoaded }
+		XCTAssertEqual(log.events.map(\.kind), [.userKicked])
+		XCTAssertNil(alerts.current)
+	}
+
+	/// More attempts are added to an event that is there already.
+	func testFailedLogins() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), log = session.eventLog
+
+		func fail() async {
+			_ = try? await logIn("Mallory", to: server, login: "admin", password: "wrong")
+		}
+
+		await fail()
+		try await show(log, of: .logins)
+		XCTAssertEqual(log.events.map(\.kind), [.loginFailed])
+		XCTAssertEqual(log.events.first?.number(.count), 1)
+		XCTAssertEqual(log.events.first?[.user], "admin")
+		XCTAssertNil(log.events.first?.actor)
+		await fail()
+		try await wait { log.events.first?.number(.count) == 2 }
+		XCTAssertEqual(log.events.count, 1)
+	}
+
+	func testPaging() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), log = session.eventLog
+
+		for number in 1...120 {
+			try await session.perform([.createFolder(path: "/\(number)")])
+		}
+
+		try await show(log, of: .files)
+		XCTAssertEqual(log.events.count, 50)
+
+		while log.hasMore {
+			log.reached(try XCTUnwrap(log.events.last))
+			try await wait { !log.isLoadingOlder }
+		}
+
+		XCTAssertEqual(log.events.map { $0[.path] }, (1...120).reversed().map { "/\($0)" })
+
+		// Another one appears by itself.
+		try await session.perform([.createFolder(path: "/new")])
+		try await wait { log.events.first?[.path] == "/new" }
+		XCTAssertEqual(log.events.count, 121)
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Changes on the page and in the file, of which the server only sends the beginning if they are long.
+	func testSettings() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), log = session.eventLog, configuration = session.configuration
+
+		configuration.load()
+		try await wait { !configuration.settings.isEmpty }
+
+		let idleTime = try XCTUnwrap(configuration.setting(.idleTime)?.value)
+
+		configuration.setText("20", for: .idleTime)
+		configuration.saveAnyway()
+		try await wait { !configuration.isSaving }
+		try await show(log, of: .settings)
+
+		let event = try XCTUnwrap(log.events.first)
+
+		XCTAssertEqual(log.events.count, 1)
+		XCTAssertEqual(event.actor, "admin")
+		XCTAssertEqual(event.replacedSetting?.key, .idleTime)
+		XCTAssertEqual(event.replacedSetting?.value, idleTime)
+		XCTAssertEqual(event.value(.new), "1200")
+		configuration.restore(idleTime, for: .idleTime)
+		try await wait { configuration.hasChanges }
+		configuration.saveAnyway()
+		try await wait { !configuration.isSaving && configuration.setting(.idleTime)?.value == idleTime }
+		try await wait { log.events.count == 2 }
+
+		for description in [String(repeating: "a", count: 1200), "Quay"] {
+			try await server.order("set description \(description)")
+			try await server.order("reload")
+			try await wait { log.events.first?.value(.new)?.first == description.first }
+		}
+
+		let last = log.events[0]
+
+		XCTAssertEqual(last.actor, "wired.conf")
+		XCTAssertNil(last[.login])
+		XCTAssertTrue(last.isShortened(.old))
+		XCTAssertFalse(last.isShortened(.new))
+		XCTAssertNil(last.replacedSetting)
+		XCTAssertTrue(log.events[1].isShortened(.new))
+	}
+}
