@@ -56,6 +56,7 @@
 #include "ratelimits.h"
 #include "profiles.h"
 #include "registration.h"
+#include "remotesettings.h"
 #include "server.h"
 #include "settings.h"
 #include "store.h"
@@ -543,6 +544,7 @@ static int wd_wait_signals(void) {
 void wd_signal_thread(wi_runtime_instance_t *arg) {
 	wi_pool_t		*pool;
 	int				signal;
+	wi_boolean_t	index_changed;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -557,13 +559,10 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 
-				if(!wd_settings_read_config()) {
+				if(!wd_remotesettings_reload(&index_changed)) {
 					wi_log_error(WI_STR("Keeping the previous settings"));
 					break;
 				}
-				
-				wd_settings_apply_settings();
-				wd_settings_schedule_settings();
 				
 				wd_accounts_reload_accounts_for_all_users();
 				wd_accounts_warn_about_empty_passwords();
@@ -574,7 +573,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
-				if(wd_settings->index && wd_settings->index_changed)
+				if(wd_settings->index && index_changed)
 					wd_files_index(true);
 				
 				/* the list of trackers is a new one */

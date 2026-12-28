@@ -24,6 +24,8 @@ DERIVED = {
 }
 # "hide-activity" follows from nothing.
 RIGHTS = EVERYBODY | MEMBERS | set().union(*DERIVED.values())
+# From the privileges to edit accounts and to elevate together.
+ELEVATED = {"change-settings"}
 MANAGER = dict(password="secret", create_accounts=1, edit_accounts=1, delete_accounts=1)
 
 
@@ -71,7 +73,7 @@ class ProtocolTest(RightsTestCase):
         for command, name, expected in (
                 ("READUSER", "guests", ("", EVERYBODY)),
                 ("READUSER", "set", ("invite=1 page-sysop=0", everybody - {"page-sysop"} | {"invite"})),
-                ("READUSER", "admin", ("", RIGHTS)),
+                ("READUSER", "admin", ("", RIGHTS | ELEVATED)),
                 ("READGROUP", "group", ("", everybody)),
                 ("READGROUP", "editors", ("moderate=1", everybody | {"manage-boards", "moderate"}))):
             with self.subTest(name):

@@ -55,6 +55,7 @@
 #include "ratelimits.h"
 #include "reactions.h"
 #include "registration.h"
+#include "remotesettings.h"
 #include "rights.h"
 #include "server.h"
 #include "settings.h"
@@ -142,7 +143,6 @@ static wi_string_t *			wd_visible_path_argument(wi_string_t *);
 static wi_boolean_t				wd_number_argument(wi_string_t *, uint64_t *);
 static wi_boolean_t				wd_boolean_argument(wi_string_t *, uint64_t *);
 static wi_boolean_t				wd_conversation_argument(wi_string_t *, wd_conversation_t *);
-static wi_string_t *			wd_attribute(wi_array_t *, wi_uinteger_t, const char *);
 static wi_string_t *			wd_style_attribute(wi_array_t *, wi_uinteger_t);
 static wi_string_t *			wd_pictures_attribute(wi_array_t *, wi_uinteger_t);
 static wi_boolean_t				wd_take_pictures(wi_array_t *, wi_uinteger_t, wi_array_t **);
@@ -227,6 +227,8 @@ static void						wd_cmd_say(wi_array_t *);
 static void						wd_cmd_search(wi_array_t *);
 static void						wd_cmd_seen(wi_array_t *);
 static void						wd_cmd_setprofile(wi_array_t *);
+static void						wd_cmd_setsettings(wi_array_t *);
+static void						wd_cmd_settings(wi_array_t *);
 static void						wd_cmd_stat(wi_array_t *);
 static void						wd_cmd_status(wi_array_t *);
 static void						wd_cmd_topic(wi_array_t *);
@@ -380,6 +382,10 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		2,	"--",	false,		wd_cmd_seen,		WD_FEATURE_ENTRIES },
  { "SETPROFILE",
    WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_setprofile,	WD_FEATURE_PROFILE },
+ { "SETSETTINGS",
+   WD_USER_LOGGED_IN,		0,	"",	true,		wd_cmd_setsettings,	WD_FEATURE_SETTINGS },
+ { "SETTINGS",
+   WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_settings,	WD_FEATURE_SETTINGS },
  { "STAT",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_stat },
  { "STATUS",
@@ -786,7 +792,7 @@ static wi_boolean_t wd_conversation_argument(wi_string_t *argument, wd_conversat
 
 
 /* Returns the value of the attribute, or NULL. The index is the one of the first field that can be an attribute. */
-static wi_string_t * wd_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key) {
+wi_string_t * wd_command_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key) {
 	wi_string_t		*argument;
 	size_t			length = strlen(key);
 	
@@ -809,7 +815,7 @@ static wi_string_t * wd_style_attribute(wi_array_t *arguments, wi_uinteger_t ind
 	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_STYLE))
 		return NULL;
 	
-	style = wd_attribute(arguments, index, "style");
+	style = wd_command_attribute(arguments, index, "style");
 	
 	return (style && wi_string_length(style) > 0) ? style : NULL;
 }
@@ -821,14 +827,14 @@ static wi_string_t * wd_pictures_attribute(wi_array_t *arguments, wi_uinteger_t 
 	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_PICTURES))
 		return NULL;
 	
-	return wd_attribute(arguments, index, "pictures");
+	return wd_command_attribute(arguments, index, "pictures");
 }
 
 
 
 /* NULL if there is no such attribute. Returns false after a reply with an error, like the functions below. */
 static wi_boolean_t wd_line_attribute(wi_array_t *arguments, wi_uinteger_t index, const char *key, wi_uinteger_t limit, wi_string_t **line) {
-	*line = wd_attribute(arguments, index, key);
+	*line = wd_command_attribute(arguments, index, key);
 	
 	if(!*line || (wi_string_length(*line) <= limit && wd_text_is_valid(*line, false)))
 		return true;
@@ -865,7 +871,7 @@ static wi_boolean_t wd_board_attributes(wi_array_t *arguments, wd_boards_changes
 		return false;
 	
 	changes->position	= position;
-	changes->access		= wd_attribute(arguments, 1, "access");
+	changes->access		= wd_command_attribute(arguments, 1, "access");
 	
 	return true;
 }
@@ -880,7 +886,7 @@ static wi_boolean_t wd_rights_attribute(wi_array_t **arguments, wi_uinteger_t fi
 	if(!(wd_user_features(wd_users_user_for_thread()) & WD_FEATURE_RIGHTS) || wi_array_count(*arguments) <= fields)
 		return true;
 	
-	*changes	= wd_attribute(*arguments, fields, "rights");
+	*changes	= wd_command_attribute(*arguments, fields, "rights");
 	*arguments	= wi_array_subarray_with_range(*arguments, wi_make_range(0, fields));
 	
 	if(*changes && !wd_rights_changes_are_valid(*changes)) {
@@ -899,7 +905,7 @@ static wi_boolean_t wd_number_attribute(wi_array_t *arguments, wi_uinteger_t ind
 	wi_string_t		*value;
 	uint64_t		result;
 	
-	value = wd_attribute(arguments, index, key);
+	value = wd_command_attribute(arguments, index, key);
 	
 	if(!value)
 		return true;
@@ -1405,7 +1411,7 @@ static void wd_cmd_createcode(wi_array_t *arguments) {
 	wi_uinteger_t	retry = 0;
 	uint32_t		code;
 	
-	code = wd_registration_reply_new_code(wd_users_user_for_thread(), wd_attribute(arguments, 0, "expires"), wd_attribute(arguments, 0, "note"), &retry);
+	code = wd_registration_reply_new_code(wd_users_user_for_thread(), wd_command_attribute(arguments, 0, "expires"), wd_command_attribute(arguments, 0, "note"), &retry);
 	
 	wd_reply_code(code, retry);
 }
@@ -1747,7 +1753,7 @@ static void wd_cmd_editboard(wi_array_t *arguments) {
 	if(!wd_number_argument(WI_ARRAY(arguments, 0), &number))
 		return;
 	
-	changes.name = wd_attribute(arguments, 1, "name");
+	changes.name = wd_command_attribute(arguments, 1, "name");
 	
 	if(!wd_flag_attribute(arguments, 1, "news", &changes.news) || !wd_board_attributes(arguments, &changes))
 		return;
@@ -1847,8 +1853,8 @@ static void wd_cmd_entries(wi_array_t *arguments) {
 	   !wd_number_attribute(arguments, 1, "limit", 1, WD_HISTORY_MAX_LIMIT, &limit))
 		return;
 	
-	from_start	= (wd_attribute(arguments, 1, "after") != NULL);
-	sort		= wd_attribute(arguments, 1, "sort");
+	from_start	= (wd_command_attribute(arguments, 1, "after") != NULL);
+	sort		= wd_command_attribute(arguments, 1, "sort");
 	
 	if(sort && (conversation.type != WD_CONVERSATION_BOARD || !wi_is_equal(sort, WI_STR("last")))) {
 		wd_command_fail(542);
@@ -2885,10 +2891,10 @@ static void wd_cmd_register(wi_array_t *arguments) {
 	wi_boolean_t	waiting;
 	
 	if(wd_user_features(user) & WD_FEATURE_APPLICATIONS)
-		text = wd_attribute(arguments, 2, "text");
+		text = wd_command_attribute(arguments, 2, "text");
 	
 	if(wd_user_state(user) == WD_USER_SAID_HELLO) {
-		code = wd_registration_create_account(user, WI_ARRAY(arguments, 0), WI_ARRAY(arguments, 1), wd_attribute(arguments, 2, "code"),
+		code = wd_registration_create_account(user, WI_ARRAY(arguments, 0), WI_ARRAY(arguments, 1), wd_command_attribute(arguments, 2, "code"),
 											  text ? text : WI_STR(""), &waiting, &retry);
 	}
 	
@@ -2960,15 +2966,41 @@ static void wd_cmd_seen(wi_array_t *arguments) {
 static void wd_cmd_setprofile(wi_array_t *arguments) {
 	wd_store_profile_changes_t	changes = { NULL, NULL, NULL, NULL, -1 };
 	
-	changes.text	= wd_attribute(arguments, 0, "text");
-	changes.style	= wd_attribute(arguments, 0, "style");
-	changes.image	= wd_attribute(arguments, 0, "image");
-	changes.links	= wd_attribute(arguments, 0, "links");
+	changes.text	= wd_command_attribute(arguments, 0, "text");
+	changes.style	= wd_command_attribute(arguments, 0, "style");
+	changes.image	= wd_command_attribute(arguments, 0, "image");
+	changes.links	= wd_command_attribute(arguments, 0, "links");
 	
 	if(!wd_flag_attribute(arguments, 0, "hidden", &changes.hidden) || !wd_command_is_within_limit(WD_RATELIMIT_CHANGES))
 		return;
 	
 	wd_reply_code(wd_profiles_change(&changes), 0);
+}
+
+
+
+/*
+	SETSETTINGS
+*/
+
+static void wd_cmd_setsettings(wi_array_t *arguments) {
+	wi_uinteger_t	retry = 0;
+	uint32_t		code;
+	
+	code = wd_remotesettings_change(arguments, &retry);
+	
+	wd_reply_code(code, retry);
+}
+
+
+
+/*
+	SETTINGS
+*/
+
+static void wd_cmd_settings(wi_array_t *arguments) {
+	if(wd_command_is_within_limit(WD_RATELIMIT_ADMINISTRATION))
+		wd_reply_code(wd_remotesettings_reply(), 0);
 }
 
 

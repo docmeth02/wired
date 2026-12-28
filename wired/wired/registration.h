@@ -39,6 +39,7 @@ void									wd_registration_apply_settings(void);
 void									wd_registration_update(void);
 
 const char *							wd_registration_mode_name(wd_features_t);
+wi_boolean_t							wd_registration_mode_is_valid(wi_string_t *);
 
 uint32_t								wd_registration_create_account(wd_user_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_string_t *, wi_boolean_t *, wi_uinteger_t *);
 uint32_t								wd_registration_change_password(wd_user_t *, wi_string_t *, wi_string_t *, wi_uinteger_t *);

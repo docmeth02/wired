@@ -68,6 +68,8 @@ WI_EXPORT wi_settings_t *			wi_settings_alloc(void);
 WI_EXPORT wi_settings_t *			wi_settings_init_with_spec(wi_settings_t *, wi_settings_spec_t *, wi_uinteger_t);
 
 WI_EXPORT wi_boolean_t				wi_settings_read_file(wi_settings_t *);
+WI_EXPORT wi_boolean_t				wi_settings_read_file_at_path(wi_settings_t *, wi_string_t *);
+WI_EXPORT void						wi_settings_read_defaults(wi_settings_t *);
 
 
 WI_EXPORT wi_string_t				*wi_settings_config_path;

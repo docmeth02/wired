@@ -49,7 +49,8 @@ const wd_right_rule_t				wd_right_rules[WD_RIGHT_RULES_COUNT] = {
 	{ "write-replies",		WD_RIGHT_WRITE_REPLIES,		WD_RIGHT_FROM_MEMBERS },
 	{ "manage-boards",		WD_RIGHT_MANAGE_BOARDS,		WD_RIGHT_FROM_EDIT_ACCOUNTS },
 	{ "send-pictures",		WD_RIGHT_SEND_PICTURES,		WD_RIGHT_FROM_MEMBERS },
-	{ "hide-activity",		WD_RIGHT_HIDE_ACTIVITY,		WD_RIGHT_FROM_NOBODY }
+	{ "hide-activity",		WD_RIGHT_HIDE_ACTIVITY,		WD_RIGHT_FROM_NOBODY },
+	{ "change-settings",	WD_RIGHT_CHANGE_SETTINGS,	WD_RIGHT_FROM_EDIT_ACCOUNTS_AND_ELEVATE_PRIVILEGES }
 };
 
 
@@ -62,6 +63,9 @@ bool wd_right_is_derived(const wd_right_rule_t *rule, const wd_right_privileges_
 		case WD_RIGHT_FROM_CREATE_ACCOUNTS:		return privileges->create_accounts;
 		case WD_RIGHT_FROM_EDIT_ACCOUNTS:		return privileges->edit_accounts;
 		case WD_RIGHT_FROM_KICK_OR_BAN_USERS:	return (privileges->kick_users || privileges->ban_users);
+		
+		case WD_RIGHT_FROM_EDIT_ACCOUNTS_AND_ELEVATE_PRIVILEGES:
+			return (member && privileges->edit_accounts && privileges->elevate_privileges);
 	}
 	
 	return false;

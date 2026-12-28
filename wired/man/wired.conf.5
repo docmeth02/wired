@@ -52,6 +52,16 @@ or
 .Pp
 Settings with an unknown name are ignored with a warning. If any other line can not be used, the server does not start, and when it reloads the file, it keeps all of its previous settings.
 .Pp
+Users of new clients with the right "change-settings", see
+.Xr wired 8 ,
+can change these settings:
+.Va attachments , ban time , banner , client downloads , client uploads , connects time , description , history size , history time , idle time , index time , message pictures , name , new accounts , new accounts group , news limit , picture size , picture space , pictures , total download speed , total downloads , total upload speed
+and
+.Va total uploads .
+The server then changes their lines in this file, keeps all others and the comments, and stores the previous version next to it with the extension
+.Pa .previous .
+It does not change the file after somebody has edited it until it has read it again. To prevent such changes altogether, take away the write permission of the file.
+.Pp
 The possible keywords and their meanings are as follows:
 .Bl -tag -width
 .It Va address

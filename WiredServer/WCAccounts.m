@@ -763,6 +763,7 @@
 	privileges.clear_news		= [self clearNews];
 	privileges.create_accounts	= [self createAccounts];
 	privileges.edit_accounts	= [self editAccounts];
+	privileges.elevate_privileges = [self elevatePrivileges];
 	privileges.kick_users		= [self kickUsers];
 	privileges.ban_users		= [self banUsers];
 	

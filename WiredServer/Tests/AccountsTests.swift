@@ -144,6 +144,8 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(results(), member.union(["invite", "approve-accounts"]))
 		accounts.draft.privileges = [.editAccounts]
 		XCTAssertEqual(results(), member.union(["manage-boards"]))
+		accounts.draft.privileges = [.editAccounts, .elevatePrivileges]
+		XCTAssertEqual(results(), member.union(["manage-boards", "change-settings"]))
 		accounts.draft.privileges = [.banUsers]
 		XCTAssertEqual(results(), member.union(["answer-pages"]))
 		accounts.draft.privileges = []

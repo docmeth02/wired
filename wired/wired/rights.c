@@ -52,6 +52,7 @@ wd_rights_t wd_rights_for_account(wd_account_t *account, wi_boolean_t member) {
 		.clear_news			= account->clear_news,
 		.create_accounts	= account->create_accounts,
 		.edit_accounts		= account->edit_accounts,
+		.elevate_privileges	= account->elevate_privileges,
 		.kick_users			= account->kick_users,
 		.ban_users			= account->ban_users
 	};
@@ -64,7 +65,7 @@ wd_rights_t wd_rights_for_account(wd_account_t *account, wi_boolean_t member) {
 			rights |= rule->right;
 	}
 	
-	return rights;
+	return member ? rights : (rights & ~WD_RIGHTS_OF_MEMBERS);
 }
 
 

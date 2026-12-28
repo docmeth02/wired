@@ -653,7 +653,8 @@ static void wd_test_rights(void) {
 		{ "start-topics=0 write-replies=1", 0, WD_RIGHT_START_TOPICS },
 		{ "invite=2 invite invite= invite=11 xinvite=1 invite1=1 Invite=1 later-version=1 =1 =", 0, 0 },
 		{ "invite=x invite=1", WD_RIGHT_INVITE, 0 },
-		{ "hide-activity=1", WD_RIGHT_HIDE_ACTIVITY, 0 }
+		{ "hide-activity=1", WD_RIGHT_HIDE_ACTIVITY, 0 },
+		{ "change-settings=1", WD_RIGHT_CHANGE_SETTINGS, 0 }
 	};
 	wd_account_t				account;
 	wi_uinteger_t				i;
@@ -673,6 +674,9 @@ static void wd_test_rights(void) {
 	account.rights = WI_STR("start-topics=1 style-text=0");
 	WD_TEST(wd_rights_for_account(&account, false) == ((everybody | WD_RIGHT_START_TOPICS) & ~WD_RIGHT_STYLE_TEXT));
 	
+	account.rights = WI_STR("change-settings=1");
+	WD_TEST(wd_rights_for_account(&account, false) == everybody);
+	
 	account.rights = NULL;
 	
 #define WD_TEST_DERIVED(privilege, derived)												\
@@ -690,6 +694,14 @@ static void wd_test_rights(void) {
 	WD_TEST_DERIVED(upload, 0);
 	WD_TEST_DERIVED(upload_anywhere, 0);
 	WD_TEST_DERIVED(elevate_privileges, 0);
+	
+	/* only for members, and only with both */
+	account.edit_accounts = true;
+	WD_TEST(wd_rights_for_account(&account, true) == (everybody | members | WD_RIGHT_MANAGE_BOARDS));
+	account.elevate_privileges = true;
+	WD_TEST(wd_rights_for_account(&account, true) == (everybody | members | WD_RIGHT_MANAGE_BOARDS | WD_RIGHT_CHANGE_SETTINGS));
+	WD_TEST(wd_rights_for_account(&account, false) == (everybody | WD_RIGHT_MANAGE_BOARDS));
+	account.edit_accounts = account.elevate_privileges = false;
 	
 	/* a right that was set does not follow the privileges */
 	account.create_accounts = true;

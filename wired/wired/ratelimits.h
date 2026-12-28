@@ -49,7 +49,9 @@ enum _wd_ratelimit {
 	
 	/* counts kilobytes */
 	WD_RATELIMIT_ATTACHED_SIZE,
-	WD_RATELIMIT_PICTURES
+	WD_RATELIMIT_PICTURES,
+	WD_RATELIMIT_ADMINISTRATION,
+	WD_RATELIMIT_SETTINGS
 };
 typedef enum _wd_ratelimit				wd_ratelimit_t;
 

@@ -225,14 +225,14 @@ void wd_server_apply_settings(void) {
 		wd_server_send_server_info(true);
 
 	/* set SSL cipher list */
-	if(wd_settings->controlcipher) {
+	if(wd_settings->ciphers_changed && wd_settings->controlcipher) {
 		if(!wi_socket_tls_set_ciphers(wd_control_socket_tls, wd_settings->controlcipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 				wd_settings->controlcipher);
 		}
 	}
 
-	if(wd_settings->transfercipher) {
+	if(wd_settings->ciphers_changed && wd_settings->transfercipher) {
 		if(!wi_socket_tls_set_ciphers(wd_transfer_socket_tls, wd_settings->transfercipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 				wd_settings->transfercipher);

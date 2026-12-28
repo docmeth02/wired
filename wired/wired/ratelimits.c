@@ -77,7 +77,9 @@ static const wd_ratelimit_rule_t		wd_ratelimits_rules[] = {
 	[WD_RATELIMIT_WRITES]				= { 10,		WD_RATELIMITS_MINUTE,	false },
 	[WD_RATELIMIT_ATTACHMENTS]			= { 10,		WD_RATELIMITS_MINUTE,	false },
 	[WD_RATELIMIT_ATTACHED_SIZE]		= { 200000,	WD_RATELIMITS_DAY,		false },
-	[WD_RATELIMIT_PICTURES]				= { 120,	WD_RATELIMITS_MINUTE,	false }
+	[WD_RATELIMIT_PICTURES]				= { 120,	WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_ADMINISTRATION]		= { 120,	WD_RATELIMITS_MINUTE,	false },
+	[WD_RATELIMIT_SETTINGS]				= { 6,		WD_RATELIMITS_MINUTE,	true }
 };
 
 static wi_mutable_dictionary_t			*wd_ratelimits_records;

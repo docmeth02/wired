@@ -53,4 +53,7 @@ uint32_t								wd_profiles_change(wd_store_profile_changes_t *);
 uint32_t								wd_profiles_reply(wi_string_t *);
 uint32_t								wd_profiles_reply_connects(wi_uinteger_t);
 
+wi_boolean_t							wd_profiles_image_is_valid(wi_string_t *, wi_boolean_t);
+wi_string_t *							wd_profiles_well_formed_connects_time(wi_string_t *);
+
 #endif /* WD_PROFILES_H */
