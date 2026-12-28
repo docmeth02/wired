@@ -71,6 +71,28 @@ final class InvitationCodes {
 		secrets[code.id]
 	}
 
+	/// Whether others can't use the address with which the user is connected.
+	var hasLocalAddress: Bool {
+		session?.address.isLocal == true
+	}
+
+	static var addressHint: String {
+		String(localized: "Others can't reach the server with the address that you use. Put the right one into the invitation before you send it.")
+	}
+
+	/// What the user can send to others, for each code that is known.
+	func invitations(with codes: [InvitationCode]) -> String {
+		guard let session else { return "" }
+
+		let name = session.serverInfo.name
+
+		return codes.compactMap { code in
+			(code.code ?? secret(of: code)).map {
+				Invitation(address: session.address, code: $0).text(serverName: name.isEmpty ? ServerNames.factoryName : name, expires: code.expires)
+			}
+		}.joined(separator: "\n\n--------------------\n\n")
+	}
+
 	func connectionBegan(store: String?) {
 		hasLoadedAll = nil
 

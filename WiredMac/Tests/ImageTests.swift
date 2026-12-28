@@ -266,7 +266,7 @@ final class ImageTests: ViewTestCase {
 
 		try await drawSheet(.newCodes(session), name: "codes-new", showing: "Each code creates one account")
 		try await draw(NewCodesView(codes: codes, created: created).background(.background), name: "codes-created", size: NSSize(width: 540, height: 480),
-			showing: ["Copy the codes now"])
+			showing: ["Copy the codes now", "Copy Invitation", "Put the right one into the invitation"])
 		try await drawSheet(.password(session), name: "password", showing: "This changes the password of")
 
 		let guest = try await logIn("Zoe", to: server)
@@ -306,7 +306,7 @@ final class ImageTests: ViewTestCase {
 
 		let form = Registration(guest: guest)
 
-		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends")
+		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends", "Address: ")
 		(form.login, form.password, form.repeatedPassword, form.code) = ("zoe", "lighthouse", "lighthorse", "K7QF 2MZX 4RTB 3WNA")
 		try await drawSheet(.registration(form), name: "registration-problem", showing: "The passwords are not the same")
 

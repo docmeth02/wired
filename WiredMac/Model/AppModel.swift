@@ -417,8 +417,10 @@ final class AppModel {
 
 	// MARK: - Connecting
 
-	/// Connects to the server in the form.
+	/// Connects to the server in the form, or shows how to get an account if it has an invitation and no login.
 	func connect() {
+		if form.login.isEmpty, let invitation = Invitation(form.address) { return open(invitation) }
+
 		guard let address = checkedAddress() else { return }
 
 		start(Request(address: address,
@@ -441,12 +443,45 @@ final class AppModel {
 
 	/// Asks the server in the form whether users can create accounts, and shows what is needed for one.
 	func askForRegistration() {
-		if let address = checkedAddress() {
-			askForRegistration(at: address, accepting: nil)
+		if let invitation = Invitation(form.address) {
+			open(invitation)
+		} else if let address = checkedAddress() {
+			askForRegistration(at: address)
 		}
 	}
 
-	private func askForRegistration(at address: ServerAddress, accepting change: CertificateChange?) {
+	/// Shows the form for the account that somebody is invited to. Whoever already has one is asked first.
+	private func open(_ invitation: Invitation) {
+		let key = invitation.address.key
+		let owner: (login: String, name: String)?
+
+		if let session = sessions.first(where: { $0.address.key == key && $0.login.lowercased() != Credentials.guest }) {
+			owner = (session.login, session.name)
+			show(.chat, of: session)
+		} else if let bookmark = settings.bookmarks.first(where: { $0.address.key == key && $0.loginOrGuest.lowercased() != Credentials.guest }) {
+			owner = (bookmark.loginOrGuest, bookmark.label)
+			show(.bookmark(bookmark.id))
+		} else {
+			owner = nil
+		}
+
+		if let owner {
+			alerts.show(.account(AlertQueue.AccountQuestion(login: owner.login, serverName: owner.name) { [weak self] in self?.askForRegistration(with: invitation) }))
+		} else {
+			askForRegistration(with: invitation)
+		}
+	}
+
+	private func askForRegistration(with invitation: Invitation) {
+		if let guest = sessions.first(where: { $0.address.key == invitation.address.key && $0.canRegister }) {
+			show(.chat, of: guest)
+			sheet = .registration(Registration(guest: guest, code: invitation.code))
+		} else {
+			askForRegistration(at: invitation.address, code: invitation.code)
+		}
+	}
+
+	private func askForRegistration(at address: ServerAddress, code: String = "", accepting change: CertificateChange? = nil) {
 		guard !isConnecting else { return }
 
 		attempt = Task { [self] in
@@ -466,7 +501,7 @@ final class AppModel {
 						message: String(localized: "This server doesn't let users create accounts themselves. Please ask its administrator for one."))))
 				}
 
-				sheet = .registration(Registration(address: address, offer: offer, login: form.login, savesBookmark: form.savesBookmark))
+				sheet = .registration(Registration(address: address, offer: offer, login: form.login, code: code, savesBookmark: form.savesBookmark))
 			} catch {
 				guard !Task.isCancelled else { return }
 
@@ -474,7 +509,7 @@ final class AppModel {
 
 				if case LinkError.certificateChanged(let change) = error {
 					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
-						self?.askForRegistration(at: address, accepting: change)
+						self?.askForRegistration(at: address, code: code, accepting: change)
 					}))
 				} else {
 					alerts.show(error)
@@ -506,6 +541,11 @@ final class AppModel {
 			sheet = .waiting(applicant)
 
 		case .success(let login):
+			// The code of the invitation is used.
+			if Invitation(form.address)?.address.key == registration.address.key {
+				form = Form()
+			}
+
 			var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
 
 			// The bookmark of the guest is for the new login from now on. It may be for another server by now.
@@ -603,7 +643,7 @@ final class AppModel {
 		refusedLogins[bookmark.id].flatMap { $0.owner == bookmark.passwordOwner ? $0.reason : nil }
 	}
 
-	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
+	/// Fills in a form with the server or tracker of a link. The user decides whether to connect, or to create the account of an invitation.
 	func open(_ url: URL) {
 		link = url
 		openLink()
@@ -624,6 +664,14 @@ final class AppModel {
 				await attempt.value
 				openLink()
 			}
+		} else if let invitation = Invitation(link.absoluteString) {
+			guard sheet == nil else { return }
+
+			self.link = nil
+			// The code stays there if the server can't be reached now.
+			form = Form(address: invitation.link)
+			show(.start)
+			open(invitation)
 		} else {
 			self.link = nil
 			form = Form(link)

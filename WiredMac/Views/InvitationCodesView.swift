@@ -35,6 +35,7 @@ struct InvitationCodesView: View {
 
 			if !selected.isEmpty {
 				copyButton(selected)
+				invitationButton(selected)
 				Button("Delete…", role: .destructive) { codes.deletion = selected }
 					.disabled(!codes.canDelete(selected))
 			}
@@ -51,6 +52,7 @@ struct InvitationCodesView: View {
 					.help("Delete the selected codes, so that nobody can use them")
 					.disabled(!codes.canDelete(codes.selectedCodes))
 				copyButton(codes.selectedCodes)
+				invitationButton(codes.selectedCodes)
 				Button("New Codes…", systemImage: "plus") { model.sheet = .newCodes(session) }
 					.labelStyle(.titleAndIcon)
 					.help(obstacle)
@@ -80,6 +82,12 @@ struct InvitationCodesView: View {
 	private func copyButton(_ selected: [InvitationCode]) -> some View {
 		Button("Copy", systemImage: "doc.on.doc") { copy(secrets(of: selected)) }
 			.help("Copy the codes, as long as they are known")
+			.disabled(secrets(of: selected).isEmpty)
+	}
+
+	private func invitationButton(_ selected: [InvitationCode]) -> some View {
+		Button("Copy Invitation", systemImage: "envelope") { copy([codes.invitations(with: selected)]) }
+			.help(codes.hasLocalAddress ? InvitationCodes.addressHint : String(localized: "Copy a text for somebody else, with the code, the address of the server and what to do"))
 			.disabled(secrets(of: selected).isEmpty)
 	}
 
@@ -195,6 +203,8 @@ struct NewCodesView: View {
 					.disabled(codes.isCreating || !codes.canCreate || isNoteTooLong)
 			} else {
 				Button(created.count == 1 ? "Copy" : "Copy All") { copy(created.compactMap(\.code)) }
+				Button("Copy Invitation") { copy([codes.invitations(with: created)]) }
+					.help("Copy a text for somebody else, with the code, the address of the server and what to do")
 				Button("Done") { dismiss() }
 					.keyboardShortcut(.defaultAction)
 			}
@@ -262,6 +272,12 @@ struct NewCodesView: View {
 			.overlay {
 				RoundedRectangle(cornerRadius: 8)
 					.strokeBorder(.separator)
+			}
+
+			if codes.hasLocalAddress {
+				Text(InvitationCodes.addressHint)
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 		}
 	}
