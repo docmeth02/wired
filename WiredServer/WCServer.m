@@ -61,6 +61,8 @@
 - (BOOL)_checkPasswords:(NSError **)error;
 - (BOOL)_isPortInUse:(int)port;
 - (BOOL)_checkConfig:(NSError **)error;
+- (BOOL)_canStart:(NSError **)error;
+- (BOOL)_launch:(NSError **)error;
 - (BOOL)_sendSignal:(int)signal error:(NSError **)error;
 
 @end
@@ -316,6 +318,7 @@
 
 - (BOOL)_checkConfig:(NSError **)error {
 	WCConfig	*config;
+	NSIndexSet	*ports;
 	NSString	*output;
 	int			port, status = 0;
 	
@@ -336,7 +339,10 @@
 		return NO;
 	}
 	
-	if([self _isPortInUse:port] || [self _isPortInUse:port + 1]) {
+	/* The server itself makes room when it is restarted */
+	ports = [self _portsOfProcess:[self processIdentifier]];
+	
+	if((![ports containsIndex:port] && [self _isPortInUse:port]) || (![ports containsIndex:port + 1] && [self _isPortInUse:port + 1])) {
 		if(error) {
 			*error = WCErrorWithDescription(
 				[NSString stringWithFormat:NSLocalizedString(@"Port %d or %d is already in use", @"Start error (port, port)"), port, port + 1],
@@ -361,6 +367,54 @@
 	}
 	
 	return YES;
+}
+
+
+
+/* All that can be known before, also while the server still runs */
+- (BOOL)_canStart:(NSError **)error {
+	return ([[WCLaunchAgent launchAgent] canStart:error] && [self _checkPasswords:error] && [self _checkConfig:error]);
+}
+
+
+
+- (BOOL)_launch:(NSError **)error {
+	NSDate					*date;
+	NSString				*problems;
+	unsigned long long		offset;
+	
+	offset = [self _logSize];
+	
+	if(![[WCLaunchAgent launchAgent] start:error])
+		return NO;
+	
+	date = [NSDate dateWithTimeIntervalSinceNow:WCServerStartTimeout];
+	
+	while([date timeIntervalSinceNow] > 0.0) {
+		if([self isRunning])
+			return YES;
+		
+		problems = [self _logFromOffset:offset];
+		
+		if([problems containsString:@"]: Fatal: "])
+			break;
+		
+		if([date timeIntervalSinceNow] < WCServerStartTimeout - WCServerLaunchTimeout && ![[WCLaunchAgent launchAgent] isRunning])
+			break;
+		
+		usleep(200000);
+	}
+	
+	if(error) {
+		problems = [self _problemsInLog:[self _logFromOffset:offset]];
+		
+		if([problems length] > 0)
+			*error = WCErrorWithDescription(NSLocalizedString(@"The server could not be started", @"Start error"), problems);
+		else
+			*error = [[WCLaunchAgent launchAgent] launchError];
+	}
+	
+	return NO;
 }
 
 
@@ -498,48 +552,7 @@
 
 
 - (BOOL)start:(NSError **)error {
-	NSDate					*date;
-	NSString				*problems;
-	unsigned long long		offset;
-	
-	if([self isRunning])
-		return YES;
-	
-	if(![self _checkPasswords:error] || ![self _checkConfig:error])
-		return NO;
-	
-	offset = [self _logSize];
-	
-	if(![[WCLaunchAgent launchAgent] start:error])
-		return NO;
-	
-	date = [NSDate dateWithTimeIntervalSinceNow:WCServerStartTimeout];
-	
-	while([date timeIntervalSinceNow] > 0.0) {
-		if([self isRunning])
-			return YES;
-		
-		problems = [self _logFromOffset:offset];
-		
-		if([problems containsString:@"]: Fatal: "])
-			break;
-		
-		if([date timeIntervalSinceNow] < WCServerStartTimeout - WCServerLaunchTimeout && ![[WCLaunchAgent launchAgent] isRunning])
-			break;
-		
-		usleep(200000);
-	}
-	
-	if(error) {
-		problems = [self _problemsInLog:[self _logFromOffset:offset]];
-		
-		if([problems length] > 0)
-			*error = WCErrorWithDescription(NSLocalizedString(@"The server could not be started", @"Start error"), problems);
-		else
-			*error = [[WCLaunchAgent launchAgent] launchError];
-	}
-	
-	return NO;
+	return ([self isRunning] || ([self _canStart:error] && [self _launch:error]));
 }
 
 
@@ -574,11 +587,26 @@
 
 
 
+/* A server that runs is only stopped if another one can take its place */
 - (BOOL)restart:(NSError **)error {
-	if([self isRunning] && ![self stop:error])
+	NSString	*program;
+	
+	if(![self isRunning])
+		return [self start:error];
+	
+	program = [[self _argumentsOfProcess:[self processIdentifier]] firstObject];
+	
+	if(![self _canStart:error] || ![self stop:error])
 		return NO;
 	
-	return [self start:error];
+	if([self _launch:error])
+		return YES;
+	
+	/* After an update, the previous version may still be there, which is better than none */
+	if(![program isEqualToString:[self executablePath]] && [[NSFileManager defaultManager] isExecutableFileAtPath:program])
+		[[WCLaunchAgent launchAgent] startProgram:program error:NULL];
+	
+	return NO;
 }
 
 

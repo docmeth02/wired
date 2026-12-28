@@ -30,6 +30,7 @@
 #import "WCLaunchAgent.h"
 #import "WCError.h"
 #import "WCSettings.h"
+#import <sys/mount.h>
 
 #define WCLaunchAgentLabel			@"com.zanka.WiredServer.agent"
 #define WCLaunchAgentRemoveTimeout	10.0
@@ -38,11 +39,11 @@
 
 - (NSString *)_domain;
 - (NSString *)_serviceTarget;
-- (NSDictionary *)_jobRunningAtLoad:(BOOL)runAtLoad;
+- (NSString *)_programPath;
+- (NSDictionary *)_jobForProgram:(NSString *)program runAtLoad:(BOOL)runAtLoad;
 - (int)_runLaunchctl:(NSArray *)arguments output:(NSString **)output;
 - (BOOL)_isLoaded;
 - (BOOL)_isDisabled;
-- (BOOL)_checkLocation:(NSError **)error;
 - (NSError *)_errorWithReason:(NSString *)reason;
 
 @end
@@ -62,16 +63,20 @@
 
 
 
-- (NSDictionary *)_jobRunningAtLoad:(BOOL)runAtLoad {
-	NSMutableDictionary		*job;
-	NSString				*path, *identifier;
-	
-	path = [[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent]
+- (NSString *)_programPath {
+	return [[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent]
 		stringByAppendingPathComponent:@"wired"];
+}
+
+
+
+- (NSDictionary *)_jobForProgram:(NSString *)program runAtLoad:(BOOL)runAtLoad {
+	NSMutableDictionary		*job;
+	NSString				*identifier;
 	
 	job = [NSMutableDictionary dictionary];
 	[job setObject:[self label] forKey:@"Label"];
-	[job setObject:[[NSArray arrayWithObject:path] arrayByAddingObjectsFromArray:[[WCSettings settings] launchArguments]]
+	[job setObject:[[NSArray arrayWithObject:program] arrayByAddingObjectsFromArray:[[WCSettings settings] launchArguments]]
 			forKey:@"ProgramArguments"];
 	[job setObject:[NSNumber numberWithBool:runAtLoad] forKey:@"RunAtLoad"];
 	[job setObject:[NSDictionary dictionaryWithObject:[NSNumber numberWithInt:4096] forKey:@"NumberOfFiles"]
@@ -136,21 +141,6 @@
 
 
 
-- (BOOL)_checkLocation:(NSError **)error {
-	if(![[[NSBundle mainBundle] bundlePath] containsString:@"/AppTranslocation/"])
-		return YES;
-	
-	if(error) {
-		*error = WCErrorWithDescription(
-			NSLocalizedString(@"Move Wired Classic Server to the Applications folder", @"Launch agent error"),
-			NSLocalizedString(@"macOS runs the application from a temporary location as long as it stays where it was downloaded. Move it with the Finder and open it again.", @"Launch agent error description"));
-	}
-	
-	return NO;
-}
-
-
-
 - (NSError *)_errorWithReason:(NSString *)reason {
 	if([self _isDisabled]) {
 		return WCErrorWithDescription(
@@ -187,6 +177,45 @@
 	}
 	
 	return launchAgent;
+}
+
+
+
+#pragma mark -
+
+/* Only an application that stays where it is can have a server */
+- (BOOL)checkLocationOfApplication:(NSString *)path error:(NSError **)error {
+	struct statfs	sfs;
+	NSString		*reason;
+	
+	if([path containsString:@"/AppTranslocation/"])
+		reason = NSLocalizedString(@"macOS runs the application from a temporary location as long as it stays where it was downloaded. Move it with the Finder and open it again.", @"Launch agent error description");
+	else if(statfs([path fileSystemRepresentation], &sfs) == 0 && (sfs.f_flags & MNT_RDONLY) != 0)
+		reason = NSLocalizedString(@"It is on a disk image, which is not always there. Copy it with the Finder and open the copy.", @"Launch agent error description");
+	else
+		return YES;
+	
+	if(error)
+		*error = WCErrorWithDescription(NSLocalizedString(@"Move Wired Classic Server to the Applications folder", @"Launch agent error"), reason);
+	
+	return NO;
+}
+
+
+
+/* Whether macOS would run a server for this application */
+- (BOOL)canStart:(NSError **)error {
+	if(![self checkLocationOfApplication:[[NSBundle mainBundle] bundlePath] error:error])
+		return NO;
+	
+	if([self _isDisabled]) {
+		if(error)
+			*error = [self _errorWithReason:NULL];
+		
+		return NO;
+	}
+	
+	return YES;
 }
 
 
@@ -235,15 +264,8 @@
 	if(!value)
 		return (![self startsAtLogin] || [manager removeItemAtPath:[self loginPath] error:error]);
 	
-	if(![self _checkLocation:error])
+	if(![self canStart:error])
 		return NO;
-	
-	if([self _isDisabled]) {
-		if(error)
-			*error = [self _errorWithReason:NULL];
-		
-		return NO;
-	}
 	
 	if(![manager createDirectoryAtPath:[[self loginPath] stringByDeletingLastPathComponent]
 		   withIntermediateDirectories:YES
@@ -251,7 +273,7 @@
 								 error:error])
 		return NO;
 	
-	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobRunningAtLoad:YES]
+	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobForProgram:[self _programPath] runAtLoad:YES]
 													  format:NSPropertyListXMLFormat_v1_0
 													 options:0
 													   error:error];
@@ -264,7 +286,7 @@
 /* The application was moved, or a setting that is passed to the server has changed */
 - (BOOL)isOutdated {
 	return ([self startsAtLogin] &&
-			![[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] isEqualToDictionary:[self _jobRunningAtLoad:YES]]);
+			![[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] isEqualToDictionary:[self _jobForProgram:[self _programPath] runAtLoad:YES]]);
 }
 
 
@@ -308,15 +330,22 @@
 
 
 - (BOOL)start:(NSError **)error {
+	return ([self canStart:error] && [self startProgram:[self _programPath] error:error]);
+}
+
+
+
+/* The program can also be that of another copy of the application */
+- (BOOL)startProgram:(NSString *)program error:(NSError **)error {
 	NSString	*path, *output = NULL;
 	NSData		*data;
 	int			status;
 	
-	if(![self _checkLocation:error] || ![self remove:error])
+	if(![self remove:error])
 		return NO;
 	
 	path = WCExpandWiredPath(@"wired.launchd.plist");
-	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobRunningAtLoad:NO]
+	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobForProgram:program runAtLoad:NO]
 													  format:NSPropertyListXMLFormat_v1_0
 													 options:0
 													   error:error];

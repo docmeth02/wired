@@ -17322,6 +17322,35 @@
         }
       }
     },
+    "Wired Classic has replaced it. macOS may open links with it, and both would change the same settings, so move it to the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic hat es ersetzt. macOS könnte Links damit öffnen, und beide würden dieselben Einstellungen ändern. Legen Sie es deshalb in den Papierkorb."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic l’a remplacée. macOS pourrait ouvrir des liens avec elle, et les deux modifieraient les mêmes réglages. Placez-la donc dans la corbeille."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic l’ha sostituita. macOS potrebbe usarla per aprire i link, ed entrambe modificherebbero le stesse impostazioni. Spostala quindi nel Cestino."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic に置き換えられました。macOS がリンクをこちらで開くことがあり、両方が同じ設定を変更してしまうため、ゴミ箱に入れてください。"
+          }
+        }
+      }
+    },
     "With %@ · %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18079,6 +18108,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "すでに“%@”は転送中です。"
+          }
+        }
+      }
+    },
+    "“%@” is still in the folder “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist noch im Ordner „%@“"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est encore dans le dossier « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” è ancora nella cartella “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”がまだフォルダ“%@”にあります"
           }
         }
       }
