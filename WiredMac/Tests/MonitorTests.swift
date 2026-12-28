@@ -59,7 +59,8 @@ final class ScriptedMonitor {
 /// Who is doing what, and who is banned.
 final class MonitorTests: ServerTestCase {
 	private var server: TestServer!
-	private let script = ScriptedMonitor()
+	/// Its times are those of the beginning of the test.
+	private lazy var script = ScriptedMonitor()
 
 	private func logIn() async throws -> Session {
 		server = try await startServer(.scripted)
@@ -205,5 +206,59 @@ final class MonitorTests: ServerTestCase {
 		XCTAssertFalse(session.has(.monitor))
 		session.monitor.isShown = true
 		XCTAssertFalse(session.monitor.isLoading)
+	}
+}
+
+/// The same with the server itself.
+final class ServerMonitorTests: ServerTestCase {
+	func testMonitor() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), monitor = session.monitor
+		let guest = try await logIn("Barnacle", to: server)
+
+		XCTAssertEqual(guest.monitor.parts, [.users])
+		try await wait { session.publicChat.people.count == 2 }
+		monitor.isShown = true
+		try await wait { monitor.rows.count == 2 }
+		XCTAssertEqual(monitor.rows.map(\.person.nick), ["Alex", "Barnacle"])
+		XCTAssertTrue(monitor.rows.allSatisfy { $0.activity.loginDate != nil && $0.activity.activeDate != nil && !$0.activity.clientVersion.isEmpty })
+		XCTAssertGreaterThanOrEqual(try XCTUnwrap(monitor.totals?.logins), 2)
+
+		monitor.part = .bans
+		try await wait { monitor.date != nil }
+		XCTAssertTrue(monitor.bans.isEmpty)
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Everybody comes from this address here, so nobody can log in until the ban is lifted.
+	func testBans() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), monitor = session.monitor
+		let guest = try await logIn("Barnacle", to: server)
+
+		try await wait { session.publicChat.people.count == 2 }
+
+		let person = try XCTUnwrap(session.publicChat.people.first { $0.nick == "Barnacle" })
+
+		session.ban(person, reason: "Flooding the chat")
+		try await wait { session.publicChat.people.count == 1 && !guest.isConnected }
+		monitor.isShown = true
+		monitor.part = .bans
+		try await wait { monitor.bans.count == 1 }
+
+		let ban = monitor.bans[0]
+
+		XCTAssertEqual([ban.login, ban.nick, ban.bannedByLogin, ban.bannedByNick, ban.reason, ban.address],
+			["guest", "Barnacle", "admin", "Alex", "Flooding the chat", "127.0.0.1"])
+		XCTAssertEqual(monitor.timeLeft(of: ban), 1800, accuracy: 60)
+
+		do {
+			_ = try await logIn("Barnacle", to: server)
+			XCTFail("the ban has no effect")
+		} catch {}
+
+		monitor.lift(ban)
+		try await wait { monitor.bans.isEmpty }
+		_ = try await logIn("Barnacle", to: server)
 	}
 }
