@@ -80,13 +80,13 @@ class Recording:
 
     # Clients
 
-    def connect(self, name):
+    def connect(self, name, ends={}):
         self.lines.append("+ %s" % name)
-        self.clients[name] = self.server.connect(context=tls_context())
+        self.clients[name] = self.server.connect(context=tls_context(), **ends)
         self._finish()
 
-    def login(self, name, user="guest", password="", status=None, extension=None):
-        self.connect(name)
+    def login(self, name, user="guest", password="", status=None, extension=None, ends={}):
+        self.connect(name, ends)
         self.send(name, "HELLO")
         self.send(name, "NICK", name)
         if extension:

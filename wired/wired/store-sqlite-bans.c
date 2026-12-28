@@ -52,7 +52,7 @@ static void wd_store_ban_dealloc(wi_runtime_instance_t *instance) {
 
 #pragma mark -
 
-/* Those that have not ended, or NULL if it fails */
+/* NULL if it fails */
 wi_array_t * wd_store_bans(void) {
 	wi_mutable_array_t	*bans = NULL;
 	wd_store_ban_t		*ban;
@@ -64,8 +64,7 @@ wi_array_t * wd_store_bans(void) {
 	if(wd_store_connect()) {
 		bans	= wi_mutable_array();
 		result	= wd_store_query(&statement,
-			"SELECT number, client, time, expires, user, user_nick, member, login, nick, reason FROM bans WHERE expires > ? ORDER BY number", "n",
-			(int64_t) time(NULL));
+			"SELECT number, client, time, expires, user, user_nick, member, login, nick, reason FROM bans ORDER BY number", "");
 		
 		for(; result == SQLITE_ROW; result = sqlite3_step(statement)) {
 			ban				= wd_store_ban();
@@ -128,22 +127,6 @@ wd_store_result_t wd_store_delete_ban(wi_string_t *client) {
 
 
 
-wi_boolean_t wd_store_expire_bans(void) {
-	int64_t			count, now = time(NULL);
-	wi_boolean_t	result;
-	
-	wi_lock_lock(wd_store_lock);
-	
-	result = (wd_store_connect() &&
-			  (wd_store_read_number(&count, "SELECT COUNT(*) FROM bans WHERE expires <= ?", "n", now) || wd_store_fail()));
-	
-	if(result && count > 0) {
-		result = (wd_store_begin(WD_STORE_FAST) &&
-				  wd_store_end(wd_store_execute(NULL, "DELETE FROM bans WHERE expires <= ?", "n", now) == SQLITE_DONE));
-		wd_store_has_remains = true;
-	}
-	
-	wi_lock_unlock(wd_store_lock);
-	
-	return result;
+wd_store_result_t wd_store_delete_bans(void) {
+	return wd_store_change_row("DELETE FROM bans", "");
 }

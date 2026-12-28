@@ -451,8 +451,8 @@ class RecordingsTest(RecordingsTestCase):
             recording.login("guest")
 
     def test_ban(self):
-        with self.recorded(moderator=dict(ban_users=1), protected=dict(cannot_be_kicked=1)) as recording:
-            recording.login("moderator", "moderator")
+        with self.recorded(self.BOTH_ADDRESSES, moderator=dict(ban_users=1), protected=dict(cannot_be_kicked=1)) as recording:
+            recording.login("moderator", "moderator", ends=self.OTHER_ADDRESS)
             recording.login("protected", "protected")
             recording.login("guest")
             recording.send("moderator", "BAN", 2, "reason")
@@ -460,6 +460,14 @@ class RecordingsTest(RecordingsTestCase):
             recording.send("moderator", "BAN", 3, UNICODE, closes=["guest"])
             recording.connect("banned")
             recording.send("banned", "HELLO", closes=["banned"])
+
+    def test_ban_from_the_same_address(self):
+        with self.recorded(moderator=dict(ban_users=1)) as recording:
+            recording.login("moderator", "moderator")
+            recording.login("other")
+            recording.login("guest")
+            recording.send("moderator", "BAN", 3, "reason", closes=["guest"])
+            recording.login("guest")
 
     # Errors
 

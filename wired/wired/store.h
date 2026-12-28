@@ -121,6 +121,9 @@ struct _wd_store_ban {
 	int64_t								time;
 	int64_t								end;
 	
+	/* what ends it while the server runs, by wi_monotonic_time_interval() */
+	wi_time_interval_t					monotonic_end;
+	
 	/* who was banned, and by whom */
 	wi_string_t							*user;
 	wi_string_t							*user_nick;
@@ -514,7 +517,7 @@ wd_store_ban_t *						wd_store_ban(void);
 wi_array_t *							wd_store_bans(void);
 wi_boolean_t							wd_store_add_ban(wd_store_ban_t *);
 wd_store_result_t						wd_store_delete_ban(wi_string_t *);
-wi_boolean_t							wd_store_expire_bans(void);
+wd_store_result_t						wd_store_delete_bans(void);
 
 wd_store_event_t *						wd_store_event(void);
 wi_array_t *							wd_store_events(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_string_t *, wi_string_t *);

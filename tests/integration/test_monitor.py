@@ -143,6 +143,12 @@ class MonitorTest(MonitorTestCase):
 
 
 class BansTest(MonitorTestCase):
+    def start_server(self, config=None, **options):
+        return super().start_server({**self.BOTH_ADDRESSES, **(config or {})}, **options)
+
+    def session(self, server, name="admin", **options):
+        return super().session(server, name, **{"ends": self.OTHER_ADDRESS, **options})
+
     def query(self, server, sql, *values):
         connection = sqlite3.connect(server.path("database"), timeout=10)
         try:
@@ -251,6 +257,60 @@ class BansTest(MonitorTestCase):
         self.assertEqual([("2",)], self.query(server, "SELECT reason FROM bans"))
         self.assertEqual([(100,)], self.query(server, "SELECT expires - time FROM bans"))
 
+    def test_result(self):
+        """Tells whether the user was banned, or only disconnected because it has the same address."""
+        server = self.start_server()
+        admin, near = self.session(server), self.session(server, ends={})
+        self.assertEqual({"banned": "0"}, near.run("BAN", self.login(server).uid, "x").attributes)
+        self.assertEqual([], self.bans(admin))
+        self.assertEqual({"banned": "1"}, admin.run("BAN", self.login(server).uid, "x").attributes)
+        self.assertEqual(1, len(self.bans(admin)))
+        self.assertEqual({}, admin.run("BAN", 4711, "x").attributes)
+        # Not without the capability.
+        connection = self.extended(server, "admin", "secret", extension=client.TAGS_ONLY, ends=self.OTHER_ADDRESS)
+        result = connection.run("BAN", near.uid, "x")
+        self.assertEqual((515, {}), (result.code, result.attributes))
+        result = connection.run("BAN", self.login(server, ends=self.OTHER_ADDRESS).uid, "x")
+        self.assertEqual((0, {}), (result.code, result.attributes))
+
+    def test_clock_was_set_back(self):
+        """A ban never lasts longer than its time, whatever the clock said when it was added."""
+        server = self.start_server({"ban time": 100})
+        self.ban(server, self.session(server))
+        for length, shift in ((100, 86400), (3, 86400), (100, -90)):
+            with self.subTest((length, shift)):
+                wait_until(lambda: self.query(server, "SELECT * FROM bans"))
+                server.stop()
+                started = int(time.time())
+                self.query(server, "UPDATE bans SET time = ?, expires = ?", started + shift, started + shift + length)
+                server.start()
+                self.assertTrue(self.is_banned(server))
+                ban, = self.bans(self.session(server))
+                left = length + min(shift, 0)
+                self.assertTrue(started + left - 1 <= seconds(ban.fields[2]) <= time.time() + left + 1, ban.fields)
+                self.assertEqual(length, seconds(ban.fields[2]) - seconds(ban.fields[1]))
+                if length == 3:
+                    wait_until(lambda: not self.is_banned(server))
+                    self.assertEqual([], self.bans(self.session(server)))
+                    self.assertEqual([], self.query(server, "SELECT * FROM bans"))
+                    self.ban(server, self.session(server))
+
+    def test_database_is_busy_at_the_start(self):
+        """The bans apply soon after it is not any more, and not only a minute later."""
+        server = self.start_server()
+        self.ban(server, self.session(server))
+        wait_until(lambda: self.query(server, "SELECT * FROM bans"))
+        server.stop()
+        connection = sqlite3.connect(server.path("database"), isolation_level=None)
+        self.addCleanup(connection.close)
+        connection.execute("PRAGMA locking_mode = EXCLUSIVE")
+        connection.execute("BEGIN EXCLUSIVE")
+        server.start()
+        self.assertFalse(self.is_banned(server), "nobody can know it")
+        connection.execute("COMMIT")
+        connection.close()
+        wait_until(lambda: self.is_banned(server), timeout=15)
+
     def test_without_the_database(self):
         """A ban works as before, and is stored as soon as that is possible again."""
         server = self.start_server()
@@ -276,7 +336,7 @@ class BansTest(MonitorTestCase):
 
     def test_hostile_texts(self):
         server = self.start_server()
-        admin, plain = self.session(server), self.plain(server, "admin", "secret")
+        admin, plain = self.session(server), self.plain(server, "admin", "secret", ends=self.OTHER_ADDRESS)
         victims = [self.login(server) for _ in range(3)]
         for victim, reason in zip(victims, ("x" * 60000, b"\xff\xfe';--", "a\x1dip=1\x1e\x01")):
             plain.send("BAN", victim.uid, reason)

@@ -98,6 +98,8 @@ With a client that knows it, you can change the most important settings of your 
 - Users who can see information about others get a page with everybody who is online and all transfers, also those that wait. Without the privilege for drop boxes, the transfers in them are left out.
 - **Temporary bans now survive a restart of the server.** Until 2.0, a restart ended them.
 - Everybody who can ban users can see these bans, who was banned, by whom and until when, and lift them.
+- A ban applies to everybody with the same address, or the same /64 network with IPv6: a household, an office, or all users if they come through a proxy. If you ban somebody who has the same address as you, the server only disconnects them, so that you don't lock yourself out.
+- **Did somebody else's ban lock you out?** Run `wiredctl lift-bans` on the computer of the server and start the server again. This lifts all temporary bans. [Backup of the database](#backup-of-the-database) shows how to run such a command on Linux and with Wired Server, and [Docker](docker.md#locked-out-by-a-ban) has its own section.
 - The addresses in the file `banlist` are banned for ever, as before. They are not in the list and can only be changed in the file.
 
 ## Event log
@@ -107,7 +109,7 @@ With a client that knows it, administrators can see what somebody did to the ser
 - You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Server, this is "Read the Event Log". Guests only can if you give it to them.
 - Nobody sees more there than elsewhere. Addresses need the privilege to get info about users, and files in a drop box the privilege to open it.
 - `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Server, so nobody can switch it off from a client.
-- The number of events is limited. Somebody without an account can't push out what members did. A member who does the same thing thousands of times can push out own events, but this flood is visible, and the log of the server has everything.
+- The number of events is limited. Somebody without an account can't push out what members did. A member who does the same thing thousands of times can push out earlier events of their own, but this flood is visible, and the log of the server has everything.
 - What you change in the files `users` and `groups` yourself, or with Wired Server, isn't in the list. Changed settings are, without a name.
 
 ## What is stored

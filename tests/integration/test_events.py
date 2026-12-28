@@ -106,8 +106,8 @@ class EventsTest(EventsTestCase):
                          self.events(self.full(server), "group=accounts"))
 
     def test_moderation(self):
-        server = self.start()
-        admin, plain = self.full(server), self.login(server, "admin", "secret")
+        server = self.start(self.BOTH_ADDRESSES)
+        admin, plain = self.full(server), self.login(server, "admin", "secret", ends=self.OTHER_ADDRESS)
         victims = [self.login(server, nick="Zoë") for _ in range(2)]
         plain.send("KICK", victims[0].uid, "a\nb")
         victims[0].wait_closed()

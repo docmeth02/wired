@@ -228,14 +228,14 @@ case $CMD in
 		fi
 		;;
 
-	backup-database|restore-database|restore-accounts)
+	backup-database|restore-database|restore-accounts|lift-bans)
 		$WIRED -d "@wireddir@" $STARTUPFLAGS $CMD "$@"
 		;;
 
 	*)
 		cat <<EOF
 Usage: wiredctl [start | stop | restart | reload | register | index | config | configtest | certificate | status |
-                 backup-database file | restore-database [file] | restore-accounts [-y] [name...] | help]
+                 backup-database file | restore-database [file] | restore-accounts [-y] [name...] | lift-bans | help]
 
     start        start wired
     stop         stop wired
@@ -251,6 +251,7 @@ Usage: wiredctl [start | stop | restart | reload | register | index | config | c
     backup-database   copy the database to a file, also while wired runs
     restore-database  put a copy in place of the database, or go on with one that was restored with all other files
     restore-accounts  give accounts back their identity and rights after an older version has dropped them
+    lift-bans         end all temporary bans, for example if you have locked yourself out; then restart wired
 
     help         show this information
 

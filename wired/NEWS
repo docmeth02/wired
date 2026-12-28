@@ -61,13 +61,16 @@ NEWS
 - Temporary bans survive a restart. Users of new clients who can ban users can
   see and lift them, and those who can see information about others get a list of
   everybody who is online with all transfers
+- Nobody can ban their own address any more, which could lock out everybody
+  behind a proxy: the other user is only disconnected. "wiredctl lift-bans" ends
+  all temporary bans, for somebody who can't log in because of one
+- A ban also applies to connections that have not logged in yet
 - New clients can show what somebody did to the server or to others: failed
   logins, kicks, bans, and changes to accounts, boards, files and settings. There
   are no logins and downloads in this list. This needs the new right
   "read-events", which members have who can edit accounts and elevate privileges.
   The new setting "events time" says for how long this is kept, 30 days if it is
   not set
-- A signal PIPE no longer ends the server on macOS
 - Extensions of the protocol for new clients: commands with a tag that end with
   a result, and a message at the end of each transfer. Other clients receive the
   same as before

@@ -426,10 +426,14 @@ class DaemonTestCase(unittest.TestCase):
         self.addCleanup(connection.close)
         return connection
 
-    def login(self, server, user="guest", password="", **options):
+    # Nobody can ban their own address, so whoever bans others in a test comes from the second one.
+    BOTH_ADDRESSES = {"address": ["127.0.0.1", "::1"]}
+    OTHER_ADDRESS = {"host": "::1"}
+
+    def login(self, server, user="guest", password="", ends={}, **options):
         if user == "admin" and not password:
             password = "secret"
-        return self.connect(server).login(user, password, **options)
+        return self.connect(server, **ends).login(user, password, **options)
 
     def reload(self, daemon, **settings):
         """Change settings, named with _ in place of spaces, and wait until the daemon uses them."""

@@ -43,6 +43,8 @@ server control interface
 .Nm wiredctl
 .Cm restore-accounts Op Fl y
 .Op Ar name ...
+.Nm wiredctl
+.Cm lift-bans
 .Sh DESCRIPTION
 .Nm wiredctl
 is a frontend to
@@ -87,7 +89,7 @@ This is not needed for a new installation, because
 creates a certificate itself. Clients that remember the old certificate will notice the change.
 .It Va status
 Prints a status summary.
-.It Va backup-database , restore-database , restore-accounts
+.It Va backup-database , restore-database , restore-accounts , lift-bans
 Run the commands of
 .Xr wired 8
 with these names, which are described there. The server has to be stopped for
