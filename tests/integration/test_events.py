@@ -94,6 +94,17 @@ class EventsTest(EventsTestCase):
             ("group-deleted", {"group": "staff"}), ("user-deleted", {"user": "zoe", "entries": "0"}),
             ("user-created", {"user": "zoe"}), ("user-deleted", {"user": "zoe", "entries": "1"})], self.events(admin, "group=accounts"))
 
+    def test_withheld_rights(self):
+        """The server takes them away if somebody without them gives an account a password."""
+        server = self.start(users=rights_line(user_fields("limited", "secret", edit_accounts=1), "read-history=0") +
+                            rights_line(user_fields("zoe"), "style-text=0 read-history=0") + rights_line(user_fields("max"), "start-topics=0"))
+        limited = self.login(server, "limited", "secret")
+        for name in ("zoe", "max"):
+            self.assertEqual([], limited.codes("EDITUSER", *user_fields(name, "other", edit_accounts=1)))
+        self.assertEqual([("user-changed", {"user": "zoe", "changes": GS.join(("password", "privileges"))}),
+                          ("user-changed", {"user": "max", "changes": GS.join(("password", "privileges", "rights"))})],
+                         self.events(self.full(server), "group=accounts"))
+
     def test_moderation(self):
         server = self.start()
         admin, plain = self.full(server), self.login(server, "admin", "secret")
