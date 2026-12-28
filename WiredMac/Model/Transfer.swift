@@ -71,6 +71,9 @@ final class Transfer: Identifiable {
 	/// Whether the current file was sent to its end once, but perhaps has not arrived.
 	@ObservationIgnored var hasSentItem = false
 
+	/// The count of the connection during which the current file was sent last, or `nil` if that was in vain.
+	@ObservationIgnored var sentConnectionCount: Int?
+
 	/// Does the transfer. A new one has to wait for the last one, which may still write to the file.
 	@ObservationIgnored var work: Task<Void, Never>?
 

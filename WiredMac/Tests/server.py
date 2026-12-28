@@ -90,8 +90,9 @@ class Proxy:
             while data := source.recv(65536):
                 if kind == "slow":
                     time.sleep(len(data) / limit)
-                if kind == "swallow":
-                    data = data[:limit - count]
+                rest = b""
+                if kind in ("swallow", "hold"):
+                    data, rest = data[:limit - count], data[limit - count:]
                 destination.sendall(data)
                 count += len(data)
                 if kind not in (None, "slow") and count >= limit:
@@ -100,6 +101,7 @@ class Proxy:
                     if kind == "swallow":
                         return self.swallow(source, pair)
                     self.released.wait()
+                    destination.sendall(rest)
                     kind = None
             destination.shutdown(socket.SHUT_WR)
         except OSError:

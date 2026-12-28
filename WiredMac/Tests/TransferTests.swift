@@ -531,6 +531,142 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "up")), content)
 	}
 
+	/// The connection is lost when the client has sent everything, but the server has stored nothing.
+	private func checkReconnectBeforeUploadArrives(_ fixture: Fixture, folder: String) async throws -> Transfer {
+		let content = randomData(200_000)
+		let source = try makeFolder("Source").appending(path: "up")
+		let target = fixture.remote.appending(path: folder).appending(path: "up")
+		let partial = target.appendingPathExtension("WiredTransfer")
+
+		try content.write(to: source)
+		// The handshake and the request get through, but no whole block of the content.
+		try await fixture.server.order("hold 5000")
+		fixture.transfers.upload(source, to: folder)
+
+		let transfer = fixture.transfers.transfers[0]
+
+		try await wait { transfer.transferred == 200_000 }
+		try await fixture.server.order("drop")
+		try await wait { !fixture.session.isConnected && !transfer.isActive }
+		XCTAssertEqual(transfer.state, .disconnected)
+		XCTAssertEqual(try LocalFile(reading: partial).size, 0)
+
+		fixture.session.reconnect()
+		try await wait { fixture.session.isConnected && !transfer.isActive && transfer.state != .queued }
+		XCTAssertEqual(transfer.state, .finished, transfer.failure ?? "")
+		XCTAssertNil(alerts.failure)
+		XCTAssertEqual(try Data(contentsOf: target), content)
+		XCTAssertNil(partial.kind)
+		XCTAssertEqual(transfer.movedBytes, 400_000)
+
+		return transfer
+	}
+
+	func testReconnectBeforeUploadArrives() async throws {
+		let transfer = try await checkReconnectBeforeUploadArrives(try await start(), folder: "/")
+
+		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+	}
+
+	/// The user can't see that nothing has arrived.
+	func testReconnectBeforeUploadArrivesInDropBox() async throws {
+		let transfer = try await checkReconnectBeforeUploadArrives(try await start(login: "guest"), folder: "/Drop Box")
+
+		XCTAssertEqual(transfer.unconfirmedFileCount, 1)
+	}
+
+	/// Only the connection of the upload is lost before anything has arrived. The user starts it again.
+	func testUploadIsStartedAgain() async throws {
+		let fixture = try await start()
+		let content = randomData(200_000)
+		let folder = try makeFolder("Source")
+
+		for (index, name) in ["never", "late"].enumerated() {
+			let source = folder.appending(path: name)
+			let target = fixture.remote.appending(path: name)
+			let partial = target.appendingPathExtension("WiredTransfer")
+
+			try content.write(to: source)
+			try await fixture.server.order("swallow 5000")
+			fixture.transfers.upload(source, to: "/")
+
+			let transfer = fixture.transfers.transfers[index]
+
+			try await wait { !transfer.isActive }
+			XCTAssertEqual(transfer.state, .disconnected)
+			XCTAssertNotNil(transfer.failure)
+			XCTAssertEqual(try LocalFile(reading: partial).size, 0)
+
+			if name == "late" {
+				try FileManager.default.removeItem(at: partial)
+				try content.write(to: target)
+			}
+
+			fixture.transfers.start(transfer)
+			try await waitForEnd(of: transfer)
+			XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+			XCTAssertEqual(transfer.movedBytes, name == "late" ? 200_000 : 400_000)
+			XCTAssertEqual(try Data(contentsOf: target), content)
+		}
+	}
+
+	/// The rest of an upload is lost as well, and then somebody deletes the part that has arrived.
+	func testPartOfUploadIsDeleted() async throws {
+		let fixture = try await start()
+		let content = randomData(40_000_000)
+		let source = try makeFolder("Source").appending(path: "up")
+		let partial = fixture.remote.appending(path: "up.WiredTransfer")
+
+		try content.write(to: source)
+		try content.prefix(2_000_000).write(to: partial)
+		try await fixture.server.order("hold 1000000")
+		fixture.transfers.upload(source, to: "/")
+
+		let transfer = fixture.transfers.transfers[0]
+
+		// As if all of it had been sent before.
+		transfer.hasSentItem = true
+		try await wait { transfer.transferred > 2_000_000 }
+		try await fixture.server.order("drop")
+		try await wait { !fixture.session.isConnected && !transfer.isActive }
+		XCTAssertEqual(transfer.state, .disconnected)
+		try FileManager.default.removeItem(at: partial)
+
+		fixture.session.reconnect()
+		try await wait { fixture.session.isConnected && !transfer.isActive && transfer.state != .queued }
+		XCTAssertEqual(transfer.state, .finished, transfer.failure ?? "")
+		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "up")), content)
+	}
+
+	/// The connection is lost before anything has arrived, or when only its end is missing.
+	func testReconnectAtTheEndsOfDownload() async throws {
+		let fixture = try await start()
+		let content = randomData(200_000)
+
+		try content.write(to: fixture.remote.appending(path: "down"))
+
+		for (index, limit) in [5000, 200_000].enumerated() {
+			try await fixture.server.order("hold \(limit)")
+			fixture.transfers.download(try file("/down", size: 200_000))
+
+			let transfer = fixture.transfers.transfers[index]
+
+			try await wait { transfer.state == .running && transfer.transferred >= UInt64(max(limit - 40_000, 0)) }
+			try await fixture.server.order("drop")
+			try await wait { !fixture.session.isConnected && !transfer.isActive }
+			XCTAssertEqual(transfer.state, .disconnected)
+
+			fixture.session.reconnect()
+			try await wait { fixture.session.isConnected && !transfer.isActive && transfer.state != .queued }
+			XCTAssertEqual(transfer.state, .finished, transfer.failure ?? "")
+			XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(transfer.url)), content)
+		}
+
+		XCTAssertNil(alerts.failure)
+		XCTAssertEqual(try names(in: fixture.downloads), ["down", "down 2"])
+	}
+
 	func testCloseDuringTransfer() async throws {
 		let fixture = try await start()
 
