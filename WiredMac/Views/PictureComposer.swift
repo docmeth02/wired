@@ -61,7 +61,7 @@ struct PictureButton: View {
 			.disabled(draft.isSending)
 			.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
 				if case .success(let urls) = result {
-					draft.add(urls.map(PictureDraft.Source.file), maximumCount: session.maximumPictureCount)
+					PictureTarget(session: session, draft: draft).add(urls.map(PictureDraft.Source.file))
 				}
 			}
 	}

@@ -142,6 +142,27 @@ final class PictureLinkTests: ServerTestCase {
 		XCTAssertEqual(draft.items.map(\.lacksAnimation), [true], message, line: line)
 	}
 
+	/// A session with a server that takes pictures, and the lines of the chat that it gets.
+	private func startScript(pictureSize: Int = 1_000_000) async throws -> (session: Session, says: OSAllocatedUnfairLock<[String]>) {
+		let server = try await startServer(.scripted), says = OSAllocatedUnfairLock(initialState: [String]())
+		let work = server.answer(agreement: "x1 draft=1 entries=1 pictures=1 rights=1",
+			parameters: "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=\(pictureSize)") { command in
+			if command.hasPrefix("SAY") {
+				says.withLock { $0.append(command) }
+			}
+
+			return command.hasPrefix("ATTACH") ? ["403 31|nothing", "404 31|0"] : []
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin")
+
+		try await wait { session.canSendPictures }
+
+		return (session, says)
+	}
+
 	func testHTML() {
 		for html in ["<img src=\"https://a.example/b.gif\">", "<IMG SRC='https://a.example/b.gif' />", "<img src=https://a.example/b.gif>",
 			"<meta charset='utf-8'><img alt=\"src='x' > y\" width=20 src=\"https://a.example/b.gif\"/>\n", "<img\nalt src = \"https://a.example/b.gif\" src=\"https://c.example/d.gif\">"] {
@@ -224,6 +245,19 @@ final class PictureLinkTests: ServerTestCase {
 		// It is not even read to its end.
 		try answer(with: StandIn.Answer(content: animation, isComplete: false))
 		assertStill(try await paste(maximumBytes: animation.count - 1))
+	}
+
+	/// What the server would not take is not loaded.
+	func testLimitOfServer() async throws {
+		let (session, _) = try await startScript(pictureSize: animation.count - 1), draft = use(session.publicChat.pictures), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		try answer(with: StandIn.Answer(content: animation))
+		copy(to: pasteboard)
+		PictureTarget(session: session, draft: draft).add(pasteboard.pictures)
+		try await wait { draft.readingCount == 0 }
+		assertStill(draft)
 	}
 
 	func testRedirects() async throws {
@@ -346,24 +380,10 @@ final class PictureLinkTests: ServerTestCase {
 
 	/// The message waits for the original, and goes with the still picture if there is none.
 	func testSendingWhileLoading() async throws {
-		let server = try await startServer(.scripted)
-		var says: [String] = []
-		let work = server.answer(agreement: "x1 draft=1 entries=1 pictures=1 rights=1",
-			parameters: "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=1000000") { command in
-			if command.hasPrefix("SAY") {
-				says.append(command)
-			}
-
-			return command.hasPrefix("ATTACH") ? ["403 31|nothing", "404 31|0"] : []
-		}
-
-		addTeardownBlock { work.cancel() }
-
-		let session = try await logIn("Alex", to: server, login: "admin"), chat = session.publicChat, draft = use(chat.pictures), pasteboard = NSPasteboard.withUniqueName()
+		let (session, says) = try await startScript(), chat = session.publicChat, draft = use(chat.pictures), pasteboard = NSPasteboard.withUniqueName()
 
 		defer { pasteboard.releaseGlobally() }
 
-		try await wait { session.canSendPictures }
 		copy(to: pasteboard)
 
 		for (index, (content, kind)) in [(animation, "gif"), (Data(), "png")].enumerated() {
@@ -377,7 +397,7 @@ final class PictureLinkTests: ServerTestCase {
 			// It is too late to take it back.
 			draft.removeSource(at: 0)
 			XCTAssertEqual(draft.readingCount, 1)
-			try await wait { says.count == index + 1 && draft.isEmpty && !draft.isSending }
+			try await wait { says.withLock { $0.count } == index + 1 && draft.isEmpty && !draft.isSending }
 			XCTAssertEqual(session.pictures.picture(Picture(id: 31, kind: .gif, size: 0, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown?.file.kind.rawValue, kind)
 		}
 	}

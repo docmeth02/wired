@@ -107,7 +107,7 @@ final class PictureDraft {
 	// MARK: - Choosing
 
 	/// Reads the pictures, of which a message can only have a number. An animation with more than `maximumBytes` is not loaded from the web.
-	func add(_ sources: [Source], maximumCount: Int, maximumBytes: Int = PictureFile.maximumBytes) {
+	func add(_ sources: [Source], maximumCount: Int, maximumBytes: Int) {
 		guard !isSending else { return }
 
 		(problem, maximumLinkedBytes) = (nil, maximumBytes)
