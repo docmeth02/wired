@@ -37,6 +37,12 @@ final class UnfinishedEditTests: ViewTestCase {
 		@objc(hasKeyAppearance) private var hasKeyAppearance: Bool { isUsed }
 		@objc(hasMainAppearance) private var hasMainAppearance: Bool { isUsed }
 
+		func getFocus() {
+			isUsed = true
+			NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: self)
+			NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: self)
+		}
+
 		func loseFocus() {
 			isUsed = false
 			NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: self)
@@ -376,6 +382,66 @@ final class UnfinishedEditTests: ViewTestCase {
 
 		password = try await savedPassword()
 		XCTAssertEqual(password, "secret")
+	}
+
+	/// A part of a password is worth nothing, and must not replace the rest of it.
+	func testPasswordInTwoParts() async throws {
+		let passwords = TestPasswords()
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let model = AppModel(settings: settings, certificates: certificates, passwords: passwords, serviceBrowser: FakeBrowser())
+		let bookmark = Bookmark(name: "Harbor", address: ServerAddress(host: "one.example.com"), login: "alex")
+
+		func savedPassword() async throws -> String {
+			try await Task.sleep(for: .milliseconds(200))
+			try await wait { !model.isSavingPasswords }
+
+			return try passwords.password(for: bookmark)
+		}
+
+		settings.bookmarks = [bookmark]
+		model.save("old", for: bookmark)
+
+		let window = openSettings(model, page: .bookmarks)
+
+		// Another window, where nothing happens.
+		try await type("har", in: .password, of: window)
+		window.loseFocus()
+
+		var password = try await savedPassword()
+
+		XCTAssertEqual(password, "old")
+		window.getFocus()
+		try await Task.sleep(for: .milliseconds(100))
+		window.firstResponder?.insertText("bor")
+		try await focus(.nick, in: window)
+		password = try await savedPassword()
+		XCTAssertEqual(password, "harbor")
+
+		// In the other window the user connects, which needs what is there.
+		try await type("light", in: .password, of: window)
+		window.loseFocus()
+		model.unfinishedEdits.save()
+		password = try await savedPassword()
+		XCTAssertEqual(password, "light")
+		window.getFocus()
+		try await Task.sleep(for: .milliseconds(100))
+		window.firstResponder?.insertText("house")
+		window.firstResponder?.doCommand(by: #selector(NSResponder.insertNewline))
+		password = try await savedPassword()
+		XCTAssertEqual(password, "lighthouse")
+
+		// The server has refused it, and the user has entered the right one there.
+		try await type("wrong", in: .password, of: window)
+		model.unfinishedEdits.save()
+		model.save("right", for: bookmark)
+		try await focus(.nick, in: window)
+		password = try await savedPassword()
+		XCTAssertEqual(password, "right")
+
+		try await type("closed", in: .password, of: window)
+		window.close()
+		password = try await savedPassword()
+		XCTAssertEqual(password, "closed")
 	}
 
 	private func removesPassword(in window: NSWindow) -> Bool {
