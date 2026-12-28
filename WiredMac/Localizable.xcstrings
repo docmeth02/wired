@@ -24347,31 +24347,31 @@
         }
       }
     },
-    "The server does not accept new accounts yet. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, or set “new accounts group” in wired.conf." : {
+    "The server does not accept new accounts. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, and do not set “Users can create an account” to “Never”. In wired.conf, set “new accounts group”, and do not set “new accounts” to “off”." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Server nimmt noch keine neuen Accounts an. Um das zu ändern, wählen Sie in Wired Server unter „Erweitert“ und „Neue Accounts“ eine Gruppe, oder setzen Sie „new accounts group“ in wired.conf."
+            "value" : "Der Server nimmt keine neuen Accounts an. Um das zu ändern, wählen Sie in Wired Server unter „Erweitert“ und „Neue Accounts“ eine Gruppe, und stellen Sie „Benutzer können einen Account erstellen“ nicht auf „Nie“. In wired.conf setzen Sie „new accounts group“, und „new accounts“ nicht auf „off“."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur n’accepte pas encore de nouveaux comptes. Pour changer cela, choisissez un groupe dans Wired Server, sous « Avancé » et « Nouveaux comptes », ou définissez « new accounts group » dans wired.conf."
+            "value" : "Le serveur n’accepte pas de nouveaux comptes. Pour changer cela, choisissez un groupe dans Wired Server, sous « Avancé » et « Nouveaux comptes », et ne réglez pas « Les utilisateurs peuvent créer un compte » sur « Jamais ». Dans wired.conf, définissez « new accounts group », et ne réglez pas « new accounts » sur « off »."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il server non accetta ancora nuovi account. Per cambiarlo, scegli un gruppo in Wired Server, in “Avanzate” e “Nuovi Account”, oppure imposta “new accounts group” in wired.conf."
+            "value" : "Il server non accetta nuovi account. Per cambiarlo, scegli un gruppo in Wired Server, in “Avanzate” e “Nuovi Account”, e non impostare “Gli utenti possono creare un account” su “Mai”. In wired.conf, imposta “new accounts group” e non impostare “new accounts” su “off”."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバはまだ新しいアカウントを受け付けていません。変更するには、Wired Server の“拡張設定”にある“新規アカウント”でグループを選択するか、wired.conf で“new accounts group”を設定してください。"
+            "value" : "サーバは新しいアカウントを受け付けていません。変更するには、Wired Server の“拡張設定”にある“新規アカウント”でグループを選択し、“ユーザによるアカウント作成”を“不可”以外にしてください。wired.conf では、“new accounts group”を設定し、“new accounts”を“off”以外にしてください。"
           }
         }
       }
@@ -27653,31 +27653,31 @@
         }
       }
     },
-    "You are invited to the server “%@”. To create an account, you need Wired Client %@ or later." : {
+    "You are invited to the server “%@”. To create an account, you need Wired Client %@ or later. You can download it here: %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie sind auf den Server „%@“ eingeladen. Um einen Account zu erstellen, brauchen Sie Wired Client %@ oder neuer."
+            "value" : "Sie sind auf den Server „%@“ eingeladen. Um einen Account zu erstellen, brauchen Sie Wired Client %@ oder neuer. Sie können ihn hier laden: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous êtes invité sur le serveur « %@ ». Pour créer un compte, il vous faut Wired Client %@ ou une version plus récente."
+            "value" : "Vous êtes invité sur le serveur « %@ ». Pour créer un compte, il vous faut Wired Client %@ ou une version plus récente. Vous pouvez le télécharger ici : %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hai ricevuto un invito per il server “%@”. Per creare un account serve Wired Client %@ o successivo."
+            "value" : "Hai ricevuto un invito per il server “%@”. Per creare un account serve Wired Client %@ o successivo. Puoi scaricarlo qui: %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバ“%@”に招待されました。アカウントを作成するには、Wired Client %@ 以降が必要です。"
+            "value" : "サーバ“%@”に招待されました。アカウントを作成するには、Wired Client %@ 以降が必要です。ダウンロードはこちら: %@"
           }
         }
       }

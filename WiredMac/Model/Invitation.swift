@@ -7,6 +7,7 @@ struct Invitation: Equatable, Sendable {
 	private static let maximumLength = 40
 	/// The first version that can create accounts.
 	private static let minimumVersion = "2.1"
+	private static let downloads = "https://github.com/docmeth02/wired/releases"
 
 	let address: ServerAddress
 	/// As the link has it. Only the form for a new account checks whether it can be a code.
@@ -47,7 +48,7 @@ struct Invitation: Equatable, Sendable {
 		let isLocal = address.isLocal
 
 		return [
-			String(localized: "You are invited to the server “\(serverName)”. To create an account, you need Wired Client \(Self.minimumVersion) or later."),
+			String(localized: "You are invited to the server “\(serverName)”. To create an account, you need Wired Client \(Self.minimumVersion) or later. You can download it here: \(Self.downloads)"),
 			isLocal ? nil : String(localized: "Open this link: \(link)"),
 			isLocal ? String(localized: "Enter the address on the start page, choose “\(button)” and enter the code:") :
 				String(localized: "If the link does not work, enter the address on the start page, choose “\(button)” and enter the code:"),

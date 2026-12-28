@@ -7,7 +7,7 @@ struct InvitationCodesView: View {
 	@Bindable var codes: InvitationCodes
 
 	private static var registrationHint: LocalizedStringKey {
-		"The server does not accept new accounts yet. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, or set “new accounts group” in wired.conf."
+		"The server does not accept new accounts. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, and do not set “Users can create an account” to “Never”. In wired.conf, set “new accounts group”, and do not set “new accounts” to “off”."
 	}
 
 	var body: some View {

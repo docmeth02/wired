@@ -243,7 +243,7 @@ final class ImageTests: ViewTestCase {
 		// The window follows the settings of the server.
 		try await server.order("off")
 		try await wait { codes.obstacle == .registrationIsOff }
-		try await draw(model, name: "codes-none-closed", showing: "No Invitation Codes", "does not accept new accounts", "new accounts group")
+		try await draw(model, name: "codes-none-closed", showing: "No Invitation Codes", "does not accept new accounts", "new accounts group", "Never")
 		try await server.order("invite")
 		try await wait { codes.obstacle == nil }
 

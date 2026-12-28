@@ -14,7 +14,7 @@ final class InvitationTests: XCTestCase {
 		let date = Date(timeIntervalSince1970: 1_800_000_000).fullDescription
 
 		XCTAssertEqual(try text("harbor.example.com"), """
-			You are invited to the server “Harbor”. To create an account, you need Wired Client 2.1 or later.
+			You are invited to the server “Harbor”. To create an account, you need Wired Client 2.1 or later. You can download it here: https://github.com/docmeth02/wired/releases
 
 			Open this link: wired://harbor.example.com/?invite=\(code)
 

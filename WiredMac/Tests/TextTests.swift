@@ -68,7 +68,7 @@ final class TextTests: XCTestCase {
 		for language in Catalogue.translations {
 			let text = try XCTUnwrap(hint.localizations[language]?.stringUnit?.value)
 
-			for name in ["Advanced", "New Accounts"] {
+			for name in ["Advanced", "New Accounts", "Users can create an account", "Never"] {
 				let translation = try XCTUnwrap(server[name]?.localizations[language]?.stringUnit?.value)
 
 				XCTAssertTrue(text.contains(translation), "\(translation) in \(language)")
