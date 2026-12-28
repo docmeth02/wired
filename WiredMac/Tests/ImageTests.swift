@@ -381,7 +381,7 @@ final class ImageTests: ViewTestCase {
 		}
 
 		// All of the page that is longer than the window.
-		try await draw(ChatSettings(settings: model.settings).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 900),
+		try await draw(ChatSettings(settings: model.settings, edits: model.unfinishedEdits).formStyle(.grouped), name: "settings-chat-all", size: NSSize(width: 630, height: 900),
 			showing: ["Ignored Users", "Address: 192.0.2.7", "Stop Ignoring"])
 	}
 

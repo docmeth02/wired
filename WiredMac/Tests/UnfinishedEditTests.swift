@@ -3,13 +3,14 @@ import XCTest
 
 @testable import WiredMacKit
 
-/// When servers are told about another nick, status or picture.
-final class NickTests: ViewTestCase {
-	/// A server that keeps what it is told about the profile.
+/// What the settings change when the user has finished typing, and what servers are told about it.
+final class UnfinishedEditTests: ViewTestCase {
+	/// A server that keeps what it is told about the profile, and the logins.
 	@MainActor
 	private final class Listener {
 		let server: TestServer
 		var commands: [String] = []
+		var logins: [String] = []
 		/// Called before the server answers anything else.
 		var didReceive: (String) -> Void = { _ in }
 
@@ -19,6 +20,8 @@ final class NickTests: ViewTestCase {
 				if ["NICK", "STATUS", "ICON"].contains(command.prefix { $0 != " " }) {
 					self?.commands.append(command)
 					self?.didReceive(command)
+				} else if command.hasPrefix("USER ") {
+					self?.logins.append(String(command.dropFirst(5)))
 				}
 
 				return []
@@ -48,6 +51,11 @@ final class NickTests: ViewTestCase {
 
 	/// More than the time after which the text was once sent.
 	private static let pause = Duration.milliseconds(1100)
+
+	override func setUp() async throws {
+		try await super.setUp()
+		showAllToAccessibility()
+	}
 
 	private func startListener() async throws -> Listener {
 		Listener(try await startServer(.scripted))
@@ -81,11 +89,14 @@ final class NickTests: ViewTestCase {
 		return window
 	}
 
+	/// The last fields of the profile and of a bookmark, from below.
 	private enum Field: Int {
-		case status, nick
+		case status, nick, password, login
+
+		/// The only one of its page.
+		static let word = status
 	}
 
-	/// Both are the last ones of their page.
 	private func focus(_ field: Field, in window: NSWindow) async throws {
 		func fields(in view: NSView?) -> [NSTextField] {
 			view.map { view in (view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? view.subviews.flatMap(fields) } ?? []
@@ -94,7 +105,7 @@ final class NickTests: ViewTestCase {
 		func find() -> NSTextField? {
 			let sorted = fields(in: window.contentView).sorted { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
 
-			return sorted.count >= 2 ? sorted[field.rawValue] : nil
+			return sorted.count > field.rawValue ? sorted[field.rawValue] : nil
 		}
 
 		try await wait { find() != nil }
@@ -304,5 +315,106 @@ final class NickTests: ViewTestCase {
 		session.reconnect()
 		try await wait { session.isConnected }
 		try await expect(["NICK Sam", "STATUS Keeping the lights on", "NICK Kim"], from: listener)
+	}
+
+	/// The password belongs to the login, and a part of a login could be that of somebody else.
+	func testLogin() async throws {
+		let listener = try await startListener()
+		let passwords = TestPasswords()
+		let settings = Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID)))
+		let model = AppModel(settings: settings, certificates: certificates, passwords: passwords, serviceBrowser: FakeBrowser())
+		let bookmark = Bookmark(name: "Harbor", address: listener.server.address, login: "alex")
+
+		func savedPassword() async throws -> String {
+			let error = await model.finishSavingPasswords(within: .seconds(20)).value
+
+			XCTAssertNil(error)
+
+			return try passwords.password(for: settings.bookmarks[0])
+		}
+
+		settings.bookmarks = [bookmark]
+		model.save("old", for: bookmark)
+
+		let window = openSettings(model, page: .bookmarks)
+
+		// The password is typed at once, and is for the new login.
+		try await type("mira", in: .login, of: window, pause: .milliseconds(600))
+		XCTAssertEqual(settings.bookmarks[0].login, "alex")
+		try await type("secret", in: .password, of: window)
+		XCTAssertEqual(settings.bookmarks[0].login, "mira")
+		try await focus(.nick, in: window)
+
+		var password = try await savedPassword()
+
+		XCTAssertEqual(password, "secret")
+
+		// The field tells whether there is a password for the login that is there now.
+		for (login, hasPassword) in [("noor", false), ("mira", true)] {
+			try await type(login, in: .login, of: window)
+			try await focus(.nick, in: window)
+			try await wait { self.removesPassword(in: window) == hasPassword }
+		}
+
+		// Whoever connects while typing means the new login, also if the menu still has the old one.
+		let old = settings.bookmarks[0]
+
+		try await type("noor", in: .login, of: window)
+		model.connect(to: old)
+		try await wait { model.sessions.last?.publicChat.isLoading == false }
+		XCTAssertEqual(listener.logins, ["noor"])
+
+		let session = try XCTUnwrap(model.sessions.last)
+
+		try listener.server.closeConnection()
+		try await wait { !session.isConnected }
+		try await type("mira", in: .login, of: window)
+		session.reconnect()
+		try await wait { session.isConnected }
+		XCTAssertEqual(listener.logins, ["noor", "mira"])
+		XCTAssertEqual(session.credentials.password, "secret")
+
+		password = try await savedPassword()
+		XCTAssertEqual(password, "secret")
+	}
+
+	private func removesPassword(in window: NSWindow) -> Bool {
+		func names(of object: NSObject) -> [String] {
+			[object.accessibilityName].compactMap { $0 } + object.accessibilityElements.flatMap(names)
+		}
+
+		return names(of: window).contains(String(localized: "Remove Password"))
+	}
+
+	/// A part of a word is in many others.
+	func testHighlightedWord() async throws {
+		let recorder = EventRecorder()
+		let server = try await startServer(.wired)
+		let model = AppModel(settings: Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID))), certificates: certificates,
+			passwords: TestPasswords(), serviceBrowser: FakeBrowser(), eventPresenter: recorder)
+
+		model.settings[.highlight].notifies = true
+		model.settings.chatOptions.highlights = [Highlight(text: "", color: ChatAppearance.Color(red: 1, green: 0, blue: 0))]
+		model.form = AppModel.Form(address: server.address.hostAndPort)
+		model.connect()
+		try await wait { model.sessions.last?.publicChat.isLoading == false }
+
+		let chat = model.sessions[0].publicChat, mira = try await logIn("Mira", to: server)
+		let window = openSettings(model, page: .chat)
+
+		func receive(_ text: String) async throws {
+			mira.submit(text, in: mira.publicChat)
+			try await wait { chat.transcript.entries.last?.plainText == "Mira: \(text)" }
+		}
+
+		try await type("zi", in: .word, of: window, pause: Self.pause)
+		try await receive("Amazing")
+		XCTAssertEqual(recorder.texts, [])
+		window.firstResponder?.insertText("ne")
+		window.firstResponder?.doCommand(by: #selector(NSResponder.insertNewline))
+		try await wait { model.settings.chatOptions.highlights.map(\.text) == ["zine"] }
+		try await receive("Amazing again")
+		try await receive("The zine is ready")
+		XCTAssertEqual(recorder.notices.map(\.text), ["Mira: The zine is ready"])
 	}
 }

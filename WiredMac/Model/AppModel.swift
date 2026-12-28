@@ -364,6 +364,11 @@ final class AppModel {
 
 	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
 	func connect(to bookmark: Bookmark, password: String? = nil) {
+		unfinishedEdits.save()
+
+		// The user may have been changing it.
+		let bookmark = settings.bookmarks[like: bookmark]
+
 		start(Request(address: bookmark.address, credentials: password.map { Credentials(login: bookmark.loginOrGuest, password: $0) },
 			bookmark: bookmark))
 	}
