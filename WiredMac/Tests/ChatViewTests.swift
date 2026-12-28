@@ -243,6 +243,272 @@ final class ChatViewTests: ViewTestCase {
 			windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
 	}
 
+	/// Moves the pointer in small steps. The buttons say in their names which entry they belong to.
+	@MainActor
+	private final class PointerWalk {
+		let textView: NSTextView
+		private let window: NSWindow
+		private(set) var place = NSPoint.zero
+
+		init(_ textView: NSTextView, _ window: NSWindow) {
+			(self.textView, self.window) = (textView, window)
+			// The system does this when the window is shown.
+			textView.updateTrackingAreas()
+		}
+
+		var buttons: [NSButton] {
+			func find(in view: NSView) -> [NSButton] { view.subviews.flatMap { ($0 as? NSButton).map { [$0] } ?? find(in: $0) } }
+
+			return find(in: textView)
+		}
+
+		var names: [String] { buttons.compactMap { $0.toolTip } }
+
+		func frame(of button: NSButton) -> NSRect { textView.convert(button.bounds, from: button) }
+
+		private func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+			try XCTUnwrap(NSEvent.mouseEvent(with: type, location: textView.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+				windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+		}
+
+		func menu(at point: NSPoint) throws -> [String] {
+			textView.menu(for: try event(.rightMouseDown, at: point))?.items.map(\.title) ?? []
+		}
+
+		func jump(to point: NSPoint) throws {
+			place = point
+
+			let event = try event(.mouseMoved, at: point)
+
+			textView.trackingAreas.forEach { ($0.owner as? NSResponder)?.mouseMoved(with: event) }
+		}
+
+		/// Returns where the buttons became others on the way.
+		func walk(to point: NSPoint) throws -> [String] {
+			let start = place, names = names, steps = max(1, Int((hypot(point.x - start.x, point.y - start.y) / 3).rounded(.up)))
+			var changes: [String] = []
+
+			for step in 1...steps {
+				let share = Double(step) / Double(steps)
+
+				try jump(to: NSPoint(x: start.x + (point.x - start.x) * share, y: start.y + (point.y - start.y) * share))
+
+				if self.names != names, changes.isEmpty {
+					changes.append("\(names) became \(self.names) at \(place)")
+				}
+			}
+
+			return changes
+		}
+	}
+
+	/// The text can move while the pointer stays where it is.
+	func testButtonsInMovingText() throws {
+		func item(_ id: Int) -> Transcript.Item {
+			Transcript.Item(content: .said(FormattedText("Entry \(id).\nMore\nof \(id)."), by: "Mira"), person: Person(nick: "Mira", login: "mira", isMember: true),
+				date: Date(timeIntervalSince1970: 1_800_000_000 + Double(id)), number: EntryID(id))
+		}
+
+		var transcript = Transcript()
+		let controller = TranscriptController(), textView = controller.textView
+
+		transcript.insert((101...140).map(item))
+
+		func makeView() -> TranscriptView {
+			TranscriptView(transcript: transcript, look: ChatLook(), actions: { id in
+				[TranscriptAction(title: "\(transcript.entries.first { $0.id == id }?.number ?? 0)", symbol: "face.smiling") {}]
+			}, controller: controller)
+		}
+
+		let hostingView = NSHostingView(rootView: makeView()), window = openWindow(hostingView, width: 900, height: 400)
+
+		hostingView.layoutSubtreeIfNeeded()
+
+		let walk = PointerWalk(textView, window), manager = try XCTUnwrap(textView.layoutManager), container = try XCTUnwrap(textView.textContainer)
+		var seen = Set<String>()
+
+		/// The pointer is 300 points below the upper edge of the text that can be seen.
+		func check(_ name: String, line: UInt = #line) throws {
+			let y = textView.visibleRect.minY + 300 - textView.textContainerOrigin.y
+
+			for entry in transcript.entries {
+				let number = "\(entry.number ?? 0)", range = (textView.string as NSString).range(of: "Entry \(number).\nMore\nof \(number).")
+				let area = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+
+				if area.minY + 1 < y, y < area.maxY - 1 {
+					XCTAssertEqual(walk.names, [number], name, line: line)
+					seen.insert(number)
+				}
+			}
+		}
+
+		XCTAssertTrue(controller.isAtEnd)
+		try walk.jump(to: NSPoint(x: 100, y: textView.visibleRect.minY + 300))
+		try check("at first")
+
+		// New entries below, while the end stays in view.
+		for id in 141...150 {
+			transcript.append(item(id))
+			hostingView.rootView = makeView()
+			hostingView.layoutSubtreeIfNeeded()
+			try check("after entry \(id)")
+		}
+
+		for step in 1...100 {
+			textView.scroll(NSPoint(x: 0, y: textView.visibleRect.minY - 11))
+			try check("after \(step) steps")
+		}
+
+		// Older ones above, while the text stays.
+		transcript.insert((1...20).map(item))
+		hostingView.rootView = makeView()
+		hostingView.layoutSubtreeIfNeeded()
+		try check("after older entries")
+		XCTAssertGreaterThan(seen.count, 10)
+
+		// Between two entries, on the way to the buttons, only another place of the text matters.
+		let entry = (textView.string as NSString).range(of: "Entry 129.\nMore\nof 129.")
+		let place = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: entry, actualCharacterRange: nil), in: container)
+		let end = place.maxY + textView.textContainerOrigin.y
+
+		textView.scroll(NSPoint(x: 0, y: end - 200))
+		try walk.jump(to: NSPoint(x: 100, y: end + 40))
+		XCTAssertEqual(walk.names, ["130"])
+		try walk.jump(to: NSPoint(x: 100, y: end + 5))
+		XCTAssertEqual(walk.names, ["130"])
+		transcript.append(item(151))
+		hostingView.rootView = makeView()
+		hostingView.layoutSubtreeIfNeeded()
+		XCTAssertTrue(textView.string.contains("Entry 151."))
+		XCTAssertEqual(walk.names, ["130"])
+		textView.scroll(NSPoint(x: 0, y: textView.visibleRect.minY - 11))
+		XCTAssertEqual(walk.names, ["129"])
+
+		// The text is kept while something else is shown.
+		window.contentView = NSView()
+		XCTAssertNil(textView.window)
+		XCTAssertEqual(walk.names, [])
+		window.contentView = hostingView
+		hostingView.layoutSubtreeIfNeeded()
+		textView.scroll(NSPoint(x: 0, y: textView.visibleRect.minY - 11))
+		XCTAssertEqual(walk.names, [])
+	}
+
+	/// The buttons can be reached from everything that an entry has.
+	func testWayToButtons() throws {
+		func picture(_ id: Int) -> WiredMacKit.Picture {
+			WiredMacKit.Picture(id: EntryID(id), kind: .gif, size: 1, name: "Buoy.gif", dimensions: PictureDimensions(width: 350, height: 350))
+		}
+
+		func item(_ id: Int, _ text: String = "", by nick: String = "Mira", pictures: Int = 0, _ change: (inout Transcript.Item) -> Void = { _ in }) -> Transcript.Item {
+			var item = Transcript.Item(content: .said(FormattedText(text), by: nick), person: Person(nick: nick, login: nick, isMember: true),
+				date: Date(timeIntervalSince1970: 1_800_000_000 + Double(id)), number: EntryID(id))
+
+			item.pictures = (0..<pictures).map { picture(id * 10 + $0) }
+			change(&item)
+
+			return item
+		}
+
+		let items = [
+			item(1, "Text above"), item(2, pictures: 1), item(3, pictures: 1), item(4, "Text beside", pictures: 1), item(5, pictures: 2),
+			item(6, "With a quotation", pictures: 1) { $0.answeredNumber = 1 },
+			item(7, pictures: 1) { $0.reactions = [Reaction(emoji: "👍", count: 2, isOwn: true)] },
+			item(8, "Text below"), item(9, "By somebody else", by: "Noor"), item(10, by: "Noor", pictures: 1), item(11, by: "Mira", pictures: 1),
+		]
+
+		for (isCompact, count) in [(false, items.count), (true, items.count), (false, 2)] {
+			var transcript = Transcript(), look = ChatLook()
+			let controller = TranscriptController()
+
+			look.appearance.isCompact = isCompact
+			transcript.insert(Array(items.prefix(count)))
+
+			let pictures = TranscriptPictures(view: { _, _, _ in AnyView(Color.red) }, dimensions: { picture, _ in picture.dimensions }, actions: { _, _ in [] }, state: { _, _ in "" })
+			let view = TranscriptView(transcript: transcript, look: look, actions: { id in
+				["Reply", "React"].map { TranscriptAction(title: "\($0) \(transcript.entries.first { $0.id == id }?.number ?? 0)", symbol: "face.smiling") {} }
+			}, pictures: pictures, controller: controller)
+			let hostingView = NSHostingView(rootView: view), window = openWindow(hostingView, width: 900, height: 5000)
+
+			hostingView.layoutSubtreeIfNeeded()
+
+			let textView = controller.textView, manager = try XCTUnwrap(textView.layoutManager), container = try XCTUnwrap(textView.textContainer)
+			let storage = try XCTUnwrap(textView.textStorage), origin = textView.textContainerOrigin, walk = PointerWalk(textView, window)
+			// What each entry shows, from its text to its pictures.
+			var parts: [EntryID: [NSRect]] = [:], characters = 0
+
+			func add(_ range: NSRange, to id: EntryID) {
+				parts[id, default: []].append(manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+					.offsetBy(dx: origin.x, dy: origin.y))
+			}
+
+			storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+				guard value != nil else { return }
+
+				for index in range.location..<NSMaxRange(range) {
+					let all = items.prefix(count).flatMap { item in item.pictures.map { _ in item.number ?? 0 } }
+
+					add(NSRange(location: index, length: 1), to: all[characters])
+					characters += 1
+				}
+			}
+
+			XCTAssertEqual(characters, items.prefix(count).reduce(0) { $0 + $1.pictures.count })
+
+			for item in items.prefix(count) {
+				for text in [item.content.text.string, item.reactions.isEmpty ? "" : "👍"] where !text.isEmpty {
+					add((textView.string as NSString).range(of: text), to: item.number ?? 0)
+				}
+			}
+
+			for (id, areas) in parts.sorted(by: { $0.key < $1.key }) {
+				let names = ["Reply \(id)", "React \(id)"], title = "\(id) of \(count)\(isCompact ? ", compact" : "")"
+
+				for area in areas {
+					for start in [0.1, 0.5, 0.9].map({ NSPoint(x: area.midX, y: area.minY + area.height * $0) }) {
+						try walk.jump(to: NSPoint(x: -100, y: -100))
+						XCTAssertEqual(walk.names, [], title)
+						try walk.jump(to: start)
+						XCTAssertEqual(walk.names, names, "\(title) at \(start)")
+
+						for index in 0..<walk.buttons.count {
+							let button = walk.frame(of: walk.buttons[index])
+
+							// To the middle and to the part above the entry, straight or first to the right.
+							for target in [NSPoint(x: button.midX, y: button.midY), NSPoint(x: button.midX, y: button.minY + 2)] {
+								try walk.jump(to: start)
+								XCTAssertEqual(try walk.walk(to: target), [], "\(title), straight from \(start)")
+								XCTAssertEqual(try walk.walk(to: start), [], "\(title), back to \(start)")
+								XCTAssertEqual(try walk.walk(to: NSPoint(x: target.x, y: start.y)), [], "\(title), right from \(start)")
+								XCTAssertEqual(try walk.walk(to: target), [], "\(title), up from \(start)")
+							}
+						}
+
+						// The whole line counts.
+						try walk.jump(to: start)
+						XCTAssertEqual(try walk.walk(to: NSPoint(x: textView.bounds.maxX - 1, y: start.y)), [], "\(title), to the edge")
+						XCTAssertEqual(try walk.walk(to: NSPoint(x: 1, y: start.y)), [], "\(title), to the other edge")
+
+						for x in [area.midX, textView.bounds.maxX - 1] {
+							XCTAssertEqual(try walk.menu(at: NSPoint(x: x, y: start.y)).prefix(2), names[...], "\(title), menu at \(x)")
+						}
+					}
+				}
+			}
+
+			// Another entry gets them when the pointer is clearly there.
+			for (id, next) in [(EntryID(1), EntryID(2)), (2, 3), (4, 5), (8, 9)] where next <= count {
+				let upper = try XCTUnwrap(parts[id]?.last), lower = try XCTUnwrap(parts[next]?.first)
+
+				try walk.jump(to: NSPoint(x: upper.midX, y: upper.midY))
+				_ = try walk.walk(to: NSPoint(x: lower.midX, y: lower.midY))
+				XCTAssertEqual(walk.names, ["Reply \(next)", "React \(next)"])
+				_ = try walk.walk(to: NSPoint(x: upper.midX, y: upper.midY))
+				XCTAssertEqual(walk.names, ["Reply \(id)", "React \(id)"])
+			}
+		}
+	}
+
 	/// How long thousands of lines with replies and reactions take, and one more reaction among them.
 	func testManyRepliesAndReactions() throws {
 		let model = try makeModel(bookmarks: [])
