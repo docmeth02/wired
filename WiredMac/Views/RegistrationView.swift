@@ -15,6 +15,16 @@ struct RegistrationView: View {
 				.foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
 
+			// A server can have any name.
+			Text("Address: \(registration.address.displayName.printableLine)")
+				.textSelection(.enabled)
+
+			if registration.mode == .open, !registration.code.isEmpty {
+				Text("Everybody can create an account on this server now, also without the invitation code.")
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+
 			Group {
 				LabeledField("Login") {
 					TextField("Login", text: $registration.login, prompt: Text(verbatim: ""))

@@ -88,7 +88,7 @@ final class PictureTests: ServerTestCase {
 		XCTAssertEqual(line.content.text.string, "The harbor")
 		XCTAssertEqual(line.pictures.map(\.kind), [.png, .gif])
 		XCTAssertEqual(line.pictures.map(\.dimensions), [PictureDimensions(width: 80, height: 60), PictureDimensions(width: 60, height: 40)])
-		XCTAssertEqual(line.pictures.map(\.name), ["Harbor.png", "Harbor.gif"])
+		XCTAssertEqual(line.pictures.map(\.name), ["Picture.png", "Picture.gif"])
 		XCTAssertTrue(line.pictures[0].isPublic)
 
 		// The user sees the own ones at once, and the others when they appear.
@@ -122,6 +122,33 @@ final class PictureTests: ServerTestCase {
 	}
 
 	/// A picture without words, and a text that is taken away later.
+	/// The names of files can tell a place or a time, so they only go with the other details. They aren't translated.
+	func testNames() async throws {
+		var names: [String] = []
+		let (_, session) = try await startScript { command in
+			if command.hasPrefix("ATTACH ") {
+				names.append(String(command.dropFirst(7).prefix { $0 != "\u{1C}" && $0 != "|" }))
+			}
+
+			return nil
+		}
+		let draft = session.publicChat.pictures, photo = try TestPicture.photo()
+
+		try await wait { session.canSendPictures }
+		try await add([photo], to: draft, of: session, name: "Berlin 2026-12-27.jpeg")
+
+		for removesDetails in [true, false] {
+			session.settings.pictureOptions.removesDetails = removesDetails
+
+			// The message fails, and the picture is not sent again as long as it is the same with this name.
+			for _ in 1...2 {
+				_ = await draft.send(with: session) { _ in throw ServerError(code: .contentRefused, text: "") }
+			}
+		}
+
+		XCTAssertEqual(names, ["Picture.jpg", "Berlin 2026-12-27.jpg"])
+	}
+
 	func testTextIsNotNecessary() async throws {
 		let server = try await startServer(.wired)
 		let admin = try await logIn("Alex", to: server, login: "admin"), chat = admin.publicChat
@@ -169,6 +196,7 @@ final class PictureTests: ServerTestCase {
 		let picture = guest.pictures.picture(try XCTUnwrap(message.pictures.first), of: nil)
 
 		XCTAssertEqual(message.text.string, "psst")
+		XCTAssertEqual(picture.picture.name, "Picture.png")
 		XCTAssertFalse(picture.picture.isPublic)
 		guest.pictures.appear(picture)
 		try await wait { picture.shown != nil }
@@ -188,6 +216,9 @@ final class PictureTests: ServerTestCase {
 		let id = try picture(admin).id
 		// Another application of the same user has nothing yet.
 		let other = try await logIn("Zoe", to: server, login: "admin", pictureCache: PictureCache(folder: folder))
+
+		try await wait { self.line(other) != nil }
+
 		let remote = try picture(other)
 
 		other.pictures.appear(remote)
@@ -261,7 +292,7 @@ final class PictureTests: ServerTestCase {
 		XCTAssertTrue(admin.boards.pictures(for: board).isEmpty)
 		XCTAssertEqual(topic.first.pictures.count, 1)
 		// The list has something to show.
-		XCTAssertTrue(topic.title.contains("Harbor.png"), topic.title)
+		XCTAssertTrue(topic.title.contains("Picture.png"), topic.title)
 
 		try await add([TestPicture.animation()], to: admin.boards.pictures(for: topic), of: admin)
 		admin.boards.setDraft("And this", for: topic)

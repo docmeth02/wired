@@ -22,9 +22,18 @@ final class AlertQueue {
 		var accept: @MainActor () -> Void
 	}
 
+	/// Whether to create an account on a server where the user already has one.
+	struct AccountQuestion: Identifiable {
+		let id = UUID()
+		var login: String
+		var serverName: String
+		var create: @MainActor () -> Void
+	}
+
 	enum Alert {
 		case failure(Failure)
 		case certificate(CertificateQuestion)
+		case account(AccountQuestion)
 	}
 
 	/// Called with each failure, also when others are still shown.
@@ -39,6 +48,10 @@ final class AlertQueue {
 
 	var certificateQuestion: CertificateQuestion? {
 		if case .certificate(let question) = current { question } else { nil }
+	}
+
+	var accountQuestion: AccountQuestion? {
+		if case .account(let question) = current { question } else { nil }
 	}
 
 	func show(_ alert: Alert) {

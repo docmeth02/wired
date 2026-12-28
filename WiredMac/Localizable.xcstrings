@@ -4837,6 +4837,35 @@
         }
       }
     },
+    "[address of the server]" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[Adresse des Servers]"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[adresse du serveur]"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[indirizzo del server]"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[サーバのアドレス]"
+          }
+        }
+      }
+    },
     "A link needs a complete web or Wired address." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10390,6 +10419,35 @@
         }
       }
     },
+    "Copy a text for somebody else, with the code, the address of the server and what to do" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen Text für jemand anderen kopieren, mit dem Code, der Adresse des Servers und was zu tun ist"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier un texte pour quelqu’un d’autre, avec le code, l’adresse du serveur et la marche à suivre"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia un testo per qualcun altro, con il codice, l’indirizzo del server e cosa fare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コード、サーバのアドレス、手順を含む、相手に送るための文章をコピーします"
+          }
+        }
+      }
+    },
     "Copy Address" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10473,6 +10531,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "フィンガープリントをコピー"
+          }
+        }
+      }
+    },
+    "Copy Invitation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladung kopieren"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier l’invitation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia Invito"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待状をコピー"
           }
         }
       }
@@ -10937,6 +11024,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アカウントを作成"
+          }
+        }
+      }
+    },
+    "Create Another Account…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weiteren Account erstellen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer un autre compte…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea un Altro Account…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のアカウントを作成…"
           }
         }
       }
@@ -13000,6 +13116,35 @@
         }
       }
     },
+    "Enter the address on the start page, choose “%@” and enter the code:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geben Sie die Adresse auf der Startseite ein, wählen Sie „%@“ und geben Sie den Code ein:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saisissez l’adresse sur la page d’accueil, choisissez « %@ » et saisissez le code :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inserisci l’indirizzo nella pagina iniziale, scegli “%@” e inserisci il codice:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始ページでアドレスを入力し、“%@”を選択してコードを入力してください："
+          }
+        }
+      }
+    },
     "Enter the name or address of a server, with a port if it is not %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13083,6 +13228,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "イベント"
+          }
+        }
+      }
+    },
+    "Everybody can create an account on this server now, also without the invitation code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf diesem Server können jetzt alle einen Account erstellen, auch ohne den Einladungscode."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout le monde peut maintenant créer un compte sur ce serveur, même sans le code d’invitation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ora tutti possono creare un account su questo server, anche senza il codice di invito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在このサーバでは、招待コードがなくても誰でもアカウントを作成できます。"
           }
         }
       }
@@ -14044,6 +14218,35 @@
         }
       }
     },
+    "If the link does not work, enter the address on the start page, choose “%@” and enter the code:" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn der Link nicht funktioniert, geben Sie die Adresse auf der Startseite ein, wählen Sie „%@“ und geben Sie den Code ein:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si le lien ne fonctionne pas, saisissez l’adresse sur la page d’accueil, choisissez « %@ » et saisissez le code :"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se il link non funziona, inserisci l’indirizzo nella pagina iniziale, scegli “%@” e inserisci il codice:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンクが機能しない場合は、開始ページでアドレスを入力し、“%@”を選択してコードを入力してください："
+          }
+        }
+      }
+    },
     "If you overwrite the account, the changes of the other person are lost." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14533,6 +14736,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "招待コード"
+          }
+        }
+      }
+    },
+    "Invitation code: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einladungscode: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code d’invitation : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice di invito: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待コード: %@"
           }
         }
       }
@@ -18338,6 +18570,35 @@
         }
       }
     },
+    "Only the still picture is used, because no animation could be loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur das Standbild wird verwendet, weil keine Animation geladen werden konnte."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seule l’image fixe est utilisée, car aucune animation n’a pu être chargée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viene usata solo l’immagine fissa, perché non è stato possibile caricare un’animazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーションを読み込めなかったため、静止画だけを使用します。"
+          }
+        }
+      }
+    },
     "Only those who are allowed below can use this board." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18450,6 +18711,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "リンクを開く"
+          }
+        }
+      }
+    },
+    "Open this link: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen Sie diesen Link: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez ce lien : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri questo link: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次のリンクを開いてください: %@"
+          }
+        }
+      }
+    },
+    "Others can't reach the server with the address that you use. Put the right one into the invitation before you send it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere können den Server unter der Adresse, die Sie verwenden, nicht erreichen. Setzen Sie die richtige in die Einladung ein, bevor Sie sie verschicken."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les autres ne peuvent pas joindre le serveur à l’adresse que vous utilisez. Mettez la bonne dans l’invitation avant de l’envoyer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gli altri non possono raggiungere il server con l’indirizzo che usi. Inserisci quello giusto nell’invito prima di inviarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在使用しているアドレスでは、ほかの人はサーバに接続できません。送る前に、招待状に正しいアドレスを入れてください。"
           }
         }
       }
@@ -20018,6 +20337,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "画像を取り除く"
+          }
+        }
+      }
+    },
+    "Remove place, time, camera and file name from pictures that you send" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ort, Zeit, Kamera und Dateiname aus gesendeten Bildern entfernen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le lieu, l’heure, l’appareil et le nom de fichier des images envoyées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi luogo, ora, fotocamera e nome del documento dalle immagini inviate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信する画像から場所、日時、カメラ、ファイル名の情報を取り除く"
           }
         }
       }
@@ -22837,6 +23185,35 @@
         }
       }
     },
+    "The code creates one account, and is valid until %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit dem Code kann ein Account erstellt werden. Er ist gültig bis %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code permet de créer un compte et est valable jusqu’au %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice crea un account ed è valido fino al %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコードで作成できるアカウントは 1 つです。有効期限は %@ です。"
+          }
+        }
+      }
+    },
     "The command could not be completed due to insufficient privileges." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23355,6 +23732,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "理由は転送項目のリストに表示されます。"
+          }
+        }
+      }
+    },
+    "The names of the pictures, and what they say about the place, the time and the camera, are sent as well." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Namen der Bilder und was diese über Ort, Zeit und Kamera verraten, werden mitgesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les noms des images et ce qu’elles disent du lieu, de l’heure et de l’appareil sont aussi envoyés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vengono inviati anche i nomi delle immagini e ciò che dicono su luogo, ora e fotocamera."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像の名前と、画像に含まれる場所、日時、カメラの情報も送信されます。"
           }
         }
       }
@@ -23937,6 +24343,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバはコマンドを理解できませんでした。"
+          }
+        }
+      }
+    },
+    "The server does not accept new accounts. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, and do not set “Users can create an account” to “Never”. In wired.conf, set “new accounts group”, and do not set “new accounts” to “off”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt keine neuen Accounts an. Um das zu ändern, wählen Sie in Wired Server unter „Erweitert“ und „Neue Accounts“ eine Gruppe, und stellen Sie „Benutzer können einen Account erstellen“ nicht auf „Nie“. In wired.conf setzen Sie „new accounts group“, und „new accounts“ nicht auf „off“."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’accepte pas de nouveaux comptes. Pour changer cela, choisissez un groupe dans Wired Server, sous « Avancé » et « Nouveaux comptes », et ne réglez pas « Les utilisateurs peuvent créer un compte » sur « Jamais ». Dans wired.conf, définissez « new accounts group », et ne réglez pas « new accounts » sur « off »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non accetta nuovi account. Per cambiarlo, scegli un gruppo in Wired Server, in “Avanzate” e “Nuovi Account”, e non impostare “Gli utenti possono creare un account” su “Mai”. In wired.conf, imposta “new accounts group” e non impostare “new accounts” su “off”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは新しいアカウントを受け付けていません。変更するには、Wired Server の“拡張設定”にある“新規アカウント”でグループを選択し、“ユーザによるアカウント作成”を“不可”以外にしてください。wired.conf では、“new accounts group”を設定し、“new accounts”を“off”以外にしてください。"
           }
         }
       }
@@ -27189,6 +27624,64 @@
         }
       }
     },
+    "You Already Have an Account" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie haben schon einen Account"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà un compte"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai già un Account"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すでにアカウントがあります"
+          }
+        }
+      }
+    },
+    "You are invited to the server “%@”. To create an account, you need Wired Client %@ or later. You can download it here: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie sind auf den Server „%@“ eingeladen. Um einen Account zu erstellen, brauchen Sie Wired Client %@ oder neuer. Sie können ihn hier laden: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes invité sur le serveur « %@ ». Pour créer un compte, il vous faut Wired Client %@ ou une version plus récente. Vous pouvez le télécharger ici : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai ricevuto un invito per il server “%@”. Per creare un account serve Wired Client %@ o successivo. Puoi scaricarlo qui: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバ“%@”に招待されました。アカウントを作成するには、Wired Client %@ 以降が必要です。ダウンロードはこちら: %@"
+          }
+        }
+      }
+    },
     "You can also choose Ignore in the menu of a user. Their chat and messages are not shown." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27450,6 +27943,35 @@
         }
       }
     },
+    "You have the account “%@” on “%@”. The invitation is only necessary for another one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie haben den Account „%@“ auf „%@“. Die Einladung brauchen Sie nur für einen weiteren."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez le compte « %@ » sur « %@ ». L’invitation n’est nécessaire que pour en créer un autre."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai l’account “%@” su “%@”. L’invito serve solo per crearne un altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%2$@”にはすでにアカウント“%1$@”があります。招待が必要なのは、別のアカウントを作成する場合だけです。"
+          }
+        }
+      }
+    },
     "You have too many valid codes. Delete some that nobody needs any more." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27479,31 +28001,31 @@
         }
       }
     },
-    "You may not create codes, or the server does not accept registrations." : {
+    "You may not create codes on this server." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie dürfen keine Codes erstellen, oder der Server nimmt keine Registrierungen an."
+            "value" : "Sie dürfen auf diesem Server keine Codes erstellen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous n’avez pas le droit de créer des codes, ou le serveur n’accepte pas les inscriptions."
+            "value" : "Vous n’avez pas le droit de créer des codes sur ce serveur."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non puoi creare codici, oppure il server non accetta registrazioni."
+            "value" : "Non puoi creare codici su questo server."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コードを作成する権限がないか、サーバが登録を受け付けていません。"
+            "value" : "このサーバでコードを作成する権限がありません。"
           }
         }
       }
@@ -30369,6 +30891,35 @@
         }
       }
     },
+    "“%@” is sent as “%@”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird als „%@“ gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est envoyée sous le nom « %@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” viene inviata come “%@”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”は“%@”という名前で送信されます。"
+          }
+        }
+      }
+    },
     "“%@” is too large for a preview." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31065,35 +31616,6 @@
         }
       }
     },
-    "Remove place, time and camera from pictures that you send" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ort, Zeit und Kamera aus gesendeten Bildern entfernen"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer le lieu, l’heure et l’appareil des images envoyées"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rimuovi luogo, ora e fotocamera dalle immagini inviate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信する画像から場所、日時、カメラの情報を取り除く"
-          }
-        }
-      }
-    },
     "If the system reduces motion, animated pictures only play when you want it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31641,35 +32163,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "次の人のプログラムは画像を表示できません: %@"
-          }
-        }
-      }
-    },
-    "What the pictures say about the place, the time and the camera is sent as well." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was die Bilder über Ort, Zeit und Kamera verraten, wird mitgesendet."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce que les images disent du lieu, de l’heure et de l’appareil est aussi envoyé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viene inviato anche ciò che le immagini dicono su luogo, ora e fotocamera."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画像に含まれる場所、日時、カメラの情報も送信されます。"
           }
         }
       }

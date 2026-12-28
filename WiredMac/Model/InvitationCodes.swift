@@ -38,9 +38,22 @@ final class InvitationCodes {
 		session.map { $0.isConnected && $0.canSeeCodes } == true
 	}
 
-	/// While registration is off, a code would be of no use, and the server refuses to create one.
+	/// Why the user can't create codes, although the list can be seen.
+	enum Obstacle {
+		case missingRight
+		/// A code would be of no use, and the server refuses to create one.
+		case registrationIsOff
+	}
+
+	var obstacle: Obstacle? {
+		guard canList, let session else { return nil }
+		guard session.has(.invite) else { return .missingRight }
+
+		return session.agreement?.registration == .off ? .registrationIsOff : nil
+	}
+
 	var canCreate: Bool {
-		session.map { $0.isConnected && $0.has(.invite) && $0.agreement?.registration != .off } == true && canList
+		canList && obstacle == nil
 	}
 
 	func canDelete(_ codes: [InvitationCode]) -> Bool {
@@ -56,6 +69,28 @@ final class InvitationCodes {
 	/// The code itself, if it was created since the connection to the server began.
 	func secret(of code: InvitationCode) -> String? {
 		secrets[code.id]
+	}
+
+	/// Whether others can't use the address with which the user is connected.
+	var hasLocalAddress: Bool {
+		session?.address.isLocal == true
+	}
+
+	static var addressHint: String {
+		String(localized: "Others can't reach the server with the address that you use. Put the right one into the invitation before you send it.")
+	}
+
+	/// What the user can send to others, for each code that is known.
+	func invitations(with codes: [InvitationCode]) -> String {
+		guard let session else { return "" }
+
+		let name = session.serverInfo.name
+
+		return codes.compactMap { code in
+			(code.code ?? secret(of: code)).map {
+				Invitation(address: session.address, code: $0).text(serverName: name.isEmpty ? ServerNames.factoryName : name, expires: code.expires)
+			}
+		}.joined(separator: "\n\n--------------------\n\n")
 	}
 
 	func connectionBegan(store: String?) {

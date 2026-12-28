@@ -104,7 +104,7 @@ struct ChatSettings: View {
 			}
 			.accessibilityLabel("Play animated pictures")
 
-			SettingsToggle("Remove place, time and camera from pictures that you send", isOn: $settings.pictureOptions.removesDetails)
+			SettingsToggle("Remove place, time, camera and file name from pictures that you send", isOn: $settings.pictureOptions.removesDetails)
 		} header: {
 			Text("Pictures")
 		} footer: {

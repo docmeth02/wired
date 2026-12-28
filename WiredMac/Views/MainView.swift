@@ -160,6 +160,12 @@ private struct Alerts: ViewModifier {
 				Text(certificateMessage(for: question))
 			}
 			.dialogSeverity(.critical)
+			.alert("You Already Have an Account", isPresented: isPresented(alerts.accountQuestion), presenting: alerts.accountQuestion) { question in
+				Button("OK", role: .cancel) {}
+				Button("Create Another Account…") { question.create() }
+			} message: { question in
+				Text("You have the account “\(question.login)” on “\(question.serverName)”. The invitation is only necessary for another one.")
+			}
 	}
 
 	private func isPresented<Value>(_ value: Value?) -> Binding<Bool> {

@@ -6,6 +6,13 @@ import XCTest
 
 @testable import WiredMacKit
 
+extension PictureDraft {
+	/// For tests in which nothing comes from the web.
+	func add(_ sources: [Source], maximumCount: Int) {
+		add(sources, maximumCount: maximumCount, maximumBytes: PictureFile.maximumBytes)
+	}
+}
+
 /// Pictures for the tests, and what a file says.
 enum TestPicture {
 	/// Half red and half blue, so that it can be seen when it is turned.

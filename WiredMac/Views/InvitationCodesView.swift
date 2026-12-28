@@ -6,6 +6,10 @@ struct InvitationCodesView: View {
 	let session: Session
 	@Bindable var codes: InvitationCodes
 
+	private static var registrationHint: LocalizedStringKey {
+		"The server does not accept new accounts. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, and do not set “Users can create an account” to “Never”. In wired.conf, set “new accounts group”, and do not set “new accounts” to “off”."
+	}
+
 	var body: some View {
 		List(codes.canList ? codes.list : [], selection: Binding(in: codes, \.selection, none: [])) { code in
 			CodeRow(code: code, secret: codes.secret(of: code))
@@ -14,11 +18,24 @@ struct InvitationCodesView: View {
 		.accessibilityLabel("Invitation Codes")
 		.focusedOnOpening()
 		.overlay { placeholder }
+		.safeAreaInset(edge: .bottom, spacing: 0) {
+			if codes.obstacle == .registrationIsOff, !codes.list.isEmpty {
+				Text(Self.registrationHint)
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.multilineTextAlignment(.center)
+					.frame(maxWidth: 560)
+					.frame(maxWidth: .infinity)
+					.padding(8)
+					.background(.bar)
+			}
+		}
 		.contextMenu(forSelectionType: InvitationCode.ID.self) { selection in
 			let selected = codes.list.filter { selection.contains($0.id) }
 
 			if !selected.isEmpty {
 				copyButton(selected)
+				invitationButton(selected)
 				Button("Delete…", role: .destructive) { codes.deletion = selected }
 					.disabled(!codes.canDelete(selected))
 			}
@@ -35,9 +52,10 @@ struct InvitationCodesView: View {
 					.help("Delete the selected codes, so that nobody can use them")
 					.disabled(!codes.canDelete(codes.selectedCodes))
 				copyButton(codes.selectedCodes)
+				invitationButton(codes.selectedCodes)
 				Button("New Codes…", systemImage: "plus") { model.sheet = .newCodes(session) }
 					.labelStyle(.titleAndIcon)
-					.help(codes.canCreate ? "" : String(localized: "You may not create codes, or the server does not accept registrations."))
+					.help(obstacle)
 					.disabled(!codes.canCreate)
 			}
 		}
@@ -49,6 +67,14 @@ struct InvitationCodesView: View {
 		.onAppear(perform: codes.load)
 	}
 
+	private var obstacle: String {
+		switch codes.obstacle {
+		case .missingRight: String(localized: "You may not create codes on this server.")
+		case .registrationIsOff: String(localized: "The server does not accept registrations.")
+		case nil: ""
+		}
+	}
+
 	private func secrets(of selected: [InvitationCode]) -> [String] {
 		selected.compactMap(codes.secret)
 	}
@@ -56,6 +82,12 @@ struct InvitationCodesView: View {
 	private func copyButton(_ selected: [InvitationCode]) -> some View {
 		Button("Copy", systemImage: "doc.on.doc") { copy(secrets(of: selected)) }
 			.help("Copy the codes, as long as they are known")
+			.disabled(secrets(of: selected).isEmpty)
+	}
+
+	private func invitationButton(_ selected: [InvitationCode]) -> some View {
+		Button("Copy Invitation", systemImage: "envelope") { copy([codes.invitations(with: selected)]) }
+			.help(codes.hasLocalAddress ? InvitationCodes.addressHint : String(localized: "Copy a text for somebody else, with the code, the address of the server and what to do"))
 			.disabled(secrets(of: selected).isEmpty)
 	}
 
@@ -70,7 +102,8 @@ struct InvitationCodesView: View {
 			if codes.isLoading {
 				LoadingView()
 			} else {
-				ContentUnavailableView("No Invitation Codes", systemImage: "ticket", description: Text("With a code, somebody can create an account on this server."))
+				ContentUnavailableView("No Invitation Codes", systemImage: "ticket", description:
+					Text(codes.obstacle == .registrationIsOff ? Self.registrationHint : "With a code, somebody can create an account on this server."))
 			}
 		}
 	}
@@ -170,6 +203,8 @@ struct NewCodesView: View {
 					.disabled(codes.isCreating || !codes.canCreate || isNoteTooLong)
 			} else {
 				Button(created.count == 1 ? "Copy" : "Copy All") { copy(created.compactMap(\.code)) }
+				Button("Copy Invitation") { copy([codes.invitations(with: created)]) }
+					.help("Copy a text for somebody else, with the code, the address of the server and what to do")
 				Button("Done") { dismiss() }
 					.keyboardShortcut(.defaultAction)
 			}
@@ -237,6 +272,12 @@ struct NewCodesView: View {
 			.overlay {
 				RoundedRectangle(cornerRadius: 8)
 					.strokeBorder(.separator)
+			}
+
+			if codes.hasLocalAddress {
+				Text(InvitationCodes.addressHint)
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
 			}
 		}
 	}

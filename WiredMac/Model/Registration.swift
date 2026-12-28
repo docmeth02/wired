@@ -177,20 +177,27 @@ final class Registration: Identifiable {
 
 	@ObservationIgnored private var attempt: Task<Void, Never>?
 
-	init(address: ServerAddress, offer: RegistrationOffer, login: String = "", savesBookmark: Bool = true) {
+	init(address: ServerAddress, offer: RegistrationOffer, login: String = "", code: String = "", savesBookmark: Bool = true) {
 		self.address = address
 		serverName = offer.serverName.isEmpty ? address.displayName : offer.serverName
 		offeredMode = offer.mode
 		guest = nil
 		self.login = login
+		self.code = Self.shown(code)
 		self.savesBookmark = savesBookmark
 	}
 
-	init(guest: Session) {
+	init(guest: Session, code: String = "") {
 		address = guest.address
 		serverName = guest.name
 		offeredMode = guest.agreement?.registration ?? .off
 		self.guest = guest
+		self.code = Self.shown(code)
+	}
+
+	/// A code from a link as people read it, or what it has instead of one.
+	private static func shown(_ code: String) -> String {
+		InvitationCode.normalized(code).map(InvitationCode.grouped) ?? code
 	}
 
 	/// This can change while a guest is connected.

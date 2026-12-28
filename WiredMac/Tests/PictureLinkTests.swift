@@ -1,0 +1,405 @@
+import AppKit
+import os
+import UniformTypeIdentifiers
+import XCTest
+
+@testable import WiredMacKit
+
+/// Answers instead of the web. Nothing leaves this computer.
+final class StandIn: URLProtocol, @unchecked Sendable {
+	struct Answer: Sendable {
+		var status = 200
+		var headers: [String: String] = [:]
+		var content = Data()
+		var location: URL?
+		/// Whether the server asks for a name and a password.
+		var asksForPassword = false
+		var isComplete = true
+	}
+
+	struct State: Sendable {
+		var answers: [URL: Answer] = [:]
+		var requests: [URLRequest] = []
+		var stoppedCount = 0
+	}
+
+	/// A challenge needs one, but the session never calls it: without an answer from its delegate, a request only ends with the time limit.
+	private final class Sender: NSObject, URLAuthenticationChallengeSender {
+		func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+		func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
+		func cancel(_ challenge: URLAuthenticationChallenge) {}
+	}
+
+	static let state = OSAllocatedUnfairLock(initialState: State())
+
+	override class func canInit(with request: URLRequest) -> Bool { true }
+	override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+	override func startLoading() {
+		let request = request
+
+		guard let url = request.url, let answer = Self.state.withLock({ state in
+			state.requests.append(request)
+
+			return state.answers[url]
+		}) else {
+			client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+
+			return
+		}
+
+		let response = HTTPURLResponse(url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)!
+
+		if let location = answer.location {
+			client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: location), redirectResponse: response)
+		}
+
+		if answer.asksForPassword {
+			let space = URLProtectionSpace(host: url.host() ?? "", port: 443, protocol: "https", realm: "Pictures", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
+
+			client?.urlProtocol(self, didReceive: URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0,
+				failureResponse: response, error: nil, sender: Sender()))
+
+			return
+		}
+
+		client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
+		client?.urlProtocol(self, didLoad: answer.content)
+
+		if answer.isComplete {
+			client?.urlProtocolDidFinishLoading(self)
+		}
+	}
+
+	override func stopLoading() {
+		Self.state.withLock { $0.stoppedCount += 1 }
+	}
+}
+
+/// The original of a still picture that was copied in a browser.
+final class PictureLinkTests: ServerTestCase {
+	private static let address = "https://pictures.example/buoy.gif"
+
+	private let animation = TestPicture.animation()
+	private var still = Data()
+
+	override func setUp() async throws {
+		try await super.setUp()
+		still = try TestPicture.photo(.png)
+		StandIn.state.withLock { $0 = StandIn.State() }
+	}
+
+	private func answer(_ address: String = address, with answer: StandIn.Answer) throws {
+		let url = try XCTUnwrap(URL(string: address))
+
+		StandIn.state.withLock { $0.answers[url] = answer }
+	}
+
+	private var requests: [URLRequest] { StandIn.state.withLock { $0.requests } }
+
+	private func use(_ draft: PictureDraft) -> PictureDraft {
+		draft.linkConfiguration.protocolClasses = [StandIn.self]
+
+		return draft
+	}
+
+	/// What a browser copies.
+	private func copy(_ html: String = "<img src=\"\(address)\">", to pasteboard: NSPasteboard) {
+		pasteboard.clearContents()
+		pasteboard.setData(still, forType: .png)
+		pasteboard.setString(html, forType: .html)
+		pasteboard.setString("https://pictures.example/", forType: NSPasteboard.PasteboardType("org.chromium.source-url"))
+	}
+
+	/// The draft after a picture with this HTML was pasted.
+	private func paste(_ html: String = "<img src=\"\(address)\">", maximumBytes: Int = PictureFile.maximumBytes) async throws -> PictureDraft {
+		let draft = use(PictureDraft()), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		copy(html, to: pasteboard)
+		XCTAssertTrue(pasteboard.hasPictures)
+		draft.add(pasteboard.pictures, maximumCount: 4, maximumBytes: maximumBytes)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertNil(draft.problem)
+		XCTAssertEqual(draft.items.count, 1)
+
+		return draft
+	}
+
+	private func assertStill(_ draft: PictureDraft, _ message: String = "", line: UInt = #line) {
+		XCTAssertEqual(draft.originals.map(\.data), [still], message, line: line)
+		XCTAssertEqual(draft.items.map(\.lacksAnimation), [true], message, line: line)
+	}
+
+	/// A session with a server that takes pictures, and the lines of the chat that it gets.
+	private func startScript(pictureSize: Int = 1_000_000) async throws -> (session: Session, says: OSAllocatedUnfairLock<[String]>) {
+		let server = try await startServer(.scripted), says = OSAllocatedUnfairLock(initialState: [String]())
+		let work = server.answer(agreement: "x1 draft=1 entries=1 pictures=1 rights=1",
+			parameters: "protocol=1.2 command=262144 text=65536 store=a history=600 latest=25 edit=900 pictures=4 picture-size=\(pictureSize)") { command in
+			if command.hasPrefix("SAY") {
+				says.withLock { $0.append(command) }
+			}
+
+			return command.hasPrefix("ATTACH") ? ["403 31|nothing", "404 31|0"] : []
+		}
+
+		addTeardownBlock { work.cancel() }
+
+		let session = try await logIn("Alex", to: server, login: "admin")
+
+		try await wait { session.canSendPictures }
+
+		return (session, says)
+	}
+
+	func testHTML() {
+		for html in ["<img src=\"https://a.example/b.gif\">", "<IMG SRC='https://a.example/b.gif' />", "<img src=https://a.example/b.gif>",
+			"<meta charset='utf-8'><img alt=\"src='x' > y\" width=20 src=\"https://a.example/b.gif\"/>\n", "<img\nalt src = \"https://a.example/b.gif\" src=\"https://c.example/d.gif\">"] {
+			XCTAssertEqual(PictureLink(html: html)?.address.absoluteString, "https://a.example/b.gif", html)
+		}
+
+		XCTAssertEqual(PictureLink(html: "<img src=\"HTTPS://a.example/B.GIF?a=1&amp;b=2\">")?.address.absoluteString, "HTTPS://a.example/B.GIF?a=1&b=2")
+
+		for html in ["", "https://a.example/b.gif", "<img>", "<img src>", "<img src=\"\">", "<img alt=\"src=https://a.example/b.gif\">", "<img data-src=\"https://a.example/b.gif\">",
+			"<image src=\"https://a.example/b.gif\">", "<img src=\"https://a.example/b.gif\"", "<img src=\"https://a.example/b.gif\"><img src=\"https://a.example/c.gif\">",
+			"<img src=\"https://a.example/b.gif\"> Look", "Look <img src=\"https://a.example/b.gif\">", "<p><img src=\"https://a.example/b.gif\"></p>",
+			"<a href=\"https://a.example/\"><img src=\"https://a.example/b.gif\"></a>", "<!-- --><img src=\"https://a.example/b.gif\">",
+			"<img src=\"http://a.example/b.gif\">", "<img src=\"//a.example/b.gif\">", "<img src=\"b.gif\">", "<img src=\"file:///b.gif\">", "<img src=\"data:image/gif;base64,R0lG.gif\">",
+			"<img src=\"https:///b.gif\">", "<img src=\"https://name:word@a.example/b.gif\">", "<img src=\"https://name@a.example/b.gif\">",
+			"<img src=\"https://a.example/b.png\">", "<img src=\"https://a.example/b.webp\">", "<img src=\"https://a.example/b.gif/\">", "<img src=\"https://a.example/?b.gif\">",
+			"<img src=\"https://a.example/#b.gif\">", "<img src=\"https://b.gif\">", "<img alt=\"\(String(repeating: "x", count: 10_000))\" src=\"https://a.example/b.gif\">"] {
+			XCTAssertNil(PictureLink(html: html), html)
+		}
+	}
+
+	func testAnimation() async throws {
+		try answer(with: StandIn.Answer(headers: ["Content-Type": "text/plain", "Set-Cookie": "id=1; Path=/"], content: animation))
+
+		for _ in 1...2 {
+			let draft = try await paste()
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation])
+			XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
+		}
+
+		// The second time as well, and the server doesn't know that it is the same user.
+		XCTAssertEqual(requests.count, 2)
+
+		for request in requests {
+			let names = Set((request.allHTTPHeaderFields ?? [:]).keys.map { $0.lowercased() })
+
+			XCTAssertTrue(names.isDisjoint(with: ["cookie", "referer", "origin", "authorization"]), "\(names)")
+		}
+
+		let configuration = PictureLink.configuration
+
+		XCTAssertNil(configuration.httpCookieStorage)
+		XCTAssertNil(configuration.urlCredentialStorage)
+		XCTAssertNil(configuration.urlCache)
+		XCTAssertLessThanOrEqual(configuration.timeoutIntervalForResource, 30)
+	}
+
+	func testFailures() async throws {
+		// Nobody answers.
+		assertStill(try await paste())
+
+		var damaged = animation
+
+		damaged.replaceSubrange(6..<10, with: [0, 0, 0, 0])
+
+		for (name, answer) in [
+			("not found", StandIn.Answer(status: 404, content: animation)),
+			("a page", StandIn.Answer(headers: ["Content-Type": "image/gif"], content: Data("<html></html>".utf8))),
+			("a PNG", StandIn.Answer(headers: ["Content-Type": "image/gif"], content: try TestPicture.photo(.png, width: 20, height: 20))),
+			("one frame", StandIn.Answer(content: TestPicture.animation(delays: [10]))),
+			("damaged", StandIn.Answer(content: damaged)),
+			("nothing", StandIn.Answer()),
+		] {
+			try self.answer(with: answer)
+			assertStill(try await paste(), name)
+		}
+	}
+
+	func testSize() async throws {
+		// With and without saying before how much it is.
+		for headers in [["Content-Length": String(animation.count)], [:]] {
+			try answer(with: StandIn.Answer(headers: headers, content: animation))
+			assertStill(try await paste(maximumBytes: animation.count - 1))
+
+			let draft = try await paste(maximumBytes: animation.count)
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation])
+		}
+
+		// It is not even read to its end.
+		try answer(with: StandIn.Answer(content: animation, isComplete: false))
+		assertStill(try await paste(maximumBytes: animation.count - 1))
+	}
+
+	/// What the server would not take is not loaded.
+	func testLimitOfServer() async throws {
+		let (session, _) = try await startScript(pictureSize: animation.count - 1), draft = use(session.publicChat.pictures), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		try answer(with: StandIn.Answer(content: animation))
+		copy(to: pasteboard)
+		PictureTarget(session: session, draft: draft).add(pasteboard.pictures)
+		try await wait { draft.readingCount == 0 }
+		assertStill(draft)
+	}
+
+	func testRedirects() async throws {
+		let other = "https://other.example/1"
+
+		try answer(other, with: StandIn.Answer(content: animation))
+		try answer(with: StandIn.Answer(status: 302, location: URL(string: other)))
+
+		let draft = try await paste()
+
+		XCTAssertEqual(draft.originals.map(\.data), [animation])
+		XCTAssertEqual(requests.compactMap(\.url?.absoluteString), [Self.address, other])
+
+		for unsafe in ["http://other.example/1.gif", "https://name:word@other.example/1.gif"] {
+			StandIn.state.withLock { $0.requests = [] }
+			try answer(unsafe, with: StandIn.Answer(content: animation))
+			try answer(with: StandIn.Answer(status: 302, location: URL(string: unsafe)))
+			assertStill(try await paste(), unsafe)
+			XCTAssertEqual(requests.compactMap(\.url?.absoluteString), [Self.address])
+		}
+	}
+
+	/// The request is broken off at once if a server wants to know who the user is.
+	func testPassword() async throws {
+		try answer(with: StandIn.Answer(content: animation, asksForPassword: true))
+		assertStill(try await paste())
+		XCTAssertEqual(requests.count, 1)
+
+		let link = try XCTUnwrap(PictureLink(html: "<img src=\"\(Self.address)\">")), configuration = PictureLink.configuration
+
+		configuration.protocolClasses = [StandIn.self]
+
+		do {
+			_ = try await link.content(maximumBytes: PictureFile.maximumBytes, with: configuration)
+			XCTFail("loaded")
+		} catch {
+			XCTAssertEqual((error as? URLError)?.code, .cancelled)
+		}
+	}
+
+	/// Only what the user pastes or drops is loaded, and only if there is something to gain.
+	func testNothingIsLoaded() async throws {
+		try answer(with: StandIn.Answer(content: animation))
+
+		let pasteboard = NSPasteboard.withUniqueName(), image = "<img src=\"\(Self.address)\">"
+
+		defer { pasteboard.releaseGlobally() }
+
+		for html in [image + image, image + "Look"] {
+			let draft = try await paste(html)
+
+			XCTAssertEqual(draft.originals.map(\.data), [still])
+			XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
+		}
+
+		copy(to: pasteboard)
+		pasteboard.setData(TestPicture.animation(delays: [10, 10]), forType: NSPasteboard.PasteboardType(UTType.gif.identifier))
+
+		guard case .data = try XCTUnwrap(pasteboard.pictures.first) else { return XCTFail("the animation is there") }
+
+		copy(to: pasteboard)
+		XCTAssertTrue(pasteboard.hasPictures)
+
+		guard case .still(let data, _, let original) = try XCTUnwrap(pasteboard.pictures.first) else { return XCTFail("no address") }
+
+		XCTAssertEqual(data, still)
+		XCTAssertEqual(original.address.absoluteString, Self.address)
+		XCTAssertTrue(requests.isEmpty)
+	}
+
+	func testDrop() async throws {
+		func provider(_ contents: [(UTType, Data)]) -> NSItemProvider {
+			let provider = NSItemProvider()
+
+			for (type, data) in contents {
+				provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { completion in
+					completion(data, nil)
+
+					return nil
+				}
+			}
+
+			return provider
+		}
+
+		let html = (UTType.html, Data("<img src=\"\(Self.address)\">".utf8))
+
+		guard case .still(let data, _, let original) = await provider([(.png, still), html]).pictureSource() else { return XCTFail("no address") }
+
+		XCTAssertEqual(data, still)
+		XCTAssertEqual(original.address.absoluteString, Self.address)
+
+		guard case .data(let content, _) = await provider([(.png, still), html, (.gif, animation)]).pictureSource() else { return XCTFail("the animation is there") }
+
+		XCTAssertEqual(content, animation)
+
+		guard case .data(let content, _) = await provider([(.png, still)]).pictureSource() else { return XCTFail("no picture") }
+
+		XCTAssertEqual(content, still)
+	}
+
+	func testRemovalWhileLoading() async throws {
+		try answer(with: StandIn.Answer(content: animation.prefix(20), isComplete: false))
+
+		let draft = use(PictureDraft()), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		copy(to: pasteboard)
+
+		for (index, remove) in [draft.removeAll, { draft.removeSource(at: 0) }].enumerated() {
+			draft.add(pasteboard.pictures, maximumCount: 4)
+			try await wait { self.requests.count == index + 1 }
+			XCTAssertEqual(draft.readingCount, 1)
+			remove()
+			XCTAssertTrue(draft.isEmpty)
+			// The connection ends as well.
+			try await wait { StandIn.state.withLock { $0.stoppedCount } == index + 1 }
+		}
+
+		// The others are still read, and one of them can go without a change for the first.
+		draft.add(pasteboard.pictures + [.data(animation, name: "Gone.gif"), .data(animation, name: "Buoy.gif")], maximumCount: 4)
+		try await wait { self.requests.count == 3 }
+		draft.removeSource(at: 1)
+		XCTAssertEqual(draft.sources.map(\.name), ["Picture", "Buoy.gif"])
+		draft.removeSource(at: 0)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertEqual(draft.items.map(\.name), ["Buoy.gif"])
+		XCTAssertEqual(requests.count, 3)
+	}
+
+	/// The message waits for the original, and goes with the still picture if there is none.
+	func testSendingWhileLoading() async throws {
+		let (session, says) = try await startScript(), chat = session.publicChat, draft = use(chat.pictures), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		copy(to: pasteboard)
+
+		for (index, (content, kind)) in [(animation, "gif"), (Data(), "png")].enumerated() {
+			try answer(with: StandIn.Answer(content: content))
+			PictureTarget(session: session, draft: draft).add(pasteboard.pictures)
+			XCTAssertEqual([draft.items.count, draft.readingCount], [0, 1])
+			chat.draft = "Look"
+			session.submit(chat.draft, in: chat)
+			await Task.yield()
+			XCTAssertTrue(draft.isSending)
+			// It is too late to take it back.
+			draft.removeSource(at: 0)
+			XCTAssertEqual(draft.readingCount, 1)
+			try await wait { says.withLock { $0.count } == index + 1 && draft.isEmpty && !draft.isSending }
+			XCTAssertEqual(session.pictures.picture(Picture(id: 31, kind: .gif, size: 0, name: "", dimensions: PictureDimensions(width: 1, height: 1)), of: nil).shown?.file.kind.rawValue, kind)
+		}
+	}
+}

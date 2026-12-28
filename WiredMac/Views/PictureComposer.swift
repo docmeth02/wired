@@ -40,7 +40,7 @@ struct PictureComposer<Field: View>: View {
 				}
 
 				field
-					.environment(\.pictureTarget, isPossible && !draft.isSending ? PictureTarget(draft: draft, maximumCount: session.maximumPictureCount) : nil)
+					.environment(\.pictureTarget, isPossible && !draft.isSending ? PictureTarget(session: session, draft: draft) : nil)
 			}
 		}
 	}
@@ -61,7 +61,7 @@ struct PictureButton: View {
 			.disabled(draft.isSending)
 			.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
 				if case .success(let urls) = result {
-					draft.add(urls.map(PictureDraft.Source.file), maximumCount: session.maximumPictureCount)
+					PictureTarget(session: session, draft: draft).add(urls.map(PictureDraft.Source.file))
 				}
 			}
 	}
@@ -85,11 +85,12 @@ struct PictureStrip: View {
 					HStack(spacing: 8) {
 						ForEach(draft.items, content: tile)
 
-						ForEach(0..<draft.readingCount, id: \.self) { _ in
+						ForEach(Array(draft.sources.enumerated()), id: \.offset) { index, source in
 							LoadingView()
 								.controlSize(.small)
 								.frame(width: Self.side, height: Self.side)
 								.background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
+								.overlay(alignment: .topTrailing) { removeButton(source.name) { draft.removeSource(at: index) } }
 						}
 					}
 				}
@@ -123,7 +124,7 @@ struct PictureStrip: View {
 				CopyPicturesButton(drafts: [draft])
 					.controlSize(.small)
 			} else if !draft.items.isEmpty {
-				if draft.hasChanges(maximumBytes: session.agreement?.parameters.pictureSize ?? 0) {
+				if draft.hasChanges(maximumBytes: session.maximumPictureBytes) {
 					Toggle("Keep the original size and format", isOn: $draft.keepsOriginals)
 						.font(.callout)
 				}
@@ -151,21 +152,24 @@ struct PictureStrip: View {
 				RoundedRectangle(cornerRadius: 8)
 					.strokeBorder(.separator)
 			}
-			.help(item.name)
+			.help(session.settings.pictureOptions.removesDetails ? String(localized: "“\(item.name)” is sent as “\(Picture.Kind.neutralName)”.") : item.name)
 			.accessibilityElement()
 			.accessibilityLabel("Picture \(item.name)")
 			.accessibilityAddTraits(.isImage)
-			.overlay(alignment: .topTrailing) {
-				if !draft.isSending {
-					Button("Remove \(item.name)", systemImage: "xmark.circle.fill") { draft.remove(item) }
-						.labelStyle(.iconOnly)
-						.buttonStyle(.plain)
-						.symbolRenderingMode(.palette)
-						.foregroundStyle(.white, .black.opacity(0.6))
-						.padding(4)
-						.help("Remove")
-				}
-			}
+			.overlay(alignment: .topTrailing) { removeButton(item.name) { draft.remove(item) } }
+	}
+
+	@ViewBuilder
+	private func removeButton(_ name: String, action: @escaping () -> Void) -> some View {
+		if !draft.isSending {
+			Button("Remove \(name)", systemImage: "xmark.circle.fill", action: action)
+				.labelStyle(.iconOnly)
+				.buttonStyle(.plain)
+				.symbolRenderingMode(.palette)
+				.foregroundStyle(.white, .black.opacity(0.6))
+				.padding(4)
+				.help("Remove")
+		}
 	}
 
 	/// What is not obvious, and can't be undone later.
@@ -179,9 +183,10 @@ struct PictureStrip: View {
 				.compactMap(\.self).joined(separator: " ")
 		}
 
+		let animationNote = draft.items.contains(where: \.lacksAnimation) ? String(localized: "Only the still picture is used, because no animation could be loaded.") : nil
 		let hasDetails = !session.settings.pictureOptions.removesDetails
 
-		return [audienceNote, hasDetails ? String(localized: "What the pictures say about the place, the time and the camera is sent as well.") : nil].compactMap(\.self)
+		return [animationNote, audienceNote, hasDetails ? String(localized: "The names of the pictures, and what they say about the place, the time and the camera, are sent as well.") : nil].compactMap(\.self)
 	}
 }
 
@@ -204,14 +209,17 @@ struct CopyPicturesButton: View {
 struct PictureTarget: Equatable, Sendable {
 	let draft: PictureDraft
 	let maximumCount: Int
+	let maximumBytes: Int
+
+	@MainActor
+	init(session: Session, draft: PictureDraft) {
+		self.draft = draft
+		(maximumCount, maximumBytes) = (session.maximumPictureCount, session.maximumPictureBytes)
+	}
 
 	@MainActor
 	func add(_ sources: [PictureDraft.Source]) {
-		draft.add(sources, maximumCount: maximumCount)
-	}
-
-	static func ==(a: Self, b: Self) -> Bool {
-		a.draft === b.draft && a.maximumCount == b.maximumCount
+		draft.add(sources, maximumCount: maximumCount, maximumBytes: maximumBytes)
 	}
 }
 
@@ -246,7 +254,7 @@ private struct PictureDrop: ViewModifier {
 						}
 					}
 
-					draft.add(sources, maximumCount: session.maximumPictureCount)
+					PictureTarget(session: session, draft: draft).add(sources)
 				}
 
 				return true
@@ -263,7 +271,7 @@ private struct PictureDrop: ViewModifier {
 }
 
 @MainActor
-private extension NSItemProvider {
+extension NSItemProvider {
 	/// A file, or a picture from another application.
 	func pictureSource() async -> PictureDraft.Source? {
 		let name = suggestedName ?? String(localized: "Picture")
@@ -274,11 +282,26 @@ private extension NSItemProvider {
 			}
 		}
 
-		guard let type = registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) else { return nil }
+		let types = registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .image) == true }
 
-		return await withCheckedContinuation { continuation in
-			_ = loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data.map { .data($0, name: name) }) }
+		guard let type = types.contains(UTType.gif.identifier) ? UTType.gif.identifier : types.first, let data = await data(for: type) else { return nil }
+
+		let html = type != UTType.gif.identifier && hasItemConformingToTypeIdentifier(UTType.html.identifier) ? await self.data(for: UTType.html.identifier) : nil
+
+		return PictureDraft.Source(copied: data, name: name, html: html.map { String(decoding: $0, as: UTF8.self) })
+	}
+
+	private func data(for type: String) async -> Data? {
+		await withCheckedContinuation { continuation in
+			_ = loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data) }
 		}
+	}
+}
+
+private extension PictureDraft.Source {
+	/// A picture from another application, with the HTML that came with it if it is still.
+	init(copied data: Data, name: String, html: String?) {
+		self = html.flatMap(PictureLink.init).map { .still(data, name: name, original: $0) } ?? .data(data, name: name)
 	}
 }
 
@@ -313,7 +336,9 @@ extension NSPasteboard {
 		guard string(forType: .string) == nil else { return [] }
 
 		return (pasteboardItems ?? []).compactMap { item in
-			item.availableType(from: Self.pictureTypes).flatMap(item.data).map { .data($0, name: String(localized: "Picture")) }
+			guard let type = item.availableType(from: Self.pictureTypes), let data = item.data(forType: type) else { return nil }
+
+			return PictureDraft.Source(copied: data, name: String(localized: "Picture"), html: type.rawValue == UTType.gif.identifier ? nil : item.string(forType: .html))
 		}
 	}
 }

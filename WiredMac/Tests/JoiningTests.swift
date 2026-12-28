@@ -634,6 +634,234 @@ class JoiningTests: ServerTestCase {
 		XCTAssertEqual(PasswordProblem(of: "lighthouse", repeated: "", login: "zoe", old: "lighthouse"), .sameAsBefore)
 	}
 
+	// MARK: - Invitations
+
+	private func link(_ code: String, to server: TestServer) throws -> URL {
+		try XCTUnwrap(URL(string: Invitation(address: server.address, code: code).link))
+	}
+
+	func testInvitation() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server)
+		let code = try await createCode(admin)
+		let model = try makeModel(), link = try link(code, to: server)
+
+		model.open(link)
+
+		let form = try await registration(model)
+
+		// Everything else is left to the user.
+		XCTAssertEqual(form.address, server.address)
+		XCTAssertEqual(form.code, InvitationCode.grouped(code))
+		XCTAssertEqual([form.login, form.password], ["", ""])
+		XCTAssertFalse(form.canRegister)
+		XCTAssertTrue(model.sessions.isEmpty)
+		fill(form, login: "zoe", code: form.code)
+		form.savesBookmark = true
+		model.register(form)
+		try await wait { model.sessions.count == 1 }
+		XCTAssertEqual(model.sessions[0].login, "zoe")
+		XCTAssertEqual(model.form, AppModel.Form())
+		XCTAssertEqual(model.settings.bookmarks.map(\.address), [server.address])
+
+		// Nobody needs the code any more, so it is nowhere.
+		let saved = try XCTUnwrap(UserDefaults(suiteName: applicationID)?.persistentDomain(forName: applicationID))
+
+		XCTAssertFalse(saved.isEmpty)
+		XCTAssertFalse(String(describing: saved.mapValues { value in (value as? Data).map { String(decoding: $0, as: UTF8.self) } ?? String(describing: value) }).contains(code))
+		model.sessions.forEach(model.close)
+
+		// Somebody else is too late.
+		model.settings.bookmarks = []
+		model.open(link)
+
+		let late = try await registration(model)
+
+		fill(late, login: "noor", code: late.code)
+		model.register(late)
+		try await wait { !late.isRunning }
+		XCTAssertEqual(late.failure, RegistrationFailure.refused(ServerError(code: .invalidInvitation, text: "")).failureReason)
+		XCTAssertNotNil(model.sheet)
+	}
+
+	/// A link in the field for the address does the same, unless the user has a login.
+	func testPastedInvitation() async throws {
+		let server = try await startJoiningServer(), model = try makeModel()
+		let link = try link("hello", to: server).absoluteString
+
+		for ask in [model.connect, model.askForRegistration] {
+			model.form = AppModel.Form(address: link)
+			ask()
+
+			let form = try await registration(model)
+
+			// The user sees what is wrong with it.
+			XCTAssertEqual(form.code, "hello")
+			XCTAssertEqual(form.problem, .code)
+			model.sheet = nil
+		}
+
+		model.form = AppModel.Form(address: link, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.count == 1 }
+		XCTAssertNil(model.sheet)
+		model.sessions.forEach(model.close)
+	}
+
+	func testInvitationOfGuest() async throws {
+		let server = try await startJoiningServer(), model = try makeModel()
+
+		model.form = AppModel.Form(address: server.address.hostAndPort)
+		model.connect()
+		try await wait { model.sessions.first?.canRegister == true }
+		model.open(try link("K7QF2MZX4RTB3WNA", to: server))
+
+		let form = try await registration(model)
+
+		XCTAssertTrue(form.guest === model.sessions[0])
+		XCTAssertEqual(form.code, "K7QF 2MZX 4RTB 3WNA")
+		XCTAssertFalse(model.isConnecting)
+		model.sheet = nil
+		model.sessions.forEach(model.close)
+	}
+
+	/// Whoever has an account on the server sees that, and can create another one.
+	func testInvitationWithAccount() async throws {
+		let server = try await startJoiningServer(), model = try makeModel(), link = try link("K7QF2MZX4RTB3WNA", to: server)
+
+		func createAnother(_ login: String) async throws {
+			let question = try XCTUnwrap(model.alerts.accountQuestion)
+
+			XCTAssertEqual(question.login, login)
+			XCTAssertNil(model.sheet)
+			XCTAssertFalse(model.isConnecting)
+			model.alerts.dismiss()
+			question.create()
+
+			let form = try await registration(model)
+
+			XCTAssertNil(form.guest)
+			XCTAssertEqual(form.code, "K7QF 2MZX 4RTB 3WNA")
+			model.sheet = nil
+		}
+
+		let bookmark = Bookmark(name: "Harbor", address: server.address, login: "alex")
+
+		model.settings.bookmarks = [Bookmark(name: "Guest", address: server.address, login: ""), bookmark]
+		model.open(link)
+		XCTAssertEqual(model.page, .bookmark(bookmark.id))
+		try await createAnother("alex")
+
+		// Somebody who waits for an account has none yet.
+		model.settings.applications = ["alex@\(server.address.key)": .now]
+		model.open(link)
+		XCTAssertNil(model.alerts.accountQuestion)
+		_ = try await registration(model)
+		model.sheet = nil
+
+		(model.settings.bookmarks, model.settings.applications) = ([], [:])
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.ownPerson != nil }
+		model.show(.start)
+		model.open(link)
+		XCTAssertEqual(model.page, .session(model.sessions[0].id, .chat))
+		try await createAnother("admin")
+		model.sessions.forEach(model.close)
+	}
+
+	func testInvitationToOtherServers() async throws {
+		let code = "K7QF2MZX4RTB3WNA"
+
+		// One where nobody can create an account, and one that doesn't know accounts. The code is still there.
+		for server in [try await startJoiningServer(.off), try await startServer(.wired)] {
+			let model = try makeModel()
+
+			model.open(try link(code, to: server))
+			try await wait { model.alerts.failure != nil }
+			XCTAssertEqual(model.alerts.failure?.title, "No New Accounts")
+			XCTAssertNil(model.sheet)
+			XCTAssertEqual(Invitation(model.form.address)?.code, code)
+		}
+
+		// One where nobody needs a code.
+		let server = try await startJoiningServer(.open), model = try makeModel()
+
+		model.open(try link(code, to: server))
+
+		let form = try await registration(model)
+
+		XCTAssertEqual(form.mode, .open)
+		fill(form, login: "zoe", code: form.code)
+		model.register(form)
+		try await wait { model.sessions.count == 1 }
+		model.sessions.forEach(model.close)
+	}
+
+	func testInvitationWithOtherCertificate() async throws {
+		let server = try await startJoiningServer(), model = try makeModel()
+
+		try await certificates.add([server.address: "00"])
+		model.open(try link("K7QF2MZX4RTB3WNA", to: server))
+		try await wait { model.alerts.certificateQuestion != nil }
+		XCTAssertNil(model.sheet)
+
+		let question = try XCTUnwrap(model.alerts.certificateQuestion)
+
+		model.alerts.dismiss()
+		question.accept()
+
+		let form = try await registration(model)
+
+		XCTAssertEqual(form.code, "K7QF 2MZX 4RTB 3WNA")
+	}
+
+	/// The first start asks for the old settings, and what the user has open is not replaced.
+	func testInvitationAtStart() async throws {
+		let server = try await startJoiningServer()
+		let model = AppModel(settings: Settings(defaults: try XCTUnwrap(UserDefaults(suiteName: applicationID))), certificates: certificates, passwords: passwords, connectsAtStart: true)
+
+		model.sheet = .newTracker(address: "")
+		model.open(try link("K7QF2MZX4RTB3WNA", to: server))
+		await model.connectAtStart()
+
+		guard case .newTracker = model.sheet else { return XCTFail("another sheet") }
+
+		XCTAssertFalse(model.isConnecting)
+		model.sheet = nil
+		try await wait { model.isConnecting || model.sheet != nil }
+
+		let form = try await registration(model)
+
+		XCTAssertEqual(form.code, "K7QF 2MZX 4RTB 3WNA")
+	}
+
+	/// One text for each code that is still known, without the address of the test, which others can't use.
+	func testInvitationText() async throws {
+		let server = try await startJoiningServer()
+		let admin = try await logInAdmin(to: server), codes = admin.codes
+		let (created, _) = await codes.create(count: 2, validFor: nil, note: "")
+
+		try await wait { codes.list.count == 2 && !codes.isLoading }
+
+		let texts = codes.invitations(with: codes.list).components(separatedBy: "\n\n--------------------\n\n")
+
+		XCTAssertEqual(texts.count, 2)
+
+		for (text, code) in zip(texts, created.reversed()) {
+			XCTAssertTrue(text.hasPrefix("You are invited to the server “Test Server”."), text)
+			XCTAssertTrue(text.contains("[address of the server]\nInvitation code: \(InvitationCode.grouped(try XCTUnwrap(code.code)))\n"), text)
+		}
+
+		XCTAssertTrue(codes.hasLocalAddress)
+
+		let other = try await logInAdmin(to: server)
+
+		other.codes.load()
+		try await wait { other.codes.list.count == 2 }
+		XCTAssertEqual(other.codes.invitations(with: other.codes.list), "")
+	}
+
 	// MARK: - Codes
 
 	func testInvitationCodes() async throws {
@@ -682,6 +910,7 @@ class JoiningTests: ServerTestCase {
 		try await server.order("off")
 		try await wait { !codes.canCreate }
 		XCTAssertTrue(codes.canList)
+		XCTAssertEqual([codes.obstacle, helper.codes.obstacle], [.registrationIsOff, .registrationIsOff])
 
 		let editor = try await edit(user("helper"), in: admin.accounts)
 

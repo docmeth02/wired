@@ -239,7 +239,13 @@ final class ImageTests: ViewTestCase {
 
 		model.show(.codes, of: session)
 		try await wait { !codes.isLoading }
-		try await draw(model, name: "codes-none", showing: "No Invitation Codes")
+		try await draw(model, name: "codes-none", showing: "No Invitation Codes", "With a code, somebody can")
+		// The window follows the settings of the server.
+		try await server.order("off")
+		try await wait { codes.obstacle == .registrationIsOff }
+		try await draw(model, name: "codes-none-closed", showing: "No Invitation Codes", "does not accept new accounts", "new accounts group", "Never")
+		try await server.order("invite")
+		try await wait { codes.obstacle == nil }
 
 		let (created, error) = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe and her sister")
 
@@ -248,6 +254,11 @@ final class ImageTests: ViewTestCase {
 		try await wait { codes.list.count == 3 && !codes.isLoading }
 		codes.selection = [created[0].id]
 		try await draw(model, name: "codes", showing: "for Zoe and her sister", InvitationCode.grouped(try XCTUnwrap(created[0].code)))
+		try await server.order("off")
+		try await wait { codes.obstacle == .registrationIsOff }
+		try await draw(model, name: "codes-closed", showing: "for Zoe and her sister", "does not accept new accounts")
+		try await server.order("invite")
+		try await wait { codes.obstacle == nil }
 
 		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat = 480, showing texts: String...) async throws {
 			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)
@@ -255,7 +266,7 @@ final class ImageTests: ViewTestCase {
 
 		try await drawSheet(.newCodes(session), name: "codes-new", showing: "Each code creates one account")
 		try await draw(NewCodesView(codes: codes, created: created).background(.background), name: "codes-created", size: NSSize(width: 540, height: 480),
-			showing: ["Copy the codes now"])
+			showing: ["Copy the codes now", "Copy Invitation", "Put the right one into the invitation"])
 		try await drawSheet(.password(session), name: "password", showing: "This changes the password of")
 
 		let guest = try await logIn("Zoe", to: server)
@@ -295,7 +306,7 @@ final class ImageTests: ViewTestCase {
 
 		let form = Registration(guest: guest)
 
-		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends")
+		try await drawSheet(.registration(form), name: "registration", showing: "You get an account on", "The connection as a guest ends", "Address: ")
 		(form.login, form.password, form.repeatedPassword, form.code) = ("zoe", "lighthouse", "lighthorse", "K7QF 2MZX 4RTB 3WNA")
 		try await drawSheet(.registration(form), name: "registration-problem", showing: "The passwords are not the same")
 
@@ -723,6 +734,15 @@ final class ImageTests: ViewTestCase {
 		try await draw(model, name: "pictures-chat-all", showing: "was deleted", "Keep the original size", "Everybody can see", "yesterday")
 
 		// Without the note about the file that is none.
+		chat.pictures.remove(chat.pictures.items[1])
+
+		// Nobody answers at this address.
+		let link = try XCTUnwrap(PictureLink(html: "<img src=\"https://pictures.invalid/buoy.gif\">"))
+
+		chat.pictures.linkConfiguration.protocolClasses = [StandIn.self]
+		chat.pictures.add([.still(try TestPicture.photo(.png), name: "Buoy.png", original: link)], maximumCount: 4)
+		try await wait { chat.pictures.readingCount == 0 && chat.pictures.items.count == 2 }
+		try await draw(model, name: "pictures-chat-still", showing: "Only the still picture is used")
 		chat.pictures.remove(chat.pictures.items[1])
 		model.settings.chatAppearance.isCompact.toggle()
 		try await draw(model, name: "pictures-chat-compact", showing: "Mira: Lighthouse")
