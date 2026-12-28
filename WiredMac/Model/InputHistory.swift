@@ -15,11 +15,16 @@ struct InputHistory {
 
 	/// Keeps a text that is taken out of the field without being sent, unless it is the entry that is shown.
 	mutating func keep(_ text: FormattedText) {
-		if position < entries.count, entries[position] == text {
+		if text == shown {
 			position = entries.count
 		} else {
 			append(text)
 		}
+	}
+
+	/// The entry that is shown, or `nil` at the end.
+	var shown: FormattedText? {
+		position < entries.count ? entries[position] : nil
 	}
 
 	/// The entry before the one that is shown, or `nil` at the start.

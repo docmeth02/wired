@@ -6,6 +6,8 @@ struct InputField: View {
 	/// What the user asks for with a key.
 	enum Key {
 		case send, sendAction, complete, previous, next
+		/// An arrow with the Option key, which looks for what was sent.
+		case previousSent, nextSent
 		/// Empties the field, which it does itself if the key is not used.
 		case clear
 		/// A key that moves through the text above the field.
@@ -98,6 +100,10 @@ private struct InputTextField: NSViewRepresentable {
 		textView.isAutomaticQuoteSubstitutionEnabled = false
 		textView.isAutomaticDashSubstitutionEnabled = false
 		textView.delegate = context.coordinator
+		// The system can keep the last text view of a window, which must not hold the session.
+		textView.onOptionArrow = { [weak textView, weak coordinator = context.coordinator] key in
+			textView.map { coordinator?.receive(key, in: $0) == true } == true
+		}
 
 		scrollView.drawsBackground = false
 		scrollView.hasVerticalScroller = true
@@ -118,7 +124,6 @@ private struct InputTextField: NSViewRepresentable {
 		context.coordinator.updateText(of: textView)
 		textView.prompt = prompt
 		textView.takesLines = takesLines
-
 
 		if textView.pictureTarget != pictureTarget {
 			textView.pictureTarget = pictureTarget
@@ -253,6 +258,14 @@ private struct InputTextField: NSViewRepresentable {
 			return isUsed
 		}
 
+		func receive(_ key: InputField.Key, in textView: NSTextView) -> Bool {
+			let isUsed = field.onKey(key)
+
+			updateText(of: textView)
+
+			return isUsed
+		}
+
 		/// Without formatting, the view does it.
 		private func insertNewline() -> Bool {
 			if field.formatter.isEnabled {
@@ -350,6 +363,8 @@ private extension NSTextView {
 final class PromptTextView: NSTextView {
 	weak var formatter: TextFormatter?
 	var takesLines = false
+	/// Returns whether the key was used.
+	var onOptionArrow: ((InputField.Key) -> Bool)?
 	/// What takes pictures, which are never a part of the text.
 	var pictureTarget: PictureTarget?
 
@@ -376,10 +391,12 @@ final class PromptTextView: NSTextView {
 		}
 	}
 
-	/// The system makes no difference between Return with and without Shift.
+	/// The system makes no difference between Return with and without Shift, and makes two commands of an arrow with Option.
 	override func keyDown(with event: NSEvent) {
 		if takesLines, !hasMarkedText(), event.isShiftReturn {
 			doCommand(by: #selector(insertLineBreak))
+		} else if !hasMarkedText(), let key = event.optionArrow, onOptionArrow?(key) == true {
+			return
 		} else {
 			super.keyDown(with: event)
 		}
@@ -549,7 +566,21 @@ final class PromptTextView: NSTextView {
 private extension NSEvent {
 	var isShiftReturn: Bool {
 		charactersIgnoringModifiers.map { ["\r", "\u{3}"].contains($0) } == true
-			&& modifierFlags.intersection([.shift, .control, .option, .command]) == .shift
+			&& modifiers == .shift
+	}
+
+	var optionArrow: InputField.Key? {
+		guard modifiers == .option else { return nil }
+
+		return switch specialKey {
+		case .upArrow: .previousSent
+		case .downArrow: .nextSent
+		default: nil
+		}
+	}
+
+	private var modifiers: ModifierFlags {
+		modifierFlags.intersection([.shift, .control, .option, .command])
 	}
 }
 

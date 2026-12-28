@@ -357,9 +357,14 @@ final class Chat: Identifiable {
 		draft = FormattedText()
 	}
 
-	/// Shows what was typed before or after that. Returns whether there is something.
+	/// Whether nothing in the field is new since it was sent.
+	var hasOnlyHistory: Bool {
+		draft.isEmpty || history.shown.map(usable) == draft
+	}
+
+	/// Shows what was typed before or after that. Returns whether there is something. An old text that was changed stays.
 	func showHistory(isForward: Bool) -> Bool {
-		guard let text = isForward ? history.next() : history.previous(current: draft) else { return false }
+		guard history.shown == nil || hasOnlyHistory, let text = isForward ? history.next() : history.previous(current: draft) else { return false }
 
 		draft = usable(text)
 

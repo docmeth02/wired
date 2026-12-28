@@ -850,6 +850,17 @@ final class Session: Identifiable {
 		chat.transcript.entries.last { $0.isOwn && $0.content.nick != nil }.flatMap { canEdit($0, in: chat) ? $0 : nil }
 	}
 
+	/// The next line of the user before or after the one that is being edited, if it can be edited as well.
+	func nextEditableLine(in chat: Chat, isForward: Bool) -> Transcript.Entry? {
+		let lines = chat.transcript.entries
+
+		guard let number = chat.editing?.number, let index = lines.lastIndex(where: { $0.number == number }) else { return nil }
+
+		func isOwn(_ line: Transcript.Entry) -> Bool { line.isOwn && line.content.nick != nil }
+
+		return (isForward ? lines[(index + 1)...].first(where: isOwn) : lines[..<index].last(where: isOwn)).flatMap { canEdit($0, in: chat) ? $0 : nil }
+	}
+
 	private func saveEditedLine(_ text: FormattedText, in chat: Chat) {
 		guard let editing = chat.editing, !isSavingLine else { return }
 		guard text != editing.text else { return chat.endEditing() }

@@ -571,6 +571,158 @@ final class ChatViewTests: ViewTestCase {
 	}
 
 	/// Shift-Return begins a new line if the server keeps the lines together, and sends the text to others.
+	/// The arrows in the empty field edit what the user has said last, and those with the Option key bring back what was sent.
+	func testArrows() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, server) = try await connect(model)
+		let mira = try await logIn("Mira", to: server)
+		let chat = session.publicChat
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+
+		try await wait { (window.firstResponder as? NSTextView)?.isEditable == true && session.takesLinesInChat && chat.people.count == 2 }
+
+		let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+
+		func up(_ modifiers: NSEvent.ModifierFlags = []) throws { try press("\u{F700}", 126, modifiers.union([.function, .numericPad]), in: window) }
+		func down(_ modifiers: NSEvent.ModifierFlags = []) throws { try press("\u{F701}", 125, modifiers.union([.function, .numericPad]), in: window) }
+
+		func check(_ text: String, isEditing: Bool, line: UInt = #line) {
+			XCTAssertEqual(field.string, text, line: line)
+			XCTAssertEqual(chat.draft.string, text, line: line)
+			XCTAssertEqual(chat.editing != nil, isEditing, line: line)
+		}
+
+		func count(_ text: String) -> Int { chat.transcript.entries.count { $0.plainText == text } }
+
+		// Nothing is there yet.
+		try up()
+		check("", isEditing: false)
+
+		for text in ["first", "/me waves", "two\nlines"] {
+			session.submit(FormattedText(text), in: chat)
+		}
+
+		try await wait { chat.transcript.entries.last?.plainText == "Alex: two\nlines" }
+		mira.submit("of others", in: mira.publicChat)
+		try await wait { chat.transcript.entries.last?.plainText == "Mira: of others" }
+
+		// The last own line has two lines, through which the cursor moves first.
+		try up()
+		check("two\nlines", isEditing: true)
+		try up()
+		check("two\nlines", isEditing: true)
+		try up()
+		check("waves", isEditing: true)
+		try up()
+		check("first", isEditing: true)
+		try up()
+		check("first", isEditing: true)
+		try down()
+		check("waves", isEditing: true)
+		try down()
+		check("two\nlines", isEditing: true)
+		try down()
+		check("", isEditing: false)
+
+		// Without a change, nothing is sent.
+		try up()
+		try press("\r", 36, in: window)
+		check("", isEditing: false)
+
+		// A changed text stays where it is, and comes back after Escape with the Option key.
+		try up()
+		field.insertText("!", replacementRange: field.selectedRange())
+		try up()
+		try up()
+		try down()
+		try down()
+		check("two\nlines!", isEditing: true)
+		try press("\u{1B}", 53, in: window)
+		check("", isEditing: false)
+		XCTAssertEqual(count("Alex: two\nlines"), 1)
+		try up(.option)
+		check("two\nlines!", isEditing: false)
+		try up(.option)
+		check("two\nlines", isEditing: false)
+		try up(.option)
+		check("/me waves", isEditing: false)
+		try down(.option)
+		try down(.option)
+		try down(.option)
+		check("", isEditing: false)
+
+		// An old text that was changed stays as well.
+		try up(.option)
+		field.insertText("?", replacementRange: field.selectedRange())
+		try up(.option)
+		try down(.option)
+		try down()
+		check("two\nlines!?", isEditing: false)
+		try press("\u{1B}", 53, in: window)
+		check("", isEditing: false)
+		try up(.option)
+		check("two\nlines!?", isEditing: false)
+		try down(.option)
+
+		// What was typed stays, and so do pictures.
+		field.insertText("one two", replacementRange: field.selectedRange())
+		try up(.option)
+		check("one two", isEditing: false)
+		XCTAssertEqual(field.selectedRange().location, 0)
+		try down(.option)
+		XCTAssertEqual(field.selectedRange().location, 7)
+		try up()
+		check("two\nlines!?", isEditing: false)
+		try down()
+		check("one two", isEditing: false)
+		try press("\u{1B}", 53, in: window)
+		check("", isEditing: false)
+		chat.pictures.add([.data(try TestPicture.photo(.png), name: "Harbor.png")], maximumCount: 1, maximumBytes: 1_000_000)
+		try await wait { chat.pictures.items.count == 1 }
+		try up()
+		check("two\nlines", isEditing: true)
+		field.insertText("!", replacementRange: field.selectedRange())
+		try press("\r", 36, in: window)
+		try await wait { chat.editing == nil && count("Alex: two\nlines! (edited)") == 1 }
+		check("", isEditing: false)
+		XCTAssertEqual(chat.pictures.items.count, 1)
+		chat.pictures.removeAll()
+
+		// Without the last line, it is the one before.
+		session.delete(try XCTUnwrap(session.lastEditableLine(in: chat)))
+		try await wait { count("Alex: two\nlines! (edited)") == 0 }
+		try up()
+		check("waves", isEditing: true)
+		try press("\u{1B}", 53, in: window)
+		mira.close()
+
+		// Nothing can be edited in a private chat or on an old server, where the text comes back.
+		session.startPrivateChat(with: session.publicChat.people[0])
+		try await wait { session.privateChats.first?.isLoading == false && window.firstResponder !== field && (window.firstResponder as? NSTextView)?.isEditable == true }
+
+		let privateChat = session.privateChats[0]
+
+		session.submit("Hello", in: privateChat)
+		try await wait { privateChat.transcript.entries.contains { $0.plainText == "Alex: Hello" } }
+		try up()
+		XCTAssertEqual(privateChat.draft, "Hello")
+		XCTAssertNil(privateChat.editing)
+		model.close(session)
+
+		let (old, _) = try await connect(model, version: .plain)
+
+		try await wait { (window.firstResponder as? NSTextView)?.isEditable == true }
+		old.submit("Hello", in: old.publicChat)
+		try await wait { old.publicChat.transcript.entries.last?.plainText == "Alex: Hello" }
+		try up()
+		XCTAssertEqual(old.publicChat.draft, "Hello")
+		XCTAssertNil(old.publicChat.editing)
+		try down()
+		try up(.option)
+		XCTAssertEqual(old.publicChat.draft, "Hello")
+		model.close(old)
+	}
+
 	func testSeveralLines() async throws {
 		let pasteboard = NSPasteboard(name: NSPasteboard.Name("WiredMacTest-\(UUID().uuidString)"))
 
