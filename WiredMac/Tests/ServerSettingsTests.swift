@@ -369,3 +369,117 @@ final class ServerSettingsTests: ServerTestCase {
 		XCTAssertEqual(configuration.settings.count, 200)
 	}
 }
+
+/// The same with the server itself.
+final class ServerConfigurationTests: ServerTestCase {
+	private func load(_ session: Session) async throws -> ServerConfiguration {
+		try await wait { session.configuration.canLoad }
+		session.configuration.load()
+		try await wait { !session.configuration.settings.isEmpty }
+
+		return session.configuration
+	}
+
+	private func save(_ configuration: ServerConfiguration) async throws {
+		XCTAssertTrue(configuration.canSave)
+		configuration.saveAnyway()
+		try await wait { !configuration.isSaving }
+	}
+
+	/// The page has a field for everything that the server can change, and shows all its values.
+	func testSettings() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let configuration = try await load(logIn("Alex", to: server, login: "admin"))
+
+		XCTAssertEqual(configuration.file, .writable)
+
+		for setting in configuration.settings {
+			let key = try XCTUnwrap(setting.key, setting.name)
+
+			XCTAssertEqual(key.format == nil, setting.isFixed, setting.name)
+
+			if let format = key.format, key != .banner {
+				XCTAssertNil(format.problem(setting.entry), "\(setting.name) \(setting.value)")
+				XCTAssertEqual(format.value(of: setting.entry), setting.value, setting.name)
+			}
+		}
+
+		for key in ServerSetting.Key.allCases where key.format != nil {
+			XCTAssertNotNil(configuration.setting(key), key.rawValue)
+		}
+	}
+
+	func testChanges() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), other = try await logIn("Noor", to: server, login: "admin")
+		let configuration = try await load(session), otherConfiguration = try await load(other)
+
+		otherConfiguration.setText("Noor's", for: .name)
+		configuration.setText("Quay", for: .name)
+		configuration.setText("20", for: .idleTime)
+		configuration.setOn(true, for: .newsLimit)
+		configuration.setText("", for: .totalUploads)
+		configuration.setText("unlimited", for: .connectsTime)
+		configuration.setBanner(NSImage(size: NSSize(width: 100, height: 20), flipped: false) { bounds in
+			NSColor.systemTeal.setFill()
+			bounds.fill()
+
+			return true
+		})
+		try await save(configuration)
+		XCTAssertFalse(configuration.hasChanges)
+		XCTAssertEqual(configuration.setting(.name)?.value, "Quay")
+		XCTAssertEqual(configuration.setting(.idleTime)?.value, "1200")
+		XCTAssertEqual(configuration.setting(.newsLimit)?.value, "100")
+		XCTAssertEqual(configuration.setting(.totalUploads)?.value, "0")
+		XCTAssertEqual(configuration.setting(.connectsTime)?.value, "unlimited")
+		try await wait { session.banner != nil && other.banner != nil }
+		try await wait { otherConfiguration.changedByOthers == [.name] }
+		XCTAssertEqual(otherConfiguration.text(.name), "Noor's")
+		XCTAssertEqual(otherConfiguration.text(.idleTime), "20")
+
+		configuration.removeBanner()
+		try await save(configuration)
+		try await wait { session.banner == nil }
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Nothing is changed if a single value is wrong.
+	func testRefusedValues() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let configuration = try await load(logIn("Alex", to: server, login: "admin"))
+		let name = configuration.setting(.name)
+
+		configuration.setText("Quay", for: .name)
+		configuration.setText("maybe", for: .newAccounts)
+		try await save(configuration)
+		XCTAssertNotNil(configuration.problem(.newAccounts))
+		configuration.revert(.newAccounts)
+		configuration.setText("nobody", for: .newAccountsGroup)
+		try await save(configuration)
+		XCTAssertEqual(configuration.problem(.newAccountsGroup), String(localized: "The server has no such group."))
+		XCTAssertEqual(configuration.setting(.name), name)
+		XCTAssertEqual(configuration.text(.name), "Quay")
+		XCTAssertNil(alerts.current)
+	}
+
+	/// Somebody edits the file at the same time.
+	func testChangedFile() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let configuration = try await load(logIn("Alex", to: server, login: "admin"))
+
+		configuration.setText("Quay", for: .name)
+		try await server.order("set idle-time 1800")
+		try await save(configuration)
+		XCTAssertEqual(configuration.file, .changed)
+		XCTAssertEqual(configuration.text(.name), "Quay")
+		XCTAssertNil(alerts.current)
+
+		try await server.order("reload")
+		try await wait { configuration.text(.idleTime) == "30" }
+		configuration.load()
+		try await wait { configuration.canSave }
+		try await save(configuration)
+		XCTAssertEqual(configuration.setting(.name)?.value, "Quay")
+	}
+}

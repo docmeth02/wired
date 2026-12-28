@@ -11,6 +11,8 @@ These lines of input change a wired, and "ok" is the answer to each:
 
   account NAME RIGHT=0|1 ...  gives rights to an account, which is created with the password "secret" if necessary
   history N                   the public chat is stored for N seconds
+  set NAME VALUE              somebody writes a setting into the configuration, with "-" for the spaces in its name
+  reload                      the server reads its configuration
   restart                     it ends and starts again
   kill                        the same, but it has no time to end
   reset                       the same as restart, but it finds no stored data any more
@@ -143,6 +145,11 @@ class Wired:
         elif command == "attachments":
             self.server.settings["attachments"] = "yes"
             self.server.write_config()
+            self.server.send_signal(signal.SIGHUP)
+        elif command == "set":
+            self.server.settings[arguments[0].replace("-", " ")] = " ".join(arguments[1:])
+            self.server.write_config()
+        elif command == "reload":
             self.server.send_signal(signal.SIGHUP)
         elif command == "history":
             self.server.settings["history time"] = arguments[0]
