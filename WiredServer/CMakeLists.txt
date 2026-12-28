@@ -59,8 +59,8 @@ set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT
 
 # Everything but the entry point, so that the tests can use it. Accounts, settings, pictures of users and fields with
 # their names look like those of Wired Classic, whose sources they share.
-set(shared Link/BlockingWork.swift Model/Icon.swift Views/AccountParts.swift Views/AvatarView.swift Views/LabeledField.swift
-	Views/SettingsControls.swift)
+set(shared Link/BlockingWork.swift Model/ArrayByID.swift Model/Icon.swift Views/AccountParts.swift Views/AvatarView.swift
+	Views/LabeledField.swift Views/SettingsControls.swift)
 list(TRANSFORM shared PREPEND ${PROJECT_SOURCE_DIR}/WiredMac/)
 file(GLOB sources CONFIGURE_DEPENDS Model/*.swift Views/*.swift)
 add_library(WiredServerKit STATIC ${sources} ${shared} ${headers_source})

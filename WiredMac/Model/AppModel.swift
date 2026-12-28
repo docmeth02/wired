@@ -62,8 +62,6 @@ final class AppModel {
 		}
 	}
 
-	private static let profileDelay = Duration.seconds(1)
-
 	/// What the user has to confirm before a bookmark or tracker is removed.
 	struct Removal {
 		let title: String
@@ -176,8 +174,6 @@ final class AppModel {
 	@ObservationIgnored private var isConnectingAtStart: Bool
 	/// The sessions that get a bookmark, or a new password in the one that they have, when they are connected again.
 	private var sessionsToSave: Set<Session.ID> = []
-	/// Tells the servers about a new profile when the user has finished typing.
-	@ObservationIgnored private var profileUpdate: Task<Void, Never>?
 	/// What the trackers have told since the start.
 	@ObservationIgnored private var trackers: [TrackerBookmark.ID: Tracker] = [:]
 	/// The last change of a password. The next one waits for it.
@@ -207,7 +203,7 @@ final class AppModel {
 		}
 
 		observeChanges { [weak self] in self?.unreadCount } change: { [weak self] in self?.events.setBadge($0) }
-		observeChanges { [weak self] in self?.profiles } change: { [weak self] _ in self?.scheduleProfileUpdate() }
+		observeChanges { [weak self] in self?.profiles } change: { [weak self] _ in self?.sendProfiles() }
 	}
 
 	var isConnecting: Bool {
@@ -250,13 +246,14 @@ final class AppModel {
 		sessions.map { settings.profile(for: $0.bookmarkID) }
 	}
 
-	private func scheduleProfileUpdate() {
-		profileUpdate?.cancel()
-		profileUpdate = Task { [weak self] in
-			if (try? await Task.sleep(for: Self.profileDelay)) != nil {
-				self?.sessions.forEach { $0.sendProfile() }
-			}
-		}
+	private func sendProfiles() {
+		sessions.forEach { $0.sendProfile() }
+	}
+
+	/// Saves what the user is still typing in the settings, and tells the servers while there is time.
+	func finishEditing() {
+		unfinishedEdits.save()
+		sendProfiles()
 	}
 
 	/// Shows what a notice was about.
@@ -367,6 +364,11 @@ final class AppModel {
 
 	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
 	func connect(to bookmark: Bookmark, password: String? = nil) {
+		unfinishedEdits.save()
+
+		// The user may have been changing it.
+		let bookmark = settings.bookmarks[like: bookmark]
+
 		start(Request(address: bookmark.address, credentials: password.map { Credentials(login: bookmark.loginOrGuest, password: $0) },
 			bookmark: bookmark))
 	}
@@ -466,6 +468,8 @@ final class AppModel {
 
 	private func start(_ request: Request, accepting change: CertificateChange? = nil) {
 		guard !isConnecting else { return }
+
+		unfinishedEdits.save()
 
 		if let session = sessions.first(where: { $0.address == request.address && $0.credentials.login == request.login }) {
 			show(.chat, of: session)
@@ -591,6 +595,7 @@ final class AppModel {
 			form = Form()
 		}
 
+		session.finishEdits = { [unfinishedEdits] in unfinishedEdits.save() }
 		session.savedCredentials = { [weak self, weak session] in
 			guard let self, let session else { return nil }
 

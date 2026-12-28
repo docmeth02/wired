@@ -28,7 +28,7 @@ final class ConfigModel {
 	}
 
 	/// A tracker as its address and category, which the file has as one URL.
-	struct Tracker: Identifiable {
+	struct Tracker: Hashable, Identifiable {
 		let id = UUID()
 		let url: String
 		var host: String
