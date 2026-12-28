@@ -23,7 +23,8 @@ struct MemberProfileView: View {
 	let nick: String
 
 	@State private var profile: MemberProfile?
-	@State private var draft: ProfileDraft?
+	/// Exists while the owner edits the profile.
+	@State private var editor: ProfileEditor?
 	@State private var problem: String?
 	@State private var isSaving = false
 	@Environment(\.dismiss) private var dismiss
@@ -32,13 +33,13 @@ struct MemberProfileView: View {
 		self.session = session
 		self.login = login
 		self.nick = nick
-		_draft = State(initialValue: draft)
+		_editor = State(initialValue: draft.map(ProfileEditor.init))
 	}
 
 	var body: some View {
 		SheetFrame("Profile", width: .text) {
-			if let binding = Binding($draft) {
-				ProfileForm(session: session, nick: nick, draft: binding)
+			if let editor {
+				ProfileForm(session: session, nick: nick, editor: editor)
 					.disabled(isSaving)
 			} else if let profile {
 				ScrollView {
@@ -52,19 +53,19 @@ struct MemberProfileView: View {
 					.frame(maxWidth: .infinity, minHeight: 80)
 			}
 
-			ProblemText(draft.flatMap { $0.problem(in: session) } ?? problem)
+			ProblemText(draftProblem ?? problem)
 		} buttons: {
-			if draft != nil {
-				Button("Cancel", role: .cancel) { (draft, problem) = (nil, nil) }
+			if editor != nil {
+				Button("Cancel", role: .cancel) { (editor, problem) = (nil, nil) }
 					.keyboardShortcut(.cancelAction)
 					.disabled(isSaving)
 				Button("Save", action: save)
 					.keyboardShortcut(.return, modifiers: .command)
 					.buttonStyle(.borderedProminent)
-					.disabled(isSaving || !session.isConnected || draft?.problem(in: session) != nil)
+					.disabled(isSaving || !session.isConnected || draftProblem != nil)
 			} else {
 				if isOwn, session.canEditProfile || !session.isHiddenByServer, let profile {
-					Button("Edit…") { draft = ProfileDraft(profile) }
+					Button("Edit…") { editor = ProfileEditor(ProfileDraft(profile)) }
 						.disabled(!session.isConnected)
 				}
 
@@ -72,12 +73,16 @@ struct MemberProfileView: View {
 					.keyboardShortcut(.defaultAction)
 			}
 		}
-		.interactiveDismissDisabled(isSaving || draft != nil)
+		.interactiveDismissDisabled(isSaving || editor != nil)
 		.task { await load() }
 	}
 
 	private var isOwn: Bool {
 		session.isOwnAccount(login, isMember: true)
+	}
+
+	private var draftProblem: String? {
+		editor?.draft.problem(in: session)
 	}
 
 	private func load() async {
@@ -92,18 +97,18 @@ struct MemberProfileView: View {
 	}
 
 	private func save() {
-		guard let draft, let profile else { return }
+		guard let editor, let profile else { return }
 
-		let changes = draft.changes(from: profile, in: session)
+		let changes = editor.draft.changes(from: profile, in: session)
 
-		guard !changes.isEmpty else { return self.draft = nil }
+		guard !changes.isEmpty else { return self.editor = nil }
 
 		isSaving = true
 
 		Task {
 			do {
 				try await session.perform([.setProfile(changes)])
-				self.draft = nil
+				self.editor = nil
 				await load()
 			} catch {
 				problem = error.reasonOrTitle
@@ -116,7 +121,7 @@ struct MemberProfileView: View {
 
 /// What the owner of a profile has typed.
 struct ProfileDraft: Equatable {
-	struct Link: Equatable, Identifiable {
+	struct Link: Hashable, Identifiable {
 		let id = UUID()
 		var name = ""
 		var address = ""
@@ -205,6 +210,16 @@ struct ProfileDraft: Equatable {
 	}
 }
 
+/// Keeps the draft for the fields, which SwiftUI may still read once after they were removed.
+@MainActor @Observable
+private final class ProfileEditor {
+	var draft: ProfileDraft
+
+	init(_ draft: ProfileDraft) {
+		self.draft = draft
+	}
+}
+
 private struct ProfileContent: View {
 	let profile: MemberProfile
 	let nick: String
@@ -286,7 +301,7 @@ private struct ProfileContent: View {
 private struct ProfileForm: View {
 	let session: Session
 	let nick: String
-	@Binding var draft: ProfileDraft
+	@Bindable var editor: ProfileEditor
 
 	@State private var choosesPicture = false
 	@State private var isUnreadable = false
@@ -294,12 +309,12 @@ private struct ProfileForm: View {
 	var body: some View {
 		if session.canEditProfile {
 			HStack(spacing: 14) {
-				AvatarView(nick: nick, icon: draft.image.flatMap(Icon.ofProfile), size: 64)
+				AvatarView(nick: nick, icon: editor.draft.image.flatMap(Icon.ofProfile), size: 64)
 				Button("Choose Picture…") { choosesPicture = true }
 					.disabled(session.agreement?.parameters.imageSize ?? 0 == 0)
 
-				if draft.image != nil {
-					Button("Remove Picture") { draft.image = nil }
+				if editor.draft.image != nil {
+					Button("Remove Picture") { editor.draft.image = nil }
 				}
 			}
 			.fileImporter(isPresented: $choosesPicture, allowedContentTypes: [.image]) { result in
@@ -310,28 +325,30 @@ private struct ProfileForm: View {
 			.alert("The picture can't be read", isPresented: $isUnreadable) {}
 
 			LabeledField("About You") {
-				InputField(text: $draft.text, prompt: String(localized: "What others may know about you"), takesFormatting: session.takesFormatting,
+				InputField(text: $editor.draft.text, prompt: String(localized: "What others may know about you"), takesFormatting: session.takesFormatting,
 					insets: EdgeInsets(), heights: 90...200, sendsWithReturn: false) { _ in false }
 			}
 
 			LabeledField("Links") {
 				VStack(alignment: .leading, spacing: 8) {
-					ForEach($draft.links) { $link in
+					ForEach(editor.draft.links) { link in
+						let binding = $editor.draft.links[like: link]
+
 						HStack(spacing: 8) {
-							TextField("Name", text: $link.name, prompt: Text("Name"))
+							TextField("Name", text: binding.name, prompt: Text("Name"))
 								.accessibilityLabel("Name of the link")
 								.frame(width: 140)
-							TextField("Address", text: $link.address, prompt: Text(verbatim: "https://www.example.com"))
+							TextField("Address", text: binding.address, prompt: Text(verbatim: "https://www.example.com"))
 								.accessibilityLabel("Address of the link")
-							Button("Remove Link", systemImage: "minus.circle") { draft.links.removeAll { $0.id == link.id } }
+							Button("Remove Link", systemImage: "minus.circle") { editor.draft.links.removeAll { $0.id == link.id } }
 								.labelStyle(.iconOnly)
 								.buttonStyle(.borderless)
 								.help("Remove Link")
 						}
 					}
 
-					if draft.links.count < MemberProfile.maximumLinks {
-						Button("Add Link", systemImage: "plus") { draft.links.append(ProfileDraft.Link()) }
+					if editor.draft.links.count < MemberProfile.maximumLinks {
+						Button("Add Link", systemImage: "plus") { editor.draft.links.append(ProfileDraft.Link()) }
 							.buttonStyle(.borderless)
 					}
 				}
@@ -342,7 +359,7 @@ private struct ProfileForm: View {
 		}
 
 		VStack(alignment: .leading, spacing: 4) {
-			Toggle("Don't list me in the last connects", isOn: session.isHiddenByServer ? .constant(true) : $draft.isHidden)
+			Toggle("Don't list me in the last connects", isOn: session.isHiddenByServer ? .constant(true) : $editor.draft.isHidden)
 				.disabled(session.isHiddenByServer)
 
 			if session.isHiddenByServer {
@@ -356,7 +373,7 @@ private struct ProfileForm: View {
 
 	private func read(_ url: URL) async {
 		if let data = await Icon.profileData(from: url, maximumBytes: session.agreement?.parameters.imageSize ?? 0) {
-			draft.image = data
+			editor.draft.image = data
 		} else {
 			isUnreadable = true
 		}
