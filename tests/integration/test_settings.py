@@ -23,7 +23,7 @@ CHANGEABLE = {
 FIXED = {
     "port", "total-connections", "client-connections", "login-timeout", "zeroconf", "legacy-tls", "show-addresses",
     "show-dot-files", "show-invisible-files", "ignore-expression", "attachments-folder", "search-method", "register",
-    "tracker", "url", "bandwidth"}
+    "tracker", "url", "bandwidth", "events-time"}
 MANAGER = dict(password="secret", create_accounts=1, edit_accounts=1)
 
 

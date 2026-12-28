@@ -80,6 +80,7 @@ struct Right: Identifiable, Sendable {
 		Right(id: "page-sysop", title: "Page the Sysop"),
 		Right(id: "answer-pages", title: "Receive Pages"),
 		Right(id: "change-settings", title: "Change Server Settings"),
+		Right(id: "read-events", title: "Read the Event Log"),
 	]
 
 	static let all = chat + boards + accounts

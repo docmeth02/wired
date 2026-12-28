@@ -122,8 +122,8 @@ void								wd_accounts_end_reading(void);
 
 wd_accounts_result_t				wd_accounts_create_user(wd_account_t *, wi_string_t *);
 wd_accounts_result_t				wd_accounts_create_group(wd_account_t *, wi_string_t *);
-wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *);
-wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *);
+wd_accounts_result_t				wd_accounts_edit_user(wd_account_t *, wi_string_t *, wi_string_t **);
+wd_accounts_result_t				wd_accounts_edit_group(wd_account_t *, wi_string_t *, wi_string_t **);
 wd_accounts_result_t				wd_accounts_delete_user(wi_string_t *, wi_boolean_t);
 void								wd_accounts_finish_deletions(void);
 wd_accounts_result_t				wd_accounts_delete_group(wi_string_t *);

@@ -21,6 +21,15 @@ class SignalTest(DaemonTestCase):
             self.assertEqual(["Renamed", "Changed"], connection.hello().fields[2:4])
         self.assert_alive(server)
 
+    def test_pipe_signal_after_a_folder_was_created(self):
+        """macOS then has threads of its own in the server. While the main thread was busy, one of them got the signal,
+        which ended the server."""
+        server = self.start_server()
+        for number in range(10):
+            self.assertEqual([], self.login(server, "admin").codes("FOLDER", "/%d" % number))
+            self.reload(server, description=number)
+        self.assert_alive(server)
+
     def test_reload_while_starting(self):
         """Wired Server.app sends the signal as soon as the process exists."""
         server = self.start_server({"banner": "banner.png"}, start=False)

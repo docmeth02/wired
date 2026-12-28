@@ -35,6 +35,7 @@
 
 #include "accounts.h"
 #include "connections.h"
+#include "events.h"
 #include "extensions.h"
 #include "files.h"
 #include "history.h"
@@ -91,6 +92,7 @@ static wi_settings_spec_t		wd_wi_settings_spec[] = {
 	{ "control cipher",			WI_SETTINGS_STRING,			&wd_new_settings.controlcipher, "HIGH" },
 	{ "database",				WI_SETTINGS_PATH,			&wd_new_settings.database, "database" },
 	{ "description",			WI_SETTINGS_STRING,			&wd_new_settings.description, "Wired Server" },
+	{ "events time",			WI_SETTINGS_STRING,			&wd_new_settings.eventstime, "720" },
 	{ "files",					WI_SETTINGS_PATH,			&wd_new_settings.files, "files" },
 	{ "group",					WI_SETTINGS_GROUP,			&wd_new_settings.group },
 	{ "groups",					WI_SETTINGS_PATH,			&wd_new_settings.groups, "groups" },
@@ -412,6 +414,7 @@ void wd_settings_apply_settings(void) {
 	wd_history_apply_settings();
 	wd_registration_apply_settings();
 	wd_profiles_apply_settings();
+	wd_events_apply_settings();
 	wd_extensions_announce_parameters();
 }
 

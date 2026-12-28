@@ -357,6 +357,7 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"dropbox INTEGER NOT NULL DEFAULT 0,"
 		"old TEXT,"
 		"new TEXT,"
+		"shortened INTEGER NOT NULL DEFAULT 0,"
 		"text TEXT,"
 		"amount INTEGER,"
 		"flag INTEGER,"
@@ -466,6 +467,7 @@ void wd_store_init(void) {
 	wd_store_newfiles_init();
 	wd_store_applications_init();
 	wd_store_bans_init();
+	wd_store_events_init();
 	wd_store_pictures_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());

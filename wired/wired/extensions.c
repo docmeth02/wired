@@ -91,6 +91,7 @@ static const wd_capability_t			wd_capabilities[] = {
 	{ "pictures",	1,	WD_FEATURE_PICTURES,	0,						WD_FEATURE_ENTRIES,		true },
 	{ "settings",	1,	WD_FEATURE_SETTINGS,	0,						0,						false },
 	{ "monitor",	1,	WD_FEATURE_MONITOR,		0,						0,						false },
+	{ "events",		1,	WD_FEATURE_EVENTS,		0,						0,						true },
 };
 
 

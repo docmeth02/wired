@@ -77,6 +77,7 @@ struct _wd_settings {
 	wi_time_interval_t				historytime;
 	wi_uinteger_t					historysize;
 	wi_string_t						*connectstime;
+	wi_string_t						*eventstime;
 
 	wi_boolean_t					pictures;
 	wi_string_t						*picturefolder;

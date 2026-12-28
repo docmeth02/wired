@@ -46,6 +46,7 @@
 
 #include "accounts.h"
 #include "commands.h"
+#include "events.h"
 #include "files.h"
 #include "main.h"
 #include "newfiles.h"
@@ -578,6 +579,7 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	if(result) {
 		wd_files_move_comment(frompath, topath);
 		wd_newfiles_move(frompath, topath);
+		wd_events_add_with_paths("file-moved", frompath, topath);
 	} else {
 		if(wi_error_code() == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
@@ -688,6 +690,7 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 		if(wi_fs_delete_path(realfrompath)) {
 			wd_files_move_comment(frompath, topath);
 			wd_newfiles_move(frompath, topath);
+			wd_events_add_with_paths("file-moved", frompath, topath);
 		} else {
 			wi_log_warn(WI_STR("Could not delete %@: %m"), realfrompath);
 		}
@@ -1838,7 +1841,7 @@ static wi_boolean_t wd_files_path_in_folder_is_dropbox(wi_string_t *folder, wi_s
 /* What is a path for a user with this account, as a path in the folder of all files */
 wi_string_t * wd_files_server_path(wd_account_t *account, wi_string_t *path) {
 	if(!account || !account->files)
-		return path;
+		return wi_string_by_normalizing_path(path);
 	
 	return wi_string_by_normalizing_path(wi_string_with_format(WI_STR("/%@/%@"), account->files, path));
 }

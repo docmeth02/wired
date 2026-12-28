@@ -67,6 +67,7 @@ void								wd_store_profiles_init(void);
 void								wd_store_newfiles_init(void);
 void								wd_store_applications_init(void);
 void								wd_store_bans_init(void);
+void								wd_store_events_init(void);
 
 extern const char					wd_store_pictures_change[];
 

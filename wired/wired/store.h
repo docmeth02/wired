@@ -135,6 +135,51 @@ struct _wd_store_ban {
 };
 typedef struct _wd_store_ban			wd_store_ban_t;
 
+/* the most that is kept, and of an account, or of an address without one */
+#define WD_STORE_MAX_EVENTS				50000
+#define WD_STORE_MAX_EVENTS_OF_SENDER	5000
+
+/* What somebody did. Which fields have a value depends on what it was, see events.c. */
+struct _wd_store_event {
+	wi_runtime_base_t					base;
+	
+	uint64_t							number;
+	int64_t								time;
+	wi_string_t							*event;
+	
+	/* an identity, or an address as in a ban, or NULL if nobody did it. Only to count them. */
+	wi_string_t							*sender;
+	
+	wi_string_t							*nick;
+	wi_string_t							*login;
+	wi_boolean_t						is_member;
+	
+	/* to whom */
+	wi_string_t							*user;
+	wi_string_t							*user_nick;
+	wi_string_t							*ip;
+	
+	wi_string_t							*subject;
+	uint64_t							board;
+	
+	/* below the folder of all files, and which of the two were in a drop box */
+	wi_string_t							*path;
+	wi_string_t							*target;
+	uint32_t							dropboxes;
+	
+	wi_string_t							*old_value;
+	wi_string_t							*new_value;
+	
+	/* which of the two are only the beginning */
+	uint32_t							shortened;
+	
+	wi_string_t							*text;
+	uint64_t							amount;
+	wi_boolean_t						flag;
+	int64_t								last;
+};
+typedef struct _wd_store_event			wd_store_event_t;
+
 /* A line of the public chat, or a topic of it */
 struct _wd_store_entry {
 	wi_runtime_base_t					base;
@@ -467,6 +512,11 @@ wi_array_t *							wd_store_bans(void);
 wi_boolean_t							wd_store_add_ban(wd_store_ban_t *);
 wd_store_result_t						wd_store_delete_ban(wi_string_t *);
 wi_boolean_t							wd_store_expire_bans(void);
+
+wd_store_event_t *						wd_store_event(void);
+wi_array_t *							wd_store_events(uint64_t, uint64_t, wi_uinteger_t, wi_boolean_t, wi_string_t *, wi_string_t *);
+wi_boolean_t							wd_store_add_event(wd_store_event_t *, int64_t);
+wi_boolean_t							wd_store_expire_events(int64_t);
 
 wd_store_file_t *						wd_store_file(wi_string_t *, uint64_t, uint64_t, uint64_t);
 wi_boolean_t							wd_store_begin_files(wi_string_t *, uint64_t *);
