@@ -349,6 +349,41 @@ final class ImageTests: ViewTestCase {
 		model.close(second)
 	}
 
+	func testMonitor() async throws {
+		let script = ScriptedMonitor()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedMonitor.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.monitor.canLoad == true }
+		try ScriptedMonitor.people.forEach(server.send)
+
+		let session = model.sessions[0], monitor = session.monitor
+
+		try await wait { session.publicChat.people.count == 3 }
+		model.show(.monitor, of: session)
+		monitor.isShown = true
+		try await wait { monitor.rows.count == 3 }
+		monitor.selection = 10
+		try await draw(model, name: "monitor", showing: "Harbor at night.aiff", "Waiting for the client", "Guest of Honor")
+		monitor.part = .bans
+		monitor.isShown = true
+		try await wait { monitor.bans.count == 2 }
+		monitor.selectedBan = 4
+		try await draw(model, name: "monitor-bans", showing: "Flooding the chat", "Permanent bans")
+		script.bans = []
+		monitor.isShown = true
+		monitor.load()
+		try await wait { monitor.bans.isEmpty }
+		try await draw(model, name: "monitor-no-bans", showing: "Nobody Is Banned")
+		model.close(session)
+	}
+
 	func testServerSettings() async throws {
 		let script = ScriptedSettings()
 		let server = try await startServer(.scripted)
@@ -370,6 +405,10 @@ final class ImageTests: ViewTestCase {
 		try await draw(MainView(model: model), name: "server-settings", size: NSSize(width: 900, height: 1160),
 			showing: ["Downloads per client", "Keep logins", "Without a group"])
 
+		// No screen is high enough for all of them.
+		script.settings = ScriptedSettings.usual.filter { !$0.hasPrefix("total") && !$0.hasPrefix("client") }
+		configuration.load()
+		try await wait { configuration.setting(.totalDownloads) == nil }
 		configuration.setText("Quay", for: .name)
 		configuration.setText("0", for: .idleTime)
 		try server.send(script.set("name", to: "Harbor Radio"))
@@ -390,7 +429,7 @@ final class ImageTests: ViewTestCase {
 			try await draw(model, name: "server-settings-\(file)", showing: "wired.conf", "Check Again")
 		}
 
-		// The second half, for which no screen is high enough.
+		// The second half.
 		configuration.revert()
 		script.settings = ScriptedSettings.usual.filter { !["name", "description", "banner", "index"].contains($0.prefix { $0 != "|" && $0 != "-" }) && !$0.hasPrefix("total") && !$0.hasPrefix("client") }
 		script.end = "0|file=writable"

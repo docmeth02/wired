@@ -128,6 +128,10 @@ struct WiredCommands: Commands {
 				Button("Sysop Pages") { show(.pages) }
 			}
 
+			if session?.has(.monitor) == true {
+				Button("Monitor") { show(.monitor) }
+			}
+
 			if session?.has(.serverSettings) == true {
 				Button("Server Settings") { show(.serverSettings) }
 			}

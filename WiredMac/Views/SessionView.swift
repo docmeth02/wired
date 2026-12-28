@@ -58,6 +58,8 @@ struct SessionView: View {
 				ConnectsView(model: model, session: session, connects: session.connects)
 			case .serverSettings:
 				ServerSettingsView(session: session, configuration: session.configuration)
+			case .monitor:
+				MonitorView(model: model, session: session, monitor: session.monitor)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {
@@ -87,6 +89,7 @@ private extension SessionPage {
 		case .connects: String(localized: "Last Connects")
 		case .newFiles: String(localized: "New Files")
 		case .serverSettings: String(localized: "Server Settings")
+		case .monitor: String(localized: "Monitor")
 		}
 	}
 }

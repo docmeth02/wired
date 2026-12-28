@@ -92,6 +92,9 @@ enum ServerMessage: Equatable, Sendable {
 	case setting(ServerSetting)
 	/// Somebody has changed a setting of the server.
 	case settingChanged(ServerSetting)
+	case activity(UserActivity)
+	case userTransfer(UserTransfer)
+	case ban(Ban)
 
 	case trackerCategory(String)
 	case trackerCategoriesCompleted
@@ -224,6 +227,9 @@ enum ServerMessage: Equatable, Sendable {
 		case 630: self = .invitationCode(try InvitationCode(fields))
 		case 650: self = .setting(try ServerSetting(fields))
 		case 651: self = .settingChanged(try ServerSetting(fields))
+		case 660: self = .activity(try UserActivity(fields))
+		case 661: self = .userTransfer(try UserTransfer(fields))
+		case 662: self = .ban(try Ban(fields))
 
 		case 710: self = .trackerCategory(fields.line(0))
 		case 711: self = .trackerCategoriesCompleted

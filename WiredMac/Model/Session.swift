@@ -23,10 +23,11 @@ enum SessionPage: Hashable {
 	case newFiles
 	/// The settings of the server.
 	case serverSettings
+	case monitor
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor].contains(self)
 	}
 }
 
@@ -118,6 +119,7 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
 
 	@ObservationIgnored private(set) lazy var configuration = ServerConfiguration(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var monitor = Monitor(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -1066,6 +1068,10 @@ final class Session: Identifiable {
 		publicChat.people.first { $0.nick == nick && $0.login == login }
 	}
 
+	func person(_ id: UserID) -> Person? {
+		people[id]
+	}
+
 	func isOnline(_ person: Person) -> Bool {
 		people[person.id] === person
 	}
@@ -1085,6 +1091,10 @@ final class Session: Identifiable {
 
 	var canInspect: Bool {
 		isConnected && privileges.getUserInfo
+	}
+
+	var hasMonitor: Bool {
+		agreement?.has(.monitor) == true
 	}
 
 	/// Whether the user can see the settings of the server, and change most of them.
@@ -1189,6 +1199,7 @@ final class Session: Identifiable {
 		case .connects: canSeeConnects
 		case .newFiles: hasNewFiles
 		case .serverSettings: canChangeSettings
+		case .monitor: !monitor.parts.isEmpty
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1410,6 +1421,7 @@ final class Session: Identifiable {
 			applications.rightsChanged()
 			connects.rightsChanged()
 			configuration.rightsChanged()
+			monitor.rightsChanged()
 
 			archive.rightsChanged()
 
@@ -1493,7 +1505,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting, .activity, .userTransfer, .ban:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

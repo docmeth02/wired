@@ -423,6 +423,10 @@ private struct SessionPages: View {
 			row("Sysop Pages", "bell", .pages, count: session.pages.unreadCount)
 		}
 
+		if session.has(.monitor) {
+			row("Monitor", "waveform.path.ecg", .monitor)
+		}
+
 		if session.has(.serverSettings) {
 			row("Server Settings", "gearshape", .serverSettings)
 		}

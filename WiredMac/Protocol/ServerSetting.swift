@@ -77,10 +77,12 @@ enum ConfigurationFile: String, Sendable {
 /// What a server says about a whole answer at its end.
 struct AnswerSummary: Equatable, Sendable {
 	var file: ConfigurationFile?
+	var totals: ServerTotals?
 
 	init?(_ attributes: Attributes) {
 		file = attributes["file"].flatMap(ConfigurationFile.init)
+		totals = ServerTotals(attributes)
 
-		guard file != nil else { return nil }
+		guard file != nil || totals != nil else { return nil }
 	}
 }
