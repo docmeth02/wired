@@ -82,6 +82,7 @@ static void							wd_test_codes(void);
 static void							wd_test_pages(void);
 static void							wd_test_store_failures(void);
 static void							wd_test_store_changes(void);
+static void							wd_test_bans(void);
 static void							wd_test_entries(void);
 static void							wd_test_replies(void);
 static void							wd_test_reactions(void);
@@ -187,6 +188,7 @@ int main(int argc, const char **argv) {
 	wd_test_pages();
 	wd_test_store_failures();
 	wd_test_store_changes();
+	wd_test_bans();
 	wd_test_entries();
 	wd_test_replies();
 	wd_test_reactions();
@@ -991,7 +993,7 @@ static void wd_test_store(void) {
 	WD_TEST(wd_test_mode(path) == 0600);
 	WD_TEST(wd_test_mode(wd_test_path("store.db-wal")) == 0600);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA journal_mode"), WI_STR("wal")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	
 	/* only of a user */
 	WD_TEST(wd_test_login(identity));
@@ -1142,14 +1144,14 @@ static void wd_test_store_failures(void) {
 	wd_store_open(path);
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, &(wd_store_account_t) { identity, WI_STR("name"), WI_STR("") }, 1));
 	wd_store_close();
-	wd_test_query(path, "PRAGMA user_version = 9");
+	wd_test_query(path, "PRAGMA user_version = 10");
 	wd_store_open(path);
 	WD_TEST(!wd_store_identifier());
 	WD_TEST(!wd_store_set_accounts(WD_STORE_USER, NULL, 0));
 	WD_TEST(wd_store_account_state(WD_STORE_USER, identity, &name) == WD_STORE_UNAVAILABLE);
 	wd_store_close();
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
-	wd_test_query(path, "PRAGMA user_version = 8");
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("10")));
+	wd_test_query(path, "PRAGMA user_version = 9");
 	
 	/* one that was created and deleted without the database */
 	wd_store_open(path);
@@ -1304,6 +1306,13 @@ static void wd_test_undo_sixth_change(wi_string_t *path) {
 
 
 
+static void wd_test_undo_ninth_change(wi_string_t *path) {
+	wd_test_query(path, "DROP TABLE bans");
+	wd_test_query(path, "DROP TABLE events");
+}
+
+
+
 static void wd_test_undo_eighth_change(wi_string_t *path) {
 	wd_test_query(path, "DROP TRIGGER entry_pictures");
 	wd_test_query(path, "DROP TRIGGER entry_pictures_cleared");
@@ -1357,28 +1366,39 @@ static void wd_test_store_changes(void) {
 	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("anna"), &name) == WD_STORE_KNOWN && wi_is_equal(name, WI_STR("Anna")));
 	WD_TEST(wd_test_say("anna", "a") == 1);
 	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA auto_vacuum"), WI_STR("2")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
 	
-	/* from the seventh to the eighth */
+	/* from the eighth to the ninth */
+	wd_test_undo_ninth_change(path);
+	wd_test_query(path, "PRAGMA user_version = 8");
+	wd_store_open(path);
+	WD_TEST(wi_array_count(wd_store_bans()) == 0);
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
+	wd_store_close();
+	
+	/* from the seventh one */
+	wd_test_undo_ninth_change(path);
 	wd_test_undo_eighth_change(path);
 	wd_test_query(path, "PRAGMA user_version = 7");
 	wd_store_open(path);
 	WD_TEST(wi_array_count(wd_store_pictures_with_file(0, 5)) == 0);
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
 	
 	/* from the fifth one */
+	wd_test_undo_ninth_change(path);
 	wd_test_undo_eighth_change(path);
 	wd_test_undo_seventh_change(path);
 	wd_test_undo_sixth_change(path);
 	wd_test_query(path, "PRAGMA user_version = 5");
 	wd_store_open(path);
 	WD_TEST(wi_array_count(wd_store_unfinished_deletions()) == 0);
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
 	
 	/* from the fourth one */
+	wd_test_undo_ninth_change(path);
 	wd_test_undo_eighth_change(path);
 	wd_test_undo_seventh_change(path);
 	wd_test_undo_sixth_change(path);
@@ -1387,10 +1407,11 @@ static void wd_test_store_changes(void) {
 	wd_store_open(path);
 	WD_TEST(wi_array_count(wd_store_boards()) == 0 && wd_test_board("board")->number == 1 && wd_test_write(1, 0, 0, "anna") == 2);
 	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
 	
 	/* from the third one */
+	wd_test_undo_ninth_change(path);
 	wd_test_undo_eighth_change(path);
 	wd_test_undo_seventh_change(path);
 	wd_test_undo_sixth_change(path);
@@ -1400,10 +1421,11 @@ static void wd_test_store_changes(void) {
 	wd_store_open(path);
 	WD_TEST(wi_array_count(wd_store_codes(NULL)) == 0 && wi_array_count(wd_store_pages()) == 0 && !wd_store_inviter(WI_STR("anna")));
 	WD_TEST(wi_array_count(wd_store_reservations()) == 0 && wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")));
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
 	
 	/* from the second one */
+	wd_test_undo_ninth_change(path);
 	wd_test_undo_eighth_change(path);
 	wd_test_undo_seventh_change(path);
 	wd_test_undo_sixth_change(path);
@@ -1413,8 +1435,63 @@ static void wd_test_store_changes(void) {
 	wd_test_query(path, "PRAGMA user_version = 2");
 	wd_store_open(path);
 	WD_TEST(wi_is_equal(wd_test_entries_between(0, INT64_MAX, 5, true), WI_STR("a .")) && !wd_store_entry(1, &result)->style);
-	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("8")));
+	WD_TEST(wi_is_equal(wd_test_query(path, "PRAGMA user_version"), WI_STR("9")));
 	wd_store_close();
+}
+
+
+
+static wd_store_ban_t * wd_test_ban(uint64_t number, const char *client, int64_t end) {
+	wd_store_ban_t	*ban = wd_store_ban();
+	
+	ban->number		= number;
+	ban->client		= wi_retain(wi_string_with_cstring(client));
+	ban->time		= time(NULL);
+	ban->end		= end;
+	ban->user		= wi_retain(WI_STR("guest"));
+	ban->user_nick	= wi_retain(WI_STR("Zo\303\253"));
+	ban->login		= wi_retain(WI_STR("admin"));
+	ban->nick		= wi_retain(WI_STR("'"));
+	ban->reason		= wi_retain(WI_STR(""));
+	ban->is_member	= true;
+	
+	return ban;
+}
+
+
+
+static void wd_test_bans(void) {
+	wi_string_t		*path = wd_test_path("bans.db");
+	wd_store_ban_t	*ban;
+	wi_array_t		*bans;
+	int64_t			now = time(NULL);
+	
+	wd_store_open(path);
+	WD_TEST(wd_store_bans() && wi_array_count(wd_store_bans()) == 0);
+	WD_TEST(wd_store_add_ban(wd_test_ban(5000000000ULL, "10.0.0.1", now + 100)));
+	WD_TEST(wd_store_add_ban(wd_test_ban(5, "2001:db8::", now + 100)));
+	WD_TEST(wd_store_add_ban(wd_test_ban(6, "10.0.0.2", now - 1)));
+	wd_store_close();
+	
+	/* those that have ended are not read, and then deleted */
+	wd_store_open(path);
+	bans = wd_store_bans();
+	WD_TEST(wi_array_count(bans) == 2);
+	ban = WI_ARRAY(bans, 1);
+	WD_TEST(ban->number == 5000000000ULL && wi_is_equal(ban->client, WI_STR("10.0.0.1")) && ban->end == now + 100 && ban->is_member);
+	WD_TEST(wi_is_equal(ban->user, WI_STR("guest")) && wi_is_equal(ban->user_nick, WI_STR("Zo\303\253")));
+	WD_TEST(wi_is_equal(ban->login, WI_STR("admin")) && wi_is_equal(ban->nick, WI_STR("'")) && wi_string_length(ban->reason) == 0);
+	WD_TEST(wd_store_expire_bans() && wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM bans"), WI_STR("2")));
+	
+	/* one for each client */
+	WD_TEST(wd_store_add_ban(wd_test_ban(7, "10.0.0.1", now + 5)));
+	bans = wd_store_bans();
+	WD_TEST(wi_array_count(bans) == 2 && ((wd_store_ban_t *) WI_ARRAY(bans, 1))->number == 7);
+	WD_TEST(wd_store_delete_ban(WI_STR("10.0.0.1")) == WD_STORE_DONE);
+	WD_TEST(wd_store_delete_ban(WI_STR("10.0.0.1")) == WD_STORE_NOT_FOUND);
+	wd_store_close();
+	
+	WD_TEST(!wd_store_bans() && !wd_store_add_ban(ban) && !wd_store_expire_bans());
 }
 
 

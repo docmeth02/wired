@@ -321,7 +321,49 @@ static const char					*wd_store_changes[WD_STORE_VERSION] = {
 		"DELETE FROM connects WHERE identity = NEW.identity;"
 	"END;",
 	
-	wd_store_pictures_change
+	wd_store_pictures_change,
+	
+	/* "client" is the address that counts for limits */
+	"CREATE TABLE bans ("
+		"number INTEGER PRIMARY KEY,"
+		"client TEXT NOT NULL UNIQUE,"
+		"time INTEGER NOT NULL,"
+		"expires INTEGER NOT NULL,"
+		"user TEXT NOT NULL,"
+		"user_nick TEXT NOT NULL,"
+		"member INTEGER NOT NULL,"
+		"login TEXT NOT NULL,"
+		"nick TEXT NOT NULL,"
+		"reason TEXT NOT NULL"
+	");"
+	
+	/* "sender" is an identity or a client, and "dropbox" what a path was in at that time. Which of the others have a value depends on
+	   the event, see events.c. */
+	"CREATE TABLE events ("
+		"number INTEGER PRIMARY KEY AUTOINCREMENT,"
+		"time INTEGER NOT NULL,"
+		"event TEXT NOT NULL,"
+		"sender TEXT,"
+		"nick TEXT,"
+		"login TEXT,"
+		"member INTEGER,"
+		"user TEXT,"
+		"user_nick TEXT,"
+		"ip TEXT,"
+		"subject TEXT,"
+		"board INTEGER,"
+		"path TEXT,"
+		"target TEXT,"
+		"dropbox INTEGER NOT NULL DEFAULT 0,"
+		"old TEXT,"
+		"new TEXT,"
+		"text TEXT,"
+		"amount INTEGER,"
+		"flag INTEGER,"
+		"last INTEGER"
+	");"
+	"CREATE INDEX events_by_time ON events (time);"
+	"CREATE INDEX events_by_sender ON events (sender, event);"
 };
 
 
@@ -423,6 +465,7 @@ void wd_store_init(void) {
 	wd_store_profiles_init();
 	wd_store_newfiles_init();
 	wd_store_applications_init();
+	wd_store_bans_init();
 	wd_store_pictures_init();
 	
 	wd_store_lock				= wi_lock_init(wi_lock_alloc());
@@ -903,6 +946,8 @@ wd_store_result_t wd_store_change_row(const char *sql, const char *types, ...) {
 		
 		if(wd_store_end(done))
 			result = (changes > 0) ? WD_STORE_DONE : WD_STORE_NOT_FOUND;
+		
+		wd_store_has_remains = true;
 	}
 	
 	wi_lock_unlock(wd_store_lock);

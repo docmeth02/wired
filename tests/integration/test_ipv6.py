@@ -105,10 +105,13 @@ class ServerTest(DaemonTestCase):
     def test_ban_covers_the_network(self):
         server = self.start_server({"address": [ADDRESS, "127.0.0.1"]})
         self.ban(server, self.log_in(server, "admin", "secret"), host=ADDRESS, source=ADDRESS)
-        self.assertTrue(self.is_banned(server, host=ADDRESS, source=ADDRESS))
-        self.assertTrue(self.is_banned(server, host=ADDRESS, source=NEW_ADDRESS))
-        self.assertFalse(self.is_banned(server, host=ADDRESS, source=OTHER_ADDRESS))
-        self.assertFalse(self.is_banned(server, host="127.0.0.1"))
+        for restart in (False, True):
+            if restart:
+                server.restart()
+            self.assertTrue(self.is_banned(server, host=ADDRESS, source=ADDRESS))
+            self.assertTrue(self.is_banned(server, host=ADDRESS, source=NEW_ADDRESS))
+            self.assertFalse(self.is_banned(server, host=ADDRESS, source=OTHER_ADDRESS))
+            self.assertFalse(self.is_banned(server, host="127.0.0.1"))
 
     @needs_link_local
     def test_ban_of_a_link_local_address(self):
