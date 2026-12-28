@@ -35,6 +35,7 @@
 
 #include <sys/param.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <signal.h>
 #include <syslog.h>
 #include <openssl/ssl.h>
@@ -77,6 +78,7 @@ static void						wd_signals_init(void);
 static void						wd_block_signals(void);
 static int						wd_wait_signals(void);
 static void						wd_signal_thread(wi_runtime_instance_t *);
+static void						wd_signal_pipe(int);
 static void						wd_signal_crash(int);
 
 
@@ -93,6 +95,7 @@ _Atomic wi_uinteger_t					wd_current_uploads, wd_total_uploads;
 _Atomic wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
 
 static wi_boolean_t				wd_status_stopped;
+static pthread_t				wd_main_thread;
 
 
 int main(int argc, const char **argv) {
@@ -328,8 +331,8 @@ int main(int argc, const char **argv) {
 	wd_accounts_finish_deletions();
 	
 	/* create server threads after privilege drop */
-	wd_signals_init();
 	wd_block_signals();
+	wd_signals_init();
 	wd_users_schedule();
 	wd_transfers_schedule();
 	wd_pictures_schedule();
@@ -527,6 +530,9 @@ static void wd_signals_init(void) {
 	signal(SIGFPE, wd_signal_crash);
 	signal(SIGBUS, wd_signal_crash);
 	signal(SIGSEGV, wd_signal_crash);
+	
+	wd_main_thread = pthread_self();
+	signal(SIGPIPE, wd_signal_pipe);
 }
 
 
@@ -617,6 +623,14 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 	}
 	
 	wi_release(pool);
+}
+
+
+
+/* On macOS, threads that the system creates for its libraries don't block this one, and it would end the server there. The main
+   thread, which waits for it, blocks it. */
+static void wd_signal_pipe(int sigraised) {
+	pthread_kill(wd_main_thread, sigraised);
 }
 
 
