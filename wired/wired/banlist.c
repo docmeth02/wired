@@ -232,12 +232,8 @@ void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *re
 	wd_store_event_t		*event;
 	wi_time_interval_t		interval;
 	
-	interval		= wi_time_interval();
-	
 	ban				= wd_store_ban();
 	ban->client		= wi_retain(wd_connections_client_for_ip(wd_user_ip(other_user)));
-	ban->time		= interval;
-	ban->end		= interval + WI_MIN(wd_settings->bantime, UINT32_MAX);
 	ban->user		= wi_retain(wd_text_line(wd_user_login(other_user), WD_TEXT_NAME_LIMIT));
 	ban->user_nick	= wi_retain(wd_text_line(wd_user_nick(other_user), WD_TEXT_NAME_LIMIT));
 	ban->is_member	= wd_user_is_member(other_user);
@@ -245,15 +241,19 @@ void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *re
 	ban->nick		= wi_retain(wd_text_line(wd_user_nick(user), WD_TEXT_NAME_LIMIT));
 	ban->reason		= wi_retain(wd_text_by_cutting(wd_text_lines(reason), WD_BANLIST_REASON_LIMIT));
 	
-	wd_banlist_begin_ban(ban);
-	
 	wi_lock_lock(wd_banlist_lock);
+	
+	/* only now, as waiting for the store can take a while */
+	interval		= wi_time_interval();
+	ban->time		= interval;
+	ban->end		= interval + WI_MIN(wd_settings->bantime, UINT32_MAX);
 	
 	/* never the same again, also after a restart */
 	wd_banlist_last_number	= WI_MAX(wd_banlist_last_number + 1, (uint64_t) (interval * 1000.0));
 	ban->number				= wd_banlist_last_number;
 	
 	wd_banlist_remove_expired_bans();
+	wd_banlist_begin_ban(ban);
 	
 	wi_dictionary_wrlock(wd_banlist_bans_by_client);
 	
