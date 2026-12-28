@@ -189,6 +189,7 @@ final class TranscriptController: NSObject, NSTextViewDelegate {
 		if isOpening {
 			updatePosition()
 		} else {
+			transcriptView.updateButtons()
 			transcriptView.updatePictures()
 		}
 	}
@@ -689,6 +690,10 @@ private final class TranscriptTextView: NSTextView {
 	private var hintWork: Task<Void, Never>?
 	/// The entry that has the buttons.
 	private var pointedID: Transcript.Entry.ID?
+	/// Where the pointer is in the window, and where it was in the text when the entry was chosen.
+	private var pointer: (inWindow: NSPoint, inText: NSPoint)?
+	/// How far the pointer can leave an entry while there is no other one.
+	private static let entryDistance = 20.0
 
 	override func updateTrackingAreas() {
 		super.updateTrackingAreas()
@@ -711,6 +716,18 @@ private final class TranscriptTextView: NSTextView {
 		return layoutManager.characterIndexForGlyph(at: glyph)
 	}
 
+	/// The entry with the line at a point, also beside its text. The break after a line belongs to the next entry, and so the
+	/// start of the line counts.
+	private func entryID(at point: NSPoint) -> Transcript.Entry.ID? {
+		guard let layoutManager, let textContainer, let length = textStorage?.length, length > 0 else { return nil }
+
+		var glyphs = NSRange()
+		let y = point.y - textContainerOrigin.y
+		let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndex(for: NSPoint(x: 0, y: y), in: textContainer), effectiveRange: &glyphs)
+
+		return line.minY <= y && y <= line.maxY ? controller?.entryID(at: layoutManager.characterIndexForGlyph(at: glyphs.location)) : nil
+	}
+
 	private func frame(ofEntry id: Transcript.Entry.ID) -> NSRect? {
 		controller?.characters(ofEntry: id).flatMap(frame)
 	}
@@ -725,15 +742,32 @@ private final class TranscriptTextView: NSTextView {
 
 	/// Shows the buttons for the entry at a point, or none.
 	func pointerMoved(to point: NSPoint?) {
+		pointer = point.map { (convert($0, to: nil), $0) }
 		hover(over: point)
 
-		guard let point else { return showButtons(for: nil) }
+		if let point, isOnWayToButtons(point) { return }
 
-		if buttons.superview != nil, buttons.frame.contains(point) { return }
+		showButtons(for: point.flatMap(pointedEntry))
+	}
 
-		let id = controller?.entryID(at: characterIndexForInsertion(at: point))
+	/// The entry at a point, without the space between two entries.
+	private func pointedEntry(at point: NSPoint) -> Transcript.Entry.ID? {
+		guard let id = entryID(at: point), let frame = frame(ofEntry: id), frame.minY <= point.y, point.y <= frame.maxY else { return nil }
 
-		showButtons(for: id.flatMap(frame).map { $0.minY <= point.y && point.y <= $0.maxY } == true ? id : nil)
+		return id
+	}
+
+	/// The buttons are partly above their entry. The way to them can lead through the space between two entries, and over the edge of
+	/// the other one.
+	private func isOnWayToButtons(_ point: NSPoint) -> Bool {
+		guard let pointedID, buttons.superview != nil, let frame = frame(ofEntry: pointedID) else { return false }
+		guard !buttons.frame.contains(point) else { return true }
+
+		let distance = max(frame.minY - point.y, point.y - frame.maxY)
+
+		guard let other = pointedEntry(at: point).flatMap(self.frame(ofEntry:)) else { return distance <= Self.entryDistance }
+
+		return distance <= min(buttons.frame.height / 2, other.height / 3)
 	}
 
 	private func hover(over point: NSPoint?) {
@@ -763,11 +797,28 @@ private final class TranscriptTextView: NSTextView {
 
 		pointedID = id
 		buttons.actions = id.flatMap { controller?.actions($0) }?.filter { $0.symbol != nil } ?? []
-		updateButtons()
+		placeButtons()
 	}
 
-	/// Puts the buttons beside their entry, after it may have moved.
+	/// Moves the buttons with their entry, or to the one that is under the pointer now, after the text may have moved.
 	func updateButtons() {
+		let oldFrame = buttons.frame
+
+		placeButtons()
+
+		guard let pointer else { return }
+
+		let point = convert(pointer.inWindow, from: nil)
+		let hasMoved = buttons.frame != oldFrame || hypot(point.x - pointer.inText.x, point.y - pointer.inText.y) > 0.5
+
+		// It may be on its way to them.
+		if buttons.superview != nil, !hasMoved || buttons.frame.contains(point) { return }
+
+		self.pointer?.inText = point
+		showButtons(for: pointedEntry(at: point))
+	}
+
+	private func placeButtons() {
 		guard let pointedID, !buttons.actions.isEmpty, let frame = frame(ofEntry: pointedID) else { return buttons.removeFromSuperview() }
 
 		let size = buttons.fittingSize
@@ -870,6 +921,12 @@ private final class TranscriptTextView: NSTextView {
 	/// Pictures that nobody sees don't move, and are not loaded.
 	override func viewDidMoveToWindow() {
 		super.viewDidMoveToWindow()
+
+		// Nothing else says that the pointer is not here any more.
+		if window == nil {
+			pointerMoved(to: nil)
+		}
+
 		updatePictures()
 	}
 
@@ -893,7 +950,7 @@ private final class TranscriptTextView: NSTextView {
 	fileprivate func menu(for event: NSEvent, after pictureActions: [TranscriptAction]) -> NSMenu? {
 		let menu = super.menu(for: event)
 
-		guard let controller, let id = controller.entryID(at: characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))) else { return menu }
+		guard let controller, let id = entryID(at: convert(event.locationInWindow, from: nil)) else { return menu }
 
 		let result = menu ?? NSMenu()
 
