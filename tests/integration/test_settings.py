@@ -450,7 +450,7 @@ class FileTest(SettingsTestCase):
         self.assertEqual("open", self.values(connection)["new-accounts"])
 
     def test_folder_is_locked(self):
-        """Like Wired Server.app does while it writes."""
+        """Like Wired Classic Server.app does while it writes."""
         server = self.start()
         connection = self.session(server)
         descriptor = os.open(server.root, os.O_RDONLY)

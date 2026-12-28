@@ -24,7 +24,7 @@
 #include "storage.h"
 #include "text.h"
 
-/* like those that Wired Server.app writes */
+/* like those that Wired Classic Server.app writes */
 #define WD_REMOTESETTINGS_BANNER_NAME		"banner-"
 #define WD_REMOTESETTINGS_BANNER_SUFFIX		".png"
 #define WD_REMOTESETTINGS_MAX_BANNERS		1000
@@ -562,7 +562,7 @@ static wi_string_t * wd_remotesettings_write_banner(wi_string_t *config_path, wi
 
 
 
-/* Only one that this server or Wired Server.app has written */
+/* Only one that this server or Wired Classic Server.app has written */
 static void wd_remotesettings_delete_banner(wi_string_t *config_path, wi_string_t *path) {
 	wi_string_t		*name;
 	const char		*string;

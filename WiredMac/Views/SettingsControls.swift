@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Shared with Wired Server, so it must not use the model.
+// Shared with Wired Classic Server, so it must not use the model.
 
 /// A setting that is on or off. VoiceOver doesn't get the title from the switches of a grouped form.
 struct SettingsToggle: View {

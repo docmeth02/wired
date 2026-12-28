@@ -76,7 +76,11 @@ final class ServerModel {
 	}
 
 	private func checkLaunchAgent() {
-		attempt { try WCServer.shared().updateLaunchAgent() }
+		let oldApplication = WCLaunchAgent.shared().otherApplicationName()
+
+		if attempt({ try WCServer.shared().updateLaunchAgent() }), let oldApplication {
+			prompter.announceTakeover(from: oldApplication)
+		}
 
 		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate) {
 			restart()

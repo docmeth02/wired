@@ -6,7 +6,7 @@ file(GLOB_RECURSE headers CONFIGURE_DEPENDS
 	${PROJECT_SOURCE_DIR}/WiredAdditions/WiredNetworking/*.h)
 wired_swift_headers(headers_source ${headers} ${PROJECT_SOURCE_DIR}/WiredAdditions/module.modulemap)
 
-# Reads the colors and fonts in the preferences of Wired Classic.
+# Reads the colors and fonts in the preferences of the original Wired Classic.
 add_library(OldArchive STATIC Archive/OldArchive.m ${PROJECT_SOURCE_DIR}/WiredClient/NSUnarchiver-WCAdditions.m)
 target_include_directories(OldArchive PUBLIC Archive PRIVATE ${PROJECT_SOURCE_DIR}/WiredClient)
 target_compile_options(OldArchive PRIVATE "SHELL:-include Foundation/Foundation.h" -Wno-deprecated-declarations)
@@ -31,7 +31,7 @@ target_compile_options(WiredMacKit PUBLIC
 
 add_executable(WiredMac MACOSX_BUNDLE App/WiredMacApp.swift)
 set_target_properties(WiredMac PROPERTIES
-	OUTPUT_NAME "Wired Client"
+	OUTPUT_NAME "Wired Classic"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist
 	INSTALL_RPATH "@executable_path/../Frameworks"
 	BUILD_WITH_INSTALL_RPATH TRUE)

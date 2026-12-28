@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Shared with Wired Server, so it must not use the model.
+// Shared with Wired Classic Server, so it must not use the model.
 
 /// The language of the application, in its settings.
 struct LanguageSection: View {

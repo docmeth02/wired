@@ -13,7 +13,7 @@ static wi_boolean_t					wd_configfile_line_is_example(wi_string_t *, wi_string_t
 
 
 /* Returns the contents of a config file in which only the lines of this setting are different. The new line takes the place
-   of the first one, or follows its example in a comment, like in WCConfig of Wired Server.app. Without a value, there is
+   of the first one, or follows its example in a comment, like in WCConfig of Wired Classic Server.app. Without a value, there is
    none. */
 wi_string_t * wd_configfile_by_setting(wi_string_t *contents, wi_string_t *name, wi_string_t *value) {
 	wi_mutable_array_t	*new_lines;

@@ -14,7 +14,7 @@ final class InvitationTests: XCTestCase {
 		let date = Date(timeIntervalSince1970: 1_800_000_000).fullDescription
 
 		XCTAssertEqual(try text("harbor.example.com"), """
-			You are invited to the server “Harbor”. To create an account, you need Wired Client 2.1 or later. You can download it here: https://github.com/docmeth02/wired/releases
+			You are invited to the server “Harbor”. To create an account, you need Wired Classic 2.1 or later. You can download it here: https://github.com/docmeth02/wired/releases
 
 			Open this link: wired://harbor.example.com/?invite=\(code)
 
@@ -93,7 +93,7 @@ final class InvitationTests: XCTestCase {
 		XCTAssertEqual(Invitation("wired://harbor.example.com/?invite=\(String(repeating: "A", count: 1000))")?.code.count, 40)
 	}
 
-	/// Whoever doesn't know invitations only sees the server, also Wired Client 2.0, which reads links in this way.
+	/// Whoever doesn't know invitations only sees the server, also Wired Classic 2.0, which reads links in this way.
 	func testAddressOfLink() {
 		XCTAssertEqual(ServerAddress("wired://harbor.example.com/?invite=\(code)"), ServerAddress(host: "harbor.example.com"))
 		XCTAssertEqual(ServerAddress("wired://[2001:db8::1]:2010/?invite=\(code)"), ServerAddress(host: "2001:db8::1", port: 2010))

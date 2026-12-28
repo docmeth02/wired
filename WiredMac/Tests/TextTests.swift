@@ -60,7 +60,7 @@ final class TextTests: XCTestCase {
 		}
 	}
 
-	/// The hint for whoever can't create codes leads to a place in Wired Server, with the names that it has there.
+	/// The hint for whoever can't create codes leads to a place in Wired Classic Server, with the names that it has there.
 	func testNamesInTheServerApp() throws {
 		let hint = try XCTUnwrap(catalogue("Localizable").strings.first { $0.key.contains("“new accounts group”") }?.value)
 		let server = try Catalogue(contentsOf: folder("WIRED_MAC_SOURCES").appending(path: "../WiredServer/Localizable.xcstrings")).strings

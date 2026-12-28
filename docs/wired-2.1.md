@@ -6,7 +6,7 @@
 
 > **After the update, your server stores the public chat for 7 days.** That includes what people with old clients say, and their client doesn't tell them. So please tell them yourself, or [switch it off](#what-is-stored).
 
-The server gets message boards, pictures, a public chat that you can read back, formatted text, profiles, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Client 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
+The server gets message boards, pictures, a public chat that you can read back, formatted text, profiles, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Classic 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
 
 The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x.
 
@@ -43,12 +43,12 @@ On a new server, this works right away: whoever can create accounts can make inv
 
 They are ordinary groups. Change them, or delete them if you don't need them.
 
-Guests on a new server can chat, read the news and the boards, and download, nothing else. This was always so with Docker. On a Mac, the account `guest` could also upload, post news and see the addresses of others until now, and it still can after an update. To change that, edit the account in Wired Server or in a client. On Linux there is no `guest` account at first.
+Guests on a new server can chat, read the news and the boards, and download, nothing else. This was always so with Docker. On a Mac, the account `guest` could also upload, post news and see the addresses of others until now, and it still can after an update. To change that, edit the account in Wired Classic Server or in a client. On Linux there is no `guest` account at first.
 
 An update never adds groups or lets people register. This is how you do it on a server from before 2.1:
 
-1. In Wired Server, open the page "Advanced" and click Create “Members” Group under New Accounts, or choose a group of your own. With Docker, see [here](docker.md#invitation-codes-on-an-older-server). Otherwise create a group in a client, with everything that newcomers may do.
-2. Without Wired Server, write its name into `wired.conf`, as in `new accounts group = Members`, and reload the configuration.
+1. In Wired Classic Server, open the page "Advanced" and click Create “Members” Group under New Accounts, or choose a group of your own. With Docker, see [here](docker.md#invitation-codes-on-an-older-server). Otherwise create a group in a client, with everything that newcomers may do.
+2. Without Wired Classic Server, write its name into `wired.conf`, as in `new accounts group = Members`, and reload the configuration.
 3. By default, people need an invitation code. Whoever has the right "invite" can create codes in the client, which is everybody who can create accounts unless you change it. With `new accounts = approval`, people without a code can apply for an account. Whoever has the right "approve-accounts" decides in the client, and until then they can only come in as a guest. With `new accounts = open` nobody needs a code, and with `off` nobody can register.
 
 A code only works as long as the person who made it has everything that the group gives.
@@ -80,7 +80,7 @@ Members can see in a new client who has logged in during the last 30 days, with 
 
 - `connects time = 0` switches both off for everybody, and another number of hours keeps the logins for a shorter or longer time.
 - Without the right "read-connects", an account or a group can't see either of them. Guests only can if you give it to them.
-- With the right "hide-activity", an account or a group doesn't appear in the list, and its profiles don't say when somebody was here last. Nobody sees it then, not even administrators. If you take the right away, older logins and the time of the last visit show up again, but not the logins from in between. In Wired Server, this is "Hidden from Activities". While they are online, everybody sees them as before.
+- With the right "hide-activity", an account or a group doesn't appear in the list, and its profiles don't say when somebody was here last. Nobody sees it then, not even administrators. If you take the right away, older logins and the time of the last visit show up again, but not the logins from in between. In Wired Classic Server, this is "Hidden from Activities". While they are online, everybody sees them as before.
 - Members can also hide themselves in their profile.
 
 ## Pictures
@@ -99,7 +99,7 @@ The server only accepts PNG, JPEG, GIF, HEIC and WebP. It checks what a file is,
 
 With a client that knows it, you can change the most important settings of your server without going to the computer it runs on: name, description and banner, what is stored and for how long, how accounts are created, the length of bans, pictures and the limits for transfers.
 
-- You need the right "change-settings". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Server, this is "Change Server Settings". Guests never have it.
+- You need the right "change-settings". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Classic Server, this is "Change Server Settings". Guests never have it.
 - **Whoever has this right can also delete things**, for example the stored chat, by setting `history time` to `0`.
 - The server changes the lines in `wired.conf`. Everything else in the file stays, with your comments. The version before is next to it as `wired.conf.previous`.
 - Have you edited the file yourself? Then nobody can change settings from a client until you have reloaded the configuration, so nothing unfinished takes effect.
@@ -113,18 +113,18 @@ With a client that knows it, you can change the most important settings of your 
 - **Temporary bans now survive a restart of the server.** Until 2.0, a restart ended them.
 - Everybody who can ban users can see these bans, who was banned, by whom and until when, and lift them.
 - A ban applies to everybody with the same address, or the same /64 network with IPv6: a household, an office, or all users if they come through a proxy. If you ban somebody who has the same address as you, the server only disconnects them, so that you don't lock yourself out.
-- **Did somebody else's ban lock you out?** Run `wiredctl lift-bans` on the computer of the server and start the server again. This lifts all temporary bans. [Backup of the database](#backup-of-the-database) shows how to run such a command on Linux and with Wired Server, and [Docker](docker.md#locked-out-by-a-ban) has its own section.
+- **Did somebody else's ban lock you out?** Run `wiredctl lift-bans` on the computer of the server and start the server again. This lifts all temporary bans. [Backup of the database](#backup-of-the-database) shows how to run such a command on Linux and with Wired Classic Server, and [Docker](docker.md#locked-out-by-a-ban) has its own section.
 - The addresses in the file `banlist` are banned for ever, as before. They are not in the list and can only be changed in the file.
 
 ## Event log
 
 With a client that knows it, administrators can see what somebody did to the server or to others during the last 30 days: failed logins, kicks and bans, and changes to accounts, boards, files and settings. **It is on by default.** It doesn't say who logged in or what somebody downloaded or wrote.
 
-- You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Server, this is "Read the Event Log". Guests only can if you give it to them.
+- You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Classic Server, this is "Read the Event Log". Guests only can if you give it to them.
 - Nobody sees more there than elsewhere. Addresses need the privilege to get info about users, and files in a drop box the privilege to open it.
-- `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Server, so nobody can switch it off from a client.
+- `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Classic Server, so nobody can switch it off from a client.
 - The number of events is limited. Somebody without an account can't push out what members did. A member who does the same thing thousands of times can push out earlier events of their own, but this flood is visible, and the log of the server has everything.
-- What you change in the files `users` and `groups` yourself, or with Wired Server, isn't in the list. Changed settings are, without a name.
+- What you change in the files `users` and `groups` yourself, or with Wired Classic Server, isn't in the list. Changed settings are, without a name.
 
 ## What is stored
 
@@ -176,7 +176,7 @@ When the server starts again, it takes the pictures back from `pictures.old`.
 |---|---|
 | Linux | `sudo -u wired wiredctl …`, with a path that the user `wired` can write to, such as `/var/lib/wired/copy` |
 | Docker | See [Backup](docker.md#backup) |
-| Wired Server | In Terminal: `"/Applications/Wired Server.app/Contents/MacOS/wired" -d ~/"Library/Application Support/Wired Server" …` |
+| Wired Classic Server | In Terminal: `"/Applications/Wired Classic Server.app/Contents/MacOS/wired" -d ~/"Library/Application Support/Wired Server" …` |
 
 **Did you restore the whole data folder?** Then run `wiredctl restore-database` once without a file before you start the server. Otherwise clients could mistake new messages for ones they already know.
 

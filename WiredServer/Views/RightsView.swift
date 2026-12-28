@@ -2,7 +2,7 @@ import SwiftUI
 import WiredServerModel
 
 /// What an account may do beyond the privileges: what is set, and what follows from the privileges or the group. Looks
-/// like the one of Wired Client.
+/// like the one of Wired Classic.
 struct RightsView: View {
 	private static let groups: [(title: LocalizedStringKey, rights: [Right])] = [
 		("Chat", Right.chat),

@@ -77,7 +77,7 @@ final class ImageTests: ViewTestCase {
 		let model = try makeModel(bookmarks: [])
 		let answers = server.answer(agreement: "x1 draft=1") { command in
 			switch command {
-			case "INFO 8": ["308 8|0|0|0|Mira|mira|||Wired Client/2.1 (macOS; 27.0; arm64)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|||||Mixing"]
+			case "INFO 8": ["308 8|0|0|0|Mira|mira|||Wired Classic/2.1 (macOS; 27.0; arm64)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|||||Mixing"]
 			case "INFO 10": ["308 10|0|0|0|Okapi|guest|127.0.0.1||Wired Client/1.4 (macOS; 27.0; arm64)|TLS_AES_256_GCM_SHA384|256|2026-12-24T13:31:00+01:00|||||"]
 			default: []
 			}
@@ -1407,7 +1407,7 @@ final class ImageTests: ViewTestCase {
 		let old = try XCTUnwrap(OldSettings(FakeOldClient.usualPreferences()))
 
 		try await draw(SheetView(model: model, sheet: .importSettings(old)).background(.background), name: "import", size: NSSize(width: 480, height: 380),
-			showing: ["Import from Wired Classic", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
+			showing: ["Import from Wired Classic 1.4", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
 	}
 
 	func testTrackers() async throws {

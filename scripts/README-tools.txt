@@ -21,4 +21,4 @@ The manual pages are in man/, for example:
 
     man man/wired.conf.5
 
-To run a server on a Mac without the command line, use Wired Server.app.
+To run a server on a Mac without the command line, use Wired Classic Server.app.

@@ -888,12 +888,27 @@ static void WTTestServer(void) {
 
 
 
+/* The next login: the job is gone, then launchd loads the file */
+static void WTLogInAgain(void) {
+	WCLaunchAgent	*agent;
+	NSString		*domain;
+	
+	agent	= [WCLaunchAgent launchAgent];
+	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
+	
+	WTAssert([agent remove:NULL] && ![[WCServer server] isRunning]);
+	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
+	WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]);
+}
+
+
+
 /* Replaces the server like an update of the application, with other code and another ad hoc signature */
 static void WTTestUpdate(void) {
 	NSFileManager	*manager;
 	WCServer		*server;
 	WCLaunchAgent	*agent;
-	NSString		*path, *oldPath, *domain;
+	NSString		*path, *oldPath;
 	NSError			*error = NULL;
 	pid_t			pid;
 	
@@ -902,7 +917,6 @@ static void WTTestUpdate(void) {
 	agent	= [WCLaunchAgent launchAgent];
 	path	= [server executablePath];
 	oldPath	= [path stringByAppendingString:@".old"];
-	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
 	pid		= [server processIdentifier];
 	
 	WTAssert([server setStartsAtLogin:YES error:&error] && [server startsAtLogin]);
@@ -920,10 +934,7 @@ static void WTTestUpdate(void) {
 	WTAssert([server isRunning] && [server processIdentifier] != pid);
 	WTAssert(![server needsRestartAfterUpdate]);
 	
-	/* Log out and in: the job is gone, then launchd loads the file */
-	WTAssert([agent remove:&error] && ![server isRunning]);
-	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
-	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]) == 0);
+	WTLogInAgain();
 	WTAssert(WTWaitUntilRunning());
 	
 	/* A changed setting reaches the file for the next login */
@@ -1021,6 +1032,87 @@ static void WTTestSavedPaths(void) {
 
 
 
+/* Runs in the application with the new name while the one with the old name is there or was deleted */
+static void WTTestTakeover(void) {
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	server	= [WCServer server];
+	agent	= [WCLaunchAgent launchAgent];
+	pid		= [server processIdentifier];
+	
+	/* The job for the next login names the other application */
+	WTAssert([server startsAtLogin] && [agent isOutdated]);
+	WTAssert([server updateLaunchAgent:&error] && ![agent isOutdated]);
+	WTAssert([[NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL]
+		containsString:[server executablePath]]);
+	
+	/* A server that runs is the same one until it is restarted */
+	if(pid > 0) {
+		WTAssert([server needsRestartAfterUpdate]);
+		WTAssert([server start:&error] && [server processIdentifier] == pid);
+		WTAssert([server restart:&error] && kill(pid, 0) < 0);
+	} else {
+		WTAssert([server start:&error]);
+	}
+	
+	WTAssert([server isRunning] && ![server needsRestartAfterUpdate]);
+	
+	WTLogInAgain();
+	WTAssert(WTWaitUntilRunning() && ![server needsRestartAfterUpdate]);
+}
+
+
+
+static void WTTestRenamedApplication(void) {
+	NSFileManager	*manager;
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSString		*path, *folder, *program;
+	NSArray			*arguments;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	manager		= [NSFileManager defaultManager];
+	server		= [WCServer server];
+	agent		= [WCLaunchAgent launchAgent];
+	path		= [server executablePath];
+	folder		= [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
+		stringByAppendingPathComponent:@"Wired Classic Server"];
+	program		= [folder stringByAppendingPathComponent:[[[NSBundle mainBundle] executablePath] lastPathComponent]];
+	arguments	= [NSArray arrayWithObject:@"--takeover"];
+	
+	WTAssert([manager copyItemAtPath:[path stringByDeletingLastPathComponent] toPath:folder error:&error]);
+	
+	/* Both are there, and the server runs from the old one */
+	WTAssert([server start:&error] && [server setStartsAtLogin:YES error:&error] && ![agent isOutdated]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The old one finds the server of the new one and starts no other */
+	pid = [server processIdentifier];
+	WTAssert(pid > 0 && [server start:&error] && [server processIdentifier] == pid);
+	WTAssert([agent isOutdated] && [server needsRestartAfterUpdate]);
+	
+	/* The old one is deleted while the server runs from it */
+	WTAssert([server restart:&error] && [server updateLaunchAgent:&error] && ![server needsRestartAfterUpdate]);
+	WTAssert([manager removeItemAtPath:path error:&error] && [server isRunning]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The old one is deleted, and the next login comes before the new one is opened */
+	WTAssert([manager copyItemAtPath:[folder stringByAppendingPathComponent:@"wired"] toPath:path error:&error]);
+	WTAssert([server updateLaunchAgent:&error] && ![agent isOutdated]);
+	WTAssert([server stop:&error] && [manager removeItemAtPath:path error:&error]);
+	WTLogInAgain();
+	WTAssert(![server isRunning]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	WTAssert([server setStartsAtLogin:NO error:&error] && [server stop:&error] && ![agent isRunning]);
+}
+
+
+
 /*
  * The checks run in a copy of this program, because they replace the server next to it: several tests
  * can then run at once, and nothing stays behind if one of them crashes.
@@ -1058,8 +1150,14 @@ int main(int argc, const char *argv[]) {
 			return 0;
 		}
 		
-		if(argc < 2 || strcmp(argv[1], "--run") != 0 || ![WCSettings hasCustomDataPath])
+		if(argc < 2 || ![WCSettings hasCustomDataPath])
 			return WTRunCopy();
+		
+		if(strcmp(argv[1], "--takeover") == 0) {
+			WTTestTakeover();
+			
+			return (failures > 0) ? 1 : 0;
+		}
 		
 		WTTestSavedPaths();
 		WTTestInstaller();
@@ -1069,6 +1167,7 @@ int main(int argc, const char *argv[]) {
 		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();
+		WTTestRenamedApplication();
 	}
 	
 	if(failures > 0)

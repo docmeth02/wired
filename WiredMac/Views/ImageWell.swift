@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Shared with Wired Server, so it must not use the model.
+// Shared with Wired Classic Server, so it must not use the model.
 
 /// Takes an image that is dropped or pasted on it, and removes it with the Delete key.
 struct ImageWell: NSViewRepresentable {

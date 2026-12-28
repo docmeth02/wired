@@ -24,7 +24,7 @@ def slow_hash(password):
 
 @contextlib.contextmanager
 def locked(folder):
-    """What Wired Server.app does while it changes the files."""
+    """What Wired Classic Server.app does while it changes the files."""
     descriptor = os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)

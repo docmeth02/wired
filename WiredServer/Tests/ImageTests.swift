@@ -142,6 +142,7 @@ final class ImageTests: ServerAppTestCase {
 		let password = PasswordDialog(name: "admin")
 
 		alerts.append(AlertPrompter.refusal(of: "guest"))
+		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
 		alerts.append(password.alert)
 
 		// Without the window behind them, they can only be drawn light.

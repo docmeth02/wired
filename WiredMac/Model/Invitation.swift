@@ -72,7 +72,7 @@ struct Invitation: Equatable, Sendable {
 		let isLocal = address.isLocal
 
 		return [
-			String(localized: "You are invited to the server “\(serverName)”. To create an account, you need Wired Client \(Self.minimumVersion) or later. You can download it here: \(Self.downloads)"),
+			String(localized: "You are invited to the server “\(serverName)”. To create an account, you need Wired Classic \(Self.minimumVersion) or later. You can download it here: \(Self.downloads)"),
 			isLocal ? nil : String(localized: "Open this link: \(link)"),
 			isLocal ? String(localized: "Enter the address on the start page, choose “\(button)” and enter the code:") :
 				String(localized: "If the link does not work, enter the address on the start page, choose “\(button)” and enter the code:"),

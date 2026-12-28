@@ -14,6 +14,10 @@ final class AlertPrompter: Prompter {
 		Self.refusal(of: name).runModal()
 	}
 
+	func announceTakeover(from application: String) {
+		Self.takeover(from: application).runModal()
+	}
+
 	func password(forAdministrator name: String) -> String? {
 		let dialog = PasswordDialog(name: name)
 
@@ -79,6 +83,15 @@ final class AlertPrompter: Prompter {
 
 		alert.messageText = String(localized: "The name “\(name)” cannot be used")
 		alert.informativeText = String(localized: "There is already an account with this name.")
+
+		return alert
+	}
+
+	static func takeover(from application: String) -> NSAlert {
+		let alert = NSAlert()
+
+		alert.messageText = String(localized: "Wired Classic Server has taken over the server of “\(application)”")
+		alert.informativeText = String(localized: "It starts the server when you log in from now on. The settings, accounts and files stay the same. If “\(application)” is still on this Mac, move it to the Trash: when opened, it would take the server back.")
 
 		return alert
 	}

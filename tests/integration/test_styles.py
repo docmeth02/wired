@@ -26,7 +26,7 @@ def examples():
 
 
 def other_check():
-    """The check in the test server of Wired Client, which was written apart from the one in wired."""
+    """The check in the test server of Wired Classic, which was written apart from the one in wired."""
     path = os.path.join(REPOSITORY, "WiredMac", "Tests", "styles.py")
     spec = importlib.util.spec_from_file_location("styles", path)
     module = importlib.util.module_from_spec(spec)
@@ -75,7 +75,7 @@ class StylesTest(StylesTestCase):
             self.assert_nothing(receiver, 305)
 
     def test_random(self):
-        """The server decides like the test server of Wired Client, and makes the same text for older clients."""
+        """The server decides like the test server of Wired Classic, and makes the same text for older clients."""
         styles, generator = other_check(), random.Random(12)
         server = self.start()
         sender, receiver = self.member(server), self.plain(server)

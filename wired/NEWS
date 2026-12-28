@@ -120,6 +120,7 @@ NEWS
   the computer is set meanwhile
 - Clients that close the connection before the server has answered can no longer
   end it on macOS. They needed no login for that
+- The app that runs the server on a Mac is now called Wired Classic Server
 
 1.4.2
 - The version is now the same as that of the other Wired programs

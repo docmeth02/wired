@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The settings of a server for those who may change them, in the groups and with the names of Wired Server.
+/// The settings of a server for those who may change them, in the groups and with the names of Wired Classic Server.
 struct ServerSettingsView: View {
 	private typealias Key = ServerSetting.Key
 
@@ -236,8 +236,8 @@ struct ServerSettingsView: View {
 	@ViewBuilder
 	private var others: some View {
 		others("Only on the Server", configuration.others.filter(\.isFixed),
-			note: "These settings can only be changed in the file wired.conf or in Wired Server. A wrong value could lock out everybody, show something that is hidden, or weaken the encryption.")
-		others("Other Settings", configuration.others.filter { !$0.isFixed }, note: "This version of Wired Client can't change these settings.")
+			note: "These settings can only be changed in the file wired.conf or in Wired Classic Server. A wrong value could lock out everybody, show something that is hidden, or weaken the encryption.")
+		others("Other Settings", configuration.others.filter { !$0.isFixed }, note: "This version of Wired Classic can't change these settings.")
 	}
 
 	@ViewBuilder

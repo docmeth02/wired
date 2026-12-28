@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-// Shared with Wired Server, so it must not use the model.
+// Shared with Wired Classic Server, so it must not use the model.
 
 /// The language of the application. It is saved like System Settings does it for a single application, so both show the same.
 @MainActor

@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>Wired Server</string>
+	<string>Wired Classic Server</string>
 	<key>CFBundleIconFile</key>
 	<string>WiredServer</string>
 	<key>CFBundleIdentifier</key>
@@ -33,8 +33,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Part of Wired Classic
-Copyright © 2003-2009 Axel Andersson, 2026 docmeth02 et al.</string>
+	<string>Copyright © 2003-2009 Axel Andersson, 2026 docmeth02 et al.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>The Wired Classic server announces itself to Wired clients on your local network.</string>
 	<key>NSPrincipalClass</key>

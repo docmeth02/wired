@@ -347,7 +347,7 @@ final class MessageTests: XCTestCase {
 	func testAddresses() throws {
 		for (fields, expected) in [("|", nil), ("10.0.0.1|", "10.0.0.1"), ("10.0.0.1|10.0.0.1", "10.0.0.1"), ("10.0.0.1|zoo.example", "10.0.0.1 (zoo.example)"),
 			("|zoo.example", "zoo.example")] as [(String, String?)] {
-			guard case .userInfo(let info) = parse("308 9|0|0|0|Mira|mira|\(fields)|Wired Client/2.1") else { return XCTFail(fields) }
+			guard case .userInfo(let info) = parse("308 9|0|0|0|Mira|mira|\(fields)|Wired Classic/2.1") else { return XCTFail(fields) }
 
 			XCTAssertEqual(info.addressDescription, expected, fields)
 		}

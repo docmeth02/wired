@@ -142,7 +142,7 @@
 	
 	if(error) {
 		*error = WCErrorWithDescription(
-			NSLocalizedString(@"Move Wired Server to the Applications folder", @"Launch agent error"),
+			NSLocalizedString(@"Move Wired Classic Server to the Applications folder", @"Launch agent error"),
 			NSLocalizedString(@"macOS runs the application from a temporary location as long as it stays where it was downloaded. Move it with the Finder and open it again.", @"Launch agent error description"));
 	}
 	
@@ -154,7 +154,7 @@
 - (NSError *)_errorWithReason:(NSString *)reason {
 	if([self _isDisabled]) {
 		return WCErrorWithDescription(
-			NSLocalizedString(@"Wired Server may not run in the background", @"Launch agent error"),
+			NSLocalizedString(@"Wired Classic Server may not run in the background", @"Launch agent error"),
 			NSLocalizedString(@"Allow it in System Settings, General, Login Items & Extensions, then try again.", @"Launch agent error description"));
 	}
 	
@@ -270,6 +270,22 @@
 - (BOOL)isOutdated {
 	return ([self startsAtLogin] &&
 			![[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] isEqualToDictionary:[self _jobRunningAtLoad:YES]]);
+}
+
+
+
+/* The application with another name whose server starts at login, such as "Wired Server" before this one was renamed */
+- (NSString *)otherApplicationName {
+	NSString	*path, *name;
+	
+	path = [[[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] objectForKey:@"ProgramArguments"] firstObject];
+	path = [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+	name = [path lastPathComponent];
+	
+	if(![[name pathExtension] isEqualToString:@"app"] || [name isEqualToString:[[[NSBundle mainBundle] bundlePath] lastPathComponent]])
+		return NULL;
+	
+	return [name stringByDeletingPathExtension];
 }
 
 

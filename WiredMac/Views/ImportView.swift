@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Asks what to import from Wired Classic.
+/// Asks what to import from the original Wired Classic.
 struct ImportView: View {
 	let model: AppModel
 	let old: OldSettings
@@ -16,15 +16,15 @@ struct ImportView: View {
 	}
 
 	var body: some View {
-		SheetFrame("Import from Wired Classic", width: .text) {
-			SettingsNote("Wired Classic keeps its settings. The bookmarks and trackers that you already have here stay, too.")
+		SheetFrame("Import from Wired Classic 1.4", width: .text) {
+			SettingsNote("The original Wired Classic (up to 1.4.x) keeps its settings. The bookmarks and trackers that you already have here stay, too.")
 
 			VStack(alignment: .leading, spacing: 8) {
 				toggle("Nick, picture and other settings", .settings)
 				toggle("\(old.bookmarks.count) bookmarks", .bookmarks, isEmpty: old.bookmarks.isEmpty)
 				toggle("Passwords of the bookmarks", .passwords, isEmpty: old.bookmarks.isEmpty || !parts.contains(.bookmarks))
 					.padding(.leading, 20)
-				SettingsNote("The passwords belong to Wired Classic, so macOS asks you to allow each of them.")
+				SettingsNote("The passwords belong to the original Wired Classic, so macOS asks you to allow each of them.")
 					.padding(.leading, 40)
 				toggle("\(old.trackers.count) trackers", .trackers, isEmpty: old.trackers.isEmpty)
 				toggle("\(old.certificates.count) trusted certificates", .certificates, isEmpty: old.certificates.isEmpty)

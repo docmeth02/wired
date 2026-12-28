@@ -24,7 +24,7 @@ struct FakeOldClient: OldClient {
 		return bookmark.password ?? passwords[bookmark.identifier]
 	}
 
-	/// What someone could have after some years with Wired Classic.
+	/// What someone could have after some years with the original Wired Classic.
 	static func usualPreferences() throws -> [String: Any] {
 		[
 			"WCNick": "Skipper", "WCStatus": "At sea", "WCCustomIcon": "R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==",
@@ -63,7 +63,7 @@ final class ImportTests: ServerTestCase {
 		return old
 	}
 
-	/// Archives as Wired Classic did, for which Swift has no function.
+	/// Archives as the original Wired Classic did, for which Swift has no function.
 	private func archive(_ object: NSObject) throws -> Data {
 		let archiver = try XCTUnwrap(NSClassFromString("NSArchiver") as? NSObject.Type)
 

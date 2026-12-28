@@ -669,6 +669,32 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
 	}
 
+	/// The application was called "Wired Server", and its server may start at login.
+	func testTakeoverFromAnotherApplication() async throws {
+		let agent = WCLaunchAgent.shared()!
+		let first = try await openModel()
+
+		prompter.passwords = ["secret"]
+		first.config.setStartsAtLogin(true)
+		XCTAssertNil(agent.otherApplicationName())
+
+		let job = try String(contentsOfFile: agent.loginPath(), encoding: .utf8)
+		let program = try XCTUnwrap(WCServer.shared().executablePath())
+
+		try job.replacing(program, with: "/Applications/Wired Server.app/Contents/MacOS/wired")
+			.write(toFile: agent.loginPath(), atomically: true, encoding: .utf8)
+		XCTAssertEqual(agent.otherApplicationName(), "Wired Server")
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers, ["Wired Server"])
+		XCTAssertFalse(agent.isOutdated())
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers, ["Wired Server"], "it is only said once")
+
+		first.config.setStartsAtLogin(false)
+		XCTAssertNil(agent.otherApplicationName())
+		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
+	}
+
 	func testLogOfALongFile() async throws {
 		let model = try await openModel()
 

@@ -1,6 +1,6 @@
 # Runs off screen, with its own preferences, identifier and label, and only with a data folder given in
 # WIRED_SERVER_ROOT; see Tests/offscreen.m.
-option(WIRED_SERVER_TEST "Build Wired Server.app for tests" OFF)
+option(WIRED_SERVER_TEST "Build Wired Classic Server.app for tests" OFF)
 
 set(model WCAccounts WCCertificate WCConfig WCError WCInstaller WCLaunchAgent WCServer WCSettings WCTextFile)
 list(TRANSFORM model APPEND .m)
@@ -45,11 +45,11 @@ if(NOT WIRED_MAC)
 endif()
 
 if(WIRED_SERVER_TEST)
-	set(bundle_name "Wired Server Test")
+	set(bundle_name "Wired Classic Server Test")
 	set(bundle_is_background_only true)
 	set(bundle_identifier com.zanka.WiredServerTest)
 else()
-	set(bundle_name "Wired Server")
+	set(bundle_name "Wired Classic Server")
 	set(bundle_is_background_only false)
 	set(bundle_identifier com.zanka.WiredServer)
 endif()
@@ -61,7 +61,7 @@ wired_swift_headers(headers_source ${headers} ${CMAKE_CURRENT_SOURCE_DIR}/module
 set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT_SOURCE_DIR}/InfoPlist.xcstrings)
 
 # Everything but the entry point, so that the tests can use it. Accounts, settings, pictures of users and fields with
-# their names look like those of Wired Client, whose sources they share.
+# their names look like those of Wired Classic, whose sources they share.
 set(shared Files/ImageCoding.swift Link/BlockingWork.swift Model/AppLanguage.swift Model/Icon.swift Views/AccountParts.swift
 	Views/AvatarView.swift Views/ImageWell.swift Views/LabeledField.swift Views/LanguageSection.swift Views/SettingsControls.swift)
 list(TRANSFORM shared PREPEND ${PROJECT_SOURCE_DIR}/WiredMac/)
@@ -74,7 +74,7 @@ wired_collect_texts(WiredServerKit ${texts})
 
 add_executable(WiredServer MACOSX_BUNDLE App/WiredServerApp.swift)
 set_target_properties(WiredServer PROPERTIES
-	OUTPUT_NAME "Wired Server"
+	OUTPUT_NAME "Wired Classic Server"
 	MACOSX_BUNDLE_BUNDLE_NAME ${bundle_name}
 	MACOSX_BUNDLE_GUI_IDENTIFIER ${bundle_identifier}
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist

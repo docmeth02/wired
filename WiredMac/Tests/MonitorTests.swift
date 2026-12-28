@@ -20,7 +20,7 @@ final class ScriptedMonitor {
 		func date(_ seconds: Double) -> String { Date.now.addingTimeInterval(seconds).protocolString }
 
 		users = [
-			"660 9|\(date(-7300))|\(date(-2))|Wired Client/2.1 (macOS; 27.0; arm64)",
+			"660 9|\(date(-7300))|\(date(-2))|Wired Classic/2.1 (macOS; 27.0; arm64)",
 			"661 9|0|/Music/Harbor at night.aiff|40000000|state=running|transferred=10000000|speed=2500000",
 			"660 10|\(date(-300_000))|\(date(-4000))|Wired/1.4.2 (Linux; 6.1; x86_64)",
 			"661 10|1|/Uploads/Lighthouse.tiff|9000000|state=queued|position=3",

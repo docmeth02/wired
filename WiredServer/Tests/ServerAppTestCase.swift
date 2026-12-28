@@ -14,6 +14,7 @@ final class TestPrompter: Prompter {
 	private(set) var questions: [Question] = []
 	private(set) var passwordRequests: [String] = []
 	private(set) var refusedNames: [String] = []
+	private(set) var takeovers: [String] = []
 	private(set) var errors: [NSError] = []
 
 	func confirms(_ question: Question) -> Bool {
@@ -24,6 +25,10 @@ final class TestPrompter: Prompter {
 
 	func refuse(name: String) {
 		refusedNames.append(name)
+	}
+
+	func announceTakeover(from application: String) {
+		takeovers.append(application)
 	}
 
 	func password(forAdministrator name: String) -> String? {

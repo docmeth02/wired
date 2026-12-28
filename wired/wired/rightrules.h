@@ -34,7 +34,7 @@
 #include <stdint.h>
 
 /* What an account may do beyond Wired 1.1, whose privileges have fixed positions. Rights have names, and are derived from
-   the privileges as long as they are not set. Wired Server.app uses this file as well, so it must not depend on
+   the privileges as long as they are not set. Wired Classic Server.app uses this file as well, so it must not depend on
    libwired. */
 
 enum _wd_rights {

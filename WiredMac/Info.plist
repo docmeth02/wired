@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>Wired Client</string>
+	<string>Wired Classic</string>
 	<key>CFBundleIconFile</key>
 	<string>WiredClient</string>
 	<key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Wired Client</string>
+	<string>Wired Classic</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -77,9 +77,8 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Wired Client finds and connects to Wired servers on your local network.</string>
+	<string>Wired Classic finds and connects to Wired servers on your local network.</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Part of Wired Classic
-Copyright © 2003-2009 Axel Andersson, 2026 docmeth02 et al.</string>
+	<string>Copyright © 2003-2009 Axel Andersson, 2026 docmeth02 et al.</string>
 </dict>
 </plist>

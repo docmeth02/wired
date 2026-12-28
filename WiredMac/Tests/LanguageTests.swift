@@ -3,7 +3,7 @@ import XCTest
 
 @testable import WiredMacKit
 
-/// The setting for the language, which Wired Server has as well.
+/// The setting for the language, which Wired Classic Server has as well.
 @MainActor
 final class LanguageTests: XCTestCase {
 	private let applicationID = "com.zanka.WiredMac.test.\(UUID().uuidString)"

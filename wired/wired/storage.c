@@ -249,7 +249,7 @@ wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
 }
 
 
-/* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
+/* Other programs that change the same files, like Wired Classic Server.app, lock the folder as well. The lock belongs to the
    descriptor, so a thread must not lock a folder twice. Returns false if the lock isn't available: then nothing in the
    folder may be changed. Where the file system has no locks, the descriptor is -1. */
 wi_boolean_t wd_storage_lock_folder(wi_string_t *path, int *descriptor) {

@@ -102,7 +102,7 @@ joined_app() {	# name folder bundle
 		lipo -create "$file" "$build/x86_64/$2/$3/${file#"$joined/"}" -output "$file"
 	done < <(find "$joined" -type f -print0)
 
-	# The server inside Wired Server.
+	# The server inside Wired Classic Server.
 	if [ -f "$joined/Contents/MacOS/wired" ]; then
 		codesign --force --sign "$identity" --identifier com.zanka.WiredServer.wired "$joined/Contents/MacOS/wired"
 	fi
@@ -115,8 +115,8 @@ joined_app() {	# name folder bundle
 	rm -r "$stage/joined"
 }
 
-joined_app Wired-Client WiredMac "Wired Client.app"
-joined_app Wired-Server WiredServer "Wired Server.app"
+joined_app Wired-Classic WiredMac "Wired Classic.app"
+joined_app Wired-Classic-Server WiredServer "Wired Classic Server.app"
 
 tools="$stage/wired-tools-$version"
 mkdir -p "$tools/etc" "$tools/man"
@@ -135,8 +135,8 @@ app_minimum() {	# path
 	plutil -extract LSMinimumSystemVersion raw "$stage/$1/Contents/Info.plist"
 }
 
-client_minimum=$(app_minimum "Wired-Client-$version/Wired Client.app")
-server_minimum=$(app_minimum "Wired-Server-$version/Wired Server.app")
+client_minimum=$(app_minimum "Wired-Classic-$version/Wired Classic.app")
+server_minimum=$(app_minimum "Wired-Classic-Server-$version/Wired Classic Server.app")
 failed=0
 while IFS= read -r -d '' file; do
 	file -b "$file" | grep -q '^Mach-O' || continue
@@ -150,8 +150,8 @@ while IFS= read -r -d '' file; do
 	fi
 
 	case "$file" in
-		*"/Wired Client") expected=$client_minimum ;;
-		*"/Wired Server") expected=$server_minimum ;;
+		*"/Wired Classic") expected=$client_minimum ;;
+		*"/Wired Classic Server") expected=$server_minimum ;;
 		*) expected=$minimum ;;
 	esac
 
