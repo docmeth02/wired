@@ -168,8 +168,8 @@ wi_string_t * wd_storage_prepare_file(wi_string_t *path, const void *bytes, size
 		return NULL;
 	}
 	
-	/* only root can keep a different owner */
-	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && geteuid() == 0)
+	/* only root can keep a different owner, but others their groups: whoever changed the file as a member still can */
+	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && fchown(fd, -1, sb.st_gid) < 0 && geteuid() == 0)
 		wi_log_warn(WI_STR("Could not keep the owner of %@: %s"), path, strerror(errno));
 	
 	result = (wd_storage_write_descriptor(fd, bytes, length) &&

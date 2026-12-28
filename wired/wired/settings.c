@@ -432,7 +432,7 @@ void wd_settings_apply_change(void) {
 	wd_files_schedule();
 	wd_history_update();
 	wd_news_update();
-	wd_pictures_clean_up();
+	wd_pictures_files_have_changed();
 	
 	if(wd_settings->_register && (wd_settings->name_changed || wd_settings->description_changed))
 		wd_trackers_register(true);
