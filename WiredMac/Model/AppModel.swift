@@ -468,7 +468,8 @@ final class AppModel {
 		}
 
 		if let owner {
-			alerts.show(.account(AlertQueue.AccountQuestion(login: owner.login, serverName: owner.name) { [weak self] in self?.askForRegistration(with: invitation) }))
+			removeCode(for: invitation.address)
+			alerts.show(.account(AlertQueue.AccountQuestion(login: owner.login, serverName: owner.name, address: invitation.address) { [weak self] in self?.askForRegistration(with: invitation) }))
 		} else {
 			askForRegistration(with: invitation)
 		}
@@ -476,10 +477,18 @@ final class AppModel {
 
 	private func askForRegistration(with invitation: Invitation) {
 		if let guest = sessions.first(where: { $0.address.key == invitation.address.key && $0.canRegister }) {
+			removeCode(for: invitation.address)
 			show(.chat, of: guest)
 			sheet = .registration(Registration(guest: guest, code: invitation.code))
 		} else {
 			askForRegistration(at: invitation.address, code: invitation.code)
+		}
+	}
+
+	/// An invitation only stays in the form until the server has answered, so that the user can try it again.
+	private func removeCode(for address: ServerAddress) {
+		if Invitation(form.address)?.address.key == address.key {
+			form.address = address.encoded.displayName
 		}
 	}
 
@@ -497,6 +506,7 @@ final class AppModel {
 				guard !Task.isCancelled else { return }
 
 				attempt = nil
+				removeCode(for: address)
 
 				guard offer.mode != .off else {
 					return alerts.show(.failure(AlertQueue.Failure(title: String(localized: "No New Accounts"),
@@ -543,8 +553,7 @@ final class AppModel {
 			sheet = .waiting(applicant)
 
 		case .success(let login):
-			// The code of the invitation is used.
-			if Invitation(form.address)?.address.key == registration.address.key {
+			if ServerAddress(form.address)?.key == registration.address.key {
 				form = Form()
 			}
 
@@ -574,7 +583,7 @@ final class AppModel {
 
 		case .failure(let error):
 			// The account exists, so that connecting is all that is left to do.
-			form = Form(address: registration.address.displayName, login: registration.login, password: registration.password,
+			form = Form(address: registration.address.encoded.displayName, login: registration.login, password: registration.password,
 				savesBookmark: registration.savesBookmark)
 			show(.start)
 			alerts.show(error)
@@ -670,7 +679,6 @@ final class AppModel {
 			guard sheet == nil else { return }
 
 			self.link = nil
-			// The code stays there if the server can't be reached now.
 			form = Form(address: invitation.link)
 			show(.start)
 			open(invitation)
@@ -1134,7 +1142,7 @@ final class AppModel {
 		} else if allowsGuests {
 			start(Request(address: address, credentials: Credentials(login: Credentials.guest, password: "")))
 		} else if !isConnecting {
-			form = Form(address: address.displayName)
+			form = Form(address: address.encoded.displayName)
 			page = .start
 		}
 	}
@@ -1313,7 +1321,7 @@ final class AppModel {
 }
 
 private extension URL {
-	/// The address in a link as people write it, or the link itself if it has none. A login never becomes part of it.
+	/// The address in a link, or the link itself if it has none. A login never becomes part of it, and no letters that can look like others.
 	func address(of service: ServerAddress.Service) -> String {
 		guard var components = URLComponents(url: self, resolvingAgainstBaseURL: false) else { return "" }
 
@@ -1322,6 +1330,6 @@ private extension URL {
 
 		let link = components.string ?? ""
 
-		return ServerAddress(link, of: service)?.displayName(of: service) ?? link
+		return ServerAddress(link, of: service)?.encoded.displayName(of: service) ?? link
 	}
 }

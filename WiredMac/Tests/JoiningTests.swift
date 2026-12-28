@@ -650,7 +650,8 @@ class JoiningTests: ServerTestCase {
 
 		let form = try await registration(model)
 
-		// Everything else is left to the user.
+		// The code is only there, and everything else is left to the user.
+		XCTAssertEqual(model.form, AppModel.Form(address: server.address.displayName))
 		XCTAssertEqual(form.address, server.address)
 		XCTAssertEqual(form.code, InvitationCode.grouped(code))
 		XCTAssertEqual([form.login, form.password], ["", ""])
@@ -695,9 +696,12 @@ class JoiningTests: ServerTestCase {
 
 			let form = try await registration(model)
 
-			// The user sees what is wrong with it.
-			XCTAssertEqual(form.code, "hello")
-			XCTAssertEqual(form.problem, .code)
+			// Only a code gets into the field, and the user sees that there is none.
+			XCTAssertEqual(form.code, "")
+			XCTAssertEqual(form.linkProblem, "The link has no valid invitation code.")
+			XCTAssertEqual(model.form.address, server.address.displayName)
+			form.code = "K7QF"
+			XCTAssertNil(form.linkProblem)
 			model.sheet = nil
 		}
 
@@ -733,6 +737,9 @@ class JoiningTests: ServerTestCase {
 			let question = try XCTUnwrap(model.alerts.accountQuestion)
 
 			XCTAssertEqual(question.login, login)
+			XCTAssertEqual(question.address, server.address)
+			XCTAssertTrue(question.message.hasSuffix("\n\nAddress: \(server.address.displayName)"), question.message)
+			XCTAssertEqual(model.form.address, server.address.displayName)
 			XCTAssertNil(model.sheet)
 			XCTAssertFalse(model.isConnecting)
 			model.alerts.dismiss()
@@ -773,7 +780,7 @@ class JoiningTests: ServerTestCase {
 	func testInvitationToOtherServers() async throws {
 		let code = "K7QF2MZX4RTB3WNA"
 
-		// One where nobody can create an account, and one that doesn't know accounts. The code is still there.
+		// One where nobody can create an account, and one that doesn't know accounts. The code is of no use there.
 		for server in [try await startJoiningServer(.off), try await startServer(.wired)] {
 			let model = try makeModel()
 
@@ -781,7 +788,7 @@ class JoiningTests: ServerTestCase {
 			try await wait { model.alerts.failure != nil }
 			XCTAssertEqual(model.alerts.failure?.title, "No New Accounts")
 			XCTAssertNil(model.sheet)
-			XCTAssertEqual(Invitation(model.form.address)?.code, code)
+			XCTAssertEqual(model.form.address, server.address.displayName)
 		}
 
 		// One where nobody needs a code.
@@ -796,6 +803,26 @@ class JoiningTests: ServerTestCase {
 		model.register(form)
 		try await wait { model.sessions.count == 1 }
 		model.sessions.forEach(model.close)
+	}
+
+	/// The user can try it again as long as the server has not answered.
+	func testInvitationWithoutAnswer() async throws {
+		let model = try makeModel(), link = "wired://127.0.0.1:1/?invite=K7QF2MZX4RTB3WNA"
+
+		model.open(try XCTUnwrap(URL(string: link)))
+		try await wait { model.alerts.failure != nil }
+		XCTAssertEqual(model.form.address, link)
+	}
+
+	/// A name that looks like another one is shown in both forms, and only the encoded one gets into the form.
+	func testAmbiguousLinks() throws {
+		let model = try makeModel(), address = ServerAddress(host: "hаrbor.example.com")
+		let question = AlertQueue.AccountQuestion(login: "alex", serverName: "Harbor", address: address) {}
+
+		XCTAssertTrue(question.message.contains("hаrbor.example.com (xn--hrbor-4ve.example.com)\n\nThe address has letters"), question.message)
+		model.open(try XCTUnwrap(URL(string: "wired://hаrbor.example.com/")))
+		XCTAssertEqual(model.form.address, "xn--hrbor-4ve.example.com")
+		XCTAssertEqual(ServerAddress(model.form.address), address)
 	}
 
 	func testInvitationWithOtherCertificate() async throws {

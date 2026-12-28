@@ -81,7 +81,7 @@ extension ServerAddress {
 
 		if let address = IPv6Address(host) {
 			return address.asIPv4.map(Self.isLocal) ?? (address.isLoopback || address.isAny || address.isLinkLocal || address.isUniqueLocal)
-		} else if let address = IPv4Address(host) {
+		} else if let address = IPv4Address(numbers: host) {
 			return Self.isLocal(address)
 		} else {
 			return !host.contains(".") || Self.localDomains.contains { host.hasSuffix(".\($0)") }
@@ -100,6 +100,26 @@ extension ServerAddress {
 		}
 	}
 
+	/// The same address with the encoded form of a name that has other letters than a to z, as it goes over the network. They can look
+	/// like those of another name.
+	var encoded: ServerAddress {
+		guard !host.utf8.allSatisfy({ $0 < 0x80 }), let name = URLComponents(string: url)?.encodedHost else { return self }
+
+		return ServerAddress(host: name, port: port)
+	}
+
+	/// Whether the name could be taken for another one.
+	var isAmbiguous: Bool { encoded != self }
+
+	static var ambiguityWarning: String {
+		String(localized: "The address has letters that can look like those of another one. Make sure that it is the right server.")
+	}
+
+	/// The address where the user decides something, with both forms of a name that could be taken for another one.
+	var fullName: String {
+		(isAmbiguous ? "\(displayName) (\(encoded.displayName))" : displayName).printableLine
+	}
+
 	/// The address as people write it.
 	var displayName: String {
 		displayName(of: .server)
@@ -107,5 +127,16 @@ extension ServerAddress {
 
 	func displayName(of service: Service) -> String {
 		port == service.defaultPort ? host : hostAndPort
+	}
+}
+
+private extension IPv4Address {
+	/// Reads all notations that the system takes for a connection, such as "127.1" or "0177.0.0.1".
+	init?(numbers: String) {
+		var address = in_addr()
+
+		guard inet_aton(numbers, &address) != 0 else { return nil }
+
+		self.init(withUnsafeBytes(of: address) { Data($0) })
 	}
 }

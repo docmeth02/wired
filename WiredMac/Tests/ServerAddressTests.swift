@@ -31,6 +31,27 @@ final class ServerAddressTests: XCTestCase {
 		XCTAssertNil(ServerAddress("wiredtracker://tracker.example.com"))
 	}
 
+	/// The first letter "a" of the name is a Cyrillic one.
+	func testAmbiguousNames() throws {
+		for text in ["hаrbor.example.com", "wired://xn--hrbor-4ve.example.com/"] {
+			let address = try XCTUnwrap(ServerAddress(text))
+
+			XCTAssertTrue(address.isAmbiguous)
+			XCTAssertEqual(address.encoded, ServerAddress(host: "xn--hrbor-4ve.example.com"))
+			XCTAssertEqual(address.fullName, "hаrbor.example.com (xn--hrbor-4ve.example.com)")
+			XCTAssertEqual(ServerAddress(address.encoded.displayName), address)
+		}
+
+		XCTAssertEqual(ServerAddress(host: "möwe.example.com", port: 2010).fullName, "möwe.example.com:2010 (xn--mwe-sna.example.com:2010)")
+
+		for text in ["harbor.example.com:2010", "2001:db8::1", "192.0.2.1"] {
+			let address = try XCTUnwrap(ServerAddress(text))
+
+			XCTAssertFalse(address.isAmbiguous)
+			XCTAssertEqual(address.fullName, text)
+		}
+	}
+
 	func testInvalidAddresses() {
 		for text in ["", " ", ":3000", "a:0", "a:65536", "a:-1", "a:b", "http://example.com", "wired://", "user@example.com"] {
 			XCTAssertNil(ServerAddress(text), text)

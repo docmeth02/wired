@@ -32719,6 +32719,64 @@
           }
         }
       }
+    },
+    "The address has letters that can look like those of another one. Make sure that it is the right server." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Adresse enthält Buchstaben, die denen einer anderen gleichen können. Vergewissern Sie sich, dass es der richtige Server ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’adresse contient des lettres qui peuvent ressembler à celles d’une autre. Vérifiez qu’il s’agit du bon serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’indirizzo contiene lettere che possono sembrare quelle di un altro. Verifica che sia il server giusto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアドレスには、ほかのアドレスの文字と見分けにくい文字が含まれています。正しいサーバであることを確認してください。"
+          }
+        }
+      }
+    },
+    "The link has no valid invitation code." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Link enthält keinen gültigen Einladungscode."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le lien ne contient pas de code d’invitation valable."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il link non contiene un codice di invito valido."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リンクに有効な招待コードがありません。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -3,7 +3,7 @@ import Foundation
 /// An invitation code and the server that it is for, as somebody sends them to somebody else.
 struct Invitation: Equatable, Sendable {
 	private static let queryName = "invite"
-	/// What is longer is no code. The user only has to see that.
+	/// What is longer is no code.
 	private static let maximumLength = 40
 	/// The first version that can create accounts.
 	private static let minimumVersion = "2.1"

@@ -27,7 +27,16 @@ final class AlertQueue {
 		let id = UUID()
 		var login: String
 		var serverName: String
+		var address: ServerAddress
 		var create: @MainActor () -> Void
+
+		var message: String {
+			[
+				String(localized: "You have the account “\(login)” on “\(serverName)”. The invitation is only necessary for another one."),
+				String(localized: "Address: \(address.fullName)"),
+				address.isAmbiguous ? ServerAddress.ambiguityWarning : nil,
+			].compactMap(\.self).joined(separator: "\n\n")
+		}
 	}
 
 	enum Alert {
