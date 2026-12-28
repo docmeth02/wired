@@ -531,6 +531,38 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "up")), content)
 	}
 
+	/// The transfers notice that the connection is lost before the session does. As they go on, nobody has to know.
+	func testTransfersAreLostBeforeSession() async throws {
+		let fixture = try await start()
+		let content = randomData(20_000_000)
+		let source = try makeFolder("Source").appending(path: "up")
+
+		try content.write(to: source)
+		try content.write(to: fixture.remote.appending(path: "down"))
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.download(try file("/down"))
+		try await wait { fixture.transfers.transfers[0].transferred > 1_000_000 }
+		try await fixture.server.order("hold 1500000")
+		fixture.transfers.upload(source, to: "/")
+		try await wait { fixture.transfers.transfers[1].transferred > 1_000_000 }
+
+		try await fixture.server.order("lose")
+		try await Task.sleep(for: .milliseconds(500))
+		XCTAssertTrue(fixture.session.isConnected)
+		XCTAssertEqual(fixture.transfers.transfers.map(\.failure), [nil, nil])
+		XCTAssertNil(alerts.failure)
+
+		try await fixture.server.order("drop")
+		try await wait { !fixture.session.isConnected && !fixture.transfers.transfers.contains(where: \.isActive) }
+		XCTAssertEqual(fixture.transfers.transfers.map(\.state), [.disconnected, .disconnected])
+
+		fixture.session.reconnect()
+		try await wait { fixture.transfers.unfinished.isEmpty }
+		XCTAssertNil(alerts.failure)
+		XCTAssertEqual(try Data(contentsOf: fixture.downloads.appending(path: "down")), content)
+		XCTAssertEqual(try Data(contentsOf: fixture.remote.appending(path: "up")), content)
+	}
+
 	/// The connection is lost when the client has sent everything, but the server has stored nothing.
 	private func checkReconnectBeforeUploadArrives(_ fixture: Fixture, folder: String) async throws -> Transfer {
 		let content = randomData(200_000)

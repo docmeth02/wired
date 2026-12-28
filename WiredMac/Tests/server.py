@@ -64,7 +64,10 @@ class Proxy:
         self.target = target
         self.fault = None
         self.released = threading.Event()
+        self.passing = threading.Event()
+        self.passing.set()
         self.connections = []
+        self.transfers = []
         for offset in (0, 1):
             listener = socket.create_server(("127.0.0.1", self.port + offset))
             threading.Thread(target=self.accept, args=(listener, offset), daemon=True).start()
@@ -77,6 +80,7 @@ class Proxy:
             self.connections.append(pair)
             fault = None
             if offset == 1:
+                self.transfers.append(pair)
                 fault = self.fault
                 if fault and fault[0] != "slow":
                     self.fault = None
@@ -93,6 +97,7 @@ class Proxy:
                 rest = b""
                 if kind in ("swallow", "hold"):
                     data, rest = data[:limit - count], data[limit - count:]
+                self.passing.wait()
                 destination.sendall(data)
                 count += len(data)
                 if kind not in (None, "slow") and count >= limit:
@@ -127,6 +132,8 @@ class Proxy:
     def order(self, command, arguments):
         if command == "drop":
             self.drop()
+        elif command == "lose":
+            self.lose()
         elif command == "release":
             self.released.set()
         else:
@@ -135,6 +142,13 @@ class Proxy:
 
     def drop(self):
         for pair in self.connections:
+            self.close(pair)
+        self.passing.set()
+
+    def lose(self):
+        """Ends the transfers, and nothing passes on other connections until these are dropped."""
+        self.passing.clear()
+        for pair in self.transfers:
             self.close(pair)
 
 
