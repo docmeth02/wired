@@ -19,7 +19,7 @@ final class InvitationCodes {
 	var deletion: [InvitationCode]?
 
 	/// The codes themselves, which the server tells only once.
-	private var secrets: [InvitationCode.ID: String] = [:]
+	var secrets: [InvitationCode.ID: String] = [:]
 
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue

@@ -247,13 +247,22 @@ final class ImageTests: ViewTestCase {
 		try await server.order("invite")
 		try await wait { codes.obstacle == nil }
 
-		let (created, error) = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe and her sister")
+		let result = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe and her sister")
+		var created = result.codes
 
-		XCTAssertNil(error)
+		XCTAssertNil(result.error)
+		XCTAssertEqual(created.count, 2)
+
+		// Those of the server are random, and the recognition of text confuses some characters.
+		for (index, code) in zip(created.indices, ["4AEF7PHKMRTX3NEA", "HKMR3NTX4AEF7PHK"]) {
+			created[index].code = code
+			codes.secrets[created[index].id] = code
+		}
+
 		_ = await codes.create(count: 1, validFor: nil, note: "")
 		try await wait { codes.list.count == 3 && !codes.isLoading }
 		codes.selection = [created[0].id]
-		try await draw(model, name: "codes", showing: "for Zoe and her sister", InvitationCode.grouped(try XCTUnwrap(created[0].code)))
+		try await draw(model, name: "codes", showing: "for Zoe and her sister", "4AEF 7PHK MRTX 3NEA")
 		try await server.order("off")
 		try await wait { codes.obstacle == .registrationIsOff }
 		try await draw(model, name: "codes-closed", showing: "for Zoe and her sister", "does not accept new accounts")
