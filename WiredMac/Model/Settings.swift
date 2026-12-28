@@ -79,6 +79,7 @@ final class Settings {
 		static let chatAppearance = "ChatAppearance"
 		static let chatOptions = "ChatOptions"
 		static let pictureOptions = "PictureOptions"
+		static let replacesEmojiNames = "ReplacesEmojiNames"
 		static let events = "Events"
 		static let opensMessages = "OpensMessages"
 		static let reconnectsAutomatically = "ReconnectsAutomatically"
@@ -132,6 +133,11 @@ final class Settings {
 
 	var pictureOptions: PictureOptions {
 		didSet { save(pictureOptions, for: Key.pictureOptions) }
+	}
+
+	/// Whether :smile: becomes an emoji where text is written.
+	var replacesEmojiNames: Bool {
+		didSet { defaults.set(replacesEmojiNames, forKey: Key.replacesEmojiNames) }
 	}
 
 	/// What happens at which event. Events that are missing do what is usual.
@@ -238,6 +244,7 @@ final class Settings {
 		chatAppearance = (Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()).valid
 		chatOptions = (Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()).valid
 		pictureOptions = Self.decode(defaults.data(forKey: Key.pictureOptions)) ?? PictureOptions()
+		replacesEmojiNames = defaults.object(forKey: Key.replacesEmojiNames) as? Bool ?? true
 
 		var events: [String: EventOptions] = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
 

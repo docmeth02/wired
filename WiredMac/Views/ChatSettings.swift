@@ -85,6 +85,7 @@ struct ChatSettings: View {
 			}
 
 			SettingsToggle("Show smileys as pictures", isOn: $settings.chatOptions.showsSmileys)
+			SettingsToggle("Replace emoji names such as :smile:", isOn: $settings.replacesEmojiNames)
 		}
 	}
 

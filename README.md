@@ -63,4 +63,4 @@ Found a bug or miss something? Tell me in the [issues](https://github.com/docmet
 
 ## License
 
-BSD, see [LICENSE](LICENSE). The ready-made programs contain OpenSSL, which is under the Apache License 2.0.
+BSD, see [LICENSE](LICENSE). The ready-made programs contain OpenSSL, which is under the Apache License 2.0. The names of emoji in the Mac client are those of [gemoji](https://github.com/github/gemoji), which is under the [MIT License](WiredMac/gemoji-LICENSE.txt).

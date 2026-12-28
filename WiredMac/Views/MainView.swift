@@ -30,6 +30,7 @@ struct MainView: View {
 		.frame(minWidth: 860, minHeight: 480)
 		.modifier(LinkOpening())
 		.environment(model.formatting)
+		.environment(\.replacesEmojiNames, model.settings.replacesEmojiNames)
 		.environment(\.openURL, OpenURLAction { url in
 			guard url.scheme.flatMap({ ServerAddress.Service(rawValue: $0.lowercased()) }) != nil else { return .systemAction }
 

@@ -659,6 +659,12 @@ final class ChatArchiveTests: ServerTestCase {
 			XCTAssertEqual(session.canDelete(try line(text, in: session), in: chat), canBeEdited, text)
 		}
 
+		// The one before it is too old, and nothing comes after it.
+		chat.edit(try line("mine", in: session))
+		XCTAssertNil(session.nextEditableLine(in: chat, isForward: false))
+		XCTAssertNil(session.nextEditableLine(in: chat, isForward: true))
+		chat.endEditing()
+
 		// The draft comes back, and what was not saved can be.
 		chat.draft = "unfinished"
 		chat.edit(try XCTUnwrap(session.lastEditableLine(in: chat)))

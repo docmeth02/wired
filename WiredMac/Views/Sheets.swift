@@ -9,6 +9,7 @@ struct SheetView: View {
 		content
 			.modifier(LinkOpening())
 			.environment(model.formatting)
+			.environment(\.replacesEmojiNames, model.settings.replacesEmojiNames)
 	}
 
 	@ViewBuilder
@@ -53,21 +54,16 @@ private struct TopicView: View {
 	var body: some View {
 		SheetFrame("Topic", width: .text) {
 			if session.canSetTopic(of: chat) {
-				if session.takesFormatting {
-					InputField(text: $text, prompt: String(localized: "Topic"), note: session.formattingProblem(of: text), takesFormatting: true,
-						lineFormats: [], insets: EdgeInsets()) { key in
-						// The buttons of the sheet do this.
-						guard case .send = key else { return false }
-
-						setTopic()
-
-						return true
+				InputField(text: $text, prompt: String(localized: "Topic"), note: session.formattingProblem(of: text), takesFormatting: session.takesFormatting,
+					lineFormats: [], insets: EdgeInsets()) { key in
+					// The buttons of the sheet do this.
+					switch key {
+					case .send: setTopic()
+					case .clear: cancel()
+					default: return false
 					}
-				} else {
-					TextField("Topic", text: Binding(get: { text.string }, set: { text = FormattedText($0) }), axis: .vertical)
-						.accessibilityLabel("Topic")
-						.lineLimit(1...5)
-						.focusedOnOpening()
+
+					return true
 				}
 			} else {
 				LinkedText(text: chat.topic?.text ?? "")
@@ -80,11 +76,8 @@ private struct TopicView: View {
 			}
 		} buttons: {
 			if session.canSetTopic(of: chat) {
-				Button("Cancel", role: .cancel) {
-					chat.topicDraft = nil
-					dismiss()
-				}
-				.keyboardShortcut(.cancelAction)
+				Button("Cancel", role: .cancel, action: cancel)
+					.keyboardShortcut(.cancelAction)
 				Button("Set Topic", action: setTopic)
 					.keyboardShortcut(.defaultAction)
 			} else {
@@ -92,6 +85,11 @@ private struct TopicView: View {
 					.keyboardShortcut(.defaultAction)
 			}
 		}
+	}
+
+	private func cancel() {
+		chat.topicDraft = nil
+		dismiss()
 	}
 
 	private func setTopic() {
@@ -150,7 +148,7 @@ private struct NewsPostView: View {
 	@Bindable var news: News
 
 	var body: some View {
-		ComposeView(title: "Post News", action: "Post", canSend: session.isConnected, text: $news.draft) {
+		ComposeView(title: "Post News", prompt: String(localized: "News"), action: "Post", canSend: session.isConnected, text: $news.draft) {
 			session.postNews()
 		}
 	}
@@ -160,7 +158,7 @@ private struct BroadcastView: View {
 	@Bindable var session: Session
 
 	var body: some View {
-		ComposeView(title: "Broadcast to Everyone", action: "Send", canSend: session.isConnected, text: $session.broadcastDraft) {
+		ComposeView(title: "Broadcast to Everyone", prompt: String(localized: "Message to everyone"), action: "Send", canSend: session.isConnected, text: $session.broadcastDraft) {
 			session.broadcast()
 		}
 	}
@@ -168,6 +166,7 @@ private struct BroadcastView: View {
 
 private struct ComposeView: View {
 	let title: LocalizedStringKey
+	let prompt: String
 	let action: LocalizedStringKey
 	let canSend: Bool
 	@Binding var text: String
@@ -177,15 +176,7 @@ private struct ComposeView: View {
 
 	var body: some View {
 		SheetFrame(title, width: .text) {
-			TextEditor(text: $text)
-				.font(.system(size: 14))
-				.focusedOnOpening()
-				.accessibilityLabel(title)
-				.frame(height: 180)
-				.overlay {
-					RoundedRectangle(cornerRadius: 8)
-						.strokeBorder(.separator)
-				}
+			PlainInputField(text: $text, prompt: prompt, height: 180) { dismiss() }
 		} buttons: {
 			Button("Cancel", role: .cancel) { dismiss() }
 				.keyboardShortcut(.cancelAction)

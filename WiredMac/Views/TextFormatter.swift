@@ -517,6 +517,21 @@ final class TextFormatter {
 		replace(textView.selectedRange(), with: attributedText)
 	}
 
+	/// Whether a part of the range is code or belongs to a link.
+	func hasLiteralText(in range: NSRange) -> Bool {
+		storage.map { storage in
+			storage.values(.characterStyle, in: range).contains { (style: CharacterStyle?) in style?.isCode == true || style?.link != nil }
+				|| storage.values(.lineStyle, in: range).contains { (line: LineStyle?) in line?.pre != nil }
+		} == true
+	}
+
+	/// Replaces a part of the text by another one with the same formatting.
+	func replace(_ range: NSRange, with text: String) {
+		if let storage {
+			replace(range, with: NSAttributedString(string: text, attributes: storage.attributes(at: range.location, effectiveRange: nil)))
+		}
+	}
+
 	private func replace(_ range: NSRange, with text: NSAttributedString) {
 		guard let textView, let storage, textView.shouldChangeText(in: range, replacementString: text.string) else { return }
 

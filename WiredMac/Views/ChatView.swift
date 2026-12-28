@@ -285,7 +285,9 @@ struct ChatView: View {
 			switch key {
 			case .send, .sendAction: session.submit(chat.draft, in: chat)
 			case .clear: chat.endEditing()
-			case .complete, .previous, .next: return false
+			case .previous: return editNextLine(isForward: false)
+			case .next: return editNextLine(isForward: true)
+			case .complete, .previousSent, .nextSent: return false
 			case .scroll(let action): chat.transcriptController.perform(action)
 			}
 
@@ -312,14 +314,44 @@ struct ChatView: View {
 
 			chat.draft = FormattedText(completion)
 
+		case .previous where chat.draft.isEmpty:
+			guard let line = session.lastEditableLine(in: chat) else { return chat.showHistory(isForward: false) }
+
+			chat.edit(line)
+
 		case .previous:
 			return chat.showHistory(isForward: false)
 
 		case .next:
 			return chat.showHistory(isForward: true)
 
+		// Anywhere else, these keys move through the paragraphs.
+		case .previousSent, .nextSent:
+			guard chat.hasOnlyHistory else { return false }
+
+			if case .nextSent = key {
+				return chat.showHistory(isForward: true)
+			} else {
+				return chat.showHistory(isForward: false)
+			}
+
 		case .scroll(let action):
 			chat.transcriptController.perform(action)
+		}
+
+		return true
+	}
+
+	/// Goes on to another line of the user, unless this one was changed. After the last one, the field is as it was before.
+	private func editNextLine(isForward: Bool) -> Bool {
+		guard chat.draft == chat.editing?.text else { return false }
+
+		if let line = session.nextEditableLine(in: chat, isForward: isForward) {
+			chat.edit(line)
+		} else if isForward {
+			chat.endEditing()
+		} else {
+			return false
 		}
 
 		return true

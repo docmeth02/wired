@@ -6,6 +6,8 @@ struct InputField: View {
 	/// What the user asks for with a key.
 	enum Key {
 		case send, sendAction, complete, previous, next
+		/// An arrow with the Option key, which looks for what was sent.
+		case previousSent, nextSent
 		/// Empties the field, which it does itself if the key is not used.
 		case clear
 		/// A key that moves through the text above the field.
@@ -59,6 +61,25 @@ struct InputField: View {
 	}
 }
 
+/// A field for several lines without formatting in a sheet, which Escape closes.
+struct PlainInputField: View {
+	@Binding var text: String
+	let prompt: String
+	let height: Double
+	let cancel: () -> Void
+
+	var body: some View {
+		InputField(text: Binding(get: { FormattedText(text) }, set: { text = $0.string }), prompt: prompt, insets: EdgeInsets(), heights: height...height,
+			sendsWithReturn: false) { key in
+			guard case .clear = key else { return false }
+
+			cancel()
+
+			return true
+		}
+	}
+}
+
 private struct InputTextField: NSViewRepresentable {
 	static let font = NSFont.systemFont(ofSize: 15)
 	private static let inset = NSSize(width: 9, height: 9)
@@ -78,6 +99,7 @@ private struct InputTextField: NSViewRepresentable {
 	let onKey: (InputField.Key) -> Bool
 
 	@Environment(\.pictureTarget) private var pictureTarget
+	@Environment(\.replacesEmojiNames) private var replacesEmojiNames
 
 	func makeNSView(context: Context) -> NSScrollView {
 		let textView = PromptTextView(usingTextLayoutManager: false)
@@ -98,6 +120,10 @@ private struct InputTextField: NSViewRepresentable {
 		textView.isAutomaticQuoteSubstitutionEnabled = false
 		textView.isAutomaticDashSubstitutionEnabled = false
 		textView.delegate = context.coordinator
+		// The system can keep the last text view of a window, which must not hold the session.
+		textView.onOptionArrow = { [weak textView, weak coordinator = context.coordinator] key in
+			textView.map { coordinator?.receive(key, in: $0) == true } == true
+		}
 
 		scrollView.drawsBackground = false
 		scrollView.hasVerticalScroller = true
@@ -118,7 +144,7 @@ private struct InputTextField: NSViewRepresentable {
 		context.coordinator.updateText(of: textView)
 		textView.prompt = prompt
 		textView.takesLines = takesLines
-
+		textView.emojiTyping.isOn = replacesEmojiNames
 
 		if textView.pictureTarget != pictureTarget {
 			textView.pictureTarget = pictureTarget
@@ -229,7 +255,7 @@ private struct InputTextField: NSViewRepresentable {
 			NSSound.beep()
 
 			if room > 0 {
-				textView.insertText(String(replacementString.prefix(room)), replacementRange: range)
+				(textView as? PromptTextView)?.insertPart(String(replacementString.prefix(room)), at: range)
 			}
 
 			return false
@@ -248,6 +274,14 @@ private struct InputTextField: NSViewRepresentable {
 			let isUsed = perform(selector, in: textView)
 
 			// SwiftUI doesn't see a change that is undone at once, as when text is typed and sent.
+			updateText(of: textView)
+
+			return isUsed
+		}
+
+		func receive(_ key: InputField.Key, in textView: NSTextView) -> Bool {
+			let isUsed = field.onKey(key)
+
 			updateText(of: textView)
 
 			return isUsed
@@ -350,8 +384,12 @@ private extension NSTextView {
 final class PromptTextView: NSTextView {
 	weak var formatter: TextFormatter?
 	var takesLines = false
+	/// Returns whether the key was used.
+	var onOptionArrow: ((InputField.Key) -> Bool)?
 	/// What takes pictures, which are never a part of the text.
 	var pictureTarget: PictureTarget?
+
+	private(set) lazy var emojiTyping = EmojiTyping(self)
 
 	var prompt = "" {
 		didSet {
@@ -376,13 +414,45 @@ final class PromptTextView: NSTextView {
 		}
 	}
 
-	/// The system makes no difference between Return with and without Shift.
+	/// The system makes no difference between Return with and without Shift, and makes two commands of an arrow with Option.
 	override func keyDown(with event: NSEvent) {
 		if takesLines, !hasMarkedText(), event.isShiftReturn {
 			doCommand(by: #selector(insertLineBreak))
+		} else if !hasMarkedText(), let key = event.optionArrow, onOptionArrow?(key) == true {
+			return
 		} else {
 			super.keyDown(with: event)
 		}
+	}
+
+	override func insertText(_ string: Any, replacementRange: NSRange) {
+		emojiTyping.type(string) { super.insertText(string, replacementRange: replacementRange) }
+	}
+
+	/// Inserts what was not typed, or not completely.
+	fileprivate func insertPart(_ text: String, at range: NSRange) {
+		super.insertText(text, replacementRange: range)
+	}
+
+	override func didChangeText() {
+		super.didChangeText()
+		emojiTyping.textChanged()
+	}
+
+	override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+		super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+		emojiTyping.update()
+	}
+
+	override func doCommand(by selector: Selector) {
+		if !emojiTyping.use(selector) {
+			super.doCommand(by: selector)
+		}
+	}
+
+	override func viewWillStartLiveResize() {
+		super.viewWillStartLiveResize()
+		emojiTyping.close()
 	}
 
 	/// Takes the focus, so that the user can type at once.
@@ -402,7 +472,7 @@ final class PromptTextView: NSTextView {
 			center.addObserver(self, selector: #selector(updateFocus), name: NSWindow.didBecomeKeyNotification, object: window)
 			center.addObserver(self, selector: #selector(loseFocus), name: NSWindow.didResignKeyNotification, object: window)
 		} else {
-			formatter?.loseFocus()
+			loseFocus()
 		}
 	}
 
@@ -412,6 +482,7 @@ final class PromptTextView: NSTextView {
 
 	@objc private func loseFocus() {
 		formatter?.loseFocus()
+		emojiTyping.close()
 	}
 
 	override func becomeFirstResponder() -> Bool {
@@ -421,7 +492,7 @@ final class PromptTextView: NSTextView {
 	}
 
 	override func resignFirstResponder() -> Bool {
-		defer { formatter?.loseFocus() }
+		defer { loseFocus() }
 
 		return super.resignFirstResponder()
 	}
@@ -492,7 +563,7 @@ final class PromptTextView: NSTextView {
 			// It becomes a part of the text around it.
 			guard let string = pasteboard.string(forType: type) else { return false }
 
-			insertText(string, replacementRange: selectedRange())
+			insertPart(string, at: selectedRange())
 
 			return true
 		case .wiredText:
@@ -549,7 +620,21 @@ final class PromptTextView: NSTextView {
 private extension NSEvent {
 	var isShiftReturn: Bool {
 		charactersIgnoringModifiers.map { ["\r", "\u{3}"].contains($0) } == true
-			&& modifierFlags.intersection([.shift, .control, .option, .command]) == .shift
+			&& modifiers == .shift
+	}
+
+	var optionArrow: InputField.Key? {
+		guard modifiers == .option else { return nil }
+
+		return switch specialKey {
+		case .upArrow: .previousSent
+		case .downArrow: .nextSent
+		default: nil
+		}
+	}
+
+	private var modifiers: ModifierFlags {
+		modifierFlags.intersection([.shift, .control, .option, .command])
 	}
 }
 

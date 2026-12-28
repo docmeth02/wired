@@ -13,7 +13,7 @@ final class Announcer {
 
 	/// Waits with `pause` for more lines before it speaks.
 	init(pause: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
-		speak: @escaping @MainActor (String) -> Void = Announcer.announce) {
+		speak: @escaping @MainActor (String) -> Void = { announce($0) }) {
 		self.pause = pause
 		self.speak = speak
 	}
@@ -35,10 +35,11 @@ final class Announcer {
 		}
 	}
 
-	private static func announce(_ text: String) {
+	/// Says something at once.
+	static func announce(_ text: String, priority: NSAccessibilityPriorityLevel = .medium) {
 		guard NSWorkspace.shared.isVoiceOverEnabled, let window = NSApp.mainWindow else { return }
 
 		NSAccessibility.post(element: window, notification: .announcementRequested,
-			userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+			userInfo: [.announcement: text, .priority: priority.rawValue])
 	}
 }
