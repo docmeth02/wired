@@ -51,6 +51,8 @@ struct ServerEvent: Equatable, Identifiable, Sendable {
 	/// The name of the kind, which this client may not know.
 	var name: String
 	private var values: [Field: String] = [:]
+	/// The values of a setting of which the server only sends the beginning.
+	private let shortened: Set<Field>
 
 	init(_ fields: Fields) throws {
 		let attributes = fields.attributes(from: 3)
@@ -60,6 +62,7 @@ struct ServerEvent: Equatable, Identifiable, Sendable {
 		self.id = id
 		self.date = date
 		name = fields.shortLine(2)
+		shortened = Set((attributes["shortened"] ?? "").split(separator: "\u{1D}").compactMap { Field(rawValue: String($0)) })
 
 		for field in Field.allCases {
 			values[field] = attributes[field.rawValue]?.prefix(bytes: Self.maximumLength)
@@ -76,6 +79,10 @@ struct ServerEvent: Equatable, Identifiable, Sendable {
 	/// The same as a line that can be shown, or `nil` if there is nothing to see.
 	subscript(field: Field) -> String? {
 		values[field].flatMap { $0.isEmpty ? nil : $0.printableLine }
+	}
+
+	func isShortened(_ field: Field) -> Bool {
+		shortened.contains(field)
 	}
 
 	func number(_ field: Field) -> UInt64? {

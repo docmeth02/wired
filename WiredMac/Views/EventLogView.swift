@@ -149,9 +149,9 @@ struct EventLogView: View {
 			Button("Show Events of “\(user.printableLine)”") { log.filter = EventFilter(login: user) }
 		}
 
-		if let key = event.changedSetting, let old = event.value(.old), session.canChangeSettings {
+		if let (key, value) = event.replacedSetting, session.canChangeSettings {
 			Button("Restore the Old Value…") {
-				session.configuration.restore(old, for: key)
+				session.configuration.restore(value, for: key)
 				model.show(.serverSettings, of: session)
 			}
 		}

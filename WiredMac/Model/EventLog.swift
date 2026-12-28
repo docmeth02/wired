@@ -133,7 +133,7 @@ final class EventLog {
 	private func loadNew(of session: Session) async throws {
 		let latest = events[0].id
 		let beginning = Date.now.addingTimeInterval(session.serverTimeOffset - Self.countingTime)
-		let counting = events.prefix(Self.pageSize).last { $0.kind == .loginFailed && $0.date > beginning }
+		let counting = events.prefix(Self.maximumPageSize).last { $0.kind == .loginFailed && $0.date > beginning }
 		var after = counting.map { $0.id - 1 } ?? latest
 
 		for _ in 0..<Self.maximumPages {

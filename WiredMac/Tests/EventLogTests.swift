@@ -141,7 +141,7 @@ final class EventLogTests: ServerTestCase {
 		XCTAssertEqual(events[18].concerns, "#4")
 		// The user can't see where it was.
 		XCTAssertNil(events[23].concerns)
-		XCTAssertEqual(events[25].changedSetting, .historyTime)
+		XCTAssertEqual(events[25].replacedSetting?.key, .historyTime)
 		XCTAssertEqual(events[26].actor, "wired.conf")
 		XCTAssertNil(events[27].kind)
 		XCTAssertEqual(events[27].title, "tide-turned")
@@ -212,6 +212,25 @@ final class EventLogTests: ServerTestCase {
 
 		try await Task.sleep(for: .seconds(6))
 		XCTAssertEqual(script.asked.count, count)
+	}
+
+	/// Even if a lot has happened since the first attempt.
+	func testLateAttempts() async throws {
+		script.add("logins", "login-failed|user=mira|count=2", minutes: 3)
+
+		for number in 1...100 {
+			script.add("files", "file-deleted|login=mira|path=/\(number)", minutes: 2)
+		}
+
+		let (_, log) = try await logIn()
+
+		try await show(log)
+		log.loadOlder()
+		try await wait { !log.isLoadingOlder }
+		log.loadOlder()
+		try await wait { log.events.count == 101 }
+		script.replace(1, "count=2", with: "count=9")
+		try await wait { log.events.last?.number(.count) == 9 }
 	}
 
 	func testFilters() async throws {
@@ -298,6 +317,32 @@ final class EventLogTests: ServerTestCase {
 		XCTAssertNil(alerts.current)
 	}
 
+	/// A part of a value must not take the place of the whole, and some settings can't be changed from here.
+	func testValuesThatCannotBeRestored() throws {
+		func event(_ setting: String, _ old: String, shortened: String? = nil) throws -> ServerEvent {
+			let attributes = ["setting=\(setting)", "old=\(old)", "new=Quay"] + (shortened.map { ["shortened=\($0)"] } ?? [])
+
+			return try ServerEvent(Fields((["5", "2026-12-28T10:00:00+01:00", "setting-changed"] + attributes).joined(separator: "\u{1C}")))
+		}
+
+		let long = String(repeating: "a", count: 1000)
+
+		XCTAssertEqual(try event("description", long).replacedSetting?.value, long)
+		XCTAssertEqual(try event("description", "").replacedSetting?.value, "")
+		XCTAssertEqual(try event("description", "Harbor", shortened: "new").replacedSetting?.value, "Harbor")
+		XCTAssertNil(try event("description", long, shortened: "old").replacedSetting)
+		XCTAssertNil(try event("description", long, shortened: "old\u{1D}new").replacedSetting)
+		XCTAssertNil(try event("banner", "x").replacedSetting)
+		XCTAssertNil(try event("port", "2000").replacedSetting)
+		XCTAssertNil(try event("tide", "2").replacedSetting)
+
+		// The user sees that something is missing.
+		let details = try event("description", long, shortened: "old").details
+
+		XCTAssertEqual(details.first { $0.field == .old }?.text, long + "…")
+		XCTAssertEqual(details.first { $0.field == .new }?.text, "Quay")
+	}
+
 	/// The old value of a setting is entered on the page of the settings, and only saved by the user.
 	func testRestoringSetting() async throws {
 		script.addAll()
@@ -306,10 +351,10 @@ final class EventLogTests: ServerTestCase {
 
 		try await show(log)
 
-		let event = try XCTUnwrap(log.events.first { $0.changedSetting == .historyTime })
+		let old = try XCTUnwrap(log.events.lazy.compactMap(\.replacedSetting).first { $0.key == .historyTime })
 		let configuration = session.configuration
 
-		configuration.restore(try XCTUnwrap(event.value(.old)), for: .historyTime)
+		configuration.restore(old.value, for: old.key)
 		// The page loads the settings when it appears.
 		configuration.load()
 		try await wait { configuration.hasChanges }

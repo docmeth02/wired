@@ -102,12 +102,19 @@ extension ServerEvent {
 		Field.allCases.filter { self[$0] != nil || [.old, .new].contains($0) && value($0) != nil }.map { ($0, description(of: $0)) }
 	}
 
-	/// Which setting of the server was changed, if it can be changed back.
-	var changedSetting: ServerSetting.Key? {
-		value(.setting).flatMap(ServerSetting.Key.init).flatMap { $0.format == nil || $0 == .banner ? nil : $0 }
+	/// Which setting of the server was changed, and what it was before, if it can be changed back.
+	var replacedSetting: (key: ServerSetting.Key, value: String)? {
+		guard let key = value(.setting).flatMap(ServerSetting.Key.init), key.format != nil, key != .banner,
+			let old = value(.old), !isShortened(.old) else { return nil }
+
+		return (key, old)
 	}
 
 	private func description(of field: Field) -> String {
+		isShortened(field) ? completeDescription(of: field) + "…" : completeDescription(of: field)
+	}
+
+	private func completeDescription(of field: Field) -> String {
 		let text = self[field] ?? ""
 
 		return switch field {
