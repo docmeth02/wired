@@ -262,6 +262,21 @@ final class PictureViewTests: ViewTestCase {
 		let texts = session.publicChat.transcript.entries.suffix(2).map { Transcript.Item.text($0.content.text.string, with: $0.pictures) }
 
 		XCTAssertEqual(texts, ["Look [Picture: Harbor 31.png]", "[Picture: Harbor 32.png]"])
+
+		// A neutral name says nothing more. Another file can have a similar one.
+		for (kind, name, words) in [(Picture.Kind.gif, "Picture.gif", "[Picture]"), (.jpeg, "Picture.jpg", "[Picture]"), (.png, "Picture.gif", "[Picture: Picture.gif]"),
+			(.gif, "Picture 2.gif", "[Picture: Picture 2.gif]"), (.gif, "picture.gif", "[Picture: picture.gif]")] {
+			let picture = Picture(id: 1, kind: kind, size: 1, name: name, dimensions: PictureDimensions(width: 40, height: 30))
+			var transcript = Transcript()
+			let person = Person(nick: "Mira", login: "mira", isMember: true)
+
+			transcript.insert([
+				Transcript.Item(content: .said("", by: "Mira"), person: person, number: 1, pictures: [picture]),
+				Transcript.Item(content: .said("Nice", by: "Noor"), person: Person(nick: "Noor", login: "noor", isMember: true), number: 2, answeredNumber: 1),
+			])
+			XCTAssertEqual(transcript.entries.last?.quote, .text(words, by: "Mira", isOwn: false))
+			XCTAssertEqual(transcript.entries.first?.plainText, "Mira: \(words)")
+		}
 	}
 
 	// MARK: - Choosing

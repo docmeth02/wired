@@ -400,8 +400,8 @@ extension Transcript.Entry {
 }
 
 extension Picture {
-	/// What stands for the picture where only text is possible.
+	/// What stands for the picture where only text is possible. A neutral name would only say the same again.
 	var spokenName: String {
-		String(localized: "[Picture: \(name)]")
+		name == kind?.fileName(Kind.neutralName) ? String(localized: "[Picture]") : String(localized: "[Picture: \(name)]")
 	}
 }
