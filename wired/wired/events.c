@@ -290,7 +290,7 @@ static void wd_events_store(wd_store_event_t *event, int64_t interval) {
 		missing = atomic_exchange(&wd_events_missing, 0);
 		
 		if(missing > 0)
-			wi_log_warn(WI_STR("Events are recorded again, %u could not be"), missing);
+			wi_log_warn(WI_STR("Events are recorded again, %lu could not be"), missing);
 	}
 	else if(atomic_fetch_add(&wd_events_missing, 1) == 0) {
 		wi_log_error(WI_STR("Could not record the event \"%@\": This and the following ones are missing until the database works again"),
