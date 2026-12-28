@@ -7,31 +7,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Wired Server macht sich bei Wired Clients in Ihrem lokalen Netzwerk bekannt."
+            "value" : "Der Server von Wired Classic macht sich bei Wired-Clients in Ihrem lokalen Netzwerk bekannt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The Wired server announces itself to Wired clients on your local network."
+            "value" : "The Wired Classic server announces itself to Wired clients on your local network."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur Wired s’annonce aux clients Wired de votre réseau local."
+            "value" : "Le serveur Wired Classic s’annonce aux clients Wired de votre réseau local."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il server Wired si annuncia ai client Wired della tua rete locale."
+            "value" : "Il server di Wired Classic si annuncia ai client Wired della tua rete locale."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired サーバは、ローカルネットワーク上の Wired クライアントに自身を通知します。"
+            "value" : "Wired Classic サーバは、ローカルネットワーク上の Wired クライアントに自身を通知します。"
           }
         }
       }

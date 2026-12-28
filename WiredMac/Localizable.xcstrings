@@ -1608,7 +1608,7 @@
         }
       }
     },
-    "%lld files have resource forks, which Wired can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely." : {
+    "%lld files have resource forks, which Wired Classic can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -1617,13 +1617,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Datei hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+                  "value" : "%lld Datei hat eine Resource Fork, die Wired Classic nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Dateien haben Resource Forks, die Wired nicht übertragen kann. Nur die Daten-Teile werden hochgeladen, wodurch die Dateien beschädigt sein können. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+                  "value" : "%lld Dateien haben Resource Forks, die Wired Classic nicht übertragen kann. Nur die Daten-Teile werden hochgeladen, wodurch die Dateien beschädigt sein können. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
                 }
               }
             }
@@ -1635,13 +1635,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld file has a resource fork, which Wired can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely."
+                  "value" : "%lld file has a resource fork, which Wired Classic can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld files have resource forks, which Wired can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely."
+                  "value" : "%lld files have resource forks, which Wired Classic can't send. Only the data is sent, so the files may be damaged. Put them into an archive to send them completely."
                 }
               }
             }
@@ -1653,13 +1653,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld fichier contient une resource fork, que Wired ne peut pas envoyer. Seules les données sont envoyées et le fichier peut être endommagé. Placez-le dans une archive pour l’envoyer en entier."
+                  "value" : "%lld fichier contient une resource fork, que Wired Classic ne peut pas envoyer. Seules les données sont envoyées et le fichier peut être endommagé. Placez-le dans une archive pour l’envoyer en entier."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld fichiers contiennent des resource forks, que Wired ne peut pas envoyer. Seules les données sont envoyées et les fichiers peuvent être endommagés. Placez-les dans une archive pour les envoyer en entier."
+                  "value" : "%lld fichiers contiennent des resource forks, que Wired Classic ne peut pas envoyer. Seules les données sont envoyées et les fichiers peuvent être endommagés. Placez-les dans une archive pour les envoyer en entier."
                 }
               }
             }
@@ -1671,13 +1671,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld documento contiene una resource fork, che Wired non può inviare. Vengono inviati solo i dati e il documento potrebbe risultare danneggiato. Inseriscilo in un archivio per inviarlo completo."
+                  "value" : "%lld documento contiene una resource fork, che Wired Classic non può inviare. Vengono inviati solo i dati e il documento potrebbe risultare danneggiato. Inseriscilo in un archivio per inviarlo completo."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld documenti contengono resource fork, che Wired non può inviare. Vengono inviati solo i dati e i documenti potrebbero risultare danneggiati. Inseriscili in un archivio per inviarli completi."
+                  "value" : "%lld documenti contengono resource fork, che Wired Classic non può inviare. Vengono inviati solo i dati e i documenti potrebbero risultare danneggiati. Inseriscili in un archivio per inviarli completi."
                 }
               }
             }
@@ -1689,7 +1689,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld 個のファイルに Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
+                  "value" : "%lld 個のファイルに Wired Classic が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
                 }
               }
             }
@@ -6385,13 +6385,13 @@
         }
       }
     },
-    "Connect when Wired starts" : {
+    "Connect when Wired Classic starts" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Starten von Wired verbinden"
+            "value" : "Beim Starten von Wired Classic verbinden"
           }
         },
         "fr" : {
@@ -9343,60 +9343,60 @@
         }
       }
     },
-    "Import from Wired Classic" : {
+    "Import from Wired Classic 1.4" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Wired Classic importieren"
+            "value" : "Aus Wired Classic 1.4 importieren"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer depuis Wired Classic"
+            "value" : "Importer depuis Wired Classic 1.4"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importa da Wired Classic"
+            "value" : "Importa da Wired Classic 1.4"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic から読み込む"
+            "value" : "Wired Classic 1.4 から読み込む"
           }
         }
       }
     },
-    "Import from Wired Classic…" : {
+    "Import from Wired Classic 1.4…" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Wired Classic importieren …"
+            "value" : "Aus Wired Classic 1.4 importieren …"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer depuis Wired Classic…"
+            "value" : "Importer depuis Wired Classic 1.4…"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importa da Wired Classic…"
+            "value" : "Importa da Wired Classic 1.4…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic から読み込む…"
+            "value" : "Wired Classic 1.4 から読み込む…"
           }
         }
       }
@@ -10488,7 +10488,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les messages ne sont pas conservés après la fermeture de Wired."
+            "value" : "Les messages ne sont pas conservés après la fermeture de Wired Classic."
           }
         },
         "it" : {
@@ -15466,31 +15466,31 @@
         }
       }
     },
-    "The passwords belong to Wired Classic, so macOS asks you to allow each of them." : {
+    "The passwords belong to the original Wired Classic, so macOS asks you to allow each of them." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Passwörter gehören Wired Classic, deshalb fragt macOS bei jedem nach Ihrer Erlaubnis."
+            "value" : "Die Passwörter gehören dem ursprünglichen Wired Classic, deshalb fragt macOS bei jedem nach Ihrer Erlaubnis."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les mots de passe appartiennent à Wired Classic, macOS demande donc votre autorisation pour chacun d’eux."
+            "value" : "Les mots de passe appartiennent au Wired Classic d’origine, macOS demande donc votre autorisation pour chacun d’eux."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le password appartengono a Wired Classic, quindi macOS ti chiede il permesso per ognuna."
+            "value" : "Le password appartengono al Wired Classic originale, quindi macOS ti chiede il permesso per ognuna."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "パスワードは Wired Classic のものなので、macOS が 1 つずつ許可を求めます。"
+            "value" : "パスワードは元の Wired Classic のものなので、macOS が 1 つずつ許可を求めます。"
           }
         }
       }
@@ -15930,31 +15930,31 @@
         }
       }
     },
-    "There are no settings of Wired Classic on this Mac." : {
+    "There are no settings of the original Wired Classic (up to 1.4.x) on this Mac." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem Mac gibt es keine Einstellungen von Wired Classic."
+            "value" : "Auf diesem Mac gibt es keine Einstellungen des ursprünglichen Wired Classic (bis 1.4.x)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il n’y a pas de réglages de Wired Classic sur ce Mac."
+            "value" : "Il n’y a pas de réglages du Wired Classic d’origine (jusqu’à la version 1.4.x) sur ce Mac."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su questo Mac non ci sono impostazioni di Wired Classic."
+            "value" : "Su questo Mac non ci sono impostazioni del Wired Classic originale (fino alla versione 1.4.x)."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この Mac には Wired Classic の設定がありません。"
+            "value" : "この Mac には元の Wired Classic（1.4.x まで）の設定がありません。"
           }
         }
       }
@@ -17264,60 +17264,60 @@
         }
       }
     },
-    "Wired" : {
+    "Wired Classic" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired"
+            "value" : "Wired Classic"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired"
+            "value" : "Wired Classic"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired"
+            "value" : "Wired Classic"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired"
+            "value" : "Wired Classic"
           }
         }
       }
     },
-    "Wired Classic keeps its settings. The bookmarks and trackers that you already have here stay, too." : {
+    "The original Wired Classic (up to 1.4.x) keeps its settings. The bookmarks and trackers that you already have here stay, too." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic behält seine Einstellungen. Auch die Lesezeichen und Serverlisten, die Sie hier schon haben, bleiben erhalten."
+            "value" : "Das ursprüngliche Wired Classic (bis 1.4.x) behält seine Einstellungen. Auch die Lesezeichen und Serverlisten, die Sie hier schon haben, bleiben erhalten."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic conserve ses réglages. Les favoris et annuaires que vous avez déjà ici restent aussi."
+            "value" : "Le Wired Classic d’origine (jusqu’à la version 1.4.x) conserve ses réglages. Les favoris et annuaires que vous avez déjà ici restent aussi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic mantiene le sue impostazioni. Anche i preferiti e i tracker che hai già qui restano."
+            "value" : "Il Wired Classic originale (fino alla versione 1.4.x) mantiene le sue impostazioni. Anche i preferiti e i tracker che hai già qui restano."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Classic の設定はそのまま残ります。ここにあるブックマークとトラッカーも残ります。"
+            "value" : "元の Wired Classic（1.4.x まで）の設定はそのまま残ります。ここにあるブックマークとトラッカーも残ります。"
           }
         }
       }
@@ -17996,31 +17996,31 @@
         }
       }
     },
-    "“%@” has a resource fork, which Wired can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely." : {
+    "“%@” has a resource fork, which Wired Classic can't send. Only the data is sent, so the file may be damaged. Put it into an archive to send it completely." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ hat eine Resource Fork, die Wired nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
+            "value" : "„%@“ hat eine Resource Fork, die Wired Classic nicht übertragen kann. Nur der Daten-Teil wird hochgeladen, wodurch die Datei beschädigt sein kann. Packen Sie sie in ein Archiv, um sie vollständig zu übertragen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« %@ » contient une resource fork, que Wired ne peut pas envoyer. Seules les données sont envoyées et le fichier peut être endommagé. Placez-le dans une archive pour l’envoyer en entier."
+            "value" : "« %@ » contient une resource fork, que Wired Classic ne peut pas envoyer. Seules les données sont envoyées et le fichier peut être endommagé. Placez-le dans une archive pour l’envoyer en entier."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” contiene una resource fork, che Wired non può inviare. Vengono inviati solo i dati e il documento potrebbe risultare danneggiato. Inseriscilo in un archivio per inviarlo completo."
+            "value" : "“%@” contiene una resource fork, che Wired Classic non può inviare. Vengono inviati solo i dati e il documento potrebbe risultare danneggiato. Inseriscilo in un archivio per inviarlo completo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”には Wired が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
+            "value" : "“%@”には Wired Classic が扱えないリソースフォークが含まれています。データ部分だけが送られるため、ファイルが破損することがあります。完全に送るにはアーカイブにしてください。"
           }
         }
       }

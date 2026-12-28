@@ -164,7 +164,7 @@ private struct BookmarkForm: View {
 			}
 
 			Section {
-				SettingsToggle("Connect when Wired starts", isOn: $bookmark.connectsAtStart)
+				SettingsToggle("Connect when Wired Classic starts", isOn: $bookmark.connectsAtStart)
 				SettingsToggle("Connect again after a lost connection", isOn: $bookmark.reconnectsAutomatically)
 			}
 

@@ -79,6 +79,16 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(info.fileSize, 4)
 	}
 
+	/// Only the servers of this project give nothing but "Wired" as their name.
+	func testNameOfServerSoftware() {
+		for (version, description) in [("Wired/2.1 (macOS; 27.0; arm64) (OpenSSL 3.5.0)", "Wired Classic 2.1"), ("Wired/1.4", "Wired Classic 1.4"), ("Wired", "Wired Classic"),
+			("Wired Client/1.5 (Mac OS X)", "Wired Client 1.5"), ("Wired Server/2.0/b (x)", "Wired Server 2.0/b"), ("wired/1.0", "wired 1.0"), ("Other", "Other"), ("", "")] {
+			guard case .serverInfo(let info) = parse("200 \(version)|1.1|Harbor") else { return XCTFail(version) }
+
+			XCTAssertEqual(info.softwareDescription, description)
+		}
+	}
+
 	/// The login must not depend on fields that an old or strange server leaves out.
 	func testIncompleteServerInfo() {
 		for string in ["200 ", "200 a|nan|b", "200 a|inf|b||yesterday|-1|99999999999999999999999"] {

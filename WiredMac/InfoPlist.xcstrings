@@ -36,31 +36,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client findet Wired-Server in Ihrem lokalen Netzwerk und verbindet sich mit ihnen."
+            "value" : "Wired Classic findet Wired-Server in Ihrem lokalen Netzwerk und verbindet sich mit ihnen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client finds and connects to Wired servers on your local network."
+            "value" : "Wired Classic finds and connects to Wired servers on your local network."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client trouve les serveurs Wired de votre réseau local et s’y connecte."
+            "value" : "Wired Classic trouve les serveurs Wired de votre réseau local et s’y connecte."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client trova i server Wired nella tua rete locale e si connette a essi."
+            "value" : "Wired Classic trova i server Wired nella tua rete locale e si connette a essi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Client はローカルネットワーク上の Wired サーバを見つけて接続します。"
+            "value" : "Wired Classic はローカルネットワーク上の Wired サーバを見つけて接続します。"
           }
         }
       }

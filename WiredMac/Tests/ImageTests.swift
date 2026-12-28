@@ -371,7 +371,7 @@ final class ImageTests: ViewTestCase {
 		model.settings.downloadFolder = URL(filePath: "/Users/Shared/Downloads")
 
 		for (page, name, text) in [
-			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
+			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired Classic starts"),
 			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted Words"),
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
@@ -397,7 +397,7 @@ final class ImageTests: ViewTestCase {
 		let old = try XCTUnwrap(OldSettings(FakeOldClient.usualPreferences()))
 
 		try await draw(SheetView(model: model, sheet: .importSettings(old)).background(.background), name: "import", size: NSSize(width: 480, height: 380),
-			showing: ["Import from Wired Classic", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
+			showing: ["Import from Wired Classic 1.4", "3 bookmarks", "2 trackers", "2 trusted certificates", "Don't Import"])
 	}
 
 	func testTrackers() async throws {

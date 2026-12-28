@@ -137,6 +137,6 @@ struct Login: Sendable {
 		let architecture = "x86_64"
 		#endif
 
-		return "Wired Client/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); \(architecture))"
+		return "Wired Classic/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); \(architecture))"
 	}
 }
