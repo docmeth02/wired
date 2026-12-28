@@ -20051,6 +20051,35 @@
         }
       }
     },
+    "Remove place, time, camera and file name from pictures that you send" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ort, Zeit, Kamera und Dateiname aus gesendeten Bildern entfernen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le lieu, l’heure, l’appareil et le nom de fichier des images envoyées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuovi luogo, ora, fotocamera e nome del documento dalle immagini inviate"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "送信する画像から場所、日時、カメラ、ファイル名の情報を取り除く"
+          }
+        }
+      }
+    },
     "Remove Tracker…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23384,6 +23413,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "理由は転送項目のリストに表示されます。"
+          }
+        }
+      }
+    },
+    "The names of the pictures, and what they say about the place, the time and the camera, are sent as well." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Namen der Bilder und was diese über Ort, Zeit und Kamera verraten, werden mitgesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les noms des images et ce qu’elles disent du lieu, de l’heure et de l’appareil sont aussi envoyés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vengono inviati anche i nomi delle immagini e ciò che dicono su luogo, ora e fotocamera."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像の名前と、画像に含まれる場所、日時、カメラの情報も送信されます。"
           }
         }
       }
@@ -30398,6 +30456,35 @@
         }
       }
     },
+    "“%@” is sent as “%@”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wird als „%@“ gesendet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est envoyée sous le nom « %@ »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” viene inviata come “%@”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”は“%@”という名前で送信されます。"
+          }
+        }
+      }
+    },
     "“%@” is too large for a preview." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31094,35 +31181,6 @@
         }
       }
     },
-    "Remove place, time and camera from pictures that you send" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ort, Zeit und Kamera aus gesendeten Bildern entfernen"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer le lieu, l’heure et l’appareil des images envoyées"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rimuovi luogo, ora e fotocamera dalle immagini inviate"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信する画像から場所、日時、カメラの情報を取り除く"
-          }
-        }
-      }
-    },
     "If the system reduces motion, animated pictures only play when you want it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -31670,35 +31728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "次の人のプログラムは画像を表示できません: %@"
-          }
-        }
-      }
-    },
-    "What the pictures say about the place, the time and the camera is sent as well." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was die Bilder über Ort, Zeit und Kamera verraten, wird mitgesendet."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce que les images disent du lieu, de l’heure et de l’appareil est aussi envoyé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viene inviato anche ciò che le immagini dicono su luogo, ora e fotocamera."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "画像に含まれる場所、日時、カメラの情報も送信されます。"
           }
         }
       }

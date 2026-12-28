@@ -152,7 +152,7 @@ struct PictureStrip: View {
 				RoundedRectangle(cornerRadius: 8)
 					.strokeBorder(.separator)
 			}
-			.help(item.name)
+			.help(session.settings.pictureOptions.removesDetails ? String(localized: "“\(item.name)” is sent as “\(Picture.Kind.neutralName)”.") : item.name)
 			.accessibilityElement()
 			.accessibilityLabel("Picture \(item.name)")
 			.accessibilityAddTraits(.isImage)
@@ -186,7 +186,7 @@ struct PictureStrip: View {
 		let animationNote = draft.items.contains(where: \.lacksAnimation) ? String(localized: "Only the still picture is used, because no animation could be loaded.") : nil
 		let hasDetails = !session.settings.pictureOptions.removesDetails
 
-		return [animationNote, audienceNote, hasDetails ? String(localized: "What the pictures say about the place, the time and the camera is sent as well.") : nil].compactMap(\.self)
+		return [animationNote, audienceNote, hasDetails ? String(localized: "The names of the pictures, and what they say about the place, the time and the camera, are sent as well.") : nil].compactMap(\.self)
 	}
 }
 

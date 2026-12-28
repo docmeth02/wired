@@ -86,6 +86,10 @@ extension Picture.Kind {
 		}
 	}
 
+	/// For pictures whose own names could tell something, such as a place or a time. It is not translated, because that would tell the
+	/// language of the user.
+	static let neutralName = "Picture"
+
 	/// A name that a server accepts, with the extension of what the file is or has become.
 	func fileName(_ name: String) -> String {
 		let maximumLength = 200

@@ -309,7 +309,7 @@ final class PictureDraft {
 
 			defer { observation?.cancel() }
 
-			let picture = try await session.pictureUploads.send(content.file, name: item.name) { count in
+			let picture = try await session.pictureUploads.send(content.file, name: preparation.name(for: item.name)) { count in
 				observation = Task {
 					while (try? await Task.sleep(for: .milliseconds(100))) != nil {
 						update(min(Double(count.value) / Double(content.file.data.count), 1))

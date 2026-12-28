@@ -12,10 +12,15 @@ struct PicturePreparation: Equatable, Sendable {
 
 	/// Whether the picture keeps its size and format.
 	var keepsOriginal = false
-	/// Whether what the picture says about the place, the time and the camera is taken out.
+	/// Whether what the picture says about the place, the time and the camera is taken out, and its name replaced.
 	var removesDetails = true
 	/// The most bytes that the server takes.
 	var maximumBytes: Int
+
+	/// The name that is sent, to which the extension for the format is added.
+	func name(for original: String) -> String {
+		removesDetails ? Picture.Kind.neutralName : original
+	}
 
 	/// Whether the picture would be another one if the original is not kept.
 	func changes(_ file: PictureFile) -> Bool {
