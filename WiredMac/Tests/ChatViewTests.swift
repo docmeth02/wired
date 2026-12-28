@@ -509,6 +509,106 @@ final class ChatViewTests: ViewTestCase {
 		}
 	}
 
+	/// The buttons are close to a picture, but don't cover anything, and have one place beside text.
+	func testPlaceOfButtons() throws {
+		let hebrew = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}", mira = Person(nick: "Mira", login: "mira", isMember: true)
+
+		func long(_ id: Int) -> String { "\(id) " + String(repeating: "All the ships of the harbor. ", count: 40) }
+
+		func item(_ id: Int, _ text: String = "", pictures: [(width: Int, height: Int)] = [], answering answered: EntryID? = nil, reactions: [Reaction] = []) -> Transcript.Item {
+			var item = Transcript.Item(content: .said(FormattedText(text), by: "Mira"), person: mira,
+				date: Date(timeIntervalSince1970: 1_800_000_000 + Double(id)), number: EntryID(id))
+
+			item.pictures = pictures.enumerated().map { index, size in
+				WiredMacKit.Picture(id: EntryID(id * 10 + index), kind: .gif, size: 1, name: "Picture.gif", dimensions: PictureDimensions(width: size.width, height: size.height))
+			}
+			(item.answeredNumber, item.reactions) = (answered, reactions)
+
+			return item
+		}
+
+		let small = (width: 200, height: 120), reaction = Reaction(emoji: "👍", count: 2, isOwn: true)
+		let items = [
+			item(1, "Above"), item(2, pictures: [small]), item(3, "Another one"), item(4, "Wider than the picture, as this is a long line", pictures: [small]),
+			item(5, long(5), pictures: [small]), item(6, pictures: [small], answering: 1), item(7, pictures: [small], reactions: [reaction]),
+			item(8, pictures: [small, small]), item(9, pictures: [(1600, 400)]), item(10, pictures: [small]), item(11, long(11)), item(12, pictures: [small]),
+			item(13, hebrew, pictures: [small]), item(14, pictures: [small], answering: 5), item(15, pictures: [small, (120, 120)]), item(16, long(16)), item(17, "Below"),
+		]
+		var transcript = Transcript()
+
+		transcript.insert(items)
+
+		for (isCompact, width) in [(false, 900.0), (true, 900), (false, 330), (true, 330)] {
+			var look = ChatLook()
+			let controller = TranscriptController(), textView = controller.textView
+			let pictures = TranscriptPictures(view: { _, _, _ in AnyView(Color.red) }, dimensions: { picture, _ in picture.dimensions }, actions: { _, _ in [] }, state: { _, _ in "" })
+
+			look.appearance.isCompact = isCompact
+
+			let hostingView = NSHostingView(rootView: TranscriptView(transcript: transcript, look: look, actions: { id in
+				["Reply", "React"].map { TranscriptAction(title: "\($0) \(transcript.entries.first { $0.id == id }?.number ?? 0)", symbol: "face.smiling") {} }
+			}, pictures: pictures, controller: controller))
+			let window = openWindow(hostingView, width: width, height: 6000)
+
+			hostingView.layoutSubtreeIfNeeded()
+
+			let walk = PointerWalk(textView, window), manager = try XCTUnwrap(textView.layoutManager), container = try XCTUnwrap(textView.textContainer)
+			let string = textView.string as NSString, usualEnd = min(textView.bounds.maxX, textView.textContainerOrigin.x + 760) - 12
+			// Everything that can be seen, character by character.
+			let areas = (0..<string.length).compactMap { index -> (character: Int, area: NSRect)? in
+				guard let scalar = Unicode.Scalar(string.character(at: index)), !CharacterSet.whitespacesAndNewlines.contains(scalar) else { return nil }
+
+				let glyphs = manager.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
+
+				return (index, manager.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: textView.textContainerOrigin.x, dy: textView.textContainerOrigin.y))
+			}
+			let places = areas.filter { string.character(at: $0.character) == 0xFFFC }.map(\.area)
+			var firstPicture = 0
+
+			XCTAssertEqual(places.count, items.reduce(0) { $0 + $1.pictures.count })
+
+			for item in items {
+				let id = item.number ?? 0, title = "\(id) with \(width)\(isCompact ? ", compact" : "")", own = places[firstPicture..<firstPicture + item.pictures.count]
+				let text = item.content.text.string
+
+				firstPicture += item.pictures.count
+
+				let place = own.first ?? {
+					let start = string.range(of: text).location
+
+					return areas.first { $0.character == start }?.area ?? .zero
+				}()
+
+				try walk.jump(to: NSPoint(x: -100, y: -100))
+				try walk.jump(to: NSPoint(x: place.midX, y: place.midY))
+				XCTAssertEqual(walk.names, ["Reply \(id)", "React \(id)"], title)
+
+				let frame = try XCTUnwrap(walk.buttons.first?.superview?.superview.map { textView.convert($0.bounds, from: $0) }, title)
+
+				XCTAssertLessThanOrEqual(frame.maxX, usualEnd + 0.5, title)
+
+				if item.pictures.isEmpty {
+					XCTAssertEqual(frame.maxX, usualEnd, accuracy: 0.5, title)
+					continue
+				}
+
+				let start = text.isEmpty ? NSNotFound : string.range(of: text).location
+				let textEnd = areas.filter { start <= $0.character && $0.character < start + (text as NSString).length }.map(\.area.maxX).max() ?? 0
+				let end = max(own.map(\.maxX).max() ?? 0, textEnd)
+
+				if width == 900, [2, 4, 6, 7, 8, 13, 15].contains(id) {
+					XCTAssertEqual(frame.minX, end + 8, accuracy: 4, title)
+				} else if width == 900, [5, 14].contains(id) || end + 8 + frame.width > usualEnd {
+					XCTAssertEqual(frame.maxX, usualEnd, accuracy: 0.5, title)
+				}
+
+				if frame.maxX < usualEnd - 0.5 {
+					XCTAssertEqual(areas.filter { $0.area.insetBy(dx: 0, dy: 2).intersects(frame) }.map(\.area), [], "\(title), \(frame)")
+				}
+			}
+		}
+	}
+
 	/// How long thousands of lines with replies and reactions take, and one more reaction among them.
 	func testManyRepliesAndReactions() throws {
 		let model = try makeModel(bookmarks: [])

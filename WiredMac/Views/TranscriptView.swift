@@ -694,6 +694,8 @@ private final class TranscriptTextView: NSTextView {
 	private var pointer: (inWindow: NSPoint, inText: NSPoint)?
 	/// How far the pointer can leave an entry while there is no other one.
 	private static let entryDistance = 20.0
+	/// How far the buttons are from pictures.
+	private static let buttonDistance = 8.0
 
 	override func updateTrackingAreas() {
 		super.updateTrackingAreas()
@@ -818,13 +820,50 @@ private final class TranscriptTextView: NSTextView {
 		showButtons(for: pointedEntry(at: point))
 	}
 
+	private func hasPictures(in characters: NSRange) -> Bool {
+		var isFound = false
+
+		textStorage?.enumerateAttribute(.picture, in: characters) { value, _, stop in
+			if value != nil {
+				isFound = true
+				stop.pointee = true
+			}
+		}
+
+		return isFound
+	}
+
+	/// Where the widest line between two heights ends, which can also be the last one of the entry above.
+	private func endOfLines(from top: Double, to bottom: Double) -> Double {
+		guard let layoutManager, let textContainer else { return 0 }
+
+		let area = NSRect(x: 0, y: top - textContainerOrigin.y, width: textContainer.size.width, height: bottom - top)
+		var end = 0.0
+
+		layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(forBoundingRect: area, in: textContainer)) { _, line, _, _, _ in
+			if line.minY < area.maxY, line.maxY > area.minY {
+				end = max(end, line.maxX - textContainer.lineFragmentPadding)
+			}
+		}
+
+		return textContainerOrigin.x + end
+	}
+
 	private func placeButtons() {
-		guard let pointedID, !buttons.actions.isEmpty, let frame = frame(ofEntry: pointedID) else { return buttons.removeFromSuperview() }
+		guard let pointedID, !buttons.actions.isEmpty, let characters = controller?.characters(ofEntry: pointedID), let frame = frame(of: characters) else {
+			return buttons.removeFromSuperview()
+		}
 
 		let size = buttons.fittingSize
-		let end = min(bounds.maxX, textContainerOrigin.x + TranscriptStyle.maximumWidth) - 12
+		let y = max(frame.minY - size.height / 2, 0)
+		var x = min(bounds.maxX, textContainerOrigin.x + TranscriptStyle.maximumWidth) - 12 - size.width
 
-		buttons.frame = NSRect(x: end - size.width, y: max(frame.minY - size.height / 2, 0), width: size.width, height: size.height)
+		// Pictures often leave much room. Beside text, the buttons don't jump sideways from line to line.
+		if hasPictures(in: characters) {
+			x = min(x, endOfLines(from: y, to: frame.maxY) + Self.buttonDistance)
+		}
+
+		buttons.frame = NSRect(x: x, y: y, width: size.width, height: size.height)
 
 		if buttons.superview == nil {
 			addSubview(buttons)
