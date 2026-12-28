@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatSettings: View {
 	@Bindable var settings: Settings
+	let edits: UnfinishedEdits
 
 	@State private var editedRule: IgnoreRule?
 
@@ -118,8 +119,7 @@ struct ChatSettings: View {
 				let binding = $settings.chatOptions.highlights[like: highlight]
 
 				HStack {
-					TextField("Word", text: binding.text, prompt: Text("Word"))
-						.accessibilityLabel("Word")
+					DeferredField(title: "Word", value: binding.text, prompt: Text("Word"), edits: edits)
 						.textFieldStyle(.roundedBorder)
 					ColorPicker("Color", selection: binding.color.cgColor, supportsOpacity: false)
 						.accessibilityLabel("Color")

@@ -132,15 +132,10 @@ private struct BookmarkForm: View {
 	let model: AppModel
 	@Binding var bookmark: Bookmark
 
-	/// The keychain is only asked again when the user has stopped typing.
-	private static let typingDelay = Duration.milliseconds(500)
-
 	@State private var passwordChange = AccountEditor.PasswordChange.unchanged
 	/// The bookmark with the server and login for which the password was typed.
 	@State private var changedBookmark: Bookmark?
 	@State private var hasPassword = false
-	/// The server and login for which `hasPassword` is known.
-	@State private var knownOwner: String?
 	@FocusState private var isEditingPassword
 
 	var body: some View {
@@ -149,8 +144,7 @@ private struct BookmarkForm: View {
 				TextField("Name", text: $bookmark.name, prompt: Text(verbatim: bookmark.names.automaticLabel))
 					.accessibilityLabel("Name")
 				AddressField(address: $bookmark.address, service: .server, edits: model.unfinishedEdits)
-				TextField("Login", text: $bookmark.login, prompt: Text(verbatim: Credentials.guest))
-					.accessibilityLabel("Login")
+				DeferredField(title: "Login", value: $bookmark.login, prompt: Text(verbatim: Credentials.guest), edits: model.unfinishedEdits)
 
 				LabeledContent("Password") {
 					PasswordField(change: Binding(get: { passwordChange }, set: { change in
@@ -169,10 +163,8 @@ private struct BookmarkForm: View {
 			}
 
 			Section {
-				TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
-					.accessibilityLabel("Nick")
-				TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
-					.accessibilityLabel("Status")
+				DeferredField(title: "Nick", value: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick), edits: model.unfinishedEdits)
+				DeferredField(title: "Status", value: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status), edits: model.unfinishedEdits)
 			}
 		}
 		.task(id: bookmark.passwordOwner) { await checkPassword() }
@@ -185,18 +177,10 @@ private struct BookmarkForm: View {
 
 	/// A password is only for one server and login.
 	private func checkPassword() async {
-		if knownOwner != nil {
-			try? await Task.sleep(for: Self.typingDelay)
-		}
-
-		guard !Task.isCancelled else { return }
-
-		let bookmark = bookmark
 		let hasPassword = await model.hasPassword(for: bookmark)
 
 		if !Task.isCancelled {
 			self.hasPassword = hasPassword
-			knownOwner = bookmark.passwordOwner
 		}
 	}
 
@@ -281,5 +265,32 @@ struct AddressField: View {
 		if let newAddress = ServerAddress(text, of: service), newAddress != address {
 			address = newAddress
 		}
+	}
+}
+
+/// A text that changes when the user is done, where the parts of it would already have an effect.
+struct DeferredField: View {
+	let title: LocalizedStringKey
+	@Binding var value: String
+	let prompt: Text
+	let edits: UnfinishedEdits
+
+	/// What the user has typed, as long as it is not saved.
+	@State private var text: String?
+	@FocusState private var isFocused
+
+	var body: some View {
+		TextField(title, text: Binding(get: { text ?? value }, set: { text = $0 == value ? nil : $0 }), prompt: prompt)
+			.accessibilityLabel(title)
+			.focused($isFocused)
+			.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
+	}
+
+	private func save() {
+		if let text {
+			value = text
+		}
+
+		text = nil
 	}
 }
