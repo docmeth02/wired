@@ -349,6 +349,64 @@ final class ImageTests: ViewTestCase {
 		model.close(second)
 	}
 
+	func testServerSettings() async throws {
+		let script = ScriptedSettings()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedSettings.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.configuration.canLoad == true }
+
+		let session = model.sessions[0], configuration = session.configuration
+
+		model.show(.serverSettings, of: session)
+		configuration.load()
+		try await wait { !configuration.settings.isEmpty && !configuration.isLoading }
+		try await draw(MainView(model: model), name: "server-settings", size: NSSize(width: 900, height: 1160),
+			showing: ["Downloads per client", "Keep logins", "Without a group"])
+
+		configuration.setText("Quay", for: .name)
+		configuration.setText("0", for: .idleTime)
+		try server.send(script.set("name", to: "Harbor Radio"))
+		try await wait { configuration.changedByOthers == [.name] }
+		script.refusal = "540|setting=new-accounts-group"
+		configuration.setText("10", for: .idleTime)
+		configuration.setText("Nobody", for: .newAccountsGroup)
+		configuration.save()
+		try await wait { configuration.problem(.newAccountsGroup) != nil }
+		configuration.setText("0", for: .idleTime)
+		try await draw(MainView(model: model), name: "server-settings-problems", size: NSSize(width: 900, height: 1160),
+			showing: ["Somebody else has changed", "Enter a number from", "no such group"])
+
+		for file in ["unwritable", "changed"] {
+			script.end = "0|file=\(file)"
+			configuration.load()
+			try await wait { configuration.file?.rawValue == file }
+			try await draw(model, name: "server-settings-\(file)", showing: "wired.conf", "Check Again")
+		}
+
+		// The second half, for which no screen is high enough.
+		configuration.revert()
+		script.settings = ScriptedSettings.usual.filter { !["name", "description", "banner", "index"].contains($0.prefix { $0 != "|" && $0 != "-" }) && !$0.hasPrefix("total") && !$0.hasPrefix("client") }
+		script.end = "0|file=writable"
+		configuration.load()
+		try await wait { configuration.file == .writable }
+		configuration.setOn(true, for: .newsLimit)
+		XCTAssertTrue(configuration.canSave)
+		try await draw(MainView(model: model), name: "server-settings-rest", size: NSSize(width: 900, height: 1160), showing: ["Limit the number of entries"])
+		script.settings = script.settings.filter { $0.hasSuffix("fixed=1") }
+		configuration.load()
+		try await wait { configuration.setting(.pictures) == nil }
+		try await draw(model, name: "server-settings-fixed", showing: "Only on the Server", "quiet-hours")
+
+		model.close(session)
+	}
+
 	func testProfiles() async throws {
 		let server = try await startJoiningServer(version: .simulated, with: "profiles")
 		let model = try makeModel(bookmarks: [])

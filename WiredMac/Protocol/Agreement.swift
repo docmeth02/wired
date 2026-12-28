@@ -24,13 +24,15 @@ enum Capability: String, CaseIterable, Sendable {
 	case files
 	/// Messages and entries can have pictures. This needs the entries.
 	case pictures
+	/// Users with the right can change the settings of the server.
+	case settings
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
 		case .change, .account: 2
-		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files, .pictures: 1
+		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files, .pictures, .settings: 1
 		}
 	}
 }

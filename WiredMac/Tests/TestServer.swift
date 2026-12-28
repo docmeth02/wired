@@ -100,7 +100,7 @@ final class TestServer {
 	/// Lets a scripted server answer all commands, those of the login like any server.
 	///
 	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
-	/// replies as the result. "#" in a reply stands for the tag.
+	/// replies as the result, or a 211 without its tag. "#" in a reply stands for the tag.
 	func answer(agreement: String? = nil, parameters: @autoclosure @escaping () -> String = "protocol=1.2 command=262144 text=65536",
 		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
@@ -126,9 +126,10 @@ final class TestServer {
 				}
 
 				let error = usual.first { $0.hasPrefix("5") }
+				let end = usual.first { $0.hasPrefix("211 ") }?.dropFirst(4) ?? error?.prefix { $0 != " " } ?? "0"
 
-				try usual.filter { !$0.hasPrefix("5") }.map { $0.replacing("#", with: tag) }.forEach(send)
-				try send("211 \(tag)|\(error?.prefix { $0 != " " } ?? "0")")
+				try usual.filter { !$0.hasPrefix("5") && !$0.hasPrefix("211 ") }.map { $0.replacing("#", with: tag) }.forEach(send)
+				try send("211 \(tag)|\(end)")
 			}
 		}
 	}

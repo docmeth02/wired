@@ -102,7 +102,7 @@ struct WiredCommands: Commands {
 				.disabled(session == nil)
 			// Where this key saves an account or the details of a file, it must not lead away when there is nothing to save.
 			Button("Transfers") { show(.transfers) }
-				.keyboardShortcut(model.shownSession?.page == .accounts || showsFiles ? nil : KeyboardShortcut("s"))
+				.keyboardShortcut([.accounts, .serverSettings].contains(model.shownSession?.page) || showsFiles ? nil : KeyboardShortcut("s"))
 				.disabled(session == nil)
 			Button("Accounts") { show(.accounts) }
 				.keyboardShortcut("u")
@@ -126,6 +126,10 @@ struct WiredCommands: Commands {
 
 			if session?.has(.pages) == true {
 				Button("Sysop Pages") { show(.pages) }
+			}
+
+			if session?.has(.serverSettings) == true {
+				Button("Server Settings") { show(.serverSettings) }
 			}
 
 			Divider()

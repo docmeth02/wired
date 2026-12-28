@@ -21,10 +21,12 @@ enum SessionPage: Hashable {
 	/// The last logins.
 	case connects
 	case newFiles
+	/// The settings of the server.
+	case serverSettings
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings].contains(self)
 	}
 }
 
@@ -114,6 +116,8 @@ final class Session: Identifiable {
 	@ObservationIgnored private(set) lazy var pictures = Pictures(session: self, cache: pictureCache)
 	@ObservationIgnored private(set) lazy var pictureUploads = PictureUploads(session: self)
 	@ObservationIgnored private(set) lazy var connects = Connects(session: self, alerts: alerts)
+
+	@ObservationIgnored private(set) lazy var configuration = ServerConfiguration(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -1029,7 +1033,7 @@ final class Session: Identifiable {
 		var delivery = PageDelivery(isStored: false, isActive: false)
 
 		try await perform([.page(text)]) { message in
-			if case .commandEnded(_, _, _, let reported?, _, _) = message {
+			if case .commandEnded(_, _, _, let reported?, _, _, _) = message {
 				delivery = reported
 			}
 		}
@@ -1081,6 +1085,11 @@ final class Session: Identifiable {
 
 	var canInspect: Bool {
 		isConnected && privileges.getUserInfo
+	}
+
+	/// Whether the user can see the settings of the server, and change most of them.
+	var canChangeSettings: Bool {
+		agreement?.has(.settings) == true && isMember && has(.changeSettings)
 	}
 
 	func canKick(_ person: Person) -> Bool {
@@ -1179,6 +1188,7 @@ final class Session: Identifiable {
 		case .pages: canAnswerPages
 		case .connects: canSeeConnects
 		case .newFiles: hasNewFiles
+		case .serverSettings: canChangeSettings
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1399,6 +1409,7 @@ final class Session: Identifiable {
 			pages.rightsChanged()
 			applications.rightsChanged()
 			connects.rightsChanged()
+			configuration.rightsChanged()
 
 			archive.rightsChanged()
 
@@ -1469,6 +1480,7 @@ final class Session: Identifiable {
 		case .broadcast(let id, let text): receive(FormattedText(text), from: id, kind: .broadcasts)
 
 		case .applicationAdded(let application): applications.receive(application)
+		case .settingChanged(let setting): configuration.receive(setting)
 
 		case .news(let post): news.receive(post)
 		case .newsCompleted:
@@ -1481,7 +1493,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

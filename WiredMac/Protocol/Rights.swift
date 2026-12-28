@@ -16,6 +16,8 @@ enum Right: String, CaseIterable, Sendable {
 	/// Sending text with formatting.
 	case styleText = "style-text"
 	case sendPictures = "send-pictures"
+	/// Seeing and changing the settings of the server. Only members can.
+	case changeSettings = "change-settings"
 	/// Changing the own profile. Only members have one.
 	case editProfile = "edit-profile"
 	/// Seeing who has logged in lately.
@@ -38,6 +40,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .react: agreement.has(.change, version: 2)
 		case .editProfile, .readConnects, .hideActivity: agreement.has(.profile)
 		case .sendPictures: agreement.has(.pictures)
+		case .changeSettings: agreement.has(.settings)
 		default: true
 		}
 	}
@@ -51,6 +54,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .moderate: privileges.clearNews
 		case .changePassword, .pageSysop, .readLatest, .styleText, .editProfile, .react, .readBoards: true
 		case .readHistory, .readConnects, .startTopics, .writeReplies, .sendPictures: isMember
+		case .changeSettings: isMember && privileges.editAccounts && privileges.elevatePrivileges
 		case .hideActivity: false
 		}
 	}

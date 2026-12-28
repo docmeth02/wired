@@ -85,6 +85,18 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual([code.creator, code.note, code.code], ["alex", "for a=b", "K7QF2MZX4RTB3WNA"])
 		XCTAssertEqual(code.expires.timeIntervalSince(code.created), 7 * 24 * 3600)
 
+		guard case .setting(let setting) = parse("650 quiet-hours|22-6|default=|fixed=1|later=2") else { return XCTFail("no setting") }
+
+		XCTAssertEqual([setting.name, setting.value], ["quiet-hours", "22-6"])
+		XCTAssertNil(setting.key)
+		XCTAssertTrue(setting.isFixed)
+
+		guard case .settingChanged(let changed) = parse("651 idle-time|600|default=600") else { return XCTFail("no setting") }
+
+		XCTAssertEqual(changed.key, .idleTime)
+		XCTAssertFalse(changed.isFixed)
+		XCTAssertNil(parse("650 |x"))
+
 		guard case .invitationCode(let listed) = parse("630 4|alex|\(times)") else { return XCTFail("no code") }
 
 		XCTAssertEqual(listed.note, "")
@@ -596,6 +608,12 @@ final class MessageTests: XCTestCase {
 		XCTAssertEqual(parse("211 7|0|stored=0|active=1"), .commandEnded(7, nil, delivery: PageDelivery(isStored: false, isActive: true)))
 		XCTAssertEqual(parse("211 7|516"), .commandEnded(7, ServerError(code: .permissionDenied, text: "")))
 		XCTAssertEqual(parse("211 7|541|retry=90"), .commandEnded(7, ServerError(code: .tooManyRequests, text: "", retryDelay: 90)))
+
+		guard case .commandEnded(7, let error?, _, _, _, _, _) = parse("211 7|540|setting=new-accounts-group|file=writable") else { return XCTFail("no error") }
+
+		XCTAssertEqual(error, ServerError(code: .notFound, text: "", setting: "new-accounts-group", file: .writable))
+		XCTAssertEqual(AnswerSummary(Attributes(["file=changed"]))?.file, .changed)
+		XCTAssertNil(AnswerSummary(Attributes(["file=else"])))
 
 		// Whoever waits for a command must get to know its end.
 		for result in ["599", "", "x", "00"] {

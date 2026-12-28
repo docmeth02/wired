@@ -610,6 +610,9 @@ struct ServerError: Error, Equatable, Sendable {
 	var text: String
 	/// The seconds after which the command can be repeated, if the server has told them.
 	var retryDelay: UInt32?
+	/// The name of the setting that was refused.
+	var setting: String?
+	var file: ConfigurationFile?
 }
 
 extension ServerError {
@@ -617,7 +620,8 @@ extension ServerError {
 	init?(result: String, attributes: Attributes) {
 		guard result != "0" else { return nil }
 
-		self.init(code: Int(result).flatMap(Code.init(rawValue:)), text: "", retryDelay: attributes.number("retry"))
+		self.init(code: Int(result).flatMap(Code.init(rawValue:)), text: "", retryDelay: attributes.number("retry"),
+			setting: attributes["setting"], file: attributes["file"].flatMap(ConfigurationFile.init))
 	}
 }
 

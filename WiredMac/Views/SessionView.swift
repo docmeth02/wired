@@ -56,6 +56,8 @@ struct SessionView: View {
 				ApplicationsView(model: model, session: session, applications: session.applications)
 			case .connects:
 				ConnectsView(model: model, session: session, connects: session.connects)
+			case .serverSettings:
+				ServerSettingsView(session: session, configuration: session.configuration)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {
@@ -84,6 +86,7 @@ private extension SessionPage {
 		case .applications: String(localized: "Applications")
 		case .connects: String(localized: "Last Connects")
 		case .newFiles: String(localized: "New Files")
+		case .serverSettings: String(localized: "Server Settings")
 		}
 	}
 }

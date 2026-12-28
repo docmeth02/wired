@@ -422,6 +422,10 @@ private struct SessionPages: View {
 		if session.has(.pages) {
 			row("Sysop Pages", "bell", .pages, count: session.pages.unreadCount)
 		}
+
+		if session.has(.serverSettings) {
+			row("Server Settings", "gearshape", .serverSettings)
+		}
 	}
 
 	private func row(_ title: LocalizedStringKey, _ image: String, _ page: SessionPage, count: Int = 0, countLabel: Text? = nil,
