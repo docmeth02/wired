@@ -58,6 +58,21 @@ class NewServerTest(NewServerTestCase):
             with self.subTest(command):
                 self.assertEqual(516, zoe.run(*command).code)
 
+    def test_guest(self):
+        """Who has no password can only chat, read and download."""
+        server, admin = self.start_new()
+        server.write("files/song", b"contents")
+        guest = self.member(server, "guest", "")
+        self.assertEqual(({"download"}, EVERYBODY), self.effective(guest))
+        self.assertEqual(b"contents", guest.download("/song"))
+        guest.send("SAY", 1, "hello")
+        self.assertEqual("hello", admin.wait_for(300).fields[2])
+        self.assertEqual(0, guest.run("NEWS").code)
+        for command in (("INFO", admin.uid), ("POST", "text"), ("PUT", "/Uploads/new", 1, client.file_checksum(b"x")),
+                        ("FOLDER", "/Uploads/new"), ("TOPIC", 1, "text"), ("KICK", admin.uid, "")):
+            with self.subTest(command):
+                self.assertEqual(516, guest.run(*command).code)
+
     def test_moderator(self):
         server, admin = self.start_new()
         for name, group in (("mod", "Moderators"), ("other", "Moderators"), ("member", "Members")):

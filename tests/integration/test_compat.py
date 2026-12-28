@@ -136,7 +136,7 @@ class CompatibilityTest(DaemonTestCase):
                          {item.fields[0] for item in admin.request_list("USERS", item=610, end=611)[0]})
         self.assertEqual(["1"] * 18 + ["0"] * 4 + ["1"], admin.request("PRIVILEGES", reply=602).fields)
         guest = self.login(server)
-        self.assertEqual("1 0 1 0 1 1".split() + ["0"] * 17, guest.request("PRIVILEGES", reply=602).fields)
+        self.assertEqual("0 0 0 0 1".split() + ["0"] * 18, guest.request("PRIVILEGES", reply=602).fields)
         self.assertEqual({"/Uploads": "2", "/Drop Box": "3"},
                          {path: entry["type"] for path, entry in guest.list("/")[0].items()})
         # The lines get the last known field as well, the folder.

@@ -42,6 +42,8 @@ On a new server, this works right away: whoever can create accounts can make inv
 
 They are ordinary groups. Change them, or delete them if you don't need them.
 
+Guests on a new server can chat, read the news and the boards, and download, nothing else. This was always so with Docker. On a Mac, the account `guest` could also upload, post news and see the addresses of others until now, and it still can after an update. To change that, edit the account in Wired Server or in a client. On Linux there is no `guest` account at first.
+
 An update never adds groups or lets people register. This is how you do it on a server from before 2.1:
 
 1. In Wired Server, open the page "Advanced" and click Create “Members” Group under New Accounts, or choose a group of your own. With Docker, see [here](docker.md#invitation-codes-on-an-older-server). Otherwise create a group in a client, with everything that newcomers may do.

@@ -31,6 +31,7 @@ say what happens to the next transfer connection, and "ok" is the answer to each
   hold N     nothing moves after N bytes, until the line "release"
   slow N     like all later ones, it moves at most N bytes in a second
   drop       all connections end, also those that exist
+  new-guest  the server starts again, and guests have the privileges of a new server
 
 Clients can only use Wired 1.1 unless there is another argument. With "extended", they can use what the server knows of
 Wired 1.2. With "simulated", an Extension in front of it does this, which also knows what the server doesn't do yet. In
@@ -170,6 +171,13 @@ class Wired:
         date = "2025-12-24T12:00:00+00:00"
         self.server.write("news", client.text(client.GS).join(
             post if client.text(client.FS) in post else client.text(client.FS).join(("Old", date, post)) for post in posts if post))
+
+    def set_default_guest(self):
+        with open(os.path.join(REPOSITORY, "wired", "run", "users")) as file:
+            guest = re.search("^guest:.*$", file.read(), re.MULTILINE)[0]
+        self.server.stop()
+        self.server.write("users", re.sub("^guest:.*$", guest, self.server.read("users"), flags=re.MULTILINE))
+        self.server.start()
 
     def set_rights(self, name, *rights):
         users = self.server.read("users")
@@ -1269,7 +1277,10 @@ def run_proxied(version):
         print(wired.server.file(), flush=True)
         for line in sys.stdin:
             command, *arguments = line.split()
-            proxy.order(command, arguments)
+            if command == "new-guest":
+                wired.set_default_guest()
+            else:
+                proxy.order(command, arguments)
             print("ok", flush=True)
     finally:
         wired.dispose()

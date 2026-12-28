@@ -67,10 +67,7 @@ if [ ! -e users ]; then
 	salt=$(printf '%b' "$(sed 's/../\\x&/g' <<< "$salt")" | base64)
 	[ ${#salt} = 24 ] && [ ${#hash} = 44 ] || { echo "Could not hash the admin password" >&2; exit 1; }
 
-	# Guests may only download: the rights are listed at the top of the file, "download" is the fifth.
-	sed -e "s|^admin::|admin:\$pbkdf2-sha256\$i=600000\$$salt\$$hash:|" \
-		-e 's/^guest:.*/guest:::0:0:0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0/' \
-		"$share/users" > users.new
+	sed "s|^admin::|admin:\$pbkdf2-sha256\$i=600000\$$salt\$$hash:|" "$share/users" > users.new
 	grep -q '^admin:\$pbkdf2-sha256\$' users.new
 	sync users.new
 
