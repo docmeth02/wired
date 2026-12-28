@@ -21,7 +21,7 @@ There are also command line programs for macOS and Linux. The first three betas 
 
 ### From the original Wired Classic (1.4.x)
 
-- The new Wired Classic replaces the original one in the Applications folder, because it has the same name. To keep both, rename the original first.
+- The new Wired Classic replaces the original one in the Applications folder, because it has the same name. To keep both, rename the original first. Versions 1.4 and 1.4.1 were still called Wired Client: these stay beside the new one until you delete them.
 - When you start the new one for the first time, it offers to import your settings, bookmarks, trackers and passwords. That also works if the original is already gone. Its settings stay as they are. macOS may ask you once for each saved password.
 - Both open `wired://` links. Once you have started the new one, they open there.
 
