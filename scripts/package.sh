@@ -26,7 +26,7 @@ cmake "${options[@]}" -B "$build" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DWIR
 # CMake builds Swift only for one architecture at a time.
 swift_apps() {	# architecture
 	cmake "${options[@]}" -B "$build/$1" -DCMAKE_OSX_ARCHITECTURES="$1"
-	cmake --build "$build/$1" --target WiredMacBundle wired-mac-tests WiredServerBundle wired-server-app-tests wired trackerd
+	cmake --build "$build/$1" --target WiredMacBundle wired-mac-tests WiredServerBundle wired-server-app-tests wired trackerd wire
 }
 
 swift_apps arm64
