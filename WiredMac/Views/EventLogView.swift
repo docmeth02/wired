@@ -83,7 +83,7 @@ struct EventLogView: View {
 			}
 			.width(min: 120, ideal: 190)
 			// The login before the nick, which anybody can choose.
-			TableColumn("Login") { event in EventCell(text: event.actor, isLogin: event[.login] != nil) }
+			TableColumn("Login") { event in EventCell(text: event.actor, isFile: event.isFromFile) }
 			TableColumn("Nick") { event in EventCell(text: event[.nick]) }
 			TableColumn("Concerns") { event in EventCell(text: event.concerns) }
 				.width(min: 100, ideal: 200)
@@ -162,13 +162,13 @@ struct EventLogView: View {
 private struct EventCell: View {
 	let text: String?
 	/// What stands in place of a login must not look like one.
-	var isLogin = true
+	var isFile = false
 
 	var body: some View {
 		Text(verbatim: text ?? "")
-			.italic(!isLogin)
-			.foregroundStyle(isLogin ? .primary : .secondary)
-			.accessibilityLabel(isLogin ? Text(verbatim: text ?? "") : Text("In the file wired.conf"))
+			.italic(isFile)
+			.foregroundStyle(isFile ? .secondary : .primary)
+			.accessibilityLabel(isFile ? Text("In the file wired.conf") : Text(verbatim: text ?? ""))
 			.truncationMode(.middle)
 			.help(text ?? "")
 	}

@@ -133,6 +133,7 @@ final class EventLogTests: ServerTestCase {
 		XCTAssertFalse(titles.contains { ServerEvent.Kind(rawValue: $0) != nil })
 		XCTAssertEqual(events[0].concerns, "mira")
 		XCTAssertNil(events[0].actor)
+		XCTAssertEqual(events.filter(\.isFromFile).map(\.id), [27])
 		XCTAssertEqual(events[1].actor, "alex")
 		XCTAssertEqual(events[1].concerns, "guest")
 		XCTAssertEqual(events[7].changes, ["password", "rights", "shoes"])

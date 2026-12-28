@@ -79,7 +79,11 @@ extension ServerEvent {
 
 	/// The login of who did it. A setting can also be changed in the file of the server, by somebody whom it doesn't know.
 	var actor: String? {
-		self[.login] ?? (kind == .settingChanged ? "wired.conf" : nil)
+		self[.login] ?? (isFromFile ? "wired.conf" : nil)
+	}
+
+	var isFromFile: Bool {
+		kind == .settingChanged && self[.login] == nil
 	}
 
 	/// The most important thing that it was done to.
