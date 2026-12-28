@@ -524,6 +524,7 @@ static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user,
 	const wd_event_kind_t		*kind = wd_events_kind(event->event);
 	wd_event_texts_t			texts;
 	wd_message_t				*message;
+	wi_boolean_t				can_read_board;
 	
 	if(!kind)
 		return NULL;
@@ -549,10 +550,13 @@ static wd_message_t * wd_event_message(wd_store_event_t *event, wd_user_t *user,
 	if(account->get_user_info)
 		wd_event_add_text(&texts, "ip", event->ip);
 	
-	if(kind->subject && (strcmp(kind->subject, "name") != 0 || wd_events_user_can_read_board(user, event->board)))
+	/* asked only once, because it can change at any time */
+	can_read_board = (event->board > 0 && wd_events_user_can_read_board(user, event->board));
+	
+	if(kind->subject && (strcmp(kind->subject, "name") != 0 || can_read_board))
 		wd_event_add_text(&texts, kind->subject, event->subject);
 	
-	if(event->board > 0 && wd_events_user_can_read_board(user, event->board))
+	if(can_read_board)
 		wd_message_add_attribute(message, WD_FEATURE_EVENTS, WI_STR("board=%llu"), event->board);
 	
 	if(kind->text && strcmp(kind->text, "changes") == 0)
