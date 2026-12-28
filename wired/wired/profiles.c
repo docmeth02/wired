@@ -51,15 +51,12 @@
 #define WD_PROFILES_IMAGE_CHARACTERS	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 /* in the setting */
-#define WD_PROFILES_UNLIMITED			"unlimited"
-#define WD_PROFILES_MAX_HOURS			1000000
 
 /* between deletions of old logins */
 #define WD_PROFILES_TIMER_INTERVAL		60.0
 
 
 static void								wd_profiles_update_with_timer(wi_timer_t *);
-static wi_boolean_t						wd_profiles_read_connects_time(wi_string_t *, int64_t *);
 static int64_t							wd_profiles_first_connect_time(void);
 static wi_string_t *						wd_profiles_hidden_accounts(void);
 static wi_boolean_t						wd_profiles_account_is_hidden(wd_account_t *);
@@ -89,8 +86,8 @@ void wd_profiles_schedule(void) {
 void wd_profiles_apply_settings(void) {
 	int64_t			time;
 	
-	if(!wd_profiles_read_connects_time(wd_settings->connectstime, &time))
-		wi_log_warn(WI_STR("The setting \"connects time\" must be a number of hours or \"" WD_PROFILES_UNLIMITED "\", logins are not recorded"));
+	if(!wd_text_parse_hours(wd_settings->connectstime, &time))
+		wi_log_warn(WI_STR("The setting \"connects time\" must be a number of hours or \"" WD_TEXT_UNLIMITED "\", logins are not recorded"));
 	
 	wd_store_expire_connects(wd_profiles_first_connect_time());
 }
@@ -105,46 +102,11 @@ static void wd_profiles_update_with_timer(wi_timer_t *timer) {
 
 #pragma mark -
 
-/* In seconds, or -1 without a limit. Another value stands for the safest one. */
-static wi_boolean_t wd_profiles_read_connects_time(wi_string_t *string, int64_t *time) {
-	uint64_t		hours;
-	
-	if(wi_is_equal(string, WI_STR(WD_PROFILES_UNLIMITED))) {
-		*time = -1;
-		
-		return true;
-	}
-	
-	if(!wd_text_parse_number(wi_string_cstring(string), WD_PROFILES_MAX_HOURS, &hours)) {
-		*time = 0;
-		
-		return false;
-	}
-	
-	*time = hours * 3600;
-	
-	return true;
-}
-
-
-
-/* The setting as clients get it, or NULL if it is malformed */
-wi_string_t * wd_profiles_well_formed_connects_time(wi_string_t *string) {
-	int64_t		time;
-	
-	if(!wd_profiles_read_connects_time(string, &time))
-		return NULL;
-	
-	return (time < 0) ? WI_STR(WD_PROFILES_UNLIMITED) : wi_string_with_format(WI_STR("%lld"), time / 3600);
-}
-
-
-
 /* Logins before are neither kept nor listed */
 static int64_t wd_profiles_first_connect_time(void) {
 	int64_t			interval;
 	
-	wd_profiles_read_connects_time(wd_settings->connectstime, &interval);
+	wd_text_parse_hours(wd_settings->connectstime, &interval);
 	
 	if(interval == 0)
 		return INT64_MAX;

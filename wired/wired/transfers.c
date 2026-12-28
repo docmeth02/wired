@@ -40,6 +40,7 @@
 #include <wired/wired.h>
 
 #include "commands.h"
+#include "events.h"
 #include "files.h"
 #include "main.h"
 #include "messages.h"
@@ -1366,6 +1367,9 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 
 	if(transfer->transferred == transfer->size)
 		code = (transfer->picture > 0) ? 0 : wd_transfer_finish_upload(transfer);
+	
+	if(transfer->picture == 0 && (code == 0 || transfer->transferred > transfer->offset))
+		wd_events_add_upload(transfer->user, transfer->path, transfer->transferred, code == 0);
 
 	wi_release(pool);
 	

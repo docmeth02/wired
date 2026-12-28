@@ -12,6 +12,7 @@
 #include "accounts.h"
 #include "commands.h"
 #include "configfile.h"
+#include "events.h"
 #include "messages.h"
 #include "profiles.h"
 #include "ratelimits.h"
@@ -35,7 +36,7 @@ enum _wd_remotesetting_type {
 	WD_REMOTESETTING_BOOLEAN,
 	WD_REMOTESETTING_NUMBER,
 	WD_REMOTESETTING_SECONDS,
-	WD_REMOTESETTING_CONNECTS_TIME,
+	WD_REMOTESETTING_HOURS,
 	WD_REMOTESETTING_NEW_ACCOUNTS,
 	WD_REMOTESETTING_GROUP,
 	
@@ -77,6 +78,7 @@ static wi_string_t *				wd_remotesettings_write_banner(wi_string_t *, wi_string_
 static void							wd_remotesettings_delete_banner(wi_string_t *, wi_string_t *);
 
 static void							wd_remotesettings_announce(const wd_settings_t *, const wd_settings_t *);
+static void							wd_remotesettings_add_event(const wd_remotesetting_t *, const wd_settings_t *, const wd_settings_t *);
 static wd_message_t *				wd_remotesetting_message(uint32_t, const wd_remotesetting_t *, const wd_settings_t *);
 static wi_string_t *				wd_remotesetting_config_name(const wd_remotesetting_t *);
 static wi_string_t *				wd_remotesetting_value(const wd_remotesetting_t *, const wd_settings_t *);
@@ -96,7 +98,7 @@ static const wd_remotesetting_t		wd_remotesettings[] = {
 	{ "new-accounts-group",		WD_REMOTESETTING_GROUP,			WD_FIELD(newaccountsgroup) },
 	{ "history-time",			WD_REMOTESETTING_SECONDS,		WD_FIELD(historytime),			0,			UINT32_MAX },
 	{ "history-size",			WD_REMOTESETTING_NUMBER,		WD_FIELD(historysize),			WD_SETTINGS_MIN_HISTORY_SIZE, INT64_MAX },
-	{ "connects-time",			WD_REMOTESETTING_CONNECTS_TIME,	WD_FIELD(connectstime) },
+	{ "connects-time",			WD_REMOTESETTING_HOURS,			WD_FIELD(connectstime) },
 	{ "news-limit",				WD_REMOTESETTING_NUMBER,		WD_FIELD(newslimit),			0,			UINT32_MAX },
 	{ "pictures",				WD_REMOTESETTING_BOOLEAN,		WD_FIELD(pictures) },
 	{ "picture-size",			WD_REMOTESETTING_NUMBER,		WD_FIELD(picturesize),			1,			WD_SETTINGS_MAX_PICTURE_SIZE },
@@ -124,6 +126,7 @@ static const wd_remotesetting_t		wd_remotesettings[] = {
 	{ "attachments-folder",		WD_REMOTESETTING_LINE,			WD_FIELD(attachmentsfolder),	.fixed = true },
 	{ "search-method",			WD_REMOTESETTING_LINE,			WD_FIELD(searchmethod),			.fixed = true },
 	{ "register",				WD_REMOTESETTING_BOOLEAN,		WD_FIELD(_register),			.fixed = true },
+	{ "events-time",			WD_REMOTESETTING_HOURS,			WD_FIELD(eventstime),			.fixed = true },
 	{ "tracker",				WD_REMOTESETTING_LINES,			WD_FIELD(tracker),				.fixed = true },
 	{ "url",					WD_REMOTESETTING_LINE,			WD_FIELD(url),					.fixed = true },
 	{ "bandwidth",				WD_REMOTESETTING_NUMBER,		WD_FIELD(bandwidth),			.fixed = true }
@@ -315,8 +318,8 @@ static uint32_t wd_remotesetting_check(const wd_remotesetting_t *setting, wi_str
 			
 			return 0;
 		
-		case WD_REMOTESETTING_CONNECTS_TIME:
-			return wi_is_equal(value, wd_profiles_well_formed_connects_time(value)) ? 0 : 542;
+		case WD_REMOTESETTING_HOURS:
+			return wi_is_equal(value, wd_text_well_formed_hours(value)) ? 0 : 542;
 		
 		case WD_REMOTESETTING_NEW_ACCOUNTS:
 			return wd_registration_mode_is_valid(value) ? 0 : 542;
@@ -576,6 +579,21 @@ static void wd_remotesettings_delete_banner(wi_string_t *config_path, wi_string_
 
 #pragma mark -
 
+/* Nobody has done it if the file was read again */
+static void wd_remotesettings_add_event(const wd_remotesetting_t *setting, const wd_settings_t *old_settings, const wd_settings_t *new_settings) {
+	wd_store_event_t	*event;
+	
+	event = wd_events_event("setting-changed", wd_users_user_for_thread());
+	wd_events_set_subject(event, wi_string_with_cstring(setting->name));
+	
+	if(setting->type != WD_REMOTESETTING_BANNER)
+		wd_events_set_values(event, wd_remotesetting_value(setting, old_settings), wd_remotesetting_value(setting, new_settings));
+	
+	wd_events_add(event);
+}
+
+
+
 /* To all who may read them */
 static void wd_remotesettings_announce(const wd_settings_t *old_settings, const wd_settings_t *new_settings) {
 	wi_enumerator_t			*enumerator;
@@ -587,8 +605,10 @@ static void wd_remotesettings_announce(const wd_settings_t *old_settings, const 
 	messages = wi_mutable_array();
 	
 	for(i = 0; i < WI_ARRAY_SIZE(wd_remotesettings); i++) {
-		if(!wd_remotesetting_is_equal(&wd_remotesettings[i], old_settings, new_settings))
+		if(!wd_remotesetting_is_equal(&wd_remotesettings[i], old_settings, new_settings)) {
 			wi_mutable_array_add_data(messages, wd_remotesetting_message(651, &wd_remotesettings[i], new_settings));
+			wd_remotesettings_add_event(&wd_remotesettings[i], old_settings, new_settings);
+		}
 	}
 	
 	users = wd_users_all_users();
@@ -661,8 +681,8 @@ static wi_string_t * wd_remotesetting_value(const wd_remotesetting_t *setting, c
 		case WD_REMOTESETTING_SECONDS:
 			return wi_string_with_format(WI_STR("%.0f"), floor(WI_MIN(*(wi_time_interval_t *) field, UINT32_MAX)));
 		
-		case WD_REMOTESETTING_CONNECTS_TIME:
-			string = wd_profiles_well_formed_connects_time(*(wi_string_t **) field);
+		case WD_REMOTESETTING_HOURS:
+			string = wd_text_well_formed_hours(*(wi_string_t **) field);
 			
 			return string ? string : WI_STR("0");
 		

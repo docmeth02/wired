@@ -3104,6 +3104,35 @@
         }
       }
     },
+    "Keep events" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ereignisse aufbewahren"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver les événements"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserva eventi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "イベントの保存期間"
+          }
+        }
+      }
+    },
     "Keep logins" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3651,6 +3680,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新しいクライアントでは、ログイン前の発言を表示できます。古いクライアントのユーザの発言も保存されるため、全員に知らせてください。"
+          }
+        }
+      }
+    },
+    "New clients show the administrators what somebody did to the server or to others, for example failed logins, bans, changed accounts and deleted files. Logins and downloads are not part of it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Clients zeigen den Administratoren, was jemand mit dem Server oder mit anderen gemacht hat, zum Beispiel fehlgeschlagene Anmeldungen, Sperren, geänderte Accounts und gelöschte Dateien. Anmeldungen und Downloads gehören nicht dazu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les nouveaux clients montrent aux administrateurs ce que quelqu’un a fait au serveur ou aux autres, par exemple les connexions échouées, les bannissements, les comptes modifiés et les fichiers supprimés. Les connexions et les téléchargements n’en font pas partie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I nuovi client mostrano agli amministratori ciò che qualcuno ha fatto al server o agli altri, per esempio accessi falliti, ban, account modificati e file eliminati. Gli accessi e i download non ne fanno parte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいクライアントでは、ログインの失敗、アクセス禁止、アカウントの変更、ファイルの削除など、サーバやほかのユーザに対して行われた操作を管理者が確認できます。ログインとダウンロードは記録されません。"
           }
         }
       }
@@ -4289,6 +4347,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "掲示板を読む"
+          }
+        }
+      }
+    },
+    "Read the Event Log" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ereignisprotokoll lesen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consulter le journal des événements"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leggere il registro eventi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "イベントログを閲覧"
           }
         }
       }

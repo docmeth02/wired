@@ -363,7 +363,7 @@ can edit accounts
 can kick users or can ban users
 .It moderate
 can clear news
-.It change-settings
+.It change-settings , read-events
 can edit accounts and can elevate privileges, but never guests
 .It read-history , start-topics , write-replies , read-connects , send-pictures
 members, which are all accounts with a password except "guest"
@@ -386,6 +386,12 @@ Whoever has "hide-activity" is not in this list, and the profile does not say wh
 With "change-settings", users of new clients change some of the settings in
 .Xr wired.conf 5 .
 Whoever has this right can also delete the stored chat and pictures by lowering their limits.
+.Pp
+With "read-events", they see what somebody did to the server or to others, see
+.Va events time
+in
+.Xr wired.conf 5 .
+Addresses are only shown to those who can see information about others, files and boards to those who can see these, and the values of settings to those with "change-settings".
 .Pp
 The line of a group replaces the rights of its members, as it does with all other privileges.
 .Sh GOING BACK TO AN OLDER VERSION

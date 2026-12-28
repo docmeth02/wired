@@ -23,8 +23,8 @@ final class ConfigModel {
 		"history size": .max, "picture size": .max, "picture space": .max,
 	]
 	private static let day = 86400, megabyte = 1_000_000
-	private static let unlimitedConnectsTime = "unlimited"
-	private static let highestConnectsTime = 1_000_000
+	private static let unlimitedTime = "unlimited"
+	private static let highestHours = 1_000_000
 
 	/// What the server takes a second.
 	static let bandwidths: [(name: LocalizedStringResource, value: Int)] = [
@@ -45,8 +45,8 @@ final class ConfigModel {
 		case off, invite, approval, open
 	}
 
-	/// For how long the server lists who has logged in.
-	enum ConnectsTime: Hashable {
+	/// For how long the server keeps who has logged in, or what somebody did.
+	enum KeptTime: Hashable {
 		case hours(Int), unlimited
 
 		static let choices = [hours(24), hours(48), hours(7 * 24), hours(30 * 24), unlimited]
@@ -103,7 +103,8 @@ final class ConfigModel {
 	var showsInvisibleFiles = false
 	var showsDotFiles = false
 	var showsAddresses = false
-	var connectsTime = ConnectsTime.off
+	var connectsTime = KeptTime.off
+	var eventsTime = KeptTime.off
 	/// Without a group, nobody can create an account.
 	var newAccountsGroup = ""
 	var registration = Registration.invite
@@ -173,7 +174,8 @@ final class ConfigModel {
 		showsInvisibleFiles = config.bool(forKey: "show invisible files")
 		showsDotFiles = config.bool(forKey: "show dot files")
 		showsAddresses = config.bool(forKey: "show addresses")
-		connectsTime = connectsTime(of: config)
+		connectsTime = keptTime(config, "connects time")
+		eventsTime = keptTime(config, "events time")
 
 		newAccountsGroup = config.string(forKey: "new accounts group") ?? ""
 		// The server turns it off for a word that it doesn't know.
@@ -288,6 +290,7 @@ final class ConfigModel {
 			"show dot files": flag(showsDotFiles),
 			"show addresses": flag(showsAddresses),
 			"connects time": word(connectsTime),
+			"events time": word(eventsTime),
 			"new accounts group": newAccountsGroup,
 			"new accounts": registration.rawValue,
 			"history time": storesChat ? product(chatDays, Self.day, maximum: Self.highestNumber / Self.day) : "0",
@@ -321,20 +324,20 @@ final class ConfigModel {
 	}
 
 	/// The server keeps nothing if it doesn't know the value, and takes its highest number instead of a higher one.
-	private func connectsTime(of config: WCConfig) -> ConnectsTime {
-		let value = config.string(forKey: "connects time") ?? ""
+	private func keptTime(_ config: WCConfig, _ key: String) -> KeptTime {
+		let value = config.string(forKey: key) ?? ""
 
-		if value == Self.unlimitedConnectsTime { return .unlimited }
+		if value == Self.unlimitedTime { return .unlimited }
 
 		guard !value.isEmpty, value.allSatisfy({ ("0"..."9").contains($0) }) else { return .off }
 
-		return .hours(min(Int(value) ?? .max, Self.highestConnectsTime))
+		return .hours(min(Int(value) ?? .max, Self.highestHours))
 	}
 
-	private func word(_ time: ConnectsTime) -> String {
+	private func word(_ time: KeptTime) -> String {
 		switch time {
 		case .hours(let hours): String(hours)
-		case .unlimited: Self.unlimitedConnectsTime
+		case .unlimited: Self.unlimitedTime
 		}
 	}
 

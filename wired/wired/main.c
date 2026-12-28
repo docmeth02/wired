@@ -45,6 +45,7 @@
 #include "banlist.h"
 #include "boards.h"
 #include "connections.h"
+#include "events.h"
 #include "extensions.h"
 #include "files.h"
 #include "history.h"
@@ -271,6 +272,7 @@ int main(int argc, const char **argv) {
 	wd_files_init();
 	wd_news_init();
 	wd_banlist_init();
+	wd_events_init();
 	wd_trackers_init();
 	wd_transfers_init();
 	wd_pictures_init();
@@ -324,6 +326,7 @@ int main(int argc, const char **argv) {
 	wd_accounts_identify();
 	wd_registration_update();
 	wd_banlist_update();
+	wd_events_update();
 	wd_history_update();
 	wd_boards_update();
 	wd_news_update();
@@ -341,6 +344,7 @@ int main(int argc, const char **argv) {
 	wd_registration_schedule();
 	wd_profiles_schedule();
 	wd_banlist_schedule();
+	wd_events_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();
@@ -575,6 +579,7 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 				wd_accounts_reload_accounts_for_all_users();
 				wd_accounts_warn_about_empty_passwords();
 				wd_history_update();
+				wd_events_update();
 				wd_boards_update();
 				wd_news_update();
 				wd_pictures_files_have_changed();

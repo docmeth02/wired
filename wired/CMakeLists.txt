@@ -37,6 +37,7 @@ if(BUILD_TESTING)
 		wired/storage.c wired/store-sqlite.c wired/store-sqlite-boards.c wired/store-sqlite-files.c wired/store-sqlite-reactions.c
 		wired/store-sqlite-profiles.c wired/store-sqlite-newfiles.c wired/store-sqlite-applications.c wired/store-sqlite-pictures.c
 		wired/store-sqlite-bans.c
+		wired/store-sqlite-events.c
 		wired/style.c wired/text.c)
 	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)

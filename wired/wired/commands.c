@@ -40,6 +40,7 @@
 #include "chats.h"
 #include "commands.h"
 #include "connections.h"
+#include "events.h"
 #include "extensions.h"
 #include "files.h"
 #include "history.h"
@@ -158,7 +159,7 @@ static wi_boolean_t				wd_command_is_within_limit(wd_ratelimit_t);
 static void						wd_group_has_changed(wi_string_t *);
 static void						wd_reply_accounts_result(wd_accounts_result_t);
 static void						wd_reply_refusal(uint32_t);
-static void						wd_refuse_login(wd_user_t *, wi_string_t *);
+static void						wd_refuse_login(wd_user_t *, wi_string_t *, wi_string_t *);
 
 static void						wd_cmd_applications(wi_array_t *);
 static void						wd_cmd_attach(wi_array_t *);
@@ -190,6 +191,7 @@ static void						wd_cmd_editboard(wi_array_t *);
 static void						wd_cmd_editgroup(wi_array_t *);
 static void						wd_cmd_edituser(wi_array_t *);
 static void						wd_cmd_entries(wi_array_t *);
+static void						wd_cmd_events(wi_array_t *);
 static void						wd_cmd_folder(wi_array_t *);
 static void						wd_cmd_get(wi_array_t *);
 static void						wd_cmd_groups(wi_array_t *);
@@ -310,6 +312,8 @@ static wd_commands_t			wd_commands[] = {
    WD_USER_LOGGED_IN,		1,	"nln",	true,		wd_cmd_edituser },
  { "ENTRIES",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_entries,		WD_FEATURE_ENTRIES },
+ { "EVENTS",
+   WD_USER_LOGGED_IN,		0,	"",	false,		wd_cmd_events,		WD_FEATURE_EVENTS },
  { "FOLDER",
    WD_USER_LOGGED_IN,		1,	"-",	true,		wd_cmd_folder },
  { "GET",
@@ -1374,7 +1378,12 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
 	
-	if(path && !wd_attachments_are_protected(wi_string_by_resolving_aliases_in_path(wd_files_real_path(path))) && !wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
+	if(!path || wd_attachments_are_protected(wi_string_by_resolving_aliases_in_path(wd_files_real_path(path))))
+		return;
+	
+	if(wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
+		wd_events_add_with_paths("file-changed", path, NULL);
+	else
 		wd_reply(500, WI_STR("Command Failed"));
 }
 
@@ -1467,6 +1476,8 @@ static void wd_cmd_creategroup(wi_array_t *arguments) {
 			wd_user_identifier(user),
 			account->name);
 		
+		wd_events_add_with_subject("group-created", account->name);
+		
 		wd_group_has_changed(account->name);
 	}
 	
@@ -1502,6 +1513,8 @@ static void wd_cmd_createuser(wi_array_t *arguments) {
 		wi_log_info(WI_STR("%@ created the user \"%@\""),
 			wd_user_identifier(user),
 			account->name);
+		
+		wd_events_add_with_user("user-created", account->name);
 	}
 	
 	wd_reply_accounts_result(result);
@@ -1592,6 +1605,8 @@ static void wd_cmd_delete(wi_array_t *arguments) {
 		wi_log_info(WI_STR("%@ deleted \"%@\""),
 			wd_user_identifier(user),
 			path);
+		
+		wd_events_add_with_paths("file-deleted", path, NULL);
 	}
 }
 
@@ -1678,6 +1693,8 @@ static void wd_cmd_deletegroup(wi_array_t *arguments) {
 			wd_user_identifier(user),
 			name);
 		
+		wd_events_add_with_subject("group-deleted", name);
+		
 		wd_group_has_changed(name);
 	}
 	
@@ -1706,6 +1723,7 @@ static void wd_cmd_deletepage(wi_array_t *arguments) {
 static void wd_cmd_deleteuser(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wi_string_t				*name;
+	wd_store_event_t		*event;
 	uint64_t				entries = 0;
 	wd_accounts_result_t	result;
 
@@ -1726,6 +1744,11 @@ static void wd_cmd_deleteuser(wi_array_t *arguments) {
 			wd_user_identifier(user),
 			name,
 			entries ? " and all that was written with this account" : "");
+		
+		event = wd_events_event("user-deleted", user);
+		event->flag = (entries != 0);
+		wd_events_set_user(event, name, NULL);
+		wd_events_add(event);
 	}
 	
 	wd_reply_accounts_result(result);
@@ -1796,7 +1819,8 @@ static void wd_cmd_editboard(wi_array_t *arguments) {
 static void wd_cmd_editgroup(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
-	wi_string_t				*rights;
+	wd_store_event_t		*event;
+	wi_string_t				*rights, *differences;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
@@ -1810,12 +1834,19 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_group_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_edit_group(account, rights);
+	result = wd_accounts_edit_group(account, rights, &differences);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the group \"%@\""),
 			wd_user_identifier(user),
 			account->name);
+		
+		if(wi_string_length(differences) > 0) {
+			event = wd_events_event("group-changed", user);
+			wd_events_set_subject(event, account->name);
+			event->text = wi_retain(differences);
+			wd_events_add(event);
+		}
 	}
 	
 	wd_reply_accounts_result(result);
@@ -1830,7 +1861,8 @@ static void wd_cmd_editgroup(wi_array_t *arguments) {
 static void wd_cmd_edituser(wi_array_t *arguments) {
 	wd_user_t				*user = wd_users_user_for_thread();
 	wd_account_t			*account;
-	wi_string_t				*rights;
+	wd_store_event_t		*event;
+	wi_string_t				*rights, *differences;
 	wd_accounts_result_t	result;
 
 	if(!wd_user_account(user)->edit_accounts) {
@@ -1844,12 +1876,19 @@ static void wd_cmd_edituser(wi_array_t *arguments) {
 	
 	account = wi_autorelease(wd_account_init_user_with_array(wd_account_alloc(), arguments));
 	
-	result = wd_accounts_edit_user(account, rights);
+	result = wd_accounts_edit_user(account, rights, &differences);
 	
 	if(result == WD_ACCOUNTS_OK) {
 		wi_log_info(WI_STR("%@ modified the user \"%@\""),
 			wd_user_identifier(user),
 			account->name);
+		
+		if(wi_string_length(differences) > 0) {
+			event = wd_events_event("user-changed", user);
+			wd_events_set_user(event, account->name, NULL);
+			event->text = wi_retain(differences);
+			wd_events_add(event);
+		}
 	}
 	
 	wd_reply_accounts_result(result);
@@ -1909,6 +1948,43 @@ static void wd_cmd_entries(wi_array_t *arguments) {
 
 
 /*
+	EVENTS
+*/
+
+static void wd_cmd_events(wi_array_t *arguments) {
+	wi_string_t		*search;
+	uint64_t		after = 0, before = INT64_MAX, limit = WD_EVENTS_LIMIT;
+	uint32_t		code;
+	wi_boolean_t	more;
+	
+	if(!wd_number_attribute(arguments, 0, "after", 0, INT64_MAX, &after) ||
+	   !wd_number_attribute(arguments, 0, "before", 0, INT64_MAX, &before) ||
+	   !wd_number_attribute(arguments, 0, "limit", 1, WD_EVENTS_MAX_LIMIT, &limit))
+		return;
+	
+	search = wd_command_attribute(arguments, 0, "search");
+	
+	if(search && (wi_string_length(search) == 0 || wi_string_length(search) > WD_EVENTS_SEARCH_LIMIT || !wd_text_is_valid(search, false))) {
+		wd_command_fail(542);
+		
+		return;
+	}
+	
+	if(!wd_command_is_within_limit(WD_RATELIMIT_ADMINISTRATION))
+		return;
+	
+	code = wd_events_reply(after, before, limit, wd_command_attribute(arguments, 0, "after") != NULL, wd_command_attribute(arguments, 0, "group"),
+						   wd_command_attribute(arguments, 0, "login"), search, &more);
+	
+	if(code != 0)
+		wd_command_fail(code);
+	else
+		wd_message_add_attribute(wd_command_result(), WD_FEATURE_EVENTS, WI_STR("more=%u"), more);
+}
+
+
+
+/*
 	FOLDER <path>
 */
 
@@ -1951,6 +2027,8 @@ static void wd_cmd_folder(wi_array_t *arguments) {
 		wi_log_info(WI_STR("%@ created \"%@\""),
 			wd_user_identifier(user),
 			path);
+		
+		wd_events_add_with_paths("folder-created", path, NULL);
 	}
 }
 
@@ -2238,6 +2316,7 @@ static void wd_cmd_join(wi_array_t *arguments) {
 static void wd_cmd_kick(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
 	wd_user_t		*other_user;
+	wd_store_event_t	*event;
 	wd_uid_t		uid;
 
 	if(!wd_user_account(user)->kick_users) {
@@ -2269,6 +2348,12 @@ static void wd_cmd_kick(wi_array_t *arguments) {
 	wi_log_info(WI_STR("%@ kicked %@"),
 		wd_user_identifier(user),
 		wd_user_identifier(other_user));
+
+	event = wd_events_event("user-kicked", user);
+	wd_events_set_user(event, wd_user_login(other_user), wd_user_nick(other_user));
+	wd_events_set_ip(event, wd_user_ip(other_user));
+	wd_events_set_text(event, WI_ARRAY(arguments, 1));
+	wd_events_add(event);
 
 	wd_user_set_state(other_user, WD_USER_DISCONNECTED);
 }
@@ -2609,7 +2694,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 	/* repeated if the account changes meanwhile, also because another login with it converts the password */
 	do {
 		if(count++ == WD_COMMANDS_LOGIN_CHECKS) {
-			wd_refuse_login(user, WI_STR("The account keeps changing"));
+			wd_refuse_login(user, account ? account->name : NULL, WI_STR("The account keeps changing"));
 			
 			return;
 		}
@@ -2622,7 +2707,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 			hash = wd_registration_password_of_application(wd_user_login(user));
 		
 		if(!wd_logins_check_password(hash, password, ip)) {
-			wd_refuse_login(user, account ? WI_STR("Wrong password") : WI_STR("No such account"));
+			wd_refuse_login(user, account ? account->name : NULL, account ? WI_STR("Wrong password") : WI_STR("No such account"));
 			
 			return;
 		}
@@ -2638,7 +2723,7 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 		if(!wd_accounts_allow_login_from_ip(account, ip)) {
 			/* takes as long as for an unknown account and counts as a failure, so that nobody finds this one */
 			wd_logins_check_password(NULL, password, ip);
-			wd_refuse_login(user, WI_STR("An account that can administer the server needs a password"));
+			wd_refuse_login(user, account ? account->name : NULL, WI_STR("An account that can administer the server needs a password"));
 			
 			return;
 		}
@@ -2689,7 +2774,8 @@ static void wd_cmd_pass(wi_array_t *arguments) {
 
 
 /* The client can't tell the reasons apart */
-static void wd_refuse_login(wd_user_t *user, wi_string_t *reason) {
+/* The login is NULL if there is no such account */
+static void wd_refuse_login(wd_user_t *user, wi_string_t *login, wi_string_t *reason) {
 	wd_reply(510, WI_STR("Login Failed"));
 	
 	if(wd_logins_ip_is_refused(wd_user_ip(user))) {
@@ -2699,6 +2785,8 @@ static void wd_refuse_login(wd_user_t *user, wi_string_t *reason) {
 	
 	wi_log_info(WI_STR("Login from %@ failed: %@"),
 		wd_user_identifier(user), reason);
+	
+	wd_events_add_failed_login(wd_user_ip(user), login);
 }
 
 
@@ -3173,7 +3261,9 @@ static void wd_cmd_type(wi_array_t *arguments) {
 		return;
 	}
 
-	if(!wd_files_set_type(path, type))
+	if(wd_files_set_type(path, type))
+		wd_events_add_with_paths("file-changed", path, NULL);
+	else
 		wd_reply_error();
 }
 

@@ -34,6 +34,7 @@
 #include "accounts.h"
 #include "banlist.h"
 #include "connections.h"
+#include "events.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -200,6 +201,7 @@ wi_boolean_t wd_banlist_ip_is_banned(wi_string_t *ip) {
 /* The first user bans the second one */
 void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *reason) {
 	wd_store_ban_t			*ban, *old_ban;
+	wd_store_event_t		*event;
 	wi_time_interval_t		interval;
 	
 	interval		= wi_time_interval();
@@ -236,6 +238,13 @@ void wd_banlist_ban_user(wd_user_t *user, wd_user_t *other_user, wi_string_t *re
 	wd_banlist_store(ban);
 	
 	wi_lock_unlock(wd_banlist_lock);
+	
+	event		= wd_events_event("user-banned", user);
+	event->last	= ban->end;
+	wd_events_set_user(event, ban->user, ban->user_nick);
+	wd_events_set_ip(event, ban->client);
+	wd_events_set_text(event, ban->reason);
+	wd_events_add(event);
 }
 
 
@@ -285,6 +294,7 @@ uint32_t wd_banlist_reply(void) {
 uint32_t wd_banlist_lift_ban(uint64_t number) {
 	wd_user_t			*user = wd_users_user_for_thread();
 	wd_store_ban_t		*ban;
+	wd_store_event_t	*event;
 	uint32_t			code = 0;
 	
 	if(!wd_user_account(user)->ban_users)
@@ -311,6 +321,11 @@ uint32_t wd_banlist_lift_ban(uint64_t number) {
 	if(code == 0) {
 		wi_log_info(WI_STR("%@ lifted the ban of \"%@\" for %@"),
 			wd_user_identifier(user), ban->user, ban->client);
+		
+		event = wd_events_event("ban-lifted", user);
+		wd_events_set_user(event, ban->user, ban->user_nick);
+		wd_events_set_ip(event, ban->client);
+		wd_events_add(event);
 	}
 	
 	return code;

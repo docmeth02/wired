@@ -83,6 +83,7 @@ static void							wd_test_pages(void);
 static void							wd_test_store_failures(void);
 static void							wd_test_store_changes(void);
 static void							wd_test_bans(void);
+static void							wd_test_events(void);
 static void							wd_test_entries(void);
 static void							wd_test_replies(void);
 static void							wd_test_reactions(void);
@@ -189,6 +190,7 @@ int main(int argc, const char **argv) {
 	wd_test_store_failures();
 	wd_test_store_changes();
 	wd_test_bans();
+	wd_test_events();
 	wd_test_entries();
 	wd_test_replies();
 	wd_test_reactions();
@@ -656,7 +658,8 @@ static void wd_test_rights(void) {
 		{ "invite=2 invite invite= invite=11 xinvite=1 invite1=1 Invite=1 later-version=1 =1 =", 0, 0 },
 		{ "invite=x invite=1", WD_RIGHT_INVITE, 0 },
 		{ "hide-activity=1", WD_RIGHT_HIDE_ACTIVITY, 0 },
-		{ "change-settings=1", WD_RIGHT_CHANGE_SETTINGS, 0 }
+		{ "change-settings=1", WD_RIGHT_CHANGE_SETTINGS, 0 },
+		{ "read-events=1", WD_RIGHT_READ_EVENTS, 0 }
 	};
 	wd_account_t				account;
 	wi_uinteger_t				i;
@@ -676,7 +679,7 @@ static void wd_test_rights(void) {
 	account.rights = WI_STR("start-topics=1 style-text=0");
 	WD_TEST(wd_rights_for_account(&account, false) == ((everybody | WD_RIGHT_START_TOPICS) & ~WD_RIGHT_STYLE_TEXT));
 	
-	account.rights = WI_STR("change-settings=1");
+	account.rights = WI_STR("change-settings=1 read-events=1");
 	WD_TEST(wd_rights_for_account(&account, false) == everybody);
 	
 	account.rights = NULL;
@@ -701,7 +704,8 @@ static void wd_test_rights(void) {
 	account.edit_accounts = true;
 	WD_TEST(wd_rights_for_account(&account, true) == (everybody | members | WD_RIGHT_MANAGE_BOARDS));
 	account.elevate_privileges = true;
-	WD_TEST(wd_rights_for_account(&account, true) == (everybody | members | WD_RIGHT_MANAGE_BOARDS | WD_RIGHT_CHANGE_SETTINGS));
+	WD_TEST(wd_rights_for_account(&account, true) == (everybody | members | WD_RIGHT_MANAGE_BOARDS | WD_RIGHT_CHANGE_SETTINGS |
+														  WD_RIGHT_READ_EVENTS));
 	WD_TEST(wd_rights_for_account(&account, false) == (everybody | WD_RIGHT_MANAGE_BOARDS));
 	account.edit_accounts = account.elevate_privileges = false;
 	
@@ -1492,6 +1496,146 @@ static void wd_test_bans(void) {
 	wd_store_close();
 	
 	WD_TEST(!wd_store_bans() && !wd_store_add_ban(ban) && !wd_store_expire_bans());
+}
+
+
+
+static wd_store_event_t * wd_test_event(const char *name, const char *sender, int64_t time) {
+	wd_store_event_t	*event = wd_store_event();
+	
+	event->event	= wi_retain(wi_string_with_cstring(name));
+	event->sender	= sender ? wi_retain(wi_string_with_cstring(sender)) : NULL;
+	event->time		= time;
+	event->last		= time;
+	event->amount	= 1;
+	
+	return event;
+}
+
+
+
+/* The events as "name:amount" */
+static wi_string_t * wd_test_events_between(uint64_t after, uint64_t before, wi_uinteger_t limit, wi_boolean_t from_start, const char *kinds, const char *login) {
+	wi_mutable_string_t		*string = wi_mutable_string();
+	wi_array_t				*events;
+	wd_store_event_t		*event;
+	wi_uinteger_t			i;
+	
+	events = wd_store_events(after, before, limit, from_start, kinds ? wi_string_with_cstring(kinds) : NULL,
+							 login ? wi_string_with_cstring(login) : NULL);
+	
+	if(!events)
+		return NULL;
+	
+	for(i = 0; i < wi_array_count(events); i++) {
+		event = WI_ARRAY(events, i);
+		wi_mutable_string_append_format(string, WI_STR("%s%@:%llu"), (i > 0) ? " " : "", event->event, event->amount);
+	}
+	
+	return string;
+}
+
+
+
+static void wd_test_events(void) {
+	wi_string_t			*path = wd_test_path("events.db");
+	wi_pool_t			*pool;
+	wd_store_event_t	*event;
+	wi_uinteger_t		i;
+	
+	wd_store_open(path);
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, false, NULL, NULL), WI_STR("")));
+	
+	event = wd_test_event("everything", "10.0.0.1", 1000);
+	event->nick			= wi_retain(WI_STR("Zo\303\253"));
+	event->login		= wi_retain(WI_STR("admin"));
+	event->is_member	= true;
+	event->user			= wi_retain(WI_STR("guest"));
+	event->user_nick	= wi_retain(WI_STR("'"));
+	event->ip			= wi_retain(WI_STR("2001:db8::"));
+	event->subject		= wi_retain(WI_STR("subject"));
+	event->board		= 5000000000ULL;
+	event->path			= wi_retain(WI_STR("/a"));
+	event->target		= wi_retain(WI_STR("/b"));
+	event->dropboxes	= 2;
+	event->old_value	= wi_retain(WI_STR(""));
+	event->new_value	= wi_retain(WI_STR("new"));
+	event->shortened	= 1;
+	event->text			= wi_retain(WI_STR("text"));
+	event->amount		= 6000000000ULL;
+	event->flag			= true;
+	event->last			= 2000;
+	WD_TEST(wd_store_add_event(event, 0));
+	wd_store_close();
+	wd_store_open(path);
+	
+	event = WI_ARRAY(wd_store_events(0, INT64_MAX, 10, true, NULL, NULL), 0);
+	WD_TEST(event->number == 1 && event->time == 1000 && event->last == 2000 && event->is_member && event->flag);
+	WD_TEST(wi_is_equal(event->sender, WI_STR("10.0.0.1")) && wi_is_equal(event->nick, WI_STR("Zo\303\253")) && wi_is_equal(event->login, WI_STR("admin")));
+	WD_TEST(wi_is_equal(event->user, WI_STR("guest")) && wi_is_equal(event->user_nick, WI_STR("'")) && wi_is_equal(event->ip, WI_STR("2001:db8::")));
+	WD_TEST(wi_is_equal(event->subject, WI_STR("subject")) && event->board == 5000000000ULL && event->amount == 6000000000ULL);
+	WD_TEST(wi_is_equal(event->path, WI_STR("/a")) && wi_is_equal(event->target, WI_STR("/b")) && event->dropboxes == 2);
+	WD_TEST(wi_string_length(event->old_value) == 0 && wi_is_equal(event->new_value, WI_STR("new")) && event->shortened == 1);
+	WD_TEST(wi_is_equal(event->text, WI_STR("text")));
+	
+	/* the same kind from the same sender within the interval, and a login that is not known does not replace one */
+	event = wd_test_event("failed", "10.0.0.1", 3000);
+	event->user = wi_retain(WI_STR("anna"));
+	WD_TEST(wd_store_add_event(event, 600) && wd_store_add_event(wd_test_event("failed", "10.0.0.1", 3599), 600));
+	WD_TEST(wd_store_add_event(wd_test_event("failed", "10.0.0.2", 3599), 600) && wd_store_add_event(wd_test_event("failed", "10.0.0.1", 3600), 600));
+	WD_TEST(wd_store_add_event(wd_test_event("other", NULL, 3601), 0) && wd_store_add_event(wd_test_event("other", NULL, 3601), 0));
+	WD_TEST(wi_is_equal(wd_test_events_between(1, INT64_MAX, 10, true, NULL, NULL), WI_STR("failed:2 failed:1 failed:1 other:1 other:1")));
+	event = WI_ARRAY(wd_store_events(1, INT64_MAX, 1, true, NULL, NULL), 0);
+	WD_TEST(event->time == 3000 && event->last == 3599 && wi_is_equal(event->user, WI_STR("anna")));
+	
+	/* the first or the last ones, of some kinds, and by or to a login */
+	WD_TEST(wi_is_equal(wd_test_events_between(1, INT64_MAX, 2, true, NULL, NULL), WI_STR("failed:2 failed:1")));
+	event = WI_ARRAY(wd_store_events(0, 6, 2, false, NULL, NULL), 0);
+	WD_TEST(event->number == 5);
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'everything','other'", NULL), WI_STR("everything:6000000000 other:1 other:1")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, "anna"), WI_STR("failed:2")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, "admin"), WI_STR("everything:6000000000")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, "guest"), WI_STR("everything:6000000000")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'other'", "anna"), WI_STR("")));
+	
+	/* those that are older */
+	WD_TEST(wd_store_expire_events(3599) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("failed:1 failed:1 other:1 other:1")));
+	
+	/* whoever causes too many only pushes the own ones out, and first those of the most frequent kind */
+	WD_TEST(wd_store_add_event(wd_test_event("rare", "flood", 4000), 0));
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	for(i = 0; i < WD_STORE_MAX_EVENTS_OF_SENDER + 10; i++) {
+		if(!wd_store_add_event(wd_test_event("often", "flood", 4000), 0))
+			break;
+		
+		wi_pool_drain(pool);
+	}
+	
+	wi_release(pool);
+	WD_TEST(i == WD_STORE_MAX_EVENTS_OF_SENDER + 10);
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events WHERE sender = 'flood'"), WI_STR("5000")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','other'", NULL), WI_STR("failed:1 failed:1 other:1 other:1 rare:1")));
+	
+	/* the oldest of all go if there are too many */
+	wd_test_query(path, "WITH RECURSIVE numbers(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM numbers WHERE i < 49000) "
+						"INSERT INTO events (time, event) SELECT 5000, 'filler' FROM numbers");
+	WD_TEST(wd_store_add_event(wd_test_event("last", NULL, 6000), 0));
+	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT COUNT(*) FROM events"), WI_STR("50000")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 1, false, NULL, NULL), WI_STR("last:1")));
+	WD_TEST(wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, "'rare','failed','other'", NULL), WI_STR("")));
+	
+	/* in several steps */
+	WD_TEST(wd_store_expire_events(6000) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("last:1")));
+	WD_TEST(wd_store_expire_events(INT64_MAX) && wi_is_equal(wd_test_events_between(0, INT64_MAX, 10, true, NULL, NULL), WI_STR("")));
+	
+	/* a number is never used again, clients ask for those after one */
+	WD_TEST(wd_store_add_event(wd_test_event("next", NULL, 7000), 0));
+	event = WI_ARRAY(wd_store_events(0, INT64_MAX, 1, true, NULL, NULL), 0);
+	WD_TEST(event->number > 54000);
+	wd_store_close();
+	
+	WD_TEST(!wd_store_events(0, INT64_MAX, 1, true, NULL, NULL) && !wd_store_add_event(wd_test_event("closed", NULL, 1), 0) && !wd_store_expire_events(1));
 }
 
 

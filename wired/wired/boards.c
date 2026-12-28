@@ -34,6 +34,7 @@
 
 #include "accounts.h"
 #include "boards.h"
+#include "events.h"
 #include "messages.h"
 #include "news.h"
 #include "reactions.h"
@@ -122,6 +123,7 @@ static void								wd_boards_announce_board_to_user(wd_board_state_t *, wd_user_
 static void								wd_boards_sreply_removal(wd_user_t *, uint64_t);
 static wd_message_t *					wd_boards_board_message(uint32_t, wd_board_state_t *, wd_user_t *, wd_board_access_t);
 static wd_message_t *					wd_boards_list_message(wd_board_t *, wd_user_t *);
+static wi_string_t *						wd_boards_name(uint64_t);
 static uint32_t							wd_boards_reply_for_each_board(wd_message_t *(*)(wd_board_t *, wd_user_t *));
 static uint32_t							wd_boards_find_board(uint64_t, wd_board_t **, wd_board_access_t *);
 static uint32_t							wd_boards_find_post(uint64_t, wd_store_post_t **, wd_board_t **, wd_board_access_t *);
@@ -418,6 +420,15 @@ wi_boolean_t wd_boards_board_is_restricted(uint64_t number) {
 
 
 /* Must be called with the publishing lock held */
+/* Must be called while nobody can publish */
+static wi_string_t * wd_boards_name(uint64_t number) {
+	wd_board_t		*board = wd_boards_board_with_number(number);
+	
+	return board ? wi_autorelease(wi_retain(board->attributes->name)) : NULL;
+}
+
+
+
 wi_boolean_t wd_boards_user_can_read(wd_user_t *user, uint64_t number) {
 	wd_board_t		*board = wd_boards_board_with_number(number);
 	
@@ -1183,9 +1194,10 @@ uint32_t wd_boards_edit(uint64_t number, wd_boards_changes_t *changes) {
 /* Creates a board if the number is 0. What accounts can do must not change before all sessions know about it. */
 static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes) {
 	wi_array_t			*grants, *accounts;
+	wi_string_t			*name = NULL;
 	wi_uinteger_t		i;
 	uint32_t			code, grants_code = 0;
-	wi_boolean_t		links, had_files = false;
+	wi_boolean_t		links, is_new = (*number == 0), had_files = false;
 	
 	if(!(wd_user_rights(wd_users_user_for_thread()) & WD_RIGHT_MANAGE_BOARDS))
 		return 516;
@@ -1220,6 +1232,7 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 		
 		wd_server_lock_publishing();
 		code = wd_boards_apply_changes(number, changes, grants, grants_code, accounts);
+		name = (code == 0) ? wd_boards_name(*number) : NULL;
 		wd_server_unlock_publishing();
 		
 		if(code == WD_BOARDS_HAS_PUBLIC_FILES) {
@@ -1239,6 +1252,9 @@ static uint32_t wd_boards_change(uint64_t *number, wd_boards_changes_t *changes)
 	/* it still is what it was */
 	if(code != 0 && had_files)
 		wd_boards_update_public();
+	
+	if(code == 0)
+		wd_events_add_with_board(is_new ? "board-created" : "board-changed", *number, name);
 	
 	return code;
 }
@@ -1385,6 +1401,7 @@ uint32_t wd_boards_delete(uint64_t number) {
 	wd_user_t			*user = wd_users_user_for_thread(), *reader;
 	wd_board_t			*board;
 	wd_board_access_t	access;
+	wi_string_t			*name = NULL;
 	uint32_t			code;
 	wi_boolean_t		is_public = false;
 	
@@ -1403,6 +1420,7 @@ uint32_t wd_boards_delete(uint64_t number) {
 	
 	if(code == 0) {
 		is_public = board->is_public;
+		name = wd_boards_name(number);
 		wi_mutable_array_remove_data(wd_boards, board);
 		enumerator = wi_array_data_enumerator(wd_users_all_users());
 		
@@ -1419,6 +1437,9 @@ uint32_t wd_boards_delete(uint64_t number) {
 	/* the entries are deleted later */
 	if(is_public)
 		wd_pictures_remove_files_of_board(number);
+	
+	if(code == 0)
+		wd_events_add_with_board("board-deleted", number, name);
 	
 	return code;
 }
@@ -1741,6 +1762,7 @@ wi_boolean_t wd_boards_delete_entry(uint64_t number, wi_boolean_t tree, uint32_t
 	wd_store_post_t		*post;
 	wd_board_t			*board;
 	wd_board_access_t	access;
+	wi_string_t			*name;
 	wi_boolean_t		news = false;
 	
 	wd_server_lock_publishing();
@@ -1760,6 +1782,8 @@ wi_boolean_t wd_boards_delete_entry(uint64_t number, wi_boolean_t tree, uint32_t
 	else
 		*code = tree ? wd_boards_delete_topic(post, board) : wd_boards_delete_post(post, board);
 	
+	name = wd_boards_name(post->board);
+	
 	if(*code == 0 && board->attributes->news && post->reply == 0) {
 		wd_news_have_changed();
 		news = true;
@@ -1769,6 +1793,9 @@ wi_boolean_t wd_boards_delete_entry(uint64_t number, wi_boolean_t tree, uint32_t
 	
 	if(news)
 		wd_news_write_file();
+	
+	if(*code == 0 && (tree || !wd_boards_post_is_from_user(post, user)))
+		wd_events_add_deleted_entry(post->login, post->nick, post->board, name);
 	
 	return true;
 }

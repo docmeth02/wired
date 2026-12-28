@@ -25,7 +25,7 @@ DERIVED = {
 # "hide-activity" follows from nothing.
 RIGHTS = EVERYBODY | MEMBERS | set().union(*DERIVED.values())
 # From the privileges to edit accounts and to elevate together.
-ELEVATED = {"change-settings"}
+ELEVATED = {"change-settings", "read-events"}
 MANAGER = dict(password="secret", create_accounts=1, edit_accounts=1, delete_accounts=1)
 
 

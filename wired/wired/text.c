@@ -33,6 +33,8 @@
 
 #include "text.h"
 
+#define WD_TEXT_MAX_HOURS			1000000
+
 /* This file is also part of the tests, so it must not depend on other parts of wired */
 
 static wi_string_t *				wd_text_clean(wi_string_t *, wi_boolean_t);
@@ -236,4 +238,39 @@ static wi_uinteger_t wd_text_control_length(const unsigned char *p) {
 		return 3;
 	
 	return 0;
+}
+
+
+
+/* In seconds, or -1 without a limit. Another value stands for nothing at all. */
+wi_boolean_t wd_text_parse_hours(wi_string_t *string, int64_t *seconds) {
+	uint64_t		hours;
+	
+	if(wi_is_equal(string, WI_STR(WD_TEXT_UNLIMITED))) {
+		*seconds = -1;
+		
+		return true;
+	}
+	
+	if(!wd_text_parse_number(wi_string_cstring(string), WD_TEXT_MAX_HOURS, &hours)) {
+		*seconds = 0;
+		
+		return false;
+	}
+	
+	*seconds = hours * 3600;
+	
+	return true;
+}
+
+
+
+/* NULL if it is malformed */
+wi_string_t * wd_text_well_formed_hours(wi_string_t *string) {
+	int64_t		seconds;
+	
+	if(!wd_text_parse_hours(string, &seconds))
+		return NULL;
+	
+	return (seconds < 0) ? WI_STR(WD_TEXT_UNLIMITED) : wi_string_with_format(WI_STR("%lld"), seconds / 3600);
 }

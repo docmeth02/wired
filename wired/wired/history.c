@@ -33,6 +33,7 @@
 
 #include "chats.h"
 #include "connections.h"
+#include "events.h"
 #include "history.h"
 #include "messages.h"
 #include "pages.h"
@@ -445,6 +446,9 @@ uint32_t wd_history_delete_entry(uint64_t number) {
 	}
 	
 	wd_server_unlock_publishing();
+	
+	if(code == 0 && !wd_history_entry_is_from_user(entry, user))
+		wd_events_add_deleted_entry(entry->login, entry->nick, 0, NULL);
 	
 	return code;
 }

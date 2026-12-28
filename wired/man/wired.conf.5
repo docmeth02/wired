@@ -141,6 +141,10 @@ Example: database = database
 A short description of the server.
 .Pp
 Example: description = My Wired Server
+.It Va events time
+Number of hours for which new clients can list what somebody did to the server or to others: failed logins, kicks, bans, and changes to accounts, boards, files and settings, with the time and the account. Logins, logouts and downloads are not recorded. Accounts need the right "read-events" to see the list. 0 records nothing and deletes what is there, and "unlimited" keeps the latest 50000 events, however old they are. The server never keeps more than these, and at most 5000 of one account or address. The default is 720, which is 30 days.
+.Pp
+Example: events time = 168
 .It Va files
 Path to the files directory.
 .Pp
