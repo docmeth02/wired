@@ -75,10 +75,9 @@ struct PicturePreparation: Equatable, Sendable {
 }
 
 extension PictureFile {
-	/// Reads a picture of the user, which can also have a format that no server takes. That is turned into another one.
+	/// Reads a picture of the user, which can also have a format that no server takes. That is turned into another one. It may have
+	/// any size, as a TIFF with all frames of an animation, of which only the first is decoded.
 	init(converting data: Data) throws(PictureError) {
-		guard data.count <= Self.maximumBytes else { throw .tooLarge(Self.maximumBytes) }
-
 		if Picture.Kind(content: data) != nil {
 			try self.init(data)
 

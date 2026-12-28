@@ -79,7 +79,27 @@ final class StandIn: URLProtocol, @unchecked Sendable {
 
 /// The original of a still picture that was copied in a browser.
 final class PictureLinkTests: ServerTestCase {
-	private static let address = "https://pictures.example/buoy.gif"
+	private nonisolated static let address = "https://pictures.example/buoy.gif"
+
+	/// What browsers put on the pasteboard of the Mac as HTML for one image, with this address.
+	private enum Browser: CaseIterable {
+		/// 159.
+		case chromium
+		/// 162, which is the same for everything that is copied.
+		case firefox
+		/// With the elements around the image.
+		case safari
+
+		func html(_ address: String = PictureLinkTests.address) -> String {
+			let image = "<img src=\"\(address)\" jsaction=\"load:abc;error:def\" class=\"a b-c\" style=\"width: 350px; margin: 0px;\" alt=\"A buoy &gt; the sea\" jsname=\"kn3ccd\">"
+
+			return switch self {
+			case .chromium: "<meta charset='utf-8'>\(image)"
+			case .firefox: "<html><head><meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"></head><body>\(image)</body></html>"
+			case .safari: "<div style=\"color: rgb(0, 0, 0);\"><a href=\"https://pictures.example/\"><span class=\"d\">\(image)</span></a><br></div>"
+			}
+		}
+	}
 
 	private let animation = TestPicture.animation()
 	private var still = Data()
@@ -142,6 +162,51 @@ final class PictureLinkTests: ServerTestCase {
 		return draft
 	}
 
+	/// A page as Safari writes it, where all that it has loaded comes along.
+	private static func archive(html: String = "<html><body><img alt=\"A buoy\" src=\"\(address)\"></body></html>", page: Any = "https://pictures.example/sea/", with content: Any,
+		at address: Any = address, format: PropertyListSerialization.PropertyListFormat = .binary) throws -> Data {
+		func resource(_ content: Any, _ address: Any, _ type: String) -> [String: Any] {
+			["WebResourceData": content, "WebResourceURL": address, "WebResourceMIMEType": type]
+		}
+
+		let scripts = (0..<55).map { resource(Data("<img src='\($0).gif'>".utf8), "https://pictures.example/\($0).js", "text/javascript") }
+
+		return try PropertyListSerialization.data(fromPropertyList: ["WebMainResource": resource(Data(html.utf8), page, "text/html"),
+			"WebSubresources": [resource(TestPicture.animation(width: 20, height: 20), "https://pictures.example/other.gif", "image/gif")] + scripts + [resource(content, address, "image/gif")]],
+			format: format, options: 0)
+	}
+
+	/// All frames as a TIFF.
+	private static func frames(of animation: Data) throws -> Data {
+		let source = try XCTUnwrap(CGImageSourceCreateWithData(animation as CFData, nil)), count = CGImageSourceGetCount(source), data = NSMutableData()
+		let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, count, nil))
+
+		(0..<count).forEach { CGImageDestinationAddImageFromSource(destination, source, $0, nil) }
+		XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+		return data as Data
+	}
+
+	/// The draft after a picture was copied in Safari and pasted.
+	private func pasteFromSafari(_ archive: Data, html: String = Browser.safari.html(), frames: Data? = nil, maximumBytes: Int = PictureFile.maximumBytes) async throws -> PictureDraft {
+		let draft = use(PictureDraft()), pasteboard = NSPasteboard.withUniqueName()
+
+		defer { pasteboard.releaseGlobally() }
+
+		pasteboard.clearContents()
+		pasteboard.setData(try frames ?? Self.frames(of: animation), forType: .tiff)
+		pasteboard.setData(Data("rtfd".utf8), forType: NSPasteboard.PasteboardType("com.apple.flat-rtfd"))
+		pasteboard.setData(archive, forType: NSPasteboard.PasteboardType("com.apple.webarchive"))
+		pasteboard.setString(html, forType: .html)
+		XCTAssertTrue(pasteboard.hasPictures)
+		draft.add(pasteboard.pictures, maximumCount: 4, maximumBytes: maximumBytes)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertNil(draft.problem)
+		XCTAssertEqual(draft.items.count, 1)
+
+		return draft
+	}
+
 	private func assertStill(_ draft: PictureDraft, _ message: String = "", line: UInt = #line) {
 		XCTAssertEqual(draft.originals.map(\.data), [still], message, line: line)
 		XCTAssertEqual(draft.items.map(\.lacksAnimation), [true], message, line: line)
@@ -185,6 +250,183 @@ final class PictureLinkTests: ServerTestCase {
 			"<img src=\"https://a.example/b.png\">", "<img src=\"https://a.example/b.webp\">", "<img src=\"https://a.example/b.gif/\">", "<img src=\"https://a.example/?b.gif\">",
 			"<img src=\"https://a.example/#b.gif\">", "<img src=\"https://b.gif\">", "<img alt=\"\(String(repeating: "x", count: 10_000))\" src=\"https://a.example/b.gif\">"] {
 			XCTAssertNil(PictureLink(html: html), html)
+		}
+	}
+
+	/// A page may be around the image, but nothing else.
+	func testPages() {
+		for browser in Browser.allCases {
+			XCTAssertEqual(PictureLink(html: browser.html())?.address.absoluteString, browser == .safari ? nil : Self.address, "\(browser)")
+		}
+
+		let image = "<img src=\"\(Self.address)\">", page = Browser.firefox.html()
+
+		for html in ["<html><body>\(image)</body></html>", "<body>\(image)</body>", "<head><meta charset=\"utf-8\"></head>\(image)", " <HTML>\n<Head>\n</Head>\n<Body>\n\(image)\n</Body>\n</HTML>\n",
+			page.replacing("content-type", with: "Content-Type").replacing("utf-8", with: "UTF-8")] {
+			XCTAssertEqual(PictureLink(html: html)?.address.absoluteString, Self.address, html)
+		}
+
+		for html in [page + page, page.replacing("</body>", with: image + "</body>"), page.replacing("</body>", with: "Look</body>"), page.replacing("<body>", with: "<body>Look"),
+			page.replacing("<body>", with: "<body><p>"), page.replacing("<body>", with: "<body><body>"), page.replacing("<head>", with: "<head><title></title>"),
+			page.replacing("<head>", with: "<head><base href=\"https://a.example/\">"), page.replacing("content-type", with: "refresh"), page.replacing("utf-8", with: "utf-7"),
+			"<body><html>\(image)</html></body>", "<body>\(image)</html></body>", page.replacing("<img", with: "<!--StartFragment--><img")] {
+			XCTAssertNil(PictureLink(html: html), html)
+		}
+
+		// It doesn't take longer than the text is.
+		let start = ContinuousClock.now
+
+		for part in [" ", "<html>", "<html> ", "<meta ", "a ", "a=", "\"", "'", "a=\"\"", "/"] {
+			let filling = String(repeating: part, count: 9_000 / part.count)
+
+			for html in [filling, "<html>" + filling, "<meta " + filling, "<img " + filling, "<img " + filling + ">", image + filling, filling + image] {
+				XCTAssertTrue([nil, Self.address].contains(PictureLink(html: html)?.address.absoluteString))
+			}
+		}
+
+		XCTAssertLessThan(ContinuousClock.now - start, .seconds(20))
+	}
+
+	func testFirefox() async throws {
+		try answer(with: StandIn.Answer(content: animation))
+
+		let draft = try await paste(Browser.firefox.html())
+
+		XCTAssertEqual(draft.originals.map(\.data), [animation])
+		XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
+	}
+
+	/// Everything is on the pasteboard already.
+	func testSafari() async throws {
+		let html = "<html><body>\n<IMG alt=\"<b>\" src='../a%20b.gif?c=1&amp;d=2#e'></body></html>"
+
+		for archive in [try Self.archive(with: animation), try Self.archive(html: html, with: animation, at: "HTTPS://Pictures.example/a%20b.gif?c=1&d=2"),
+			try Self.archive(html: "<img src=\"HTTPS://Pictures.example:443/sea/./../a%2Fb.gif\">", with: animation, at: "https://pictures.example/a%2Fb.gif"),
+			// This doesn't matter, because nothing is loaded.
+			try Self.archive(html: "<img src=\"http://192.168.1.1/1\">", with: animation, at: "http://192.168.1.1/1")] {
+			let draft = try await pasteFromSafari(archive)
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation])
+			XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
+		}
+
+		// Also if there is an address that could be asked.
+		let draft = try await pasteFromSafari(try Self.archive(with: animation), html: Browser.chromium.html())
+
+		XCTAssertEqual(draft.originals.map(\.data), [animation])
+		XCTAssertTrue(requests.isEmpty)
+	}
+
+	/// The first frame is used if the page has no animation for it.
+	func testPagesWithoutAnimation() async throws {
+		let image = "<img src=\"\(Self.address)\">", good = try Self.archive(with: animation), first = try TestPicture.pixels(PictureFile(animation).image(maximumSide: 720))
+
+		let nested = "bplist00 = " + String(repeating: "{a=(", count: 100_000) + String(repeating: ");}", count: 100_000) + ";"
+
+		func check(_ archive: Data, lacksAnimation: Bool, maximumBytes: Int = PictureFile.maximumBytes, _ name: String, line: UInt = #line) async throws {
+			let draft = try await pasteFromSafari(archive, maximumBytes: maximumBytes), file = try XCTUnwrap(draft.originals.first)
+
+			XCTAssertEqual(file.kind, .png, name, line: line)
+			XCTAssertEqual(try TestPicture.pixels(file.image(maximumSide: 720)), first, name, line: line)
+			XCTAssertEqual(draft.items.map(\.lacksAnimation), [lacksAnimation], name, line: line)
+		}
+
+		for (name, archive) in [
+			("two images", try Self.archive(html: image + image, with: animation)),
+			("another image in a comment", try Self.archive(html: "<!-- <img src=\"a.gif\"> -->" + image, with: animation)),
+			("no image", try Self.archive(html: "<p>Look</p>", with: animation)),
+			("no address", try Self.archive(html: "<img alt=\"src=\(Self.address)\">", with: animation)),
+			("long", try Self.archive(html: image + String(repeating: " ", count: 100_000), with: animation)),
+			("another address", try Self.archive(with: animation, at: "https://pictures.example/buoy.gif?1")),
+			("one frame", try Self.archive(with: TestPicture.animation(delays: [10]))),
+			("a photo", try Self.archive(with: TestPicture.photo(.jpeg))),
+			("a page", try Self.archive(with: Data("GIF89a<html></html>".utf8))),
+			("text for data", try Self.archive(with: "GIF89a")),
+			("a number for the address", try Self.archive(with: animation, at: 1)),
+			("another format", try Self.archive(with: animation, format: .xml)),
+			("another list", try PropertyListSerialization.data(fromPropertyList: ["WebMainResource": [1], "WebSubresources": ["a": animation]], format: .binary, options: 0)),
+			("cut", good.prefix(good.count / 2)),
+			// The system reads this as another format, although it begins like the right one.
+			("nested", Data(nested.utf8)),
+			("nothing", Data()),
+		] {
+			try await check(archive, lacksAnimation: false, name)
+		}
+
+		try await check(try Self.archive(with: TestPicture.animation(width: 60, height: 40, delays: [10, 10]).replacing(Data([255, 0, 0, 0, 0, 255]), with: Data([0, 0, 255, 255, 0, 0]))),
+			lacksAnimation: true, "another animation")
+		try await check(good, lacksAnimation: true, maximumBytes: animation.count - 1, "too large for the server")
+		XCTAssertTrue(requests.isEmpty)
+
+		// The address is the next one to try.
+		try answer(with: StandIn.Answer(content: animation))
+
+		let draft = try await pasteFromSafari(try Self.archive(html: "", with: animation), html: Browser.chromium.html())
+
+		XCTAssertEqual(draft.originals.map(\.data), [animation])
+		XCTAssertEqual(requests.count, 1)
+	}
+
+	/// All frames of an animation need much space, but only the first is decoded.
+	func testLargeFrames() async throws {
+		let data = NSMutableData(), count = 35, image = try TestPicture.image(width: 1000, height: 1000)
+		let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, count, nil))
+
+		(0..<count).forEach { _ in CGImageDestinationAddImage(destination, image, nil) }
+		XCTAssertTrue(CGImageDestinationFinalize(destination))
+		XCTAssertGreaterThan(data.count, PictureFile.maximumBytes)
+
+		let draft = try await pasteFromSafari(Data(), frames: data as Data)
+
+		XCTAssertEqual(draft.originals.map(\.dimensions), [PictureDimensions(width: 1000, height: 1000)])
+		XCTAssertEqual(draft.items.map(\.lacksAnimation), [false])
+	}
+
+	/// The menus ask for this all the time.
+	func testNothingIsRead() {
+		final class Provider: NSObject, NSPasteboardItemDataProvider {
+			let types = OSAllocatedUnfairLock(initialState: [String]())
+
+			func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+				types.withLock { $0.append(type.rawValue) }
+				item.setData(Data(), forType: type)
+			}
+		}
+
+		let pasteboard = NSPasteboard.withUniqueName(), item = NSPasteboardItem(), provider = Provider()
+
+		defer { pasteboard.releaseGlobally() }
+
+		item.setDataProvider(provider, forTypes: [.tiff, .html, NSPasteboard.PasteboardType(UTType.webArchive.identifier)])
+		pasteboard.clearContents()
+		pasteboard.writeObjects([item])
+		XCTAssertTrue(pasteboard.hasPictures)
+		XCTAssertEqual(provider.types.withLock { $0 }, [])
+	}
+
+	/// What Chrome 159 has copied, also while it showed another frame, and drawn in other colours.
+	func testChromium() async throws {
+		let names = ["transparent", "interlaced", "local-palette", "part", "dark-part"]
+
+		for (name, copy) in names.map({ ($0, $0) }) + [("interlaced", "interlaced-p3")] {
+			let animation = try TestPicture.fixture("chromium/\(name).gif")
+
+			still = try TestPicture.fixture("chromium/\(copy).png")
+			try answer(with: StandIn.Answer(content: animation))
+
+			let draft = try await paste(Browser.chromium.html())
+
+			XCTAssertEqual(draft.originals.map(\.data), [animation], copy)
+		}
+
+		// None of them is another one, except for the two with the same picture.
+		for name in names {
+			still = try TestPicture.fixture("chromium/\(name).png")
+
+			for other in names where other != name && Set([name, other]) != ["interlaced", "local-palette"] {
+				try answer(with: StandIn.Answer(content: try TestPicture.fixture("chromium/\(other).gif")))
+				assertStill(try await paste(), "\(name), \(other)")
+			}
 		}
 	}
 
@@ -469,10 +711,11 @@ final class PictureLinkTests: ServerTestCase {
 		copy(to: pasteboard)
 		XCTAssertTrue(pasteboard.hasPictures)
 
-		guard case .still(let data, _, let original) = try XCTUnwrap(pasteboard.pictures.first) else { return XCTFail("no address") }
+		guard case .still(let data, _, let originals) = try XCTUnwrap(pasteboard.pictures.first), case .link(let link) = originals.first else { return XCTFail("no address") }
 
 		XCTAssertEqual(data, still)
-		XCTAssertEqual(original.address.absoluteString, Self.address)
+		XCTAssertEqual(originals.count, 1)
+		XCTAssertEqual(link.address.absoluteString, Self.address)
 		XCTAssertTrue(requests.isEmpty)
 	}
 
@@ -493,12 +736,15 @@ final class PictureLinkTests: ServerTestCase {
 
 		let html = (UTType.html, Data("<img src=\"\(Self.address)\">".utf8))
 
-		guard case .still(let data, _, let original) = await provider([(.png, still), html]).pictureSource() else { return XCTFail("no address") }
+		let archive = (UTType.webArchive, try Self.archive(with: animation))
+
+		guard case .still(let data, _, let originals) = await provider([(.png, still), html, archive]).pictureSource(), originals.count == 2,
+			case .archive(archive.1) = originals[0], case .link(let link) = originals[1] else { return XCTFail("no address") }
 
 		XCTAssertEqual(data, still)
-		XCTAssertEqual(original.address.absoluteString, Self.address)
+		XCTAssertEqual(link.address.absoluteString, Self.address)
 
-		guard case .data(let content, _) = await provider([(.png, still), html, (.gif, animation)]).pictureSource() else { return XCTFail("the animation is there") }
+		guard case .data(let content, _) = await provider([(.png, still), html, archive, (.gif, animation)]).pictureSource() else { return XCTFail("the animation is there") }
 
 		XCTAssertEqual(content, animation)
 

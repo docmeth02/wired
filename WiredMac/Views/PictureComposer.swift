@@ -286,22 +286,27 @@ extension NSItemProvider {
 
 		guard let type = types.contains(UTType.gif.identifier) ? UTType.gif.identifier : types.first, let data = await data(for: type) else { return nil }
 
-		let html = type != UTType.gif.identifier && hasItemConformingToTypeIdentifier(UTType.html.identifier) ? await self.data(for: UTType.html.identifier) : nil
+		guard type != UTType.gif.identifier else { return .data(data, name: name) }
 
-		return PictureDraft.Source(copied: data, name: name, html: html.map { String(decoding: $0, as: UTF8.self) })
+		return PictureDraft.Source(copied: data, name: name, archive: await self.data(for: UTType.webArchive.identifier),
+			html: await self.data(for: UTType.html.identifier).map { String(decoding: $0, as: UTF8.self) })
 	}
 
 	private func data(for type: String) async -> Data? {
-		await withCheckedContinuation { continuation in
+		guard hasItemConformingToTypeIdentifier(type) else { return nil }
+
+		return await withCheckedContinuation { continuation in
 			_ = loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data) }
 		}
 	}
 }
 
 private extension PictureDraft.Source {
-	/// A picture from another application, with the HTML that came with it if it is still.
-	init(copied data: Data, name: String, html: String?) {
-		self = html.flatMap(PictureLink.init).map { .still(data, name: name, original: $0) } ?? .data(data, name: name)
+	/// A still picture from another application, with the page and the HTML that came with it.
+	init(copied data: Data, name: String, archive: Data?, html: String?) {
+		let originals = [archive.map(PictureDraft.Original.archive), html.flatMap(PictureLink.init).map(PictureDraft.Original.link)].compactMap(\.self)
+
+		self = originals.isEmpty ? .data(data, name: name) : .still(data, name: name, originals: originals)
 	}
 }
 
@@ -338,7 +343,11 @@ extension NSPasteboard {
 		return (pasteboardItems ?? []).compactMap { item in
 			guard let type = item.availableType(from: Self.pictureTypes), let data = item.data(forType: type) else { return nil }
 
-			return PictureDraft.Source(copied: data, name: String(localized: "Picture"), html: type.rawValue == UTType.gif.identifier ? nil : item.string(forType: .html))
+			let name = String(localized: "Picture")
+
+			guard type.rawValue != UTType.gif.identifier else { return .data(data, name: name) }
+
+			return PictureDraft.Source(copied: data, name: name, archive: item.data(forType: PasteboardType(UTType.webArchive.identifier)), html: item.string(forType: .html))
 		}
 	}
 }
