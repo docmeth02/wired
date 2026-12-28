@@ -5,17 +5,18 @@ import UniformTypeIdentifiers
 struct PictureLink: Equatable, Sendable {
 	private static let maximumLength = 10_000
 
+	/// One image. Chromium says before it how the text is encoded, and Firefox makes a whole page of it.
+	private static var page: Regex<(Substring, Substring)> {
+		/\s*(?:<html>\s*)?(?:<head>\s*)?(?:<meta\s+(?:charset=["']?utf-8["']?|http-equiv=["']?content-type["']?\s+content=["']text\/html;\s*charset=utf-8["'])\s*\/?>\s*)?(?:<\/head>\s*)?(?:<body>\s*)?<img[\s\/]((?:[^"'<>]|"[^"]*"|'[^']*')*)>\s*(?:<\/body>\s*)?(?:<\/html>\s*)?/
+			.ignoresCase()
+	}
+
 	let address: URL
 
 	/// Returns `nil` if the HTML is anything else than one image, or if the image is not a GIF that can be loaded safely.
 	init?(html: String) {
-		// A browser may say first how the text is encoded.
-		guard html.utf8.count <= Self.maximumLength,
-			let image = html.wholeMatch(of: /\s*(?:<meta\s+charset=["']?utf-8["']?\s*\/?>\s*)?<img[\s\/]((?:[^"'<>]|"[^"]*"|'[^']*')*)>\s*/.ignoresCase()),
-			let source = image.1.matches(of: /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/).first(where: { $0.1.lowercased() == "src" }),
-			let value = source.2 ?? source.3 ?? source.4,
-			let text = CFXMLCreateStringByUnescapingEntities(nil, String(value) as CFString, nil) as String?,
-			let address = URL(string: text), address.isSafe, address.path().lowercased().hasSuffix(".gif") else { return nil }
+		guard html.utf8.count <= Self.maximumLength, let image = html.wholeMatch(of: Self.page),
+			let address = image.1.imageSource.flatMap(URL.init), address.isSafe, address.path().lowercased().hasSuffix(".gif") else { return nil }
 
 		self.address = address
 	}

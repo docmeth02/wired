@@ -12,7 +12,7 @@ final class PictureDraft {
 		let original: PictureFile
 		/// Decoded for the preview.
 		let image: CGImage
-		/// Whether no original of the still picture could be loaded that looks like it.
+		/// Whether there should be an original of the still picture, but none was found that looks like it.
 		let lacksAnimation: Bool
 		/// What the server has, and since which connection. If only the message fails, it can be used for the next one.
 		fileprivate var sent: (picture: Picture, preparation: PicturePreparation, connection: Int, time: ContinuousClock.Instant)?
@@ -30,8 +30,8 @@ final class PictureDraft {
 	enum Source: Sendable {
 		case file(URL)
 		case data(Data, name: String)
-		/// A still picture of what may be an animation.
-		case still(Data, name: String, original: PictureLink)
+		/// A still picture of what may be an animation. The first of the originals that looks like it is taken.
+		case still(Data, name: String, originals: [Original])
 
 		var name: String {
 			switch self {
@@ -46,6 +46,13 @@ final class PictureDraft {
 			case .data(let data, _), .still(let data, _, _): try PictureFile(converting: data)
 			}
 		}
+	}
+
+	/// Where the original of a still picture may be.
+	enum Original: Sendable {
+		/// The page of a browser, which has everything that belongs to it.
+		case archive(Data)
+		case link(PictureLink)
 	}
 
 	/// What becomes an `Item` with the same identity as soon as it is read.
@@ -121,7 +128,7 @@ final class PictureDraft {
 
 	// MARK: - Choosing
 
-	/// Reads the pictures, of which a message can only have a number. An animation with more than `maximumBytes` is not loaded from the web.
+	/// Reads the pictures, of which a message can only have a number. Of a still picture, no original with more than `maximumBytes` is taken.
 	func add(_ sources: [Source], maximumCount: Int, maximumBytes: Int) {
 		guard !isSending else { return }
 
@@ -169,17 +176,34 @@ final class PictureDraft {
 		let file = try await runInThread { try source.file() }
 		let content = try await PictureDecoder.shared.decode(file.data)
 
-		guard case .still(_, _, let original) = source else { return Item(unread, content: content, lacksAnimation: false) }
+		guard case .still(_, _, let originals) = source else { return Item(unread, content: content, lacksAnimation: false) }
 
-		// Whatever is wrong with it, there still is the picture.
-		if let data = try? await original.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration),
-			let animation = try? await PictureDecoder.shared.decode(data, asAnimationOf: content) {
-			return Item(unread, content: animation, lacksAnimation: false)
+		var lacksAnimation = false
+
+		// Whatever is wrong with them, there still is the picture.
+		for original in originals {
+			var data: Data?
+
+			switch original {
+			case .archive(let archive):
+				data = try? await runInThread { WebArchive.animation(in: archive)?.data }
+
+				// Pages have pictures of all kinds.
+				guard data != nil else { continue }
+			case .link(let link):
+				data = try? await link.content(maximumBytes: maximumLinkedBytes, with: linkConfiguration)
+			}
+
+			if let data, data.count <= maximumLinkedBytes, let animation = try? await PictureDecoder.shared.decode(data, asAnimationOf: content) {
+				return Item(unread, content: animation, lacksAnimation: false)
+			}
+
+			lacksAnimation = true
 		}
 
 		try Task.checkCancellation()
 
-		return Item(unread, content: content, lacksAnimation: true)
+		return Item(unread, content: content, lacksAnimation: lacksAnimation)
 	}
 
 	/// Takes back a picture, also one that is still being read, which can take some time if it comes from the web.
