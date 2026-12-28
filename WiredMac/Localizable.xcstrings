@@ -34219,6 +34219,64 @@
         }
       }
     },
+    "Your last line can't be edited any more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre letzte Zeile kann nicht mehr bearbeitet werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dernière ligne ne peut plus être modifiée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua ultima riga non può più essere modificata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後の行はもう編集できません。"
+          }
+        }
+      }
+    },
+    "Your last line can't be edited any more. Option-Up brings back what you have sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre letzte Zeile kann nicht mehr bearbeitet werden. Mit Wahltaste und Pfeil nach oben kommt zurück, was Sie gesendet haben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dernière ligne ne peut plus être modifiée. Option-Flèche vers le haut fait revenir ce que vous avez envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua ultima riga non può più essere modificata. Opzione-Freccia su riporta ciò che hai inviato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後の行はもう編集できません。Option＋上矢印キーで、送信した内容を呼び戻せます。"
+          }
+        }
+      }
+    },
     "Your nick and status" : {
       "extractionState" : "manual",
       "localizations" : {

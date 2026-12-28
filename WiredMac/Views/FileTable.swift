@@ -100,6 +100,7 @@ struct FileTable: NSViewRepresentable {
 		weak var table: FileTableView?
 		private var files: [RemoteFile] = []
 		private var shownVersion: Version?
+		private var selectedPaths: Set<String> = []
 		private var shownOrder: FileOrder?
 		private var markedPaths: Set<String> = []
 		/// Whether the selection changes because the model has changed.
@@ -118,7 +119,9 @@ struct FileTable: NSViewRepresentable {
 			isUpdating = true
 			defer { isUpdating = false }
 
-			if shownVersion != parent.version || shownOrder != parent.order {
+			let isReloaded = shownVersion != parent.version
+
+			if isReloaded || shownOrder != parent.order {
 				files = parent.order.sort(parent.files)
 				shownVersion = parent.version
 				shownOrder = parent.order
@@ -132,11 +135,16 @@ struct FileTable: NSViewRepresentable {
 			}
 
 			let rows = IndexSet(files.indices.filter { parent.selection.contains(files[$0].path) })
+			let paths = Set(rows.map { files[$0].path })
+			// Other files may have moved the selected ones, which is no reason to leave the place in the list.
+			let isOnlyMoved = isReloaded && paths.isSubset(of: selectedPaths)
+
+			selectedPaths = paths
 
 			if rows != table.selectedRowIndexes {
 				table.selectRowIndexes(rows, byExtendingSelection: false)
 
-				if let row = rows.first {
+				if !isOnlyMoved, let row = rows.first {
 					table.scrollRowToVisible(row)
 				}
 			}

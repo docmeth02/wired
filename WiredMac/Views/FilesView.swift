@@ -119,6 +119,9 @@ struct FilesView: View {
 		}
 
 		ToolbarItemGroup {
+			Button("Reload", systemImage: "arrow.clockwise") { files.reload() }
+				.help("Load the list again")
+				.disabled(!session.isConnected)
 			Button("New Folder", systemImage: "folder.badge.plus") { model.sheet = .newFolder(session, folder: session.files.folder) }
 				.help("New Folder")
 				.disabled(!actions.canCreateFolder)

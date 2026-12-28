@@ -674,6 +674,67 @@ final class ViewTests: ViewTestCase {
 		model.close(session)
 	}
 
+	/// The button loads the list and all columns again, without moving what the user looks at, and has room in a narrow window.
+	func testReloadingFiles() async throws {
+		showAllToAccessibility()
+
+		let model = try makeModel(bookmarks: [])
+		let names = (100..<200).map { "File \($0).txt" }
+		let (session, server, remote) = try await connect(model, files: [("Shelf/", 0)] + names.map { ("Shelf/\($0)", 1) })
+		let files = session.files, hostingView = NSHostingView(rootView: MainView(model: model))
+
+		hostingView.sceneBridgingOptions = .all
+
+		let window = openWindow(hostingView, width: 860, height: 480, styleMask: [.titled, .resizable, .fullSizeContentView])
+
+		func elements(_ element: NSObject) -> [NSObject] { [element] + element.accessibilityElements.flatMap(elements) }
+		func button() -> NSObject? {
+			elements(window).first { $0.accessibilityText("accessibilityRole", .role) == NSAccessibility.Role.button.rawValue && $0.accessibilityName == "Reload" }
+		}
+		func table() -> FileTableView? {
+			func tables(_ view: NSView) -> [FileTableView] { (view as? FileTableView).map { [$0] } ?? view.subviews.flatMap(tables) }
+
+			return tables(hostingView).first { $0.numberOfRows >= names.count }
+		}
+
+		model.show(.files, of: session)
+		files.open("/Shelf")
+
+		var last: FileTableView?
+
+		for (number, style) in [FilesStyle.list, .columns].enumerated() {
+			model.settings.filesStyle = style
+			try await wait { table()?.numberOfRows == names.count + number && table() !== last && button() != nil }
+
+			let toolbar = try XCTUnwrap(window.toolbar), list = try XCTUnwrap(table())
+
+			XCTAssertEqual(toolbar.visibleItems?.count, toolbar.items.count, "\(style)")
+			files.selection = ["/Shelf/File 150.txt"]
+			try await wait { list.selectedRowIndexes.count == 1 }
+			// The selected file is out of sight.
+			list.scrollRowToVisible(99)
+			try await Task.sleep(for: .milliseconds(100))
+
+			let place = list.visibleRect.minY
+
+			last = list
+			XCTAssertGreaterThan(place, 0)
+			XCTAssertTrue(FileManager.default.createFile(atPath: remote.appending(path: "Shelf/Before \(number).txt").path, contents: nil))
+			_ = button()?.perform(NSSelectorFromString("accessibilityPerformPress"))
+			try await wait { list.numberOfRows == names.count + number + 1 }
+			try await Task.sleep(for: .milliseconds(100))
+			XCTAssertEqual(files.selection, ["/Shelf/File 150.txt"])
+			XCTAssertEqual(list.selectedRowIndexes, [50 + number + 1])
+			XCTAssertEqual(list.visibleRect.minY, place, accuracy: 1)
+		}
+
+		// Without a connection, there is nothing to load.
+		server.stop()
+		try await wait { !session.isConnected }
+		try await wait { button()?.value(forKey: "accessibilityEnabled") as? Bool == false }
+		model.close(session)
+	}
+
 	func testChatKeys() async throws {
 		let server = try await startServer(.wired)
 		let model = try makeModel(bookmarks: [])

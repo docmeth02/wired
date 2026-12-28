@@ -827,6 +827,67 @@ final class ChatViewTests: ViewTestCase {
 		model.close(old)
 	}
 
+	/// When the time for editing is over, the arrow says so instead of bringing back a text that would be sent again.
+	func testArrowForOldLine() async throws {
+		let model = try makeModel(bookmarks: [])
+		let (session, _) = try await connect(model)
+		let chat = session.publicChat
+		let window = openWindow(NSHostingView(rootView: MainView(model: model)), width: 900, height: 500)
+		var spoken: [String] = []
+
+		try await wait { (window.firstResponder as? NSTextView)?.isEditable == true }
+
+		let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+
+		func up(_ modifiers: NSEvent.ModifierFlags = []) throws { try press("\u{F700}", 126, modifiers.union([.function, .numericPad]), in: window) }
+
+		chat.announcer = Announcer(pause: {}, speak: { spoken.append($0) })
+		session.submit("first", in: chat)
+		session.submit("second", in: chat)
+		try await wait { chat.transcript.entries.last?.plainText == "Alex: second" }
+		XCTAssertFalse(session.isLastLineTooOld(in: chat))
+
+		// The one before it could still be edited, but isn't the last one.
+		var item = try XCTUnwrap(chat.transcript.entries.last).item
+
+		item.date -= 3600
+		chat.changeStoredLine(item)
+		try up()
+
+		let note = try XCTUnwrap(chat.refusal)
+
+		XCTAssertTrue(note.contains("Option-Up"))
+		XCTAssertEqual(field.string, "")
+		XCTAssertNil(chat.editing)
+		try await wait { spoken == [note] }
+		try press("\r", 36, in: window)
+		try await Task.sleep(for: .milliseconds(200))
+		XCTAssertEqual(chat.transcript.entries.count { $0.plainText == "Alex: second" }, 1)
+
+		// The note goes as soon as there is a text, and none comes to a text that is there.
+		try up(.option)
+		XCTAssertEqual(field.string, "second")
+		XCTAssertNil(chat.refusal)
+		try up()
+		XCTAssertEqual(field.string, "first")
+		XCTAssertNil(chat.refusal)
+		try press("\u{1B}", 53, in: window)
+
+		// After a start, nothing was sent that could come back.
+		chat.history = InputHistory()
+		try up()
+		XCTAssertEqual(chat.refusal?.contains("Option-Up"), false)
+
+		// The next line can be edited again.
+		session.submit("third", in: chat)
+		XCTAssertNil(chat.refusal)
+		try await wait { chat.transcript.entries.last?.plainText == "Alex: third" }
+		try up()
+		XCTAssertEqual(field.string, "third")
+		XCTAssertNotNil(chat.editing)
+		model.close(session)
+	}
+
 	func testSeveralLines() async throws {
 		let pasteboard = NSPasteboard(name: NSPasteboard.Name("WiredMacTest-\(UUID().uuidString)"))
 
