@@ -60,6 +60,22 @@ final class TextTests: XCTestCase {
 		}
 	}
 
+	/// The hint for whoever can't create codes leads to a place in Wired Server, with the names that it has there.
+	func testNamesInTheServerApp() throws {
+		let hint = try XCTUnwrap(catalogue("Localizable").strings.first { $0.key.contains("“new accounts group”") }?.value)
+		let server = try Catalogue(contentsOf: folder("WIRED_MAC_SOURCES").appending(path: "../WiredServer/Localizable.xcstrings")).strings
+
+		for language in Catalogue.translations {
+			let text = try XCTUnwrap(hint.localizations[language]?.stringUnit?.value)
+
+			for name in ["Advanced", "New Accounts"] {
+				let translation = try XCTUnwrap(server[name]?.localizations[language]?.stringUnit?.value)
+
+				XCTAssertTrue(text.contains(translation), "\(translation) in \(language)")
+			}
+		}
+	}
+
 	func testNoTextIsForgotten() throws {
 		try Catalogue.checkVerbatimTexts(in: sources())
 	}

@@ -38,9 +38,22 @@ final class InvitationCodes {
 		session.map { $0.isConnected && $0.canSeeCodes } == true
 	}
 
-	/// While registration is off, a code would be of no use, and the server refuses to create one.
+	/// Why the user can't create codes, although the list can be seen.
+	enum Obstacle {
+		case missingRight
+		/// A code would be of no use, and the server refuses to create one.
+		case registrationIsOff
+	}
+
+	var obstacle: Obstacle? {
+		guard canList, let session else { return nil }
+		guard session.has(.invite) else { return .missingRight }
+
+		return session.agreement?.registration == .off ? .registrationIsOff : nil
+	}
+
 	var canCreate: Bool {
-		session.map { $0.isConnected && $0.has(.invite) && $0.agreement?.registration != .off } == true && canList
+		canList && obstacle == nil
 	}
 
 	func canDelete(_ codes: [InvitationCode]) -> Bool {

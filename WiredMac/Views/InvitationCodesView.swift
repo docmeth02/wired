@@ -6,6 +6,10 @@ struct InvitationCodesView: View {
 	let session: Session
 	@Bindable var codes: InvitationCodes
 
+	private static var registrationHint: LocalizedStringKey {
+		"The server does not accept new accounts yet. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, or set “new accounts group” in wired.conf."
+	}
+
 	var body: some View {
 		List(codes.canList ? codes.list : [], selection: Binding(in: codes, \.selection, none: [])) { code in
 			CodeRow(code: code, secret: codes.secret(of: code))
@@ -14,6 +18,18 @@ struct InvitationCodesView: View {
 		.accessibilityLabel("Invitation Codes")
 		.focusedOnOpening()
 		.overlay { placeholder }
+		.safeAreaInset(edge: .bottom, spacing: 0) {
+			if codes.obstacle == .registrationIsOff, !codes.list.isEmpty {
+				Text(Self.registrationHint)
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.multilineTextAlignment(.center)
+					.frame(maxWidth: 560)
+					.frame(maxWidth: .infinity)
+					.padding(8)
+					.background(.bar)
+			}
+		}
 		.contextMenu(forSelectionType: InvitationCode.ID.self) { selection in
 			let selected = codes.list.filter { selection.contains($0.id) }
 
@@ -37,7 +53,7 @@ struct InvitationCodesView: View {
 				copyButton(codes.selectedCodes)
 				Button("New Codes…", systemImage: "plus") { model.sheet = .newCodes(session) }
 					.labelStyle(.titleAndIcon)
-					.help(codes.canCreate ? "" : String(localized: "You may not create codes, or the server does not accept registrations."))
+					.help(obstacle)
 					.disabled(!codes.canCreate)
 			}
 		}
@@ -47,6 +63,14 @@ struct InvitationCodesView: View {
 		}, message: "Nobody can use them to create an account any more.", delete: codes.delete))
 		// Some may have been used.
 		.onAppear(perform: codes.load)
+	}
+
+	private var obstacle: String {
+		switch codes.obstacle {
+		case .missingRight: String(localized: "You may not create codes on this server.")
+		case .registrationIsOff: String(localized: "The server does not accept registrations.")
+		case nil: ""
+		}
 	}
 
 	private func secrets(of selected: [InvitationCode]) -> [String] {
@@ -70,7 +94,8 @@ struct InvitationCodesView: View {
 			if codes.isLoading {
 				LoadingView()
 			} else {
-				ContentUnavailableView("No Invitation Codes", systemImage: "ticket", description: Text("With a code, somebody can create an account on this server."))
+				ContentUnavailableView("No Invitation Codes", systemImage: "ticket", description:
+					Text(codes.obstacle == .registrationIsOff ? Self.registrationHint : "With a code, somebody can create an account on this server."))
 			}
 		}
 	}

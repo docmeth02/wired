@@ -239,7 +239,13 @@ final class ImageTests: ViewTestCase {
 
 		model.show(.codes, of: session)
 		try await wait { !codes.isLoading }
-		try await draw(model, name: "codes-none", showing: "No Invitation Codes")
+		try await draw(model, name: "codes-none", showing: "No Invitation Codes", "With a code, somebody can")
+		// The window follows the settings of the server.
+		try await server.order("off")
+		try await wait { codes.obstacle == .registrationIsOff }
+		try await draw(model, name: "codes-none-closed", showing: "No Invitation Codes", "does not accept new accounts", "new accounts group")
+		try await server.order("invite")
+		try await wait { codes.obstacle == nil }
 
 		let (created, error) = await codes.create(count: 2, validFor: .seconds(24 * 3600), note: "for Zoe and her sister")
 
@@ -248,6 +254,11 @@ final class ImageTests: ViewTestCase {
 		try await wait { codes.list.count == 3 && !codes.isLoading }
 		codes.selection = [created[0].id]
 		try await draw(model, name: "codes", showing: "for Zoe and her sister", InvitationCode.grouped(try XCTUnwrap(created[0].code)))
+		try await server.order("off")
+		try await wait { codes.obstacle == .registrationIsOff }
+		try await draw(model, name: "codes-closed", showing: "for Zoe and her sister", "does not accept new accounts")
+		try await server.order("invite")
+		try await wait { codes.obstacle == nil }
 
 		func drawSheet(_ sheet: AppModel.Sheet, name: String, height: CGFloat = 480, showing texts: String...) async throws {
 			try await draw(SheetView(model: model, sheet: sheet).background(.background), name: name, size: NSSize(width: 540, height: height), showing: texts)

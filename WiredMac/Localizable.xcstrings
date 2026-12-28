@@ -24028,6 +24028,35 @@
         }
       }
     },
+    "The server does not accept new accounts yet. To change this, choose a group in Wired Server, under “Advanced” and “New Accounts”, or set “new accounts group” in wired.conf." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt noch keine neuen Accounts an. Um das zu ändern, wählen Sie in Wired Server unter „Erweitert“ und „Neue Accounts“ eine Gruppe, oder setzen Sie „new accounts group“ in wired.conf."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’accepte pas encore de nouveaux comptes. Pour changer cela, choisissez un groupe dans Wired Server, sous « Avancé » et « Nouveaux comptes », ou définissez « new accounts group » dans wired.conf."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non accetta ancora nuovi account. Per cambiarlo, scegli un gruppo in Wired Server, in “Avanzate” e “Nuovi Account”, oppure imposta “new accounts group” in wired.conf."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバはまだ新しいアカウントを受け付けていません。変更するには、Wired Server の“拡張設定”にある“新規アカウント”でグループを選択するか、wired.conf で“new accounts group”を設定してください。"
+          }
+        }
+      }
+    },
     "The server does not accept registrations." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27566,31 +27595,31 @@
         }
       }
     },
-    "You may not create codes, or the server does not accept registrations." : {
+    "You may not create codes on this server." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sie dürfen keine Codes erstellen, oder der Server nimmt keine Registrierungen an."
+            "value" : "Sie dürfen auf diesem Server keine Codes erstellen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous n’avez pas le droit de créer des codes, ou le serveur n’accepte pas les inscriptions."
+            "value" : "Vous n’avez pas le droit de créer des codes sur ce serveur."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non puoi creare codici, oppure il server non accetta registrazioni."
+            "value" : "Non puoi creare codici su questo server."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コードを作成する権限がないか、サーバが登録を受け付けていません。"
+            "value" : "このサーバでコードを作成する権限がありません。"
           }
         }
       }

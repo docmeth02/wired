@@ -682,6 +682,7 @@ class JoiningTests: ServerTestCase {
 		try await server.order("off")
 		try await wait { !codes.canCreate }
 		XCTAssertTrue(codes.canList)
+		XCTAssertEqual([codes.obstacle, helper.codes.obstacle], [.registrationIsOff, .registrationIsOff])
 
 		let editor = try await edit(user("helper"), in: admin.accounts)
 
