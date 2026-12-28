@@ -438,4 +438,20 @@ final class ServerMonitorTests: ServerTestCase {
 		_ = try await logIn("Barnacle", to: server)
 		XCTAssertNil(alerts.current)
 	}
+
+	func testBanOfOwnAddress() async throws {
+		let server = try await startServer(.wired, version: .extended)
+		let session = try await logIn("Alex", to: server, login: "admin"), monitor = session.monitor
+		let guest = try await logIn("Barnacle", to: server)
+
+		try await wait { session.publicChat.people.count == 2 }
+		session.ban(try XCTUnwrap(session.publicChat.people.first { $0.nick == "Barnacle" }), reason: "")
+		try await wait { self.alerts.failure?.title == "Test Server: Nobody Was Banned" }
+		try await wait { !guest.isConnected }
+		monitor.isShown = true
+		monitor.part = .bans
+		try await wait { monitor.date != nil }
+		XCTAssertTrue(monitor.bans.isEmpty)
+		_ = try await logIn("Barnacle", to: server)
+	}
 }
