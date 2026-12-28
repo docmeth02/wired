@@ -351,7 +351,7 @@ final class ModelTests: ServerAppTestCase {
 				[value.map { "new accounts = \($0)" }].compactMap(\.self), line: line)
 		}
 
-		XCTAssertEqual(config.newAccountsGroup, "")
+		XCTAssertEqual(config.newAccountsGroup, "Members")
 		XCTAssertEqual(config.registration, .invite)
 		config.registration = .open
 		check("open")

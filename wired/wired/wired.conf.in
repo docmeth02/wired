@@ -100,14 +100,16 @@ login timeout = 30
 
 # The group for accounts that users create themselves, which they can do with
 # new clients. They get its privileges and rights. As long as none is set, or
-# the group does not exist, nobody can register.
+# the group does not exist, nobody can register. A new server has the group
+# "Members".
 # (no default)
-#new accounts group = Users
+new accounts group = Members
 
 # How users can create their account: "invite" with a code from somebody who
 # has the right "invite", "approval" with a code or after somebody with the
 # right "approve-accounts" has approved it, "open" for everybody, or "off" for
-# nobody. Has no effect without a group.
+# nobody. Has no effect without a group. Those who can create accounts have
+# the right "invite" unless it is changed.
 # (default "invite")
 new accounts = invite
 

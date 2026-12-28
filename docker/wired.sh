@@ -16,13 +16,18 @@ create() {
 
 mkdir -p etc files
 
+# Only a new server has groups, and lets users register with an invitation code. If a file is missing in an existing one,
+# it is created without them.
 if [ ! -e etc/wired.conf ]; then
+	[ -e users ] && registration='s/^new accounts group = /#&/' || registration=
+
 	# The server registers with the tracker next to it at the address of this computer, which is then listed. That is
 	# an IPv6 address only if there is no other, because more people can reach IPv4.
 	addresses=$(hostname -I | tr ' ' '\n')
 	address=$(grep -m 1 -F . <<< "$addresses" || grep -m 1 : <<< "$addresses" | sed 's/.*/[&]/' || echo 127.0.0.1)
 
-	sed -e 's/^register = .*/register = yes/' \
+	sed -e "$registration" \
+		-e 's/^register = .*/register = yes/' \
 		-e "s|^#tracker = .*|tracker = wiredtracker://$address/|" \
 		-e 's/^#index time = .*/index time = 3600/' \
 		-e 's/^pid = .*/pid =/' \
@@ -32,9 +37,14 @@ fi
 
 set-legacy-tls etc/wired.conf
 
-for file in banlist groups news; do
+for file in banlist news; do
 	[ -e $file ] || create $file < "$share/$file"
 done
+
+if [ ! -e groups ]; then
+	[ ! -e users ] && grep -q '^new accounts group = Members$' etc/wired.conf && groups= || groups='^#'
+	grep "$groups" "$share/groups" | create groups
+fi
 
 # The accounts come last: once they exist, the first start is complete.
 if [ ! -e users ]; then

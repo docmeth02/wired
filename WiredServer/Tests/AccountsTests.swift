@@ -207,7 +207,6 @@ final class AccountsTests: ServerAppTestCase {
 		accounts.add()
 		accounts.draft.name = "members"
 		accounts.selectType(isGroup: true)
-		XCTAssertEqual(model.config.newAccountsGroup, "")
 		model.config.newAccountsGroup = "members"
 		XCTAssertTrue(model.save())
 		XCTAssertEqual(setting(), "new accounts group = members")

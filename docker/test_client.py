@@ -14,6 +14,7 @@ PORT = 12000
 TRACKER_PORT = 12002
 FILE = "/Uploads/docker-test.bin"
 CONTENTS = bytes(range(256)) * 8192
+ACCOUNT = "x1 draft=1 account=1 rights=1"
 
 
 def connect(user="guest", password=""):
@@ -26,6 +27,41 @@ def refused(user, password):
     except client.CommandFailed as error:
         return error.code == 510
     return False
+
+
+def negotiated():
+    connection = client.ControlConnection(PORT)
+    connection.hello()
+    assert connection.negotiate(ACCOUNT)
+    return connection
+
+
+def extended(user, password):
+    connection = negotiated()
+    for command in (("NICK", user), ("USER", user), ("PASS", client.password_hash(password))):
+        connection.send(*command)
+    connection.wait_for(201)
+    return connection
+
+
+def invitation(password):
+    """The administrator can invite at once, and nobody can register without a code."""
+    with extended("admin", password) as admin, negotiated() as visitor:
+        assert visitor.parameters["register"] == "invite", visitor.parameters
+        account = "zoe", client.password_hash("secret")
+        assert visitor.run("REGISTER", *account).code == 543
+        code = admin.run("CREATECODE").messages[-1].attributes["code"]
+        assert visitor.run("REGISTER", *account, "code=" + code).code == 0
+        assert admin.run("READUSER", "zoe").messages[-1].fields[2] == "Members"
+        with extended("zoe", "secret") as member:
+            assert member.run("CREATECODE").code == 516
+        assert admin.run("DELETEUSER", "zoe").code == 0
+
+
+def no_registration(password):
+    with extended("admin", password) as admin, negotiated() as visitor:
+        assert visitor.parameters["register"] == "off", visitor.parameters
+        assert admin.run("CREATECODE").code == 544
 
 
 def first(password):

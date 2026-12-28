@@ -140,8 +140,10 @@ class CompatibilityTest(DaemonTestCase):
         self.assertEqual({"/Uploads": "2", "/Drop Box": "3"},
                          {path: entry["type"] for path, entry in guest.list("/")[0].items()})
         # The lines get the last known field as well, the folder.
-        self.assertEqual(re.sub(r"(?m)^([^#\n].*)$", r"\1:", client.text(original.pop("users"))), server.read_accounts("users"))
+        for name in ("users", "groups"):
+            self.assertEqual(re.sub(r"(?m)^([^#\n].*:\d)$", r"\1:", client.text(original.pop(name))), server.read_accounts(name))
         self.assertEqual({"admin", "guest"}, set(server.identities()))
+        self.assertEqual({"Members", "Moderators"}, set(server.identities("groups")))
         self.assertEqual(original, {name: read(server.root, name) for name in original})
         self.assert_alive(server)
 

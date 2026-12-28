@@ -683,6 +683,7 @@ static void WTTestInstaller(void) {
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:&error] autorelease];
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
+	WTAssert([[config stringForKey:@"new accounts group"] isEqualToString:@"Members"] && [WTRead(@"groups") containsString:@"\nMembers:"]);
 	
 	/* Import what was just created as if it were an old installation */
 	root	= [[WCDataPath() copy] autorelease];
@@ -705,7 +706,9 @@ static void WTTestInstaller(void) {
 	[config setString:outside forKey:@"news"];
 	[config setString:@"/var/run/wired.pid" forKey:@"pid"];
 	[config setString:[oldPath stringByAppendingPathComponent:@"database"] forKey:@"database"];
+	[config setString:NULL forKey:@"new accounts group"];
 	WTAssert([config save:&error]);
+	WTAssert([manager removeItemAtPath:[oldPath stringByAppendingPathComponent:@"groups"] error:&error]);
 	before = [manager subpathsOfDirectoryAtPath:oldPath error:NULL];
 	
 	/* A failed import leaves nothing that a new start could adopt */
@@ -726,6 +729,10 @@ static void WTTestInstaller(void) {
 	WTAssert([WTRead(@"files/photo") isEqualToString:@"photo"]);
 	WTAssert([WTRead(@"users") isEqualToString:@"old::staff:1\n"] && WTMode(@"users") == 0600);
 	WTAssert([WTRead(@"news") isEqualToString:@"old news"]);
+	
+	/* It has no groups, and gets none */
+	WTAssert([WTRead(@"groups") hasPrefix:@"# groups\n"] && [WTRead(@"groups") rangeOfString:@"\n[^#\n]" options:NSRegularExpressionSearch].location == NSNotFound);
+	WTAssert(WTMode(@"groups") == 0600);
 	WTAssert([[NSString stringWithContentsOfFile:outside encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"old news"]);
 	WTAssert([[NSString stringWithContentsOfFile:[oldPath stringByAppendingString:@" 2/users"] encoding:NSUTF8StringEncoding error:NULL]
 		isEqualToString:@"mine"]);
