@@ -95,6 +95,7 @@ enum ServerMessage: Equatable, Sendable {
 	case activity(UserActivity)
 	case userTransfer(UserTransfer)
 	case ban(Ban)
+	case event(ServerEvent)
 
 	case trackerCategory(String)
 	case trackerCategoriesCompleted
@@ -230,6 +231,7 @@ enum ServerMessage: Equatable, Sendable {
 		case 660: self = .activity(try UserActivity(fields))
 		case 661: self = .userTransfer(try UserTransfer(fields))
 		case 662: self = .ban(try Ban(fields))
+		case 670: self = .event(try ServerEvent(fields))
 
 		case 710: self = .trackerCategory(fields.line(0))
 		case 711: self = .trackerCategoriesCompleted

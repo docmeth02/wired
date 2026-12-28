@@ -60,6 +60,8 @@ struct SessionView: View {
 				ServerSettingsView(session: session, configuration: session.configuration)
 			case .monitor:
 				MonitorView(model: model, session: session, monitor: session.monitor)
+			case .eventLog:
+				EventLogView(model: model, session: session, log: session.eventLog)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {
@@ -90,6 +92,7 @@ private extension SessionPage {
 		case .newFiles: String(localized: "New Files")
 		case .serverSettings: String(localized: "Server Settings")
 		case .monitor: String(localized: "Monitor")
+		case .eventLog: String(localized: "Event Log")
 		}
 	}
 }

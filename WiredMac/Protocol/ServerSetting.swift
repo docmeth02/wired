@@ -58,11 +58,6 @@ struct ServerSetting: Equatable, Sendable {
 	}
 
 	var key: Key? { Key(rawValue: name) }
-
-	/// The values of a list.
-	var values: [String] {
-		value.split(separator: "\u{1D}").map { String($0).printableLine }
-	}
 }
 
 /// Whether the server can change its settings, which are in a file.
@@ -78,11 +73,14 @@ enum ConfigurationFile: String, Sendable {
 struct AnswerSummary: Equatable, Sendable {
 	var file: ConfigurationFile?
 	var totals: ServerTotals?
+	/// For how many seconds events are kept, 0 for none.
+	var keptTime: UInt32?
 
 	init?(_ attributes: Attributes) {
 		file = attributes["file"].flatMap(ConfigurationFile.init)
 		totals = ServerTotals(attributes)
+		keptTime = attributes.number("kept")
 
-		guard file != nil || totals != nil else { return nil }
+		guard file != nil || totals != nil || keptTime != nil else { return nil }
 	}
 }

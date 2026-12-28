@@ -384,6 +384,43 @@ final class ImageTests: ViewTestCase {
 		model.close(session)
 	}
 
+	func testEventLog() async throws {
+		let script = ScriptedEvents()
+		let server = try await startServer(.scripted)
+		let work = server.answer(agreement: ScriptedEvents.agreement) { script.answer($0) }
+
+		defer { work.cancel() }
+
+		let model = try makeModel(bookmarks: [])
+
+		script.addAll()
+		model.form = AppModel.Form(address: server.address.hostAndPort, login: "admin", password: "secret")
+		model.connect()
+		try await wait { model.sessions.first?.eventLog.canLoad == true }
+
+		let session = model.sessions[0], log = session.eventLog
+
+		model.show(.eventLog, of: session)
+		log.isShown = true
+		try await wait { log.isLoaded }
+		try await draw(MainView(model: model), name: "events", size: NSSize(width: 1180, height: 900), showing: ["12 failed logins", "Account registered", "tide-turned", "30 days"])
+		log.selection = 26
+		try await draw(model, name: "events-setting", showing: "Old value", "Restore the Old Value")
+		log.selection = 2
+		try await draw(model, name: "events-kick", showing: "Flooding the chat", "Concerned login")
+		log.selection = nil
+		log.isShown = true
+		log.filter.search = "nothing"
+		try await wait { log.isLoaded && log.events.isEmpty }
+		try await draw(model, name: "events-none", showing: "No Matching Events")
+		script.switchOff()
+		log.isShown = true
+		log.filter = EventFilter()
+		try await wait { log.isLoaded && log.keptTime == 0 }
+		try await draw(model, name: "events-off", showing: "Switched Off")
+		model.close(session)
+	}
+
 	func testServerSettings() async throws {
 		let script = ScriptedSettings()
 		let server = try await startServer(.scripted)

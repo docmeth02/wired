@@ -18,6 +18,8 @@ enum Right: String, CaseIterable, Sendable {
 	case sendPictures = "send-pictures"
 	/// Seeing and changing the settings of the server. Only members can.
 	case changeSettings = "change-settings"
+	/// Seeing the event log. Only members can.
+	case readEvents = "read-events"
 	/// Changing the own profile. Only members have one.
 	case editProfile = "edit-profile"
 	/// Seeing who has logged in lately.
@@ -41,6 +43,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .editProfile, .readConnects, .hideActivity: agreement.has(.profile)
 		case .sendPictures: agreement.has(.pictures)
 		case .changeSettings: agreement.has(.settings)
+		case .readEvents: agreement.has(.events)
 		default: true
 		}
 	}
@@ -54,7 +57,7 @@ enum Right: String, CaseIterable, Sendable {
 		case .moderate: privileges.clearNews
 		case .changePassword, .pageSysop, .readLatest, .styleText, .editProfile, .react, .readBoards: true
 		case .readHistory, .readConnects, .startTopics, .writeReplies, .sendPictures: isMember
-		case .changeSettings: isMember && privileges.editAccounts && privileges.elevatePrivileges
+		case .changeSettings, .readEvents: isMember && privileges.editAccounts && privileges.elevatePrivileges
 		case .hideActivity: false
 		}
 	}

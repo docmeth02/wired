@@ -28,13 +28,15 @@ enum Capability: String, CaseIterable, Sendable {
 	case settings
 	/// Users with the privileges see what all others are doing, and the bans.
 	case monitor
+	/// Users with the right see what others did to the server or to somebody.
+	case events
 
 	/// The highest version that this client implements.
 	var version: Int {
 		switch self {
 		// From version 2 on, there are reactions and replies in the chat.
 		case .change, .account: 2
-		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files, .pictures, .settings, .monitor: 1
+		case .rights, .transfers, .entries, .style, .page, .boards, .profile, .files, .pictures, .settings, .monitor, .events: 1
 		}
 	}
 }

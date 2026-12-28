@@ -73,7 +73,7 @@ final class CommandTests: XCTestCase {
 
 	/// What the client offers to servers for Wired 1.2 is in a field that others ignore.
 	func testOffer() {
-		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=2 page=1 boards=1 profile=1 files=1 pictures=1 settings=1 monitor=1")
+		XCTAssertEqual(encoded(.client(version: "Wired Client/2.1", offer: Agreement.offer)), "CLIENT Wired Client/2.1|x1 draft=1 rights=1 transfers=1 entries=1 change=2 style=1 account=2 page=1 boards=1 profile=1 files=1 pictures=1 settings=1 monitor=1 events=1")
 	}
 
 	func testBoardCommands() {
@@ -174,6 +174,9 @@ final class CommandTests: XCTestCase {
 		XCTAssertEqual(encoded(.monitor), "MONITOR")
 		XCTAssertEqual(encoded(.bans), "BANS")
 		XCTAssertEqual(encoded(.liftBan(12)), "LIFTBAN 12")
+		XCTAssertEqual(encoded(.events(EventFilter(), after: nil, before: nil, limit: 50)), "EVENTS limit=50")
+		XCTAssertEqual(encoded(.events(EventFilter(group: .files, login: "mira", search: "a=b c"), after: 7, before: 90, limit: 200)),
+			"EVENTS after=7|before=90|limit=200|group=files|login=mira|search=a=b c")
 		XCTAssertEqual(encoded(.settings), "SETTINGS")
 		XCTAssertEqual(encoded(.setSettings(["name": "A = B", "idle-time": "60", "banner": ""])), "SETSETTINGS banner=|idle-time=60|name=A = B")
 		XCTAssertEqual(encoded(.createCode(expires: nil, note: "")), "CREATECODE")

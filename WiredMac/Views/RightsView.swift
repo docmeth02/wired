@@ -5,7 +5,7 @@ struct RightsView: View {
 	private static let groups: [(title: LocalizedStringKey, rights: [Right])] = [
 		("Chat", [.readHistory, .readLatest, .styleText, .sendPictures, .react, .moderate]),
 		("Boards", [.readBoards, .startTopics, .writeReplies, .manageBoards]),
-		("Accounts and Sysop", [.changePassword, .editProfile, .readConnects, .hideActivity, .invite, .approveAccounts, .pageSysop, .answerPages, .changeSettings]),
+		("Accounts and Sysop", [.changePassword, .editProfile, .readConnects, .hideActivity, .invite, .approveAccounts, .pageSysop, .answerPages, .changeSettings, .readEvents]),
 	]
 
 	let editor: AccountEditor
@@ -122,6 +122,7 @@ extension Right {
 		case .readConnects: String(localized: "See Last Connects")
 		case .hideActivity: String(localized: "Hidden from Activities")
 		case .changeSettings: String(localized: "Change Server Settings")
+		case .readEvents: String(localized: "Read the Event Log")
 		case .react: String(localized: "React with Emoji")
 		case .moderate: String(localized: "Delete Entries of Others")
 		case .readBoards: String(localized: "Read Boards")

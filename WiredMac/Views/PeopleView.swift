@@ -150,7 +150,7 @@ extension Person {
 		isMember.map(Self.description)
 	}
 
-	static func description(isMember: Bool) -> String {
+	nonisolated static func description(isMember: Bool) -> String {
 		isMember ? String(localized: "Member") : String(localized: "Guest")
 	}
 }

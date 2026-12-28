@@ -24,10 +24,11 @@ enum SessionPage: Hashable {
 	/// The settings of the server.
 	case serverSettings
 	case monitor
+	case eventLog
 
 	/// Whether only some users have it.
 	var needsPermission: Bool {
-		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor].contains(self)
+		[.news, .boards, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor, .eventLog].contains(self)
 	}
 }
 
@@ -120,6 +121,7 @@ final class Session: Identifiable {
 
 	@ObservationIgnored private(set) lazy var configuration = ServerConfiguration(session: self, alerts: alerts)
 	@ObservationIgnored private(set) lazy var monitor = Monitor(session: self, alerts: alerts)
+	@ObservationIgnored private(set) lazy var eventLog = EventLog(session: self, alerts: alerts)
 
 	/// How many times the user has connected to this server.
 	@ObservationIgnored private(set) var connectionCount = 0
@@ -1102,6 +1104,10 @@ final class Session: Identifiable {
 		agreement?.has(.settings) == true && isMember && has(.changeSettings)
 	}
 
+	var canReadEvents: Bool {
+		agreement?.has(.events) == true && isMember && has(.readEvents)
+	}
+
 	func canKick(_ person: Person) -> Bool {
 		isConnected && privileges.kickUsers && isOnline(person) && !isOwn(person)
 	}
@@ -1200,6 +1206,7 @@ final class Session: Identifiable {
 		case .newFiles: hasNewFiles
 		case .serverSettings: canChangeSettings
 		case .monitor: !monitor.parts.isEmpty
+		case .eventLog: canReadEvents
 		case .boards: usesBoards
 		case .news: hasNews
 		case .chat, .messages, .files, .search, .transfers: true
@@ -1422,6 +1429,7 @@ final class Session: Identifiable {
 			connects.rightsChanged()
 			configuration.rightsChanged()
 			monitor.rightsChanged()
+			eventLog.rightsChanged()
 
 			archive.rightsChanged()
 
@@ -1505,7 +1513,7 @@ final class Session: Identifiable {
 			report(.news, "\(post.nick): \(post.text)", .news)
 
 		case .file, .filesCompleted, .fileInfo, .foundFile, .searchCompleted, .entry, .board, .userAccount, .groupAccount,
-			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting, .activity, .userTransfer, .ban:
+			.userAccountName, .userAccountsCompleted, .groupAccountName, .groupAccountsCompleted, .invitationCode, .storedPage, .connect, .profile, .newFile, .application, .pictureReady, .setting, .activity, .userTransfer, .ban, .event:
 			if case .exchange(let exchange) = requests.current?.purpose {
 				exchange.receive(message)
 			}

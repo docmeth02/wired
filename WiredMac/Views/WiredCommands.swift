@@ -132,6 +132,10 @@ struct WiredCommands: Commands {
 				Button("Monitor") { show(.monitor) }
 			}
 
+			if session?.has(.eventLog) == true {
+				Button("Event Log") { show(.eventLog) }
+			}
+
 			if session?.has(.serverSettings) == true {
 				Button("Server Settings") { show(.serverSettings) }
 			}

@@ -188,7 +188,7 @@ extension ServerSetting {
 		return number(newValue) < number(value)
 	}
 
-	private static func size(_ value: String) -> String {
+	static func size(_ value: String) -> String {
 		(UInt64(value) ?? 0).byteDescription
 	}
 
@@ -203,25 +203,82 @@ extension ServerSetting {
 		return hours == 0 ? String(localized: "Never") : Duration.seconds(Int64(hours) * 3600).wideDescription
 	}
 
-	/// The value of one that can only be read.
+	/// The value in words.
 	var valueDescription: String {
-		switch key {
-		case .zeroconf, .legacyTLS, .showsAddresses, .showsDotFiles, .showsInvisibleFiles, .register:
-			value == "1" ? String(localized: "right.yes") : String(localized: "right.no")
-		case .loginTimeout: Self.duration(ofSeconds: value)
-		case .eventsTime: Self.duration(ofHours: value)
-		case .searchMethod where value == "index": String(localized: "Indexed")
-		case .searchMethod where value == "live": String(localized: "Live")
-		case .bandwidth: Double(value)?.speedDescription ?? value.printableLine
-		case .tracker where values.isEmpty: String(localized: "No trackers")
-		case .tracker: values.joined(separator: "\n")
-		default: value.isEmpty ? String(localized: "None") : value.printableLine
+		key?.description(of: value) ?? value.printableLine
+	}
+
+	var title: String {
+		key?.title ?? name
+	}
+}
+
+extension ServerSetting.Key {
+	/// A value of this setting in words.
+	func description(of value: String) -> String {
+		switch self {
+		case .pictures, .attachments, .zeroconf, .legacyTLS, .showsAddresses, .showsDotFiles, .showsInvisibleFiles, .register:
+			return value == "1" ? String(localized: "right.yes") : String(localized: "right.no")
+		case .loginTimeout, .idleTime, .banTime: return ServerSetting.duration(ofSeconds: value)
+		case .historyTime: return value == "0" ? String(localized: "Never") : ServerSetting.duration(ofSeconds: value)
+		case .eventsTime, .connectsTime: return ServerSetting.duration(ofHours: value)
+		case .historySize, .pictureSize: return ServerSetting.size(value)
+		case .pictureSpace: return value == "0" ? String(localized: "No limit") : ServerSetting.size(value)
+		case .newsLimit, .totalDownloads, .totalUploads, .clientDownloads, .clientUploads:
+			return value == "0" ? String(localized: "No limit") : value.printableLine
+		case .downloadSpeed, .uploadSpeed: return value == "0" ? String(localized: "No limit") : Double(value)?.speedDescription ?? value.printableLine
+		case .bandwidth: return Double(value)?.speedDescription ?? value.printableLine
+		case .indexTime:
+			return switch value {
+			case "0": String(localized: "manually")
+			case "3600": String(localized: "every hour")
+			case "86400": String(localized: "every day")
+			default: ServerSetting.duration(ofSeconds: value)
+			}
+		case .newAccounts:
+			return switch value {
+			case "invite": String(localized: "With an invitation code")
+			case "approval": String(localized: "With an approval or a code")
+			case "open": String(localized: "Without a code")
+			case "off": String(localized: "Never")
+			default: value.printableLine
+			}
+		case .searchMethod where value == "index": return String(localized: "Indexed")
+		case .searchMethod where value == "live": return String(localized: "Live")
+		case .tracker:
+			let trackers = value.split(separator: "\u{1D}").map { String($0).printableLine }
+
+			return trackers.isEmpty ? String(localized: "No trackers") : trackers.joined(separator: "\n")
+		default: return value.isEmpty ? String(localized: "None") : value.printableLine
 		}
 	}
 
-	/// The name of one that can only be read. The server decides which ones there are.
+	/// The name of the setting where nothing else says what it is about.
 	var title: String {
-		switch key {
+		switch self {
+		case .name: String(localized: "Name of the server")
+		case .description: String(localized: "Description of the server")
+		case .banner: String(localized: "Banner")
+		case .idleTime: String(localized: "Time until users are idle")
+		case .banTime: String(localized: "Duration of a ban")
+		case .newAccounts: String(localized: "Users can create an account")
+		case .newAccountsGroup: String(localized: "Group for new accounts")
+		case .historyTime: String(localized: "Store the public chat")
+		case .historySize: String(localized: "Size of the stored chat")
+		case .connectsTime: String(localized: "Keep logins")
+		case .newsLimit: String(localized: "Number of news entries")
+		case .pictures: String(localized: "Users of new clients can send pictures")
+		case .pictureSize: String(localized: "Size of a picture")
+		case .messagePictures: String(localized: "Pictures in a message")
+		case .pictureSpace: String(localized: "Size of all pictures")
+		case .attachments: String(localized: "Put public pictures into the files folder")
+		case .indexTime: String(localized: "Index")
+		case .totalDownloads: String(localized: "Downloads in total")
+		case .totalUploads: String(localized: "Uploads in total")
+		case .clientDownloads: String(localized: "Downloads per client")
+		case .clientUploads: String(localized: "Uploads per client")
+		case .downloadSpeed: String(localized: "Total download speed")
+		case .uploadSpeed: String(localized: "Total upload speed")
 		case .port: String(localized: "Port")
 		case .totalConnections: String(localized: "Connections in total")
 		case .clientConnections: String(localized: "Connections per address")
@@ -239,7 +296,6 @@ extension ServerSetting {
 		case .url: String(localized: "Server URL")
 		case .bandwidth: String(localized: "Bandwidth")
 		case .eventsTime: String(localized: "Keep events")
-		default: name
 		}
 	}
 }

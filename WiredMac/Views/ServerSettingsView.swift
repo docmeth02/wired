@@ -156,14 +156,7 @@ struct ServerSettingsView: View {
 
 	private var files: some View {
 		section("Files", [.indexTime]) {
-			picker("Index", .indexTime, choices: Self.indexTimes) { time in
-				switch time {
-				case "0": String(localized: "manually")
-				case "3600": String(localized: "every hour")
-				case "86400": String(localized: "every day")
-				default: ServerSetting.duration(ofSeconds: time)
-				}
-			}
+			picker("Index", .indexTime, choices: Self.indexTimes)
 		}
 	}
 
@@ -172,7 +165,7 @@ struct ServerSettingsView: View {
 		section("Users", [.idleTime, .banTime, .connectsTime]) {
 			field("Minutes until users are idle", .idleTime)
 			field("Minutes that a ban lasts", .banTime)
-			picker("Keep logins", .connectsTime, choices: Self.connectsTimes, name: ServerSetting.duration(ofHours:))
+			picker("Keep logins", .connectsTime, choices: Self.connectsTimes)
 
 			if configuration.setting(.connectsTime) != nil {
 				SettingsNote("New clients show who has logged in and when, without addresses. Members can hide themselves.")
@@ -181,22 +174,12 @@ struct ServerSettingsView: View {
 
 		section("New Accounts", [.newAccountsGroup, .newAccounts]) {
 			if session.accounts.canList {
-				picker("Group", .newAccountsGroup, choices: [""] + session.accounts.groups) { group in
-					group.isEmpty ? String(localized: "None") : group.printableLine
-				}
+				picker("Group", .newAccountsGroup, choices: [""] + session.accounts.groups)
 			} else {
 				field("Group", .newAccountsGroup, prompt: "None")
 			}
 
-			picker("Users can create an account", .newAccounts, choices: Self.registrations, isUsed: hasNewAccountsGroup) { mode in
-				switch mode {
-				case "invite": String(localized: "With an invitation code")
-				case "approval": String(localized: "With an approval or a code")
-				case "open": String(localized: "Without a code")
-				case "off": String(localized: "Never")
-				default: mode.printableLine
-				}
-			}
+			picker("Users can create an account", .newAccounts, choices: Self.registrations, isUsed: hasNewAccountsGroup)
 			SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can.")
 		}
 	}
@@ -298,14 +281,14 @@ struct ServerSettingsView: View {
 
 	/// Shows the value of the server and that of the user as well if they are none of the usual ones.
 	@ViewBuilder
-	private func picker(_ title: LocalizedStringKey, _ key: Key, choices: [String], isUsed: Bool = true, name: @escaping (String) -> String) -> some View {
+	private func picker(_ title: LocalizedStringKey, _ key: Key, choices: [String], isUsed: Bool = true) -> some View {
 		if let setting = configuration.setting(key) {
 			let text = configuration.text(key)
 			let others = Set([setting.value, text]).subtracting(choices).sorted()
 
 			Picker(title, selection: Binding(get: { text }, set: { configuration.setText($0, for: key) })) {
 				ForEach(others + choices, id: \.self) { choice in
-					Text(verbatim: name(choice)).tag(choice)
+					Text(verbatim: key.description(of: choice)).tag(choice)
 				}
 			}
 			.accessibilityLabel(title)

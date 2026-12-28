@@ -41,6 +41,8 @@ final class ServerConfiguration {
 	@ObservationIgnored private var loading: Task<Void, Never>?
 	/// What was listed so far, while the list is being loaded.
 	@ObservationIgnored private var loaded: [ServerSetting] = []
+	/// A value from the event log that the user wants to have again, as soon as the settings are loaded.
+	@ObservationIgnored private var restored: (key: Key, value: String)?
 	/// The settings of which the server says next that this user has changed them.
 	@ObservationIgnored private var savedKeys: Set<Key> = []
 
@@ -78,7 +80,7 @@ final class ServerConfiguration {
 		guard session?.canChangeSettings != true else { return }
 
 		loading?.cancel()
-		(isLoading, settings, file, question) = (false, [], nil, nil)
+		(isLoading, settings, file, question, restored) = (false, [], nil, nil, nil)
 		revert()
 	}
 
@@ -104,6 +106,7 @@ final class ServerConfiguration {
 				loaded.forEach(noteChange)
 				settings = loaded
 				dropUnneededEntries()
+				enterRestoredValue()
 			} catch {
 				guard !Task.isCancelled else { return }
 
@@ -213,6 +216,20 @@ final class ServerConfiguration {
 	func removeBanner() {
 		bannerChange = session?.banner == nil ? .unchanged : .removed
 		refusals[.banner] = nil
+	}
+
+	/// Enters a value that a setting had before. The user still has to save it.
+	func restore(_ value: String, for key: Key) {
+		restored = (key, value)
+		load()
+	}
+
+	private func enterRestoredValue() {
+		if let (key, value) = restored, let format = key.format, editable(key) != nil {
+			set(format.entry(of: value), for: key)
+		}
+
+		restored = nil
 	}
 
 	/// Shows the value of the server again.

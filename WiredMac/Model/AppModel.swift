@@ -282,7 +282,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor: nil
+		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor, .eventLog: nil
 		}
 	}
 
@@ -391,6 +391,7 @@ final class AppModel {
 		case .newFiles: session.newFiles.canList
 		case .serverSettings: session.configuration.canLoad
 		case .monitor: session.monitor.canLoad
+		case .eventLog: session.eventLog.canLoad
 		case .chat, .privateChat, .messages, .search, .transfers: false
 		}
 	}
@@ -414,6 +415,7 @@ final class AppModel {
 			case .newFiles: session.newFiles.load()
 			case .serverSettings: session.configuration.load()
 			case .monitor: session.monitor.load()
+			case .eventLog: session.eventLog.load()
 			case .chat, .privateChat, .messages, .search, .transfers: break
 			}
 		}

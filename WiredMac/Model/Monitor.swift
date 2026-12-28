@@ -18,7 +18,6 @@ final class Monitor {
 
 	/// The server allows 120 requests a minute for all sessions of an account together.
 	private static let intervals: [Part: Duration] = [.users: .seconds(3), .bans: .seconds(15)]
-	private static let retryDelay: UInt32 = 10
 	private static let maximumTransfersOfUser = 100
 	private static let maximumBans = 10_000
 
@@ -49,7 +48,7 @@ final class Monitor {
 
 	@ObservationIgnored private weak var session: Session?
 	private let alerts: AlertQueue
-	@ObservationIgnored private var work: Task<Void, Never>?
+	@ObservationIgnored private let refresher = Refresher()
 
 	init(session: Session, alerts: AlertQueue) {
 		self.session = session
@@ -100,16 +99,11 @@ final class Monitor {
 		guard canLoad, isShown else { return }
 
 		isLoading = true
-		work = Task { [weak self] in
-			while let delay = await self?.loadOnce() {
-				guard (try? await Task.sleep(for: delay)) != nil else { return }
-			}
-		}
+		refresher.start { [weak self] in await self?.loadOnce() }
 	}
 
 	private func stop() {
-		work?.cancel()
-		work = nil
+		refresher.stop()
 		isLoading = false
 	}
 
@@ -131,9 +125,9 @@ final class Monitor {
 			isLoading = false
 
 			return Self.intervals[part]
-		} catch let error as ServerError where error.code == .tooManyRequests {
-			return .seconds(max(error.retryDelay ?? Self.retryDelay, 1))
 		} catch {
+			if let delay = Refresher.delay(after: error) { return delay }
+
 			guard !Task.isCancelled else { return nil }
 
 			isLoading = false

@@ -427,6 +427,10 @@ private struct SessionPages: View {
 			row("Monitor", "waveform.path.ecg", .monitor)
 		}
 
+		if session.has(.eventLog) {
+			row("Event Log", "list.bullet.rectangle", .eventLog)
+		}
+
 		if session.has(.serverSettings) {
 			row("Server Settings", "gearshape", .serverSettings)
 		}
