@@ -214,7 +214,7 @@ final class ModelTests: ServerAppTestCase {
 		let config = model.config
 		let huge = "99999999999999999999"
 
-		for value in [huge, "5000000", "-5", "many", "0"] {
+		for value in [huge, "3000000", "5000000", "5000000000", "-5", "many", "0"] {
 			(config.totalDownloads, config.clientDownloads, config.downloadSpeed) = (value, value, value)
 			(config.totalUploads, config.clientUploads, config.uploadSpeed) = (value, value, value)
 			(config.limitsNews, config.newsLimit, config.storesChat, config.chatDays, config.chatSize) = (true, value, true, value, value)
@@ -223,14 +223,28 @@ final class ModelTests: ServerAppTestCase {
 			XCTAssertEqual(try check(), "", value)
 		}
 
+		// The same as before changes nothing, but the page must not say something else.
+		config.totalDownloads = "-5"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(config.totalDownloads, "0")
+
 		// What an earlier version has saved.
 		try write(read("etc/wired.conf").split(separator: "\n").filter { !$0.hasPrefix("total ") }.joined(separator: "\n")
-			+ "\ntotal downloads = 5000000000\ntotal upload speed = -2147483648\n", to: "etc/wired.conf")
+			+ "\ntotal downloads = 5000000000\ntotal uploads = many\ntotal upload speed = -2147483648\n", to: "etc/wired.conf")
 		model.reload()
 		XCTAssertNotEqual(try check(), "")
 		XCTAssertTrue(model.save())
 		XCTAssertEqual(try check(), "")
-		XCTAssertEqual([config.totalDownloads, config.uploadSpeed], ["4294967295", ""])
+		XCTAssertEqual([config.totalDownloads, config.totalUploads, config.uploadSpeed], ["4294967295", "10", ""])
+		config.uploadSpeed = "3000000"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(config.uploadSpeed, "2097151")
+
+		// One that only looks unusual stays.
+		try write(read("etc/wired.conf").replacingOccurrences(of: "total downloads = 4294967295", with: "total downloads = 0x10"), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal downloads = 0x10\n"))
 
 		// Unlimited, or more than fits into 32 bits.
 		(config.pictureSpace, config.chatSize) = ("5000000", "8000")

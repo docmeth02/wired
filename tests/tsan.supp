@@ -6,7 +6,3 @@ race:libssl.so
 
 # libxml2 frees its locks at the exit of the program, when the last threads have just started or ended.
 race:xmlFreeMutex
-
-# The time of the first timer is read without a lock. If another thread changes it at that moment, the timer fires once
-# at the old time.
-race_top:_wi_timer_thread

@@ -34,6 +34,11 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertEqual(accounts.draft.privileges, [.download, .upload])
 		XCTAssertEqual(accounts.draft.downloadSpeed, "100")
 
+		// The highest one, instead of one that is negative.
+		accounts.draft.uploadSpeed = "3000000"
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(accounts.draft.uploadSpeed, "2097151")
+
 		// Untouched, nothing is written.
 		let users = read("users")
 

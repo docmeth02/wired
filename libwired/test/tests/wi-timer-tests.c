@@ -32,17 +32,29 @@
 WI_TEST_EXPORT void						wi_test_timer(void);
 WI_TEST_EXPORT void						wi_test_timer_repeats(void);
 WI_TEST_EXPORT void						wi_test_timer_invalidate(void);
+WI_TEST_EXPORT void						wi_test_timer_threads(void);
 
 
 #ifdef WI_PTHREADS
+#define _WI_TEST_TIMER_THREADS			4
+#define _WI_TEST_TIMER_TIMERS			4
+#define _WI_TEST_TIMER_CHANGES			3000
+
+
 static void								_wi_test_timer_function(wi_timer_t *);
 static void								_wi_test_timer_repeats_function(wi_timer_t *);
 static void								_wi_test_timer_count_function(wi_timer_t *);
+static void								_wi_test_timer_invalidate_function(wi_timer_t *);
+static void								_wi_test_timer_reschedule_function(wi_timer_t *);
+static void								_wi_test_timer_thread(wi_runtime_instance_t *);
 
 
 static wi_uinteger_t					_wi_test_timer_hits;
 static _Atomic wi_uinteger_t			_wi_test_timer_count;
 static wi_condition_lock_t				*_wi_test_timer_lock;
+
+static wi_timer_t						*_wi_test_timer_timers[_WI_TEST_TIMER_TIMERS];
+static _Atomic wi_uinteger_t			_wi_test_timer_threads;
 #endif
 
 
@@ -107,6 +119,56 @@ void wi_test_timer_invalidate(void) {
 
 
 
+/* several threads change the same timers while these fire and change themselves */
+void wi_test_timer_threads(void) {
+#ifdef WI_PTHREADS
+	static wi_timer_func_t	*functions[_WI_TEST_TIMER_TIMERS] = {
+		_wi_test_timer_count_function,
+		_wi_test_timer_count_function,
+		_wi_test_timer_invalidate_function,
+		_wi_test_timer_reschedule_function
+	};
+	wi_uinteger_t			i, fired;
+	
+	_wi_test_timer_count = 0;
+	_wi_test_timer_threads = _WI_TEST_TIMER_THREADS;
+	
+	for(i = 0; i < _WI_TEST_TIMER_TIMERS; i++)
+		_wi_test_timer_timers[i] = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), functions[i], 0.001, i > 0));
+	
+	for(i = 0; i < _WI_TEST_TIMER_THREADS; i++)
+		WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_timer_thread, wi_number_with_integer(i)), "%m");
+	
+	for(i = 0; i < 6000 && _wi_test_timer_threads > 0; i++)
+		wi_thread_sleep(0.01);
+	
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_threads, 0U, "");
+	WI_TEST_ASSERT_TRUE(_wi_test_timer_count > 0, "");
+	
+	for(i = 0; i < _WI_TEST_TIMER_TIMERS; i++)
+		wi_timer_invalidate(_wi_test_timer_timers[i]);
+	
+	/* a function that was running may still end */
+	wi_thread_sleep(0.1);
+	fired = _wi_test_timer_count;
+	wi_thread_sleep(0.1);
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_count, fired, "");
+	
+	/* each of them still works, once for each time it is scheduled */
+	for(i = 0; i < _WI_TEST_TIMER_TIMERS; i++)
+		wi_timer_reschedule(_wi_test_timer_timers[i], (i == 1) ? 60.0 : 0.01);
+	
+	for(i = 0; i < 500 && _wi_test_timer_count < fired + 3; i++)
+		wi_thread_sleep(0.01);
+	
+	wi_thread_sleep(0.05);
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_count, fired + 3, "");
+	wi_timer_invalidate(_wi_test_timer_timers[1]);
+#endif
+}
+
+
+
 #ifdef WI_PTHREADS
 
 static void _wi_test_timer_function(wi_timer_t *timer) {
@@ -132,6 +194,54 @@ static void _wi_test_timer_repeats_function(wi_timer_t *timer) {
 
 static void _wi_test_timer_count_function(wi_timer_t *timer) {
 	_wi_test_timer_count++;
+}
+
+
+
+static void _wi_test_timer_invalidate_function(wi_timer_t *timer) {
+	_wi_test_timer_count++;
+	wi_timer_invalidate(timer);
+}
+
+
+
+/* only as long as the threads run, or it would never end */
+static void _wi_test_timer_reschedule_function(wi_timer_t *timer) {
+	_wi_test_timer_count++;
+	
+	if(_wi_test_timer_threads > 0)
+		wi_timer_reschedule(timer, 0.001);
+	else
+		wi_timer_invalidate(timer);
+}
+
+
+
+static void _wi_test_timer_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_timer_t		*timer;
+	wi_uinteger_t	i;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	for(i = wi_number_integer(argument); i < _WI_TEST_TIMER_CHANGES; i++) {
+		timer = _wi_test_timer_timers[i % _WI_TEST_TIMER_TIMERS];
+		
+		if(i % 7 == 0)
+			wi_timer_invalidate(timer);
+		else if(i % 3 == 0)
+			wi_timer_schedule(timer);
+		else
+			wi_timer_reschedule(timer, 0.001 * (i % 5));
+		
+		/* lets them fire in between */
+		if(i % 10 == 0)
+			wi_thread_sleep(0.001);
+	}
+	
+	wi_release(pool);
+	
+	_wi_test_timer_threads--;
 }
 
 #endif
