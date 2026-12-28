@@ -101,15 +101,7 @@ struct AdvancedPage: View {
 				SettingsNote("Users of new clients can create an account, which gets the privileges and rights of this group. Without a group, nobody can.")
 			}
 
-			Section("Chat") {
-				SettingsToggle("Store the public chat", isOn: $config.storesChat)
-				SettingsField("Days", text: $config.chatDays)
-					.disabled(!config.storesChat)
-				SettingsField("Size in MB", text: $config.chatSize)
-					.disabled(!config.storesChat)
-				SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
-			}
-
+			ChatSection(config: config)
 			PicturesSection(config: config)
 
 			Section("News") {
@@ -157,6 +149,22 @@ struct KeptTimePicker: View {
 		let units: Set<Duration.UnitsFormatStyle.Unit> = hours < 72 ? [.hours] : [.days, .hours]
 
 		return Text(Duration.seconds(hours * 3600), format: .units(allowed: units, width: .wide))
+	}
+}
+
+/// Whether the server stores the public chat, and how much of it.
+struct ChatSection: View {
+	@Bindable var config: ConfigModel
+
+	var body: some View {
+		Section("Chat") {
+			SettingsToggle("Store the public chat", isOn: $config.storesChat)
+			SettingsField("Days", text: $config.chatDays)
+				.disabled(!config.storesChat)
+			SettingsField("Size in MB", text: $config.chatSize)
+				.disabled(!config.storesChat)
+			SettingsNote("New clients can show what was said before the login. What users of older clients say is stored as well, so tell everybody about it.")
+		}
 	}
 }
 
