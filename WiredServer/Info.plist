@@ -36,7 +36,7 @@
 	<string>Part of Wired Classic
 Copyright © 2003-2009 Axel Andersson, 2026 docmeth02 et al.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>The Wired server announces itself to Wired clients on your local network.</string>
+	<string>The Wired Classic server announces itself to Wired clients on your local network.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

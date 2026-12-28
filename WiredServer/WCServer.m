@@ -340,7 +340,7 @@
 		if(error) {
 			*error = WCErrorWithDescription(
 				[NSString stringWithFormat:NSLocalizedString(@"Port %d or %d is already in use", @"Start error (port, port)"), port, port + 1],
-				NSLocalizedString(@"Another program, perhaps another Wired server, uses it. Quit that program or choose another port in the settings.", @"Start error description"));
+				NSLocalizedString(@"Another program, perhaps another Wired Classic server, uses it. Quit that program or choose another port in the settings.", @"Start error description"));
 		}
 		
 		return NO;
@@ -376,7 +376,7 @@
 	if(error) {
 		*error = WCErrorWithDescription(
 			NSLocalizedString(@"The server does not respond", @"Signal error"),
-			(pid > 0) ? [NSString stringWithUTF8String:strerror(errno)] : NSLocalizedString(@"Wired is not running", @"Status"));
+			(pid > 0) ? [NSString stringWithUTF8String:strerror(errno)] : NSLocalizedString(@"Wired Classic is not running", @"Status"));
 	}
 	
 	return NO;

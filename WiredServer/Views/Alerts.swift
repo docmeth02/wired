@@ -36,7 +36,7 @@ final class AlertPrompter: Prompter {
 
 		switch question {
 		case .importInstallation(let path):
-			alert.messageText = String(localized: "Do you want to import your existing Wired server?")
+			alert.messageText = String(localized: "Do you want to import your existing Wired Classic server?")
 			alert.informativeText = String(localized: "The settings, accounts, news and files in \(path) are copied. The original is not changed.")
 			buttons = [String(localized: "Import"), String(localized: "Start New")]
 		case .restartAfterUpdate:

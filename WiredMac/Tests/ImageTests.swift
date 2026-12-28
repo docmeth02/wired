@@ -371,7 +371,7 @@ final class ImageTests: ViewTestCase {
 		model.settings.downloadFolder = URL(filePath: "/Users/Shared/Downloads")
 
 		for (page, name, text) in [
-			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired starts"),
+			(SettingsView.Page.profile, "profile", "Choose Picture"), (.bookmarks, "bookmarks", "Connect when Wired Classic starts"),
 			(.connections, "connections", "Ask before disconnecting"), (.chat, "chat", "Highlighted Words"),
 			(.notifications, "notifications", "Highlighted Chat Received"), (.files, "files", "Download folder"),
 			(.trackers, "trackers", "tracker.example.com"),
