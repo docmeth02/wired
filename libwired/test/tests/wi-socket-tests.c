@@ -73,6 +73,7 @@ WI_TEST_EXPORT void						wi_test_socket_tls_legacy(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_legacy_refused(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_legacy_modern_clients(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_write_failure(void);
 
 static wi_socket_t *					_wi_test_socket_pair(int *);
 static wi_address_t *					_wi_test_socket_silent_address(void);
@@ -115,6 +116,7 @@ static void								_wi_test_socket_write_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_peer_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_silent_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_flood_thread(wi_runtime_instance_t *);
+static void								_wi_test_socket_read_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_reload_thread(wi_runtime_instance_t *);
 
 static wi_boolean_t						_wi_test_socket_handshake(wi_socket_tls_type_t, wi_string_t *, int, int, const char *);
@@ -123,6 +125,7 @@ static wi_rsa_t							*_wi_test_socket_rsa;
 static wi_x509_t						*_wi_test_socket_x509;
 static wi_socket_tls_t					*_wi_test_socket_server_tls;
 static wi_socket_t						*_wi_test_socket;
+static wi_time_interval_t				_wi_test_socket_read_delay;
 static wi_data_t						*_wi_test_socket_data;
 static _wi_test_socket_peer_t			_wi_test_socket_peer;
 
@@ -943,6 +946,53 @@ void wi_test_socket_tls_close(void) {
 
 
 
+/* a write that fails ends the read of another thread, also one that is just about to wait */
+void wi_test_socket_tls_write_failure(void) {
+#ifdef WI_SSL
+	wi_uinteger_t		i;
+	char				*buffer;
+	
+	_wi_test_socket_initialize();
+	
+	_wi_test_socket_server_tls	= _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
+	buffer						= wi_malloc(_WI_TEST_SOCKET_TLS_SIZE);
+	
+	for(i = 0; i < _WI_TEST_SOCKET_ROUNDS; i++) {
+		wi_condition_lock_lock(_wi_test_socket_closed_lock);
+		wi_condition_lock_unlock_with_condition(_wi_test_socket_closed_lock, 0);
+		
+		_wi_test_socket_connect(_wi_test_socket_silent_thread);
+		
+		WI_TEST_ASSERT_TRUE(wi_socket_connect_tls(_wi_test_socket, _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL), _WI_TEST_SOCKET_TIMEOUT), "%m");
+		
+		wi_condition_lock_lock(_wi_test_socket_running_lock);
+		wi_condition_lock_unlock_with_condition(_wi_test_socket_running_lock, 2);
+		
+		/* begins to read at about the time at which the write fails */
+		_wi_test_socket_read_delay = 0.09 + i * 0.002;
+		WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_socket_read_thread, NULL), "%m");
+		
+		/* the peer does not read */
+		while(wi_socket_write_buffer(_wi_test_socket, 0.1, buffer, _WI_TEST_SOCKET_TLS_SIZE) > 0)
+			;
+		
+		WI_TEST_ASSERT_TRUE(wi_condition_lock_lock_when_condition(_wi_test_socket_running_lock, 1, _WI_TEST_SOCKET_TIMEOUT / 2.0), "round %lu", i);
+		wi_condition_lock_unlock(_wi_test_socket_running_lock);
+		
+		wi_socket_close(_wi_test_socket);
+		
+		wi_condition_lock_lock(_wi_test_socket_closed_lock);
+		wi_condition_lock_unlock_with_condition(_wi_test_socket_closed_lock, 1);
+		
+		_wi_test_socket_wait_for_thread();
+	}
+	
+	wi_free(buffer);
+#endif
+}
+
+
+
 #ifdef WI_SSL
 
 static void _wi_test_socket_initialize(void) {
@@ -1145,6 +1195,22 @@ static void _wi_test_socket_flood_thread(wi_runtime_instance_t *argument) {
 		
 		wi_pool_drain(pool);
 	}
+	
+	_wi_test_socket_thread_finished();
+	
+	wi_release(pool);
+}
+
+
+
+static void _wi_test_socket_read_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	char			buffer[1];
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_thread_sleep(_wi_test_socket_read_delay);
+	wi_socket_read_buffer(_wi_test_socket, 0.0, buffer, sizeof(buffer));
 	
 	_wi_test_socket_thread_finished();
 	

@@ -139,6 +139,10 @@ struct _wi_socket {
 	wi_lock_t							*lock;
 	wi_uinteger_t						uses;
 #ifdef _WIN32
+	/* how many of the uses only wake the others */
+	wi_uinteger_t						cancels;
+#endif
+#ifdef _WIN32
 	/* a thread that connects it looks by itself whether it was closed */
 	wi_boolean_t						connecting;
 #endif
@@ -1798,11 +1802,15 @@ static void _wi_socket_cancel_waits(wi_socket_t *socket) {
 	wi_time_interval_t	end;
 	wi_boolean_t		waiting;
 	
-	end = wi_time_interval() + 1.0;
+	end = wi_monotonic_time_interval() + 1.0;
 	
-	while(wi_time_interval() < end) {
+	wi_lock_lock(socket->lock);
+	socket->cancels++;
+	wi_lock_unlock(socket->lock);
+	
+	while(wi_monotonic_time_interval() < end) {
 		wi_lock_lock(socket->lock);
-		waiting = (socket->uses > 1 && !socket->connecting);
+		waiting = (socket->uses > socket->cancels && !socket->connecting);
 		wi_lock_unlock(socket->lock);
 		
 		if(!waiting)
@@ -1811,6 +1819,10 @@ static void _wi_socket_cancel_waits(wi_socket_t *socket) {
 		wi_windows_cancel(socket->sd);
 		wi_thread_sleep(0.002);
 	}
+	
+	wi_lock_lock(socket->lock);
+	socket->cancels--;
+	wi_lock_unlock(socket->lock);
 }
 
 #endif
@@ -1999,6 +2011,12 @@ static wi_integer_t _wi_socket_write_buffer(wi_socket_t *socket, wi_time_interva
 			shutdown(socket->sd, SHUT_RDWR);
 		
 		wi_lock_unlock(socket->ssl_write_lock);
+		
+#ifdef _WIN32
+		/* without the lock, as other threads that write have to fail as well before they are done */
+		if(bytes <= 0)
+			_wi_socket_cancel_waits(socket);
+#endif
 		
 		return bytes;
 	} else {
