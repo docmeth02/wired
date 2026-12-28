@@ -36,12 +36,16 @@ enum WebArchive {
 
 	/// The same text for all ways to write an address.
 	private static func address(_ text: String, relativeTo page: URL? = nil) -> String? {
-		guard let url = URL(string: text, relativeTo: page), var components = URLComponents(url: url, resolvingAgainstBaseURL: true),
-			let scheme = components.scheme else { return nil }
+		guard let url = URL(string: text, relativeTo: page)?.absoluteURL.standardized, var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+			let scheme = components.scheme?.lowercased() else { return nil }
 
-		components.scheme = scheme.lowercased()
+		components.scheme = scheme
 		components.encodedHost = components.encodedHost?.lowercased()
 		components.fragment = nil
+
+		if let port = components.port, ["http": 80, "https": 443][scheme] == port {
+			components.port = nil
+		}
 
 		return components.string
 	}

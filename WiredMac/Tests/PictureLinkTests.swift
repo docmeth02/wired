@@ -301,6 +301,7 @@ final class PictureLinkTests: ServerTestCase {
 		let html = "<html><body>\n<IMG alt=\"<b>\" src='../a%20b.gif?c=1&amp;d=2#e'></body></html>"
 
 		for archive in [try Self.archive(with: animation), try Self.archive(html: html, with: animation, at: "HTTPS://Pictures.example/a%20b.gif?c=1&d=2"),
+			try Self.archive(html: "<img src=\"HTTPS://Pictures.example:443/sea/./../a%2Fb.gif\">", with: animation, at: "https://pictures.example/a%2Fb.gif"),
 			// This doesn't matter, because nothing is loaded.
 			try Self.archive(html: "<img src=\"http://192.168.1.1/1\">", with: animation, at: "http://192.168.1.1/1")] {
 			let draft = try await pasteFromSafari(archive)
@@ -319,6 +320,8 @@ final class PictureLinkTests: ServerTestCase {
 	/// The first frame is used if the page has no animation for it.
 	func testPagesWithoutAnimation() async throws {
 		let image = "<img src=\"\(Self.address)\">", good = try Self.archive(with: animation), first = try TestPicture.pixels(PictureFile(animation).image(maximumSide: 720))
+
+		let nested = "bplist00 = " + String(repeating: "{a=(", count: 100_000) + String(repeating: ");}", count: 100_000) + ";"
 
 		func check(_ archive: Data, lacksAnimation: Bool, maximumBytes: Int = PictureFile.maximumBytes, _ name: String, line: UInt = #line) async throws {
 			let draft = try await pasteFromSafari(archive, maximumBytes: maximumBytes), file = try XCTUnwrap(draft.originals.first)
@@ -343,6 +346,8 @@ final class PictureLinkTests: ServerTestCase {
 			("another format", try Self.archive(with: animation, format: .xml)),
 			("another list", try PropertyListSerialization.data(fromPropertyList: ["WebMainResource": [1], "WebSubresources": ["a": animation]], format: .binary, options: 0)),
 			("cut", good.prefix(good.count / 2)),
+			// The system reads this as another format, although it begins like the right one.
+			("nested", Data(nested.utf8)),
 			("nothing", Data()),
 		] {
 			try await check(archive, lacksAnimation: false, name)
