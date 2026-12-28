@@ -228,16 +228,22 @@ wi_date_t * wi_date_with_rfc3339_string(wi_string_t *string) {
 wi_date_t * wi_date_with_sqlite3_string(wi_string_t *string) {
 	struct tm		tm;
 	time_t			time;
+	long			offset;
 	wi_uinteger_t	hours, minutes;
 	
 	time = wi_time_interval();
 	
 	localtime_r(&time, &tm);
 	
-	hours		= WI_ABS(tm.tm_gmtoff) / 3600;
-	minutes		= (WI_ABS(tm.tm_gmtoff) % 3600) / 60;
+#ifdef _WIN32
+	offset		= _mkgmtime(&tm) - time;
+#else
+	offset		= tm.tm_gmtoff;
+#endif
+	hours		= WI_ABS(offset) / 3600;
+	minutes		= (WI_ABS(offset) % 3600) / 60;
 	string		= wi_string_by_appending_format(string, WI_STR(" %@%.2lu%.2lu"),
-		(tm.tm_gmtoff > 0)
+		(offset > 0)
 			? WI_STR("+")
 			: WI_STR("-"),
 		hours,
@@ -307,8 +313,12 @@ wi_date_t * wi_date_init_with_string(wi_date_t *date, wi_string_t *string, wi_st
 		return NULL;
 	}
 
+#ifdef _WIN32
+	offset = 0;
+#else
 	/* with a time zone in the string, some systems convert the time to the local one; the offset is always that of the result */
 	offset = tm.tm_gmtoff;
+#endif
 	clock = wi_timegm(&tm) - offset;
 	
 	return wi_date_init_with_time(date, clock);

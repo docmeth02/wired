@@ -330,7 +330,11 @@ void wi_error_set_openssl_error(void) {
 		wi_error_set_errno(errno);
 	}
 	else if(ERR_SYSTEM_ERROR(code)) {
+#ifdef _WIN32
+		wi_error_set_errno(wi_windows_errno(ERR_GET_REASON(code)));
+#else
 		wi_error_set_errno(ERR_GET_REASON(code));
+#endif
 	} else {
 		reason		= ERR_reason_error_string(code);
 		string		= wi_string_with_format(WI_STR("%s:%d: %s (%u)"),

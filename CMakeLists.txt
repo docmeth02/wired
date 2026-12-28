@@ -103,12 +103,26 @@ if(APPLE)
 	set(OPENSSL_USE_STATIC_LIBS ON)
 endif()
 
+# MinGW builds a single DLL that brings everything along.
+if(WIN32)
+	set(OPENSSL_USE_STATIC_LIBS ON)
+	set(ZLIB_USE_STATIC_LIBS ON)
+	set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+	add_link_options(-static)
+endif()
+
 find_package(OpenSSL 3 REQUIRED)
 
 include(CTest)
 include(cmake/WiredConfig.cmake)
 
 add_subdirectory(libwired)
+
+# Only clients run on Windows, and all that they need from here is the library.
+if(WIN32)
+	return()
+endif()
+
 add_subdirectory(wired)
 add_subdirectory(trackerd)
 add_subdirectory(wire)

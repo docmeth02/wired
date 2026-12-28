@@ -1,9 +1,13 @@
-find_package(LibXml2 REQUIRED)
-find_package(SQLite3 REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(Iconv REQUIRED)
-find_package(Curses REQUIRED)
 find_package(Threads REQUIRED)
+
+# A client on Windows doesn't need these.
+if(NOT WIN32)
+	find_package(LibXml2 REQUIRED)
+	find_package(SQLite3 REQUIRED)
+	find_package(Curses REQUIRED)
+endif()
 
 set(config_names)
 
@@ -59,12 +63,21 @@ check_symbol_exists(facilitynames "stdlib.h;syslog.h" HAVE_SYSLOG_FACILITYNAMES)
 list(REMOVE_ITEM CMAKE_REQUIRED_DEFINITIONS -DSYSLOG_NAMES)
 list(APPEND config_names HAVE_SYSLOG_FACILITYNAMES)
 
+if(WIN32)
+	# from windows/wi-windows.c
+	set(HAVE_ARC4RANDOM_BUF 1)
+	set(HAVE_BSD_QSORT_R 1)
+	set(HAVE_STATVFS 1)
+else()
+	set(HAVE_LIBXML_PARSER_H 1)
+	list(APPEND config_names HAVE_LIBXML_PARSER_H)
+endif()
+
 wired_write_config(${CMAKE_CURRENT_BINARY_DIR}/config.h
 	"HAVE_DECL_OPTRESET ${HAVE_DECL_OPTRESET}"
 	"HAVE_INTMAX_T 1"
 	"HAVE_PTRDIFF_T 1"
 	"HAVE_NETINET_IP_H 1"
-	"HAVE_LIBXML_PARSER_H 1"
 	"HAVE_OPENSSL_SHA_H 1"
 	"HAVE_OPENSSL_SSL_H 1"
 	"HAVE_SQLITE3_EXTENDED_ERRCODE 1"
@@ -84,7 +97,24 @@ foreach(header ${headers})
 	file(CREATE_LINK ${header} ${include_dir}/wired/${name} SYMBOLIC)
 endforeach()
 
-add_library(libwired STATIC ${sources} ${headers})
+if(WIN32)
+	add_library(libwired SHARED ${sources} ${headers} windows/wi-windows.c windows/wired-client.c)
+	# Swift links to wired.lib
+	set_target_properties(libwired PROPERTIES PREFIX "lib" IMPORT_PREFIX "" IMPORT_SUFFIX ".lib")
+	target_include_directories(libwired PUBLIC windows/include)
+	# only what is in libwired itself, not OpenSSL and the others
+	target_link_options(libwired PRIVATE LINKER:--exclude-libs,ALL)
+	target_compile_options(libwired PUBLIC -include wi-windows.h PRIVATE -Werror=implicit-function-declaration)
+
+	# regular expressions, which the C library of Windows lacks
+	find_library(SYSTRE_LIBRARY systre REQUIRED)
+	find_library(TRE_LIBRARY tre REQUIRED)
+	find_library(INTL_LIBRARY intl REQUIRED)
+	target_link_libraries(libwired PUBLIC ${SYSTRE_LIBRARY} ${TRE_LIBRARY} ${INTL_LIBRARY})
+else()
+	add_library(libwired STATIC ${sources} ${headers})
+endif()
+
 set_target_properties(libwired PROPERTIES OUTPUT_NAME wired)
 
 target_include_directories(libwired
@@ -92,8 +122,12 @@ target_include_directories(libwired
 	PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(libwired
 	PUBLIC
-		WI_CIPHERS WI_DIGESTS WI_ICONV WI_LIBXML2 WI_P7 WI_PLIST WI_PTHREADS
-		WI_RSA WI_SQLITE3 WI_SSL WI_TERMCAP WI_ZLIB
+		WI_CIPHERS WI_DIGESTS WI_ICONV WI_PTHREADS WI_RSA WI_SSL WI_ZLIB
+		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_LIBXML2>
+		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_P7>
+		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_PLIST>
+		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_SQLITE3>
+		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_TERMCAP>
 		$<$<PLATFORM_ID:Darwin>:WI_CARBON>
 		$<$<PLATFORM_ID:Darwin>:WI_CORESERVICES>
 	PRIVATE HAVE_CONFIG_H)
@@ -104,11 +138,18 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 endif()
 
 target_link_libraries(libwired PUBLIC
-	OpenSSL::SSL OpenSSL::Crypto LibXml2::LibXml2 SQLite::SQLite3 ZLIB::ZLIB
-	Iconv::Iconv ${CURSES_LIBRARIES} Threads::Threads
+	OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Iconv::Iconv Threads::Threads
+	$<$<NOT:$<PLATFORM_ID:Windows>>:LibXml2::LibXml2>
+	$<$<NOT:$<PLATFORM_ID:Windows>>:SQLite::SQLite3>
+	${CURSES_LIBRARIES}
 	$<$<NOT:$<PLATFORM_ID:Darwin>>:m>
 	$<$<PLATFORM_ID:Darwin>:-framework\ Carbon>
 	$<$<PLATFORM_ID:Darwin>:-framework\ CoreServices>)
+
+if(WIN32)
+	# after OpenSSL, which needs them as well
+	target_link_libraries(libwired PUBLIC ws2_32 bcrypt)
+endif()
 
 if(BUILD_TESTING)
 	add_subdirectory(test)

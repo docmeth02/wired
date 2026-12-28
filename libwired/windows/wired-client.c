@@ -1,0 +1,9 @@
+/* Does not compile if wired-client.h says anything else than the headers of libwired. */
+
+#include <wired/wired.h>
+
+#define WIRED_CLIENT_CHECK
+#include "wired-client.h"
+
+_Static_assert(WI_SOCKET_TCP == 1 && WI_SOCKET_UDP == 2, "wi_socket_type_t");
+_Static_assert(WI_SOCKET_TLS_CLIENT == 0 && WI_SOCKET_TLS_SERVER == 1, "wi_socket_tls_type_t");

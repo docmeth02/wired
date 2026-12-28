@@ -43,6 +43,14 @@
 
 #include <wired/wired.h>
 
+#ifdef _WIN32
+/* sockets are no files on Windows */
+#define close(sd)						wi_windows_closesocket(sd)
+#define read(sd, buffer, length)		wi_windows_recv(sd, buffer, length)
+#define write(sd, buffer, length)		wi_windows_send(sd, buffer, length)
+#define socketpair(a, b, c, sds)		wi_windows_socketpair(sds)
+#endif
+
 WI_TEST_EXPORT void						wi_test_host_connect_addresses(void);
 WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
 WI_TEST_EXPORT void						wi_test_socket_many_descriptors(void);
@@ -53,6 +61,7 @@ WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple_close(void);
+WI_TEST_EXPORT void						wi_test_socket_close_waiting(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_versions(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_weak_ciphers(void);
@@ -196,6 +205,7 @@ void wi_test_socket_read_to_string(void) {
 
 
 void wi_test_socket_many_descriptors(void) {
+#ifndef _WIN32
 	struct rlimit	rl;
 	wi_socket_t		*socket;
 	int				peer, sd;
@@ -223,6 +233,7 @@ void wi_test_socket_many_descriptors(void) {
 	
 	close(sd);
 	close(peer);
+#endif
 }
 
 
@@ -334,6 +345,15 @@ void wi_test_socket_listen(void) {
 
 /* the address of a port that doesn't answer */
 static wi_address_t * _wi_test_socket_silent_address(void) {
+#ifdef _WIN32
+	/* a listener with a full queue refuses connections here, but there is nothing at the addresses for documentation */
+	wi_address_t	*address;
+	
+	address = wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), inet_addr("192.0.2.1")));
+	wi_address_set_port(address, 9);
+	
+	return address;
+#else
 	wi_socket_t		*socket;
 	wi_address_t	*address;
 	wi_uinteger_t	i;
@@ -362,6 +382,7 @@ static wi_address_t * _wi_test_socket_silent_address(void) {
 	WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
 	
 	return address;
+#endif
 }
 
 
@@ -379,6 +400,7 @@ static wi_boolean_t _wi_test_socket_interrupt(void) {
 
 /* a signal neither ends a connection attempt nor extends it */
 void wi_test_socket_connect_interrupted(void) {
+#ifndef _WIN32
 	wi_socket_t				*socket;
 	wi_time_interval_t		interval;
 	struct sigaction		action;
@@ -402,6 +424,7 @@ void wi_test_socket_connect_interrupted(void) {
 	setitimer(ITIMER_REAL, &no_timer, NULL);
 	
 	WI_TEST_ASSERT_TRUE(interval > 1.4 && interval < 5.0, "%f", interval);
+#endif
 }
 
 
@@ -462,6 +485,11 @@ void wi_test_socket_connect_multiple(void) {
 	wi_socket_t				*listen_socket, *closed_socket, *silent, *refusing, *listening, *second;
 	wi_address_t			*address, *silent_address;
 	wi_time_interval_t		interval;
+#ifdef _WIN32
+	wi_time_interval_t		timeout = 4.0;		/* tries again for two seconds after a refusal */
+#else
+	wi_time_interval_t		timeout = 1.0;
+#endif
 	
 	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
 	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
@@ -496,12 +524,12 @@ void wi_test_socket_connect_multiple(void) {
 	second		= wi_socket_with_address(silent_address, WI_SOCKET_TCP);
 	interval	= wi_time_interval();
 	
-	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, second, NULL), 1.0), "");
+	WI_TEST_ASSERT_NULL(wi_socket_connect_multiple(wi_array_with_data(refusing, silent, second, NULL), timeout), "");
 	WI_TEST_ASSERT_EQUALS(wi_error_code(), ECONNREFUSED, "");
 	
 	interval = wi_time_interval() - interval;
 	
-	WI_TEST_ASSERT_TRUE(interval > 0.9 && interval < 2.0, "%f", interval);
+	WI_TEST_ASSERT_TRUE(interval > timeout - 0.1 && interval < timeout + 1.0, "%f", interval);
 	
 	silent = wi_socket_with_address(silent_address, WI_SOCKET_TCP);
 	
@@ -524,6 +552,41 @@ static void _wi_test_socket_close_thread(wi_runtime_instance_t *argument) {
 		wi_socket_close(WI_ARRAY(sockets, i));
 	
 	wi_release(pool);
+}
+
+
+
+/* closing a socket ends the wait and the read of another thread, without any limit of time as well */
+void wi_test_socket_close_waiting(void) {
+	wi_socket_t				*listen_socket, *socket;
+	wi_time_interval_t		interval;
+	char					buffer[1];
+	int						i;
+	
+	listen_socket = wi_socket_with_address(wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK))), WI_SOCKET_TCP);
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	
+	for(i = 0; i < 3; i++) {
+		socket = wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+		WI_TEST_ASSERT_TRUE(wi_socket_connect(socket, 5.0), "%m");
+		
+		WI_TEST_ASSERT_TRUE(wi_thread_create_thread(_wi_test_socket_close_thread, wi_array_with_data(socket, NULL)), "%m");
+		
+		interval = wi_time_interval();
+		
+		if(i == 0)
+			wi_socket_wait(socket, 5.0);
+		else
+			WI_TEST_ASSERT_TRUE(wi_socket_read_buffer(socket, (i == 1) ? 5.0 : 0.0, buffer, 1) <= 0, "");
+		
+		interval = wi_time_interval() - interval;
+		
+		WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 2.0, "%f", interval);
+		
+		/* the other thread may still be closing it */
+		wi_thread_sleep(0.2);
+		WI_TEST_ASSERT_EQUALS(wi_socket_descriptor(socket), -1, "");
+	}
 }
 
 

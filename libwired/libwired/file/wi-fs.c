@@ -652,8 +652,13 @@ static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boo
 #endif
 		
 		sp->size		= sb.st_size;
+#ifdef _WIN32
+		sp->blocks		= (sb.st_size + 511) / 512;
+		sp->blksize		= 4096;
+#else
 		sp->blocks		= sb.st_blocks;
 		sp->blksize		= sb.st_blksize;
+#endif
 	}
 		
 	return true;
@@ -688,8 +693,13 @@ static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boo
 #endif
 		
 		sp->size		= sb.st_size;
+#ifdef _WIN32
+		sp->blocks		= (sb.st_size + 511) / 512;
+		sp->blksize		= 4096;
+#else
 		sp->blocks		= sb.st_blocks;
 		sp->blksize		= sb.st_blksize;
+#endif
 	}
 		
 	return true;

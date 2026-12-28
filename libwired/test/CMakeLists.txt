@@ -34,6 +34,14 @@ target_include_directories(libwired-tests PRIVATE
 target_compile_definitions(libwired-tests PRIVATE HAVE_CONFIG_H WI_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(libwired-tests PRIVATE libwired)
 
+if(WIN32)
+	# A client needs neither files, logs and settings of libwired nor dates from texts there, and none of them is adapted:
+	# paths, links, file modes and strptime() are different or missing. The hosts file of scripts/test-linux.sh isn't there.
+	list(FILTER names EXCLUDE REGEX "_(fs|file|settings|config|log)_|_settings$|_fsevents$|data_files|write_to_file|expand_tilde|date_rfc3339|host_connect_addresses")
+	# These are empty on Windows.
+	list(REMOVE_ITEM names wi_test_socket_many_descriptors wi_test_socket_connect_interrupted)
+endif()
+
 foreach(name ${names})
 	add_test(NAME ${name} COMMAND libwired-tests ${name})
 endforeach()

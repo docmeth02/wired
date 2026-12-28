@@ -60,7 +60,7 @@
 #define WI_SENTINEL
 #endif
 
-#if __LP64__
+#if __LP64__ || defined(_WIN64)
 #define WI_64						1
 
 typedef int64_t						wi_integer_t;

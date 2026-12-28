@@ -91,6 +91,13 @@
 #define _WI_SOCKET_TLS_EXCLUDED_CIPHERS	":!aNULL:!eNULL:!EXPORT:!LOW:!MEDIUM:!RC4:!3DES:!MD5:!PSK:!SRP:!kRSA"
 
 
+#ifdef _WIN32
+/* Here all of these are for sockets, which are no files on Windows */
+#define close(sd)						wi_windows_closesocket(sd)
+#define read(sd, buffer, length)		wi_windows_recv(sd, buffer, length)
+#define write(sd, buffer, length)		wi_windows_send(sd, buffer, length)
+#endif
+
 struct _wi_socket_tls {
 	wi_runtime_base_t					base;
 	
@@ -145,6 +152,9 @@ struct _wi_socket {
 	
 	wi_boolean_t						interactive;
 	wi_boolean_t						close;
+#ifdef _WIN32
+	wi_boolean_t						nonblocking;
+#endif
 };
 
 
@@ -178,6 +188,9 @@ static wi_boolean_t						_wi_socket_has_buffered_data(wi_socket_t *);
 static wi_boolean_t						_wi_socket_connect(wi_socket_t *, wi_time_interval_t);
 static wi_socket_t *					_wi_socket_connect_first(wi_socket_t **, wi_uinteger_t, wi_time_interval_t);
 static int								_wi_socket_better_connect_error(int, int);
+#ifdef _WIN32
+static void								_wi_socket_cancel_waits(wi_socket_t *);
+#endif
 static wi_integer_t						_wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
 static wi_integer_t						_wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 static void								_wi_socket_append_string(wi_socket_t *, wi_string_t *);
@@ -225,6 +238,10 @@ void wi_socket_register(void) {
 
 
 void wi_socket_initialize(void) {
+#ifdef _WIN32
+	wi_windows_start_sockets();
+#endif
+	
 #ifdef HAVE_OPENSSL_SSL_H
 	/* other threads may still be using OpenSSL when the process exits */
 	OPENSSL_init_ssl(OPENSSL_INIT_NO_ATEXIT, NULL);
@@ -507,6 +524,9 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 		
 		ERR_clear_error();
 		errno = 0;
+#ifdef _WIN32
+		wi_windows_clear_socket_error();
+#endif
 		
 		switch(operation) {
 			case _WI_SOCKET_TLS_HANDSHAKE:
@@ -523,6 +543,11 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 		}
 		
 		error = SSL_get_error(socket->ssl, result);
+		
+#ifdef _WIN32
+		if(error == SSL_ERROR_SYSCALL)
+			wi_windows_set_errno_from_socket();
+#endif
 		
 		if(error != SSL_ERROR_NONE && error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE)
 			wi_error_set_openssl_ssl_error_with_result(socket->ssl, result);
@@ -1114,6 +1139,30 @@ void * wi_socket_data(wi_socket_t *socket) {
 
 
 
+#ifdef _WIN32
+
+/* Windows doesn't tell whether a socket is blocking */
+
+wi_boolean_t wi_socket_set_blocking(wi_socket_t *socket, wi_boolean_t blocking) {
+	if(wi_windows_set_blocking(socket->sd, blocking) < 0) {
+		wi_error_set_errno(errno);
+		
+		return false;
+	}
+	
+	socket->nonblocking = !blocking;
+	
+	return true;
+}
+
+
+
+wi_boolean_t wi_socket_blocking(wi_socket_t *socket) {
+	return !socket->nonblocking;
+}
+
+#else
+
 wi_boolean_t wi_socket_set_blocking(wi_socket_t *socket, wi_boolean_t blocking) {
 	int		flags;
 
@@ -1154,6 +1203,8 @@ wi_boolean_t wi_socket_blocking(wi_socket_t *socket) {
 	
 	return !(flags & O_NONBLOCK);
 }
+
+#endif
 
 
 
@@ -1706,6 +1757,30 @@ wi_boolean_t wi_socket_accept_tls(wi_socket_t *socket, wi_socket_tls_t *tls, wi_
 
 
 
+#ifdef _WIN32
+
+/* On Windows this only ends waits that have begun. A thread that was just about to wait needs another try. */
+static void _wi_socket_cancel_waits(wi_socket_t *socket) {
+	wi_boolean_t	used;
+	int				i;
+	
+	for(i = 0; i < 5; i++) {
+		wi_lock_lock(socket->lock);
+		used = (socket->uses > 1);
+		wi_lock_unlock(socket->lock);
+		
+		if(!used)
+			break;
+		
+		wi_windows_cancel(socket->sd);
+		wi_thread_sleep(0.002);
+	}
+}
+
+#endif
+
+
+
 void wi_socket_close(wi_socket_t *socket) {
 	wi_boolean_t	used;
 #ifdef HAVE_OPENSSL_SSL_H
@@ -1738,8 +1813,13 @@ void wi_socket_close(wi_socket_t *socket) {
 	wi_lock_unlock(socket->lock);
 	
 	/* wakes the threads that wait for the socket, the last of them closes the descriptor */
-	if(used && socket->close)
+	if(used && socket->close) {
 		shutdown(socket->sd, SHUT_RDWR);
+		
+#ifdef _WIN32
+		_wi_socket_cancel_waits(socket);
+#endif
+	}
 	
 	_wi_socket_end_use(socket);
 }

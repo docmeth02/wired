@@ -321,6 +321,15 @@ void wi_thread_sleep(wi_time_interval_t interval) {
 
 
 
+#ifdef _WIN32
+
+/* Windows has no signals for other threads */
+
+void wi_thread_block_signals(int signal, ...) {
+}
+
+#else
+
 void wi_thread_block_signals(int signal, ...) {
 	sigset_t	signals;
 	va_list		ap;
@@ -365,5 +374,7 @@ int wi_thread_wait_for_signals(int signal, ...) {
 	return signal;
 
 }
+
+#endif
 
 #endif

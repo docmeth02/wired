@@ -713,7 +713,12 @@ nextflag:
 				else if(l || ch == 'D' || ch == 'O' || ch == 'U')
 					_wi_string_append_formatted(string, cfmt, va_arg(ap, long));
 				else if(ch == 'p')
+#ifdef _WIN32
+					/* its C library writes them in another way */
+					_wi_string_append_formatted(string, "%#llx", (unsigned long long) va_arg(ap, void *));
+#else
 					_wi_string_append_formatted(string, cfmt, va_arg(ap, void *));
+#endif
 #ifdef HAVE_INTMAX_T
 				else if(j)
 					_wi_string_append_formatted(string, cfmt, va_arg(ap, intmax_t));

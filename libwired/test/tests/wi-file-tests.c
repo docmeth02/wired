@@ -260,6 +260,7 @@ void wi_test_fs_copy_existing(void) {
 
 
 void wi_test_fs_copy_failure(void) {
+#ifndef _WIN32
 	wi_string_t			*path, *from, *to, *link;
 	wi_mutable_string_t	*string;
 	struct rlimit		limit, old_limit;
@@ -308,6 +309,7 @@ void wi_test_fs_copy_failure(void) {
 	/* nothing is left behind */
 	WI_TEST_ASSERT_EQUALS(wi_array_count(wi_fs_directory_contents_at_path(path)), 2U, "");
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+#endif
 }
 
 
