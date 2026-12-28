@@ -23,18 +23,10 @@ final class StandIn: URLProtocol, @unchecked Sendable {
 		var stoppedCount = 0
 	}
 
-	/// Lets everybody in who doesn't break off.
+	/// A challenge needs one, but the session never calls it: without an answer from its delegate, a request only ends with the time limit.
 	private final class Sender: NSObject, URLAuthenticationChallengeSender {
-		let letIn: @Sendable () -> Void
-
-		init(letIn: @escaping @Sendable () -> Void) {
-			self.letIn = letIn
-		}
-
-		func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) { letIn() }
-		func continueWithoutCredential(for challenge: URLAuthenticationChallenge) { letIn() }
-		func performDefaultHandling(for challenge: URLAuthenticationChallenge) { letIn() }
-		func rejectProtectionSpaceAndContinue(with challenge: URLAuthenticationChallenge) { letIn() }
+		func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+		func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
 		func cancel(_ challenge: URLAuthenticationChallenge) {}
 	}
 
@@ -66,13 +58,11 @@ final class StandIn: URLProtocol, @unchecked Sendable {
 			let space = URLProtectionSpace(host: url.host() ?? "", port: 443, protocol: "https", realm: "Pictures", authenticationMethod: NSURLAuthenticationMethodHTTPBasic)
 
 			client?.urlProtocol(self, didReceive: URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil, previousFailureCount: 0,
-				failureResponse: response, error: nil, sender: Sender { self.send(response, answer) }))
-		} else {
-			send(response, answer)
-		}
-	}
+				failureResponse: response, error: nil, sender: Sender()))
 
-	private func send(_ response: URLResponse, _ answer: Answer) {
+			return
+		}
+
 		client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed)
 		client?.urlProtocol(self, didLoad: answer.content)
 
@@ -280,11 +270,22 @@ final class PictureLinkTests: ServerTestCase {
 		}
 	}
 
-	/// A server that wants to know who the user is gets no answer.
+	/// The request is broken off at once if a server wants to know who the user is.
 	func testPassword() async throws {
 		try answer(with: StandIn.Answer(content: animation, asksForPassword: true))
 		assertStill(try await paste())
 		XCTAssertEqual(requests.count, 1)
+
+		let link = try XCTUnwrap(PictureLink(html: "<img src=\"\(Self.address)\">")), configuration = PictureLink.configuration
+
+		configuration.protocolClasses = [StandIn.self]
+
+		do {
+			_ = try await link.content(maximumBytes: PictureFile.maximumBytes, with: configuration)
+			XCTFail("loaded")
+		} catch {
+			XCTAssertEqual((error as? URLError)?.code, .cancelled)
+		}
 	}
 
 	/// Only what the user pastes or drops is loaded, and only if there is something to gain.
