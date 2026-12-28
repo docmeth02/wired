@@ -437,10 +437,15 @@ final class AccountsModel {
 	func reload() {
 		guard users?.isChangedOnDisk() == true || groups?.isChangedOnDisk() == true else { return }
 
+		let password = draft.password
+
 		applyShownAccount()
 
 		if changedFiles.isEmpty {
 			read()
+		} else {
+			// The user may only have typed a part of it, and goes on.
+			draft.password = password
 		}
 	}
 
