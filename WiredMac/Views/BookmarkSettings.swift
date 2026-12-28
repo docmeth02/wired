@@ -169,10 +169,8 @@ private struct BookmarkForm: View {
 			}
 
 			Section {
-				TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
-					.accessibilityLabel("Nick")
-				TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
-					.accessibilityLabel("Status")
+				ProfileField(title: "Nick", value: $bookmark.nick, prompt: model.settings.profile.nick, edits: model.unfinishedEdits)
+				ProfileField(title: "Status", value: $bookmark.status, prompt: model.settings.profile.status, edits: model.unfinishedEdits)
 			}
 		}
 		.task(id: bookmark.passwordOwner) { await checkPassword() }
@@ -281,5 +279,32 @@ struct AddressField: View {
 		if let newAddress = ServerAddress(text, of: service), newAddress != address {
 			address = newAddress
 		}
+	}
+}
+
+/// A nick or status, which changes when the user is done, because everyone on the servers is told about it.
+struct ProfileField: View {
+	let title: LocalizedStringKey
+	@Binding var value: String
+	let prompt: String
+	let edits: UnfinishedEdits
+
+	/// What the user has typed, as long as it is not saved.
+	@State private var text: String?
+	@FocusState private var isFocused
+
+	var body: some View {
+		TextField(title, text: Binding(get: { text ?? value }, set: { text = $0 == value ? nil : $0 }), prompt: Text(verbatim: prompt))
+			.accessibilityLabel(title)
+			.focused($isFocused)
+			.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
+	}
+
+	private func save() {
+		if let text {
+			value = text
+		}
+
+		text = nil
 	}
 }
