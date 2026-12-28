@@ -449,6 +449,14 @@ final class Transfers {
 				return waitForServer()
 			}
 
+			if error is LinkError {
+				// The connection of a transfer may be lost just before that of the user. The next answer of the server, or its
+				// absence, tells whether that is still there.
+				try? await perform([.stat(path: "/")])
+
+				guard !Task.isCancelled else { return }
+			}
+
 			fail(transfer, with: error, isNewConnection: connection != session?.connectionCount)
 		}
 
@@ -508,7 +516,7 @@ final class Transfers {
 			transfer.change(to: .disconnected)
 			start(transfer)
 		} else {
-			// The connection of a transfer may be lost just before that of the user.
+			// What was lost alone doesn't go on by itself, except after the next login.
 			transfer.change(to: isLost ? .disconnected : .stopped, failure: error.fullDescription)
 			alerts.showTransferFailure(error, of: transfer.name)
 		}
