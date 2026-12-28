@@ -138,6 +138,10 @@ struct _wi_socket {
 	/* the descriptor and ssl stay valid until the last use has ended, even if the socket is closed before */
 	wi_lock_t							*lock;
 	wi_uinteger_t						uses;
+#ifdef _WIN32
+	/* a thread that connects it looks by itself whether it was closed */
+	wi_boolean_t						connecting;
+#endif
 	wi_boolean_t						closed;
 
 #ifdef HAVE_OPENSSL_SSL_H
@@ -1557,6 +1561,22 @@ wi_socket_t * wi_socket_connect_multiple(wi_array_t *array, wi_time_interval_t t
 
 
 
+#ifdef _WIN32
+
+static void _wi_socket_set_connecting(wi_socket_t **sockets, wi_uinteger_t count, wi_boolean_t connecting) {
+	wi_uinteger_t	i;
+	
+	for(i = 0; i < count; i++) {
+		wi_lock_lock(sockets[i]->lock);
+		sockets[i]->connecting = connecting;
+		wi_lock_unlock(sockets[i]->lock);
+	}
+}
+
+#endif
+
+
+
 static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger_t count, wi_time_interval_t timeout) {
 	wi_socket_t			*socket, *connected_socket = NULL;
 	struct pollfd		*fds;
@@ -1566,6 +1586,10 @@ static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger
 	
 	if(count == 0)
 		return NULL;
+	
+#ifdef _WIN32
+	_wi_socket_set_connecting(sockets, count, true);
+#endif
 	
 	fds			= wi_malloc(count * sizeof(struct pollfd));
 	time		= wi_time_interval();
@@ -1655,6 +1679,10 @@ static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger
 	}
 	
 	wi_free(fds);
+	
+#ifdef _WIN32
+	_wi_socket_set_connecting(sockets, count, false);
+#endif
 	
 	if(connected_socket) {
 		wi_socket_set_blocking(connected_socket, true);
@@ -1759,17 +1787,20 @@ wi_boolean_t wi_socket_accept_tls(wi_socket_t *socket, wi_socket_tls_t *tls, wi_
 
 #ifdef _WIN32
 
-/* On Windows this only ends waits that have begun. A thread that was just about to wait needs another try. */
+/* On Windows this only ends waits that have begun, and nothing else would wake a thread that was just about to wait. So this
+   goes on until the others are done with the socket. The limit is for a thread that closes a socket that it uses itself. */
 static void _wi_socket_cancel_waits(wi_socket_t *socket) {
-	wi_boolean_t	used;
-	int				i;
+	wi_time_interval_t	end;
+	wi_boolean_t		waiting;
 	
-	for(i = 0; i < 5; i++) {
+	end = wi_time_interval() + 1.0;
+	
+	while(wi_time_interval() < end) {
 		wi_lock_lock(socket->lock);
-		used = (socket->uses > 1);
+		waiting = (socket->uses > 1 && !socket->connecting);
 		wi_lock_unlock(socket->lock);
 		
-		if(!used)
+		if(!waiting)
 			break;
 		
 		wi_windows_cancel(socket->sd);
