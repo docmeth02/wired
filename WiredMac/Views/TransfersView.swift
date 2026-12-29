@@ -319,6 +319,8 @@ extension Transfer {
 		case .running:
 			[progressDescription, speed.speedDescription, remainingTime.map { String(localized: "\($0.clockDescription) left") }]
 				.compactMap { $0 }.joined(separator: " · ")
+		case .recovering:
+			String(localized: "Connection Lost · \(progressDescription)")
 		case .paused:
 			String(localized: "Paused · \(progressDescription)")
 		case .stopped:

@@ -73,8 +73,9 @@ struct TransferConnection: Sendable {
 		}
 	}
 
-	/// Sends `count` bytes of a file, from its current position. This can't tell whether all of them have arrived.
-	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws {
+	/// Sends `count` bytes of a file, from its current position. This can't tell whether all of them have arrived, but it
+	/// returns how the connection has ended.
+	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws -> LinkError {
 		try await run {
 			try claim(ticket)
 
@@ -88,6 +89,8 @@ struct TransferConnection: Sendable {
 			}
 
 			waitForEnd()
+
+			return end
 		}
 	}
 
@@ -117,7 +120,7 @@ struct TransferConnection: Sendable {
 
 		while rest > 0 {
 			guard let data = try socket.read(atMost: Int(min(rest, UInt64(Self.blockSize))), timeout: Self.timeout) else {
-				throw LinkError.closedByServer
+				throw end
 			}
 
 			try write(data)
@@ -127,8 +130,21 @@ struct TransferConnection: Sendable {
 	}
 
 	private func write(_ data: Data) throws {
-		try socket.write(data, timeout: Self.timeout)
+		do {
+			try socket.write(data, timeout: Self.timeout)
+		} catch {
+			// The server may have closed the connection before, although it did not have everything.
+			waitForEnd(timeout: Self.endTimeout)
+
+			throw socket.isEndedByServer ? .closedByServer : error
+		}
+
 		progress.add(data.count)
+	}
+
+	/// Whether the server has closed the connection, or it broke.
+	private var end: LinkError {
+		socket.isEndedByServer ? .closedByServer : .lost(LinkError.closedByServer.failureReason ?? "")
 	}
 
 	private func run<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
@@ -154,7 +170,7 @@ struct TransferConnection: Sendable {
 	}
 
 	/// The server closes the connection when it has everything. What is still on its way could be lost otherwise.
-	private func waitForEnd() {
-		while let data = try? socket.read(timeout: Self.timeout), !data.isEmpty {}
+	private func waitForEnd(timeout: TimeInterval = timeout) {
+		while let data = try? socket.read(timeout: timeout), !data.isEmpty {}
 	}
 }

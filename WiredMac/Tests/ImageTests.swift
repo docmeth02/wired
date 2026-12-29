@@ -1486,6 +1486,7 @@ final class ImageTests: ViewTestCase {
 		transfers.download(try file("/House Rules.txt"))
 		transfers.download(try file("/Pictures", kind: .folder))
 		try await wait { transfers.unfinished.isEmpty }
+		transfers.recoveryDelays = []
 		try await server.order("cut 2000000")
 		transfers.download(try file("/Short story.txt"))
 		try await wait { transfers.transfers[2].state == .disconnected }

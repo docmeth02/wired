@@ -68,6 +68,7 @@ WI_TEST_EXPORT void						wi_test_socket_tls_legacy(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_legacy_refused(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_legacy_modern_clients(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
+WI_TEST_EXPORT void						wi_test_socket_tls_ended_by_peer(void);
 
 static wi_socket_t *					_wi_test_socket_pair(int *);
 static wi_address_t *					_wi_test_socket_silent_address(void);
@@ -111,6 +112,7 @@ static void								_wi_test_socket_echo_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_write_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_peer_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_silent_thread(wi_runtime_instance_t *);
+static void								_wi_test_socket_ending_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_flood_thread(wi_runtime_instance_t *);
 static void								_wi_test_socket_reload_thread(wi_runtime_instance_t *);
 
@@ -122,6 +124,7 @@ static wi_socket_tls_t					*_wi_test_socket_server_tls;
 static wi_socket_t						*_wi_test_socket;
 static wi_data_t						*_wi_test_socket_data;
 static _wi_test_socket_peer_t			_wi_test_socket_peer;
+static wi_boolean_t						_wi_test_socket_cuts;
 
 /* of the last successful handshake */
 static wi_string_t						*_wi_test_socket_version;
@@ -961,6 +964,35 @@ void wi_test_socket_tls_close(void) {
 
 
 
+void wi_test_socket_tls_ended_by_peer(void) {
+#ifdef WI_SSL
+	wi_uinteger_t		i;
+	char				byte;
+	
+	_wi_test_socket_initialize();
+	
+	_wi_test_socket_server_tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
+	
+	for(i = 0; i < 2; i++) {
+		_wi_test_socket_cuts = (i == 1);
+		_wi_test_socket_connect(_wi_test_socket_ending_thread);
+		
+		WI_TEST_ASSERT_TRUE(wi_socket_connect_tls(_wi_test_socket, _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL), _WI_TEST_SOCKET_TIMEOUT), "%m");
+		WI_TEST_ASSERT_FALSE(wi_socket_is_ended_by_peer(_wi_test_socket), "");
+		WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 0, "%m");
+		WI_TEST_ASSERT_EQUALS(wi_socket_is_ended_by_peer(_wi_test_socket), !_wi_test_socket_cuts, "");
+		
+		wi_socket_close(_wi_test_socket);
+		
+		WI_TEST_ASSERT_FALSE(wi_socket_is_ended_by_peer(_wi_test_socket), "");
+		
+		_wi_test_socket_wait_for_thread();
+	}
+#endif
+}
+
+
+
 #ifdef WI_SSL
 
 static void _wi_test_socket_initialize(void) {
@@ -1141,6 +1173,25 @@ static void _wi_test_socket_silent_thread(wi_runtime_instance_t *argument) {
 		if(wi_condition_lock_lock_when_condition(_wi_test_socket_closed_lock, 1, 3.0 * _WI_TEST_SOCKET_TIMEOUT))
 			wi_condition_lock_unlock(_wi_test_socket_closed_lock);
 	}
+	
+	wi_socket_close(socket);
+	
+	_wi_test_socket_thread_finished();
+	
+	wi_release(pool);
+}
+
+
+
+/* accepts a connection and closes it, or cuts it before */
+static void _wi_test_socket_ending_thread(wi_runtime_instance_t *argument) {
+	wi_pool_t		*pool;
+	wi_socket_t		*socket = argument;
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	if(wi_socket_accept_tls(socket, _wi_test_socket_server_tls, _WI_TEST_SOCKET_TIMEOUT) && _wi_test_socket_cuts)
+		shutdown(wi_socket_descriptor(socket), SHUT_RDWR);
 	
 	wi_socket_close(socket);
 	

@@ -17,6 +17,8 @@ final class Transfer: Identifiable {
 		case requested
 		case queuedByServer(position: UInt32)
 		case running
+		/// Only its connection broke. It continues by itself after a moment.
+		case recovering
 		case paused
 		/// Ended by an error.
 		case stopped
@@ -74,11 +76,16 @@ final class Transfer: Identifiable {
 	/// The count of the connection during which the current file was sent last, or `nil` if that was in vain.
 	@ObservationIgnored var sentConnectionCount: Int?
 
+	/// How often its connection broke since it has come any further.
+	@ObservationIgnored private(set) var lossCount = 0
+
 	/// Does the transfer. A new one has to wait for the last one, which may still write to the file.
 	@ObservationIgnored var work: Task<Void, Never>?
 
 	/// What was transferred when the current file began, with the part that was already there.
 	@ObservationIgnored private var start: UInt64 = 0
+	/// How far it has come for certain.
+	@ObservationIgnored private var arrived: UInt64 = 0
 	@ObservationIgnored private var progress: TransferProgress?
 	@ObservationIgnored private var samples: [(date: Date, bytes: UInt64)] = []
 	@ObservationIgnored private var finishedSize: UInt64 = 0
@@ -119,19 +126,19 @@ final class Transfer: Identifiable {
 	/// Whether it takes the place of others that wait in the queue.
 	var isActive: Bool {
 		switch state {
-		case .listing, .requested, .queuedByServer, .running: true
+		case .listing, .requested, .queuedByServer, .running, .recovering: true
 		case .queued, .paused, .stopped, .disconnected, .finished: false
 		}
 	}
 
 	var canPause: Bool {
-		state == .running
+		state == .running || state == .recovering
 	}
 
 	var canStart: Bool {
 		switch state {
 		case .queued, .paused, .stopped, .disconnected: true
-		case .listing, .requested, .queuedByServer, .running, .finished: false
+		case .listing, .requested, .queuedByServer, .running, .recovering, .finished: false
 		}
 	}
 
@@ -165,7 +172,10 @@ final class Transfer: Identifiable {
 		case .finished:
 			complete(true)
 		case .paused, .stopped, .disconnected:
+			lossCount = 0
 			complete(false)
+		case .recovering:
+			lossCount += 1
 		case .queued, .listing, .requested, .queuedByServer, .running:
 			break
 		}
@@ -174,7 +184,7 @@ final class Transfer: Identifiable {
 	/// Work that was cancelled may still go on for a moment, but it must not wake up the transfer.
 	private func canChange(to state: State) -> Bool {
 		switch state {
-		case .listing, .queuedByServer, .running: isActive
+		case .listing, .queuedByServer, .running, .recovering: isActive
 		case .queued, .requested, .paused, .stopped, .disconnected, .finished: self.state != .finished
 		}
 	}
@@ -223,7 +233,18 @@ final class Transfer: Identifiable {
 		transferred = start
 		samples = [(.now, transferred)]
 		hasBegun = true
+		noteArrival(of: offset)
 		change(to: .running)
+	}
+
+	/// The part of the current file that the other side has, or everything that was loaded.
+	func noteArrival(of offset: UInt64? = nil) {
+		let position = offset.map { finishedSize &+ $0 } ?? transferred
+
+		if position > arrived {
+			arrived = position
+			lossCount = 0
+		}
 	}
 
 	/// Reads how far it is, and returns how much that is more than the last time.
