@@ -108,10 +108,13 @@ final class AlertPrompter: Prompter {
 
 		buttons.forEach { alert.addButton(withTitle: $0) }
 
-		if case .reset = question {
+		if isCancelDefault(for: question) {
 			// A button has only one key: the system gives it Escape in English, and Return in other languages.
 			alert.buttons[0].keyEquivalent = "\r"
 			alert.window.contentView?.addSubview(EscapeKeyView(button: alert.buttons[0]))
+		}
+
+		if case .reset = question {
 			alert.buttons[1].hasDestructiveAction = true
 		}
 

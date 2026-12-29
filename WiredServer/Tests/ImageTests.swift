@@ -136,6 +136,24 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(ProgressSheet(message: "Restarting the server…"), name: "progress", size: NSSize(width: 320, height: 60))
 	}
 
+	/// Nothing is lost by the Return key, and the Escape key always cancels. The system chooses the keys by the titles, so this
+	/// depends on the language.
+	func testKeysOfDialogs() throws {
+		for question in [Question.quitWithoutSaving] + ServerReset.Kind.allCases.map({ .reset($0, ServerReset.Contents()) }) {
+			let alert = AlertPrompter.alert(for: question)
+
+			for key in ["\r", "\u{1B}"] {
+				XCTAssertEqual(try pressed(key, in: alert), alert.buttons[0].title, "\(question)")
+			}
+		}
+
+		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
+			for field in [nil, dialog.first] {
+				XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert, field: field), dialog.alert.buttons[1].title)
+			}
+		}
+	}
+
 	/// The dialogs, which the system lays out.
 	func testDialogImages() async throws {
 		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,

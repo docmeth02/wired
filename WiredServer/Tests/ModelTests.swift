@@ -12,14 +12,6 @@ private final class Spy: NSObject {
 	}
 }
 
-private final class ButtonSpy: NSObject {
-	private(set) var title: String?
-
-	@objc func press(_ button: NSButton) {
-		title = button.title
-	}
-}
-
 final class ModelTests: ServerAppTestCase {
 	func testFirstStart() async throws {
 		let model = makeModel()
@@ -766,12 +758,11 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(model.log.text.string.hasSuffix("unfinished no more\n"))
 	}
 
-	/// The Return key must not quit without saving.
 	func testDialogs() {
 		let quit = AlertPrompter.alert(for: .quitWithoutSaving)
 
 		XCTAssertEqual(quit.buttons.map(\.title), ["Cancel", "Quit"])
-		XCTAssertNotEqual(quit.buttons[1].keyEquivalent, "\r")
+		XCTAssertEqual(quit.buttons[1].keyEquivalent, "")
 
 		for question in [Question.replaceCertificate, .deleteAccount(name: "mira")] {
 			XCTAssertEqual(AlertPrompter.alert(for: question).buttons.last?.keyEquivalent, "\u{1B}")
@@ -781,8 +772,6 @@ final class ModelTests: ServerAppTestCase {
 			let reset = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(settings: 1234, bans: nil)))
 
 			XCTAssertEqual(reset.buttons.map(\.title), ["Cancel", kind == .settings ? "Restore" : "Reset"])
-			XCTAssertEqual(try pressed("\r", in: reset), "Cancel")
-			XCTAssertEqual(try pressed("\u{1B}", in: reset), "Cancel")
 			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
 			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
 			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
@@ -798,11 +787,6 @@ final class ModelTests: ServerAppTestCase {
 			XCTAssertEqual(withPassword.contains("“guest” had a password and is not created again."), kind != .settings)
 		}
 
-		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
-			XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert), "Cancel")
-			XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert, field: dialog.first), "Cancel")
-		}
-
 		let dialog = PasswordDialog(name: "admin")
 
 		XCTAssertNil(dialog.password())
@@ -812,36 +796,6 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual(dialog.alert.informativeText, "The two passwords are not the same.")
 		dialog.second.stringValue = "a"
 		XCTAssertEqual(dialog.password(), "a")
-	}
-
-	/// The button that a key presses, without ending the dialog, also while somebody types in a field.
-	private func pressed(_ key: String, in alert: NSAlert, field: NSView? = nil) throws -> String? {
-		let window = alert.window
-		let spy = ButtonSpy()
-
-		alert.layout()
-
-		for button in alert.buttons {
-			button.target = spy
-			button.action = #selector(ButtonSpy.press)
-		}
-
-		// A field only passes the key on in a window that is open, which nobody sees here.
-		if let field {
-			window.alphaValue = 0
-			window.ignoresMouseEvents = true
-			window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-			window.orderBack(nil)
-			XCTAssertTrue(window.makeFirstResponder(field))
-		}
-
-		defer { window.orderOut(nil) }
-
-		window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-			windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
-			keyCode: key == "\r" ? 36 : 53)))
-
-		return spy.title
 	}
 
 	/// The close button asks the application to quit, which may be cancelled.

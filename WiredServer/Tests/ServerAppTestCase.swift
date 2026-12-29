@@ -65,6 +65,14 @@ final class TestPrompter: Prompter {
 	}
 }
 
+private final class ButtonSpy: NSObject {
+	private(set) var title: String?
+
+	@objc func press(_ button: NSButton) {
+		title = button.title
+	}
+}
+
 /// A data folder of its own for each test, whose server never uses the ports or the job of a real one.
 @MainActor
 class ServerAppTestCase: XCTestCase {
@@ -231,5 +239,35 @@ class ServerAppTestCase: XCTestCase {
 
 			close(reservation)
 		}
+	}
+
+	/// The button that a key presses, without ending the dialog, also while somebody types in a field.
+	func pressed(_ key: String, in alert: NSAlert, field: NSView? = nil) throws -> String? {
+		let window = alert.window
+		let spy = ButtonSpy()
+
+		alert.layout()
+
+		for button in alert.buttons {
+			button.target = spy
+			button.action = #selector(ButtonSpy.press)
+		}
+
+		// A field only passes the key on in a window that is open, which nobody sees here.
+		if let field {
+			window.alphaValue = 0
+			window.ignoresMouseEvents = true
+			window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+			window.orderBack(nil)
+			XCTAssertTrue(window.makeFirstResponder(field))
+		}
+
+		defer { window.orderOut(nil) }
+
+		window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+			windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+			keyCode: key == "\r" ? 36 : 53)))
+
+		return spy.title
 	}
 }
