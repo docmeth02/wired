@@ -19,11 +19,14 @@ struct GeneralPage: View {
 				.accessibilityElement(children: .combine)
 			}
 
+			// The server only does that on the Mac and on Windows.
+			#if !os(Linux)
 			Section {
 				SettingsToggle("Use Bonjour", isOn: $config.usesBonjour)
 			} footer: {
 				SettingsNote("Bonjour enabled servers automatically appear in all clients on the local network.")
 			}
+			#endif
 
 			Section {
 				LabeledContent("Banner") {

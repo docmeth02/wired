@@ -215,6 +215,14 @@ static void _wi_log_vlog(wi_log_level_t level, wi_string_t *fmt, va_list ap) {
 
 		fprintf(fp, "%s: %s\n", name, cstring);
 	}
+#ifdef _WIN32
+	/* there is no syslog that would have it */
+	else if(wi_log_syslog) {
+		fp = stderr;
+
+		fprintf(fp, "%s: %s: %s\n", name, prefix, cstring);
+	}
+#endif
 
 	if(fp)
 		fflush(fp);

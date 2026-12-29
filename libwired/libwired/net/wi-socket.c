@@ -252,7 +252,13 @@ void wi_socket_initialize(void) {
 	
 #ifdef HAVE_OPENSSL_SSL_H
 	/* other threads may still be using OpenSSL when the process exits */
+#ifdef _WIN32
+	/* OpenSSL of MSYS2 looks for its settings in ..\etc\ssl beside the folder of the program, which can be that of the downloads,
+	   and they can name a library to load */
+	OPENSSL_init_ssl(OPENSSL_INIT_NO_ATEXIT | OPENSSL_INIT_NO_LOAD_CONFIG, NULL);
+#else
 	OPENSSL_init_ssl(OPENSSL_INIT_NO_ATEXIT, NULL);
+#endif
 #endif
 }
 

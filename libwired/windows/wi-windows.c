@@ -291,12 +291,66 @@ int wi_windows_setsockopt(int sd, int level, int name, const void *option, sockl
 
 
 
-/* Unlike on other systems, threads that wait for the socket do not notice this by themselves. */
+/* Which sockets are shut down, one bit for each: their numbers are small and multiples of four. The lock is also held while a
+   socket is shut down or closed, as another one could get its number in between. */
+
+static SRWLOCK			_wi_windows_shut_lock = SRWLOCK_INIT;
+static unsigned char	*_wi_windows_shut;
+static size_t			_wi_windows_shut_size;
+
+static void _wi_windows_set_shut(int sd, int is_shut) {
+	unsigned char	*shut, bit;
+	size_t			byte, size;
+
+	if(sd < 0)
+		return;
+
+	byte	= (size_t) sd / 32;
+	bit		= (unsigned char) (1 << (sd / 4 % 8));
+
+	if(is_shut && byte >= _wi_windows_shut_size) {
+		size = byte + 256;
+		shut = realloc(_wi_windows_shut, size);
+
+		if(shut) {
+			memset(shut + _wi_windows_shut_size, 0, size - _wi_windows_shut_size);
+			_wi_windows_shut		= shut;
+			_wi_windows_shut_size	= size;
+		}
+	}
+
+	if(byte < _wi_windows_shut_size)
+		_wi_windows_shut[byte] = (unsigned char) (is_shut ? (_wi_windows_shut[byte] | bit) : (_wi_windows_shut[byte] & ~bit));
+}
+
+
+
+static int _wi_windows_is_shut(int sd) {
+	size_t		byte = (size_t) sd / 32;
+	int			is_shut;
+
+	AcquireSRWLockShared(&_wi_windows_shut_lock);
+	is_shut = (byte < _wi_windows_shut_size && (_wi_windows_shut[byte] >> (sd / 4 % 8) & 1));
+	ReleaseSRWLockShared(&_wi_windows_shut_lock);
+
+	return is_shut;
+}
+
+
+
+/* Unlike on other systems, threads that wait for the socket do not notice this by themselves, nor do those that wait later. */
 
 int wi_windows_shutdown(int sd, int how) {
 	int		result;
 
+	AcquireSRWLockExclusive(&_wi_windows_shut_lock);
+
 	result = _wi_windows_result(shutdown(sd, how));
+
+	if(how == SHUT_RDWR && result == 0)
+		_wi_windows_set_shut(sd, 1);
+
+	ReleaseSRWLockExclusive(&_wi_windows_shut_lock);
 
 	if(how == SHUT_RDWR)
 		wi_windows_cancel(sd);
@@ -315,7 +369,16 @@ void wi_windows_cancel(int sd) {
 
 
 int wi_windows_closesocket(int sd) {
-	return _wi_windows_result(closesocket(sd));
+	int		result;
+
+	AcquireSRWLockExclusive(&_wi_windows_shut_lock);
+
+	result = _wi_windows_result(closesocket(sd));
+	_wi_windows_set_shut(sd, 0);
+
+	ReleaseSRWLockExclusive(&_wi_windows_shut_lock);
+
+	return result;
 }
 
 
@@ -333,7 +396,15 @@ int wi_windows_set_blocking(int sd, int blocking) {
 int wi_windows_poll(struct wi_windows_pollfd *fds, unsigned long count, int timeout) {
 	WSAPOLLFD		*sockets;
 	unsigned long	i, used = 0;
-	int				result;
+	int				result, shut = 0;
+
+	for(i = 0; i < count; i++) {
+		fds[i].revents = (fds[i].fd >= 0 && _wi_windows_is_shut(fds[i].fd)) ? POLLHUP : 0;
+		shut += (fds[i].revents != 0);
+	}
+
+	if(shut > 0)
+		return shut;
 
 	sockets = malloc((count + 1) * sizeof(*sockets));
 
@@ -344,8 +415,6 @@ int wi_windows_poll(struct wi_windows_pollfd *fds, unsigned long count, int time
 	}
 
 	for(i = 0; i < count; i++) {
-		fds[i].revents = 0;
-
 		if(fds[i].fd >= 0) {
 			sockets[used].fd		= fds[i].fd;
 			sockets[used].events	= fds[i].events;
@@ -368,8 +437,7 @@ int wi_windows_poll(struct wi_windows_pollfd *fds, unsigned long count, int time
 
 	free(sockets);
 
-	/* wi_windows_cancel() has ended the wait, there are no signals that could. Another wait would not notice that the
-	   socket is shut down, but reading and writing do. */
+	/* wi_windows_cancel() has ended the wait, there are no signals that could */
 	if(result < 0 && errno == EINTR && count == 1) {
 		fds[0].revents = POLLHUP;
 		result = 1;

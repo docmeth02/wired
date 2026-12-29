@@ -27,6 +27,7 @@ WI_TEST_EXPORT void						wi_test_windows_private_files(void);
 WI_TEST_EXPORT void						wi_test_windows_without_administrator(void);
 WI_TEST_EXPORT void						wi_test_windows_free_space(void);
 WI_TEST_EXPORT void						wi_test_windows_signals(void);
+WI_TEST_EXPORT void						wi_test_windows_shut_sockets(void);
 
 static wi_string_t *					_wi_test_windows_folder(void);
 static void								_wi_test_windows_wide_path(wi_string_t *, const wchar_t *, wchar_t *);
@@ -589,4 +590,37 @@ void wi_test_windows_signals(void) {
 	CloseHandle(event);
 
 	WI_TEST_ASSERT_EQUALS(wi_thread_wait_for_signals(SIGHUP, SIGTERM, 0), SIGHUP, "");
+}
+
+
+
+/* a thread that begins to wait after the socket was shut down has to notice it as well, but not the next socket with its number */
+
+void wi_test_windows_shut_sockets(void) {
+	wi_socket_t				*listen_socket, *socket, *peer;
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	int						i;
+
+	listen_socket = wi_socket_with_address(wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK))), WI_SOCKET_TCP);
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+
+	for(i = 0; i < 20; i++) {
+		socket = wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+		WI_TEST_ASSERT_TRUE(wi_socket_connect(socket, 5.0), "%m");
+		peer = wi_socket_accept(listen_socket, 5.0, &address);
+		WI_TEST_ASSERT_NOT_NULL(peer, "%m");
+		wi_socket_set_direction(socket, WI_SOCKET_READ);
+
+		WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 0.02), WI_SOCKET_TIMEOUT, "");
+		WI_TEST_ASSERT_EQUALS(shutdown(wi_socket_descriptor(socket), SHUT_RDWR), 0, "");
+
+		interval = wi_time_interval();
+		WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 3.0), WI_SOCKET_READY, "");
+		WI_TEST_ASSERT_EQUALS(wi_socket_wait(socket, 3.0), WI_SOCKET_READY, "");
+		WI_TEST_ASSERT_TRUE(wi_time_interval() - interval < 1.0, "");
+
+		wi_socket_close(socket);
+		wi_socket_close(peer);
+	}
 }
