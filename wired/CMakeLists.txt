@@ -65,5 +65,5 @@ else()
 endif()
 
 configure_file(wired/wiredctl.in wiredctl @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-configure_file(wired/wired.conf.in etc/wired.conf @ONLY)
+configure_file(wired/wired.conf.in etc/wired.conf @ONLY NEWLINE_STYLE UNIX)
 

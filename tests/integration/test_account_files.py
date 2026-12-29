@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import time
+import unittest
 
 import client
 import system
@@ -22,6 +23,20 @@ def slow_hash(password):
 
 
 class AccountFilesTest(DaemonTestCase):
+    @unittest.skipUnless(system.WINDOWS, "only editors on Windows do that")
+    def test_lines_with_two_characters_at_the_end(self):
+        """The last privilege of each account and the last group of each member must not get lost."""
+        users = self._default_users() + account_line(user_fields("member", "secret", **ALL_PRIVILEGES))
+        privileges = []
+        for end in ("\n", "\r\n"):
+            server = self.start_server(files={"users": users.replace("\n", end), "banlist": "# nobody" + end + end + "10.0.0.1" + end})
+            member = self.login(server, "member", "secret")
+            privileges.append(member.request("PRIVILEGES", reply=602).fields)
+            server.write("banlist", "127.0.0.1" + end)
+            with server.connect() as connection:
+                connection.request("HELLO", reply=511)
+        self.assertEqual(*privileges)
+
     # Logins
 
     def start_slow_login(self):
