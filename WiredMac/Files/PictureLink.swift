@@ -37,39 +37,6 @@ struct PictureLink: Equatable, Sendable {
 
 		return configuration
 	}
-
-	/// Loads what is there, which can be anything. The host is the one that has sent it, after all redirections.
-	func content(maximumBytes: Int, with configuration: URLSessionConfiguration) async throws -> (data: Data, host: String?) {
-		let session = URLSession(configuration: configuration)
-
-		defer { session.invalidateAndCancel() }
-
-		let (bytes, response) = try await session.bytes(from: address, delegate: Rules())
-
-		guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw PictureError.gone }
-		guard response.expectedContentLength <= maximumBytes else { throw PictureError.tooLarge(maximumBytes) }
-
-		var content: [UInt8] = []
-
-		for try await byte in bytes {
-			guard content.count < maximumBytes else { throw PictureError.tooLarge(maximumBytes) }
-
-			content.append(byte)
-		}
-
-		return (Data(content), response.url?.encodedHost)
-	}
-
-	/// The connection stays encrypted, and nobody is told who the user is.
-	private final class Rules: NSObject, URLSessionTaskDelegate {
-		func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-			request.url?.isSafe == true ? request : nil
-		}
-
-		func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-			(challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
-		}
-	}
 }
 
 extension URL {
@@ -79,7 +46,7 @@ extension URL {
 	}
 }
 
-private extension URL {
+extension URL {
 	/// Whether it is encrypted, has no name or password, and does not lead into the network of the user. A name can still
 	/// belong to an address there, which only gets the request if it has a valid certificate for that name.
 	var isSafe: Bool {
