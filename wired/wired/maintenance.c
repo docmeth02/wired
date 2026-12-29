@@ -456,10 +456,15 @@ static wi_boolean_t wd_maintenance_confirm(void) {
 #pragma mark -
 
 static wi_string_t * wd_maintenance_path(wi_string_t *path, wi_string_t *folder) {
-	#ifdef _WIN32
+#ifdef _WIN32
+	wi_string_t		*argument = path;
+	
 	/* "C:\folder", and the working folder as well */
-	path	= wi_fs_path_with_native_path(path);
+	path	= wi_fs_path_with_native_path(argument);
 	folder	= wi_fs_path_with_native_path(folder);
+	
+	if(!path || !folder)
+		wi_log_fatal(WI_STR("Could not use the path \"%@\": %m"), argument);
 #endif
 	
 	return wi_string_has_prefix(path, WI_STR("/")) ? path : wi_string_by_appending_path_component(folder, path);
