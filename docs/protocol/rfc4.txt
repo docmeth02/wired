@@ -72,25 +72,25 @@ Table of Contents
    6.3   Lines .....................................................32
    6.4   Colours ...................................................33
    6.5   Links .....................................................34
-   6.6   What the Server Checks ....................................34
+   6.6   What the Server Checks ....................................35
    6.7   Changes of the Text .......................................35
    7   Entries .....................................................35
    7.1   Entries ...................................................35
    7.2   History ...................................................37
    7.3   Replies ...................................................39
    7.4   Editing and Deleting ......................................39
-   7.5   Reactions .................................................41
-   7.6   Read Markers ..............................................42
-   8   Boards ......................................................43
+   7.5   Reactions .................................................42
+   7.6   Read Markers ..............................................43
+   8   Boards ......................................................44
    8.1   Boards and Access .........................................44
-   8.2   Topics and Replies ........................................45
+   8.2   Topics and Replies ........................................46
    8.3   Bulletins .................................................46
    8.4   The News ..................................................46
    9   Pictures ....................................................48
    9.1   Formats ...................................................48
    9.2   Sending ...................................................49
    9.3   Receiving .................................................50
-   9.4   Pictures in Public Places .................................50
+   9.4   Pictures in Public Places .................................51
    9.5   Pictures in Private .......................................52
    10   Accounts and Users .........................................52
    10.1   Registration .............................................52
@@ -115,7 +115,7 @@ Table of Contents
    11.7   Registration with a Code .................................68
    12   Commands ...................................................69
    12.1   Command Format ...........................................69
-   12.2   Changed Commands .........................................69
+   12.2   Changed Commands .........................................70
    12.2.1   BAN ....................................................70
    12.2.2   CLIENT .................................................70
    12.2.3   CREATEUSER, CREATEGROUP, EDITUSER, EDITGROUP ...........70
@@ -128,17 +128,17 @@ Table of Contents
    12.3   New Commands .............................................72
    12.3.1   APPLICATIONS ...........................................72
    12.3.2   ATTACH .................................................72
-   12.3.3   BANS ...................................................72
+   12.3.3   BANS ...................................................73
    12.3.4   BOARDS .................................................73
    12.3.5   CODES ..................................................73
    12.3.6   CONNECTS ...............................................73
    12.3.7   CREATEBOARD ............................................73
    12.3.8   CREATECODE .............................................74
    12.3.9   DECIDE .................................................74
-   12.3.10  DELETEBOARD ............................................74
+   12.3.10  DELETEBOARD ............................................75
    12.3.11  DELETECODE .............................................75
    12.3.12  DELETEENTRY ............................................75
-   12.3.13  EDIT ...................................................75
+   12.3.13  EDIT ...................................................76
    12.3.14  EDITBOARD ..............................................76
    12.3.15  ENTRIES ................................................76
    12.3.16  EVENTS .................................................77
@@ -160,18 +160,18 @@ Table of Contents
    12.3.32  SETSETTINGS ............................................82
    12.3.33  SETTINGS ...............................................83
    12.3.34  WRITE ..................................................83
-   13   Server Messages ............................................83
+   13   Server Messages ............................................84
    13.1   200 Class Messages .......................................84
    13.1.1   210 Extensions .........................................84
    13.1.2   211 Command Done .......................................84
    13.2   Changed Messages .........................................84
    13.2.1   201 Login Succeeded ....................................84
-   13.2.2   300 Chat, 301 Action Chat ..............................84
+   13.2.2   300 Chat, 301 Action Chat ..............................85
    13.2.3   302 Client Join, 310 User List .........................85
    13.2.4   305 Private Message ....................................85
    13.2.5   341 Chat Topic .........................................85
    13.2.6   400 Transfer Ready, 401 Transfer Queued ................85
-   13.2.7   420 Search Listing .....................................85
+   13.2.7   420 Search Listing .....................................86
    13.2.8   600, 601 and 602 Specifications ........................86
    13.3   300 Class Messages .......................................86
    13.3.1   350 Entry ..............................................86
@@ -183,7 +183,7 @@ Table of Contents
    13.3.7   357 Entries Out of Date ................................88
    13.3.8   360 Board ..............................................88
    13.3.9   361 Board Changed ......................................88
-   13.3.10  362 Board Removed ......................................88
+   13.3.10  362 Board Removed ......................................89
    13.3.11  370 Connect ............................................89
    13.3.12  371 Profile ............................................89
    13.3.13  380 Page ...............................................89
@@ -195,7 +195,7 @@ Table of Contents
    13.5.1   540 Not Found ..........................................91
    13.5.2   541 Too Many Requests ..................................91
    13.5.3   542 Content Refused ....................................91
-   13.5.4   543 Invalid Invitation .................................91
+   13.5.4   543 Invalid Invitation .................................92
    13.5.5   544 Registration Closed ................................92
    13.5.6   545 Waiting For Approval ...............................92
    13.5.7   546 Too Late ...........................................92
@@ -208,7 +208,7 @@ Table of Contents
    13.6.6   660 User Activity ......................................93
    13.6.7   661 User Transfer ......................................94
    13.6.8   662 Ban ................................................94
-   13.6.9   670 Event ..............................................94
+   13.6.9   670 Event ..............................................95
    14   Security Considerations ....................................95
    14.1   Encryption and Passwords .................................95
    14.2   Cost of Password Hashes ..................................96
@@ -216,19 +216,19 @@ Table of Contents
    14.4   Registration .............................................98
    14.5   Deception ................................................99
    14.6   Pictures .................................................99
-   14.7   Guessing Numbers .........................................99
+   14.7   Guessing Numbers ........................................100
    14.8   Privacy .................................................100
    14.9   Shared Accounts .........................................101
    14.10  Remote Administration ...................................102
    15   What Is Not Part of the Protocol ..........................102
-   16   Open Issues ...............................................102
+   16   Open Issues ...............................................103
    17   References ................................................103
-   18   Author's Address ..........................................103
+   18   Author's Address ..........................................104
    19   Full Copyright Statement ..................................104
    Appendix A   Overview ..........................................104
    A.1   Commands .................................................104
    A.2   Messages .................................................105
-   A.3   Errors ...................................................106
+   A.3   Errors ...................................................107
    A.4   Capabilities .............................................107
    A.5   Rights ...................................................107
 
@@ -642,8 +642,9 @@ Table of Contents
    RFC 2 names no limits. The reference server for Wired 1.1 has these,
    which are kept:
 
-   -   A command, including its EOT, has at most 262144 octets. The
-       connection is closed when a longer one arrives.
+   -   A command, including its EOT and any NUL octets, has at most
+       262144 octets. The connection is closed when a longer one
+       arrives.
 
    -   A command must arrive within 120 seconds from its first octet.
 
@@ -1295,7 +1296,9 @@ Table of Contents
    right, and those of guests do not. In a group, this is decided for
    each session by the account of its user, so that members and guests
    of the same group can have different rights. A right that was set
-   applies to both.
+   applies to both, except "change-settings" and "read-events", which
+   guests never have. With others that are for members only, a command
+   of a guest still fails with a 516.
 
    A derived right follows the privileges when they change. A right that
    was set does not.
@@ -1947,7 +1950,8 @@ Table of Contents
 
    Users with the right "moderate" can delete any entry that they can
    read, at any time, and a topic on a board with all of its replies at
-   once. They can not edit the entries of others.
+   once, for which there is a single 354. They can not edit the entries
+   of others.
 
    A client can not rely on its own clock to find out whether an entry
    can still be changed. The parameter "time" of the 210 tells how much
@@ -2378,8 +2382,8 @@ Table of Contents
    the server can send a 361 and a 357 for the board instead of a 352
    for each.
 
-   If no board is linked, the news and the boards are separate, and the
-   320 and 322 are sent to all sessions as in Wired 1.1.
+   If no board is linked, the news and the boards are separate, and
+   extended sessions receive the 320 and 322 as in Wired 1.1, too.
 
 9 Pictures
 
@@ -2392,7 +2396,7 @@ Table of Contents
 
    The server recognizes the format by the content of the file, never by
    its name, and refuses anything else. It reads the dimensions from the
-   header, and refuses a file in which it does not find them. The size
+   header, and refuses a file without them or with a 0 there. The size
    is limited by the parameter "picture-size". A picture with more than
    16384 pixels on one side, or more than 100 million in all, is refused
    as well. For what is refused here, the 404 has the code 542.
@@ -2508,9 +2512,8 @@ Table of Contents
    The folder is named after the month. The name of the file begins with
    the number of the picture, and its extension fits the format. The
    server replaces control characters, "/" and ":", and a leading ".",
-   and shortens names to what the file system allows. As the number
-   comes first, names never collide, also where upper and lower case are
-   the same.
+   and shortens long names. As the number comes first, names never
+   collide, also where upper and lower case are the same.
 
    This file is meant for plain sessions, but exists for all. It is
    found by "LIST" and "SEARCH", and the usual privileges apply to it.
@@ -2548,8 +2551,8 @@ Table of Contents
    A board that is linked to the news is always one that everybody can
    read, and section 8.1 defines this for the others. The attribute
    "public" of 360 and 361 says so. The server decides this again
-   whenever boards, accounts or groups change, and sends a 361 if the
-   result is a different one.
+   whenever boards, accounts or groups change. If the result is a
+   different one, sessions with the capability "pictures" receive a 361.
 
    For other boards there must be no such file. If a board is no longer
    readable by everybody, the server removes the files from the folder
@@ -2778,9 +2781,8 @@ Table of Contents
    login of the address. The error 541 follows after too many of them or
    too many changes, and 516 if the user is a guest or has no right to
    do so. The server also refuses to change an account that is no longer
-   the one of the session: with a 516 if the account was deleted in the
-   meantime, and with a 510 or 500 if there is another one with the same
-   login.
+   the one of the session, because it was deleted or another one has the
+   same login now: with a 516, 510 or 500.
 
    Other sessions of the account stay connected.
 
@@ -3016,7 +3018,7 @@ Table of Contents
    -   The file is the only place where they are stored. A command
        changes the lines concerned, and keeps all others with their
        order and the comments. Nothing takes effect that can not be
-       written.
+       written. Only the image of a banner can be in a file of its own.
 
    -   A command never puts anything else into effect than what it
        names. The server reads the new file before it replaces the old
@@ -3073,8 +3075,8 @@ Table of Contents
    The time of a ban is the setting "ban-time" at the moment of the ban.
    It never lasts longer, even if the clock of the server is set back.
    If an address is banned again, the new ban replaces the old one.
-   Nobody is told that a ban was added, has ended or was lifted. The
-   server deletes a ban as soon as it has ended.
+   Apart from the 307, no message tells that a ban was added, has ended
+   or was lifted. The server deletes a ban as soon as it has ended.
 
    Only somebody who can still log in can lift a ban with a command.
    Therefore a server that stores bans must offer a way to end them
@@ -3159,7 +3161,12 @@ Table of Contents
    -   "board" and "name" are only present if the receiver can read the
        board, or has the right "manage-boards". Without them, "user" and
        "user-nick" are left out as well. The event itself stays, so the
-       receiver can tell that there is a board that is hidden.
+       receiver can tell that there is a board that is hidden. If an
+       entry of the public chat was deleted, only "user" and "user-nick"
+       are present.
+
+   -   "code" of "user-registered" is only present if an invitation code
+       was used.
 
    -   "old" and "new" need the right "change-settings". They are
        missing for "banner".
@@ -3354,7 +3361,7 @@ Table of Contents
 11.6 Sharing a Picture
 
       C: @6 ATTACH Sunset.jpg<FS>482113
-      S: 403 31<FS>0f8e4c5a9d2b7e61c3f0a8b4d5e6972813af0c4e
+      S: 403 4729<FS>0f8e4c5a9d2b7e61c3f0a8b4d5e6972813af0c4e
       S: 211 6<FS>0
 
    On a new connection to the transfer port:
@@ -3364,23 +3371,23 @@ Table of Contents
 
    On the control connection:
 
-      S: 404 31<FS>0<FS>type=jpeg<FS>width=1600<FS>height=1200
-      C: @7 SAY 1<FS>Look<FS>pictures=31
-      S: 300 1<FS>17<FS>Look<FS>pictures=31<RS>jpeg<RS>482113<RS>
-         Sunset.jpg<RS>/Attachments/2026-12/31-Sunset.jpg<RS>1600<RS>
-         1200<FS>id=4730<FS>time=2026-12-25T12:00:00+01:00
+      S: 404 4729<FS>0<FS>type=jpeg<FS>width=1600<FS>height=1200
+      C: @7 SAY 1<FS>Look<FS>pictures=4729
+      S: 300 1<FS>17<FS>Look<FS>pictures=4729<RS>jpeg<RS>482113
+         <RS>Sunset.jpg<RS>/Attachments/2026-12/4729-Sunset.jpg<RS>1600
+         <RS>1200<FS>id=4730<FS>time=2026-12-25T12:00:00+01:00
       S: 211 7<FS>0<FS>id=4730
 
    A plain session receives two messages:
 
       S: 300 1<FS>17<FS>Look
-      S: 300 1<FS>17<FS>[Picture] /Attachments/2026-12/31-Sunset.jpg
+      S: 300 1<FS>17<FS>[Picture] /Attachments/2026-12/4729-Sunset.jpg
 
    It can download the file with "GET". A client with the capability
    "pictures" sends:
 
-      C: @9 PICTURE 31
-      S: 403 31<FS>77c1d0e2b94f3a5866e0d1c2b3a495867f102938<FS>
+      C: @9 PICTURE 4729
+      S: 403 4729<FS>77c1d0e2b94f3a5866e0d1c2b3a495867f102938<FS>
          type=jpeg<FS>size=482113<FS>name=Sunset.jpg<FS>width=1600<FS>
          height=1200
       S: 211 9<FS>0
@@ -3550,7 +3557,7 @@ Table of Contents
 
    On success, causes a 300. The 211 has the attribute "id", if the chat
    is the public chat, the session has the capability "entries", and the
-   text was stored.
+   text has a number.
 
    On failure, may return the error 540.
 
@@ -4005,8 +4012,8 @@ Table of Contents
 
    On success, causes a 355.
 
-   On failure, may return the error 540, or 542 if it is no emoji or
-   there are too many.
+   On failure, may return the error 540, or 542 if something is added
+   that is no emoji, or if there are too many.
 
    Needs version 2 of the capability "change".
 
@@ -4060,7 +4067,7 @@ Table of Contents
    conversation is checked. See section 7.6.
 
    On success, causes a 356 in the other sessions of the account that
-   have the capability "entries".
+   have the capability "entries", unless the marker stays where it was.
 
    On failure, may return the error 540.
 
@@ -4206,7 +4213,7 @@ Table of Contents
 
    "style" needs the capability "style", "pictures" needs "pictures",
    "reply" needs version 2 of "change", and the others need "entries".
-   "id" is missing if the text was not stored (section 7.1).
+   "id" is missing if the text has no number (sections 7.1 and 7.2).
 
 13.2.3 302 Client Join, 310 User List
 
@@ -4505,8 +4512,8 @@ Table of Contents
    but another file has taken its name meanwhile. "tag" is the tag of
    the command, if it had one. See section 4.4.
 
-   It is sent for each transfer for which a 400 or 401 was sent, in all
-   sessions with the capability "transfers".
+   It is sent for each transfer for which a 400 or 401 was sent, to the
+   same session, if this has the capability "transfers".
 
 13.5 500 Class Messages
 
@@ -4847,7 +4854,7 @@ Table of Contents
    and plain sessions receive each line of the chat as a message of its
    own. The limits for the size of the stored chat below protect the
    history, but not those who are present. The reference server only
-   makes sure that nobody can stop the others: after 2 MB wait for a
+   makes sure that nobody can stop the others: if 2 MB wait for a
    receiver who does not read them fast enough, each sender has to wait
    for a second after a command, and at 4 MB the receiver is
    disconnected. Otherwise it is up to the users with the privilege
@@ -4869,10 +4876,10 @@ Table of Contents
    address, and to an eighth of the space. Together they are limited to
    a half of the space. An account that has none can always send one, as
    long as all of them fit into the space. "ATTACH" fails with a 541 if
-   this would be exceeded. The size counts
-   from the 403 on, so that several transfers at the same time can not
-   exceed it together. If the disk is nearly full, "ATTACH" fails with a
-   500, so that pictures do not take the space that the rest needs.
+   this would be exceeded. The size counts from the 403 on, so that
+   several transfers at the same time can not exceed it together. If the
+   disk is nearly full, "ATTACH" fails with a 500, so that pictures do
+   not take the space that the rest needs.
 
    The size of the stored public chat is limited for each sender
    (section 7.2): for each member, for each address of guests, and for
@@ -4959,8 +4966,8 @@ Table of Contents
    written elsewhere, which is accepted.
 
    Keys for transfers and invitation codes must come from a
-   cryptographic random number generator. They are compared in constant
-   time.
+   cryptographic random number generator. Keys are compared in constant
+   time, and codes by their hash.
 
    The same check applies to every message that is sent asynchronously,
    as described in section 4.5. The access can have changed since the
@@ -4978,7 +4985,8 @@ Table of Contents
    archive. Therefore the history of the public chat is short by
    default, clients have to point it out, and the text of private chats
    and private messages is never stored. Their pictures are, for a day
-   at most (section 9.5), and so is a page to the sysop (section 10.5).
+   at most (section 9.5), and pages to the sysop for 90 days at most
+   (section 10.5).
    The server must delete entries when their time has passed or there
    are too many, and not only stop listing them. The current topic is
    the only exception.
@@ -5226,6 +5234,7 @@ A.1 Commands
       EDITUSER        rights        rights                     2.1
       ME              style         style                      2.1
       ME              change 2      reply                      2.1
+      ME              entries       several lines              2.1
       MSG             style         style                      2.1
       MSG             pictures      pictures                   2.1
       PRIVILEGES      rights,       effective                  2.1

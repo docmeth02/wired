@@ -169,7 +169,7 @@ From 2.1 on, run this before the last command, so that clients notice that the [
 docker compose run --rm --no-deps wired restore-database
 ```
 
-To back up only the database, the server can keep running:
+From 2.1 on, you can also back up only the database while the server is running:
 
 ```sh
 docker compose exec -T wired wired backup-database copy < /dev/null
@@ -193,7 +193,7 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 
 ## Locked out by a ban
 
-A temporary ban applies to everybody with the same address, also to you. If you can't log in any more to lift it:
+A temporary ban applies to everybody with the same address, also to you. If you can't log in any more to lift it, restart the server. From 2.1 on, bans survive that, so lift them first:
 
 ```sh
 docker compose exec -T wired wired lift-bans < /dev/null
@@ -222,7 +222,7 @@ docker compose exec -T wired sed -i '/^guest:/d' users < /dev/null
 docker compose kill -s HUP wired
 ```
 
-To the server, these are new accounts, even if they have the same names. **Boards that you had closed for `guest` or a group are open to them until you do this**, and `admin` can't edit what the old `admin` has written:
+If your server is older than 2.1, you are done. From 2.1 on, these are new accounts to the server, even if they have the same names. **Boards that you had closed for `guest` or a group are open to them until you do this**, and `admin` can't edit what the old `admin` has written:
 
 ```sh
 docker compose stop wired

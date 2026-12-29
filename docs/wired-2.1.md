@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-**2.1 is a beta.** Make a [backup](#backup-of-the-database) of your server's data before you try it.
+**2.1 is a beta.** Before you update, stop your server and make a copy of its data folder: with Wired Classic Server, that is `~/Library/Application Support/Wired Server`. See also [Docker](docker.md#backup) and [Linux](linux.md#update-and-backup).
 
 > **After the update, your server stores the public chat for 7 days.** That includes what people with old clients say, and their client doesn't tell them. So please tell them yourself, or [switch it off](#what-is-stored).
 
@@ -120,7 +120,7 @@ With a client that knows it, you can change the most important settings of your 
 
 With a client that knows it, administrators can see what somebody did to the server or to others during the last 30 days: failed logins, kicks and bans, and changes to accounts, boards, files and settings. **It is on by default.** It doesn't say who logged in or what somebody downloaded or wrote.
 
-- You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Classic Server, this is "Read the Event Log". Guests only can if you give it to them.
+- You need the right "read-events". Members who can edit accounts and elevate privileges have it, unless you set it to 0. In Wired Classic Server, this is "Read the Event Log". Guests never have it.
 - Nobody sees more there than elsewhere. Addresses need the privilege to get info about users, and files in a drop box the privilege to open it.
 - `events time` is the number of hours for which events are kept. With `0`, nothing is recorded, and what is there is deleted. This can only be changed in the file or in Wired Classic Server, so nobody can switch it off from a client.
 - The number of events is limited. Somebody without an account can't push out what members did. A member who does the same thing thousands of times can push out earlier events of their own, but this flood is visible, and the log of the server has everything.
