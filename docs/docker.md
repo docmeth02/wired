@@ -203,7 +203,7 @@ Nobody can log in as administrator any more, or the rights are mixed up? Move th
 
 ```sh
 docker compose stop wired
-docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && mv users groups "$to"'
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && mv users groups "$to"' < /dev/null
 docker compose start wired && sleep 5
 docker compose logs wired | grep "Created the account" | tail -n 1
 ```
@@ -231,7 +231,7 @@ To start all over, move everything but the shared files and the certificate away
 
 ```sh
 docker compose stop wired
-docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in database database-wal database-shm database-journal database.old pictures pictures.old news news.original news.authors banlist users groups etc/wired.conf; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in database database-wal database-shm database-journal database.old pictures pictures.old news news.original news.authors banlist users groups etc/wired.conf; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done' < /dev/null
 docker compose start wired
 ```
 
