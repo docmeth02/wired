@@ -949,6 +949,30 @@ wi_boolean_t wi_socket_is_legacy(wi_socket_t *socket) {
 
 
 
+/* Whether the peer has said that it ends the connection. Reads return 0 as well if it has only been cut. */
+wi_boolean_t wi_socket_is_ended_by_peer(wi_socket_t *socket) {
+#ifdef HAVE_OPENSSL_SSL_H
+	SSL				*ssl;
+	wi_boolean_t	result;
+	
+	ssl = _wi_socket_tls_lock_ssl(socket);
+	
+	if(!ssl)
+		return false;
+	
+	/* OpenSSL takes an unexpected end for a close_notify alert, but only after it has seen the end of the socket */
+	result = ((SSL_get_shutdown(ssl) & SSL_RECEIVED_SHUTDOWN) != 0 && !BIO_eof(SSL_get_rbio(ssl)));
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return result;
+#else
+	return false;
+#endif
+}
+
+
+
 wi_string_t * wi_socket_cipher_name(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
 	SSL				*ssl;
