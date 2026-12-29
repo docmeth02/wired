@@ -92,6 +92,20 @@ wi_string_t * wd_storage_read_file(wi_string_t *path) {
 
 
 
+/* For the files of accounts. Editors on Windows can end lines with two characters, which would be a part of the last field. */
+wi_string_t * wd_storage_read_accounts(wi_string_t *path) {
+	wi_string_t		*contents = wd_storage_read_file(path);
+	
+#ifdef _WIN32
+	if(contents)
+		contents = wi_string_by_replacing_string_with_string(contents, WI_STR("\r\n"), WI_STR("\n"), 0);
+#endif
+	
+	return contents;
+}
+
+
+
 /* For the ban list, which every connection reads: a missing file is an empty list, and any other error is logged only
    once, until the file can be read again or a reload brings another path */
 wi_file_t * wd_storage_open_list(wi_string_t *path) {

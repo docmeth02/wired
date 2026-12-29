@@ -683,7 +683,7 @@ static wi_string_t * wd_remotesetting_value(const wd_remotesetting_t *setting, c
 			return *(wi_boolean_t *) field ? WI_STR("1") : WI_STR("0");
 		
 		case WD_REMOTESETTING_NUMBER:
-			return wi_string_with_format(WI_STR("%lu"), *(wi_uinteger_t *) field);
+			return wi_string_with_format(WI_STR("%llu"), (unsigned long long) *(wi_uinteger_t *) field);
 		
 		case WD_REMOTESETTING_SECONDS:
 			return wi_string_with_format(WI_STR("%.0f"), floor(WI_MIN(*(wi_time_interval_t *) field, UINT32_MAX)));

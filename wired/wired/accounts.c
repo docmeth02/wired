@@ -509,7 +509,7 @@ static void wd_accounts_identify_file(wd_store_type_t type, wi_string_t *path) {
 	if(wd_storage_is_missing(path) || !wd_accounts_lock_file(type, path, &folder))
 		return;
 	
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	
 	if(contents) {
 		new_contents = wd_identities_complete_contents(type, contents);
@@ -967,7 +967,7 @@ wd_accounts_result_t wd_accounts_delete_group(wi_string_t *name) {
 static wi_boolean_t wd_accounts_remove_group(wd_settings_t *settings, wi_string_t *name) {
 	wi_string_t		*old_users, *changed_users, *changed_groups, *users, *groups, *new_users, *new_groups;
 	
-	old_users		= wd_storage_read_file(settings->users);
+	old_users		= wd_storage_read_accounts(settings->users);
 	changed_users	= wd_accounts_contents_by_replacing_field(settings->users, 2, NULL, name, WI_STR(""));
 	changed_groups	= wd_accounts_contents_by_replacing_line(settings->groups, name, NULL);
 	
@@ -1018,7 +1018,7 @@ static wi_string_t * wd_accounts_contents_by_replacing_field(wi_string_t *path, 
 	wi_string_t				*contents, *line, *line_name;
 	wi_uinteger_t			i, count;
 	
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	
 	if(!contents)
 		return NULL;
@@ -1319,7 +1319,7 @@ static wi_array_t * wd_accounts_members_of_group(wi_string_t *path, wi_string_t 
 	wi_string_t			*contents, *line;
 	wd_account_t		*account;
 	
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	
 	if(!contents)
 		return NULL;
@@ -1670,7 +1670,7 @@ static wi_string_t * wd_accounts_contents_by_replacing_line(wi_string_t *path, w
 	wi_string_t			*contents;
 	wi_uinteger_t		i, count;
 	
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	
 	if(!contents)
 		return NULL;
@@ -1760,7 +1760,7 @@ static wi_dictionary_t * wd_accounts_lines_by_name(wd_store_type_t type, wi_stri
 		return wi_dictionary();
 	
 	wi_lock_lock(wd_accounts_file_lock(type));
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	wi_lock_unlock(wd_accounts_file_lock(type));
 	
 	if(!contents)
@@ -2160,7 +2160,7 @@ static void wd_accounts_reply_names(wi_string_t *path, wi_lock_t *lock, uint32_t
 	wi_string_t		*contents, *line, *name;
 	
 	wi_lock_lock(lock);
-	contents = wd_storage_read_file(path);
+	contents = wd_storage_read_accounts(path);
 	wi_lock_unlock(lock);
 	
 	if(contents) {

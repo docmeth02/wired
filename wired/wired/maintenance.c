@@ -330,7 +330,7 @@ static wi_string_t * wd_maintenance_plan_file(wd_maintenance_plan_t *plan, wd_st
 	wi_uinteger_t			i;
 	wi_boolean_t			is_same;
 	
-	contents = wd_storage_is_missing(path) ? WI_STR("") : wd_storage_read_file(path);
+	contents = wd_storage_is_missing(path) ? WI_STR("") : wd_storage_read_accounts(path);
 	
 	if(!contents)
 		return NULL;
@@ -456,5 +456,11 @@ static wi_boolean_t wd_maintenance_confirm(void) {
 #pragma mark -
 
 static wi_string_t * wd_maintenance_path(wi_string_t *path, wi_string_t *folder) {
+	#ifdef _WIN32
+	/* "C:\folder", and the working folder as well */
+	path	= wi_fs_path_with_native_path(path);
+	folder	= wi_fs_path_with_native_path(folder);
+#endif
+	
 	return wi_string_has_prefix(path, WI_STR("/")) ? path : wi_string_by_appending_path_component(folder, path);
 }
