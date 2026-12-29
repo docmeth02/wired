@@ -3046,6 +3046,35 @@
         }
       }
     },
+    "Is Wired Classic Server still in the Applications folder? If you have moved it, quit it and open it again. Otherwise, replace it with a fresh copy from the download." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist Wired Classic Server noch im Ordner „Programme“? Wenn Sie es bewegt haben, beenden Sie es und öffnen Sie es erneut. Ersetzen Sie es sonst durch eine neue Kopie aus dem Download."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server est-elle toujours dans le dossier Applications ? Si vous l’avez déplacée, quittez-la et ouvrez-la de nouveau. Sinon, remplacez-la par une nouvelle copie du téléchargement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server è ancora nella cartella Applicazioni? Se l’hai spostata, chiudila e riaprila. Altrimenti sostituiscila con una nuova copia scaricata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server はまだアプリケーションフォルダにありますか？移動した場合は、終了してからもう一度開いてください。そうでない場合は、ダウンロードした新しいコピーに置き換えてください。"
+          }
+        }
+      }
+    },
     "It can administer the server, so anybody could take over the server without one. Set the password in the accounts." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6551,6 +6580,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このアプリケーションを終了してもサーバは動作し続けます。サーバはあなたの権限で動作し、あなた自身が開けるファイルだけを共有できます。"
+          }
+        }
+      }
+    },
+    "The server program could not be started" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Serverprogramm konnte nicht gestartet werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le programme du serveur n’a pas pu être lancé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile avviare il programma del server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバプログラムを起動できませんでした"
           }
         }
       }

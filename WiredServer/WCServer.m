@@ -319,7 +319,7 @@
 - (BOOL)_checkConfig:(NSError **)error {
 	WCConfig	*config;
 	NSIndexSet	*ports;
-	NSString	*output;
+	NSString	*output, *problems;
 	int			port, status = 0;
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:error] autorelease];
@@ -351,9 +351,15 @@
 	
 	if(!output || status != 0) {
 		if(error) {
-			*error = WCErrorWithDescription(
-				NSLocalizedString(@"The server cannot use its configuration", @"Start error"),
-				[self _problemsInLog:output]);
+			problems = output ? [self _problemsInLog:output] : @"";
+			
+			if([problems length] == 0)
+				problems = [output stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+			
+			if([problems length] > 0)
+				*error = WCErrorWithDescription(NSLocalizedString(@"The server cannot use its configuration", @"Start error"), problems);
+			else
+				*error = [[WCLaunchAgent launchAgent] programError];
 		}
 		
 		return NO;
@@ -406,6 +412,10 @@
 		else
 			*error = [[WCLaunchAgent launchAgent] launchError];
 	}
+	
+	/* launchd may still try it later, when nobody expects that any more */
+	if(![[WCLaunchAgent launchAgent] isRunning])
+		[[WCLaunchAgent launchAgent] remove:NULL];
 	
 	return NO;
 }

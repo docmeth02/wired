@@ -892,13 +892,27 @@ static void WTTestServer(void) {
 static void WTLogInAgain(void) {
 	WCLaunchAgent	*agent;
 	NSString		*domain;
+	NSTask			*task;
+	NSDate			*date;
 	
 	agent	= [WCLaunchAgent launchAgent];
 	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
 	
 	WTAssert([agent remove:NULL] && ![[WCServer server] isRunning]);
 	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
-	WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]);
+	
+	/* Without its program, macOS 14 keeps launchctl waiting until the job is removed */
+	task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/launchctl"]
+									   arguments:[NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]
+										   error:NULL
+							  terminationHandler:NULL];
+	date = [NSDate dateWithTimeIntervalSinceNow:10.0];
+	
+	while([task isRunning] && [date timeIntervalSinceNow] > 0.0)
+		usleep(100000);
+	
+	if([task isRunning])
+		[task terminate];
 }
 
 
@@ -1114,6 +1128,91 @@ static void WTTestRefusal(BOOL isMoved) {
 
 
 
+/* An agent whose launchctl waits like that of macOS 14 for a program that is missing */
+@interface WTSlowLaunchAgent : WCLaunchAgent
+
+@end
+
+
+@implementation WTSlowLaunchAgent
+
+- (NSString *)launchctlPath {
+	return WCExpandWiredPath(@"launchctl");
+}
+
+
+
+- (NSTimeInterval)launchctlTimeout {
+	return 3.0;
+}
+
+@end
+
+
+
+static void WTReplaceLaunchctl(NSString *kickstart) {
+	WTWrite([NSString stringWithFormat:@"#!/bin/sh\nif [ \"$1\" = kickstart ]; then\n%@\nfi\nexec /bin/launchctl \"$@\"\n", kickstart], @"launchctl");
+	chmod([WCExpandWiredPath(@"launchctl") fileSystemRepresentation], 0755);
+}
+
+
+
+static void WTTestMissingProgram(void) {
+	NSFileManager	*manager;
+	WCServer		*server;
+	WCLaunchAgent	*agent, *slowAgent;
+	NSString		*path, *oldPath, *missing;
+	NSDate			*date;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	manager		= [NSFileManager defaultManager];
+	server		= [WCServer server];
+	agent		= [WCLaunchAgent launchAgent];
+	slowAgent	= [[[WTSlowLaunchAgent alloc] init] autorelease];
+	path		= [server executablePath];
+	oldPath		= [path stringByAppendingString:@".old"];
+	missing		= WCExpandWiredPath(@"missing");
+	
+	/* The real launchctl, whatever this version of macOS makes of it */
+	date = [NSDate date];
+	WTAssert(![agent startProgram:missing error:&error] || ![server isRunning]);
+	WTAssert(-[date timeIntervalSinceNow] < 25.0);
+	WTAssert([agent remove:&error]);
+	
+	/* It waits, or something else keeps its output open: the job doesn't stay */
+	for(NSString *kickstart in [NSArray arrayWithObjects:@"exec sleep 20", @"trap '' TERM; while :; do sleep 0.1; done", @"sleep 20 & exit 3", NULL]) {
+		WTReplaceLaunchctl(kickstart);
+		date	= [NSDate date];
+		error	= NULL;
+		WTAssert(![slowAgent startProgram:missing error:&error] && error);
+		WTAssert(-[date timeIntervalSinceNow] < 10.0);
+		WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"print",
+			[NSString stringWithFormat:@"gui/%u/%@", getuid(), [agent label]], NULL]) != 0);
+		
+		if(![kickstart hasSuffix:@"exit 3"])
+			WTAssert([[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	}
+	
+	/* A server that runs although launchctl still waits is left alone, and there is only one */
+	WTReplaceLaunchctl(@"/bin/launchctl \"$@\"\nexec sleep 20");
+	WTAssert([slowAgent startProgram:path error:&error] && WTWaitUntilRunning());
+	pid = [server processIdentifier];
+	WTAssert([server start:&error] && [server processIdentifier] == pid);
+	
+	/* Without its program, it goes on when it should be restarted, and says why it can't start */
+	WTAssert([manager moveItemAtPath:path toPath:oldPath error:&error]);
+	error = NULL;
+	WTAssert(![server restart:&error] && [[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	WTAssert([server isRunning] && [server processIdentifier] == pid);
+	WTAssert([server stop:&error]);
+	error = NULL;
+	WTAssert(![server start:&error] && [[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	WTAssert(![server isRunning] && [manager moveItemAtPath:oldPath toPath:path error:&error]);
+}
+
+
+
 static void WTTestRenamedApplication(void) {
 	NSFileManager	*manager;
 	WCServer		*server;
@@ -1235,6 +1334,7 @@ int main(int argc, const char *argv[]) {
 		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();
+		WTTestMissingProgram();
 		WTTestRenamedApplication();
 	}
 	
