@@ -291,21 +291,22 @@ int wi_windows_setsockopt(int sd, int level, int name, const void *option, sockl
 
 
 
-/* Which sockets are shut down, one bit for each: their numbers are small and multiples of four. */
+/* Which sockets are shut down, one bit for each: their numbers are small and multiples of four. The lock is also held while a
+   socket is shut down or closed, as another one could get its number in between. */
 
 static SRWLOCK			_wi_windows_shut_lock = SRWLOCK_INIT;
 static unsigned char	*_wi_windows_shut;
 static size_t			_wi_windows_shut_size;
 
 static void _wi_windows_set_shut(int sd, int is_shut) {
-	unsigned char	*shut;
-	size_t			byte = (size_t) sd / 32, size;
-	unsigned char	bit = (unsigned char) (1 << (sd / 4 % 8));
+	unsigned char	*shut, bit;
+	size_t			byte, size;
 
 	if(sd < 0)
 		return;
 
-	AcquireSRWLockExclusive(&_wi_windows_shut_lock);
+	byte	= (size_t) sd / 32;
+	bit		= (unsigned char) (1 << (sd / 4 % 8));
 
 	if(is_shut && byte >= _wi_windows_shut_size) {
 		size = byte + 256;
@@ -320,8 +321,6 @@ static void _wi_windows_set_shut(int sd, int is_shut) {
 
 	if(byte < _wi_windows_shut_size)
 		_wi_windows_shut[byte] = (unsigned char) (is_shut ? (_wi_windows_shut[byte] | bit) : (_wi_windows_shut[byte] & ~bit));
-
-	ReleaseSRWLockExclusive(&_wi_windows_shut_lock);
 }
 
 
@@ -344,14 +343,17 @@ static int _wi_windows_is_shut(int sd) {
 int wi_windows_shutdown(int sd, int how) {
 	int		result;
 
+	AcquireSRWLockExclusive(&_wi_windows_shut_lock);
+
 	result = _wi_windows_result(shutdown(sd, how));
 
-	if(how == SHUT_RDWR) {
-		if(result == 0)
-			_wi_windows_set_shut(sd, 1);
+	if(how == SHUT_RDWR && result == 0)
+		_wi_windows_set_shut(sd, 1);
 
+	ReleaseSRWLockExclusive(&_wi_windows_shut_lock);
+
+	if(how == SHUT_RDWR)
 		wi_windows_cancel(sd);
-	}
 
 	return result;
 }
@@ -367,10 +369,16 @@ void wi_windows_cancel(int sd) {
 
 
 int wi_windows_closesocket(int sd) {
-	/* before another socket can get its number */
+	int		result;
+
+	AcquireSRWLockExclusive(&_wi_windows_shut_lock);
+
+	result = _wi_windows_result(closesocket(sd));
 	_wi_windows_set_shut(sd, 0);
 
-	return _wi_windows_result(closesocket(sd));
+	ReleaseSRWLockExclusive(&_wi_windows_shut_lock);
+
+	return result;
 }
 
 
