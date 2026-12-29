@@ -39,6 +39,10 @@
 
 + (WCLaunchAgent *)launchAgent NS_SWIFT_NAME(shared());
 
+/* Tests put others in their place */
+- (NSString *)launchctlPath;
+- (NSTimeInterval)launchctlTimeout;
+
 - (NSString *)label;
 - (NSString *)loginPath;
 
@@ -55,6 +59,7 @@
 - (BOOL)start:(NSError **)error;
 - (BOOL)startProgram:(NSString *)program error:(NSError **)error;
 - (BOOL)remove:(NSError **)error;
+- (NSError *)programError;
 - (NSError *)launchError;
 
 @end
