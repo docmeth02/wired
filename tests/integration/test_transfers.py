@@ -2,7 +2,9 @@
 
 import hashlib
 import os
+import struct
 import time
+import unittest
 
 import client
 from harness import ALL_PRIVILEGES, DaemonTestCase, wait_until
@@ -287,6 +289,32 @@ class TransferTest(DaemonTestCase):
                 for operation in (lambda: self.assert_same(data, limited.download("/data")),
                                   lambda: limited.upload("/upload", data)):
                     self.assertTrue(1.2 < self.measure(operation) < 4)
+
+    @unittest.skipUnless("CLOCK_LIBRARY" in os.environ, "needs CLOCK_LIBRARY, the library testclock of a build on macOS")
+    def test_set_clock(self):
+        """Neither the time to start a transfer nor its speed depends on the clock that somebody sets."""
+        data = os.urandom(300000)
+        server = self.start_server(start=False, files={"files/data": data, "clock": bytes(8)},
+                                   limited=dict(ALL_PRIVILEGES, download_speed=100000))
+        environment = {**server.environment(), "DYLD_INSERT_LIBRARIES": os.environ["CLOCK_LIBRARY"],
+                       "WIRED_TEST_CLOCK": server.path("clock")}
+        server.environment = lambda: environment
+        server.start()
+        limited = self.login(server, "limited")
+        with open(server.path("clock"), "r+b", buffering=0) as clock:
+            for hours in ((1, 0), (-1, 0), (0, -2), (0, 1)):
+                with self.subTest(hours):
+                    limited.send("GET", "/data", 0)
+                    _, key = limited.wait_transfer("/data")
+                    os.pwrite(clock.fileno(), struct.pack("q", hours[0] * 3600), 0)
+                    time.sleep(1.2)  # expired transfers are looked for each second
+                    started = time.monotonic()
+                    with client.TransferConnection(server.port + 1, key) as transfer:
+                        received = transfer.read_some(50000)
+                        os.pwrite(clock.fileno(), struct.pack("q", hours[1] * 3600), 0)
+                        received += transfer.read_all()
+                    self.assert_same(data, received)
+                    self.assertTrue(2 < time.monotonic() - started < 6)
 
     def test_running_transfers_in_user_info(self):
         server = self.start_slow()

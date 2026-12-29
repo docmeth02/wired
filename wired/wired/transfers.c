@@ -303,7 +303,7 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 	wi_uinteger_t			i, count;
 	wi_boolean_t			update = false;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_wrlock(wd_transfers);
@@ -516,7 +516,7 @@ static void wd_transfers_update_queue(void) {
 				} else {
 					queued = (transfer->queue > 0);
 					transfer->queue = 0;
-					transfer->waiting_time = wi_time_interval();
+					transfer->waiting_time = wi_monotonic_time_interval();
 					
 					wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
 					
@@ -600,11 +600,11 @@ static void wd_transfers_end_abandoned_upload(wd_user_t *user, wi_string_t *real
 	if(stat(wi_string_cstring(realpath), &sb) < 0)
 		return;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	/* the request can arrive before the end of the old connection does */
 	while(wd_transfers_stop_abandoned_upload(user, sb.st_dev, sb.st_ino, &abandoned) &&
-		  wi_time_interval() - interval < (abandoned ? WD_TRANSFERS_END_TIMEOUT : WD_TRANSFERS_ABANDON_TIMEOUT))
+		  wi_monotonic_time_interval() - interval < (abandoned ? WD_TRANSFERS_END_TIMEOUT : WD_TRANSFERS_ABANDON_TIMEOUT))
 		wi_thread_sleep(0.01);
 }
 
@@ -740,7 +740,7 @@ wd_transfer_t * wd_transfer_alloc(void) {
 
 static wd_transfer_t * wd_transfer_init_with_user(wd_transfer_t *transfer, wd_user_t *user) {
 	transfer->state			= WD_TRANSFER_QUEUED;
-	transfer->queue_time	= wi_time_interval();
+	transfer->queue_time	= wi_monotonic_time_interval();
 	transfer->user			= wi_retain(user);
 	transfer->hash			= wi_retain(wi_data_sha1(wi_data_with_random_bytes(1024)));
 	transfer->state_lock	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), transfer->state);
@@ -782,7 +782,7 @@ wd_transfer_t * wd_transfer_for_picture(wd_user_t *user, wd_transfer_type_t type
 	transfer->path			= wi_retain(name);
 	transfer->realpath		= wi_retain(realpath);
 	transfer->size			= size;
-	transfer->waiting_time	= wi_time_interval();
+	transfer->waiting_time	= wi_monotonic_time_interval();
 	
 	wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
 	
@@ -857,7 +857,7 @@ wi_boolean_t wd_transfer_can_be_claimed(wd_transfer_t *transfer, wi_string_t *ha
 /* Whether the client has not connected in time */
 wi_boolean_t wd_transfer_has_expired(wd_transfer_t *transfer) {
 	return (wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
-			wi_time_interval() - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL);
+			wi_monotonic_time_interval() - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL);
 }
 
 
@@ -902,7 +902,7 @@ static void wd_transfer_limit_speed(wd_transfer_t *transfer, ssize_t bytes, wi_t
 		else
 			limit = wd_transfers_limit(account->upload_speed, wd_transfers_share(wd_settings->totaluploadspeed, wd_current_uploads));
 		
-		transfer->speed = wd_transfer_speed(bytes, wi_time_interval() - then);
+		transfer->speed = wd_transfer_speed(bytes, wi_monotonic_time_interval() - then);
 		
 		if(limit == 0 || transfer->speed <= limit)
 			break;
@@ -1101,7 +1101,7 @@ static uint32_t wd_transfer_download(wd_transfer_t *transfer) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_WRITE);
 	
-	speedinterval = statusinterval = wi_time_interval();
+	speedinterval = statusinterval = wi_monotonic_time_interval();
 	speedbytes = statsbytes = 0;
 
 	/* seek to offset */
@@ -1175,7 +1175,7 @@ static uint32_t wd_transfer_download(wd_transfer_t *transfer) {
 		}
 		
 		/* update counters */
-		interval = wi_time_interval();
+		interval = wi_monotonic_time_interval();
 		transfer->transferred += bytes;
 		speedbytes += bytes;
 		statsbytes += bytes;
@@ -1244,7 +1244,7 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_READ);
 
-	speedinterval = statusinterval = wi_time_interval();
+	speedinterval = statusinterval = wi_monotonic_time_interval();
 	speedbytes = statsbytes = 0;
 
 	/* update status */
@@ -1322,7 +1322,7 @@ static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 		}
 
 		/* update counters */
-		interval = wi_time_interval();
+		interval = wi_monotonic_time_interval();
 		transfer->transferred += bytes;
 		speedbytes += bytes;
 		statsbytes += bytes;

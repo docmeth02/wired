@@ -493,7 +493,7 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 	if(timeout <= 0.0)
 		timeout = wi_socket_timeout(socket);
 	
-	deadline = (timeout > 0.0) ? wi_time_interval() + timeout : 0.0;
+	deadline = (timeout > 0.0) ? wi_monotonic_time_interval() + timeout : 0.0;
 	
 	while(true) {
 		wi_lock_lock(socket->ssl_lock);
@@ -543,7 +543,7 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 		
 		/* a large write may take longer than the timeout as long as it makes progress */
 		if(operation == _WI_SOCKET_TLS_WRITE && timeout > 0.0)
-			deadline = wi_time_interval() + timeout;
+			deadline = wi_monotonic_time_interval() + timeout;
 	}
 }
 
@@ -555,7 +555,7 @@ static wi_boolean_t _wi_socket_tls_wait(wi_socket_t *socket, int error, wi_time_
 	
 	do {
 		if(deadline > 0.0) {
-			interval = deadline - wi_time_interval();
+			interval = deadline - wi_monotonic_time_interval();
 			
 			if(interval <= 0.0) {
 				wi_error_set_errno(ETIMEDOUT);
@@ -1522,12 +1522,12 @@ static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger
 		return NULL;
 	
 	fds			= wi_malloc(count * sizeof(struct pollfd));
-	time		= wi_time_interval();
+	time		= wi_monotonic_time_interval();
 	deadline	= time + timeout;
 	next_time	= time;
 	
 	while(!connected_socket && (active > 0 || started < count)) {
-		time = wi_time_interval();
+		time = wi_monotonic_time_interval();
 		
 		if(time >= deadline) {
 			best_err = _wi_socket_better_connect_error(best_err, ETIMEDOUT);

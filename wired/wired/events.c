@@ -260,13 +260,13 @@ void wd_events_set_values(wd_store_event_t *event, wi_string_t *old_value, wi_st
 void wd_events_set_paths(wd_store_event_t *event, wd_user_t *user, wi_string_t *path, wi_string_t *target) {
 	wd_account_t	*account = wd_user_account(user);
 	
-	wd_events_set(&event->path, wd_files_server_path(account, path));
+	wd_events_set(&event->path, wd_text_by_cutting(wd_files_server_path(account, path), WD_EVENTS_PATH_LIMIT));
 	
 	if(wd_files_path_of_user_is_dropbox(user, path))
 		event->dropboxes |= WD_EVENTS_PATH;
 	
 	if(target) {
-		wd_events_set(&event->target, wd_files_server_path(account, target));
+		wd_events_set(&event->target, wd_text_by_cutting(wd_files_server_path(account, target), WD_EVENTS_PATH_LIMIT));
 		
 		if(wd_files_path_of_user_is_dropbox(user, target))
 			event->dropboxes |= WD_EVENTS_TARGET;

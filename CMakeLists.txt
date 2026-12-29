@@ -139,6 +139,12 @@ if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py
 	add_test(NAME integration-tagged COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py --tagged)
 	set_tests_properties(integration integration-tagged PROPERTIES
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>;TRACKERD_BIN=$<TARGET_FILE:trackerd>")
+
+	if(APPLE)
+		add_library(testclock SHARED tests/integration/clock.c)
+		set_property(TEST integration integration-tagged APPEND PROPERTY
+			ENVIRONMENT "CLOCK_LIBRARY=$<TARGET_FILE:testclock>")
+	endif()
 endif()
 
 if(BUILD_TESTING AND TARGET WiredClient)

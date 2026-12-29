@@ -200,6 +200,15 @@ class EventsTest(EventsTestCase):
         self.reload(server, ignore_expression="/^readme/")
         self.assertEqual([], self.events(admin, "search=/readme"))
 
+    def test_files_that_do_not_exist(self):
+        """Setting a comment or the type of one succeeds, with any name that fits into a command, but changes nothing."""
+        server = self.start(files={"files/readme.txt": b"x"})
+        admin = self.full(server)
+        for name in ("missing", "x" * 200, "ä" * 60000):
+            self.assertEqual([0, 0], [admin.run("COMMENT", "/" + name, "text").code, admin.run("TYPE", "/" + name, 1).code])
+        self.assertEqual(0, admin.run("COMMENT", "/." * 60000 + "/" * 60000 + "readme.txt", "text").code)
+        self.assertEqual([("file-changed", {"path": "/readme.txt"})], self.events(admin))
+
     def test_details_of_what_is_hidden(self):
         """Who can't see the place or the board does not learn what was there either, or whose it was."""
         server = self.start(files={"files/box/.wired/type": "3"}, users=account_line(user_fields("member", "secret", upload=1)))

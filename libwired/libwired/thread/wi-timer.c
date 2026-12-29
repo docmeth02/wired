@@ -171,7 +171,7 @@ static wi_timer_t * _wi_timer_take_due_timer(wi_time_interval_t *timeout) {
 	wi_array_wrlock(_wi_timers);
 	
 	timer		= wi_array_first_data(_wi_timers);
-	*timeout	= timer ? timer->fire - wi_time_interval() : 0.0;
+	*timeout	= timer ? timer->fire - wi_monotonic_time_interval() : 0.0;
 	
 	if(timer && *timeout > _WI_TIMER_MINIMUM_INTERVAL)
 		timer = NULL;
@@ -235,7 +235,7 @@ static wi_integer_t _wi_timer_compare(wi_runtime_instance_t *instance1, wi_runti
 
 /* these two need the lock of the timers */
 static void _wi_timer_add(wi_timer_t *timer) {
-	timer->fire			= wi_time_interval() + timer->interval;
+	timer->fire			= wi_monotonic_time_interval() + timer->interval;
 	timer->scheduled	= true;
 	timer->invalidated	= false;
 	

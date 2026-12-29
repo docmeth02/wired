@@ -154,6 +154,7 @@ struct _wd_user {
 	wi_string_t							*image;
 	
 	wi_time_interval_t					login_time;
+	wi_time_interval_t					login_start;
 	wi_time_interval_t					idle_time;
 	
 	wi_mutable_array_t					*transfers_queue;
@@ -385,6 +386,7 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	
 	/* finding the hostname may have taken a while */
 	user->login_time		= wi_time_interval();
+	user->login_start		= wi_monotonic_time_interval();
 	user->idle_time			= user->login_time;
 	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
@@ -1061,7 +1063,15 @@ wi_string_t * wd_user_identifier(wd_user_t *user) {
 
 /* Somebody who has registered has as much time for the login as others. Only the thread of the user reads it before that. */
 void wd_user_restart_login_time(wd_user_t *user) {
-	user->login_time = wi_time_interval();
+	user->login_time	= wi_time_interval();
+	user->login_start	= wi_monotonic_time_interval();
+}
+
+
+
+/* How long the user has been here, whatever happens to the clock */
+wi_time_interval_t wd_user_login_duration(wd_user_t *user) {
+	return wi_monotonic_time_interval() - user->login_start;
 }
 
 

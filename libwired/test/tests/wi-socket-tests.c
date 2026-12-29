@@ -43,6 +43,8 @@
 
 #include <wired/wired.h>
 
+#include "test.h"
+
 WI_TEST_EXPORT void						wi_test_host_connect_addresses(void);
 WI_TEST_EXPORT void						wi_test_host_unknown(void);
 WI_TEST_EXPORT void						wi_test_socket_read_to_string(void);
@@ -52,6 +54,8 @@ WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_set_clock(void);
+WI_TEST_EXPORT void						wi_test_socket_set_clock(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple_close(void);
 WI_TEST_EXPORT void						wi_test_socket_tls_loopback(void);
@@ -68,9 +72,11 @@ WI_TEST_EXPORT void						wi_test_socket_tls_close(void);
 static wi_socket_t *					_wi_test_socket_pair(int *);
 static wi_address_t *					_wi_test_socket_silent_address(void);
 static wi_boolean_t						_wi_test_socket_interrupt(void);
+static wi_boolean_t						_wi_test_socket_set_clock(void);
 static void								_wi_test_socket_close_thread(wi_runtime_instance_t *);
 
 static wi_time_interval_t				_wi_test_socket_interrupt_time;
+static int								_wi_test_socket_offset;
 
 
 #ifdef WI_SSL
@@ -385,6 +391,15 @@ static wi_boolean_t _wi_test_socket_interrupt(void) {
 
 
 
+/* called during the wait */
+static wi_boolean_t _wi_test_socket_set_clock(void) {
+	wi_test_clock_offset = _wi_test_socket_offset;
+	
+	return false;
+}
+
+
+
 /* a signal neither ends a connection attempt nor extends it */
 void wi_test_socket_connect_interrupted(void) {
 	wi_socket_t				*socket;
@@ -461,6 +476,72 @@ void wi_test_socket_interrupt_callback(void) {
 	wi_socket_interrupt_callback = NULL;
 	
 	WI_TEST_ASSERT_TRUE(interval > 0.2 && interval < 5.0, "%f", interval);
+#endif
+}
+
+
+
+/* a timeout stays as long as it was when somebody sets the clock during the wait */
+void wi_test_socket_connect_set_clock(void) {
+	static const int		offsets[] = { 3600, -3600 };
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	wi_uinteger_t			i;
+	
+	address = _wi_test_socket_silent_address();
+	
+	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
+		_wi_test_socket_offset = offsets[i];
+		wi_socket_interrupt_callback = _wi_test_socket_set_clock;
+		interval = wi_monotonic_time_interval();
+		
+		WI_TEST_ASSERT_FALSE(wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 1.0), "");
+		WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+		
+		interval = wi_monotonic_time_interval() - interval;
+		wi_socket_interrupt_callback = NULL;
+		wi_test_clock_offset = 0;
+		
+		WI_TEST_ASSERT_TRUE(interval > 0.9 && interval < 5.0, "%f with an offset of %d", interval, offsets[i]);
+	}
+}
+
+
+
+void wi_test_socket_set_clock(void) {
+#ifdef WI_SSL
+	static const int		offsets[] = { 3600, -3600 };
+	wi_socket_t				*listen_socket, *socket;
+	wi_socket_tls_t			*tls;
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	wi_uinteger_t			i;
+	
+	/* a server that never answers */
+	address			= wi_autorelease(wi_address_init_with_ipv4_address(wi_address_alloc(), htonl(INADDR_LOOPBACK)));
+	listen_socket	= wi_socket_with_address(address, WI_SOCKET_TCP);
+	tls				= _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL);
+	
+	WI_TEST_ASSERT_TRUE(wi_socket_listen(listen_socket), "%m");
+	
+	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
+		socket = wi_socket_with_address(wi_socket_address(listen_socket), WI_SOCKET_TCP);
+		
+		WI_TEST_ASSERT_TRUE(wi_socket_connect(socket, 10.0), "%m");
+		
+		_wi_test_socket_offset = offsets[i];
+		wi_socket_interrupt_callback = _wi_test_socket_set_clock;
+		interval = wi_monotonic_time_interval();
+		
+		WI_TEST_ASSERT_FALSE(wi_socket_connect_tls(socket, tls, 1.5), "");
+		WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+		
+		interval = wi_monotonic_time_interval() - interval;
+		wi_socket_interrupt_callback = NULL;
+		wi_test_clock_offset = 0;
+		
+		WI_TEST_ASSERT_TRUE(interval > 1.4 && interval < 5.0, "%f with an offset of %d", interval, offsets[i]);
+	}
 #endif
 }
 

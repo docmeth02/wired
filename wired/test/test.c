@@ -29,6 +29,7 @@
 #include "config.h"
 
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <errno.h>
@@ -73,6 +74,7 @@ static void							wd_test_random_styles(void);
 static void							wd_test_copy(void);
 static void							wd_test_lock(void);
 static void							wd_test_set_clock(void);
+static void							wd_test_set_clock_during_message(void);
 static void							wd_test_rights(void);
 static void							wd_test_rights_settings(void);
 static void							wd_test_identity(void);
@@ -180,6 +182,7 @@ int main(int argc, const char **argv) {
 	wd_test_copy();
 	wd_test_lock();
 	wd_test_set_clock();
+	wd_test_set_clock_during_message();
 	wd_test_rights();
 	wd_test_rights_settings();
 	wd_test_identity();
@@ -391,13 +394,7 @@ int gettimeofday(struct timeval *tv, void *tz) {
 
 
 
-/* The limits only need these of all that belongs to users and connections */
-wi_string_t * wd_connections_client_for_ip(wi_string_t *ip) {
-	return ip;
-}
-
-
-
+/* The limits only need this of all that belongs to users */
 wi_string_t * wd_user_sender(wd_user_t *user) {
 	return WI_STR("sender");
 }
@@ -633,6 +630,39 @@ static void wd_test_set_clock(void) {
 	}
 	
 	wd_test_clock_offset = 0;
+}
+
+
+
+static void wd_test_set_clock_during_message(void) {
+	static const int	offsets[] = { 0, -86400, 86400 };
+	wd_input_t			*input;
+	wi_socket_t			*socket;
+	wi_string_t			*message;
+	wi_uinteger_t		i;
+	int					sockets[2];
+	
+	wd_connections_init();
+	
+	WD_TEST(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	
+	socket	= wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sockets[0]));
+	input	= wd_input_with_socket(socket);
+	
+	wi_socket_set_direction(socket, WI_SOCKET_READ);
+	
+	WD_TEST(write(sockets[1], "PING", 4) == 4);
+	WD_TEST(wd_input_read_message(input, 5.0, &message) && !message && wd_input_has_data(input));
+	
+	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
+		wd_test_clock_offset = offsets[i];
+		
+		WD_TEST(wd_input_message_time(input) >= 0.0 && wd_input_message_time(input) < 60.0);
+	}
+	
+	wd_test_clock_offset = 0;
+	
+	close(sockets[1]);
 }
 
 
