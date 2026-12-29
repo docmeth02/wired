@@ -3,6 +3,8 @@
 import hashlib
 import os
 import ssl
+import unittest
+import unittest.mock
 
 import system
 from harness import DaemonTestCase
@@ -48,6 +50,14 @@ class CertificateTest(DaemonTestCase):
             daemon.wait_log("Using a temporary")
             self.fingerprint(daemon)
             self.assertEqual("nonsense", daemon.read("bad.pem"))
+
+    @unittest.skipUnless(system.WINDOWS, "elsewhere the settings of the system count")
+    def test_settings_of_openssl_are_ignored(self):
+        """They could name a library to load, and would be looked for beside the folder of the program."""
+        for daemon in self.daemons_with("new.pem", start=False, files={
+                "openssl.cnf": "openssl_conf = a\n[a]\nproviders = b\n[b]\nmissing = c\n[c]\nactivate = 1\n"}):
+            with unittest.mock.patch.dict(os.environ, OPENSSL_CONF=daemon.path("openssl.cnf")):
+                self.assertEqual(0, daemon.run_to_completion("-t").returncode)
 
     def test_config_test_creates_nothing(self):
         for daemon in self.daemons_with("new.pem", start=False):
