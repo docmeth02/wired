@@ -12,6 +12,14 @@ private final class Spy: NSObject {
 	}
 }
 
+private final class ButtonSpy: NSObject {
+	private(set) var title: String?
+
+	@objc func press(_ button: NSButton) {
+		title = button.title
+	}
+}
+
 final class ModelTests: ServerAppTestCase {
 	func testFirstStart() async throws {
 		let model = makeModel()
@@ -730,10 +738,16 @@ final class ModelTests: ServerAppTestCase {
 			let reset = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(settings: 1234, bans: nil)))
 
 			XCTAssertEqual(reset.buttons.map(\.title), ["Cancel", kind == .settings ? "Restore" : "Reset"])
-			XCTAssertEqual(reset.buttons[0].keyEquivalent, "\r")
+			XCTAssertEqual(try pressed("\r", in: reset), "Cancel")
+			XCTAssertEqual(try pressed("\u{1B}", in: reset), "Cancel")
 			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
 			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
 			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
+		}
+
+		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
+			XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert), "Cancel")
+			XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert, field: dialog.first), "Cancel")
 		}
 
 		let dialog = PasswordDialog(name: "admin")
@@ -745,6 +759,37 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual(dialog.alert.informativeText, "The two passwords are not the same.")
 		dialog.second.stringValue = "a"
 		XCTAssertEqual(dialog.password(), "a")
+	}
+
+	/// The button that a key presses, without ending the dialog, also while somebody types in a field.
+	private func pressed(_ key: String, in alert: NSAlert, field: NSView? = nil) throws -> String? {
+		let window = alert.window
+		let spy = ButtonSpy()
+
+		alert.layout()
+
+		for button in alert.buttons {
+			button.target = spy
+			button.action = #selector(ButtonSpy.press)
+		}
+
+		// Fields only pass the key on in a window that is open, which nobody sees here.
+		window.alphaValue = 0
+		window.ignoresMouseEvents = true
+		window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+		window.orderBack(nil)
+
+		defer { window.orderOut(nil) }
+
+		if let field {
+			XCTAssertTrue(window.makeFirstResponder(field))
+		}
+
+		window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+			windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+			keyCode: key == "\r" ? 36 : 53)))
+
+		return spy.title
 	}
 
 	/// The close button asks the application to quit, which may be cancelled.

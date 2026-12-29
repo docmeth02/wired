@@ -97,9 +97,10 @@ final class AlertPrompter: Prompter {
 		buttons.forEach { alert.addButton(withTitle: $0) }
 
 		if case .reset = question {
-			// In English, the system only gives it the Escape key.
-			alert.buttons.first?.keyEquivalent = "\r"
-			alert.buttons.last?.hasDestructiveAction = true
+			// A button has only one key: the system gives it Escape in English, and Return in other languages.
+			alert.buttons[0].keyEquivalent = "\r"
+			alert.window.contentView?.addSubview(EscapeKeyView(button: alert.buttons[0]))
+			alert.buttons[1].hasDestructiveAction = true
 		}
 
 		if buttons.last == String(localized: "Cancel") {
@@ -137,6 +138,29 @@ final class AlertPrompter: Prompter {
 		alert.informativeText = String(localized: "It starts the server when you log in from now on. The settings, accounts and files stay the same. If “\(application)” is still on this Mac, move it to the Trash: when opened, it would take the server back.")
 
 		return alert
+	}
+}
+
+/// Lets the Escape key press a button that already has another key. There is nothing to see.
+private final class EscapeKeyView: NSView {
+	private weak var button: NSButton?
+
+	init(button: NSButton) {
+		self.button = button
+		super.init(frame: .zero)
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) {
+		fatalError("not in a nib")
+	}
+
+	override func performKeyEquivalent(with event: NSEvent) -> Bool {
+		guard event.charactersIgnoringModifiers == "\u{1B}", let button else { return super.performKeyEquivalent(with: event) }
+
+		button.performClick(nil)
+
+		return true
 	}
 }
 
