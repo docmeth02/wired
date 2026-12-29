@@ -137,6 +137,14 @@ struct Login: Sendable {
 		let architecture = "x86_64"
 		#endif
 
-		return "Wired Client/\(version) (macOS; \(system.majorVersion).\(system.minorVersion); \(architecture))"
+		#if os(Windows)
+		let name = "Windows"
+		#elseif os(Linux)
+		let name = "Linux"
+		#else
+		let name = "macOS"
+		#endif
+
+		return "Wired Client/\(version) (\(name); \(system.majorVersion).\(system.minorVersion); \(architecture))"
 	}
 }
