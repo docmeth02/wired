@@ -12,7 +12,7 @@ permissions:
 jobs:
   release:
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 300        # everything is tested for both architectures
     env:
       TAG: ${{ github.ref_name }}
       # The Swift apps need Xcode 27. The default of the image is not always the newest one.
