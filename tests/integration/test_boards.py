@@ -273,7 +273,9 @@ class DeletedAccountTest(BoardsTestCase):
         for _ in range(8):
             self.assertEqual(0, admin.run("CREATEUSER", *user_fields("eve", "secret", "Crew")).code)
             self.assertEqual(0, admin.run("EDITBOARD", board, grants(("user", "eve", 0, 0, 0))).code)
-            self.assertEqual({NEWS}, self.boards_during(server, lambda: admin.run("DELETEUSER", "eve")))
+            boards = self.boards_during(server, lambda: admin.run("DELETEUSER", "eve"))
+            # Windows drops what has not been read yet when the server ends a connection.
+            self.assertEqual({NEWS}, boards | {NEWS} if system.WINDOWS else boards)
 
     def test_group(self):
         self.stays = True
