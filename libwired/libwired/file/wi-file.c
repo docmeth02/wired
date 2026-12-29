@@ -302,6 +302,12 @@ wi_string_t * wi_file_read_config_line(wi_file_t *file) {
 	wi_string_t		*string;
 	
 	while((string = wi_file_read_line(file))) {
+#ifdef _WIN32
+		/* editors there end lines with two characters */
+		if(wi_string_has_suffix(string, WI_STR("\r")))
+			string = wi_string_by_deleting_characters_from_index(string, wi_string_length(string) - 1);
+#endif
+		
 		if(wi_string_length(string) == 0 || wi_string_has_prefix(string, WI_STR("#")))
 			continue;
 

@@ -29,4 +29,4 @@ target_link_libraries(trackerd PRIVATE libwired)
 
 set(trackerddir "${TRACKERD_ROOT}")
 configure_file(trackerd/trackerdctl.in trackerdctl @ONLY FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-configure_file(trackerd/trackerd.conf.in etc/trackerd.conf @ONLY)
+configure_file(trackerd/trackerd.conf.in etc/trackerd.conf @ONLY NEWLINE_STYLE UNIX)
