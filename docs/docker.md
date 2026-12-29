@@ -41,7 +41,7 @@ IPv4 and IPv6 both just work, on hosts with either or both. A few things are goo
 Everything is in the volume `wired`, mounted at `/data`; the config is `/data/etc/wired.conf`. For example, to change name and description:
 
 ```sh
-docker compose exec wired sed -i -e 's/^name = .*/name = My Server/' -e 's/^description = .*/description = Files and chat/' etc/wired.conf
+docker compose exec -T wired sed -i -e 's/^name = .*/name = My Server/' -e 's/^description = .*/description = Files and chat/' etc/wired.conf < /dev/null
 docker compose kill -s HUP wired
 ```
 
@@ -97,9 +97,9 @@ WIRED_VERSION=beta
 | Value | What you get |
 |---|---|
 | `latest` | The newest finished version |
-| `beta` | The newest beta |
+| `beta` | The newest beta or release candidate |
 | `1.4` | The newest 1.4.x |
-| `1.4.2`, `2.0-beta1` | Exactly this version. 1.4.2 is the first with ready-made images |
+| `1.4.2`, `2.0-rc1` | Exactly this version. 1.4.2 is the first with ready-made images |
 
 Make a backup before you go back to an older version.
 
@@ -113,7 +113,7 @@ A backup holds the accounts, their password hashes and the private key of the ce
 
 ```sh
 docker compose stop wired
-docker compose run --rm --no-deps -T --entrypoint tar wired czf - -C /data . > wired-backup.tar.gz
+docker compose run --rm --no-deps -T --entrypoint tar wired czf - -C /data . < /dev/null > wired-backup.tar.gz
 docker compose start wired
 ```
 

@@ -1,3 +1,5 @@
+import CommonCrypto
+import CryptoKit
 import SwiftUI
 import WiredServerModel
 import XCTest
@@ -53,6 +55,39 @@ final class AccountsTests: ServerAppTestCase {
 		XCTAssertFalse(accounts.rows.contains { $0.name == "jörg" })
 		XCTAssertTrue(model.save())
 		XCTAssertFalse(read("users").contains("jörg"))
+	}
+
+	/// The user types a part of a password, and goes on after another program has changed the file.
+	func testPasswordInTwoParts() async throws {
+		try WCInstaller.installDefaults()
+		try write(read("users") + "mira:::1\n", to: "users")
+
+		let model = try await openModel()
+
+		select("mira", in: model)
+		model.accounts.draft.password = "har"
+		try write(read("users") + "noor:::1\n", to: "users")
+		model.reload()
+		model.accounts.draft.password += "bor"
+		prompter.agreements = [.changedByOthers(file: "users")]
+		XCTAssertTrue(model.save())
+
+		let record = try XCTUnwrap(read("users").split(separator: "\n").first { $0.hasPrefix("mira:") })
+		let parts = record.split(separator: ":")[1].split(separator: "$")
+		let salt = try XCTUnwrap(Data(base64Encoded: String(parts[2])))
+		let token = Insecure.SHA1.hash(data: Data("harbor".utf8)).map { String(format: "%02x", $0) }.joined()
+		var hash = Data(count: 32)
+
+		let result = hash.withUnsafeMutableBytes { hash in
+			salt.withUnsafeBytes { salt in
+				CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), token, token.utf8.count, salt.bindMemory(to: UInt8.self).baseAddress, salt.count,
+					CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 600_000, hash.bindMemory(to: UInt8.self).baseAddress, hash.count)
+			}
+		}
+
+		XCTAssertEqual(result, Int32(kCCSuccess))
+		XCTAssertEqual(String(parts[3]), hash.base64EncodedString())
+		XCTAssertEqual(model.accounts.draft.password, AccountsModel.hiddenPassword)
 	}
 
 	/// The name can be typed at once.
@@ -225,7 +260,7 @@ final class AccountsTests: ServerAppTestCase {
 		let model = try await openModel()
 
 		XCTAssertEqual(prompter.passwordRequests, ["admin"], "asked at the start")
-		XCTAssertEqual(model.status.text, "Wired needs an administrator password before it can start")
+		XCTAssertEqual(model.status.text, "Wired Classic needs an administrator password before it can start")
 		model.startOrStop()
 		XCTAssertEqual(prompter.passwordRequests.count, 2)
 		XCTAssertNil(model.progress)

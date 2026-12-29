@@ -63,9 +63,9 @@ final class StatusModel {
 		if isAvailable {
 			self.version = version
 		} else if !FileManager.default.fileExists(atPath: path) {
-			self.version = String(localized: "Wired server at \(path) not found")
+			self.version = String(localized: "Wired Classic server at \(path) not found")
 		} else {
-			self.version = String(localized: "Wired server at \(path) is not executable")
+			self.version = String(localized: "Wired Classic server at \(path) is not executable")
 		}
 	}
 
@@ -89,16 +89,16 @@ final class StatusModel {
 		let text: String
 
 		if !isAvailable {
-			text = String(localized: "Wired is not available")
+			text = String(localized: "Wired Classic is not available")
 		} else if !isRunning {
 			text = server.administratorNameWithoutPassword() != nil ?
-				String(localized: "Wired needs an administrator password before it can start") : String(localized: "Wired is not running")
+				String(localized: "Wired Classic needs an administrator password before it can start") : String(localized: "Wired Classic is not running")
 		} else if let status {
 			let date = dateFormatter.string(from: Date(timeIntervalSince1970: (status[0] as NSString).doubleValue))
 
-			text = String(localized: "Wired is running since \(date) on port \(String(server.port()))")
+			text = String(localized: "Wired Classic is running since \(date) on port \(String(server.port()))")
 		} else {
-			text = String(localized: "Wired is running")
+			text = String(localized: "Wired Classic is running")
 		}
 
 		if text != self.text {

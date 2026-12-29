@@ -9,7 +9,7 @@ public struct MainScene: Scene {
 	}
 
 	public var body: some Scene {
-		Window("Wired", id: "main") {
+		Window("Wired Classic", id: "main") {
 			MainView(model: model)
 		}
 		.defaultSize(width: 1180, height: 760)
@@ -52,6 +52,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		model.offerImport()
 		Task { await model.connectAtStart() }
 		Task { await SystemLinkHandlers().takeLinksFromOldClient() }
+		// Not in a task, because the connections could not go on behind the alert.
+		RunLoop.main.perform { MainActor.assumeIsolated { Self.reportOtherCopies() } }
+	}
+
+	private static func reportOtherCopies() {
+		for copy in OtherCopies().find() where copy.ask(because: reasonAgainstCopy) {
+			NSWorkspace.shared.activateFileViewerSelecting([copy.url])
+		}
+	}
+
+	static var reasonAgainstCopy: String {
+		String(localized: "Wired Classic has replaced it. macOS may open links with it, and both would change the same settings, so move it to the Trash.")
 	}
 
 	/// Opens the links of other applications.
@@ -75,7 +87,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 			guard Self.quitAlert(losesChanges: losesChanges, transferCount: model.runningTransferCount).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
 		}
 
-		model.unfinishedEdits.save()
+		model.finishEditing()
 
 		guard model.isSavingPasswords else { return .terminateNow }
 

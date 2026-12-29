@@ -9,7 +9,7 @@ public struct ServerScene: Scene {
 	}
 
 	public var body: some Scene {
-		Window("Wired Server", id: "main") {
+		Window("Wired Classic Server", id: "main") {
 			MainView(model: model)
 				.background(QuittingCloseButton())
 		}

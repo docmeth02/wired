@@ -14,6 +14,16 @@ final class AlertPrompter: Prompter {
 		Self.refusal(of: name).runModal()
 	}
 
+	func announceTakeover(from application: String) {
+		Self.takeover(from: application).runModal()
+	}
+
+	func report(_ copy: OtherCopy) {
+		if copy.ask(because: Self.reasonAgainstCopy) {
+			NSWorkspace.shared.activateFileViewerSelecting([copy.url])
+		}
+	}
+
 	func password(forAdministrator name: String) -> String? {
 		let dialog = PasswordDialog(name: name)
 
@@ -36,7 +46,7 @@ final class AlertPrompter: Prompter {
 
 		switch question {
 		case .importInstallation(let path):
-			alert.messageText = String(localized: "Do you want to import your existing Wired server?")
+			alert.messageText = String(localized: "Do you want to import your existing Wired Classic server?")
 			alert.informativeText = String(localized: "The settings, accounts, news and files in \(path) are copied. The original is not changed.")
 			buttons = [String(localized: "Import"), String(localized: "Start New")]
 		case .restartAfterUpdate:
@@ -79,6 +89,19 @@ final class AlertPrompter: Prompter {
 
 		alert.messageText = String(localized: "The name “\(name)” cannot be used")
 		alert.informativeText = String(localized: "There is already an account with this name.")
+
+		return alert
+	}
+
+	static var reasonAgainstCopy: String {
+		String(localized: "Wired Classic Server has replaced it. When opened, it would take the server back and run it with its old version, so move it to the Trash.")
+	}
+
+	static func takeover(from application: String) -> NSAlert {
+		let alert = NSAlert()
+
+		alert.messageText = String(localized: "Wired Classic Server has taken over the server of “\(application)”")
+		alert.informativeText = String(localized: "It starts the server when you log in from now on. The settings, accounts and files stay the same.")
 
 		return alert
 	}

@@ -17,6 +17,10 @@ protocol Prompter: AnyObject {
 	/// Whether the user chooses what the question offers, and not to keep things as they are.
 	func confirms(_ question: Question) -> Bool
 	func refuse(name: String)
+	/// Tells that the server of the application with the old name belongs to this one now.
+	func announceTakeover(from application: String)
+	/// Tells that an old copy of the application can go, and shows it if the user wants to.
+	func report(_ copy: OtherCopy)
 	/// The new password for an account that must have one, or `nil`.
 	func password(forAdministrator name: String) -> String?
 	func show(_ error: any Error)

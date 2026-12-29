@@ -24,12 +24,17 @@ final class ServerModel {
 	@ObservationIgnored var quit: () -> Void = {}
 	@ObservationIgnored var finishQuitting: () -> Void = {}
 	@ObservationIgnored private let oldInstallationPath: String
+	@ObservationIgnored private let applicationPath: String
+	@ObservationIgnored private let otherCopies: OtherCopies
 	@ObservationIgnored private var isQuitting = false
 	@ObservationIgnored private var isRestarting = false
 
-	init(prompter: any Prompter, oldInstallationPath: String = WCOldInstallationPath) {
+	init(prompter: any Prompter, oldInstallationPath: String = WCOldInstallationPath, applicationPath: String = Bundle.main.bundlePath,
+		otherCopies: OtherCopies = OtherCopies()) {
 		self.prompter = prompter
 		self.oldInstallationPath = oldInstallationPath
+		self.applicationPath = applicationPath
+		self.otherCopies = otherCopies
 
 		status.model = self
 		config.model = self
@@ -75,7 +80,16 @@ final class ServerModel {
 	}
 
 	private func checkLaunchAgent() {
-		attempt { try WCServer.shared().updateLaunchAgent() }
+		let agent = WCLaunchAgent.shared()!, oldApplication = agent.oldApplicationName()
+
+		// Without that, the server of before is better left alone.
+		guard attempt({ try agent.checkLocation(ofApplication: applicationPath) }), attempt({ try WCServer.shared().updateLaunchAgent() }) else { return }
+
+		if let oldApplication {
+			prompter.announceTakeover(from: oldApplication)
+		}
+
+		otherCopies.find(again: oldApplication != nil).forEach(prompter.report)
 
 		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate) {
 			restart()

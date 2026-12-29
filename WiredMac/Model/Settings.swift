@@ -142,7 +142,7 @@ final class Settings {
 		didSet { defaults.set(savesRichText, forKey: Key.savesRichText) }
 	}
 
-	/// Whether the user was asked about the settings of Wired Classic.
+	/// Whether the user was asked about the settings of the original Wired Classic.
 	var offeredImport: Bool {
 		didSet { defaults.set(offeredImport, forKey: Key.offeredImport) }
 	}
@@ -347,17 +347,5 @@ extension ChatOptions {
 extension Comparable {
 	func clamped(to range: ClosedRange<Self>) -> Self {
 		min(max(self, range.lowerBound), range.upperBound)
-	}
-}
-
-extension Array where Element: Identifiable {
-	/// The element with the same ID. A view may still read or change it once after it was removed.
-	subscript(like element: Element) -> Element {
-		get { first { $0.id == element.id } ?? element }
-		set {
-			if let index = firstIndex(where: { $0.id == element.id }) {
-				self[index] = newValue
-			}
-		}
 	}
 }

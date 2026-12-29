@@ -39,17 +39,27 @@
 
 + (WCLaunchAgent *)launchAgent NS_SWIFT_NAME(shared());
 
+/* Tests put others in their place */
+- (NSString *)launchctlPath;
+- (NSTimeInterval)launchctlTimeout;
+
 - (NSString *)label;
 - (NSString *)loginPath;
+
+- (BOOL)checkLocationOfApplication:(NSString *)path error:(NSError **)error;
+- (BOOL)canStart:(NSError **)error;
 
 - (BOOL)startsAtLogin;
 - (BOOL)setStartsAtLogin:(BOOL)value error:(NSError **)error;
 - (BOOL)isOutdated;
+- (NSString *)oldApplicationName;
 - (BOOL)update:(NSError **)error;
 
 - (BOOL)isRunning;
 - (BOOL)start:(NSError **)error;
+- (BOOL)startProgram:(NSString *)program error:(NSError **)error;
 - (BOOL)remove:(NSError **)error;
+- (NSError *)programError;
 - (NSError *)launchError;
 
 @end

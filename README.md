@@ -4,7 +4,7 @@ Chat, news and file sharing on your own server. No cloud, no company in between,
 
 This is the good old Wired 1.x by Zanka Software. The last sources were from 2011 and didn't run on anything current any more, so I brought them back: a new client and server app for the Mac, a server for Linux and Docker, and encryption that is up to date.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Client, with the pages of two servers in the sidebar"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Classic, with the pages of two servers in the sidebar"></picture>
 
 ## What it can do
 
@@ -21,17 +21,23 @@ This is the good old Wired 1.x by Zanka Software. The last sources were from 201
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/files-dark.png"><img src="screenshots/files-light.png" alt="The files of a server in columns, with the details of one"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/transfers-dark.png"><img src="screenshots/transfers-light.png" alt="A running, a queued and three finished downloads"></picture> |
 | **Files** in lists or columns, with previews and comments | **Transfers** that wait in a queue and continue where they stopped |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/tracker-dark.png"><img src="screenshots/tracker-light.png" alt="The servers that a tracker lists"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/server-accounts-dark.png"><img src="screenshots/server-accounts-light.png" alt="The accounts in Wired Server, with the privileges of one"></picture> |
-| **Trackers** to find other servers | **Wired Server**, to run a server on a Mac |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/tracker-dark.png"><img src="screenshots/tracker-light.png" alt="The servers that a tracker lists"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/server-accounts-dark.png"><img src="screenshots/server-accounts-light.png" alt="The accounts in Wired Classic Server, with the privileges of one"></picture> |
+| **Trackers** to find other servers | **Wired Classic Server**, to run a server on a Mac |
 
 ## Download
 
 Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps run on Apple Silicon and Intel.
 
-| | What it is | Needs |
+| Version | What it is | Needs |
 |---|---|---|
-| **Wired Classic 2.0**, in beta | The new **Wired Client** and **Wired Server** | macOS 14 |
-| **Wired Classic** | The original client and its server app. It still gets fixes, but no new features | macOS 12 |
+| **2.0**, release candidate | The new **Wired Classic** and **Wired Classic Server** | macOS 14 |
+| **1.4.x** | The original Wired Classic and its Wired Server. They still get fixes, but no new features | macOS 12 |
+
+**Do you have macOS 12 or 13? Then stay with 1.4.x and don't replace your apps with the new ones.** The new Wired Classic has the same name as the original, but it needs macOS 14 and doesn't open on anything older.
+
+**Do you run a server with Wired Server?** Then open Wired Classic Server once, right after you have replaced the old app. Until you do, the server won't start when you log in.
+
+See [Updating the Mac apps](docs/compatibility.md#updating-the-mac-apps) before you replace them.
 
 The Mac apps are notarized. If macOS still complains about a brand-new release, allow it in System Settings, Privacy & Security.
 
@@ -39,7 +45,7 @@ The Mac apps are notarized. If macOS still complains about a brand-new release, 
 
 ## Run your own server
 
-- **On a Mac:** open Wired Server, set a password for the admin and start it. That's it.
+- **On a Mac:** open Wired Classic Server, set a password for the admin and start it. That's it.
 - **With Docker:** one file and two commands, see [Docker](docs/docker.md).
 - **On Linux:** see [Server and tracker on Linux](docs/linux.md).
 

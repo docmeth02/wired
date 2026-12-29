@@ -77,7 +77,7 @@ if WINDOWS:
 
     @contextlib.contextmanager
     def locked_folder(folder):
-        """What Wired Server.app does while it changes the files."""
+        """What Wired Classic Server.app does while it changes the files."""
         with open(os.path.join(folder, ".lock"), "ab") as file:
             file.seek(0)
             patiently(lock, file)
@@ -140,7 +140,7 @@ else:
 
     @contextlib.contextmanager
     def locked_folder(folder):
-        """What Wired Server.app does while it changes the files."""
+        """What Wired Classic Server.app does while it changes the files."""
         descriptor = os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX)

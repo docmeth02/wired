@@ -30,12 +30,14 @@ struct AdvancedPage: View {
 						.foregroundStyle(.secondary)
 				}
 
-				ForEach($config.trackers) { $tracker in
+				ForEach(config.trackers) { tracker in
+					let binding = $config.trackers[like: tracker]
+
 					HStack {
-						TextField("Tracker", text: $tracker.host, prompt: Text(verbatim: "tracker.example.com"))
+						TextField("Tracker", text: binding.host, prompt: Text(verbatim: "tracker.example.com"))
 							.labelsHidden()
 							.accessibilityLabel("Tracker")
-						CategoryBox(text: $tracker.category)
+						CategoryBox(text: binding.category)
 							.frame(width: 190)
 						Button("Remove Tracker", systemImage: "minus.circle") {
 							config.trackers.removeAll { $0.id == tracker.id }

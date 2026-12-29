@@ -13,7 +13,7 @@ The programs run on Apple Silicon and Intel. With Rosetta installed, the tests r
 
 Pushing a version tag such as `v2.0` does the same on GitHub and publishes the zip files as a release (`.github/workflows/release.yml`). A tag with a hyphen, such as `v2.0-rc1`, makes a prerelease. The version must be the one in `CMakeLists.txt`, which all programs show. Nothing runs on ordinary pushes.
 
-The same tag also builds the Docker images for arm64 and x86-64, tests both with `docker/test.sh` and publishes them as `ghcr.io/docmeth02/wired` and `ghcr.io/docmeth02/wired-trackerd` (`.github/workflows/images.yml`). `v1.4.2` becomes `1.4.2`, `1.4` and `latest`, a prerelease such as `v2.0-beta1` only its own version, and the newest beta also `beta`. To build the images of a version again with the security updates of Debian, run the workflow "Docker images" by hand with its tag; an older version doesn't replace a newer one.
+The same tag also builds the Docker images for arm64 and x86-64, tests both with `docker/test.sh` and publishes them as `ghcr.io/docmeth02/wired` and `ghcr.io/docmeth02/wired-trackerd` (`.github/workflows/images.yml`). `v1.4.2` becomes `1.4.2`, `1.4` and `latest`, a prerelease such as `v2.0-beta1` only its own version, and the newest beta or release candidate also `beta`. To build the images of a version again with the security updates of Debian, run the workflow "Docker images" by hand with its tag; an older version doesn't replace a newer one.
 
 ## Notarizing
 
