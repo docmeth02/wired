@@ -5104,6 +5104,35 @@
         }
       }
     },
+    "Wired Classic has replaced it. macOS may open links with it, and both would change the same settings, so move it to the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic hat es ersetzt. macOS könnte Links damit öffnen, und beide würden dieselben Einstellungen ändern. Legen Sie es deshalb in den Papierkorb."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic l’a remplacée. macOS pourrait ouvrir des liens avec elle, et les deux modifieraient les mêmes réglages. Placez-la donc dans la corbeille."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic l’ha sostituita. macOS potrebbe usarla per aprire i link, ed entrambe modificherebbero le stesse impostazioni. Spostala quindi nel Cestino."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic に置き換えられました。macOS がリンクをこちらで開くことがあり、両方が同じ設定を変更してしまうため、ゴミ箱に入れてください。"
+          }
+        }
+      }
+    },
     "[address of the server]" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34219,6 +34248,64 @@
         }
       }
     },
+    "Your last line can't be edited any more." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre letzte Zeile kann nicht mehr bearbeitet werden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dernière ligne ne peut plus être modifiée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua ultima riga non può più essere modificata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後の行はもう編集できません。"
+          }
+        }
+      }
+    },
+    "Your last line can't be edited any more. Option-Up brings back what you have sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre letzte Zeile kann nicht mehr bearbeitet werden. Mit Wahltaste und Pfeil nach oben kommt zurück, was Sie gesendet haben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre dernière ligne ne peut plus être modifiée. Option-Flèche vers le haut fait revenir ce que vous avez envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La tua ultima riga non può più essere modificata. Opzione-Freccia su riporta ciò che hai inviato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最後の行はもう編集できません。Option＋上矢印キーで、送信した内容を呼び戻せます。"
+          }
+        }
+      }
+    },
     "Your nick and status" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36964,6 +37051,35 @@
         }
       }
     },
+    "“%@” is still in the folder “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist noch im Ordner „%@“"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est encore dans le dossier « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” è ancora nella cartella “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”がまだフォルダ“%@”にあります"
+          }
+        }
+      }
+    },
     "“%@” is too large for a preview." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37859,6 +37975,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "画像を読み込む"
+          }
+        }
+      }
+    },
+    "Animation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animazione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アニメーション"
+          }
+        }
+      }
+    },
+    "Animation from %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation von %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animation provenant de %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animazione da %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@からのアニメーション"
           }
         }
       }

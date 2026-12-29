@@ -38,8 +38,8 @@ struct PictureLink: Equatable, Sendable {
 		return configuration
 	}
 
-	/// Loads what is there, which can be anything.
-	func content(maximumBytes: Int, with configuration: URLSessionConfiguration) async throws -> Data {
+	/// Loads what is there, which can be anything. The host is the one that has sent it, after all redirections.
+	func content(maximumBytes: Int, with configuration: URLSessionConfiguration) async throws -> (data: Data, host: String?) {
 		let session = URLSession(configuration: configuration)
 
 		defer { session.invalidateAndCancel() }
@@ -57,7 +57,7 @@ struct PictureLink: Equatable, Sendable {
 			content.append(byte)
 		}
 
-		return Data(content)
+		return (Data(content), response.url?.encodedHost)
 	}
 
 	/// The connection stays encrypted, and nobody is told who the user is.
@@ -69,6 +69,13 @@ struct PictureLink: Equatable, Sendable {
 		func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
 			(challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
 		}
+	}
+}
+
+extension URL {
+	/// The host as it is asked for, where letters that look like others can't mislead. `nil` if there is none.
+	var encodedHost: String? {
+		URLComponents(url: self, resolvingAgainstBaseURL: true)?.encodedHost.flatMap { $0.isEmpty ? nil : $0 }
 	}
 }
 

@@ -903,6 +903,19 @@ static void WTLogInAgain(void) {
 
 
 
+static void WTReplaceProgram(NSString *script) {
+	NSString	*path;
+	
+	path = [[WCServer server] executablePath];
+	
+	WTWrite(script, @"fake");
+	[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+	WTAssert([[NSFileManager defaultManager] moveItemAtPath:WCExpandWiredPath(@"fake") toPath:path error:NULL]);
+	chmod([path fileSystemRepresentation], 0755);
+}
+
+
+
 /* Replaces the server like an update of the application, with other code and another ad hoc signature */
 static void WTTestUpdate(void) {
 	NSFileManager	*manager;
@@ -934,6 +947,14 @@ static void WTTestUpdate(void) {
 	WTAssert([server isRunning] && [server processIdentifier] != pid);
 	WTAssert(![server needsRestartAfterUpdate]);
 	
+	/* A program that can't take the place of the server doesn't stop it */
+	pid = [server processIdentifier];
+	WTReplaceProgram(@"#!/bin/sh\nexit 1\n");
+	error = NULL;
+	WTAssert(![server restart:&error] && error && [server processIdentifier] == pid);
+	[manager removeItemAtPath:path error:NULL];
+	WTAssert([manager copyItemAtPath:oldPath toPath:path error:&error] && [server restart:&error] && [server processIdentifier] != pid);
+	
 	WTLogInAgain();
 	WTAssert(WTWaitUntilRunning());
 	
@@ -953,10 +974,7 @@ static void WTTestUpdate(void) {
 	
 	/* A server that ends without a word */
 	WTAssert([server stop:&error]);
-	WTWrite(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n", @"fake");
-	[manager removeItemAtPath:path error:NULL];
-	[manager moveItemAtPath:WCExpandWiredPath(@"fake") toPath:path error:NULL];
-	chmod([path fileSystemRepresentation], 0755);
+	WTReplaceProgram(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n");
 	error = NULL;
 	WTAssert(![server start:&error] && [[error localizedRecoverySuggestion] containsString:@"78"]);
 	
@@ -1066,11 +1084,41 @@ static void WTTestTakeover(void) {
 
 
 
+/* Runs in a copy that can't have a server: macOS moves it away, or its server ends at once */
+static void WTTestRefusal(BOOL isMoved) {
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSString		*job;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	server	= [WCServer server];
+	agent	= [WCLaunchAgent launchAgent];
+	pid		= [server processIdentifier];
+	job		= [NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL];
+	
+	WTAssert(pid > 0 && [agent isOutdated] && [server needsRestartAfterUpdate]);
+	
+	if(isMoved) {
+		WTAssert(![server restart:&error] && [[error localizedDescription] containsString:@"Applications folder"]);
+		WTAssert([server processIdentifier] == pid);
+		WTAssert(![server updateLaunchAgent:&error]);
+		WTAssert([[NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL] isEqualToString:job]);
+	} else {
+		WTReplaceProgram(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n");
+		WTAssert(![server restart:&error] && [[error localizedRecoverySuggestion] containsString:@"78"]);
+		/* The previous one runs again */
+		WTAssert(WTWaitUntilRunning() && [server processIdentifier] != pid && [server needsRestartAfterUpdate]);
+	}
+}
+
+
+
 static void WTTestRenamedApplication(void) {
 	NSFileManager	*manager;
 	WCServer		*server;
 	WCLaunchAgent	*agent;
-	NSString		*path, *folder, *program;
+	NSString		*path, *folder, *program, *copy;
 	NSArray			*arguments;
 	NSError			*error = NULL;
 	pid_t			pid;
@@ -1088,6 +1136,20 @@ static void WTTestRenamedApplication(void) {
 	
 	/* Both are there, and the server runs from the old one */
 	WTAssert([server start:&error] && [server setStartsAtLogin:YES error:&error] && ![agent isOutdated]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The new one is opened where it was downloaded, or doesn't work: the server goes on */
+	WTAssert([server restart:&error] && [server updateLaunchAgent:&error]);
+	
+	for(NSString *refusal in [NSArray arrayWithObjects:@"--moved", @"--broken", NULL]) {
+		copy = [[folder stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+			[refusal isEqualToString:@"--moved"] ? @"AppTranslocation/New" : @"Broken"];
+		[manager createDirectoryAtPath:[copy stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:NULL error:NULL];
+		WTAssert([manager copyItemAtPath:folder toPath:copy error:&error]);
+		WTAssert(WTRun([copy stringByAppendingPathComponent:[program lastPathComponent]], [NSArray arrayWithObject:refusal]) == 0);
+		WTAssert([server isRunning] && ![server needsRestartAfterUpdate] && ![agent isOutdated]);
+	}
+	
 	WTAssert(WTRun(program, arguments) == 0);
 	
 	/* The old one finds the server of the new one and starts no other */
@@ -1152,6 +1214,12 @@ int main(int argc, const char *argv[]) {
 		
 		if(argc < 2 || ![WCSettings hasCustomDataPath])
 			return WTRunCopy();
+		
+		if(strcmp(argv[1], "--moved") == 0 || strcmp(argv[1], "--broken") == 0) {
+			WTTestRefusal(strcmp(argv[1], "--moved") == 0);
+			
+			return (failures > 0) ? 1 : 0;
+		}
 		
 		if(strcmp(argv[1], "--takeover") == 0) {
 			WTTestTakeover();

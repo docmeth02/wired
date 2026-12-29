@@ -148,6 +148,7 @@ final class ImageTests: ServerAppTestCase {
 
 		alerts.append(AlertPrompter.refusal(of: "guest"))
 		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
+		alerts.append(OtherCopy(url: URL(filePath: "/Applications/Wired Server.app")).alert(reason: AlertPrompter.reasonAgainstCopy))
 		alerts.append(password.alert)
 		alerts.append(PasswordDialog(nameForReset: "admin").alert)
 		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))

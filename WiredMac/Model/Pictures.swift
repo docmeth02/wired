@@ -265,6 +265,13 @@ final class Pictures {
 		}
 	}
 
+	/// Shows a picture before it is sent.
+	func open(_ item: PictureDraft.Item) {
+		let file = item.original
+
+		show(Picture(id: 0, kind: file.kind, size: file.data.count, name: item.name.printableLine, dimensions: file.dimensions), item.content, false)
+	}
+
 	/// Something has changed on which it depends whether pictures are loaded, for example the settings.
 	func update() {
 		pictures.values.filter { $0.viewCount > 0 }.sorted { $0.id > $1.id }.forEach(loadIfPossible)

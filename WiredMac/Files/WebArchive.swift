@@ -8,8 +8,8 @@ enum WebArchive {
 	private static let maximumTextBytes = 100_000
 	private static let binaryHeader = Data("bplist00".utf8)
 
-	/// The animation that belongs to the only image of the page. This takes some time.
-	static func animation(in data: Data) -> PictureFile? {
+	/// The animation that belongs to the only image of the page, and the host that it comes from. This takes some time.
+	static func animation(in data: Data) -> (file: PictureFile, host: String?)? {
 		// Safari only writes this format, and others could be nested without an end.
 		guard data.count <= maximumBytes, data.starts(with: binaryHeader),
 			let archive = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -21,7 +21,9 @@ enum WebArchive {
 			guard let content = resource["WebResourceData"] as? Data, Picture.Kind(content: content) == .gif,
 				let other = resource["WebResourceURL"] as? String, self.address(other) == address else { continue }
 
-			return (try? PictureFile(content)).flatMap { $0.frameCount > 1 ? $0 : nil }
+			guard let file = try? PictureFile(content), file.frameCount > 1 else { return nil }
+
+			return (file, URL(string: address)?.encodedHost)
 		}
 
 		return nil

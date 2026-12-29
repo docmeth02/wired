@@ -1,6 +1,7 @@
 import AppKit
 import Network
 import os
+import SwiftUI
 import UniformTypeIdentifiers
 import XCTest
 
@@ -660,6 +661,8 @@ final class PictureLinkTests: ServerTestCase {
 
 		XCTAssertEqual(draft.originals.map(\.data), [animation])
 		XCTAssertEqual(requests.compactMap(\.url?.absoluteString), [Self.address, other])
+		// It is from there, and not from where the page has pointed to.
+		XCTAssertEqual(draft.items.map(\.animationHost), ["other.example"])
 
 		for unsafe in ["http://other.example/1.gif", "https://name:word@other.example/1.gif"] {
 			StandIn.state.withLock { $0.requests = [] }
@@ -668,6 +671,62 @@ final class PictureLinkTests: ServerTestCase {
 			assertStill(try await paste(), unsafe)
 			XCTAssertEqual(requests.compactMap(\.url?.absoluteString), [Self.address])
 		}
+	}
+
+	/// The first frame can look like what was copied, and the others like something else. So the user can see that there are others,
+	/// where they come from, and all of them before they are sent.
+	func testOrigin() async throws {
+		let (session, _) = try await startScript(), draft = use(session.publicChat.pictures), pasteboard = NSPasteboard.withUniqueName()
+		let shown = OSAllocatedUnfairLock(initialState: [(name: String, data: Data, isPrivate: Bool)]())
+
+		defer { pasteboard.releaseGlobally() }
+
+		showAllToAccessibility()
+		session.pictures.show = { picture, content, isPrivate in shown.withLock { $0.append((picture.name, content.file.data, isPrivate)) } }
+
+		let window = openWindow(NSHostingView(rootView: PictureStrip(session: session, draft: draft, audience: .everybody)), width: 700, height: 300)
+
+		func elements(_ object: NSObject) -> [NSObject] { [object] + object.accessibilityElements.flatMap(elements) }
+		func tile(_ name: String) -> NSObject? {
+			elements(window).first { $0.accessibilityName == "Picture \(name)" && $0.responds(to: NSSelectorFromString("accessibilityPerformPress")) }
+		}
+
+		try answer(with: StandIn.Answer(content: animation))
+		copy(to: pasteboard)
+
+		let copied = try XCTUnwrap(pasteboard.pictures.first), archive = PictureDraft.Original.archive(try Self.archive(with: animation))
+		let photo = try TestPicture.photo(.png)
+
+		for (source, name, host, description, content) in [
+			(copied, "Picture", "pictures.example", "Animation from pictures.example", animation),
+			(.still(still, name: "Page", originals: [archive]), "Page", "pictures.example", "Animation from pictures.example", animation),
+			(.still(still, name: "Local", originals: [.archive(try Self.archive(html: "<img src=\"buoy.gif\">", page: "file:///Pages/", with: animation, at: "file:///Pages/buoy.gif"))]),
+				"Local", nil, "Animation", animation),
+			(.data(animation, name: "Buoy.gif"), "Buoy.gif", nil, "Animation", animation),
+			(.data(photo, name: "Harbor.png"), "Harbor.png", nil, nil, photo),
+		] as [(PictureDraft.Source, String, String?, String?, Data)] {
+			draft.add([source], maximumCount: 5, maximumBytes: PictureFile.maximumBytes)
+			try await wait { draft.readingCount == 0 && tile(name) != nil }
+			XCTAssertEqual(draft.items.last?.animationHost, host, name)
+
+			let value = tile(name)?.accessibilityText("accessibilityValue", .value) ?? ""
+
+			XCTAssertEqual(value, description ?? "", name)
+			tile(name)?.perform(NSSelectorFromString("accessibilityPerformPress"))
+			try await wait { shown.withLock { $0.last?.name } == name }
+			XCTAssertEqual(shown.withLock { $0.last?.data }, content, name)
+			XCTAssertEqual(shown.withLock { $0.last?.isPrivate }, false, name)
+		}
+
+		// A name that looks like another one is shown as it is asked for.
+		let link = try XCTUnwrap(PictureLink(html: "<img src=\"https://\u{440}ictures.example/buoy.gif\">"))
+
+		try answer(link.address.absoluteString, with: StandIn.Answer(content: animation))
+		draft.removeAll()
+		draft.add([.still(still, name: "Other", originals: [.link(link)])], maximumCount: 4, maximumBytes: PictureFile.maximumBytes)
+		try await wait { draft.readingCount == 0 }
+		XCTAssertEqual(draft.items.first?.animationHost?.hasPrefix("xn--"), true, draft.items.first?.animationHost ?? "none")
+		XCTAssertEqual(URL(string: "https://b\u{FC}cher.example/a.gif")?.encodedHost, "xn--bcher-kva.example")
 	}
 
 	/// The request is broken off at once if a server wants to know who the user is.

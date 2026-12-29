@@ -142,21 +142,63 @@ struct PictureStrip: View {
 		.padding(.top, 12)
 	}
 
+	/// A still image, which says if there is more to see, and where that comes from. A click shows it.
 	private func tile(_ item: PictureDraft.Item) -> some View {
-		Image(decorative: item.image, scale: 1)
-			.resizable()
-			.scaledToFill()
-			.frame(width: Self.side, height: Self.side)
-			.clipShape(.rect(cornerRadius: 8))
-			.overlay {
-				RoundedRectangle(cornerRadius: 8)
-					.strokeBorder(.separator)
+		Button { session.pictures.open(item) } label: {
+			Image(decorative: item.content.image, scale: 1)
+				.resizable()
+				.scaledToFill()
+				.frame(width: Self.side, height: Self.side)
+				.overlay(alignment: .topLeading) {
+					if item.content.isAnimated {
+						animationMark(for: item)
+					}
+				}
+				.overlay(alignment: .bottom) {
+					if let host = item.animationHost {
+						// The end of the name says whose it is.
+						Text(verbatim: host)
+							.font(.system(size: 9))
+							.lineLimit(1)
+							.truncationMode(.head)
+							.minimumScaleFactor(0.85)
+							.padding(.horizontal, 3)
+							.frame(width: Self.side, height: 15)
+							.foregroundStyle(.white)
+							.background(.black.opacity(0.65))
+					}
+				}
+				.clipShape(.rect(cornerRadius: 8))
+				.overlay {
+					RoundedRectangle(cornerRadius: 8)
+						.strokeBorder(.separator)
+				}
+				.contentShape(.rect)
+		}
+		.buttonStyle(.plain)
+		.help([session.settings.pictureOptions.removesDetails ? String(localized: "“\(item.name)” is sent as “\(Picture.Kind.neutralName)”.") : item.name,
+			item.animationDescription].compactMap(\.self).joined(separator: "\n"))
+		.accessibilityLabel("Picture \(item.name)")
+		.accessibilityValue(item.animationDescription ?? "")
+		.accessibilityHint("Opens the picture in a window")
+		.accessibilityAddTraits(.isImage)
+		.overlay(alignment: .topTrailing) { removeButton(item.name) { draft.remove(item.id) } }
+	}
+
+	private func animationMark(for item: PictureDraft.Item) -> some View {
+		Group {
+			if item.original.kind == .gif {
+				Text(verbatim: "GIF")
+			} else {
+				Image(systemName: "play.fill")
 			}
-			.help(session.settings.pictureOptions.removesDetails ? String(localized: "“\(item.name)” is sent as “\(Picture.Kind.neutralName)”.") : item.name)
-			.accessibilityElement()
-			.accessibilityLabel("Picture \(item.name)")
-			.accessibilityAddTraits(.isImage)
-			.overlay(alignment: .topTrailing) { removeButton(item.name) { draft.remove(item.id) } }
+		}
+		.font(.system(size: 9, weight: .bold))
+		.padding(.horizontal, 5)
+		.frame(height: 15)
+		.foregroundStyle(.white)
+		.background(.black.opacity(0.65), in: .capsule)
+		.padding(4)
 	}
 
 	@ViewBuilder
@@ -187,6 +229,15 @@ struct PictureStrip: View {
 		let hasDetails = !session.settings.pictureOptions.removesDetails
 
 		return [animationNote, audienceNote, hasDetails ? String(localized: "The names of the pictures, and what they say about the place, the time and the camera, are sent as well.") : nil].compactMap(\.self)
+	}
+}
+
+private extension PictureDraft.Item {
+	/// `nil` if nothing in it moves.
+	var animationDescription: String? {
+		guard content.isAnimated else { return nil }
+
+		return animationHost.map { String(localized: "Animation from \($0)") } ?? String(localized: "Animation")
 	}
 }
 

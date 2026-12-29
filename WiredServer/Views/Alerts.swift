@@ -25,6 +25,12 @@ final class AlertPrompter: Prompter {
 		Self.takeover(from: application).runModal()
 	}
 
+	func report(_ copy: OtherCopy) {
+		if copy.ask(because: Self.reasonAgainstCopy) {
+			NSWorkspace.shared.activateFileViewerSelecting([copy.url])
+		}
+	}
+
 	func password(forAdministrator name: String) -> String? {
 		password(from: PasswordDialog(name: name))
 	}
@@ -131,11 +137,15 @@ final class AlertPrompter: Prompter {
 		return alert
 	}
 
+	static var reasonAgainstCopy: String {
+		String(localized: "Wired Classic Server has replaced it. When opened, it would take the server back and run it with its old version, so move it to the Trash.")
+	}
+
 	static func takeover(from application: String) -> NSAlert {
 		let alert = NSAlert()
 
 		alert.messageText = String(localized: "Wired Classic Server has taken over the server of “\(application)”")
-		alert.informativeText = String(localized: "It starts the server when you log in from now on. The settings, accounts and files stay the same. If “\(application)” is still on this Mac, move it to the Trash: when opened, it would take the server back.")
+		alert.informativeText = String(localized: "It starts the server when you log in from now on. The settings, accounts and files stay the same.")
 
 		return alert
 	}

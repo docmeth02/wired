@@ -309,6 +309,7 @@ final class Chat: Identifiable {
 	func send(_ text: FormattedText) {
 		history.append(text)
 		draft = FormattedText()
+		refusal = nil
 		firstUnreadID = nil
 		transcriptController.scrollToEnd()
 	}
@@ -349,6 +350,12 @@ final class Chat: Identifiable {
 		draft = text
 		refusal = reason
 		announcer.add(reason)
+	}
+
+	/// Says why the last line doesn't come into the field. Its text alone would look as if it was edited, and be sent again.
+	func refuseEditing() {
+		refuse(draft, because: history.hasPrevious ? String(localized: "Your last line can't be edited any more. Option-Up brings back what you have sent.") :
+			String(localized: "Your last line can't be edited any more."))
 	}
 
 	/// Empties the field. The text can be brought back like one that was sent.
@@ -563,6 +570,7 @@ final class Chat: Identifiable {
 
 		editing = Editing(number: number, text: text, hasPictures: !line.pictures.isEmpty, draft: draft)
 		self.draft = text
+		refusal = nil
 	}
 
 	/// Ends the editing. A text that was changed but not saved can be brought back like one that was sent.

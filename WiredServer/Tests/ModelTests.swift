@@ -709,6 +709,49 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
 	}
 
+	/// Opened from the folder with the downloads or a disk image, the application has nothing to offer to a server that runs.
+	func testOpenedFromATemporaryPlace() async throws {
+		let first = try await openModel()
+
+		prompter.agreements = [.restartAfterUpdate]
+		prompter.passwords = ["secret"]
+		first.startOrStop()
+		try await wait { first.progress == nil && WCServer.shared().isRunning() }
+
+		let process = WCServer.shared().processIdentifier()
+
+		// The process runs from a file that is not there any more, as after an update.
+		let program = try XCTUnwrap(WCServer.shared().executablePath()), old = program + ".old"
+
+		try FileManager.default.moveItem(atPath: program, toPath: old)
+		defer {
+			try? FileManager.default.removeItem(atPath: program)
+			try? FileManager.default.moveItem(atPath: old, toPath: program)
+		}
+		try FileManager.default.copyItem(atPath: old, toPath: program)
+		XCTAssertTrue(WCServer.shared().needsRestartAfterUpdate())
+
+		for place in ["/private/var/folders/x/AppTranslocation/1/d/Wired Classic Server.app", "/System/Library/CoreServices/Finder.app"] {
+			let model = makeModel(applicationPath: place), count = prompter.errors.count
+
+			model.open()
+			XCTAssertTrue(model.isLoaded)
+			XCTAssertEqual(prompter.errors.count, count + 1)
+			XCTAssertEqual(prompter.errors.last?.localizedDescription, "Move Wired Classic Server to the Applications folder")
+			XCTAssertEqual(prompter.questions, [])
+			XCTAssertEqual(WCServer.shared().processIdentifier(), process)
+		}
+
+		XCTAssertNotEqual(prompter.errors[0].localizedRecoverySuggestion, prompter.errors[1].localizedRecoverySuggestion)
+
+		let model = makeModel()
+
+		model.open()
+		try await wait { model.progress == nil }
+		XCTAssertEqual(prompter.questions, [.restartAfterUpdate])
+		XCTAssertNotEqual(WCServer.shared().processIdentifier(), process)
+	}
+
 	func testLogOfALongFile() async throws {
 		let model = try await openModel()
 
