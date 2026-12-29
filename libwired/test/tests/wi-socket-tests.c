@@ -54,6 +54,7 @@ WI_TEST_EXPORT void						wi_test_socket_read_buffer(void);
 WI_TEST_EXPORT void						wi_test_socket_listen(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_interrupted(void);
 WI_TEST_EXPORT void						wi_test_socket_interrupt_callback(void);
+WI_TEST_EXPORT void						wi_test_socket_connect_set_clock(void);
 WI_TEST_EXPORT void						wi_test_socket_set_clock(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple(void);
 WI_TEST_EXPORT void						wi_test_socket_connect_multiple_close(void);
@@ -481,6 +482,32 @@ void wi_test_socket_interrupt_callback(void) {
 
 
 /* a timeout stays as long as it was when somebody sets the clock during the wait */
+void wi_test_socket_connect_set_clock(void) {
+	static const int		offsets[] = { 3600, -3600 };
+	wi_address_t			*address;
+	wi_time_interval_t		interval;
+	wi_uinteger_t			i;
+	
+	address = _wi_test_socket_silent_address();
+	
+	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
+		_wi_test_socket_offset = offsets[i];
+		wi_socket_interrupt_callback = _wi_test_socket_set_clock;
+		interval = wi_monotonic_time_interval();
+		
+		WI_TEST_ASSERT_FALSE(wi_socket_connect(wi_socket_with_address(address, WI_SOCKET_TCP), 1.0), "");
+		WI_TEST_ASSERT_EQUALS(wi_error_code(), ETIMEDOUT, "");
+		
+		interval = wi_monotonic_time_interval() - interval;
+		wi_socket_interrupt_callback = NULL;
+		wi_test_clock_offset = 0;
+		
+		WI_TEST_ASSERT_TRUE(interval > 0.9 && interval < 5.0, "%f with an offset of %d", interval, offsets[i]);
+	}
+}
+
+
+
 void wi_test_socket_set_clock(void) {
 #ifdef WI_SSL
 	static const int		offsets[] = { 3600, -3600 };
