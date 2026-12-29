@@ -2,6 +2,14 @@
 
 Chat, news and file sharing on your own server. No cloud, no company in between, just you and the people you invite.
 
+**Come say hi!** Get [Wired Classic 2.1 beta 1](https://github.com/docmeth02/wired/releases/tag/v2.1-beta1), connect to `wired.docmeth02.host` and create an account with this invitation code:
+
+```
+VVCUYVGMXAL447MB
+```
+
+A code only works once. Was somebody faster than you? Look here again later, I'll put up a new one.
+
 This is the good old Wired 1.x by Zanka Software. The last sources were from 2011 and didn't run on anything current any more, so I brought them back: a new client and server app for the Mac, a server for Linux and Docker, and encryption that is up to date.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/chat-dark.png"><img src="screenshots/chat-light.png" alt="The chat of a server in Wired Classic, with the pages of two servers in the sidebar"></picture>
@@ -30,6 +38,7 @@ Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps ru
 
 | Version | What it is | Needs |
 |---|---|---|
+| **2.1**, in beta | The same apps with message boards, pictures, stored chat and profiles, see [New in 2.1](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/wired-2.1.md) | macOS 14 |
 | **2.0**, release candidate | The new **Wired Classic** and **Wired Classic Server** | macOS 14 |
 | **1.4.x** | The original Wired Classic and its Wired Server. They still get fixes, but no new features | macOS 12 |
 
@@ -58,6 +67,7 @@ The Mac apps are notarized. If macOS still complains about a brand-new release, 
 | [Versions and compatibility](docs/compatibility.md) | Which version is which, what works together, letting old clients connect |
 | [Building it yourself](docs/building.md) | How to build and test, and what is in which folder |
 | [Making a release](docs/releases.md) | Packages, Docker images, notarizing |
+| [Protocol 1.2](https://github.com/docmeth02/wired/blob/v2.1-beta1/docs/protocol/rfc4.txt) | The draft of the protocol of 2.1, for those who write a client or a server |
 
 Found a bug or miss something? Tell me in the [issues](https://github.com/docmeth02/wired/issues).
 
