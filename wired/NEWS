@@ -108,6 +108,8 @@ NEWS
   back, and don't end those that are about to start when it is set forward
 - Don't stop everything that happens at regular times, such as registering with
   trackers and removing old data, for as long as the clock was set back
+- Leave out the middle of lines in the log that are longer than 4096 bytes, so that
+  nobody can fill it with a few commands
 
 2.0
 - A user list that is requested right after somebody was announced in a chat no
