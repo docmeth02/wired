@@ -197,6 +197,39 @@ docker compose restart wired
 
 This lifts all temporary bans. What is in the file `banlist` stays.
 
+## Resetting accounts or the whole server
+
+Nobody can log in as administrator any more, or the rights are mixed up? Move the accounts and groups away, and the server creates new ones when it starts:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && mv users groups "$to"'
+docker compose start wired
+docker compose logs wired | grep "Created the account"
+```
+
+The last command shows the new password of `admin`. The old files are in `/data/replaced`, in a folder with the date. If `wired.conf` doesn't have the line `new accounts group = Members`, the new server has no groups.
+
+To the server, these are new accounts, even if they have the same names. **Boards that you had closed for `guest` or a group are open to them until you do this**, and `admin` can't edit what the old `admin` has written:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps wired restore-accounts admin guest group:Members group:Moderators
+docker compose start wired
+```
+
+It lists what it changes and asks first. It also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
+
+To start all over, move everything but the shared files and the certificate away, and look for the new password as above:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in etc/wired.conf users groups banlist news news.original database database.old pictures pictures.old; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
+docker compose start wired
+```
+
+The shared files stay as they are. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
+
 ## Bridge networking
 
 `compose.yaml` shows how to publish ports instead of using the network of the host. Depending on the Docker setup (rootless, Docker Desktop) the server then sees one address for all clients, so that limits on logins and connections, and what is in `banlist`, hit everyone. Users who ban somebody with the same address as their own only disconnect them, so nobody locks everybody out by this. The same happens to all clients with IPv6 as long as the network of the project has none, which is the default; `networks: {default: {enable_ipv6: true}}` in `compose.yaml`, without `network_mode: bridge`, changes that. The server also can't list itself in its own tracker: set `register = no`, or name another tracker.

@@ -86,6 +86,33 @@ The pictures are in the folder `pictures`, which you can copy after that. You ma
 
 If you restore the whole folder, run `sudo -u wired wiredctl restore-database` once before you start the server.
 
+## Resetting accounts or the whole server
+
+Nobody can log in as administrator any more, or the rights are mixed up? Move the accounts and groups away and let `wired-setup` create new ones. It prints the new password of `admin`:
+
+```sh
+sudo systemctl stop wired
+sudo -u wired sh -c 'cd /var/lib/wired && umask 077 && to="replaced/$(date +%Y-%m-%d-%H%M%S)" && mkdir -p "$to" && mv users groups "$to"'
+sudo -u wired wired-setup server
+sudo -u wired wiredctl restore-accounts admin group:Members group:Moderators
+sudo systemctl start wired
+```
+
+The old files are in `/var/lib/wired/replaced`, in a folder with the date. If `wired.conf` doesn't have the line `new accounts group = Members`, there are no new groups.
+
+To the server, these are new accounts, even if they have the same names. With `restore-accounts`, `admin` can still edit what the old `admin` has written, and boards that were closed for a group stay closed. It lists what it changes and asks first. It also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. If you create the account `guest` again, do the same with `guest`, or it can read boards that you had closed for it. This works for 90 days.
+
+To start all over, move everything but the shared files and the certificate away:
+
+```sh
+sudo systemctl stop wired
+sudo -u wired sh -c 'cd /var/lib/wired && umask 077 && to="replaced/$(date +%Y-%m-%d-%H%M%S)" && mkdir -p "$to" && for name in etc/wired.conf users groups banlist news news.original database database.old pictures pictures.old; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
+sudo -u wired wired-setup server
+sudo systemctl start wired
+```
+
+The shared files stay as they are. If `files` was in another place, set it again before you start the server. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
+
 ## File names
 
 File names are case-sensitive on Linux, and two names that look the same can still be two files if their accents are stored differently.
