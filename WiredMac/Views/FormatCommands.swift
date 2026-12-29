@@ -62,18 +62,6 @@ extension TextColor {
 		case .brightWhite: String(localized: "Bright White")
 		}
 	}
-
-	/// A dot in this color for a menu.
-	var image: NSImage {
-		let shade = shade(on: .textBackgroundColor)
-
-		return NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
-			shade.setFill()
-			NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
-
-			return true
-		}
-	}
 }
 
 /// The formats of the text in the field that has the focus. Without such a field, they can't be chosen.

@@ -1,16 +1,6 @@
 import AppKit
 import Observation
 
-/// Something that characters can have or not.
-enum CharacterFormat: CaseIterable {
-	case bold, italic, strike, code
-}
-
-/// What lines can be.
-enum LineFormat: CaseIterable {
-	case quote, bullets, numbers, fixedWidth
-}
-
 /// Knows the field for the menu with the formats.
 @MainActor @Observable
 final class FormattingFocus {
@@ -21,24 +11,6 @@ final class FormattingFocus {
 /// The formatting of the text in a field. The attributes for the look follow from two others that only say what the text is.
 @MainActor @Observable
 final class TextFormatter {
-	/// The blocks that a line belongs to. Lines with the same numbers belong together.
-	fileprivate struct LineStyle: Hashable {
-		var quote: Int?
-		var item: Int?
-		var depth = 1
-		var isNumbered = false
-		var pre: Int?
-
-		func has(_ format: LineFormat) -> Bool {
-			switch format {
-			case .quote: quote != nil
-			case .bullets: item != nil && !isNumbered
-			case .numbers: item != nil && isNumbered
-			case .fixedWidth: pre != nil
-			}
-		}
-	}
-
 	/// What the user has selected, or how the next characters will be.
 	private(set) var style = CharacterStyle()
 	private var line = LineStyle()
@@ -575,65 +547,6 @@ final class TextFormatter {
 	}
 }
 
-private extension FormattedText {
-	/// Without other formatting of lines.
-	func with(_ formats: Set<LineFormat>) -> Self {
-		Self(string, styles: styles.filter { style in
-			switch style.kind {
-			case .quote: formats.contains(.quote)
-			case .item: formats.contains(.bullets)
-			case .number: formats.contains(.numbers)
-			case .pre: formats.contains(.fixedWidth)
-			case .bold, .italic, .strike, .code, .color, .link: true
-			}
-		})
-	}
-}
-
-extension CharacterStyle {
-	subscript(format: CharacterFormat) -> Bool {
-		get {
-			switch format {
-			case .bold: isBold
-			case .italic: isItalic
-			case .strike: isStruck
-			case .code: isCode
-			}
-		}
-		set {
-			switch format {
-			case .bold: isBold = newValue
-			case .italic: isItalic = newValue
-			case .strike: isStruck = newValue
-			case .code: isCode = newValue
-			}
-
-			// Code has no other formatting but a link. What the user has chosen last counts.
-			if newValue {
-				if format == .code {
-					(isBold, isItalic, isStruck, color) = (false, false, false, nil)
-				} else {
-					isCode = false
-				}
-			}
-		}
-	}
-
-	/// What both have.
-	fileprivate func common(with other: Self) -> Self {
-		var result = Self()
-
-		for format in CharacterFormat.allCases where self[format] && other[format] {
-			result[format] = true
-		}
-
-		result.color = color == other.color ? color : nil
-		result.link = link == other.link ? link : nil
-
-		return result
-	}
-}
-
 private extension NSAttributedString.Key {
 	static let characterStyle = NSAttributedString.Key("WiredCharacterStyle")
 	static let lineStyle = NSAttributedString.Key("WiredLineStyle")
@@ -659,7 +572,7 @@ private extension NSAttributedString {
 	}
 
 	/// The lines that a range touches, without their ends, and what each of them is by its last character.
-	func enumerateLines(in selection: NSRange? = nil, _ action: (TextFormatter.LineStyle?, NSRange) -> Void) {
+	func enumerateLines(in selection: NSRange? = nil, _ action: (LineStyle?, NSRange) -> Void) {
 		let string = string as NSString
 		let area = selection.map { string.paragraphRange(for: $0) } ?? NSRange(location: 0, length: length)
 		var position = area.location
@@ -670,7 +583,7 @@ private extension NSAttributedString {
 			let content = NSRange(location: line.location, length: line.length - (hasEnd ? 1 : 0))
 			let last = content.length > 0 ? NSMaxRange(content) - 1 : line.location
 
-			action(attribute(.lineStyle, at: last, effectiveRange: nil) as? TextFormatter.LineStyle, content)
+			action(attribute(.lineStyle, at: last, effectiveRange: nil) as? LineStyle, content)
 			position = NSMaxRange(line)
 		}
 	}
@@ -682,8 +595,8 @@ private extension NSMutableAttributedString {
 		setValue(style.flatMap { $0 == CharacterStyle() ? nil : $0 as Any }, for: key, in: range)
 	}
 
-	func setValue(_ style: TextFormatter.LineStyle?, for key: Key, in range: NSRange) {
-		setValue(style.flatMap { $0 == TextFormatter.LineStyle() ? nil : $0 as Any }, for: key, in: range)
+	func setValue(_ style: LineStyle?, for key: Key, in range: NSRange) {
+		setValue(style.flatMap { $0 == LineStyle() ? nil : $0 as Any }, for: key, in: range)
 	}
 
 	private func setValue(_ value: Any?, for key: Key, in range: NSRange) {
