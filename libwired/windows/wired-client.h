@@ -43,15 +43,27 @@ enum _wi_socket_state {
 	WI_SOCKET_ERROR,
 	WI_SOCKET_TIMEOUT
 };
+
+enum _wi_error_domain {
+	WI_ERROR_DOMAIN_NONE			= 0,
+	WI_ERROR_DOMAIN_ERRNO,
+	WI_ERROR_DOMAIN_GAI,
+	WI_ERROR_DOMAIN_REGEX,
+	WI_ERROR_DOMAIN_OPENSSL,
+	WI_ERROR_DOMAIN_OPENSSL_SSL
+};
 #endif
 
 typedef enum _wi_socket_type		wi_socket_type_t;
 typedef enum _wi_socket_tls_type	wi_socket_tls_type_t;
 typedef enum _wi_socket_state		wi_socket_state_t;
+typedef enum _wi_error_domain		wi_error_domain_t;
 
 void								wi_initialize(void);
 void								wi_release(wi_runtime_instance_t *);
 wi_string_t *						wi_error_string(void);
+wi_error_domain_t					wi_error_domain(void);
+wi_integer_t						wi_error_code(void);
 
 wi_pool_t *							wi_pool_alloc(void);
 wi_pool_t *							wi_pool_init(wi_pool_t *);
