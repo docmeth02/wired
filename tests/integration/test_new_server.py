@@ -7,6 +7,7 @@ import subprocess
 import unittest
 
 import client
+import system
 from harness import PRIVILEGES, REPOSITORY
 from test_compat import DEFAULT_DATA, read, shipped_config
 from test_joining import JoiningTestCase
@@ -98,7 +99,7 @@ class NewServerTest(NewServerTestCase):
         self.assert_alive(server)
 
 
-@unittest.skipUnless(shutil.which("sha1sum"), "needs sha1sum")
+@unittest.skipUnless(shutil.which("sha1sum") and not system.WINDOWS, "needs sha1sum and is only for Linux")
 class SetupTest(NewServerTestCase):
     """linux/wired-setup.in, which creates the files after an installation."""
 

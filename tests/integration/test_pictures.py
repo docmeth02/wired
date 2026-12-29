@@ -12,6 +12,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import account_line, user_fields, wait_until
 from test_boards import ADMIN, NEWS, BoardsTestCase, grants
 from test_maintenance import MaintenanceTestCase
@@ -123,11 +124,11 @@ class PicturesTestCase(BoardsTestCase):
 
     def check_deletion_that_fails(self, server, folder, number, entry, files):
         """The database only forgets the picture when the file is gone, and the log doesn't repeat it."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         member = self.pictures(server)
-        os.chmod(folder, 0o500)
-        self.addCleanup(lambda: os.path.isdir(folder) and os.chmod(folder, 0o700))
+        system.chmod(folder, 0o500)
+        self.addCleanup(lambda: os.path.isdir(folder) and system.chmod(folder, 0o700))
         self.assertEqual(0, member.run("DELETEENTRY", entry).code)
         server.wait_log("Could not delete 1 deleted pictures")
         for _ in range(3):
@@ -137,7 +138,7 @@ class PicturesTestCase(BoardsTestCase):
         self.assertEqual([(int(number),)], self.query(server, "SELECT number FROM pictures WHERE stored"))
         self.assertEqual(files, (self.stored(server), self.kept(server), self.attachments(server)))
         self.fetch(server, member, number, code=540)
-        os.chmod(folder, 0o700)
+        system.chmod(folder, 0o700)
         self.reload(server)
         wait_until(lambda: not self.query(server, "SELECT number FROM pictures WHERE stored"), message="the picture is still there")
         self.assertEqual(([], [], []), (self.stored(server), self.kept(server), self.attachments(server)))
@@ -832,7 +833,8 @@ class StorageTest(PicturesTestCase):
         server = self.start_pictures()
         member = self.pictures(server)
         number = self.attach(server, member)
-        self.assertEqual((0o700, 0o600), tuple(os.stat(server.path(*path)).st_mode & 0o777 for path in (("pictures",), ("pictures", number + ".new"))))
+        self.assertTrue(system.is_private(server.path("pictures")))
+        self.assertTrue(system.is_private(server.path("pictures", number + ".new")))
         self.show(member, number)
         self.assertEqual([number], [name for name in os.listdir(server.path("pictures")) if name != MARK])
         self.assertNotIn("pictures", " ".join(member.list("/")[0]))
@@ -1014,7 +1016,7 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         server.start()
         server.wait_log("Moved 1 pictures that the database doesn't know")
         self.assertEqual(([first], [later]), (self.stored(server), self.kept(server)))
-        self.assertEqual(0o700, os.stat(server.path("pictures.old")).st_mode & 0o777)
+        self.assertTrue(system.is_private(server.path("pictures.old")))
         self.assertEqual(1, len(self.attachments(server)))
         member = self.pictures(server)
         self.assertEqual(PNG, self.fetch(server, member, first))
@@ -1063,14 +1065,14 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
 
     def test_public_file_can_not_be_created(self):
         """The picture waits, and is not taken for one whose file somebody has deleted."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         server, number, path = self.start_with_a_picture_to_take_back()
         folder = os.path.dirname(server.file(path))
         # The server would remove a month that is empty.
         os.makedirs(os.path.join(folder, "other"))
-        os.chmod(folder, 0o500)
-        self.addCleanup(lambda: os.path.isdir(folder) and os.chmod(folder, 0o700))
+        system.chmod(folder, 0o500)
+        self.addCleanup(lambda: os.path.isdir(folder) and system.chmod(folder, 0o700))
         server.start()
         server.wait_log("Picture %s stays in" % number)
         for _ in range(2):
@@ -1078,7 +1080,7 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
             self.fetch(server, self.pictures(server), number, code=540)
             self.assertEqual(([], [number]), (self.stored(server), self.kept(server)))
         server.stop()
-        os.chmod(folder, 0o700)
+        system.chmod(folder, 0o700)
         server.start()
         server.wait_log("Got 1 pictures that the database knows back")
         self.check_taken_back(server, number, path)
@@ -1193,15 +1195,15 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
 
     def test_deletion_while_it_waits(self):
         """A deleted picture is gone even if it was still in the other folder, but nothing else there is."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         for surplus in (b"", b"x"):
             with self.subTest(surplus=surplus):
                 server, number, path = self.start_with_a_picture_to_take_back()
                 folder = os.path.dirname(server.file(path))
                 os.makedirs(os.path.join(folder, "other"))
-                os.chmod(folder, 0o500)
-                self.addCleanup(lambda folder=folder: os.path.isdir(folder) and os.chmod(folder, 0o700))
+                system.chmod(folder, 0o500)
+                self.addCleanup(lambda folder=folder: os.path.isdir(folder) and system.chmod(folder, 0o700))
                 unknown = str(int(number) + 1)
                 shutil.copy(server.path("pictures.old", number), server.path("pictures.old", unknown))
                 server.start()
@@ -1221,12 +1223,12 @@ class OtherDatabaseTest(PicturesTestCase, MaintenanceTestCase):
         server, number, path = self.start_with_a_picture_to_take_back()
         folder = os.path.dirname(server.file(path))
         os.makedirs(os.path.join(folder, "other"))
-        os.chmod(folder, 0o500)
+        system.chmod(folder, 0o500)
         try:
             server.start()
             server.wait_log("Picture %s stays in" % number)
         finally:
-            os.chmod(folder, 0o700)
+            system.chmod(folder, 0o700)
         entry = self.entries(self.pictures(server))[0][-1]["id"]
         self.check_deletion_that_fails(server, server.path("pictures.old"), number, entry, ([], [number], []))
 

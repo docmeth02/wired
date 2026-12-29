@@ -1,6 +1,5 @@
 """Wired 1.2: rights of accounts and groups, and that nobody hands out more than they have (RFC 4, section 5.4)."""
 
-import fcntl
 import os
 import re
 import threading
@@ -8,6 +7,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import DaemonTestCase, account_line, group_fields, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
@@ -450,16 +450,12 @@ class WithdrawnTest(RightsTestCase):
         """Withdraws the rights while the folder is locked, and sends the commands before this takes effect. The server
         waits 5 seconds for a folder. The reload goes on without it then, while the commands still wait."""
         connections = [(self.extended(server, name, "secret", extension=extension), command) for name, extension, command in commands]
-        descriptor = os.open(server.path("of " + folder), os.O_RDONLY)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("of " + folder)):
             change()
             time.sleep(2.5)
             tags = [(connection, connection.send_tagged(*command), command) for connection, command in connections]
             for connection, *_ in tags:
                 connection.wait_for(602)
-        finally:
-            os.close(descriptor)
         before = {name: server.read("of %s/%s" % (name, name)) for name in ("users", "groups")}
         for connection, tag, command in tags:
             with self.subTest(command[0]):

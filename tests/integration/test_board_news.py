@@ -5,11 +5,11 @@ import itertools
 import os
 import random
 import re
-import signal
 import time
 import unittest
 
 import client
+import system
 from harness import slowness, user_fields, wait_until
 from test_boards import NEWS, WITHOUT_BOARDS, BoardsTestCase, grants
 
@@ -142,7 +142,7 @@ class ImportTest(NewsTestCase):
         self.assertEqual(([NEWS, "News"], {"news": "1", "position": "1", "topics": "4", "last": topics[-1]["id"], "unread": "0", "write": "1",
                                            "answer": "1"}), (board.fields, board.attributes))
         self.assertEqual((before, before), (self.read(server), self.read(server, "news.original")))
-        self.assertEqual(0, os.stat(server.path("news.original")).st_mode & 0o077)
+        self.assertTrue(system.is_private(server.path("news.original")))
         self.assertEqual(posts, self.news(self.login(server)))
         # They belong to nobody.
         self.assertEqual((516, 516), (guest.run("EDIT", topics[0]["id"], "x").code, guest.run("DELETEENTRY", topics[0]["id"]).code))
@@ -466,7 +466,7 @@ class FailureTest(NewsTestCase):
         self.assertEqual(["five", "four", "three", "two", "one"], self.texts(plain))
         self.assertEqual(500, editor.run("WRITE", "b" + NEWS, "x").code)
         self.assert_nothing(guest, 322, 352)
-        self.assertEqual(0, os.stat(server.path("news.authors")).st_mode & 0o077)
+        self.assertTrue(system.is_private(server.path("news.authors")))
         self.start_store(server)
         self.assertEqual(["five", "four", "three", "two", "one"], self.texts(plain))
         messages = [guest.wait_for(352) for _ in range(3)]
@@ -602,22 +602,22 @@ class FailureTest(NewsTestCase):
 
     def test_file_can_not_be_written(self):
         """The board is the original. The file gets it later."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         server = self.start_news(config={"news": "folder/news"}, start=False)
         os.mkdir(server.path("folder"))
         server.write("folder/news", old_post("one"))
         server.start()
         editor, plain = self.member(server, "editor"), self.login(server)
-        self.addCleanup(os.chmod, server.path("folder"), 0o700)
-        os.chmod(server.path("folder"), 0o500)
+        self.addCleanup(system.chmod, server.path("folder"), 0o700)
+        system.chmod(server.path("folder"), 0o500)
         self.assertEqual(0, editor.run("POST", "two").code)
         self.assertEqual((["two", "one"], ["two"]), (self.texts(plain), [plain.wait_for(322).fields[2]]))
         self.assertEqual(old_post("one"), self.read(server, "folder/news"))
         # Without the file, the news could not go on alone.
         admin = self.extended(server, "admin", "secret")
         self.assertEqual(500, admin.run("EDITBOARD", NEWS, "news=0").code)
-        os.chmod(server.path("folder"), 0o700)
+        system.chmod(server.path("folder"), 0o700)
         self.assertEqual(0, editor.run("POST", "three").code)
         self.assertEqual(self.news(plain), self.read(server, "folder/news").split(GS))
         self.assertEqual(0, admin.run("EDITBOARD", NEWS, "news=0").code)
@@ -642,7 +642,7 @@ class FailureTest(NewsTestCase):
 
 class CrashTest(NewsTestCase):
     def crash(self, server):
-        server.process.send_signal(signal.SIGKILL)
+        server.process.kill()
         server.process.wait()
 
     def assert_consistent(self, server, connection):

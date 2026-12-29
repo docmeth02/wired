@@ -12,6 +12,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import account_line, slowness, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
@@ -686,7 +687,7 @@ class UnfinishedDeletionTest(HistoryTestCase):
 
     def test_account_that_can_not_be_deleted(self):
         """It stays with its entries, also if it is missing later."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can write everywhere")
         server = self.start(manager=MODERATOR)
         server.stop()
@@ -697,10 +698,10 @@ class UnfinishedDeletionTest(HistoryTestCase):
         server.start()
         manager, member = self.member(server, "manager"), self.member(server)
         self.say(member, "one")
-        self.addCleanup(os.chmod, server.path("folder"), 0o700)
-        os.chmod(server.path("folder"), 0o500)
+        self.addCleanup(system.chmod, server.path("folder"), 0o700)
+        system.chmod(server.path("folder"), 0o500)
         self.assertEqual(500, manager.run("DELETEUSER", "member", "entries=1").code)
-        os.chmod(server.path("folder"), 0o700)
+        system.chmod(server.path("folder"), 0o700)
         self.assertEqual(0, self.count(server, "accounts", "unwanted"))
         self.say(member, "two")
         self.assertEqual(["one", "two"], self.texts(member))
@@ -1095,7 +1096,7 @@ class FailureTest(HistoryTestCase):
                 file.write(os.urandom(4096))
 
         def read_only(server):
-            os.chmod(server.path("database"), 0o400)
+            system.chmod(server.path("database"), 0o400)
 
         for damage in (newer, damaged, read_only):
             with self.subTest(damage.__name__):

@@ -5,12 +5,12 @@ import random
 import re
 import signal
 import sqlite3
-import stat
 import threading
 import time
 import unittest
 
 import client
+import system
 from harness import (ALL_PRIVILEGES, DaemonTestCase, PRIVILEGES, account_line, group_fields, user_fields, wait_until)
 
 DAY = 86400
@@ -59,7 +59,7 @@ class IdentitiesTest(IdentityTestCase):
         before = server.read("users") + server.read("groups")
         server.restart()
         self.assertEqual(before, server.read("users") + server.read("groups"))
-        self.assertEqual(0o600, stat.S_IMODE(os.stat(server.path("users")).st_mode))
+        self.assertTrue(system.is_private(server.path("users")))
 
     def test_added_at_a_reload_and_a_login(self):
         server = self.start_server()
@@ -163,7 +163,7 @@ class IdentitiesTest(IdentityTestCase):
         return server
 
     def make_read_only(self, server):
-        os.chmod(server.path("accounts"), 0o500)
+        system.chmod(server.path("accounts"), 0o500)
         if os.access(server.path("accounts"), os.W_OK):
             self.skipTest("this user can write everywhere")
 
@@ -174,7 +174,7 @@ class IdentitiesTest(IdentityTestCase):
         server.start()
         member, replaced = self.login(server, "member"), self.login(server, "replaced", "one")
         self.assertEqual({}, server.identities("accounts/users"))
-        os.chmod(server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o700)
         # The session has no identity by which the server could tell that this is another account.
         self.edit(server, "accounts/users", lambda text: text.replace(client.password_hash("one"), client.password_hash("two")))
         self.reload_completely(server)
@@ -190,7 +190,7 @@ class IdentitiesTest(IdentityTestCase):
         self.edit(server, "accounts/users", lambda text: re.sub(r"(?m)^(member:.*):id=.*$", r"\1", text))
         self.make_read_only(server)
         self.reload_completely(server)
-        os.chmod(server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o700)
         member.wait_closed()
         bystander.sync()
 
@@ -206,7 +206,7 @@ class IdentitiesTest(IdentityTestCase):
         self.reload_completely(server)
         member.sync()
         self.assertEqual([(None,)], self.query(server, "SELECT login FROM accounts WHERE identity = ?", identity))
-        os.chmod(server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o700)
 
     def test_older_versions_change_the_files(self):
         """2.0 keeps the fields, 1.4.2 drops them from accounts that it changes. The database has a copy of them."""
@@ -372,7 +372,7 @@ class DatabaseTest(IdentityTestCase):
     def test_files_are_private(self):
         server = self.start_server()
         for suffix in ("", "-wal", "-shm"):
-            self.assertEqual(0o600, stat.S_IMODE(os.stat(server.path("database" + suffix)).st_mode))
+            self.assertTrue(system.is_private(server.path("database" + suffix)))
         server.stop()
         self.assertFalse(os.path.exists(server.path("database-wal")))
         self.assertEqual([("ok",)], self.query(server, "PRAGMA integrity_check"))
@@ -429,7 +429,7 @@ class DatabaseTest(IdentityTestCase):
     def test_read_only(self):
         server = self.start_server(member={})
         server.stop()
-        os.chmod(server.path("database"), 0o400)
+        system.chmod(server.path("database"), 0o400)
         if os.access(server.path("database"), os.W_OK):
             self.skipTest("this user can write everywhere")
         server.start()

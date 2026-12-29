@@ -1,7 +1,6 @@
 """Wired 1.2: registration, invitation codes, the own password and pages for the sysop (RFC 4, section 10)."""
 
 import datetime
-import fcntl
 import itertools
 import os
 import random
@@ -13,6 +12,7 @@ import time
 import unittest
 
 import client
+import system
 from harness import PRIVILEGES, account_line, group_fields, user_fields, wait_until
 from test_extensions import ExtensionsTestCase
 from test_identities import IdentityTestCase
@@ -311,14 +311,10 @@ class CrashTest(JoiningTestCase):
         code, _ = self.code(self.member(server, "inviter"))
         with open(server.path("other"), "w"):
             pass
-        folder = os.open(server.path("accounts"), os.O_RDONLY)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("accounts")):
             self.visitor(server).send_tagged("REGISTER", "zoe", SECRET, "code=" + code)
             wait_until(lambda: self.reservations(server))
             self.kill(server)
-        finally:
-            os.close(folder)
         self.assertEqual(1, len(self.reservations(server)))
         server.start()
         self.assertFalse(self.assert_settled(server, "zoe", code))
@@ -327,17 +323,13 @@ class CrashTest(JoiningTestCase):
         """Another program locks the database, so the code can't be marked as used."""
         server = self.start_with_folder()
         code, _ = self.code(self.member(server, "inviter"))
-        folder = os.open(server.path("accounts"), os.O_RDONLY)
         other_program = sqlite3.connect(server.path("database"), isolation_level=None)
         self.addCleanup(other_program.close)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("accounts")):
             visitor = self.visitor(server)
             tag = visitor.send_tagged("REGISTER", "zoe", SECRET, "code=" + code)
             wait_until(lambda: self.reservations(server))
             other_program.execute("BEGIN IMMEDIATE")
-        finally:
-            os.close(folder)
         self.assertEqual(0, visitor.result(tag).code)
         self.assertIn("zoe", server.identities("accounts/users"))
         self.kill(server)
@@ -350,12 +342,8 @@ class CrashTest(JoiningTestCase):
         """Without a crash, the code is valid again at once."""
         server = self.start_with_folder()
         code, _ = self.code(self.member(server, "inviter"))
-        folder = os.open(server.path("accounts"), os.O_RDONLY)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("accounts")):
             self.assertEqual(500, self.register(server, "zoe", code).code)
-        finally:
-            os.close(folder)
         self.assertFalse(self.assert_settled(server, "zoe", code))
 
     def test_account_is_gone_before_the_code_is_settled(self):
@@ -607,9 +595,7 @@ class CodesTest(JoiningTestCase):
         server.start()
         code, _ = self.code(self.member(server, "inviter"))
         watcher = self.login(server, "admin")
-        folder = os.open(server.path("accounts"), os.O_RDONLY)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("accounts")):
             self.edit(server, "accounts/users", lambda text: text.replace("invite=1", "invite=0"))
             visitor = self.visitor(server)
             self.reload(server)
@@ -620,8 +606,6 @@ class CodesTest(JoiningTestCase):
             time.sleep(1)
             os.rename(server.path("accounts/new"), server.path("accounts/users"))
             watcher.wait_for(602)
-        finally:
-            os.close(folder)
         self.assertEqual(543, visitor.result(tag).code)
         self.assertNotIn("zoe", server.identities("accounts/users"))
 
@@ -631,17 +615,13 @@ class CodesTest(JoiningTestCase):
         inviter = self.member(server, "inviter")
         codes = [self.code(inviter)[0] for _ in range(2)]
         visitors = [self.visitor(server) for _ in codes]
-        folder = os.open(server.path("accounts"), os.O_RDONLY)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        with system.locked_folder(server.path("accounts")):
             tags = []
             for visitor, name, code in zip(visitors, ("zoe", "yves"), codes):
                 tags.append(visitor.send_tagged("REGISTER", name, SECRET, "code=" + code))
                 time.sleep(0.5)
             guesser = self.visitor(server)
             self.assertEqual([543] * 5, [self.register(server, "xaver", "wrong%d" % number, connection=guesser).code for number in range(5)])
-        finally:
-            os.close(folder)
         self.assertEqual([0, 541], [visitor.result(tag).code for visitor, tag in zip(visitors, tags)])
         self.assertEqual(1, len(self.codes(inviter)))
         self.assertNotIn("yves", server.identities("accounts/users"))

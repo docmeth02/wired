@@ -1,7 +1,6 @@
 """Wired 1.2: reading and changing the settings of the server (RFC 4, section 10.10)."""
 
 import base64
-import fcntl
 import os
 import random
 import re
@@ -10,6 +9,7 @@ import threading
 import time
 
 import client
+import system
 from harness import account_line, group_fields, user_fields, wait_until
 from test_rights import RightsTestCase, rights_line
 
@@ -200,7 +200,7 @@ class SettingsTest(SettingsTestCase):
         lines = ("# My server\n\n#ban time = 5\n#idle time = 1800\n#  name = none\n" + lines.replace("idle time = 600\n", "")
                  .replace("ban time = 1800\n", " Ban Time=5\nban time = 1000\n\t# last\nBAN TIME =2000\n") + "# end")
         self.write_config(server, lines)
-        os.chmod(server.config_path, 0o640)
+        system.chmod(server.config_path, 0o640)
         server.start()
         connection = self.session(server)
         self.assertEqual("2000", self.values(connection)["ban-time"])
@@ -425,18 +425,18 @@ class FileTest(SettingsTestCase):
     def test_write_protected(self):
         server = self.start()
         connection = self.session(server)
-        os.chmod(server.config_path, 0o444)
+        system.chmod(server.config_path, 0o444)
         self.settings(connection)
         self.assertEqual("unwritable", self.state)
         self.assert_refused(connection, 500, "idle-time=700", file="unwritable")
-        os.chmod(server.config_path, 0o644)
+        system.chmod(server.config_path, 0o644)
         os.mkdir(server.path("etc"))
         os.rename(server.config_path, server.path("etc", "x.conf"))
         os.symlink("etc/x.conf", server.config_path)
-        os.chmod(server.path("etc"), 0o500)
-        self.addCleanup(os.chmod, server.path("etc"), 0o700)
+        system.chmod(server.path("etc"), 0o500)
+        self.addCleanup(system.chmod, server.path("etc"), 0o700)
         self.assert_refused(connection, 500, "idle-time=700", "banner=" + base64.b64encode(PNG).decode(), file="unwritable")
-        os.chmod(server.path("etc"), 0o700)
+        system.chmod(server.path("etc"), 0o700)
         self.settings(connection)
         self.assertEqual("writable", self.state)
         self.assertEqual(0, self.change(connection, "idle-time=700")[0])
@@ -453,12 +453,10 @@ class FileTest(SettingsTestCase):
         """Like Wired Classic Server.app does while it writes."""
         server = self.start()
         connection = self.session(server)
-        descriptor = os.open(server.root, os.O_RDONLY)
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        tag = connection.send_tagged("SETSETTINGS", "idle-time=700")
-        time.sleep(0.5)
-        self.write_config(server, self.config(server) + "ban time = 7000\n")
-        os.close(descriptor)
+        with system.locked_folder(server.root):
+            tag = connection.send_tagged("SETSETTINGS", "idle-time=700")
+            time.sleep(0.5)
+            self.write_config(server, self.config(server) + "ban time = 7000\n")
         result = connection.result(tag)
         self.assertEqual((500, {"file": "changed"}), (result.code, result.attributes))
         self.assertNotIn("700\n", self.config(server).replace("7000\n", ""))
@@ -479,10 +477,8 @@ class FileTest(SettingsTestCase):
                 time.sleep(0.05)
 
         def write():
-            descriptor = os.open(server.root, os.O_RDONLY)
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            self.write_config(server, self.config(server) + "bandwidth = 5000\n")
-            os.close(descriptor)
+            with system.locked_folder(server.root):
+                self.write_config(server, self.config(server) + "bandwidth = 5000\n")
             server.send_signal(signal.SIGHUP)
 
         threads = [threading.Thread(target=change, args=(number,)) for number in range(6)] + [threading.Thread(target=write)]
@@ -507,12 +503,10 @@ class FileTest(SettingsTestCase):
         os.rename(server.config_path, server.path("etc", "x.conf"))
         os.symlink("etc/x.conf", server.config_path)
         connection = self.session(server, "manager")
-        descriptor = os.open(server.path("etc"), os.O_RDONLY)
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        tag = connection.send_tagged("SETSETTINGS", "idle-time=700")
-        time.sleep(0.3)
-        self.assertEqual(0, self.session(server).run("EDITUSER", *user_fields("manager", **MANAGER), "rights=change-settings=0").code)
-        os.close(descriptor)
+        with system.locked_folder(server.path("etc")):
+            tag = connection.send_tagged("SETSETTINGS", "idle-time=700")
+            time.sleep(0.3)
+            self.assertEqual(0, self.session(server).run("EDITUSER", *user_fields("manager", **MANAGER), "rights=change-settings=0").code)
         self.assertEqual(516, connection.result(tag).code)
         self.assertEqual("600", self.values(self.session(server))["idle-time"])
 

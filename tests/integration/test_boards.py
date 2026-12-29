@@ -4,7 +4,6 @@ import concurrent.futures
 import itertools
 import os
 import re
-import signal
 import threading
 import time
 import unittest
@@ -1106,7 +1105,7 @@ class RacesTest(BoardsTestCase):
         for _ in range(3):
             board = self.create(admin, "Board", "closed=1", grants(("user", "member", 1, None, None)))
             numbers += [int(self.write(admin, "b" + board)) for _ in range(2)]
-            server.process.send_signal(signal.SIGKILL)
+            server.process.kill()
             server.process.wait()
             server.start()
             admin = self.extended(server, "admin", "secret")

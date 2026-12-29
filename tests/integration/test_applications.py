@@ -4,6 +4,7 @@ import os
 import signal
 import sys
 import time
+import unittest
 
 from harness import STOP_TIMEOUT, account_line, user_fields, wait_until
 from test_joining import DAY, OTHER, SECRET, JoiningTestCase
@@ -170,6 +171,7 @@ class ApplicationsTest(ApplicationsTestCase):
                          [message.fields[0] for message in self.applications(self.member(server, "approver"))])
         self.member(server)
 
+    @unittest.skipUnless(hasattr(os, "wait4"), "only wait4() tells how much memory a program needed")
     def test_memory_with_many_accounts(self):
         """The accounts are read once for all applications, and not again for each of them."""
         server = self.start(users="".join(account_line(user_fields("user%d" % number, "secret")) for number in range(300)))

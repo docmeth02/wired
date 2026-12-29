@@ -1,16 +1,19 @@
 """The commands of the server that copy and restore its database, and give accounts back what an older version drops."""
 
 import os
-import pty
 import re
 import sqlite3
 import subprocess
 import unittest
 
 import client
+import system
 from harness import ALL_PRIVILEGES, account_line, group_fields, user_fields
 from test_boards import grants
 from test_history import HistoryTestCase, MEMBER, MODERATOR
+
+if not system.WINDOWS:
+    import pty
 
 
 class MaintenanceTestCase(HistoryTestCase):
@@ -47,7 +50,7 @@ class DatabaseTest(MaintenanceTestCase):
         number = self.say(member, "secret text")
         self.assertEqual(0, member.run("DELETEENTRY", number).code)
         self.assertIn(server.path("copy"), self.command(server, "backup-database", "copy"))
-        self.assertEqual(0o600, os.stat(server.path("copy")).st_mode & 0o777)
+        self.assertTrue(system.is_private(server.path("copy")))
         self.say(member, "three")
         self.assertEqual([("one",), ("two",)], self.query_file(server.path("copy"), "SELECT text FROM entries"))
         with open(server.path("copy"), "rb") as file:
@@ -93,7 +96,7 @@ class DatabaseTest(MaintenanceTestCase):
         server.stop()
         self.command(server, "restore-database", "copy")
         self.assertEqual(["copy", "database", "database.old"], self.files(server))
-        self.assertEqual(0o600, os.stat(server.path("database")).st_mode & 0o777)
+        self.assertTrue(system.is_private(server.path("database")))
         self.assertEqual([(2,)], self.query_file(server.path("database.old"), "SELECT COUNT(*) FROM entries"))
         server.start()
         member = self.member(server)
@@ -203,6 +206,7 @@ class DatabaseTest(MaintenanceTestCase):
                     self.assertEqual(before, file.read())
                 self.assertEqual(["copy", "database"], self.files(server))
 
+    @unittest.skipIf(system.WINDOWS, "wiredctl is a script for other systems")
     def test_wiredctl(self):
         """It passes the arguments as they are, and the flags of the installation."""
         server = self.start(config={"database": "data base"})
@@ -372,6 +376,7 @@ class AccountsTest(MaintenanceTestCase):
         output = self.command(server, "restore-accounts")
         self.assertRegex(output, "(?s)nobody,.*another password.*member,")
 
+    @unittest.skipIf(system.WINDOWS, "Python has no terminals there")
     def test_answer(self):
         for answer, restored in ((b"n\n", False), (b"\n", False), (b"y\n", True)):
             with self.subTest(answer):
@@ -386,6 +391,7 @@ class AccountsTest(MaintenanceTestCase):
                 self.assertEqual((0, True), (process.returncode, b"Put them back?" in output))
                 self.assertEqual(restored, ":id=" in self.line(server, "member"))
 
+    @unittest.skipIf(system.WINDOWS, "Python has no terminals there")
     def test_changed_while_asking(self):
         server = self.start_and_go_back()
         master, slave = pty.openpty()

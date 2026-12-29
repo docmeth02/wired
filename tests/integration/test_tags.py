@@ -7,6 +7,7 @@ import threading
 import time
 
 import client
+import system
 from client import EOT
 from harness import UPLOADS, user_fields, wait_until
 from test_extensions import ExtensionsTestCase, HASH
@@ -132,22 +133,22 @@ class TagsTest(ExtensionsTestCase):
                 self.assertNotIn(500, [message.code for message in result.messages])
 
     def test_unreadable_folder_is_no_error_of_the_list(self):
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can read everything")
         for method in ("live", "index"):
             server = self.start_server({"search method": method, "index": "files.index", "index time": 0},
                                        files={"files/closed/x": ""})
             if method == "index":
                 server.wait_log("Indexed")
-            os.chmod(server.file("closed"), 0o300)
-            self.addCleanup(lambda path: os.path.exists(path) and os.chmod(path, 0o700), server.file("closed"))
+            system.chmod(server.file("closed"), 0o300)
+            self.addCleanup(lambda path: os.path.exists(path) and system.chmod(path, 0o700), server.file("closed"))
             connection = self.extended(server)
             for command, code in ((("LIST", "/"), 410), (("SEARCH", "closed"), 420)):
                 with self.subTest(command, method=method):
                     result = self.assert_result(0, connection, *command)
                     self.assertIn("/closed", [message.fields[0] for message in result.messages if message.code == code])
             self.assertEqual(500, connection.run("STAT", "/closed").code)
-            os.chmod(server.file("closed"), 0o700)
+            system.chmod(server.file("closed"), 0o700)
 
     # Login
 
@@ -345,12 +346,12 @@ class TransfersTest(ExtensionsTestCase):
 
     def test_failure_of_the_command_itself(self):
         """Before the first 400 or 401, only the result of the command tells about it."""
-        if os.getuid() == 0:
+        if system.user_id() == 0:
             self.skipTest("root can read everything")
         server = self.start_server(files={"files/data": self.DATA})
-        os.chmod(server.file("data"), 0)
-        os.chmod(server.file("Uploads"), 0o500)
-        self.addCleanup(os.chmod, server.file("Uploads"), 0o700)
+        system.chmod(server.file("data"), 0)
+        system.chmod(server.file("Uploads"), 0o500)
+        self.addCleanup(system.chmod, server.file("Uploads"), 0o700)
         for extension in (client.EXTENSION, client.TAGS_ONLY):
             connection = self.extended(server, extension=extension)
             for command in (("GET", "/data", 0), self.put("/Uploads/new", self.DATA)):

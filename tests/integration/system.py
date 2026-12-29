@@ -123,7 +123,8 @@ if WINDOWS:
         flags, *entries = text.value.replace(")", "").split("(")
         kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
         kernel32.LocalFree(descriptor)
-        return "P" in flags[2:] and sorted(entries) == sorted(["A;;FA;;;BA", "A;;FA;;;SY", "A;;FA;;;" + USER_SID])
+        inherited = "OICI" if os.path.isdir(path) else ""
+        return "P" in flags[2:] and sorted(entries) == sorted("A;%s;FA;;;%s" % (inherited, user) for user in ("BA", "SY", USER_SID))
 else:
     import fcntl
 
@@ -156,4 +157,4 @@ else:
 
     def is_private(path):
         """Whether only the owner has rights."""
-        return stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        return stat.S_IMODE(os.stat(path).st_mode) == (0o700 if os.path.isdir(path) else 0o600)
