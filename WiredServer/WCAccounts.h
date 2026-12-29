@@ -58,6 +58,7 @@ typedef enum WCRightSetting	WCRightSetting;
 - (BOOL)isChanged;
 - (NSString *)record;
 - (NSString *)recordByApplyingChangesToRecord:(NSString *)record;
+- (NSString *)recordWithIdentityOfAccount:(WCAccount *)account;
 
 - (NSComparisonResult)compareName:(WCAccount *)other;
 

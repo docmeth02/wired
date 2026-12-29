@@ -6,7 +6,7 @@ import WiredServerModel
 /// The settings in wired.conf and those of the log, as the pages show them.
 @MainActor @Observable
 final class ConfigModel {
-	private static let bannerPrefix = "banner-"
+	nonisolated static let bannerPrefix = "banner-"
 	private static let indexFile = "files.index"
 	/// Those of the server for 0, in bytes, and what it takes instead of more.
 	private static let defaultPictures = (size: 10 * megabyte, count: 4)

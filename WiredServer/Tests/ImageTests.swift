@@ -56,6 +56,8 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "advanced-new", showing: "Bandwidth")
 		model.show(.system)
 		try await draw(model, name: "system", showing: "Data folder")
+		try await draw(Form { ResetSection(model: model) }.formStyle(.grouped), name: "system-reset", size: NSSize(width: 620, height: 400),
+			showing: ["Restore Default Settings", "Reset Accounts and Permissions", "Reset Server", "The shared files are never touched"])
 		model.show(.log)
 		try await draw(model, name: "log-empty")
 	}
@@ -134,10 +136,32 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(ProgressSheet(message: "Restarting the server…"), name: "progress", size: NSSize(width: 320, height: 60))
 	}
 
+	/// Nothing is lost by the Return key, and the Escape key always cancels. The system chooses the keys by the titles, so this
+	/// depends on the language.
+	func testKeysOfDialogs() throws {
+		for question in [Question.quitWithoutSaving] + ServerReset.Kind.allCases.map({ .reset($0, ServerReset.Contents()) }) {
+			let alert = AlertPrompter.alert(for: question)
+
+			for key in ["\r", "\u{1B}"] {
+				XCTAssertEqual(try pressed(key, in: alert), alert.buttons[0].title, "\(question)")
+			}
+		}
+
+		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
+			for field in [nil, dialog.first] {
+				XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert, field: field), dialog.alert.buttons[1].title)
+			}
+		}
+	}
+
 	/// The dialogs, which the system lays out.
 	func testDialogImages() async throws {
 		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
 			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
+			+ ServerReset.Kind.allCases.map {
+				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7,
+					guest: .open, attachments: "Attachments"))
+			}
 		var alerts = questions.map { AlertPrompter.alert(for: $0) }
 		let password = PasswordDialog(name: "admin")
 
@@ -145,6 +169,10 @@ final class ImageTests: ServerAppTestCase {
 		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
 		alerts.append(OtherCopy(url: URL(filePath: "/Applications/Wired Server.app")).alert(reason: AlertPrompter.reasonAgainstCopy))
 		alerts.append(password.alert)
+		alerts.append(PasswordDialog(nameForReset: "admin").alert)
+		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
+		alerts.append(AlertPrompter.recoveryNotice(unused: []))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")]))
 
 		// Without the window behind them, they can only be drawn light.
 		for (index, alert) in alerts.enumerated() {

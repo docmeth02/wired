@@ -180,6 +180,31 @@ When the server starts again, it takes the pictures back from `pictures.old`.
 
 **Did you restore the whole data folder?** Then run `wiredctl restore-database` once without a file before you start the server. Otherwise clients could mistake new messages for ones they already know.
 
+## Resetting the server
+
+Is nobody able to log in as administrator any more, or are the settings or rights mixed up? Wired Classic Server has three buttons for this on the page "System":
+
+| Button | What is new afterwards | What stays |
+|---|---|---|
+| Restore Default Settings… | The settings and the banner | Port, address, folders and certificate, and how long chat, pictures and events are kept. Everything else too. |
+| Reset Accounts and Permissions… | The accounts and groups. You choose a new password for `admin`. | Settings, chat, boards, pictures and bans |
+| Reset Server… | Everything | Port, address, folders and certificate |
+
+**The shared files are never touched**, wherever they are. Nothing is deleted either: what is replaced goes to the folder `Replaced Files` in the data folder, and the app shows you where. Before that, it tells you how much it is and asks.
+
+If the app or the Mac stops in the middle of a reset, open the app again: it puts everything back. Until then, the server doesn't start.
+
+After Reset Accounts and Permissions…
+
+- There is only an account `guest` if there was one without a password before. It can download files, like that of a new server. A `guest` with a password isn't created again.
+- `admin`, `guest`, `Members` and `Moderators` have the privileges and rights of a new server. What was set for them on single boards stays, so a board that was closed for guests is still closed. What `admin` has written still belongs to `admin`.
+- What people with other accounts have written stays too, with their names, but they can't log in. Invitation codes of `admin` still work, and you can still approve those who have applied for an account. If you think that somebody else knew the password of `admin`, look at both in a client. If you create an account with the same name again, it is a new one.
+- You have 90 days to change your mind: stop the server, put `users` and `groups` back from the folder, and start it again. After that, the server forgets the profiles of the old accounts and their access to boards. The folder also has a copy of the database from before.
+
+After Reset Server…, pictures in the folder `Attachments` stay among the files. If there is one, the new server uses another folder, such as `Attachments 2`.
+
+There is no such command for other servers yet, but you can do it by hand: on [Linux](linux.md#resetting-accounts-or-the-whole-server) and with [Docker](docker.md#resetting-accounts-or-the-whole-server).
+
 ## Going back to an older version
 
 That works. 1.4.2 and 2.0 can read all files of 2.1. You don't see the boards and the stored chat there, but the news are complete. When you return to 2.1, it takes over what was posted in the meantime.

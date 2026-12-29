@@ -758,15 +758,33 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(model.log.text.string.hasSuffix("unfinished no more\n"))
 	}
 
-	/// The Return key must not quit without saving.
 	func testDialogs() {
 		let quit = AlertPrompter.alert(for: .quitWithoutSaving)
 
 		XCTAssertEqual(quit.buttons.map(\.title), ["Cancel", "Quit"])
-		XCTAssertNotEqual(quit.buttons[1].keyEquivalent, "\r")
+		XCTAssertEqual(quit.buttons[1].keyEquivalent, "")
 
 		for question in [Question.replaceCertificate, .deleteAccount(name: "mira")] {
 			XCTAssertEqual(AlertPrompter.alert(for: question).buttons.last?.keyEquivalent, "\u{1B}")
+		}
+
+		for kind in ServerReset.Kind.allCases {
+			let reset = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(settings: 1234, bans: nil)))
+
+			XCTAssertEqual(reset.buttons.map(\.title), ["Cancel", kind == .settings ? "Restore" : "Reset"])
+			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
+			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
+			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
+			XCTAssertFalse(reset.informativeText.contains("“guest”"))
+
+			let withGuest = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .open, attachments: "Images"))).informativeText
+
+			XCTAssertEqual(withGuest.contains("“guest” can log in without a password and download files."), kind != .settings)
+			XCTAssertEqual(withGuest.contains("“Images”"), kind == .server)
+
+			let withPassword = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .closed))).informativeText
+
+			XCTAssertEqual(withPassword.contains("“guest” had a password and is not created again."), kind != .settings)
 		}
 
 		let dialog = PasswordDialog(name: "admin")

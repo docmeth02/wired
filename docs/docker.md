@@ -54,8 +54,8 @@ HUP reloads the config; a changed port needs `docker compose restart`. The setti
 An update to 2.1 doesn't change your groups or your config, so nobody can create an account or a code at first. This adds the group "Members" of a new server, unless you already have a group with that name, and uses it for new accounts:
 
 ```sh
-docker compose exec wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups'
-docker compose exec wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf
+docker compose exec -T wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups' < /dev/null
+docker compose exec -T wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf < /dev/null
 docker compose kill -s HUP wired
 ```
 
@@ -128,6 +128,11 @@ From 2.1 back to 1.4.2 or 2.0-beta1, the boards and the stored chat are not visi
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps wired restore-accounts
+```
+
+It lists what it changes and asks first. Then start the server:
+
+```sh
 docker compose up -d
 ```
 
@@ -167,7 +172,7 @@ docker compose run --rm --no-deps wired restore-database
 To back up only the database, the server can keep running:
 
 ```sh
-docker compose exec wired wired backup-database copy
+docker compose exec -T wired wired backup-database copy < /dev/null
 docker compose cp wired:/data/copy wired-database
 docker compose exec wired rm copy
 ```
@@ -179,7 +184,7 @@ And to put it back:
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; cat > /data/copy' < wired-database
-docker compose run --rm --no-deps wired restore-database copy
+docker compose run --rm --no-deps wired restore-database copy < /dev/null
 docker compose start wired
 docker compose exec wired rm copy database.old
 ```
@@ -191,11 +196,56 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 A temporary ban applies to everybody with the same address, also to you. If you can't log in any more to lift it:
 
 ```sh
-docker compose exec wired wired lift-bans
+docker compose exec -T wired wired lift-bans < /dev/null
 docker compose restart wired
 ```
 
 This lifts all temporary bans. What is in the file `banlist` stays.
+
+## Resetting accounts or the whole server
+
+Nobody can log in as administrator any more, or the rights are mixed up? Move the accounts and groups away, and the server creates new ones when it starts:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && mv users groups "$to"' < /dev/null
+docker compose start wired && sleep 5
+docker compose logs wired | grep "Created the account" | tail -n 1
+```
+
+The last command shows the new password of `admin`. The old files are in `/data/replaced`, in a folder with the date. If `wired.conf` doesn't have the line `new accounts group = Members`, there are no new groups.
+
+**There is an account `guest` again, even if you had removed it.** It lets anybody log in without a password and download the shared files. If you don't want that, remove it:
+
+```sh
+docker compose exec -T wired sed -i '/^guest:/d' users < /dev/null
+docker compose kill -s HUP wired
+```
+
+To the server, these are new accounts, even if they have the same names. **Boards that you had closed for `guest` or a group are open to them until you do this**, and `admin` can't edit what the old `admin` has written:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps wired restore-accounts admin guest group:Members group:Moderators
+```
+
+It lists what it changes and asks first. Then start the server:
+
+```sh
+docker compose start wired
+```
+
+Leave out `guest` if you have removed it. The command also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
+
+To start all over, move everything but the shared files and the certificate away, and look for the new password and at `guest` as above:
+
+```sh
+docker compose stop wired
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in database database-wal database-shm database-journal database.old pictures pictures.old news news.original news.authors banlist users groups etc/wired.conf; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done' < /dev/null
+docker compose start wired
+```
+
+If the second command shows an error, don't start the server before you have moved the other files as well. The shared files stay as they are. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
 
 ## Bridge networking
 

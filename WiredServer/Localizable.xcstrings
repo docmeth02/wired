@@ -436,6 +436,64 @@
         }
       }
     },
+    "A reset never changes these, so nothing was changed. Move it to another folder first, and correct its path in etc/wired.conf in the data folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese ändert das Zurücksetzen nie, deshalb wurde nichts geändert. Bewegen Sie es zuerst in einen anderen Ordner und korrigieren Sie den Pfad in etc/wired.conf im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une réinitialisation ne les modifie jamais : rien n’a donc été changé. Placez d’abord cet élément dans un autre dossier et corrigez son chemin dans etc/wired.conf, dans le dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ripristino non li modifica mai, quindi non è cambiato nulla. Sposta prima l’elemento in un’altra cartella e correggi il percorso in etc/wired.conf nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リセットで共有ファイルが変更されることはないため、何も変更されていません。先に別のフォルダに移動し、データフォルダの etc/wired.conf でパスを修正してください。"
+          }
+        }
+      }
+    },
+    "A reset of the server was interrupted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Zurücksetzen des Servers wurde unterbrochen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une réinitialisation du serveur a été interrompue"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ripristino del server è stato interrotto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのリセットが中断されました"
+          }
+        }
+      }
+    },
     "Accounts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -490,6 +548,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アカウントとシスオペ"
+          }
+        }
+      }
+    },
+    "Accounts: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comptes : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウント: %@"
           }
         }
       }
@@ -639,6 +726,64 @@
         }
       }
     },
+    "Also removes chat, boards, news, pictures and bans from the server. The port and the certificate stay as they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernt auch Chat, Foren, Neuigkeiten, Bilder und Sperren vom Server. Port und Zertifikat bleiben, wie sie sind."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retire aussi du serveur le chat, les forums, les nouvelles, les images et les bannissements. Le port et le certificat restent tels quels."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rimuove dal server anche chat, bacheche, notizie, immagini e ban. La porta e il certificato restano come sono."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャット、掲示板、ニュース、画像、アクセス禁止もサーバから取り除きます。ポートと証明書はそのままです。"
+          }
+        }
+      }
+    },
+    "Another copy of Wired Classic Server does this. Try again in a moment." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere Kopie von Wired Classic Server ist dabei. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une autre copie de Wired Classic Server s’en charge. Réessayez dans un instant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ne occupa un’altra copia di Wired Classic Server. Riprova tra un momento."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別の Wired Classic Server が実行中です。しばらくしてからもう一度試してください。"
+          }
+        }
+      }
+    },
     "Another program has added a group with this name. Nothing was saved. Choose another name for yours and save again." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -751,6 +896,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ほかのプログラムが変更中です。あなたの変更は保持されています。しばらくしてからもう一度試してください。"
+          }
+        }
+      }
+    },
+    "Another program uses it, perhaps a server that was started in Terminal. Quit that program and try again. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderes Programm verwendet sie, vielleicht ein Server, der im Terminal gestartet wurde. Beenden Sie es und versuchen Sie es erneut. Es wurde nichts geändert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre programme l’utilise, peut-être un serveur lancé dans le Terminal. Quittez-le et réessayez. Rien n’a été modifié."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo usa un altro programma, forse un server avviato nel Terminale. Chiudilo e riprova. Non è stato modificato nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のプログラム（ターミナルで起動したサーバなど）が使用しています。そのプログラムを終了して、もう一度試してください。何も変更されていません。"
           }
         }
       }
@@ -1045,6 +1219,35 @@
         }
       }
     },
+    "Bans: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sperren: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bannissements : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ban: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクセス禁止: %@"
+          }
+        }
+      }
+    },
     "Basic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1099,6 +1302,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "掲示板"
+          }
+        }
+      }
+    },
+    "Boards, also that of the news: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foren, auch das der Neuigkeiten: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forums, y compris celui des nouvelles : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bacheche, compresa quella delle notizie: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掲示板（ニュースを含む）: %@"
           }
         }
       }
@@ -1215,6 +1447,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "キックされない"
+          }
+        }
+      }
+    },
+    "can’t be counted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nicht zählbar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "impossible à compter"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "non conteggiabile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数えられません"
           }
         }
       }
@@ -1505,6 +1766,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "既存のサーバをコピー中…"
+          }
+        }
+      }
+    },
+    "Could not create “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ konnte nicht erstellt werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de créer « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile creare “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”を作成できませんでした"
+          }
+        }
+      }
+    },
+    "Could not delete “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ konnte nicht gelöscht werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile eliminare “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”を削除できませんでした"
+          }
+        }
+      }
+    },
+    "Could not move “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ konnte nicht bewegt werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de déplacer « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile spostare “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”を移動できませんでした"
           }
         }
       }
@@ -2292,6 +2640,64 @@
         }
       }
     },
+    "Do you want to reset the accounts and permissions?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie Accounts und Rechte zurücksetzen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous réinitialiser les comptes et les droits ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi reimpostare gli account e i permessi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントと権限をリセットしますか？"
+          }
+        }
+      }
+    },
+    "Do you want to reset the whole server?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie den ganzen Server zurücksetzen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous réinitialiser tout le serveur ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi reimpostare l’intero server?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバ全体をリセットしますか？"
+          }
+        }
+      }
+    },
     "Do you want to restart the server?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2317,6 +2723,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバを再起動しますか？"
+          }
+        }
+      }
+    },
+    "Do you want to restore the default settings?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Möchten Sie die Standardeinstellungen wiederherstellen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voulez-vous rétablir les réglages par défaut ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuoi ripristinare le impostazioni predefinite?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトの設定に戻しますか？"
           }
         }
       }
@@ -2640,6 +3075,64 @@
         }
       }
     },
+    "Everything is as it was before." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles ist wie vorher."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout est comme avant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutto è come prima."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて以前の状態です。"
+          }
+        }
+      }
+    },
+    "Everything is as on a new server afterwards, except for the port, the address, the folders and the certificate." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danach ist alles wie auf einem neuen Server, bis auf Port, Adresse, Ordner und Zertifikat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout est ensuite comme sur un nouveau serveur, sauf le port, l’adresse, les dossiers et le certificat."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dopo, tutto è come su un server nuovo, tranne la porta, l’indirizzo, le cartelle e il certificato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポート、アドレス、フォルダ、証明書を除き、すべてが新しいサーバと同じ状態になります。"
+          }
+        }
+      }
+    },
     "Files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2752,6 +3245,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "2011 年のものなど、新しい方式に対応していないクライアントのための設定です。暗号化が古く、証明書も確認されないため、通信経路の途中にいる第三者が、管理者のものを含むログイン情報を盗み、サーバを操作できるおそれがあります。新しいクライアントを使えない人がいる場合にだけ使ってください。"
+          }
+        }
+      }
+    },
+    "For settings that are mixed up. The port and the folders stay as they are, and so does how long the server keeps chat, pictures and events." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für verstellte Einstellungen. Port und Ordner bleiben, wie sie sind, ebenso wie lange der Server Chat, Bilder und Ereignisse aufbewahrt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour des réglages déréglés. Le port et les dossiers restent tels quels, de même que la durée de conservation du chat, des images et des événements."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per impostazioni in disordine. La porta e le cartelle restano come sono, e così la durata di conservazione di chat, immagini ed eventi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定が混乱してしまった場合に使います。ポート、フォルダ、およびチャット、画像、イベントの保存期間はそのままです。"
           }
         }
       }
@@ -2872,6 +3394,35 @@
         }
       }
     },
+    "Groups: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppen: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupes : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppi: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループ: %@"
+          }
+        }
+      }
+    },
     "Hidden from Activities" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2897,6 +3448,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アクティビティに表示しない"
+          }
+        }
+      }
+    },
+    "If nobody can log in as administrator any more, or if the privileges are mixed up. You choose a new password for “admin”." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn sich niemand mehr als Administrator anmelden kann oder die Rechte durcheinandergeraten sind. Sie wählen ein neues Passwort für „admin“."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si plus personne ne peut se connecter comme administrateur ou si les droits sont déréglés. Vous choisissez un nouveau mot de passe pour « admin »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se nessuno può più accedere come amministratore o se i privilegi sono in disordine. Scegli una nuova password per “admin”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理者としてログインできなくなった場合や、特権の設定が混乱してしまった場合に使います。“admin”の新しいパスワードを設定します。"
           }
         }
       }
@@ -3481,6 +4061,35 @@
         }
       }
     },
+    "Lines of the stored chat: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeilen des gespeicherten Chats: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lignes du chat conservé : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Righe della chat conservata: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存されたチャットの行数: %@"
+          }
+        }
+      }
+    },
     "Live" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4061,6 +4670,64 @@
         }
       }
     },
+    "Nothing is deleted: what is replaced goes to a folder with the date. The shared files are not touched. A running server is restarted, which disconnects all users." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wird nichts gelöscht: Was ersetzt wird, kommt in einen Ordner mit dem Datum. Die freigegebenen Dateien werden nicht angerührt. Ein laufender Server wird neu gestartet, dabei werden alle Benutzer getrennt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’est supprimé : ce qui est remplacé va dans un dossier portant la date. Les fichiers partagés ne sont pas touchés. Un serveur en marche est redémarré, ce qui déconnecte tous les utilisateurs."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non viene eliminato nulla: ciò che viene sostituito va in una cartella con la data. I file condivisi non vengono toccati. Un server attivo viene riavviato, e tutti gli utenti vengono scollegati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も削除されません。置き換えられた項目は日付の付いたフォルダに移動します。共有ファイルは変更されません。動作中のサーバは再起動され、すべてのユーザの接続が切れます。"
+          }
+        }
+      }
+    },
+    "Nothing was changed. Correct the path in etc/wired.conf in the data folder first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts geändert. Korrigieren Sie zuerst den Pfad in etc/wired.conf im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été modifié. Corrigez d’abord le chemin dans etc/wired.conf, dans le dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato modificato nulla. Correggi prima il percorso in etc/wired.conf nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も変更されていません。先にデータフォルダの etc/wired.conf でパスを修正してください。"
+          }
+        }
+      }
+    },
     "OK" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4115,6 +4782,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "旧クライアント"
+          }
+        }
+      }
+    },
+    "Only “admin” and the groups of a new server are left." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es bleiben nur „admin“ und die Gruppen eines neuen Servers."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ne reste que « admin » et les groupes d’un nouveau serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restano solo “admin” e i gruppi di un server nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“admin”と新しいサーバのグループだけが残ります。"
+          }
+        }
+      }
+    },
+    "Only “admin”, “guest” and the groups of a new server are left." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es bleiben nur „admin“, „guest“ und die Gruppen eines neuen Servers."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ne reste que « admin », « guest » et les groupes d’un nouveau serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restano solo “admin”, “guest” e i gruppi di un server nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“admin”、“guest”、および新しいサーバのグループだけが残ります。"
+          }
+        }
+      }
+    },
+    "Open the application again. It puts the files back." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen Sie das Programm erneut. Es legt die Dateien zurück."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrez de nouveau l’application. Elle remet les fichiers en place."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri di nuovo l’applicazione. Rimette a posto i file."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリケーションをもう一度開いてください。ファイルが元に戻されます。"
           }
         }
       }
@@ -4293,6 +5047,35 @@
         }
       }
     },
+    "Pictures: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagini: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画像: %@"
+          }
+        }
+      }
+    },
     "Port" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4434,6 +5217,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "公開画像をファイルのフォルダに置く"
+          }
+        }
+      }
+    },
+    "Putting back the files of the server…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dateien des Servers werden zurückgelegt…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remise en place des fichiers du serveur…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristino dei file del server…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのファイルを元に戻しています…"
           }
         }
       }
@@ -4786,6 +5598,122 @@
         }
       }
     },
+    "Reset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurücksetzen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リセット"
+          }
+        }
+      }
+    },
+    "Reset Accounts and Permissions…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts und Rechte zurücksetzen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser les comptes et les droits…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta account e permessi…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウントと権限をリセット…"
+          }
+        }
+      }
+    },
+    "Reset Server…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server zurücksetzen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialiser le serveur…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta server…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバをリセット…"
+          }
+        }
+      }
+    },
+    "Resetting the server…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server wird zurückgesetzt…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialisation du serveur…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimpostazione del server…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバをリセット中…"
+          }
+        }
+      }
+    },
     "Restart" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4869,6 +5797,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "サーバを再起動中…"
+          }
+        }
+      }
+    },
+    "Restore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederherstellen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablir"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "戻す"
+          }
+        }
+      }
+    },
+    "Restore Default Settings…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardeinstellungen wiederherstellen …"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablir les réglages par défaut…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ripristina impostazioni predefinite…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デフォルトの設定に戻す…"
           }
         }
       }
@@ -5333,6 +6319,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "設定"
+          }
+        }
+      }
+    },
+    "Settings that change: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen, die sich ändern: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages qui changent : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impostazioni che cambiano: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変更される設定: %@"
           }
         }
       }
@@ -6004,6 +7019,35 @@
         }
       }
     },
+    "The account “%@” gets this password. The reset begins when you set it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Account „%@“ erhält dieses Passwort. Das Zurücksetzen beginnt, wenn Sie es festlegen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte « %@ » reçoit ce mot de passe. La réinitialisation commence dès que vous le définissez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’account “%@” riceve questa password. Il ripristino inizia quando la imposti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アカウント“%@”にこのパスワードが設定されます。設定するとリセットが始まります。"
+          }
+        }
+      }
+    },
     "The application is damaged or was changed. Quit it, replace it with a fresh copy from the download and open it again. (%@)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6029,6 +7073,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "アプリケーションが壊れているか、変更されています。終了し、ダウンロードした新しいコピーに置き換えてから開き直してください。(%@)"
+          }
+        }
+      }
+    },
+    "The application or the Mac stopped before it was finished. The files were put back, and everything is as it was before." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Programm oder der Mac wurde beendet, bevor es fertig war. Die Dateien wurden zurückgelegt, und alles ist wie vorher."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’application ou le Mac s’est arrêté avant la fin. Les fichiers ont été remis en place et tout est comme avant."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’applicazione o il Mac si è fermato prima della fine. I file sono stati rimessi a posto e tutto è come prima."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了する前にアプリケーションまたは Mac が停止しました。ファイルは元に戻され、すべて以前の状態です。"
           }
         }
       }
@@ -6062,6 +7135,35 @@
         }
       }
     },
+    "The database of the server is in use" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Datenbank des Servers wird verwendet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La base de données du serveur est utilisée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il database del server è in uso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのデータベースは使用中です"
+          }
+        }
+      }
+    },
     "The file is not UTF-8 text." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6087,6 +7189,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ファイルは UTF-8 テキストではありません。"
+          }
+        }
+      }
+    },
+    "The files of the server could not be put back" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dateien des Servers konnten nicht zurückgelegt werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers du serveur n’ont pas pu être remis en place"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile rimettere a posto i file del server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのファイルを元に戻せませんでした"
           }
         }
       }
@@ -6323,6 +7454,35 @@
         }
       }
     },
+    "The pictures in the folder “%@” among the shared files stay there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Bilder im Ordner „%@“ bei den freigegebenen Dateien bleiben dort."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les images du dossier « %@ », parmi les fichiers partagés, y restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le immagini nella cartella “%@” tra i file condivisi restano lì."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有ファイル内のフォルダ“%@”にある画像はそのまま残ります。"
+          }
+        }
+      }
+    },
     "The port number is not valid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6352,6 +7512,35 @@
         }
       }
     },
+    "The port, the address, the folders and the certificate stay as they are, and so does how long the server keeps chat, pictures and events. Accounts, chat and boards are not changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port, Adresse, Ordner und Zertifikat bleiben, wie sie sind, ebenso wie lange der Server Chat, Bilder und Ereignisse aufbewahrt. Accounts, Chat und Foren werden nicht geändert."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le port, l’adresse, les dossiers et le certificat restent tels quels, de même que la durée de conservation du chat, des images et des événements. Les comptes, le chat et les forums ne sont pas modifiés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La porta, l’indirizzo, le cartelle e il certificato restano come sono, e così la durata di conservazione di chat, immagini ed eventi. Account, chat e bacheche non vengono modificati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ポート、アドレス、フォルダ、証明書、およびチャット、画像、イベントの保存期間はそのままです。アカウント、チャット、掲示板は変更されません。"
+          }
+        }
+      }
+    },
     "The reason given is \"%@\". Quit the application, replace it with a fresh copy from the download and try again. If that does not help, restart the computer." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6377,6 +7566,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "理由は \"%@\" です。アプリケーションを終了し、ダウンロードした新しいコピーに置き換えて、もう一度試してください。解決しない場合は、コンピュータを再起動してください。"
+          }
+        }
+      }
+    },
+    "The reset is finished" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Zurücksetzen ist abgeschlossen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La réinitialisation est terminée"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il ripristino è terminato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リセットが完了しました"
           }
         }
       }
@@ -6555,6 +7773,35 @@
         }
       }
     },
+    "The server is being reset already" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server wird bereits zurückgesetzt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur est déjà en cours de réinitialisation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server è già in fase di ripristino"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバはすでにリセット中です"
+          }
+        }
+      }
+    },
     "The server keeps running when you quit this application. It runs with your rights: it can only share files that you can open yourself." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6642,6 +7889,64 @@
         }
       }
     },
+    "The settings, the chat, the pictures and the bans stay, and so do the boards with what was set there for these accounts and groups, the invitation codes of “admin” and the applications for accounts." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen, Chat, Bilder und Sperren bleiben, ebenso die Foren mit dem, was dort für diese Accounts und Gruppen festgelegt wurde, die Einladungscodes von „admin“ und die Anträge auf Accounts."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les réglages, le chat, les images et les bannissements sont conservés, de même que les forums avec ce qui y a été défini pour ces comptes et groupes, les codes d’invitation de « admin » et les demandes de compte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le impostazioni, la chat, le immagini e i ban restano, e così le bacheche con ciò che vi è stato impostato per questi account e gruppi, i codici di invito di “admin” e le richieste di account."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定、チャット、画像、アクセス禁止はそのままです。掲示板とそこでこれらのアカウントとグループに設定された権利、“admin”の招待コード、アカウントの申請もそのままです。"
+          }
+        }
+      }
+    },
+    "The shared files are never touched. Nothing is deleted: what is replaced goes to a folder in the data folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die freigegebenen Dateien werden nie angerührt. Es wird nichts gelöscht: Was ersetzt wird, kommt in einen Ordner im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les fichiers partagés ne sont jamais touchés. Rien n’est supprimé : ce qui est remplacé va dans un dossier du dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I file condivisi non vengono mai toccati. Non viene eliminato nulla: ciò che viene sostituito va in una cartella nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共有ファイルが変更されることはありません。何も削除されず、置き換えられた項目はデータフォルダ内のフォルダに移動します。"
+          }
+        }
+      }
+    },
     "The two passwords are not the same." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6700,6 +8005,35 @@
         }
       }
     },
+    "They are in “%@”. The application tries it again when you open it. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie sind in „%1$@“. Das Programm versucht es erneut, wenn Sie es öffnen. %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ils se trouvent dans « %1$@ ». L’application réessaiera à sa prochaine ouverture. %2$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sono in “%1$@”. L’applicazione ci riproverà alla prossima apertura. %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”にあります。次にアプリケーションを開いたときに、もう一度試みます。%2$@"
+          }
+        }
+      }
+    },
     "This cannot be undone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6754,6 +8088,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "時間"
+          }
+        }
+      }
+    },
+    "Topics and replies: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Themen und Antworten: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sujets et réponses : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Argomenti e risposte: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トピックと返信: %@"
           }
         }
       }
@@ -7512,6 +8875,64 @@
         }
       }
     },
+    "What the server wrote meanwhile is not used, but still here:\n%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was der Server inzwischen geschrieben hat, wird nicht verwendet, ist aber noch hier:\n%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que le serveur a écrit entre-temps n’est pas utilisé, mais se trouve encore ici :\n%@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che il server ha scritto nel frattempo non viene usato, ma si trova ancora qui:\n%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "その間にサーバが書き込んだ内容は使用されませんが、次の場所に残っています:\n%@"
+          }
+        }
+      }
+    },
+    "What was replaced is here:\n%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was ersetzt wurde, ist hier:\n%@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui a été remplacé se trouve ici :\n%@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciò che è stato sostituito si trova qui:\n%@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置き換えられた項目の場所:\n%@"
+          }
+        }
+      }
+    },
     "When they need more space, the oldest pictures are deleted. The messages stay." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7798,6 +9219,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "返信を書く"
+          }
+        }
+      }
+    },
+    "You choose a new password for “admin” in the next step." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das neue Passwort für „admin“ wählen Sie im nächsten Schritt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous choisissez un nouveau mot de passe pour « admin » à l’étape suivante."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nel passaggio successivo scegli una nuova password per “admin”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の手順で“admin”の新しいパスワードを設定します。"
           }
         }
       }
@@ -8557,6 +10007,64 @@
         }
       }
     },
+    "“%@” is among the shared files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt bei den freigegebenen Dateien"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » se trouve parmi les fichiers partagés"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” si trova tra i file condivisi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”は共有ファイルの中にあります"
+          }
+        }
+      }
+    },
+    "“%@” is not what the server needs there" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist nicht das, was der Server dort braucht"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas ce dont le serveur a besoin à cet endroit"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” non è ciò che serve al server in quel punto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”はサーバが必要とする項目ではありません"
+          }
+        }
+      }
+    },
     "“%@” is still in the folder “%@”" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8611,6 +10119,64 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”はほかのプログラムによって変更されました"
+          }
+        }
+      }
+    },
+    "“guest” can log in without a password and download files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„guest“ kann sich ohne Passwort anmelden und Dateien laden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« guest » peut se connecter sans mot de passe et télécharger des fichiers."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“guest” può accedere senza password e scaricare file."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“guest”はパスワードなしでログインし、ファイルをダウンロードできます。"
+          }
+        }
+      }
+    },
+    "“guest” had a password and is not created again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„guest“ hatte ein Passwort und wird nicht wieder erstellt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« guest » avait un mot de passe et n’est pas recréé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“guest” aveva una password e non viene creato di nuovo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“guest”にはパスワードがあったため、再作成されません。"
           }
         }
       }

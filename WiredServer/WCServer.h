@@ -48,6 +48,7 @@
 - (NSArray *)status;
 
 - (BOOL)checkPort:(int)port error:(NSError **)error;
+- (BOOL)checkUseOfPort:(int)port error:(NSError **)error;
 - (BOOL)start:(NSError **)error;
 - (BOOL)stop:(NSError **)error;
 - (BOOL)restart:(NSError **)error;
