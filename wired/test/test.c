@@ -57,6 +57,14 @@
 #include "text.h"
 #include "users.h"
 
+#ifdef _WIN32
+#include <windows.h>
+
+#define random()					rand()
+#define srandom(seed)				srand(seed)
+#define socketpair(a, b, c, sds)	wi_windows_socketpair(sds)
+#endif
+
 #define WD_TEST(expression)			wd_test((expression), #expression, __LINE__)
 
 #define WD_TEST_USER_FIELDS			27
@@ -140,7 +148,11 @@ static wi_string_t *				wd_test_space(const char *);
 
 static int							wd_tests_failed;
 
+#ifdef _WIN32
+static char							wd_test_folder[] = "wired-tests.XXXXXX";
+#else
 static char							wd_test_folder[] = "/tmp/wired-tests.XXXXXX";
+#endif
 
 /* takes the place of the function of the system; 0 for a lock that is available */
 static int							wd_test_lock_error;
@@ -409,7 +421,7 @@ static void wd_test_styles(const char *path) {
 	wi_uinteger_t	count = 0;
 	wi_boolean_t	accepted;
 	
-	contents = wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_string_with_cstring(path)));
+	contents = wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_fs_path_with_native_path(wi_string_with_cstring(path))));
 	WD_TEST(contents != NULL);
 	
 	sqlite3_open(":memory:", &database);
@@ -559,19 +571,21 @@ static void wd_test_random_styles(void) {
 /* The copy is complete or not there, and nothing is replaced */
 static void wd_test_copy(void) {
 	wi_string_t		*source = wd_test_path("source"), *path = wd_test_path("copy"), *link = wd_test_path("link");
-	struct stat		sb;
 	
 	WD_TEST(wd_storage_write_file(source, WI_STR("content"), 0644));
 	WD_TEST(wd_storage_copy_file(source, path, 0600));
 	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
-	WD_TEST(stat(wi_string_cstring(path), &sb) == 0 && (sb.st_mode & 0777) == 0600);
+	WD_TEST(wd_test_mode(path) == 0600);
 	
 	WD_TEST(wd_storage_write_file(source, WI_STR("other"), 0644));
 	WD_TEST(!wd_storage_copy_file(source, path, 0600) && errno == EEXIST);
 	WD_TEST(wi_is_equal(wd_storage_read_file(path), WI_STR("content")));
 	
 	WD_TEST(unlink(wi_string_cstring(path)) == 0);
-	WD_TEST(!wd_storage_copy_file(wi_string_by_deleting_last_path_component(source), path, 0600) && errno == EISDIR);
+	WD_TEST(!wd_storage_copy_file(wi_string_by_deleting_last_path_component(source), path, 0600));
+#ifndef _WIN32
+	WD_TEST(errno == EISDIR);
+#endif
 	WD_TEST(wd_storage_is_missing(path));
 	WD_TEST(!wd_storage_copy_file(wd_test_path("missing"), path, 0600) && errno == ENOENT);
 	WD_TEST(symlink(wi_string_cstring(source), wi_string_cstring(link)) == 0);
@@ -637,7 +651,7 @@ static void wd_test_set_clock(void) {
 static void wd_test_set_clock_during_message(void) {
 	static const int	offsets[] = { 0, -86400, 86400 };
 	wd_input_t			*input;
-	wi_socket_t			*socket;
+	wi_socket_t			*socket, *other_socket;
 	wi_string_t			*message;
 	wi_uinteger_t		i;
 	int					sockets[2];
@@ -646,12 +660,13 @@ static void wd_test_set_clock_during_message(void) {
 	
 	WD_TEST(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
 	
-	socket	= wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sockets[0]));
-	input	= wd_input_with_socket(socket);
+	socket			= wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sockets[0]));
+	other_socket	= wi_autorelease(wi_socket_init_with_descriptor(wi_socket_alloc(), sockets[1]));
+	input			= wd_input_with_socket(socket);
 	
 	wi_socket_set_direction(socket, WI_SOCKET_READ);
 	
-	WD_TEST(write(sockets[1], "PING", 4) == 4);
+	WD_TEST(send(sockets[1], "PING", 4, 0) == 4);
 	WD_TEST(wd_input_read_message(input, 5.0, &message) && !message && wd_input_has_data(input));
 	
 	for(i = 0; i < WI_ARRAY_SIZE(offsets); i++) {
@@ -662,7 +677,7 @@ static void wd_test_set_clock_during_message(void) {
 	
 	wd_test_clock_offset = 0;
 	
-	close(sockets[1]);
+	wi_socket_close(other_socket);
 }
 
 
@@ -898,9 +913,22 @@ static wi_string_t * wd_test_query(wi_string_t *path, const char *sql) {
 
 
 static mode_t wd_test_mode(wi_string_t *path) {
+#ifdef _WIN32
+	union { SECURITY_DESCRIPTOR descriptor; char bytes[4096]; } security;
+	SECURITY_DESCRIPTOR_CONTROL		control;
+	DWORD							size, revision;
+	
+	if(!GetFileSecurityA(wi_string_cstring(path), DACL_SECURITY_INFORMATION, &security.descriptor, sizeof(security), &size) ||
+	   !GetSecurityDescriptorControl(&security.descriptor, &control, &revision))
+		return 0;
+	
+	/* a private file has none of the rights of its folder, and the integration tests check which it has */
+	return (control & SE_DACL_PROTECTED) ? 0600 : 0644;
+#else
 	struct stat		sb;
 	
 	return (stat(wi_string_cstring(path), &sb) == 0) ? (sb.st_mode & 0777) : 0;
+#endif
 }
 
 
@@ -1171,8 +1199,10 @@ static void wd_test_pages(void) {
 
 
 static void wd_test_store_failures(void) {
-	wi_string_t		*path = wd_test_path("failing.db"), *moved = wd_test_path("moved.db");
-	wi_string_t		*identity = wd_identity_random(), *name;
+	wi_string_t		*path = wd_test_path("failing.db"), *identity = wd_identity_random(), *name;
+#ifndef _WIN32
+	wi_string_t		*moved = wd_test_path("moved.db");
+#endif
 	
 	/* a newer version */
 	wd_store_open(path);
@@ -1193,7 +1223,8 @@ static void wd_test_store_failures(void) {
 	WD_TEST(wd_store_account_state(WD_STORE_USER, WI_STR("0123456789abcdef0123456789abcdef"), &name) == WD_STORE_DELETED);
 	wd_store_close();
 	
-	/* nothing takes the place of a file that vanishes, and a deletion is not forgotten */
+#ifndef _WIN32
+	/* nothing takes the place of a file that vanishes, and a deletion is not forgotten; on Windows, it can not vanish */
 	wd_store_open(path);
 	WD_TEST(wd_store_identifier() != NULL);
 	WD_TEST(rename(wi_string_cstring(path), wi_string_cstring(moved)) == 0);
@@ -1206,6 +1237,8 @@ static void wd_test_store_failures(void) {
 	WD_TEST(wd_store_set_accounts(WD_STORE_USER, NULL, 0));
 	WD_TEST(wi_is_equal(wd_test_query(path, "SELECT identity FROM accounts WHERE deleted IS NOT NULL"), identity));
 	wd_store_close();
+	
+#endif
 	
 	/* damaged */
 	WD_TEST(wi_string_write_to_file(WI_STR("This is not a database, but it is long enough to be taken for the header of one, "

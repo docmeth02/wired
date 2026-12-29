@@ -430,7 +430,7 @@ static bool wd_test_load(const char *folder, wd_test_sample_t *sample) {
 	
 	snprintf(path, sizeof(path), "%s/%s", folder, sample->name);
 	
-	fp = fopen(path, "r");
+	fp = fopen(path, "rb");
 	
 	if(!fp)
 		return false;
