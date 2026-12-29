@@ -780,13 +780,27 @@ static void WTTestServer(void) {
 static void WTLogInAgain(void) {
 	WCLaunchAgent	*agent;
 	NSString		*domain;
+	NSTask			*task;
+	NSDate			*date;
 	
 	agent	= [WCLaunchAgent launchAgent];
 	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
 	
 	WTAssert([agent remove:NULL] && ![[WCServer server] isRunning]);
 	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
-	WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]);
+	
+	/* Without its program, macOS 14 keeps launchctl waiting until the job is removed */
+	task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/launchctl"]
+									   arguments:[NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]
+										   error:NULL
+							  terminationHandler:NULL];
+	date = [NSDate dateWithTimeIntervalSinceNow:10.0];
+	
+	while([task isRunning] && [date timeIntervalSinceNow] > 0.0)
+		usleep(100000);
+	
+	if([task isRunning])
+		[task terminate];
 }
 
 
