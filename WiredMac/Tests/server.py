@@ -26,7 +26,7 @@ These lines of input change a wired, and "ok" is the answer to each:
 A tracker registers a server for each line "category|url|name|description", and answers with "ok".
 
 A proxied server is wired behind a proxy, and prints its folder with files after the port. These lines of input
-say what happens to the next transfer connection, and "ok" is the answer to each:
+say what happens to the next transfer connection, or to as many as there are numbers, and "ok" is the answer to each:
 
   cut N      it breaks after N bytes of either side
   swallow N  the server gets N bytes, but the client can send everything before the connection ends
@@ -515,8 +515,9 @@ class Extension:
                 if is_upload and self.folder and os.path.exists(self.folder + path + ".WiredTransfer"):
                     code = 521 if os.path.exists(self.folder + path) else 500
                 session.end_transfer(tag, path, is_upload, code)
-        client_side.setblocking(True)
-        client_side.unwrap()
+            # Also if the server doesn't take any more, like the server itself.
+            client_side.setblocking(True)
+            client_side.unwrap()
 
 
 class Entry:
@@ -1202,7 +1203,7 @@ class Proxy:
     def __init__(self, target):
         self.port, self.lock = harness.reserve_ports()
         self.target = target
-        self.fault = None
+        self.faults = []
         self.released = threading.Event()
         self.passing = threading.Event()
         self.passing.set()
@@ -1221,9 +1222,8 @@ class Proxy:
             fault = None
             if offset == 1:
                 self.transfers.append(pair)
-                fault = self.fault
-                if fault and fault[0] != "slow":
-                    self.fault = None
+                if self.faults:
+                    fault = self.faults[0] if self.faults[0][0] == "slow" else self.faults.pop(0)
             for source, destination in (pair, pair[::-1]):
                 threading.Thread(target=self.copy, args=(source, destination, fault, pair), daemon=True).start()
 
@@ -1235,7 +1235,7 @@ class Proxy:
                 if kind == "slow":
                     time.sleep(len(data) / limit)
                 rest = b""
-                if kind in ("swallow", "hold"):
+                if kind in ("cut", "swallow", "hold"):
                     data, rest = data[:limit - count], data[limit - count:]
                 self.passing.wait()
                 destination.sendall(data)
@@ -1278,7 +1278,7 @@ class Proxy:
             self.released.set()
         else:
             self.released.clear()
-            self.fault = (command, int(arguments[0]))
+            self.faults = [(command, int(number)) for number in arguments]
 
     def drop(self):
         for pair in self.connections:
@@ -1428,13 +1428,17 @@ def run_tracker():
 
 
 def receive_upload(connection, data):
-    """Takes what is uploaded, and closes the connection when nothing more comes."""
+    """Takes what is uploaded, and ends the connection when nothing more comes, like the real server."""
     connection.settimeout(0.3)
     try:
         while data:
             data = connection.recv(65536)
     except TimeoutError:
         pass
+    try:
+        connection.unwrap()
+    except OSError:
+        pass    # the client doesn't answer that
 
 
 def run_scripted():
