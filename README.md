@@ -30,6 +30,7 @@ Get it from [Releases](https://github.com/docmeth02/wired/releases). The apps ru
 
 | Version | What it is | Needs |
 |---|---|---|
+| **2.1**, in beta | The same apps with message boards, pictures, stored chat and profiles, see [New in 2.1](docs/wired-2.1.md) | macOS 14 |
 | **2.0**, release candidate | The new **Wired Classic** and **Wired Classic Server** | macOS 14 |
 | **1.4.x** | The original Wired Classic and its Wired Server. They still get fixes, but no new features | macOS 12 |
 
@@ -56,8 +57,10 @@ The Mac apps are notarized. If macOS still complains about a brand-new release, 
 | [Docker](docs/docker.md) | Setting up, updates, backup, IPv6 |
 | [Linux](docs/linux.md) | Installing the server and the tracker without Docker |
 | [Versions and compatibility](docs/compatibility.md) | Which version is which, what works together, letting old clients connect |
+| [New in 2.1](docs/wired-2.1.md) | Boards, pictures, stored chat, invitations, and what changes on your server |
 | [Building it yourself](docs/building.md) | How to build and test, and what is in which folder |
 | [Making a release](docs/releases.md) | Packages, Docker images, notarizing |
+| [Protocol 1.2](docs/protocol/rfc4.txt) | The draft of the protocol, for those who write a client or a server |
 
 Found a bug or miss something? Tell me in the [issues](https://github.com/docmeth02/wired/issues).
 

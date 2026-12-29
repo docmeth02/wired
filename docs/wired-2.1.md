@@ -2,13 +2,13 @@
 
 [← Back to the README](../README.md)
 
-**2.1 isn't finished or released yet.** This page describes what its server does so far.
+**2.1 is a beta.** Make a [backup](#backup-of-the-database) of your server's data before you try it.
 
 > **After the update, your server stores the public chat for 7 days.** That includes what people with old clients say, and their client doesn't tell them. So please tell them yourself, or [switch it off](#what-is-stored).
 
-The server gets message boards, pictures, a public chat that you can read back, formatted text, profiles, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, which will be Wired Classic 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
+The server gets message boards, pictures, a public chat that you can read back, formatted text, profiles, accounts that people create themselves, and rights with names. For all of this you need a client that knows it, such as Wired Classic 2.1. Everybody else can stay with the client they have. It works as before, only the addresses of other users are hidden now.
 
-The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x.
+The server speaks version 1.2 of the protocol, an extension of the one from Wired 1.x. If you write a client or a server yourself, [RFC 4](protocol/rfc4.txt) describes it. It is still a draft and can change until 2.1 is final.
 
 ## What changes on your server
 
@@ -207,9 +207,9 @@ There is no such command for other servers yet, but you can do it by hand: on [L
 
 ## Going back to an older version
 
-That works. 1.4.2 and 2.0 can read all files of 2.1. You don't see the boards and the stored chat there, but the news are complete. When you return to 2.1, it takes over what was posted in the meantime.
+That works. 1.4.2 and later and 2.0 can read all files of 2.1. You don't see the boards and the stored chat there, but the news are complete. When you return to 2.1, it takes over what was posted in the meantime.
 
-There is one catch. If you change an account or a group with 1.4.2 or the first beta of 2.0, it loses its identity and its new rights. 2.1 then treats it as a new account. Its owner can't edit old messages any more, and **somebody you had locked out of a board gets back in**. The same happens if you restore an old `users` file. The server writes a warning to its log for each of them. So when you return to 2.1, run this before you start the server:
+There is one catch. If you change an account or a group with 1.4.x or the first beta of 2.0, it loses its identity and its new rights. 2.1 then treats it as a new account. Its owner can't edit old messages any more, and **somebody you had locked out of a board gets back in**. The same happens if you restore an old `users` file. The server writes a warning to its log for each of them. So when you return to 2.1, run this before you start the server:
 
 ```sh
 wiredctl restore-accounts
