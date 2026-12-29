@@ -26,9 +26,10 @@
 #define _WI_WINDOWS_ATTEMPTS			50
 #define _WI_WINDOWS_ATTEMPT_INTERVAL	10
 
-/* only the owner, the system and administrators; what is created in a folder inherits that */
-#define _WI_WINDOWS_PRIVATE_ACL			L"D:P(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"
-#define _WI_WINDOWS_PRIVATE_FOLDER_ACL	L"D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+/* only the user, the system and administrators; what is created in a folder inherits that. The user is not the owner of the
+   file if the process has the rights of an administrator, and could not read it later without them. */
+#define _WI_WINDOWS_PRIVATE_ACL			L"D:P(A;;FA;;;%ls)(A;;FA;;;SY)(A;;FA;;;BA)"
+#define _WI_WINDOWS_PRIVATE_FOLDER_ACL	L"D:P(A;OICI;FA;;;%ls)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
 #define _WI_WINDOWS_SHARE_ALL			(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
 
@@ -853,11 +854,27 @@ static int _wi_windows_has_rights(HANDLE handle) {
 
 
 static PSECURITY_DESCRIPTOR _wi_windows_private_descriptor(int is_folder) {
-	PSECURITY_DESCRIPTOR		descriptor;
+	PSECURITY_DESCRIPTOR		descriptor = NULL;
+	union {
+		TOKEN_USER				user;
+		BYTE					bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+	} token_user;
+	HANDLE						token;
+	wchar_t						acl[512], *user;
+	DWORD						length;
 
-	if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(is_folder ? _WI_WINDOWS_PRIVATE_FOLDER_ACL : _WI_WINDOWS_PRIVATE_ACL,
-															 SDDL_REVISION_1, &descriptor, NULL))
+	if(!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
 		return NULL;
+
+	if(GetTokenInformation(token, TokenUser, &token_user, sizeof(token_user), &length) && ConvertSidToStringSidW(token_user.user.User.Sid, &user)) {
+		_snwprintf(acl, sizeof(acl) / sizeof(*acl), is_folder ? _WI_WINDOWS_PRIVATE_FOLDER_ACL : _WI_WINDOWS_PRIVATE_ACL, user);
+		LocalFree(user);
+
+		if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(acl, SDDL_REVISION_1, &descriptor, NULL))
+			descriptor = NULL;
+	}
+
+	CloseHandle(token);
 
 	return descriptor;
 }

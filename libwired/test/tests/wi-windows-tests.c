@@ -24,6 +24,7 @@ WI_TEST_EXPORT void						wi_test_windows_long_paths(void);
 WI_TEST_EXPORT void						wi_test_windows_open_files(void);
 WI_TEST_EXPORT void						wi_test_windows_links(void);
 WI_TEST_EXPORT void						wi_test_windows_private_files(void);
+WI_TEST_EXPORT void						wi_test_windows_without_administrator(void);
 WI_TEST_EXPORT void						wi_test_windows_free_space(void);
 WI_TEST_EXPORT void						wi_test_windows_signals(void);
 
@@ -458,16 +459,40 @@ static wi_string_t * _wi_test_windows_rights(wi_string_t *path) {
 
 
 
-void wi_test_windows_private_files(void) {
-	wi_string_t		*path, *file;
+static wi_string_t * _wi_test_windows_user(void) {
+	union {
+		TOKEN_USER		user;
+		BYTE			bytes[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+	} token_user;
+	wi_string_t			*string;
+	HANDLE				token;
+	DWORD				length;
+	char				*user;
 
+	WI_TEST_ASSERT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token), "");
+	WI_TEST_ASSERT_TRUE(GetTokenInformation(token, TokenUser, &token_user, sizeof(token_user), &length), "");
+
+	ConvertSidToStringSidA(token_user.user.User.Sid, &user);
+	string = wi_string_with_cstring(user);
+	LocalFree(user);
+	CloseHandle(token);
+
+	return string;
+}
+
+
+
+void wi_test_windows_private_files(void) {
+	wi_string_t		*path, *file, *user;
+
+	user	= _wi_test_windows_user();
 	path	= _wi_test_windows_folder();
 	file	= wi_string_by_appending_path_component(path, WI_STR("file"));
 
 	WI_TEST_ASSERT_TRUE(wi_string_has_prefix(_wi_test_windows_rights(path), WI_STR("D:P")), "%@", _wi_test_windows_rights(path));
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
 	WI_TEST_ASSERT_TRUE(wi_fs_set_mode_for_path(file, 0600), "%m");
-	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), WI_STR("D:PAI(A;;FA;;;OW)(A;;FA;;;SY)(A;;FA;;;BA)"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), wi_string_with_format(WI_STR("D:PAI(A;;FA;;;%@)(A;;FA;;;SY)(A;;FA;;;BA)"), user), "");
 	WI_TEST_ASSERT_TRUE(wi_fs_set_mode_for_path(file, 0644), "%m");
 	WI_TEST_ASSERT_FALSE(wi_string_has_prefix(_wi_test_windows_rights(file), WI_STR("D:P")), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("text"), "");
@@ -479,9 +504,57 @@ void wi_test_windows_private_files(void) {
 	file = wi_string_by_appending_path_component(path, WI_STR("other"));
 
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
-	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), WI_STR("D:AI(A;ID;FA;;;OW)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_rights(file), wi_string_with_format(WI_STR("D:AI(A;ID;FA;;;%@)(A;ID;FA;;;SY)(A;ID;FA;;;BA)"), user), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("text"), "");
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+}
+
+
+
+/* What the server creates with the rights of an administrator, the same user must be able to use without them. */
+
+void wi_test_windows_without_administrator(void) {
+	BYTE					bytes[SECURITY_MAX_SID_SIZE];
+	SID_AND_ATTRIBUTES		administrators = { bytes, 0 };
+	wi_string_t				*path, *file;
+	wchar_t					wide[2 * MAX_PATH];
+	HANDLE					token, restricted;
+	DWORD					length = sizeof(bytes), result;
+
+	path	= _wi_test_windows_folder();
+	file	= wi_string_by_appending_path_component(path, WI_STR("file"));
+
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_set_mode_for_path(file, 0600), "%m");
+	WI_TEST_ASSERT_TRUE(CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, bytes, &length), "");
+
+	/* as Windows makes it the owner for an administrator, which it only allows to one */
+	_wi_test_windows_wide_path(path, L"file", wide);
+	result = SetNamedSecurityInfoW(wide, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, bytes, NULL, NULL, NULL);
+
+	if(result == ERROR_INVALID_OWNER) {
+		WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+
+		return;
+	}
+
+	WI_TEST_ASSERT_EQUALS(result, (DWORD) ERROR_SUCCESS, "");
+	_wi_test_windows_wide_path(path, L"", wide);
+	wide[wcslen(wide) - 1] = 0;
+	WI_TEST_ASSERT_EQUALS(SetNamedSecurityInfoW(wide, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, bytes, NULL, NULL, NULL), (DWORD) ERROR_SUCCESS, "");
+
+	WI_TEST_ASSERT_TRUE(OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_ASSIGN_PRIMARY, &token), "");
+	WI_TEST_ASSERT_TRUE(CreateRestrictedToken(token, DISABLE_MAX_PRIVILEGE, 1, &administrators, 0, NULL, 0, NULL, &restricted), "");
+	WI_TEST_ASSERT_TRUE(ImpersonateLoggedOnUser(restricted), "");
+
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("text"), "");
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("changed"), file), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_set_mode_for_path(file, 0600), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+
+	RevertToSelf();
+	CloseHandle(restricted);
+	CloseHandle(token);
 }
 
 

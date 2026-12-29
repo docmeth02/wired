@@ -2,6 +2,7 @@
 
 import contextlib
 import os
+import re
 import signal
 import stat
 import sys
@@ -64,6 +65,9 @@ if WINDOWS:
 
     group_id = user_id
 
+    USER_SID = re.search(r"S-1-5-[\d-]+", subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], check=True,
+                                                         capture_output=True, text=True, errors="replace").stdout)[0]
+
     def stored_name(name):
         return name if os.path.isabs(name) else name.translate(STAND_INS)
 
@@ -108,7 +112,7 @@ if WINDOWS:
         subprocess.run(["icacls", path, *options], check=True, capture_output=True)
 
     def is_private(path):
-        """Whether only the owner, the system and administrators have rights, none of them inherited."""
+        """Whether only the user, the system and administrators have rights, none of them inherited."""
         descriptor, text = ctypes.c_void_p(), ctypes.c_wchar_p()
         error = advapi32.GetNamedSecurityInfoW(ctypes.c_wchar_p(path), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
                                                None, None, None, None, ctypes.byref(descriptor))
@@ -119,7 +123,7 @@ if WINDOWS:
         flags, *entries = text.value.replace(")", "").split("(")
         kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
         kernel32.LocalFree(descriptor)
-        return "P" in flags[2:] and sorted(entries) == ["A;;FA;;;BA", "A;;FA;;;OW", "A;;FA;;;SY"]
+        return "P" in flags[2:] and sorted(entries) == sorted(["A;;FA;;;BA", "A;;FA;;;SY", "A;;FA;;;" + USER_SID])
 else:
     import fcntl
 
