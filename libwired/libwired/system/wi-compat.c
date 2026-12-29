@@ -186,6 +186,9 @@ int wi_vasprintf(char **buffer, const char *fmt, va_list ap) {
 #pragma mark -
 
 FILE * wi_tmpfile(void) {
+#ifdef _WIN32
+	return wi_windows_tmpfile();
+#else
 	char		path[WI_PATH_SIZE];
 	int			fd;
 
@@ -203,6 +206,7 @@ FILE * wi_tmpfile(void) {
 	unlink(path);
 
 	return fdopen(fd, "w+");
+#endif
 }
 
 

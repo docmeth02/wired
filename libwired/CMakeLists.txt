@@ -68,6 +68,8 @@ if(WIN32)
 	set(HAVE_ARC4RANDOM_BUF 1)
 	set(HAVE_BSD_QSORT_R 1)
 	set(HAVE_STATVFS 1)
+	set(HAVE_STRUCT_STAT_ST_BIRTHTIME 1)
+	set(HAVE_TIMEGM 1)
 else()
 	set(HAVE_LIBXML_PARSER_H 1)
 	list(APPEND config_names HAVE_LIBXML_PARSER_H)
@@ -98,29 +100,34 @@ foreach(header ${headers})
 endforeach()
 
 if(WIN32)
-	add_library(libwired SHARED ${sources} ${headers} windows/wi-windows.c windows/wired-client.c)
+	# Clients get a library with everything in it, the server is linked with the objects themselves.
+	add_library(libwired-objects OBJECT ${sources} ${headers} windows/wi-windows.c windows/wi-windows-files.c)
+	add_library(libwired SHARED windows/wired-client.c)
+	target_link_libraries(libwired PUBLIC libwired-objects)
+	set(libwired_target libwired-objects)
 	# Swift links to wired.lib
 	set_target_properties(libwired PROPERTIES PREFIX "lib" IMPORT_PREFIX "" IMPORT_SUFFIX ".lib")
-	target_include_directories(libwired PUBLIC windows/include)
+	target_include_directories(libwired-objects PUBLIC windows/include)
 	# only what is in libwired itself, not OpenSSL and the others
 	target_link_options(libwired PRIVATE LINKER:--exclude-libs,ALL)
-	target_compile_options(libwired PUBLIC -include wi-windows.h PRIVATE -Werror=implicit-function-declaration)
+	target_compile_options(libwired-objects PUBLIC -include wi-windows.h PRIVATE -Werror=implicit-function-declaration)
 
 	# regular expressions, which the C library of Windows lacks
 	find_library(SYSTRE_LIBRARY systre REQUIRED)
 	find_library(TRE_LIBRARY tre REQUIRED)
 	find_library(INTL_LIBRARY intl REQUIRED)
-	target_link_libraries(libwired PUBLIC ${SYSTRE_LIBRARY} ${TRE_LIBRARY} ${INTL_LIBRARY})
+	target_link_libraries(libwired-objects PUBLIC ${SYSTRE_LIBRARY} ${TRE_LIBRARY} ${INTL_LIBRARY})
 else()
 	add_library(libwired STATIC ${sources} ${headers})
+	set(libwired_target libwired)
 endif()
 
 set_target_properties(libwired PROPERTIES OUTPUT_NAME wired)
 
-target_include_directories(libwired
+target_include_directories(${libwired_target}
 	PUBLIC ${include_dir}
 	PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(libwired
+target_compile_definitions(${libwired_target}
 	PUBLIC
 		WI_CIPHERS WI_DIGESTS WI_ICONV WI_PTHREADS WI_RSA WI_SSL WI_ZLIB
 		$<$<NOT:$<PLATFORM_ID:Windows>>:WI_LIBXML2>
@@ -131,13 +138,13 @@ target_compile_definitions(libwired
 		$<$<PLATFORM_ID:Darwin>:WI_CARBON>
 		$<$<PLATFORM_ID:Darwin>:WI_CORESERVICES>
 	PRIVATE HAVE_CONFIG_H)
-target_compile_options(libwired PRIVATE -Wall -Wno-unknown-pragmas)
+target_compile_options(${libwired_target} PRIVATE -Wall -Wno-unknown-pragmas)
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
 	# the path is only NULL if there is a descriptor
 	set_source_files_properties(libwired/file/wi-fts.c PROPERTIES COMPILE_OPTIONS -Wno-nonnull)
 endif()
 
-target_link_libraries(libwired PUBLIC
+target_link_libraries(${libwired_target} PUBLIC
 	OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Iconv::Iconv Threads::Threads
 	$<$<NOT:$<PLATFORM_ID:Windows>>:LibXml2::LibXml2>
 	$<$<NOT:$<PLATFORM_ID:Windows>>:SQLite::SQLite3>
@@ -148,7 +155,7 @@ target_link_libraries(libwired PUBLIC
 
 if(WIN32)
 	# after OpenSSL, which needs them as well
-	target_link_libraries(libwired PUBLIC ws2_32 bcrypt)
+	target_link_libraries(${libwired_target} PUBLIC ws2_32 bcrypt advapi32)
 endif()
 
 if(BUILD_TESTING)

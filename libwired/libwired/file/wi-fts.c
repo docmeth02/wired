@@ -66,6 +66,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -95,7 +96,7 @@
 
 /* Align P to that size. */
 #ifndef ALIGN
-#define ALIGN(p)			(((unsigned long int) (p) + ALIGNBYTES) & ~ALIGNBYTES)
+#define ALIGN(p)			(((uintptr_t) (p) + ALIGNBYTES) & ~ALIGNBYTES)
 #endif
 
 
@@ -134,6 +135,11 @@ WI_FTS * wi_fts_open(char * const *argv, int options, int (*compar)(const WI_FTS
 	/* Logical walks turn on NOCHDIR; symbolic links are too hard. */
 	if (ISSET(WI_FTS_LOGICAL))
 		SET(WI_FTS_NOCHDIR);
+	
+#ifdef _WIN32
+	/* It has no fchdir(2). */
+	SET(WI_FTS_NOCHDIR);
+#endif
 	
 	/*
 	 * Start out with 1K of path space, and enough, in any case,

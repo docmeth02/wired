@@ -104,6 +104,29 @@ static wi_boolean_t						_wi_fs_write(int, const char *, size_t);
 static wi_boolean_t						_wi_fs_stat_path(wi_string_t *, wi_fs_stat_t *, wi_boolean_t);
 
 
+/* for paths that somebody typed: on Windows, those here are different */
+
+wi_string_t * wi_fs_path_with_native_path(wi_string_t *path) {
+#ifdef _WIN32
+	wi_string_t		*string;
+	char			*cstring;
+	
+	cstring = wi_windows_path_from_native(wi_string_cstring(path));
+	
+	if(!cstring)
+		return path;
+	
+	string = wi_string_with_cstring(cstring);
+	free(cstring);
+	
+	return string;
+#else
+	return path;
+#endif
+}
+
+
+
 /* replaces each X at the end; the path does not exist yet, but another process could create it at any time */
 
 wi_string_t * wi_fs_temporary_path_with_template(wi_string_t *template) {
@@ -324,6 +347,13 @@ wi_boolean_t wi_fs_rename_path_without_replacing(wi_string_t *path, wi_string_t 
 		
 		return false;
 	}
+#elif defined(_WIN32)
+	if(wi_windows_rename_exclusive(wi_string_cstring(path), wi_string_cstring(newpath)) == 0)
+		return true;
+	
+	wi_error_set_errno(errno);
+	
+	return false;
 #endif
 	
 	return _wi_fs_rename_path_over_placeholder(path, newpath);
@@ -652,13 +682,8 @@ static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boo
 #endif
 		
 		sp->size		= sb.st_size;
-#ifdef _WIN32
-		sp->blocks		= (sb.st_size + 511) / 512;
-		sp->blksize		= 4096;
-#else
 		sp->blocks		= sb.st_blocks;
 		sp->blksize		= sb.st_blksize;
-#endif
 	}
 		
 	return true;
@@ -693,13 +718,8 @@ static wi_boolean_t _wi_fs_stat_path(wi_string_t *path, wi_fs_stat_t *sp, wi_boo
 #endif
 		
 		sp->size		= sb.st_size;
-#ifdef _WIN32
-		sp->blocks		= (sb.st_size + 511) / 512;
-		sp->blksize		= 4096;
-#else
 		sp->blocks		= sb.st_blocks;
 		sp->blksize		= sb.st_blksize;
-#endif
 	}
 		
 	return true;
@@ -1048,6 +1068,8 @@ wi_boolean_t wi_fs_cpath_is_invisible(const char *cpath) {
 	flags = _wi_fs_finder_flags_for_cpath(cpath);
 	
 	return (flags < 0) ? false : flags & kIsInvisible;
+#elif defined(_WIN32)
+	return wi_windows_is_hidden(cpath);
 #else
 	wi_error_set_libwired_error(WI_ERROR_FILE_NOCARBON);
 	

@@ -112,7 +112,7 @@ void wi_test_log_limit(void) {
 	wi_string_t		*string;
 	wi_uinteger_t	i;
 	
-	wi_log_path		= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_path		= wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	wi_log_file		= true;
 	wi_log_limit	= 5;
 	
@@ -148,7 +148,7 @@ void wi_test_log_escape(void) {
 	wi_string_t			*string;
 	wi_uinteger_t		i;
 	
-	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	wi_log_file	= true;
 	
 	for(i = 0; i < WI_ARRAY_SIZE(texts); i++)

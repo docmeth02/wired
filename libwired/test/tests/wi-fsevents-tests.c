@@ -55,7 +55,7 @@ void wi_test_fsevents(void) {
 		return;
 	}
 	
-	directory = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-fsevents.XXXXXXXX"));
+	directory = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-fsevents.XXXXXXXX"));
 	
 	wi_fs_create_directory(directory, 0700);
 	

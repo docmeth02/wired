@@ -29,6 +29,7 @@
 #include <sys/resource.h>
 #include <errno.h>
 #include <signal.h>
+#include <string.h>
 #include <unistd.h>
 #include <wired/wired.h>
 
@@ -103,7 +104,7 @@ void wi_test_file_read_failure(void) {
 	wi_file_t	*file;
 	
 	/* reading a directory fails */
-	file = wi_file_for_reading(WI_STR("/tmp"));
+	file = wi_file_for_reading(WI_STR(WI_TEST_FOLDER));
 	
 	WI_TEST_ASSERT_NOT_NULL(file, "%m");
 	WI_TEST_ASSERT_EQUALS(wi_string_length(wi_file_read_to_end_of_file(file)), 0U, "");
@@ -127,10 +128,10 @@ void wi_test_fs_delete_links(void) {
 	wi_string_t		*path, *outside, *file;
 	
 	/* relative paths, as the server uses them */
-	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(WI_STR("/tmp")), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(WI_STR(WI_TEST_FOLDER)), "%m");
 	
 	path	= wi_fs_temporary_path_with_template(WI_STR("libwired-tests.XXXXXXXX"));
-	outside	= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	outside	= wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	file	= wi_string_by_appending_path_component(outside, WI_STR("file"));
 	
 	WI_TEST_ASSERT_TRUE(wi_fs_create_directory(path, 0777), "%m");
@@ -152,17 +153,19 @@ void wi_test_fs_delete_links(void) {
 void wi_test_fs_temporary_path(void) {
 	wi_string_t		*path1, *path2;
 	
-	path1 = wi_fs_temporary_path_with_template(WI_STR("/tmp/X.libwired-tests.XXXXXXXX"));
-	path2 = wi_fs_temporary_path_with_template(WI_STR("/tmp/X.libwired-tests.XXXXXXXX"));
+	path1 = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/X.libwired-tests.XXXXXXXX"));
+	path2 = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/X.libwired-tests.XXXXXXXX"));
 	
-	WI_TEST_ASSERT_EQUALS(wi_string_length(path1), 30U, "");
-	WI_TEST_ASSERT_TRUE(wi_string_has_prefix(path1, WI_STR("/tmp/X.libwired-tests.")), "");
+	WI_TEST_ASSERT_EQUALS(wi_string_length(path1), strlen(WI_TEST_FOLDER) + 26, "");
+	WI_TEST_ASSERT_TRUE(wi_string_has_prefix(path1, WI_STR(WI_TEST_FOLDER "/X.libwired-tests.")), "");
 	WI_TEST_ASSERT_FALSE(wi_is_equal(path1, path2), "");
 	WI_TEST_ASSERT_FALSE(wi_fs_path_exists(path1, NULL), "");
 	
 	/* nothing to replace, and the path exists */
-	WI_TEST_ASSERT_NULL(wi_fs_temporary_path_with_template(WI_STR("/tmp")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER)), "");
+#ifndef _WIN32
 	WI_TEST_ASSERT_NULL(wi_fs_temporary_path_with_template(WI_STR("/dev/null/XXXXXXXX")), "");
+#endif
 }
 
 
@@ -170,7 +173,7 @@ void wi_test_fs_temporary_path(void) {
 static wi_string_t * _wi_test_fs_folder(void) {
 	wi_string_t		*path;
 	
-	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	WI_TEST_ASSERT_TRUE(wi_fs_create_directory(path, 0700), "%m");
 	
@@ -228,7 +231,7 @@ void wi_test_fs_copy(void) {
 	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(path), "%m");
 	WI_TEST_ASSERT_TRUE(wi_fs_copy_path(WI_STR("from/a"), WI_STR("c")), "%m");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_fs_contents(wi_string_by_appending_path_component(path, WI_STR("c"))), WI_STR("a"), "");
-	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(WI_STR("/")), "%m");
+	WI_TEST_ASSERT_TRUE(wi_fs_change_directory(WI_STR(WI_TEST_FOLDER)), "%m");
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
 }
 

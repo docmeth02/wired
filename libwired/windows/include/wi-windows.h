@@ -1,5 +1,6 @@
 /* What libwired uses of POSIX, for Windows. MinGW has the threads and most of the C library; sockets behave here as on
-   other systems. What a client doesn't need, such as processes, users and links, exists but always fails with ENOSYS.
+   other systems, and so do files, see wi-windows-files.c. What only makes sense there, such as users and other processes,
+   exists but always fails with ENOSYS.
    This file is included before all others when libwired is built for Windows, and by the headers beside it. */
 
 #ifndef WI_WINDOWS_H
@@ -8,6 +9,9 @@
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
+
+/* off_t */
+#define _FILE_OFFSET_BITS		64
 
 /* localtime_r() and gmtime_r() */
 #define _POSIX_THREAD_SAFE_FUNCTIONS 200809L
@@ -24,10 +28,13 @@
 #include <io.h>
 #include <process.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/param.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/types.h>
@@ -103,23 +110,155 @@ char *							wi_windows_strerror(int);
 void							arc4random_buf(void *, size_t);
 int								setenv(const char *, const char *, int);
 int								unsetenv(const char *);
+void *							memmem(const void *, size_t, const void *, size_t);
 char *							strptime(const char *, const char *, struct tm *);
+struct tm *						wi_windows_localtime_r(const time_t *, struct tm *);
+struct tm *						wi_windows_gmtime_r(const time_t *, struct tm *);
+
+#define localtime_r(a, b)		wi_windows_localtime_r(a, b)
+#define gmtime_r(a, b)			wi_windows_gmtime_r(a, b)
+#define timegm(a)				_mkgmtime(a)
+char *							strsep(char **, const char *);
 
 /* with the arguments in the order of BSD */
 #define qsort_r(base, count, size, context, compare)	qsort_s(base, count, size, compare, context)
-#define realpath(path, resolved_path)					_fullpath(resolved_path, path, MAX_PATH)
 
-#ifndef S_ISLNK
-#define S_ISLNK(mode)			0
-#endif
+/* Files */
+
+#undef MAXPATHLEN
+#define MAXPATHLEN				4096
+#define MAXSYMLINKS				32
+
+#undef S_IFLNK
+#undef S_ISLNK
+#define S_IFLNK					0xA000
+#define S_ISLNK(mode)			(((mode) & S_IFMT) == S_IFLNK)
 
 #ifndef S_ISSOCK
 #define S_ISSOCK(mode)			0
 #endif
 
-#define lstat(path, sb)			stat(path, sb)
-#define fsync(fd)				_commit(fd)
-#define mkdir(path, mode)		_mkdir(path)
+#define O_CLOEXEC				_O_NOINHERIT
+#define O_NONBLOCK				0
+
+#define LOCK_SH					1
+#define LOCK_EX					2
+#define LOCK_NB					4
+#define LOCK_UN					8
+
+#define DT_UNKNOWN				0
+#define DT_DIR					4
+#define DT_REG					8
+#define DT_LNK					10
+
+/* That of the C library has only 16 bits for the number of a file. */
+struct wi_windows_stat {
+	unsigned int				st_dev;
+	unsigned long long			st_ino;
+	unsigned int				st_mode;
+	unsigned int				st_nlink;
+	uid_t						st_uid;
+	gid_t						st_gid;
+	unsigned int				st_rdev;
+	long long					st_size;
+	long long					st_blocks;
+	unsigned int				st_blksize;
+	time_t						st_atime;
+	time_t						st_mtime;
+	time_t						st_ctime;
+	time_t						st_birthtime;
+};
+
+struct wi_windows_dirent {
+	unsigned char				d_type;
+	char						d_name[1024];
+};
+
+struct wi_windows_dir;
+struct statvfs;
+
+char *							wi_windows_path_from_native(const char *);
+int								wi_windows_is_hidden(const char *);
+int								wi_windows_stat(const char *, struct wi_windows_stat *);
+int								wi_windows_lstat(const char *, struct wi_windows_stat *);
+int								wi_windows_fstat(int, struct wi_windows_stat *);
+int								wi_windows_link(const char *, const char *);
+int								wi_windows_statvfs(const char *, struct statvfs *);
+int								wi_windows_open(const char *, int, ...);
+FILE *							wi_windows_fdopen(int, const char *);
+FILE *							wi_windows_fopen(const char *, const char *);
+FILE *							wi_windows_freopen(const char *, const char *, FILE *);
+FILE *							wi_windows_tmpfile(void);
+int								wi_windows_mkstemp(char *);
+int								wi_windows_ftruncate(int, long long);
+int								wi_windows_truncate(const char *, long long);
+int								wi_windows_chmod(const char *, int);
+int								wi_windows_fchmod(int, int);
+int								wi_windows_flock(int, int);
+int								wi_windows_mkdir(const char *, int);
+int								wi_windows_chdir(const char *);
+int								wi_windows_unlink(const char *);
+int								wi_windows_rmdir(const char *);
+int								wi_windows_rename(const char *, const char *);
+int								wi_windows_rename_exclusive(const char *, const char *);
+ssize_t							wi_windows_readlink(const char *, char *, size_t);
+int								wi_windows_symlink(const char *, const char *);
+char *							wi_windows_realpath(const char *, char *);
+struct wi_windows_dir *			wi_windows_opendir(const char *);
+struct wi_windows_dirent *		wi_windows_readdir(struct wi_windows_dir *);
+int								wi_windows_closedir(struct wi_windows_dir *);
+
+#undef stat
+#undef lstat
+#undef fstat
+#undef ino_t
+#undef open
+#undef ftruncate
+#undef truncate
+#define stat					wi_windows_stat
+#define lstat(a, b)				wi_windows_lstat(a, b)
+#define fstat(a, b)				wi_windows_fstat(a, b)
+#define ino_t					unsigned long long
+#define link(a, b)				wi_windows_link(a, b)
+#define statvfs(a, b)			wi_windows_statvfs(a, b)
+#define open(...)				wi_windows_open(__VA_ARGS__)
+#define fdopen(a, b)			wi_windows_fdopen(a, b)
+#define fopen(a, b)				wi_windows_fopen(a, b)
+#define freopen(a, b, c)		wi_windows_freopen(a, b, c)
+#define mkstemp(a)				wi_windows_mkstemp(a)
+#define ftruncate(a, b)			wi_windows_ftruncate(a, b)
+#define truncate(a, b)			wi_windows_truncate(a, b)
+#define chmod(a, b)				wi_windows_chmod(a, b)
+#define fchmod(a, b)			wi_windows_fchmod(a, b)
+#define flock(a, b)				wi_windows_flock(a, b)
+#define fsync(a)				_commit(a)
+#define mkdir(a, b)				wi_windows_mkdir(a, b)
+#define chdir(a)				wi_windows_chdir(a)
+#define unlink(a)				wi_windows_unlink(a)
+#define rmdir(a)				wi_windows_rmdir(a)
+#define rename(a, b)			wi_windows_rename(a, b)
+#define readlink(a, b, c)		wi_windows_readlink(a, b, c)
+#define symlink(a, b)			wi_windows_symlink(a, b)
+#define realpath(a, b)			wi_windows_realpath(a, b)
+#define DIR						struct wi_windows_dir
+#define dirent					wi_windows_dirent
+#define opendir(a)				wi_windows_opendir(a)
+#define readdir(a)				wi_windows_readdir(a)
+#define closedir(a)				wi_windows_closedir(a)
+
+/* Signals. A process gets those of others through events, see wi_windows_signal_event_name(). */
+
+#define SIGHUP					1
+#define SIGBUS					10
+#define SIGPIPE					13
+#define SIGUSR1					30
+#define SIGUSR2					31
+
+void							wi_windows_receive_signals(const int *, int);
+int								wi_windows_wait_for_signals(const int *, int);
+void							(*wi_windows_signal(int, void (*)(int)))(int);
+
+#define signal(a, b)			wi_windows_signal(a, b)
 
 /* Users, processes and what else only fails */
 
@@ -140,6 +279,21 @@ struct utsname {
 	char						release[32];
 	char						machine[32];
 };
+
+/* there is no limit for one process that could be changed */
+typedef unsigned long long		rlim_t;
+
+struct rlimit {
+	rlim_t						rlim_cur;
+	rlim_t						rlim_max;
+};
+
+#define RLIMIT_NOFILE			8
+/* the most that _setmaxstdio() accepts; sockets don't count */
+#define WI_WINDOWS_OPEN_FILES	8192
+
+int								getrlimit(int, struct rlimit *);
+int								setrlimit(int, const struct rlimit *);
 
 struct statvfs {
 	unsigned long				f_bsize, f_frsize, f_fsid, f_flag, f_namemax;
@@ -165,14 +319,10 @@ int								fchown(int, uid_t, gid_t);
 int								fchdir(int);
 int								fork(void);
 int								kill(int, int);
-int								link(const char *, const char *);
-int								symlink(const char *, const char *);
-ssize_t							readlink(const char *, char *, size_t);
 int								setsid(void);
 int								sethostname(const char *, size_t);
 int								getdtablesize(void);
 int								uname(struct utsname *);
-int								statvfs(const char *, struct statvfs *);
 int								waitpid(int, int *, int);
 
 #define WNOHANG					1

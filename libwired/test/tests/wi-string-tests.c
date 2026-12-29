@@ -356,8 +356,10 @@ void wi_test_string_expand_tilde(void) {
 	
 	WI_TEST_ASSERT_TRUE(wi_string_has_prefix(home, WI_STR("/")), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_by_expanding_tilde_in_path(WI_STR("~/a")), wi_string_by_appending_path_component(home, WI_STR("a")), "");
+#ifndef _WIN32
 	WI_TEST_ASSERT_TRUE(wi_string_has_suffix(wi_string_by_expanding_tilde_in_path(WI_STR("~root/a")), WI_STR("root/a")), "");
 	WI_TEST_ASSERT_FALSE(wi_string_has_prefix(wi_string_by_expanding_tilde_in_path(WI_STR("~root/a")), WI_STR("~")), "");
+#endif
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_by_expanding_tilde_in_path(WI_STR("~no such user/a")), WI_STR("~no such user/a"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_string_by_expanding_tilde_in_path(WI_STR("/~root")), WI_STR("/~root"), "");
 }
@@ -376,7 +378,7 @@ void wi_test_string_last_path_component(void) {
 void wi_test_string_write_to_file(void) {
 	wi_string_t		*path, *string;
 	
-	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	string = wi_string_with_bytes("a\0b", 3);
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(string, path), "%m");

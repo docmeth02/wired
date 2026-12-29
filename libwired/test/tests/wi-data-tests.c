@@ -70,7 +70,7 @@ void wi_test_data_files(void) {
 	wi_string_t		*path;
 	wi_data_t		*data;
 	
-	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	data = wi_data_with_random_bytes(100000);
 	
 	WI_TEST_ASSERT_TRUE(wi_data_write_to_file(data, path), "%m");
@@ -78,7 +78,7 @@ void wi_test_data_files(void) {
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
 	
 	/* reading a directory fails */
-	WI_TEST_ASSERT_NULL(wi_data_with_contents_of_file(WI_STR("/tmp")), "");
+	WI_TEST_ASSERT_NULL(wi_data_with_contents_of_file(WI_STR(WI_TEST_FOLDER)), "");
 }
 
 
