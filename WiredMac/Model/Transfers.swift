@@ -782,6 +782,8 @@ final class Transfers {
 
 			// Never send all of it twice. Without a failure, somebody has already taken the file away.
 			if transfer.hasSentItem || failure != nil, ticket.offset == 0, info.size > 0 {
+				try? await self.connection().giveBack(ticket)
+
 				if let failure { throw failure }
 
 				return transfer.finishItem(isConfirmed: false)

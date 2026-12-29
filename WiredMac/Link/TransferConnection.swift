@@ -107,6 +107,11 @@ struct TransferConnection: Sendable {
 		}
 	}
 
+	/// Tells the server that nothing comes. Otherwise it keeps the ticket for some time, and refuses another one for the file.
+	func giveBack(_ ticket: TransferTicket) async throws {
+		try await run { try claim(ticket) }
+	}
+
 	private func read(_ count: UInt64, into write: (Data) throws -> Void) throws {
 		var rest = count
 

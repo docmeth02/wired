@@ -600,14 +600,17 @@ class TransferTests: ServerTestCase {
 		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
 	}
 
-	/// The user can't see that nothing has arrived.
+	/// The user can't see that nothing has arrived. Later, only servers of Wired 1.2 tell that it has.
 	func testReconnectBeforeUploadArrivesInDropBox() async throws {
 		let transfer = try await checkReconnectBeforeUploadArrives(try await start(login: "guest"), folder: "/Drop Box")
 
-		XCTAssertEqual(transfer.unconfirmedFileCount, 1)
+		XCTAssertEqual(transfer.unconfirmedFileCount, Self.usesExtendedServers ? 0 : 1)
 	}
 
-	/// Only the connection of the upload is lost before anything has arrived. The user starts it again.
+	/// Only the connection of the upload is lost before anything has arrived. The user starts it again at once.
+	///
+	/// A server of Wired 1.2 tells that the upload has failed. So nothing of it comes late, and a file that is there then is
+	/// another one.
 	func testUploadIsStartedAgain() async throws {
 		let fixture = try await start()
 		let content = randomData(200_000)
@@ -625,7 +628,7 @@ class TransferTests: ServerTestCase {
 			let transfer = fixture.transfers.transfers[index]
 
 			try await wait { !transfer.isActive }
-			XCTAssertEqual(transfer.state, .disconnected)
+			XCTAssertEqual(transfer.state, Self.usesExtendedServers ? .stopped : .disconnected)
 			XCTAssertNotNil(transfer.failure)
 			XCTAssertEqual(try LocalFile(reading: partial).size, 0)
 
@@ -635,7 +638,15 @@ class TransferTests: ServerTestCase {
 			}
 
 			fixture.transfers.start(transfer)
-			try await waitForEnd(of: transfer)
+			try await wait { !transfer.isActive }
+
+			if name == "late", Self.usesExtendedServers {
+				XCTAssertEqual(transfer.state, .stopped)
+				XCTAssertEqual(transfer.failure?.contains("File or Folder Exists"), true)
+			} else {
+				XCTAssertEqual(transfer.state, .finished, transfer.failure ?? "")
+			}
+
 			XCTAssertEqual(transfer.unconfirmedFileCount, 0)
 			XCTAssertEqual(transfer.movedBytes, name == "late" ? 200_000 : 400_000)
 			XCTAssertEqual(try Data(contentsOf: target), content)
