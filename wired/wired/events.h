@@ -43,7 +43,7 @@
 
 #define WD_EVENTS_TEXT_LIMIT		1000
 
-/* no file can have a longer path, but a comment can be set for one that does not exist */
+/* no file can have a longer path */
 #define WD_EVENTS_PATH_LIMIT		4096
 
 

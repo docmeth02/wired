@@ -1423,7 +1423,7 @@ static void wd_cmd_codes(wi_array_t *arguments) {
 
 static void wd_cmd_comment(wi_array_t *arguments) {
 	wd_user_t		*user = wd_users_user_for_thread();
-	wi_string_t		*path;
+	wi_string_t		*path, *realpath;
 	
 	if(!wd_user_account(user)->alter_files) {
 		wd_reply(516, WI_STR("Permission Denied"));
@@ -1433,13 +1433,19 @@ static void wd_cmd_comment(wi_array_t *arguments) {
 	
 	path = wd_visible_path_argument(WI_ARRAY(arguments, 0));
 	
-	if(!path || wd_attachments_are_protected(wi_string_by_resolving_aliases_in_path(wd_files_real_path(path))))
+	if(!path)
 		return;
 	
-	if(wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
-		wd_events_add_with_paths("file-changed", path, NULL);
-	else
+	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	
+	if(wd_attachments_are_protected(realpath))
+		return;
+	
+	/* it also succeeds for a file that does not exist */
+	if(!wd_files_set_comment(path, WI_ARRAY(arguments, 1)))
 		wd_reply(500, WI_STR("Command Failed"));
+	else if(wi_fs_path_exists(realpath, NULL))
+		wd_events_add_with_paths("file-changed", path, NULL);
 }
 
 
@@ -3304,10 +3310,11 @@ static void wd_cmd_type(wi_array_t *arguments) {
 		return;
 	}
 
-	if(wd_files_set_type(path, type))
-		wd_events_add_with_paths("file-changed", path, NULL);
-	else
+	/* it also succeeds for a file that does not exist */
+	if(!wd_files_set_type(path, type))
 		wd_reply_error();
+	else if(wi_fs_path_exists(realpath, NULL))
+		wd_events_add_with_paths("file-changed", path, NULL);
 }
 
 
