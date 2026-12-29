@@ -191,7 +191,7 @@ void wi_test_settings_invalid(void) {
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
 	
 	/* from another file, and without one */
-	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("name = c\nregister = yes\n"), path), "%m");
 	WI_TEST_ASSERT_TRUE(wi_settings_read_file_at_path(settings, path), "");

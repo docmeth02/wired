@@ -179,7 +179,7 @@ void wi_test_log_long_lines(void) {
 	wi_array_t			*lines;
 	wi_uinteger_t		i, j, k;
 	
-	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	wi_log_file	= true;
 	
 	for(i = 0; i < WI_ARRAY_SIZE(fillers); i++) {
