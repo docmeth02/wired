@@ -88,6 +88,13 @@ static int								_wi_test_socket_offset;
 #define _WI_TEST_SOCKET_ROUNDS			10
 #define _WI_TEST_SOCKET_OLD_CIPHERS		"ALL:NULL:!MD5:@STRENGTH"
 
+enum _wi_test_socket_ending {
+	_WI_TEST_SOCKET_CLOSES,
+	_WI_TEST_SOCKET_CUTS,
+	_WI_TEST_SOCKET_ALERTS
+};
+typedef enum _wi_test_socket_ending		_wi_test_socket_ending_t;
+
 struct _wi_test_socket_peer {
 	wi_socket_tls_type_t				type;
 	int									min_version;
@@ -124,7 +131,7 @@ static wi_socket_tls_t					*_wi_test_socket_server_tls;
 static wi_socket_t						*_wi_test_socket;
 static wi_data_t						*_wi_test_socket_data;
 static _wi_test_socket_peer_t			_wi_test_socket_peer;
-static wi_boolean_t						_wi_test_socket_cuts;
+static _wi_test_socket_ending_t			_wi_test_socket_ending;
 
 /* of the last successful handshake */
 static wi_string_t						*_wi_test_socket_version;
@@ -966,21 +973,41 @@ void wi_test_socket_tls_close(void) {
 
 void wi_test_socket_tls_ended_by_peer(void) {
 #ifdef WI_SSL
+	static const _wi_test_socket_ending_t	endings[] = { _WI_TEST_SOCKET_CLOSES, _WI_TEST_SOCKET_CUTS, _WI_TEST_SOCKET_ALERTS };
+	/* a record that nobody has encrypted */
+	static const char	record[] = "\x17\x03\x03\x00\x20" "0123456789abcdef0123456789abcdef";
 	wi_uinteger_t		i;
+	wi_integer_t		result;
 	char				byte;
 	
 	_wi_test_socket_initialize();
 	
 	_wi_test_socket_server_tls = _wi_test_socket_tls(WI_SOCKET_TLS_SERVER, NULL);
 	
-	for(i = 0; i < 2; i++) {
-		_wi_test_socket_cuts = (i == 1);
+	for(i = 0; i < WI_ARRAY_SIZE(endings); i++) {
+		_wi_test_socket_ending = endings[i];
 		_wi_test_socket_connect(_wi_test_socket_ending_thread);
 		
 		WI_TEST_ASSERT_TRUE(wi_socket_connect_tls(_wi_test_socket, _wi_test_socket_tls(WI_SOCKET_TLS_CLIENT, NULL), _WI_TEST_SOCKET_TIMEOUT), "%m");
 		WI_TEST_ASSERT_FALSE(wi_socket_is_ended_by_peer(_wi_test_socket), "");
-		WI_TEST_ASSERT_EQUALS(wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)), 0, "%m");
-		WI_TEST_ASSERT_EQUALS(wi_socket_is_ended_by_peer(_wi_test_socket), !_wi_test_socket_cuts, "");
+		
+		if(endings[i] == _WI_TEST_SOCKET_ALERTS)
+			WI_TEST_ASSERT_EQUALS(write(wi_socket_descriptor(_wi_test_socket), record, sizeof(record) - 1), (ssize_t) sizeof(record) - 1, "");
+		
+		result = wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte));
+		
+		if(endings[i] == _WI_TEST_SOCKET_ALERTS) {
+			WI_TEST_ASSERT_EQUALS(result, -1, "");
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(wi_error_string(), WI_STR("alert bad record mac"), 0), "%m");
+		} else {
+			WI_TEST_ASSERT_EQUALS(result, 0, "%m");
+		}
+		
+		WI_TEST_ASSERT_EQUALS(wi_socket_is_ended_by_peer(_wi_test_socket), (endings[i] == _WI_TEST_SOCKET_CLOSES), "%lu", i);
+		
+		/* another attempt changes nothing */
+		WI_TEST_ASSERT_TRUE(wi_socket_read_buffer(_wi_test_socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte)) <= 0, "");
+		WI_TEST_ASSERT_EQUALS(wi_socket_is_ended_by_peer(_wi_test_socket), (endings[i] == _WI_TEST_SOCKET_CLOSES), "%lu", i);
 		
 		wi_socket_close(_wi_test_socket);
 		
@@ -1183,15 +1210,20 @@ static void _wi_test_socket_silent_thread(wi_runtime_instance_t *argument) {
 
 
 
-/* accepts a connection and closes it, or cuts it before */
+/* accepts a connection and closes it, or cuts it before, or receives something that ends it with an alert */
 static void _wi_test_socket_ending_thread(wi_runtime_instance_t *argument) {
 	wi_pool_t		*pool;
 	wi_socket_t		*socket = argument;
+	char			byte;
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	
-	if(wi_socket_accept_tls(socket, _wi_test_socket_server_tls, _WI_TEST_SOCKET_TIMEOUT) && _wi_test_socket_cuts)
-		shutdown(wi_socket_descriptor(socket), SHUT_RDWR);
+	if(wi_socket_accept_tls(socket, _wi_test_socket_server_tls, _WI_TEST_SOCKET_TIMEOUT)) {
+		if(_wi_test_socket_ending == _WI_TEST_SOCKET_CUTS)
+			shutdown(wi_socket_descriptor(socket), SHUT_RDWR);
+		else if(_wi_test_socket_ending == _WI_TEST_SOCKET_ALERTS)
+			wi_socket_read_buffer(socket, _WI_TEST_SOCKET_TIMEOUT, &byte, sizeof(byte));
+	}
 	
 	wi_socket_close(socket);
 	

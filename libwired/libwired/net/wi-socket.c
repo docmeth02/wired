@@ -137,6 +137,7 @@ struct _wi_socket {
 	SSL									*ssl;
 	wi_lock_t							*ssl_lock;
 	wi_lock_t							*ssl_write_lock;
+	wi_boolean_t						ssl_ended;
 #endif
 	
 	void								*data;
@@ -154,6 +155,7 @@ static void								_wi_socket_tls_dealloc(wi_runtime_instance_t *);
 static wi_boolean_t						_wi_socket_tls_set_context(wi_socket_tls_t *, wi_string_t *, wi_x509_t *, wi_rsa_t *);
 static wi_boolean_t						_wi_socket_tls_set_cipher_list(SSL_CTX *, wi_string_t *);
 static int								_wi_socket_tls_client_hello(SSL *, int *, void *);
+static void								_wi_socket_tls_info(const SSL *, int, int);
 
 static wi_boolean_t						_wi_socket_tls_handshake(wi_socket_t *, wi_socket_tls_t *, wi_socket_tls_type_t, wi_time_interval_t);
 static wi_integer_t						_wi_socket_tls_perform(wi_socket_t *, _wi_socket_tls_operation_t, wi_time_interval_t, void *, size_t);
@@ -356,6 +358,7 @@ static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t
 	/* Wired 1.x peers close without a close_notify alert. A truncated connection is still
 	   noticed, as messages end with a separator and the size of transfers is known. */
 	SSL_CTX_set_options(ssl_ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
+	SSL_CTX_set_info_callback(ssl_ctx, _wi_socket_tls_info);
 	
 	wi_retain(ciphers);
 	wi_release(tls->ciphers);
@@ -426,6 +429,19 @@ static int _wi_socket_tls_client_hello(SSL *ssl, int *alert, void *context) {
 
 #pragma mark -
 
+/* with the option above, neither the results of reads nor SSL_get_shutdown() tell a close_notify alert from a connection that
+   was cut or has failed */
+static void _wi_socket_tls_info(const SSL *ssl, int where, int alert) {
+	wi_socket_t		*socket;
+	
+	if(where == SSL_CB_READ_ALERT && (alert & 0xFF) == SSL_AD_CLOSE_NOTIFY) {
+		socket = SSL_get_app_data(ssl);
+		socket->ssl_ended = true;
+	}
+}
+
+
+
 static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_t *tls, wi_socket_tls_type_t type, wi_time_interval_t timeout) {
 	SSL				*ssl;
 	wi_boolean_t	result = false;
@@ -460,6 +476,8 @@ static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_
 		
 		goto end;
 	}
+	
+	SSL_set_app_data(ssl, socket);
 	
 	if(type == WI_SOCKET_TLS_SERVER)
 		SSL_set_accept_state(ssl);
@@ -949,19 +967,16 @@ wi_boolean_t wi_socket_is_legacy(wi_socket_t *socket) {
 
 
 
-/* Whether the peer has said that it ends the connection. Reads return 0 as well if it has only been cut. */
+/* Whether a read has found that the peer ends the connection properly, and not because of an error. Reads can return 0 without
+   that as well. */
 wi_boolean_t wi_socket_is_ended_by_peer(wi_socket_t *socket) {
 #ifdef HAVE_OPENSSL_SSL_H
-	SSL				*ssl;
 	wi_boolean_t	result;
 	
-	ssl = _wi_socket_tls_lock_ssl(socket);
-	
-	if(!ssl)
+	if(!_wi_socket_tls_lock_ssl(socket))
 		return false;
 	
-	/* OpenSSL takes an unexpected end for a close_notify alert, but only after it has seen the end of the socket */
-	result = ((SSL_get_shutdown(ssl) & SSL_RECEIVED_SHUTDOWN) != 0 && !BIO_eof(SSL_get_rbio(ssl)));
+	result = socket->ssl_ended;
 	
 	_wi_socket_tls_unlock_ssl(socket);
 	
