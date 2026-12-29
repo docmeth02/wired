@@ -97,9 +97,9 @@ WIRED_VERSION=beta
 | Value | What you get |
 |---|---|
 | `latest` | The newest finished version |
-| `beta` | The newest beta |
+| `beta` | The newest beta or release candidate |
 | `1.4` | The newest 1.4.x |
-| `1.4.2`, `2.0-beta1` | Exactly this version. 1.4.2 is the first with ready-made images |
+| `1.4.2`, `2.0-rc1` | Exactly this version. 1.4.2 is the first with ready-made images |
 
 Make a backup before you go back to an older version.
 
