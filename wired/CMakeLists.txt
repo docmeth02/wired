@@ -45,6 +45,10 @@ target_link_libraries(wired PRIVATE ${WIRED_LIBRARY} ${UNISTRING_LIBRARY})
 if(WIN32)
 	# announces the server in the network
 	target_link_libraries(wired PRIVATE dnsapi)
+
+	enable_language(RC)
+	target_sources(wired PRIVATE windows/wired.rc)
+	set_source_files_properties(windows/wired.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/windows/wired.manifest)
 endif()
 
 if(BUILD_TESTING)
