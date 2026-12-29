@@ -173,7 +173,7 @@ void wi_test_log_escape(void) {
 
 /* the start and the end of a long line stay, and no character is torn apart */
 void wi_test_log_long_lines(void) {
-	static const char	*fillers[] = { "x", "\303\244", "\342\202\254", "\360\237\230\200", "\033", "\\", "\\\303\244" };
+	static const char	*fillers[] = { "x", "\303\244", "\342\202\254", "\360\237\230\200", "\033", "\\", "\\\303\244", "\\\033" };
 	wi_mutable_string_t	*text;
 	wi_string_t			*string, *line;
 	wi_array_t			*lines;
@@ -183,7 +183,7 @@ void wi_test_log_long_lines(void) {
 	wi_log_file	= true;
 	
 	for(i = 0; i < WI_ARRAY_SIZE(fillers); i++) {
-		/* so that it is cut at each place of a character */
+		/* so that both ends of what is left out are at each place of a character */
 		for(j = 0; j < 8; j++) {
 			text = wi_mutable_string();
 			
@@ -192,6 +192,9 @@ void wi_test_log_long_lines(void) {
 			
 			for(k = 0; k < 10000; k++)
 				wi_mutable_string_append_cstring(text, fillers[i]);
+			
+			for(k = 0; k < j; k++)
+				wi_mutable_string_append_cstring(text, "-");
 			
 			wi_log_info(WI_STR("start %@ end"), text);
 		}
@@ -224,6 +227,14 @@ void wi_test_log_long_lines(void) {
 		if(strcmp(fillers[i / 8], "\033") == 0) {
 			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR("\\x1b [... "), 0), "%@", line);
 			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR(" ...] \\x1b"), 0), "%@", line);
+		}
+		
+		/* a backslash of the text itself directly before each of them */
+		if(strcmp(fillers[i / 8], "\\\033") == 0) {
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR("\\x1b [... "), 0) ||
+								wi_string_contains_string(line, WI_STR("\\x1b\\ [... "), 0), "%@", line);
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR(" ...] \\x1b\\"), 0) ||
+								wi_string_contains_string(line, WI_STR(" ...] \\\\x1b"), 0), "%@", line);
 		}
 	}
 	
