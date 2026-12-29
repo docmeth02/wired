@@ -32,10 +32,17 @@ enum _wi_socket_tls_type {
 	WI_SOCKET_TLS_CLIENT,
 	WI_SOCKET_TLS_SERVER
 };
+
+enum _wi_socket_state {
+	WI_SOCKET_READY,
+	WI_SOCKET_ERROR,
+	WI_SOCKET_TIMEOUT
+};
 #endif
 
 typedef enum _wi_socket_type		wi_socket_type_t;
 typedef enum _wi_socket_tls_type	wi_socket_tls_type_t;
+typedef enum _wi_socket_state		wi_socket_state_t;
 
 void								wi_initialize(void);
 void								wi_release(wi_runtime_instance_t *);
@@ -67,6 +74,9 @@ wi_boolean_t						wi_socket_connect_tls(wi_socket_t *, wi_socket_tls_t *, wi_tim
 void								wi_socket_close(wi_socket_t *);
 wi_integer_t						wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 wi_integer_t						wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
+wi_socket_state_t					wi_socket_wait(wi_socket_t *, wi_time_interval_t);
+wi_integer_t						wi_socket_sendto_buffer(wi_socket_t *, const char *, size_t);
+wi_integer_t						wi_socket_recvfrom(wi_socket_t *, char *, size_t, wi_address_t **);
 wi_string_t *						wi_socket_cipher_version(wi_socket_t *);
 wi_string_t *						wi_socket_cipher_name(wi_socket_t *);
 wi_uinteger_t						wi_socket_cipher_bits(wi_socket_t *);
