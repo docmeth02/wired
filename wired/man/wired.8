@@ -25,12 +25,12 @@
 .\" TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 .\" USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd Feb 5, 2007
+.Dd December 27, 2026
 .Dt WIRED 8
 .Os
 .Sh NAME
 .Nm wired
-.Nd Wired server
+.Nd Wired Classic server
 .Sh SYNOPSIS
 .Nm wired
 .Op Fl 46DlhtuvX
@@ -39,9 +39,26 @@
 .Op Fl i Ar log_lines
 .Op Fl L Ar log_file
 .Op Fl s Ar syslog_facility
+.Nm wired
+.Op Fl d Ar server_root
+.Op Fl f Ar config_file
+.Cm backup-database Ar file
+.Nm wired
+.Op Fl d Ar server_root
+.Op Fl f Ar config_file
+.Cm restore-database Op Ar file
+.Nm wired
+.Op Fl d Ar server_root
+.Op Fl f Ar config_file
+.Cm restore-accounts Op Fl y
+.Op Ar name ...
+.Nm wired
+.Op Fl d Ar server_root
+.Op Fl f Ar config_file
+.Cm lift-bans
 .Sh DESCRIPTION
 .Nm wired
-is the Wired server program, implementing the Wired chat and file transfer protocol. It is designed to run as a standalone server. On startup,
+is the server program of Wired Classic, implementing the Wired chat and file transfer protocol. It is designed to run as a standalone server. On startup,
 .Nm wired
 will read the specified configuration file, bind to the specified ports and listen for connections. It is recommended that
 .Xr wiredctl 1
@@ -104,6 +121,61 @@ Do not daemonize, but log to
 .Xr syslog 3 .
 This is for programs that supervise services.
 .El
+.Sh COMMANDS
+With a command,
+.Nm wired
+does not start the server, but does something for the one that uses the same
+.Va server_root
+and
+.Va config_file ,
+and exits: with 0 if it succeeded, 1 if it failed, and 2 if the arguments are wrong. Run the commands as the user of the server.
+.Bl -tag -width Ds
+.It Cm backup-database Ar file
+Copies the database to
+.Ar file ,
+which must not exist yet, and checks the copy. The server can run meanwhile. Do not copy the file
+.Pa database
+of a running server with other programs: a part of its contents is in the files beside it, and the copy may be damaged. The folder
+.Pa pictures
+is not a part of it. Copy it with another program after the database.
+.It Cm restore-database Op Ar file
+Puts a copy from
+.Cm backup-database
+in the place of the database. The server has to be stopped. The database that was there is kept as
+.Pa database.old ,
+which can be deleted. Everything in the database becomes as it was at the time of the backup, so that topics, replies and chat that were deleted since are there again.
+.Pp
+Pictures that this database does not know are not lost, see
+.Pa pictures.old/
+in
+.Sx FILES .
+To go back to the database that was there, stop the server, rename
+.Pa database.old ,
+and restore it like a copy. When the server starts, it gets the pictures back.
+.Pp
+Without
+.Ar file ,
+only do this for the database that is there. This is needed once after all files of the server were restored from a backup: clients recognize a database by a random value in it, and keep read markers and entries for it. The new value lets them forget what was written after the backup.
+.It Cm restore-accounts Oo Fl y Oc Op Ar name ...
+Gives accounts and groups back what an older version of
+.Nm wired
+drops when it changes them, see
+.Sx GOING BACK TO AN OLDER VERSION .
+It lists what it would do, and asks before it changes anything. With
+.Fl y
+it does not ask, and without a terminal it changes nothing unless this is given.
+.Pp
+Without names, it does this for all groups and for those accounts whose password is still the same. An account with another password is only listed, with the time of its last login: it may have been deleted and created again for somebody else, who would get the entries, codes and access of the person before. If you know that it is the same person, give its
+.Ar name .
+Groups are given as
+.Dq group:name .
+.Pp
+The server may be running. It reads the accounts again at the next reload, and then disconnects the users of those that were changed. Entries that they wrote in the meantime stay, but no longer count as their own.
+.It Cm lift-bans
+Ends all temporary bans, for an administrator who is locked out by one of them. The server may be running, but only reads the bans when it starts, so start it again afterwards. The file
+.Pa banlist
+is not changed.
+.El
 .Sh CONFIGURATION FILE
 .Nm wired
 reads configuration data from
@@ -122,7 +194,24 @@ A newline separated list of permanently banned IPs. Subnet notation (192.168.0.0
 .Pp
 An IPv6 address without a prefix length only bans this one address. A device usually has a /64 network and can change its address there at any time, so ban the network. A link-local address can have the interface that it is valid for, as in fe80::1%en0; without one it is banned on all of them.
 .Pp
-The temporary bans of administrators are not in this file. They apply to an IPv4 address, or to the /64 network of an IPv6 address.
+The temporary bans of administrators are in the database, not in this file, and survive a restart. Users of new clients who can ban users can see and lift them. They apply to an IPv4 address, or to the /64 network of an IPv6 address, for everybody who has it. Nobody can ban their own address: somebody who has the same one is only disconnected. Whoever is locked out by the ban of another administrator can end all of them with
+.Cm lift-bans .
+.It Pa database
+An SQLite database, with the files
+.Pa database-wal
+and
+.Pa database-shm
+beside it while
+.Nm wired
+runs. It contains the message boards with all topics and replies, the public chat of the last days, see
+.Xr wired.conf 5 ,
+and the identities of all accounts and when they were last used. An account that is missing in the
+.Pa users
+or
+.Pa groups
+file is forgotten after 90 days. If the database can't be used,
+.Nm wired
+logs the reason, goes on without it, and tries again.
 .It Pa etc/certificate.pem
 An RSA key and an OpenSSL certificate as described in
 .Xr req 1 .
@@ -164,7 +253,15 @@ A newline separated list of group accounts. Each line consists of the following 
 .Dl can set chat topic
 .Dl files root directory
 .Pp
-Any fields after these belong to a newer version. They are kept when an account is changed.
+After these come fields with a name, the same as in the
+.Pa users
+file.
+.Pp
+A new server has two groups. "Members" can post news, download and upload, and is the group for new accounts, see
+.Va new accounts group
+in
+.Xr wired.conf 5 .
+"Moderators" can do the same, and also get user info with the addresses, set the chat topic, kick and ban users, and has the right "moderate". They are not added to a server that has accounts already.
 .It Pa news
 A public news file for the server. This file is a series of the following fields, separated by an ASCII file separator character:
 .Pp
@@ -173,6 +270,28 @@ A public news file for the server. This file is a series of the following fields
 .Dl content
 .Pp
 Each such record of fields is separated by an ASCII group separator character.
+.Pp
+As long as a message board is linked to the news, which is so unless an administrator removes the link,
+.Nm wired
+writes this file from the topics on the board. It can still be changed: what is new in it becomes a topic, and what is missing is no longer listed as news, but stays on the board. This happens when somebody asks for the news or changes them, and otherwise within a minute or at a reload. An empty file clears the news, and one that is missing is written again.
+.It Pa news.original
+The news as they were before
+.Nm wired
+made a board from them, once. It is no longer used, and can be deleted.
+.It Pa news.authors
+Who has posted the news while the database could not be used. It disappears when they are on the board.
+.It Pa pictures/
+The pictures that users have sent. Their files have numbers, and only the database knows what they are, so a backup needs both. A name that ends with ".new" is that of a picture that is in no stored message, and is deleted when the server starts. If the folder belongs to another database,
+.Nm wired
+does not touch it, logs this, and nobody can send pictures.
+.It Pa pictures.old/
+Pictures that the database did not know when the server started, because a newer database was replaced by an older copy. The server gets them back from there when a database knows them. It never deletes a picture in this folder that the database does not know, and logs at each start that there is something, so delete it when you no longer need the other database. Its size does not count for "picture space".
+.It Pa Replaced Files/
+What Wired Classic Server has replaced, in folders with the date. While it does this, the name of the folder ends with ".unfinished", and
+.Nm wired
+does not start: some files may be new and others old. If the application was interrupted, it puts the files back when it is opened again.
+.Pp
+Without the application, for example if the folder was copied to another computer, do this by hand while the server is stopped. "Moved Files.plist" in the folder lists each file with its place as "path" and its name in the folder as "savedPath". Move those that are in the folder back to their places, and what is there now somewhere else. A file that was on another volume is beside its place, with the date in its name. A file that is in the folder but not in the list is only a copy. Then remove ".unfinished" from the name of the folder.
 .It Pa wired.status
 A status file for the daemon. It is written to periodically, and is used by
 .Xr wiredctl 8
@@ -219,7 +338,23 @@ A newline separated list of user accounts. Each line consists of the following f
 .Dl can set chat topic
 .Dl files root directory
 .Pp
-Any further fields are kept here as well.
+After these come fields with a name:
+.Pp
+.Bl -tag -width "rights=" -compact
+.It id=
+The identity of the account, which
+.Nm wired
+adds when it finds a line without one. It stays with the account if you rename it. To create another account from a copy of the line, leave this field out. If a line loses it, it becomes another account, and
+.Nm wired
+disconnects its users at the next reload.
+.It rights=
+See
+.Sx RIGHTS .
+.El
+.Pp
+Any others belong to a newer version, and are kept when an account is changed.
+.Pp
+A new server has the account "admin" with all privileges, and unless it is installed on Linux, the account "guest" without a password, which can only download.
 .El
 .Sh PASSWORDS
 Clients never send a password, but its SHA-1 digest in hexadecimal form. The second field of the
@@ -239,6 +374,63 @@ Clients that read an account receive 40 asterisks instead of the password. Savin
 After 5 failed logins from an address, further ones are refused, first for 5 seconds and then for twice as long after each failure, up to 15 minutes. An account with administrative privileges, such as editing accounts or kicking users, that has no password can only be used from the computer that
 .Nm wired
 runs on.
+.Sh RIGHTS
+Newer clients know functions whose rights have names. The field "rights=" of an account or a group lists those that were set, separated by spaces, with 1 or 0, as in "rights=invite=1 start-topics=0". The others follow from the fields of the same line:
+.Pp
+.Bl -tag -width "approve-accounts" -compact
+.It invite , approve-accounts
+can create accounts
+.It manage-boards
+can edit accounts
+.It answer-pages
+can kick users or can ban users
+.It moderate
+can clear news
+.It change-settings , read-events
+can edit accounts and can elevate privileges, but never guests
+.It read-history , start-topics , write-replies , read-connects , send-pictures
+members, which are all accounts with a password except "guest"
+.It change-password , page-sysop , read-latest , style-text , react , edit-profile , read-boards
+everybody
+.It hide-activity
+nobody
+.El
+.Pp
+With "invite", users create codes with which others can register, see
+.Va new accounts
+in
+.Xr wired.conf 5 .
+With "approve-accounts" they see and delete the codes of all, and decide on those who apply for an account. With "react", members add emojis to what others have written, and with "edit-profile" they tell others about themselves. "read-connects" shows who has logged in, see
+.Va connects time
+in
+.Xr wired.conf 5 .
+Whoever has "hide-activity" is not in this list, and the profile does not say when the account was here last, for nobody, but while they are online, all see them as before. Everybody who can edit accounts can give this right. "answer-pages" is for those who receive messages to the sysop, and "page-sysop" for those who can send them. Every such message is kept until one who receives them removes it, at most 90 days, and those who are online also get it as a message.
+.Pp
+With "change-settings", users of new clients change some of the settings in
+.Xr wired.conf 5 .
+Whoever has this right can also delete the stored chat and pictures by lowering their limits.
+.Pp
+With "read-events", they see what somebody did to the server or to others, see
+.Va events time
+in
+.Xr wired.conf 5 .
+Addresses are only shown to those who can see information about others, files and boards to those who can see these, and the values of settings to those with "change-settings".
+.Pp
+The line of a group replaces the rights of its members, as it does with all other privileges.
+.Sh GOING BACK TO AN OLDER VERSION
+Version 1.4.2 and later ones can use all files of this version. They ignore the database, so that there are no boards and no chat of the last days, but the news stay complete, also what is posted meanwhile.
+.Pp
+Version 1.4.2 and the first beta of 2.0 drop the fields with a name, which are
+.Dq id=
+and
+.Dq rights= ,
+from the lines of accounts and groups that are changed with them, and the original versions of 1.x can't read the passwords. Without
+.Dq id= ,
+an account counts as a new one when this version starts again: its users can no longer edit what they have written, have no read markers, and lose access to closed boards that was given to them. What they were denied is allowed again as well. The log has a warning about each of them. After the update to this version, do this before you start the server:
+.Pp
+.Dl wiredctl restore-accounts
+.Pp
+This works for 90 days after this version has noticed that an account is missing, also if the server has been started since.
 .Sh FILE ACCESS
 Clients can only reach files below the
 .Pa files

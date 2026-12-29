@@ -37,7 +37,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		guard let identifier = Bundle.main.bundleIdentifier else { preconditionFailure("The application has no identifier") }
 
 		model = AppModel(settings: Settings(defaults: .standard), certificates: CertificateStore(applicationID: identifier),
-			passwords: Keychain(service: identifier), eventPresenter: presenter,
+			passwords: Keychain(service: identifier), pictureCache: PictureCache(folder: PictureCache.usualFolder), eventPresenter: presenter,
 			oldClient: InstalledOldClient(), connectsAtStart: true)
 
 		super.init()
@@ -51,7 +51,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 	public func applicationDidFinishLaunching(_ notification: Notification) {
 		model.offerImport()
 		Task { await model.connectAtStart() }
-		Task { await SystemLinkHandlers().takeLinksFromOldClient() }
+
+		if Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") != nil {
+			Task { await SystemLinkHandlers().takeLinksFromOldClient() }
+		}
+
 		// Not in a task, because the connections could not go on behind the alert.
 		RunLoop.main.perform { MainActor.assumeIsolated { Self.reportOtherCopies() } }
 	}
@@ -84,7 +88,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		if model.mustConfirmEnd(of: model.sessions) {
 			let losesChanges = model.sessions.contains { $0.hasUnsavedChanges }
 
-			guard Self.quitAlert(losesChanges: losesChanges, transferCount: model.runningTransferCount).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+			guard Self.quitAlert(losesChanges: losesChanges, losesPictures: model.sessions.contains(where: \.hasUnsentPictures), transferCount: model.runningTransferCount).runModal() == .alertFirstButtonReturn else { return .terminateCancel }
 		}
 
 		model.finishEditing()
@@ -123,21 +127,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 		count > 0 ? String(localized: "\(count) transfers are running and will be stopped.") : nil
 	}
 
-	/// Asks whether to quit. The Return key must not lose what isn't saved.
-	static func quitAlert(losesChanges: Bool, transferCount: Int = 0) -> NSAlert {
+	/// What happens to pictures that were chosen for a message.
+	static func pictureWarning(_ losesPictures: Bool) -> String? {
+		losesPictures ? String(localized: "The pictures that you have not sent will be lost.") : nil
+	}
+
+	/// Asks whether to quit. The Return key must not lose what isn't saved or sent.
+	static func quitAlert(losesChanges: Bool, losesPictures: Bool = false, transferCount: Int = 0) -> NSAlert {
 		let alert = NSAlert()
 
 		alert.messageText = String(localized: "Are you sure you want to quit?")
 		alert.informativeText = losesChanges ? String(localized: "The changes that are not saved will be lost.") :
 			String(localized: "Quitting will disconnect you from all servers.")
 
-		if let warning = transferWarning(transferCount) {
+		for warning in [pictureWarning(losesPictures), transferWarning(transferCount)].compactMap(\.self) {
 			alert.informativeText += " " + warning
 		}
 
 		let quitButton = alert.addButton(withTitle: String(localized: "Quit"))
 
-		if losesChanges {
+		if losesChanges || losesPictures {
 			quitButton.hasDestructiveAction = true
 			quitButton.keyEquivalent = ""
 		}

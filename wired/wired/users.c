@@ -37,9 +37,16 @@
 #include <wired/wired.h>
 
 #include "chats.h"
+#include "files.h"
+#include "identities.h"
+#include "messages.h"
+#include "pictures.h"
+#include "profiles.h"
+#include "rights.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
+#include "style.h"
 #include "transfers.h"
 #include "users.h"
 
@@ -116,8 +123,25 @@ struct _wd_user {
 	wd_icon_t							icon;
 	wi_boolean_t						idle;
 	wi_boolean_t						admin;
+	wi_boolean_t						member;
+	
+	/* only used by the thread of the user */
+	wi_boolean_t						negotiated;
+	
+	wi_string_t							*extension;
+	wd_features_t						features;
 	
 	wd_account_t						*account;
+	wi_string_t							*identity;
+	wd_rights_t							rights;
+	
+	/* tells the entries of this guest from those of others, and the first entry that exists for this user */
+	wi_string_t							*session;
+	uint64_t							first_entry;
+	wi_boolean_t						lacks_latest_entries;
+	
+	/* what this user was told about the boards, by number */
+	wi_mutable_dictionary_t				*board_access;
 
 	wi_string_t							*nick;
 	wi_string_t							*login;
@@ -130,6 +154,7 @@ struct _wd_user {
 	wi_string_t							*image;
 	
 	wi_time_interval_t					login_time;
+	wi_time_interval_t					login_start;
 	wi_time_interval_t					idle_time;
 	
 	wi_mutable_array_t					*transfers_queue;
@@ -230,8 +255,10 @@ void wd_users_add_user(wd_user_t *user) {
 
 
 void wd_users_remove_user(wd_user_t *user) {
+	wd_profiles_end_session(user);
 	wd_chats_remove_user(user);
 	wd_transfers_remove_user(user);
+	wd_pictures_remove_user(user);
 	
 	wi_dictionary_wrlock(wd_users);
 	wi_mutable_dictionary_remove_data_for_key(wd_users, wi_number_with_int32(wd_user_uid(user)));
@@ -359,9 +386,12 @@ static wd_user_t * wd_user_init_with_socket(wd_user_t *user, wi_socket_t *socket
 	
 	/* finding the hostname may have taken a while */
 	user->login_time		= wi_time_interval();
+	user->login_start		= wi_monotonic_time_interval();
 	user->idle_time			= user->login_time;
 	
 	user->user_lock			= wi_recursive_lock_init(wi_recursive_lock_alloc());
+	user->session			= wi_retain(wd_identity_random());
+	user->board_access		= wi_dictionary_init(wi_mutable_dictionary_alloc());
 	
 	user->cipher_name		= wi_retain(wi_socket_cipher_name(socket));
 	user->cipher_bits		= wi_socket_cipher_bits(socket);
@@ -386,7 +416,11 @@ static void wd_user_dealloc(wi_runtime_instance_t *instance) {
 	wi_release(user->socket);
 	wi_release(user->cipher_name);
 	
+	wi_release(user->extension);
 	wi_release(user->account);
+	wi_release(user->identity);
+	wi_release(user->session);
+	wi_release(user->board_access);
 	
 	wi_release(user->nick);
 	wi_release(user->login);
@@ -434,13 +468,26 @@ static wd_uid_t wd_user_next_uid(void) {
 #pragma mark -
 
 void wd_user_broadcast_status(wd_user_t *user) {
-	wd_broadcast(wd_public_chat, 304, WI_STR("%u%c%u%c%u%c%u%c%#@%c%#@"),
-				 wd_user_uid(user),			WD_FIELD_SEPARATOR,
-				 wd_user_is_idle(user),		WD_FIELD_SEPARATOR,
-				 wd_user_is_admin(user),	WD_FIELD_SEPARATOR,
-				 wd_user_icon(user),		WD_FIELD_SEPARATOR,
-				 wd_user_nick(user),		WD_FIELD_SEPARATOR,
-				 wd_user_status(user));
+	wd_server_lock_publishing();
+	wd_user_publish_status(user);
+	wd_server_unlock_publishing();
+}
+
+
+
+/* Must be called with the publishing lock held */
+void wd_user_publish_status(wd_user_t *user) {
+	wd_message_t	*message;
+	
+	message = wd_message_with_number(304);
+	wd_message_add_field(message, WI_STR("%u"), wd_user_uid(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_idle(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_is_admin(user));
+	wd_message_add_field(message, WI_STR("%u"), wd_user_icon(user));
+	wd_message_add_field(message, WI_STR("%#@"), wd_user_nick(user));
+	wd_message_add_field(message, WI_STR("%#@"), wd_user_status(user));
+	
+	wd_publish_message(wd_public_chat, message);
 }
 
 
@@ -478,13 +525,10 @@ void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
 	wd_user_t		*sender;
 	wi_boolean_t	slow;
 	
-	wi_condition_lock_lock(user->output_lock);
+	if(wait)
+		wd_user_wait_for_output(user);
 	
-	while(wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_REPLY_LIMIT) {
-		wi_condition_lock_unlock(user->output_lock);
-		wi_thread_sleep(0.01);
-		wi_condition_lock_lock(user->output_lock);
-	}
+	wi_condition_lock_lock(user->output_lock);
 	
 	slow = (!wait && !user->output_closed && user->output_size > WD_USER_OUTPUT_SLOW_LIMIT);
 	
@@ -512,6 +556,21 @@ void wd_user_write(wd_user_t *user, wi_string_t *string, wi_boolean_t wait) {
 		if(sender && sender != user)
 			sender->recipient_is_slow = true;
 	}
+}
+
+
+
+/* Until enough was read to go on with an answer. Must be called without locks by the thread of the user. */
+void wd_user_wait_for_output(wd_user_t *user) {
+	wi_condition_lock_lock(user->output_lock);
+	
+	while(!user->output_closed && user->output_size > WD_USER_OUTPUT_REPLY_LIMIT) {
+		wi_condition_lock_unlock(user->output_lock);
+		wi_thread_sleep(0.01);
+		wi_condition_lock_lock(user->output_lock);
+	}
+	
+	wi_condition_lock_unlock(user->output_lock);
 }
 
 
@@ -621,6 +680,56 @@ wd_icon_t wd_user_icon(wd_user_t *user) {
 
 
 
+/* Returns false if there was one before */
+wi_boolean_t wd_user_begin_negotiation(wd_user_t *user) {
+	if(user->negotiated)
+		return false;
+	
+	user->negotiated = true;
+	
+	return true;
+}
+
+
+
+/* From now on, the session is an extended one */
+void wd_user_set_extension(wd_user_t *user, wi_string_t *extension, wd_features_t features) {
+	wi_recursive_lock_lock(user->user_lock);
+	wi_retain(extension);
+	wi_release(user->extension);
+	user->extension	= extension;
+	user->features	= features;
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+wi_string_t * wd_user_extension(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->extension);
+}
+
+
+
+wd_features_t wd_user_features(wd_user_t *user) {
+	wd_features_t	features;
+	
+	wi_recursive_lock_lock(user->user_lock);
+	
+	features = user->features;
+	
+	if(wd_settings->showaddresses || (user->account && user->account->get_user_info))
+		features |= WD_FEATURE_ADDRESSES;
+	
+	if(user->account && (!user->account->files || wi_is_equal(wd_files_canonical_path(user->account->files), WI_STR("/"))))
+		features |= WD_FEATURE_ALL_FILES;
+	
+	wi_recursive_lock_unlock(user->user_lock);
+	
+	return features;
+}
+
+
+
 void wd_user_set_idle(wd_user_t *user, wi_boolean_t idle) {
 	WD_USER_SET_VALUE(user, user->idle, idle);
 }
@@ -633,8 +742,105 @@ wi_boolean_t wd_user_is_idle(wd_user_t *user) {
 
 
 
-void wd_user_set_admin(wd_user_t *user, wi_boolean_t admin) {
-	WD_USER_SET_VALUE(user, user->admin, admin);
+/* The login was successful. Whose account it is, and whether that is one person, stays the same until the end of the
+   session, also if the account changes. */
+void wd_user_begin_session(wd_user_t *user, wd_account_t *account, wi_boolean_t member) {
+	wi_recursive_lock_lock(user->user_lock);
+	user->member	= member;
+	user->state		= WD_USER_LOGGED_IN;
+	wd_user_set_account(user, account);
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+/* The privileges and rights are those of the group, if there is one */
+void wd_user_set_account(wd_user_t *user, wd_account_t *account) {
+	wi_recursive_lock_lock(user->user_lock);
+	wi_retain(account);
+	wi_release(user->account);
+	user->account	= account;
+	user->admin		= (account->kick_users || account->ban_users);
+	user->rights	= wd_rights_for_account(account, user->member);
+	
+	/* a file that could not be written has none; then it comes later */
+	if(!user->identity)
+		user->identity = wi_retain(account->identity);
+	
+	wi_recursive_lock_unlock(user->user_lock);
+}
+
+
+
+/* NULL before the login */
+wd_account_t * wd_user_account(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->account);
+}
+
+
+
+wi_string_t * wd_user_identity(wd_user_t *user) {
+	WD_USER_RETURN_INSTANCE(user, user->identity);
+}
+
+
+
+/* Random, and never the same again */
+wi_string_t * wd_user_session(wd_user_t *user) {
+	return user->session;
+}
+
+
+
+/* See history.c */
+void wd_user_set_first_entry(wd_user_t *user, uint64_t first_entry) {
+	WD_USER_SET_VALUE(user, user->first_entry, first_entry);
+}
+
+
+
+uint64_t wd_user_first_entry(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->first_entry);
+}
+
+
+
+/* Whether the user may read some that were there before, which could not be found out yet */
+void wd_user_set_lacks_latest_entries(wd_user_t *user, wi_boolean_t lacks_latest_entries) {
+	WD_USER_SET_VALUE(user, user->lacks_latest_entries, lacks_latest_entries);
+}
+
+
+
+wi_boolean_t wd_user_lacks_latest_entries(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->lacks_latest_entries);
+}
+
+
+
+/* See boards.c, whose lock this needs. 0 if the user can't read the board, or was not told. */
+void wd_user_set_board_access(wd_user_t *user, uint64_t board, uint32_t access) {
+	if(access)
+		wi_mutable_dictionary_set_data_for_key(user->board_access, wi_number_with_int64(access), wi_number_with_int64(board));
+	else
+		wi_mutable_dictionary_remove_data_for_key(user->board_access, wi_number_with_int64(board));
+}
+
+
+
+uint32_t wd_user_board_access(wd_user_t *user, uint64_t board) {
+	wi_number_t		*access;
+	
+	access = wi_dictionary_data_for_key(user->board_access, wi_number_with_int64(board));
+	
+	return access ? wi_number_int64(access) : 0;
+}
+
+
+
+/* Whether the user of the account is one person, as others see it */
+wi_boolean_t wd_user_is_member(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->member);
 }
 
 
@@ -645,14 +851,35 @@ wi_boolean_t wd_user_is_admin(wd_user_t *user) {
 
 
 
-void wd_user_set_account(wd_user_t *user, wd_account_t *account) {
-	WD_USER_SET_INSTANCE(user, user->account, account);
+/* See rights.h */
+wd_rights_t wd_user_rights(wd_user_t *user) {
+	WD_USER_RETURN_VALUE(user, user->rights);
 }
 
 
 
-wd_account_t * wd_user_account(wd_user_t *user) {
-	WD_USER_RETURN_INSTANCE(user, user->account);
+/* What is counted for the user: the identity of a member, or the address of a guest and before the login */
+wi_string_t * wd_user_sender(wd_user_t *user) {
+	wi_string_t		*identity = NULL;
+	
+	if(wd_user_is_member(user))
+		identity = wd_user_identity(user);
+	
+	return identity ? identity : wd_connections_client_for_ip(wd_user_ip(user));
+}
+
+
+
+/* Returns 0, or the number of the error if the user may not send the text with this formatting, which can be NULL. Must be
+   called with the publishing lock held. */
+uint32_t wd_user_check_style(wd_user_t *user, wi_string_t *style, wi_string_t *text) {
+	if(!style)
+		return 0;
+	
+	if(!(wd_user_rights(user) & WD_RIGHT_STYLE_TEXT))
+		return 516;
+	
+	return wd_style_is_valid(style, text) ? 0 : 542;
 }
 
 
@@ -830,6 +1057,21 @@ wi_string_t * wd_user_identifier(wd_user_t *user) {
 	wi_recursive_lock_unlock(user->user_lock);
 	
 	return identifier;
+}
+
+
+
+/* Somebody who has registered has as much time for the login as others. Only the thread of the user reads it before that. */
+void wd_user_restart_login_time(wd_user_t *user) {
+	user->login_time	= wi_time_interval();
+	user->login_start	= wi_monotonic_time_interval();
+}
+
+
+
+/* How long the user has been here, whatever happens to the clock */
+wi_time_interval_t wd_user_login_duration(wd_user_t *user) {
+	return wi_monotonic_time_interval() - user->login_start;
 }
 
 

@@ -1,6 +1,7 @@
 """Old configuration and data files still work, and weak TLS is refused."""
 
 import os
+import re
 import shutil
 import ssl
 import warnings
@@ -122,7 +123,7 @@ class CompatibilityTest(DaemonTestCase):
         server.check()
 
     def test_default_data_files(self):
-        """The accounts, banlist and files folder from wired/run are accepted unchanged."""
+        """Those from wired/run are accepted, and only get identities for the accounts."""
         names = ("users", "groups", "banlist", "news")
         original = {name: read(DEFAULT_DATA, name) for name in names}
         server = self.start_server(start=False, files=original)
@@ -135,10 +136,15 @@ class CompatibilityTest(DaemonTestCase):
                          {item.fields[0] for item in admin.request_list("USERS", item=610, end=611)[0]})
         self.assertEqual(["1"] * 18 + ["0"] * 4 + ["1"], admin.request("PRIVILEGES", reply=602).fields)
         guest = self.login(server)
-        self.assertEqual("1 0 1 0 1 1".split() + ["0"] * 17, guest.request("PRIVILEGES", reply=602).fields)
+        self.assertEqual("0 0 0 0 1".split() + ["0"] * 18, guest.request("PRIVILEGES", reply=602).fields)
         self.assertEqual({"/Uploads": "2", "/Drop Box": "3"},
                          {path: entry["type"] for path, entry in guest.list("/")[0].items()})
-        self.assertEqual(original, {name: read(server.root, name) for name in names})
+        # The lines get the last known field as well, the folder.
+        for name in ("users", "groups"):
+            self.assertEqual(re.sub(r"(?m)^([^#\n].*:\d)$", r"\1:", client.text(original.pop(name))), server.read_accounts(name))
+        self.assertEqual({"admin", "guest"}, set(server.identities()))
+        self.assertEqual({"Members", "Moderators"}, set(server.identities("groups")))
+        self.assertEqual(original, {name: read(server.root, name) for name in original})
         self.assert_alive(server)
 
     def test_default_tracker_data_files(self):

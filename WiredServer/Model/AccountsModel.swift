@@ -46,6 +46,46 @@ struct Privilege: Identifiable, Sendable {
 	static let all = basic + files + users
 }
 
+/// Something that a user may do beyond the privileges, by its name in the file.
+struct Right: Identifiable, Sendable {
+	let id: String
+	let title: LocalizedStringResource
+	/// What the title can't say.
+	var note: LocalizedStringResource?
+
+	static let chat = [
+		Right(id: "read-history", title: "Read the Whole Stored Chat"),
+		Right(id: "read-latest", title: "Read the Latest Stored Chat"),
+		Right(id: "style-text", title: "Use Formatted Text"),
+		Right(id: "react", title: "Add Reactions"),
+		Right(id: "send-pictures", title: "Send Pictures"),
+		Right(id: "moderate", title: "Delete Entries of Others"),
+	]
+
+	static let boards = [
+		Right(id: "read-boards", title: "Read Boards"),
+		Right(id: "start-topics", title: "Start Topics"),
+		Right(id: "write-replies", title: "Write Replies"),
+		Right(id: "manage-boards", title: "Manage Boards"),
+	]
+
+	static let accounts = [
+		Right(id: "change-password", title: "Change Own Password"),
+		Right(id: "invite", title: "Create Invitation Codes"),
+		Right(id: "approve-accounts", title: "Approve Accounts and See All Codes"),
+		Right(id: "edit-profile", title: "Edit Own Profile"),
+		Right(id: "read-connects", title: "See Who Has Logged In"),
+		Right(id: "hide-activity", title: "Hidden from Activities",
+			note: "Not listed in Last Connects, and the profile doesn't say when the account was here last."),
+		Right(id: "page-sysop", title: "Page the Sysop"),
+		Right(id: "answer-pages", title: "Receive Pages"),
+		Right(id: "change-settings", title: "Change Server Settings"),
+		Right(id: "read-events", title: "Read the Event Log"),
+	]
+
+	static let all = chat + boards + accounts
+}
+
 /// The accounts in the users and groups files, and the one that is being edited.
 @MainActor @Observable
 final class AccountsModel {
@@ -65,9 +105,14 @@ final class AccountsModel {
 		var group = ""
 		/// Those of the group, if there is one.
 		var privileges: Set<Privilege.ID> = []
+		/// What is set, also of the group. The others follow from the privileges.
+		var rights: [Right.ID: WCRightSetting] = [:]
 		var downloadSpeed = ""
 		var uploadSpeed = ""
 	}
+
+	/// The group for new accounts on a new server.
+	static let membersGroup = "Members"
 
 	/// Cannot be typed.
 	static let hiddenPassword = String(repeating: "\u{F8F0}", count: 8)
@@ -83,9 +128,9 @@ final class AccountsModel {
 	@ObservationIgnored private var users: WCAccounts?
 	@ObservationIgnored private var groups: WCAccounts?
 	@ObservationIgnored private var accounts: [WCAccount] = []
-	/// Whether a group got another name or is gone, which its members refer to, or an account moves to the other file. This
-	/// is saved as a whole or not at all, or members would lose their group.
-	@ObservationIgnored private var changesBothFiles = false
+	/// Whether a group is new, got another name or is gone, which users and the configuration refer to, or an account moves to
+	/// the other file. This is saved as a whole or not at all, or members would lose their group.
+	@ObservationIgnored private(set) var changesOtherFiles = false
 
 	var selection: ObjectIdentifier? {
 		shown.map(ObjectIdentifier.init)
@@ -131,6 +176,7 @@ final class AccountsModel {
 		account = groups?.account(withName: new.group) ?? account
 
 		new.privileges = Set(Privilege.all.filter { $0.get(account) }.map(\.id))
+		new.rights = Dictionary(uniqueKeysWithValues: Right.all.map { ($0.id, account.setting(ofRight: $0.id)) })
 		new.downloadSpeed = Self.speed(account.downloadSpeed())
 		new.uploadSpeed = Self.speed(account.uploadSpeed())
 		draft = new
@@ -157,8 +203,10 @@ final class AccountsModel {
 		// The fields show the privileges of the group.
 		guard (account.group() ?? "").isEmpty else { return }
 
-		for privilege in Privilege.all {
-			privilege.set(account, draft.privileges.contains(privilege.id))
+		applyPrivileges(to: account)
+
+		for right in Right.all {
+			account.setSetting(setting(of: right), ofRight: right.id)
 		}
 
 		// The fields show rounded values.
@@ -171,6 +219,35 @@ final class AccountsModel {
 		}
 	}
 
+	private func applyPrivileges(to account: WCAccount) {
+		for privilege in Privilege.all {
+			privilege.set(account, draft.privileges.contains(privilege.id))
+		}
+	}
+
+	func setting(of right: Right) -> WCRightSetting {
+		draft.rights[right.id] ?? WCRightDerived
+	}
+
+	/// Whether the account that is being edited has the right as long as it is not set.
+	func derives(_ right: Right) -> Bool {
+		let account = WCAccount(name: "", type: WCAccountGroup)!
+
+		applyPrivileges(to: account)
+
+		return account.derivesRight(right.id, isMember: isMember)
+	}
+
+	/// What results for a user. A group shows it for its members with a password.
+	func hasRight(_ right: Right) -> Bool {
+		setting(of: right) == WCRightDerived ? derives(right) : setting(of: right) == WCRightGiven
+	}
+
+	private var isMember: Bool {
+		draft.isGroup || WCAccount.isMember(withName: draft.name,
+			hasPassword: draft.password == Self.hiddenPassword ? shown?.hasPassword() == true : !draft.password.isEmpty)
+	}
+
 	/// Also when the user has finished typing the name.
 	func applyName() {
 		guard let account = shown, draft.name != account.name() else { return }
@@ -181,7 +258,8 @@ final class AccountsModel {
 		if (isGroup ? groups : users)?.renameAccount(account, toName: draft.name) == true {
 			if isGroup {
 				users?.replaceGroup(oldName, withGroup: account.name())
-				changesBothFiles = true
+				model.config.replaceGroup(oldName, with: account.name())
+				changesOtherFiles = true
 			}
 
 			draft.name = account.name()
@@ -228,7 +306,7 @@ final class AccountsModel {
 		show(nil)
 		users = read("users", type: WCAccountUser)
 		groups = read("groups", type: WCAccountGroup)
-		changesBothFiles = false
+		changesOtherFiles = false
 		updateRows()
 		select(name.flatMap { (type == WCAccountGroup ? groups : users)?.account(withName: $0) })
 	}
@@ -266,7 +344,8 @@ final class AccountsModel {
 
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
-			changesBothFiles = true
+			model.config.replaceGroup(account.name(), with: "")
+			changesOtherFiles = true
 		}
 
 		let row = max((accounts.firstIndex { $0 === account } ?? 0) - 1, 0)
@@ -292,9 +371,10 @@ final class AccountsModel {
 
 		if account.type() == WCAccountGroup {
 			users?.replaceGroup(account.name(), withGroup: "")
+			model.config.replaceGroup(account.name(), with: "")
 		}
 
-		changesBothFiles = true
+		changesOtherFiles = true
 		users?.deleteAccount(account)
 		groups?.deleteAccount(account)
 		account.setType(isGroup ? WCAccountGroup : WCAccountUser)
@@ -309,6 +389,32 @@ final class AccountsModel {
 
 		updateRows()
 		select(account)
+	}
+
+	/// Lets users create accounts with what members of a new server may do. If there is already a group with this name, it
+	/// stays as it is.
+	func useMembersGroup() {
+		applyShownAccount()
+
+		// The user is told if the file can't be read.
+		guard let groups = groups ?? read("groups", type: WCAccountGroup) else { return }
+
+		self.groups = groups
+		updateRows()
+
+		if groups.account(withName: Self.membersGroup) == nil {
+			var defaults: WCAccounts?
+
+			guard model.attempt({ defaults = try WCInstaller.defaultGroups() }),
+				let record = defaults?.account(withName: Self.membersGroup)?.record() else { return }
+
+			groups.addAccount(WCAccount(record: record, type: WCAccountGroup))
+			updateRows()
+			changesOtherFiles = true
+		}
+
+		model.config.newAccountsGroup = Self.membersGroup
+		model.save()
 	}
 
 	func selectGroup(_ group: String) {
@@ -346,7 +452,7 @@ final class AccountsModel {
 	func save() -> Bool {
 		applyShownAccount()
 
-		if changedFiles.isEmpty { return true }
+		if changedFiles.isEmpty, !changesOtherFiles { return true }
 
 		// A running server uses the file at once, so the password has to be there before it is saved.
 		if administratorWithoutPassword != nil, WCServer.shared().administratorNameWithoutPassword() == nil, !askForPasswords() {
@@ -361,12 +467,18 @@ final class AccountsModel {
 
 		let files = changedFiles
 
-		if files.isEmpty { return true }
+		if files.isEmpty, !changesOtherFiles { return true }
 
-		guard model.save(files, isOneChange: changesBothFiles) else { return false }
+		if changesOtherFiles {
+			guard model.config.save(with: files) else { return false }
 
-		read()
-		model.didSaveFiles()
+			read()
+		} else {
+			guard model.save(files) else { return false }
+
+			read()
+			model.didSaveFiles()
+		}
 
 		return true
 	}

@@ -34,8 +34,13 @@
 void									wd_logins_init(void);
 
 wi_boolean_t							wd_logins_ip_is_refused(wi_string_t *);
+wi_uinteger_t							wd_logins_refusal_for_ip(wi_string_t *);
 void									wd_logins_add_failure_for_ip(wi_string_t *);
 
 wi_boolean_t							wd_logins_check_password(wi_string_t *, wi_string_t *, wi_string_t *);
+
+wi_boolean_t							wd_logins_begin_new_password(void);
+wi_string_t *							wd_logins_hash_new_password(wi_string_t *);
+void									wd_logins_end_new_password(void);
 
 #endif /* WD_LOGINS_H */

@@ -6,8 +6,15 @@ final class AlertPrompter: Prompter {
 	func confirms(_ question: Question) -> Bool {
 		let response = Self.alert(for: question).runModal()
 
-		// Quitting is the second button, so that the Return key does not lose what is not saved.
-		return response == (question == .quitWithoutSaving ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+		return response == (Self.isCancelDefault(for: question) ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+	}
+
+	/// Whether the Return key keeps things as they are, because too much would be lost.
+	private static func isCancelDefault(for question: Question) -> Bool {
+		switch question {
+		case .quitWithoutSaving, .reset: true
+		default: false
+		}
 	}
 
 	func refuse(name: String) {
@@ -25,8 +32,10 @@ final class AlertPrompter: Prompter {
 	}
 
 	func password(forAdministrator name: String) -> String? {
-		let dialog = PasswordDialog(name: name)
+		password(from: PasswordDialog(name: name))
+	}
 
+	private func password(from dialog: PasswordDialog) -> String? {
 		while dialog.alert.runModal() == .alertFirstButtonReturn {
 			if let password = dialog.password() {
 				return password
@@ -34,6 +43,26 @@ final class AlertPrompter: Prompter {
 		}
 
 		return nil
+	}
+
+	func newPassword(forAdministrator name: String) -> String? {
+		password(from: PasswordDialog(nameForReset: name))
+	}
+
+	func announceReset(replaced urls: [URL]) {
+		if Self.resetNotice(replaced: urls).runModal() == .alertSecondButtonReturn {
+			NSWorkspace.shared.activateFileViewerSelecting(urls)
+		}
+	}
+
+	func triesAgain(after error: any Error) -> Bool {
+		Self.recoveryFailure(error).runModal() == .alertFirstButtonReturn
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool) {
+		if Self.recoveryNotice(unused: urls, isRunning: isRunning).runModal() == .alertSecondButtonReturn {
+			NSWorkspace.shared.activateFileViewerSelecting(urls)
+		}
 	}
 
 	func show(_ error: any Error) {
@@ -49,9 +78,14 @@ final class AlertPrompter: Prompter {
 			alert.messageText = String(localized: "Do you want to import your existing Wired Classic server?")
 			alert.informativeText = String(localized: "The settings, accounts, news and files in \(path) are copied. The original is not changed.")
 			buttons = [String(localized: "Import"), String(localized: "Start New")]
-		case .restartAfterUpdate:
+		case .restartAfterUpdate(let storesChat):
 			alert.messageText = String(localized: "Do you want to restart the server?")
 			alert.informativeText = String(localized: "It still runs from the previous version of the application. A restart disconnects all users.")
+
+			if storesChat {
+				alert.informativeText += "\n\n" + String(localized: "The new version stores the public chat for some days, also what people with old clients say. Please tell them, or switch it off under Advanced.")
+			}
+
 			buttons = [String(localized: "Restart"), String(localized: "Later")]
 		case .restartAfterChange:
 			alert.messageText = String(localized: "Do you want to restart the server?")
@@ -73,9 +107,25 @@ final class AlertPrompter: Prompter {
 			alert.messageText = String(localized: "Are you sure you want to delete “\(name)”?")
 			alert.informativeText = String(localized: "This cannot be undone.")
 			buttons = [String(localized: "Delete"), String(localized: "Cancel")]
+		case .reset(let kind, let contents):
+			alert.alertStyle = .critical
+			alert.messageText = kind.question
+			alert.informativeText = [kind.list(of: contents), kind.explanation(for: contents), String(localized: "Nothing is deleted: what is replaced goes to a folder with the date. The shared files are not touched. A running server is restarted, which disconnects all users.")]
+				.joined(separator: "\n\n")
+			buttons = [String(localized: "Cancel"), kind == .settings ? String(localized: "Restore") : String(localized: "Reset")]
 		}
 
 		buttons.forEach { alert.addButton(withTitle: $0) }
+
+		if isCancelDefault(for: question) {
+			// A button has only one key: the system gives it Escape in English, and Return in other languages.
+			alert.buttons[0].keyEquivalent = "\r"
+			alert.window.contentView?.addSubview(EscapeKeyView(button: alert.buttons[0]))
+		}
+
+		if case .reset = question {
+			alert.buttons[1].hasDestructiveAction = true
+		}
 
 		if buttons.last == String(localized: "Cancel") {
 			alert.buttons.last?.keyEquivalent = "\u{1B}"
@@ -89,6 +139,47 @@ final class AlertPrompter: Prompter {
 
 		alert.messageText = String(localized: "The name “\(name)” cannot be used")
 		alert.informativeText = String(localized: "There is already an account with this name.")
+
+		return alert
+	}
+
+	static func resetNotice(replaced urls: [URL]) -> NSAlert {
+		notice(String(localized: "The reset is finished"), String(localized: "What was replaced is here:\n\(paths(of: urls))"), of: urls)
+	}
+
+	static func recoveryFailure(_ error: any Error) -> NSAlert {
+		let alert = NSAlert(error: error)
+
+		alert.addButton(withTitle: String(localized: "Try Again"))
+		alert.addButton(withTitle: String(localized: "Quit"))
+
+		return alert
+	}
+
+	static func recoveryNotice(unused urls: [URL], isRunning: Bool) -> NSAlert {
+		let explanation = String(localized: "The application or the Mac stopped before it was finished. The files were put back, and everything is as it was before.")
+		let unused = String(localized: "What the server wrote meanwhile is not used, but still here:\n\(paths(of: urls))")
+
+		let state = isRunning ? String(localized: "The server is running.") : String(localized: "The server is not running.")
+
+		return notice(String(localized: "A reset of the server was interrupted"),
+			([explanation + " " + state] + (urls.isEmpty ? [] : [unused])).joined(separator: "\n\n"), of: urls)
+	}
+
+	private static func paths(of urls: [URL]) -> String {
+		urls.map { ($0.path as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
+	}
+
+	private static func notice(_ message: String, _ explanation: String, of urls: [URL]) -> NSAlert {
+		let alert = NSAlert()
+
+		alert.messageText = message
+		alert.informativeText = explanation
+		alert.addButton(withTitle: String(localized: "OK"))
+
+		if !urls.isEmpty {
+			alert.addButton(withTitle: String(localized: "Show in Finder"))
+		}
 
 		return alert
 	}
@@ -107,6 +198,84 @@ final class AlertPrompter: Prompter {
 	}
 }
 
+/// Lets the Escape key press a button that already has another key. There is nothing to see.
+private final class EscapeKeyView: NSView {
+	private weak var button: NSButton?
+
+	init(button: NSButton) {
+		self.button = button
+		super.init(frame: .zero)
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) {
+		fatalError("not in a nib")
+	}
+
+	override func performKeyEquivalent(with event: NSEvent) -> Bool {
+		guard event.charactersIgnoringModifiers == "\u{1B}", let button else { return super.performKeyEquivalent(with: event) }
+
+		button.performClick(nil)
+
+		return true
+	}
+}
+
+private extension ServerReset.Kind {
+	var question: String {
+		switch self {
+		case .settings: String(localized: "Do you want to restore the default settings?")
+		case .accounts: String(localized: "Do you want to reset the accounts and permissions?")
+		case .server: String(localized: "Do you want to reset the whole server?")
+		}
+	}
+
+	/// What is different afterwards, and what somebody could expect to be gone.
+	func explanation(for contents: ServerReset.Contents) -> String {
+		let guest: String? = switch contents.guest {
+		case .none: nil
+		case .open: String(localized: "“guest” can log in without a password and download files.")
+		case .closed: String(localized: "“guest” had a password and is not created again.")
+		}
+		let password = String(localized: "You choose a new password for “admin” in the next step.")
+
+		let sentences: [String?] = switch self {
+		case .settings:
+			[String(localized: "The port, the address, the folders and the certificate stay as they are, and so does how long the server keeps chat, pictures and events. Accounts, chat and boards are not changed.")]
+		case .accounts:
+			[contents.guest == .open ? String(localized: "Only “admin”, “guest” and the groups of a new server are left.")
+				: String(localized: "Only “admin” and the groups of a new server are left."), guest, password,
+				String(localized: "The settings, the chat, the pictures and the bans stay, and so do the boards with what was set there for these accounts and groups, the invitation codes of “admin” and the applications for accounts.")]
+		case .server:
+			[String(localized: "Everything is as on a new server afterwards, except for the port, the address, the folders and the certificate."), guest, password,
+				contents.attachments.map { String(localized: "The pictures in the folder “\($0)” among the shared files stay there.") }]
+		}
+
+		return sentences.compactMap { $0 }.joined(separator: " ")
+	}
+
+	/// What is moved away, in numbers.
+	func list(of contents: ServerReset.Contents) -> String {
+		func number(_ count: Int?) -> String { count.map { $0.formatted() } ?? String(localized: "can’t be counted") }
+
+		let settings = [String(localized: "Settings that change: \(number(contents.settings))")]
+		let accounts = [String(localized: "Accounts: \(number(contents.accounts))"), String(localized: "Groups: \(number(contents.groups))")]
+
+		switch self {
+		case .settings: return settings.joined(separator: "\n")
+		case .accounts: return accounts.joined(separator: "\n")
+		case .server:
+			return (accounts + [
+				String(localized: "Boards, also that of the news: \(number(contents.boards))"),
+				String(localized: "Topics and replies: \(number(contents.posts))"),
+				String(localized: "Lines of the stored chat: \(number(contents.lines))"),
+				String(localized: "Pictures: \(number(contents.pictures))"),
+				String(localized: "Bans: \(number(contents.bans))"),
+			] + settings).joined(separator: "\n")
+		}
+	}
+}
+
 /// Asks twice for the password of an administrator that has none.
 @MainActor
 struct PasswordDialog {
@@ -115,6 +284,14 @@ struct PasswordDialog {
 	let second = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
 
 	init(name: String) {
+		self.init(explanation: String(localized: "The account “\(name)” can administer the server and has no password. The server does not start until you set one."))
+	}
+
+	init(nameForReset name: String) {
+		self.init(explanation: String(localized: "The account “\(name)” gets this password. The reset begins when you set it."))
+	}
+
+	private init(explanation: String) {
 		first.placeholderString = String(localized: "Password")
 		first.setAccessibilityLabel(String(localized: "Password"))
 		second.placeholderString = String(localized: "Repeat password")
@@ -126,7 +303,7 @@ struct PasswordDialog {
 		view.addSubview(first)
 		view.addSubview(second)
 		alert.messageText = String(localized: "Choose an administrator password")
-		alert.informativeText = String(localized: "The account “\(name)” can administer the server and has no password. The server does not start until you set one.")
+		alert.informativeText = explanation
 		alert.addButton(withTitle: String(localized: "Set Password"))
 		alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1B}"
 		alert.accessoryView = view

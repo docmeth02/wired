@@ -13,6 +13,8 @@ else()
 	set(WIRED_LIBRARY libwired)
 endif()
 
+find_package(SQLite3 REQUIRED)
+
 set(WD_USER "" CACHE STRING "User that wired switches to when started as root")
 set(WD_GROUP "daemon" CACHE STRING "Group that wired switches to when started as root")
 
@@ -40,7 +42,7 @@ if(WIN32)
 	target_compile_definitions(wired PRIVATE IN_LIBUNISTRING)
 endif()
 
-target_link_libraries(wired PRIVATE ${WIRED_LIBRARY} ${UNISTRING_LIBRARY})
+target_link_libraries(wired PRIVATE ${WIRED_LIBRARY} SQLite::SQLite3 ${UNISTRING_LIBRARY})
 
 if(WIN32)
 	# announces the server in the network
@@ -52,12 +54,22 @@ if(WIN32)
 endif()
 
 if(BUILD_TESTING)
-	add_executable(wired-tests test/test.c wired/logins.c wired/passwords.c)
+	add_executable(wired-tests test/test.c wired/connections.c wired/emojis.c wired/identities.c wired/logins.c wired/passwords.c wired/protocol.c wired/ratelimits.c wired/rightrules.c wired/rights.c
+		wired/storage.c wired/store-sqlite.c wired/store-sqlite-boards.c wired/store-sqlite-files.c wired/store-sqlite-reactions.c
+		wired/store-sqlite-profiles.c wired/store-sqlite-newfiles.c wired/store-sqlite-applications.c wired/store-sqlite-pictures.c
+		wired/store-sqlite-bans.c
+		wired/store-sqlite-events.c
+		wired/style.c wired/text.c)
 	target_include_directories(wired-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
 	target_compile_definitions(wired-tests PRIVATE HAVE_CONFIG_H)
 	target_compile_options(wired-tests PRIVATE -Wall -Wno-unknown-pragmas)
-	target_link_libraries(wired-tests PRIVATE ${WIRED_LIBRARY})
-	add_test(NAME wired-parts COMMAND wired-tests)
+	target_link_libraries(wired-tests PRIVATE ${WIRED_LIBRARY} SQLite::SQLite3)
+	add_test(NAME wired-parts COMMAND wired-tests ${PROJECT_SOURCE_DIR}/tests/fixtures/styles.json)
+
+	add_executable(wired-picture-tests test/pictureheaders.c wired/pictureheaders.c)
+	target_include_directories(wired-picture-tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR} wired)
+	target_compile_options(wired-picture-tests PRIVATE -Wall -Wno-unknown-pragmas)
+	add_test(NAME wired-pictures COMMAND wired-picture-tests ${PROJECT_SOURCE_DIR}/tests/fixtures/pictures 500000)
 endif()
 
 set(wireddir "${WIRED_ROOT}")

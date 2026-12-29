@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <ctype.h>
 #include <syslog.h>
 #include <time.h>
 #include <errno.h>
@@ -55,10 +56,15 @@
 #include <wired/wi-system.h>
 
 #define _WI_LOG_DATE_SIZE		32
+#define _WI_LOG_MAX_LENGTH		4096
+#define _WI_LOG_END_LENGTH		1024
+#define _WI_LOG_ESCAPE_LENGTH	4
 
 
 static void						_wi_log_vlog(wi_log_level_t, wi_string_t *, va_list);
 static wi_string_t *			_wi_log_copy_escaped_string(wi_string_t *);
+static void						_wi_log_shorten_string(wi_mutable_string_t *);
+static wi_uinteger_t			_wi_log_offset_in_escape(const char *);
 static wi_uinteger_t			_wi_log_printable_character_size(const unsigned char *, wi_uinteger_t);
 static void						_wi_log_date(char *);
 static void						_wi_log_truncate(const char *);
@@ -293,7 +299,61 @@ static wi_string_t * _wi_log_copy_escaped_string(wi_string_t *string) {
 			wi_mutable_string_append_format(escaped_string, WI_STR("\\x%02x"), bytes[i]);
 	}
 	
+	_wi_log_shorten_string(escaped_string);
+	
 	return escaped_string;
+}
+
+
+
+/* leaves out the middle of what is too long, as the end often says what is wrong, or who it was */
+
+static void _wi_log_shorten_string(wi_mutable_string_t *string) {
+	const char			*bytes;
+	wi_uinteger_t		start, end, length, offset;
+	
+	length = wi_string_length(string);
+	
+	if(length <= _WI_LOG_MAX_LENGTH)
+		return;
+	
+	bytes	= wi_string_cstring(string);
+	start	= _WI_LOG_MAX_LENGTH - _WI_LOG_END_LENGTH;
+	end		= length - _WI_LOG_END_LENGTH;
+	
+	/* neither within one of the "\x00" above nor within a character */
+	start	-= _wi_log_offset_in_escape(bytes + start);
+	offset	= _wi_log_offset_in_escape(bytes + end);
+	
+	if(offset > 0)
+		end += _WI_LOG_ESCAPE_LENGTH - offset;
+	
+	while((bytes[start] & 0xC0) == 0x80)
+		start--;
+	
+	while((bytes[end] & 0xC0) == 0x80)
+		end++;
+	
+	wi_mutable_string_replace_characters_in_range_with_string(string, wi_make_range(start, end - start),
+		wi_string_with_format(WI_STR(" [... %lu bytes left out ...] "), end - start));
+}
+
+
+
+/* returns 0 if this is not within one; a backslash of the text itself is not escaped, and can be directly before one */
+
+static wi_uinteger_t _wi_log_offset_in_escape(const char *bytes) {
+	const unsigned char	*escape;
+	wi_uinteger_t		i;
+	
+	for(i = 1; i < _WI_LOG_ESCAPE_LENGTH; i++) {
+		escape = (const unsigned char *) bytes - i;
+		
+		if(escape[0] == '\\' && escape[1] == 'x' && isxdigit(escape[2]) && isxdigit(escape[3]))
+			return i;
+	}
+	
+	return 0;
 }
 
 

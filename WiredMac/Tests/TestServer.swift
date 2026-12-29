@@ -7,7 +7,16 @@ import XCTest
 @MainActor
 final class TestServer {
 	enum Kind: String {
-		case wired, proxied, trackerd, scripted, hostile, impostor, silent
+		case wired, joining, proxied, trackerd, scripted, hostile, impostor, silent
+	}
+
+	/// What real and hostile servers know.
+	enum Version: String {
+		case plain
+		/// All of Wired 1.2 that the server knows.
+		case extended
+		/// The same and what the server doesn't know yet, from the script.
+		case simulated
 	}
 
 	private(set) var address = ServerAddress(host: "127.0.0.1", port: 0)
@@ -16,12 +25,12 @@ final class TestServer {
 	private let input = Pipe()
 	private let output: AsyncStream<String>
 
-	init(_ kind: Kind) async throws {
+	init(_ kind: Kind, options: [String] = []) async throws {
 		let environment = ProcessInfo.processInfo.environment
 		let pipe = Pipe()
 
 		process.executableURL = URL(filePath: try XCTUnwrap(environment["PYTHON"], "run this with ctest"))
-		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue]
+		process.arguments = [try XCTUnwrap(environment["TEST_SERVER"]), kind.rawValue] + options
 		process.standardInput = input
 		process.standardOutput = pipe
 		try process.run()
@@ -74,7 +83,8 @@ final class TestServer {
 		try send(Data(message.replacing("|", with: "\u{1C}").utf8) + [4])
 	}
 
-	/// Tells a proxied server what to do with connections, and waits until it knows.
+	/// Tells a proxied server what to do with connections, a real one to change or to start again, or a joining one how to
+	/// register, and waits until this is done.
 	func order(_ command: String) async throws {
 		try input.fileHandleForWriting.write(contentsOf: Data("\(command)\n".utf8))
 
@@ -88,21 +98,38 @@ final class TestServer {
 	}
 
 	/// Lets a scripted server answer all commands, those of the login like any server.
-	func answer(with replies: @escaping (String) -> [String]) -> Task<Void, any Error> {
+	///
+	/// With an agreement such as "x1 draft=1", it ends commands with tags like a server for Wired 1.2, with an error among the
+	/// replies as the result, or a 211 without its tag. "#" in a reply stands for the tag.
+	func answer(agreement: String? = nil, parameters: @autoclosure @escaping () -> String = "protocol=1.2 command=262144 text=65536",
+		with replies: @escaping (String) -> [String] = { _ in [] }) -> Task<Void, any Error> {
 		Task {
-			while let command = await nextCommand() {
+			while let line = await nextCommand() {
+				let parts = line.hasPrefix("@") ? line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init) : []
+				let tag = parts.first
+				let command = parts.last ?? line
 				let flags = Array(repeating: "1", count: 18).joined(separator: "|")
 
 				let usual: [String] = switch command.prefix(while: { $0 != " " }) {
 				case "HELLO": ["200 Wired/1.4|1.1|Harbor||"]
+				case "CLIENT": agreement.map { ["210 \($0)|\(parameters())"] } ?? []
 				case "PASS": ["201 9"]
 				case "PING": ["202 Pong"]
 				case "PRIVILEGES": ["602 \(flags)|0|0|0|0|1"]
-				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||", "311 1"]
+				case "WHO": ["310 1|9|0|1|0|Alex|alex|127.0.0.1|||\(agreement == nil ? "" : "|member=1|extended=1")", "311 1"]
 				default: replies(command)
 				}
 
-				try usual.forEach(send)
+				guard let tag else {
+					try usual.forEach(send)
+					continue
+				}
+
+				let error = usual.first { $0.hasPrefix("5") }
+				let end = usual.first { $0.hasPrefix("211 ") }?.dropFirst(4) ?? error?.prefix { $0 != " " } ?? "0"
+
+				try usual.filter { !$0.hasPrefix("5") && !$0.hasPrefix("211 ") }.map { $0.replacing("#", with: tag) }.forEach(send)
+				try send("211 \(tag)|\(end)")
 			}
 		}
 	}
@@ -124,6 +151,10 @@ class ServerTestCase: XCTestCase {
 	private let folder = commonFolder.appending(path: UUID().uuidString)
 
 	let alerts = AlertQueue()
+	class var serverVersion: TestServer.Version { .plain }
+	/// Whether real and hostile servers know Wired 1.2.
+	static var usesExtendedServers: Bool { serverVersion != .plain }
+
 	/// Those of each user, by nick.
 	private(set) var settings: [String: Settings] = [:]
 
@@ -158,7 +189,7 @@ class ServerTestCase: XCTestCase {
 
 		while !condition() {
 			if ContinuousClock.now > deadline {
-				XCTFail("timeout", file: file, line: line)
+				XCTFail("timeout" + (alerts.current.map { ", and an alert: \($0)" } ?? ""), file: file, line: line)
 
 				throw CancellationError()
 			}
@@ -167,8 +198,31 @@ class ServerTestCase: XCTestCase {
 		}
 	}
 
-	func startServer(_ kind: TestServer.Kind) async throws -> TestServer {
-		let server = try await TestServer(kind)
+	func startServer(_ kind: TestServer.Kind, version: TestServer.Version? = nil) async throws -> TestServer {
+		try await startServer(kind, options: [(version ?? Self.serverVersion).rawValue])
+	}
+
+	/// The real one, which also listens on "::1".
+	func startServerWithTwoAddresses() async throws -> TestServer {
+		try await startServer(.wired, options: [TestServer.Version.extended.rawValue, "both"])
+	}
+
+	/// A server for Wired 1.2 where users can create accounts, or not.
+	func startJoiningServer(_ mode: RegistrationMode = .invite, version: TestServer.Version? = nil, with features: String...) async throws -> TestServer {
+		try await startServer(.joining, options: [mode.rawValue, (version ?? joiningVersion).rawValue] + features)
+	}
+
+	/// The same with boards, of which one has the news.
+	func startBoardServer() async throws -> TestServer {
+		try await startJoiningServer(with: "boards")
+	}
+
+	private var joiningVersion: TestServer.Version {
+		Self.serverVersion == .simulated ? .simulated : .extended
+	}
+
+	private func startServer(_ kind: TestServer.Kind, options: [String]) async throws -> TestServer {
+		let server = try await TestServer(kind, options: options)
 
 		addTeardownBlock { @MainActor in
 			server.stop()
@@ -182,18 +236,25 @@ class ServerTestCase: XCTestCase {
 		try RemoteFile(Fields("\(path)\u{1C}\(kind.rawValue)\u{1C}\(size)\u{1C}\u{1C}"))
 	}
 
-	/// Logs in a user with preferences of their own.
-	func logIn(_ nick: String, to server: TestServer, login: String = "guest", image: Data? = nil) async throws -> Session {
+	/// Logs in a user with preferences of their own, which stay the same for a nick. All accounts but that of guests have a password.
+	func logIn(_ nick: String, to server: TestServer, at host: String? = nil, login: String = Credentials.guest, password: String? = nil,
+		image: Data? = nil, pictureCache: PictureCache? = nil) async throws -> Session {
 		let defaults = try XCTUnwrap(UserDefaults(suiteName: "\(applicationID) \(nick)"))
 		let settings = Settings(defaults: defaults)
 
 		self.settings[nick] = settings
 		settings.profile = Profile(nick: nick, status: "", image: image)
 
-		let credentials = Credentials(login: login, password: login == "admin" ? "secret" : "")
-		let login = try await Login(to: server.address, with: credentials, as: settings.profile, certificates: certificates)
-		let session = Session(login, address: server.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths())
+		var address = server.address
+
+		if let host {
+			address.host = host
+		}
+
+		let credentials = Credentials(login: login, password: password ?? (login == Credentials.guest ? "" : "secret"))
+		let login = try await Login(to: address, with: credentials, as: settings.profile, certificates: certificates)
+		let session = Session(login, address: address, credentials: credentials, settings: settings,
+			certificates: certificates, alerts: alerts, reservedPaths: ReservedPaths(), pictureCache: pictureCache, reconnectDelay: 0.1...0.2)
 
 		addTeardownBlock { @MainActor in
 			session.close()

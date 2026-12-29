@@ -318,7 +318,6 @@
 
 - (BOOL)_checkConfig:(NSError **)error {
 	WCConfig	*config;
-	NSIndexSet	*ports;
 	NSString	*output, *problems;
 	int			port, status = 0;
 	
@@ -329,28 +328,8 @@
 	
 	port = [config intForKey:@"port"];
 	
-	if(port < 1 || port > 65534) {
-		if(error) {
-			*error = WCErrorWithDescription(
-				NSLocalizedString(@"The port number is not valid", @"Start error"),
-				NSLocalizedString(@"Enter a port between 1 and 65534 in the settings.", @"Start error description"));
-		}
-		
+	if(![self checkPort:port error:error] || ![self checkUseOfPort:port error:error])
 		return NO;
-	}
-	
-	/* The server itself makes room when it is restarted */
-	ports = [self _portsOfProcess:[self processIdentifier]];
-	
-	if((![ports containsIndex:port] && [self _isPortInUse:port]) || (![ports containsIndex:port + 1] && [self _isPortInUse:port + 1])) {
-		if(error) {
-			*error = WCErrorWithDescription(
-				[NSString stringWithFormat:NSLocalizedString(@"Port %d or %d is already in use", @"Start error (port, port)"), port, port + 1],
-				NSLocalizedString(@"Another program, perhaps another Wired Classic server, uses it. Quit that program or choose another port in the settings.", @"Start error description"));
-		}
-		
-		return NO;
-	}
 	
 	output = [self _outputWithArguments:
 		[[NSArray arrayWithObject:@"-t"] arrayByAddingObjectsFromArray:
@@ -557,6 +536,41 @@
 												 error:NULL] autorelease];
 	
 	return [[users administratorWithoutPasswordInGroups:groups] name];
+}
+
+
+
+- (BOOL)checkPort:(int)port error:(NSError **)error {
+	if(port >= 1 && port <= 65534)
+		return YES;
+	
+	if(error) {
+		*error = WCErrorWithDescription(
+			NSLocalizedString(@"The port number is not valid", @"Start error"),
+			NSLocalizedString(@"Enter a port between 1 and 65534 in the settings.", @"Start error description"));
+	}
+	
+	return NO;
+}
+
+
+
+/* The server itself makes room when it is restarted */
+- (BOOL)checkUseOfPort:(int)port error:(NSError **)error {
+	NSIndexSet	*ports;
+	
+	ports = [self _portsOfProcess:[self processIdentifier]];
+	
+	if(([ports containsIndex:port] || ![self _isPortInUse:port]) && ([ports containsIndex:port + 1] || ![self _isPortInUse:port + 1]))
+		return YES;
+	
+	if(error) {
+		*error = WCErrorWithDescription(
+			[NSString stringWithFormat:NSLocalizedString(@"Port %d or %d is already in use", @"Start error (port, port)"), port, port + 1],
+			NSLocalizedString(@"Another program, perhaps another Wired Classic server, uses it. Quit that program or choose another port in the settings.", @"Start error description"));
+	}
+	
+	return NO;
 }
 
 

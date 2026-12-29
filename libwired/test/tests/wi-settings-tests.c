@@ -33,6 +33,7 @@ WI_TEST_EXPORT void						wi_test_settings_equal_signs(void);
 WI_TEST_EXPORT void						wi_test_settings_unknown(void);
 WI_TEST_EXPORT void						wi_test_settings_reload(void);
 WI_TEST_EXPORT void						wi_test_settings_invalid(void);
+WI_TEST_EXPORT void						wi_test_settings_sizes(void);
 WI_TEST_EXPORT void						wi_test_settings_booleans(void);
 WI_TEST_EXPORT void						wi_test_settings_empty_values(void);
 WI_TEST_EXPORT void						wi_test_config_equal_signs(void);
@@ -49,6 +50,7 @@ static wi_string_t						*_wi_test_settings_name;
 static wi_uinteger_t					_wi_test_settings_port;
 static wi_regexp_t						*_wi_test_settings_regexp;
 static uid_t							_wi_test_settings_user;
+static wi_uinteger_t					_wi_test_settings_size;
 static wi_string_t						*_wi_test_settings_users;
 
 static wi_settings_spec_t				_wi_test_settings_spec[] = {
@@ -59,6 +61,7 @@ static wi_settings_spec_t				_wi_test_settings_spec[] = {
 	{ "port",		WI_SETTINGS_PORT,		&_wi_test_settings_port },
 	{ "regexp",		WI_SETTINGS_REGEXP,		&_wi_test_settings_regexp },
 	{ "register",	WI_SETTINGS_BOOL,		&_wi_test_settings_register },
+	{ "size",		WI_SETTINGS_SIZE,		&_wi_test_settings_size },
 	{ "user",		WI_SETTINGS_USER,		&_wi_test_settings_user },
 	{ "users",		WI_SETTINGS_PATH,		&_wi_test_settings_users,	"etc/users" }
 };
@@ -147,13 +150,14 @@ void wi_test_settings_invalid(void) {
 		"user = no-such-user", "user =", "group = no-such-group",
 #endif
 		"limit = ten", "limit = 10x", "limit = -1", "limit = 4294967296",
+		"size = ten", "size = -1", "size = 9223372036854775808",
 		"idle time = soon", "idle time = -1", "idle time = nan",
 		"port = 0", "port = 65536", "port = no-such-service",
 		"register = maybe",
 		"regexp = a", "regexp = /(/", "regexp = /a/q"
 	};
 	wi_settings_t		*settings;
-	wi_string_t			*log;
+	wi_string_t			*log, *path;
 	wi_uinteger_t		i;
 	
 	settings = wi_autorelease(wi_settings_init_with_spec(wi_settings_alloc(),
@@ -186,11 +190,35 @@ void wi_test_settings_invalid(void) {
 	
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
 	
+	/* from another file, and without one */
+	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("name = c\nregister = yes\n"), path), "%m");
+	WI_TEST_ASSERT_TRUE(wi_settings_read_file_at_path(settings, path), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("c"), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+	
+	wi_settings_read_defaults(settings);
+	WI_TEST_ASSERT_FALSE(_wi_test_settings_register, "");
+	
+	_wi_test_settings_read_with_settings(WI_STR("name = a\n"), settings);
+	
 	/* a folder can be opened, but not read */
 	wi_settings_config_path = WI_STR(WI_TEST_FOLDER);
 	
 	WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "");
+}
+
+
+
+void wi_test_settings_sizes(void) {
+	_wi_test_settings_read(WI_STR("size = 5000000000000\nlimit = 4294967295\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_size == 5000000000000ULL, "");
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_limit == 4294967295ULL, "");
+	
+	_wi_test_settings_read(WI_STR("size = 9223372036854775807\n"));
+	WI_TEST_ASSERT_TRUE(_wi_test_settings_size == INT64_MAX, "");
 }
 
 

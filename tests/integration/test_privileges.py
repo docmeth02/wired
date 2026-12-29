@@ -47,8 +47,8 @@ class PrivilegeTest(DaemonTestCase):
         if privilege == "create_folders":
             del others["upload_anywhere"]       # implies the right to create folders
         server = self.start_server(files={"groups": account_line(group_fields("group"))},
-                                   only={privilege: 1}, others=others, target={})
-        self.assert_enforced(privilege, self.login(server, "only"), self.login(server, "others"))
+                                   only={"password": "secret", privilege: 1}, others=dict(others, password="secret"), target={})
+        self.assert_enforced(privilege, self.login(server, "only", "secret"), self.login(server, "others", "secret"))
         self.assert_alive(server) if privilege != "ban_users" else server.check()
 
     def test_group_overrides_user(self):

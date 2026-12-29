@@ -85,12 +85,13 @@ final class EventTests: ServerTestCase {
 		let alex = try XCTUnwrap(mira.publicChat.people.first)
 
 		mira.reply("Hi", to: mira.conversation(with: alex))
-		mira.post("Listening session")
+		mira.news.draft = "Listening session"
+		mira.postNews()
 		mira.startPrivateChat(with: alex)
 		try await wait { self.recorder.notices.count == 9 }
 		session.submit("own words", in: session.publicChat)
 		mira.close()
-		try await wait { self.recorder.notices.count == 10 }
+		try await wait { self.recorder.notices.count == 10 && self.recorder.badge == 2 }
 
 		XCTAssertEqual(recorder.texts, [
 			"Connected: Connected to Test Server", "User Joined: Mira has joined", "Chat Received: Mira: Hello",
@@ -99,7 +100,6 @@ final class EventTests: ServerTestCase {
 			"Private Chat Invitation Received: Miriam", "User Left: Miriam has left",
 		])
 		XCTAssertEqual(recorder.sounds, ["Pop"])
-		XCTAssertEqual(recorder.badge, 2)
 		XCTAssertEqual(Set(recorder.notices.dropFirst().map(\.subtitle)), ["Test Server"])
 		XCTAssertEqual(session.publicChat.transcript.entries.map(\.plainText).suffix(3),
 			["Mira is now known as Miriam", "Miriam is now “Mixing”", "Alex: own words"])
@@ -254,8 +254,8 @@ final class EventTests: ServerTestCase {
 	}
 
 	func testSmileysAndHighlights() {
-		XCTAssertEqual(Smileys.replace(in: "Hi :-) http://a.example:/x :D  8)"), "Hi 🙂 http://a.example:/x 😄  😎")
-		XCTAssertEqual(Smileys.replace(in: "f(8):)"), "f(8):)")
+		XCTAssertEqual(Smileys.all(in: "Hi :-) http://a.example:/x :D  8)").map(\.picture), ["🙂", "😄", "😎"])
+		XCTAssertEqual(Smileys.all(in: "f(8):)").count, 0)
 
 		let highlight = Highlight(text: "É", color: ChatAppearance.Color(red: 1, green: 0, blue: 0))
 		let text = "Café é e"

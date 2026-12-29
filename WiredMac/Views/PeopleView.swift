@@ -127,10 +127,31 @@ private struct PersonRow: View {
 				}
 			}
 			.lineLimit(1)
+
+			if let kind = person.kindDescription {
+				Spacer(minLength: 0)
+
+				// Apart from the nick, which could say the same.
+				Text(kind)
+					.font(.caption)
+					.foregroundStyle(.secondary)
+					.fixedSize()
+			}
 		}
 		.padding(.vertical, 3)
 		.accessibilityElement(children: .combine)
 		.accessibilityValue(person.isIdle ? Text("person.idle") : Text(verbatim: ""))
+	}
+}
+
+extension Person {
+	/// Whether the user is a member or a guest, if the server tells it.
+	var kindDescription: String? {
+		isMember.map(Self.description)
+	}
+
+	nonisolated static func description(isMember: Bool) -> String {
+		isMember ? String(localized: "Member") : String(localized: "Guest")
 	}
 }
 
@@ -146,6 +167,8 @@ struct PersonActions: View {
 			.disabled(!session.canWrite(to: person))
 		Button("Start Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(!session.isConnected || session.isOwn(person))
+
+		ProfileButton(model: model, session: session, nick: person.nick, login: person.login, isMember: person.isMember)
 
 		if showsInfo {
 			Button("Get Info") { session.inspect(person) }

@@ -31,8 +31,14 @@
 
 #include <wired/wired.h>
 
+#include "messages.h"
 #include "users.h"
 
 void							wd_command_loop_for_user(wd_user_t *);
+
+wi_string_t *					wd_command_tag(void);
+wi_boolean_t					wd_command_fail(uint32_t);
+wd_message_t *					wd_command_result(void);
+wi_string_t *					wd_command_attribute(wi_array_t *, wi_uinteger_t, const char *);
 
 #endif /* WD_COMMANDS_H */

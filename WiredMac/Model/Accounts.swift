@@ -61,8 +61,15 @@ final class Accounts {
 	var mayDelete: Bool { privileges?.deleteAccounts == true }
 	var canDelete: Bool { mayDelete && !selection.isEmpty }
 
+	/// Why the server would refuse the account in the editor. It doesn't compare the account if only its access to boards is changed.
+	var obstacle: AccountEditor.Obstacle? {
+		guard let session, let editor, editor.changesAccount || editor.boardChanges.isEmpty else { return nil }
+
+		return editor.obstacle(with: session.power, hasMemberOnline: session.hasMemberOnline(as: editor.id))
+	}
+
 	var canSave: Bool {
-		guard let editor, !isSaving, editor.isValid, editor.hasChanges else { return false }
+		guard let editor, !isSaving, editor.isValid, editor.hasChanges, obstacle == nil else { return false }
 
 		return editor.isNew ? canCreate : canList
 	}
@@ -155,7 +162,8 @@ final class Accounts {
 
 		case .create:
 			selection = []
-			editor = privileges.map(AccountEditor.init(createdWith:))
+			editor = session.flatMap { $0.isConnected ? AccountEditor(createdWith: $0.power) : nil }
+			readBoards()
 		}
 	}
 
@@ -166,8 +174,12 @@ final class Accounts {
 
 	/// Loads what the user has chosen while there was no connection.
 	private func readMissing() {
-		if editor != nil {
+		if let editor {
 			readGroup()
+
+			if editor.boards == nil {
+				readBoards()
+			}
 		} else if selection.count == 1, let id = selection.first {
 			reading?.cancel()
 			read(id)
@@ -179,7 +191,7 @@ final class Accounts {
 
 		reading = Task {
 			do {
-				let account = try await load(id)
+				let account = try await self.account(id)
 
 				if !Task.isCancelled {
 					edit(account)
@@ -197,6 +209,18 @@ final class Accounts {
 	func edit(_ account: Account) {
 		editor = AccountEditor(account)
 		readGroup()
+		readBoards()
+	}
+
+	/// Loads what the boards say about the account in the editor.
+	private func readBoards() {
+		guard let editor, let session, session.boards.canManage else { return }
+
+		Task {
+			if let boards = try? await session.boards.current() {
+				editor.setBoards(boards)
+			}
+		}
 	}
 
 	/// Loads the privileges of the group in the editor.
@@ -209,10 +233,10 @@ final class Accounts {
 		reading?.cancel()
 		reading = Task {
 			do {
-				let group = try await load(id)
+				let group = try await self.account(id)
 
 				if editor.group == id.name {
-					editor.groupPrivileges = group.privileges
+					editor.setGroup(group)
 				}
 			} catch {
 				if !Task.isCancelled {
@@ -223,7 +247,7 @@ final class Accounts {
 		}
 	}
 
-	private func load(_ id: AccountID) async throws -> Account {
+	func account(_ id: AccountID) async throws -> Account {
 		var account: Account?
 
 		try await session?.perform([id.kind == .user ? .readUser(id.name) : .readGroup(id.name)]) { message in
@@ -252,17 +276,53 @@ final class Accounts {
 			defer { isSaving = false }
 
 			do {
-				if let original = editor.original, !overwriting {
-					let current = try await load(account.id)
+				if !editor.isNew, !overwriting {
+					let current = try await self.account(account.id)
 
-					guard current == original else { return question = .conflict(current) }
+					guard editor.isOriginal(current) else { return question = .conflict(current) }
 				}
 
-				do {
-					try await session?.perform([Self.command(for: account, isNew: editor.isNew)])
-				} catch let error as ServerError where error.code == .commandFailed {
-					// The server may have meant an upload in its queue.
-					guard let current = try? await load(account.id), editor.isSaved(as: current) else { throw error }
+				let boards = editor.boardChanges.map { Command.editBoard($0.key, BoardChanges(access: [account.id: $0.value])) }
+
+				// They come first, so that the editor still has everything if one is refused.
+				if !editor.isNew, !boards.isEmpty {
+					do {
+						try await session?.perform(boards)
+					} catch {
+						// Some of them may have been taken.
+						readBoards()
+						throw error
+					}
+				}
+
+				if editor.isNew || editor.changesAccount {
+					do {
+						try await session?.perform([Self.command(for: account, rights: editor.rightChanges, isNew: editor.isNew)])
+					} catch let error as ServerError where error.code == .commandFailed {
+						// The server may have meant an upload in its queue.
+						guard let current = try? await self.account(account.id), editor.isSaved(as: current) else { throw error }
+					}
+				}
+
+				if account.id.kind == .user, let password = editor.newPassword {
+					session?.didChangePassword(account.id.name, password)
+				}
+
+				if editor.isNew {
+					do {
+						try await session?.perform(boards)
+					} catch {
+						// The account itself exists.
+						show(error)
+					}
+				}
+
+				// The first servers with profiles ignore this right, and nothing else tells that they don't know it.
+				if editor.rightChanges[.hideActivity] == .given, let saved = try? await self.account(account.id),
+					saved.rights?.effective.contains(.hideActivity) == false {
+					session?.removeKnownRight(.hideActivity)
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "This server can't hide accounts"),
+						message: String(localized: "It doesn't know the right “\(Right.hideActivity.title)”. Everything else was saved."))))
 				}
 
 				discard(andGoTo: step ?? .select([account.id]))
@@ -276,16 +336,21 @@ final class Accounts {
 		}
 	}
 
-	private static func command(for account: Account, isNew: Bool) -> Command {
+	private static func command(for account: Account, rights: RightChanges, isNew: Bool) -> Command {
 		switch (account.id.kind, isNew) {
-		case (.user, true): .createUser(account.user)
-		case (.user, false): .editUser(account.user)
-		case (.group, true): .createGroup(account.asGroup)
-		case (.group, false): .editGroup(account.asGroup)
+		case (.user, true): .createUser(account.user, rights: rights)
+		case (.user, false): .editUser(account.user, rights: rights)
+		case (.group, true): .createGroup(account.asGroup, rights: rights)
+		case (.group, false): .editGroup(account.asGroup, rights: rights)
 		}
 	}
 
-	func delete(_ accounts: [AccountID]) {
+	func canDeleteEntries(of accounts: [AccountID]) -> Bool {
+		session?.canDeleteAuthors == true && accounts.contains { $0.kind == .user }
+	}
+
+	/// Deletes everything that the users have written as well, if wanted.
+	func delete(_ accounts: [AccountID], withEntries: Bool = false) {
 		guard mayDelete else { return }
 
 		if !selection.isDisjoint(with: accounts) {
@@ -294,7 +359,11 @@ final class Accounts {
 
 		Task {
 			do {
-				try await session?.perform(accounts.map { $0.kind == .user ? .deleteUser($0.name) : .deleteGroup($0.name) })
+				try await session?.perform(accounts.map { $0.kind == .user ? .deleteUser($0.name, withEntries: withEntries) : .deleteGroup($0.name) })
+			} catch let error as ServerError where error.code == .commandFailed && withEntries {
+				// It can't be repeated for an account that is gone.
+				alerts.show(.failure(AlertQueue.Failure(title: error.fullDescription, message: String(
+					localized: "If the account is gone nevertheless, the server deletes what it has written later by itself."))))
 			} catch {
 				show(error)
 			}

@@ -113,7 +113,7 @@ def start_server():
     member = {"get_user_info": 1, "post_news": 1, "download": 1, "upload": 1, "create_folders": 1}
     server = harness.WiredServer(
         {"name": "Harbor Lights", "description": "Field recordings, zines and quiet conversation", "idle time": 3,
-         "client downloads": 1, "search method": "index", "certificate": "certificate.pem"},
+         "client downloads": 1, "search method": "index", "attachments": "no", "certificate": "certificate.pem"},
         users="".join(map(account_line, accounts)),
         groups=account_line(group_fields("members", **member)) + account_line(group_fields("moderators", **member, kick_users=1)),
         news="\x1d".join("\x1c".join(post) for post in news))

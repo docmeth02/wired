@@ -70,13 +70,14 @@ final class ModelTests: ServerAppTestCase {
 	func testSettingsAreOnlyWrittenWhenTheyChange() async throws {
 		try WCInstaller.installDefaults()
 		// Values that the pages cannot show exactly.
-		try write(read("etc/wired.conf") + "bandwidth = 1234\ntotal download speed = 1500\nnews limit = 0\nindex time = 7\n"
+		try write(read("etc/wired.conf") + "bandwidth = 1234\ntotal download speed = 1500\nnews limit = 0\nindex time = 7\nhistory time = 5400\n"
 			+ "tracker = wiredtracker://a.example.com:3000/Music\ntracker = nonsense\n", to: "etc/wired.conf")
 
 		let model = try await openModel()
 		let config = model.config
 		let file = read("etc/wired.conf")
 
+		XCTAssertEqual([config.chatDays, config.chatSize], ["1", "50"])
 		XCTAssertNil(config.bandwidth)
 		XCTAssertEqual(config.downloadSpeed, "1")
 		XCTAssertEqual(config.trackers.map(\.host).suffix(2), ["a.example.com:3000", "nonsense"])
@@ -84,56 +85,140 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertEqual(read("etc/wired.conf"), file)
 
 		// Only the line of the setting changes.
-		for value in [true, false] {
-			let before = read("etc/wired.conf")
+		for (name, setting) in [("legacy tls", \ConfigModel.allowsLegacyTLS), ("show addresses", \.showsAddresses)] {
+			for value in [true, false] {
+				let before = read("etc/wired.conf")
 
-			config.allowsLegacyTLS = value
-			XCTAssertTrue(model.save())
+				config[keyPath: setting] = value
+				XCTAssertTrue(model.save())
 
-			let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(before.split(separator: "\n"))
+				let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(before.split(separator: "\n"))
 
-			XCTAssertEqual(changed.filter { !$0.contains("legacy tls") }, [])
-			XCTAssertFalse(changed.isEmpty)
+				XCTAssertEqual(changed.filter { !$0.contains(name) }, [])
+				XCTAssertTrue(changed.contains("\(name) = \(value ? "yes" : "no")"))
+			}
 		}
 
 		XCTAssertTrue(read("etc/wired.conf").contains("\nbandwidth = 1234\n"))
 		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal download speed = 1500\n"))
 	}
 
-	/// Also when saving failed in between.
-	func testChangesTakenBack() async throws {
-		try WCInstaller.installDefaults()
-		try write(read("etc/wired.conf") + "total download speed = 1500\n", to: "etc/wired.conf")
-
+	func testStoredChat() async throws {
 		let model = try await openModel()
 		let config = model.config
-		let name = config.name, file = read("etc/wired.conf")
 
-		config.name = "Other"
-		config.downloadSpeed = "9"
-		chmod(path("etc"), 0o500)
-		XCTAssertFalse(model.save())
-		chmod(path("etc"), 0o700)
-		XCTAssertEqual(prompter.errors.count, 1)
-		config.name = name
-		config.downloadSpeed = "1"
-		config.usesBonjour.toggle()
+		func check(_ time: String?, _ size: String?, line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+
+			let lines = read("etc/wired.conf").split(separator: "\n").filter { $0.hasPrefix("history ") }
+
+			XCTAssertEqual(Set(lines.map(String.init)), Set([time.map { "history time = \($0)" }, size.map { "history size = \($0)" }].compactMap(\.self)),
+				line: line)
+		}
+
+		XCTAssertTrue(config.storesChat)
+		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
+		config.chatDays = "30"
+		config.chatSize = "200"
+		check("2592000", "200000000")
+		config.storesChat = false
+		check("0", "200000000")
+		XCTAssertEqual(config.chatDays, "7")
+		config.storesChat = true
+		check("604800", "200000000")
+		// The defaults of the server.
+		config.chatDays = ""
+		config.chatSize = "none"
+		check(nil, nil)
+		XCTAssertEqual([config.chatDays, config.chatSize], ["7", "50"])
+	}
+
+	func testPictures() async throws {
+		let model = try await openModel()
+		let config = model.config
+		let keys = ["pictures", "picture size", "message pictures", "picture space", "attachments"]
+
+		func check(_ values: String?..., line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+
+			let lines = read("etc/wired.conf").split(separator: "\n").map(String.init)
+
+			XCTAssertEqual(keys.map { key in lines.first { $0.hasPrefix(key + " = ") }?.dropFirst(key.count + 3) }.map { $0.map(String.init) },
+				values, line: line)
+		}
+
+		// An older file has none of them, and gets none if nothing changes.
+		try write(read("etc/wired.conf").split(separator: "\n").filter { line in !keys.contains { line.hasPrefix($0 + " = ") } }
+			.joined(separator: "\n") + "\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertTrue(config.allowsPictures && config.limitsPictures && config.addsPicturesToFiles)
+		XCTAssertEqual([config.pictureSize, config.messagePictures, config.pictureSpace], ["10", "4", "1000"])
+		check(nil, nil, nil, nil, nil)
+		config.pictureSize = "20"
+		config.messagePictures = "8"
+		config.pictureSpace = "5000"
+		check(nil, "20000000", "8", "5000000000", nil)
+		config.limitsPictures = false
+		config.allowsPictures = false
+		config.addsPicturesToFiles = false
+		check("no", "20000000", "8", "0", "no")
+		XCTAssertFalse(config.limitsPictures)
+		XCTAssertEqual(config.pictureSpace, "1000")
+		config.limitsPictures = true
+		config.allowsPictures = true
+		config.messagePictures = "many"
+		check("yes", "20000000", nil, "1000000000", "no")
+		XCTAssertEqual(config.messagePictures, "4")
+		config.pictureSize = "500"
+		config.messagePictures = "99"
+		check("yes", "100000000", "16", "1000000000", "no")
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["100", "16"])
+		// The same once more changes nothing, but the page must not say something else.
+		config.pictureSize = "600"
+		config.messagePictures = "99"
+		check("yes", "100000000", "16", "1000000000", "no")
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["100", "16"])
+		// A picture that is larger than the space is refused.
+		config.pictureSpace = "50"
+		check("yes", "50000000", "16", "50000000", "no")
+		XCTAssertEqual(config.pictureSize, "50")
+	}
+
+	/// The pages show what the server does, also with values that they would not write.
+	func testUnusualValues() async throws {
+		let model = try await openModel()
+		let config = model.config
+		let file = read("etc/wired.conf").split(separator: "\n").filter { !$0.contains("picture") && !$0.hasPrefix("attachments") && !$0.hasPrefix("history") }
+			.joined(separator: "\n") + "\n"
+
+		func use(_ lines: String...) throws {
+			try write(file + lines.map { $0 + "\n" }.joined(), to: "etc/wired.conf")
+			model.reload()
+		}
+
+		try use("pictures =", "attachments =", "picture space =", "picture size =", "message pictures =", "history time =")
+		XCTAssertEqual([config.allowsPictures, config.addsPicturesToFiles, config.limitsPictures, config.storesChat], [false, false, false, false])
+		XCTAssertEqual([config.pictureSize, config.messagePictures], ["10", "4"])
+		try use("pictures = no", "picture size = 900000000", "message pictures = 20", "picture space = 20000000", "history time = 9999999999")
+		XCTAssertEqual([config.pictureSize, config.messagePictures, config.pictureSpace, config.chatDays], ["20", "16", "20", "49710"])
+
+		let saved = read("etc/wired.conf")
+
 		XCTAssertTrue(model.save())
-
-		let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(file.split(separator: "\n"))
-
-		XCTAssertEqual(changed.filter { !$0.contains("zeroconf") }, [])
+		XCTAssertEqual(read("etc/wired.conf"), saved, "nothing was changed")
 	}
 
 	/// The server would not start with a number that it can't read.
 	func testNumbersOfTheServer() async throws {
 		let model = try await openModel()
 		let config = model.config
+		let huge = "99999999999999999999"
 
-		for value in ["99999999999999999999", "3000000", "5000000000", "-5", "many", "0"] {
+		for value in [huge, "3000000", "5000000", "5000000000", "-5", "many", "0"] {
 			(config.totalDownloads, config.clientDownloads, config.downloadSpeed) = (value, value, value)
 			(config.totalUploads, config.clientUploads, config.uploadSpeed) = (value, value, value)
-			(config.limitsNews, config.newsLimit) = (true, value)
+			(config.limitsNews, config.newsLimit, config.storesChat, config.chatDays, config.chatSize) = (true, value, true, value, value)
+			(config.limitsPictures, config.pictureSpace, config.pictureSize, config.messagePictures) = (true, value, value, value)
 			XCTAssertTrue(model.save())
 			XCTAssertEqual(try check(), "", value)
 		}
@@ -160,7 +245,27 @@ final class ModelTests: ServerAppTestCase {
 		model.reload()
 		XCTAssertTrue(model.save())
 		XCTAssertTrue(read("etc/wired.conf").contains("\ntotal downloads = 0x10\n"))
+
+		// Unlimited, or more than fits into 32 bits.
+		(config.pictureSpace, config.chatSize) = ("5000000", "8000")
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\npicture space = 5000000000000\n"))
+		XCTAssertEqual(try check(), "")
+		XCTAssertEqual(config.pictureSpace, "5000000")
 		XCTAssertTrue(prompter.errors.isEmpty)
+
+		// One for which there is no better one.
+		let port = config.port
+
+		for value in ["70000", "65535", "", "ten"] {
+			config.port = value
+			XCTAssertFalse(model.save())
+			XCTAssertEqual(config.port, port)
+		}
+
+		XCTAssertEqual(prompter.errors.count, 4)
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(try check(), "")
 	}
 
 	/// What the server says about the configuration.
@@ -178,6 +283,137 @@ final class ModelTests: ServerAppTestCase {
 		process.waitUntilExit()
 
 		return process.terminationStatus == 0 ? "" : output
+	}
+
+	/// A setting that is changed and changed back is not added to a file without it.
+	func testChangeThatIsTakenBack() async throws {
+		let model = try await openModel()
+		let file = read("etc/wired.conf").split(separator: "\n").filter { !$0.hasPrefix("connects time") && !$0.hasPrefix("pictures") }
+			.joined(separator: "\n") + "\n"
+
+		try write(file, to: "etc/wired.conf")
+		model.reload()
+		model.config.connectsTime = .off
+		model.config.allowsPictures = false
+		try write(file + "# theirs\n", to: "etc/wired.conf")
+		model.reload()
+		model.config.connectsTime = .hours(720)
+		model.config.allowsPictures = true
+		XCTAssertTrue(model.save())
+		XCTAssertEqual(read("etc/wired.conf"), file + "# theirs\n")
+	}
+
+	func testKeptLogins() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+		let config = model.config
+
+		func check(_ value: String?, line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+			XCTAssertEqual(read("etc/wired.conf").split(separator: "\n").filter { $0.hasPrefix("connects time =") }.map(String.init),
+				[value.map { "connects time = \($0)" }].compactMap(\.self), line: line)
+		}
+
+		XCTAssertEqual(config.connectsTime, .hours(720))
+		XCTAssertTrue(ConfigModel.KeptTime.choices.contains(config.connectsTime))
+
+		for (time, value) in [(ConfigModel.KeptTime.unlimited, "unlimited"), (.off, "0"), (.hours(48), "48")] {
+			config.connectsTime = time
+			check(value)
+			XCTAssertEqual(config.connectsTime, time)
+		}
+
+		// What another program has written stays until the user changes it.
+		for (value, time) in [("5", ConfigModel.KeptTime.hours(5)), ("soon", .off), ("-1", .off), ("+5", .off), ("", .off),
+			("3000000000000000", .hours(1_000_000)), ("99999999999999999999", .hours(1_000_000)), ("unlimited", .unlimited)] {
+			try write(read("etc/wired.conf").replacing(/connects time = .*/, with: "connects time = \(value)"), to: "etc/wired.conf")
+			model.reload()
+			XCTAssertEqual(config.connectsTime, time)
+			check(value)
+		}
+
+		try write(read("etc/wired.conf").replacing(/connects time = .*/, with: ""), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.connectsTime, .hours(720))
+		check(nil)
+	}
+
+	func testKeptEvents() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+
+		XCTAssertEqual(model.config.eventsTime, .hours(720))
+		model.config.eventsTime = .off
+		XCTAssertTrue(model.save())
+		XCTAssertTrue(read("etc/wired.conf").contains("\nevents time = 0\n"))
+		XCTAssertTrue(read("etc/wired.conf").contains("\nconnects time = 720\n"))
+		try write(read("etc/wired.conf").replacing("\nevents time = 0\n", with: "\n"), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(model.config.eventsTime, .hours(720))
+	}
+
+	func testNewAccounts() async throws {
+		try WCInstaller.installDefaults()
+
+		let model = try await openModel()
+		let config = model.config
+
+		func check(_ value: String?, line: UInt = #line) {
+			XCTAssertTrue(model.save(), line: line)
+			XCTAssertEqual(read("etc/wired.conf").split(separator: "\n").filter { $0.hasPrefix("new accounts =") }.map(String.init),
+				[value.map { "new accounts = \($0)" }].compactMap(\.self), line: line)
+		}
+
+		XCTAssertEqual(config.newAccountsGroup, "Members")
+		XCTAssertEqual(config.registration, .invite)
+		config.registration = .open
+		check("open")
+		config.registration = .approval
+		check("approval")
+		config.registration = .off
+		check("off")
+		config.registration = .invite
+		check("invite")
+
+		// An older file has none, and the server turns it off for what it doesn't know.
+		try write(read("etc/wired.conf").replacingOccurrences(of: "\nnew accounts = invite", with: ""), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .invite)
+		check(nil)
+		try write(read("etc/wired.conf") + "new accounts = everybody\n", to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .off)
+		check("everybody")
+		try write(read("etc/wired.conf").replacingOccurrences(of: "new accounts = everybody", with: "new accounts ="), to: "etc/wired.conf")
+		model.reload()
+		XCTAssertEqual(config.registration, .off)
+	}
+
+	/// Also when saving failed in between.
+	func testChangesTakenBack() async throws {
+		try WCInstaller.installDefaults()
+		try write(read("etc/wired.conf") + "total download speed = 1500\n", to: "etc/wired.conf")
+
+		let model = try await openModel()
+		let config = model.config
+		let name = config.name, file = read("etc/wired.conf")
+
+		config.name = "Other"
+		config.downloadSpeed = "9"
+		chmod(path("etc"), 0o500)
+		XCTAssertFalse(model.save())
+		chmod(path("etc"), 0o700)
+		XCTAssertEqual(prompter.errors.count, 1)
+		config.name = name
+		config.downloadSpeed = "1"
+		config.usesBonjour.toggle()
+		XCTAssertTrue(model.save())
+
+		let changed = Set(read("etc/wired.conf").split(separator: "\n")).symmetricDifference(file.split(separator: "\n"))
+
+		XCTAssertEqual(changed.filter { !$0.contains("zeroconf") }, [])
 	}
 
 	func testSettings() async throws {
@@ -469,10 +705,11 @@ final class ModelTests: ServerAppTestCase {
 	func testOpenedFromATemporaryPlace() async throws {
 		let first = try await openModel()
 
-		prompter.agreements = [.restartAfterUpdate]
+		prompter.agreements = [.restartAfterUpdate(storesChat: false)]
 		prompter.passwords = ["secret"]
+		XCTAssertTrue(first.config.beginsToStoreChat)
 		first.startOrStop()
-		try await wait { first.progress == nil && WCServer.shared().isRunning() }
+		try await wait { first.progress == nil && WCServer.shared().isRunning() && !first.config.beginsToStoreChat }
 
 		let process = WCServer.shared().processIdentifier()
 
@@ -504,7 +741,7 @@ final class ModelTests: ServerAppTestCase {
 
 		model.open()
 		try await wait { model.progress == nil }
-		XCTAssertEqual(prompter.questions, [.restartAfterUpdate])
+		XCTAssertEqual(prompter.questions, [.restartAfterUpdate(storesChat: false)])
 		XCTAssertNotEqual(WCServer.shared().processIdentifier(), process)
 	}
 
@@ -522,15 +759,33 @@ final class ModelTests: ServerAppTestCase {
 		XCTAssertTrue(model.log.text.string.hasSuffix("unfinished no more\n"))
 	}
 
-	/// The Return key must not quit without saving.
 	func testDialogs() {
 		let quit = AlertPrompter.alert(for: .quitWithoutSaving)
 
 		XCTAssertEqual(quit.buttons.map(\.title), ["Cancel", "Quit"])
-		XCTAssertNotEqual(quit.buttons[1].keyEquivalent, "\r")
+		XCTAssertEqual(quit.buttons[1].keyEquivalent, "")
 
 		for question in [Question.replaceCertificate, .deleteAccount(name: "mira")] {
 			XCTAssertEqual(AlertPrompter.alert(for: question).buttons.last?.keyEquivalent, "\u{1B}")
+		}
+
+		for kind in ServerReset.Kind.allCases {
+			let reset = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(settings: 1234, bans: nil)))
+
+			XCTAssertEqual(reset.buttons.map(\.title), ["Cancel", kind == .settings ? "Restore" : "Reset"])
+			XCTAssertEqual(reset.buttons[1].keyEquivalent, "")
+			XCTAssertEqual(reset.informativeText.contains(1234.formatted()), kind != .accounts)
+			XCTAssertEqual(reset.informativeText.contains("Bans: can’t be counted"), kind == .server)
+			XCTAssertFalse(reset.informativeText.contains("“guest”"))
+
+			let withGuest = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .open, attachments: "Images"))).informativeText
+
+			XCTAssertEqual(withGuest.contains("“guest” can log in without a password and download files."), kind != .settings)
+			XCTAssertEqual(withGuest.contains("“Images”"), kind == .server)
+
+			let withPassword = AlertPrompter.alert(for: .reset(kind, ServerReset.Contents(guest: .closed))).informativeText
+
+			XCTAssertEqual(withPassword.contains("“guest” had a password and is not created again."), kind != .settings)
 		}
 
 		let dialog = PasswordDialog(name: "admin")

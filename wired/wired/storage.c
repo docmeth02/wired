@@ -48,6 +48,7 @@
 
 static wi_boolean_t				wd_storage_resolve_link(wi_string_t *, char *, size_t);
 static wi_boolean_t				wd_storage_resolve_folder(wi_string_t *, char *, size_t);
+static ssize_t					wd_storage_read_block(int, char *, size_t);
 
 
 /* False for a link that leads nowhere, so that nothing gets created in its place */
@@ -167,8 +168,8 @@ wi_string_t * wd_storage_prepare_file(wi_string_t *path, const void *bytes, size
 		return NULL;
 	}
 	
-	/* only root can keep a different owner */
-	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && geteuid() == 0)
+	/* only root can keep a different owner, but others their groups: whoever changed the file as a member still can */
+	if(exists && fchown(fd, sb.st_uid, sb.st_gid) < 0 && fchown(fd, -1, sb.st_gid) < 0 && geteuid() == 0)
 		wi_log_warn(WI_STR("Could not keep the owner of %@: %s"), path, strerror(errno));
 	
 	result = (wd_storage_write_descriptor(fd, bytes, length) &&
@@ -210,12 +211,53 @@ void wd_storage_discard_file(wi_string_t *temporary) {
 
 
 
+
+/* So that new files are still there after a crash of the system. Some volumes can't do this. */
+void wd_storage_sync_folder(wi_string_t *path) {
+	int		fd;
+	
+	fd = open(wi_string_cstring(path), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	
+	if(fd >= 0) {
+		(void) fsync(fd);
+		close(fd);
+	}
+}
+
+
+
+/* Where links lead to, or NULL */
+wi_string_t * wd_storage_resolved_path(wi_string_t *path) {
+	char		target[MAXPATHLEN];
+	
+	return wd_storage_resolve_link(path, target, sizeof(target)) ? wi_string_with_cstring(target) : NULL;
+}
+
+
+
+/* Write protection counts for root as well. A file on another volume than its folder is mounted there, as in a container,
+   and nothing can take its place. The new file would belong to this user, so one of somebody else stays as it is. */
+wi_boolean_t wd_storage_can_replace_file(wi_string_t *path) {
+	struct stat		sb, folder_sb;
+	char			target[MAXPATHLEN], folder[MAXPATHLEN];
+	
+	return (wd_storage_resolve_link(path, target, sizeof(target)) && wd_storage_resolve_folder(path, folder, sizeof(folder)) &&
+			stat(target, &sb) == 0 && stat(folder, &folder_sb) == 0 &&
+			S_ISREG(sb.st_mode) && (sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) && (folder_sb.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH)) &&
+			sb.st_dev == folder_sb.st_dev && (sb.st_uid == geteuid() || geteuid() == 0) &&
+			faccessat(AT_FDCWD, target, W_OK, AT_EACCESS) == 0 && faccessat(AT_FDCWD, folder, W_OK, AT_EACCESS) == 0);
+}
+
+
 /* Other programs that change the same files, like Wired Classic Server.app, lock the folder as well. The lock belongs to the
-   descriptor, so a thread must not lock a folder twice. Returns -1 if the lock isn't available. */
-int wd_storage_lock_folder(wi_string_t *path) {
+   descriptor, so a thread must not lock a folder twice. Returns false if the lock isn't available: then nothing in the
+   folder may be changed. Where the file system has no locks, the descriptor is -1. */
+wi_boolean_t wd_storage_lock_folder(wi_string_t *path, int *descriptor) {
 	char				target[MAXPATHLEN];
 	wi_time_interval_t	interval;
 	int					fd = -1;
+	
+	*descriptor = -1;
 	
 	if(!wd_storage_resolve_folder(path, target, sizeof(target)))
 		goto error;
@@ -235,24 +277,32 @@ int wd_storage_lock_folder(wi_string_t *path) {
 	if(fd < 0)
 		goto error;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	while(flock(fd, LOCK_EX | LOCK_NB) < 0) {
-		if((errno != EWOULDBLOCK && errno != EINTR) || wi_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
+		if(errno == ENOTSUP || errno == EOPNOTSUPP || errno == ENOSYS || errno == ENOLCK || errno == EINVAL) {
+			close(fd);
+			
+			return true;
+		}
+		
+		if((errno != EWOULDBLOCK && errno != EINTR) || wi_monotonic_time_interval() - interval > WD_STORAGE_LOCK_TIMEOUT)
 			goto error;
 		
 		wi_thread_sleep(0.01);
 	}
 	
-	return fd;
+	*descriptor = fd;
+	
+	return true;
 
 error:
-	wi_log_warn(WI_STR("Could not lock the folder of %@, changing it anyway: %s"), path, strerror(errno));
+	wi_log_error(WI_STR("Could not lock the folder of %@: %s"), path, strerror(errno));
 	
 	if(fd >= 0)
 		close(fd);
 	
-	return -1;
+	return false;
 }
 
 
@@ -332,6 +382,112 @@ static wi_boolean_t wd_storage_resolve_folder(wi_string_t *path, char *folder, s
 		*slash = '\0';
 	
 	return true;
+}
+
+
+
+/* On the disk when it returns, except for its name in the folder. Never replaces a file; if it fails, there is none, and errno
+   is set. */
+wi_boolean_t wd_storage_copy_file(wi_string_t *source, wi_string_t *path, mode_t mode) {
+	char			buffer[65536];
+	struct stat		sb, copy_sb;
+	ssize_t			length = -1;
+	int				in, out, error;
+	
+	in	= open(wi_string_cstring(source), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	out	= (in >= 0) ? open(wi_string_cstring(path), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode) : -1;
+	
+	if(out >= 0) {
+		while((length = read(in, buffer, sizeof(buffer))) > 0) {
+			if(!wd_storage_write_descriptor(out, buffer, length)) {
+				length = -1;
+				
+				break;
+			}
+		}
+		
+		if(length == 0 && (fsync(out) < 0 || fstat(in, &sb) < 0 || fstat(out, &copy_sb) < 0)) {
+			length = -1;
+		}
+		else if(length == 0 && sb.st_size != copy_sb.st_size) {
+			length = -1;
+			errno = EIO;
+		}
+	}
+	
+	error = errno;
+	
+	if(in >= 0)
+		close(in);
+	
+	if(out >= 0) {
+		close(out);
+		
+		if(length < 0)
+			unlink(wi_string_cstring(path));
+	}
+	
+	errno = error;
+	
+	return (length == 0);
+}
+
+
+
+/* Whether both are files with the same content. False also if this can't be found out. */
+wi_boolean_t wd_storage_files_are_equal(wi_string_t *path, wi_string_t *other_path) {
+	char			buffer[16384], other_buffer[16384];
+	struct stat		sb, other_sb;
+	ssize_t			length, other_length;
+	int				fd, other_fd;
+	wi_boolean_t	equal;
+	
+	fd			= open(wi_string_cstring(path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	other_fd	= open(wi_string_cstring(other_path), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	equal		= (fd >= 0 && other_fd >= 0 && fstat(fd, &sb) == 0 && fstat(other_fd, &other_sb) == 0 &&
+				   S_ISREG(sb.st_mode) && S_ISREG(other_sb.st_mode) && sb.st_size == other_sb.st_size);
+	
+	while(equal) {
+		length			= wd_storage_read_block(fd, buffer, sizeof(buffer));
+		other_length	= wd_storage_read_block(other_fd, other_buffer, sizeof(other_buffer));
+		equal			= (length >= 0 && length == other_length && memcmp(buffer, other_buffer, length) == 0);
+		
+		if(length == 0)
+			break;
+	}
+	
+	if(fd >= 0)
+		close(fd);
+	
+	if(other_fd >= 0)
+		close(other_fd);
+	
+	return equal;
+}
+
+
+
+/* Less than the size only at the end of the file */
+static ssize_t wd_storage_read_block(int fd, char *buffer, size_t size) {
+	size_t		length = 0;
+	ssize_t		bytes;
+	
+	while(length < size) {
+		bytes = read(fd, buffer + length, size - length);
+		
+		if(bytes < 0 && errno == EINTR)
+			continue;
+		
+		if(bytes < 0)
+			return -1;
+		
+		if(bytes == 0)
+			break;
+		
+		length += bytes;
+	}
+	
+	return length;
 }
 
 

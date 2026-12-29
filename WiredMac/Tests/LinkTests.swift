@@ -1,4 +1,5 @@
 import WiredNetworking
+import os
 import XCTest
 
 @testable import WiredMacKit
@@ -38,6 +39,26 @@ final class LinkTests: ServerTestCase {
 	}
 
 	// MARK: - Real servers
+
+	/// Messages can be long, so their number alone doesn't limit the memory.
+	func testFullInbox() async throws {
+		let inbox = Inbox()
+		let isAdded = OSAllocatedUnfairLock(initialState: false)
+
+		XCTAssertTrue(inbox.add([.pong], size: Inbox.maximumSize))
+		Thread.detachNewThread {
+			let result = inbox.add([.pong, .pong], size: 1)
+
+			isAdded.withLock { $0 = result }
+		}
+		try await Task.sleep(for: .milliseconds(100))
+		XCTAssertFalse(isAdded.withLock { $0 })
+		XCTAssertEqual(inbox.takeAll().count, 1)
+		try await wait { isAdded.withLock { $0 } }
+		XCTAssertEqual(inbox.takeAll().count, 2)
+		inbox.close()
+		XCTAssertFalse(inbox.add([.pong], size: 1))
+	}
 
 	func testWired() async throws {
 		let link = try await open(startServer(.wired))
@@ -300,7 +321,7 @@ final class LinkTests: ServerTestCase {
 
 		let received = try await receive(from: link) { $0.count >= count / 2 }
 
-		XCTAssertEqual(received, (0..<UserID(received.count)).map(ServerMessage.loggedIn))
+		XCTAssertEqual(received, (0..<UserID(received.count)).map({ .loggedIn($0) }))
 		XCTAssertLessThan(received.count, count)
 		link.close()
 

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Minimum macOS version")
 
 # The version of all programs.
-project(Wired VERSION 2.0 LANGUAGES C)
+project(Wired VERSION 2.1 LANGUAGES C)
 
 if(APPLE)
 	enable_language(OBJC)
@@ -152,8 +152,15 @@ if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py
 	endif()
 
 	add_test(NAME integration COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py)
-	set_tests_properties(integration PROPERTIES
+	add_test(NAME integration-tagged COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/run.py --tagged)
+	set_tests_properties(integration integration-tagged PROPERTIES
 		ENVIRONMENT "WIRED_BIN=$<TARGET_FILE:wired>${trackerd_variable}")
+
+	if(APPLE)
+		add_library(testclock SHARED tests/integration/clock.c)
+		set_property(TEST integration integration-tagged APPEND PROPERTY
+			ENVIRONMENT "CLOCK_LIBRARY=$<TARGET_FILE:testclock>")
+	endif()
 endif()
 
 if(BUILD_TESTING AND TARGET WiredClient)

@@ -38,6 +38,62 @@ idle time = 600
 # (default 1800)
 ban time = 1800
 
+# Number of seconds for which the public chat is stored, so that new clients
+# can show what was said before the login. Tell your users about it. 0 stores
+# nothing but the topic.
+# (default 604800, which are 7 days)
+history time = 604800
+
+# Maximum size of the stored chat in bytes. The oldest lines are deleted when
+# it is exceeded. A single user gets a tenth of it, and all guests together a
+# half. At least 1000000.
+# (default 50000000)
+history size = 50000000
+
+# Whether users of new clients can send pictures in the chat, in messages and on
+# boards. They need the right "send-pictures", which all members have.
+# (default yes)
+pictures = yes
+
+# Maximum size of a picture in bytes, at most 100000000.
+# (default 10000000)
+picture size = 10000000
+
+# Maximum number of pictures in a message, at most 16.
+# (default 4)
+message pictures = 4
+
+# Maximum size of all pictures together in bytes. The oldest ones are deleted
+# when it is exceeded. 0 is no limit.
+# (default 1000000000)
+picture space = 1000000000
+
+# Whether pictures that everybody can see are in a folder among the files as
+# well, so that users of old clients can download them. "no" also removes those
+# that are there.
+# (default yes)
+attachments = yes
+
+# Name of this folder. The server creates it, and never uses one that somebody
+# else has created.
+# (default "Attachments")
+attachments folder = Attachments
+
+# Number of hours for which new clients can list who has logged in, with the
+# time, the nick and the login, but no address. Members can hide. 0 records
+# nothing, and "unlimited" keeps the latest 10000 logins, however old they are.
+# Accounts with the right "hide-activity" are left out.
+# (default 720)
+connects time = 720
+
+# Number of hours for which new clients can list what somebody did to the server
+# or to others, such as failed logins, kicks, bans, changed accounts and deleted
+# files. Logins and downloads are not part of it. 0 records nothing, and
+# "unlimited" keeps them however old they are. There are never more than 40000
+# of members, and 10000 of guests and of those without an account.
+# (default 720)
+events time = 720
+
 # Maximum number of connections across all clients. Each transfer uses one
 # as well.
 # (default 400)
@@ -52,7 +108,23 @@ client connections = 100
 # (default 30)
 login timeout = 30
 
-# If set, the news file will be truncated after this many entries.
+# The group for accounts that users create themselves, which they can do with
+# new clients. They get its privileges and rights. As long as none is set, or
+# the group does not exist, nobody can register. A new server has the group
+# "Members".
+# (no default)
+new accounts group = Members
+
+# How users can create their account: "invite" with a code from somebody who
+# has the right "invite", "approval" with a code or after somebody with the
+# right "approve-accounts" has approved it, "open" for everybody, or "off" for
+# nobody. Has no effect without a group. Those who can create accounts have
+# the right "invite" unless it is changed.
+# (default "invite")
+new accounts = invite
+
+# If set, users and the news file only get this many entries, the latest
+# ones.
 # (no default)
 #news limit = 100
 
@@ -64,6 +136,12 @@ login timeout = 30
 # (default "HIGH")
 control cipher = HIGH
 transfer cipher = HIGH
+
+# If set, everybody can see the IP address and the host name of everybody
+# else, as in Wired 1.x. Without it, only accounts with the privilege to
+# get info about users can.
+# (default "no")
+show addresses = no
 
 # If set, clients that offer nothing newer may connect with TLS 1.0 or 1.1,
 # as the original ones from 2011 and before do. The cipher lists don't apply
@@ -89,7 +167,7 @@ zeroconf = @zeroconf@
 # (default "files")
 files = files
 
-# Path to an index file. If it is defined, Wired will generate an index
+# Path to an index file. If it is defined, the server will generate an index
 # of all files.
 # (no default)
 index = files.index
@@ -204,6 +282,19 @@ news = news
 # Path to the banlist file. If it does not exist, no address is banned.
 # (default "banlist")
 banlist = banlist
+
+# Path to the database with the boards, the stored chat and what the server
+# knows about accounts beyond the users and groups files. The server creates
+# it, and only reads this setting when it starts. It needs a local disk, and
+# must not be deleted. See "backup-database" in wired(8) for copying it.
+# (default "database")
+database = database
+
+# Path to the folder with the pictures. It belongs to the database, and needs a
+# backup as well. Nothing else can be in there. A change applies when the server
+# is started again.
+# (default "pictures")
+picture folder = pictures
 
 # Path to an OpenSSL certificate PEM file. See req(1) for information
 # on its format. The file needs to contain an RSA key of at least 2048 bits.

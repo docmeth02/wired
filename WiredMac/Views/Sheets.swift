@@ -6,14 +6,31 @@ struct SheetView: View {
 	let sheet: AppModel.Sheet
 
 	var body: some View {
+		content
+			.modifier(LinkOpening())
+			.environment(model.formatting)
+			.environment(\.replacesEmojiNames, model.settings.replacesEmojiNames)
+	}
+
+	@ViewBuilder
+	private var content: some View {
 		switch sheet {
 		case .serverInfo(let session): ServerInfoView(session: session)
 		case .topic(let session, let chat): TopicView(session: session, chat: chat)
 		case .newsPost(let session): NewsPostView(session: session, news: session.news)
+		case .newTopic(let session, let board): NewTopicView(session: session, board: board)
+		case .editedEntry(let session, let entry): EditedEntryView(session: session, entry: entry)
+		case .board(let session, let board): BoardEditorView(session: session, contents: board)
 		case .broadcast(let session): BroadcastView(session: session)
 		case .newFolder(let session, let folder): NewFolderView(session: session, folder: folder)
 		case .kick(let person, let session): RemoveView(session: session, person: person, isBan: false)
 		case .ban(let person, let session): RemoveView(session: session, person: person, isBan: true)
+		case .registration(let registration): RegistrationView(model: model, registration: registration)
+		case .profile(let session, let login, let nick): MemberProfileView(session: session, login: login, nick: nick)
+		case .waiting(let applicant): WaitingView(model: model, applicant: applicant)
+		case .password(let session): ChangePasswordView(session: session)
+		case .page(let session): PageSysopView(session: session)
+		case .newCodes(let session): NewCodesView(codes: session.codes)
 		case .importSettings(let old): ImportView(model: model, old: old)
 		case .newTracker(let address): NewTrackerView(model: model, address: address)
 		}
@@ -25,22 +42,29 @@ private struct TopicView: View {
 	let session: Session
 	let chat: Chat
 
-	@State private var text: String
+	@State private var text: FormattedText
 	@Environment(\.dismiss) private var dismiss
 
 	init(session: Session, chat: Chat) {
 		self.session = session
 		self.chat = chat
-		text = chat.topic?.text ?? ""
+		text = chat.topicDraft ?? chat.topic?.text ?? ""
 	}
 
 	var body: some View {
 		SheetFrame("Topic", width: .text) {
 			if session.canSetTopic(of: chat) {
-				TextField("Topic", text: $text, axis: .vertical)
-					.accessibilityLabel("Topic")
-					.lineLimit(1...5)
-					.focusedOnOpening()
+				InputField(text: $text, prompt: String(localized: "Topic"), note: session.formattingProblem(of: text), takesFormatting: session.takesFormatting,
+					lineFormats: [], insets: EdgeInsets()) { key in
+					// The buttons of the sheet do this.
+					switch key {
+					case .send: setTopic()
+					case .clear: cancel()
+					default: return false
+					}
+
+					return true
+				}
 			} else {
 				LinkedText(text: chat.topic?.text ?? "")
 			}
@@ -52,18 +76,27 @@ private struct TopicView: View {
 			}
 		} buttons: {
 			if session.canSetTopic(of: chat) {
-				Button("Cancel", role: .cancel) { dismiss() }
+				Button("Cancel", role: .cancel, action: cancel)
 					.keyboardShortcut(.cancelAction)
-				Button("Set Topic") {
-					session.setTopic(text, of: chat)
-					dismiss()
-				}
-				.keyboardShortcut(.defaultAction)
+				Button("Set Topic", action: setTopic)
+					.keyboardShortcut(.defaultAction)
 			} else {
 				Button("Done") { dismiss() }
 					.keyboardShortcut(.defaultAction)
 			}
 		}
+	}
+
+	private func cancel() {
+		chat.topicDraft = nil
+		dismiss()
+	}
+
+	private func setTopic() {
+		guard session.formattingProblem(of: text) == nil else { return }
+
+		session.setTopic(text, of: chat)
+		dismiss()
 	}
 }
 
@@ -82,6 +115,12 @@ private struct RemoveView: View {
 				"The user is disconnected, but can come back. Everyone can read the message.")
 				.foregroundStyle(.secondary)
 				.fixedSize(horizontal: false, vertical: true)
+
+			if isBan {
+				Text("The ban is for the address, so it also hits everybody else who has the same one, for example in an office.")
+					.foregroundStyle(.secondary)
+					.fixedSize(horizontal: false, vertical: true)
+			}
 
 			TextField("Message", text: $message, prompt: Text("Message"))
 				.accessibilityLabel("Message")
@@ -109,26 +148,25 @@ private struct NewsPostView: View {
 	@Bindable var news: News
 
 	var body: some View {
-		ComposeView(title: "Post News", action: "Post", canSend: session.isConnected, text: $news.draft) {
-			session.post(news.draft)
+		ComposeView(title: "Post News", prompt: String(localized: "News"), action: "Post", canSend: session.isConnected, text: $news.draft) {
+			session.postNews()
 		}
 	}
 }
 
 private struct BroadcastView: View {
-	let session: Session
-
-	@State private var text = ""
+	@Bindable var session: Session
 
 	var body: some View {
-		ComposeView(title: "Broadcast to Everyone", action: "Send", canSend: session.isConnected, text: $text) {
-			session.broadcast(text)
+		ComposeView(title: "Broadcast to Everyone", prompt: String(localized: "Message to everyone"), action: "Send", canSend: session.isConnected, text: $session.broadcastDraft) {
+			session.broadcast()
 		}
 	}
 }
 
 private struct ComposeView: View {
 	let title: LocalizedStringKey
+	let prompt: String
 	let action: LocalizedStringKey
 	let canSend: Bool
 	@Binding var text: String
@@ -138,15 +176,7 @@ private struct ComposeView: View {
 
 	var body: some View {
 		SheetFrame(title, width: .text) {
-			TextEditor(text: $text)
-				.font(.system(size: 14))
-				.focusedOnOpening()
-				.accessibilityLabel(title)
-				.frame(height: 180)
-				.overlay {
-					RoundedRectangle(cornerRadius: 8)
-						.strokeBorder(.separator)
-				}
+			PlainInputField(text: $text, prompt: prompt, height: 180) { dismiss() }
 		} buttons: {
 			Button("Cancel", role: .cancel) { dismiss() }
 				.keyboardShortcut(.cancelAction)

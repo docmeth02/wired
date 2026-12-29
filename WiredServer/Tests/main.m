@@ -435,6 +435,109 @@ static void WTTestAccounts(void) {
 
 
 
+/* The server gives an identity to each account, which tells apart those with the same name */
+static void WTTestIdentities(void) {
+	NSString	*anna, *bert, *text, *fields, *other, *renamed;
+	WCAccounts	*users, *groups;
+	WCAccount	*account;
+	NSError		*error;
+	NSUInteger	i;
+	
+	fields	= @":::1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:/a";
+	anna	= [NSString stringWithFormat:@"anna%@:id=11111111111111111111111111111111:rights=invite=1:marker=x:\n", fields];
+	bert	= [NSString stringWithFormat:@"bert%@:id=22222222222222222222222222222222\n", fields];
+	text	= [anna stringByAppendingString:bert];
+	other	= [anna stringByReplacingOccurrencesOfString:@"id=1" withString:@"id=3"];
+	renamed	= [anna stringByReplacingOccurrencesOfString:@"anna" withString:@"carl"];
+	
+	/* Both changes and deletions */
+	for(i = 0; i < 2; i++) {
+		WTWrite(text, @"test.users");
+		users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+		account = [users accountWithName:@"anna"];
+		
+		if(i == 0)
+			[account setBroadcast:YES];
+		else
+			[users deleteAccount:account];
+		
+		/* Another account has the name now, also one to which the server has not given an identity yet */
+		for(NSString *line in [NSArray arrayWithObjects:
+				other,
+				[renamed stringByAppendingString:other],
+				[anna stringByReplacingOccurrencesOfString:@":id=11111111111111111111111111111111" withString:@""],
+				NULL]) {
+			WTWrite([line stringByAppendingString:bert], @"test.users");
+			error = NULL;
+			WTAssert([users isChangedByOthers]);
+			WTAssert(![users save:&error] && [[error localizedDescription] containsString:@"anna"]);
+			WTAssert([WTRead(@"test.users") isEqualToString:[line stringByAppendingString:bert]]);
+			WTAssert([users isChanged]);
+		}
+		
+		/* Renamed, it is still the same */
+		WTWrite([bert stringByAppendingString:renamed], @"test.users");
+		WTAssert([users save:&error]);
+		WTAssert([WTRead(@"test.users") isEqualToString:(i == 0)
+			? [bert stringByAppendingString:[renamed stringByReplacingOccurrencesOfString:@":::1:0" withString:@":::1:1"]]
+			: bert]);
+	}
+	
+	/* Other accounts are nobody's business, and a copy that the server has not seen yet changes nothing */
+	WTWrite(text, @"test.users");
+	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	[[users accountWithName:@"bert"] setBroadcast:YES];
+	WTWrite([renamed stringByAppendingString:text], @"test.users");
+	WTAssert([users save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:[renamed stringByAppendingString:anna]]);
+	WTAssert([WTRead(@"test.users") containsString:@"\nbert:::1:1:"]);
+	
+	/* Another program adds an account with the name of one that is deleted here, and one of two with the same name is */
+	other = [bert stringByReplacingOccurrencesOfString:@"id=2" withString:@"id=4"];
+	
+	for(i = 0; i < 2; i++) {
+		WTWrite((i == 0) ? text : [text stringByAppendingString:other], @"test.users");
+		users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+		[users deleteAccount:(i == 0) ? [users accountWithName:@"bert"] : [[users accounts] lastObject]];
+		WTWrite([text stringByAppendingString:other], @"test.users");
+		WTAssert([users save:&error]);
+		WTAssert([WTRead(@"test.users") isEqualToString:(i == 0) ? [anna stringByAppendingString:other] : text]);
+	}
+	
+	/* The server gives an identity to an account while the application has it without one */
+	WTWrite(@"dora:::1\n", @"test.users");
+	users = [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	[[users accountWithName:@"dora"] setBroadcast:YES];
+	WTWrite([NSString stringWithFormat:@"dora:::1%@:id=11111111111111111111111111111111\n",
+		[@"" stringByPaddingToLength:23 withString:@":" startingAtIndex:0]], @"test.users");
+	WTAssert([users isChangedOnDisk] && ![users isChangedByOthers]);
+	WTWrite([[anna stringByReplacingOccurrencesOfString:@"anna" withString:@"dora"] stringByReplacingOccurrencesOfString:@":::1:" withString:@":::0:"],
+		@"test.users");
+	WTAssert([users isChangedByOthers]);
+	WTWrite([anna stringByReplacingOccurrencesOfString:@"anna" withString:@"dora"], @"test.users");
+	WTAssert([users save:&error]);
+	WTAssert([WTRead(@"test.users") hasPrefix:@"dora:::1:1:"] && [WTRead(@"test.users") containsString:@"/a:id=1111"]);
+	
+	/* A user that becomes a group is another account, unless it was only a try */
+	WTWrite(text, @"test.users");
+	WTWrite(@"", @"test.groups");
+	users	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.users") type:WCAccountUser error:&error] autorelease];
+	groups	= [[[WCAccounts alloc] initWithContentsOfFile:WCExpandWiredPath(@"test.groups") type:WCAccountGroup error:&error] autorelease];
+	account	= [[[users accountWithName:@"anna"] retain] autorelease];
+	[users deleteAccount:account];
+	[account setType:WCAccountGroup];
+	WTAssert([[account record] hasSuffix:@":/a:rights=invite=1:marker=x:"]);
+	WTAssert([account settingOfRight:@"invite"] == WCRightGiven && [account settingOfRight:@"moderate"] == WCRightDerived);
+	[groups addAccount:account];
+	WTAssert([users save:&error] && [groups save:&error]);
+	WTAssert(![WTRead(@"test.users") containsString:@"anna"] && [WTRead(@"test.groups") hasPrefix:@"anna:1:0:"]);
+	WTAssert(![WTRead(@"test.groups") containsString:@"id="]);
+	[account setType:WCAccountUser];
+	WTAssert([[account record] isEqualToString:[anna substringToIndex:[anna length] - 1]]);
+}
+
+
+
 /* Like the server, which locks the folder of the file that it changes */
 static int WTLockFolder(NSString *path) {
 	int		fd;
@@ -580,6 +683,7 @@ static void WTTestInstaller(void) {
 	
 	config = [[[WCConfig alloc] initWithContentsOfFile:WCExpandWiredPath(@"etc/wired.conf") error:&error] autorelease];
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
+	WTAssert([[config stringForKey:@"new accounts group"] isEqualToString:@"Members"] && [WTRead(@"groups") containsString:@"\nMembers:"]);
 	
 	/* Import what was just created as if it were an old installation */
 	root	= [[WCDataPath() copy] autorelease];
@@ -601,7 +705,10 @@ static void WTTestInstaller(void) {
 	[config setString:@"etc/accounts" forKey:@"users"];
 	[config setString:outside forKey:@"news"];
 	[config setString:@"/var/run/wired.pid" forKey:@"pid"];
+	[config setString:[oldPath stringByAppendingPathComponent:@"database"] forKey:@"database"];
+	[config setString:NULL forKey:@"new accounts group"];
 	WTAssert([config save:&error]);
+	WTAssert([manager removeItemAtPath:[oldPath stringByAppendingPathComponent:@"groups"] error:&error]);
 	before = [manager subpathsOfDirectoryAtPath:oldPath error:NULL];
 	
 	/* A failed import leaves nothing that a new start could adopt */
@@ -622,6 +729,10 @@ static void WTTestInstaller(void) {
 	WTAssert([WTRead(@"files/photo") isEqualToString:@"photo"]);
 	WTAssert([WTRead(@"users") isEqualToString:@"old::staff:1\n"] && WTMode(@"users") == 0600);
 	WTAssert([WTRead(@"news") isEqualToString:@"old news"]);
+	
+	/* It has no groups, and gets none */
+	WTAssert([WTRead(@"groups") hasPrefix:@"# groups\n"] && [WTRead(@"groups") rangeOfString:@"\n[^#\n]" options:NSRegularExpressionSearch].location == NSNotFound);
+	WTAssert(WTMode(@"groups") == 0600);
 	WTAssert([[NSString stringWithContentsOfFile:outside encoding:NSUTF8StringEncoding error:NULL] isEqualToString:@"old news"]);
 	WTAssert([[NSString stringWithContentsOfFile:[oldPath stringByAppendingString:@" 2/users"] encoding:NSUTF8StringEncoding error:NULL]
 		isEqualToString:@"mine"]);
@@ -632,6 +743,7 @@ static void WTTestInstaller(void) {
 	WTAssert([[config stringForKey:@"files"] isEqualToString:@"files"]);
 	WTAssert([[config stringForKey:@"users"] isEqualToString:@"users"] && [[config stringForKey:@"news"] isEqualToString:@"news"]);
 	WTAssert([[config stringForKey:@"pid"] isEqualToString:@"wired.pid"]);
+	WTAssert([[config stringForKey:@"database"] isEqualToString:@"database"]);
 	WTAssert([[config stringForKey:@"user"] isEqualToString:NSUserName()]);
 	WTAssert(WTMode(@"etc/wired.conf") == 0600);
 	
@@ -889,15 +1001,65 @@ static void WTTestUpdate(void) {
 
 
 
-/* The application used to be called "Wired Server". What it has saved and the running server are found by these names. */
-static void WTTestSavedNames(void) {
-	NSString	*path;
+/* Where an application with this name and identifier has its data and its job for the next login. It only says so. */
+static NSArray * WTSavedPaths(NSString *name, NSString *identifier) {
+	NSFileManager		*manager;
+	NSMutableDictionary	*environment;
+	NSDictionary		*info;
+	NSString			*path, *folder, *output;
+	NSTask				*task;
+	NSPipe				*pipe;
 	
-	path = WCDataPath();
-	unsetenv([WCDataPathEnvironmentKey UTF8String]);
-	WTAssert([WCDataPath() hasSuffix:@"/Library/Application Support/Wired Server"]);
-	WTAssert([[[WCLaunchAgent launchAgent] loginPath] hasSuffix:@"/Library/LaunchAgents/com.zanka.WiredServer.agent.plist"]);
-	setenv([WCDataPathEnvironmentKey UTF8String], [path fileSystemRepresentation], 1);
+	manager	= [NSFileManager defaultManager];
+	path	= [[WCDataPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+		[name stringByAppendingPathExtension:@"app"]];
+	folder	= [path stringByAppendingPathComponent:@"Contents/MacOS"];
+	
+	[manager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:NULL error:NULL];
+	WTAssert([manager copyItemAtPath:[[NSBundle mainBundle] executablePath] toPath:[folder stringByAppendingPathComponent:name] error:NULL]);
+	info = [NSDictionary dictionaryWithObjectsAndKeys:
+		name,			@"CFBundleName",
+		name,			@"CFBundleExecutable",
+		identifier,		@"CFBundleIdentifier",
+		@"APPL",		@"CFBundlePackageType",
+		NULL];
+	WTAssert([info writeToFile:[path stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES]);
+	
+	environment = [[[[NSProcessInfo processInfo] environment] mutableCopy] autorelease];
+	[environment removeObjectForKey:WCDataPathEnvironmentKey];
+	
+	pipe = [NSPipe pipe];
+	task = [[[NSTask alloc] init] autorelease];
+	[task setExecutableURL:[NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]]];
+	[task setArguments:[NSArray arrayWithObject:@"--paths"]];
+	[task setEnvironment:environment];
+	[task setStandardOutput:pipe];
+	WTAssert([task launchAndReturnError:NULL]);
+	
+	output = [[[NSString alloc] initWithData:[[pipe fileHandleForReading] readDataToEndOfFile] encoding:NSUTF8StringEncoding] autorelease];
+	[task waitUntilExit];
+	[manager removeItemAtPath:path error:NULL];
+	
+	return [output componentsSeparatedByString:@"\n"];
+}
+
+
+
+/* The application used to be called "Wired Server". An update must find what it has saved, whatever its name is. */
+static void WTTestSavedPaths(void) {
+	NSArray		*paths;
+	NSString	*name;
+	
+	WTAssert([WCDataFolderName(NULL) isEqualToString:@"Wired Server"]);
+	WTAssert([WCDataFolderName(@"com.zanka.WiredServer") isEqualToString:@"Wired Server"]);
+	WTAssert([WCDataFolderName(@"com.zanka.test.WiredServer") isEqualToString:@"Wired Server Test"]);
+	
+	/* Another copy must not get the server of the application, not even with its name */
+	for(name in [NSArray arrayWithObjects:@"Wired Server", @"Wired Classic Server", @"Another Name", NULL]) {
+		paths = WTSavedPaths(name, @"org.example.server");
+		WTAssert([[paths objectAtIndex:0] hasSuffix:@"/Library/Application Support/org.example.server"]);
+		WTAssert([paths count] > 1 && [[paths objectAtIndex:1] hasSuffix:@"/Library/LaunchAgents/org.example.server.agent.plist"]);
+	}
 }
 
 
@@ -1143,6 +1305,12 @@ static int WTRunCopy(void) {
 
 int main(int argc, const char *argv[]) {
 	@autoreleasepool {
+		if(argc > 1 && strcmp(argv[1], "--paths") == 0) {
+			printf("%s\n%s\n", [WCDataPath() UTF8String], [[[WCLaunchAgent launchAgent] loginPath] UTF8String]);
+			
+			return 0;
+		}
+		
 		if(argc < 2 || ![WCSettings hasCustomDataPath])
 			return WTRunCopy();
 		
@@ -1158,10 +1326,11 @@ int main(int argc, const char *argv[]) {
 			return (failures > 0) ? 1 : 0;
 		}
 		
-		WTTestSavedNames();
+		WTTestSavedPaths();
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
+	WTTestIdentities();
 		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();

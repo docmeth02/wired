@@ -3,6 +3,15 @@ import XCTest
 
 @testable import WiredMacKit
 
+/// The text of a chat as it changes.
+struct Transcription: View {
+	let chat: Chat
+
+	var body: some View {
+		TranscriptView(transcript: chat.transcript, look: ChatLook(), firstUnreadID: chat.firstUnreadID, controller: chat.transcriptController)
+	}
+}
+
 /// The views in windows that are not shown.
 class ViewTestCase: ServerTestCase {
 	func makeModel(bookmarks: [String], browser: FakeBrowser = FakeBrowser()) throws -> AppModel {
@@ -13,7 +22,12 @@ class ViewTestCase: ServerTestCase {
 			Bookmark(name: name, address: ServerAddress(host: "\(name.lowercased()).example.com"), login: "guest")
 		}
 
-		return AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
+		let model = AppModel(settings: settings, certificates: certificates, passwords: TestPasswords(), serviceBrowser: browser)
+
+		// Whatever the language of the system is, the images are the same.
+		model.language = AppLanguage(applicationID: nil) { Bundle.main.preferredLocalizations }
+
+		return model
 	}
 
 	/// Connects the administrator to a server with these files, whose sizes are only claimed. Folders end with a slash.

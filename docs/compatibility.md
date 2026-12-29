@@ -8,6 +8,7 @@ The whole project is called Wired Classic, and so are its releases.
 
 | Version | Apps in it | Needs |
 |---|---|---|
+| **2.1**, in beta | The same apps with [message boards, pictures, stored chat and more](wired-2.1.md) | macOS 14 |
 | **2.0**, release candidate | The new Wired Classic and Wired Classic Server | macOS 14 |
 | **1.4.x** | The original Wired Classic and Wired Server | macOS 12 |
 

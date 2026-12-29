@@ -28,6 +28,7 @@
 
 
 #import "WCInstaller.h"
+#import "WCAccounts.h"
 #import "WCCertificate.h"
 #import "WCConfig.h"
 #import "WCSettings.h"
@@ -37,12 +38,12 @@
 
 @interface WCInstaller(Private)
 
-+ (NSString *)_defaultsPath;
 + (NSString *)_newPath;
 + (BOOL)_createFolders:(NSError **)error;
 + (BOOL)_copyItemAtPath:(NSString *)path toName:(NSString *)name error:(NSError **)error;
 + (BOOL)_protectItem:(NSString *)name error:(NSError **)error;
 + (BOOL)_copyDefaults:(NSError **)error;
++ (BOOL)_createEmptyGroups:(NSError **)error;
 + (WCConfig *)_configFromPath:(NSString *)path error:(NSError **)error;
 + (BOOL)_importFilesOfConfig:(WCConfig *)config fromPath:(NSString *)path error:(NSError **)error;
 + (BOOL)_importFromPath:(NSString *)path error:(NSError **)error;
@@ -52,12 +53,6 @@
 
 
 @implementation WCInstaller(Private)
-
-+ (NSString *)_defaultsPath {
-	return [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Defaults"];
-}
-
-
 
 /* Everything is prepared here and then renamed, so that an incomplete data folder never exists */
 + (NSString *)_newPath {
@@ -118,7 +113,7 @@
 	NSString	*name;
 	
 	for(name in [NSArray arrayWithObjects:@"files", @"banlist", @"groups", @"news", @"users", NULL]) {
-		if(![self _copyItemAtPath:[[self _defaultsPath] stringByAppendingPathComponent:name] toName:name error:error])
+		if(![self _copyItemAtPath:[self pathOfDefault:name] toName:name error:error])
 			return NO;
 		
 		if(![name isEqualToString:@"files"] && ![self _protectItem:name error:error])
@@ -130,9 +125,32 @@
 
 
 
+/* An existing server only gets the groups that it has */
++ (BOOL)_createEmptyGroups:(NSError **)error {
+	WCAccounts	*groups;
+	WCAccount	*group;
+	NSString	*path;
+	
+	path = [[self _newPath] stringByAppendingPathComponent:@"groups"];
+	
+	if([[NSFileManager defaultManager] fileExistsAtPath:path])
+		return YES;
+	
+	if(![self _copyItemAtPath:[self pathOfDefault:@"groups"] toName:@"groups" error:error])
+		return NO;
+	
+	groups = [[[WCAccounts alloc] initWithContentsOfFile:path type:WCAccountGroup error:error] autorelease];
+	
+	for(group in [NSArray arrayWithArray:[groups accounts]])
+		[groups deleteAccount:group];
+	
+	return [groups save:error];
+}
+
+
+
 + (WCConfig *)_configFromPath:(NSString *)path error:(NSError **)error {
-	WCConfig		*config;
-	struct group	*group;
+	WCConfig	*config;
 	
 	if(![self _copyItemAtPath:[path stringByAppendingPathComponent:@"etc/wired.conf"] toName:@"etc/wired.conf" error:error] ||
 	   ![self _protectItem:@"etc/wired.conf" error:error])
@@ -141,11 +159,7 @@
 	config = [[[WCConfig alloc] initWithContentsOfFile:[[self _newPath] stringByAppendingPathComponent:@"etc/wired.conf"]
 												 error:error] autorelease];
 	
-	/* The server runs as the user who opened the application */
-	group = getgrgid(getgid());
-	[config setString:NSUserName() forKey:@"user"];
-	[config setString:group ? [NSString stringWithUTF8String:group->gr_name] : [NSString stringWithFormat:@"%u", getgid()]
-			   forKey:@"group"];
+	[self setUserOfConfig:config];
 	
 	return config;
 }
@@ -195,7 +209,7 @@
 	}
 	
 	/* The server creates these itself */
-	for(key in [NSArray arrayWithObjects:@"index", @"pid", @"status", NULL])
+	for(key in [NSArray arrayWithObjects:@"database", @"index", @"pid", @"status", NULL])
 		[config setString:[[config stringForKey:key] lastPathComponent] forKey:key];
 	
 	value = [config stringForKey:@"files"];
@@ -274,13 +288,40 @@
 
 #pragma mark -
 
+/* A file of a new server */
++ (NSString *)pathOfDefault:(NSString *)name {
+	return [[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Defaults"] stringByAppendingPathComponent:name];
+}
+
+
+
+/* The server runs as the user who opened the application */
++ (void)setUserOfConfig:(WCConfig *)config {
+	struct group	*group;
+	
+	group = getgrgid(getgid());
+	[config setString:NSUserName() forKey:@"user"];
+	[config setString:group ? [NSString stringWithUTF8String:group->gr_name] : [NSString stringWithFormat:@"%u", getgid()]
+			   forKey:@"group"];
+}
+
+
+
++ (WCAccounts *)defaultGroups:(NSError **)error {
+	return [[[WCAccounts alloc] initWithContentsOfFile:[self pathOfDefault:@"groups"]
+												  type:WCAccountGroup
+												 error:error] autorelease];
+}
+
+
+
 + (BOOL)installDefaults:(NSError **)error {
 	WCConfig	*config;
 	
 	if(![self _createFolders:error])
 		return NO;
 	
-	config = [self _configFromPath:[self _defaultsPath] error:error];
+	config = [self _configFromPath:[self pathOfDefault:@""] error:error];
 	
 	if(config && [config save:error] && [self _copyDefaults:error] && [self _finish:error])
 		return YES;
@@ -296,7 +337,7 @@
 	if(![self _createFolders:error])
 		return NO;
 	
-	if([self _importFromPath:path error:error] && [self _copyDefaults:error] && [self _finish:error])
+	if([self _importFromPath:path error:error] && [self _createEmptyGroups:error] && [self _copyDefaults:error] && [self _finish:error])
 		return YES;
 	
 	[[NSFileManager defaultManager] removeItemAtPath:[self _newPath] error:NULL];

@@ -24,7 +24,7 @@ struct MainView: View {
 		case .overview: OverviewView(model: model)
 		case .accounts: AccountsView(model: model, accounts: model.accounts)
 		case .general: GeneralPage(model: model, config: model.config)
-		case .advanced: AdvancedPage(config: model.config)
+		case .advanced: AdvancedPage(config: model.config, accounts: model.accounts)
 		case .system: SystemPage(model: model, config: model.config)
 		case .log: LogView(log: model.log)
 		}

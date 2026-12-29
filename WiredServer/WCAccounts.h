@@ -35,11 +35,20 @@ enum WCAccountType {
 };
 typedef enum WCAccountType	WCAccountType;
 
+/* What an account may do beyond its privileges. The values are those of the server. */
+enum WCRightSetting {
+	WCRightDerived			= -1,
+	WCRightDenied			= 0,
+	WCRightGiven			= 1
+};
+typedef enum WCRightSetting	WCRightSetting;
+
 
 @interface WCAccount : NSObject {
 	NSMutableArray			*_fields;
 	NSArray					*_savedFields;
 	WCAccountType			_type;
+	WCAccountType			_identityType;
 }
 
 
@@ -49,6 +58,7 @@ typedef enum WCAccountType	WCAccountType;
 - (BOOL)isChanged;
 - (NSString *)record;
 - (NSString *)recordByApplyingChangesToRecord:(NSString *)record;
+- (NSString *)recordWithIdentityOfAccount:(WCAccount *)account;
 
 - (NSComparisonResult)compareName:(WCAccount *)other;
 
@@ -109,12 +119,18 @@ typedef enum WCAccountType	WCAccountType;
 - (BOOL)setTopic;
 - (BOOL)canAdministerServer;
 
++ (NSArray *)rights;
++ (BOOL)isMemberWithName:(NSString *)name hasPassword:(BOOL)hasPassword;
+- (void)setSetting:(WCRightSetting)setting ofRight:(NSString *)right;
+- (WCRightSetting)settingOfRight:(NSString *)right;
+- (BOOL)derivesRight:(NSString *)right isMember:(BOOL)isMember;
+
 @end
 
 
 @interface WCAccounts : WCTextFile {
 	NSMutableArray			*_accounts;
-	NSMutableSet			*_deletedNames;
+	NSMutableArray			*_deletedAccounts;
 	WCAccountType			_type;
 }
 

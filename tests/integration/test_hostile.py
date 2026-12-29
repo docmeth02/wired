@@ -273,8 +273,8 @@ class HostileTest(DaemonTestCase):
         self.assertEqual("secret", server.read("secret.txt"))
         self.assertEqual("outside", server.read("outside/file"))
         self.assertEqual("Hello, Wired\n", server.read("files/readme.txt"))
-        self.assertEqual({"files", "outside"}, {name for name in os.listdir(server.root)
-                                                if os.path.isdir(server.path(name))})
+        self.assertEqual({"files", "outside", "pictures"}, {name for name in os.listdir(server.root)
+                                                            if os.path.isdir(server.path(name))})
         self.assert_alive(server)
 
     def test_path_traversal_with_nul_bytes(self):

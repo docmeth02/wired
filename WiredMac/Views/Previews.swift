@@ -8,7 +8,8 @@ import SwiftUI
 final class Previews: NSObject, NSWindowDelegate {
 	private struct Preview {
 		var window: NSWindow
-		var folder: URL
+		/// Is removed with the window.
+		var folder: URL?
 		var session: Session.ID
 	}
 
@@ -18,17 +19,28 @@ final class Previews: NSObject, NSWindowDelegate {
 
 	/// Shows a file, whose folder is removed when the window closes.
 	func show(_ url: URL, as kind: PreviewKind, of session: Session.ID) {
-		let window = PreviewWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
+		show(PreviewView(url: url, kind: kind), title: url.lastPathComponent, size: Self.size, folder: url.deletingLastPathComponent(), session: session)
+	}
+
+	func show(_ picture: Picture, _ shown: ShownPicture, isPrivate: Bool, settings: Settings, of session: Session.ID) {
+		let screen = NSScreen.main?.visibleFrame.size ?? Self.size
+
+		show(PictureViewer(picture: picture, shown: shown, isPrivate: isPrivate, settings: settings), title: picture.name,
+			size: PictureViewer.size(of: shown.file.shownDimensions, on: screen), folder: nil, session: session)
+	}
+
+	private func show(_ view: some View, title: String, size: NSSize, folder: URL?, session: Session.ID) {
+		let window = PreviewWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable],
 			backing: .buffered, defer: false)
 
-		window.title = url.lastPathComponent
+		window.title = title
 		window.isReleasedWhenClosed = false
-		window.contentView = NSHostingView(rootView: PreviewView(url: url, kind: kind))
-		window.setContentSize(Self.size)
+		window.contentView = NSHostingView(rootView: view)
+		window.setContentSize(size)
 		window.delegate = self
 		window.center()
 		window.makeKeyAndOrderFront(nil)
-		previews.append(Preview(window: window, folder: url.deletingLastPathComponent(), session: session))
+		previews.append(Preview(window: window, folder: folder, session: session))
 	}
 
 	func close(of session: Session.ID) {
@@ -41,7 +53,7 @@ final class Previews: NSObject, NSWindowDelegate {
 
 	func windowWillClose(_ notification: Notification) {
 		for preview in previews where preview.window === notification.object as? NSWindow {
-			Transfers.removePreview(in: preview.folder)
+			preview.folder.map(Transfers.removePreview)
 		}
 
 		previews.removeAll { $0.window === notification.object as? NSWindow }
@@ -147,13 +159,7 @@ struct PreviewView: View {
 
 	/// Decodes an image in a size that fits a screen, whatever size it claims to have.
 	private nonisolated static func image(at url: URL) -> CGImage? {
-		CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { source in
-			CGImageSourceCreateThumbnailAtIndex(source, 0, [
-				kCGImageSourceCreateThumbnailFromImageAlways: true,
-				kCGImageSourceCreateThumbnailWithTransform: true,
-				kCGImageSourceThumbnailMaxPixelSize: maximumImageSize,
-			] as CFDictionary)
-		}
+		CGImageSourceCreateWithURL(url as CFURL, nil)?.image(maximumSide: maximumImageSize)
 	}
 }
 

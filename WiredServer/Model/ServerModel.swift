@@ -20,6 +20,7 @@ final class ServerModel {
 	let log = LogModel()
 
 	@ObservationIgnored let prompter: any Prompter
+	@ObservationIgnored var language = AppLanguage()
 	/// Ends the application, and answers it when it waits for that.
 	@ObservationIgnored var quit: () -> Void = {}
 	@ObservationIgnored var finishQuitting: () -> Void = {}
@@ -45,6 +46,26 @@ final class ServerModel {
 	func open() {
 		guard !isLoaded, progress == nil else { return }
 
+		if ServerReset.isUnfinished {
+			run(String(localized: "Putting back the files of the server…"), task: { Result { try ServerReset.recover() } }) { result in
+				switch result {
+				case .success(let outcome)?:
+					self.open()
+
+					if let outcome {
+						outcome.errors.forEach(self.prompter.show)
+						self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning)
+					}
+				case .failure(let error)?:
+					self.prompter.triesAgain(after: error) ? self.open() : self.quit()
+				case nil:
+					break
+				}
+			}
+
+			return
+		}
+
 		if WCInstaller.isInstalled() {
 			load()
 
@@ -60,8 +81,8 @@ final class ServerModel {
 			} else {
 				try WCInstaller.installDefaults()
 			}
-		} completion: { success in
-			if success {
+		} completion: { result in
+			if result != nil {
 				self.load()
 			} else {
 				self.quit()
@@ -91,7 +112,7 @@ final class ServerModel {
 
 		otherCopies.find(again: oldApplication != nil).forEach(prompter.report)
 
-		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate) {
+		if WCServer.shared().needsRestartAfterUpdate(), prompter.confirms(.restartAfterUpdate(storesChat: config.beginsToStoreChat)) {
 			restart()
 		}
 	}
@@ -117,6 +138,11 @@ final class ServerModel {
 	func save() -> Bool {
 		guard isLoaded else { return true }
 
+		// The configuration names a group, which may just have been renamed.
+		accounts.applyName()
+
+		if accounts.changesOtherFiles, !accounts.save() { return false }
+
 		let isConfigSaved = config.save()
 
 		return accounts.save() && isConfigSaved
@@ -126,7 +152,7 @@ final class ServerModel {
 	/// without the others.
 	func save(_ files: [WCTextFile], isOneChange: Bool = false) -> Bool {
 		func mayChange(_ file: WCTextFile) -> Bool {
-			!file.isChangedOnDisk() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
+			!file.isChangedByOthers() || prompter.confirms(.changedByOthers(file: URL(filePath: file.path()).lastPathComponent))
 		}
 
 		let files = isOneChange ? (files.allSatisfy(mayChange) ? files : []) : files.filter(mayChange)
@@ -148,8 +174,9 @@ final class ServerModel {
 		}
 	}
 
-	/// Runs what takes a while, and shows the message meanwhile.
-	private func run(_ message: String, task: @escaping @Sendable () throws -> Void, completion: @escaping @MainActor (Bool) -> Void) {
+	/// Runs what takes a while, and shows the message meanwhile. The result is `nil` if it failed.
+	private func run<Value: Sendable>(_ message: String, task: @escaping @Sendable () throws -> Value,
+		completion: @escaping @MainActor (Value?) -> Void) {
 		progress = message
 
 		DispatchQueue.global(qos: .userInitiated).async {
@@ -159,9 +186,10 @@ final class ServerModel {
 				MainActor.assumeIsolated {
 					self.progress = nil
 
-					let success = self.attempt { try result.get() }
+					var value: Value?
 
-					completion(success)
+					self.attempt { value = try result.get() }
+					completion(value)
 
 					if self.isQuitting {
 						self.finishQuitting()
@@ -244,6 +272,48 @@ final class ServerModel {
 	func didSaveFiles() {
 		if WCServer.shared().isRunning() {
 			reloadConfiguration()
+		}
+	}
+
+	// MARK: - Reset
+
+	/// Also works if nobody can log in any more, or if the application can't read the accounts or the settings. A running
+	/// server is stopped meanwhile.
+	func reset(_ kind: ServerReset.Kind) {
+		var reset: ServerReset?
+		var password: String?
+
+		guard isLoaded, progress == nil, attempt({ reset = try ServerReset(kind) }), let reset,
+			prompter.confirms(.reset(kind, reset.contents)) else { return }
+
+		if kind != .settings {
+			password = prompter.newPassword(forAdministrator: ServerReset.administrator)
+
+			guard password != nil else { return }
+		}
+
+		run(String(localized: "Resetting the server…")) { [password] in
+			ServerReset.perform(kind, password: password)
+		} completion: { outcome in
+			guard let outcome else { return }
+
+			self.status.update()
+			outcome.errors.forEach(self.prompter.show)
+
+			if outcome.isStuck {
+				// The next start tries it again.
+				self.quit()
+			}
+
+			guard !outcome.replaced.isEmpty else { return }
+
+			// Changes of the settings that are not saved yet stay if only the accounts are new.
+			if kind != .accounts {
+				self.config.read()
+			}
+
+			self.accounts.load()
+			self.prompter.announceReset(replaced: outcome.replaced)
 		}
 	}
 

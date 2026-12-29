@@ -92,6 +92,15 @@ wi_string_t * wd_password_with_token(wi_string_t *token) {
 
 
 
+/* Whether it is what a client sends for a password that is not empty */
+wi_boolean_t wd_password_is_token(wi_string_t *string) {
+	return (wi_string_length(string) == strlen(WD_PASSWORD_EMPTY_TOKEN) &&
+			strspn(wi_string_cstring(string), "0123456789abcdefABCDEF") == wi_string_length(string) &&
+			!wd_password_is_empty(string));
+}
+
+
+
 wi_boolean_t wd_password_is_empty(wi_string_t *password) {
 	return (!password ||
 			wi_string_length(password) == 0 ||

@@ -49,11 +49,15 @@ final class ImageTests: ServerAppTestCase {
 		model.accounts.select(nil)
 		try await draw(model, name: "accounts-none", showing: "No Account Selected")
 		model.show(.general)
-		try await draw(model, name: "general-new", showing: "Name", "Port")
+		try await draw(model, name: "general-new", showing: "Application Language", "Name", "Port")
+		model.language.select(Bundle.main.preferredLocalizations.first == "en" ? "ja" : "en")
+		try await draw(model, name: "general-language", showing: "The language changes when", "Restart Application")
 		model.show(.advanced)
 		try await draw(model, name: "advanced-new", showing: "Bandwidth")
 		model.show(.system)
 		try await draw(model, name: "system", showing: "Data folder")
+		try await draw(Form { ResetSection(model: model) }.formStyle(.grouped), name: "system-reset", size: NSSize(width: 620, height: 400),
+			showing: ["Restore Default Settings", "Reset Accounts and Permissions", "Reset Server", "The shared files are never touched"])
 		model.show(.log)
 		try await draw(model, name: "log-empty")
 	}
@@ -80,6 +84,8 @@ final class ImageTests: ServerAppTestCase {
 		config.limitsNews = true
 		config.newsLimit = "100"
 		config.allowsLegacyTLS = true
+		config.showsAddresses = true
+		config.newAccountsGroup = "members"
 		config.setBanner(NSImage(size: NSSize(width: 200, height: 32), flipped: false) { bounds in
 			NSColor.systemTeal.setFill()
 			bounds.fill()
@@ -95,10 +101,33 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(model, name: "accounts-member", showing: "Mira", "members", "decides the privileges")
 		accounts.select(accounts.rows.first { $0.isGroup }?.id)
 		try await draw(model, name: "accounts-group", showing: "members")
+		accounts.draft.rights["invite"] = WCRightGiven
+		accounts.draft.rights["page-sysop"] = WCRightDenied
+		// With what the window only shows after scrolling.
+		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-group-page", size: NSSize(width: 720, height: 1220),
+			showing: ["Create Invitation Codes", "Automatic: Yes", "Hidden from Activities", "Not listed in Last Connects"])
+		accounts.select(accounts.rows.first { $0.name == "Mira" }?.id)
+		try await draw(AccountsView(model: model, accounts: accounts), name: "accounts-member-page", size: NSSize(width: 720, height: 1220),
+			showing: ["The group decides the rights", "Manage Boards"])
 		model.show(.general)
 		try await draw(model, name: "general", showing: "Harbor Lights")
 		model.show(.advanced)
-		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com")
+		try await draw(model, name: "advanced", showing: "harbor.example.com", "tracker.example.com", "Everybody can see the addresses of others")
+		// With what the window only shows after scrolling.
+		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-page", size: NSSize(width: 620, height: 1600),
+			showing: ["New Accounts", "With an invitation code", "Keep events", "Store the public chat"])
+		config.newAccountsGroup = ""
+		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-no-group", size: NSSize(width: 620, height: 1600),
+			showing: ["Without a group, nobody can create", "Members"])
+		config.newAccountsGroup = "gone"
+		try await draw(AdvancedPage(config: config, accounts: accounts), name: "advanced-missing-group", size: NSSize(width: 620, height: 1600),
+			showing: ["Without it, nobody can create", "Members"])
+		config.newAccountsGroup = "members"
+		// The window can not be higher than the screen.
+		try await draw(Form { ChatSection(config: config) }.formStyle(.grouped), name: "advanced-chat", size: NSSize(width: 620, height: 280),
+			showing: ["Store the public chat", "Days", "Size in MB"])
+		try await draw(Form { PicturesSection(config: config) }.formStyle(.grouped), name: "advanced-pictures", size: NSSize(width: 620, height: 480),
+			showing: ["Users of new clients can send pictures", "Size of all pictures in MB", "Put public pictures into the files folder"])
 		model.show(.system)
 		try await draw(model, name: "system-legacy", showing: "Old Clients")
 		model.log.read()
@@ -107,10 +136,32 @@ final class ImageTests: ServerAppTestCase {
 		try await draw(ProgressSheet(message: "Restarting the server…"), name: "progress", size: NSSize(width: 320, height: 60))
 	}
 
+	/// Nothing is lost by the Return key, and the Escape key always cancels. The system chooses the keys by the titles, so this
+	/// depends on the language.
+	func testKeysOfDialogs() throws {
+		for question in [Question.quitWithoutSaving] + ServerReset.Kind.allCases.map({ .reset($0, ServerReset.Contents()) }) {
+			let alert = AlertPrompter.alert(for: question)
+
+			for key in ["\r", "\u{1B}"] {
+				XCTAssertEqual(try pressed(key, in: alert), alert.buttons[0].title, "\(question)")
+			}
+		}
+
+		for dialog in [PasswordDialog(name: "admin"), PasswordDialog(nameForReset: "admin")] {
+			for field in [nil, dialog.first] {
+				XCTAssertEqual(try pressed("\u{1B}", in: dialog.alert, field: field), dialog.alert.buttons[1].title)
+			}
+		}
+	}
+
 	/// The dialogs, which the system lays out.
 	func testDialogImages() async throws {
-		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate, .restartAfterChange, .quitWithoutSaving,
+		let questions: [Question] = [.importInstallation(path: "/Library/Wired"), .restartAfterUpdate(storesChat: false), .restartAfterUpdate(storesChat: true), .restartAfterChange, .quitWithoutSaving,
 			.changedByOthers(file: "wired.conf"), .replaceCertificate, .deleteAccount(name: "Mira")]
+			+ ServerReset.Kind.allCases.map {
+				.reset($0, ServerReset.Contents(settings: 12, accounts: 38, groups: 4, boards: 6, posts: 1284, lines: 15230, pictures: 310, bans: 7,
+					guest: .open, attachments: "Attachments"))
+			}
 		var alerts = questions.map { AlertPrompter.alert(for: $0) }
 		let password = PasswordDialog(name: "admin")
 
@@ -118,6 +169,12 @@ final class ImageTests: ServerAppTestCase {
 		alerts.append(AlertPrompter.takeover(from: "Wired Server"))
 		alerts.append(OtherCopy(url: URL(filePath: "/Applications/Wired Server.app")).alert(reason: AlertPrompter.reasonAgainstCopy))
 		alerts.append(password.alert)
+		alerts.append(PasswordDialog(nameForReset: "admin").alert)
+		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [], isRunning: false))
+		alerts.append(AlertPrompter.recoveryFailure(WCErrorWithDescription(String(localized: "The files of the server could not be put back"),
+			String(localized: "The folder “\("/Volumes/Archive")” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “\("/Users/anna/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00.unfinished")”, or beside their places on other volumes."))))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")], isRunning: true))
 
 		// Without the window behind them, they can only be drawn light.
 		for (index, alert) in alerts.enumerated() {

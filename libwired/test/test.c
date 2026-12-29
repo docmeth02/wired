@@ -27,10 +27,32 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <sys/time.h>
+#include <signal.h>
+#include <time.h>
+
 #include <wired/wired.h>
+
+#include "test.h"
 #include "test/testlist.h"
 
 wi_string_t				*wi_test_fixture_path;
+_Atomic int				wi_test_clock_offset;
+
+
+
+/* the clock of libwired, which is linked statically */
+int gettimeofday(struct timeval *tv, void *tz) {
+	struct timespec	ts;
+	
+	clock_gettime(CLOCK_REALTIME, &ts);
+	
+	tv->tv_sec = ts.tv_sec + wi_test_clock_offset;
+	tv->tv_usec = (suseconds_t) (ts.tv_nsec / 1000);
+	
+	return 0;
+}
+
 
 
 int main(int argc, const char **argv) {
@@ -41,6 +63,9 @@ int main(int argc, const char **argv) {
 	
 	wi_log_plain = true;
 	wi_log_level = WI_LOG_DEBUG;
+	
+	/* as in the programs: closing a TLS connection that was cut writes to it, which would end this one on Linux */
+	signal(SIGPIPE, SIG_IGN);
 	
 	pool = wi_pool_init(wi_pool_alloc());
 

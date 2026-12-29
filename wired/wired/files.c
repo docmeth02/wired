@@ -45,16 +45,25 @@
 #include <wired/wired.h>
 
 #include "accounts.h"
+#include "attachments.h"
+#include "commands.h"
+#include "events.h"
 #include "files.h"
 #include "main.h"
+#include "newfiles.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
+#include "text.h"
 #include "transfers.h"
 #include "users.h"
 
 #define WD_FILES_COMMENT_FIELD_SEPARATOR	"\34"
 #define WD_FILES_COMMENT_SEPARATOR			"\35"
+
+/* what a name must not contain in a message, and in a record of the index, which consists of several fields */
+#define WD_FILES_NAME_SEPARATORS			WD_FILES_RECORD_SEPARATORS WD_FIELD_SEPARATOR_STR
+#define WD_FILES_RECORD_SEPARATORS			WD_MESSAGE_SEPARATOR_STR WD_GROUP_SEPARATOR_STR WD_RECORD_SEPARATOR_STR
 
 
 enum _wd_files_fts_action {
@@ -66,20 +75,22 @@ enum _wd_files_fts_action {
 typedef enum _wd_files_fts_action			wd_files_fts_action_t;
 
 
+static wi_string_t *						wd_files_string_for_user(wi_string_t *, const char *, wd_user_t *);
 static wi_file_offset_t						wd_files_count_path(wi_string_t *, wi_boolean_t);
 
 static wi_boolean_t							wd_files_links_allow_move(wi_string_t *, wi_string_t *);
 static wi_boolean_t							wd_files_link_leaves_folder(const char *, wi_uinteger_t);
+static wi_boolean_t							wd_files_path_in_folder_is_dropbox(wi_string_t *, wi_string_t *);
 static void									wd_files_move_thread(wi_runtime_instance_t *);
 
 static void									wd_files_search_index(wi_string_t *);
 static void									wd_files_search_live(wi_string_t *, wi_string_t *, wi_string_t *, wi_uinteger_t);
-static wi_uinteger_t						wd_files_index_prefix_length(wi_string_t *, wi_string_t *, wi_boolean_t);
 
 static void									wd_files_update_index(wi_timer_t *);
 static void									wd_files_update_index_size(void);
 static wi_boolean_t							wd_files_index_should_start(void);
 static wi_boolean_t							wd_files_index_should_repeat(wd_settings_t *);
+static wi_boolean_t							wd_files_is_removed_attachment(wi_string_t *);
 static void									wd_files_index_thread(wi_runtime_instance_t *);
 static void									wd_files_index_files_folder(wd_settings_t *);
 static void									wd_files_set_totals(wi_uinteger_t, wi_file_offset_t);
@@ -92,6 +103,7 @@ static void									wd_files_clear_comment(wi_string_t *);
 static wi_boolean_t							wd_files_read_comment(wi_string_t *, wi_string_t **, wi_string_t **);
 static wi_array_t *							wd_files_comments_at_path(wi_string_t *);
 static wi_boolean_t							wd_files_name_is_metadata(const char *);
+static wi_boolean_t							wd_files_name_is_hidden(const char *, const char *);
 static wi_boolean_t							wd_files_name_has_control_characters(wi_string_t *);
 
 static WI_FTS *								wd_files_fts_open(wi_string_t *, wi_boolean_t);
@@ -147,6 +159,7 @@ void wd_files_schedule(void) {
 
 void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_boolean_t			interactive;
 	wi_pool_t				*pool;
 	WI_FTS					*fts = NULL;
 	WI_FTSENT				*p;
@@ -160,6 +173,9 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 	wi_uinteger_t			pathlength;
 	int						error;
 	wi_boolean_t			root, upload;
+	
+	/* the list goes on without a folder that can't be read, so this is no error of a tagged command */
+	interactive = (wd_command_tag() == NULL);
 	
 	root		= wi_is_equal(path, WI_STR("/"));
 	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
@@ -251,14 +267,14 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 		switch(type) {
 			case WD_FILE_TYPE_DROPBOX:
 				if(account->view_dropboxes)
-					size = wd_files_count_path(filepath, true);
+					size = wd_files_count_path(filepath, interactive);
 				else
 					size = 0;
 				break;
 
 			case WD_FILE_TYPE_DIR:
 			case WD_FILE_TYPE_UPLOADS:
-				size = wd_files_count_path(filepath, true);
+				size = wd_files_count_path(filepath, interactive);
 				break;
 
 			case WD_FILE_TYPE_FILE:
@@ -272,7 +288,8 @@ void wd_files_list_path(wi_string_t *path, wi_boolean_t recursive) {
 		mtime = wi_time_interval_rfc3339_string(sb.mtime);
 		
 		wd_reply(410, WI_STR("%#@%c%u%c%llu%c%#@%c%#@"),
-				 virtualpath,		WD_FIELD_SEPARATOR,
+				 wd_files_string_for_user(virtualpath, WD_FILES_NAME_SEPARATORS, user),
+				 					WD_FIELD_SEPARATOR,
 				 type,				WD_FIELD_SEPARATOR,
 				 size,				WD_FIELD_SEPARATOR,
 				 birthtime,			WD_FIELD_SEPARATOR,
@@ -311,6 +328,16 @@ done:
 error:
 	if(fts)
 		wi_fts_close(fts);
+}
+
+
+
+/* Any name can be on the disk. Extended sessions rely on the number of fields, where a separator in a name adds one. */
+static wi_string_t * wd_files_string_for_user(wi_string_t *string, const char *separators, wd_user_t *user) {
+	if(!(wd_user_features(user) & WD_FEATURE_EXTENDED))
+		return string;
+	
+	return wd_text_by_replacing_bytes(string, separators);
 }
 
 
@@ -475,6 +502,7 @@ wi_boolean_t wd_files_delete_path(wi_string_t *path) {
 	
 	if(result) {
 		wd_files_clear_comment(path);
+		wd_newfiles_delete(path);
 	} else {
 		wi_log_warn(WI_STR("Could not delete %@: %m"), realpath);
 		wd_reply_error();
@@ -552,6 +580,8 @@ wi_boolean_t wd_files_move_path(wi_string_t *frompath, wi_string_t *topath) {
 	
 	if(result) {
 		wd_files_move_comment(frompath, topath);
+		wd_newfiles_move(frompath, topath);
+		wd_events_add_with_paths("file-moved", frompath, topath);
 	} else {
 		if(wi_error_code() == EXDEV) {
 			array = wi_array_init_with_data(wi_array_alloc(),
@@ -661,6 +691,8 @@ static void wd_files_move_thread(wi_runtime_instance_t *argument) {
 	if(wi_fs_copy_path(realfrompath, realtopath)) {
 		if(wi_fs_delete_path(realfrompath)) {
 			wd_files_move_comment(frompath, topath);
+			wd_newfiles_move(frompath, topath);
+			wd_events_add_with_paths("file-moved", frompath, topath);
 		} else {
 			wi_log_warn(WI_STR("Could not delete %@: %m"), realfrompath);
 		}
@@ -688,6 +720,7 @@ void wd_files_search(wi_string_t *query) {
 
 static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_string_t *pathprefix, wi_uinteger_t level) {
 	wd_user_t				*user = wd_users_user_for_thread();
+	wi_boolean_t			interactive;
 	wi_pool_t				*pool;
 	WI_FTS					*fts;
 	WI_FTSENT				*p;
@@ -713,6 +746,9 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 		
 		return;
 	}
+	
+	/* the list goes on without a folder that can't be read, so this is no error of a tagged command */
+	interactive = (wd_command_tag() == NULL);
 	
 	pathlength = wi_string_length(path);
 	
@@ -779,14 +815,14 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 			switch(type) {
 				case WD_FILE_TYPE_DROPBOX:
 					if(account->view_dropboxes)
-						size = wd_files_count_path(resolvedpath, true);
+						size = wd_files_count_path(resolvedpath, interactive);
 					else
 						size = 0;
 					break;
 					
 				case WD_FILE_TYPE_DIR:
 				case WD_FILE_TYPE_UPLOADS:
-					size = wd_files_count_path(resolvedpath, true);
+					size = wd_files_count_path(resolvedpath, interactive);
 					break;
 					
 				case WD_FILE_TYPE_FILE:
@@ -800,9 +836,12 @@ static void wd_files_search_live(wi_string_t *path, wi_string_t *query, wi_strin
 			birthtime		= wi_time_interval_rfc3339_string(sb.birthtime);
 			mtime			= wi_time_interval_rfc3339_string(sb.mtime);
 			
-			wd_reply(420, WI_STR("%#@%#@%c%u%c%llu%c%#@%c%#@"),
-					 pathprefix,
-					 virtualpath,			WD_FIELD_SEPARATOR,
+			if(pathprefix)
+				virtualpath = wi_string_by_appending_string(pathprefix, virtualpath);
+			
+			wd_reply(420, WI_STR("%#@%c%u%c%llu%c%#@%c%#@"),
+					 wd_files_string_for_user(virtualpath, WD_FILES_NAME_SEPARATORS, user),
+					 						WD_FIELD_SEPARATOR,
 					 type,					WD_FIELD_SEPARATOR,
 					 size,					WD_FIELD_SEPARATOR,
 					 birthtime,				WD_FIELD_SEPARATOR,
@@ -843,7 +882,6 @@ static void wd_files_search_index(wi_string_t *query) {
 	wi_file_t			*file;
 	wi_string_t			*string, *folder;
 	wi_uinteger_t		i = 0, index, length;
-	wi_boolean_t		sensitive;
 	
 	/* a new index replaces the file, so an open one can be read without the lock */
 	wi_rwlock_rdlock(wd_files_index_lock);
@@ -859,11 +897,6 @@ static void wd_files_search_index(wi_string_t *query) {
 	}
 	
 	folder		= wd_files_canonical_path(wd_user_account(user)->files);
-#ifdef _PC_CASE_SENSITIVE
-	sensitive	= (pathconf(wi_string_cstring(wd_settings->files), _PC_CASE_SENSITIVE) != 0);
-#else
-	sensitive	= true;
-#endif
 	pool		= wi_pool_init(wi_pool_alloc());
 
 	while(!wd_user_output_is_closed(user) && (string = wi_file_read_line(file))) {
@@ -871,10 +904,14 @@ static void wd_files_search_index(wi_string_t *query) {
 		if(!wi_string_has_prefix(string, WI_STR("/")) && wd_files_name_matches_query(string, query, true)) {
 			index	= wi_string_index_of_char(string, WD_FIELD_SEPARATOR, 0);
 			string	= wi_string_by_deleting_characters_to_index(string, index + 1);
-			length	= wd_files_index_prefix_length(string, folder, sensitive);
+			length	= wd_files_prefix_length(string, folder);
 			
-			if(length != WI_NOT_FOUND)
-				wd_reply(420, WI_STR("%@"), wi_string_by_deleting_characters_to_index(string, length));
+			if(length != WI_NOT_FOUND) {
+				string = wi_string_by_deleting_characters_to_index(string, length);
+				
+				if(!wd_files_is_removed_attachment(string))
+					wd_reply(420, WI_STR("%@"), wd_files_string_for_user(string, WD_FILES_RECORD_SEPARATORS, user));
+			}
 		}
 
 		if(++i % 100 == 0)
@@ -888,21 +925,47 @@ static void wd_files_search_index(wi_string_t *query) {
 
 
 
-/* How much of the path of a record the client must not see, or WI_NOT_FOUND if it is not inside the folder */
-static wi_uinteger_t wd_files_index_prefix_length(wi_string_t *record, wi_string_t *folder, wi_boolean_t sensitive) {
+/* The server deletes the file of a picture that not everybody can see any more, but the index still has its name. Their names
+   begin with a number, so most files need no look at the disk. */
+static wi_boolean_t wd_files_is_removed_attachment(wi_string_t *record) {
+	wi_string_t		*path;
+	const char		*name;
+	struct stat		sb;
+	
+	path	= wi_string_substring_to_index(record, wi_string_index_of_char(record, WD_FIELD_SEPARATOR, 0));
+	name	= wi_string_cstring(wi_string_last_path_component(path));
+	
+	if(!isdigit((unsigned char) *name))
+		return false;
+	
+	path = wd_files_real_path(path);
+	
+	return (lstat(wi_string_cstring(path), &sb) < 0 && (errno == ENOENT || errno == ENOTDIR) && wd_attachments_contain_path(path, true));
+}
+
+
+
+/* How much of a path in the files folder a client must not see, which has its own folder, or WI_NOT_FOUND if it is not inside
+   that one */
+wi_uinteger_t wd_files_prefix_length(wi_string_t *path, wi_string_t *folder) {
 	wi_uinteger_t	length;
 	int				result;
+	wi_boolean_t	sensitive = true;
 	
 	length = wi_string_length(folder);
 	
 	if(length == 1)
 		return 0;
 	
-	result = sensitive
-		? strncmp(wi_string_cstring(record), wi_string_cstring(folder), length)
-		: strncasecmp(wi_string_cstring(record), wi_string_cstring(folder), length);
+#ifdef _PC_CASE_SENSITIVE
+	sensitive = (pathconf(wi_string_cstring(wd_settings->files), _PC_CASE_SENSITIVE) != 0);
+#endif
 	
-	return (result == 0 && wi_string_length(record) > length && wi_string_character_at_index(record, length) == '/')
+	result = sensitive
+		? strncmp(wi_string_cstring(path), wi_string_cstring(folder), length)
+		: strncasecmp(wi_string_cstring(path), wi_string_cstring(folder), length);
+	
+	return (result == 0 && wi_string_length(path) > length && wi_string_character_at_index(path, length) == '/')
 		? length
 		: WI_NOT_FOUND;
 }
@@ -1055,6 +1118,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 		wi_dictionary_null_key_callbacks, wi_dictionary_default_value_callbacks);
 	
 	realpath = wi_string_by_resolving_aliases_in_path(settings->files);
+	wd_newfiles_begin_index();
 	wd_files_index_path(realpath, file, NULL);
 	
 	wd_files_index_write(file, wi_string_with_format(WI_STR("%s%c%u%c%llu"),
@@ -1063,6 +1127,7 @@ static void wd_files_index_files_folder(wd_settings_t *settings) {
 		wd_files_index_size));
 	
 	wi_release(wd_files_index_dictionary);
+	wd_newfiles_end_index(!wd_files_index_failed);
 	
 	if(wd_files_index_failed) {
 		wi_fs_delete_path(path);
@@ -1292,6 +1357,8 @@ static void wd_files_index_path(wi_string_t *path, wi_file_t *file, wi_string_t 
 			} else {
 				wd_files_index_files++;
 				wd_files_index_size += size;
+				
+				wd_newfiles_add_indexed_file(wi_string_with_format(WI_STR("%#@%@"), pathprefix, virtualpath), &sb);
 			}
 			
 			/* skip files in drop boxes */
@@ -1370,10 +1437,12 @@ static wd_file_type_t wd_files_type_with_stat(wi_string_t *path, wi_fs_stat_t *s
 
 wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 	wi_string_t		*realpath, *metapath, *typepath;
+	wi_boolean_t	was_dropbox;
 	
-	realpath = wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
-	metapath = wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_PATH));
-	typepath = wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_TYPE_PATH));
+	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	metapath	= wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_PATH));
+	typepath	= wi_string_by_appending_path_component(realpath, WI_STR(WD_FILES_META_TYPE_PATH));
+	was_dropbox	= (wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX);
 	
 	if(type != WD_FILE_TYPE_DIR) {
 		if(!wi_fs_create_directory(metapath, 0777) && wi_error_code() != EEXIST) {
@@ -1395,7 +1464,80 @@ wi_boolean_t wd_files_set_type(wi_string_t *path, wd_file_type_t type) {
 		}
 	}
 	
+	if(was_dropbox && type != WD_FILE_TYPE_DROPBOX)
+		wd_files_add_new_files(path);
+	else if(!was_dropbox && type == WD_FILE_TYPE_DROPBOX)
+		wd_newfiles_delete(path);
+	
 	return true;
+}
+
+
+
+/* A file or those in a folder, which have come out of a drop box. Those that are still in one stay hidden. */
+void wd_files_add_new_files(wi_string_t *path) {
+	wi_pool_t				*pool;
+	WI_FTS					*fts;
+	WI_FTSENT				*p;
+	wi_string_t				*realpath;
+	wi_fs_stat_t			sb;
+	wi_uinteger_t			pathlength;
+	int						error;
+	
+	realpath	= wi_string_by_resolving_aliases_in_path(wd_files_real_path(path));
+	pathlength	= wi_string_length(realpath);
+	
+	if(pathlength == 1)
+		pathlength--;
+	
+	if(!wi_fs_stat_path(realpath, &sb) || !S_ISDIR(sb.mode)) {
+		wd_newfiles_add(path);
+		
+		return;
+	}
+	
+	if(wd_files_type(realpath) == WD_FILE_TYPE_DROPBOX || wd_files_path_is_dropbox(path))
+		return;
+	
+	fts = wd_files_fts_open(realpath, false);
+	
+	if(!fts) {
+		wi_log_warn(WI_STR("Could not open %@: %s"), realpath, strerror(errno));
+		
+		return;
+	}
+	
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	while((p = wi_fts_read(fts))) {
+		wi_pool_drain(pool);
+		
+		switch(wd_files_fts_action(p, &error)) {
+			case WD_FILES_FTS_KEEP:
+				if(p->fts_info == WI_FTS_D) {
+					if(wd_files_type(wi_string_with_cstring(p->fts_path)) == WD_FILE_TYPE_DROPBOX)
+						wi_fts_set(fts, p, WI_FTS_SKIP);
+				} else if(!wi_string_has_suffix(wi_string_with_cstring(p->fts_name), WI_STR("." WD_TRANSFERS_PARTIAL_EXTENSION))) {
+					wd_newfiles_add(wi_string_by_appending_path_component(path,
+						wi_string_with_cstring(p->fts_path + pathlength + 1)));
+				}
+				break;
+			
+			case WD_FILES_FTS_IGNORE:
+				break;
+			
+			case WD_FILES_FTS_SKIP:
+				wi_fts_set(fts, p, WI_FTS_SKIP);
+				break;
+			
+			case WD_FILES_FTS_ERROR:
+				wi_log_warn(WI_STR("Skipping %s: %s"), p->fts_path, strerror(error));
+				break;
+		}
+	}
+	
+	wi_fts_close(fts);
+	wi_release(pool);
 }
 
 
@@ -1602,6 +1744,44 @@ wi_boolean_t wd_files_path_is_inside(wi_string_t *path, wi_string_t *folder) {
 
 
 /* File systems may ignore the case and, like HFS+, invisible characters */
+/* Whether the settings leave it, or a folder that it is in, out of all lists */
+wi_boolean_t wd_files_path_is_hidden(wi_string_t *path) {
+	wi_mutable_string_t		*realpath;
+	wi_string_t				*name;
+	wi_array_t				*array;
+	wi_uinteger_t			i, count;
+	
+	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(wd_files_real_path(WI_STR("/")))));
+	array		= wi_string_path_components(path);
+	count		= wi_array_count(array);
+	
+	for(i = 0; i < count; i++) {
+		name = WI_ARRAY(array, i);
+		
+		if(wi_is_equal(name, WI_STR("/")))
+			continue;
+		
+		wi_mutable_string_append_path_component(realpath, name);
+		
+		if(wd_files_name_is_hidden(wi_string_cstring(name), wi_string_cstring(realpath)))
+			return true;
+		
+		wi_mutable_string_resolve_aliases_in_path(realpath);
+	}
+	
+	return false;
+}
+
+
+
+static wi_boolean_t wd_files_name_is_hidden(const char *name, const char *path) {
+	return ((name[0] == '.' && !wd_settings->showdotfiles) ||
+			(wd_settings->ignoreexpression && wi_regexp_matches_cstring(wd_settings->ignoreexpression, name)) ||
+			(!wd_settings->showinvisiblefiles && wi_fs_cpath_is_invisible(path)));
+}
+
+
+
 static wi_boolean_t wd_files_name_is_metadata(const char *name) {
 	static const char		metadata[] = WD_FILES_META_PATH;
 	const unsigned char		*p = (const unsigned char *) name;
@@ -1645,12 +1825,25 @@ static wi_boolean_t wd_files_name_has_control_characters(wi_string_t *name) {
 
 
 wi_boolean_t wd_files_path_is_dropbox(wi_string_t *path) {
+	return wd_files_path_in_folder_is_dropbox(wd_files_real_path(WI_STR("/")), path);
+}
+
+
+
+/* The same for a path that another user sees, whose account can have another folder */
+wi_boolean_t wd_files_path_of_user_is_dropbox(wd_user_t *user, wi_string_t *path) {
+	return wd_files_path_in_folder_is_dropbox(wd_settings->files, wd_files_server_path(wd_user_account(user), path));
+}
+
+
+
+static wi_boolean_t wd_files_path_in_folder_is_dropbox(wi_string_t *folder, wi_string_t *path) {
 	wi_mutable_string_t		*realpath;
 	wi_string_t				*dirpath;
 	wi_array_t				*array;
 	wi_uinteger_t			i, count;
 	
-	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(wd_files_real_path(WI_STR("/")))));
+	realpath	= wi_autorelease(wi_mutable_copy(wi_string_by_resolving_aliases_in_path(folder)));
 	dirpath		= wi_string_by_deleting_last_path_component(path);
 	array		= wi_string_path_components(dirpath);
 	count		= wi_array_count(array);
@@ -1664,6 +1857,16 @@ wi_boolean_t wd_files_path_is_dropbox(wi_string_t *path) {
 	}
 	
 	return false;
+}
+
+
+
+/* What is a path for a user with this account, as a path in the folder of all files */
+wi_string_t * wd_files_server_path(wd_account_t *account, wi_string_t *path) {
+	if(!account || !account->files)
+		return wi_string_by_normalizing_path(path);
+	
+	return wi_string_by_normalizing_path(wi_string_with_format(WI_STR("/%@/%@"), account->files, path));
 }
 
 
@@ -1795,26 +1998,8 @@ static wd_files_fts_action_t wd_files_fts_action(WI_FTSENT *p, int *err) {
 			break;
 	}
 
-	if(wd_files_name_is_metadata(p->fts_name))
+	if(wd_files_name_is_metadata(p->fts_name) || wd_files_name_is_hidden(p->fts_name, p->fts_path))
 		return WD_FILES_FTS_SKIP;
-
-	/* skip . files */
-	if(p->fts_name[0] == '.') {
-		if(!wd_settings->showdotfiles)
-			return WD_FILES_FTS_SKIP;
-	}
-		
-	/* skip regular expression */
-	if(wd_settings->ignoreexpression) {
-		if(wi_regexp_matches_cstring(wd_settings->ignoreexpression, p->fts_name))
-			return WD_FILES_FTS_SKIP;
-	}
-			
-	/* skip mac invisibles */
-	if(!wd_settings->showinvisiblefiles) {
-		if(wi_fs_cpath_is_invisible(p->fts_path))
-			return WD_FILES_FTS_SKIP;
-	}
 	
 	return WD_FILES_FTS_KEEP;
 }

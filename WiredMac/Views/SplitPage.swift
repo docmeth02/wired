@@ -49,7 +49,7 @@ struct SplitPage<Content: View, Side: View>: View {
 
 /// The parts beside the pages.
 enum SidePane: String {
-	case people, conversations, fileInfo
+	case people, conversations, fileInfo, boards
 
 	static let widths = 200.0...400
 
@@ -57,7 +57,7 @@ enum SidePane: String {
 		switch self {
 		// The buttons for a user need more room.
 		case .people: 280
-		case .conversations, .fileInfo: 250
+		case .conversations, .fileInfo, .boards: 250
 		}
 	}
 }

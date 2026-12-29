@@ -152,6 +152,7 @@ struct _wi_socket {
 	SSL									*ssl;
 	wi_lock_t							*ssl_lock;
 	wi_lock_t							*ssl_write_lock;
+	wi_boolean_t						ssl_ended;
 #endif
 	
 	void								*data;
@@ -172,6 +173,7 @@ static void								_wi_socket_tls_dealloc(wi_runtime_instance_t *);
 static wi_boolean_t						_wi_socket_tls_set_context(wi_socket_tls_t *, wi_string_t *, wi_x509_t *, wi_rsa_t *);
 static wi_boolean_t						_wi_socket_tls_set_cipher_list(SSL_CTX *, wi_string_t *);
 static int								_wi_socket_tls_client_hello(SSL *, int *, void *);
+static void								_wi_socket_tls_info(const SSL *, int, int);
 
 static wi_boolean_t						_wi_socket_tls_handshake(wi_socket_t *, wi_socket_tls_t *, wi_socket_tls_type_t, wi_time_interval_t);
 static wi_integer_t						_wi_socket_tls_perform(wi_socket_t *, _wi_socket_tls_operation_t, wi_time_interval_t, void *, size_t);
@@ -387,6 +389,7 @@ static wi_boolean_t _wi_socket_tls_set_context(wi_socket_tls_t *tls, wi_string_t
 	/* Wired 1.x peers close without a close_notify alert. A truncated connection is still
 	   noticed, as messages end with a separator and the size of transfers is known. */
 	SSL_CTX_set_options(ssl_ctx, SSL_OP_NO_TICKET | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
+	SSL_CTX_set_info_callback(ssl_ctx, _wi_socket_tls_info);
 	
 	wi_retain(ciphers);
 	wi_release(tls->ciphers);
@@ -457,6 +460,19 @@ static int _wi_socket_tls_client_hello(SSL *ssl, int *alert, void *context) {
 
 #pragma mark -
 
+/* with the option above, neither the results of reads nor SSL_get_shutdown() tell a close_notify alert from a connection that
+   was cut or has failed */
+static void _wi_socket_tls_info(const SSL *ssl, int where, int alert) {
+	wi_socket_t		*socket;
+	
+	if(where == SSL_CB_READ_ALERT && (alert & 0xFF) == SSL_AD_CLOSE_NOTIFY) {
+		socket = SSL_get_app_data(ssl);
+		socket->ssl_ended = true;
+	}
+}
+
+
+
 static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_t *tls, wi_socket_tls_type_t type, wi_time_interval_t timeout) {
 	SSL				*ssl;
 	wi_boolean_t	result = false;
@@ -492,6 +508,8 @@ static wi_boolean_t _wi_socket_tls_handshake(wi_socket_t *socket, wi_socket_tls_
 		goto end;
 	}
 	
+	SSL_set_app_data(ssl, socket);
+	
 	if(type == WI_SOCKET_TLS_SERVER)
 		SSL_set_accept_state(ssl);
 	else
@@ -524,7 +542,7 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 	if(timeout <= 0.0)
 		timeout = wi_socket_timeout(socket);
 	
-	deadline = (timeout > 0.0) ? wi_time_interval() + timeout : 0.0;
+	deadline = (timeout > 0.0) ? wi_monotonic_time_interval() + timeout : 0.0;
 	
 	while(true) {
 		wi_lock_lock(socket->ssl_lock);
@@ -582,7 +600,7 @@ static wi_integer_t _wi_socket_tls_perform(wi_socket_t *socket, _wi_socket_tls_o
 		
 		/* a large write may take longer than the timeout as long as it makes progress */
 		if(operation == _WI_SOCKET_TLS_WRITE && timeout > 0.0)
-			deadline = wi_time_interval() + timeout;
+			deadline = wi_monotonic_time_interval() + timeout;
 	}
 }
 
@@ -594,7 +612,7 @@ static wi_boolean_t _wi_socket_tls_wait(wi_socket_t *socket, int error, wi_time_
 	
 	do {
 		if(deadline > 0.0) {
-			interval = deadline - wi_time_interval();
+			interval = deadline - wi_monotonic_time_interval();
 			
 			if(interval <= 0.0) {
 				wi_error_set_errno(ETIMEDOUT);
@@ -981,6 +999,27 @@ wi_boolean_t wi_socket_is_legacy(wi_socket_t *socket) {
 	_wi_socket_tls_unlock_ssl(socket);
 	
 	return legacy;
+#else
+	return false;
+#endif
+}
+
+
+
+/* Whether a read has found that the peer ends the connection properly, and not because of an error. Reads can return 0 without
+   that as well. */
+wi_boolean_t wi_socket_is_ended_by_peer(wi_socket_t *socket) {
+#ifdef HAVE_OPENSSL_SSL_H
+	wi_boolean_t	result;
+	
+	if(!_wi_socket_tls_lock_ssl(socket))
+		return false;
+	
+	result = socket->ssl_ended;
+	
+	_wi_socket_tls_unlock_ssl(socket);
+	
+	return result;
 #else
 	return false;
 #endif
@@ -1607,12 +1646,12 @@ static wi_socket_t * _wi_socket_connect_first(wi_socket_t **sockets, wi_uinteger
 #endif
 	
 	fds			= wi_malloc(count * sizeof(struct pollfd));
-	time		= wi_time_interval();
+	time		= wi_monotonic_time_interval();
 	deadline	= time + timeout;
 	next_time	= time;
 	
 	while(!connected_socket && (active > 0 || started < count)) {
-		time = wi_time_interval();
+		time = wi_monotonic_time_interval();
 		
 		if(time >= deadline) {
 			best_err = _wi_socket_better_connect_error(best_err, ETIMEDOUT);

@@ -5,6 +5,9 @@ struct MessageSplitter {
 	/// Longer messages are dropped, so that a server can't fill the memory.
 	static let maximumLength = 128 * 1024
 
+	/// The limit for this server, which may have announced longer texts.
+	var maximumLength = Self.maximumLength
+
 	private static let separator: UInt8 = 4
 
 	private var incomplete = Data()
@@ -35,7 +38,7 @@ struct MessageSplitter {
 	private mutating func collect(_ part: Data) {
 		guard !isSkipping else { return }
 
-		if incomplete.count + part.count > Self.maximumLength {
+		if incomplete.count + part.count > maximumLength {
 			incomplete = Data()
 			isSkipping = true
 		} else {

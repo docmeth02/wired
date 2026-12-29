@@ -81,7 +81,7 @@ struct SidebarView: View {
 	private var row: Row? {
 		guard let (session, page) = model.shownSession else { return Row(page: model.page, isConnected: false) }
 
-		let isListed = !session.display.isCollapsed && (page != .accounts || session.canManageAccounts)
+		let isListed = !session.display.isCollapsed && (!page.needsPermission || session.has(page))
 
 		return !isListed ? nil : Row(page: model.page, isConnected: session.isConnected)
 	}
@@ -312,6 +312,7 @@ private struct SessionRow: View {
 			}
 
 			ReconnectToggle(settings: model.settings, bookmarkID: session.bookmarkID)
+			OwnAccountActions(model: model, session: session)
 			Divider()
 
 			if !session.isConnected {
@@ -379,14 +380,59 @@ private struct SessionPages: View {
 		}
 
 		row("Messages", "envelope", .messages, count: session.messages.unreadCount)
-		row("News", "newspaper", .news, count: session.news.unreadCount)
+
+		if session.usesBoards {
+			row("Boards", "text.bubble", .boards, count: session.boards.unreadCount)
+		}
+
+		if session.hasNews {
+			row("News", "newspaper", .news, count: session.news.unreadCount)
+		}
+
 		row("Files", "folder", .files)
+
+		if session.has(.newFiles) {
+			let count = session.newFiles.unseenCount
+
+			row("New Files", "sparkles", .newFiles, quietCount: count, quietLabel: Text("\(count) new files"))
+		}
+
 		row("Search", "magnifyingglass", .search)
 		row("Transfers", "arrow.up.arrow.down", .transfers, quietCount: unfinishedCount,
 			quietLabel: Text("\(unfinishedCount) unfinished"))
 
-		if session.canManageAccounts {
+		if session.has(.connects) {
+			row("Last Connects", "clock.arrow.circlepath", .connects)
+		}
+
+		if session.has(.accounts) {
 			row("Accounts", "person.2", .accounts)
+		}
+
+		if session.has(.codes) {
+			row("Invitation Codes", "ticket", .codes)
+		}
+
+		if session.has(.applications) {
+			let count = session.applications.list.count
+
+			row("Applications", "person.badge.clock", .applications, count: count, countLabel: Text("\(count) applications"))
+		}
+
+		if session.has(.pages) {
+			row("Sysop Pages", "bell", .pages, count: session.pages.unreadCount)
+		}
+
+		if session.has(.monitor) {
+			row("Monitor", "waveform.path.ecg", .monitor)
+		}
+
+		if session.has(.eventLog) {
+			row("Event Log", "list.bullet.rectangle", .eventLog)
+		}
+
+		if session.has(.serverSettings) {
+			row("Server Settings", "gearshape", .serverSettings)
 		}
 	}
 

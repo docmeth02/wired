@@ -47,9 +47,9 @@ if(BUILD_TESTING)
 
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	wired_add_swift_tests(wired-mac-tests wired-mac SOURCES ${tests} ENVIRONMENT
-		"WIRED_BIN=$<TARGET_FILE:wired>" "TRACKERD_BIN=$<TARGET_FILE:trackerd>" "PYTHON=${Python3_EXECUTABLE}"
+		"WIRED_BIN=$<TARGET_FILE:wired>" "TRACKERD_BIN=$<TARGET_FILE:trackerd>" "WIRE_BIN=$<TARGET_FILE:wire>" "PYTHON=${Python3_EXECUTABLE}"
 		"TEST_SERVER=${CMAKE_CURRENT_SOURCE_DIR}/Tests/server.py" "WIRED_MAC_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_MAC_TEXTS=${texts}")
 
 	# These measure how long something takes.
-	set_tests_properties(wired-mac-ViewTests PROPERTIES RUN_SERIAL TRUE)
+	set_tests_properties(wired-mac-ViewTests wired-mac-BoardViewTests PROPERTIES RUN_SERIAL TRUE)
 endif()

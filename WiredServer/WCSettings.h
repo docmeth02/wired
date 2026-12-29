@@ -33,6 +33,7 @@
 /* Set to use another data folder, for tests */
 #define WCDataPathEnvironmentKey	@"WIRED_SERVER_ROOT"
 
+NSString * WCDataFolderName(NSString *);
 NSString * WCDataPath(void);
 NSString * WCExpandWiredPath(NSString *);
 
