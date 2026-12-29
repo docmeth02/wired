@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -398,6 +399,16 @@ class HardeningTest(DaemonTestCase):
             with self.subTest(name):
                 self.assertTrue(system.is_private(server.path(name)))
         self.assertEqual([], [name for name in os.listdir(server.root) if name.startswith(("users.", "groups."))])
+
+    def test_folder_with_other_letters(self):
+        """Its path is an option of the server."""
+        server = self.start_server(start=False)
+        folder = server.root + " Jürgen 日本"
+        shutil.copytree(server.root, folder)
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        server.root = folder
+        server.start()
+        self.assert_alive(server)
 
     @unittest.skipUnless(system.WINDOWS, "only Windows has drives")
     def test_path_without_a_drive(self):
