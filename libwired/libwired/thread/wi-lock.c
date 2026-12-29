@@ -523,7 +523,15 @@ static int _wi_condition_lock_wait_until(wi_condition_lock_t *lock, wi_time_inte
 	struct timespec		ts;
 	
 #ifdef __APPLE__
-	ts = wi_dtots(WI_MAX(deadline - wi_monotonic_time_interval(), 0.0));
+	wi_time_interval_t	interval;
+	
+	interval = deadline - wi_monotonic_time_interval();
+	
+	/* it is not documented whether a time of 0 means not to wait or to wait without a limit */
+	if(interval < 0.000000001)
+		return ETIMEDOUT;
+	
+	ts = wi_dtots(interval);
 	
 	return pthread_cond_timedwait_relative_np(&lock->cond, &lock->mutex, &ts);
 #else
