@@ -204,11 +204,18 @@ Nobody can log in as administrator any more, or the rights are mixed up? Move th
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && mv users groups "$to"'
-docker compose start wired
-docker compose logs wired | grep "Created the account"
+docker compose start wired && sleep 5
+docker compose logs wired | grep "Created the account" | tail -n 1
 ```
 
-The last command shows the new password of `admin`. The old files are in `/data/replaced`, in a folder with the date. If `wired.conf` doesn't have the line `new accounts group = Members`, the new server has no groups.
+The last command shows the new password of `admin`. The old files are in `/data/replaced`, in a folder with the date. If `wired.conf` doesn't have the line `new accounts group = Members`, there are no new groups.
+
+**There is an account `guest` again, even if you had removed it.** It lets anybody log in without a password and download the shared files. If you don't want that, remove it:
+
+```sh
+docker compose exec wired sed -i '/^guest:/d' users
+docker compose kill -s HUP wired
+```
 
 To the server, these are new accounts, even if they have the same names. **Boards that you had closed for `guest` or a group are open to them until you do this**, and `admin` can't edit what the old `admin` has written:
 
@@ -218,17 +225,17 @@ docker compose run --rm --no-deps wired restore-accounts admin guest group:Membe
 docker compose start wired
 ```
 
-It lists what it changes and asks first. It also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
+It lists what it changes and asks first. Leave out `guest` if you have removed it. It also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
 
-To start all over, move everything but the shared files and the certificate away, and look for the new password as above:
+To start all over, move everything but the shared files and the certificate away, and look for the new password and at `guest` as above:
 
 ```sh
 docker compose stop wired
-docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in etc/wired.conf users groups banlist news news.original database database.old pictures pictures.old; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
+docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; to="replaced/$(date +%Y-%m-%d-%H%M%S)"; mkdir -p "$to" && for name in database database-wal database-shm database-journal database.old pictures pictures.old news news.original news.authors banlist users groups etc/wired.conf; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
 docker compose start wired
 ```
 
-The shared files stay as they are. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
+If the second command shows an error, don't start the server before you have moved the other files as well. The shared files stay as they are. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
 
 ## Bridge networking
 

@@ -106,12 +106,12 @@ To start all over, move everything but the shared files and the certificate away
 
 ```sh
 sudo systemctl stop wired
-sudo -u wired sh -c 'cd /var/lib/wired && umask 077 && to="replaced/$(date +%Y-%m-%d-%H%M%S)" && mkdir -p "$to" && for name in etc/wired.conf users groups banlist news news.original database database.old pictures pictures.old; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
+sudo -u wired sh -c 'cd /var/lib/wired && umask 077 && to="replaced/$(date +%Y-%m-%d-%H%M%S)" && mkdir -p "$to" && for name in database database-wal database-shm database-journal database.old pictures pictures.old news news.original news.authors banlist users groups etc/wired.conf; do [ ! -e "$name" ] || mv "$name" "$to" || exit; done'
 sudo -u wired wired-setup server
 sudo systemctl start wired
 ```
 
-The shared files stay as they are. If `files` was in another place, set it again before you start the server. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
+If the second command shows an error, don't go on before you have moved the other files as well. The shared files stay as they are. If `files` was in another place, set it again before you start the server. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
 
 ## File names
 
