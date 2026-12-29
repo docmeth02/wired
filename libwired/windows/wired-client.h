@@ -28,6 +28,11 @@ enum _wi_socket_type {
 	WI_SOCKET_UDP					= 2
 };
 
+enum _wi_socket_direction {
+	WI_SOCKET_READ					= (1 << 0),
+	WI_SOCKET_WRITE					= (1 << 1)
+};
+
 enum _wi_socket_tls_type {
 	WI_SOCKET_TLS_CLIENT,
 	WI_SOCKET_TLS_SERVER
@@ -74,6 +79,7 @@ wi_boolean_t						wi_socket_connect_tls(wi_socket_t *, wi_socket_tls_t *, wi_tim
 void								wi_socket_close(wi_socket_t *);
 wi_integer_t						wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 wi_integer_t						wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
+void								wi_socket_set_direction(wi_socket_t *, wi_uinteger_t);
 wi_socket_state_t					wi_socket_wait(wi_socket_t *, wi_time_interval_t);
 wi_integer_t						wi_socket_sendto_buffer(wi_socket_t *, const char *, size_t);
 wi_integer_t						wi_socket_recvfrom(wi_socket_t *, char *, size_t, wi_address_t **);
