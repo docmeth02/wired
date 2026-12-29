@@ -32,6 +32,7 @@ say what happens to the next transfer connection, or to as many as there are num
   swallow N  the server gets N bytes, but the client can send everything before the connection ends
   hold N     nothing moves after N bytes, until the line "release"
   slow N     like all later ones, it moves at most N bytes in a second
+  reset N    after N bytes of the client, it doesn't get what the server says, and a reset when the server ends the connection
   drop       all connections end, also those that exist
   new-guest  the server starts again, and guests have the privileges of a new server
 
@@ -72,6 +73,7 @@ import signal
 import socket
 import sqlite3
 import ssl
+import struct
 import sys
 import tempfile
 import threading
@@ -469,6 +471,18 @@ class Extension:
                 select.select([], [destination], [])
 
     @staticmethod
+    def end(connection):
+        while True:
+            try:
+                connection.unwrap()
+            except ssl.SSLWantWriteError:
+                select.select([], [connection], [])
+            except ssl.SSLWantReadError:
+                return
+            else:
+                return
+
+    @staticmethod
     def receive(sources, wake=None):
         """Yields each source with what has arrived, which is empty at its end. `wake` interrupts the waiting."""
         while True:
@@ -515,9 +529,8 @@ class Extension:
                 if is_upload and self.folder and os.path.exists(self.folder + path + ".WiredTransfer"):
                     code = 521 if os.path.exists(self.folder + path) else 500
                 session.end_transfer(tag, path, is_upload, code)
-            # Also if the server doesn't take any more, like the server itself.
-            client_side.setblocking(True)
-            client_side.unwrap()
+            # Also if the server doesn't take any more. Like the server itself, it doesn't wait for the answer of the client.
+            self.end(client_side)
 
 
 class Entry:
@@ -1224,10 +1237,14 @@ class Proxy:
                 self.transfers.append(pair)
                 if self.faults:
                     fault = self.faults[0] if self.faults[0][0] == "slow" else self.faults.pop(0)
-            for source, destination in (pair, pair[::-1]):
-                threading.Thread(target=self.copy, args=(source, destination, fault, pair), daemon=True).start()
+            if fault and fault[0] == "reset":
+                threading.Thread(target=self.reset, args=(*pair, fault[1]), daemon=True).start()
+                continue
+            ends = (threading.Event(), threading.Event())
+            for (source, destination), (end, other_end) in zip((pair, pair[::-1]), (ends, ends[::-1])):
+                threading.Thread(target=self.copy, args=(source, destination, fault, pair, end, other_end), daemon=True).start()
 
-    def copy(self, source, destination, fault, pair):
+    def copy(self, source, destination, fault, pair, end, other_end):
         kind, limit = fault or (None, 0)
         count = 0
         try:
@@ -1250,7 +1267,36 @@ class Proxy:
                     kind = None
             destination.shutdown(socket.SHUT_WR)
         except OSError:
+            # What the other side said before it closed the connection must still arrive.
+            end.set()
+            other_end.wait(10)
             self.close(pair)
+        finally:
+            end.set()
+
+    @staticmethod
+    def reset(client_side, server_side, limit):
+        count = 0
+        try:
+            while True:
+                readable, _, _ = select.select([client_side, server_side], [], [])
+                if server_side in readable:
+                    data = server_side.recv(65536)
+                    if not data:
+                        break
+                    if count < limit:
+                        client_side.sendall(data)
+                if client_side in readable:
+                    data = client_side.recv(65536)
+                    if not data:
+                        break
+                    count += len(data)
+                    server_side.sendall(data)
+        except OSError:
+            pass
+        client_side.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        client_side.close()
+        server_side.close()
 
     @staticmethod
     def close(pair):

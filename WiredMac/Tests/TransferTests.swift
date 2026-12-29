@@ -786,27 +786,56 @@ class TransferTests: ServerTestCase {
 
 	/// The server ends the connection itself, during the upload or after all of it was sent. That is no lost connection.
 	func testFullDiskOfServer() async throws {
+		try await checkFullDiskOfServer(isReset: false)
+	}
+
+	/// The same if the client only gets a reset and not what the server has said before. It looks like a lost connection then, so
+	/// there is one more attempt.
+	func testFullDiskOfServerWithReset() async throws {
+		try await checkFullDiskOfServer(isReset: true)
+	}
+
+	private func checkFullDiskOfServer(isReset: Bool) async throws {
 		let fixture = try await start()
 		let volume = fixture.remote.appending(path: "Small")
 		let folder = try makeFolder("Source")
 
 		try mountSmallVolume(at: volume)
 		try Data(count: 7_000_000).write(to: volume.appending(path: "filler"))
-		fixture.transfers.recoveryDelays = [.seconds(600)]
+		// It would stay in the second one.
+		fixture.transfers.recoveryDelays = isReset ? [.seconds(1), .seconds(600)] : [.seconds(600)]
 
 		for (index, size) in [40_000_000, 1_500_000].enumerated() {
 			let source = folder.appending(path: "up \(index)")
+			let target = volume.appending(path: "up \(index)")
 
 			try randomData(size).write(to: source)
+
+			if isReset {
+				try await fixture.server.order("reset 5000")
+			}
+
 			fixture.transfers.upload(source, to: "/Small")
 
 			let transfer = fixture.transfers.transfers[index]
+			var movedBytes: UInt64 = 0
+
+			// A server for Wired 1.1 may have refused it.
+			if isReset, Self.usesExtendedServers {
+				try await wait { !transfer.isActive || transfer.state == .recovering }
+				XCTAssertEqual(transfer.state, .recovering, "\(size)")
+				XCTAssertNil(alerts.failure)
+				movedBytes = transfer.movedBytes
+				try await wait { transfer.state != .recovering }
+			}
 
 			try await wait { !transfer.isActive || transfer.state == .recovering }
 			XCTAssertTrue([.stopped, .disconnected].contains(transfer.state), "\(size): \(transfer.state)")
 			XCTAssertNotNil(alerts.failure)
+			XCTAssertGreaterThan(transfer.movedBytes, movedBytes)
+			XCTAssertNil(target.kind)
 			alerts.dismiss()
-			try? FileManager.default.removeItem(at: volume.appending(path: "up \(index).WiredTransfer"))
+			try? FileManager.default.removeItem(at: target.appendingPathExtension("WiredTransfer"))
 		}
 	}
 
