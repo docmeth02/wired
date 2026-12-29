@@ -449,6 +449,14 @@ final class Transfers {
 				return waitForServer()
 			}
 
+			if error is LinkError {
+				// The connection of a transfer may be lost just before that of the user. The next answer of the server, or its
+				// absence, tells whether that is still there.
+				try? await perform([.stat(path: "/")])
+
+				guard !Task.isCancelled else { return }
+			}
+
 			fail(transfer, with: error, isNewConnection: connection != session?.connectionCount)
 		}
 
@@ -508,7 +516,7 @@ final class Transfers {
 			transfer.change(to: .disconnected)
 			start(transfer)
 		} else {
-			// The connection of a transfer may be lost just before that of the user.
+			// What was lost alone doesn't go on by itself, except after the next login.
 			transfer.change(to: isLost ? .disconnected : .stopped, failure: error.fullDescription)
 			alerts.showTransferFailure(error, of: transfer.name)
 		}
@@ -659,13 +667,14 @@ final class Transfers {
 				switch arrival {
 				case .complete:
 					return transfer.finishItem()
-				case .nothing:
-					transfer.hasSentItem = false
+				case .nothing where transfer.sentConnectionCount == session?.connectionCount:
+					// The next attempt sends it again, unless the server has received it late.
+					transfer.sentConnectionCount = nil
 
 					throw LinkError.closedByServer
 				case .gone:
 					return transfer.finishItem(isConfirmed: false)
-				case .partial, .hidden:
+				case .partial, .nothing, .hidden:
 					break
 				}
 			}
@@ -683,6 +692,11 @@ final class Transfers {
 				continue
 			}
 
+			// What was still on its way got lost with the old connection.
+			if arrival != .partial, transfer.sentConnectionCount != session?.connectionCount {
+				transfer.hasSentItem = false
+			}
+
 			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
 
 			// Somebody has already taken the file away. Never send all of it twice.
@@ -694,6 +708,9 @@ final class Transfers {
 
 			try file.seek(to: ticket.offset)
 			begin(transfer, size: info.size, offset: ticket.offset, progress: connection.progress)
+			// Now it is certain that not all of it had arrived.
+			transfer.hasSentItem = false
+			transfer.sentConnectionCount = session?.connectionCount
 			try await connection.send(info.size - ticket.offset, with: ticket, from: file)
 			measure(transfer)
 			transfer.hasSentItem = true

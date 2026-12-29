@@ -776,12 +776,54 @@ static void WTTestServer(void) {
 
 
 
+/* The next login: the job is gone, then launchd loads the file */
+static void WTLogInAgain(void) {
+	WCLaunchAgent	*agent;
+	NSString		*domain;
+	NSTask			*task;
+	NSDate			*date;
+	
+	agent	= [WCLaunchAgent launchAgent];
+	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
+	
+	WTAssert([agent remove:NULL] && ![[WCServer server] isRunning]);
+	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
+	
+	/* Without its program, macOS 14 keeps launchctl waiting until the job is removed */
+	task = [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/bin/launchctl"]
+									   arguments:[NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]
+										   error:NULL
+							  terminationHandler:NULL];
+	date = [NSDate dateWithTimeIntervalSinceNow:10.0];
+	
+	while([task isRunning] && [date timeIntervalSinceNow] > 0.0)
+		usleep(100000);
+	
+	if([task isRunning])
+		[task terminate];
+}
+
+
+
+static void WTReplaceProgram(NSString *script) {
+	NSString	*path;
+	
+	path = [[WCServer server] executablePath];
+	
+	WTWrite(script, @"fake");
+	[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+	WTAssert([[NSFileManager defaultManager] moveItemAtPath:WCExpandWiredPath(@"fake") toPath:path error:NULL]);
+	chmod([path fileSystemRepresentation], 0755);
+}
+
+
+
 /* Replaces the server like an update of the application, with other code and another ad hoc signature */
 static void WTTestUpdate(void) {
 	NSFileManager	*manager;
 	WCServer		*server;
 	WCLaunchAgent	*agent;
-	NSString		*path, *oldPath, *domain;
+	NSString		*path, *oldPath;
 	NSError			*error = NULL;
 	pid_t			pid;
 	
@@ -790,7 +832,6 @@ static void WTTestUpdate(void) {
 	agent	= [WCLaunchAgent launchAgent];
 	path	= [server executablePath];
 	oldPath	= [path stringByAppendingString:@".old"];
-	domain	= [NSString stringWithFormat:@"gui/%u", getuid()];
 	pid		= [server processIdentifier];
 	
 	WTAssert([server setStartsAtLogin:YES error:&error] && [server startsAtLogin]);
@@ -808,10 +849,15 @@ static void WTTestUpdate(void) {
 	WTAssert([server isRunning] && [server processIdentifier] != pid);
 	WTAssert(![server needsRestartAfterUpdate]);
 	
-	/* Log out and in: the job is gone, then launchd loads the file */
-	WTAssert([agent remove:&error] && ![server isRunning]);
-	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"bootstrap", domain, [agent loginPath], NULL]) == 0);
-	WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"kickstart", [domain stringByAppendingPathComponent:[agent label]], NULL]) == 0);
+	/* A program that can't take the place of the server doesn't stop it */
+	pid = [server processIdentifier];
+	WTReplaceProgram(@"#!/bin/sh\nexit 1\n");
+	error = NULL;
+	WTAssert(![server restart:&error] && error && [server processIdentifier] == pid);
+	[manager removeItemAtPath:path error:NULL];
+	WTAssert([manager copyItemAtPath:oldPath toPath:path error:&error] && [server restart:&error] && [server processIdentifier] != pid);
+	
+	WTLogInAgain();
 	WTAssert(WTWaitUntilRunning());
 	
 	/* A changed setting reaches the file for the next login */
@@ -830,10 +876,7 @@ static void WTTestUpdate(void) {
 	
 	/* A server that ends without a word */
 	WTAssert([server stop:&error]);
-	WTWrite(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n", @"fake");
-	[manager removeItemAtPath:path error:NULL];
-	[manager moveItemAtPath:WCExpandWiredPath(@"fake") toPath:path error:NULL];
-	chmod([path fileSystemRepresentation], 0755);
+	WTReplaceProgram(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n");
 	error = NULL;
 	WTAssert(![server start:&error] && [[error localizedRecoverySuggestion] containsString:@"78"]);
 	
@@ -842,6 +885,229 @@ static void WTTestUpdate(void) {
 	
 	WTAssert([server setStartsAtLogin:NO error:&error] && ![server startsAtLogin]);
 	WTAssert([agent remove:&error] && ![agent isRunning]);
+}
+
+
+
+/* The application used to be called "Wired Server". What it has saved and the running server are found by these names. */
+static void WTTestSavedNames(void) {
+	NSString	*path;
+	
+	path = WCDataPath();
+	unsetenv([WCDataPathEnvironmentKey UTF8String]);
+	WTAssert([WCDataPath() hasSuffix:@"/Library/Application Support/Wired Server"]);
+	WTAssert([[[WCLaunchAgent launchAgent] loginPath] hasSuffix:@"/Library/LaunchAgents/com.zanka.WiredServer.agent.plist"]);
+	setenv([WCDataPathEnvironmentKey UTF8String], [path fileSystemRepresentation], 1);
+}
+
+
+
+/* Runs in the application with the new name while the one with the old name is there or was deleted */
+static void WTTestTakeover(void) {
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	server	= [WCServer server];
+	agent	= [WCLaunchAgent launchAgent];
+	pid		= [server processIdentifier];
+	
+	/* The job for the next login names the other application */
+	WTAssert([server startsAtLogin] && [agent isOutdated]);
+	WTAssert([server updateLaunchAgent:&error] && ![agent isOutdated]);
+	WTAssert([[NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL]
+		containsString:[server executablePath]]);
+	
+	/* A server that runs is the same one until it is restarted */
+	if(pid > 0) {
+		WTAssert([server needsRestartAfterUpdate]);
+		WTAssert([server start:&error] && [server processIdentifier] == pid);
+		WTAssert([server restart:&error] && kill(pid, 0) < 0);
+	} else {
+		WTAssert([server start:&error]);
+	}
+	
+	WTAssert([server isRunning] && ![server needsRestartAfterUpdate]);
+	
+	WTLogInAgain();
+	WTAssert(WTWaitUntilRunning() && ![server needsRestartAfterUpdate]);
+}
+
+
+
+/* Runs in a copy that can't have a server: macOS moves it away, or its server ends at once */
+static void WTTestRefusal(BOOL isMoved) {
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSString		*job;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	server	= [WCServer server];
+	agent	= [WCLaunchAgent launchAgent];
+	pid		= [server processIdentifier];
+	job		= [NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL];
+	
+	WTAssert(pid > 0 && [agent isOutdated] && [server needsRestartAfterUpdate]);
+	
+	if(isMoved) {
+		WTAssert(![server restart:&error] && [[error localizedDescription] containsString:@"Applications folder"]);
+		WTAssert([server processIdentifier] == pid);
+		WTAssert(![server updateLaunchAgent:&error]);
+		WTAssert([[NSString stringWithContentsOfFile:[agent loginPath] encoding:NSUTF8StringEncoding error:NULL] isEqualToString:job]);
+	} else {
+		WTReplaceProgram(@"#!/bin/sh\n[ \"$1\" = -t ] && exit 0\nexit 78\n");
+		WTAssert(![server restart:&error] && [[error localizedRecoverySuggestion] containsString:@"78"]);
+		/* The previous one runs again */
+		WTAssert(WTWaitUntilRunning() && [server processIdentifier] != pid && [server needsRestartAfterUpdate]);
+	}
+}
+
+
+
+/* An agent whose launchctl waits like that of macOS 14 for a program that is missing */
+@interface WTSlowLaunchAgent : WCLaunchAgent
+
+@end
+
+
+@implementation WTSlowLaunchAgent
+
+- (NSString *)launchctlPath {
+	return WCExpandWiredPath(@"launchctl");
+}
+
+
+
+- (NSTimeInterval)launchctlTimeout {
+	return 3.0;
+}
+
+@end
+
+
+
+static void WTReplaceLaunchctl(NSString *kickstart) {
+	WTWrite([NSString stringWithFormat:@"#!/bin/sh\nif [ \"$1\" = kickstart ]; then\n%@\nfi\nexec /bin/launchctl \"$@\"\n", kickstart], @"launchctl");
+	chmod([WCExpandWiredPath(@"launchctl") fileSystemRepresentation], 0755);
+}
+
+
+
+static void WTTestMissingProgram(void) {
+	NSFileManager	*manager;
+	WCServer		*server;
+	WCLaunchAgent	*agent, *slowAgent;
+	NSString		*path, *oldPath, *missing;
+	NSDate			*date;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	manager		= [NSFileManager defaultManager];
+	server		= [WCServer server];
+	agent		= [WCLaunchAgent launchAgent];
+	slowAgent	= [[[WTSlowLaunchAgent alloc] init] autorelease];
+	path		= [server executablePath];
+	oldPath		= [path stringByAppendingString:@".old"];
+	missing		= WCExpandWiredPath(@"missing");
+	
+	/* The real launchctl, whatever this version of macOS makes of it */
+	date = [NSDate date];
+	WTAssert(![agent startProgram:missing error:&error] || ![server isRunning]);
+	WTAssert(-[date timeIntervalSinceNow] < 25.0);
+	WTAssert([agent remove:&error]);
+	
+	/* It waits, or something else keeps its output open: the job doesn't stay */
+	for(NSString *kickstart in [NSArray arrayWithObjects:@"exec sleep 20", @"trap '' TERM; while :; do sleep 0.1; done", @"sleep 20 & exit 3", NULL]) {
+		WTReplaceLaunchctl(kickstart);
+		date	= [NSDate date];
+		error	= NULL;
+		WTAssert(![slowAgent startProgram:missing error:&error] && error);
+		WTAssert(-[date timeIntervalSinceNow] < 10.0);
+		WTAssert(WTRun(@"/bin/launchctl", [NSArray arrayWithObjects:@"print",
+			[NSString stringWithFormat:@"gui/%u/%@", getuid(), [agent label]], NULL]) != 0);
+		
+		if(![kickstart hasSuffix:@"exit 3"])
+			WTAssert([[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	}
+	
+	/* A server that runs although launchctl still waits is left alone, and there is only one */
+	WTReplaceLaunchctl(@"/bin/launchctl \"$@\"\nexec sleep 20");
+	WTAssert([slowAgent startProgram:path error:&error] && WTWaitUntilRunning());
+	pid = [server processIdentifier];
+	WTAssert([server start:&error] && [server processIdentifier] == pid);
+	
+	/* Without its program, it goes on when it should be restarted, and says why it can't start */
+	WTAssert([manager moveItemAtPath:path toPath:oldPath error:&error]);
+	error = NULL;
+	WTAssert(![server restart:&error] && [[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	WTAssert([server isRunning] && [server processIdentifier] == pid);
+	WTAssert([server stop:&error]);
+	error = NULL;
+	WTAssert(![server start:&error] && [[error localizedDescription] isEqualToString:@"The server program could not be started"]);
+	WTAssert(![server isRunning] && [manager moveItemAtPath:oldPath toPath:path error:&error]);
+}
+
+
+
+static void WTTestRenamedApplication(void) {
+	NSFileManager	*manager;
+	WCServer		*server;
+	WCLaunchAgent	*agent;
+	NSString		*path, *folder, *program, *copy;
+	NSArray			*arguments;
+	NSError			*error = NULL;
+	pid_t			pid;
+	
+	manager		= [NSFileManager defaultManager];
+	server		= [WCServer server];
+	agent		= [WCLaunchAgent launchAgent];
+	path		= [server executablePath];
+	folder		= [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent]
+		stringByAppendingPathComponent:@"Wired Classic Server"];
+	program		= [folder stringByAppendingPathComponent:[[[NSBundle mainBundle] executablePath] lastPathComponent]];
+	arguments	= [NSArray arrayWithObject:@"--takeover"];
+	
+	WTAssert([manager copyItemAtPath:[path stringByDeletingLastPathComponent] toPath:folder error:&error]);
+	
+	/* Both are there, and the server runs from the old one */
+	WTAssert([server start:&error] && [server setStartsAtLogin:YES error:&error] && ![agent isOutdated]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The new one is opened where it was downloaded, or doesn't work: the server goes on */
+	WTAssert([server restart:&error] && [server updateLaunchAgent:&error]);
+	
+	for(NSString *refusal in [NSArray arrayWithObjects:@"--moved", @"--broken", NULL]) {
+		copy = [[folder stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+			[refusal isEqualToString:@"--moved"] ? @"AppTranslocation/New" : @"Broken"];
+		[manager createDirectoryAtPath:[copy stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:NULL error:NULL];
+		WTAssert([manager copyItemAtPath:folder toPath:copy error:&error]);
+		WTAssert(WTRun([copy stringByAppendingPathComponent:[program lastPathComponent]], [NSArray arrayWithObject:refusal]) == 0);
+		WTAssert([server isRunning] && ![server needsRestartAfterUpdate] && ![agent isOutdated]);
+	}
+	
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The old one finds the server of the new one and starts no other */
+	pid = [server processIdentifier];
+	WTAssert(pid > 0 && [server start:&error] && [server processIdentifier] == pid);
+	WTAssert([agent isOutdated] && [server needsRestartAfterUpdate]);
+	
+	/* The old one is deleted while the server runs from it */
+	WTAssert([server restart:&error] && [server updateLaunchAgent:&error] && ![server needsRestartAfterUpdate]);
+	WTAssert([manager removeItemAtPath:path error:&error] && [server isRunning]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	/* The old one is deleted, and the next login comes before the new one is opened */
+	WTAssert([manager copyItemAtPath:[folder stringByAppendingPathComponent:@"wired"] toPath:path error:&error]);
+	WTAssert([server updateLaunchAgent:&error] && ![agent isOutdated]);
+	WTAssert([server stop:&error] && [manager removeItemAtPath:path error:&error]);
+	WTLogInAgain();
+	WTAssert(![server isRunning]);
+	WTAssert(WTRun(program, arguments) == 0);
+	
+	WTAssert([server setStartsAtLogin:NO error:&error] && [server stop:&error] && ![agent isRunning]);
 }
 
 
@@ -877,15 +1143,30 @@ static int WTRunCopy(void) {
 
 int main(int argc, const char *argv[]) {
 	@autoreleasepool {
-		if(argc < 2 || strcmp(argv[1], "--run") != 0 || ![WCSettings hasCustomDataPath])
+		if(argc < 2 || ![WCSettings hasCustomDataPath])
 			return WTRunCopy();
 		
+		if(strcmp(argv[1], "--moved") == 0 || strcmp(argv[1], "--broken") == 0) {
+			WTTestRefusal(strcmp(argv[1], "--moved") == 0);
+			
+			return (failures > 0) ? 1 : 0;
+		}
+		
+		if(strcmp(argv[1], "--takeover") == 0) {
+			WTTestTakeover();
+			
+			return (failures > 0) ? 1 : 0;
+		}
+		
+		WTTestSavedNames();
 		WTTestInstaller();
 		WTTestConfig();
 		WTTestAccounts();
 		WTTestLock();
 		WTTestServer();
 		WTTestUpdate();
+		WTTestMissingProgram();
+		WTTestRenamedApplication();
 	}
 	
 	if(failures > 0)

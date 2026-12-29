@@ -81,9 +81,12 @@ struct ServerInfoView: View {
 	}
 }
 
-private extension ServerInfo {
-	/// "Wired 1.4" for "Wired/1.4 (…)".
+extension ServerInfo {
+	/// "Wired Classic 1.4" for "Wired/1.4 (…)", as the server only gives the first part of its name.
 	var softwareDescription: String {
-		version.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces).replacing("/", with: " ", maxReplacements: 1)
+		let software = version.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces)
+		let name = software.prefix { $0 != "/" }
+
+		return (name == "Wired" ? "Wired Classic" : String(name)) + software.dropFirst(name.count).replacing("/", with: " ", maxReplacements: 1)
 	}
 }

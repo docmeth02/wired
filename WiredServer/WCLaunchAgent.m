@@ -30,19 +30,26 @@
 #import "WCLaunchAgent.h"
 #import "WCError.h"
 #import "WCSettings.h"
+#import <sys/mount.h>
+#import <poll.h>
+#import <signal.h>
 
 #define WCLaunchAgentLabel			@"com.zanka.WiredServer.agent"
 #define WCLaunchAgentRemoveTimeout	10.0
+
+/* More than macOS needs to run a program for the first time */
+#define WCLaunchctlTimeout			15.0
+#define WCLaunchctlTimedOut			-2
 
 @interface WCLaunchAgent(Private)
 
 - (NSString *)_domain;
 - (NSString *)_serviceTarget;
-- (NSDictionary *)_jobRunningAtLoad:(BOOL)runAtLoad;
+- (NSString *)_programPath;
+- (NSDictionary *)_jobForProgram:(NSString *)program runAtLoad:(BOOL)runAtLoad;
 - (int)_runLaunchctl:(NSArray *)arguments output:(NSString **)output;
 - (BOOL)_isLoaded;
 - (BOOL)_isDisabled;
-- (BOOL)_checkLocation:(NSError **)error;
 - (NSError *)_errorWithReason:(NSString *)reason;
 
 @end
@@ -62,16 +69,20 @@
 
 
 
-- (NSDictionary *)_jobRunningAtLoad:(BOOL)runAtLoad {
-	NSMutableDictionary		*job;
-	NSString				*path, *identifier;
-	
-	path = [[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent]
+- (NSString *)_programPath {
+	return [[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent]
 		stringByAppendingPathComponent:@"wired"];
+}
+
+
+
+- (NSDictionary *)_jobForProgram:(NSString *)program runAtLoad:(BOOL)runAtLoad {
+	NSMutableDictionary		*job;
+	NSString				*identifier;
 	
 	job = [NSMutableDictionary dictionary];
 	[job setObject:[self label] forKey:@"Label"];
-	[job setObject:[[NSArray arrayWithObject:path] arrayByAddingObjectsFromArray:[[WCSettings settings] launchArguments]]
+	[job setObject:[[NSArray arrayWithObject:program] arrayByAddingObjectsFromArray:[[WCSettings settings] launchArguments]]
 			forKey:@"ProgramArguments"];
 	[job setObject:[NSNumber numberWithBool:runAtLoad] forKey:@"RunAtLoad"];
 	[job setObject:[NSDictionary dictionaryWithObject:[NSNumber numberWithInt:4096] forKey:@"NumberOfFiles"]
@@ -88,15 +99,21 @@
 
 
 
+/* launchctl can wait forever for launchd, for example for a job whose program is missing. The limit is also one for its
+   output, which another process can keep open. */
 - (int)_runLaunchctl:(NSArray *)arguments output:(NSString **)output {
-	NSTask		*task;
-	NSPipe		*pipe;
-	NSData		*data;
-	NSError		*error = NULL;
+	NSTask			*task;
+	NSPipe			*pipe;
+	NSMutableData	*data;
+	NSDate			*date;
+	NSError			*error = NULL;
+	struct pollfd	pfd;
+	char			buffer[4096];
+	ssize_t			bytes = 1;
 	
 	pipe = [NSPipe pipe];
 	task = [[[NSTask alloc] init] autorelease];
-	[task setExecutableURL:[NSURL fileURLWithPath:@"/bin/launchctl"]];
+	[task setExecutableURL:[NSURL fileURLWithPath:[self launchctlPath]]];
 	[task setArguments:arguments];
 	[task setStandardOutput:pipe];
 	[task setStandardError:pipe];
@@ -108,19 +125,44 @@
 		return -1;
 	}
 	
-	data = [[pipe fileHandleForReading] readDataToEndOfFile];
-	[task waitUntilExit];
+	data		= [NSMutableData data];
+	date		= [NSDate dateWithTimeIntervalSinceNow:[self launchctlTimeout]];
+	pfd.fd		= [[pipe fileHandleForReading] fileDescriptor];
+	pfd.events	= POLLIN;
+	
+	while(bytes > 0 && [date timeIntervalSinceNow] > 0.0) {
+		if(poll(&pfd, 1, 100) > 0) {
+			bytes = read(pfd.fd, buffer, sizeof(buffer));
+			
+			if(bytes > 0)
+				[data appendBytes:buffer length:bytes];
+		}
+	}
+	
+	while([task isRunning] && [date timeIntervalSinceNow] > 0.0)
+		usleep(5000);
 	
 	if(output)
 		*output = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+	
+	if([task isRunning]) {
+		kill([task processIdentifier], SIGKILL);
+		
+		return WCLaunchctlTimedOut;
+	}
 	
 	return [task terminationStatus];
 }
 
 
 
+/* Without an answer, it may still be there */
 - (BOOL)_isLoaded {
-	return ([self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:NULL] == 0);
+	int		status;
+	
+	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:NULL];
+	
+	return (status == 0 || status == WCLaunchctlTimedOut);
 }
 
 
@@ -136,25 +178,10 @@
 
 
 
-- (BOOL)_checkLocation:(NSError **)error {
-	if(![[[NSBundle mainBundle] bundlePath] containsString:@"/AppTranslocation/"])
-		return YES;
-	
-	if(error) {
-		*error = WCErrorWithDescription(
-			NSLocalizedString(@"Move Wired Server to the Applications folder", @"Launch agent error"),
-			NSLocalizedString(@"macOS runs the application from a temporary location as long as it stays where it was downloaded. Move it with the Finder and open it again.", @"Launch agent error description"));
-	}
-	
-	return NO;
-}
-
-
-
 - (NSError *)_errorWithReason:(NSString *)reason {
 	if([self _isDisabled]) {
 		return WCErrorWithDescription(
-			NSLocalizedString(@"Wired Server may not run in the background", @"Launch agent error"),
+			NSLocalizedString(@"Wired Classic Server may not run in the background", @"Launch agent error"),
 			NSLocalizedString(@"Allow it in System Settings, General, Login Items & Extensions, then try again.", @"Launch agent error description"));
 	}
 	
@@ -187,6 +214,66 @@
 	}
 	
 	return launchAgent;
+}
+
+
+
+#pragma mark -
+
+- (NSString *)launchctlPath {
+	return @"/bin/launchctl";
+}
+
+
+
+- (NSTimeInterval)launchctlTimeout {
+	return WCLaunchctlTimeout;
+}
+
+
+
+#pragma mark -
+
+/* Only an application that stays where it is can have a server */
+- (BOOL)checkLocationOfApplication:(NSString *)path error:(NSError **)error {
+	struct statfs	sfs;
+	NSString		*reason;
+	
+	if([path containsString:@"/AppTranslocation/"])
+		reason = NSLocalizedString(@"macOS runs the application from a temporary location as long as it stays where it was downloaded. Move it with the Finder and open it again.", @"Launch agent error description");
+	else if(statfs([path fileSystemRepresentation], &sfs) == 0 && (sfs.f_flags & MNT_RDONLY) != 0)
+		reason = NSLocalizedString(@"It is on a disk image, which is not always there. Copy it with the Finder and open the copy.", @"Launch agent error description");
+	else
+		return YES;
+	
+	if(error)
+		*error = WCErrorWithDescription(NSLocalizedString(@"Move Wired Classic Server to the Applications folder", @"Launch agent error"), reason);
+	
+	return NO;
+}
+
+
+
+/* Whether macOS would run a server for this application */
+- (BOOL)canStart:(NSError **)error {
+	if(![self checkLocationOfApplication:[[NSBundle mainBundle] bundlePath] error:error])
+		return NO;
+	
+	if(![[NSFileManager defaultManager] isExecutableFileAtPath:[self _programPath]]) {
+		if(error)
+			*error = [self programError];
+		
+		return NO;
+	}
+	
+	if([self _isDisabled]) {
+		if(error)
+			*error = [self _errorWithReason:NULL];
+		
+		return NO;
+	}
+	
+	return YES;
 }
 
 
@@ -235,15 +322,8 @@
 	if(!value)
 		return (![self startsAtLogin] || [manager removeItemAtPath:[self loginPath] error:error]);
 	
-	if(![self _checkLocation:error])
+	if(![self canStart:error])
 		return NO;
-	
-	if([self _isDisabled]) {
-		if(error)
-			*error = [self _errorWithReason:NULL];
-		
-		return NO;
-	}
 	
 	if(![manager createDirectoryAtPath:[[self loginPath] stringByDeletingLastPathComponent]
 		   withIntermediateDirectories:YES
@@ -251,7 +331,7 @@
 								 error:error])
 		return NO;
 	
-	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobRunningAtLoad:YES]
+	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobForProgram:[self _programPath] runAtLoad:YES]
 													  format:NSPropertyListXMLFormat_v1_0
 													 options:0
 													   error:error];
@@ -264,7 +344,27 @@
 /* The application was moved, or a setting that is passed to the server has changed */
 - (BOOL)isOutdated {
 	return ([self startsAtLogin] &&
-			![[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] isEqualToDictionary:[self _jobRunningAtLoad:YES]]);
+			![[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] isEqualToDictionary:[self _jobForProgram:[self _programPath] runAtLoad:YES]]);
+}
+
+
+
+/* The name of the application whose server starts at login, if it is one from before this application was renamed */
+- (NSString *)oldApplicationName {
+	NSString	*path, *name;
+	
+	path = [[[NSDictionary dictionaryWithContentsOfFile:[self loginPath]] objectForKey:@"ProgramArguments"] firstObject];
+	path = [[[path stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+	name = [path lastPathComponent];
+	
+	if(![name hasPrefix:@"Wired Server"] || ![[name pathExtension] isEqualToString:@"app"])
+		return NULL;
+	
+	/* The user may have given this one the old name */
+	if([name isEqualToString:[[[NSBundle mainBundle] bundlePath] lastPathComponent]])
+		return NULL;
+	
+	return [name stringByDeletingPathExtension];
 }
 
 
@@ -277,26 +377,36 @@
 
 #pragma mark -
 
+/* Without an answer, it may still run */
 - (BOOL)isRunning {
 	NSString	*output = NULL;
+	int			status;
 	
-	[self _runLaunchctl:[NSArray arrayWithObjects:@"list", [self label], NULL] output:&output];
+	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"list", [self label], NULL] output:&output];
 	
-	return [output containsString:@"\"PID\" ="];
+	return (status == WCLaunchctlTimedOut || [output containsString:@"\"PID\" ="]);
 }
 
 
 
 - (BOOL)start:(NSError **)error {
+	return ([self canStart:error] && [self startProgram:[self _programPath] error:error]);
+}
+
+
+
+/* The program can also be that of another copy of the application */
+- (BOOL)startProgram:(NSString *)program error:(NSError **)error {
 	NSString	*path, *output = NULL;
 	NSData		*data;
+	BOOL		isLoaded;
 	int			status;
 	
-	if(![self _checkLocation:error] || ![self remove:error])
+	if(![self remove:error])
 		return NO;
 	
 	path = WCExpandWiredPath(@"wired.launchd.plist");
-	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobRunningAtLoad:NO]
+	data = [NSPropertyListSerialization dataWithPropertyList:[self _jobForProgram:program runAtLoad:NO]
 													  format:NSPropertyListXMLFormat_v1_0
 													 options:0
 													   error:error];
@@ -307,18 +417,28 @@
 	/* launchd may delay a job that runs at load, so load it first and then ask for it */
 	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"bootstrap", [self _domain], path, NULL] output:&output];
 	
-	if(status == 0)
+	isLoaded = (status == 0);
+	
+	if(isLoaded)
 		status = [self _runLaunchctl:[NSArray arrayWithObjects:@"kickstart", [self _serviceTarget], NULL] output:&output];
 	
 	[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
 	
-	if(status == 0)
+	/* A program that is only slow must not be taken for one that can't be run */
+	if(status == 0 || (status == WCLaunchctlTimedOut && [self isRunning]))
 		return YES;
 	
 	if(error) {
-		*error = [self _errorWithReason:
-			[[output componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] objectAtIndex:0]];
+		if(status != WCLaunchctlTimedOut)
+			*error = [self _errorWithReason:[[output componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] objectAtIndex:0]];
+		else if(isLoaded)
+			*error = [self programError];
+		else
+			*error = [self _errorWithReason:NSLocalizedString(@"unknown", @"Launch agent error reason")];
 	}
+	
+	/* launchd would go on trying */
+	[self remove:NULL];
 	
 	return NO;
 }
@@ -353,9 +473,20 @@
 
 
 /* What launchd says about a job that is not running */
+- (NSError *)programError {
+	return WCErrorWithDescription(
+		NSLocalizedString(@"The server program could not be started", @"Launch agent error"),
+		NSLocalizedString(@"Is Wired Classic Server still in the Applications folder? If you have moved it, quit it and open it again. Otherwise, replace it with a fresh copy from the download.", @"Launch agent error description"));
+}
+
+
+
 - (NSError *)launchError {
 	NSString	*output = NULL, *line, *name;
 	NSRange		range;
+	
+	if(![[NSFileManager defaultManager] isExecutableFileAtPath:[self _programPath]])
+		return [self programError];
 	
 	[self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:&output];
 	

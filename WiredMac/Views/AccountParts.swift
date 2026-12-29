@@ -1,6 +1,6 @@
 import SwiftUI
 
-// What the accounts look like. Shared with Wired Server, so it must not use the model.
+// What the accounts look like. Shared with Wired Classic Server, so it must not use the model.
 
 /// The picture of a user, or the symbol of a group.
 struct AccountPicture: View {

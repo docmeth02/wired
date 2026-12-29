@@ -668,31 +668,31 @@
         }
       }
     },
-    "Another program, perhaps another Wired server, uses it. Quit that program or choose another port in the settings." : {
+    "Another program, perhaps another Wired Classic server, uses it. Quit that program or choose another port in the settings." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein anderes Programm, vielleicht ein weiterer Wired Server, verwendet ihn. Beenden Sie es oder wählen Sie in den Einstellungen einen anderen Port."
+            "value" : "Ein anderes Programm, vielleicht ein weiterer Server von Wired Classic, verwendet ihn. Beenden Sie es oder wählen Sie in den Einstellungen einen anderen Port."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un autre programme, peut-être un autre serveur Wired, l’utilise. Quittez ce programme ou choisissez un autre port dans les réglages."
+            "value" : "Un autre programme, peut-être un autre serveur Wired Classic, l’utilise. Quittez ce programme ou choisissez un autre port dans les réglages."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La usa un altro programma, forse un altro server Wired. Chiudi quel programma o scegli un’altra porta nelle impostazioni."
+            "value" : "La usa un altro programma, forse un altro server di Wired Classic. Chiudi quel programma o scegli un’altra porta nelle impostazioni."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ほかのプログラム（別の Wired サーバなど）が使用しています。そのプログラムを終了するか、設定で別のポートを選んでください。"
+            "value" : "ほかのプログラム（別の Wired Classic サーバなど）が使用しています。そのプログラムを終了するか、設定で別のポートを選んでください。"
           }
         }
       }
@@ -1770,31 +1770,31 @@
         }
       }
     },
-    "Do you want to import your existing Wired server?" : {
+    "Do you want to import your existing Wired Classic server?" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Möchten Sie Ihren vorhandenen Wired Server importieren?"
+            "value" : "Möchten Sie Ihren vorhandenen Server von Wired Classic importieren?"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voulez-vous importer votre serveur Wired existant ?"
+            "value" : "Voulez-vous importer votre serveur Wired Classic existant ?"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vuoi importare il server Wired esistente?"
+            "value" : "Vuoi importare il server di Wired Classic esistente?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "既存の Wired サーバを読み込みますか？"
+            "value" : "既存の Wired Classic サーバを読み込みますか？"
           }
         }
       }
@@ -2495,6 +2495,35 @@
         }
       }
     },
+    "Is Wired Classic Server still in the Applications folder? If you have moved it, quit it and open it again. Otherwise, replace it with a fresh copy from the download." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ist Wired Classic Server noch im Ordner „Programme“? Wenn Sie es bewegt haben, beenden Sie es und öffnen Sie es erneut. Ersetzen Sie es sonst durch eine neue Kopie aus dem Download."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server est-elle toujours dans le dossier Applications ? Si vous l’avez déplacée, quittez-la et ouvrez-la de nouveau. Sinon, remplacez-la par une nouvelle copie du téléchargement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server è ancora nella cartella Applicazioni? Se l’hai spostata, chiudila e riaprila. Altrimenti sostituiscila con una nuova copia scaricata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wired Classic Server はまだアプリケーションフォルダにありますか？移動した場合は、終了してからもう一度開いてください。そうでない場合は、ダウンロードした新しいコピーに置き換えてください。"
+          }
+        }
+      }
+    },
     "It can administer the server, so anybody could take over the server without one. Set the password in the accounts." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2524,6 +2553,35 @@
         }
       }
     },
+    "It is on a disk image, which is not always there. Copy it with the Finder and open the copy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es liegt auf einem Image, das nicht immer da ist. Kopieren Sie es mit dem Finder und öffnen Sie die Kopie."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elle se trouve sur une image disque, qui n’est pas toujours disponible. Copiez-la avec le Finder et ouvrez la copie."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si trova su un’immagine disco, che non è sempre disponibile. Copiala con il Finder e apri la copia."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常に利用できるとは限らないディスクイメージ上にあります。Finder でコピーしてから、コピーを開いてください。"
+          }
+        }
+      }
+    },
     "It is still running. Try again in a moment." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2549,6 +2607,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "まだ動作中です。しばらくしてからもう一度試してください。"
+          }
+        }
+      }
+    },
+    "It starts the server when you log in from now on. The settings, accounts and files stay the same." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ab jetzt startet es den Server, wenn Sie sich anmelden. Einstellungen, Accounts und Dateien bleiben dieselben."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est désormais cette application qui démarre le serveur à l’ouverture de votre session. Les réglages, les comptes et les fichiers restent les mêmes."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "D’ora in poi è questa applicazione ad avviare il server quando accedi. Impostazioni, account e documenti restano gli stessi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今後は、ログイン時にこのアプリケーションがサーバを起動します。設定、アカウント、ファイルはそのままです。"
           }
         }
       }
@@ -2872,31 +2959,31 @@
         }
       }
     },
-    "Move Wired Server to the Applications folder" : {
+    "Move Wired Classic Server to the Applications folder" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bewegen Sie Wired Server in den Ordner „Programme“"
+            "value" : "Bewegen Sie Wired Classic Server in den Ordner „Programme“"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Placez Wired Server dans le dossier Applications"
+            "value" : "Placez Wired Classic Server dans le dossier Applications"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sposta Wired Server nella cartella Applicazioni"
+            "value" : "Sposta Wired Classic Server nella cartella Applicazioni"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server をアプリケーションフォルダに移動してください"
+            "value" : "Wired Classic Server をアプリケーションフォルダに移動してください"
           }
         }
       }
@@ -3129,6 +3216,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "なし"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
           }
         }
       }
@@ -4931,6 +5047,35 @@
         }
       }
     },
+    "The server program could not be started" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Serverprogramm konnte nicht gestartet werden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le programme du serveur n’a pas pu être lancé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato possibile avviare il programma del server"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバプログラムを起動できませんでした"
+          }
+        }
+      }
+    },
     "The settings, accounts, news and files in %@ are copied. The original is not changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5627,263 +5772,321 @@
         }
       }
     },
-    "Wired Server" : {
+    "Wired Classic Server" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server"
+            "value" : "Wired Classic Server"
           }
         }
       }
     },
-    "Wired Server may not run in the background" : {
+    "Wired Classic Server has replaced it. When opened, it would take the server back and run it with its old version, so move it to the Trash." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server darf nicht im Hintergrund laufen"
+            "value" : "Wired Classic Server hat es ersetzt. Beim Öffnen würde es den Server wieder übernehmen und mit seiner alten Version ausführen. Legen Sie es deshalb in den Papierkorb."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server n’est pas autorisé à fonctionner en arrière-plan"
+            "value" : "Wired Classic Server l’a remplacée. Si vous l’ouvriez, elle reprendrait le serveur et l’exécuterait avec son ancienne version. Placez-la donc dans la corbeille."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server non può essere eseguito in background"
+            "value" : "Wired Classic Server l’ha sostituita. Se la aprissi, si riprenderebbe il server e lo eseguirebbe con la sua vecchia versione. Spostala quindi nel Cestino."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired Server のバックグラウンド実行が許可されていません"
+            "value" : "Wired Classic Server に置き換えられました。開くと、サーバがそちらに戻り、古いバージョンで動作してしまうため、ゴミ箱に入れてください。"
           }
         }
       }
     },
-    "Wired is not available" : {
+    "Wired Classic Server has taken over the server of “%@”" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired ist nicht verfügbar"
+            "value" : "Wired Classic Server hat den Server von „%@“ übernommen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired est pas disponible"
+            "value" : "Wired Classic Server a repris le serveur de « %@ »"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired non è disponibile"
+            "value" : "Wired Classic Server ha preso in carico il server di “%@”"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired は使用できません"
+            "value" : "Wired Classic Server が“%@”のサーバを引き継ぎました"
           }
         }
       }
     },
-    "Wired is not running" : {
+    "Wired Classic Server may not run in the background" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired läuft nicht"
+            "value" : "Wired Classic Server darf nicht im Hintergrund laufen"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired n'est pas activé"
+            "value" : "Wired Classic Server n’est pas autorisé à fonctionner en arrière-plan"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired non è in esecuzione"
+            "value" : "Wired Classic Server non può essere eseguito in background"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired は動作していません"
+            "value" : "Wired Classic Server のバックグラウンド実行が許可されていません"
           }
         }
       }
     },
-    "Wired is running" : {
+    "Wired Classic is not available" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired läuft"
+            "value" : "Wired Classic ist nicht verfügbar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired est en marche"
+            "value" : "Wired Classic n’est pas disponible"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired è in esecuzione"
+            "value" : "Wired Classic non è disponibile"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired は動作中です"
+            "value" : "Wired Classic は使用できません"
           }
         }
       }
     },
-    "Wired is running since %@ on port %@" : {
+    "Wired Classic is not running" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired läuft seit %1$@ auf Port %2$@"
+            "value" : "Wired Classic läuft nicht"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired est en marche depuis %1$@ sur le port %2$@"
+            "value" : "Wired Classic n’est pas activé"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired è in esecuzione da %1$@ sulla porta %2$@"
+            "value" : "Wired Classic non è in esecuzione"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired は %1$@ からポート %2$@ で動作中です"
+            "value" : "Wired Classic は動作していません"
           }
         }
       }
     },
-    "Wired needs an administrator password before it can start" : {
+    "Wired Classic is running" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired braucht vor dem Start ein Administrator-Passwort"
+            "value" : "Wired Classic läuft"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired a besoin d’un mot de passe administrateur pour démarrer"
+            "value" : "Wired Classic est en marche"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prima di avviarsi, Wired richiede una password per l’amministratore"
+            "value" : "Wired Classic è in esecuzione"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired の開始には管理者パスワードが必要です"
+            "value" : "Wired Classic は動作中です"
           }
         }
       }
     },
-    "Wired server at %@ is not executable" : {
+    "Wired Classic is running since %@ on port %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Wired Server unter %@ ist nicht ausführbar"
+            "value" : "Wired Classic läuft seit %1$@ auf Port %2$@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired serveur à %@ n'est pas disponible"
+            "value" : "Wired Classic est en marche depuis %1$@ sur le port %2$@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il server Wired in %@ non è eseguibile"
+            "value" : "Wired Classic è in esecuzione da %1$@ sulla porta %2$@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上の Wired サーバは実行不可能です"
+            "value" : "Wired Classic は %1$@ からポート %2$@ で動作中です"
           }
         }
       }
     },
-    "Wired server at %@ not found" : {
+    "Wired Classic needs an administrator password before it can start" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Wired Server unter %@ wurde nicht gefunden"
+            "value" : "Wired Classic braucht vor dem Start ein Administrator-Passwort"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wired serveur à %@ n'a pas été trouvé"
+            "value" : "Wired Classic a besoin d’un mot de passe administrateur pour démarrer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Server Wired non trovato in %@"
+            "value" : "Prima di avviarsi, Wired Classic richiede una password per l’amministratore"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上に Wired サーバが見つかりません"
+            "value" : "Wired Classic の開始には管理者パスワードが必要です"
+          }
+        }
+      }
+    },
+    "Wired Classic server at %@ is not executable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server von Wired Classic unter %@ ist nicht ausführbar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur Wired Classic à %@ n’est pas exécutable"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server di Wired Classic in %@ non è eseguibile"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ にある Wired Classic サーバは実行できません"
+          }
+        }
+      }
+    },
+    "Wired Classic server at %@ not found" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server von Wired Classic unter %@ wurde nicht gefunden"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur Wired Classic à %@ est introuvable"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server di Wired Classic non trovato in %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に Wired Classic サーバが見つかりません"
           }
         }
       }
@@ -6337,6 +6540,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不明"
+          }
+        }
+      }
+    },
+    "“%@” is still in the folder “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist noch im Ordner „%@“"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est encore dans le dossier « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” è ancora nella cartella “%@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”がまだフォルダ“%@”にあります"
           }
         }
       }

@@ -388,7 +388,7 @@ final class ModelTests: ServerAppTestCase {
 		model.startOrStop()
 		XCTAssertEqual(model.progress, "Stopping the server…")
 		try await wait { model.progress == nil && !model.status.isRunning }
-		XCTAssertEqual(model.status.text, "Wired is not running")
+		XCTAssertEqual(model.status.text, "Wired Classic is not running")
 		try await start(model)
 
 		// The server outlives the application.
@@ -431,6 +431,81 @@ final class ModelTests: ServerAppTestCase {
 		config.setStartsAtLogin(false)
 		XCTAssertFalse(config.startsAtLogin)
 		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
+	}
+
+	/// The application was called "Wired Server", and its server may start at login.
+	func testTakeoverFromTheOldApplication() async throws {
+		let agent = WCLaunchAgent.shared()!
+		let first = try await openModel()
+
+		prompter.passwords = ["secret"]
+		first.config.setStartsAtLogin(true)
+		XCTAssertNil(agent.oldApplicationName())
+
+		let job = try String(contentsOfFile: agent.loginPath(), encoding: .utf8)
+		let program = try XCTUnwrap(WCServer.shared().executablePath())
+
+		try job.replacing(program, with: "/Applications/Wired Server.app/Contents/MacOS/wired")
+			.write(toFile: agent.loginPath(), atomically: true, encoding: .utf8)
+		XCTAssertEqual(agent.oldApplicationName(), "Wired Server")
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers, ["Wired Server"])
+		XCTAssertFalse(agent.isOutdated())
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers, ["Wired Server"], "it is only said once")
+
+		try job.replacing(program, with: "/Applications/Wired Classic Server 2.app/Contents/MacOS/wired")
+			.write(toFile: agent.loginPath(), atomically: true, encoding: .utf8)
+		_ = try await openModel()
+		XCTAssertEqual(prompter.takeovers.count, 1, "the application has only been moved or renamed by the user")
+		XCTAssertFalse(agent.isOutdated())
+
+		first.config.setStartsAtLogin(false)
+		XCTAssertNil(agent.oldApplicationName())
+		XCTAssertTrue(prompter.errors.isEmpty, "\(prompter.errors)")
+	}
+
+	/// Opened from the folder with the downloads or a disk image, the application has nothing to offer to a server that runs.
+	func testOpenedFromATemporaryPlace() async throws {
+		let first = try await openModel()
+
+		prompter.agreements = [.restartAfterUpdate]
+		prompter.passwords = ["secret"]
+		first.startOrStop()
+		try await wait { first.progress == nil && WCServer.shared().isRunning() }
+
+		let process = WCServer.shared().processIdentifier()
+
+		// The process runs from a file that is not there any more, as after an update.
+		let program = try XCTUnwrap(WCServer.shared().executablePath()), old = program + ".old"
+
+		try FileManager.default.moveItem(atPath: program, toPath: old)
+		defer {
+			try? FileManager.default.removeItem(atPath: program)
+			try? FileManager.default.moveItem(atPath: old, toPath: program)
+		}
+		try FileManager.default.copyItem(atPath: old, toPath: program)
+		XCTAssertTrue(WCServer.shared().needsRestartAfterUpdate())
+
+		for place in ["/private/var/folders/x/AppTranslocation/1/d/Wired Classic Server.app", "/System/Library/CoreServices/Finder.app"] {
+			let model = makeModel(applicationPath: place), count = prompter.errors.count
+
+			model.open()
+			XCTAssertTrue(model.isLoaded)
+			XCTAssertEqual(prompter.errors.count, count + 1)
+			XCTAssertEqual(prompter.errors.last?.localizedDescription, "Move Wired Classic Server to the Applications folder")
+			XCTAssertEqual(prompter.questions, [])
+			XCTAssertEqual(WCServer.shared().processIdentifier(), process)
+		}
+
+		XCTAssertNotEqual(prompter.errors[0].localizedRecoverySuggestion, prompter.errors[1].localizedRecoverySuggestion)
+
+		let model = makeModel()
+
+		model.open()
+		try await wait { model.progress == nil }
+		XCTAssertEqual(prompter.questions, [.restartAfterUpdate])
+		XCTAssertNotEqual(WCServer.shared().processIdentifier(), process)
 	}
 
 	func testLogOfALongFile() async throws {

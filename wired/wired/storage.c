@@ -210,7 +210,7 @@ void wd_storage_discard_file(wi_string_t *temporary) {
 
 
 
-/* Other programs that change the same files, like Wired Server.app, lock the folder as well. The lock belongs to the
+/* Other programs that change the same files, like Wired Classic Server.app, lock the folder as well. The lock belongs to the
    descriptor, so a thread must not lock a folder twice. Returns -1 if the lock isn't available. */
 int wd_storage_lock_folder(wi_string_t *path) {
 	char				target[MAXPATHLEN];

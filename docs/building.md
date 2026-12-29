@@ -11,7 +11,7 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 ```
 
-Wired Client and Wired Server need Xcode 27, macOS 14 and CMake 3.29 or later. If you don't have that, add `-DWIRED_MAC=OFF` and they are left out. Everything else is fine with macOS 12.
+The new Wired Classic and Wired Classic Server need Xcode 27, macOS 14 and CMake 3.29 or later. If you don't have that, add `-DWIRED_MAC=OFF` and they are left out. Everything else is fine with macOS 12.
 
 Your build runs on the kind of Mac you made it on, Apple Silicon or Intel. To support an older macOS than your own, you need the OpenSSL of a [release](releases.md).
 
@@ -27,9 +27,9 @@ Prefer an Xcode project? `cmake -G Xcode -S . -B build-xcode` makes you one.
 
 | Folder | What |
 |---|---|
-| `WiredMac` | Wired Client, the new Mac client |
-| `WiredServer` | Wired Server, the Mac app for running a server |
-| `WiredClient` | Wired Classic, the original Mac client. It only gets fixes, in the releases 1.4.x |
+| `WiredMac` | Wired Classic, the new Mac client |
+| `WiredServer` | Wired Classic Server, the Mac app for running a server |
+| `WiredClient` | The original Mac client, also called Wired Classic. It only gets fixes, in the releases 1.4.x, and is built here for tests |
 | `wired` | The server itself |
 | `trackerd` | The tracker |
 | `wire` | The client for the terminal |

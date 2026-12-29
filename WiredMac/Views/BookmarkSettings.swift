@@ -98,14 +98,19 @@ struct BookmarkSettings: View {
 private extension View {
 	/// Calls `action` when the user is done with a field: with the Return key, in another field, page or window.
 	/// `edits` also calls it when the application ends.
-	func onEditingEnd(isFocused: Bool, in edits: UnfinishedEdits, perform action: @escaping () -> Void) -> some View {
-		modifier(EditingEnd(isFocused: isFocused, edits: edits, action: action))
+	///
+	/// With `saveEarly`, the user is not done in another window, but only when this one closes. `edits` calls `saveEarly`
+	/// then, after which the user can go on typing.
+	func onEditingEnd(isFocused: Bool, in edits: UnfinishedEdits, saveEarly: (() -> Void)? = nil,
+		perform action: @escaping () -> Void) -> some View {
+		modifier(EditingEnd(isFocused: isFocused, edits: edits, saveEarly: saveEarly, action: action))
 	}
 }
 
 private struct EditingEnd: ViewModifier {
 	let isFocused: Bool
 	let edits: UnfinishedEdits
+	let saveEarly: (() -> Void)?
 	let action: () -> Void
 
 	@State private var id = UUID()
@@ -118,9 +123,14 @@ private struct EditingEnd: ViewModifier {
 				if !isFocused { action() }
 			}
 			.onChange(of: windowState) {
-				if windowState == .inactive { action() }
+				if windowState == .inactive, saveEarly == nil { action() }
 			}
-			.onAppear { edits.add(id, save: action) }
+			.background {
+				if saveEarly != nil {
+					ClosingObserver(action: action)
+				}
+			}
+			.onAppear { edits.add(id, save: saveEarly ?? action) }
 			.onDisappear {
 				edits.remove(id)
 				action()
@@ -132,15 +142,12 @@ private struct BookmarkForm: View {
 	let model: AppModel
 	@Binding var bookmark: Bookmark
 
-	/// The keychain is only asked again when the user has stopped typing.
-	private static let typingDelay = Duration.milliseconds(500)
-
 	@State private var passwordChange = AccountEditor.PasswordChange.unchanged
+	/// What was saved of it while the user was perhaps still typing.
+	@State private var savedChange: AccountEditor.PasswordChange?
 	/// The bookmark with the server and login for which the password was typed.
 	@State private var changedBookmark: Bookmark?
 	@State private var hasPassword = false
-	/// The server and login for which `hasPassword` is known.
-	@State private var knownOwner: String?
 	@FocusState private var isEditingPassword
 
 	var body: some View {
@@ -149,59 +156,58 @@ private struct BookmarkForm: View {
 				TextField("Name", text: $bookmark.name, prompt: Text(verbatim: bookmark.names.automaticLabel))
 					.accessibilityLabel("Name")
 				AddressField(address: $bookmark.address, service: .server, edits: model.unfinishedEdits)
-				TextField("Login", text: $bookmark.login, prompt: Text(verbatim: Credentials.guest))
-					.accessibilityLabel("Login")
+				DeferredField(title: "Login", value: $bookmark.login, prompt: Text(verbatim: Credentials.guest), edits: model.unfinishedEdits)
 
 				LabeledContent("Password") {
 					PasswordField(change: Binding(get: { passwordChange }, set: { change in
 						passwordChange = change
 						changedBookmark = bookmark
-					}), isSet: hasPassword)
+					}), isSet: hasPassword && passwordChange != savedChange)
 						.labelsHidden()
 						.focused($isEditingPassword)
-						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, perform: savePassword)
+						.onEditingEnd(isFocused: isEditingPassword, in: model.unfinishedEdits, saveEarly: savePassword, perform: finishPassword)
 				}
 			}
 
 			Section {
-				SettingsToggle("Connect when Wired starts", isOn: $bookmark.connectsAtStart)
+				SettingsToggle("Connect when Wired Classic starts", isOn: $bookmark.connectsAtStart)
 				SettingsToggle("Connect again after a lost connection", isOn: $bookmark.reconnectsAutomatically)
 			}
 
 			Section {
-				TextField("Nick", text: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick))
-					.accessibilityLabel("Nick")
-				TextField("Status", text: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status))
-					.accessibilityLabel("Status")
+				DeferredField(title: "Nick", value: $bookmark.nick, prompt: Text(verbatim: model.settings.profile.nick), edits: model.unfinishedEdits)
+				DeferredField(title: "Status", value: $bookmark.status, prompt: Text(verbatim: model.settings.profile.status), edits: model.unfinishedEdits)
 			}
 		}
 		.task(id: bookmark.passwordOwner) { await checkPassword() }
 		.onChange(of: passwordChange) {
 			if passwordChange == .removed {
-				savePassword()
+				finishPassword()
 			}
 		}
 	}
 
 	/// A password is only for one server and login.
 	private func checkPassword() async {
-		if knownOwner != nil {
-			try? await Task.sleep(for: Self.typingDelay)
-		}
-
-		guard !Task.isCancelled else { return }
-
-		let bookmark = bookmark
 		let hasPassword = await model.hasPassword(for: bookmark)
 
 		if !Task.isCancelled {
 			self.hasPassword = hasPassword
-			knownOwner = bookmark.passwordOwner
 		}
 	}
 
 	/// The keychain gets a password when it is complete.
+	private func finishPassword() {
+		savePassword()
+		passwordChange = .unchanged
+		savedChange = nil
+	}
+
+	/// The text stays in the field, so that it is saved as a whole if the user goes on typing.
 	private func savePassword() {
+		// Another one may have been saved since then, after the server has refused this one.
+		guard passwordChange != savedChange else { return }
+
 		let changedBookmark = changedBookmark ?? bookmark
 		let isCurrent = changedBookmark.passwordOwner == bookmark.passwordOwner
 
@@ -216,7 +222,7 @@ private struct BookmarkForm: View {
 			hasPassword = isCurrent
 		}
 
-		passwordChange = .unchanged
+		savedChange = passwordChange
 	}
 }
 
@@ -281,5 +287,32 @@ struct AddressField: View {
 		if let newAddress = ServerAddress(text, of: service), newAddress != address {
 			address = newAddress
 		}
+	}
+}
+
+/// A text that changes when the user is done, where the parts of it would already have an effect.
+struct DeferredField: View {
+	let title: LocalizedStringKey
+	@Binding var value: String
+	let prompt: Text
+	let edits: UnfinishedEdits
+
+	/// What the user has typed, as long as it is not saved.
+	@State private var text: String?
+	@FocusState private var isFocused
+
+	var body: some View {
+		TextField(title, text: Binding(get: { text ?? value }, set: { text = $0 == value ? nil : $0 }), prompt: prompt)
+			.accessibilityLabel(title)
+			.focused($isFocused)
+			.onEditingEnd(isFocused: isFocused, in: edits, perform: save)
+	}
+
+	private func save() {
+		if let text {
+			value = text
+		}
+
+		text = nil
 	}
 }

@@ -14,6 +14,8 @@ final class TestPrompter: Prompter {
 	private(set) var questions: [Question] = []
 	private(set) var passwordRequests: [String] = []
 	private(set) var refusedNames: [String] = []
+	private(set) var takeovers: [String] = []
+	private(set) var copies: [OtherCopy] = []
 	private(set) var errors: [NSError] = []
 
 	func confirms(_ question: Question) -> Bool {
@@ -24,6 +26,14 @@ final class TestPrompter: Prompter {
 
 	func refuse(name: String) {
 		refusedNames.append(name)
+	}
+
+	func announceTakeover(from application: String) {
+		takeovers.append(application)
+	}
+
+	func report(_ copy: OtherCopy) {
+		copies.append(copy)
 	}
 
 	func password(forAdministrator name: String) -> String? {
@@ -91,8 +101,9 @@ class ServerAppTestCase: XCTestCase {
 		try string.write(toFile: path(name), atomically: true, encoding: .utf8)
 	}
 
-	func makeModel(oldInstallationPath: String? = nil) -> ServerModel {
-		let model = ServerModel(prompter: prompter, oldInstallationPath: oldInstallationPath ?? folder.appending(path: "None").path)
+	func makeModel(oldInstallationPath: String? = nil, applicationPath: String = Bundle.main.bundlePath, otherCopies: OtherCopies = OtherCopies(urls: { _ in [] })) -> ServerModel {
+		let model = ServerModel(prompter: prompter, oldInstallationPath: oldInstallationPath ?? folder.appending(path: "None").path,
+			applicationPath: applicationPath, otherCopies: otherCopies)
 
 		models.append(model)
 
