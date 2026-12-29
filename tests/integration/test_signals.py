@@ -316,6 +316,15 @@ class UnfinishedResetTest(DaemonTestCase):
         self.assertIn("2027-01-04 20.15.00.unfinished\"", result.stdout + result.stderr)
         self.assertFalse(os.path.exists(server.path("database")))
         self.assertEqual(0, server.run_to_completion("-t").returncode)
+        # Nor does anything else change the files.
+        before = {name: server.read(name) for name in ("users", "groups", "banlist")}
+        for command in (("backup-database", "copy"), ("restore-database",), ("restore-accounts", "-y"), ("lift-bans",)):
+            with self.subTest(command=command):
+                result = server.run_to_completion(*command)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("2027-01-04 20.15.00.unfinished\"", result.stderr)
+        self.assertFalse(os.path.exists(server.path("copy")))
+        self.assertEqual(before, {name: server.read(name) for name in before})
         os.rename(folder + ".unfinished", folder)
         server.start()
         self.assert_alive(server)

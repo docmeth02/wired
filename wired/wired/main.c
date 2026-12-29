@@ -284,8 +284,11 @@ int main(int argc, const char **argv) {
 	if(!wd_settings_read_config())
 		exit(1);
 	
-	if(has_command)
+	if(has_command) {
+		wd_check_reset();
+		
 		exit(wd_maintenance_run(argc - optind, argv + optind, wi_string_with_cstring(current_path)));
+	}
 
 	/* apply settings */
 	wd_settings_apply_settings();
