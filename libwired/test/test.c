@@ -28,6 +28,7 @@
  */
 
 #include <sys/time.h>
+#include <signal.h>
 #include <time.h>
 
 #include <wired/wired.h>
@@ -62,6 +63,9 @@ int main(int argc, const char **argv) {
 	
 	wi_log_plain = true;
 	wi_log_level = WI_LOG_DEBUG;
+	
+	/* as in the programs: closing a TLS connection that was cut writes to it, which would end this one on Linux */
+	signal(SIGPIPE, SIG_IGN);
 	
 	pool = wi_pool_init(wi_pool_alloc());
 
