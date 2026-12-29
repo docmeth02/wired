@@ -31,9 +31,15 @@
 #import "WCError.h"
 #import "WCSettings.h"
 #import <sys/mount.h>
+#import <poll.h>
+#import <signal.h>
 
 #define WCLaunchAgentLabel			@"com.zanka.WiredServer.agent"
 #define WCLaunchAgentRemoveTimeout	10.0
+
+/* More than macOS needs to run a program for the first time */
+#define WCLaunchctlTimeout			15.0
+#define WCLaunchctlTimedOut			-2
 
 @interface WCLaunchAgent(Private)
 
@@ -93,15 +99,21 @@
 
 
 
+/* launchctl can wait forever for launchd, for example for a job whose program is missing. The limit is also one for its
+   output, which another process can keep open. */
 - (int)_runLaunchctl:(NSArray *)arguments output:(NSString **)output {
-	NSTask		*task;
-	NSPipe		*pipe;
-	NSData		*data;
-	NSError		*error = NULL;
+	NSTask			*task;
+	NSPipe			*pipe;
+	NSMutableData	*data;
+	NSDate			*date;
+	NSError			*error = NULL;
+	struct pollfd	pfd;
+	char			buffer[4096];
+	ssize_t			bytes = 1;
 	
 	pipe = [NSPipe pipe];
 	task = [[[NSTask alloc] init] autorelease];
-	[task setExecutableURL:[NSURL fileURLWithPath:@"/bin/launchctl"]];
+	[task setExecutableURL:[NSURL fileURLWithPath:[self launchctlPath]]];
 	[task setArguments:arguments];
 	[task setStandardOutput:pipe];
 	[task setStandardError:pipe];
@@ -113,19 +125,44 @@
 		return -1;
 	}
 	
-	data = [[pipe fileHandleForReading] readDataToEndOfFile];
-	[task waitUntilExit];
+	data		= [NSMutableData data];
+	date		= [NSDate dateWithTimeIntervalSinceNow:[self launchctlTimeout]];
+	pfd.fd		= [[pipe fileHandleForReading] fileDescriptor];
+	pfd.events	= POLLIN;
+	
+	while(bytes > 0 && [date timeIntervalSinceNow] > 0.0) {
+		if(poll(&pfd, 1, 100) > 0) {
+			bytes = read(pfd.fd, buffer, sizeof(buffer));
+			
+			if(bytes > 0)
+				[data appendBytes:buffer length:bytes];
+		}
+	}
+	
+	while([task isRunning] && [date timeIntervalSinceNow] > 0.0)
+		usleep(5000);
 	
 	if(output)
 		*output = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+	
+	if([task isRunning]) {
+		kill([task processIdentifier], SIGKILL);
+		
+		return WCLaunchctlTimedOut;
+	}
 	
 	return [task terminationStatus];
 }
 
 
 
+/* Without an answer, it may still be there */
 - (BOOL)_isLoaded {
-	return ([self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:NULL] == 0);
+	int		status;
+	
+	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:NULL];
+	
+	return (status == 0 || status == WCLaunchctlTimedOut);
 }
 
 
@@ -183,6 +220,20 @@
 
 #pragma mark -
 
+- (NSString *)launchctlPath {
+	return @"/bin/launchctl";
+}
+
+
+
+- (NSTimeInterval)launchctlTimeout {
+	return WCLaunchctlTimeout;
+}
+
+
+
+#pragma mark -
+
 /* Only an application that stays where it is can have a server */
 - (BOOL)checkLocationOfApplication:(NSString *)path error:(NSError **)error {
 	struct statfs	sfs;
@@ -207,6 +258,13 @@
 - (BOOL)canStart:(NSError **)error {
 	if(![self checkLocationOfApplication:[[NSBundle mainBundle] bundlePath] error:error])
 		return NO;
+	
+	if(![[NSFileManager defaultManager] isExecutableFileAtPath:[self _programPath]]) {
+		if(error)
+			*error = [self programError];
+		
+		return NO;
+	}
 	
 	if([self _isDisabled]) {
 		if(error)
@@ -319,12 +377,14 @@
 
 #pragma mark -
 
+/* Without an answer, it may still run */
 - (BOOL)isRunning {
 	NSString	*output = NULL;
+	int			status;
 	
-	[self _runLaunchctl:[NSArray arrayWithObjects:@"list", [self label], NULL] output:&output];
+	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"list", [self label], NULL] output:&output];
 	
-	return [output containsString:@"\"PID\" ="];
+	return (status == WCLaunchctlTimedOut || [output containsString:@"\"PID\" ="]);
 }
 
 
@@ -339,6 +399,7 @@
 - (BOOL)startProgram:(NSString *)program error:(NSError **)error {
 	NSString	*path, *output = NULL;
 	NSData		*data;
+	BOOL		isLoaded;
 	int			status;
 	
 	if(![self remove:error])
@@ -356,18 +417,28 @@
 	/* launchd may delay a job that runs at load, so load it first and then ask for it */
 	status = [self _runLaunchctl:[NSArray arrayWithObjects:@"bootstrap", [self _domain], path, NULL] output:&output];
 	
-	if(status == 0)
+	isLoaded = (status == 0);
+	
+	if(isLoaded)
 		status = [self _runLaunchctl:[NSArray arrayWithObjects:@"kickstart", [self _serviceTarget], NULL] output:&output];
 	
 	[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
 	
-	if(status == 0)
+	/* A program that is only slow must not be taken for one that can't be run */
+	if(status == 0 || (status == WCLaunchctlTimedOut && [self isRunning]))
 		return YES;
 	
 	if(error) {
-		*error = [self _errorWithReason:
-			[[output componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] objectAtIndex:0]];
+		if(status != WCLaunchctlTimedOut)
+			*error = [self _errorWithReason:[[output componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]] objectAtIndex:0]];
+		else if(isLoaded)
+			*error = [self programError];
+		else
+			*error = [self _errorWithReason:NSLocalizedString(@"unknown", @"Launch agent error reason")];
 	}
+	
+	/* launchd would go on trying */
+	[self remove:NULL];
 	
 	return NO;
 }
@@ -402,9 +473,20 @@
 
 
 /* What launchd says about a job that is not running */
+- (NSError *)programError {
+	return WCErrorWithDescription(
+		NSLocalizedString(@"The server program could not be started", @"Launch agent error"),
+		NSLocalizedString(@"Is Wired Classic Server still in the Applications folder? If you have moved it, quit it and open it again. Otherwise, replace it with a fresh copy from the download.", @"Launch agent error description"));
+}
+
+
+
 - (NSError *)launchError {
 	NSString	*output = NULL, *line, *name;
 	NSRange		range;
+	
+	if(![[NSFileManager defaultManager] isExecutableFileAtPath:[self _programPath]])
+		return [self programError];
 	
 	[self _runLaunchctl:[NSArray arrayWithObjects:@"print", [self _serviceTarget], NULL] output:&output];
 	
