@@ -29,6 +29,8 @@ protocol Prompter: AnyObject {
 	/// Tells where everything is that a reset has replaced.
 	func announceReset(replaced urls: [URL])
 	/// Tells that a reset was interrupted and is undone, and where files are that were written meanwhile.
-	func announceRecovery(unused urls: [URL])
+	func announceRecovery(unused urls: [URL], isRunning: Bool)
+	/// Whether to try again to put the files back, after whatever was in the way is gone.
+	func triesAgain(after error: any Error) -> Bool
 	func show(_ error: any Error)
 }

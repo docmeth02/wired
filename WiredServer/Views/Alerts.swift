@@ -55,8 +55,12 @@ final class AlertPrompter: Prompter {
 		}
 	}
 
-	func announceRecovery(unused urls: [URL]) {
-		if Self.recoveryNotice(unused: urls).runModal() == .alertSecondButtonReturn {
+	func triesAgain(after error: any Error) -> Bool {
+		Self.recoveryFailure(error).runModal() == .alertFirstButtonReturn
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool) {
+		if Self.recoveryNotice(unused: urls, isRunning: isRunning).runModal() == .alertSecondButtonReturn {
 			NSWorkspace.shared.activateFileViewerSelecting(urls)
 		}
 	}
@@ -138,11 +142,23 @@ final class AlertPrompter: Prompter {
 		notice(String(localized: "The reset is finished"), String(localized: "What was replaced is here:\n\(paths(of: urls))"), of: urls)
 	}
 
-	static func recoveryNotice(unused urls: [URL]) -> NSAlert {
+	static func recoveryFailure(_ error: any Error) -> NSAlert {
+		let alert = NSAlert(error: error)
+
+		alert.addButton(withTitle: String(localized: "Try Again"))
+		alert.addButton(withTitle: String(localized: "Quit"))
+
+		return alert
+	}
+
+	static func recoveryNotice(unused urls: [URL], isRunning: Bool) -> NSAlert {
 		let explanation = String(localized: "The application or the Mac stopped before it was finished. The files were put back, and everything is as it was before.")
 		let unused = String(localized: "What the server wrote meanwhile is not used, but still here:\n\(paths(of: urls))")
 
-		return notice(String(localized: "A reset of the server was interrupted"), urls.isEmpty ? explanation : explanation + "\n\n" + unused, of: urls)
+		let state = isRunning ? String(localized: "The server is running.") : String(localized: "The server is not running.")
+
+		return notice(String(localized: "A reset of the server was interrupted"),
+			([explanation + " " + state] + (urls.isEmpty ? [] : [unused])).joined(separator: "\n\n"), of: urls)
 	}
 
 	private static func paths(of urls: [URL]) -> String {

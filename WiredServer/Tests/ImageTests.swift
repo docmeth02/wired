@@ -171,8 +171,10 @@ final class ImageTests: ServerAppTestCase {
 		alerts.append(password.alert)
 		alerts.append(PasswordDialog(nameForReset: "admin").alert)
 		alerts.append(AlertPrompter.resetNotice(replaced: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00")]))
-		alerts.append(AlertPrompter.recoveryNotice(unused: []))
-		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")]))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [], isRunning: false))
+		alerts.append(AlertPrompter.recoveryFailure(WCErrorWithDescription(String(localized: "The files of the server could not be put back"),
+			String(localized: "The folder “\("/Volumes/Archive")” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “\("/Users/anna/Library/Application Support/Wired Server/Replaced Files/2027-01-04 20.15.00.unfinished")”, or beside their places on other volumes."))))
+		alerts.append(AlertPrompter.recoveryNotice(unused: [URL(filePath: NSHomeDirectory() + "/Library/Application Support/Wired Server/news 2027-01-04 20.15.00.unused")], isRunning: true))
 
 		// Without the window behind them, they can only be drawn light.
 		for (index, alert) in alerts.enumerated() {

@@ -40,6 +40,8 @@ struct ServerReset {
 
 	private struct List: Codable {
 		let wasRunning: Bool
+		/// The system starts the server at login, but only once.
+		var bootSession = ServerReset.bootSession
 		let moves: [Move]
 	}
 
@@ -51,6 +53,7 @@ struct ServerReset {
 		var errors: [any Error] = []
 		/// The files could not even be put back.
 		var isStuck = false
+		var isRunning = false
 	}
 
 	/// Something that has to go, and what creates the new one.
@@ -260,6 +263,14 @@ struct ServerReset {
 
 	/// A wrong path in the configuration must not lead to anything else.
 	private func checkItems() throws {
+		let places = items().map(\.path) + (kind == .server ? [paths["picture folder"]!] : [])
+
+		// What isn't found there now would meet the new settings later.
+		if let folder = places.map({ ($0 as NSString).deletingLastPathComponent }).first(where: { !Self.exists($0) }) {
+			throw Self.error(String(localized: "The folder “\(folder)” is missing"),
+				String(localized: "Nothing was changed. If it is on a volume that is not connected, connect it. Otherwise correct the path in etc/wired.conf in the data folder first."))
+		}
+
 		let filesPath = paths["files"]!, dataPath: String = WCDataPath()
 		// Somebody may share a folder that has the data folder in it.
 		let sharesData = Self.isInside(dataPath, filesPath)
@@ -410,7 +421,11 @@ struct ServerReset {
 	/// database with what is still in its log. It only reads otherwise, as SQLite would write into a file that is no database.
 	private func checkUse() throws {
 		if (try? WCServer.shared().checkPort(port)) != nil {
-			try WCServer.shared().checkUse(ofPort: port)
+			do {
+				try WCServer.shared().checkUse(ofPort: port)
+			} catch {
+				throw Self.error(error.localizedDescription, Self.useByOthers)
+			}
 		}
 
 		// Not even that is written if it is among the shared files.
@@ -425,9 +440,12 @@ struct ServerReset {
 		// Whatever else is wrong with it, it can be moved.
 		if [SQLITE_BUSY, SQLITE_LOCKED].contains(sqlite3_exec(database,
 			"PRAGMA locking_mode = EXCLUSIVE; SELECT COUNT(*) FROM sqlite_master; PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)) {
-			throw Self.error(String(localized: "The database of the server is in use"),
-				String(localized: "Another program uses it, perhaps a server that was started in Terminal. Quit that program and try again. Nothing was changed."))
+			throw Self.error(String(localized: "The database of the server is in use"), Self.useByOthers)
 		}
+	}
+
+	private static var useByOthers: String {
+		String(localized: "Another program uses it, perhaps a server that was started in Terminal. Quit that program and try again. Nothing was changed.")
 	}
 
 	private func replace(password: String?, wasRunning: Bool) throws -> [URL] {
@@ -568,8 +586,17 @@ struct ServerReset {
 		!unfinishedFolders.isEmpty
 	}
 
-	/// The server runs again if it was running before, or if it would have started at login: it doesn't start as long as there is
-	/// a folder that is not finished. `nil` if there is none any more.
+	private static var bootSession: String {
+		var session = [UInt8](repeating: 0, count: 64)
+		var size = session.count
+
+		sysctlbyname("kern.bootsessionuuid", &session, &size, nil, 0)
+
+		return String(decoding: session.prefix { $0 != 0 }, as: UTF8.self)
+	}
+
+	/// The server runs again if it was running before, or if it would have started at a login since: it doesn't start as long as
+	/// there is a folder that is not finished. `nil` if there is none any more.
 	static func recover() throws -> Outcome? {
 		try withLock(waits: true) {
 			let folders = unfinishedFolders
@@ -577,7 +604,7 @@ struct ServerReset {
 			if folders.isEmpty { return nil }
 
 			var outcome = Outcome()
-			var wasRunning = WCServer.shared().isRunning() || WCLaunchAgent.shared().startsAtLogin()
+			var wasRunning = WCServer.shared().isRunning()
 
 			try stopServer()
 			// One from before resets were known may be running. It would write to the files that are put back.
@@ -593,6 +620,8 @@ struct ServerReset {
 			if wasRunning {
 				start(&outcome)
 			}
+
+			outcome.isRunning = WCServer.shared().isRunning()
 
 			return outcome
 		}
@@ -612,8 +641,17 @@ struct ServerReset {
 			return (false, [])
 		}
 
+		let failure = String(localized: "The files of the server could not be put back")
+
+		guard let list = try? PropertyListDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: path))) else {
+			throw error(failure, String(localized: "“\(path)”, the list of what was replaced, can’t be read. Quit the application and move the files from its folder back by hand: “wired.conf” to “etc”, the others to the data folder. Then remove “.unfinished” from the name of the folder."))
+		}
+
+		if let missingFolder = list.moves.lazy.compactMap({ missingFolder(of: $0, in: folder) }).first {
+			throw error(failure, String(localized: "The folder “\(missingFolder)” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “\(folder.path)”, or beside their places on other volumes."))
+		}
+
 		do {
-			let list = try PropertyListDecoder().decode(List.self, from: Data(contentsOf: URL(filePath: path)))
 			let unused = try list.moves.reversed().compactMap { try undo($0, of: list.moves, in: folder) }
 
 			if !keepsNewFiles {
@@ -623,11 +661,25 @@ struct ServerReset {
 			try synchronize(folder.path)
 			try FileManager.default.removeItem(at: folder)
 
-			return (list.wasRunning, keepsNewFiles ? unused.map { URL(filePath: $0) } : [])
+			let wouldHaveStarted = list.bootSession != bootSession && WCLaunchAgent.shared().startsAtLogin()
+
+			return (list.wasRunning || wouldHaveStarted, keepsNewFiles ? unused.map { URL(filePath: $0) } : [])
 		} catch {
-			throw Self.error(String(localized: "The files of the server could not be put back"),
+			throw Self.error(failure,
 				String(localized: "They are in “\(folder.path)”. The application tries it again when you open it. \(error.localizedDescription)"))
 		}
+	}
+
+	/// A volume may not be connected, or only leave the empty folder where it is mounted. Its files are not there then, as if they
+	/// had never been moved.
+	private static func missingFolder(of move: Move, in folder: URL) -> String? {
+		let path = absolutePath(move.path), place = (path as NSString).deletingLastPathComponent
+
+		if !exists(place) { return place }
+
+		guard let savedPath = move.savedPath, savedPath.hasPrefix("/"), !exists(savedPath), !exists(path) else { return nil }
+
+		return volume(of: place) == volume(of: folder.path) ? place : nil
 	}
 
 	/// Returns where the new file is now, if it was in use.

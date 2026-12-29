@@ -47,14 +47,19 @@ final class ServerModel {
 		guard !isLoaded, progress == nil else { return }
 
 		if ServerReset.isUnfinished {
-			run(String(localized: "Putting back the files of the server…"), task: ServerReset.recover) { result in
-				guard let result else { return self.quit() }
+			run(String(localized: "Putting back the files of the server…"), task: { Result { try ServerReset.recover() } }) { result in
+				switch result {
+				case .success(let outcome)?:
+					self.open()
 
-				self.open()
-
-				if let outcome = result {
-					outcome.errors.forEach(self.prompter.show)
-					self.prompter.announceRecovery(unused: outcome.unused)
+					if let outcome {
+						outcome.errors.forEach(self.prompter.show)
+						self.prompter.announceRecovery(unused: outcome.unused, isRunning: outcome.isRunning)
+					}
+				case .failure(let error)?:
+					self.prompter.triesAgain(after: error) ? self.open() : self.quit()
+				case nil:
+					break
 				}
 			}
 
