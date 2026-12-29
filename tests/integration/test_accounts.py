@@ -32,7 +32,7 @@ class AccountTest(DaemonTestCase):
         fields = user_fields("new", "pässword", post_news=1, download_speed=1000, upload_limit=4294967295)
         self.assertEqual([], admin.exchange("CREATEUSER", *fields))
         # The last field, the files folder of the user, is stored empty.
-        stored = server.read("users").splitlines()[-1].split(":")
+        stored = server.read_accounts("users").splitlines()[-1].split(":")
         self.assertRegex(stored[1], STORED_PASSWORD)
         self.assertEqual(without_password(fields + [""]), without_password(stored))
         self.assertEqual(with_hidden_password(fields), admin.request("READUSER", "new", reply=600).fields)
@@ -60,7 +60,7 @@ class AccountTest(DaemonTestCase):
         server = self.start_server(target={"files": "/folder"})
         admin = self.login(server, "admin")
         admin.exchange("EDITUSER", *user_fields("target", download=1))
-        self.assertTrue(server.read("users").splitlines()[-1].endswith(":/folder"))
+        self.assertTrue(server.read_accounts("users").splitlines()[-1].endswith(":/folder"))
 
     def test_delete_user(self):
         server = self.start_server(target={}, bystander={})
@@ -73,7 +73,7 @@ class AccountTest(DaemonTestCase):
         server = self.start_server(member={"group": "group"})
         admin = self.login(server, "admin")
         self.assertEqual([], admin.exchange("CREATEGROUP", *group_fields("group", broadcast=1)))
-        self.assertEqual(account_line(group_fields("group", broadcast=1) + [""]), server.read("groups"))
+        self.assertEqual(account_line(group_fields("group", broadcast=1) + [""]), server.read_accounts("groups"))
         self.assertEqual(["group"], self.names(admin, "GROUPS"))
         member = self.login(server, "member")
         self.assertEqual("1", member.request("PRIVILEGES", reply=602).fields[1])

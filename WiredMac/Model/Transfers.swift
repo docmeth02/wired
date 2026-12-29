@@ -10,12 +10,18 @@ private final class Waiter {
 		case failure
 		/// The server can't do something, which may be this upload.
 		case doubt
+		/// The server has ended the transfer before it could begin.
+		case end(ServerError)
 	}
 
 	let transfer: Transfer
 	let replies: AsyncStream<Reply>.Continuation
 	/// Whether the server has said anything about the transfer since it was asked for it.
 	var hasAnswer = false
+	/// The number by which the server names the transfer. Otherwise it only tells the path.
+	var tag: Tag?
+	/// Whether nobody waits for the beginning any longer.
+	var isOver = false
 	/// The position in the queue of the server.
 	var position: UInt32?
 	/// Shows the position after a moment.
@@ -25,9 +31,51 @@ private final class Waiter {
 	/// Asks again after a while, until the server says something about the transfer.
 	var nextCheck: Task<Void, Never>?
 
+	/// How the server has ended a transfer after its beginning.
+	enum End {
+		case complete
+		case failure(ServerError)
+		/// The server hasn't told it, like every one for Wired 1.1.
+		case unknown
+	}
+
+	private let (ends, end) = AsyncStream<End>.makeStream()
+
 	init(_ transfer: Transfer, replies: AsyncStream<Reply>.Continuation) {
 		self.transfer = transfer
 		self.replies = replies
+	}
+
+	func receiveEnd(_ error: ServerError?) {
+		if !isOver, let error {
+			replies.yield(.end(error))
+		} else {
+			end.yield(error.map(End.failure) ?? .complete)
+			end.finish()
+		}
+	}
+
+	/// The connection has ended, so the server will not tell the end.
+	func loseEnd() {
+		end.finish()
+	}
+
+	/// Waits until the server tells how the transfer has ended.
+	func end(within limit: Duration) async -> End {
+		guard tag != nil else { return .unknown }
+
+		let timer = Task { [end] in
+			try await Task.sleep(for: limit)
+			end.finish()
+		}
+
+		defer { timer.cancel() }
+
+		for await end in ends {
+			return end
+		}
+
+		return .unknown
 	}
 
 	/// The server has said something about the transfer, so it knows it.
@@ -63,6 +111,10 @@ final class Transfers {
 	private static let maximumActive = 10
 	/// How long to wait after the server has refused another transfer in its queue.
 	private static let retryDelay = Duration.seconds(30)
+	/// How long to wait until the server tells that it has an upload completely. Then it is asked for the file.
+	private static let confirmationLimit = Duration.seconds(30)
+	/// The same if the connection was lost before everything was sent.
+	private static let lossLimit = Duration.seconds(5)
 	/// How many names are tried for a download, "name 2" and so on.
 	private static let maximumNames = 1000
 
@@ -80,6 +132,9 @@ final class Transfers {
 	/// How long an upload is left alone after the server seems to have it still in its queue. Each check costs the server a second.
 	@ObservationIgnored var checkDelay = Duration.seconds(300)
 
+	/// How long to wait before a transfer continues whose connection broke, each time that it has not come any further.
+	@ObservationIgnored var recoveryDelays: [Duration] = [.seconds(1), .seconds(3), .seconds(10), .seconds(30)]
+
 	/// Called with a file that was loaded for a preview, in a folder that has to be removed.
 	@ObservationIgnored var showPreview: (URL, PreviewKind) -> Void = { _, _ in }
 
@@ -90,6 +145,8 @@ final class Transfers {
 
 	/// By the path on the server.
 	@ObservationIgnored private var waiting: [String: Waiter] = [:]
+	/// Those that have a tag, also after they have begun, until the server tells their end.
+	@ObservationIgnored private var tagged: [Tag: Waiter] = [:]
 	/// The paths on the server of what is not finished.
 	private let remotePaths = ReservedPaths()
 	/// Those that were removed, but may still use their files.
@@ -351,6 +408,10 @@ final class Transfers {
 				transfer.change(to: .disconnected)
 			}
 		}
+
+		// The next connection begins with the same tags.
+		tagged.values.forEach { $0.loseEnd() }
+		tagged = [:]
 	}
 
 	func close() {
@@ -362,15 +423,28 @@ final class Transfers {
 
 	// MARK: - Replies
 
-	func receive(_ ticket: TransferTicket, for path: String) {
-		guard let waiter = waiting[path] else { return }
+	/// Finds out which transfer the server means. Several can have had the same path.
+	private func waiter(for path: String, tag: Tag?) -> Waiter? {
+		if let tag {
+			return tagged[tag].flatMap { $0.isOver ? nil : $0 }
+		}
+
+		return waiting[path].flatMap { $0.tag == nil ? $0 : nil }
+	}
+
+	func receive(_ ticket: TransferTicket, for path: String, tag: Tag?) {
+		guard let waiter = waiter(for: path, tag: tag) else { return }
 
 		waiter.receiveAnswer(position: nil)
 		waiter.replies.yield(.ticket(ticket))
 	}
 
-	func receiveQueuePosition(_ position: UInt32, for path: String) {
-		guard let waiter = waiting[path] else { return }
+	func receiveEnd(of tag: Tag, error: ServerError?) {
+		tagged.removeValue(forKey: tag)?.receiveEnd(error)
+	}
+
+	func receiveQueuePosition(_ position: UInt32, for path: String, tag: Tag?) {
+		guard let waiter = waiter(for: path, tag: tag) else { return }
 
 		let transfer = waiter.transfer
 
@@ -407,6 +481,15 @@ final class Transfers {
 		return true
 	}
 
+	/// The server could not begin with an upload in its queue, and has removed it. If there is only one, it is asked for that again.
+	func receiveQueueFailure() {
+		switch waiting.values.count(where: { $0.position != nil && $0.transfer.direction == .upload }) {
+		case 0: break
+		case 1: receiveFailure()
+		default: alerts.show(TransferError.unknownUpload, of: session?.name)
+		}
+	}
+
 	/// The server could not do something, which was either the last command or the first upload in its queue.
 	func receiveDoubtfulFailure() {
 		let uploads = waiting.values.filter { $0.position != nil && !$0.isChecking && $0.transfer.direction == .upload }
@@ -417,6 +500,11 @@ final class Transfers {
 	// MARK: - Work
 
 	private func run(_ transfer: Transfer) async {
+		while await attempt(transfer) {}
+	}
+
+	/// Returns whether the transfer has to go on where its connection broke.
+	private func attempt(_ transfer: Transfer) async -> Bool {
 		let connection = session?.connectionCount
 
 		do {
@@ -436,31 +524,73 @@ final class Transfers {
 			}
 
 			// Its last file may have become complete just when the user has removed it.
-			guard !ending.contains(where: { $0 === transfer }) else { return }
+			guard !ending.contains(where: { $0 === transfer }) else { return false }
 
 			finish(transfer)
 		} catch {
 			// Whoever has cancelled the transfer has also changed its state.
-			guard !Task.isCancelled else { return }
+			guard !Task.isCancelled else { return false }
 
 			if let error = error as? ServerError, error.code == .queueLimitExceeded {
 				transfer.change(to: .queued)
 
-				return waitForServer()
+				waitForServer()
+
+				return false
 			}
 
 			if error is LinkError {
-				// The connection of a transfer may be lost just before that of the user. The next answer of the server, or its
-				// absence, tells whether that is still there.
-				try? await perform([.stat(path: "/")])
+				await checkArrival(of: transfer)
 
-				guard !Task.isCancelled else { return }
+				guard !Task.isCancelled else { return false }
+
+				if session?.isConnected == true, connection == session?.connectionCount, let delay = recoveryDelay(for: transfer, after: error) {
+					transfer.change(to: .recovering)
+					try? await Task.sleep(for: delay)
+
+					guard !Task.isCancelled else { return false }
+
+					transfer.change(to: .requested)
+
+					return true
+				}
 			}
 
 			fail(transfer, with: error, isNewConnection: connection != session?.connectionCount)
 		}
 
 		endWaiting()
+
+		return false
+	}
+
+	/// Finds out how far a transfer has come whose connection was lost.
+	///
+	/// That may happen just before the connection of the user is lost. The answer of the server, or its absence, tells whether
+	/// that is still there.
+	private func checkArrival(of transfer: Transfer) async {
+		measure(transfer)
+
+		if transfer.direction == .upload, let item = transfer.currentItem {
+			if let info = try? await visibleFileInfo(item.remotePath + DownloadLocation.partialExtension) {
+				transfer.noteArrival(of: info.size)
+			}
+		} else {
+			transfer.noteArrival()
+			try? await perform([.stat(path: "/")])
+		}
+	}
+
+	/// How long to wait before a transfer goes on after an error, or `nil` if it doesn't.
+	private func recoveryDelay(for transfer: Transfer, after error: any Error) -> Duration? {
+		switch error as? LinkError {
+		// Servers for Wired 1.1 may cut the connection of an upload that they can't store, instead of ending it.
+		case .lost where transfer.direction == .download || session?.hasCertainErrors == true: break
+		case .notConnected where transfer.lossCount > 0: break
+		default: return nil
+		}
+
+		return recoveryDelays.indices.contains(transfer.lossCount) ? recoveryDelays[transfer.lossCount] : nil
 	}
 
 	private func begin(_ transfer: Transfer, size: UInt64, offset: UInt64, progress: TransferProgress) {
@@ -516,7 +646,7 @@ final class Transfers {
 			transfer.change(to: .disconnected)
 			start(transfer)
 		} else {
-			// What was lost alone doesn't go on by itself, except after the next login.
+			// What was lost alone goes on after the next login at the latest.
 			transfer.change(to: isLost ? .disconnected : .stopped, failure: error.fullDescription)
 			alerts.showTransferFailure(error, of: transfer.name)
 		}
@@ -612,7 +742,7 @@ final class Transfers {
 			if let kind = transfer.previewKind, info.size > kind.maximumSize { throw TransferError.tooLarge(transfer.name) }
 
 			let (location, offset) = try await place(item, of: transfer, info: info)
-			let ticket = try await ticket(for: transfer, path: item.remotePath, requestedWith: .get(path: item.remotePath, offset: offset))
+			let (ticket, _) = try await ticket(for: transfer, path: item.remotePath, requestedWith: .get(path: item.remotePath, offset: offset))
 
 			// A download can only continue where the file ends, or before.
 			guard ticket.offset <= min(offset, info.size) else { throw TransferError.invalidOffset }
@@ -657,6 +787,9 @@ final class Transfers {
 			return (file, FileInfo(size: try file.size, checksum: try file.checksum()))
 		}
 
+		var failure: ServerError?
+		var end = LinkError.closedByServer
+
 		for _ in 0..<Self.maximumAttempts {
 			var arrival = Arrival.partial
 
@@ -671,7 +804,7 @@ final class Transfers {
 					// The next attempt sends it again, unless the server has received it late.
 					transfer.sentConnectionCount = nil
 
-					throw LinkError.closedByServer
+					throw end
 				case .gone:
 					return transfer.finishItem(isConfirmed: false)
 				case .partial, .nothing, .hidden:
@@ -680,9 +813,10 @@ final class Transfers {
 			}
 
 			let ticket: TransferTicket
+			let waiter: Waiter
 
 			do {
-				ticket = try await self.ticket(for: transfer, path: item.remotePath,
+				(ticket, waiter) = try await self.ticket(for: transfer, path: item.remotePath,
 					requestedWith: .put(path: item.remotePath, size: info.size, checksum: info.checksum))
 			} catch let error as ServerError where error.code == .fileExists && transfer.hasSentItem {
 				if arrival == .hidden {
@@ -699,8 +833,12 @@ final class Transfers {
 
 			guard ticket.offset <= info.size else { throw TransferError.invalidOffset }
 
-			// Somebody has already taken the file away. Never send all of it twice.
-			if transfer.hasSentItem, ticket.offset == 0, info.size > 0 {
+			// Never send all of it twice. Without a failure, somebody has already taken the file away.
+			if transfer.hasSentItem || failure != nil, ticket.offset == 0, info.size > 0 {
+				try? await self.connection().giveBack(ticket)
+
+				if let failure { throw failure }
+
 				return transfer.finishItem(isConfirmed: false)
 			}
 
@@ -711,12 +849,47 @@ final class Transfers {
 			// Now it is certain that not all of it had arrived.
 			transfer.hasSentItem = false
 			transfer.sentConnectionCount = session?.connectionCount
-			try await connection.send(info.size - ticket.offset, with: ticket, from: file)
+
+			do {
+				end = try await connection.send(info.size - ticket.offset, with: ticket, from: file)
+				transfer.hasSentItem = true
+			} catch let error as LinkError {
+				switch error {
+				case .lost, .closedByServer: end = error
+				default: throw error
+				}
+			}
+
+			let isSent = transfer.hasSentItem
+
 			measure(transfer)
-			transfer.hasSentItem = true
+
+			switch await waiter.end(within: isSent ? Self.confirmationLimit : Self.lossLimit) {
+			case .complete:
+				return transfer.finishItem()
+
+			case .failure(let error):
+				transfer.hasSentItem = false
+				failure = error
+
+				switch error.code {
+				// The server doesn't tell the reason, but this is one.
+				case .commandFailed where end != .closedByServer || !isSent: throw end
+				// A part may be missing.
+				case .commandFailed: break
+				case .fileExists: throw TransferError.nameTaken(RemotePath.name(of: item.remotePath).printableLine)
+				default: throw error
+				}
+
+			case .unknown where !isSent:
+				throw end
+
+			case .unknown:
+				break
+			}
 		}
 
-		throw LinkError.closedByServer
+		throw failure ?? end
 	}
 
 	/// What compares two files.
@@ -772,13 +945,14 @@ final class Transfers {
 	}
 
 	/// Asks for a transfer, and waits until it can begin. That may take hours if the server has a queue.
-	private func ticket(for transfer: Transfer, path: String, requestedWith command: Command) async throws -> TransferTicket {
+	private func ticket(for transfer: Transfer, path: String, requestedWith command: Command) async throws -> (TransferTicket, Waiter) {
 		let (replies, continuation) = AsyncStream<Waiter.Reply>.makeStream(bufferingPolicy: .bufferingNewest(1))
 		let waiter = Waiter(transfer, replies: continuation)
 
 		waiting[path] = waiter
 		defer {
 			waiter.cancelTasks()
+			waiter.isOver = true
 
 			// The next transfer may already wait for the same file.
 			if waiting[path] === waiter {
@@ -788,13 +962,21 @@ final class Transfers {
 
 		try await request(command, for: waiter)
 
+		var hasFailed = false
+
 		for await reply in replies {
 			switch reply {
 			case .ticket(let ticket):
 				try Task.checkCancellation()
 
-				return ticket
+				return (ticket, waiter)
 
+			// The answer to another request has the reason, if it is still not possible.
+			case .end(let error) where error.code == .commandFailed && !hasFailed:
+				hasFailed = true
+				try await request(command, for: waiter)
+
+			case .end(let error): throw error
 			case .failure: try await request(command, for: waiter)
 			case .doubt: try await check(waiter, requestedWith: command, path: path)
 			}
@@ -807,10 +989,17 @@ final class Transfers {
 		waiter.hasAnswer = false
 
 		do {
-			try await perform([command])
-		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer {
+			try await perform([command], transferTag: { [weak self] tag in
+				waiter.tag = tag
+				self?.tagged[tag] = waiter
+			})
+		} catch let error as ServerError where error.code == .commandFailed && waiter.hasAnswer && session?.hasCertainErrors == false {
 			// The server has accepted this one, so it means another.
 			receiveFailure()
+		} catch {
+			// The server tells no end of what it has refused.
+			waiter.tag.map { tagged[$0] = nil }
+			throw error
 		}
 	}
 
@@ -842,18 +1031,17 @@ final class Transfers {
 	}
 
 	private func perform(_ commands: [Command], ignoring ignoredError: ServerError.Code? = nil,
-		receive: @escaping (ServerMessage) -> Void = { _ in }) async throws {
+		receive: @escaping (ServerMessage) -> Void = { _ in }, transferTag: @escaping (Tag) -> Void = { _ in }) async throws {
 		guard let session else { throw CancellationError() }
 
-		try await session.perform(commands, ignoring: ignoredError, receive: receive)
+		try await session.perform(commands, ignoring: ignoredError, receive: receive, transferTag: transferTag)
 		try Task.checkCancellation()
 	}
 
 	private func connection() throws -> TransferConnection {
 		guard let session else { throw CancellationError() }
 
-		return TransferConnection(address: ServerAddress(host: session.address.host, port: session.address.port + 1),
-			fingerprint: session.security.fingerprint)
+		return session.transferConnection
 	}
 
 	// MARK: - Places

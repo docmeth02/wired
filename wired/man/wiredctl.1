@@ -25,7 +25,7 @@
 .\" TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 .\" USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd Feb 5, 2007
+.Dd December 27, 2026
 .Dt WIREDCTL 1
 .Os
 .Sh NAME
@@ -36,6 +36,15 @@ server control interface
 .Sh SYNOPSIS
 .Nm wiredctl
 .Ar start | stop | restart | reload | register | index | config | configtest | certificate | status | help
+.Nm wiredctl
+.Cm backup-database Ar file
+.Nm wiredctl
+.Cm restore-database Op Ar file
+.Nm wiredctl
+.Cm restore-accounts Op Fl y
+.Op Ar name ...
+.Nm wiredctl
+.Cm lift-bans
 .Sh DESCRIPTION
 .Nm wiredctl
 is a frontend to
@@ -80,6 +89,11 @@ This is not needed for a new installation, because
 creates a certificate itself. Clients that remember the old certificate will notice the change.
 .It Va status
 Prints a status summary.
+.It Va backup-database , restore-database , restore-accounts , lift-bans
+Run the commands of
+.Xr wired 8
+with these names, which are described there. The server has to be stopped for
+.Va restore-database .
 .It Va help
 Prints a quick command guide.
 .El

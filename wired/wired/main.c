@@ -33,7 +33,9 @@
 #include <CoreServices/CoreServices.h>
 #endif
 
+#include <sys/param.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <signal.h>
 #include <syslog.h>
 #include <openssl/ssl.h>
@@ -41,13 +43,25 @@
 
 #include "accounts.h"
 #include "banlist.h"
+#include "boards.h"
 #include "connections.h"
+#include "events.h"
+#include "extensions.h"
 #include "files.h"
+#include "history.h"
 #include "logins.h"
 #include "main.h"
+#include "maintenance.h"
+#include "messages.h"
 #include "news.h"
+#include "pictures.h"
+#include "ratelimits.h"
+#include "profiles.h"
+#include "registration.h"
+#include "remotesettings.h"
 #include "server.h"
 #include "settings.h"
+#include "store.h"
 #include "trackers.h"
 #include "transfers.h"
 #include "version.h"
@@ -57,6 +71,7 @@ static wi_string_t *				wd_path_with_argument(const char *);
 static void						wd_usage(void);
 static void						wd_version(void);
 
+static void						wd_check_reset(void);
 static void						wd_write_pid(void);
 static void						wd_delete_pid(void);
 static void						wd_stop_status(void);
@@ -71,6 +86,7 @@ static void						wd_signals_init(void);
 static void						wd_block_signals(void);
 static int						wd_wait_signals(void);
 static void						wd_signal_thread(wi_runtime_instance_t *);
+static void						wd_signal_pipe(int);
 static void						wd_signal_crash(int);
 
 
@@ -87,6 +103,7 @@ _Atomic wi_uinteger_t					wd_current_uploads, wd_total_uploads;
 _Atomic wi_file_offset_t				wd_downloads_traffic, wd_uploads_traffic;
 
 static wi_boolean_t				wd_status_stopped;
+static pthread_t				wd_main_thread;
 
 
 int main(int argc, const char **argv) {
@@ -94,7 +111,8 @@ int main(int argc, const char **argv) {
 	wi_pool_t				*pool;
 	wi_string_t				*string, *root_path, *user, *group;
 	int						ch, facility;
-	wi_boolean_t			daemonize;
+	char					current_path[MAXPATHLEN];
+	wi_boolean_t			daemonize, has_command;
 
 #ifdef _WIN32
 	wd_windows_init();
@@ -126,8 +144,8 @@ int main(int argc, const char **argv) {
 	/* init reexec argument list */
 	arguments				= wi_array_init(wi_mutable_array_alloc());
 
-	/* parse command line switches */
-	while((ch = getopt(argc, (char * const *) argv, "46Dd:f:hi:L:ls:tuVvX")) != -1) {
+	/* parse command line switches, up to a command, which has its own ones */
+	while((ch = getopt(argc, (char * const *) argv, "+46Dd:f:hi:L:ls:tuVvX")) != -1) {
 		switch(ch) {
 			case '4':
 				wd_address_family = WI_ADDRESS_IPV4;
@@ -207,6 +225,20 @@ int main(int argc, const char **argv) {
 			wi_mutable_array_add_data(arguments, wi_string_with_cstring(optarg));
 	}
 
+	has_command = (optind < argc);
+	
+	if(has_command) {
+		if(!getcwd(current_path, sizeof(current_path)))
+			wi_strlcpy(current_path, "/", sizeof(current_path));
+		
+		daemonize		= false;
+		wi_log_syslog	= false;
+		wi_log_file		= false;
+		wi_log_stderr	= false;
+		wi_log_plain	= true;
+		wi_log_level	= WI_LOG_WARN;
+	}
+	
 	/* detach */
 	if(daemonize) {
 		wi_mutable_array_add_data(arguments, WI_STR("-X"));
@@ -242,21 +274,36 @@ int main(int argc, const char **argv) {
 	/* init subsystems */
 	wd_ssl_init();
 	wd_connections_init();
+	wd_messages_init();
 	wd_logins_init();
+	wd_store_init();
 	wd_accounts_init();
 	wd_chats_init();
+	wd_history_init();
+	wd_boards_init();
+	wd_ratelimits_init();
+	wd_registration_init();
+	wd_profiles_init();
 	wd_users_init();
 	wd_files_init();
 	wd_news_init();
 	wd_banlist_init();
+	wd_events_init();
 	wd_trackers_init();
 	wd_transfers_init();
+	wd_pictures_init();
 
 	/* read the config file */
 	wd_settings_init();
 
 	if(!wd_settings_read_config())
 		exit(1);
+	
+	if(has_command) {
+		wd_check_reset();
+		
+		exit(wd_maintenance_run(argc - optind, argv + optind, wi_string_with_cstring(current_path)));
+	}
 
 	/* apply settings */
 	wd_settings_apply_settings();
@@ -267,13 +314,15 @@ int main(int argc, const char **argv) {
 		exit(0);
 	}
 	
+	wd_check_reset();
+	
 	/* dump command line */
 	wi_log_info(WI_STR("Started as %@ %@"),
 		wi_process_path(wi_process()),
 		wi_array_components_joined_by_string(wi_process_arguments(wi_process()), WI_STR(" ")));
 	
 	/* init server */
-	wi_log_info(WI_STR("Starting Wired version %@"), wd_version_string);
+	wi_log_info(WI_STR("Starting Wired Classic version %@"), wd_version_string);
 	wd_server_init();
 	
 	/* switch user/group */
@@ -293,11 +342,34 @@ int main(int argc, const char **argv) {
 			wi_user_id(), wi_group_id());
 	}
 	
+	/* the accounts must have their identities before anybody logs in */
+	wd_store_open(wd_settings->database);
+	wd_accounts_identify();
+	wd_registration_update();
+	wd_banlist_update();
+	wd_events_update();
+	wd_history_update();
+	wd_boards_update();
+	wd_news_update();
+	wd_pictures_start();
+	wd_accounts_finish_deletions();
+	
+	/* clients of Wired 1.1 do not tell their users */
+	if(wd_history_time() > 0 && wd_store_is_available())
+		wi_log_info(WI_STR("The public chat is stored, see \"history time\" in the configuration"));
+	
 	/* create server threads after privilege drop */
-	wd_signals_init();
 	wd_block_signals();
+	wd_signals_init();
 	wd_users_schedule();
 	wd_transfers_schedule();
+	wd_pictures_schedule();
+	wd_history_schedule();
+	wd_boards_schedule();
+	wd_registration_schedule();
+	wd_profiles_schedule();
+	wd_banlist_schedule();
+	wd_events_schedule();
 	wd_settings_schedule_settings();
 	wd_server_create_threads();
 	wd_write_pid();
@@ -324,6 +396,7 @@ int main(int argc, const char **argv) {
 	/* dropped out */
 	wd_users_remove_all_users();
 	wd_stop_status();
+	wd_store_close();
 	wd_cleanup();
 	wi_log_close();
 	wi_release(pool);
@@ -362,6 +435,9 @@ static wi_string_t * wd_path_with_argument(const char *argument) {
 static void wd_usage(void) {
 	fprintf(stderr,
 "Usage: wired [-Dlhtv] [-d path] [-f file] [-i lines] [-L file] [-s facility]\n\
+       wired [-d path] [-f file] backup-database file\n\
+       wired [-d path] [-f file] restore-database [file]\n\
+       wired [-d path] [-f file] restore-accounts [-y] [name...]\n\
 \n\
 Options:\n\
     -4             listen on IPv4 addresses only\n\
@@ -386,15 +462,17 @@ By Axel Andersson <%s>\n", WD_BUGREPORT);
 
 static void wd_version(void) {
 #ifdef HAVE_CORESERVICES_CORESERVICES_H
-	fprintf(stderr, "Wired %s, protocol %s, %s, CoreFoundation %.1f\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s and %s, %s, CoreFoundation %.1f\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
+		WD_EXTENSIONS_PROTOCOL_VERSION,
 		SSLeay_version(SSLEAY_VERSION),
 		kCFCoreFoundationVersionNumber);
 #else
-	fprintf(stderr, "Wired %s, protocol %s, %s\n",
+	fprintf(stderr, "Wired Classic %s, protocol %s and %s, %s\n",
 		wi_string_cstring(wd_version_string),
 		wi_string_cstring(wd_protocol_version_string),
+		WD_EXTENSIONS_PROTOCOL_VERSION,
 		SSLeay_version(SSLEAY_VERSION));
 #endif
 
@@ -404,6 +482,25 @@ static void wd_version(void) {
 
 
 #pragma mark -
+
+/* Wired Classic Server replaces files with those of a new server, and puts them back if it was interrupted. Until then, some may
+   be new and others old. */
+static void wd_check_reset(void) {
+	wi_array_t		*contents;
+	wi_string_t		*name;
+	wi_uinteger_t	i;
+	
+	contents = wi_fs_directory_contents_at_path(WI_STR("Replaced Files"));
+	
+	for(i = 0; contents && i < wi_array_count(contents); i++) {
+		name = WI_ARRAY(contents, i);
+		
+		if(wi_string_has_suffix(name, WI_STR(".unfinished")))
+			wi_log_fatal(WI_STR("A reset of this server was interrupted, and the old files are in \"Replaced Files/%@\": Open Wired Classic Server, which puts them back, or see wired(8)"), name);
+	}
+}
+
+
 
 static void wd_write_pid(void) {
 	wi_string_t		*string;
@@ -500,6 +597,9 @@ static void wd_signals_init(void) {
 	signal(SIGFPE, wd_signal_crash);
 	signal(SIGBUS, wd_signal_crash);
 	signal(SIGSEGV, wd_signal_crash);
+	
+	wd_main_thread = pthread_self();
+	signal(SIGPIPE, wd_signal_pipe);
 }
 
 
@@ -519,6 +619,7 @@ static int wd_wait_signals(void) {
 void wd_signal_thread(wi_runtime_instance_t *arg) {
 	wi_pool_t		*pool;
 	int				signal;
+	wi_boolean_t	index_changed;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -533,19 +634,22 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 			case SIGHUP:
 				wi_log_info(WI_STR("Signal HUP received, reloading configuration"));
 
-				if(!wd_settings_read_config()) {
+				if(!wd_remotesettings_reload(&index_changed)) {
 					wi_log_error(WI_STR("Keeping the previous settings"));
 					break;
 				}
 				
-				wd_settings_apply_settings();
-				wd_settings_schedule_settings();
-				
 				wd_accounts_reload_accounts_for_all_users();
 				wd_accounts_warn_about_empty_passwords();
+				wd_history_update();
+				wd_events_update();
+				wd_boards_update();
+				wd_news_update();
+				wd_pictures_files_have_changed();
+				wd_accounts_finish_deletions();
 				
 				/* the old index lists other files */
-				if(wd_settings->index && wd_settings->index_changed)
+				if(wd_settings->index && index_changed)
 					wd_files_index(true);
 				
 				/* the list of trackers is a new one */
@@ -607,6 +711,14 @@ static void wd_windows_ignore_parameter(const wchar_t *expression, const wchar_t
 }
 
 #endif
+
+
+
+/* On macOS, threads that the system creates for its libraries don't block this one, and it would end the server there. The main
+   thread, which waits for it, blocks it. */
+static void wd_signal_pipe(int sigraised) {
+	pthread_kill(wd_main_thread, sigraised);
+}
 
 
 

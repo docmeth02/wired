@@ -18,6 +18,11 @@ struct SessionView: View {
 				Divider()
 			}
 
+			if !session.boards.bulletins.isEmpty {
+				BulletinBanner(model: model, session: session, bulletins: session.boards.bulletins)
+				Divider()
+			}
+
 			switch page {
 			case .chat:
 				ChatView(model: model, session: session, chat: session.publicChat)
@@ -31,6 +36,8 @@ struct SessionView: View {
 				MessagesView(model: model, session: session, messages: session.messages)
 			case .news:
 				NewsView(model: model, session: session)
+			case .boards:
+				BoardsView(model: model, session: session, boards: session.boards)
 			case .files:
 				FilesView(model: model, session: session)
 			case .search:
@@ -39,6 +46,22 @@ struct SessionView: View {
 				TransfersView(model: model, session: session)
 			case .accounts:
 				AccountsView(session: session, accounts: session.accounts)
+			case .codes:
+				InvitationCodesView(model: model, session: session, codes: session.codes)
+			case .pages:
+				PagesView(model: model, session: session, pages: session.pages)
+			case .newFiles:
+				NewFilesView(model: model, session: session, newFiles: session.newFiles)
+			case .applications:
+				ApplicationsView(model: model, session: session, applications: session.applications)
+			case .connects:
+				ConnectsView(model: model, session: session, connects: session.connects)
+			case .serverSettings:
+				ServerSettingsView(session: session, configuration: session.configuration)
+			case .monitor:
+				MonitorView(model: model, session: session, monitor: session.monitor)
+			case .eventLog:
+				EventLogView(model: model, session: session, log: session.eventLog)
 			}
 
 			if page != .transfers, let transfer = session.transfers.currentTransfer {
@@ -57,10 +80,19 @@ private extension SessionPage {
 		case .privateChat: String(localized: "Private Chat")
 		case .messages: String(localized: "Messages")
 		case .news: String(localized: "News")
+		case .boards: String(localized: "Boards")
 		case .files: String(localized: "Files")
 		case .search: String(localized: "Search")
 		case .transfers: String(localized: "Transfers")
 		case .accounts: String(localized: "Accounts")
+		case .codes: String(localized: "Invitation Codes")
+		case .pages: String(localized: "Sysop Pages")
+		case .applications: String(localized: "Applications")
+		case .connects: String(localized: "Last Connects")
+		case .newFiles: String(localized: "New Files")
+		case .serverSettings: String(localized: "Server Settings")
+		case .monitor: String(localized: "Monitor")
+		case .eventLog: String(localized: "Event Log")
 		}
 	}
 }
@@ -129,6 +161,57 @@ private struct LostBanner: View {
 			model.reconnect(session, password: password)
 			password = ""
 		}
+	}
+}
+
+/// The new topics that everybody on the server should see. Reading or closing them is enough.
+private struct BulletinBanner: View {
+	let model: AppModel
+	let session: Session
+	let bulletins: [BoardTopic]
+
+	var body: some View {
+		HStack(spacing: 10) {
+			Image(systemName: "megaphone")
+				.foregroundStyle(.tint)
+				.accessibilityHidden(true)
+
+			if let bulletin = bulletins.first {
+				Text(bulletin.title)
+					.fontWeight(.semibold)
+				+ Text(verbatim: bulletin.first.title.isEmpty ? "" : "  " + bulletin.first.text.string.prefix(200).split(whereSeparator: \.isNewline).joined(separator: " "))
+					.foregroundStyle(.secondary)
+			}
+
+			Spacer(minLength: 0)
+
+			if bulletins.count > 1 {
+				Text("and \(bulletins.count - 1) more")
+					.foregroundStyle(.secondary)
+					.fixedSize()
+			}
+
+			Button("Read") {
+				guard let bulletin = bulletins.first else { return }
+
+				model.show(.boards, of: session)
+				session.boards.open(bulletin)
+
+				if !session.isMember {
+					session.boards.dismiss([bulletin])
+				}
+			}
+			Button("Close", systemImage: "xmark") { session.boards.dismiss(bulletins) }
+				.labelStyle(.iconOnly)
+				.buttonStyle(.plain)
+				.foregroundStyle(.secondary)
+				.help("Mark as Read")
+		}
+		.lineLimit(1)
+		.padding(.horizontal, 16)
+		.frame(height: 48)
+		.background(.tint.opacity(0.1))
+		.accessibilityElement(children: .contain)
 	}
 }
 

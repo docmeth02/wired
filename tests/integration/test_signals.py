@@ -1,6 +1,7 @@
 """Signals, reloading the configuration, stopping, and command line options."""
 
 import os
+import re
 import signal
 import socket
 import ssl
@@ -67,6 +68,15 @@ class SignalTest(DaemonTestCase):
             self.assertEqual(["Renamed", "Changed"], connection.hello().fields[2:4])
         self.assert_alive(server)
 
+    def test_pipe_signal_after_a_folder_was_created(self):
+        """macOS then has threads of its own in the server. While the main thread was busy, one of them got the signal,
+        which ended the server."""
+        server = self.start_server()
+        for number in range(10):
+            self.assertEqual([], self.login(server, "admin").codes("FOLDER", "/%d" % number))
+            self.reload(server, description=number)
+        self.assert_alive(server)
+
     @unittest.skipIf(system.WINDOWS, "Windows has no named pipes among the files")
     def test_reload_while_starting(self):
         """Wired Classic Server.app sends the signal as soon as the process exists."""
@@ -78,6 +88,7 @@ class SignalTest(DaemonTestCase):
             with open(server.path("banner.png"), "wb") as file:
                 os.unlink(server.path("banner.png"))
                 server.write("banner.png", b"image")
+                wait_until(lambda: server.process, message="the process is not known")
                 server.send_signal(signal.SIGHUP)
                 file.write(b"image")
 
@@ -92,7 +103,8 @@ class SignalTest(DaemonTestCase):
         """Accounts edited by hand apply to users who are logged in."""
         server = self.start_server()
         guest = self.login(server)
-        server.write("users", account_line(user_fields("guest", broadcast=1)))
+        identity = "id=" + server.identities()["guest"]
+        server.write("users", account_line(user_fields("guest", files="", broadcast=1) + [identity]))
         self.reload(server)
         self.assertEqual("1", guest.wait_for(602).named(PRIVILEGES)["broadcast"])
         self.assertEqual([309], guest.codes("BROADCAST", "text"))
@@ -245,7 +257,8 @@ class SignalTest(DaemonTestCase):
                 daemon.write_config()
                 daemon.start()
                 paths = [daemon.path(daemon.name + suffix) for suffix in (".pid", ".status")]
-                self.assertEqual([True, True], [os.path.exists(path) for path in paths])
+                # The second one is written right after the first one, for which start() waits.
+                wait_until(lambda: all(map(os.path.exists, paths)))
                 self.assertEqual(0, daemon.stop())
                 self.assertEqual([False, False], [os.path.exists(path) for path in paths])
 
@@ -297,6 +310,31 @@ class SignalTest(DaemonTestCase):
         self.login(server).download("/readme.txt")
 
 
+class UnfinishedResetTest(DaemonTestCase):
+    def test_start(self):
+        """Wired Classic Server moves files. As long as some are old and others new, no server uses them."""
+        server = self.start_server(start=False)
+        folder = server.path("Replaced Files", "2027-01-04 20.15.00")
+        os.makedirs(folder + ".unfinished")
+        result = server.run_to_completion()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("2027-01-04 20.15.00.unfinished\"", result.stdout + result.stderr)
+        self.assertFalse(os.path.exists(server.path("database")))
+        self.assertEqual(0, server.run_to_completion("-t").returncode)
+        # Nor does anything else change the files.
+        before = {name: server.read(name) for name in ("users", "groups", "banlist")}
+        for command in (("backup-database", "copy"), ("restore-database",), ("restore-accounts", "-y"), ("lift-bans",)):
+            with self.subTest(command=command):
+                result = server.run_to_completion(*command)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("2027-01-04 20.15.00.unfinished\"", result.stderr)
+        self.assertFalse(os.path.exists(server.path("copy")))
+        self.assertEqual(before, {name: server.read(name) for name in before})
+        os.rename(folder + ".unfinished", folder)
+        server.start()
+        self.assert_alive(server)
+
+
 class CommandLineTest(DaemonTestCase):
     def test_config_test(self):
         server = self.start_server(start=False)
@@ -321,9 +359,10 @@ class CommandLineTest(DaemonTestCase):
                         self.assertIn("line %d: " % (config.count("\n") + 1), result.stdout + result.stderr)
 
     def test_version(self):
-        for start, name in ((self.start_server, "Wired"), (self.start_tracker, "Wired Tracker")):
+        for start, name, protocol in ((self.start_server, "Wired Classic", "1.1 and 1.2"),
+                                      (self.start_tracker, "Wired Tracker", "1.0")):
             result = start(start=False).run_to_completion("-v")
-            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol 1\.[01]," % (name, FULL_VERSION))
+            self.assertRegex(result.stderr, r"(?m)^%s %s, protocol %s," % (name, FULL_VERSION, re.escape(protocol)))
 
     def test_missing_config(self):
         server = self.start_server(start=False)

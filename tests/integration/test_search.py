@@ -5,6 +5,7 @@ import signal
 import time
 import unicodedata
 
+import client
 from harness import DROPBOX, DaemonTestCase, FILE, FOLDER, wait_until
 
 
@@ -113,7 +114,8 @@ class SearchTest(DaemonTestCase):
     def test_missing_index_file(self):
         server = self.start_indexed()
         os.unlink(server.path("files.index"))
-        self.assertEqual([520, 421], self.login(server).codes("SEARCH", "readme"))
+        # the error is in the result of a tagged command, which comes last
+        self.assertEqual([421, 520] if client.TAGGED else [520, 421], self.login(server).codes("SEARCH", "readme"))
 
     def test_existing_index_is_reused(self):
         """After a restart the server does not index again and still knows the totals."""

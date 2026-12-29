@@ -37,6 +37,7 @@ WI_TEST_EXPORT void						wi_test_error_string(void);
 WI_TEST_EXPORT void						wi_test_random(void);
 WI_TEST_EXPORT void						wi_test_log_limit(void);
 WI_TEST_EXPORT void						wi_test_log_escape(void);
+WI_TEST_EXPORT void						wi_test_log_long_lines(void);
 
 
 
@@ -166,4 +167,76 @@ void wi_test_log_escape(void) {
 		WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, wi_string_with_format(WI_STR("Info: %s\n"), texts[i].line), 0), "%lu", i);
 	
 	WI_TEST_ASSERT_TRUE(wi_string_contains_string(string, WI_STR("Info: a\\x00b\n"), 0), "");
+}
+
+
+
+/* the start and the end of a long line stay, and no character is torn apart */
+void wi_test_log_long_lines(void) {
+	static const char	*fillers[] = { "x", "\303\244", "\342\202\254", "\360\237\230\200", "\033", "\\", "\\\303\244", "\\\033" };
+	wi_mutable_string_t	*text;
+	wi_string_t			*string, *line;
+	wi_array_t			*lines;
+	wi_uinteger_t		i, j, k;
+	
+	wi_log_path	= wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
+	wi_log_file	= true;
+	
+	for(i = 0; i < WI_ARRAY_SIZE(fillers); i++) {
+		/* so that both ends of what is left out are at each place of a character */
+		for(j = 0; j < 8; j++) {
+			text = wi_mutable_string();
+			
+			for(k = 0; k < j; k++)
+				wi_mutable_string_append_cstring(text, "-");
+			
+			for(k = 0; k < 10000; k++)
+				wi_mutable_string_append_cstring(text, fillers[i]);
+			
+			for(k = 0; k < j; k++)
+				wi_mutable_string_append_cstring(text, "-");
+			
+			wi_log_info(WI_STR("start %@ end"), text);
+		}
+	}
+	
+	/* one that just fits */
+	text = wi_mutable_string();
+	
+	for(k = 0; k < 4096; k++)
+		wi_mutable_string_append_cstring(text, "y");
+	
+	wi_log_info(WI_STR("%@"), text);
+	
+	wi_log_file	= false;
+	string		= wi_autorelease(wi_string_init_with_contents_of_file(wi_string_alloc(), wi_log_path));
+	lines		= wi_string_components_separated_by_string(string, WI_STR("\n"));
+	
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_log_path), "%m");
+	WI_TEST_ASSERT_EQUALS(wi_array_count(lines), 8 * WI_ARRAY_SIZE(fillers) + 2, "");
+	WI_TEST_ASSERT_TRUE(wi_string_is_utf8(string), "");
+	
+	for(i = 0; i < 8 * WI_ARRAY_SIZE(fillers); i++) {
+		line = WI_ARRAY(lines, i);
+		
+		WI_TEST_ASSERT_TRUE(wi_string_length(line) > 4000 && wi_string_length(line) < 4300, "%lu: %lu", i, wi_string_length(line));
+		WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR("Info: start "), 0), "%@", line);
+		WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR(" bytes left out ...] "), 0), "%@", line);
+		WI_TEST_ASSERT_TRUE(wi_string_has_suffix(line, WI_STR(" end")), "%@", line);
+		
+		if(strcmp(fillers[i / 8], "\033") == 0) {
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR("\\x1b [... "), 0), "%@", line);
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR(" ...] \\x1b"), 0), "%@", line);
+		}
+		
+		/* a backslash of the text itself directly before each of them */
+		if(strcmp(fillers[i / 8], "\\\033") == 0) {
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR("\\x1b [... "), 0) ||
+								wi_string_contains_string(line, WI_STR("\\x1b\\ [... "), 0), "%@", line);
+			WI_TEST_ASSERT_TRUE(wi_string_contains_string(line, WI_STR(" ...] \\x1b\\"), 0) ||
+								wi_string_contains_string(line, WI_STR(" ...] \\\\x1b"), 0), "%@", line);
+		}
+	}
+	
+	WI_TEST_ASSERT_TRUE(wi_string_has_suffix(WI_ARRAY(lines, i), text), "%@", WI_ARRAY(lines, i));
 }

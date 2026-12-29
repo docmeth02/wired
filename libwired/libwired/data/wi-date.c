@@ -99,7 +99,13 @@ wi_time_interval_t wi_time_interval(void) {
 wi_time_interval_t wi_monotonic_time_interval(void) {
 	struct timespec	ts;
 
+#ifdef __APPLE__
+	/* also goes on during sleep, and unlike CLOCK_MONOTONIC is not worked out from the time of day */
+	clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+#else
+	/* has to be the clock of the condition locks */
 	clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
 	
 	return (wi_time_interval_t) ts.tv_sec + (wi_time_interval_t) ts.tv_nsec / 1000000000.0;
 }

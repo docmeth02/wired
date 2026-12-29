@@ -36,6 +36,7 @@
 
 
 wi_string_t *							wd_password_with_token(wi_string_t *);
+wi_boolean_t							wd_password_is_token(wi_string_t *);
 wi_boolean_t							wd_password_is_empty(wi_string_t *);
 wi_boolean_t							wd_password_is_hashed(wi_string_t *);
 wi_boolean_t							wd_password_matches_token(wi_string_t *, wi_string_t *);

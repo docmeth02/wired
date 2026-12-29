@@ -29,9 +29,18 @@
 #ifndef WD_BANLIST_H
 #define WD_BANLIST_H 1
 
+#include <wired/wired.h>
+
+#include "users.h"
+
 void							wd_banlist_init(void);
+void							wd_banlist_schedule(void);
+void							wd_banlist_update(void);
 
 wi_boolean_t					wd_banlist_ip_is_banned(wi_string_t *);
-void							wd_banlist_add_temporary_ban_for_ip(wi_string_t *);
+void							wd_banlist_ban_user(wd_user_t *, wd_user_t *, wi_string_t *);
+
+uint32_t						wd_banlist_reply(void);
+uint32_t						wd_banlist_lift_ban(uint64_t);
 
 #endif /* WD_BANLIST_H */

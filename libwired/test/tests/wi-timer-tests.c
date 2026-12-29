@@ -29,10 +29,14 @@
 
 #include <wired/wired.h>
 
+#include "test.h"
+
 WI_TEST_EXPORT void						wi_test_timer(void);
 WI_TEST_EXPORT void						wi_test_timer_repeats(void);
 WI_TEST_EXPORT void						wi_test_timer_invalidate(void);
 WI_TEST_EXPORT void						wi_test_timer_threads(void);
+WI_TEST_EXPORT void						wi_test_timer_set_clock(void);
+WI_TEST_EXPORT void						wi_test_condition_lock_set_clock(void);
 
 
 #ifdef WI_PTHREADS
@@ -44,13 +48,14 @@ WI_TEST_EXPORT void						wi_test_timer_threads(void);
 static void								_wi_test_timer_function(wi_timer_t *);
 static void								_wi_test_timer_repeats_function(wi_timer_t *);
 static void								_wi_test_timer_count_function(wi_timer_t *);
+static void								_wi_test_timer_fail_function(wi_timer_t *);
 static void								_wi_test_timer_invalidate_function(wi_timer_t *);
 static void								_wi_test_timer_reschedule_function(wi_timer_t *);
 static void								_wi_test_timer_thread(wi_runtime_instance_t *);
 
 
 static wi_uinteger_t					_wi_test_timer_hits;
-static _Atomic wi_uinteger_t			_wi_test_timer_count;
+static _Atomic wi_uinteger_t			_wi_test_timer_count, _wi_test_timer_failures;
 static wi_condition_lock_t				*_wi_test_timer_lock;
 
 static wi_timer_t						*_wi_test_timer_timers[_WI_TEST_TIMER_TIMERS];
@@ -169,6 +174,57 @@ void wi_test_timer_threads(void) {
 
 
 
+/* timers neither stop when somebody sets the clock back, nor fire too early when it is set forward */
+void wi_test_timer_set_clock(void) {
+#ifdef WI_PTHREADS
+	wi_timer_t		*timer1, *timer2;
+	wi_uinteger_t	i, count;
+	
+	_wi_test_timer_count = 0;
+	
+	timer1 = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), _wi_test_timer_count_function, 0.01, true));
+	timer2 = wi_autorelease(wi_timer_init_with_function(wi_timer_alloc(), _wi_test_timer_fail_function, 60.0, false));
+	wi_timer_schedule(timer1);
+	wi_timer_schedule(timer2);
+	
+	for(i = 0; i < 3; i++) {
+		wi_test_clock_offset = (i == 0) ? -3600 : (i == 1) ? 3600 : 0;
+		wi_thread_sleep(0.1);
+		count = _wi_test_timer_count;
+		wi_thread_sleep(0.5);
+		WI_TEST_ASSERT_TRUE(_wi_test_timer_count > count, "with an offset of %d", wi_test_clock_offset);
+	}
+	
+	wi_timer_invalidate(timer1);
+	wi_timer_invalidate(timer2);
+	WI_TEST_ASSERT_EQUALS(_wi_test_timer_failures, 0U, "");
+#endif
+}
+
+
+
+void wi_test_condition_lock_set_clock(void) {
+#ifdef WI_PTHREADS
+	wi_condition_lock_t		*lock;
+	wi_time_interval_t		interval;
+	
+	lock = wi_autorelease(wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), 0));
+	
+	/* set back, so that a deadline by this clock is over at once */
+	wi_test_clock_offset = -3600;
+	interval = wi_monotonic_time_interval();
+	
+	WI_TEST_ASSERT_FALSE(wi_condition_lock_lock_when_condition(lock, 1, 0.3), "");
+	
+	interval = wi_monotonic_time_interval() - interval;
+	wi_test_clock_offset = 0;
+	
+	WI_TEST_ASSERT_TRUE(interval > 0.29 && interval < 5.0, "%f", interval);
+#endif
+}
+
+
+
 #ifdef WI_PTHREADS
 
 static void _wi_test_timer_function(wi_timer_t *timer) {
@@ -194,6 +250,12 @@ static void _wi_test_timer_repeats_function(wi_timer_t *timer) {
 
 static void _wi_test_timer_count_function(wi_timer_t *timer) {
 	_wi_test_timer_count++;
+}
+
+
+
+static void _wi_test_timer_fail_function(wi_timer_t *timer) {
+	_wi_test_timer_failures++;
 }
 
 

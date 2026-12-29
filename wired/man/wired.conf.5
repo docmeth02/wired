@@ -52,6 +52,16 @@ or
 .Pp
 Settings with an unknown name are ignored with a warning. If any other line can not be used, the server does not start, and when it reloads the file, it keeps all of its previous settings.
 .Pp
+Users of new clients with the right "change-settings", see
+.Xr wired 8 ,
+can change these settings:
+.Va attachments , ban time , banner , client downloads , client uploads , connects time , description , history size , history time , idle time , index time , message pictures , name , new accounts , new accounts group , news limit , picture size , picture space , pictures , total download speed , total downloads , total upload speed
+and
+.Va total uploads .
+The server then changes their lines in this file, keeps all others and the comments, and stores the previous version next to it with the extension
+.Pa .previous .
+It does not change the file after somebody has edited it until it has read it again. The file has to belong to the user of the server, who also needs write permission for its folder. To prevent such changes altogether, take away the write permission of the file.
+.Pp
 The possible keywords and their meanings are as follows:
 .Bl -tag -width
 .It Va address
@@ -59,6 +69,14 @@ A specific address, host name or interface name to bind to, instead of binding t
 Without this setting, the server accepts connections with IPv4 and IPv6. An IPv6 address is written without brackets, and a link-local one with its interface.
 .Pp
 Example: address = 127.0.0.1, address = 2001:db8::1, address = localhost, address = eth0
+.It Va attachments
+Whether pictures in the public chat, and on boards that everybody can read, are in a folder among the files as well. Users of old clients can download them there; without it they only see the name of a picture. Everybody who can see the files can see them, too, and whoever can delete files can delete a picture for all. This is also true for a file that another program removes while the server is running, so stop the server before you replace the files with an older copy. If this is changed to no, the files are removed, and the pictures stay for new clients. If it is changed to yes, only new pictures get a file. The default is yes.
+.Pp
+Example: attachments = yes
+.It Va attachments folder
+Name of the folder for them, directly in the one of the files. The server creates it when it starts or is reloaded, and only the server can put something into it. If there is one with this name already that it has not created, the server logs this and does not use it: rename one of them. The default is "Attachments".
+.Pp
+Example: attachments folder = Attachments
 .It Va ban time
 Number of seconds a temporary ban lasts. The default is 1800.
 .Pp
@@ -99,6 +117,10 @@ Example: client downloads = 1
 Maximum number of uploads per client. 0 means no limit. The default is 1.
 .Pp
 Example: client uploads = 1
+.It Va connects time
+Number of hours for which new clients can list who has logged in, with the time, the nick and the login, but no address. Accounts need the right "read-connects" for this, which all members have unless it is set to 0, and members can hide themselves. An account or a group with the right "hide-activity" is not recorded and not listed. 0 records nothing and also no longer shows when a member was last connected, and "unlimited" keeps the latest 10000 logins whatever their age is. The default is 720, which are 30 days.
+.Pp
+Example: connects time = 48
 .It Va control cipher
 An OpenSSL cipher list to use for the control connection. Its format is described in the OpenSSL
 .Xr ciphers 1
@@ -109,10 +131,20 @@ The list applies to TLS 1.2 connections. TLS 1.3 connections always use the suit
 the list HIGH. Suites without encryption, authentication or forward secrecy and other weak suites are always excluded, even if the list names them, so that lists from older configuration files such as ALL:NULL:!MD5:@STRENGTH remain valid. If no suite is left, the default list, HIGH, is used.
 .Pp
 Example: control cipher = HIGH
+.It Va database
+Path to the database with the message boards, the stored chat and what the server knows about accounts beyond the users and groups files, see
+.Xr wired 8 .
+The server creates it, and only reads this setting when it starts. It needs a local disk, and must not be deleted. The default is database.
+.Pp
+Example: database = database
 .It Va description
 A short description of the server.
 .Pp
 Example: description = My Wired Server
+.It Va events time
+Number of hours for which new clients can list what somebody did to the server or to others: failed logins, kicks, bans, and changes to accounts, boards, files and settings, with the time and the account. Logins, logouts and downloads are not recorded. Accounts need the right "read-events" to see the list. 0 records nothing and deletes what is there, and "unlimited" keeps them however old they are. There are never more than the latest 40000 of members, and 10000 of guests and of those without an account, such as failed logins. No account and no address has more than a tenth of these. Somebody who causes very many events can therefore push out one of their own. The log of the server has them all. The default is 720, which is 30 days.
+.Pp
+Example: events time = 168
 .It Va files
 Path to the files directory.
 .Pp
@@ -128,6 +160,14 @@ Path to the groups file. Its format is described in
 .Xr wired 8 .
 .Pp
 Example: groups = groups
+.It Va history size
+Maximum size of the stored chat in bytes, at least 1000000. The oldest lines are deleted when it is exceeded. A single user gets a tenth of it, and all guests together a half; what is beyond that is sent to the others, but not stored. The default is 50000000.
+.Pp
+Example: history size = 50000000
+.It Va history time
+Number of seconds for which the public chat is stored. New clients can show with it what was said before the login, and edit and delete it. Older ones receive nothing of it, but what they say is stored as well, so tell your users. Private chats and messages are never stored. 0 stores nothing but the topic. The default is 604800, which are 7 days.
+.Pp
+Example: history time = 604800
 .It Va idle time
 Number of seconds after which to mark inactive clients as idle.
 .Pp
@@ -140,7 +180,7 @@ Example: ignore expression = /CVS/
 .It Va index
 Path to an index file. If it is defined,
 .Nm wired
-will generate an index of all files.
+will generate an index of all files. It also finds new files that did not come as an upload, which new clients can list. Those that are there when it runs for the first time are not new.
 .Pp
 Example: index = files.index
 .It Va index time
@@ -159,18 +199,63 @@ Example: legacy tls = no
 Number of seconds a client has to log in after connecting. Clients that take longer are disconnected.
 .Pp
 Example: login timeout = 30
+.It Va message pictures
+Maximum number of pictures in a message, at most 16. The default is 4.
+.Pp
+Example: message pictures = 4
 .It Va name
 Name of the server.
 .Pp
 Example: name = Wired Server
+.It Va new accounts
+How users of new clients can create an account:
+.Dq invite
+with a code from a user who has the right "invite", see
+.Xr wired 8 ,
+.Dq approval
+with a code, or after somebody who has the right "approve-accounts" has approved it,
+.Dq open
+for everybody, or
+.Dq off
+for nobody. It has no effect as long as
+.Va new accounts group
+is not set. New servers have a group, so that administrators can create codes at once. An address can create 3 accounts in an hour, and all together 30. One application of each address can wait, and 100 of all. Those that nobody has decided on are deleted after 30 days. The default is "invite".
+.Pp
+Example: new accounts = open
+.It Va new accounts group
+The group that accounts get which users have created themselves. Its privileges and rights are those of every newcomer, so choose them with care. A code works only as long as the user who has created it has all that the group gives. There is no default; without a group that exists, nobody can register. The configuration of a new server has "Members", see
+.Xr wired 8 .
+.Pp
+Example: new accounts group = Members
 .It Va news
-Path to a news file.
+Path to a news file, see
+.Xr wired 8 .
 .Pp
 Example: news = news
 .It Va news limit
-If set, the news file will be truncated after this many entries.
+If set, users and the news file only get this many entries, the latest ones. The others stay on the board that is linked to the news.
 .Pp
 Example: news limit = 100
+.It Va picture folder
+Path to a folder with the pictures. The server creates it, and only the user of the server can read it. It belongs to the database, and nothing else can be in there. Beside it, a folder with ".old" after the same name can appear, see
+.Xr wired 8 .
+A change applies when the server is started again. The default is "pictures".
+.Pp
+Example: picture folder = pictures
+.It Va picture size
+Maximum size of a picture in bytes, at most 100000000. The default is 10000000.
+.Pp
+Example: picture size = 10000000
+.It Va picture space
+Maximum size of all pictures together in bytes. When it is exceeded, the oldest ones are deleted, and their messages stay. As long as a single user, or all guests together, have more than a half of it, only their own ones are. 0 is no limit. The default is 1000000000.
+.Pp
+Example: picture space = 1000000000
+.It Va pictures
+Whether users of new clients can send pictures in the chat, in private messages and on boards. They need the right "send-pictures", which all members have unless it is set to 0; see
+.Xr wired 8 .
+Users of older clients receive a line of text in place of each. Pictures in private chats and messages are deleted after 24 hours. The default is yes.
+.Pp
+Example: pictures = yes
 .It Va pid
 Path to a file in which to place the process id of the running
 .Xr wired 8
@@ -189,6 +274,12 @@ Example: register = yes
 Method to use for client file searches. Can be either "live" for live search or "index" for indexed ones. If set to search the index, make sure the index has been enabled.
 .Pp
 Example: search method = index
+.It Va show addresses
+If set, everybody can see the IP address and the host name of everybody else in the user list and with a topic, as with older versions. Without it, only accounts with the privilege to get info about users can. The default is no.
+.Pp
+The original Mac client compares the address of users that it ignores. Users that were ignored while it was visible have to be ignored again.
+.Pp
+Example: show addresses = no
 .It Va show dot files
 If set, file listings will include files beginning with a `.'.
 .Pp

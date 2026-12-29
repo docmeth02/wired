@@ -2,6 +2,8 @@
 
 Client to server:  COMMAND arg<FS>arg<EOT>
 Server to client:  NNN arg<FS>arg<EOT>
+
+After negotiate(), a session is an extended one. Commands can have a tag then, and messages attributes.
 """
 
 import collections
@@ -33,9 +35,29 @@ INFO_FIELDS = ("uid", "idle", "admin", "icon", "nick", "login", "ip", "host", "v
 # Fields of 410 (list) and 420 (search) messages.
 FILE_FIELDS = ("path", "type", "size", "created", "modified")
 STAT_FIELDS = FILE_FIELDS + ("checksum", "comment")
+# Fields of a 350 (entry), 352 (new entry) and 353 (changed entry) message.
+ENTRY_FIELDS = ("conversation", "id", "type", "time", "nick", "login", "text")
 # Fields of a 720 (tracker server list) message.
 TRACKER_FIELDS = ("category", "url", "name", "users", "bandwidth", "guest", "download", "files", "size",
                   "description")
+
+
+# The extension of a client for all that the server implements, and of one that only wants tags.
+EXTENSION = "x1 draft=1 transfers=1 entries=1 style=1 change=2 rights=1 account=2 page=1 boards=1 profile=1 files=1 settings=1 monitor=1 events=1"
+TAGS_ONLY = "x1 draft=1"
+# Fields before the attributes, in the messages that can have some in an extended session.
+FIELDS_BEFORE_ATTRIBUTES = {201: 1, 211: 2, 300: 3, 301: 3, 302: 11, 305: 2, 310: 11, 341: 6, 350: 7, 352: 7, 353: 7, 354: 2, 355: 6, 356: 3,
+                            357: 1, 360: 2, 361: 2, 362: 1, 370: 3, 371: 1, 380: 5, 400: 3, 401: 2, 403: 2, 404: 2, 405: 3, 420: 5, 600: 26, 601: 24, 602: 23, 630: 4, 640: 3, 641: 3,
+                            650: 2, 651: 2, 660: 4, 661: 4, 662: 3, 670: 3}
+ERRORS = {500: "Command Failed", 501: "Command Not Recognized", 503: "Syntax Error", 510: "Login Failed", 511: "Banned",
+          512: "Client Not Found", 513: "Account Not Found", 514: "Account Exists", 515: "Cannot Be Disconnected",
+          516: "Permission Denied", 520: "File or Directory Not Found", 521: "File or Directory Exists",
+          522: "Checksum Mismatch", 523: "Queue Limit Exceeded", 540: "Not Found", 541: "Too Many Requests",
+          542: "Content Refused", 543: "Invalid Invitation", 544: "Registration Closed", 545: "Waiting for Approval", 546: "Too Late"}
+
+# Set by `run.py --tagged`: login() negotiates tags, and every command after it gets one. For the tests, the results look
+# like the replies to commands without a tag.
+TAGGED = False
 
 
 class ProtocolError(Exception):
@@ -59,12 +81,23 @@ class CommandFailed(ProtocolError):
 
 
 class Message(collections.namedtuple("Message", "code fields")):
+    """`attributes` is only used in extended sessions."""
+
+    attributes = {}
+
     @classmethod
-    def parse(cls, raw):
+    def parse(cls, raw, extended=False):
         code, _, rest = raw.partition(b" ")
         if not code.isdigit():
             raise ProtocolError("malformed message %r" % raw[:200])
-        return cls(int(code), [text(field) for field in rest.split(FS)])
+        fields = [text(field) for field in rest.split(FS)]
+        count = FIELDS_BEFORE_ATTRIBUTES.get(int(code), len(fields)) if extended else len(fields)
+        message = cls(int(code), fields[:count])
+        pairs = [field.partition("=") for field in fields[count:]]
+        message.attributes = {key: value for key, _, value in pairs}
+        if len(message.attributes) != len(pairs) or not all(key and separator for key, separator, _ in pairs):
+            raise ProtocolError("malformed attributes in %r" % raw[:200])
+        return message
 
     def named(self, names):
         if len(names) != len(self.fields):
@@ -230,10 +263,84 @@ class Connection:
                 return messages
 
 
+Result = collections.namedtuple("Result", "code attributes messages")
+
+
 class ControlConnection(Connection):
     """A connection to the control port of a server."""
 
     uid = None
+    extension = None        # what the server has granted
+    parameters = None
+    tag = 0                 # the last one
+    tagging = False         # whether every command gets one
+
+    # Extended sessions
+
+    def negotiate(self, extension=EXTENSION, version="Test/1.0 (Test; 1.0; none)"):
+        """Send CLIENT after HELLO; returns whether the session is an extended one now."""
+        self.send("CLIENT", version, extension)
+        for message in self.sync():
+            if message.code == 210:
+                self._set_parameters(message)
+            else:
+                self.pending.append(message)
+        return self.extension is not None
+
+    def _set_parameters(self, message):
+        self.extension, parameters = message.fields
+        self.parameters = dict(parameter.split("=", 1) for parameter in parameters.split(" "))
+
+    def send_tagged(self, command, *arguments):
+        """Send a command with a new tag and return the tag."""
+        self.tag += 1
+        Connection.send(self, b"@%d " % self.tag + encode(command), *arguments)
+        return str(self.tag)
+
+    def result(self, tag, timeout=TIMEOUT):
+        """Wait for the end of a command; `messages` are all that have arrived before it."""
+        deadline = time.monotonic() + timeout
+        messages, self.pending = self.pending, []
+        while True:
+            message = self._receive(deadline)
+            if message.code == 211:
+                if message.fields[0] != tag:
+                    raise ProtocolError("expected the end of command %s, got %s" % (tag, message))
+                return Result(int(message.fields[1]), message.attributes, messages)
+            messages.append(message)
+
+    def run(self, command, *arguments, timeout=TIMEOUT):
+        """Send a tagged command and wait for its end."""
+        return self.result(self.send_tagged(command, *arguments), timeout)
+
+    def send(self, command, *arguments):
+        if self.tagging:
+            self.unfinished.append((self.send_tagged(command, *arguments), command, arguments))
+        else:
+            super().send(command, *arguments)
+
+    def _receive(self, deadline):
+        while True:
+            message = Message.parse(self.receive_raw(deadline), self.extension is not None)
+            if self.tagging and message.code == 210:
+                continue
+            if not self.tagging or message.code != 211:
+                return message
+            message = self._untagged(message)
+            if message:
+                return message
+
+    def _untagged(self, message):
+        """What the client would have received without the tag, or None."""
+        tag, code = message.fields
+        if not self.unfinished or self.unfinished[0][0] != tag:
+            raise ProtocolError("unexpected end of a command: %s; unfinished: %s" % (message, self.unfinished))
+        _, command, arguments = self.unfinished.popleft()
+        code = int(code)
+        # Wired 1.1 ignores these commands.
+        ignored = code == 540 or code == 516 and (command in ("HELLO", "CLIENT", "USER", "PASS") or
+                                                  (command, *map(str, arguments)) == ("LEAVE", "1"))
+        return None if code == 0 or ignored else Message(code, [ERRORS[code]])
 
     def exchange(self, command, *arguments, timeout=TIMEOUT):
         """Send a command and return every message that arrives before the reply to a PING.
@@ -271,8 +378,12 @@ class ControlConnection(Connection):
 
     def login(self, user="guest", password="", nick=None, version="Test/1.0 (Test; 1.0; none)"):
         self.hello()
+        if TAGGED and self.extension is None:
+            self.tagging = self.negotiate(TAGS_ONLY, version)
+            self.unfinished = collections.deque()       # tags and commands
         self.send("NICK", nick or user)
-        self.send("CLIENT", version)
+        if self.extension is None:
+            self.send("CLIENT", version)
         self.send("USER", user)
         self.uid = int(self.request("PASS", password_hash(password), reply=201).fields[0])
         self.request("PING", reply=202)     # the server joins the public chat after the reply

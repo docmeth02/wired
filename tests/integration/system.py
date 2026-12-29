@@ -7,6 +7,7 @@ import signal
 import stat
 import sys
 import time
+import unittest
 
 WINDOWS = sys.platform == "win32"
 
@@ -19,6 +20,7 @@ if WINDOWS:
     # The numbers of libwired, see wi-windows.h. Python has only those of the C library.
     class Signals(enum.IntEnum):
         SIGHUP = 1
+        SIGKILL = 9
         SIGPIPE = 13
         SIGUSR1 = 30
         SIGUSR2 = 31
@@ -94,7 +96,20 @@ if WINDOWS:
                     raise
                 time.sleep(0.005)
 
+    def symlink(target, path):
+        """Windows does not follow a relative link with other separators."""
+        os.symlink(target.replace("/", "\\"), path)
+
+    def move_database(source, target):
+        """The library for it opens the file so that nobody can move it before the server has ended."""
+        try:
+            os.rename(source, target)
+        except PermissionError:
+            raise unittest.SkipTest("the database can not be moved away from a running server on Windows") from None
+
     def send_signal(process, number):
+        if number == signal.SIGKILL:
+            return process.kill()
         event = kernel32.OpenEventW(EVENT_MODIFY_STATE, False, "Global\\libwired-%d-%d" % (process.pid, number))
         if not event:
             if process.poll() is None:
@@ -106,10 +121,11 @@ if WINDOWS:
     def chmod(path, mode):
         """Only whether the owner can read and write, and whether others have the rights they have in the folder."""
         denied = (["RD"] if not mode & stat.S_IRUSR else []) + (["WD", "AD", "DC"] if not mode & stat.S_IWUSR else [])
-        options = ["/deny", "%s:(%s)" % (EVERYONE, ",".join(denied))] if denied else ["/remove:d", EVERYONE]
-        if mode & 0o077:
-            options = ["/reset"]
-        subprocess.run(["icacls", path, *options], check=True, capture_output=True)
+        commands = [["/reset"] if mode & 0o077 else ["/remove:d", EVERYONE]]
+        if denied:
+            commands.append(["/deny", "%s:(%s)" % (EVERYONE, ",".join(denied))])
+        for options in commands:
+            subprocess.run(["icacls", path, *options], check=True, capture_output=True)
 
     def is_private(path):
         """Whether only the user, the system and administrators have rights, none of them inherited."""
@@ -123,7 +139,8 @@ if WINDOWS:
         flags, *entries = text.value.replace(")", "").split("(")
         kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
         kernel32.LocalFree(descriptor)
-        return "P" in flags[2:] and sorted(entries) == sorted(["A;;FA;;;BA", "A;;FA;;;SY", "A;;FA;;;" + USER_SID])
+        inherited = "OICI" if os.path.isdir(path) else ""
+        return "P" in flags[2:] and sorted(entries) == sorted("A;%s;FA;;;%s" % (inherited, user) for user in ("BA", "SY", USER_SID))
 else:
     import fcntl
 
@@ -148,6 +165,9 @@ else:
         finally:
             os.close(descriptor)
 
+    move_database = os.rename
+    symlink = os.symlink
+
     def patiently(function, *arguments):
         return function(*arguments)
 
@@ -156,4 +176,4 @@ else:
 
     def is_private(path):
         """Whether only the owner has rights."""
-        return stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        return stat.S_IMODE(os.stat(path).st_mode) == (0o700 if os.path.isdir(path) else 0o600)

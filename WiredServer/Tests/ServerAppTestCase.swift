@@ -9,6 +9,8 @@ import XCTest
 final class TestPrompter: Prompter {
 	/// The questions that are agreed to; all others are declined.
 	var agreements: [Question] = []
+	/// The same for all resets, whatever the numbers are.
+	var agreesToResets = false
 	/// Given in this order; without one, the user cancels.
 	var passwords: [String] = []
 	private(set) var questions: [Question] = []
@@ -17,9 +19,16 @@ final class TestPrompter: Prompter {
 	private(set) var takeovers: [String] = []
 	private(set) var copies: [OtherCopy] = []
 	private(set) var errors: [NSError] = []
+	private(set) var replaced: [[URL]] = []
+	private(set) var recoveries: [[URL]] = []
+	private(set) var recoveryErrors: [NSError] = []
+	/// Removes what is in the way, and says whether to try again.
+	var onRecoveryError: (() -> Bool)?
 
 	func confirms(_ question: Question) -> Bool {
 		questions.append(question)
+
+		if case .reset = question { return agreesToResets }
 
 		return agreements.contains(question)
 	}
@@ -42,8 +51,34 @@ final class TestPrompter: Prompter {
 		return passwords.isEmpty ? nil : passwords.removeFirst()
 	}
 
+	func newPassword(forAdministrator name: String) -> String? {
+		password(forAdministrator: name)
+	}
+
+	func announceReset(replaced urls: [URL]) {
+		replaced.append(urls)
+	}
+
+	func announceRecovery(unused urls: [URL], isRunning: Bool) {
+		recoveries.append(urls)
+	}
+
+	func triesAgain(after error: any Error) -> Bool {
+		recoveryErrors.append(error as NSError)
+
+		return onRecoveryError?() ?? false
+	}
+
 	func show(_ error: any Error) {
 		errors.append(error as NSError)
+	}
+}
+
+private final class ButtonSpy: NSObject {
+	private(set) var title: String?
+
+	@objc func press(_ button: NSButton) {
+		title = button.title
 	}
 }
 
@@ -101,10 +136,30 @@ class ServerAppTestCase: XCTestCase {
 		try string.write(toFile: path(name), atomically: true, encoding: .utf8)
 	}
 
+	/// All files in a folder, which is the data folder if there is no other, by their path.
+	func contents(of folder: String? = nil) throws -> [String: Data] {
+		let folder = folder ?? path("")
+		var contents: [String: Data] = [:]
+
+		for name in try FileManager.default.subpathsOfDirectory(atPath: folder) {
+			var isDirectory: ObjCBool = false
+
+			FileManager.default.fileExists(atPath: folder + "/" + name, isDirectory: &isDirectory)
+
+			if !isDirectory.boolValue {
+				contents[name] = try Data(contentsOf: URL(filePath: folder + "/" + name))
+			}
+		}
+
+		return contents
+	}
+
 	func makeModel(oldInstallationPath: String? = nil, applicationPath: String = Bundle.main.bundlePath, otherCopies: OtherCopies = OtherCopies(urls: { _ in [] })) -> ServerModel {
 		let model = ServerModel(prompter: prompter, oldInstallationPath: oldInstallationPath ?? folder.appending(path: "None").path,
 			applicationPath: applicationPath, otherCopies: otherCopies)
 
+		// Whatever the language of the system is, the images are the same.
+		model.language = AppLanguage(applicationID: nil) { Bundle.main.preferredLocalizations }
 		models.append(model)
 
 		return model
@@ -193,5 +248,35 @@ class ServerAppTestCase: XCTestCase {
 
 			close(reservation)
 		}
+	}
+
+	/// The button that a key presses, without ending the dialog, also while somebody types in a field.
+	func pressed(_ key: String, in alert: NSAlert, field: NSView? = nil) throws -> String? {
+		let window = alert.window
+		let spy = ButtonSpy()
+
+		alert.layout()
+
+		for button in alert.buttons {
+			button.target = spy
+			button.action = #selector(ButtonSpy.press)
+		}
+
+		// A field only passes the key on in a window that is open, which nobody sees here.
+		if let field {
+			window.alphaValue = 0
+			window.ignoresMouseEvents = true
+			window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+			window.orderBack(nil)
+			XCTAssertTrue(window.makeFirstResponder(field))
+		}
+
+		defer { window.orderOut(nil) }
+
+		window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+			windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+			keyCode: key == "\r" ? 36 : 53)))
+
+		return spy.title
 	}
 }

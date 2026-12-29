@@ -1,4 +1,4 @@
-# The Wired server and a public tracker, see "Docker" in https://github.com/docmeth02/wired#readme.
+# The Wired Classic server and a public tracker, see "Docker" in https://github.com/docmeth02/wired#readme.
 # "docker compose up -d" uses the published images, with --build it builds them from the source next to this file.
 # The names of the volumes start with the name of this folder, so keep it.
 

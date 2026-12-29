@@ -4,7 +4,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Downloads and uploads with real and hostile servers.
-final class TransferTests: ServerTestCase {
+class TransferTests: ServerTestCase {
 	private struct Fixture {
 		var server: TestServer
 		var session: Session
@@ -73,6 +73,7 @@ final class TransferTests: ServerTestCase {
 		let content = randomData(4_000_000)
 
 		try content.write(to: fixture.remote.appending(path: "large"))
+		fixture.transfers.recoveryDelays = []
 		try await fixture.server.order("cut 2500000")
 		fixture.transfers.download(try file("/large", size: 4_000_000))
 
@@ -243,9 +244,9 @@ final class TransferTests: ServerTestCase {
 		fixture.transfers.upload(file, to: "/Drop Box")
 		try await waitForEnd(of: fixture.transfers.transfers[0])
 		XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.remote.appending(path: "Drop Box/one.txt").path))
-		// The server has it, but doesn't let anybody check that.
-		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, 1)
-		XCTAssertTrue(fixture.transfers.transfers[0].statusDescription.contains("sent but not visible"))
+		// The server has it, but doesn't let anybody check that. Only one for Wired 1.2 tells it by itself.
+		XCTAssertEqual(fixture.transfers.transfers[0].unconfirmedFileCount, Self.usesExtendedServers ? 0 : 1)
+		XCTAssertEqual(fixture.transfers.transfers[0].statusDescription.contains("sent but not visible"), !Self.usesExtendedServers)
 		XCTAssertFalse(fixture.session.files.canCreateFolders(in: .dropBox))
 		XCTAssertTrue(fixture.session.files.canCreateFolders(in: .uploads))
 		fixture.transfers.upload(folder, to: "/Drop Box")
@@ -300,6 +301,7 @@ final class TransferTests: ServerTestCase {
 		let source = try makeFolder("Source").appending(path: "large")
 
 		try content.write(to: source)
+		fixture.transfers.recoveryDelays = []
 		try await fixture.server.order("cut 5000000")
 		fixture.transfers.upload(source, to: "/")
 
@@ -600,18 +602,23 @@ final class TransferTests: ServerTestCase {
 		XCTAssertEqual(transfer.unconfirmedFileCount, 0)
 	}
 
-	/// The user can't see that nothing has arrived.
+	/// The user can't see that nothing has arrived. Later, only servers of Wired 1.2 tell that it has.
 	func testReconnectBeforeUploadArrivesInDropBox() async throws {
 		let transfer = try await checkReconnectBeforeUploadArrives(try await start(login: "guest"), folder: "/Drop Box")
 
-		XCTAssertEqual(transfer.unconfirmedFileCount, 1)
+		XCTAssertEqual(transfer.unconfirmedFileCount, Self.usesExtendedServers ? 0 : 1)
 	}
 
-	/// Only the connection of the upload is lost before anything has arrived. The user starts it again.
+	/// Only the connection of the upload is lost before anything has arrived. The user starts it again at once.
+	///
+	/// A server of Wired 1.2 tells that the upload has failed. So nothing of it comes late, and a file that is there then is
+	/// another one.
 	func testUploadIsStartedAgain() async throws {
 		let fixture = try await start()
 		let content = randomData(200_000)
 		let folder = try makeFolder("Source")
+
+		fixture.transfers.recoveryDelays = []
 
 		for (index, name) in ["never", "late"].enumerated() {
 			let source = folder.appending(path: name)
@@ -626,7 +633,7 @@ final class TransferTests: ServerTestCase {
 
 			try await wait { !transfer.isActive }
 			XCTAssertEqual(transfer.state, .disconnected)
-			XCTAssertNotNil(transfer.failure)
+			XCTAssertEqual(transfer.failure?.contains("Connection Lost"), true)
 			XCTAssertEqual(try LocalFile(reading: partial).size, 0)
 
 			if name == "late" {
@@ -635,10 +642,200 @@ final class TransferTests: ServerTestCase {
 			}
 
 			fixture.transfers.start(transfer)
-			try await waitForEnd(of: transfer)
+			try await wait { !transfer.isActive }
+
+			if name == "late", Self.usesExtendedServers {
+				XCTAssertEqual(transfer.state, .stopped)
+				XCTAssertEqual(transfer.failure?.contains("File or Folder Exists"), true)
+			} else {
+				XCTAssertEqual(transfer.state, .finished, transfer.failure ?? "")
+			}
+
 			XCTAssertEqual(transfer.unconfirmedFileCount, 0)
 			XCTAssertEqual(transfer.movedBytes, name == "late" ? 200_000 : 400_000)
 			XCTAssertEqual(try Data(contentsOf: target), content)
+		}
+	}
+
+	/// Only the connection of a transfer breaks, again and again. As long as it comes further, it goes on by itself. Less than
+	/// 1 MB can't be continued.
+	func testTransfersGoOnByThemselves() async throws {
+		let fixture = try await start()
+		let content = randomData(6_000_000)
+		let source = try makeFolder("Source").appending(path: "up")
+
+		try content.write(to: source)
+		try content.write(to: fixture.remote.appending(path: "down"))
+		fixture.transfers.recoveryDelays = [.seconds(1)]
+
+		for direction in [Transfer.Direction.download, .upload] {
+			// At first nothing arrives.
+			try await fixture.server.order("cut 5000 1500000 1500000 1500000")
+
+			switch direction {
+			case .download: fixture.transfers.download(try file("/down", size: 6_000_000))
+			case .upload: fixture.transfers.upload(source, to: "/")
+			}
+
+			let transfer = try XCTUnwrap(fixture.transfers.transfers.last)
+
+			// A server for Wired 1.1 may have refused the rest.
+			if direction == .upload, !Self.usesExtendedServers {
+				try await wait { !transfer.isActive || transfer.state == .recovering }
+				XCTAssertEqual(transfer.state, .disconnected)
+				XCTAssertNotNil(alerts.failure)
+
+				continue
+			}
+
+			try await wait { transfer.state == .recovering }
+			XCTAssertTrue(transfer.statusDescription.hasPrefix("Connection Lost · "), transfer.statusDescription)
+			try await waitForEnd(of: transfer)
+			XCTAssertNil(alerts.failure)
+
+			let result = direction == .download ? fixture.downloads.appending(path: "down") : fixture.remote.appending(path: "up")
+
+			XCTAssertEqual(try Data(contentsOf: result), content)
+		}
+	}
+
+	/// The connection breaks each time before anything has arrived. After some attempts, the user has to decide.
+	func testTransfersGiveUp() async throws {
+		let fixture = try await start()
+		let content = randomData(200_000)
+		let source = try makeFolder("Source").appending(path: "up")
+
+		try content.write(to: source)
+		try content.write(to: fixture.remote.appending(path: "down"))
+		fixture.transfers.recoveryDelays = [.seconds(1), .seconds(1)]
+
+		for direction in Self.usesExtendedServers ? [Transfer.Direction.download, .upload] : [.download] {
+			// The client can send all of the upload.
+			try await fixture.server.order("swallow 5000 5000 5000")
+
+			switch direction {
+			case .download: fixture.transfers.download(try file("/down", size: 200_000))
+			case .upload: fixture.transfers.upload(source, to: "/")
+			}
+
+			let transfer = try XCTUnwrap(fixture.transfers.transfers.last)
+
+			for count in 1...2 {
+				try await wait { transfer.state == .recovering && transfer.lossCount == count }
+				XCTAssertNil(alerts.failure)
+			}
+
+			try await wait { !transfer.isActive }
+			XCTAssertEqual(transfer.state, .disconnected)
+			XCTAssertEqual(alerts.failure?.title, "\(transfer.name): Connection Lost")
+			alerts.dismiss()
+
+			fixture.transfers.start(transfer)
+			try await waitForEnd(of: transfer)
+
+			let result = direction == .download ? fixture.downloads.appending(path: "down") : fixture.remote.appending(path: "up")
+
+			XCTAssertEqual(try Data(contentsOf: result), content)
+		}
+	}
+
+	/// Before a transfer goes on by itself, the user can stop it, and the connection of the user can end as well.
+	func testRecoveryIsInterrupted() async throws {
+		let fixture = try await start()
+		let content = randomData(200_000)
+
+		try content.write(to: fixture.remote.appending(path: "down"))
+		fixture.transfers.recoveryDelays = [.seconds(600)]
+
+		func lose() async throws -> Transfer {
+			try await fixture.server.order("cut 100000")
+			fixture.transfers.download(try file("/down", size: 200_000))
+
+			let transfer = try XCTUnwrap(fixture.transfers.transfers.last)
+
+			try await wait { transfer.state == .recovering }
+
+			return transfer
+		}
+
+		let removed = try await lose()
+
+		fixture.transfers.remove(removed)
+		await removed.work?.value
+		XCTAssertEqual(removed.state, .stopped)
+
+		let transfer = try await lose()
+
+		XCTAssertTrue(transfer.canPause)
+		fixture.transfers.pause(transfer)
+		await transfer.work?.value
+		XCTAssertEqual(transfer.state, .paused)
+
+		try await fixture.server.order("cut 5000")
+		fixture.transfers.start(transfer)
+		try await wait { transfer.state == .recovering }
+		try await fixture.server.order("drop")
+		try await wait { !fixture.session.isConnected && !transfer.isActive }
+		XCTAssertEqual(transfer.state, .disconnected)
+
+		fixture.session.reconnect()
+		try await wait { transfer.state == .finished }
+		XCTAssertNil(alerts.failure)
+		XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(transfer.url)), content)
+	}
+
+	/// The server ends the connection itself, during the upload or after all of it was sent. That is no lost connection.
+	func testFullDiskOfServer() async throws {
+		try await checkFullDiskOfServer(isReset: false)
+	}
+
+	/// The same if the client only gets a reset and not what the server has said before. It looks like a lost connection then, so
+	/// there is one more attempt.
+	func testFullDiskOfServerWithReset() async throws {
+		try await checkFullDiskOfServer(isReset: true)
+	}
+
+	private func checkFullDiskOfServer(isReset: Bool) async throws {
+		let fixture = try await start()
+		let volume = fixture.remote.appending(path: "Small")
+		let folder = try makeFolder("Source")
+
+		try mountSmallVolume(at: volume)
+		try Data(count: 7_000_000).write(to: volume.appending(path: "filler"))
+		// It would stay in the second one.
+		fixture.transfers.recoveryDelays = isReset ? [.seconds(1), .seconds(600)] : [.seconds(600)]
+
+		for (index, size) in [40_000_000, 1_500_000].enumerated() {
+			let source = folder.appending(path: "up \(index)")
+			let target = volume.appending(path: "up \(index)")
+
+			try randomData(size).write(to: source)
+
+			if isReset {
+				try await fixture.server.order("reset 5000")
+			}
+
+			fixture.transfers.upload(source, to: "/Small")
+
+			let transfer = fixture.transfers.transfers[index]
+			var movedBytes: UInt64 = 0
+
+			// A server for Wired 1.1 may have refused it.
+			if isReset, Self.usesExtendedServers {
+				try await wait { !transfer.isActive || transfer.state == .recovering }
+				XCTAssertEqual(transfer.state, .recovering, "\(size)")
+				XCTAssertNil(alerts.failure)
+				movedBytes = transfer.movedBytes
+				try await wait { transfer.state != .recovering }
+			}
+
+			try await wait { !transfer.isActive || transfer.state == .recovering }
+			XCTAssertTrue([.stopped, .disconnected].contains(transfer.state), "\(size): \(transfer.state)")
+			XCTAssertNotNil(alerts.failure)
+			XCTAssertGreaterThan(transfer.movedBytes, movedBytes)
+			XCTAssertNil(target.kind)
+			alerts.dismiss()
+			try? FileManager.default.removeItem(at: target.appendingPathExtension("WiredTransfer"))
 		}
 	}
 
@@ -717,11 +914,9 @@ final class TransferTests: ServerTestCase {
 		XCTAssertNil(alerts.failure)
 	}
 
-	func testFullDisk() async throws {
-		let fixture = try await start()
-		let folder = try makeFolder("Disk")
-		let image = folder.appending(path: "disk.dmg")
-		let volume = folder.appending(path: "volume")
+	/// Creates a volume for 8 MB, which goes away after the test.
+	private func mountSmallVolume(at url: URL) throws {
+		let image = try makeFolder("Image").appending(path: "disk.dmg")
 
 		func run(_ arguments: String...) throws {
 			let process = Process()
@@ -737,8 +932,15 @@ final class TransferTests: ServerTestCase {
 		}
 
 		try run("create", "-size", "8m", "-fs", "HFS+", "-volname", "WiredMacTest", image.path)
-		try run("attach", image.path, "-nobrowse", "-noautoopen", "-mountpoint", volume.path)
-		defer { try? run("detach", volume.path, "-force") }
+		try run("attach", image.path, "-nobrowse", "-noautoopen", "-mountpoint", url.path)
+		addTeardownBlock { try? run("detach", url.path, "-force") }
+	}
+
+	func testFullDisk() async throws {
+		let fixture = try await start()
+		let volume = try makeFolder("Disk").appending(path: "volume")
+
+		try mountSmallVolume(at: volume)
 
 		let filler = volume.appending(path: "filler")
 
@@ -865,6 +1067,7 @@ final class TransferTests: ServerTestCase {
 		let downloads = try makeFolder("Downloads")
 
 		session.settings.downloadFolder = downloads
+		session.transfers.recoveryDelays = [.milliseconds(10)]
 
 		for name in ["far", "endless", "short", "refused", "queued"] {
 			session.transfers.download(try file("/\(name)"))
@@ -1074,10 +1277,10 @@ final class TransferTests: ServerTestCase {
 		try await wait { second.state == .queuedByServer(position: 1) }
 
 		do {
-			try await session.perform([.say(Chat.publicID, String(repeating: "x", count: 100_000))])
+			try await session.perform([.say(Chat.publicID, FormattedText(String(repeating: "x", count: 100_000)))])
 			XCTFail("no error")
 		} catch {
-			XCTAssertEqual((error as? ServerError)?.code, .commandFailed)
+			XCTAssertEqual((error as? ServerError)?.code, Self.usesExtendedServers ? .contentRefused : .commandFailed)
 		}
 
 		// Longer than some checks take.

@@ -88,7 +88,7 @@
 			code = errno;
 			
 			/* Some network volumes have no locks */
-			if(code == ENOTSUP || code == EOPNOTSUPP)
+			if(code == ENOTSUP || code == EOPNOTSUPP || code == ENOSYS || code == ENOLCK || code == EINVAL)
 				break;
 			
 			if((code != EWOULDBLOCK && code != EINTR) || [timeout timeIntervalSinceNow] <= 0.0) {
@@ -278,6 +278,13 @@
 
 - (BOOL)isChangedOnDisk {
 	return ![[NSData dataWithContentsOfFile:_path] isEqualToData:_data];
+}
+
+
+
+/* Whether the user should know about a change on disk before saving */
+- (BOOL)isChangedByOthers {
+	return [self isChangedOnDisk];
 }
 
 

@@ -6,6 +6,8 @@ final class Exchange {
 
 	/// `nil` when nobody waits for the answers any longer.
 	private var handler: ((ServerMessage) -> Void)?
+	/// Called with the tag of a transfer, by which the server names it later.
+	let transferTag: (Tag) -> Void
 	private let commands: [Command]
 	private let ignoredError: ServerError.Code?
 	private var answerCount = 0
@@ -14,9 +16,11 @@ final class Exchange {
 	private var errors: [ServerError] = []
 	private var continuation: CheckedContinuation<Void, any Error>?
 
-	init(_ commands: [Command], ignoring ignoredError: ServerError.Code?, receive: @escaping (ServerMessage) -> Void) {
+	init(_ commands: [Command], ignoring ignoredError: ServerError.Code?,
+		receive: @escaping (ServerMessage) -> Void, transferTag: @escaping (Tag) -> Void = { _ in }) {
 		self.commands = commands
 		self.ignoredError = ignoredError
+		self.transferTag = transferTag
 		handler = receive
 	}
 

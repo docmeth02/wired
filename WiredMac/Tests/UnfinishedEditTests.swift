@@ -469,7 +469,7 @@ final class UnfinishedEditTests: ViewTestCase {
 		let window = openSettings(model, page: .chat)
 
 		func receive(_ text: String) async throws {
-			mira.submit(text, in: mira.publicChat)
+			mira.submit(FormattedText(text), in: mira.publicChat)
 			try await wait { chat.transcript.entries.last?.plainText == "Mira: \(text)" }
 		}
 

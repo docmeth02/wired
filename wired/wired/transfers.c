@@ -39,8 +39,12 @@
 #include <openssl/crypto.h>
 #include <wired/wired.h>
 
+#include "commands.h"
+#include "events.h"
 #include "files.h"
 #include "main.h"
+#include "messages.h"
+#include "newfiles.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -55,6 +59,10 @@
 #define WD_TRANSFERS_MAX_QUEUED			100
 
 #define WD_TRANSFER_BUFFER_SIZE			8192
+
+/* seconds that the server waits in all for a picture of this size, as few can be sent at the same time. Every client has the
+   first ones, and needs 20 KB in each second then. */
+#define WD_TRANSFER_PICTURE_TIME(size)	(30.0 + (size) / 20000.0)
 
 
 static wi_boolean_t						wd_transfers_queue_is_full(wd_user_t *);
@@ -81,15 +89,20 @@ static wi_string_t *					wd_transfer_description(wi_runtime_instance_t *);
 
 static void								wd_transfer_set_state(wd_transfer_t *, wd_transfer_state_t);
 
+static void								wd_transfer_send_message(wd_transfer_t *, wd_message_t *);
+static wi_boolean_t						wd_transfer_has_end_message(wd_transfer_t *);
+static void								wd_transfer_send_end(wd_transfer_t *, uint32_t);
+static void								wd_transfer_send_failure(wd_transfer_t *, wi_boolean_t);
+
 static uint32_t							wd_transfer_speed(ssize_t, wi_time_interval_t);
 static wi_boolean_t						wd_transfer_open(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_checksum_is_valid(wd_transfer_t *);
 static wi_boolean_t						wd_transfer_file_is_unchanged(wd_transfer_t *);
 static void								wd_transfer_close(wd_transfer_t *);
 static void								wd_transfer_remove_created_file(wd_transfer_t *);
-static void								wd_transfer_finish_upload(wd_transfer_t *);
-static void								wd_transfer_download(wd_transfer_t *);
-static void								wd_transfer_upload(wd_transfer_t *, wd_input_t *);
+static uint32_t							wd_transfer_finish_upload(wd_transfer_t *);
+static uint32_t							wd_transfer_download(wd_transfer_t *);
+static uint32_t							wd_transfer_upload(wd_transfer_t *, wd_input_t *);
 
 
 wi_mutable_array_t						*wd_transfers;
@@ -290,7 +303,7 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 	wi_uinteger_t			i, count;
 	wi_boolean_t			update = false;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_wrlock(wd_transfers);
@@ -300,9 +313,9 @@ static void wd_transfers_expire(wi_timer_t *timer) {
 	for(i = count; i > 0; i--) {
 		transfer = WI_ARRAY(wd_transfers, i - 1);
 		
-		if(wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
-		   interval - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL) {
+		if(wd_transfer_has_expired(transfer)) {
 			wd_transfers_move_user_to_end_of_queue(transfer->user, interval);
+			wd_transfer_send_end(transfer, 500);
 			wi_mutable_array_remove_data_at_index(wd_transfers, i - 1);
 			
 			update = true;
@@ -386,12 +399,7 @@ void wd_transfers_remove_user(wd_user_t *user) {
    same network, as the address may have changed since the login */
 wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *socket) {
 	wi_enumerator_t		*enumerator;
-	wi_string_t			*client;
-	wi_time_interval_t	interval;
 	wd_transfer_t		*transfer, *claimed_transfer = NULL;
-	
-	client = wd_connections_client_for_ip(wi_address_string(wi_socket_address(socket)));
-	interval = wi_time_interval();
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 	wi_array_rdlock(wd_transfers);
@@ -399,18 +407,12 @@ wd_transfer_t * wd_transfers_claim_transfer(wi_string_t *hash, wi_socket_t *sock
 	enumerator = wi_array_data_enumerator(wd_transfers);
 	
 	while((transfer = wi_enumerator_next_data(enumerator))) {
-		if(wi_string_length(hash) == wi_string_length(transfer->hash) &&
-		   CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
-		   wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
-		   interval - transfer->waiting_time <= WD_TRANSFERS_WAITING_INTERVAL &&
-		   wi_is_equal(client, wd_connections_client_for_ip(wd_user_ip(transfer->user))))
+		if(wd_transfer_can_be_claimed(transfer, hash, socket))
 			claimed_transfer = wi_autorelease(wi_retain(transfer));
 	}
 	
-	if(claimed_transfer) {
-		claimed_transfer->socket = wi_retain(socket);
-		wd_transfer_set_state(claimed_transfer, WD_TRANSFER_RUNNING);
-	}
+	if(claimed_transfer)
+		wd_transfer_begin(claimed_transfer, socket);
 
 	wi_array_unlock(wd_transfers);
 	wi_lock_unlock(wd_transfers_update_queue_lock);
@@ -426,6 +428,7 @@ static void wd_transfers_update_queue(void) {
 	wi_mutable_set_t		*users;
 	wi_mutable_array_t		*sorted_users, *transfers_queue, *failed_transfers;
 	wd_transfer_t			*transfer;
+	wd_message_t			*message;
 	wd_user_t				*user;
 	wd_account_t			*account;
 	wd_transfer_state_t		state;
@@ -503,16 +506,17 @@ static void wd_transfers_update_queue(void) {
 					if(transfer->queue != position) {
 						transfer->queue = position;
 						
-						wd_sreply(transfer->user, 401, WI_STR("%#@%c%u"),
-								  transfer->path,	WD_FIELD_SEPARATOR,
-								  transfer->queue);
+						message = wd_message_with_number(401);
+						wd_message_add_string(message, transfer->path);
+						wd_message_add_field(message, WI_STR("%u"), transfer->queue);
+						wd_transfer_send_message(transfer, message);
 					}
 
 					position++;
 				} else {
 					queued = (transfer->queue > 0);
 					transfer->queue = 0;
-					transfer->waiting_time = wi_time_interval();
+					transfer->waiting_time = wi_monotonic_time_interval();
 					
 					wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
 					
@@ -523,9 +527,9 @@ static void wd_transfers_update_queue(void) {
 						opened = (!wd_transfers_upload_exists(transfer) && wd_transfer_checksum_is_valid(transfer));
 					
 					/* An error only belongs to a file as the direct reply to its request. After a time in the queue,
-					   clients learn which download has failed if it starts and ends without data. An upload can't
-					   fail this way: clients take it for finished once they have sent everything. */
-					if(opened || (queued && transfer->type == WD_TRANSFER_DOWNLOAD)) {
+					   clients of Wired 1.1 learn which download has failed if it starts and ends without data. An
+					   upload can't fail this way: clients take it for finished once they have sent everything. */
+					if(opened || (queued && transfer->type == WD_TRANSFER_DOWNLOAD && !wd_transfer_has_end_message(transfer))) {
 						if(transfer->type == WD_TRANSFER_DOWNLOAD) {
 							active_downloads++;
 							wd_user_increase_downloads(user);
@@ -534,13 +538,14 @@ static void wd_transfers_update_queue(void) {
 							wd_user_increase_uploads(user);
 						}
 						
-						wd_sreply(transfer->user, 400, WI_STR("%#@%c%llu%c%#@"),
-								  transfer->path,		WD_FIELD_SEPARATOR,
-								  transfer->offset,		WD_FIELD_SEPARATOR,
-								  transfer->hash);
+						message = wd_message_with_number(400);
+						wd_message_add_string(message, transfer->path);
+						wd_message_add_field(message, WI_STR("%llu"), transfer->offset);
+						wd_message_add_string(message, transfer->hash);
+						wd_transfer_send_message(transfer, message);
 					} else {
 						wd_transfer_remove_created_file(transfer);
-						wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
+						wd_transfer_send_failure(transfer, queued);
 						
 						wi_mutable_array_add_data(failed_transfers, transfer);
 					}
@@ -595,11 +600,11 @@ static void wd_transfers_end_abandoned_upload(wd_user_t *user, wi_string_t *real
 	if(stat(wi_string_cstring(realpath), &sb) < 0)
 		return;
 	
-	interval = wi_time_interval();
+	interval = wi_monotonic_time_interval();
 	
 	/* the request can arrive before the end of the old connection does */
 	while(wd_transfers_stop_abandoned_upload(user, sb.st_dev, sb.st_ino, &abandoned) &&
-		  wi_time_interval() - interval < (abandoned ? WD_TRANSFERS_END_TIMEOUT : WD_TRANSFERS_ABANDON_TIMEOUT))
+		  wi_monotonic_time_interval() - interval < (abandoned ? WD_TRANSFERS_END_TIMEOUT : WD_TRANSFERS_ABANDON_TIMEOUT))
 		wi_thread_sleep(0.01);
 }
 
@@ -735,11 +740,14 @@ wd_transfer_t * wd_transfer_alloc(void) {
 
 static wd_transfer_t * wd_transfer_init_with_user(wd_transfer_t *transfer, wd_user_t *user) {
 	transfer->state			= WD_TRANSFER_QUEUED;
-	transfer->queue_time	= wi_time_interval();
+	transfer->queue_time	= wi_monotonic_time_interval();
 	transfer->user			= wi_retain(user);
 	transfer->hash			= wi_retain(wi_data_sha1(wi_data_with_random_bytes(1024)));
 	transfer->state_lock	= wi_condition_lock_init_with_condition(wi_condition_lock_alloc(), transfer->state);
 	transfer->fd			= -1;
+	
+	/* only transfers of the command that this thread executes are created */
+	transfer->tag			= wi_retain(wd_command_tag());
 
 	return transfer;
 }
@@ -764,12 +772,32 @@ static wd_transfer_t * wd_transfer_init_upload_with_user(wd_transfer_t *transfer
 
 
 
+/* One that needs no place in the queue. Whoever creates it opens the file. */
+wd_transfer_t * wd_transfer_for_picture(wd_user_t *user, wd_transfer_type_t type, uint64_t number, wi_string_t *name, wi_string_t *realpath, wi_file_offset_t size) {
+	wd_transfer_t	*transfer;
+	
+	transfer				= wd_transfer_init_with_user(wd_transfer_alloc(), user);
+	transfer->type			= type;
+	transfer->picture		= number;
+	transfer->path			= wi_retain(name);
+	transfer->realpath		= wi_retain(realpath);
+	transfer->size			= size;
+	transfer->waiting_time	= wi_monotonic_time_interval();
+	
+	wd_transfer_set_state(transfer, WD_TRANSFER_WAITING);
+	
+	return wi_autorelease(transfer);
+}
+
+
+
 static void wd_transfer_dealloc(wi_runtime_instance_t *instance) {
 	wd_transfer_t		*transfer = instance;
 
 	wi_release(transfer->socket);
 	wi_release(transfer->user);
 	wi_release(transfer->hash);
+	wi_release(transfer->tag);
 
 	wi_release(transfer->path);
 	wi_release(transfer->realpath);
@@ -816,6 +844,38 @@ wd_transfer_state_t wd_transfer_state(wd_transfer_t *transfer) {
 
 
 
+wi_boolean_t wd_transfer_can_be_claimed(wd_transfer_t *transfer, wi_string_t *hash, wi_socket_t *socket) {
+	return (wi_string_length(hash) == wi_string_length(transfer->hash) &&
+			CRYPTO_memcmp(wi_string_cstring(hash), wi_string_cstring(transfer->hash), wi_string_length(hash)) == 0 &&
+			wd_transfer_state(transfer) == WD_TRANSFER_WAITING && !wd_transfer_has_expired(transfer) &&
+			wi_is_equal(wd_connections_client_for_ip(wi_address_string(wi_socket_address(socket))),
+						wd_connections_client_for_ip(wd_user_ip(transfer->user))));
+}
+
+
+
+/* Whether the client has not connected in time */
+wi_boolean_t wd_transfer_has_expired(wd_transfer_t *transfer) {
+	return (wd_transfer_state(transfer) == WD_TRANSFER_WAITING &&
+			wi_monotonic_time_interval() - transfer->waiting_time > WD_TRANSFERS_WAITING_INTERVAL);
+}
+
+
+
+void wd_transfer_begin(wd_transfer_t *transfer, wi_socket_t *socket) {
+	transfer->socket = wi_retain(socket);
+	wd_transfer_set_state(transfer, WD_TRANSFER_RUNNING);
+}
+
+
+
+/* Without waiting for its thread */
+void wd_transfer_stop(wd_transfer_t *transfer) {
+	wd_transfer_set_state(transfer, WD_TRANSFER_STOP);
+}
+
+
+
 static uint32_t wd_transfer_speed(ssize_t bytes, wi_time_interval_t interval) {
 	double		speed;
 	
@@ -842,7 +902,7 @@ static void wd_transfer_limit_speed(wd_transfer_t *transfer, ssize_t bytes, wi_t
 		else
 			limit = wd_transfers_limit(account->upload_speed, wd_transfers_share(wd_settings->totaluploadspeed, wd_current_uploads));
 		
-		transfer->speed = wd_transfer_speed(bytes, wi_time_interval() - then);
+		transfer->speed = wd_transfer_speed(bytes, wi_monotonic_time_interval() - then);
 		
 		if(limit == 0 || transfer->speed <= limit)
 			break;
@@ -858,24 +918,81 @@ static void wd_transfer_limit_speed(wd_transfer_t *transfer, ssize_t bytes, wi_t
 
 #pragma mark -
 
+static void wd_transfer_send_message(wd_transfer_t *transfer, wd_message_t *message) {
+	if(transfer->tag)
+		wd_message_add_attribute(message, WD_FEATURE_TRANSFERS, WI_STR("tag=%@"), transfer->tag);
+	
+	wd_sreply_message(transfer->user, message);
+}
+
+
+
+/* Whether the client is told how a transfer has ended. Wired 1.1 has nothing for this. */
+static wi_boolean_t wd_transfer_has_end_message(wd_transfer_t *transfer) {
+	return ((wd_user_features(transfer->user) & WD_FEATURE_TRANSFERS) != 0);
+}
+
+
+
+/* For each transfer that the client was told about, once. The code is 0 or that of an error. */
+static void wd_transfer_send_end(wd_transfer_t *transfer, uint32_t code) {
+	wd_message_t	*message;
+	
+	if(!wd_transfer_has_end_message(transfer))
+		return;
+	
+	message = wd_message_with_number(405);
+	wd_message_add_string(message, transfer->path);
+	wd_message_add_field(message, WI_STR("%u"), transfer->type == WD_TRANSFER_UPLOAD);
+	wd_message_add_field(message, WI_STR("%u"), code);
+	wd_transfer_send_message(transfer, message);
+}
+
+
+
+/* A transfer that was not queued fails while its command is still executed, by the same thread */
+static void wd_transfer_send_failure(wd_transfer_t *transfer, wi_boolean_t queued) {
+	if(queued && wd_transfer_has_end_message(transfer))
+		wd_transfer_send_end(transfer, 500);
+	else if(queued || !wd_command_fail(500))
+		wd_sreply(transfer->user, 500, WI_STR("Command Failed"));
+}
+
+
+
+#pragma mark -
+
 /* The input may already hold the beginning of an upload */
 void wd_transfer_loop(wd_transfer_t *transfer, wd_input_t *input) {
-	if(transfer->fd < 0)
-		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
-	else if(transfer->type == WD_TRANSFER_DOWNLOAD)
-		wd_transfer_download(transfer);
-	else
-		wd_transfer_upload(transfer, input);
+	uint32_t	code;
+	
+	code = wd_transfer_run(transfer, input);
 
 	wi_lock_lock(wd_transfers_update_queue_lock);
 
 	wi_array_wrlock(wd_transfers);
 	wi_mutable_array_remove_data(wd_transfers, transfer);
 	wi_array_unlock(wd_transfers);
+	
+	/* only now, so that the client can request the same file again at once */
+	wd_transfer_send_end(transfer, code);
 
 	wd_transfers_update_queue();
 
 	wi_lock_unlock(wd_transfers_update_queue_lock);
+}
+
+
+
+/* Returns 0 if everything was transferred, or an error */
+uint32_t wd_transfer_run(wd_transfer_t *transfer, wd_input_t *input) {
+	if(transfer->fd < 0) {
+		wd_transfer_set_state(transfer, WD_TRANSFER_STOPPED);
+		
+		return 500;
+	}
+	
+	return (transfer->type == WD_TRANSFER_DOWNLOAD) ? wd_transfer_download(transfer) : wd_transfer_upload(transfer, input);
 }
 
 
@@ -966,7 +1083,8 @@ static void wd_transfer_remove_created_file(wd_transfer_t *transfer) {
 
 
 
-static void wd_transfer_download(wd_transfer_t *transfer) {
+/* Returns 0 if everything was sent, or an error */
+static uint32_t wd_transfer_download(wd_transfer_t *transfer) {
 	wi_pool_t				*pool;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
 	wi_time_interval_t		timeout, interval, speedinterval, statusinterval;
@@ -983,7 +1101,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_WRITE);
 	
-	speedinterval = statusinterval = wi_time_interval();
+	speedinterval = statusinterval = wi_monotonic_time_interval();
 	speedbytes = statsbytes = 0;
 
 	/* seek to offset */
@@ -1057,7 +1175,7 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 		}
 		
 		/* update counters */
-		interval = wi_time_interval();
+		interval = wi_monotonic_time_interval();
 		transfer->transferred += bytes;
 		speedbytes += bytes;
 		statsbytes += bytes;
@@ -1101,17 +1219,21 @@ static void wd_transfer_download(wd_transfer_t *transfer) {
 	wi_lock_unlock(wd_status_lock);
 
 	wi_release(pool);
+	
+	return (transfer->transferred == transfer->size) ? 0 : 500;
 }
 
 
 
-static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
+/* Returns 0 if everything was received and the file has its final name, or an error */
+static uint32_t wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_pool_t				*pool;
 	char					buffer[WD_TRANSFER_BUFFER_SIZE];
-	wi_time_interval_t		timeout, interval, speedinterval, statusinterval;
+	wi_time_interval_t		timeout, interval, speedinterval, statusinterval, waitinterval, waited = 0.0;
 	wi_socket_state_t		state;
 	ssize_t					speedbytes, statsbytes;
 	int						bytes;
+	uint32_t				code = 500;
 
 	pool = wi_pool_init(wi_pool_alloc());
 
@@ -1122,7 +1244,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	
 	wi_socket_set_direction(transfer->socket, WI_SOCKET_READ);
 
-	speedinterval = statusinterval = wi_time_interval();
+	speedinterval = statusinterval = wi_monotonic_time_interval();
 	speedbytes = statsbytes = 0;
 
 	/* update status */
@@ -1135,6 +1257,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	while(wd_transfer_state(transfer) == WD_TRANSFER_RUNNING && transfer->transferred < transfer->size) {
 		/* wait to read */
 		timeout = 0.0;
+		waitinterval = wi_monotonic_time_interval();
 		
 		do {
 			state = wd_input_has_data(input) ? WI_SOCKET_READY : wi_socket_wait(transfer->socket, 0.1);
@@ -1177,6 +1300,16 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 			break;
 		}
 		
+		/* how long the server itself has slept because of a limit is not the fault of the client */
+		waited += wi_monotonic_time_interval() - waitinterval;
+		
+		if(transfer->picture > 0 && waited > WD_TRANSFER_PICTURE_TIME(transfer->size)) {
+			wi_log_info(WI_STR("Stopped the upload of a picture from %@, which was too slow"),
+				wd_user_ip(transfer->user));
+			
+			break;
+		}
+		
 		if((wi_file_offset_t) bytes > transfer->size - transfer->transferred)
 			bytes = transfer->size - transfer->transferred;
 
@@ -1189,7 +1322,7 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 		}
 
 		/* update counters */
-		interval = wi_time_interval();
+		interval = wi_monotonic_time_interval();
 		transfer->transferred += bytes;
 		speedbytes += bytes;
 		statsbytes += bytes;
@@ -1233,31 +1366,46 @@ static void wd_transfer_upload(wd_transfer_t *transfer, wd_input_t *input) {
 	wi_lock_unlock(wd_status_lock);
 
 	if(transfer->transferred == transfer->size)
-		wd_transfer_finish_upload(transfer);
+		code = (transfer->picture > 0) ? 0 : wd_transfer_finish_upload(transfer);
+	
+	if(transfer->picture == 0 && (code == 0 || transfer->transferred > transfer->offset))
+		wd_events_add_upload(transfer->user, transfer->path, transfer->transferred, code == 0);
 
 	wi_release(pool);
+	
+	return code;
 }
 
 
 
 /* The name may have been taken meanwhile, and an upload must not replace anything. Protocol 1.1 has no way to tell
-   the client: an error here would look like the reply to whatever it has requested last. */
-static void wd_transfer_finish_upload(wd_transfer_t *transfer) {
+   the client: an error here would look like the reply to whatever it has requested last. Returns 0 or an error. */
+static uint32_t wd_transfer_finish_upload(wd_transfer_t *transfer) {
 	wi_string_t		*path;
+	uint32_t		code;
 	
 	path = wi_string_by_deleting_path_extension(transfer->realpath);
 	
 	if(!wd_transfer_file_is_unchanged(transfer)) {
 		wi_log_warn(WI_STR("Could not move %@ to %@: The file was deleted or replaced during the upload"),
 			transfer->realpath, path);
+		
+		return 500;
 	}
-	else if(wi_fs_rename_path_without_replacing(transfer->realpath, path)) {
+	
+	if(wi_fs_rename_path_without_replacing(transfer->realpath, path)) {
 		path = wi_string_by_appending_path_extension(transfer->path, WI_STR(WD_TRANSFERS_PARTIAL_EXTENSION));
 
 		wd_files_move_comment(path, transfer->path);
+		wd_newfiles_add(transfer->path);
+		
+		return 0;
 	}
-	else {
-		wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
-			transfer->realpath, path);
-	}
+	
+	code = (wi_error_code() == EEXIST) ? 521 : 500;
+	
+	wi_log_warn(WI_STR("Could not move %@ to %@: %m"),
+		transfer->realpath, path);
+	
+	return code;
 }

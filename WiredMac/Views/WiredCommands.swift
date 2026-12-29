@@ -71,6 +71,10 @@ struct WiredCommands: Commands {
 				.keyboardShortcut("0")
 		}
 
+		CommandMenu("Format") {
+			FormatMenu(formatter: model.formatting.formatter)
+		}
+
 		CommandMenu("Server") {
 			Button("Chat") { show(.chat) }
 				.keyboardShortcut("t")
@@ -78,9 +82,18 @@ struct WiredCommands: Commands {
 			Button("Messages") { show(.messages) }
 				.keyboardShortcut("e")
 				.disabled(session == nil)
-			Button("News") { show(.news) }
-				.keyboardShortcut("n")
-				.disabled(session == nil)
+
+			if session?.usesBoards == true {
+				Button("Boards") { show(.boards) }
+					.keyboardShortcut("n")
+			}
+
+			if session?.hasNews != false {
+				Button("News") { show(.news) }
+					.keyboardShortcut(session?.usesBoards == true ? nil : KeyboardShortcut("n"))
+					.disabled(session == nil)
+			}
+
 			Button("Files") { show(.files) }
 				.keyboardShortcut("f", modifiers: [.command, .option])
 				.disabled(session == nil)
@@ -89,17 +102,58 @@ struct WiredCommands: Commands {
 				.disabled(session == nil)
 			// Where this key saves an account or the details of a file, it must not lead away when there is nothing to save.
 			Button("Transfers") { show(.transfers) }
-				.keyboardShortcut(model.shownSession?.page == .accounts || showsFiles ? nil : KeyboardShortcut("s"))
+				.keyboardShortcut([.accounts, .serverSettings].contains(model.shownSession?.page) || showsFiles ? nil : KeyboardShortcut("s"))
 				.disabled(session == nil)
 			Button("Accounts") { show(.accounts) }
 				.keyboardShortcut("u")
 				.disabled(session?.canManageAccounts != true)
 
+			if session?.has(.newFiles) == true {
+				Button("New Files") { show(.newFiles) }
+			}
+
+			if session?.has(.connects) == true {
+				Button("Last Connects") { show(.connects) }
+			}
+
+			if session?.has(.codes) == true {
+				Button("Invitation Codes") { show(.codes) }
+			}
+
+			if session?.has(.applications) == true {
+				Button("Applications") { show(.applications) }
+			}
+
+			if session?.has(.pages) == true {
+				Button("Sysop Pages") { show(.pages) }
+			}
+
+			if session?.has(.monitor) == true {
+				Button("Monitor") { show(.monitor) }
+			}
+
+			if session?.has(.eventLog) == true {
+				Button("Event Log") { show(.eventLog) }
+			}
+
+			if session?.has(.serverSettings) == true {
+				Button("Server Settings") { show(.serverSettings) }
+			}
+
 			Divider()
 
-			Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
-				.keyboardShortcut("p")
-				.disabled(!isConnected || session?.privileges.postNews != true)
+			if let session, session.usesBoards {
+				Button("New Topic…") { model.sheet = session.boards.selectedBoard.map { .newTopic(session, $0) } }
+					.keyboardShortcut("p")
+					.disabled(!isConnected || model.shownSession?.page != .boards || session.boards.selectedBoard?.board.canStartTopics != true)
+			}
+
+			if session?.hasNews != false {
+				Button("Post News…") { model.sheet = session.map(AppModel.Sheet.newsPost) }
+					.keyboardShortcut(session?.usesBoards == true ? nil : KeyboardShortcut("p"))
+					.disabled(!isConnected || session?.privileges.postNews != true)
+			}
+
 			Button("Broadcast…") { model.sheet = session.map(AppModel.Sheet.broadcast) }
 				.keyboardShortcut("b", modifiers: [.command, .shift])
 				.disabled(!isConnected || session?.privileges.broadcast != true)
@@ -109,7 +163,10 @@ struct WiredCommands: Commands {
 			}
 			.disabled(session?.accounts.canCreate != true)
 			ClearMessagesButton(model: model, session: session)
-			ClearNewsButton(model: model, session: session)
+
+			if session?.hasNews != false {
+				ClearNewsButton(model: model, session: session)
+			}
 
 			Divider()
 
@@ -125,6 +182,11 @@ struct WiredCommands: Commands {
 			Button("Server Info") { model.sheet = session.map(AppModel.Sheet.serverInfo) }
 				.keyboardShortcut("i", modifiers: [.command, .shift])
 				.disabled(session == nil)
+
+			if let session {
+				OwnAccountActions(model: model, session: session)
+			}
+
 			ReconnectToggle(settings: model.settings, bookmarkID: session?.bookmarkID)
 			Button("Connect Again") { session?.reconnect() }
 				.keyboardShortcut("k", modifiers: [.command, .shift])
@@ -150,7 +212,8 @@ struct WiredCommands: Commands {
 
 		CommandMenu("Chat") {
 			Button("Get Info") { session?.inspect(model.shownChat?.selectedPerson) }
-			.keyboardShortcut(showsFiles ? nil : KeyboardShortcut("i"))
+			// While the user writes, this key makes the text italic.
+			.keyboardShortcut(showsFiles || model.formatting.formatter != nil ? nil : KeyboardShortcut("i"))
 			.disabled(model.shownChat?.selectedPerson == nil || session?.canInspect != true)
 			Button("Topic…") {
 				if let session, let chat = model.shownChat {
@@ -196,6 +259,10 @@ struct WiredCommands: Commands {
 	/// What can be done with the selected user, a private chat and an invitation.
 	@ViewBuilder
 	private func chatActions(of session: Session) -> some View {
+		if let chat = model.shownChat, session.hasChangeableLines(chat) {
+			LineCommands(model: model, session: session, chat: chat)
+		}
+
 		if let person = model.shownChat?.selectedPerson {
 			Section(person.nick) {
 				PersonActions(model: model, session: session, person: person, showsInfo: false)

@@ -64,6 +64,12 @@ struct _wd_transfer {
 	wi_socket_t							*socket;
 	wd_user_t							*user;
 	wi_string_t							*hash;
+	
+	/* of the command, or NULL if it had none */
+	wi_string_t							*tag;
+	
+	/* the number of a picture, whose transfers are none of files, or 0 */
+	uint64_t							picture;
 
 	wi_string_t							*path;
 	wi_string_t							*realpath;
@@ -100,7 +106,14 @@ void									wd_transfers_queue_upload(wi_string_t *, wi_file_offset_t, wi_strin
 void									wd_transfers_remove_user(wd_user_t *);
 wd_transfer_t *							wd_transfers_claim_transfer(wi_string_t *, wi_socket_t *);
 
+wd_transfer_t *							wd_transfer_for_picture(wd_user_t *, wd_transfer_type_t, uint64_t, wi_string_t *, wi_string_t *, wi_file_offset_t);
+wi_boolean_t							wd_transfer_can_be_claimed(wd_transfer_t *, wi_string_t *, wi_socket_t *);
+wi_boolean_t							wd_transfer_has_expired(wd_transfer_t *);
+void									wd_transfer_begin(wd_transfer_t *, wi_socket_t *);
+void									wd_transfer_stop(wd_transfer_t *);
+
 void									wd_transfer_loop(wd_transfer_t *, wd_input_t *);
+uint32_t								wd_transfer_run(wd_transfer_t *, wd_input_t *);
 wd_transfer_state_t						wd_transfer_state(wd_transfer_t *);
 
 

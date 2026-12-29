@@ -29,13 +29,14 @@ ninja -C build
 ctest --test-dir build --output-on-failure
 
 build/libwired/test/libwired-tests wi_test_set           # a single libwired test
+ctest --test-dir build -R '^wired-parts$'                # parts of the server that need no connection
 WIRED_BIN=build/wired/wired TRACKERD_BIN=build/trackerd/trackerd \
-  python3 tests/integration/run.py [-j jobs] [name]      # server tests, filtered by name
+  python3 tests/integration/run.py [-j jobs] [--tagged] [name]   # server tests, filtered by name
 ctest --test-dir build -R '^wire$'                       # terminal client against real and hostile servers
 ctest --test-dir build -j 6 -R '^wired-mac'              # the new client, one test for each class of tests
 WIRED_MAC_IMAGES=<folder> ctest --test-dir build -R '^wired-mac-ImageTests-de$'   # saves images of all views in German
 ctest --test-dir build -R '^wired-server'                # Wired Classic Server.app; WIRED_SERVER_IMAGES saves its images
-scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
+scripts/test-linux.sh [-a arm64|amd64] [-n name] [-s] [-- ctest options]   # build and test on Linux in Docker, -s with sanitizers
 ```
 
 - On Linux only `libwired`, `wired`, `trackerd` and `wire` are built, with OpenSSL linked dynamically and libunistring in place of CoreFoundation. `cmake --install` works only there; its services, users and `wired-setup` are in `linux/`.
@@ -44,8 +45,8 @@ scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]   # build and tes
 - The version of all programs is that of `project()` in `CMakeLists.txt`.
 - `cmake/WiredConfig.cmake` generates `config.h`; `cmake/WiredBundle.cmake` compiles xibs and assembles localised resources. The libwired features (`WI_SSL`, `WI_RSA`, `WI_P7`, `WI_PTHREADS`, ...) are set in `libwired/CMakeLists.txt`.
 - A libwired test is any `void wi_test_*(void)` function declared with `WI_TEST_EXPORT` in `libwired/test/tests/*.c`; the test list is generated.
-- `tests/integration/test_recordings.py` compares what clients of Wired 1.1 receive byte by byte with `fixtures/recordings`; how to record again is at its top.
-- `tests/integration` starts real daemons in temporary folders on free ports. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
+- `tests/integration/test_recordings.py` compares what clients of Wired 1.1 receive byte by byte with `fixtures/recordings`; how to record again is at its top. `test_first_version.py` does the same for the first clients of Wired 1.2.
+- `tests/integration` starts real daemons in temporary folders on free ports. With `--tagged` (`integration-tagged` in ctest) every command after the login has a tag, in an extended session; `client.py` turns the results into the replies of Wired 1.1. Tests of extensions use `ExtensionsTestCase`. `tests/client/uidriver.m` is injected into the Mac client, opens every window and saves an image of each.
 - What the tests of both Swift apps need is in `tests/swift`. Those of the server app use temporary data folders, free ports and their own launch agents.
 - libwired is linked into WiredNetworking only. Linking it into the client as well would duplicate its global state.
 - An ordinary build is only for the architecture of the machine. Releases are universal, see `scripts/package.sh`; `-DCMAKE_OSX_ARCHITECTURES=x86_64` needs an OpenSSL from `scripts/build-dependencies.sh`. `arch -x86_64 env ctest ...` runs the tests with Rosetta.
@@ -85,8 +86,17 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `main.c` initialises the subsystems, reads the config, binds sockets, drops privileges, starts the threads and then handles signals on the main thread.
 - One listen thread each for control and transfer sockets, and one thread per connection. Handlers find their user via thread-local `wd_users_user_for_thread()`.
+- A session is a plain one, for Wired 1.1, or an extended one after `CLIENT` with an extension (`extensions.c`). A new capability is a line in `wd_capabilities[]` with a bit of its own in `wd_features_t`. Nothing new may ever reach a plain session.
+- Everything that is sent is a `wd_message_t` (`messages.c`), which becomes a string for each kind of session: with the attributes, addresses and cleaned texts that it may have. `wd_reply`, `wd_sreply` and `wd_broadcast` are for messages that are the same for all; their `_message` variants are for the others.
+- The guard: `protocol.c` lists all messages of Wired 1.1 with their number of fields. If a plain session would get anything else, a build without `NDEBUG` (Debug, the default) logs it and aborts, so that the tests fail; a release build logs it and drops the message. Never add something new to this list.
+- In a tagged command, `wd_reply` with an error only sets the result (`wd_command_fail()`), and `wd_parse_command` sends the 211. A handler that ignores a command without a reply must call `wd_command_fail()` as well. `wd_command_result()` takes attributes for the 211. The kinds of arguments in `wd_commands[]` say what extended sessions may send.
 - A transfer starts on the control connection (`GET` / `PUT`), is queued, and is then claimed on the transfer port with `TRANSFER <hash>` from the same IPv4 address or the same /64 network of IPv6 addresses (`wd_connections_client_for_ip()`, which limits and bans use as well).
 - State is flat files under the server root: `users`, `groups`, `news`, `banlist`, `etc/wired.conf`, `etc/certificate.pem` (created once, never overwritten). Clients send a SHA-1 of the password; `users` stores a salted PBKDF2 hash of that (`passwords.c`). File type and comments are stored in a `.wired/` folder inside each directory.
+- `users` and `groups` end with named fields: `id=`, the identity that the server gives to each account (`identities.c`), and `rights=` (`rights.c`). Version 1.4.2 drops them from lines that it changes, so the database has a copy.
+- `database` is SQLite, used only in `store-sqlite*.c` behind `store.h`: identities, the stored chat (`history.c`), boards with topics and replies (`boards.c`), codes (`registration.c`), messages to the administrators (`pages.c`) and read markers. It may fail at any time; the server must work without it. A change of the tables is a new entry in `wd_store_changes[]` with the next `WD_STORE_VERSION`, never a change of an old one. Nothing may hold its lock for long: delete large amounts in parts, with `WD_STORE_PAUSE` in between.
+- While a board is linked to the news (`news.c`), its topics are the original, and the file `news` is written from them. Changes of the file by others are taken over.
+- `maintenance.c` has the commands `backup-database`, `restore-database` and `restore-accounts`, which run in place of the server, also beside one that runs.
+- Lock order: reload, account files (folder, users, groups), publishing (`wd_server_lock_publishing()`), store, output.
 - A config setting consists of a field in `settings.h`, an entry in the `wd_wi_settings_spec` table in `settings.c`, and documentation in `wired.conf.in` and `man/wired.conf.5`.
 
 `trackerd` has the same structure, plus UDP for server updates.
@@ -110,7 +120,8 @@ The binary/XML **P7** protocol (`libwired/libwired/p7`, `WIP7*` classes) belongs
 
 - `Model` and `Views` are the library `WiredServerKit`; the model in Objective-C beside them does the work on files and the launch agent. It shares a few views with `WiredMac` (see its `CMakeLists.txt`).
 - Its texts are in `Localizable.xcstrings`, also those of the Objective-C model; `TextTests` finds missing ones.
-- It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there.
+- It does not speak the protocol: it reads and writes `wired.conf` and the account files directly, and only changes the values that were edited (`WCTextFile`, `WCConfig*`, `WCAccounts*`). Changes to those file formats in `wired` must be mirrored there. An account is recognised by its identity, not by its name.
 - Until 2.0 beta 3 it was called "Wired Server". The identifiers, the label of the launch agent and the data folder keep that name, so that an update finds the settings and the running server. "Wired Server" is also still the default name of a server.
 - It contains its own copy of `wired` and runs it as a launchd agent of the user (`WCLaunchAgent`). Data is in `~/Library/Application Support/Wired Server/`. SMAppService does not work here, because macOS ties it to one ad hoc signature.
+- `ServerReset` replaces files with those of a new server, only by renaming, and undoes everything if it is interrupted. A file that the server newly creates has to be added there, or a reset leaves it behind.
 - The app would use the real data folder and ports, so never start it in tests. `-DWIRED_SERVER_TEST=ON` builds a version with its own folder, preferences and agent label that stays off screen.

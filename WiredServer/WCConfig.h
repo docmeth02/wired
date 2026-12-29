@@ -36,6 +36,7 @@
 }
 
 
+- (NSArray *)keys;
 - (NSString *)stringForKey:(NSString *)key;
 - (NSArray *)arrayForKey:(NSString *)key;
 - (NSString *)pathForKey:(NSString *)key;

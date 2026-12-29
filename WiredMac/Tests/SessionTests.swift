@@ -3,7 +3,7 @@ import XCTest
 @testable import WiredMacKit
 
 /// Several users on a real server.
-final class SessionTests: ServerTestCase {
+class SessionTests: ServerTestCase {
 	private func person(_ nick: String, in session: Session) throws -> Person {
 		try XCTUnwrap(session.publicChat.people.first { $0.nick == nick })
 	}
@@ -28,10 +28,12 @@ final class SessionTests: ServerTestCase {
 		XCTAssertNil(mira.icon(ofLogin: "nobody"))
 		XCTAssertTrue(alex.hasNewCertificate)
 		XCTAssertFalse(mira.hasNewCertificate)
+		// Servers for Wired 1.2 store the chat, also the topic.
+		let notes = Self.usesExtendedServers ? ["The server stores this chat for up to 7 days"] : []
+
 		XCTAssertEqual(text(alex.publicChat), [
 			"The certificate of \(server.address.hostAndPort) is trusted from now on, SHA-256 fingerprint: \(alex.security.fingerprint)",
-			"Mira has joined",
-		])
+		] + notes + ["Mira has joined"])
 
 		alex.publicChat.clear()
 		mira.submit("Hello\nworld", in: mira.publicChat)
@@ -39,9 +41,9 @@ final class SessionTests: ServerTestCase {
 		mira.submit("/nick Miriam", in: mira.publicChat)
 		mira.submit("/status Mixing", in: mira.publicChat)
 		mira.submit("/exec echo shell", in: mira.publicChat)
-		try await wait { self.text(alex.publicChat).last == "Miriam: shell" }
-		XCTAssertEqual(text(alex.publicChat), ["Mira: Hello", "Mira: world", "Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
-		XCTAssertEqual(text(mira.publicChat), text(alex.publicChat))
+		try await wait { [alex, mira].allSatisfy { self.text($0.publicChat).last == "Miriam: shell" } }
+		XCTAssertEqual(text(alex.publicChat), (mira.takesLinesInChat ? ["Mira: Hello\nworld"] : ["Mira: Hello", "Mira: world"]) + ["Mira waves", "Mira is now known as Miriam", "Miriam: shell"])
+		XCTAssertEqual(text(mira.publicChat), notes + text(alex.publicChat))
 		XCTAssertEqual(try person("Miriam", in: alex).status, "Mixing")
 
 		mira.submit("/ping", in: mira.publicChat)
@@ -65,8 +67,95 @@ final class SessionTests: ServerTestCase {
 		mira.reply("ignored", to: mira.conversation(with: try person("Alex", in: mira)))
 		mira.close()
 		try await wait { self.text(alex.publicChat).last == "Miriam has left" }
-		XCTAssertEqual(text(alex.publicChat).suffix(2), ["Miriam: shell", "Miriam has left"])
+		XCTAssertEqual(text(alex.publicChat).suffix(2), [
+			Self.usesExtendedServers ? "Alex has set the topic “Friday at 20:00”" : "Miriam: shell", "Miriam has left",
+		])
 		XCTAssertEqual(alex.messages.unreadCount, 0)
+	}
+
+	/// Formatting arrives where the server knows it, and as marks where it doesn't.
+	func testFormattedText() async throws {
+		let server = try await startServer(.wired)
+		let alex = try await logIn("Alex", to: server, login: "admin")
+		let mira = try await logIn("Mira", to: server)
+		let isFormatted = alex.agreement?.capabilities.contains(.style) == true
+
+		XCTAssertEqual(isFormatted, Self.usesExtendedServers)
+		try await server.order("account plain style-text=0")
+
+		let plain = try await logIn("Plain", to: server, login: "plain")
+
+		try await wait { alex.publicChat.people.count == 3 && mira.publicChat.people.count == 3 && plain.privileges.getUserInfo == alex.privileges.getUserInfo }
+		try await wait { alex.takesFormatting == isFormatted && mira.takesFormatting == isFormatted && !plain.takesFormatting }
+		XCTAssertEqual(alex.publicChat.takesFormatting, isFormatted)
+		XCTAssertFalse(plain.publicChat.takesFormatting)
+
+		let text = FormattedText(received: "See here, Grüße", style: "bold:0,3 link:4,4:https://a.example/ color:12,3:red")
+		let expected = isFormatted ? text : "See here (https://a.example/), Grüße"
+
+		func last(_ chat: Chat) -> FormattedText? { chat.transcript.entries.last?.content.text }
+
+		alex.submit(text, in: alex.publicChat)
+		try await wait { last(mira.publicChat) == expected && last(alex.publicChat) == expected && last(plain.publicChat) == expected }
+		XCTAssertEqual(mira.publicChat.transcript.entries.last?.plainText, "Alex: See here (https://a.example/), Grüße")
+		alex.submit("/me " + text, in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex See here (https://a.example/), Grüße" }
+		XCTAssertEqual(last(mira.publicChat), expected)
+
+		// Each line is a message of its own, unless the server keeps them together.
+		let lines = FormattedText(received: "one\ntwo", style: "quote:0,7 bold:2,3")
+		let isWhole = alex.takesLinesInChat
+
+		alex.submit(lines, in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == (isWhole ? "Alex: > one\n> two" : "Alex: > two") }
+		XCTAssertEqual(last(mira.publicChat), isWhole ? lines : isFormatted ? FormattedText(received: "two", style: "quote:0,3 bold:0,1") : "> two")
+
+		// Without the right, the marks are sent instead.
+		plain.submit(text, in: plain.publicChat)
+		try await wait { last(mira.publicChat) == "See here (https://a.example/), Grüße" }
+
+		alex.setTopic(text, of: alex.publicChat)
+		try await wait { mira.publicChat.topic?.text == expected && plain.publicChat.topic?.text == expected }
+
+		alex.reply(FormattedText(received: "one\ntwo", style: "item:0,3 item:4,3"), to: alex.conversation(with: try person("Mira", in: alex)))
+		try await wait { mira.messages.unreadCount == 1 }
+		XCTAssertEqual(mira.messages.conversations[0].messages[0].text, isFormatted ? FormattedText(received: "one\ntwo", style: "item:0,3 item:4,3") : "- one\n- two")
+
+		alex.startPrivateChat(with: try person("Mira", in: alex))
+		try await wait { mira.invitations.count == 1 }
+		mira.accept(mira.invitations[0])
+		try await wait { alex.privateChats.first?.people.count == 2 && mira.privateChats.first?.people.count == 2 }
+		XCTAssertEqual(mira.privateChats[0].takesFormatting, isFormatted)
+		mira.submit(text, in: mira.privateChats[0])
+		try await wait { last(alex.privateChats[0]) == expected }
+
+		XCTAssertNil(alerts.current)
+
+		guard isFormatted else { return }
+
+		// An edit replaces the formatting, too.
+		alex.submit(text, in: alex.publicChat)
+		try await wait { last(mira.publicChat) == text }
+		alex.publicChat.edit(try XCTUnwrap(alex.lastEditableLine(in: alex.publicChat)))
+		XCTAssertEqual(alex.publicChat.draft, text)
+		alex.submit(FormattedText(received: "See there", style: "strike:4,5"), in: alex.publicChat)
+		try await wait { mira.publicChat.transcript.entries.last?.plainText == "Alex: See there (edited)" }
+		XCTAssertEqual(last(mira.publicChat)?.attribute, "strike:4,5")
+		try await wait { alex.publicChat.editing == nil }
+
+		// The server would refuse this, so that it stays in the field.
+		let bytes = FormattedText(received: String(repeating: "a", count: 300), style: (0..<300).map { "bold:\($0),1" }.joined(separator: " "))
+
+		XCTAssertNotNil(alex.formattingProblem(of: bytes))
+		alex.publicChat.draft = bytes
+		alex.submit(bytes, in: alex.publicChat)
+		XCTAssertEqual(alex.publicChat.draft, bytes)
+
+		// Those who come later see it in what is stored.
+		let zoe = try await logIn("Zoe", to: server)
+
+		try await wait { zoe.publicChat.transcript.entries.contains { $0.content.text == FormattedText(received: "See there", style: "strike:4,5") } }
+		XCTAssertNil(alerts.current)
 	}
 
 	func testMessages() async throws {
@@ -92,7 +181,8 @@ final class SessionTests: ServerTestCase {
 		mira.messages.selection = received.id
 		XCTAssertEqual(mira.messages.unreadCount, 0)
 
-		alex.broadcast("Everyone")
+		alex.broadcastDraft = "Everyone"
+		alex.broadcast()
 		try await wait { mira.messages.conversations.count == 2 && alex.messages.conversations.count == 2 }
 		XCTAssertEqual(alex.messages.unreadCount, 0)
 		XCTAssertEqual(mira.messages.unreadCount, 1)
@@ -176,9 +266,20 @@ final class SessionTests: ServerTestCase {
 		let alex = try await logIn("Alex", to: server, login: "admin")
 		let mira = try await logIn("Mira", to: server)
 
+		// A server with boards has the news on one of them, until its link is removed.
+		if alex.usesBoards {
+			try await wait { alex.boards.newsBoard != nil }
+			try await alex.boards.save(BoardChanges(isNews: false), of: alex.boards.newsBoard)
+			try await wait { alex.has(.news) && mira.has(.news) }
+		}
+
 		try await wait { alex.privileges.clearNews && mira.privileges.postNews && !alex.news.isLoading && !mira.news.isLoading }
-		mira.post("First")
-		mira.post("Second")
+
+		for text in ["First", "Second"] {
+			mira.news.draft = text
+			mira.postNews()
+		}
+
 		try await wait { alex.news.unreadCount == 2 }
 		XCTAssertEqual(alex.news.items.map(\.post.text), ["Second", "First"])
 		alex.shownPage = .news

@@ -46,7 +46,6 @@
 #define WD_CONNECTIONS_RESERVED			64
 #define WD_CONNECTIONS_DESCRIPTORS		2
 
-#define WD_INPUT_MAX_SIZE				262144
 #define WD_INPUT_SEPARATOR				'\4'
 
 
@@ -378,7 +377,7 @@ wi_boolean_t wd_input_read_message(wd_input_t *input, wi_time_interval_t timeout
 	}
 	
 	if(input->length == 0)
-		input->message_time = wi_time_interval();
+		input->message_time = wi_monotonic_time_interval();
 	
 	input->length += bytes;
 	
@@ -398,7 +397,7 @@ wi_string_t * wd_input_error(wd_input_t *input) {
 
 /* How long the other side has been sending an unfinished message */
 wi_time_interval_t wd_input_message_time(wd_input_t *input) {
-	return (input->length > 0) ? wi_time_interval() - input->message_time : 0.0;
+	return (input->length > 0) ? wi_monotonic_time_interval() - input->message_time : 0.0;
 }
 
 
@@ -430,7 +429,7 @@ static wi_string_t * wd_input_next_message(wd_input_t *input) {
 	message = wi_string_with_bytes(input->buffer, length);
 	
 	wd_input_remove_data(input, size);
-	input->message_time = wi_time_interval();
+	input->message_time = wi_monotonic_time_interval();
 	
 	return message;
 }

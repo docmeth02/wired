@@ -1,11 +1,14 @@
 """Starts wired and trackerd for a test, each in its own temporary root and on its own ports."""
 
+import contextlib
+import functools
 import os
 import random
 import re
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -44,7 +47,7 @@ ALL_PRIVILEGES = {name: 1 for name in PRIVILEGES if name not in LIMITS}
 
 LOG_LINE = re.compile(r"\w{3} [ \d]\d [\d:]{8} (?:wired|trackerd)\[\d+\]: ")
 ERROR_REPORT = re.compile(
-    r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed).*$", re.MULTILINE)
+    r"^.*(?:ERROR: \w*Sanitizer|runtime error:|WARNING: \w*Sanitizer|Assertion failed|is not for clients of Wired 1\.1).*$", re.MULTILINE)
 
 
 def privilege_fields(privileges):
@@ -77,6 +80,26 @@ def wait_until(condition, timeout=client.TIMEOUT, message="condition not met"):
         if time.monotonic() > deadline:
             raise AssertionError("%s within %.0f s" % (message, timeout))
         time.sleep(0.02)
+
+
+@functools.lru_cache(maxsize=None)
+def slowness():
+    """How many times slower than an ordinary computer this one is, for limits of time; 1 for all that are not.
+
+    It takes the processor time of some work in SQLite, on which other processes have little effect. Real computers
+    need 0.05 to 0.14 s for it, the latter as a background process; one that is emulated needs more than 0.7 s.
+    """
+    def work():
+        start = time.process_time()
+        with contextlib.closing(sqlite3.connect(":memory:")) as database:
+            database.execute("CREATE TABLE numbers (number INTEGER PRIMARY KEY, text TEXT)")
+            database.execute("CREATE INDEX texts ON numbers (text)")
+            database.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) "
+                             "INSERT INTO numbers SELECT i, i * 7919 % 50021 || 'text' FROM n")
+            database.execute("DELETE FROM numbers WHERE number % 2")
+        return time.process_time() - start
+
+    return max(1.0, min(work() for _ in range(3)) / 0.15)
 
 
 def reserve_ports():
@@ -297,6 +320,8 @@ class WiredServer(Daemon):
             "idle time": 600, "ban time": 1800,
             "zeroconf": "no", "register": "no",
             "files": "files", "search method": "live",
+            # Without the folder that the server would add to those of each test.
+            "attachments": "no",
             "total downloads": 20, "total uploads": 20, "client downloads": 5, "client uploads": 5,
             "pid": "wired.pid", "status": "wired.status",
             "users": "users", "groups": "groups", "news": "news", "banlist": "banlist",
@@ -321,6 +346,14 @@ class WiredServer(Daemon):
 
     def file(self, *components):
         return self.path("files", *components)
+
+    def read_accounts(self, name):
+        """The users or groups file without the identities, which the server adds to every line."""
+        return re.sub(r":id=[0-9a-f]{32}(?=[:\n])", "", self.read(name))
+
+    def identities(self, name="users"):
+        """The identity of each account in the users or groups file."""
+        return dict(re.findall(r"^([^#:\n][^:\n]*):.*:id=([0-9a-f]{32})(?=[:\n])", self.read(name), re.MULTILINE))
 
     def status(self):
         names = ("started", "users", "total_users", "downloads", "total_downloads", "uploads", "total_uploads",
@@ -393,10 +426,14 @@ class DaemonTestCase(unittest.TestCase):
         self.addCleanup(connection.close)
         return connection
 
-    def login(self, server, user="guest", password="", **options):
+    # Nobody can ban their own address, so whoever bans others in a test comes from the second one.
+    BOTH_ADDRESSES = {"address": ["127.0.0.1", "::1"]}
+    OTHER_ADDRESS = {"host": "::1"}
+
+    def login(self, server, user="guest", password="", ends={}, **options):
         if user == "admin" and not password:
             password = "secret"
-        return self.connect(server).login(user, password, **options)
+        return self.connect(server, **ends).login(user, password, **options)
 
     def reload(self, daemon, **settings):
         """Change settings, named with _ in place of spaces, and wait until the daemon uses them."""
@@ -427,6 +464,11 @@ class DaemonTestCase(unittest.TestCase):
             server.check()
             raise
         server.check()
+
+    def require_plain_sessions(self, reason):
+        """For tests of what only Wired 1.1 does, which are the same in a run with tags or make no sense there."""
+        if client.TAGGED:
+            self.skipTest("only for plain sessions: " + reason)
 
     def require_sanitizer(self, daemon):
         """For errors that only a build with sanitizers detects reliably."""

@@ -713,6 +713,8 @@ static int _wi_windows_stat_handle(HANDLE handle, struct wi_windows_stat *sb) {
 	sb->st_blocks		= (sb->st_size + 511) / 512;
 	sb->st_atime		= _wi_windows_time(times.LastAccessTime);
 	sb->st_mtime		= _wi_windows_time(times.LastWriteTime);
+	sb->st_mtim.tv_sec	= sb->st_mtime;
+	sb->st_mtim.tv_nsec	= (times.LastWriteTime.QuadPart % 10000000) * 100;
 	sb->st_ctime		= _wi_windows_time(times.ChangeTime);
 	sb->st_birthtime	= _wi_windows_time(times.CreationTime);
 
@@ -753,6 +755,30 @@ int wi_windows_lstat(const char *path, struct wi_windows_stat *sb) {
 
 int wi_windows_fstat(int fd, struct wi_windows_stat *sb) {
 	return _wi_windows_stat_handle((HANDLE) _get_osfhandle(fd), sb);
+}
+
+
+
+/* Whether the user could write to a file, or add something to a folder. Everything that exists can be read here. */
+
+int wi_windows_access(const char *string, int mode) {
+	struct wi_windows_stat	sb;
+	HANDLE					handle;
+
+	if(wi_windows_stat(string, &sb) < 0)
+		return -1;
+
+	if(!(mode & W_OK))
+		return 0;
+
+	handle = _wi_windows_open_string(string, S_ISDIR(sb.st_mode) ? FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY : GENERIC_WRITE, 0);
+
+	if(handle == INVALID_HANDLE_VALUE)
+		return -1;
+
+	CloseHandle(handle);
+
+	return 0;
 }
 
 
@@ -915,6 +941,41 @@ static int _wi_windows_set_mode(HANDLE handle, int mode) {
 
 
 
+/* Something that is not a link, but whose contents another part of the system has to bring, such as a file in the cloud. It
+   can only be read if it is opened as usual, and a link may have taken its place meanwhile. */
+
+static int _wi_windows_reopen(const char *string, int flags, const BY_HANDLE_FILE_INFORMATION *known) {
+	BY_HANDLE_FILE_INFORMATION	info;
+	HANDLE						handle;
+	int							fd;
+
+	fd = wi_windows_open(string, flags & ~(O_NOFOLLOW | O_CREAT | O_EXCL | O_TRUNC));
+
+	if(fd < 0)
+		return -1;
+
+	handle = (HANDLE) _get_osfhandle(fd);
+
+	if(!GetFileInformationByHandle(handle, &info) || info.dwVolumeSerialNumber != known->dwVolumeSerialNumber ||
+	   info.nFileIndexHigh != known->nFileIndexHigh || info.nFileIndexLow != known->nFileIndexLow) {
+		_close(fd);
+		errno = ELOOP;
+
+		return -1;
+	}
+
+	if((flags & O_TRUNC) && !SetEndOfFile(handle)) {
+		_wi_windows_fail(GetLastError());
+		_close(fd);
+
+		return -1;
+	}
+
+	return fd;
+}
+
+
+
 int wi_windows_open(const char *string, int flags, ...) {
 	SECURITY_ATTRIBUTES		security = { .nLength = sizeof(security) };
 	BY_HANDLE_FILE_INFORMATION	info;
@@ -922,7 +983,7 @@ int wi_windows_open(const char *string, int flags, ...) {
 	wchar_t					*path;
 	va_list					ap;
 	DWORD					access, disposition, windows_error, attributes;
-	int						fd, mode = 0, attempt = 0;
+	int						fd, is_link, mode = 0, attempt = 0;
 
 	if(flags & O_CREAT) {
 		va_start(ap, flags);
@@ -950,6 +1011,9 @@ int wi_windows_open(const char *string, int flags, ...) {
 	} else {
 		disposition = (flags & O_CREAT) ? OPEN_ALWAYS : OPEN_EXISTING;
 	}
+
+	if(flags & O_NOFOLLOW)
+		attributes |= FILE_FLAG_OPEN_REPARSE_POINT;
 
 	if((flags & O_CREAT) && (mode & 077) == 0) {
 		security.lpSecurityDescriptor = _wi_windows_private_descriptor(0);
@@ -988,9 +1052,22 @@ int wi_windows_open(const char *string, int flags, ...) {
 
 	free(path);
 
-	if((flags & (O_WRONLY | O_RDWR)) && GetFileInformationByHandle(handle, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+	if((flags & O_NOFOLLOW) && GetFileInformationByHandle(handle, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+		is_link = _wi_windows_is_link(handle);
 		CloseHandle(handle);
-		errno = EISDIR;
+
+		if(!is_link)
+			return _wi_windows_reopen(string, flags, &info);
+
+		errno = ELOOP;
+
+		return -1;
+	}
+
+	if((flags & (O_WRONLY | O_RDWR | O_DIRECTORY)) && GetFileInformationByHandle(handle, &info) &&
+	   !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == !!(flags & O_DIRECTORY)) {
+		CloseHandle(handle);
+		errno = (flags & O_DIRECTORY) ? ENOTDIR : EISDIR;
 
 		return -1;
 	}
@@ -1008,6 +1085,28 @@ int wi_windows_open(const char *string, int flags, ...) {
 		CloseHandle(handle);
 
 	return fd;
+}
+
+
+
+/* Leaves the position of the file as it is, but another thread must not read or write at the same time. */
+
+ssize_t wi_windows_pread(int fd, void *buffer, size_t length, long long offset) {
+	LARGE_INTEGER	zero = { .QuadPart = 0 }, position;
+	OVERLAPPED		overlapped = { .Offset = (DWORD) offset, .OffsetHigh = (DWORD) (offset >> 32) };
+	HANDLE			handle = (HANDLE) _get_osfhandle(fd);
+	DWORD			count = 0, windows_error = ERROR_SUCCESS;
+
+	if(!SetFilePointerEx(handle, zero, &position, FILE_CURRENT))
+		return _wi_windows_fail(GetLastError());
+
+	if(!ReadFile(handle, buffer, (length > INT_MAX) ? INT_MAX : (DWORD) length, &count, &overlapped))
+		windows_error = GetLastError();
+
+	if(!SetFilePointerEx(handle, position, NULL, FILE_BEGIN))
+		return _wi_windows_fail(GetLastError());
+
+	return (windows_error == ERROR_SUCCESS || windows_error == ERROR_HANDLE_EOF) ? (ssize_t) count : _wi_windows_fail(windows_error);
 }
 
 
@@ -1193,6 +1292,51 @@ int wi_windows_fchmod(int fd, int mode) {
 	CloseHandle(file);
 
 	return result;
+}
+
+
+
+/* Returns a descriptor for a file that nobody else can open until it is closed, or -1 if somebody has it open. The file can still
+   get another name, and another one can take its place. */
+
+int wi_windows_hold(const char *string) {
+	HANDLE		handle;
+	wchar_t		*path;
+	int			fd, attempt = 0;
+
+	path = _wi_windows_path(string);
+
+	if(!path)
+		return -1;
+
+	do {
+		handle = CreateFileW(path, DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+	} while(handle == INVALID_HANDLE_VALUE && _wi_windows_is_busy(attempt++));
+
+	if(handle == INVALID_HANDLE_VALUE)
+		_wi_windows_fail(GetLastError());
+
+	free(path);
+
+	if(handle == INVALID_HANDLE_VALUE)
+		return -1;
+
+	fd = _open_osfhandle((intptr_t) handle, O_RDONLY | O_BINARY | O_NOINHERIT);
+
+	if(fd < 0)
+		CloseHandle(handle);
+
+	return fd;
+}
+
+
+
+/* That of the C library counts all devices, also the one that has nothing to read. */
+
+int wi_windows_isatty(int fd) {
+	DWORD		mode;
+
+	return GetConsoleMode((HANDLE) _get_osfhandle(fd), &mode) != 0;
 }
 
 

@@ -29,3 +29,6 @@
 #include <wired/wired.h>
 
 WI_EXPORT wi_string_t				*wi_test_fixture_path;
+
+/* seconds that are added to the time of the system */
+WI_EXPORT _Atomic int				wi_test_clock_offset;

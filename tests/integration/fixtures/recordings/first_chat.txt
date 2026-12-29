@@ -1,0 +1,171 @@
++ admin
+> admin: HELLO\x04
+< admin: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> admin: NICK admin\x04
+> admin: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< admin: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> admin: USER admin\x04
+> admin: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 201 1\x04
++ anna
+> anna: HELLO\x04
+< anna: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> anna: NICK anna\x04
+> anna: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< anna: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> anna: USER anna\x04
+> anna: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 302 1\x1c2\x1c0\x1c0\x1c0\x1canna\x1canna\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 201 2\x04
++ guest
+> guest: HELLO\x04
+< guest: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> guest: NICK guest\x04
+> guest: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< guest: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> guest: USER guest\x04
+> guest: PASS \x04
+< admin: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< anna: 302 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< guest: 201 3\x04
++ old
+> old: HELLO\x04
+< old: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> old: NICK old\x04
+> old: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x04
+> old: USER guest\x04
+> old: PASS \x04
+< admin: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< anna: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< guest: 302 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< old: 201 4\x04
+> anna: @1 WHO 1\x04
+< anna: 310 1\x1c1\x1c0\x1c1\x1c0\x1cadmin\x1cadmin\x1c\x1c\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 310 1\x1c2\x1c0\x1c0\x1c0\x1canna\x1canna\x1c\x1c\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 310 1\x1c3\x1c0\x1c0\x1c0\x1cguest\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=1\x04
+< anna: 310 1\x1c4\x1c0\x1c0\x1c0\x1cold\x1cguest\x1c\x1c\x1c\x1c\x1cmember=0\x1cextended=0\x04
+< anna: 311 1\x04
+< anna: 211 1\x1c0\x04
+> anna: @2 SAY 1\x1cHello\x04
+< admin: 300 1\x1c2\x1cHello\x1cid=1\x1ctime={time}\x04
+< anna: 300 1\x1c2\x1cHello\x1cid=1\x1ctime={time}\x04
+< anna: 211 2\x1c0\x1cid=1\x04
+< guest: 300 1\x1c2\x1cHello\x1cid=1\x1ctime={time}\x04
+< old: 300 1\x1c2\x1cHello\x04
+> anna: @3 ME 1\x1cwaves\x1cstyle=bold:0,5\x04
+< admin: 301 1\x1c2\x1cwaves\x1cstyle=bold:0,5\x1cid=2\x1ctime={time}\x04
+< anna: 301 1\x1c2\x1cwaves\x1cstyle=bold:0,5\x1cid=2\x1ctime={time}\x04
+< anna: 211 3\x1c0\x1cid=2\x04
+< guest: 301 1\x1c2\x1cwaves\x1cstyle=bold:0,5\x1cid=2\x1ctime={time}\x04
+< old: 301 1\x1c2\x1cwaves\x04
+> anna: @4 SAY 1\x1c\x04
+< anna: 211 4\x1c542\x04
+> anna: @5 SAY 1000000\x1cx\x04
+< anna: 211 5\x1c540\x04
+> anna: @6 SAY 1\x1ca link\x1cstyle=link:2,4,https://example.com/\x04
+< anna: 211 6\x1c542\x04
+> anna: @7 MSG 1\x1cprivate\x04
+< admin: 305 2\x1cprivate\x1ctime={time}\x04
+< anna: 211 7\x1c0\x04
+> anna: @8 NICK \xc3\x84nna\x04
+< admin: 304 2\x1c0\x1c0\x1c0\x1c\xc3\x84nna\x1c\x04
+< anna: 304 2\x1c0\x1c0\x1c0\x1c\xc3\x84nna\x1c\x04
+< anna: 211 8\x1c0\x04
+< guest: 304 2\x1c0\x1c0\x1c0\x1c\xc3\x84nna\x1c\x04
+< old: 304 2\x1c0\x1c0\x1c0\x1c\xc3\x84nna\x1c\x04
+> anna: @9 TOPIC 1\x1ctopic\x04
+< anna: 211 9\x1c516\x04
+> anna: @10 USERS\x04
+< anna: 211 10\x1c516\x04
+> admin: @1 TOPIC 1\x1ctopic\x1cstyle=italic:0,5\x04
+< admin: 341 1\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{time}\x1ctopic\x1cstyle=italic:0,5\x1cid=3\x1ctime={time}\x1cmember=1\x04
+< admin: 211 1\x1c0\x04
+< anna: 341 1\x1cadmin\x1cadmin\x1c\x1c{time}\x1ctopic\x1cstyle=italic:0,5\x1cid=3\x1ctime={time}\x1cmember=1\x04
+< guest: 341 1\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{time}\x1ctopic\x1cstyle=italic:0,5\x1cid=3\x1ctime={time}\x1cmember=1\x04
+< old: 341 1\x1cadmin\x1cadmin\x1c127.0.0.1\x1c{time}\x1ctopic\x04
+> guest: @1 SAY 1\x1cguest\x04
+< admin: 300 1\x1c3\x1cguest\x1cid=4\x1ctime={time}\x04
+< anna: 300 1\x1c3\x1cguest\x1cid=4\x1ctime={time}\x04
+< guest: 300 1\x1c3\x1cguest\x1cid=4\x1ctime={time}\x04
+< guest: 211 1\x1c0\x1cid=4\x04
+< old: 300 1\x1c3\x1cguest\x04
+> old: SAY 1\x1cold\x04
+< admin: 300 1\x1c4\x1cold\x1cid=5\x1ctime={time}\x04
+< anna: 300 1\x1c4\x1cold\x1cid=5\x1ctime={time}\x04
+< guest: 300 1\x1c4\x1cold\x1cid=5\x1ctime={time}\x04
+< old: 300 1\x1c4\x1cold\x04
+
+# Entries
+> anna: @20 ENTRIES c1\x04
+< anna: 350 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello\x1cmember=1\x04
+< anna: 350 c1\x1c2\x1cme\x1c{time}\x1canna\x1canna\x1cwaves\x1cstyle=bold:0,5\x1cmember=1\x04
+< anna: 350 c1\x1c3\x1ctopic\x1c{time}\x1cadmin\x1cadmin\x1ctopic\x1cstyle=italic:0,5\x1cmember=1\x04
+< anna: 350 c1\x1c4\x1csay\x1c{time}\x1cguest\x1cguest\x1cguest\x1cmember=0\x04
+< anna: 350 c1\x1c5\x1csay\x1c{time}\x1cold\x1cguest\x1cold\x1cmember=0\x04
+< anna: 211 20\x1c0\x1cmore=0\x04
+> guest: @2 ENTRIES c1\x04
+< guest: 350 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello\x1cmember=1\x04
+< guest: 350 c1\x1c2\x1cme\x1c{time}\x1canna\x1canna\x1cwaves\x1cstyle=bold:0,5\x1cmember=1\x04
+< guest: 350 c1\x1c3\x1ctopic\x1c{time}\x1cadmin\x1cadmin\x1ctopic\x1cstyle=italic:0,5\x1cmember=1\x04
+< guest: 350 c1\x1c4\x1csay\x1c{time}\x1cguest\x1cguest\x1cguest\x1cmember=0\x04
+< guest: 350 c1\x1c5\x1csay\x1c{time}\x1cold\x1cguest\x1cold\x1cmember=0\x04
+< guest: 211 2\x1c0\x1cmore=0\x04
+> anna: @21 ENTRIES c1\x1climit=1\x1cbefore=3\x04
+< anna: 350 c1\x1c2\x1cme\x1c{time}\x1canna\x1canna\x1cwaves\x1cstyle=bold:0,5\x1cmember=1\x04
+< anna: 211 21\x1c0\x1cmore=1\x04
+> anna: @22 EDIT 1\x1cHello!\x04
+< admin: 353 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello!\x1cmember=1\x1cedited={time}\x04
+< anna: 353 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello!\x1cmember=1\x1cedited={time}\x04
+< anna: 211 22\x1c0\x04
+< guest: 353 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello!\x1cmember=1\x1cedited={time}\x04
+> anna: @23 DELETEENTRY 2\x04
+< admin: 354 c1\x1c2\x04
+< anna: 354 c1\x1c2\x04
+< anna: 211 23\x1c0\x04
+< guest: 354 c1\x1c2\x04
+> anna: @24 DELETEENTRY 2\x04
+< anna: 211 24\x1c540\x04
+> anna: @25 EDIT 5\x1cnot mine\x04
+< anna: 211 25\x1c516\x04
+> admin: @2 DELETEENTRY 5\x04
+< admin: 354 c1\x1c5\x04
+< admin: 211 2\x1c0\x04
+< anna: 354 c1\x1c5\x04
+< guest: 354 c1\x1c5\x04
+> anna: @26 SEEN c1\x1c3\x04
+< anna: 211 26\x1c0\x04
+> anna: @27 MARKERS\x04
+< anna: 356 c1\x1c3\x1c1\x04
+< anna: 356 b1\x1c0\x1c0\x04
+< anna: 211 27\x1c0\x04
+> anna: @28 ENTRIES c1\x04
+< anna: 350 c1\x1c1\x1csay\x1c{time}\x1canna\x1canna\x1cHello!\x1cmember=1\x1cedited={time}\x04
+< anna: 350 c1\x1c3\x1ctopic\x1c{time}\x1cadmin\x1cadmin\x1ctopic\x1cstyle=italic:0,5\x1cmember=1\x04
+< anna: 350 c1\x1c4\x1csay\x1c{time}\x1cguest\x1cguest\x1cguest\x1cmember=0\x04
+< anna: 211 28\x1c0\x1cmore=0\x04
+
+# Pages
+> anna: @30 PAGE Help!\x04
+< admin: 305 2\x1cHelp!\x1ctime={time}\x1cpage=1\x1cid=1\x04
+< anna: 211 30\x1c0\x1cstored=1\x1cactive=1\x04
+> admin: @30 PAGES\x04
+< admin: 380 1\x1c{time}\x1c\xc3\x84nna\x1canna\x1cHelp!\x1cmember=1\x04
+< admin: 211 30\x1c0\x04
+> anna: @31 PAGES\x04
+< anna: 211 31\x1c516\x04
+
+# A later login
++ late
+> late: HELLO\x04
+< late: 200 {version}\x1c1.1\x1cTest Server\x1cIntegration test\x1c{time}\x1c0\x1c0\x04
+> late: NICK late\x04
+> late: CLIENT Wired Client/1.5 (Mac OS X; 10.6; i386)\x1cx1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x04
+< late: 210 x1 draft=1 transfers=1 entries=1 style=1 change=1 rights=1 account=1 page=1 boards=1\x1cprotocol=1.2 command=262144 text=65536 store={store} history=604800 latest=25 edit=900 time={time} styles=256 register=off\x04
+> late: USER ben\x04
+> late: PASS e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4\x04
+< admin: 302 1\x1c5\x1c0\x1c0\x1c0\x1clate\x1cben\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< anna: 302 1\x1c5\x1c0\x1c0\x1c0\x1clate\x1cben\x1c\x1c\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< guest: 302 1\x1c5\x1c0\x1c0\x1c0\x1clate\x1cben\x1c127.0.0.1\x1c{host}\x1c\x1c\x1cmember=1\x1cextended=1\x04
+< old: 302 1\x1c5\x1c0\x1c0\x1c0\x1clate\x1cben\x1c127.0.0.1\x1c{host}\x1c\x1c\x04
+< late: 201 5\x04
+< late: 341 1\x1cadmin\x1cadmin\x1c\x1c{time}\x1ctopic\x1cstyle=italic:0,5\x1cid=3\x1ctime={time}\x1cmember=1\x04

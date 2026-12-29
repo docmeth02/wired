@@ -58,6 +58,13 @@ struct IgnoredUser: Codable, Equatable, Sendable {
 	}
 }
 
+/// How far a guest has read the stored chat of a server, which only remembers it for members.
+struct ReadMarker: Codable, Equatable, Sendable {
+	/// The data of the server that the number belongs to.
+	var store: String
+	var entryID: EntryID
+}
+
 enum FilesStyle: String {
 	case list, columns
 }
@@ -71,6 +78,8 @@ final class Settings {
 		static let trackers = "Trackers"
 		static let chatAppearance = "ChatAppearance"
 		static let chatOptions = "ChatOptions"
+		static let pictureOptions = "PictureOptions"
+		static let replacesEmojiNames = "ReplacesEmojiNames"
 		static let events = "Events"
 		static let opensMessages = "OpensMessages"
 		static let reconnectsAutomatically = "ReconnectsAutomatically"
@@ -86,6 +95,11 @@ final class Settings {
 		static let removesFinishedTransfers = "RemovesFinishedTransfers"
 		static let statistics = "Statistics"
 		static let widths = "Widths"
+		static let readMarkers = "ReadMarkers"
+		static let seenBulletins = "SeenBulletins"
+		static let lastVisits = "LastVisits"
+		static let applications = "Applications"
+		static let seenPages = "SeenPages"
 	}
 
 	var profile: Profile {
@@ -115,6 +129,15 @@ final class Settings {
 
 	var chatOptions: ChatOptions {
 		didSet { save(chatOptions.valid, for: Key.chatOptions) }
+	}
+
+	var pictureOptions: PictureOptions {
+		didSet { save(pictureOptions, for: Key.pictureOptions) }
+	}
+
+	/// Whether :smile: becomes an emoji where text is written.
+	var replacesEmojiNames: Bool {
+		didSet { defaults.set(replacesEmojiNames, forKey: Key.replacesEmojiNames) }
 	}
 
 	/// What happens at which event. Events that are missing do what is usual.
@@ -181,6 +204,31 @@ final class Settings {
 		didSet { save(widths, for: Key.widths) }
 	}
 
+	/// By the address of the server.
+	var readMarkers: [String: ReadMarker] {
+		didSet { save(readMarkers, for: Key.readMarkers) }
+	}
+
+	/// The last bulletin that a guest has seen, by the address of the server.
+	var seenBulletins: [String: ReadMarker] {
+		didSet { save(seenBulletins, for: Key.seenBulletins) }
+	}
+
+	/// When the visits of servers that don't know it began, by the login and the address.
+	var lastVisits: [String: Date] {
+		didSet { save(lastVisits, for: Key.lastVisits) }
+	}
+
+	/// When the user has applied for accounts that nobody has approved yet, by the login and the address.
+	var applications: [String: Date] {
+		didSet { save(applications, for: Key.applications) }
+	}
+
+	/// The last page to the sysop that the user has seen, by the address of the server.
+	var seenPages: [String: ReadMarker] {
+		didSet { save(seenPages, for: Key.seenPages) }
+	}
+
 	@ObservationIgnored private(set) lazy var statistics = Statistics(Self.decode(defaults.data(forKey: Key.statistics)) ?? Statistics.Values()) { [weak self] in
 		self?.save($0, for: Key.statistics)
 	}
@@ -195,6 +243,8 @@ final class Settings {
 		trackers = Self.decode(defaults.data(forKey: Key.trackers)) ?? []
 		chatAppearance = (Self.decode(defaults.data(forKey: Key.chatAppearance)) ?? ChatAppearance()).valid
 		chatOptions = (Self.decode(defaults.data(forKey: Key.chatOptions)) ?? ChatOptions()).valid
+		pictureOptions = Self.decode(defaults.data(forKey: Key.pictureOptions)) ?? PictureOptions()
+		replacesEmojiNames = defaults.object(forKey: Key.replacesEmojiNames) as? Bool ?? true
 
 		var events: [String: EventOptions] = Self.decode(defaults.data(forKey: Key.events)) ?? [:]
 
@@ -214,6 +264,11 @@ final class Settings {
 		queuesTransfers = defaults.bool(forKey: Key.queuesTransfers)
 		removesFinishedTransfers = defaults.bool(forKey: Key.removesFinishedTransfers)
 		widths = Self.decode(defaults.data(forKey: Key.widths)) ?? [:]
+		readMarkers = Self.decode(defaults.data(forKey: Key.readMarkers)) ?? [:]
+		seenBulletins = Self.decode(defaults.data(forKey: Key.seenBulletins)) ?? [:]
+		lastVisits = Self.decode(defaults.data(forKey: Key.lastVisits)) ?? [:]
+		applications = Self.decode(defaults.data(forKey: Key.applications)) ?? [:]
+		seenPages = Self.decode(defaults.data(forKey: Key.seenPages)) ?? [:]
 
 		var bookmarks: [Bookmark] = []
 		var unreadableBookmarks: [Any] = []

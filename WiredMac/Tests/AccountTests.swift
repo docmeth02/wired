@@ -2,7 +2,7 @@ import XCTest
 
 @testable import WiredMacKit
 
-final class AccountTests: ServerTestCase {
+class AccountTests: ServerTestCase {
 	private func user(_ name: String) -> AccountID {
 		AccountID(kind: .user, name: name)
 	}
@@ -142,6 +142,7 @@ final class AccountTests: ServerTestCase {
 			$0.set(\.editAccounts, to: true)
 			$0.set(\.download, to: true)
 			$0.downloadLimit = "100"
+			$0.passwordChange = .new("secret")
 		}
 
 		let helper = try await logIn("Helper", to: server, login: "helper")

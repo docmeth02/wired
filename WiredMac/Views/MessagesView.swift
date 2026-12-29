@@ -46,6 +46,7 @@ struct MessagesView: View {
 
 				Menu("More", systemImage: "ellipsis") {
 					ClearMessagesButton(model: model, session: session)
+					PageButton(model: model, session: session)
 				}
 				.menuIndicator(.hidden)
 				.accessibilityLabel("More")
@@ -88,7 +89,7 @@ private struct ConversationRow: View {
 					if conversation.kind == .broadcasts {
 						Text("Broadcast to everyone")
 					} else {
-						Text(conversation.messages.last?.text ?? "")
+						Text(conversation.messages.last.map { Transcript.Item.text($0.text.string, with: $0.pictures) } ?? "")
 					}
 				}
 				.font(.callout)
@@ -145,7 +146,7 @@ private struct ConversationView: View {
 							}
 
 							// Messages that belong together are close to each other.
-							MessageBubble(message: message, nick: conversation.person.nick)
+							MessageBubble(session: session, message: message, nick: conversation.person.nick)
 								.padding(.top, message.isContinuation ? 3 : 12)
 						}
 
@@ -163,15 +164,23 @@ private struct ConversationView: View {
 
 			Divider()
 
-			InputField(text: $conversation.draft, prompt: prompt, note: hasLeft && !conversation.draft.isEmpty ? prompt : nil) { key in
-				guard case .send = key else { return false }
+			PictureComposer(session: session, draft: conversation.pictures, audience: pictureAudience, hasEnded: hasLeft) {
+				InputField(text: $conversation.draft, prompt: prompt,
+					note: hasLeft && !conversation.draft.isEmpty ? prompt : session.formattingProblem(of: conversation.draft), takesFormatting: session.takesFormatting) { key in
+					guard case .send = key else { return false }
 
-				session.reply(conversation.draft, to: conversation)
+					session.reply(conversation.draft, to: conversation)
 
-				return true
+					return true
+				}
+				.disabled(hasLeft)
 			}
-			.disabled(hasLeft)
 		}
+		.takesPictures(session, conversation.pictures, isOff: hasLeft)
+	}
+
+	private var pictureAudience: PictureAudience {
+		.some(missing: session.recipient(of: conversation).map { $0.isExtended == false ? [$0.nick] : [] } ?? [])
 	}
 
 	/// Whether nobody would get a reply. While there is no list of users, that is not known.
@@ -191,20 +200,60 @@ private struct ConversationView: View {
 }
 
 private struct MessageBubble: View {
+	let session: Session
 	let message: Conversation.Message
 	let nick: String
 
 	var body: some View {
-		LinkedText(text: message.text)
-			.chatText()
-			.padding(.horizontal, 14)
-			.padding(.vertical, 9)
-			.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 18))
-			.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
-			.padding(message.isOwn ? .leading : .trailing, 80)
-			.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
-			.accessibilityElement(children: .combine)
-			.accessibilityLabel(message.isOwn ? "You: \(message.text)" : "\(nick): \(message.text)")
-			.accessibilityActions { LinkActions(text: message.text) }
+		VStack(alignment: message.isOwn ? .trailing : .leading, spacing: 4) {
+			if !message.text.isEmpty || message.isPage {
+				bubble
+			}
+
+			if !message.pictures.isEmpty {
+				// The server keeps private messages nowhere, and their pictures not for long.
+				PictureList(session: session, pictures: message.pictures, entry: nil)
+					.accessibilityElement(children: .contain)
+					.accessibilityLabel(message.isOwn ? "Your pictures" : "Pictures from \(nick)")
+			}
+		}
+		.frame(maxWidth: 560, alignment: message.isOwn ? .trailing : .leading)
+		.padding(message.isOwn ? .leading : .trailing, 80)
+		.frame(maxWidth: .infinity, alignment: message.isOwn ? .trailing : .leading)
+	}
+
+	private var bubble: some View {
+		VStack(alignment: .leading, spacing: 3) {
+			if message.isPage {
+				Label("Page to the sysop", systemImage: "bell")
+					.font(.callout)
+					.foregroundStyle(.secondary)
+			}
+
+			LinkedText(text: message.text, backgroundColor: backgroundColor)
+				.chatText()
+		}
+		.padding(.horizontal, 14)
+		.padding(.vertical, 9)
+		.background(message.isOwn ? AnyShapeStyle(.tint.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 18))
+		.accessibilityElement(children: .combine)
+		.accessibilityLabel(message.isOwn ? "You: \(message.text.string)" : message.isPage ? "Page from \(nick): \(message.text.string)" :
+			"\(nick): \(message.text.string)")
+		.accessibilityActions { LinkActions(text: message.text) }
+	}
+
+	/// About what the bubble looks like on the page.
+	private var backgroundColor: NSColor {
+		let isOwn = message.isOwn
+
+		return NSColor(name: nil) { appearance in
+			var color = NSColor.textBackgroundColor
+
+			appearance.performAsCurrentDrawingAppearance {
+				color = color.blended(withFraction: isOwn ? 0.2 : 0.1, of: isOwn ? .controlAccentColor : .labelColor) ?? color
+			}
+
+			return color
+		}
 	}
 }

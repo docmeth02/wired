@@ -40,10 +40,22 @@ final class AppModel {
 		case serverInfo(Session)
 		case topic(Session, Chat)
 		case newsPost(Session)
+		case newTopic(Session, BoardContents)
+		case editedEntry(Session, StoredEntry)
+		/// A board to change, or a new one.
+		case board(Session, BoardContents?)
 		case broadcast(Session)
 		case newFolder(Session, folder: String)
 		case kick(Person, Session)
 		case ban(Person, Session)
+		case registration(Registration)
+		case password(Session)
+		/// Somebody has to approve the account that the user wants.
+		case waiting(Applicant)
+		/// The profile of the member with a login.
+		case profile(Session, login: String, nick: String)
+		case page(Session)
+		case newCodes(Session)
 		case newTracker(address: String)
 		case importSettings(OldSettings)
 
@@ -52,10 +64,19 @@ final class AppModel {
 			case .serverInfo(let session): "info \(session.id)"
 			case .topic(let session, let chat): "topic \(session.id) \(chat.chatID)"
 			case .newsPost(let session): "news \(session.id)"
+			case .newTopic(let session, let board): "new topic \(session.id) \(board.id)"
+			case .editedEntry(let session, let entry): "entry \(session.id) \(entry.id)"
+			case .board(let session, let board): "board \(session.id) \(board?.id ?? 0)"
 			case .broadcast(let session): "broadcast \(session.id)"
 			case .newFolder(let session, _): "folder \(session.id)"
 			case .kick(let person, let session): "kick \(session.id) \(person.id)"
 			case .ban(let person, let session): "ban \(session.id) \(person.id)"
+			case .registration: "registration"
+			case .profile(let session, let login, _): "profile \(session.id) \(login)"
+			case .waiting: "waiting"
+			case .password(let session): "password \(session.id)"
+			case .page(let session): "page \(session.id)"
+			case .newCodes(let session): "codes \(session.id)"
 			case .newTracker: "tracker"
 			case .importSettings: "import"
 			}
@@ -80,9 +101,29 @@ final class AppModel {
 		case disconnect(Session)
 		case clearMessages(Session)
 		case clearNews(Session)
+		/// An entry of a board, or a whole topic if all replies are deleted as well.
+		case deleteEntry(StoredEntry, replyCount: Int?, Session)
+		case deleteBoard(BoardContents, Session)
 		case delete([RemoteFile], Session)
+		case deleteLine(Transcript.Entry, Session)
 		case saveDetails(FileDetails.Unsaved, Session)
 		case removeTransfer(Transfer, Session)
+	}
+
+	/// Who waits until somebody approves the account.
+	struct Applicant {
+		var address: ServerAddress
+		var login: String
+		/// Whether the application was sent just now.
+		var isNew = false
+		/// Whether the user is a guest on the server meanwhile.
+		var isGuest = false
+
+		fileprivate var key: String { Self.key(login: login, address: address) }
+
+		fileprivate static func key(login: String, address: ServerAddress) -> String {
+			"\(login)@\(address.key)"
+		}
 	}
 
 	struct Request {
@@ -91,6 +132,8 @@ final class AppModel {
 		var credentials: Credentials?
 		var bookmark: Bookmark?
 		var savesBookmark = false
+		/// Whether the user comes as a guest because the account is not approved yet.
+		var isInsteadOfWaiting = false
 
 		var login: String {
 			credentials?.login ?? bookmark?.loginOrGuest ?? Credentials.guest
@@ -119,8 +162,9 @@ final class AppModel {
 	}
 
 	/// What the window with the settings shows.
-	var settingsPage = SettingsView.Page.profile
+	var settingsPage = SettingsView.Page.general
 	var settingsBookmark: Bookmark.ID?
+	@ObservationIgnored var language = AppLanguage()
 
 	/// Whether the user is looking at the window.
 	var isWindowActive = false {
@@ -146,6 +190,9 @@ final class AppModel {
 		}
 	}
 
+	/// The field whose text the menu can format.
+	let formatting = FormattingFocus()
+
 	let localServers: LocalServers
 	let settings: Settings
 	let alerts = AlertQueue()
@@ -157,6 +204,7 @@ final class AppModel {
 	private let certificates: CertificateStore
 	private let passwords: any PasswordStore
 	private let reservedPaths = ReservedPaths()
+	private let pictureCache: PictureCache?
 	let previews = Previews()
 	private var attempt: Task<Void, Never>? {
 		didSet {
@@ -187,12 +235,13 @@ final class AppModel {
 
 	/// `connectsAtStart` says that `connectAtStart()` follows.
 	init(settings: Settings, certificates: CertificateStore, passwords: any PasswordStore,
-		serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
+		pictureCache: PictureCache? = nil, serviceBrowser: any ServiceBrowser = BonjourBrowser(), eventPresenter: (any EventPresenter)? = nil,
 		oldClient: (any OldClient)? = nil, connectsAtStart: Bool = false) {
 		isConnectingAtStart = connectsAtStart
 		self.settings = settings
 		self.certificates = certificates
 		self.passwords = passwords
+		self.pictureCache = pictureCache
 		localServers = LocalServers(browser: serviceBrowser)
 		self.oldClient = oldClient
 		events = EventCenter(settings: settings, presenter: eventPresenter)
@@ -229,7 +278,7 @@ final class AppModel {
 		return switch page {
 		case .chat: session.publicChat
 		case .privateChat(let id): session.privateChats.first { $0.id == id }
-		case .messages, .news, .files, .search, .transfers, .accounts: nil
+		case .messages, .news, .boards, .files, .search, .transfers, .accounts, .codes, .applications, .pages, .connects, .newFiles, .serverSettings, .monitor, .eventLog: nil
 		}
 	}
 
@@ -275,7 +324,10 @@ final class AppModel {
 
 	private func updateShownPages() {
 		for session in sessions {
-			let shownPage = isWindowActive && shownSession?.session === session ? shownSession?.page : nil
+			let page = shownSession?.session === session ? shownSession?.page : nil
+			let shownPage = isWindowActive ? page : nil
+
+			session.boards.isInWindow = page == .boards
 
 			if session.shownPage != shownPage {
 				session.shownPage = shownPage
@@ -306,7 +358,7 @@ final class AppModel {
 		let next = sessions[(index + (forward ? 1 : sessions.count - 1)) % sessions.count]
 
 		if next !== session {
-			show(next.has(page) ? page : .chat, of: next)
+			show(next.has(page) ? page : [.news, .boards].contains(page) ? next.newsPage : .chat, of: next)
 		}
 	}
 
@@ -326,7 +378,19 @@ final class AppModel {
 
 		guard let (session, page) = shownSession, session.isConnected else { return false }
 
-		return page == .files || page == .news || page == .accounts && session.accounts.canList
+		return switch page {
+		case .files, .news, .boards: true
+		case .accounts: session.accounts.canList
+		case .codes: session.codes.canList
+		case .pages: session.pages.canList
+		case .applications: session.applications.canList
+		case .connects: session.connects.canList
+		case .newFiles: session.newFiles.canList
+		case .serverSettings: session.configuration.canLoad
+		case .monitor: session.monitor.canLoad
+		case .eventLog: session.eventLog.canLoad
+		case .chat, .privateChat, .messages, .search, .transfers: false
+		}
 	}
 
 	/// Loads what is shown again.
@@ -339,7 +403,16 @@ final class AppModel {
 			switch page {
 			case .files: session.files.reload()
 			case .news: session.loadNews()
+			case .boards: session.boards.reload()
 			case .accounts: session.accounts.load()
+			case .codes: session.codes.load()
+			case .pages: session.pages.load()
+			case .applications: session.applications.load()
+			case .connects: session.connects.load()
+			case .newFiles: session.newFiles.load()
+			case .serverSettings: session.configuration.load()
+			case .monitor: session.monitor.load()
+			case .eventLog: session.eventLog.load()
 			case .chat, .privateChat, .messages, .search, .transfers: break
 			}
 		}
@@ -347,19 +420,195 @@ final class AppModel {
 
 	// MARK: - Connecting
 
-	/// Connects to the server in the form.
+	/// Connects to the server in the form, or shows how to get an account if it has an invitation and no login.
 	func connect() {
-		guard let address = ServerAddress(form.address) else {
-			alerts.show(.failure(AlertQueue.Failure(
-				title: String(localized: "Invalid Address"),
-				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))))
+		if form.login.isEmpty, let invitation = Invitation(form.address) { return open(invitation) }
 
-			return
-		}
+		guard let address = checkedAddress() else { return }
 
 		start(Request(address: address,
 			credentials: Credentials(login: Credentials.name(for: form.login), password: form.password),
 			savesBookmark: form.savesBookmark))
+	}
+
+	/// The address in the form. If it is none, the user is told.
+	private func checkedAddress() -> ServerAddress? {
+		let address = ServerAddress(form.address)
+
+		if address == nil {
+			alerts.show(.failure(AlertQueue.Failure(
+				title: String(localized: "Invalid Address"),
+				message: String(localized: "Enter the name or address of a server, with a port if it is not \(String(ServerAddress.defaultPort))."))))
+		}
+
+		return address
+	}
+
+	/// Asks the server in the form whether users can create accounts, and shows what is needed for one.
+	func askForRegistration() {
+		if let invitation = Invitation(form.address) {
+			open(invitation)
+		} else if let address = checkedAddress() {
+			askForRegistration(at: address)
+		}
+	}
+
+	/// Shows the form for the account that somebody is invited to. Whoever already has one is asked first, but not who still waits for it.
+	private func open(_ invitation: Invitation) {
+		let key = invitation.address.key
+		let owner: (login: String, name: String)?
+
+		if let session = sessions.first(where: { $0.address.key == key && $0.login.lowercased() != Credentials.guest }) {
+			owner = (session.login, session.name)
+			show(.chat, of: session)
+		} else if let bookmark = settings.bookmarks.first(where: {
+			$0.address.key == key && $0.loginOrGuest.lowercased() != Credentials.guest && settings.applications[Applicant.key(login: $0.login, address: $0.address)] == nil
+		}) {
+			owner = (bookmark.loginOrGuest, bookmark.label)
+			show(.bookmark(bookmark.id))
+		} else {
+			owner = nil
+		}
+
+		if let owner {
+			removeCode(for: invitation.address)
+			alerts.show(.account(AlertQueue.AccountQuestion(login: owner.login, serverName: owner.name, address: invitation.address) { [weak self] in self?.askForRegistration(with: invitation) }))
+		} else {
+			askForRegistration(with: invitation)
+		}
+	}
+
+	private func askForRegistration(with invitation: Invitation) {
+		if let guest = sessions.first(where: { $0.address.key == invitation.address.key && $0.canRegister }) {
+			removeCode(for: invitation.address)
+			show(.chat, of: guest)
+			sheet = .registration(Registration(guest: guest, code: invitation.code))
+		} else {
+			askForRegistration(at: invitation.address, code: invitation.code)
+		}
+	}
+
+	/// An invitation only stays in the form until the server has said who can create accounts, so that the user can try it again before that.
+	private func removeCode(for address: ServerAddress) {
+		if Invitation(form.address)?.address.key == address.key {
+			form.address = address.encoded.displayName
+		}
+	}
+
+	private func askForRegistration(at address: ServerAddress, code: String = "", accepting change: CertificateChange? = nil) {
+		guard !isConnecting else { return }
+
+		attempt = Task { [self] in
+			do {
+				if let change {
+					try await certificates.accept(change)
+				}
+
+				let offer = try await RegistrationOffer.request(from: address, certificates: certificates)
+
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+				removeCode(for: address)
+
+				guard offer.mode != .off else {
+					return alerts.show(.failure(AlertQueue.Failure(title: String(localized: "No New Accounts"),
+						message: String(localized: "This server doesn't let users create accounts themselves. Please ask its administrator for one."))))
+				}
+
+				sheet = .registration(Registration(address: address, offer: offer, login: form.login, code: code, savesBookmark: form.savesBookmark))
+			} catch {
+				guard !Task.isCancelled else { return }
+
+				attempt = nil
+
+				if case LinkError.certificateChanged(let change) = error {
+					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
+						self?.askForRegistration(at: address, code: code, accepting: change)
+					}))
+				} else {
+					alerts.show(error)
+				}
+			}
+		}
+	}
+
+	/// Creates the account and logs in with it.
+	func register(_ registration: Registration) {
+		registration.start(as: settings.profile(for: registration.guest?.bookmarkID), certificates: certificates) { [weak self] result in
+			self?.finish(registration, with: result)
+		}
+	}
+
+	func finish(_ registration: Registration, with result: Result<Login, any Error>) {
+		sheet = nil
+
+		switch result {
+		case .failure(RegistrationFailure.waiting):
+			let applicant = Applicant(address: registration.address, login: registration.login, isNew: true, isGuest: registration.guest?.isConnected == true)
+
+			// A guest keeps the bookmark, which still works.
+			if registration.savesBookmark {
+				saveBookmark(for: applicant, serverName: registration.serverName, password: registration.password)
+			}
+
+			settings.applications[applicant.key] = .now
+			sheet = .waiting(applicant)
+
+		case .success(let login):
+			if ServerAddress(form.address)?.key == registration.address.key {
+				form = Form()
+			}
+
+			var bookmark = registration.savesBookmark ? registration.guest?.bookmark : nil
+
+			// The bookmark of the guest is for the new login from now on. It may be for another server by now.
+			if bookmark?.address.key == registration.address.key {
+				bookmark?.login = registration.login
+				bookmark.map { settings.bookmarks[like: $0] = $0 }
+			} else {
+				bookmark = nil
+			}
+
+			if let guest = registration.guest {
+				// The guest stays beside the new login until everything is saved, sent or given up.
+				if guest.hasUnsavedChanges || guest.hasDrafts || guest.runningTransferCount > 0 {
+					if bookmark != nil {
+						guest.bookmarkID = nil
+					}
+				} else {
+					close(guest)
+				}
+			}
+
+			finish(Request(address: registration.address, credentials: registration.credentials, bookmark: bookmark,
+				savesBookmark: registration.savesBookmark && bookmark == nil), with: login, acceptsCertificate: false, credentials: registration.credentials)
+
+		case .failure(let error):
+			// The account exists, so that connecting is all that is left to do.
+			form = Form(address: registration.address.encoded.displayName, login: registration.login, password: registration.password,
+				savesBookmark: registration.savesBookmark)
+			show(.start)
+			alerts.show(error)
+		}
+	}
+
+	/// The password is right, although it can't be used yet. After an earlier application there can already be a bookmark.
+	private func saveBookmark(for applicant: Applicant, serverName: String = "", password: String) {
+		let bookmark = settings.bookmarks.first { $0.address.key == applicant.address.key && $0.login == applicant.login } ??
+			Bookmark(name: "", address: applicant.address, login: applicant.login, serverName: serverName)
+
+		if !settings.bookmarks.contains(where: { $0.id == bookmark.id }) {
+			settings.bookmarks.append(bookmark)
+		}
+
+		save(password, for: bookmark)
+	}
+
+	/// Comes in without the account that nobody has approved yet.
+	func connectAsGuest(insteadOf applicant: Applicant) {
+		sheet = nil
+		start(Request(address: applicant.address, credentials: Credentials(login: Credentials.guest, password: ""), isInsteadOfWaiting: true))
 	}
 
 	/// `password` is what the user has typed instead of the saved one. It is saved if it is right.
@@ -413,7 +662,7 @@ final class AppModel {
 		refusedLogins[bookmark.id].flatMap { $0.owner == bookmark.passwordOwner ? $0.reason : nil }
 	}
 
-	/// Fills in a form with the server or tracker of a link. The user decides whether to connect.
+	/// Fills in a form with the server or tracker of a link. The user decides whether to connect, or to create the account of an invitation.
 	func open(_ url: URL) {
 		link = url
 		openLink()
@@ -434,6 +683,13 @@ final class AppModel {
 				await attempt.value
 				openLink()
 			}
+		} else if let invitation = Invitation(link.absoluteString) {
+			guard sheet == nil else { return }
+
+			self.link = nil
+			form = Form(address: invitation.link)
+			show(.start)
+			open(invitation)
 		} else {
 			self.link = nil
 			form = Form(link)
@@ -518,12 +774,29 @@ final class AppModel {
 
 				attempt = nil
 
+				let applicant = Applicant(address: request.address, login: request.login)
+				let isDeclined = error.isRefusedLogin && !credentials.password.isEmpty && settings.applications[applicant.key] != nil
+
 				if case LinkError.certificateChanged(let change) = error {
 					alerts.show(.certificate(AlertQueue.CertificateQuestion(change: change) { [weak self] in
 						self?.start(request, accepting: change)
 					}))
+				} else if error.isWaitingForApproval {
+					if let bookmark = request.bookmark, request.credentials != nil {
+						save(credentials.password, for: bookmark)
+					} else if request.savesBookmark {
+						saveBookmark(for: applicant, password: credentials.password)
+					}
+
+					settings.applications[applicant.key] = .now
+					sheet = .waiting(applicant)
 				} else if error.isRefusedLogin, let bookmark = request.bookmark {
-					refuse(bookmark, because: credentials.explain(error, for: bookmark))
+					refuse(bookmark, because: isDeclined ? DeclinedApplication() : credentials.explain(error, for: bookmark))
+				} else if isDeclined {
+					alerts.show(DeclinedApplication())
+				} else if error.isRefusedLogin, request.isInsteadOfWaiting {
+					alerts.show(.failure(AlertQueue.Failure(title: String(localized: "No Guests"),
+						message: String(localized: "This server doesn't let guests in. You can log in as soon as your account is approved."))))
 				} else {
 					alerts.show(error)
 				}
@@ -564,7 +837,7 @@ final class AppModel {
 
 	private func finish(_ request: Request, with login: Login, acceptsCertificate: Bool, credentials: Credentials) {
 		let session = Session(login, acceptsCertificate: acceptsCertificate, address: request.address, credentials: credentials, settings: settings,
-			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths)
+			certificates: certificates, alerts: alerts, reservedPaths: reservedPaths, pictureCache: pictureCache)
 
 		session.bookmarkID = request.bookmark?.id
 		session.show = { [weak self, weak session] page, isWanted in
@@ -590,6 +863,7 @@ final class AppModel {
 		}
 
 		session.transfers.showPreview = { [previews, id = session.id] in previews.show($0, as: $1, of: id) }
+		session.pictures.show = { [previews, settings, id = session.id] in previews.show($0, $1, isPrivate: $2, settings: settings, of: id) }
 
 		if request.bookmark == nil {
 			form = Form()
@@ -610,6 +884,14 @@ final class AppModel {
 			} else {
 				savePassword(of: session)
 			}
+		}
+
+		session.didChangePassword = { [weak self, address = session.address] in self?.passwordChanged(of: $0, to: $1, at: address) }
+
+		let key = Applicant.key(login: request.login, address: request.address)
+
+		if settings.applications[key] != nil {
+			settings.applications[key] = nil
 		}
 
 		if request.savesBookmark {
@@ -640,9 +922,10 @@ final class AppModel {
 
 	// MARK: - Disconnecting
 
-	/// Whether to ask before the connections end: if the user wants that, or if it would stop transfers or lose what was changed.
+	/// Whether to ask before the connections end: if the user wants that, or if it would stop transfers, or lose what was changed or
+	/// pictures that were chosen.
 	func mustConfirmEnd(of sessions: [Session]) -> Bool {
-		sessions.contains { $0.isConnected && settings.confirmsDisconnect || $0.hasUnsavedChanges || $0.runningTransferCount > 0 }
+		sessions.contains { $0.isConnected && settings.confirmsDisconnect || $0.hasUnsavedChanges || $0.hasUnsentPictures || $0.runningTransferCount > 0 }
 	}
 
 	func disconnect(from session: Session) {
@@ -696,6 +979,19 @@ final class AppModel {
 		settings.bookmarks.append(bookmark)
 		save(session.credentials.password, for: bookmark)
 		session.bookmarkID = bookmark.id
+	}
+
+	/// All bookmarks for the login that have a password get the new one, and the other sessions use it when they connect again.
+	private func passwordChanged(of login: String, to password: String, at address: ServerAddress) {
+		let affected = sessions.filter { $0.address.key == address.key && $0.credentials.login == login }
+
+		guard !affected.isEmpty else { return }
+
+		affected.forEach { $0.adoptPassword(password) }
+
+		for bookmark in settings.bookmarks where bookmark.address.key == address.key && bookmark.loginOrGuest == login {
+			save(password, for: bookmark, onlyReplacing: true)
+		}
 	}
 
 	/// The user may have changed the bookmark meanwhile, so that it is for another server.
@@ -857,7 +1153,7 @@ final class AppModel {
 		} else if allowsGuests {
 			start(Request(address: address, credentials: Credentials(login: Credentials.guest, password: "")))
 		} else if !isConnecting {
-			form = Form(address: address.displayName)
+			form = Form(address: address.encoded.displayName)
 			page = .start
 		}
 	}
@@ -964,8 +1260,9 @@ final class AppModel {
 		}
 	}
 
-	/// An empty password removes the old one. A bookmark that was removed gets none any more.
-	func save(_ password: String, for bookmark: Bookmark) {
+	/// An empty password removes the old one. A bookmark that was removed gets none any more, and with `onlyReplacing` neither
+	/// does one without a password.
+	func save(_ password: String, for bookmark: Bookmark, onlyReplacing: Bool = false) {
 		guard password.isEmpty || settings.bookmarks.contains(where: { $0.id == bookmark.id }) else { return }
 
 		refusedLogins[bookmark.id] = nil
@@ -974,7 +1271,11 @@ final class AppModel {
 			await passwordChange?.value
 
 			do {
-				try await passwords.setPassword(password, for: bookmark)
+				let isWanted = if onlyReplacing { try await !passwords.password(for: bookmark).isEmpty } else { true }
+
+				if isWanted {
+					try await passwords.setPassword(password, for: bookmark)
+				}
 			} catch {
 				if isFinishing {
 					finishingError = error
@@ -1031,7 +1332,7 @@ final class AppModel {
 }
 
 private extension URL {
-	/// The address in a link as people write it, or the link itself if it has none. A login never becomes part of it.
+	/// The address in a link, or the link itself if it has none. A login never becomes part of it, and no letters that can look like others.
 	func address(of service: ServerAddress.Service) -> String {
 		guard var components = URLComponents(url: self, resolvingAgainstBaseURL: false) else { return "" }
 
@@ -1040,6 +1341,6 @@ private extension URL {
 
 		let link = components.string ?? ""
 
-		return ServerAddress(link, of: service)?.displayName(of: service) ?? link
+		return ServerAddress(link, of: service)?.encoded.displayName(of: service) ?? link
 	}
 }

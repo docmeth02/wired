@@ -352,6 +352,21 @@ final class AppModelTests: ServerTestCase {
 		let session = model.sessions[0]
 
 		XCTAssertFalse(model.mustConfirmEnd(of: model.sessions))
+
+		// Pictures that were chosen are also something to lose.
+		let pictures = session.publicChat.pictures
+
+		pictures.add([.data(try TestPicture.photo(.png), name: "Harbor.png")], maximumCount: 1)
+		XCTAssertTrue(model.mustConfirmEnd(of: model.sessions))
+		try await wait { pictures.items.count == 1 }
+		XCTAssertTrue(model.mustConfirmEnd(of: model.sessions))
+		pictures.removeAll()
+		XCTAssertFalse(model.mustConfirmEnd(of: model.sessions))
+
+		let alert = AppDelegate.quitAlert(losesChanges: false, losesPictures: true, transferCount: 1)
+
+		XCTAssertTrue(alert.informativeText.contains("The pictures that you have not sent will be lost. 1 transfer"))
+		XCTAssertEqual(alert.buttons.map(\.keyEquivalent), ["", "\u{1B}"])
 		session.transfers.download(try file("/large", size: 1000))
 		try await wait { model.runningTransferCount == 1 }
 		model.disconnect(from: session)

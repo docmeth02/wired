@@ -4,13 +4,16 @@ option(WIRED_SERVER_TEST "Build Wired Classic Server.app for tests" OFF)
 
 set(model WCAccounts WCCertificate WCConfig WCError WCInstaller WCLaunchAgent WCServer WCSettings WCTextFile)
 list(TRANSFORM model APPEND .m)
+# The rules for the rights of accounts are those of the server.
+set(rules ${PROJECT_SOURCE_DIR}/wired/wired/rightrules.c)
 
 if(WIRED_MAC)
 	set(CMAKE_OSX_DEPLOYMENT_TARGET ${WIRED_SWIFT_DEPLOYMENT_TARGET})
 endif()
 
-add_library(WiredServerModel STATIC ${model})
+add_library(WiredServerModel STATIC ${model} ${rules})
 target_include_directories(WiredServerModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(WiredServerModel PRIVATE ${PROJECT_SOURCE_DIR}/wired/wired)
 target_compile_options(WiredServerModel PRIVATE -fno-objc-arc -Wall)
 target_link_libraries(WiredServerModel PUBLIC WiredFoundation "-framework Security")
 
@@ -59,8 +62,8 @@ set(catalogues ${CMAKE_CURRENT_SOURCE_DIR}/Localizable.xcstrings ${CMAKE_CURRENT
 
 # Everything but the entry point, so that the tests can use it. Accounts, settings, pictures of users and fields with
 # their names look like those of Wired Classic, whose sources they share.
-set(shared Link/BlockingWork.swift Model/ArrayByID.swift Model/Icon.swift Model/OtherCopies.swift Views/AccountParts.swift Views/AvatarView.swift
-	Views/LabeledField.swift Views/SettingsControls.swift)
+set(shared Files/ImageCoding.swift Link/BlockingWork.swift Model/AppLanguage.swift Model/ArrayByID.swift Model/Icon.swift Model/OtherCopies.swift
+	Views/AccountParts.swift Views/AvatarView.swift Views/ImageWell.swift Views/LabeledField.swift Views/LanguageSection.swift Views/SettingsControls.swift)
 list(TRANSFORM shared PREPEND ${PROJECT_SOURCE_DIR}/WiredMac/)
 file(GLOB sources CONFIGURE_DEPENDS Model/*.swift Views/*.swift)
 add_library(WiredServerKit STATIC ${sources} ${shared} ${headers_source})
@@ -104,9 +107,11 @@ if(BUILD_TESTING)
 	wired_server_commands(server_commands ${test_folder} ${test_folder})
 	add_custom_command(TARGET wired-server-app-tests POST_BUILD ${server_commands} VERBATIM)
 
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
 	# TextTests looks for the texts of the shared sources too.
 	string(REPLACE ";" ":" shared_sources "${shared}")
 	wired_add_swift_tests(wired-server-app-tests wired-server-app SOURCES ${tests} ENVIRONMENT
 		"WIRED_SERVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}" "WIRED_SERVER_TEXTS=${texts}"
-		"WIRED_SERVER_SHARED_SOURCES=${shared_sources}")
+		"WIRED_SERVER_SHARED_SOURCES=${shared_sources}" "PYTHON=${Python3_EXECUTABLE}")
 endif()

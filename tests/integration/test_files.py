@@ -149,6 +149,17 @@ class FilesTest(DaemonTestCase):
         self.assertEqual({"folder": "Grüße\nline 2"}, self.comments(server))
         self.assert_alive(server)
 
+    def test_long_names_in_the_log(self):
+        """Whoever has no privilege can't fill the log with a few commands."""
+        server = self.start_server()
+        guest = self.login(server)
+        for name in ("x" * 250000, "\x01" * 60000, "ä" * 100000):
+            for command in ("STAT", "LIST"):
+                self.assertIn(guest.exchange(command, "/" + name)[0].code, (500, 520))
+        self.assertIn(" bytes left out ...] ", server.log())
+        self.assertLess(max(map(len, server.log().split("\n"))), 4300)
+        self.assertLess(len(server.log()), 50000)
+
     def test_comment_follows_its_file(self):
         server = self.start_server()
         admin = self.login(server, "admin")

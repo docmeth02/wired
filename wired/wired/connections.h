@@ -32,6 +32,10 @@
 
 #include <wired/wired.h>
 
+/* the most bytes of a message, including its end */
+#define WD_INPUT_MAX_SIZE				262144
+
+
 typedef struct _wd_input				wd_input_t;
 
 

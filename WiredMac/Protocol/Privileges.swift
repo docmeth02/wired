@@ -40,6 +40,8 @@ extension Privileges {
 	]
 	private static let limits: [any Limit] = [\.downloadSpeedLimit, \.uploadSpeedLimit, \.downloadLimit, \.uploadLimit]
 
+	static let fieldCount = flags.count + limits.count + 1
+
 	init(_ fields: Fields, from start: Int = 0) throws {
 		var index = start
 
@@ -55,6 +57,18 @@ extension Privileges {
 		}
 
 		setTopic = fields.flag(index)
+	}
+
+	/// Whether something is allowed here that the others don't allow. The limits don't count.
+	func exceed(_ others: Privileges) -> Bool {
+		Self.flags.contains { self[keyPath: $0] && !others[keyPath: $0] } || setTopic && !others.setTopic
+	}
+
+	/// Whether a limit is higher than that of the others, or missing. 0 is no limit.
+	func exceedLimits(of others: Privileges) -> Bool {
+		Self.limits.contains { limit in
+			others[keyPath: limit] > 0 && !(1...others[keyPath: limit]).contains(self[keyPath: limit])
+		}
 	}
 
 	var arguments: [String] {
@@ -87,9 +101,14 @@ struct UserAccount: Equatable, Sendable {
 	var group: String
 	/// The privileges of the user without a group.
 	var privileges: Privileges
+	/// The rights of the user without a group, if the server tells them.
+	var rights: AccountRights?
+	/// The login of the user whose invitation code was used to create the account.
+	var inviter: String?
 }
 
 struct GroupAccount: Equatable, Sendable {
 	var name: String
 	var privileges: Privileges
+	var rights: AccountRights?
 }

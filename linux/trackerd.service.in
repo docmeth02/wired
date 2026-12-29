@@ -1,5 +1,5 @@
 [Unit]
-Description=Wired tracker
+Description=Wired Classic tracker
 Documentation=man:trackerd(8) man:trackerd.conf(5)
 Wants=network-online.target
 After=network-online.target

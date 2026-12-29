@@ -41,6 +41,15 @@
 #define WD_SETTINGS_PENDING_CONNECTIONS	50
 #define WD_SETTINGS_LOGIN_TIMEOUT		30.0
 
+/* bytes; with less, there would be no room for a long text in the share of a sender */
+#define WD_SETTINGS_MIN_HISTORY_SIZE	1000000
+
+/* bytes of a single picture, which nobody can choose larger than the most, and pictures of a message */
+#define WD_SETTINGS_PICTURE_SIZE		10000000
+#define WD_SETTINGS_MAX_PICTURE_SIZE	100000000
+#define WD_SETTINGS_MESSAGE_PICTURES	4
+#define WD_SETTINGS_MAX_MESSAGE_PICTURES	16
+
 
 struct _wd_settings {
 	wi_string_t						*name;
@@ -62,7 +71,21 @@ struct _wd_settings {
 
 	wi_time_interval_t				idletime;
 	wi_time_interval_t				bantime;
+	wi_string_t						*newaccounts;
+	wi_string_t						*newaccountsgroup;
 	wi_uinteger_t					newslimit;
+	wi_time_interval_t				historytime;
+	wi_uinteger_t					historysize;
+	wi_string_t						*connectstime;
+	wi_string_t						*eventstime;
+
+	wi_boolean_t					pictures;
+	wi_string_t						*picturefolder;
+	wi_uinteger_t					picturesize;
+	wi_uinteger_t					picturespace;
+	wi_uinteger_t					messagepictures;
+	wi_boolean_t					attachments;
+	wi_string_t						*attachmentsfolder;
 
 	wi_string_t						*files;
 	wi_string_t						*index;
@@ -88,8 +111,10 @@ struct _wd_settings {
 
 	wi_string_t						*controlcipher;
 	wi_string_t						*transfercipher;
+	wi_boolean_t					ciphers_changed;
 	wi_boolean_t					legacytls;
 	wi_boolean_t					legacytls_changed;
+	wi_boolean_t					showaddresses;
 
 	wi_string_t						*pid;
 	wi_string_t						*users;
@@ -97,6 +122,7 @@ struct _wd_settings {
 	wi_string_t						*news;
 	wi_string_t						*status;
 	wi_string_t						*banlist;
+	wi_string_t						*database;
 	wi_string_t						*certificate;
 };
 typedef struct _wd_settings			wd_settings_t;
@@ -106,6 +132,20 @@ void								wd_settings_init(void);
 wi_boolean_t						wd_settings_read_config(void);
 void								wd_settings_apply_settings(void);
 void								wd_settings_schedule_settings(void);
+void								wd_settings_apply_change(void);
+
+void								wd_settings_begin_changing(void);
+void								wd_settings_end_changing(void);
+
+const wd_settings_t *				wd_settings_defaults(void);
+const wd_settings_t *				wd_settings_values(void);
+wi_string_t *						wd_settings_contents(void);
+
+const wd_settings_t *				wd_settings_read_new_values(wi_string_t *);
+wi_boolean_t						wd_settings_new_values_are_equal_except(wi_array_t *);
+wi_boolean_t						wd_settings_new_value_is_default(wi_string_t *);
+void								wd_settings_use_new_values(wi_string_t *);
+void								wd_settings_discard_new_values(void);
 
 
 extern wd_settings_t				*_Atomic wd_settings;

@@ -89,6 +89,7 @@ void								wi_socket_set_interactive(wi_socket_t *, wi_boolean_t);
 wi_boolean_t						wi_socket_connect(wi_socket_t *, wi_time_interval_t);
 wi_boolean_t						wi_socket_connect_tls(wi_socket_t *, wi_socket_tls_t *, wi_time_interval_t);
 void								wi_socket_close(wi_socket_t *);
+wi_boolean_t						wi_socket_is_ended_by_peer(wi_socket_t *);
 wi_integer_t						wi_socket_read_buffer(wi_socket_t *, wi_time_interval_t, void *, size_t);
 wi_integer_t						wi_socket_write_buffer(wi_socket_t *, wi_time_interval_t, const void *, size_t);
 void								wi_socket_set_direction(wi_socket_t *, wi_uinteger_t);

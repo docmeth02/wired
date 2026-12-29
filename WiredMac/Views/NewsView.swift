@@ -84,7 +84,7 @@ private struct NewsRow: View {
 						.foregroundStyle(.secondary)
 				}
 
-				LinkedText(text: post.text)
+				LinkedText(text: FormattedText(post.text))
 					.chatText()
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)

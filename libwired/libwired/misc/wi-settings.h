@@ -43,7 +43,10 @@ enum _wi_settings_type {
 	WI_SETTINGS_GROUP,
 	WI_SETTINGS_PORT,
 	WI_SETTINGS_REGEXP,
-	WI_SETTINGS_TIME_INTERVAL
+	WI_SETTINGS_TIME_INTERVAL,
+	
+	/* a number that can have more than 32 bits */
+	WI_SETTINGS_SIZE
 };
 typedef enum _wi_settings_type		wi_settings_type_t;
 
@@ -65,6 +68,8 @@ WI_EXPORT wi_settings_t *			wi_settings_alloc(void);
 WI_EXPORT wi_settings_t *			wi_settings_init_with_spec(wi_settings_t *, wi_settings_spec_t *, wi_uinteger_t);
 
 WI_EXPORT wi_boolean_t				wi_settings_read_file(wi_settings_t *);
+WI_EXPORT wi_boolean_t				wi_settings_read_file_at_path(wi_settings_t *, wi_string_t *);
+WI_EXPORT void						wi_settings_read_defaults(wi_settings_t *);
 
 
 WI_EXPORT wi_string_t				*wi_settings_config_path;

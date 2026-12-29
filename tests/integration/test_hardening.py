@@ -371,6 +371,7 @@ class HardeningTest(DaemonTestCase):
         self.login(server, "member", "mine")
 
     def test_client_cannot_forge_log_lines(self):
+        self.require_plain_sessions("extended ones can't have such names and versions")
         server = self.start_server()
         connection = self.connect(server).login("admin", "secret", nick="evil\nForged: nick\x1b[2J",
                                                 version="Test/1.0 (Test\nForged: version; 1.0; none)")
@@ -445,7 +446,7 @@ class HardeningTest(DaemonTestCase):
                 os.symlink(target or server.path("elsewhere/news"), server.path("link"))
                 server.start()
                 admin = self.login(server, "admin")
-                admin.request("POST", "Hello", reply=322)
+                self.assertEqual([322], [reply.code for reply in admin.exchange("POST", "Hello")])
                 self.assertTrue(os.path.islink(server.path("link")))
                 self.assertIn("Hello", server.read("elsewhere/news"))
 

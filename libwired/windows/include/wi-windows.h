@@ -140,6 +140,12 @@ char *							strsep(char **, const char *);
 
 #define O_CLOEXEC				_O_NOINHERIT
 #define O_NONBLOCK				0
+/* these are not in the C library, which never gets to see them */
+#define O_NOFOLLOW				0x10000000
+#define O_DIRECTORY				0x20000000
+
+#define AT_FDCWD				-100
+#define AT_EACCESS				1
 
 #define LOCK_SH					1
 #define LOCK_EX					2
@@ -167,6 +173,7 @@ struct wi_windows_stat {
 	time_t						st_mtime;
 	time_t						st_ctime;
 	time_t						st_birthtime;
+	struct timespec				st_mtim;
 };
 
 struct wi_windows_dirent {
@@ -179,12 +186,14 @@ struct statvfs;
 
 char *							wi_windows_path_from_native(const char *);
 int								wi_windows_is_hidden(const char *);
+int								wi_windows_access(const char *, int);
 int								wi_windows_stat(const char *, struct wi_windows_stat *);
 int								wi_windows_lstat(const char *, struct wi_windows_stat *);
 int								wi_windows_fstat(int, struct wi_windows_stat *);
 int								wi_windows_link(const char *, const char *);
 int								wi_windows_statvfs(const char *, struct statvfs *);
 int								wi_windows_open(const char *, int, ...);
+ssize_t							wi_windows_pread(int, void *, size_t, long long);
 FILE *							wi_windows_fdopen(int, const char *);
 FILE *							wi_windows_fopen(const char *, const char *);
 FILE *							wi_windows_freopen(const char *, const char *, FILE *);
@@ -195,6 +204,8 @@ int								wi_windows_truncate(const char *, long long);
 int								wi_windows_chmod(const char *, int);
 int								wi_windows_fchmod(int, int);
 int								wi_windows_flock(int, int);
+int								wi_windows_hold(const char *);
+int								wi_windows_isatty(int);
 int								wi_windows_mkdir(const char *, int);
 int								wi_windows_chdir(const char *);
 int								wi_windows_unlink(const char *);
@@ -222,6 +233,8 @@ int								wi_windows_closedir(struct wi_windows_dir *);
 #define link(a, b)				wi_windows_link(a, b)
 #define statvfs(a, b)			wi_windows_statvfs(a, b)
 #define open(...)				wi_windows_open(__VA_ARGS__)
+#define faccessat(a, b, c, d)	wi_windows_access(b, c)
+#define pread(a, b, c, d)		wi_windows_pread(a, b, c, d)
 #define fdopen(a, b)			wi_windows_fdopen(a, b)
 #define fopen(a, b)				wi_windows_fopen(a, b)
 #define freopen(a, b, c)		wi_windows_freopen(a, b, c)
@@ -231,6 +244,7 @@ int								wi_windows_closedir(struct wi_windows_dir *);
 #define chmod(a, b)				wi_windows_chmod(a, b)
 #define fchmod(a, b)			wi_windows_fchmod(a, b)
 #define flock(a, b)				wi_windows_flock(a, b)
+#define isatty(a)				wi_windows_isatty(a)
 #define fsync(a)				_commit(a)
 #define mkdir(a, b)				wi_windows_mkdir(a, b)
 #define chdir(a)				wi_windows_chdir(a)

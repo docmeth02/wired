@@ -22,9 +22,27 @@ final class AlertQueue {
 		var accept: @MainActor () -> Void
 	}
 
+	/// Whether to create an account on a server where the user already has one.
+	struct AccountQuestion: Identifiable {
+		let id = UUID()
+		var login: String
+		var serverName: String
+		var address: ServerAddress
+		var create: @MainActor () -> Void
+
+		var message: String {
+			[
+				String(localized: "You have the account “\(login)” on “\(serverName)”. The invitation is only necessary for another one."),
+				String(localized: "Address: \(address.fullName)"),
+				address.ambiguityWarning,
+			].compactMap(\.self).joined(separator: "\n\n")
+		}
+	}
+
 	enum Alert {
 		case failure(Failure)
 		case certificate(CertificateQuestion)
+		case account(AccountQuestion)
 	}
 
 	/// Called with each failure, also when others are still shown.
@@ -39,6 +57,10 @@ final class AlertQueue {
 
 	var certificateQuestion: CertificateQuestion? {
 		if case .certificate(let question) = current { question } else { nil }
+	}
+
+	var accountQuestion: AccountQuestion? {
+		if case .account(let question) = current { question } else { nil }
 	}
 
 	func show(_ alert: Alert) {

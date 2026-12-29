@@ -2,20 +2,23 @@
 # Builds and tests the current source folder in a Linux container. Each kind of build stays in a Docker volume of
 # its own, so that only what has changed is compiled again.
 #
-# usage: scripts/test-linux.sh [-a arm64|amd64] [-s] [-- ctest options]
+# usage: scripts/test-linux.sh [-a arm64|amd64] [-n name] [-s] [-- ctest options]
 #
 #   -a    architecture, by default that of this machine; another one is emulated
+#   -n    another name for the volumes, for a second source folder; both must not use the same ones
 #   -s    build with AddressSanitizer and UndefinedBehaviorSanitizer
 
 set -euo pipefail
 
 source=$(cd "$(dirname "$0")/.." && pwd)
 arch=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/amd64/')
+name=wired-linux-build
 sanitize=OFF
 
-while getopts a:s option; do
+while getopts a:n:s option; do
 	case $option in
 		a) arch=$OPTARG ;;
+		n) name=$OPTARG ;;
 		s) sanitize=ON ;;
 		*) exit 2 ;;
 	esac
@@ -23,7 +26,7 @@ done
 shift $((OPTIND - 1))
 
 image=wired-linux-tools:$arch
-volume=wired-linux-build-$arch
+volume=$name-$arch
 [ $sanitize = ON ] && volume+=-sanitize
 
 docker build --quiet --platform "linux/$arch" --tag "$image" - < "$source/tests/linux/Dockerfile" > /dev/null

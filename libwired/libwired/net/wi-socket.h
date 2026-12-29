@@ -101,6 +101,7 @@ WI_EXPORT void *						wi_socket_ssl(wi_socket_t *);
 WI_EXPORT wi_rsa_t *					wi_socket_ssl_public_key(wi_socket_t *);
 WI_EXPORT wi_string_t *					wi_socket_cipher_version(wi_socket_t *);
 WI_EXPORT wi_boolean_t					wi_socket_is_legacy(wi_socket_t *);
+WI_EXPORT wi_boolean_t					wi_socket_is_ended_by_peer(wi_socket_t *);
 WI_EXPORT wi_string_t *					wi_socket_cipher_name(wi_socket_t *);
 WI_EXPORT wi_uinteger_t					wi_socket_cipher_bits(wi_socket_t *);
 WI_EXPORT wi_string_t *					wi_socket_certificate_name(wi_socket_t *);

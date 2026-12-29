@@ -47,7 +47,10 @@
 #include "commands.h"
 #include "connections.h"
 #include "files.h"
+#include "history.h"
 #include "main.h"
+#include "messages.h"
+#include "pictures.h"
 #include "server.h"
 #include "settings.h"
 #include "storage.h"
@@ -78,7 +81,8 @@ static void							wd_transfer_listen_thread(wi_runtime_instance_t *);
 static void							wd_transfer_accept_thread(wi_runtime_instance_t *);
 static wi_string_t *				wd_transfer_read_message(wd_input_t *, wi_string_t *);
 
-static wi_string_t *				wd_server_message(uint32_t, wi_string_t *, va_list);
+static void							wd_server_publish_message(wd_chat_t *, wd_message_t *, wd_features_t, wd_features_t, uint64_t);
+static void							wd_server_write_message(wd_user_t *, wd_message_t *, wi_boolean_t);
 
 
 static wi_mutable_array_t			*wd_control_sockets;
@@ -91,6 +95,10 @@ static wd_certificate_t				wd_certificate;
 
 static wi_lock_t					*wd_banner_lock;
 static wi_string_t					*wd_banner;
+
+/* held while a message is given to its receivers, together with the change that it announces. Everybody gets the messages
+   in the same order then. Never held while waiting for a client, a password or a file other than the database. */
+static wi_lock_t					*wd_publishing_lock;
 
 
 void wd_server_init(void) {
@@ -222,14 +230,14 @@ void wd_server_apply_settings(void) {
 		wd_server_send_server_info(true);
 
 	/* set SSL cipher list */
-	if(wd_settings->controlcipher) {
+	if(wd_settings->ciphers_changed && wd_settings->controlcipher) {
 		if(!wi_socket_tls_set_ciphers(wd_control_socket_tls, wd_settings->controlcipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 				wd_settings->controlcipher);
 		}
 	}
 
-	if(wd_settings->transfercipher) {
+	if(wd_settings->ciphers_changed && wd_settings->transfercipher) {
 		if(!wi_socket_tls_set_ciphers(wd_transfer_socket_tls, wd_settings->transfercipher)) {
 			wi_log_error(WI_STR("Could not set TLS cipher list \"%@\", using the default: %m"),
 				wd_settings->transfercipher);
@@ -380,6 +388,7 @@ void wd_ssl_init(void) {
 	wd_control_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	wd_transfer_socket_tls	= wi_socket_tls_init_with_type(wi_socket_tls_alloc(), WI_SOCKET_TLS_SERVER);
 	wd_banner_lock			= wi_lock_init(wi_lock_alloc());
+	wd_publishing_lock		= wi_lock_init(wi_lock_alloc());
 	
 	if(!wd_control_socket_tls || !wd_transfer_socket_tls)
 		wi_log_fatal(WI_STR("Could not create TLS context: %m"));
@@ -575,10 +584,18 @@ static void wd_transfer_accept_thread(wi_runtime_instance_t *argument) {
 	if(wi_is_equal(command, WI_STR("TRANSFER")) && wi_array_count(arguments) >= 1) {
 		transfer = wd_transfers_claim_transfer(WI_ARRAY(arguments, 0), socket);
 		
+		if(!transfer)
+			transfer = wd_pictures_claim_transfer(WI_ARRAY(arguments, 0), socket);
+		
 		if(transfer) {
 			wd_connections_establish_ip(ip);
 			wd_users_set_user_for_thread(transfer->user);
-			wd_transfer_loop(transfer, input);
+			
+			if(transfer->picture > 0)
+				wd_pictures_transfer(transfer, input);
+			else
+				wd_transfer_loop(transfer, input);
+			
 			wd_users_unset_user_for_thread();
 		} else {
 			wi_log_warn(WI_STR("Refused transfer connection from %@: No such transfer"), ip);
@@ -599,10 +616,10 @@ static wi_string_t * wd_transfer_read_message(wd_input_t *input, wi_string_t *ip
 	wi_string_t			*string = NULL;
 	wi_time_interval_t	deadline;
 	
-	deadline = wi_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
+	deadline = wi_monotonic_time_interval() + WD_TRANSFER_MESSAGE_TIMEOUT;
 	
 	while(!string) {
-		if(wi_time_interval() > deadline) {
+		if(wi_monotonic_time_interval() > deadline) {
 			wi_log_warn(WI_STR("Could not read from %@: Timed out"), ip);
 			
 			return NULL;
@@ -622,28 +639,28 @@ static wi_string_t * wd_transfer_read_message(wd_input_t *input, wi_string_t *ip
 
 #pragma mark -
 
-static wi_string_t * wd_server_message(uint32_t n, wi_string_t *fmt, va_list ap) {
-	wi_string_t		*string, *message;
+/* May wait until the user has read earlier replies, so don't call this with a lock held. An error is the result of a
+   tagged command instead. */
+void wd_reply(uint32_t n, wi_string_t *fmt, ...) {
+	wd_message_t	*message;
+	va_list			ap;
 	
-	string = wi_string_init_with_format_and_arguments(wi_string_alloc(), fmt, ap);
-	message = wi_string_with_format(WI_STR("%u %@%c"), n, string, WD_MESSAGE_SEPARATOR);
-	wi_release(string);
+	if(n >= 500 && n < 600 && wd_command_fail(n))
+		return;
 	
-	return message;
+	message = wd_message_with_number(n);
+	
+	va_start(ap, fmt);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
+	va_end(ap);
+	
+	wd_reply_message(message);
 }
 
 
 
-/* May wait until the user has read earlier replies, so don't call this with a lock held */
-void wd_reply(uint32_t n, wi_string_t *fmt, ...) {
-	wi_string_t		*message;
-	va_list			ap;
-	
-	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
-	va_end(ap);
-	
-	wd_user_write(wd_users_user_for_thread(), message, true);
+void wd_reply_message(wd_message_t *message) {
+	wd_server_write_message(wd_users_user_for_thread(), message, true);
 }
 
 
@@ -676,28 +693,89 @@ void wd_reply_errno(int error) {
 
 
 void wd_sreply(wd_user_t *user, uint32_t n, wi_string_t *fmt, ...) {
-	wi_string_t		*message;
+	wd_message_t	*message;
 	va_list			ap;
 	
+	message = wd_message_with_number(n);
+	
 	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
 	va_end(ap);
 	
-	wd_user_write(user, message, false);
+	wd_sreply_message(user, message);
+}
+
+
+
+void wd_sreply_message(wd_user_t *user, wd_message_t *message) {
+	wd_server_write_message(user, message, false);
 }
 
 
 
 void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
+	wd_message_t	*message;
+	va_list			ap;
+	
+	message = wd_message_with_number(n);
+	
+	va_start(ap, fmt);
+	wd_message_add_string(message, wi_string_with_format_and_arguments(fmt, ap));
+	va_end(ap);
+	
+	wd_broadcast_message(chat, message);
+}
+
+
+
+void wd_broadcast_message(wd_chat_t *chat, wd_message_t *message) {
+	wd_server_lock_publishing();
+	wd_publish_message(chat, message);
+	wd_server_unlock_publishing();
+}
+
+
+
+void wd_server_lock_publishing(void) {
+	wi_lock_lock(wd_publishing_lock);
+}
+
+
+
+void wd_server_unlock_publishing(void) {
+	wi_lock_unlock(wd_publishing_lock);
+}
+
+
+
+/* Must be called with the publishing lock held */
+void wd_publish_message(wd_chat_t *chat, wd_message_t *message) {
+	wd_server_publish_message(chat, message, 0, 0, 0);
+}
+
+
+
+/* About a change of what was said in the public chat. Only for clients with the feature, and unless the number is 0, only for
+   users who can read this entry. Must be called with the publishing lock held. */
+void wd_publish_entry_message(wd_message_t *message, wd_features_t feature, uint64_t number) {
+	wd_server_publish_message(wd_public_chat, message, feature, 0, number);
+}
+
+
+
+/* About a new post in the news, while a board is linked to them: whoever knows boards gets an entry instead. Must be called
+   with the publishing lock held. */
+void wd_publish_news_message(wd_message_t *message) {
+	wd_server_publish_message(wd_public_chat, message, 0, WD_FEATURE_BOARDS, 0);
+}
+
+
+
+static void wd_server_publish_message(wd_chat_t *chat, wd_message_t *message, wd_features_t needed_features, wd_features_t excluded_features, uint64_t number) {
 	wi_enumerator_t	*enumerator;
-	wi_string_t		*message;
 	wi_array_t		*users;
 	wd_user_t		*user;
-	va_list			ap;
-
-	va_start(ap, fmt);
-	message = wd_server_message(n, fmt, ap);
-	va_end(ap);
+	wd_features_t	features;
 	
 	users = wd_chat_users(chat);
 	
@@ -706,9 +784,28 @@ void wd_broadcast(wd_chat_t *chat, uint32_t n, wi_string_t *fmt, ...) {
 	enumerator = wi_array_data_enumerator(users);
 	
 	while((user = wi_enumerator_next_data(enumerator))) {
-		if(wd_user_state(user) == WD_USER_LOGGED_IN)
-			wd_user_write(user, message, false);
+		if(wd_user_state(user) != WD_USER_LOGGED_IN)
+			continue;
+		
+		features = wd_user_features(user);
+		
+		if((features & needed_features) != needed_features || (features & excluded_features) ||
+		   (number > 0 && !wd_history_user_can_read_entry(user, number)))
+			continue;
+		
+		wd_server_write_message(user, message, false);
 	}
 	
 	wi_array_unlock(users);
+}
+
+
+
+static void wd_server_write_message(wd_user_t *user, wd_message_t *message, wi_boolean_t wait) {
+	wi_string_t		*string;
+	
+	string = wd_message_string_for_user(message, user);
+	
+	if(string)
+		wd_user_write(user, string, wait);
 }

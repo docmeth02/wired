@@ -70,6 +70,7 @@ struct UserInfoView: View {
 			.disabled(!session.canWrite(to: person))
 		Button("Private Chat") { session.startPrivateChat(with: person) }
 			.disabled(session.isOwn(person))
+		ProfileButton(model: model, session: session, nick: person.nick, login: person.login, isMember: person.isMember)
 	}
 
 	private var ignoreButton: some View {
@@ -114,8 +115,15 @@ struct UserInfoView: View {
 	private func details(_ info: UserInfo) -> some View {
 		VStack(alignment: .leading, spacing: 14) {
 			DetailGrid {
+				if let kind = person.kindDescription {
+					DetailRow("Account", kind)
+				}
+
 				DetailRow("Login", info.login)
-				DetailRow("Address", info.host.isEmpty || info.host == info.address ? info.address : "\(info.address) (\(info.host))")
+
+				if let address = info.addressDescription {
+					DetailRow("Address", address)
+				}
 
 				if let date = info.loginDate {
 					DetailRow("Online", String(localized: "\(date.elapsedTime), since \(date.relativeDescription(in: .middleOfSentence))"))
@@ -125,7 +133,7 @@ struct UserInfoView: View {
 					DetailRow("person.idle", date.elapsedTime)
 				}
 
-				DetailRow("Version", info.clientDescription)
+				DetailRow("Version", info.clientVersion.clientDescription)
 				DetailRow("Cipher", info.cipherBits.map { String(localized: "\(info.cipher), \(String($0)) bits") } ?? info.cipher)
 			}
 
@@ -206,10 +214,22 @@ struct DetailRow: View {
 	}
 }
 
-private extension UserInfo {
+extension UserInfo {
+	/// The address and the name of the computer, as far as the server tells them.
+	var addressDescription: String? {
+		switch (address.isEmpty, host.isEmpty || host == address) {
+		case (true, true): nil
+		case (true, false): host
+		case (false, true): address
+		case (false, false): "\(address) (\(host))"
+		}
+	}
+}
+
+extension String {
 	/// "Wired Client 1.4 on macOS 27.0 (arm64)" for "Wired Client/1.4 (macOS; 27.0; arm64) (…)".
 	var clientDescription: String {
-		guard let match = clientVersion.firstMatch(of: /^([^\/]+)\/(\S+) \(([^;)]+); ([^;)]+); ([^)]+)\)/) else { return clientVersion }
+		guard let match = firstMatch(of: /^([^\/]+)\/(\S+) \(([^;)]+); ([^;)]+); ([^)]+)\)/) else { return self }
 
 		return String(localized: "\(String(match.1)) \(String(match.2)) on \(String(match.3)) \(String(match.4)) (\(String(match.5)))")
 	}

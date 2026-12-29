@@ -51,18 +51,7 @@ struct TransferConnection: Sendable {
 	func receive(_ count: UInt64, with ticket: TransferTicket, into file: LocalFile) async throws -> End {
 		try await run {
 			try claim(ticket)
-
-			var rest = count
-
-			while rest > 0 {
-				guard let data = try socket.read(atMost: Int(min(rest, UInt64(Self.blockSize))), timeout: Self.timeout) else {
-					throw LinkError.closedByServer
-				}
-
-				try file.write(data)
-				progress.add(data.count)
-				rest -= UInt64(data.count)
-			}
+			try read(count) { try file.write($0) }
 
 			do {
 				return try socket.read(atMost: 1, timeout: Self.endTimeout) == nil ? .clean : .more
@@ -72,8 +61,21 @@ struct TransferConnection: Sendable {
 		}
 	}
 
-	/// Sends `count` bytes of a file, from its current position. This can't tell whether all of them have arrived.
-	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws {
+	/// Returns `count` bytes, and never more.
+	func receive(_ count: Int, with ticket: TransferTicket) async throws -> Data {
+		try await run {
+			var content = Data()
+
+			try claim(ticket)
+			try read(UInt64(count)) { content += $0 }
+
+			return content
+		}
+	}
+
+	/// Sends `count` bytes of a file, from its current position. This can't tell whether all of them have arrived, but it
+	/// returns how the connection has ended.
+	func send(_ count: UInt64, with ticket: TransferTicket, from file: LocalFile) async throws -> LinkError {
 		try await run {
 			try claim(ticket)
 
@@ -82,13 +84,67 @@ struct TransferConnection: Sendable {
 			while rest > 0 {
 				let data = try file.read(atMost: Int(min(rest, UInt64(Self.blockSize))))
 
-				try socket.write(data, timeout: Self.timeout)
-				progress.add(data.count)
+				try write(data)
 				rest -= UInt64(data.count)
 			}
 
 			waitForEnd()
+
+			return end
 		}
+	}
+
+	/// This can't tell either whether everything has arrived.
+	func send(_ content: Data, with ticket: TransferTicket) async throws {
+		try await run {
+			try claim(ticket)
+
+			var rest = content
+
+			while !rest.isEmpty {
+				try write(rest.prefix(Self.blockSize))
+				rest = rest.dropFirst(Self.blockSize)
+			}
+
+			waitForEnd()
+		}
+	}
+
+	/// Tells the server that nothing comes. Otherwise it keeps the ticket for some time, and refuses another one for the file.
+	func giveBack(_ ticket: TransferTicket) async throws {
+		try await run { try claim(ticket) }
+	}
+
+	private func read(_ count: UInt64, into write: (Data) throws -> Void) throws {
+		var rest = count
+
+		while rest > 0 {
+			guard let data = try socket.read(atMost: Int(min(rest, UInt64(Self.blockSize))), timeout: Self.timeout) else {
+				throw end
+			}
+
+			try write(data)
+			progress.add(data.count)
+			rest -= UInt64(data.count)
+		}
+	}
+
+	private func write(_ data: Data) throws {
+		do {
+			try socket.write(data, timeout: Self.timeout)
+		} catch {
+			// The server may have closed the connection before, although it did not have everything.
+			waitForEnd(timeout: Self.endTimeout)
+
+			throw socket.isEndedByServer ? .closedByServer : error
+		}
+
+		progress.add(data.count)
+	}
+
+	/// Whether the server has closed the connection, or it broke.
+	private var end: LinkError {
+		socket.isEndedByServer ? .closedByServer : .lost(LinkError.closedByServer.failureReason ?? "")
 	}
 
 	private func run<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
@@ -114,7 +170,7 @@ struct TransferConnection: Sendable {
 	}
 
 	/// The server closes the connection when it has everything. What is still on its way could be lost otherwise.
-	private func waitForEnd() {
-		while let data = try? socket.read(timeout: Self.timeout), !data.isEmpty {}
+	private func waitForEnd(timeout: TimeInterval = timeout) {
+		while let data = try? socket.read(timeout: timeout), !data.isEmpty {}
 	}
 }

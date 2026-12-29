@@ -5,7 +5,7 @@ import time
 
 import client
 import system
-from harness import DaemonTestCase
+from harness import DaemonTestCase, account_line, group_fields
 
 
 class BanTest(DaemonTestCase):
@@ -36,9 +36,9 @@ class BanTest(DaemonTestCase):
         """No file is the same as an empty one, and bans still work."""
         for name in (None, "missing", ""):
             with self.subTest(name):
-                server = self.start_server({"banlist": name})
+                server = self.start_server({"banlist": name, **self.BOTH_ADDRESSES})
                 os.remove(server.path("banlist"))
-                admin, victim = self.login(server, "admin"), self.login(server)
+                admin, victim = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server)
                 self.assertNotIn("Error: ", server.log())
                 admin.send("BAN", victim.uid, "")
                 victim.wait_closed()
@@ -72,8 +72,8 @@ class BanTest(DaemonTestCase):
 
     def test_default_ban_time(self):
         """Without a duration, a temporary ban must not end at once."""
-        server = self.start_server({"ban time": None})
-        admin, victim = self.login(server, "admin"), self.login(server)
+        server = self.start_server({"ban time": None, **self.BOTH_ADDRESSES})
+        admin, victim = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server)
         admin.send("BAN", victim.uid, "")
         victim.wait_closed()
         self.assert_banned(server)
@@ -90,8 +90,8 @@ class BanTest(DaemonTestCase):
         self.login(server)
 
     def test_ban_expires(self):
-        server = self.start_server({"ban time": 2})
-        admin, victim = self.login(server, "admin"), self.login(server)
+        server = self.start_server({"ban time": 2, **self.BOTH_ADDRESSES})
+        admin, victim = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server)
         started = time.monotonic()
         admin.send("BAN", victim.uid, "be gone")
         expected = [str(victim.uid), str(admin.uid), "be gone"]
@@ -104,14 +104,57 @@ class BanTest(DaemonTestCase):
 
     def test_ban_twice(self):
         """wd_tempban_expire_timer (banlist.c) uses the first ban of the address, which the second one has freed."""
-        server = self.start_server({"ban time": 2})
+        server = self.start_server({"ban time": 2, **self.BOTH_ADDRESSES})
         self.require_sanitizer(server)
-        admin, first, second = self.login(server, "admin"), self.login(server), self.login(server)
+        admin, first, second = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server), self.login(server)
         for victim in (first, second):
             admin.send("BAN", victim.uid, "")
             victim.wait_closed()
         time.sleep(3)
         self.assert_alive(server)
+
+    def test_ban_from_the_same_address(self):
+        """That would shut out whoever bans, too, and everybody else if all come through a proxy. So it is only a kick."""
+        server = self.start_server(moderator={"ban_users": 1})
+        moderator, victim, other = self.login(server, "moderator"), self.login(server), self.login(server)
+        moderator.send("BAN", victim.uid, "be gone")
+        expected = [str(victim.uid), str(moderator.uid), "be gone"]
+        for connection in (moderator, other):
+            self.assertEqual(expected, connection.wait_for(306).fields)
+        received = victim.wait_closed()
+        self.assertIn(client.Message(306, expected), received)
+        self.assertNotIn(307, [message.code for message in received])
+        self.assert_alive(server)
+        server.wait_log("who can't be banned because both have the same address")
+        # Neither does it ban anybody to do this to oneself.
+        moderator.send("BAN", moderator.uid, "")
+        moderator.wait_closed()
+        self.login(server, "moderator")
+
+    def test_ban_applies_at_the_login(self):
+        """A connection that was open before, and got further than the check at the beginning."""
+        server = self.start_server({"new accounts": "open", "new accounts group": "new", **self.BOTH_ADDRESSES},
+                                   files={"groups": account_line(group_fields("new"))})
+        admin, victim = self.login(server, "admin", ends=self.OTHER_ADDRESS), self.login(server)
+        waiting, wrong, registering = connections = [self.connect(server) for _ in range(3)]
+        for connection in connections:
+            connection.hello()
+        self.assertTrue(registering.negotiate(client.EXTENSION))
+        for connection in (waiting, wrong):
+            connection.send("NICK", "x")
+            connection.send("USER", "admin")
+        admin.send("BAN", victim.uid, "")
+        victim.wait_closed()
+        # Nobody learns whether the password is the right one.
+        waiting.request("PASS", client.password_hash("secret"), reply=511)
+        wrong.request("PASS", client.password_hash("wrong"), reply=511)
+        self.assertEqual(511, registering.run("REGISTER", "zoe", client.password_hash("x")).code)
+        for connection in connections:
+            connection.wait_closed()
+        self.assertNotIn("zoe", server.read("users"))
+        self.assertEqual({admin.uid}, set(admin.users()))
+        # From another address, the login works.
+        self.login(server, ends=self.OTHER_ADDRESS)
 
     def test_cannot_be_kicked(self):
         server = self.start_server(moderator={"kick_users": 1, "ban_users": 1})

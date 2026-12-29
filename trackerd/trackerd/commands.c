@@ -91,11 +91,11 @@ void wt_command_loop_for_client(wt_client_t *client) {
 	
 	pool = wi_pool_init(wi_pool_alloc());
 	input = wi_retain(wd_input_with_socket(client->socket));
-	command_time = client->connect_time;
+	command_time = wi_monotonic_time_interval();
 
 	while(client->state <= WT_CLIENT_STATE_SAID_HELLO) {
 		/* nobody has a reason to stay connected */
-		if(wi_time_interval() - command_time > WT_COMMANDS_TIMEOUT) {
+		if(wi_monotonic_time_interval() - command_time > WT_COMMANDS_TIMEOUT) {
 			wi_log_info(WI_STR("Disconnecting %@: No command for %.0f seconds"), client->ip, WT_COMMANDS_TIMEOUT);
 			
 			break;
@@ -110,7 +110,7 @@ void wt_command_loop_for_client(wt_client_t *client) {
 		if(string) {
 			wt_parse_command(string);
 			
-			command_time = wi_time_interval();
+			command_time = wi_monotonic_time_interval();
 		}
 		
 		wi_pool_drain(pool);
