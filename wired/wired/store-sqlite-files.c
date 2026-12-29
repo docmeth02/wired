@@ -52,6 +52,7 @@ static wi_string_t *				wd_store_copy_file(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_store_write_copy(wi_string_t *, wi_string_t *);
 static wi_boolean_t					wd_store_renew_file(wi_string_t *);
 static wi_boolean_t					wd_store_replace_file(wi_string_t *, wi_string_t *, wi_string_t *);
+static wi_boolean_t					wd_store_hold_file(wi_string_t *, int *);
 static wi_boolean_t					wd_store_keep_file(wi_string_t *, wi_string_t *);
 
 static wi_boolean_t					wd_store_open_file(wi_string_t *);
@@ -200,6 +201,7 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	wi_string_t			*file;
 	wi_uinteger_t		i;
 	wi_boolean_t		existed[WI_ARRAY_SIZE(suffixes)], kept = false, result = true;
+	int					fd = -1;
 	
 	/* claiming it creates files as well, which disappear again */
 	for(i = 0; i < WI_ARRAY_SIZE(suffixes); i++)
@@ -207,7 +209,7 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	
 	if(!wd_storage_is_missing(path)) {
 		kept	= ((wd_store_connect_to_file(path) || wd_store_file_fails(path)) && wd_store_claim_file(path) &&
-				   wd_store_keep_file(path, old_path));
+				   wd_store_hold_file(path, &fd) && wd_store_keep_file(path, old_path));
 		result	= kept;
 	}
 	
@@ -230,7 +232,29 @@ static wi_boolean_t wd_store_replace_file(wi_string_t *path, wi_string_t *new_pa
 	
 	wd_store_close_file();
 	
+	if(fd >= 0)
+		close(fd);
+	
 	return result;
+}
+
+
+
+/* On Windows, a file that SQLite has open can't be moved. Then the descriptor keeps others away in its place. */
+static wi_boolean_t wd_store_hold_file(wi_string_t *path, int *fd) {
+#ifdef _WIN32
+	wd_store_close_file();
+	
+	*fd = wi_windows_hold(wi_string_cstring(path));
+	
+	if(*fd < 0) {
+		wi_log_error(WI_STR("Could not claim the database %@: %s"), path, strerror(errno));
+		
+		return false;
+	}
+#endif
+	
+	return true;
 }
 
 

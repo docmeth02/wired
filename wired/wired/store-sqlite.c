@@ -656,7 +656,8 @@ static wi_boolean_t wd_store_prepare_database(void) {
 		return wd_store_fail();
 	
 #ifdef _WIN32
-	/* there, SQLite gives the log the rights of the folder instead of those of the database */
+	/* there, SQLite gives the log the rights of the folder instead of those of the database. The first query creates it. */
+	(void) wd_store_read_number(&reserved, "SELECT reserved FROM store", "");
 	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-wal"))), 0600);
 	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-shm"))), 0600);
 #endif
