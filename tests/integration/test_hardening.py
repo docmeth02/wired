@@ -4,12 +4,13 @@ import os
 import re
 import signal
 import socket
-import stat
 import subprocess
 import sys
 import time
+import unittest
 
 import client
+import system
 from harness import (ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, privilege_fields, user_fields,
                      wait_until)
 
@@ -388,13 +389,14 @@ class HardeningTest(DaemonTestCase):
     def test_modes_of_files(self):
         server = self.start_server()
         for name in ("users", "groups"):
-            os.chmod(server.path(name), 0o644)
+            system.chmod(server.path(name), 0o644)
+            self.assertFalse(system.is_private(server.path(name)))
         admin = self.login(server, "admin")
         admin.exchange("CREATEUSER", *user_fields("new", "one"))
         admin.exchange("CREATEGROUP", "group", *user_fields("x")[3:])
         for name in ("users", "groups"):
             with self.subTest(name):
-                self.assertEqual(0o600, stat.S_IMODE(os.stat(server.path(name)).st_mode))
+                self.assertTrue(system.is_private(server.path(name)))
         self.assertEqual([], [name for name in os.listdir(server.root) if name.startswith(("users.", "groups."))])
 
     def test_failed_write_keeps_the_accounts(self):
@@ -402,9 +404,9 @@ class HardeningTest(DaemonTestCase):
             "accounts/users": account_line(user_fields("admin", "secret", **ALL_PRIVILEGES))})
         before = server.read("accounts/users")
         admin = self.login(server, "admin")
-        self.addCleanup(os.chmod, server.path("accounts"), 0o700)
+        self.addCleanup(system.chmod, server.path("accounts"), 0o700)
         before = server.read("accounts/users")
-        os.chmod(server.path("accounts"), 0o500)
+        system.chmod(server.path("accounts"), 0o500)
         self.assert_error(500, admin, "CREATEUSER", *user_fields("new"))
         self.assertEqual(before, server.read("accounts/users"))
 
@@ -432,11 +434,11 @@ class HardeningTest(DaemonTestCase):
         admin = self.login(server, "admin")
         self.assertEqual([], admin.exchange("COMMENT", "/folder", "keep"))
         path = server.file(".wired", "comments")
-        os.chmod(path, 0)
+        system.chmod(path, 0)
         self.assert_error(500, admin, "COMMENT", "/readme.txt", "text")
         self.assert_error(500, admin, "COMMENT", "/readme.txt", "")
         admin.exchange("DELETE", "/readme.txt")
-        os.chmod(path, 0o644)
+        system.chmod(path, 0o644)
         self.assertIn("keep", server.read("files/.wired/comments"))
 
     def test_upload_does_not_replace_a_new_file(self):
@@ -458,6 +460,7 @@ class HardeningTest(DaemonTestCase):
         server.command = lambda *options: ["/bin/sh", "-c", limit + ' && exec "$@"', "sh", *command(*options)]
         return server.start()
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no limits for processes")
     def test_upload_to_a_full_volume(self):
         """The last write before there is no more space stores a part of the data."""
         limit = "trap '' XFSZ && ulimit -f 100"
@@ -476,11 +479,13 @@ class HardeningTest(DaemonTestCase):
         self.assertEqual(size, os.path.getsize(server.file("Uploads", "data.WiredTransfer")))
         self.assert_alive(server)
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no limits for processes")
     def test_low_limit_for_descriptors(self):
         server = self.start_limited("ulimit -n 100")
         server.wait_log('Limiting "total connections" to 18')
         self.assert_alive(server)
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no limits for processes")
     def test_many_accounts_with_a_low_limit(self):
         """The accounts are read at the start and with each reload, which must not need a descriptor for each of them."""
         users = "".join(account_line(user_fields("user%d" % number, group="crew")) for number in range(200))

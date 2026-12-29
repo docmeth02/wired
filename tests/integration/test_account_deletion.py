@@ -5,6 +5,7 @@ import signal
 import time
 
 import client
+import system
 from harness import ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, user_fields
 
 
@@ -128,12 +129,12 @@ class AccountDeletionTest(DaemonTestCase):
                                                             user_fields("target")))
         server = self.start_server({"users": "accounts/users"}, files={"accounts/users": users})
         admin, target = self.login(server, "admin"), self.login(server, "target")
-        os.chmod(server.path("accounts"), 0o500)
-        self.addCleanup(os.chmod, server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o500)
+        self.addCleanup(system.chmod, server.path("accounts"), 0o700)
         self.assert_error(500, admin, "DELETEUSER", "target")
         time.sleep(0.3)
         self.assert_logged_in(target, admin)
-        os.chmod(server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o700)
         admin.send("DELETEUSER", "target")
         target.wait_closed()
 

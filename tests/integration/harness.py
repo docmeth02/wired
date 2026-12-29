@@ -1,6 +1,5 @@
 """Starts wired and trackerd for a test, each in its own temporary root and on its own ports."""
 
-import fcntl
 import os
 import random
 import re
@@ -14,6 +13,7 @@ import time
 import unittest
 
 import client
+import system
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY = os.path.dirname(os.path.dirname(HERE))
@@ -85,12 +85,12 @@ def reserve_ports():
     The lock keeps test processes that run at the same time from choosing the same ports. The Swift tests of the
     server app use the same ones.
     """
-    directory = os.path.join(tempfile.gettempdir(), "wired-integration-ports-%d" % os.getuid())
+    directory = os.path.join(tempfile.gettempdir(), "wired-integration-ports-%d" % system.user_id())
     os.makedirs(directory, exist_ok=True)
     for port in random.sample(PORT_RANGE, 200):
         lock = open(os.path.join(directory, str(port)), "w")
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            system.lock(lock)
             for number in (port, port + 1):
                 for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
                     with socket.socket(socket.AF_INET, kind) as probe:
@@ -145,7 +145,7 @@ class Daemon:
         raise NotImplementedError
 
     def path(self, *components):
-        return os.path.join(self.root, *components)
+        return os.path.join(self.root, *map(system.stored_name, components))
 
     def write(self, name, content):
         path = self.path(name)
@@ -154,7 +154,7 @@ class Daemon:
             file.write(client.encode(content))
 
     def read(self, name):
-        with open(self.path(name), "rb") as file:
+        with system.patiently(open, self.path(name), "rb") as file:
             return client.text(file.read())
 
     def write_config(self):
@@ -164,7 +164,7 @@ class Daemon:
             lines += ["%s = %s\n" % (name, item) for item in values if item is not None]
         # Replace the file at once; the daemon may be reading it.
         self.write(self.config_path + ".new", "".join(lines))
-        os.rename(self.config_path + ".new", self.config_path)
+        system.patiently(os.replace, self.config_path + ".new", self.config_path)
 
     # Process
 
@@ -220,7 +220,7 @@ class Daemon:
         return self.process is not None and self.process.poll() is None
 
     def send_signal(self, number):
-        self.process.send_signal(number)
+        system.send_signal(self.process, number)
 
     def stop(self, number=signal.SIGTERM):
         """Stop the daemon with a signal and return its exit status."""
@@ -293,7 +293,7 @@ class WiredServer(Daemon):
         return {
             "name": "Test Server", "description": "Integration test",
             "address": "127.0.0.1", "port": self.port,
-            "user": os.getuid(), "group": os.getgid(),
+            "user": system.user_id(), "group": system.group_id(),
             "idle time": 600, "ban time": 1800,
             "zeroconf": "no", "register": "no",
             "files": "files", "search method": "live",
@@ -336,7 +336,7 @@ class Tracker(Daemon):
         return {
             "name": "Test Tracker", "description": "Integration test tracker",
             "address": "127.0.0.1", "port": self.port,
-            "user": os.getuid(), "group": os.getgid(),
+            "user": system.user_id(), "group": system.group_id(),
             "min update time": 300, "max update time": 10,
             "lookup": "yes", "reverse lookup": "no", "strict lookup": "no", "allow multiple": "no",
             "pid": "trackerd.pid", "status": "trackerd.status",
