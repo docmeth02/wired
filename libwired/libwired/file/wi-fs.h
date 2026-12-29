@@ -88,6 +88,7 @@ typedef void							wi_fs_delete_path_callback_t(wi_string_t *);
 typedef void							wi_fs_copy_path_callback_t(wi_string_t *, wi_string_t *);
 
 
+WI_EXPORT wi_string_t *					wi_fs_path_with_native_path(wi_string_t *);
 WI_EXPORT wi_string_t *					wi_fs_temporary_path_with_template(wi_string_t *);
 
 WI_EXPORT wi_boolean_t					wi_fs_create_directory(wi_string_t *, uint32_t);

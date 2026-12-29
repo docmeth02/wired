@@ -53,6 +53,7 @@
 #include "version.h"
 
 static void						wd_cleanup(void);
+static wi_string_t *				wd_path_with_argument(const char *);
 static void						wd_usage(void);
 static void						wd_version(void);
 
@@ -60,6 +61,11 @@ static void						wd_write_pid(void);
 static void						wd_delete_pid(void);
 static void						wd_stop_status(void);
 static void						wd_delete_status(void);
+
+#ifdef _WIN32
+static void						wd_windows_init(void);
+static void						wd_windows_ignore_parameter(const wchar_t *, const wchar_t *, const wchar_t *, unsigned int, uintptr_t);
+#endif
 
 static void						wd_signals_init(void);
 static void						wd_block_signals(void);
@@ -90,6 +96,10 @@ int main(int argc, const char **argv) {
 	int						ch, facility;
 	wi_boolean_t			daemonize;
 
+#ifdef _WIN32
+	wd_windows_init();
+#endif
+	
 	/* init libwired */
 	wi_initialize();
 	wi_load(argc, argv);
@@ -106,7 +116,12 @@ int main(int argc, const char **argv) {
 	/* set defaults */
 	root_path				= WI_STR(WD_ROOT);
 	wi_settings_config_path	= wi_string_init_with_cstring(wi_string_alloc(), WD_CONFIG_PATH);
+#ifdef _WIN32
+	/* whoever starts it there can detach it */
+	daemonize				= false;
+#else
 	daemonize				= true;
+#endif
 	
 	/* init reexec argument list */
 	arguments				= wi_array_init(wi_mutable_array_alloc());
@@ -129,12 +144,12 @@ int main(int argc, const char **argv) {
 				break;
 
 			case 'd':
-				root_path = wi_string_with_cstring(optarg);
+				root_path = wd_path_with_argument(optarg);
 				break;
 
 			case 'f':
 				wi_release(wi_settings_config_path);
-				wi_settings_config_path = wi_string_init_with_cstring(wi_string_alloc(), optarg);
+				wi_settings_config_path = wi_retain(wd_path_with_argument(optarg));
 				break;
 
 			case 'i':
@@ -146,7 +161,7 @@ int main(int argc, const char **argv) {
 				wi_log_file = true;
 				
 				wi_release(wi_log_path);
-				wi_log_path = wi_string_init_with_cstring(wi_string_alloc(), optarg);
+				wi_log_path = wi_retain(wd_path_with_argument(optarg));
 				break;
 
 			case 'l':
@@ -313,6 +328,12 @@ int main(int argc, const char **argv) {
 	wi_log_close();
 	wi_release(pool);
 
+#ifdef _WIN32
+	/* other threads still run, and there they would crash in what exit(3) cleans up */
+	fflush(NULL);
+	TerminateProcess(GetCurrentProcess(), 0);
+#endif
+
 	return 0;
 }
 
@@ -321,6 +342,19 @@ int main(int argc, const char **argv) {
 static void wd_cleanup(void) {
 	wd_delete_pid();
 	wd_delete_status();
+}
+
+
+
+static wi_string_t * wd_path_with_argument(const char *argument) {
+	wi_string_t		*path;
+	
+	path = wi_fs_path_with_native_path(wi_string_with_cstring(argument));
+	
+	if(!path)
+		wi_log_fatal(WI_STR("Could not use the path \"%s\": %m"), argument);
+	
+	return path;
 }
 
 
@@ -554,6 +588,25 @@ void wd_signal_thread(wi_runtime_instance_t *arg) {
 	
 	wi_release(pool);
 }
+
+
+
+#ifdef _WIN32
+
+static void wd_windows_init(void) {
+	_setmaxstdio(WI_WINDOWS_OPEN_FILES);
+	
+	/* errors are only reported to the one who made the call, as on other systems: no end of the program, no windows */
+	_set_invalid_parameter_handler(wd_windows_ignore_parameter);
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+}
+
+
+
+static void wd_windows_ignore_parameter(const wchar_t *expression, const wchar_t *function, const wchar_t *file, unsigned int line, uintptr_t reserved) {
+}
+
+#endif
 
 
 

@@ -377,7 +377,7 @@ static void _wi_test_fuzz_url(wi_string_t *string) {
 
 
 void wi_test_fuzz_settings(void) {
-	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	_wi_test_fuzz(_wi_test_fuzz_setting, wi_array_with_data(
 		WI_STR("# comment\nname = a = b\nport = 2000\n"),

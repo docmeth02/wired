@@ -4,6 +4,7 @@ import os
 import time
 
 import client
+import system
 from harness import DaemonTestCase
 
 
@@ -57,7 +58,7 @@ class BanTest(DaemonTestCase):
             with self.subTest(name):
                 server = self.start_server({"banlist": name}, files={"denied": ""})
                 os.mkdir(server.path("folder"))
-                os.chmod(server.path("denied"), 0)
+                system.chmod(server.path("denied"), 0)
                 for _ in range(3):
                     self.assert_alive(server)
                 self.assertEqual(1, server.log().count(message), server.log_tail())

@@ -1,13 +1,12 @@
 """Changes of the users and groups files at the same time as logins, other changes and other programs."""
 
 import base64
-import contextlib
-import fcntl
 import hashlib
 import os
 import time
 
 import client
+import system
 from harness import ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, user_fields
 
 SLOW_ITERATIONS = 10000000      # the most that the server accepts
@@ -20,17 +19,6 @@ def slow_hash(password):
     derived = hashlib.pbkdf2_hmac("sha256", client.password_hash(password).encode(), salt, SLOW_ITERATIONS)
     return "$pbkdf2-sha256$i=%d$%s$%s" % (SLOW_ITERATIONS, base64.b64encode(salt).decode(),
                                           base64.b64encode(derived).decode())
-
-
-@contextlib.contextmanager
-def locked(folder):
-    """What Wired Server.app does while it changes the files."""
-    descriptor = os.open(folder, os.O_RDONLY | os.O_CLOEXEC)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(descriptor)
 
 
 class AccountFilesTest(DaemonTestCase):
@@ -80,8 +68,8 @@ class AccountFilesTest(DaemonTestCase):
             "accounts/groups": account_line(group_fields("group"))})
         admin = self.login(server, "admin")
         before = os.stat(server.path("users")).st_ino
-        self.addCleanup(os.chmod, server.path("accounts"), 0o700)
-        os.chmod(server.path("accounts"), 0o500)
+        self.addCleanup(system.chmod, server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o500)
         self.assert_error(500, admin, "DELETEGROUP", "group")
         self.assertEqual(before, os.stat(server.path("users")).st_ino)
         self.assertEqual([], [name for name in os.listdir(server.root) if name.startswith("users.")])
@@ -94,13 +82,13 @@ class AccountFilesTest(DaemonTestCase):
                                    ("EDITGROUP", group_fields("other", download=1)), ("DELETEGROUP", ["group"])):
             with self.subTest(command):
                 before = server.read("users") + server.read("groups")
-                with locked(server.root):
+                with system.locked_folder(server.root):
                     admin.send(command, *arguments)
                     time.sleep(0.5)
                     self.assertEqual(before, server.read("users") + server.read("groups"))
                 admin.sync()
                 self.assertNotEqual(before, server.read("users") + server.read("groups"))
-        with locked(server.root):
+        with system.locked_folder(server.root):
             member = self.connect(server)
             member.hello()
             member.send("USER", "member")
@@ -114,7 +102,7 @@ class AccountFilesTest(DaemonTestCase):
     def test_change_without_the_lock(self):
         server = self.start_server()
         admin = self.login(server, "admin")
-        with locked(server.root):
+        with system.locked_folder(server.root):
             started = time.monotonic()
             self.assertEqual([], admin.codes("CREATEUSER", *user_fields("new")))
             self.assertGreater(time.monotonic() - started, LOCK_TIMEOUT - 1)
@@ -125,7 +113,7 @@ class AccountFilesTest(DaemonTestCase):
         server = self.start_server({"groups": "accounts/groups"}, member={"group": "group"}, files={
             "accounts/groups": account_line(group_fields("group"))})
         admin = self.login(server, "admin")
-        with locked(server.path("accounts")):
+        with system.locked_folder(server.path("accounts")):
             admin.send("DELETEGROUP", "group")
             time.sleep(0.5)
             self.assertIn("group:", server.read("accounts/groups"))

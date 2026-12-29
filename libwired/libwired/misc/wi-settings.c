@@ -43,7 +43,9 @@
 #include <wired/wi-array.h>
 #include <wired/wi-compat.h>
 #include <wired/wi-date.h>
+#include <wired/wi-data.h>
 #include <wired/wi-file.h>
+#include <wired/wi-fs.h>
 #include <wired/wi-log.h>
 #include <wired/wi-private.h>
 #include <wired/wi-settings.h>
@@ -408,6 +410,11 @@ wi_boolean_t _wi_settings_set_string_array(wi_settings_t *settings, wi_uinteger_
 
 
 wi_boolean_t _wi_settings_set_path(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
+	value = wi_fs_path_with_native_path(value);
+	
+	if(!value)
+		return false;
+	
 	wi_release(settings->values[index].instance);
 	settings->values[index].instance = wi_retain(value);
 	

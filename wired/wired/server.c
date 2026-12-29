@@ -31,6 +31,8 @@
 
 #ifdef HAVE_DNSSERVICEREGISTER
 #include <dns_sd.h>
+#elif defined(_WIN32)
+#include <windns.h>
 #endif
 
 #include <sys/types.h>
@@ -65,6 +67,9 @@ static void							wd_server_set_banner(wi_string_t *);
 #ifdef HAVE_DNSSERVICEREGISTER
 static void							wd_server_register_dnssd(void);
 static void							wd_server_register_dnssd_reply(DNSServiceRef, DNSServiceFlags, DNSServiceErrorType, const char *, const char *, const char *, void *);
+#elif defined(_WIN32)
+static void							wd_server_register_dnssd(void);
+static void CALLBACK				wd_server_register_dnssd_reply(DWORD, void *, PDNS_SERVICE_INSTANCE);
 #endif
 
 static void							wd_control_listen_thread(wi_runtime_instance_t *);
@@ -177,7 +182,7 @@ void wd_server_init(void) {
 	wi_release(addresses);
 	
 	if(wd_settings->zeroconf) {
-#ifdef HAVE_DNSSERVICEREGISTER
+#if defined(HAVE_DNSSERVICEREGISTER) || defined(_WIN32)
 		wd_server_register_dnssd();
 #else
 		wi_log_warn(WI_STR("Ignoring \"zeroconf\", which is not supported on this system"));
@@ -415,6 +420,60 @@ static void wd_server_register_dnssd(void) {
 
 static void wd_server_register_dnssd_reply(DNSServiceRef client, DNSServiceFlags flags, DNSServiceErrorType error, const char *name, const char *regtype, const char *domain, void *context) {
 	wi_log_info(WI_STR("DNS service discovery reply for %s.%s%s: %d"), name, regtype, domain, error);
+}
+
+#elif defined(_WIN32)
+
+/* It ends with the program. */
+
+static void wd_server_register_dnssd(void) {
+	static DNS_SERVICE_REGISTER_REQUEST		request;
+	static DNS_SERVICE_CANCEL				cancel;
+	wchar_t									name[64 + 32], host[256 + 8];
+	wi_string_t								*string = wd_settings->name;
+	DWORD									length = 256;
+	DNS_STATUS								status = DNS_ERROR_INVALID_NAME;
+	
+	/* a dot would end this part of the name, and there is no way to say that it doesn't: this is U+2024, which looks the same */
+	string = wi_string_by_replacing_string_with_string(string, WI_STR("."), WI_STR("\342\200\244"), 0);
+	
+	/* it has 63 bytes at most, without half a character at the end */
+	while(wi_string_length(string) > 63 ||
+		  (wi_string_length(string) > 0 && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, wi_string_cstring(string), -1, name, 64)))
+		string = wi_string_substring_to_index(string, wi_string_length(string) - 1);
+	
+	if(wi_string_length(string) > 0 && GetComputerNameExW(ComputerNameDnsHostname, host, &length)) {
+		wcscat(name, L"." WD_DNSSD_NAME L".local");
+		wcscat(host, L".local");
+		
+		request.Version							= DNS_QUERY_REQUEST_VERSION1;
+		request.pServiceInstance				= DnsServiceConstructInstance(name, host, NULL, NULL, wd_settings->port, 0, 0, 0, NULL, NULL);
+		request.pRegisterCompletionCallback		= wd_server_register_dnssd_reply;
+		
+		if(request.pServiceInstance)
+			status = DnsServiceRegister(&request, &cancel);
+	}
+	
+	if(status != DNS_REQUEST_PENDING)
+		wi_log_warn(WI_STR("Could not register for DNS service discovery: %d"), (int) status);
+}
+
+
+
+static void CALLBACK wd_server_register_dnssd_reply(DWORD status, void *context, PDNS_SERVICE_INSTANCE instance) {
+	wi_pool_t		*pool;
+	
+	/* this thread is one of the system */
+	wi_thread_enter_thread();
+	pool = wi_pool_init(wi_pool_alloc());
+	
+	wi_log_info(WI_STR("DNS service discovery reply: %d"), (int) status);
+	
+	wi_release(pool);
+	wi_thread_exit_thread();
+	
+	if(instance)
+		DnsServiceFreeInstance(instance);
 }
 
 #endif

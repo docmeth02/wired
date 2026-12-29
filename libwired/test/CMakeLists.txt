@@ -2,6 +2,16 @@
 # list lets run-tests take a test name as argument, and each test runs on its own in CTest.
 
 file(GLOB sources CONFIGURE_DEPENDS tests/*.c)
+
+if(WIN32)
+	# as libwired writes paths with a drive
+	set(folder "/${CMAKE_CURRENT_BINARY_DIR}/files")
+	file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/files)
+else()
+	set(folder /tmp)
+	list(FILTER sources EXCLUDE REGEX "wi-windows-tests\\.c$")
+endif()
+
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources})
 
 set(declarations "")
@@ -31,13 +41,10 @@ file(CONFIGURE OUTPUT test/testlist.inc CONTENT "${calls}" @ONLY)
 add_executable(libwired-tests test.c ${sources})
 target_include_directories(libwired-tests PRIVATE
 	${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_BINARY_DIR}/..)
-target_compile_definitions(libwired-tests PRIVATE HAVE_CONFIG_H WI_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(libwired-tests PRIVATE HAVE_CONFIG_H WI_TEST_ROOT="${CMAKE_CURRENT_SOURCE_DIR}" WI_TEST_FOLDER="${folder}")
 target_link_libraries(libwired-tests PRIVATE libwired)
 
 if(WIN32)
-	# A client needs neither files, logs and settings of libwired nor dates from texts there, and none of them is adapted:
-	# paths, links, file modes and strptime() are different or missing. The hosts file of scripts/test-linux.sh isn't there.
-	list(FILTER names EXCLUDE REGEX "_(fs|file|settings|config|log)_|_settings$|_fsevents$|data_files|write_to_file|expand_tilde|date_rfc3339|host_connect_addresses")
 	# These are empty on Windows.
 	list(REMOVE_ITEM names wi_test_socket_many_descriptors wi_test_socket_connect_interrupted)
 endif()

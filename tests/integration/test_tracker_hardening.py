@@ -2,10 +2,10 @@
 
 import os
 import socket
-import stat
 import time
 
 import client
+import system
 import test_tracker
 from harness import DaemonTestCase, wait_until
 from test_tracker import rsa_encrypt
@@ -122,6 +122,6 @@ class TrackerHardeningTest(DaemonTestCase):
 
     def test_mode_of_servers_file(self):
         tracker = self.start_tracker(files={"servers": ""})
-        os.chmod(tracker.path("servers"), 0o644)
+        system.chmod(tracker.path("servers"), 0o644)
         self.register(tracker)
-        self.assertEqual(0o600, stat.S_IMODE(os.stat(tracker.path("servers")).st_mode))
+        self.assertTrue(system.is_private(tracker.path("servers")))

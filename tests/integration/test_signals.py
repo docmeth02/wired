@@ -7,8 +7,10 @@ import ssl
 import struct
 import threading
 import time
+import unittest
 
 import client
+import system
 from harness import ALL_PRIVILEGES, DaemonTestCase, FULL_VERSION, PRIVILEGES, account_line, user_fields, wait_until
 
 
@@ -65,6 +67,7 @@ class SignalTest(DaemonTestCase):
             self.assertEqual(["Renamed", "Changed"], connection.hello().fields[2:4])
         self.assert_alive(server)
 
+    @unittest.skipIf(system.WINDOWS, "Windows has no named pipes among the files")
     def test_reload_while_starting(self):
         """Wired Server.app sends the signal as soon as the process exists."""
         server = self.start_server({"banner": "banner.png"}, start=False)
@@ -110,7 +113,9 @@ class SignalTest(DaemonTestCase):
         guest = self.login(server)
         config = server.read(server.config_path).replace("name = Test Server", "name = Renamed")
         self.assertIn("name = Renamed", config)
-        for number, line in enumerate(("nonsense", "port = 99999999", "user = no-such-user", "bandwidth = fast"), 1):
+        # On Windows any user is the one that runs the server.
+        user = "ban time = x" if system.WINDOWS else "user = no-such-user"
+        for number, line in enumerate(("nonsense", "port = 99999999", user, "bandwidth = fast"), 1):
             server.write(server.config_path, config + line + "\n")
             server.send_signal(signal.SIGHUP)
             server.wait_log("Keeping the previous settings", number)
@@ -301,6 +306,8 @@ class CommandLineTest(DaemonTestCase):
     def test_broken_config(self):
         for start in (self.start_server, self.start_tracker):
             for line in ("nonsense", "user = no-such-user", "group = no-such-group", "port = none"):
+                if system.WINDOWS and line.startswith(("user", "group")):
+                    continue        # it is always the one that runs the server
                 with self.subTest(start=start.__name__, line=line):
                     daemon = start(start=False)
                     config = daemon.read(daemon.config_path) + "no such setting = 1\n"

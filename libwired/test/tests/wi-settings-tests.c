@@ -73,7 +73,7 @@ static void _wi_test_settings_read(wi_string_t *string) {
 
 
 static void _wi_test_settings_read_with_settings(wi_string_t *string, wi_settings_t *settings) {
-	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(string, wi_settings_config_path), "%m");
 	WI_TEST_ASSERT_TRUE(wi_settings_read_file(settings), "%m");
@@ -142,7 +142,10 @@ void wi_test_settings_reload(void) {
 void wi_test_settings_invalid(void) {
 	static const char	*lines[] = {
 		"nonsense",
+#ifndef _WIN32
+		/* there, it is always the one that runs the program */
 		"user = no-such-user", "user =", "group = no-such-group",
+#endif
 		"limit = ten", "limit = 10x", "limit = -1", "limit = 4294967296",
 		"idle time = soon", "idle time = -1", "idle time = nan",
 		"port = 0", "port = 65536", "port = no-such-service",
@@ -158,10 +161,10 @@ void wi_test_settings_invalid(void) {
 	
 	_wi_test_settings_read_with_settings(WI_STR("name = a\nlimit = 10\nregexp = /a/\nregister = yes\nidle time = 1.5\n"), settings);
 	
-	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	wi_settings_config_path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	for(i = 0; i < WI_ARRAY_SIZE(lines); i++) {
-		wi_log_path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+		wi_log_path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 		wi_log_file = true;
 		
 		wi_string_write_to_file(wi_string_with_format(WI_STR("name = b\n%s\nlimit = 20\n"), lines[i]), wi_settings_config_path);
@@ -184,7 +187,7 @@ void wi_test_settings_invalid(void) {
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(wi_settings_config_path), "%m");
 	
 	/* a folder can be opened, but not read */
-	wi_settings_config_path = WI_STR("/tmp");
+	wi_settings_config_path = WI_STR(WI_TEST_FOLDER);
 	
 	WI_TEST_ASSERT_FALSE(wi_settings_read_file(settings), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_settings_name, WI_STR("a"), "");
@@ -222,7 +225,7 @@ void wi_test_config_equal_signs(void) {
 	wi_config_t		*config;
 	wi_string_t		*path;
 	
-	path = wi_fs_temporary_path_with_template(WI_STR("/tmp/libwired-tests.XXXXXXXX"));
+	path = wi_fs_temporary_path_with_template(WI_STR(WI_TEST_FOLDER "/libwired-tests.XXXXXXXX"));
 	
 	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("name = a=b=c\n"), path), "%m");
 	

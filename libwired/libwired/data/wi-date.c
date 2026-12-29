@@ -314,6 +314,7 @@ wi_date_t * wi_date_init_with_string(wi_date_t *date, wi_string_t *string, wi_st
 	}
 
 #ifdef _WIN32
+	/* strptime() has already applied it */
 	offset = 0;
 #else
 	/* with a time zone in the string, some systems convert the time to the local one; the offset is always that of the result */

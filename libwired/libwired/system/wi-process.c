@@ -51,6 +51,8 @@
 #endif
 
 #include <wired/wi-array.h>
+#include <wired/wi-data.h>
+#include <wired/wi-fs.h>
 #include <wired/wi-compat.h>
 #include <wired/wi-macros.h>
 #include <wired/wi-private.h>
@@ -150,8 +152,22 @@ static wi_process_t * _wi_process_init_with_argv(wi_process_t *process, int argc
 	string = wi_array_first_data(array);
 	
 	if(string) {
-		process->path = wi_retain(string);
+		process->path = wi_fs_path_with_native_path(string);
+		
+		/* a program can be on another computer, which is no place for files */
+		if(!process->path)
+			process->path = string;
+		
+		wi_retain(process->path);
 		process->name = wi_retain(wi_string_last_path_component(process->path));
+		
+#ifdef _WIN32
+		if(wi_string_has_suffix(process->name, WI_STR(".exe"))) {
+			string = process->name;
+			process->name = wi_retain(wi_string_by_deleting_path_extension(string));
+			wi_release(string);
+		}
+#endif
 	} else {
 		process->path = wi_retain(WI_STR("unknown"));
 		process->name = wi_retain(process->path);

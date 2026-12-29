@@ -5,6 +5,7 @@ import signal
 import time
 
 import client
+import system
 from harness import ALL_PRIVILEGES, DaemonTestCase, account_line, group_fields, user_fields, wait_until
 
 SLOW_UPLOAD = 50000
@@ -62,11 +63,11 @@ class DaemonRaceTest(DaemonTestCase):
         admin, member = self.login(server, "admin"), self.login(server, "member")
         self.assertIn("1", self.privileges(member)[:20])
         before = server.read("users")
-        self.addCleanup(os.chmod, server.path("accounts"), 0o700)
-        os.chmod(server.path("accounts"), 0o500)
+        self.addCleanup(system.chmod, server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o500)
         self.assert_error(500, admin, "DELETEGROUP", "group")
         self.assertEqual(before, server.read("users"))
-        os.chmod(server.path("accounts"), 0o700)
+        system.chmod(server.path("accounts"), 0o700)
         self.assertEqual([304], admin.codes("DELETEGROUP", "group"), "the member is no longer an administrator")
         self.assertNotIn(":group:", server.read("users"))
         self.assertNotIn("1", self.privileges(member)[:20], "a connected member keeps the privileges of the group")

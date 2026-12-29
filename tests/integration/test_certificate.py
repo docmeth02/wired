@@ -3,8 +3,8 @@
 import hashlib
 import os
 import ssl
-import stat
 
+import system
 from harness import DaemonTestCase
 
 
@@ -23,7 +23,7 @@ class CertificateTest(DaemonTestCase):
         for daemon in self.daemons_with("new.pem"):
             path = daemon.path("new.pem")
             content = daemon.read("new.pem")
-            self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+            self.assertTrue(system.is_private(path))
             self.assertRegex(content, r"BEGIN (RSA )?PRIVATE KEY")
             fingerprint = self.fingerprint(daemon)
             self.assertEqual(hashlib.sha256(ssl.PEM_cert_to_DER_cert(
@@ -35,13 +35,13 @@ class CertificateTest(DaemonTestCase):
 
     def test_folder_is_not_writable(self):
         for daemon in self.daemons_with("closed/new.pem", start=False, files={"closed/other": ""}):
-            self.addCleanup(os.chmod, daemon.path("closed"), 0o700)
-            os.chmod(daemon.path("closed"), 0o500)
+            self.addCleanup(system.chmod, daemon.path("closed"), 0o700)
+            system.chmod(daemon.path("closed"), 0o500)
             daemon.start()
             daemon.wait_log("Could not store a certificate")
             self.fingerprint(daemon)
             self.assertEqual(["other"], os.listdir(daemon.path("closed")))
-            os.chmod(daemon.path("closed"), 0o700)
+            system.chmod(daemon.path("closed"), 0o700)
 
     def test_unusable_file_is_not_replaced(self):
         for daemon in self.daemons_with("bad.pem", files={"bad.pem": "nonsense"}):

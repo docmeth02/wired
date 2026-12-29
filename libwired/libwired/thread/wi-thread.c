@@ -323,9 +323,44 @@ void wi_thread_sleep(wi_time_interval_t interval) {
 
 #ifdef _WIN32
 
-/* Windows has no signals for other threads */
+/* They come from other processes, see wi-windows.c, and never interrupt a thread */
+
+#define _WI_THREAD_SIGNALS_MAX			16
+
+static int _wi_thread_get_signals(int *signals, int signal, va_list ap) {
+	int			count = 0;
+	
+	do {
+		signals[count++] = signal;
+	} while(count < _WI_THREAD_SIGNALS_MAX && (signal = va_arg(ap, int)));
+	
+	return count;
+}
+
+
 
 void wi_thread_block_signals(int signal, ...) {
+	int			signals[_WI_THREAD_SIGNALS_MAX], count;
+	va_list		ap;
+	
+	va_start(ap, signal);
+	count = _wi_thread_get_signals(signals, signal, ap);
+	va_end(ap);
+	
+	wi_windows_receive_signals(signals, count);
+}
+
+
+
+int wi_thread_wait_for_signals(int signal, ...) {
+	int			signals[_WI_THREAD_SIGNALS_MAX], count;
+	va_list		ap;
+	
+	va_start(ap, signal);
+	count = _wi_thread_get_signals(signals, signal, ap);
+	va_end(ap);
+	
+	return wi_windows_wait_for_signals(signals, count);
 }
 
 #else

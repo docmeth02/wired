@@ -220,7 +220,17 @@ int wd_storage_lock_folder(wi_string_t *path) {
 	if(!wd_storage_resolve_folder(path, target, sizeof(target)))
 		goto error;
 	
+#ifdef _WIN32
+	/* only files can be locked there */
+	if(wi_strlcat(target, "/.lock", sizeof(target)) >= sizeof(target)) {
+		errno = ENAMETOOLONG;
+		goto error;
+	}
+	
+	fd = open(target, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+#else
 	fd = open(target, O_RDONLY | O_CLOEXEC);
+#endif
 	
 	if(fd < 0)
 		goto error;

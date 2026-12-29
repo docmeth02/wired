@@ -1,11 +1,13 @@
 """Tests of the test client against a fake server; they need no daemon."""
 
 import os
+import socket
 import ssl
 import time
 import unittest
 
 import client
+import system
 from fakeserver import FakeServer
 from harness import ERROR_REPORT
 
@@ -62,6 +64,9 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(0, offset)
         with transfer:
             transfer.write(data[:30000])
+            if system.WINDOWS:      # which forgets what was not read yet when a connection is closed at once
+                transfer.socket.shutdown(socket.SHUT_WR)
+                transfer.read_all()
         deadline = time.monotonic() + 5
         while "/f" not in server.partial and time.monotonic() < deadline:
             time.sleep(0.01)

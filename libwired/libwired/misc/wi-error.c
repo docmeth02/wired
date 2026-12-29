@@ -166,6 +166,8 @@ static const char 						*_wi_error_strings[] = {
 	"Invalid number",
 	/* WI_ERROR_SETTINGS_INVALIDBOOLEAN */
 	"Neither \"yes\" nor \"no\"",
+	/* WI_ERROR_SETTINGS_INVALIDPATH */
+	"Neither a path on a drive such as \"C:\\Folder\" nor a relative one",
 
 	/* WI_ERROR_SOCKET_NOVALIDCIPHER */
 	"No valid cipher",
