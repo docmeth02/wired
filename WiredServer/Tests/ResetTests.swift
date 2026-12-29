@@ -498,6 +498,164 @@ final class ResetTests: ServerAppTestCase {
 		}
 	}
 
+	/// Files on a volume that is not there must not be taken for files that were never moved.
+	func testVolumeThatIsNotConnected() async throws {
+		let image = folder.appending(path: "Volume.dmg").path
+		let volume = folder.appending(path: "Volume")
+
+		func attach() throws {
+			try hdiutil("attach", image, "-nobrowse", "-mountpoint", volume.path)
+		}
+
+		try hdiutil("create", "-size", "20m", "-fs", "HFS+", "-volname", "Wired Test", image)
+		try attach()
+
+		defer { try? hdiutil("detach", volume.path, "-force") }
+
+		let model = try await openModel()
+		let config = try WCConfig(contentsOfFile: path("etc/wired.conf"))
+
+		config.setString(volume.appending(path: "database").path, forKey: "database")
+		try config.save()
+		model.config.read()
+		try await start(model)
+		try await runSession("fill", model)
+		try await stop(model)
+
+		let before = try contentsWithoutLogs()
+		let database = try Data(contentsOf: volume.appending(path: "database"))
+		let reset = try ServerReset(.server)
+		let unfinishedFolder = try reset.createFolder()
+
+		for move in try reset.prepare(in: unfinishedFolder, password: "new password") {
+			try ServerReset.carryOut(move, in: unfinishedFolder)
+		}
+
+		XCTAssertFalse(FileManager.default.fileExists(atPath: volume.appending(path: "database").path))
+		try hdiutil("detach", volume.path)
+		try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+
+		let interrupted = try contentsWithoutLogs()
+
+		// First, there is an empty folder in its place, then nothing.
+		prompter.onRecoveryError = { [prompter] in
+			XCTAssertTrue(prompter.recoveryErrors.last?.localizedRecoverySuggestion?.contains("“\(volume.path)” is missing") == true, "\(prompter.recoveryErrors)")
+			XCTAssertTrue(ServerReset.isUnfinished)
+
+			do {
+				XCTAssertEqual(try self.contentsWithoutLogs(), interrupted)
+
+				if prompter.recoveryErrors.count == 1 {
+					try FileManager.default.removeItem(at: volume)
+				} else {
+					try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+					try attach()
+				}
+			} catch {
+				XCTFail("\(error)")
+
+				return false
+			}
+
+			return true
+		}
+		try await openAgain()
+		XCTAssertEqual(prompter.recoveryErrors.count, 2)
+		XCTAssertEqual(try contentsWithoutLogs(), before)
+		XCTAssertEqual(try Data(contentsOf: volume.appending(path: "database")), database)
+
+		// Nor does a reset begin without it.
+		try hdiutil("detach", volume.path)
+		rmdir(volume.path)
+		XCTAssertNoThrow(try ServerReset(.settings))
+		XCTAssertThrowsError(try ServerReset(.server)) { XCTAssertEqual($0.localizedDescription, "The folder “\(volume.path)” is missing") }
+	}
+
+	private func hdiutil(_ arguments: String...) throws {
+		let process = Process()
+
+		process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+		process.arguments = arguments + ["-quiet"]
+		try process.run()
+		process.waitUntilExit()
+
+		guard process.terminationStatus == 0 else {
+			throw WCErrorWithDescription("hdiutil \(arguments.joined(separator: " ")) failed", "")
+		}
+	}
+
+	/// A server that was switched off stays off, unless the system would have started it at a login since.
+	func testServerThatWasSwitchedOff() async throws {
+		let model = try await makeOldServer()
+
+		model.config.setStartsAtLogin(true)
+		XCTAssertTrue(model.config.startsAtLogin)
+
+		defer { model.config.setStartsAtLogin(false) }
+
+		for isRestarted in [false, true] {
+			let folder = try ServerReset(.settings).createFolder()
+
+			_ = try ServerReset(.settings).prepare(in: folder)
+
+			if isRestarted {
+				let url = folder.appending(path: "Moved Files.plist")
+				let list = try XCTUnwrap(NSMutableDictionary(contentsOf: url))
+
+				XCTAssertNotEqual(list["bootSession"] as? String, "")
+				list["bootSession"] = "an earlier one"
+				try list.write(to: url)
+			}
+
+			try await openAgain()
+			XCTAssertEqual(WCServer.shared().isRunning(), isRestarted)
+		}
+	}
+
+	/// Somebody without the application, or without a list that can be read, can do it by hand as in the guides.
+	func testRecoveryByHand() async throws {
+		_ = try await makeOldServer()
+
+		let before = try contentsWithoutLogs()
+
+		for guide in ["linux", "docker"] {
+			let url = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../docs/\(guide).md")
+			let command = try XCTUnwrap(String(contentsOf: url, encoding: .utf8).firstMatch(of: /for from in .*; done(?=')/)).output
+
+			for kind in ServerReset.Kind.allCases {
+				let reset = try ServerReset(kind)
+				let folder = try reset.createFolder()
+				let moves = try reset.prepare(in: folder, password: "new password")
+
+				_ = try carryOut(moves, steps: moves.count, in: folder)
+
+				let process = Process()
+
+				process.executableURL = URL(filePath: "/bin/sh")
+				process.arguments = ["-c", String(command)]
+				process.currentDirectoryURL = URL(filePath: path(""))
+				try process.run()
+				process.waitUntilExit()
+				XCTAssertEqual(process.terminationStatus, 0)
+				XCTAssertFalse(ServerReset.isUnfinished)
+
+				let after = try contentsWithoutLogs()
+
+				for (name, data) in before {
+					XCTAssertEqual(after[name], data, "\(guide), \(kind): \(name)")
+				}
+			}
+		}
+
+		let folder = try ServerReset(.settings).createFolder()
+
+		try "no list".write(to: folder.appending(path: "Moved Files.plist"), atomically: true, encoding: .utf8)
+		XCTAssertThrowsError(try ServerReset.recover()) { error in
+			XCTAssertTrue((error as NSError).localizedRecoverySuggestion?.contains("by hand") == true, "\(error)")
+		}
+		XCTAssertTrue(ServerReset.isUnfinished)
+	}
+
 	/// The list still leads to the files if the folder has another path since.
 	func testDataFolderThatWasMoved() async throws {
 		_ = try await makeOldServer()

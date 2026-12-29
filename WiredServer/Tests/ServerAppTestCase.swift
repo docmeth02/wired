@@ -21,6 +21,9 @@ final class TestPrompter: Prompter {
 	private(set) var errors: [NSError] = []
 	private(set) var replaced: [[URL]] = []
 	private(set) var recoveries: [[URL]] = []
+	private(set) var recoveryErrors: [NSError] = []
+	/// Removes what is in the way, and says whether to try again.
+	var onRecoveryError: (() -> Bool)?
 
 	func confirms(_ question: Question) -> Bool {
 		questions.append(question)
@@ -56,8 +59,14 @@ final class TestPrompter: Prompter {
 		replaced.append(urls)
 	}
 
-	func announceRecovery(unused urls: [URL]) {
+	func announceRecovery(unused urls: [URL], isRunning: Bool) {
 		recoveries.append(urls)
+	}
+
+	func triesAgain(after error: any Error) -> Bool {
+		recoveryErrors.append(error as NSError)
+
+		return onRecoveryError?() ?? false
 	}
 
 	func show(_ error: any Error) {

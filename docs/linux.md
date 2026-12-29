@@ -118,6 +118,18 @@ sudo systemctl start wired
 
 If the second command shows an error, don't go on before you have moved the other files as well. The shared files stay as they are. If `files` was in another place, set it again before you start the server. The new server doesn't use a folder `Attachments` of the old one, and never changes it. If you want public pictures among the files again, rename that folder or set another name with `attachments folder`.
 
+## A reset on the Mac was interrupted
+
+If you copied the data folder from a Mac, the server may refuse to start because "a reset of this server was interrupted". Wired Classic Server on the Mac puts the old files back when you open it, so do that and copy the folder again. If you no longer have the Mac, this does the same:
+
+```sh
+sudo systemctl stop wired
+sudo -u wired sh -c 'cd /var/lib/wired && for from in "Replaced Files"/*.unfinished; do [ -d "$from" ] && mkdir -p "$from/unused" || exit; for path in "$from"/*; do name="${path##*/}"; grep -qF "<string>$name</string>" "$from/Moved Files.plist" || continue; case "$name" in wired.conf*) to=etc ;; *) to=. ;; esac; [ ! -e "$to/$name" ] || mv "$to/$name" "$from/unused/" || exit; mv "$path" "$to/" || exit; done; mv "$from" "${from%.unfinished}" || exit; done'
+sudo systemctl start wired
+```
+
+It is for a data folder in which all files have their usual names and places. For others, see `Moved Files.plist` in the folder: the man page `wired(8)` explains it. What was in the place of the old files is in `unused` in the same folder, and new files that were never used have names that end with `.new`. You can delete both.
+
 ## File names
 
 File names are case-sensitive on Linux, and two names that look the same can still be two files if their accents are stored differently.

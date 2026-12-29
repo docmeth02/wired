@@ -4728,6 +4728,35 @@
         }
       }
     },
+    "Nothing was changed. If it is on a volume that is not connected, connect it. Otherwise correct the path in etc/wired.conf in the data folder first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts geändert. Wenn er auf einem Volume liegt, das nicht verbunden ist, verbinden Sie es. Korrigieren Sie sonst zuerst den Pfad in etc/wired.conf im Datenordner."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été modifié. S’il se trouve sur un volume qui n’est pas connecté, connectez-le. Sinon, corrigez d’abord le chemin dans etc/wired.conf dans le dossier de données."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è stato modificato nulla. Se si trova su un volume non collegato, collegalo. Altrimenti correggi prima il percorso in etc/wired.conf nella cartella dei dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "何も変更されていません。接続されていないボリュームにある場合は、接続してください。そうでない場合は、先にデータフォルダの etc/wired.conf のパスを修正してください。"
+          }
+        }
+      }
+    },
     "OK" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7222,6 +7251,64 @@
         }
       }
     },
+    "The folder “%@” is missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner „%@“ fehlt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier « %@ » est introuvable"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cartella “%@” non è presente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ“%@”がありません"
+          }
+        }
+      }
+    },
+    "The folder “%@” is missing. If it is on a volume that is not connected, connect it and try again. The old files are in “%@”, or beside their places on other volumes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Ordner „%1$@“ fehlt. Wenn er auf einem Volume liegt, das nicht verbunden ist, verbinden Sie es und versuchen Sie es erneut. Die alten Dateien sind in „%2$@“ oder auf anderen Volumes neben ihrem Platz."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le dossier « %1$@ » est introuvable. S’il se trouve sur un volume qui n’est pas connecté, connectez-le et réessayez. Les anciens fichiers sont dans « %2$@ » ou, sur d’autres volumes, à côté de leur emplacement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cartella “%1$@” non è presente. Se si trova su un volume non collegato, collegalo e riprova. I vecchi file sono in “%2$@” oppure, su altri volumi, accanto alla loro posizione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フォルダ“%1$@”がありません。接続されていないボリュームにある場合は、接続してからもう一度試してください。古いファイルは“%2$@”、またはほかのボリュームの元の場所の隣にあります。"
+          }
+        }
+      }
+    },
     "The group decides the privileges." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7802,6 +7889,64 @@
         }
       }
     },
+    "The server is not running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server läuft nicht."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur est arrêté."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server non è in funzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは停止しています。"
+          }
+        }
+      }
+    },
+    "The server is running." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server läuft."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur est en marche."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server è in funzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバは動作中です。"
+          }
+        }
+      }
+    },
     "The server keeps running when you quit this application. It runs with your rights: it can only share files that you can open yourself." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8320,6 +8465,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "転送ポート"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riprova"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試行"
           }
         }
       }
@@ -10119,6 +10293,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”はほかのプログラムによって変更されました"
+          }
+        }
+      }
+    },
+    "“%@”, the list of what was replaced, can’t be read. Quit the application and move the files from its folder back by hand: “wired.conf” to “etc”, the others to the data folder. Then remove “.unfinished” from the name of the folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“, die Liste der ersetzten Dateien, kann nicht gelesen werden. Beenden Sie das Programm und legen Sie die Dateien aus dem Ordner der Liste von Hand zurück: „wired.conf“ nach „etc“, die anderen in den Datenordner. Entfernen Sie dann „.unfinished“ aus dem Namen des Ordners."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ », la liste de ce qui a été remplacé, est illisible. Quittez l’application et remettez à la main les fichiers de son dossier à leur place : « wired.conf » dans « etc », les autres dans le dossier de données. Supprimez ensuite « .unfinished » du nom du dossier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”, l’elenco di ciò che è stato sostituito, non è leggibile. Esci dall’applicazione e rimetti a posto a mano i file della sua cartella: “wired.conf” in “etc”, gli altri nella cartella dei dati. Poi togli “.unfinished” dal nome della cartella."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置き換えたファイルのリスト“%@”を読み込めません。アプリケーションを終了し、リストのあるフォルダのファイルを手動で元に戻してください。“wired.conf”は“etc”に、その他はデータフォルダに移動します。その後、フォルダ名から“.unfinished”を削除してください。"
           }
         }
       }

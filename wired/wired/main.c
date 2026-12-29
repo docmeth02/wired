@@ -455,7 +455,7 @@ static void wd_check_reset(void) {
 		name = WI_ARRAY(contents, i);
 		
 		if(wi_string_has_suffix(name, WI_STR(".unfinished")))
-			wi_log_fatal(WI_STR("A reset of this server was interrupted: Open Wired Classic Server, which puts the files back"));
+			wi_log_fatal(WI_STR("A reset of this server was interrupted, and the old files are in \"Replaced Files/%@\": Open Wired Classic Server, which puts them back, or see wired(8)"), name);
 	}
 }
 

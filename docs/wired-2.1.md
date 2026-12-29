@@ -192,7 +192,7 @@ Is nobody able to log in as administrator any more, or are the settings or right
 
 **The shared files are never touched**, wherever they are. Nothing is deleted either: what is replaced goes to the folder `Replaced Files` in the data folder, and the app shows you where. Before that, it tells you how much it is and asks.
 
-If the app or the Mac stops in the middle of a reset, open the app again: it puts everything back. Until then, the server doesn't start.
+If the app or the Mac stops in the middle of a reset, open the app again: it puts everything back. Until then, the server doesn't start. If a file was on a volume that isn't connected, the app asks you to connect it first.
 
 After Reset Accounts and Permissions…
 
