@@ -313,7 +313,7 @@ class UnfinishedResetTest(DaemonTestCase):
         os.makedirs(folder + ".unfinished")
         result = server.run_to_completion()
         self.assertNotEqual(0, result.returncode)
-        self.assertIn("A reset of this server was interrupted", result.stdout + result.stderr)
+        self.assertIn("2027-01-04 20.15.00.unfinished\"", result.stdout + result.stderr)
         self.assertFalse(os.path.exists(server.path("database")))
         self.assertEqual(0, server.run_to_completion("-t").returncode)
         os.rename(folder + ".unfinished", folder)
