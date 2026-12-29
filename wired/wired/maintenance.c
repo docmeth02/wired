@@ -227,7 +227,7 @@ static int wd_maintenance_lift_bans(wi_array_t *arguments) {
 	if(result == WD_STORE_NOT_FOUND)
 		printf("There are no temporary bans.\n");
 	else
-		printf("All temporary bans were lifted. If the server is running, start it again (\"wiredctl restart\").\n");
+		printf("All temporary bans were lifted. If the server is running, start it again.\n");
 	
 	return 0;
 }
@@ -279,7 +279,7 @@ static int wd_maintenance_restore_accounts_with_names(wi_array_t *names, wi_bool
 	if(!saved)
 		return 1;
 	
-	printf("They were put back. If the server is running, let it read the accounts again (\"wiredctl reload\").\n"
+	printf("They were put back. If the server is running, let it read the accounts again.\n"
 		   "It then disconnects those who are logged in with one of them.\n");
 	
 	return 0;
