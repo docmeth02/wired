@@ -655,6 +655,12 @@ static wi_boolean_t wd_store_prepare_database(void) {
 	   wd_store_execute(NULL, "PRAGMA temp_store = MEMORY", "") != SQLITE_DONE)
 		return wd_store_fail();
 	
+#ifdef _WIN32
+	/* there, SQLite gives the log the rights of the folder instead of those of the database */
+	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-wal"))), 0600);
+	(void) chmod(wi_string_cstring(wi_string_by_appending_string(wd_store_path, WI_STR("-shm"))), 0600);
+#endif
+	
 	/* the SQLite of macOS would leave it there when the database is closed */
 	sqlite3_file_control(wd_store_database, "main", SQLITE_FCNTL_PERSIST_WAL, &persistent);
 	
