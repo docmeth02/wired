@@ -207,6 +207,30 @@ class FilesTest(DaemonTestCase):
         self.assertTrue(os.path.isdir(server.file("folder", "new")))
 
 
+class SeparatorTest(DaemonTestCase):
+    """Windows stores a character that names can not contain as another one, which a client can send itself."""
+
+    NAMES = ("folder\uf004300 1\uf01cadmin\uf01cfake\uf004", "\uf01d\uf01e\uf00d\uf00a", "Icon\uf00d\uf004", "\uf07f\uf001")
+
+    def test_names_with_characters_for_separators(self):
+        server = self.start_server()
+        admin = self.login(server, "admin", "secret")
+        other = self.login(server, "admin", "secret", nick="other")
+        for name in self.NAMES:
+            self.assertEqual([], admin.exchange("FOLDER", "/" + name))
+        for name in self.NAMES:
+            self.assertEqual([], admin.exchange("FOLDER", "/%s/%s" % (name, name)))
+        for recursive in (False, True):
+            files, _ = other.list("/", recursive=recursive)
+            for name in self.NAMES:
+                self.assertIn("/" + name, files)
+                self.assertEqual("/" + name, other.stat("/" + name)["path"])
+        self.assertEqual(["/%s/%s" % (self.NAMES[0], self.NAMES[0])], list(other.list("/" + self.NAMES[0])[0]))
+        for name in self.NAMES:
+            self.assertEqual([], admin.exchange("DELETE", "/" + name))
+        self.assertFalse(set("/" + name for name in self.NAMES) & set(other.list("/")[0]))
+
+
 class SymlinkTest(DaemonTestCase):
     """Users cannot create links. The administrator can; the server follows them on purpose."""
 

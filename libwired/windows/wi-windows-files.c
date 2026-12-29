@@ -4,7 +4,8 @@
    working directory. This way, nothing that a client adds to a path can ever name another drive.
 
    Names may contain what Windows does not allow. Such a character is stored as another one from the private use area,
-   0xF000 above it, and turned back when names are read. SMB and Cygwin do the same. */
+   0xF000 above it, and turned back when names are read. SMB and Cygwin do the same. Control characters are not turned back:
+   anybody can choose a name with their stand-ins, and in what the server sends they separate messages. */
 
 #include "wi-windows.h"
 
@@ -187,40 +188,59 @@ static int _wi_windows_reserved_index(const wchar_t *name, int length) {
 
 
 
-/* In place, the length stays the same. */
+/* In place, the length stays the same. Returns 1 if only programs would have trouble with the name, but a disk can have it. */
 
-static void _wi_windows_encode_name(wchar_t *name, int length) {
-	int		i;
+static int _wi_windows_encode_name(wchar_t *name, int length) {
+	int		i, is_possible = 1, is_changed = 0;
 
 	for(i = 0; i < length; i++) {
-		if(name[i] < 32 || wcschr(L"<>:\"|?*\\", name[i]))
+		if(name[i] < 32 || wcschr(L"<>:\"|?*\\", name[i])) {
 			name[i] += _WI_WINDOWS_STAND_IN;
+			is_possible = 0;
+		}
 	}
 
-	if(length > 0 && (name[length - 1] == L'.' || name[length - 1] == L' '))
+	if(length > 0 && (name[length - 1] == L'.' || name[length - 1] == L' ')) {
 		name[length - 1] += _WI_WINDOWS_STAND_IN;
+		is_changed = 1;
+	}
 
 	i = _wi_windows_reserved_index(name, length);
 
-	if(i >= 0)
+	if(i >= 0) {
 		name[i] += _WI_WINDOWS_STAND_IN;
+		is_changed = 1;
+	}
+
+	return is_possible && is_changed;
 }
 
 
 
-/* A name that would not lead back to the same file stays as it is. */
+/* A name that would not lead back to the same file stays as it is. One with real control characters, which only other systems can
+   write on a disk, is an error. */
 
 static int _wi_windows_decode_name(const wchar_t *name, char *string, int size) {
-	wchar_t		decoded[_WI_WINDOWS_NAME_MAX + 1], encoded[_WI_WINDOWS_NAME_MAX + 1];
+	wchar_t		decoded[_WI_WINDOWS_NAME_MAX + 1], encoded[_WI_WINDOWS_NAME_MAX + 1], first;
 	int			i, length, changed = 0;
 
-	length = (int) wcslen(name);
+	length	= (int) wcslen(name);
+	/* the icon of a folder on the Mac is the only file whose name has such a character for good reason */
+	first	= (wcscmp(name, L"Icon\xF00D") == 0) ? L'\r' : L' ';
+
+	for(i = 0; i < length; i++) {
+		if(name[i] < 32) {
+			SetLastError(ERROR_NO_UNICODE_TRANSLATION);
+
+			return -1;
+		}
+	}
 
 	if(length <= _WI_WINDOWS_NAME_MAX) {
 		for(i = 0; i <= length; i++) {
 			decoded[i] = name[i];
 
-			if(name[i] > _WI_WINDOWS_STAND_IN && name[i] < _WI_WINDOWS_STAND_IN + 0x100 && name[i] != _WI_WINDOWS_STAND_IN + L'/') {
+			if(name[i] >= _WI_WINDOWS_STAND_IN + first && name[i] < _WI_WINDOWS_STAND_IN + 0x7F && name[i] != _WI_WINDOWS_STAND_IN + L'/') {
 				decoded[i] -= _WI_WINDOWS_STAND_IN;
 				changed = 1;
 			}
@@ -268,6 +288,24 @@ static int _wi_windows_is_short_name(const wchar_t *path, const wchar_t *name) {
 
 
 
+/* Whether a file really has this name. Some disks leave out a dot at the end, and would find another file. */
+
+static int _wi_windows_has_name(const wchar_t *path, const wchar_t *name) {
+	WIN32_FIND_DATAW	data;
+	HANDLE				handle;
+
+	handle = FindFirstFileExW(path, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, 0);
+
+	if(handle == INVALID_HANDLE_VALUE)
+		return 0;
+
+	FindClose(handle);
+
+	return (CompareStringOrdinal(data.cFileName, -1, name, -1, TRUE) == CSTR_EQUAL);
+}
+
+
+
 static wchar_t * _wi_windows_working_directory(void) {
 	wchar_t		buffer[MAX_PATH + 1], *path = NULL;
 	DWORD		length;
@@ -305,7 +343,7 @@ static wchar_t * _wi_windows_working_directory(void) {
 /* The path for the functions of Windows, to be freed. "\\?\" allows long ones and turns off all other special meanings. */
 
 static wchar_t * _wi_windows_path(const char *string) {
-	wchar_t		*relative, *path, *folder, *p, *name;
+	wchar_t		*relative, *path, *folder, *p, *name, encoded[_WI_WINDOWS_NAME_MAX];
 	size_t		length, root;
 	int			relative_length, name_length;
 
@@ -405,7 +443,15 @@ static wchar_t * _wi_windows_path(const char *string) {
 		path[length++] = L'\\';
 		wmemcpy(path + length, name, name_length);
 		path[length + name_length] = L'\0';
-		_wi_windows_encode_name(path + length, name_length);
+
+		/* another program can have created a file with a name such as "CON", which is listed with that name */
+		if(_wi_windows_encode_name(path + length, name_length)) {
+			wmemcpy(encoded, path + length, name_length);
+			wmemcpy(path + length, name, name_length);
+
+			if(!_wi_windows_has_name(path, path + length))
+				wmemcpy(path + length, encoded, name_length);
+		}
 
 		if(_wi_windows_is_short_name(path, path + length)) {
 			errno = ENOENT;
@@ -1688,7 +1734,7 @@ struct wi_windows_dirent * wi_windows_readdir(struct wi_windows_dir *dir) {
 
 		dir->has_data = 0;
 
-		/* not a name that could be told to anybody if it is no valid Unicode */
+		/* not a name that could be told to anybody if it is no valid Unicode or has control characters */
 		found = (_wi_windows_decode_name(dir->data.cFileName, dir->entry.d_name, sizeof(dir->entry.d_name)) >= 0);
 	}
 

@@ -15,6 +15,8 @@
 
 WI_TEST_EXPORT void						wi_test_windows_names(void);
 WI_TEST_EXPORT void						wi_test_windows_stand_ins(void);
+WI_TEST_EXPORT void						wi_test_windows_control_characters(void);
+WI_TEST_EXPORT void						wi_test_windows_real_names(void);
 WI_TEST_EXPORT void						wi_test_windows_other_drives(void);
 WI_TEST_EXPORT void						wi_test_windows_native_paths(void);
 WI_TEST_EXPORT void						wi_test_windows_short_names(void);
@@ -75,7 +77,7 @@ static wi_boolean_t _wi_test_windows_exists(wi_string_t *path) {
 
 void wi_test_windows_names(void) {
 	static const char	*names[] = {
-		"a:b", "C:", "a:stream:$DATA", "what?", "<\"|*>", "back\\slash", "..\\up", "\001\037", "end.", "end..", "end ", "...", " ",
+		"a:b", "C:", "a:stream:$DATA", "what?", "<\"|*>", "back\\slash", "..\\up", "end.", "end..", "end ", "...", " ",
 		"CON", "con.txt", "Aux", "NUL", "nul.tar.gz", "COM1", "lpt9.x", "CONIN$", "Gr\303\266\303\237e", "\360\237\230\200", "Icon\r"
 	};
 	wi_string_t			*path, *name, *file;
@@ -157,6 +159,104 @@ void wi_test_windows_stand_ins(void) {
 
 		WI_TEST_ASSERT_TRUE(wi_fs_lstat_path(file, &sb), "%@: %m", file);
 		WI_TEST_ASSERT_TRUE(S_ISREG(sb.mode), "%@", file);
+	}
+
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+}
+
+
+
+/* A client can choose them, and what the server sends must not have control characters because of that. */
+
+void wi_test_windows_control_characters(void) {
+	static const char	*names[] = {
+		"a\357\200\204b", "\357\200\234", "\357\200\201\357\200\237", "x:\357\200\204", "Icon\r", "an Icon\357\200\215", "Icon\357\200\215\357\200\204",
+		"Icon\357\200\215.txt", "\357\200\215", "\357\201\277"
+	};
+	wi_string_t			*path, *name, *file;
+	wi_array_t			*contents;
+	const char			*p;
+	size_t				i, count = sizeof(names) / sizeof(names[0]);
+
+	path = _wi_test_windows_folder();
+
+	for(i = 0; i < count; i++) {
+		name = wi_string_with_cstring(names[i]);
+
+		WI_TEST_ASSERT_TRUE(wi_string_write_to_file(name, wi_string_by_appending_path_component(path, name)), "%@: %m", name);
+	}
+
+	contents = wi_fs_directory_contents_at_path(path);
+
+	WI_TEST_ASSERT_EQUALS(wi_array_count(contents), count, "");
+
+	for(i = 0; i < count; i++) {
+		name = WI_ARRAY(contents, i);
+		file = wi_string_by_appending_path_component(path, name);
+
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), name, "");
+		WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_real_path_for_path(file), file, "");
+
+		for(p = wi_string_cstring(name); *p; p++)
+			WI_TEST_ASSERT_TRUE((unsigned char) *p >= 32 || wi_is_equal(name, WI_STR("Icon\r")), "%@", name);
+	}
+
+	/* a real one can still be used, but not get back out */
+	file = wi_string_by_appending_path_component(path, WI_STR("new\004"));
+
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), file), "%m");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("text"), "");
+	WI_TEST_ASSERT_FALSE(wi_array_contains_data(wi_fs_directory_contents_at_path(path), WI_STR("new\004")), "");
+	WI_TEST_ASSERT_TRUE(wi_array_contains_data(wi_fs_directory_contents_at_path(path), WI_STR("new\357\200\204")), "");
+	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
+}
+
+
+
+/* Files with names that only some programs can create. What is written with such a name must not become a second file. */
+
+void wi_test_windows_real_names(void) {
+	static const wchar_t	*names[] = { L"CON", L"foo.", L"bar ", L"nul.txt" };
+	static const char		*strings[] = { "CON", "foo.", "bar ", "nul.txt" };
+	wi_string_t				*path, *file;
+	wi_array_t				*contents;
+	wchar_t					wide[2 * MAX_PATH], full[2 * MAX_PATH];
+	HANDLE					handle;
+	DWORD					written;
+	wi_uinteger_t			i, count = sizeof(names) / sizeof(names[0]);
+
+	path = _wi_test_windows_folder();
+
+	for(i = 0; i < count; i++) {
+		_wi_test_windows_wide_path(path, names[i], wide);
+		wcscpy(full, L"\\\\?\\");
+		wcscat(full, wide);
+		handle = CreateFileW(full, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+
+		WI_TEST_ASSERT_TRUE(handle != INVALID_HANDLE_VALUE, "%s", strings[i]);
+		WI_TEST_ASSERT_TRUE(WriteFile(handle, "real", 4, &written, NULL), "");
+
+		CloseHandle(handle);
+	}
+
+	/* not the one with a dot */
+	WI_TEST_ASSERT_FALSE(_wi_test_windows_exists(wi_string_by_appending_path_component(path, WI_STR("foo"))), "");
+	WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("text"), wi_string_by_appending_path_component(path, WI_STR("only"))), "%m");
+	WI_TEST_ASSERT_FALSE(_wi_test_windows_exists(wi_string_by_appending_path_component(path, WI_STR("only."))), "");
+
+	for(i = 0; i < count; i++) {
+		file		= wi_string_by_appending_path_component(path, wi_string_with_cstring(strings[i]));
+		contents	= wi_fs_directory_contents_at_path(path);
+
+		WI_TEST_ASSERT_TRUE(wi_array_contains_data(contents, wi_string_with_cstring(strings[i])), "%s", strings[i]);
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("real"), "");
+		WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("changed"), file), "%m");
+		WI_TEST_ASSERT_EQUALS(wi_array_count(wi_fs_directory_contents_at_path(path)), wi_array_count(contents), "");
+		WI_TEST_ASSERT_TRUE(wi_fs_delete_path(file), "%m");
+		WI_TEST_ASSERT_FALSE(_wi_test_windows_exists(file), "");
+		WI_TEST_ASSERT_TRUE(wi_string_write_to_file(WI_STR("new"), file), "%m");
+		WI_TEST_ASSERT_EQUAL_INSTANCES(_wi_test_windows_contents(file), WI_STR("new"), "");
+		WI_TEST_ASSERT_EQUALS(wi_array_count(wi_fs_directory_contents_at_path(path)), wi_array_count(contents), "");
 	}
 
 	WI_TEST_ASSERT_TRUE(wi_fs_delete_path(path), "%m");
