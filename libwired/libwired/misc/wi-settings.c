@@ -412,6 +412,9 @@ wi_boolean_t _wi_settings_set_string_array(wi_settings_t *settings, wi_uinteger_
 wi_boolean_t _wi_settings_set_path(wi_settings_t *settings, wi_uinteger_t index, wi_string_t *name, wi_string_t *value) {
 	value = wi_fs_path_with_native_path(value);
 	
+	if(!value)
+		return false;
+	
 	wi_release(settings->values[index].instance);
 	settings->values[index].instance = wi_retain(value);
 	

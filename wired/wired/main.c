@@ -53,6 +53,7 @@
 #include "version.h"
 
 static void						wd_cleanup(void);
+static wi_string_t *				wd_path_with_argument(const char *);
 static void						wd_usage(void);
 static void						wd_version(void);
 
@@ -143,12 +144,12 @@ int main(int argc, const char **argv) {
 				break;
 
 			case 'd':
-				root_path = wi_fs_path_with_native_path(wi_string_with_cstring(optarg));
+				root_path = wd_path_with_argument(optarg);
 				break;
 
 			case 'f':
 				wi_release(wi_settings_config_path);
-				wi_settings_config_path = wi_retain(wi_fs_path_with_native_path(wi_string_with_cstring(optarg)));
+				wi_settings_config_path = wi_retain(wd_path_with_argument(optarg));
 				break;
 
 			case 'i':
@@ -160,7 +161,7 @@ int main(int argc, const char **argv) {
 				wi_log_file = true;
 				
 				wi_release(wi_log_path);
-				wi_log_path = wi_retain(wi_fs_path_with_native_path(wi_string_with_cstring(optarg)));
+				wi_log_path = wi_retain(wd_path_with_argument(optarg));
 				break;
 
 			case 'l':
@@ -341,6 +342,19 @@ int main(int argc, const char **argv) {
 static void wd_cleanup(void) {
 	wd_delete_pid();
 	wd_delete_status();
+}
+
+
+
+static wi_string_t * wd_path_with_argument(const char *argument) {
+	wi_string_t		*path;
+	
+	path = wi_fs_path_with_native_path(wi_string_with_cstring(argument));
+	
+	if(!path)
+		wi_log_fatal(WI_STR("Could not use the path \"%s\": %m"), argument);
+	
+	return path;
 }
 
 

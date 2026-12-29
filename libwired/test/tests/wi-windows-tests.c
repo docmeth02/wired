@@ -300,6 +300,15 @@ void wi_test_windows_native_paths(void) {
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_path_with_native_path(WI_STR("/C:/a/b")), WI_STR("/C:/a/b"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_path_with_native_path(WI_STR("etc/wired.conf")), WI_STR("etc/wired.conf"), "");
 	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_path_with_native_path(WI_STR("etc\\wired.conf")), WI_STR("etc/wired.conf"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_path_with_native_path(WI_STR("C:\\")), WI_STR("/C:"), "");
+	WI_TEST_ASSERT_EQUAL_INSTANCES(wi_fs_path_with_native_path(WI_STR("")), WI_STR(""), "");
+
+	/* on which drive? */
+	WI_TEST_ASSERT_NULL(wi_fs_path_with_native_path(WI_STR("/etc/banlist")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_path_with_native_path(WI_STR("\\etc\\banlist")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_path_with_native_path(WI_STR("C:banlist")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_path_with_native_path(WI_STR("//server/share/banlist")), "");
+	WI_TEST_ASSERT_NULL(wi_fs_path_with_native_path(WI_STR("\\\\server\\share\\banlist")), "");
 }
 
 

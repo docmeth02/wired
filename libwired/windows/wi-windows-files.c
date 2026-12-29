@@ -548,7 +548,8 @@ too_long:
 
 
 
-/* From what somebody typed or a program of Windows gave, such as "C:\Folder". Returns NULL if it is on no drive. */
+/* From what somebody typed or a program of Windows gave, such as "C:\Folder". Returns NULL if it is on no drive, or depends on
+   which one the process is on. */
 
 char * wi_windows_path_from_native(const char *native) {
 	wchar_t		*wide, *full = NULL;
@@ -560,6 +561,13 @@ char * wi_windows_path_from_native(const char *native) {
 	/* it may already be one of those here */
 	if(native[0] == '/' && isalpha((unsigned char) native[1]) && native[2] == ':')
 		native++;
+
+	if(native[0] == '/' || (native[0] == '\\' && strncmp(native, "\\\\?\\", 4) != 0) ||
+	   (isalpha((unsigned char) native[0]) && native[1] == ':' && native[2] != '/' && native[2] != '\\')) {
+		errno = ENOTSUP;
+
+		return NULL;
+	}
 
 	wide_length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, native, -1, NULL, 0);
 

@@ -104,7 +104,7 @@ static wi_boolean_t						_wi_fs_write(int, const char *, size_t);
 static wi_boolean_t						_wi_fs_stat_path(wi_string_t *, wi_fs_stat_t *, wi_boolean_t);
 
 
-/* for paths that somebody typed: on Windows, those here are different */
+/* for paths that somebody typed: on Windows, those here are different. Returns NULL for one that can not be used. */
 
 wi_string_t * wi_fs_path_with_native_path(wi_string_t *path) {
 #ifdef _WIN32
@@ -113,8 +113,11 @@ wi_string_t * wi_fs_path_with_native_path(wi_string_t *path) {
 	
 	cstring = wi_windows_path_from_native(wi_string_cstring(path));
 	
-	if(!cstring)
-		return path;
+	if(!cstring) {
+		wi_error_set_libwired_error(WI_ERROR_SETTINGS_INVALIDPATH);
+		
+		return NULL;
+	}
 	
 	string = wi_string_with_cstring(cstring);
 	free(cstring);

@@ -152,7 +152,13 @@ static wi_process_t * _wi_process_init_with_argv(wi_process_t *process, int argc
 	string = wi_array_first_data(array);
 	
 	if(string) {
-		process->path = wi_retain(wi_fs_path_with_native_path(string));
+		process->path = wi_fs_path_with_native_path(string);
+		
+		/* a program can be on another computer, which is no place for files */
+		if(!process->path)
+			process->path = string;
+		
+		wi_retain(process->path);
 		process->name = wi_retain(wi_string_last_path_component(process->path));
 		
 #ifdef _WIN32

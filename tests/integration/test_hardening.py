@@ -399,6 +399,15 @@ class HardeningTest(DaemonTestCase):
                 self.assertTrue(system.is_private(server.path(name)))
         self.assertEqual([], [name for name in os.listdir(server.root) if name.startswith(("users.", "groups."))])
 
+    @unittest.skipUnless(system.WINDOWS, "only Windows has drives")
+    def test_path_without_a_drive(self):
+        for path in ("/etc/banlist", "C:banlist", "//server/share/banlist"):
+            server = self.start_server({"banlist": path}, start=False)
+            result = server.run_to_completion("-t")
+            self.assertNotEqual(0, result.returncode, path)
+            self.assertIn('Could not interpret the setting "banlist"', result.stdout + result.stderr)
+            self.assertIn("Neither a path on a drive", result.stdout + result.stderr)
+
     def test_failed_write_keeps_the_accounts(self):
         server = self.start_server({"users": "accounts/users"}, files={
             "accounts/users": account_line(user_fields("admin", "secret", **ALL_PRIVILEGES))})
