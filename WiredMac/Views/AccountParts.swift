@@ -40,6 +40,7 @@ struct AccountRow: View {
 				Text("Group")
 					.font(.callout)
 					.foregroundStyle(.secondary)
+					.fixedSize()
 			}
 		}
 		.padding(.vertical, 3)
