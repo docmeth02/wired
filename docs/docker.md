@@ -43,7 +43,7 @@ IPv4 and IPv6 both just work, on hosts with either or both. A few things are goo
 Everything is in the volume `wired`, mounted at `/data`; the config is `/data/etc/wired.conf`. For example, to change name and description:
 
 ```sh
-docker compose exec wired sed -i -e 's/^name = .*/name = My Server/' -e 's/^description = .*/description = Files and chat/' etc/wired.conf
+docker compose exec -T wired sed -i -e 's/^name = .*/name = My Server/' -e 's/^description = .*/description = Files and chat/' etc/wired.conf < /dev/null
 docker compose kill -s HUP wired
 ```
 
@@ -54,8 +54,8 @@ HUP reloads the config; a changed port needs `docker compose restart`. The setti
 An update to 2.1 doesn't change your groups or your config, so nobody can create an account or a code at first. This adds the group "Members" of a new server, unless you already have a group with that name, and uses it for new accounts:
 
 ```sh
-docker compose exec wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups'
-docker compose exec wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf
+docker compose exec -T wired sh -c 'grep -q "^Members:" groups || (echo; grep "^Members:" /usr/local/share/wired/groups) >> groups' < /dev/null
+docker compose exec -T wired sed -i -e '$a new accounts group = Members' -e '/^#\?new accounts group *=/d' etc/wired.conf < /dev/null
 docker compose kill -s HUP wired
 ```
 
@@ -128,6 +128,11 @@ From 2.1 back to 1.4.2 or 2.0-beta1, the boards and the stored chat are not visi
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps wired restore-accounts
+```
+
+It lists what it changes and asks first. Then start the server:
+
+```sh
 docker compose up -d
 ```
 
@@ -145,7 +150,7 @@ A backup holds the accounts, their password hashes and the private key of the ce
 
 ```sh
 docker compose stop wired
-docker compose run --rm --no-deps -T --entrypoint tar wired czf - -C /data . > wired-backup.tar.gz
+docker compose run --rm --no-deps -T --entrypoint tar wired czf - -C /data . < /dev/null > wired-backup.tar.gz
 docker compose start wired
 ```
 
@@ -167,7 +172,7 @@ docker compose run --rm --no-deps wired restore-database
 To back up only the database, the server can keep running:
 
 ```sh
-docker compose exec wired wired backup-database copy
+docker compose exec -T wired wired backup-database copy < /dev/null
 docker compose cp wired:/data/copy wired-database
 docker compose exec wired rm copy
 ```
@@ -179,7 +184,7 @@ And to put it back:
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps -T --entrypoint sh wired -c 'umask 077; cat > /data/copy' < wired-database
-docker compose run --rm --no-deps wired restore-database copy
+docker compose run --rm --no-deps wired restore-database copy < /dev/null
 docker compose start wired
 docker compose exec wired rm copy database.old
 ```
@@ -191,7 +196,7 @@ The tracker has its own certificate in the volume `trackerd`; the same commands 
 A temporary ban applies to everybody with the same address, also to you. If you can't log in any more to lift it:
 
 ```sh
-docker compose exec wired wired lift-bans
+docker compose exec -T wired wired lift-bans < /dev/null
 docker compose restart wired
 ```
 
@@ -213,7 +218,7 @@ The last command shows the new password of `admin`. The old files are in `/data/
 **There is an account `guest` again, even if you had removed it.** It lets anybody log in without a password and download the shared files. If you don't want that, remove it:
 
 ```sh
-docker compose exec wired sed -i '/^guest:/d' users
+docker compose exec -T wired sed -i '/^guest:/d' users < /dev/null
 docker compose kill -s HUP wired
 ```
 
@@ -222,10 +227,15 @@ To the server, these are new accounts, even if they have the same names. **Board
 ```sh
 docker compose stop wired
 docker compose run --rm --no-deps wired restore-accounts admin guest group:Members group:Moderators
+```
+
+It lists what it changes and asks first. Then start the server:
+
+```sh
 docker compose start wired
 ```
 
-It lists what it changes and asks first. Leave out `guest` if you have removed it. It also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
+Leave out `guest` if you have removed it. The command also brings back the old [rights with a name](wired-2.1.md#letting-people-create-accounts), such as "manage-boards", so check them in a client afterwards. This works for 90 days.
 
 To start all over, move everything but the shared files and the certificate away, and look for the new password and at `guest` as above:
 
