@@ -221,14 +221,23 @@ final class PictureViewTests: ViewTestCase {
 
 		draft.add([.data(try TestPicture.photo(.png), name: "Harbor.png")], maximumCount: 1)
 		try await wait { draft.items.count == 1 }
+
+		showAllToAccessibility()
+
+		let sheet = SheetView(model: try makeModel(bookmarks: []), sheet: .newTopic(session, board)).background(.background)
+		let window = openWindow(NSHostingView(rootView: sheet), width: 600, height: 480)
+		let refusal = "The server does not allow this picture."
+
+		try await wait { window.accessibilityTexts.contains("New Topic") }
+		XCTAssertFalse(window.accessibilityTexts.contains { $0.contains(refusal) })
 		try server.send("\(Self.privileges)|effective=read-history")
 		try await wait { !session.canSendPictures }
 
 		let isSent = try await boards.post(in: board)
 
 		XCTAssertFalse(isSent)
-		_ = try await drawImages(of: SheetView(model: try makeModel(bookmarks: []), sheet: .newTopic(session, board)).background(.background), name: "topic-without-right",
-			size: NSSize(width: 600, height: 480), into: nil, showing: ["New Topic", "does not allow this picture"])
+		try await wait { window.accessibilityTexts.contains { $0.contains(refusal) } }
+		_ = try await drawImages(of: sheet, name: "topic-without-right", size: NSSize(width: 600, height: 480), into: nil)
 	}
 
 	/// A narrow window makes them smaller.
